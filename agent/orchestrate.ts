@@ -1,33 +1,123 @@
-// Orchestration (DP8): the person writes to one chat, the orchestrator; each request is split into parts that touch
-// different things, and each part is an assignment: a chat of its own, named for what it does and in the mode that fits
-// it (lite.ts), all running at once, beside the ones still running. No one picks a mode, and a second request does not
-// wait for the first; a follow-up goes on in the chat that did the part it follows. Every change is a commit with its conversation as
-// author, so afterwards overlaps() says where two of them set the same field (the later one stands; revert takes back
-// either), and nothing is approved first: what landed is in history and can be taken back one change at a time.
+// Orchestration (DP8): the person writes to an orchestrator, a chat that reads the project but edits nothing. It hands
+// the work to assignments: chats of their own (parent = the orchestrator), each in the mode that fits it (modes.ts),
+// all running at once. An assignment started by the orchestrator reports back when its turn ends, and the orchestrator
+// answers the person from the reports. The person may also talk to an assignment directly. A follow-up goes to the
+// assignment that did the part it follows; one that is done is resolved, and can be reopened. Every change is a
+// commit with its chat as author, so overlaps() says where two of them set the same field, and an assignment may claim
+// the elements it works on (owns), which the others may then not change while it is open (claims.ts).
 import type { Project } from '../ops/project.ts';
 import * as history from '../ops/history.ts';
-import type { ChatMode } from './lite.ts';
+import type { ChatMode } from './modes.ts';
 
-/** What an orchestrator hands one chat: a part of the request, what it is called, and the mode that does it. */
-export type Part = { title: string; mode: ChatMode | 'full'; text: string; /** An earlier assignment's chat to go on in. */ to?: string };
-/** An assignment as the orchestrator's reply keeps it: the part, the chat doing it, and how that went. */
-export type Assignment = Part & { chat: string; status: 'running' | 'done' | 'error'; error?: string };
-/** An earlier assignment the planner may hand a follow-up to. */
-export type Open = { chat: string; title: string; mode: ChatMode | 'full' };
-/** Where the planner asks: an OpenAI-style chat completions endpoint. */
-export type PlanApi = { url: string; key: string; model: string; headers?: Record<string, string> };
+/** What each mode is for, as the orchestrator picks one (an A/B on Tobs' Loadouts: the choice is made when the modes
+ * and what they do are in the parameter itself). */
+export const MODE_INFO: Record<ChatMode | 'design', string> = {
+  compose: "places and times the project's motion components (title cards, lower thirds, lists, quotes, end cards) and keys what they expose; few tools, fast",
+  edit: 'cuts from footage, pictures and sound: shots, trims, inserts, cutaways, music, voice, subtitles, name straps; no code, shapes or motion; few tools, fast',
+  design: 'every operation: new looks, shapes, motion presets, code layers, components, research; slower',
+};
+export type AssignMode = keyof typeof MODE_INFO;
+/** An assignment's mode as its chat keeps it (no mode is design). */
+export const modeOfChat = (m?: string): AssignMode => (m === 'compose' || m === 'lite' ? 'compose' : m === 'edit' || m === 'cut' ? 'edit' : 'design');
 
-/** At most this many chats for one request: more parts than this are not independent enough to run apart. */
-export const MAX_PARTS = 4;
-const MODE_GUIDE = `mode: "cut" for footage, pictures, sound, trims, inserts, subtitles and name straps; "lite" for the project's motion components (title cards, lower thirds, lists, quotes, end cards); "full" for anything else (new looks, shapes, code, research). Pick by what the part touches in the composition: a plain text or picture is cut, a component is lite.`;
-const GUIDE = `You hand out a request about a video project to the chats that will do it, so that parts which touch different things are done at once. Reply with JSON only: {"parts": [{"title": "...", "mode": "...", "text": "...", "to": "..."}]}.
-Split only where parts touch different elements or different stretches of the film and each makes sense alone; one change, or changes to one element, stay one part. At most ${MAX_PARTS} parts.
-title: what the part does, 2 to 6 words, in the request's language.
-${MODE_GUIDE}
-text: the part as an instruction for the chat that does it, in the request's language, with every detail of the request that bears on it (names, times, words to use).
-to: only when the part follows up on one of the earlier assignments listed (the same element or what it just made), that assignment's chat id; leave it out otherwise.`;
+/** The operations an orchestrator reads the project with (it edits nothing). */
+export const ORCH_READS = ['get_composition', 'look', 'search', 'lookup'];
+/** The orchestrator's own tools, run in the process that runs the conversations (Chats.assignmentTools). */
+export const ORCH_TOOLS = ['create_assignment', 'send_to_assignment', 'list_assignments', 'read_assignment', 'resolve_assignment'];
 
-/** What a composition is made of, for the planner: its element kinds and how many of each. */
+const modeProp = {
+  enum: Object.keys(MODE_INFO),
+  description: Object.entries(MODE_INFO)
+    .map(([k, v]) => `${k}: ${v}`)
+    .join('. '),
+};
+/** The schemas of the orchestrator's tools. `claims`: create_assignment takes the elements an assignment owns. */
+export function orchestratorTools(claims: boolean) {
+  return [
+    {
+      name: 'create_assignment',
+      description:
+        'Start an assignment: a chat of its own that does one part of the work, in the mode that fits it, at once beside the others. It reports back when its turn ends. Give each part that touches different elements or a different stretch its own assignment; keep one change, or changes to one element, in one.',
+      inputSchema: {
+        type: 'object',
+        required: ['title', 'mode', 'text'],
+        properties: {
+          title: { type: 'string', description: "What it does, 2 to 6 words, in the person's language" },
+          brief: { type: 'string', description: 'One sentence on what it sets out to do' },
+          mode: modeProp,
+          text: { type: 'string', description: "Its instructions, in the person's language, with every detail that bears on it (names, ids, times, words to use)" },
+          composition: { type: 'string', description: 'The composition it works on (default: the one the person is on)' },
+          ...(claims
+            ? {
+                owns: {
+                  type: 'array',
+                  items: { type: 'string' },
+                  description:
+                    'Element ids it alone may change while it is open (from the composition index); the others are refused on them. Leave out for new elements it makes. Give each element to one assignment.',
+                },
+              }
+            : {}),
+        },
+      },
+    },
+    {
+      name: 'send_to_assignment',
+      description:
+        'Send an assignment its next instructions: a follow-up on what it did, or a fix after its report. A resolved one is reopened first. One still working is refused: wait for its report.',
+      inputSchema: { type: 'object', required: ['chat', 'text'], properties: { chat: { type: 'string' }, text: { type: 'string' } } },
+    },
+    {
+      name: 'list_assignments',
+      description:
+        'Your assignments, most recently active first: chat id, title, brief, mode, composition, status (working, idle, error, resolved), owns and the start of its last report. Filter by status (default: every one not resolved), mode, composition, or q (words in the title, brief or anything said in it).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          status: { enum: ['open', 'working', 'idle', 'error', 'resolved', 'all'] },
+          mode: { enum: Object.keys(MODE_INFO) },
+          composition: { type: 'string' },
+          q: { type: 'string' },
+        },
+      },
+    },
+    {
+      name: 'read_assignment',
+      description: 'One assignment in full: its instructions, its last report, and what it changed (each element and field, before and after).',
+      inputSchema: { type: 'object', required: ['chat'], properties: { chat: { type: 'string' } } },
+    },
+    {
+      name: 'resolve_assignment',
+      description:
+        "Resolve an assignment whose part is done (it leaves the list and gives up what it owns), or reopen one (reopen: true). Resolve one once its report shows the part done; keep it open while the person may still follow up on it.",
+      inputSchema: { type: 'object', required: ['chat'], properties: { chat: { type: 'string' }, reopen: { type: 'boolean' } } },
+    },
+  ];
+}
+
+/** An orchestrator's standing instructions: the same on every turn. */
+export function orchestratorSystem(project: string, claims: boolean): string {
+  return `You are the orchestrator of the MOGA motion-graphics project "${project}". You edit nothing yourself: you hand the work to assignments, chats that each do one part in the mode that fits it, all at once, and you answer the person from their reports.
+- Read only what you need to split the work well: the message carries the composition's index (each element with its id and times); get_composition, look, search and lookup read more.
+- Split a request into parts that touch different elements or different stretches, one assignment each (create_assignment, all in one step). One change, or changes to one element, is one part. A request with one part gets one assignment.
+- A follow-up on what an assignment did goes to that assignment (send_to_assignment): the message lists your open assignments.${claims ? '\n- Give each assignment the existing elements it changes (owns), each element to one assignment. A part that needs an element another open one owns goes to that one, or waits for it.' : ''}
+- A new film or a new composition: one assignment builds it first; split the rest once its elements exist.
+- Pick the mode by what the part touches: a plain text, picture, video or sound is edit; a motion component is compose; anything new or unusual is design.
+- When reports come in (<assignment-report>), tell the person in a few sentences what was done and anything that failed or still needs them. Send a fix where a report shows a mistake. Resolve assignments whose part is done and will not be followed up.
+- A question about the film that needs no change, answer yourself.
+Write to the person in their language, briefly.`;
+}
+
+export type Report = { chat: string; title: string; status: 'done' | 'error'; text: string; error?: string };
+/** Reports as the orchestrator reads them, one block each. */
+export const reportText = (rs: Report[]) =>
+  rs
+    .map(
+      (r) =>
+        `<assignment-report chat="${r.chat}" title="${r.title.replace(/"/g, "'")}" status="${r.status}">\n${r.status === 'error' ? `failed: ${r.error ?? ''}\n` : ''}${r.text.trim() || '(said nothing)'}\n</assignment-report>`,
+    )
+    .join('\n');
+
+/** What a composition is made of: its element kinds and how many of each. */
 export function makeup(doc: { elements?: { type?: string; elements?: unknown[] }[] }): string {
   const n = new Map<string, number>();
   const walk = (els: { type?: string; elements?: unknown[] }[] = []) =>
@@ -37,58 +127,6 @@ export function makeup(doc: { elements?: { type?: string; elements?: unknown[] }
     });
   walk(doc.elements);
   return `The composition holds: ${[...n].map(([k, v]) => `${k} ×${v}`).join(', ') || 'nothing yet'}.`;
-}
-
-const asMode = (m: unknown): Part['mode'] => (m === 'cut' || m === 'lite' ? m : 'full');
-
-/** The parts of a request as the planner answered them, cleaned: a known mode, a title, words to send, an earlier
- * chat only if it was offered, no more than MAX_PARTS. Empty when the answer holds none. */
-export function partsOf(answer: unknown, request: string, open: Open[] = []): Part[] {
-  const a = answer as { parts?: unknown; title?: unknown; mode?: unknown };
-  // a single part answered without the list (the prototype's shape) is one part
-  const raw = Array.isArray(a?.parts) ? a.parts : a && (a.title || a.mode) ? [a] : [];
-  const offered = new Set(open.map((o) => o.chat));
-  const used = new Set<string>();
-  return raw.slice(0, MAX_PARTS).flatMap((x) => {
-    const p = x as Record<string, unknown>;
-    const text = typeof p.text === 'string' && p.text.trim() ? p.text.trim() : raw.length === 1 ? request : '';
-    if (!text) return [];
-    const to = typeof p.to === 'string' && offered.has(p.to) && !used.has(p.to) ? p.to : undefined;
-    if (to) used.add(to);
-    const title = typeof p.title === 'string' && p.title.trim() ? p.title.trim().slice(0, 40) : text.slice(0, 24);
-    return [{ title, mode: to ? open.find((o) => o.chat === to)!.mode : asMode(p.mode), text, ...(to ? { to } : {}) }];
-  });
-}
-
-/** One short model call: the request split into parts, each with a title, a mode and its words (falls back to the
- * whole request as one full part). `open` lists earlier assignments a follow-up can go on in. */
-export async function plan(request: string, api: PlanApi, context = '', open: Open[] = [], tries = 2): Promise<Part[]> {
-  const earlier = open.length ? `Earlier assignments you may hand a follow-up to:\n${open.map((o) => `- ${o.chat} [${o.mode}] ${o.title}`).join('\n')}` : '';
-  const fallback: Part[] = [{ title: request.slice(0, 24), mode: 'full', text: request }];
-  const again = () => (tries > 1 ? plan(request, api, context, open, tries - 1) : fallback);
-  const r = await fetch(`${api.url.replace(/\/$/, '')}/chat/completions`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${api.key}`, 'x-opencode-session': 'moga-dispatch', ...api.headers },
-    body: JSON.stringify({
-      model: api.model,
-      // a routing choice needs no reasoning: with it, the answer can run out of tokens before it starts
-      thinking: { type: 'disabled' },
-      messages: [
-        { role: 'system', content: GUIDE },
-        { role: 'user', content: [context, earlier, `Request: ${request}`].filter(Boolean).join('\n\n') },
-      ],
-      response_format: { type: 'json_object' },
-      max_tokens: 1200,
-    }),
-  }).catch(() => null);
-  if (!r?.ok) return again();
-  try {
-    const j = (await r.json()) as { choices: { message: { content: string } }[] };
-    const parts = partsOf(JSON.parse(j.choices[0]!.message.content), request, open);
-    return parts.length ? parts : again();
-  } catch {
-    return again();
-  }
 }
 
 export type Overlap = { file: string; path: string; chats: string[]; commits: string[]; now: unknown };

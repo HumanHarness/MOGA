@@ -59,10 +59,12 @@ import * as packages from './packages.ts';
 import * as bundles from './bundles.ts';
 import { readAny } from './package-format.ts';
 import * as hub from './hub.ts';
+import { cancelDownload, listDownloads, reportTo } from './download.ts';
 import { systemFonts } from './fonts.ts';
 import * as tokens from './tokens.ts';
 import { Project as ProjectDir } from './project.ts';
 import { ENGINES } from '../agent/engines.ts';
+import { refused } from '../agent/claims.ts';
 import { PROVIDERS, hasKey, keyOf, listModelInfo, providerOf, readProviders, writeProviders } from '../agent/providers.ts';
 import { PERIODS, usageReport } from './usage.ts';
 import { PRICES_AS_OF, prices, setPrice } from './pricing.ts';
@@ -1314,7 +1316,7 @@ export const OPERATIONS: Operation[] = [
     prepare: async (_ctx, i) => {
       if ([i.path, i.url, i.data].filter(Boolean).length !== 1) throw new Error('give one of path (a .mogapkg file), url or data (base64)');
       const fromUrl = !i.path && !i.data && /^[a-z]+:\/\//i.test(i.url ?? '');
-      return fromUrl ? await packages.fetchPackage(i.url) : undefined;
+      return fromUrl ? await packages.fetchPackage(i.url, { project: path.resolve(_ctx.project.dir), ...reportTo(_ctx) }) : undefined;
     },
     run: (ctx, i, fetched?: Uint8Array) => {
       const fromUrl = !!fetched;
@@ -1371,8 +1373,17 @@ export const OPERATIONS: Operation[] = [
       properties: { name: { type: 'string', description: '<name> or <name>@<version>' }, as: { type: 'string' }, replace: { type: 'boolean', default: false } },
     },
     positional: ['name'],
-    prepare: (ctx, i) => hub.fetchFromHub(ctx.project, i.name),
+    prepare: (ctx, i) => hub.fetchFromHub(ctx.project, i.name, reportTo(ctx)),
     run: (ctx, i, fetched: hub.HubFetch) => hub.importFetched(ctx.project, fetched, { as: i.as, replace: i.replace }),
+  },
+  {
+    name: 'downloads',
+    writes: true,
+    fr: 'FR1',
+    description:
+      'Downloads under way for this project (hub_import, import_package url), then the last few that ended: id, label (the package), status (downloading, retrying, checking, done, failed, cancelled), received and total bytes, rate (bytes a second), attempt, resumedFrom (bytes kept from an earlier try) and error. cancel: <id> stops one; the operation that started it fails with "cancelled" and nothing is left behind. A dropped connection is retried by itself and continues where it stopped.',
+    input: { type: 'object', properties: { cancel: { type: 'string', description: 'The id of a download to stop' } } },
+    run: (ctx, i) => (i.cancel ? cancelDownload(i.cancel) : listDownloads(path.resolve(ctx.project.dir))),
   },
   {
     name: 'hub_outdated',
@@ -5228,9 +5239,9 @@ export const OPERATIONS: Operation[] = [
         composition: S.composition,
         title: { type: 'string' },
         mode: {
-          enum: ['lite', 'cut', 'orchestrate'],
+          enum: ['compose', 'edit', 'orchestrate'],
           description:
-            'For a small model (DeepSeek or a provider key). lite and cut send only get_composition, patch_composition and a cut edit_elements, with a short system prompt: lite lists the motion components (place them, key what they expose, time them); cut lists the media (a rough cut: shots, trims, cutaways, music, subtitles). orchestrate makes an orchestrator: it edits nothing itself, splits each message into parts that touch different things and hands each to a chat of its own (an assignment) in the mode that fits it, all at once; its reply lists them (assignments) and, once they are done, the fields two of them both set (overlaps)',
+            'Experiment, for a small model (DeepSeek or a provider key): only get_composition, patch_composition and a cut edit_elements, with a short system prompt. compose lists the motion components (place them, key what they expose, time them); edit lists the media (shots, trims, cutaways, music, subtitles; no code, shapes or motion). orchestrate makes an orchestrator: it reads the project but edits nothing itself; it hands work to assignments (create_assignment), chats of their own in the mode that fits, which run at once and report back to it',
         },
       },
     },
@@ -5341,6 +5352,72 @@ export const OPERATIONS: Operation[] = [
     input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
     positional: ['id'],
     run: (ctx, i) => ctx.chats.stop(i.id),
+  },
+  {
+    name: 'create_assignment',
+    fr: 'FR8',
+    writes: true,
+    description:
+      "Start an assignment for an orchestrator (new_chat mode orchestrate), as it would: a chat of its own that does one part of the work in the mode given, at once beside the others, and reports back to the orchestrator when its turn ends. owns: element ids it alone may change while it is open.",
+    input: {
+      type: 'object',
+      required: ['orchestrator', 'title', 'mode', 'text'],
+      properties: {
+        orchestrator: { type: 'string' },
+        title: { type: 'string' },
+        brief: { type: 'string' },
+        mode: { enum: ['compose', 'edit', 'design'] },
+        text: { type: 'string' },
+        composition: S.composition,
+        owns: { type: 'array', items: { type: 'string' } },
+      },
+    },
+    run: (ctx, { orchestrator, ...a }) => ctx.chats.createAssignment(orchestrator, a as Parameters<Context['chats']['createAssignment']>[1]),
+  },
+  {
+    name: 'send_to_assignment',
+    fr: 'FR8',
+    writes: true,
+    description:
+      "Send an orchestrator's assignment its next instructions, as the orchestrator would (it reports back when done); a resolved one is reopened, one still working refuses. To talk to an assignment yourself, use chat_send.",
+    input: { type: 'object', required: ['orchestrator', 'chat', 'text'], properties: { orchestrator: { type: 'string' }, chat: { type: 'string' }, text: { type: 'string' } } },
+    run: (ctx, i) => ctx.chats.sendToAssignment(i.orchestrator, i.chat, i.text),
+  },
+  {
+    name: 'list_assignments',
+    fr: 'FR8',
+    description:
+      "An orchestrator's assignments, most recently active first: chat, title, brief, mode, composition, status (working, idle, error, resolved), owns and the start of its last report. status defaults to every one not resolved; q finds words in the title, brief or anything said in it.",
+    input: {
+      type: 'object',
+      required: ['orchestrator'],
+      properties: {
+        orchestrator: { type: 'string' },
+        status: { enum: ['open', 'working', 'idle', 'error', 'resolved', 'all'] },
+        mode: { enum: ['compose', 'edit', 'design'] },
+        composition: S.composition,
+        q: { type: 'string' },
+      },
+    },
+    positional: ['orchestrator'],
+    run: (ctx, { orchestrator, ...f }) => ctx.chats.assignments(orchestrator, f),
+  },
+  {
+    name: 'read_assignment',
+    fr: 'FR8',
+    description: "One of an orchestrator's assignments in full: what it was asked, its last report, and every field its changes set (before and after).",
+    input: { type: 'object', required: ['orchestrator', 'chat'], properties: { orchestrator: { type: 'string' }, chat: { type: 'string' } } },
+    positional: ['orchestrator', 'chat'],
+    run: (ctx, i) => ctx.chats.readAssignment(i.orchestrator, i.chat),
+  },
+  {
+    name: 'resolve_assignment',
+    fr: 'FR8',
+    writes: true,
+    description: "Resolve an orchestrator's assignment whose part is done (it leaves the list and gives up the elements it owns), or reopen one (reopen).",
+    input: { type: 'object', required: ['orchestrator', 'chat'], properties: { orchestrator: { type: 'string' }, chat: { type: 'string' }, reopen: { type: 'boolean' } } },
+    positional: ['orchestrator', 'chat'],
+    run: (ctx, i) => ctx.chats.resolveAssignment(i.orchestrator, i.chat, !!i.reopen),
   },
   {
     name: 'answer_agent',
@@ -6942,6 +7019,9 @@ export const registry = {
       i = fixed;
     }
     const who = commitOf(ctx, name, i);
+    // an assignment may not change what another one of its orchestrator owns (agent/claims.ts)
+    const taken = op.mutates && ctx.by ? refused(ctx.project, ctx.by.chat, i) : undefined;
+    if (taken) throw new Error(taken);
     // the feedback a change says it answers must be there: an id made up would link the change to nothing
     if (who.feedback) {
       const lib = new Library(ctx.project);

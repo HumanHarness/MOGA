@@ -464,7 +464,10 @@ export const DEEPSEEK = {
 };
 /** MOGA's operations as functions, from the MCP server a person's own agent would use, the file tools, and asking the
  * person (ask.ts). */
-export const desktopTools = (i: TurnInput): Tools => joinTools(joinTools(mcpTools(i), fileTools(i, { shell: true })), askTools(i));
+export const desktopTools = (i: TurnInput): Tools => {
+  const all = joinTools(joinTools(mcpTools(i), fileTools(i, { shell: true })), askTools(i));
+  return i.tools ? joinTools(i.tools, all) : all;
+};
 /** MOGA's operations as functions, from the MCP server a person's own agent would use. */
 export function mcpTools(i: TurnInput): Tools {
   const mcp = new McpClient(mcpCommand(i));

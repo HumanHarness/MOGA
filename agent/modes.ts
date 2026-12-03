@@ -1,19 +1,22 @@
-// Lite modes (DP8, experiment): a conversation for a small model that builds and changes a film from the project's
-// components alone (lite), or rough-cuts it from its media (cut). It sends three of MOGA's operations (read a composition, add or remove with a patch, change
+// Modes (DP8, experiment): a conversation for a small model that builds and changes a film from the project's
+// components alone (compose), or edits it from its media (edit). The full toolset is design. It sends three of MOGA's operations (read a composition, add or remove with a patch, change
 // elements), each with a schema cut to what placing components, keying what they expose and timing them needs, and a
 // short system prompt that lists the components, so a turn reads a few thousand tokens instead of tens of thousands
 // and has fewer ways to go wrong. Everything else (look, search, files, presets, taste, feedback) is out of reach.
 import type { Components } from '../core/types.ts';
 
-/** lite: build from the project's motion components; cut: a rough cut from its footage, pictures and sound. */
-export const MODES = ['lite', 'cut'] as const;
+/** compose: build from the project's motion components; edit: cut it from its footage, pictures and sound (no code,
+ * shapes or motion). Without a mode a conversation designs, with every operation. */
+export const MODES = ['compose', 'edit'] as const;
+/** A mode as saved before the rename (lite, cut), read as its new name. */
+export const modeOf = (m: unknown): ChatMode | undefined => (m === 'compose' || m === 'lite' ? 'compose' : m === 'edit' || m === 'cut' ? 'edit' : undefined);
 export type ChatMode = (typeof MODES)[number];
-/** The operations a lite conversation sends, and nothing else. */
-export const LITE = ['get_composition', 'patch_composition', 'edit_elements'];
+/** The operations a mode's conversation sends, and nothing else. */
+export const MODE_TOOLS = ['get_composition', 'patch_composition', 'edit_elements'];
 const EASE = '{md.sys.motion.spring.standard.spatial.default}';
 
 const time = { type: ['number', 'string'], description: 'Seconds on the clock of the composition that holds it' };
-/** The schemas the model reads in lite mode, written for it; the operation still checks its own full one. */
+/** The schemas the model reads in a mode, written for it; the operation still checks its own full one. */
 const SCHEMAS: Record<string, { description: string; parameters: unknown }> = {
   edit_elements: {
     description:
@@ -73,11 +76,11 @@ const SCHEMAS: Record<string, { description: string; parameters: unknown }> = {
   },
 };
 
-/** The function a lite conversation sends for an operation (undefined: not one it sends). */
-export function liteFunction(name: string, mode: ChatMode = 'lite'): { description: string; parameters: unknown } | undefined {
+/** The function a mode's conversation sends for an operation (undefined: not one it sends). */
+export function modeFunction(name: string, mode: ChatMode = 'compose'): { description: string; parameters: unknown } | undefined {
   const f = SCHEMAS[name];
-  // a rough cut has no components: its props are the element's own (text, color, src, volume …)
-  if (mode !== 'cut' || name !== 'edit_elements' || !f) return f;
+  // an edit has no components: its props are the element's own (text, color, src, volume …)
+  if (mode !== 'edit' || name !== 'edit_elements' || !f) return f;
   return JSON.parse(
     JSON.stringify(f)
       .replace(
@@ -88,9 +91,9 @@ export function liteFunction(name: string, mode: ChatMode = 'lite'): { descripti
   );
 }
 
-/** An edit's input as the operation takes it: what the lite schema leaves out, filled in. The person asked for it, and
- * lite mode has no feedback for it to answer. */
-export function liteInput(name: string, input: unknown): unknown {
+/** An edit's input as the operation takes it: what the mode's schema leaves out, filled in. The person asked for it, and
+ * a mode has no feedback for it to answer. */
+export function modeInput(name: string, input: unknown): unknown {
   if (name !== 'edit_elements' && name !== 'patch_composition') return input;
   const o = input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
   return { confidence: 'high', ...o };
@@ -116,7 +119,7 @@ export function componentLines(components: Components): string {
     .join('\n');
 }
 
-/** The standing instructions of a lite conversation. */
+/** The standing instructions of a compose conversation. */
 function componentSystem(project: string, components: Components): string {
   return `You build and change the film of the MOGA project "${project}" from its motion components. You have three tools.
 ${TOOLS}
@@ -133,9 +136,9 @@ const TOOLS = `- The message has <composition-now>: each element with its id, JS
 - A composition marked sequence plays its parts in order: each part has dur, not start and end, and starts where the one before it ends. Insert a part at its place in the list, trim it with dur, and give what sits over a part (a subtitle, a strap, a cutaway, music) attach {"to": part id, "at": seconds into it} and dur instead of times; it moves with its part.`;
 const CLOSING = `Do the whole request in as few calls as you can. Pass your reply (a line or two, in the person's language: what you made or changed) as reply on the last call. When the turn ends, lint renders what changed and sends back errors: fix them.`;
 
-/** The standing instructions of a rough-cut conversation: the elements a cut is made of, and the project's media. */
-function cutSystem(project: string, media: string): string {
-  return `You rough-cut the film of the MOGA project "${project}" from its footage, pictures and sound: shots in order, trims, cutaways, music and voice, subtitles and name straps. No motion design. You have three tools.
+/** The standing instructions of an edit conversation: the elements a cut is made of, and the project's media. */
+function editSystem(project: string, media: string): string {
+  return `You edit the film of the MOGA project "${project}" from its footage, pictures and sound: shots in order, trims, cutaways, music and voice, subtitles and name straps. No motion design. You have three tools.
 ${TOOLS}
 Elements (times in seconds on the clock of the composition that holds them; a shot or sound lasts from start to end):
 - video {"id":"s1","type":"video","start":0,"end":3,"bleed":true,"props":{"src":"media/a.webm","in":0,"x":960,"y":540,"w":1920,"h":1080,"fit":"cover"}}: in = the second of the clip shown at its start. A video plays no sound: to hear it, add its file as audio with the same start, end and in.
@@ -150,5 +153,5 @@ ${CLOSING}`;
 
 /** A restricted conversation's standing instructions. */
 export function modeSystem(mode: ChatMode, project: string, about: { components: () => Components; media: () => string }): string {
-  return mode === 'cut' ? cutSystem(project, about.media()) : componentSystem(project, about.components());
+  return mode === 'edit' ? editSystem(project, about.media()) : componentSystem(project, about.components());
 }

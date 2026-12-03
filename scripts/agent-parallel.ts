@@ -1,18 +1,18 @@
 // Two requests sent one right after the other, measured live with the newest DeepSeek on OpenCode Go
 // (OPENCODE_GO_API_KEY). Arm "parallel": each request is dispatched (orchestrate.ts: a title and a mode) to a
 // conversation of its own, and both run at once on the same composition, a sequence (core/sequence.ts). Arm "serial":
-// one cut conversation answers both in turn. The four scenarios are the concurrency note's: unrelated edits, two
+// one edit conversation answers both in turn. The four scenarios are the concurrency note's: unrelated edits, two
 // fields of one element, the same field, and a trim beside an insert. Checks read the compiled film; overlaps() says
 // where two conversations set the same field.
 //   node scripts/agent-parallel.ts [runs=3] [arms=parallel,serial] [scenarios,…]   (behind a proxy: NODE_USE_ENV_PROXY=1)
-// Needs the media fixture of agent-cut-ab.ts (node scripts/agent-cut-ab.ts 0 makes it). Writes out/bench/agent-parallel.json.
+// Needs the media fixture of agent-edit-ab.ts (node scripts/agent-edit-ab.ts 0 makes it). Writes out/bench/agent-parallel.json.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Chats } from '../agent/chat.ts';
 import { ENGINES, desktopTools, DEEPSEEK } from '../agent/engines.ts';
 import { apiTurn } from '../agent/api-chat.ts';
-import { plan, makeup, overlaps } from '../agent/orchestrate.ts';
+import { dispatch, makeup, overlaps } from '../agent/orchestrate.ts';
 import { Project } from '../ops/project.ts';
 import * as history from '../ops/history.ts';
 import { layersOf } from '../core/core.ts';
@@ -23,8 +23,8 @@ const ARMS = (process.argv[3] || 'parallel,serial').split(',');
 const only = process.argv[4]?.split(',');
 const key = process.env.OPENCODE_GO_API_KEY;
 if (!key) throw new Error('set OPENCODE_GO_API_KEY');
-const fixture = path.join(os.tmpdir(), 'moga-cut-ab-fixture');
-if (!fs.existsSync(path.join(fixture, 'done'))) throw new Error('no media fixture: run node scripts/agent-cut-ab.ts 0 first');
+const fixture = path.join(os.tmpdir(), 'moga-edit-ab-fixture');
+if (!fs.existsSync(path.join(fixture, 'done'))) throw new Error('no media fixture: run node scripts/agent-edit-ab.ts 0 first');
 
 let requests = 0;
 let calls: { chat: string; tool: string; ok: boolean; input: string; error?: string }[] = [];
@@ -146,14 +146,14 @@ for (let run = 1; run <= runs; run++)
           sc.turns.map(async (text, k) => {
             await new Promise((ok) => setTimeout(ok, k * 1000));
             const t = Date.now();
-            const d = (await plan(text, api, makeup(project.get('compositions', 'main') as never)))[0]!;
-            const chat = chats.create({ engine: 'deepseek', ...(d.mode === 'full' ? {} : { mode: d.mode }) }, 'main', d.title);
+            const d = await dispatch(text, api, makeup(project.get('compositions', 'main') as never));
+            const chat = chats.create({ engine: 'deepseek', ...(d.mode === 'design' ? {} : { mode: d.mode }) }, 'main', d.title);
             await send(chat.id, text);
             subs.push({ title: d.title, mode: d.mode, s: Math.round((Date.now() - t) / 100) / 10 });
           }),
         );
       } else {
-        const chat = chats.create({ engine: 'deepseek', mode: 'cut' }, 'main', '粗剪');
+        const chat = chats.create({ engine: 'deepseek', mode: 'edit' }, 'main', '剪辑');
         for (const text of sc.turns) await send(chat.id, text);
       }
       history.checkpoint(project);
