@@ -360,12 +360,18 @@ const marked = () =>
 type Mark = { layer: string; box: Region };
 const markBoxes = { before: scoped<Mark[]>([]), after: scoped<Mark[]>([]) };
 function Marks(props: { side: 'before' | 'after'; width: number }) {
-  const k = () => props.width / (timeline()?.width ?? 1920);
+  const W = () => timeline()?.width ?? 1920,
+    H = () => timeline()?.height ?? 1080;
+  const k = () => props.width / W();
+  // a layer over (nearly) the whole frame, a background or a grain, would only tint it all: those are not outlined
+  const shown = () => markBoxes[props.side]().filter((b) => b.box.w * b.box.h < 0.8 * W() * H());
   return (
     <If when={marks()}>
-      {markBoxes[props.side]().map((b) => (
-        <Box box={b.box} name={b.layer} strong k={k()} testID={`compare-mark-${props.side}`} />
-      ))}
+      <View class="absolute inset-0 overflow-hidden" style={{ pointerEvents: 'none' }}>
+        {shown().map((b) => (
+          <Box box={b.box} name={b.layer} strong k={k()} testID={`compare-mark-${props.side}`} />
+        ))}
+      </View>
     </If>
   );
 }
