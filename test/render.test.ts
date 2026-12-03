@@ -67,6 +67,35 @@ test('layers at rest may not collide; a stated reason opts out', async () => {
   assert.equal((await lint()).length, 0);
 });
 
+test('something new may not come in over something that has not left yet', async () => {
+  const word = (id: string, text: string, start: number, end: number, x: number) => ({
+    id,
+    type: 'text',
+    start,
+    end,
+    props: { text, x, y: 540, fontSize: 160, color: '{md.sys.color.on-surface}' },
+    anim: [{ at: 0, prop: 'opacity', from: 0, to: 1, ease: '{md.sys.motion.spring.standard.effects.default}' }],
+  });
+  const doc = (nextAt: number, x: number) => ({
+    version: 2,
+    meta: { width: 1920, height: 1080, fps: 60, duration: 3 },
+    elements: [word('old', 'Before', 0, 1.5, 960), word('new', 'After', nextAt, 3, x)],
+  });
+  const handoff = async () => (await run('lint', { composition: 'handoff' })).issues.filter((x: any) => x.rule === 'continuity/handoff');
+  // the new word fades in where the old one still is, cut away a moment later
+  await run('put_composition', { name: 'handoff', composition: doc(1.2, 980) });
+  const hit = await handoff();
+  assert.equal(hit.length, 1);
+  assert.equal(hit[0].layer, 'new');
+  assert.match(hit[0].message, /over "old"/);
+  // once the old one has gone, the same place is free
+  await run('put_composition', { name: 'handoff', composition: doc(1.5, 980) });
+  assert.equal((await handoff()).length, 0);
+  // or the new one comes in somewhere else
+  await run('put_composition', { name: 'handoff', composition: doc(1.2, 1500) });
+  assert.equal((await handoff()).length, 0);
+});
+
 test('component text is read too: size floor, text laid on a component, contrast inside it', async () => {
   const issues = async () => (await run('lint', { composition: 'teaser-slash' })).issues;
   const slash = '/elements/1';
@@ -79,14 +108,14 @@ test('component text is read too: size floor, text laid on a component, contrast
       { op: 'replace', path: `${slash}/elements/1/props/scale`, value: 1 },
     ],
   });
-  assert.ok((await issues()).some((x: any) => x.rule === 'text/too-small' && x.layer === 'field' && x.severity === 'error'));
+  assert.ok((await issues()).some((x: any) => x.rule === 'text/too-small' && x.element === 'field' && x.severity === 'error'));
   await run('patch_composition', { name: 'teaser-slash', patch: [{ op: 'replace', path: `${slash}/elements/1/props/scale`, value: 2 }] });
   // a caption dropped inside the menu's box, on top of its rows
   await run('patch_composition', {
     name: 'teaser-slash',
     patch: [{ op: 'add', path: `${slash}/elements/-`, value: { id: 'caption', use: 'subtitle', props: { text: '挑一个', x: 700, y: 630 } } }],
   });
-  assert.ok((await issues()).some((x: any) => x.rule === 'layout/collision' && x.layer === 'caption' && /own text/.test(x.message)));
+  assert.ok((await issues()).some((x: any) => x.rule === 'layout/collision' && x.element === 'caption' && /own text/.test(x.message)));
   // an assist chip has no surface of its own: on a dark ground its dark label disappears
   await run('patch_composition', {
     name: 'teaser-slash',
@@ -104,7 +133,7 @@ test('component text is read too: size floor, text laid on a component, contrast
       { op: 'add', path: `${slash}/background`, value: '#0d0e12' },
     ],
   });
-  assert.ok((await issues()).some((x: any) => x.rule === 'a11y/contrast' && x.layer === 'assist'));
+  assert.ok((await issues()).some((x: any) => x.rule === 'a11y/contrast' && x.element === 'assist'));
   await run('put_composition', { name: 'teaser-slash', composition: original });
   assert.equal((await issues()).length, 0);
 });
@@ -162,7 +191,7 @@ test('a pointer presses inside its target; a badge stays on its avatar; an empty
   await run('put_composition', { name: 'teaser', composition: original });
   // the intro with a small headline: a mostly empty frame that every other rule passes
   await run('set_props', { composition: 'teaser', layer: 'headline', props: { fontSize: 44 } });
-  assert.ok((await issues('layout/frame-fill')).some((x: any) => x.layer === 'intro'));
+  assert.ok((await issues('layout/frame-fill')).some((x: any) => x.element === 'intro'));
   await run('put_composition', { name: 'teaser', composition: original });
 });
 
@@ -224,43 +253,45 @@ test('look: one time is that frame; a stretch is a grid with a caption band unde
   }
 });
 
-test('layers_at says what is on screen at a time and where; a region narrows it; judged examples ride along', async () => {
-  await run('mark_example', { verdict: 'bad', scope: 'frame', composition: 'teaser', t: 6.2, layers: ['cta'], note: '按钮抖', still: false });
-  const all = await run('layers_at', { composition: 'teaser', t: 6.2 });
-  const cta = all.layers.find((l: any) => l.layer === 'cta');
-  assert.equal(cta.group, 'action');
+test('elements_at says what is on screen at a time and where; a region narrows it; judged examples ride along', async () => {
+  await run('mark_example', { verdict: 'bad', scope: 'frame', composition: 'teaser', t: 6.2, elements: ['cta'], note: '按钮抖', still: false });
+  const all = await run('elements_at', { composition: 'teaser', t: 6.2 });
+  const cta = all.elements.find((l: any) => l.element === 'cta');
+  assert.equal(cta.in, 'action');
   assert.equal(cta.asset, 'ctaButton');
   assert.equal(cta.bad.length, 1);
   assert.ok(cta.box.w > 0 && cta.box.x >= 0 && cta.box.x + cta.box.w <= 1920);
-  const near = await run('layers_at', { composition: 'teaser', t: 6.2, region: { x: cta.box.x, y: cta.box.y, w: 4, h: 4 } });
+  const near = await run('elements_at', { composition: 'teaser', t: 6.2, region: { x: cta.box.x, y: cta.box.y, w: 4, h: 4 } });
   assert.deepEqual(
-    near.layers.map((l: any) => l.layer),
+    near.elements.map((l: any) => l.element),
     ['cta'],
   );
   const assets = await run('list_assets', {});
   assert.equal(assets.find((a: any) => a.name === 'ctaButton').bad.length, 1);
+  // the old name still runs it
+  assert.deepEqual(await run('layers_at', { composition: 'teaser', t: 6.2 }), all);
 });
 
-test('layers_at takes a list of times, or a stretch, and leaves out what is pushed off the frame', async () => {
-  const two = await run('layers_at', { composition: 'teaser', t: [1, '80f'] });
+test('elements_at takes a list of times, or a stretch, and leaves out what is pushed off the frame', async () => {
+  const two = await run('elements_at', { composition: 'teaser', t: [1, '80f'] });
   assert.deepEqual(
     two.map((x: any) => x.compositions),
     // 80f is the first frame of the push into team: both show
     [['intro'], ['intro', 'team']],
   );
   // during the push from intro to team: both compositions' elements, each once, with when it shows and where it went
-  const push = await run('layers_at', { composition: 'teaser', t: 2.3, to: 3.3 });
+  const push = await run('elements_at', { composition: 'teaser', t: 2.3, to: 3.3 });
   assert.deepEqual(push.compositions, ['intro', 'team']);
-  const headline = push.layers.find((l: any) => l.layer === 'headline');
+  const headline = push.elements.find((l: any) => l.element === 'headline');
   assert.ok(headline.from <= 2.3 && headline.to < 3.3 && headline.boxTo.x < headline.box.x);
-  for (const l of push.layers) assert.ok(l.box.x < 1920 && l.box.x + l.box.w > 0, `${l.layer} is on the frame`);
-  await assert.rejects(run('layers_at', { composition: 'teaser', t: [1, 2], to: 3 }), /with to, t is one time/);
+  for (const l of push.elements) assert.ok(l.box.x < 1920 && l.box.x + l.box.w > 0, `${l.element} is on the frame`);
+  await assert.rejects(run('elements_at', { composition: 'teaser', t: [1, 2], to: 3 }), /with to, t is one time/);
 });
 
 test('a Chromium that went away is launched again on the next page', async () => {
-  await run('layers_at', { composition: 'teaser', t: 1 });
+  await run('elements_at', { composition: 'teaser', t: 1 });
   await (await ctx.renderer.browser()).close();
-  const again = await run('layers_at', { composition: 'teaser', t: 1 });
+  const again = await run('elements_at', { composition: 'teaser', t: 1 });
   assert.deepEqual(again.compositions, ['intro']);
 });
 

@@ -99,7 +99,7 @@ test('find_media lists media on this computer by kind and words, newest first, r
   await assert.rejects(run('find_media', { dir: 'relative/dir' }), /absolute/);
 });
 
-test('a file is named by its id: moved or renamed, by MOGA or by hand, every layer still finds it', async () => {
+test('a file is named by its id: moved or renamed, by MOGA or by hand, every element still finds it', async () => {
   const { id, src } = await run('import_file', { name: 'Coffee Cup.webp', data: b64('cup') });
   assert.equal(src, `media:${id}`);
   assert.equal(id, 'coffee-cup');

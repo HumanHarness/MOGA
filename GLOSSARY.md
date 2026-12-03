@@ -58,6 +58,10 @@ _Avoid_: preset (for this), symbol, prefab
 A file of footage, sound, pictures or fonts the project keeps or links.
 _Avoid_: asset (for files), resource
 
+**Description**:
+What a media file, component, motion preset, asset or composition shows, in words and timed spans ("0–3 s: a hand pours coffee"), written once someone has looked at it, so the next search finds it by those words instead of looking again.
+_Avoid_: annotation, caption, note, mark, marker
+
 **Transition**:
 How a nested composition replaces the one before it, while that one plays on under it for the transition's length.
 _Avoid_: cut (except the transition that is none), wipe (as the general word)

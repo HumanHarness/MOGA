@@ -3,6 +3,7 @@
 //   skills/<name>/SKILL.md (MOGA's and the project's)   what a "/name" in a message asks the agent to do
 // A message carries what the person pointed at as data (quotes and references), not only as words, so the agent gets
 // the exact time, region and ids, and the conversation shows them as chips.
+import { MEDIA_REF } from '../ops/media-ids.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,6 +13,7 @@ import { Library, type Example } from '../ops/library.ts';
 import { notesOf } from '../ops/feedback.ts';
 import * as versions from '../ops/history.ts';
 import { mediaKind, probeReference } from '../ops/references.ts';
+import { describedLine, descriptionOf, readDescriptions } from '../ops/descriptions.ts';
 import { codebases, inside, roleOf, splitCodeId, summarize } from '../ops/codebases.ts';
 import { getSite, siteTokens } from '../ops/sites.ts';
 import { boundOf, describeRules } from '../ops/taste.ts';
@@ -34,12 +36,12 @@ const exampleAttrs = (e: Example) =>
     e.composition && `composition="${e.composition}"`,
     e.asset && `asset="${e.asset}"`,
     e.reference && `reference="${e.reference.replace(/"/g, "'")}"`,
-    e.layer && `layer="${e.layer}"`,
+    e.layer && `element="${e.layer}"`,
     e.t !== undefined && `t="${e.t}"`,
     e.from !== undefined && `from="${e.from}"`,
     e.to !== undefined && `to="${e.to}"`,
     e.local && `element_seconds="${e.local.from}-${e.local.to}"`,
-    e.layers?.length && `layers="${e.layers.join(', ')}"`,
+    e.layers?.length && `elements="${e.layers.join(', ')}"`,
     e.scores &&
       `scores="${Object.entries(e.scores)
         .map(([k, v]) => `${k} ${v}/5`)
@@ -123,7 +125,7 @@ const newId = (p: string) => p + Date.now().toString(36) + crypto.randomBytes(2)
 /** How to treat a kind of thing once the person points at one. */
 const GUIDE = {
   reference: `Reference videos carry marks: the seconds and region worth copying (good) or to avoid (bad); look with reference_frame, and recreate exactly the marked stretch and region.`,
-  site: `A <mention kind="site"> is a website to make a promo of (the site-promo skill), rebuilt from its own elements (an html layer takes a <part> or <element> html) and words, its fonts usable by name when <fonts loaded="true">; only when the message names another product does the site just lend its look. Its colours are already project tokens ({site.<name>.*}, light and dark): colour with those refs (a colour is one string; there is no {light, dark} object).`,
+  site: `A <mention kind="site"> is a website to make a promo of (the site-promo skill), rebuilt from its own elements (an html element takes a <part> or <element> html) and words, its fonts usable by name when <fonts loaded="true">; only when the message names another product does the site just lend its look. Its colours are already project tokens ({site.<name>.*}, light and dark): colour with those refs (a colour is one string; there is no {light, dark} object).`,
   rule: `A <mention kind="rule"> is one of the project's lint rules (taste/<id>): to change it, accept_rule with the same id (it must still agree with its cases). One from lint/<id>.ts is code: edit it at its path, then check_lint_rule.`,
 };
 
@@ -308,14 +310,14 @@ export class Chats {
         const attrs = `composition="${q.composition}" t="${q.t.toFixed(3)}"${q.to !== undefined ? ` to="${q.to.toFixed(3)}"` : ''}${q.region ? ` region="x ${Math.round(q.region.x)}, y ${Math.round(q.region.y)}, w ${Math.round(q.region.w)}, h ${Math.round(q.region.h)} (composition pixels)"` : ''}`;
         parts.push(
           brief
-            ? `<moment ${attrs}${q.layers?.length ? ` layers="${q.layers.join(', ')}"` : ''}/>`
+            ? `<moment ${attrs}${q.layers?.length ? ` elements="${q.layers.join(', ')}"` : ''}/>`
             : this.pointed('moment', attrs, q.composition, q.t, q.layers ?? []),
         );
       } else if (q.kind === 'note') {
         const n = notesOf(this.project, q.composition).find((x) => x.id === q.id);
         if (!n) parts.push(`<note id="${q.id}" composition="${q.composition}"/>`);
         else {
-          const attrs = `id="${n.id}" composition="${q.composition}" t="${n.t}"${n.to !== undefined ? ` to="${n.to}"` : ''}${n.layer ? ` layer="${n.layer}"` : ''} author="${n.author}" status="${n.status}"${n.review ? ` review="${n.review}"` : ''}${n.attempts?.length ? ` attempts="${n.attempts.length}"` : ''}`;
+          const attrs = `id="${n.id}" composition="${q.composition}" t="${n.t}"${n.to !== undefined ? ` to="${n.to}"` : ''}${n.layer ? ` element="${n.layer}"` : ''} author="${n.author}" status="${n.status}"${n.review ? ` review="${n.review}"` : ''}${n.attempts?.length ? ` attempts="${n.attempts.length}"` : ''}`;
           parts.push(brief ? `<note ${attrs}>${n.text}</note>` : this.pointed('note', attrs, q.composition, n.t, n.layer ? [n.layer] : [], n.text));
         }
       } else {
@@ -404,6 +406,20 @@ export class Chats {
         }
       });
       if (assets.length) lines.push('<assets-used>', ...assets.slice(0, 30), '</assets-used>');
+      // what the pictures, clips and sounds it uses show, as described once someone looked: no look needed to know
+      const described = readDescriptions(this.project);
+      const srcs = [
+        ...new Set(
+          docLayers(doc)
+            .map(({ layer: l }) => (l.props as { src?: unknown } | undefined)?.src)
+            .filter((x): x is string => typeof x === 'string' && (/^\/?media\//.test(x) || MEDIA_REF.test(x))),
+        ),
+      ];
+      const media = srcs.map((src) => {
+        const d = descriptionOf(this.project, src, described);
+        return `${src}: ${d ? describedLine(d) : 'not described yet'}`;
+      });
+      if (media.length) lines.push('<media-used>', ...media.slice(0, 30), '</media-used>');
       const flat = flattenTokens(this.project.tokens(), { seed: m.seed, variant: m.variant });
       const named = [...new Set(lines.join('\n').match(/\{[a-z][\w.-]*\}/g) ?? [])];
       const values = named.flatMap((r) => {
@@ -458,9 +474,9 @@ export class Chats {
       const found = this.layerBlocks(doc, layers);
       body = found.map((b) => '\n  ' + b).join('');
       if (!layers.length) where += ` elements-here="${g.layers.map((l) => l.id).join(', ')}"`;
-      else if (found.length < layers.length) where += ` layers="${layers.join(', ')}"`;
+      else if (found.length < layers.length) where += ` elements="${layers.join(', ')}"`;
     } catch {
-      if (layers.length) where = ` layers="${layers.join(', ')}"`;
+      if (layers.length) where = ` elements="${layers.join(', ')}"`;
     }
     return body || text ? `<${tag} ${attrs}${where}>${text}${body}${body ? '\n' : ''}</${tag}>` : `<${tag} ${attrs}${where}/>`;
   }
@@ -484,7 +500,7 @@ export class Chats {
         } catch {
           // a component or a missing asset: the element says what it uses
         }
-      return [`<layer id="${id}" path="${f.path}">${json}${asset}</layer>`];
+      return [`<element id="${id}" path="${f.path}">${json}${asset}</element>`];
     });
   }
 
@@ -531,7 +547,7 @@ export class Chats {
         return `<${tag} kind="${folder ? 'code-folder' : 'code'}" codebase="${codebase.name}" path="${esc(f)}"${folder ? '' : ` role="${roleOf(rel)}"`}/>`;
       }
       if (r.kind === 'site') {
-        // a website to make a promo of: its pictures (to look at, and to show: src is what an image layer takes), its
+        // a website to make a promo of: its pictures (to look at, and to show: src is what an image element takes), its
         // parts with their words, and the values it uses, so the film shows what it says in its own look
         const w = getSite(this.project.dir, r.id);
         const st = w.style;
@@ -589,7 +605,7 @@ export class Chats {
         // a layer the person pointed at, as it is now, so it can be changed straight away
         const of = (r.composition ?? composition)!;
         const [block] = this.layerBlocks(this.project.get('compositions', of), [r.id]);
-        if (block) return `<${tag} kind="layer" composition="${of}">\n  ${block}\n</${tag}>`;
+        if (block) return `<${tag} kind="element" composition="${of}">\n  ${block}\n</${tag}>`;
       }
       if (r.kind === 'media') return `<${tag} kind="media" path="${esc(r.id)}" type="${mediaKind(r.id) ?? ''}"/>`;
       if (r.kind === 'note' && r.composition) {
@@ -617,9 +633,9 @@ export class Chats {
     const parts = [
       `You are the agent inside MOGA, working on the motion-graphics project "${this.project.name}". Read and change the project only through MOGA's tools (they keep its history, its checks and the app in step): search finds or lists anything it holds by kind (compositions, assets, templates, media, references, feedback, rules, tokens, presets, components…), lookup opens one, remove deletes one. Your file tools are for code: the product's codebase and lint/<id>.ts. To change a text file in the project (TASTE.md, a skill, a note), use edit or write, never a shell command: they go ahead without asking, a command that writes waits for the person. Not every MOGA operation is loaded: load_tools lists the others.`,
       `Work quickly, in few steps. Most requests are one or two edits:
-1. Find it. <composition-now> indexes the composition as it is now: the compositions nested in it with their times (each is an element of this composition: pass composition = this one, element = its id), one line per element (id, asset, patch path, text, own props, motion, keyed props, open feedback), then <assets-used> and <tokens-used> values. Trust it, and read a part in full only for what it leaves out (get_composition { name, element }: keyframes, long props; layers_at: what is on screen at a time, at a list of times, or over a stretch with t and to, such as a transition). <moment>, <note> and <mention> tags say where the person pointed, with each pointed layer in full. <motion-presets> and <color-roles> list what you can pick from: call search (kind preset or token) only for a preset's steps or another kind of token. Do not call search, taste or features unless the request needs them. Call reads that do not depend on each other together, in one step.
+1. Find it. <composition-now> indexes the composition as it is now: the compositions nested in it with their times (each is an element of this composition: pass composition = this one, element = its id), one line per element (id, asset, patch path, text, own props, motion, keyed props, open feedback), then <assets-used> and <tokens-used> values. Trust it, and read a part in full only for what it leaves out (get_composition { name, element }: keyframes, long props; elements_at: what is on screen at a time, at a list of times, or over a stretch with t and to, such as a transition). <moment>, <note> and <mention> tags say where the person pointed, with each pointed layer in full. <motion-presets> and <color-roles> list what you can pick from: call search (kind preset or token) only for a preset's steps or another kind of token. Do not call search, taste or features unless the request needs them. To find a picture, clip, sound or component by what it shows, search with words first: one someone looked at before says what it shows (and what happens when, for a clip), and <media-used> says it for those in the composition; look only at what is not described yet, then describe it in the same step as your next call (spans for a clip), so no one looks at it again. Call reads that do not depend on each other together, in one step.
 2. Change it. Props of one or several elements: set_props (elements: [...] for several, in one call; it sets props an element takes from its asset too). Motion: set_motion (elements: [...] for several). Anything else (adding, removing, moving, keyframes): patch_composition, every change in one call; something new reuses an asset judged good (search kind asset). When your turn ends, lint renders what you changed (overflow, overlap, safe area) and sends back any errors: fix them; no separate lint call.
-3. Check. Lint is the check. Do not check again with layers_at or look unless the person asked about placement or the change moved something lint cannot see. Then reply in the person's language in a line or two: what you changed, and at which moment.`,
+3. Check. Lint is the check. Do not check again with elements_at or look unless the person asked about placement or the change moved something lint cannot see. Then reply in the person's language in a line or two: what you changed, and at which moment.`,
       `Feedback. When the index shows feedback on what you change (feedback:N), read the trail first (every note's thread, each earlier fix and whether it was accepted); with none, skip it. Build on it: do not undo an accepted fix or bring back what the person moved away from (an edit that does gets a reminder in its result); when they ask for an older value or version, set it or restore. When a change answers a note or mark, pass feedback: [its id] on every operation that makes it. Pass confidence on every change: high when the person asked for exactly this or you measured it, medium when you inferred it from the taste, a rule or earlier feedback, low when you are guessing or change something they did not mention. Changes below the person's threshold wait for them, so say it honestly rather than high by habit. Never resolve feedback yourself. When the person says something is good or bad, record it with mark_example (scope and region exactly as pointed) before changing anything. Leave basis out of most edits. Only when a ref a tool answer gave you (a rule:, feedback: or commit: from search, lookup or the trail, or taste) shaped the change, pass basis: [those refs]; a made-up ref fails the edit. Search for them only when the request is about taste or earlier feedback.`,
       `Vague taste ("颜色有点土", "太挤了") can be measured: search kind feature with their words, ask which feature they mean (offer the two or three likeliest), make two or three variants that change only it, record their choice with pick_variant; after a few picks offer distill's top proposal as a rule in their words, and accept_rule only when they agree. A standard one bound cannot say is code: write lint/<id>.ts, then check_lint_rule { id }.`,
       this.codeNote(),

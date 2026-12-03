@@ -1,0 +1,99 @@
+// Descriptions (DP1.10): an agent says once what a picture, clip, component, preset or composition shows; search and
+// lookup find it by those words, look returns it, and a change to what it describes makes it stale.
+// It reads pictures and clips (ffmpeg, ffprobe), so it runs with the render tests, before a push.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { registry } from '../ops/registry.ts';
+import { createContext } from '../ops/context.ts';
+import { tmpProject } from './helpers.ts';
+
+const dir = tmpProject('sample');
+const ctx = createContext(dir);
+const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+
+test('a described picture is found by its words and read back by lookup and look', async () => {
+  const before = await run('search', { q: 'latte', kind: 'media' });
+  assert.equal(before.length, 0);
+  await run('describe', { ref: 'media:media/coffee.webp', text: 'A latte on a wooden table, warm light', tags: ['still life'] });
+  const hits = await run('search', { q: 'latte wooden', kind: 'media' });
+  assert.deepEqual(
+    hits.map((h: any) => h.ref),
+    ['media:media/coffee.webp'],
+  );
+  assert.match(hits[0].detail, /latte on a wooden table/);
+  assert.equal((await run('search', { q: 'still life' })).length, 1, 'tags are words too');
+  const open = await run('lookup', { ref: 'media:media/coffee.webp' });
+  assert.equal(open.described.text, 'A latte on a wooden table, warm light');
+  const seen = await run('look', { media: 'media/coffee.webp' });
+  assert.equal(seen.described.text, 'A latte on a wooden table, warm light');
+  assert.ok(fs.existsSync(path.join(dir, seen.file)));
+});
+
+test('a clip is described with timed spans, and searched by what happens in a stretch', async () => {
+  await run('describe', {
+    ref: '/media/app.webm',
+    text: 'Screen recording of the Studio',
+    spans: [
+      { from: 4, to: 7, text: 'a feedback card opens over the second card' },
+      { from: 0, to: 4, text: 'three role cards on the timeline' },
+    ],
+  });
+  const [hit] = await run('search', { q: 'feedback card opens' });
+  assert.equal(hit.ref, 'reference:media/app.webm');
+  assert.match(hit.detail, /0–4s three role cards.*4–7s a feedback card/);
+  const open = await run('lookup', { ref: 'media:media/app.webm' });
+  assert.deepEqual(
+    open.described.spans.map((m: any) => m.from),
+    [0, 4],
+  );
+  await assert.rejects(run('describe', { ref: 'media:media/app.webm', text: 'x', spans: [{ from: 3, to: 1, text: 'backwards' }] }), /ends/);
+});
+
+test('look on something not described yet asks for a description; describe with empty text removes one', async () => {
+  const seen = await run('look', { media: 'media/desk.webp' });
+  // a file is kept by its id (media-ids.ts), so its description follows it when it moves
+  assert.match(seen.describe, /nothing describes media:desk yet/);
+  await run('describe', { ref: 'media:media/desk.webp', text: 'A tidy desk' });
+  assert.equal((await run('search', { q: 'tidy desk' })).length, 1);
+  assert.deepEqual(await run('describe', { ref: 'media:media/desk.webp', text: '' }), { ref: 'media:desk', removed: true });
+  assert.equal((await run('search', { q: 'tidy desk' })).length, 0);
+});
+
+test('a description goes stale when what it describes changes', async () => {
+  await run('describe', { ref: 'media:media/street.webp', text: 'A rainy street at night' });
+  assert.equal((await run('lookup', { ref: 'media:media/street.webp' })).described.stale, undefined);
+  fs.copyFileSync(path.join(dir, 'media/postcard.webp'), path.join(dir, 'media/street.webp'));
+  const open = await run('lookup', { ref: 'media:media/street.webp' });
+  assert.equal(open.described.stale, true);
+  const [hit] = await run('search', { q: 'rainy street' });
+  assert.match(hit.detail, /changed since described/);
+});
+
+test('components, presets and compositions take descriptions; a composition is also found by its own words', async () => {
+  const comp = ctx.project.list('compositions')[0]!;
+  await run('describe', { ref: `composition:${comp}`, text: 'Product launch film', spans: [{ from: 0, to: 2, text: 'logo reveal' }] });
+  const [c] = await run('search', { q: 'logo reveal', kind: 'composition' });
+  assert.equal(c.ref, `composition:${comp}`);
+  // an element id inside it finds it without anyone describing it
+  const doc = ctx.project.get('compositions', comp) as any;
+  const id = doc.elements.find((e: any) => e.id)?.id;
+  assert.ok((await run('search', { q: id, kind: 'composition' })).some((h: any) => h.id === comp));
+  const preset = Object.keys(ctx.project.taste().motion)[0]!;
+  await run('describe', { ref: `preset:${preset}`, text: 'bouncy springy wobble' });
+  const [p] = await run('search', { q: 'wobble', kind: 'preset' });
+  assert.equal(p.name, preset);
+  assert.match(p.described, /bouncy springy wobble/);
+  await assert.rejects(run('describe', { ref: 'component:nope', text: 'x' }), /no project component/);
+  await assert.rejects(run('describe', { ref: 'thing:x', text: 'x' }), /describe takes/);
+});
+
+test('a description follows its file when it moves', async () => {
+  await run('describe', { ref: 'media:media/street.webp', text: 'A rainy street at night' });
+  await run('move_media', { media: 'media/street.webp', to: 'media/city/' });
+  const open = await run('lookup', { ref: 'media:media/city/street.webp' });
+  assert.equal(open.described.text, 'A rainy street at night');
+  assert.equal(open.described.stale, undefined);
+  await run('move_media', { media: 'media:street', to: 'media/street.webp' });
+});

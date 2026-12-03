@@ -2,7 +2,7 @@
 // for its input and a run function. The CLI, the MCP server and the HTTP API (which the Studio uses)
 // are all generated from this list, so nothing exists in the UI that an agent cannot do.
 // Every operation names the functional requirement it serves (`fr`, see design/axioms.json).
-import { forget as forgetMedia, idOf, mediaTable, moved, MEDIA_REF, pathOf, resolveMedia } from './media-ids.ts';
+import { filePath, forget as forgetMedia, idOf, mediaTable, moved, MEDIA_REF, pathOf, resolveMedia } from './media-ids.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -83,6 +83,7 @@ import { textScore } from './search-text.ts';
 import * as refs from './refs.ts';
 import { relPath } from './rel.ts';
 import { ffmpeg } from './ffmpeg.ts';
+import { describedLine, describedRef, describedWords, descriptionOf, readDescriptions, writeDescription } from './descriptions.ts';
 
 /** What search finds. */
 const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'example', 'template', 'phrase', 'rule', 'commit'] as const;
@@ -182,6 +183,14 @@ async function listKind(ctx: Context, kind: string, i: In): Promise<unknown[]> {
   };
   const r = await registry.run(name, input, ctx);
   let rows = (l.rows ? l.rows(r) : Array.isArray(r) ? r : (Object.values(r as object).find(Array.isArray) ?? [r])) as Record<string, unknown>[];
+  // a component or preset someone described is found by those words too
+  if (kind === 'component' || kind === 'preset') {
+    const all = readDescriptions(ctx.project);
+    rows = rows.map((row) => {
+      const ref = `${kind}:${String(row.tag ?? row.name ?? '')}`;
+      return all[ref] ? { ...row, described: describedLine(descriptionOf(ctx.project, ref, all)) } : row;
+    });
+  }
   if (q && !asks) {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     rows = rows.filter((row) => {
@@ -330,10 +339,22 @@ async function look(ctx: Context, i: In): Promise<{ file: string; frames: { t: n
   const n = cols * rows;
   const one = i.t !== undefined;
   const e = i.example ? new Library(ctx.project).example(i.example) : undefined;
-  const ref: string | undefined = i.reference ?? e?.reference;
+  // a file under media/: a video is looked at as a reference is, a picture as it is
+  const media = i.media === undefined ? undefined : filePath(ctx.project.dir, String(i.media));
+  if (media && !fs.existsSync(path.join(ctx.project.dir, media))) throw new Error(`no media file "${media}" (search kind media)`);
+  const ref: string | undefined =
+    (i.reference && filePath(ctx.project.dir, String(i.reference))) ?? (media && mediaKind(media) === 'video' ? media : undefined) ?? e?.reference;
   let files: Still[];
   let name: string;
-  if (ref) {
+  if (media && !ref) {
+    if (mediaKind(media) !== 'image') throw new Error(`look shows pictures and videos; "${media}" is ${mediaKind(media) ?? 'neither'}`);
+    name = path.basename(media);
+    const file = path.join(ctx.outDir, 'tmp', 'look', `${name}.png`);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const r = spawnSync(ffmpeg(), ['-y', '-v', 'error', '-i', path.join(ctx.project.dir, media), '-frames:v', '1', file]);
+    if (r.status) throw new Error(r.stderr.toString());
+    files = [{ frame: 0, t: 0, file }];
+  } else if (ref) {
     // a reference: its own seconds (or frames), at t, across from/to, or across all of it
     const r = probeReference(ctx.project.dir, ref);
     const sec = (v: number | string) => MG.toFrames(v, r.fps) / r.fps;
@@ -800,7 +821,7 @@ export const OPERATIONS: Operation[] = [
     name: 'list_components',
     fr: 'FR1',
     description:
-      'List the components a "component" layer can use (props.tag): the project\'s own (components/<tag>/), M3 Expressive\'s (m3e-button, m3e-shape…) among them once imported as packages, with their animatable props. Give a tag for its full prop schema (and a project component\'s source and files); set props through attrs{} or "attr:<prop>" and keyframe "attr:<prop>". A project component that does not load is listed with its error.',
+      'List the components a "component" element can use (props.tag): the project\'s own (components/<tag>/), M3 Expressive\'s (m3e-button, m3e-shape…) among them once imported as packages, with their animatable props. Give a tag for its full prop schema (and a project component\'s source and files); set props through attrs{} or "attr:<prop>" and keyframe "attr:<prop>". A project component that does not load is listed with its error.',
     input: { type: 'object', properties: { tag: { type: 'string', description: 'e.g. m3e-button' } } },
     positional: ['tag'],
     run: (ctx, i) => {
@@ -841,7 +862,7 @@ export const OPERATIONS: Operation[] = [
     name: 'new_component',
     fr: 'FR1',
     description:
-      'Start a project component (components/<tag>/): a custom element the project owns, used like a kit component by a "component" layer (props.tag). Writes a working component.js (default export: a class extending HTMLElement with renderAt(t, props, ctx), drawn once per frame, deterministically) and its schema.json (props as JSON Schema; x-m3e-animatable marks numbers that can be keyframed as "attr:<prop>", x-m3e-text words to translate). Edit both with put_component (in TypeScript or JSX if you like), then look at it with preview_component.',
+      'Start a project component (components/<tag>/): a custom element the project owns, used like a kit component by a "component" element (props.tag). Writes a working component.js (default export: a class extending HTMLElement with renderAt(t, props, ctx), drawn once per frame, deterministically) and its schema.json (props as JSON Schema; x-m3e-animatable marks numbers that can be keyframed as "attr:<prop>", x-m3e-text words to translate). Edit both with put_component (in TypeScript or JSX if you like), then look at it with preview_component.',
     mutates: true,
     input: {
       type: 'object',
@@ -866,7 +887,7 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      "Create or replace a project component's source and/or props schema (components/<tag>/component.<file>, schema.json). code: an ES module whose default export is the element class, in JavaScript, TypeScript or JSX (file: component.js, .ts, .tsx, .jsx; default: the one there, else .js). Anything but a plain component.js is bundled into one module by MOGA (esbuild): it may import its own files in the folder and packages from the project's node_modules; JSX makes real DOM elements (SVG inside <svg>) unless the file asks for React (/** @jsxRuntime automatic */ /** @jsxImportSource react */). MOGA defines the tag and calls renderAt(t, props, ctx) every frame with t in seconds from the scene's start, props typed and filled from the schema's defaults (colour tokens resolved for the theme), ctx { fps, frame, width, height, theme, seed, colors }. Draw only from t and props (no timers, Date or Math.random), so any frame renders the same in any order. schema: { title, description, properties }. Both are checked first, and the source must build: a failure leaves the component as it was. Look at it with preview_component.",
+      "Create or replace a project component's source and/or props schema (components/<tag>/component.<file>, schema.json). code: an ES module whose default export is the element class, in JavaScript, TypeScript or JSX (file: component.js, .ts, .tsx, .jsx; default: the one there, else .js). Anything but a plain component.js is bundled into one module by MOGA (esbuild): it may import its own files in the folder and packages from the project's node_modules; JSX makes real DOM elements (SVG inside <svg>) unless the file asks for React (/** @jsxRuntime automatic */ /** @jsxImportSource react */). MOGA defines the tag and calls renderAt(t, props, ctx) every frame with t in seconds from the element's start, props typed and filled from the schema's defaults (colour tokens resolved for the theme), ctx { fps, frame, width, height, theme, seed, colors }. Draw only from t and props (no timers, Date or Math.random), so any frame renders the same in any order. schema: { title, description, properties }. Both are checked first, and the source must build: a failure leaves the component as it was. Look at it with preview_component.",
     mutates: true,
     input: {
       type: 'object',
@@ -902,8 +923,8 @@ export const OPERATIONS: Operation[] = [
       required: ['tag'],
       properties: {
         tag: { type: 'string' },
-        attrs: { type: 'object', description: 'Props, as a layer sets them' },
-        anim: { type: 'array', items: { type: 'object' }, description: "Keyframes, as a layer's anim[]" },
+        attrs: { type: 'object', description: 'Props, as an element sets them' },
+        anim: { type: 'array', items: { type: 'object' }, description: "Keyframes, as an element's anim[]" },
         dur: { type: 'number', exclusiveMinimum: 0, maximum: 30, default: 2 },
         frames: { type: 'integer', minimum: 1, maximum: 12, default: 6 },
         w: { type: 'number', minimum: 16, maximum: 1800, default: 480 },
@@ -1400,7 +1421,7 @@ export const OPERATIONS: Operation[] = [
     name: 'list_motion',
     fr: 'FR1',
     description:
-      'Motion presets of the project (style + TASTE.md): role, description and each step with its spring measured (stiffness, damping, feel { bounce, dur }, overshoot, settle seconds, peak speed per unit of travel). Layers use them with motion: [{ use, at, by }].',
+      'Motion presets of the project (style + TASTE.md): role, description and each step with its spring measured (stiffness, damping, feel { bounce, dur }, overshoot, settle seconds, peak speed per unit of travel). Elements use them with motion: [{ use, at, by }].',
     input: {
       type: 'object',
       properties: { role: { type: 'string', enum: ['enter', 'exit', 'emphasis', 'hold', 'progress'] } },
@@ -1438,7 +1459,7 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Create or replace a whole asset: { description, type: text|shape|image|component, props, anim[], preview? }. To change a few props where the asset is used, set_props on the layer leaves the asset alone.',
+      'Create or replace a whole asset: { description, type: text|shape|image|component, props, anim[], preview? }. To change a few props where the asset is used, set_props on the element leaves the asset alone.',
     mutates: true,
     input: {
       type: 'object',
@@ -1527,7 +1548,7 @@ export const OPERATIONS: Operation[] = [
     name: 'nest_composition',
     fr: 'FR1',
     description:
-      'Place one composition inside another as a layer (a precomp, as in After Effects): a 9:16 card in a 16:9 video, a 4K shot shrunk into a frame. The nested one keeps its own size, frame rate, nested compositions and camera and plays from the element\'s `start` (seconds into the element) at `rate`, beginning `in` seconds into it; past its end it is gone unless `loop`. Its box is w × h (default: its own size, so scale 1 is pixel for pixel; `scale` and keyframes move it like any layer), filled by `fit`: contain (whole picture, default), cover (fills, cropped) or fill (stretched). It paints its own background unless its meta.background is "transparent". A composition cannot nest itself, directly or through others. The layer is type "composition" with props.composition; change it later with set_props, set_motion, set_keyframe.',
+      'Place one composition inside another as an element (as a precomp in After Effects): a 9:16 card in a 16:9 video, a 4K shot shrunk into a frame. The nested one keeps its own size, frame rate, nested compositions and camera and plays from the element\'s `start` (seconds into the element) at `rate`, beginning `in` seconds into it; past its end it is gone unless `loop`. Its box is w × h (default: its own size, so scale 1 is pixel for pixel; `scale` and keyframes move it like any element), filled by `fit`: contain (whole picture, default), cover (fills, cropped) or fill (stretched). It paints its own background unless its meta.background is "transparent". A composition cannot nest itself, directly or through others. The element is type "composition" with props.composition; change it later with set_props, set_motion, set_keyframe.',
     mutates: true,
     input: {
       type: 'object',
@@ -1543,7 +1564,7 @@ export const OPERATIONS: Operation[] = [
         h: { type: 'number', exclusiveMinimum: 0, description: "Box height in px (default: the nested composition's height)" },
         scale: { type: 'number', exclusiveMinimum: 0 },
         fit: { enum: ['contain', 'cover', 'fill'], default: 'contain' },
-        in: { type: 'number', minimum: 0, description: "Seconds into the nested composition at the layer's start" },
+        in: { type: 'number', minimum: 0, description: "Seconds into the nested composition at the element's start" },
         start: { type: 'number', minimum: 0, description: 'Seconds into the element it starts playing (held on its first frame before)' },
         rate: { type: 'number', exclusiveMinimum: 0, maximum: 16, description: 'Playback speed (1 = as made)' },
         loop: { type: 'boolean', description: 'Start over at its end instead of disappearing' },
@@ -1576,7 +1597,7 @@ export const OPERATIONS: Operation[] = [
     name: 'add_code',
     fr: 'FR1',
     description:
-      'Add a code layer: a page you write (HTML, CSS, JavaScript) drawn into a box, for what keyframes cannot say: three.js and WebGL 3D, shaders, canvas, particles and physics, GSAP, Lottie, CSS animations. It runs in a sandboxed frame (no network to the project, no operations) and gets `window.MOGA_CODE` = { fps, width, height, seed, theme, colors: { "md.sys.color.primary": "#…", … }, t }. How it is driven (`drive`, default auto, picked from what the page offers): seek — set `window.seek = (t) => { … }` and draw time t (seconds from the layer start); any frame in any order, the fastest and the one to prefer, e.g. three.js: pose the scene for t and call renderer.render. adapter — no seek and no clock of its own: GSAP timelines, Lottie and CSS / Web Animations are seeked to t for you. clock — anything else (requestAnimationFrame loops, timers, Date, performance.now, stateful simulations): its clocks are virtual and step exactly one frame at a time, so frames are the same every run, but reaching a time means stepping there from the start (scrubbing back reloads the page). Math.random is seeded by `seed` in every mode. Load libraries from the project (import_file, then "/media/three.module.min.js" in an import or a script src) rather than the network. The layer is type "code" with props.html; change it later with set_props (html, start, drive, seed), set_motion and set_keyframe like any layer.',
+      'Add a code element: a page you write (HTML, CSS, JavaScript) drawn into a box, for what keyframes cannot say: three.js and WebGL 3D, shaders, canvas, particles and physics, GSAP, Lottie, CSS animations. It runs in a sandboxed frame (no network to the project, no operations) and gets `window.MOGA_CODE` = { fps, width, height, seed, theme, colors: { "md.sys.color.primary": "#…", … }, t }. How it is driven (`drive`, default auto, picked from what the page offers): seek — set `window.seek = (t) => { … }` and draw time t (seconds from the element\'s start); any frame in any order, the fastest and the one to prefer, e.g. three.js: pose the scene for t and call renderer.render. adapter — no seek and no clock of its own: GSAP timelines, Lottie and CSS / Web Animations are seeked to t for you. clock — anything else (requestAnimationFrame loops, timers, Date, performance.now, stateful simulations): its clocks are virtual and step exactly one frame at a time, so frames are the same every run, but reaching a time means stepping there from the start (scrubbing back reloads the page). Math.random is seeded by `seed` in every mode. Load libraries from the project (import_file, then "/media/three.module.min.js" in an import or a script src) rather than the network. The element is type "code" with props.html; change it later with set_props (html, start, drive, seed), set_motion and set_keyframe like any element.',
     mutates: true,
     input: {
       type: 'object',
@@ -1675,7 +1696,7 @@ export const OPERATIONS: Operation[] = [
     name: 'patch_composition',
     fr: 'FR1',
     description:
-      "Apply an RFC 6902 JSON Patch (add, replace, remove, test) to a composition. In a list, a path step may be an item's id instead of its index: /elements/team/elements/card1/props/x (the element ids get_composition and layers_at show). A nested composition's transition in is { type, dur } on it: type cut, fade, push, zoom, blur, iris or ink (taste says what each does on the frame).",
+      "Apply an RFC 6902 JSON Patch (add, replace, remove, test) to a composition. In a list, a path step may be an item's id instead of its index, and an element's id finds it however deep it is nested: /elements/card1/props/x (the element ids get_composition and elements_at show). A nested composition's transition in is { type, dur } on it: type cut, fade, push, zoom, blur, iris or ink (taste says what each does on the frame).",
     mutates: true,
     input: {
       type: 'object',
@@ -2149,7 +2170,7 @@ export const OPERATIONS: Operation[] = [
     name: 'check_lint_rule',
     fr: 'FR3',
     description:
-      "Check a code rule the agent wrote with its own file tools: lint/<id>.ts, a module that does `export default { description, severity?, frames?, themes?, check(x) }` written as plain JavaScript (no type annotations or imports: the web version runs it untranspiled, and everything it needs comes in x), for what a bound on one feature cannot say (a share of the frame, a relation between elements, a pixel measure). check gets x.doc (the compiled composition), x.groups (the composition itself, with an empty id, and the compositions nested in it, each with its elements), x.features(element) (every feature taste rules use; a nested composition's id gives its own), x.box(element), x.color (oklch, deltaE, contrast, family; a colour is a hex string or a pixel [r, g, b] from at) and, with frames: true, x.frames: the middle frame of each shot painted (light, or themes), with width, height, RGBA data and at(x, y) in composition pixels. It returns [{ message, fix?, layer?, t?, severity? }], reported as project/<id> on every composition and asset lint checks; guard_example proves one catches a bad example. With id: loads the file and runs it on every composition, and answers with what it finds on each now (with render, also the rules that read frames), or fails with why it does not load or run. Without id: every code rule and whether it loads.",
+      "Check a code rule the agent wrote with its own file tools: lint/<id>.ts, a module that does `export default { description, severity?, frames?, themes?, check(x) }` written as plain JavaScript (no type annotations or imports: the web version runs it untranspiled, and everything it needs comes in x), for what a bound on one feature cannot say (a share of the frame, a relation between elements, a pixel measure). check gets x.doc (the compiled composition), x.groups (the composition itself, with an empty id, and the compositions nested in it, each with its elements), x.features(element) (every feature taste rules use; a nested composition's id gives its own), x.box(element), x.color (oklch, deltaE, contrast, family; a colour is a hex string or a pixel [r, g, b] from at) and, with frames: true, x.frames: the middle frame of each shot painted (light, or themes), with width, height, RGBA data and at(x, y) in composition pixels. It returns [{ message, fix?, element?, t?, severity? }], reported as project/<id> on every composition and asset lint checks; guard_example proves one catches a bad example. With id: loads the file and runs it on every composition, and answers with what it finds on each now (with render, also the rules that read frames), or fails with why it does not load or run. Without id: every code rule and whether it loads.",
     input: {
       type: 'object',
       properties: {
@@ -2203,11 +2224,11 @@ export const OPERATIONS: Operation[] = [
     name: 'read_item',
     fr: 'FR1',
     description:
-      'A library item that is text, as the Studio shows it in a document tab (an agent reads the files with its own file tools instead): a rule (a taste rule as a page: what it measures, its bound, why, its cases and where it fires now; a code rule as its source), a skill (its SKILL.md), a file in a linked codebase (code by id "<codebase>/<path>", up to 256 KB), a project component\'s source (component by its tag), or one layer of a composition as written (layer by id "<composition>#<scene>#<layer>": a code layer\'s page as HTML, a project component\'s layer as that component\'s source, any other layer as its JSON). Returns { kind, name, title, format: markdown | code, language?, text, path? }.',
+      'A library item that is text, as the Studio shows it in a document tab (an agent reads the files with its own file tools instead): a rule (a taste rule as a page: what it measures, its bound, why, its cases and where it fires now; a code rule as its source), a skill (its SKILL.md), a file in a linked codebase (code by id "<codebase>/<path>", up to 256 KB), a project component\'s source (component by its tag), or one element of a composition as written (element by id "<composition>#<element>": a code element\'s page as HTML, an element showing a project component as that component\'s source, any other element as its JSON). Returns { kind, name, title, format: markdown | code, language?, text, path? }.',
     input: {
       type: 'object',
       required: ['kind', 'name'],
-      properties: { kind: { enum: ['rule', 'skill', 'code', 'component', 'layer'] }, name: { type: 'string', minLength: 1 } },
+      properties: { kind: { enum: ['rule', 'skill', 'code', 'component', 'element'] }, name: { type: 'string', minLength: 1 } },
     },
     positional: ['kind', 'name'],
     run: async (ctx, i) => {
@@ -2236,7 +2257,7 @@ export const OPERATIONS: Operation[] = [
         if (!k) throw new Error(`no skill "${i.name}"`);
         return { kind: 'skill', name: k.name, title: '/' + k.name, format: 'markdown', text: `${k.description ? `> ${k.description}\n\n` : ''}${k.body}\n` };
       }
-      if (i.kind === 'layer') {
+      if (i.kind === 'element') {
         // the element as the composition writes it, not compiled: what a person or an agent would change; a project
         // component's element opens at the component's source
         const parts = i.name.split('#');
@@ -2260,7 +2281,7 @@ export const OPERATIONS: Operation[] = [
           };
         const html = l.type === 'code' && typeof l.props?.html === 'string' ? l.props.html : null;
         return {
-          kind: 'layer',
+          kind: 'element',
           name: i.name,
           title: layerId,
           format: 'code',
@@ -2789,30 +2810,55 @@ export const OPERATIONS: Operation[] = [
         tags?: string[];
         scores?: Record<string, number>;
         ref?: string;
+        /** More words it is found by, not shown. */
+        words?: string[];
       };
       // feedback is what refs call an example (feedback:<id>)
       const kinds = i.kind === undefined ? null : new Set<string>([i.kind].flat().map((k: string) => (k === 'feedback' ? 'example' : k)));
       const want = (k: string) => !kinds || kinds.has(k);
+      // what an agent wrote down after looking (describe): found by its words, shown in the hit's one line
+      const described = readDescriptions(ctx.project);
+      const said_ = (ref: string) => {
+        const d = descriptionOf(ctx.project, ref, described);
+        return { line: describedLine(d), words: describedWords(d) };
+      };
       const all: Hit[] = [
         ...ctx.project.list('compositions').map((n) => {
-          const d = ctx.project.get('compositions', n) as { meta?: { title?: string } };
-          return { kind: 'composition', id: n, title: d.meta?.title ?? n, address: n };
+          const d = ctx.project.get('compositions', n) as Doc & { meta?: { title?: string } };
+          const ds = said_(`composition:${n}`);
+          // its own words, always as it is now: element ids, text, the media, components and compositions it uses
+          const own = MG.docLayers(d).flatMap(({ layer: l }) => {
+            const p = (l.props ?? {}) as Record<string, unknown>;
+            return [l.id, l.use, p.text, p.src, p.tag, p.composition].filter((x): x is string => typeof x === 'string');
+          });
+          return { kind: 'composition', id: n, title: d.meta?.title ?? n, address: n, ...(ds.line ? { detail: ds.line } : {}), words: [...ds.words, ...own] };
         }),
-        ...Object.entries(ctx.project.assets()).map(([n, a]) => ({
-          kind: 'asset',
-          id: n,
-          title: n,
-          address: `asset:${n}`,
-          detail: `${a.type} · ${a.description ?? ''}`,
-        })),
-        ...listReferences(ctx.project.dir, ctx.project.config.references).map((r) => ({
-          kind: 'reference',
-          id: r.path,
-          title: r.name,
-          address: mediaRef(ctx.project.dir, r.path),
-          detail: `${r.duration} s · ${r.width}×${r.height}`,
-        })),
-        ...listMedia(ctx.project.dir).map((m) => ({ kind: 'media', id: m.path, title: m.name, address: mediaRef(ctx.project.dir, m.path), detail: m.kind })),
+        ...Object.entries(ctx.project.assets()).map(([n, a]) => {
+          const ds = said_(`asset:${n}`);
+          return { kind: 'asset', id: n, title: n, address: `asset:${n}`, detail: `${a.type} · ${ds.line || (a.description ?? '')}`, words: ds.words };
+        }),
+        ...listReferences(ctx.project.dir, ctx.project.config.references).map((r) => {
+          const ds = said_(`media:${r.path}`);
+          return {
+            kind: 'reference',
+            id: r.path,
+            title: r.name,
+            address: mediaRef(ctx.project.dir, r.path),
+            detail: `${r.duration} s · ${r.width}×${r.height}${ds.line ? ' · ' + ds.line : ' · not described yet'}`,
+            words: ds.words,
+          };
+        }),
+        ...listMedia(ctx.project.dir).map((m) => {
+          const ds = said_(`media:${m.path}`);
+          return {
+            kind: 'media',
+            id: m.path,
+            title: m.name,
+            address: mediaRef(ctx.project.dir, m.path),
+            detail: `${m.kind}${ds.line ? ' · ' + ds.line : m.kind === 'subtitle' ? '' : ' · not described yet'}`,
+            words: ds.words,
+          };
+        }),
         // every piece of feedback: comments and findings as well as marks
         ...lib.examples({ all: true }).map((e) => ({
           kind: 'example',
@@ -2861,7 +2907,7 @@ export const OPERATIONS: Operation[] = [
             : h.kind === 'reference' || h.kind === 'media'
               ? `${h.kind}:${h.id}`
               : h.address;
-      const fieldsOf = (h: Hit) => [h.id, h.title, h.address, h.detail ?? '', ...(h.tags ?? [])];
+      const fieldsOf = (h: Hit) => [h.id, h.title, h.address, h.detail ?? '', ...(h.tags ?? []), ...(h.words ?? [])];
       // a word inside the name, title or address counts for more than one inside the detail or a tag
       const score = (h: Hit) => {
         let s = 0;
@@ -2889,7 +2935,10 @@ export const OPERATIONS: Operation[] = [
           .filter((h) => found.has(keyOf(h)) && inComposition(h))
           .filter((h) => want(h.kind) && hasTags(h) && (!verdict || h.verdict === verdict) && (!cmp.length || (h.kind === 'example' && okScore(h.scores))))
           // in brief: a title and one line, so a page of hits stays small; lookup has the rest
-          .map((h) => ({ ...h, ref: refOf(h), title: refs.brief(h.title, 80), ...(h.detail ? { detail: refs.brief(h.detail) } : {}), score: score(h) }))
+          .map((full) => {
+            const { words: _, ...h } = full;
+            return { ...h, ref: refOf(h), title: refs.brief(h.title, 80), ...(h.detail ? { detail: refs.brief(h.detail, 240) } : {}), score: score(full) };
+          })
           .sort((a, b) => b.score - a.score)
           .slice(0, i.limit ?? 20),
       ];
@@ -2934,7 +2983,7 @@ export const OPERATIONS: Operation[] = [
     name: 'missing_references',
     fr: 'FR1',
     description:
-      'Linked videos (used where they are on disk, not copied) that are no longer there, moved or deleted, with the compositions whose video layers use each. Point the project at where one is now with relink_reference.',
+      'Linked videos (used where they are on disk, not copied) that are no longer there, moved or deleted, with the compositions whose video elements use each. Point the project at where one is now with relink_reference.',
     input: { type: 'object', properties: {} },
     run: (ctx) =>
       (ctx.project.config.references ?? [])
@@ -2951,7 +3000,7 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'A linked video was moved or renamed: from is the path the project knows it by, to where it is now (absolute). The link and every video layer that used from now use to. Returns the video as search kind reference does.',
+      'A linked video was moved or renamed: from is the path the project knows it by, to where it is now (absolute). The link and every video element that used from now use to. Returns the video as search kind reference does.',
     mutates: true,
     input: {
       type: 'object',
@@ -2990,7 +3039,7 @@ export const OPERATIONS: Operation[] = [
     name: 'move_media',
     fr: 'FR1',
     description:
-      'Rename a file under media/ or move it to another folder there, as an editor files its footage: every layer names it by its id ("media:<id>"), so nothing that uses it changes. to is its new path in the project (media/brand/logo.png), or a folder ending in / (media/brand/) to keep its name. A file moved on disk outside MOGA is found again by itself; a linked video that moved is relink_reference. Returns { id, src, from, to }.',
+      'Rename a file under media/ or move it to another folder there, as an editor files its footage: every element names it by its id ("media:<id>"), so nothing that uses it changes. to is its new path in the project (media/brand/logo.png), or a folder ending in / (media/brand/) to keep its name. A file moved on disk outside MOGA is found again by itself; a linked video that moved is relink_reference. Returns { id, src, from, to }.',
     mutates: true,
     input: {
       type: 'object',
@@ -3057,7 +3106,7 @@ export const OPERATIONS: Operation[] = [
     name: 'list_media',
     fr: 'FR1',
     description:
-      "Pictures, sounds and subtitle files under media/ (videos are search kind reference): path in the project (media/…; an image layer's src is it with a leading /), name, kind and size in bytes. These are what a person @-mentions by name in the Studio.",
+      "Pictures, sounds and subtitle files under media/ (videos are search kind reference): path in the project (media/…; an image element's src is it with a leading /), name, kind and size in bytes. These are what a person @-mentions by name in the Studio.",
     input: { type: 'object', properties: {} },
     run: (ctx) => listMedia(ctx.project.dir),
   },
@@ -3082,7 +3131,7 @@ export const OPERATIONS: Operation[] = [
     name: 'import_file',
     fr: 'FR1',
     description:
-      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it. data is the file\'s bytes in base64, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path, id, src } for a media file: a layer names it by src ("media:<id>"), which still holds after the file is renamed or moved (move_media, or by hand on disk).',
+      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it. data is the file\'s bytes in base64, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path, id, src } for a media file: an element names it by src ("media:<id>"), which still holds after the file is renamed or moved (move_media, or by hand on disk).',
     mutates: true,
     input: {
       type: 'object',
@@ -3116,7 +3165,7 @@ export const OPERATIONS: Operation[] = [
         return { kind: media, name: base, path: p, id, src: `media:${id}` };
       };
       // a video on this computer is used where it is, as an editor references its footage: nothing is copied (an
-      // hour of video is several GB), it plays at once, and a layer names it by its absolute path. If it moves,
+      // hour of video is several GB), it plays at once, and an element names it by its id. If it moves,
       // search kind reference with filter {missing: true} says so and relink_reference points the project at it again.
       if (media === 'video' && i.path && !i.data && !i.copy) {
         const r = (await registry.run('link_reference', { path: path.resolve(i.path) }, ctx)) as { path: string };
@@ -4635,7 +4684,7 @@ export const OPERATIONS: Operation[] = [
     name: 'list_strings',
     fr: 'FR1',
     description:
-      'Every readable string (text layers, component labels and titles) with where it appears and its translation in lang. missing=true lists only untranslated ones: translate those and save them with put_strings.',
+      'Every readable string (text elements, component labels and titles) with where it appears and its translation in lang. missing=true lists only untranslated ones: translate those and save them with put_strings.',
     input: {
       type: 'object',
       required: ['lang'],
@@ -4690,16 +4739,17 @@ export const OPERATIONS: Operation[] = [
       'Lint a composition or an asset: data rules (tokens, timeline, beat grid, springs settling, dead holds, reading time) and, unless render=false, render rules in light and dark (safe area, overflow, overlap, contrast). Every issue carries a fix hint.',
     input: { type: 'object', properties: { composition: S.composition, asset: S.asset, lang: S.lang, render: { type: 'boolean', default: true } } },
     positional: ['composition'],
-    run: (ctx, i) => {
+    run: async (ctx, i) => {
       needTarget(i);
-      return lint(ctx, i);
+      const r = await lint(ctx, i);
+      return { ...r, issues: r.issues.map(byElement) };
     },
   },
   {
     name: 'motion',
     fr: 'FR3',
     description:
-      'Motion table of a composition or an asset: every keyframed move with its layer, time, preset and role (none = hand-keyed), from → to, spring (stiffness, damping, and by feel: bounce and perceived duration), overshoot, settle seconds and peak edge speed in px/s at 1080p. The numbers the motion rules audit. search kind preset lists the presets to move with; features measures one element.',
+      'Motion table of a composition or an asset: every keyframed move with its element, time, preset and role (none = hand-keyed), from → to, spring (stiffness, damping, and by feel: bounce and perceived duration), overshoot, settle seconds and peak edge speed in px/s at 1080p. The numbers the motion rules audit. search kind preset lists the presets to move with; features measures one element.',
     input: { type: 'object', properties: { composition: S.composition, asset: S.asset, element: S.element } },
     positional: ['composition'],
     run: (ctx, i) => {
@@ -4712,7 +4762,7 @@ export const OPERATIONS: Operation[] = [
           [...g.layers.filter((l) => only || !i.element || l.id === i.element), ...(g.camera && (only || !i.element) ? [g.camera] : [])].flatMap((l) =>
             layerMoves(c, l, l.id === '@camera' ? g.start : l.start).map(({ curve, ...m }) => ({
               ...(g.id ? { in: g.id } : {}),
-              layer: l.id,
+              element: l.id,
               ...m,
               ...(curve
                 ? {
@@ -4799,10 +4849,10 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
-    name: 'layers_at',
+    name: 'elements_at',
     fr: 'FR4',
     description:
-      'What is on screen (headless): the nested compositions showing (in a transition, both), and every visible element (its id, the id set_props and set_motion take) with its box in composition pixels, the nested composition it is in, the asset it shows and the good/bad examples judged on it. t is one time, or a list of times (one answer each). With to, the stretch from t to to: every element seen in it once, with when it is first and last on screen and its box then (boxTo when it moved), e.g. what shows during a transition. With region, only the elements overlapping it. Use it to find which element a person means by "that, there", and to check a change landed where it should.',
+      'What is on screen (headless): the nested compositions showing (in a transition, both), and every visible element (its id, the id set_props and set_motion take) with its box in composition pixels, the nested composition it is in (in), the asset it shows and the good/bad examples judged on it. t is one time, or a list of times (one answer each). With to, the stretch from t to to: every element seen in it once, with when it is first and last on screen and its box then (boxTo when it moved), e.g. what shows during a transition. With region, only the elements overlapping it. Use it to find which element a person means by "that, there", and to check a change landed where it should.',
     input: {
       type: 'object',
       required: ['t'],
@@ -4815,7 +4865,7 @@ export const OPERATIONS: Operation[] = [
           type: 'object',
           required: ['x', 'y', 'w', 'h'],
           properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } },
-          description: 'Only layers overlapping this rectangle, in composition pixels',
+          description: 'Only elements overlapping this rectangle, in composition pixels',
         },
       },
     },
@@ -4824,10 +4874,18 @@ export const OPERATIONS: Operation[] = [
       needTarget(i);
       const c = ctx.project.compiled(target(i));
       const examples = new Library(ctx.project).examples(i.composition ? { composition: i.composition } : { asset: i.asset });
-      const judged = <L extends { layer: string }>(l: L) => {
-        const asset = MG.layerOf(c, l.layer)?.use ?? null;
-        const on = examples.filter((e) => e.layers?.includes(l.layer) || e.layer === l.layer || (asset && e.track === asset));
-        return { ...l, asset, good: on.filter((e) => e.verdict === 'good').map((e) => e.id), bad: on.filter((e) => e.verdict === 'bad').map((e) => e.id) };
+      // the renderer says layer and group; the answer says element and the composition it is in
+      const judged = <L extends { layer: string; group?: string }>({ layer: element, group, ...l }: L) => {
+        const asset = MG.layerOf(c, element)?.use ?? null;
+        const on = examples.filter((e) => e.layers?.includes(element) || e.layer === element || (asset && e.track === asset));
+        return {
+          element,
+          ...(group ? { in: group } : {}),
+          ...l,
+          asset,
+          good: on.filter((e) => e.verdict === 'good').map((e) => e.id),
+          bad: on.filter((e) => e.verdict === 'bad').map((e) => e.id),
+        };
       };
       const last = Math.max(0, c.frames - 1);
       const clamp = (f: number) => Math.min(last, Math.max(0, f));
@@ -4849,7 +4907,7 @@ export const OPERATIONS: Operation[] = [
           from: +(a / c.meta.fps).toFixed(3),
           to: +(b / c.meta.fps).toFixed(3),
           compositions: [...new Set(seen.flatMap((s) => s.groups))],
-          layers: overStretch(frames, c.meta.fps, seen).map(judged),
+          elements: overStretch(frames, c.meta.fps, seen).map(judged),
         };
       }
       const frames = (Array.isArray(i.t) ? i.t : [i.t]).map((t: number | string) => clamp(toFrame(ctx, i, t)));
@@ -4863,7 +4921,7 @@ export const OPERATIONS: Operation[] = [
         t: +(f / c.meta.fps).toFixed(3),
         frame: f,
         compositions: r.groups,
-        layers: r.layers.map(judged),
+        elements: r.layers.map(judged),
       });
       return Array.isArray(i.t) ? frames.map((f, k) => one(f, seen[k])) : one(frames[0], seen[0]);
     },
@@ -4895,13 +4953,14 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR4',
     description:
-      'See a composition, asset, reference video, component or judged example as one image: at t one frame; over a stretch (from/to, an element, or neither: the whole) a grid of frames, each with its time under it. The finished video: render.',
+      'See a composition, asset, reference video, picture or video under media/, component or judged example as one image: at t one frame; over a stretch (from/to, an element, or neither: the whole) a grid of frames, each with its time under it. The finished video: render.',
     input: {
       type: 'object',
       properties: {
         composition: S.composition,
         asset: S.asset,
         reference: S.reference,
+        media: { type: 'string', description: 'A picture or video under media/, e.g. media/photo.webp (search kind media)' },
         component: { type: 'string', description: 'Component tag' },
         example: { type: 'string', description: 'Judged example id' },
         t: S.time,
@@ -4916,7 +4975,27 @@ export const OPERATIONS: Operation[] = [
     },
     positional: ['composition', 't'],
     image: true,
-    run: (ctx, i) => look(ctx, i),
+    run: async (ctx, i) => {
+      const seen = await look(ctx, i);
+      // what was written about it before, or a reminder to write it now: the next turn then reads instead of looking
+      const media = i.media ?? i.reference;
+      let ref = media
+        ? `media:${filePath(ctx.project.dir, String(media))}`
+        : i.component
+          ? `component:${i.component}`
+          : i.asset
+            ? `asset:${i.asset}`
+            : i.composition
+              ? `composition:${i.composition}`
+              : undefined;
+      if (!ref) return seen;
+      // a file by its id, as describe keeps it
+      if (ref.startsWith('media:')) ref = describedRef(ref, ctx.project.dir).ref;
+      const d = descriptionOf(ctx.project, ref);
+      if (d) return { ...seen, described: { text: d.text, ...(d.spans ? { spans: d.spans } : {}), ...(d.stale ? { stale: true } : {}) } };
+      // a composition changes as it is edited: only the files and parts it is made from are worth describing on sight
+      return ref.startsWith('composition:') ? seen : { ...seen, describe: `nothing describes ${ref} yet: say what it shows with describe (spans for a video)` };
+    },
   },
   {
     name: 'sheet',
@@ -5328,7 +5407,7 @@ export const OPERATIONS: Operation[] = [
     name: 'import_item',
     fr: 'FR1',
     description:
-      "Copy a composition or an asset into this project from another project (project: its id, from search kind project, with kind and name) or from an exported bundle (bundle: a .moga folder, or a .moga.zip file, from export_item; kind and name default to what it holds): with the assets its layers use, its media files, the translations of its strings and the project tokens it names (added only where this project lacks them; ones already here win). The copy is this project's own: editing it never changes the original. It remembers where it came from (meta.from / from: project, name, version). An asset already here and the same is shared; one that differs is copied as <name>-2 and the copy points at it. as names the copy (a free name is found otherwise). kind taste brings another project's taste (its TASTE.md: motion presets and limits, rules learned from feedback with their cases, tokens, its prose, its own style package, and the rule files in rules/*.md, added where missing): with no TASTE.md here it is taken whole, otherwise only what is missing is added and what this taste already says is kept. Read warnings: what may not read the same here.",
+      "Copy a composition or an asset into this project from another project (project: its id, from search kind project, with kind and name) or from an exported bundle (bundle: a .moga folder, or a .moga.zip file, from export_item; kind and name default to what it holds): with the assets its elements use, its media files, the translations of its strings and the project tokens it names (added only where this project lacks them; ones already here win). The copy is this project's own: editing it never changes the original. It remembers where it came from (meta.from / from: project, name, version). An asset already here and the same is shared; one that differs is copied as <name>-2 and the copy points at it. as names the copy (a free name is found otherwise). kind taste brings another project's taste (its TASTE.md: motion presets and limits, rules learned from feedback with their cases, tokens, its prose, its own style package, and the rule files in rules/*.md, added where missing): with no TASTE.md here it is taken whole, otherwise only what is missing is added and what this taste already says is kept. Read warnings: what may not read the same here.",
     mutates: true,
     input: {
       type: 'object',
@@ -5400,7 +5479,7 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      "Write a composition or an asset to <to>/<name>.moga (to defaults to out/exports), a folder anyone can send to another person or computer and import with import_item { bundle }: with the assets its layers use, the media files they point at, the translations of its strings (locales/), the project tokens it names that MOGA does not define (tokens.json) and the motion presets its taste defines. Returns what went in; missing lists media it points at that are not on disk. kind taste writes the project's taste instead (TASTE.md with its rules and their cases, the rule files in rules/*.md, and its own style package) to <to>/<name or taste>.moga; on the CLI `moga export-item taste <to>` works too.",
+      "Write a composition or an asset to <to>/<name>.moga (to defaults to out/exports), a folder anyone can send to another person or computer and import with import_item { bundle }: with the assets its elements use, the media files they point at, the translations of its strings (locales/), the project tokens it names that MOGA does not define (tokens.json) and the motion presets its taste defines. Returns what went in; missing lists media it points at that are not on disk. kind taste writes the project's taste instead (TASTE.md with its rules and their cases, the rule files in rules/*.md, and its own style package) to <to>/<name or taste>.moga; on the CLI `moga export-item taste <to>` works too.",
     input: {
       type: 'object',
       required: ['kind'],
@@ -5484,7 +5563,7 @@ export const OPERATIONS: Operation[] = [
     name: 'changes',
     fr: 'FR1',
     description:
-      'What a change did, element by element, for a person to keep or take back each one (as a code review keeps or takes back each hunk): from..to (to defaults to now; commit= alone is that one commit) grouped into units, one per layer, scene, composition settings, asset or file, each with its field changes, where it is on the timeline (start, end, at: a moment to look at it), what the files hold now (after, before = taken back, moved = changed since) and what the person decided (accepted, rolled_back, with the note their feedback became). An agent turn is from the version the reply started at to its last commit. history and pending_changes give the commits; diff shows the raw file changes.',
+      'What a change did, element by element, for a person to keep or take back each one (as a code review keeps or takes back each hunk): from..to (to defaults to now; commit= alone is that one commit) grouped into units, one per element, nested composition, composition settings, asset or file, each with its field changes, where it is on the timeline (start, end, at: a moment to look at it), what the files hold now (after, before = taken back, moved = changed since) and what the person decided (accepted, rolled_back, with the note their feedback became). An agent turn is from the version the reply started at to its last commit. history and pending_changes give the commits; diff shows the raw file changes.',
     input: {
       type: 'object',
       properties: {
@@ -5518,7 +5597,7 @@ export const OPERATIONS: Operation[] = [
         ref: {
           anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 10 }],
           description:
-            'rule:layout/collision, rule:taste/<id>, rule:project/<id>, taste, feedback:<id>, commit:<id>, asset:<name>, composition:<name>, template:<name>, phrase:<id>, reference:<path>, media:<path>, skill:<name>',
+            'rule:layout/collision, rule:taste/<id>, rule:project/<id>, taste, feedback:<id>, commit:<id>, asset:<name>, composition:<name>, template:<name>, phrase:<id>, reference:<path>, media:<id or path>, skill:<name>',
         },
       },
     },
@@ -5528,6 +5607,37 @@ export const OPERATIONS: Operation[] = [
       const ref = typeof i.ref === 'string' && /^\s*\[/.test(i.ref) ? (unquoteJson({ ref: i.ref })?.ref ?? i.ref) : i.ref;
       return Array.isArray(ref) ? ref.map((r: string) => refs.open(ctx, r)) : refs.open(ctx, ref);
     },
+  },
+  {
+    name: 'describe',
+    writes: true,
+    idempotent: true,
+    fr: 'FR1',
+    description:
+      'Say in words what a picture, video, sound, component, motion preset, asset or composition shows, so search finds it by those words and later turns read them instead of looking again. Write one right after you look at something with none (look says so): what is in it (subject, setting, colours, mood, any words on screen), and for a video or sound spans of what happens when. A file or component that changes after is flagged stale. Empty text removes it; lookup and search return it.',
+    input: {
+      type: 'object',
+      required: ['ref', 'text'],
+      properties: {
+        ref: {
+          type: 'string',
+          description: 'media:<id> (or its path: a picture, video or sound under media/), component:<tag>, preset:<name>, asset:<name>, composition:<name>',
+        },
+        text: { type: 'string', description: "What it shows, in a sentence or two, in the project's language" },
+        spans: {
+          type: 'array',
+          description: 'For a video, sound or composition: what happens in each stretch, e.g. {from: 0, to: 3, text: "a hand pours coffee"}',
+          items: {
+            type: 'object',
+            required: ['from', 'to', 'text'],
+            properties: { from: { type: 'number', description: 'Seconds' }, to: { type: 'number', description: 'Seconds' }, text: { type: 'string' } },
+          },
+        },
+        tags: { type: 'array', items: { type: 'string' }, description: 'Words to find it by beyond the text, e.g. shot type' },
+      },
+    },
+    positional: ['ref', 'text'],
+    run: (ctx, i) => writeDescription(ctx.project, i.ref, { text: i.text, spans: i.spans, tags: i.tags }),
   },
   {
     name: 'pending_changes',
@@ -5729,7 +5839,16 @@ export const ANY_PROJECT = new Set([
   'beta_sign_out',
 ]);
 
+/** An issue as a caller reads it: the rules say layer, the tools say element. */
+function byElement<I extends { layer?: string }>({ layer, ...x }: I): Omit<I, 'layer'> & { element?: string } {
+  return layer === undefined ? x : { element: layer, ...x };
+}
+
 export const OPS: Record<string, Operation> = Object.fromEntries(OPERATIONS.map((o) => [o.name, o]));
+/** Operations that were renamed when "layer" became "element" (docs/decisions/document-model.md#element-arguments):
+ * the old name still runs the operation, for a caller or a saved script written before. */
+export const OLD_NAMES: Record<string, string> = { layers_at: 'elements_at' };
+for (const [old, now] of Object.entries(OLD_NAMES)) OPS[old] = OPS[now];
 
 // every change can say why in one line, kept in the history
 for (const o of OPERATIONS)
@@ -5803,13 +5922,26 @@ export function inputErrors(errors: ErrorObject[] | null | undefined): string {
 }
 /** The input with each field that is a JSON list or object written as a string parsed, and a lone string where the
  * schema wants a list made a list of one, or null when there is none. */
-export function unquoteJson(i: In, schema?: { properties?: Record<string, { type?: unknown }> }): In | null {
+export function unquoteJson(i: In, schema?: { properties?: Record<string, { type?: unknown; enum?: unknown[]; items?: { enum?: unknown[] } }> }): In | null {
   let changed = false;
   const out: In = { ...i };
+  // a word of an enum said as its plural (kind: "compositions" for "composition")
+  const word = (x: string, e?: unknown[]) => (e && !e.includes(x) && e.includes(x.replace(/s$/, '')) ? x.replace(/s$/, '') : x);
   for (const [k, v] of Object.entries(i)) {
-    // one item where a list is wanted (kind: "rule" for kind: ["rule"])
-    if (typeof v === 'string' && schema?.properties?.[k]?.type === 'array' && !/^\s*\[/.test(v)) {
-      out[k] = [v];
+    const p = schema?.properties?.[k];
+    if (typeof v === 'string' && p?.enum && word(v, p.enum) !== v) {
+      out[k] = word(v, p.enum);
+      changed = true;
+      continue;
+    }
+    // one item, or a few with commas, where a list is wanted (kind: "rule" for kind: ["rule"])
+    if (typeof v === 'string' && p?.type === 'array' && !/^\s*\[/.test(v)) {
+      out[k] = p.items?.enum ? v.split(/\s*,\s*/).map((x) => word(x, p.items!.enum)) : [v];
+      changed = true;
+      continue;
+    }
+    if (Array.isArray(v) && p?.items?.enum && v.some((x) => typeof x === 'string' && word(x, p.items!.enum) !== x)) {
+      out[k] = v.map((x) => (typeof x === 'string' ? word(x, p.items!.enum) : x));
       changed = true;
       continue;
     }
@@ -5854,11 +5986,12 @@ export function renamedArgs(i: In, schema?: { properties?: Record<string, any> }
       const { layer, ...rest } = x as { layer: unknown };
       return { element: layer, ...rest };
     });
-  // a scope named after what it judged (mark_example, pick_variant)
-  if ((out.scope === 'layer' || out.scope === 'scene') && props.scope?.enum?.includes('element') && !props.scope.enum.includes(out.scope)) {
-    out.scope = 'element';
-    changed = true;
-  }
+  // a scope named after what it judged (mark_example, pick_variant), a kind of item (read_item)
+  for (const key of ['scope', 'kind'])
+    if ((out[key] === 'layer' || out[key] === 'scene') && props[key]?.enum?.includes('element') && !props[key].enum.includes(out[key])) {
+      out[key] = 'element';
+      changed = true;
+    }
   return changed ? out : null;
 }
 // confidence is required of agents (their schemas say so) but not checked here: a person's own edit, or an agent that
@@ -5950,6 +6083,7 @@ export const registry = {
     });
   },
   async runOp(name: string, input: unknown, ctx: Context): Promise<unknown> {
+    name = OLD_NAMES[name] ?? name;
     const op = OPS[name];
     if (!op) throw new Error(`unknown operation "${name}". Run "moga help" to list them.`);
     let i = structuredClone((input || {}) as In);
@@ -5958,7 +6092,7 @@ export const registry = {
     if (!op.validate!(i)) {
       const why = `invalid input for ${name}: ${inputErrors(op.validate!.errors)}`;
       // models often send a list or an object as its JSON text (kind: "[\"rule\"]"): take it as what it says
-      const fixed = unquoteJson(i, op.input as { properties?: Record<string, { type?: unknown }> });
+      const fixed = unquoteJson(i, op.input as Parameters<typeof unquoteJson>[1]);
       if (!fixed || !op.validate!(fixed)) throw new Error(why);
       i = fixed;
     }
@@ -6014,7 +6148,10 @@ export const registry = {
       if (there)
         try {
           const r = await lint(ctx, { ...tg, render: false });
-          const worst = r.issues.filter((x) => x.severity !== 'review').slice(0, 12);
+          const worst = r.issues
+            .filter((x) => x.severity !== 'review')
+            .slice(0, 12)
+            .map(byElement);
           result = { ...result, lint: { errors: r.errors, warnings: r.warnings, reviews: r.reviews, issues: worst } };
         } catch {
           // a check that cannot run says nothing here; lint says why

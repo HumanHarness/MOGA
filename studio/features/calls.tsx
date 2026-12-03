@@ -20,10 +20,12 @@ export const baseName = (name: string) => {
   const n = name.replace(/^mcp__moga__/, '');
   return FILE_TOOL[n] ?? n;
 };
+/** Operations renamed since a chat was had (ops/registry.ts OLD_NAMES): an old reply still names its tools. */
+const RENAMED: Record<string, string> = { layers_at: 'elements_at' };
 /** A tool by its name in the Studio's language (studio/locales/tool.yml); one with no name there (another MCP
  * server's) shows as it is called. */
 export const toolName = (name: string) => {
-  const key = `tool.${baseName(name)}`;
+  const key = `tool.${RENAMED[baseName(name)] ?? baseName(name)}`;
   const said = tr(key as Key);
   return said.endsWith(key) ? name : said;
 };
@@ -34,6 +36,7 @@ const ICON: Record<string, IconName> = {
   still: 'scan-eye',
   sheet: 'layout-grid',
   preview: 'film',
+  elements_at: 'layers',
   layers_at: 'layers',
   get_composition: 'clapperboard',
   list_compositions: 'clapperboard',
@@ -157,6 +160,11 @@ const where = (...parts: unknown[]) => parts.map(str).filter(Boolean).join(' ›
 const ids = (xs: unknown, key: string) => (Array.isArray(xs) ? xs.map((x) => (typeof x === 'string' ? x : str((x as In)?.[key]))).filter(Boolean) : []);
 const span = (i: In) => (i.from !== undefined || i.to !== undefined ? `${times(i.from ?? 0)}–${times(i.to ?? '')}` : '');
 const join = (...parts: string[]) => parts.filter(Boolean).join(' · ');
+/** The element a call names (element; layer in a call made before it was renamed). */
+const one = (i: In) => str(i.element) || str(i.layer);
+/** The elements a call names: elements as ids or as { element } items (layers, { layer }, before the rename). */
+const many = (i: In) => [...ids(i.elements, 'element'), ...ids(i.layers, 'layer')];
+const several = (i: In) => Array.isArray(i.elements) || Array.isArray(i.layers);
 
 /** What a call looked at or changed, in a few words: "teaser · 2s、6s", "headline · 字号 136、颜色 主色". */
 export function aboutOf(c: ToolCall): string {
@@ -166,6 +174,7 @@ export function aboutOf(c: ToolCall): string {
     case 'look':
       return join(where(comp || str(i.reference) || str(i.component) || str(i.example), i.element), i.t !== undefined ? times(i.t) : span(i));
     case 'still':
+    case 'elements_at':
     case 'layers_at':
       return join(comp, times(i.t), i.to !== undefined ? `– ${times(i.to)}` : '');
     case 'preview':
@@ -176,25 +185,25 @@ export function aboutOf(c: ToolCall): string {
       if (baseName(c.name) === 'get_composition') return where(i.name ?? i.composition, i.element);
       return join(str(i.name) || str(i.composition), patchAbout(i.patch));
     case 'set_props':
-      return Array.isArray(i.layers) ? ids(i.layers, 'layer').join(sep()) : join(str(i.layer), propsOf(i.props));
+      return several(i) ? many(i).join(sep()) : join(one(i), propsOf(i.props));
     case 'set_motion':
-      return Array.isArray(i.layers)
-        ? ids(i.layers, 'layer').join(sep())
+      return several(i)
+        ? many(i).join(sep())
         : join(
-            str(i.layer),
+            one(i),
             (Array.isArray(i.motion) ? (i.motion as In[]) : [])
               .map((m) => [str(m.use), m.at !== undefined ? times(m.at) : ''].filter(Boolean).join(' '))
               .join(sep()),
           );
     case 'set_keyframe':
       return join(
-        str(i.layer),
+        one(i),
         [word(`call.prop.${str(i.prop)}`, str(i.prop)), i.at !== undefined ? times(i.at) : '', i.to !== undefined ? `→ ${value(i.to)}` : '']
           .filter(Boolean)
           .join(' '),
       );
     case 'stagger_layers':
-      return join(ids(i.layers, 'layer').join(sep()), i.each !== undefined ? times(i.each) : '');
+      return join(many(i).join(sep()), i.each !== undefined ? times(i.each) : '');
     case 'move_element':
       return join(
         [...ids(i.elements, 'id'), str(i.element)].filter(Boolean).join(sep()),
@@ -274,7 +283,7 @@ function unitsOfCall(c: ToolCall, units: Unit[]): Unit[] {
   if (!changes(c) || !units.length) return [];
   const i: In = c.input && typeof c.input === 'object' ? (c.input as In) : {};
   const comp = str(i.composition) || str(i.name);
-  const named = new Set([str(i.layer), str(i.element), str(i.id), ...ids(i.layers, 'layer'), ...ids(i.elements, 'id')].filter(Boolean));
+  const named = new Set([one(i), str(i.id), ...many(i), ...ids(i.elements, 'id')].filter(Boolean));
   if (Array.isArray(i.patch))
     for (const p of i.patch as In[]) {
       if (Array.isArray(p.value)) for (const id of ids(p.value, 'id')) named.add(id);

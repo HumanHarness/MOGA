@@ -104,11 +104,11 @@ test('a message with a circled moment, a mention and /mark reaches the model as 
   assert.match(prompt, /<tokens-used>\n[\s\S]*\{video\.type\.display-large\} 112\n/);
   // a pointed moment says where it is and brings each pointed layer as it is now, with its patch path and asset
   assert.match(prompt, /<moment composition="teaser" t="6.200" region="x 760, y 620, w 400, h 160 \(composition pixels\)" in="action" time-in-it="0.867">/);
-  assert.match(prompt, /<layer id="cta" path="\/elements\/2\/elements\/1">\{"use":"ctaButton","props":\{"y":620\}/);
+  assert.match(prompt, /<element id="cta" path="\/elements\/2\/elements\/1">\{"use":"ctaButton","props":\{"y":620\}/);
   assert.match(prompt, /<asset name="ctaButton" type="component">\{"props":\{"tag":"m3e-button"/);
   // the open tab and each mention arrive with what is known about them
   assert.match(prompt, /<looking-at kind="composition" name="teaser" title="[^"]+" open-notes="\d+"\/>/);
-  assert.match(prompt, /<mention kind="layer" composition="teaser">\n  <layer id="cta" path="\/elements\/2\/elements\/1">/);
+  assert.match(prompt, /<mention kind="element" composition="teaser">\n  <element id="cta" path="\/elements\/2\/elements\/1">/);
   assert.match(prompt, /<mention kind="asset" name="ctaButton" type="component" description="[^"]*">/);
   const bad = await run('list_examples', { verdict: 'bad' });
   assert.deepEqual(

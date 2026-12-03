@@ -163,5 +163,5 @@ test('a source that does not build is refused and the old one kept; one broken o
   fs.rmSync(path.join(ctx.project.dir, 'components/tsx-gauge/component.js'));
   assert.equal(ctx.project.assetDoc('gauge').components, undefined);
   const issues = (await run('lint', { asset: 'gauge', render: false })).issues;
-  assert.ok(issues.some((x: any) => x.rule === 'component/build' && x.layer === 'gauge'));
+  assert.ok(issues.some((x: any) => x.rule === 'component/build' && x.element === 'gauge'));
 });

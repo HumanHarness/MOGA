@@ -25,7 +25,10 @@ export type CheckResult = { target: Target; errors: number; warnings: number; re
 const target = (i: Pick1): Target => ({ ...(i.asset ? { asset: i.asset } : { composition: i.composition || '' }), ...(i.lang ? { lang: i.lang } : {}) });
 const rel = (ctx: VerifyContext, f: string) => relPath(ctx.project.dir, f);
 
-export async function inspect(renderer: Renderer, tg: Target, times: number[], theme: Theme): Promise<Issue[]> {
+// frames after a layer starts where continuity/handoff looks: its first moments, while what was there may still be going
+const HANDOFF_FRAMES = [2, 6, 12, 20, 30];
+
+export async function inspect(renderer: Renderer, tg: Target, times: number[], theme: Theme, handoffs = false): Promise<Issue[]> {
   const p = await renderer.page(tg, theme);
   try {
     // a module next to runtime.ts, so it shares the stage's core instance
@@ -33,6 +36,14 @@ export async function inspect(renderer: Renderer, tg: Target, times: number[], t
     await p.waitForFunction(() => typeof window.MOGA.inspect === 'function');
     const out: Issue[] = [];
     for (const t of times) out.push(...(await p.evaluate((t) => window.MOGA.inspect!(t), t)));
+    // where something new comes in (a layer starts, at any depth): is what it lands on still on its way out?
+    if (handoffs) {
+      const fps = await p.evaluate(() => window.MOGA.compiled.meta.fps);
+      const starts = await p.evaluate(() => window.MOGA.starts!());
+      const dur = await p.evaluate(() => window.MOGA.compiled.frames / window.MOGA.compiled.meta.fps);
+      const at = [...new Set(starts.flatMap((s) => HANDOFF_FRAMES.map((f) => +(s + f / fps).toFixed(3))))].filter((t) => t > 0 && t < dur);
+      for (const t of at) out.push(...(await p.evaluate(([t, dt]) => window.MOGA.handoff!(t, dt), [t, 2 / fps] as const)));
+    }
     p.errors.forEach((m) => out.push({ rule: 'runtime/error', severity: 'error', message: m, fix: 'Fix the script error in the runtime or component.' }));
     return out;
   } finally {
@@ -172,7 +183,8 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
       }
     const seen = new Set(issues.map((x) => x.rule + x.layer));
     for (const theme of ['light', 'dark'] as const)
-      for (const x of await inspect(ctx.renderer, target(i), ts, theme)) {
+      // the handoff between layers is the same in either theme: looked at once
+      for (const x of await inspect(ctx.renderer, target(i), ts, theme, theme === 'light')) {
         const k = x.rule + x.layer;
         if (!seen.has(k)) {
           seen.add(k);

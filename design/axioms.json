@@ -58,7 +58,8 @@
         "ops/hub.ts",
         "ops/review.ts",
         "ops/search-text.ts",
-        "ops/search-index.ts"
+        "ops/search-index.ts",
+        "ops/descriptions.ts"
       ],
       "dependsOn": [],
       "children": [
@@ -106,6 +107,11 @@
           "id": "FR1.9",
           "fr": "Let a person keep or take back each part of a change on its own, after seeing it before and after.",
           "dp": "DP1.9 Change review: a change grouped by the element it touched (layer, scene, composition settings, asset, file), each kept, or put back to its value before in the files as they are now, with the person's decision kept; any version can be painted on the stage."
+        },
+        {
+          "id": "FR1.10",
+          "fr": "Find a picture, clip, sound or part by what it shows, without looking at it again.",
+          "dp": "DP1.10 Descriptions: words and timed marks an agent writes once it has seen a media file, component, motion preset, asset or composition, kept by ref with a fingerprint of what they describe (stale when it changes) and searched with the rest."
         }
       ]
     },

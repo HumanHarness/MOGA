@@ -14,6 +14,8 @@ type Table = Record<string, MediaEntry>;
 
 /** "media:<id>": a file by its id. */
 export const MEDIA_REF = /^media:([\p{L}\p{N}_-]{1,48})$/u;
+/** An id alone (not a path). */
+export const MEDIA_ID = /^[\p{L}\p{N}_-]{1,48}$/u;
 const tableFile = (dir: string) => path.join(dir, 'library', 'media.json');
 // read once per change of the file: a stage doc is resolved on every frame request
 const cache = new Map<string, { mtime: number; table: Table }>();
@@ -136,6 +138,14 @@ function find(dir: string, e: MediaEntry): string | undefined {
     if (hit) return hit;
   }
   return undefined;
+}
+
+/** Where a file named either way is: "media:<id>" (or a bare id) as its current path, a path as it is (without the
+ * leading / the stage asks with). */
+export function filePath(dir: string, x: string): string {
+  const m = MEDIA_REF.exec(x) ?? (MEDIA_ID.test(x) ? [x, x] : null);
+  const at = m ? pathOf(dir, m[1]) : undefined;
+  return at ?? x.replace(/^\/(?=media\/)/, '');
 }
 
 /** Records that the file of an id now lives at `to` (after MOGA moved or renamed it). */

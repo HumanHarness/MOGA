@@ -8,6 +8,7 @@
 //   composition:<name>  asset:<name>  template:<name>  phrase:<id>  reference:<path>  media:<path>  skill:<name>
 // Finding them is two steps, as a web search is followed by opening a page: search returns refs with a title and a
 // line of summary; lookup returns one in full.
+import { filePath } from './media-ids.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Context } from './context.ts';
@@ -19,6 +20,7 @@ import { phrases } from './ratings.ts';
 import { listMedia, listReferences } from './references.ts';
 import { RULES } from '../core/lint.ts';
 import { elementIds } from '../core/core.ts';
+import { descriptionOf } from './descriptions.ts';
 
 export const REF_KINDS = ['rule', 'taste', 'feedback', 'commit', 'composition', 'asset', 'template', 'phrase', 'reference', 'media', 'skill'] as const;
 export type RefKind = (typeof REF_KINDS)[number];
@@ -142,12 +144,16 @@ export function describe(ctx: Context, ref: string): RefBrief {
       return one({ title: f.text, summary: [f.verdict, f.dimension].filter(Boolean).join(' · '), ...(f.tags.length ? { tags: f.tags } : {}) });
     }
     case 'reference': {
-      const r = listReferences(p.dir, p.config.references).find((x) => x.path === id);
+      const r = listReferences(p.dir, p.config.references).find((x) => x.path === filePath(p.dir, id));
       if (!r) throw new Error(`no reference "${id}"`);
       return one({ title: r.name, summary: `${r.duration} s · ${r.width}×${r.height}` });
     }
     case 'media': {
-      const m = listMedia(p.dir).find((x) => x.path === id);
+      // a file by its id (media:<id>, as an element names it) or its path
+      const at = filePath(p.dir, id);
+      const m = listMedia(p.dir).find((x) => x.path === at);
+      // a video under media/ is listed as a reference
+      if (!m && listReferences(p.dir, p.config.references).some((x) => x.path === at)) return describe(ctx, `reference:${at}`);
       if (!m) throw new Error(`no media "${id}"`);
       return one({ title: m.name, summary: m.kind });
     }
@@ -250,9 +256,9 @@ export function open(ctx: Context, ref: string, max = 4000): RefBrief & { detail
       case 'phrase':
         return phrases(p).find((x) => x.id === b.id);
       case 'reference':
-        return listReferences(p.dir, p.config.references).find((x) => x.path === b.id);
+        return listReferences(p.dir, p.config.references).find((x) => x.path === filePath(p.dir, b.id));
       case 'media': {
-        const m = listMedia(p.dir).find((x) => x.path === b.id)!;
+        const m = listMedia(p.dir).find((x) => x.path === filePath(p.dir, b.id))!;
         return { ...m, file: path.join(p.dir, m.path) };
       }
       case 'skill': {
@@ -261,7 +267,9 @@ export function open(ctx: Context, ref: string, max = 4000): RefBrief & { detail
       }
     }
   })();
-  return { ...b, detail };
+  // what an agent wrote down after looking at it (describe)
+  const said = ['media', 'reference', 'asset', 'composition'].includes(b.kind) ? descriptionOf(p, `${b.kind}:${b.id}`) : undefined;
+  return { ...b, detail, ...(said ? { described: said } : {}) };
 }
 
 /** A value in a field diff, short enough to read: long JSON is cut. */

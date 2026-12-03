@@ -30,13 +30,12 @@ import {
 } from './review';
 import { chipText, CompareControls, comparing, target, units } from './compare';
 import { locked } from './beta';
-import { historyFilter } from './history';
+import { HistoryScope } from './history';
 import { t as tr } from 'nsh/i18n';
 import { perScope, scoped, scopeEffect } from '../scope';
 
-/** Opens the 反馈与历史 panel on what waits for a look. */
+/** Opens the 反馈与历史 panel, where what waits for a look is marked 待看. */
 export function showWaiting() {
-  historyFilter.set('waiting');
   openSide('history');
 }
 // something new waits: the panel comes up on it, once per batch (what already waited at launch does not)
@@ -85,6 +84,7 @@ export function HistoryCounts() {
       <If when={composition() && checks()}>
         <Chip label={String(checks()!.n)} icon={checks()!.icon} tone={checks()!.tone} hint={checks()!.hint} testID="lint-status" />
       </If>
+      <HistoryScope />
     </View>
   );
 }

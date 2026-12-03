@@ -64,6 +64,7 @@ import { GuideLayer } from './features/guide';
 import './features/panel-guides';
 import { Palette } from './features/palette';
 import { Launcher } from './features/launcher';
+import { openLinked } from './features/projects';
 import { Splash, splashReady } from './features/splash';
 import { ensureEngine } from './features/engine';
 import { t as tr } from 'nsh/i18n';
@@ -358,6 +359,8 @@ async function start(first: Win) {
       await loadProject();
       await Promise.all([loadChats(), loadPlugins()]);
     });
+  // a link from the site's samples (?open=) goes straight into that project, past the start screen
+  if (await first.run(openLinked)) first.run(() => launching.set(false));
   // what is new since the version last seen, over the start screen
   showWhatsNew();
   // then, once on this computer, whether anonymous usage analytics may be sent

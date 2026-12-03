@@ -100,6 +100,14 @@ test('one item where a list is wanted becomes a list of one', () => {
   assert.equal(unquoteJson({ q: 'x' }, schema), null);
 });
 
+test('a kind said as its plural, or a few with commas, is the word the list takes', () => {
+  const schema = { properties: { kind: { type: 'array', items: { enum: ['composition', 'template'] } }, as: { enum: ['rule', 'skill'] } } };
+  assert.deepEqual(unquoteJson({ kind: 'compositions' }, schema), { kind: ['composition'] });
+  assert.deepEqual(unquoteJson({ kind: 'compositions, templates' }, schema), { kind: ['composition', 'template'] });
+  assert.deepEqual(unquoteJson({ kind: ['templates'] }, schema), { kind: ['template'] });
+  assert.deepEqual(unquoteJson({ as: 'skills' }, schema), { as: 'skill' });
+});
+
 test('replace of a key that is not there says to add it', () => {
   assert.throws(
     () => applyPatch({ props: { x: 1 } }, [{ op: 'replace', path: '/props/fontSize', value: 2 }]),

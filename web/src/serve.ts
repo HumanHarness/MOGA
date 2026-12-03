@@ -222,6 +222,10 @@ const TYPES: Record<string, string> = {
   webp: 'image/webp',
   gif: 'image/gif',
   svg: 'image/svg+xml',
+  js: 'text/javascript',
+  mjs: 'text/javascript',
+  css: 'text/css',
+  json: 'application/json',
   mp4: 'video/mp4',
   webm: 'video/webm',
   mp3: 'audio/mpeg',
@@ -239,7 +243,9 @@ function inlineMedia<T>(v: T, dir: string): T {
   const walk = (x: unknown): unknown => {
     if (typeof x === 'string') {
       const m = /^\.?\/?(media\/.+)$/.exec(x);
-      if (!m) return x;
+      // a code layer's page names its files as /media/… inside its markup
+      if (!m)
+        return x.includes('/media/') ? x.replace(/(["'(=]\s*)\/(media\/[^"')\s>]+)/g, (_all, pre: string, rel: string) => pre + (walk(rel) as string)) : x;
       if (seen.has(m[1])) return seen.get(m[1]);
       const f = path.join(dir, m[1]);
       if (!fs.existsSync(f)) return x;
