@@ -376,7 +376,7 @@ test('a note brings everything it is about as it is now: several picked elements
   };
   const block = (id: string) => new RegExp(`<layer id="${id}" path="/elements/\\d+/elements/\\d+" time="[\\d.]+–[\\d.]+s">`);
   // several elements picked together: each in full, not only the first
-  const many = await prompt({ t: 2.667, to: 5.333, layer: 'card1', layers: ['card1', 'card2', 'card3'] });
+  const many = await prompt({ t: 2.667, to: 5.333, element: 'card1', elements: ['card1', 'card2', 'card3'] });
   assert.match(many, /<note [^>]*layers="card1, card2, card3"[^>]*trail="none">/);
   for (const id of ['card1', 'card2', 'card3']) assert.match(many, block(id));
   assert.doesNotMatch(many.split('<composition-now')[0], /<layer id="label1"/);
@@ -394,11 +394,11 @@ test('a note brings everything it is about as it is now: several picked elements
   // earlier feedback on what it points at comes with it, so the agent need not read the trail
   const first = (await run('list_notes', { composition: 'teaser' })).find((n: any) => n.layers?.includes('card1'));
   await run('reply_note', { composition: 'teaser', id: first.id, text: '还是慢' });
-  const again = await prompt({ t: 2.667, to: 5.333, layers: ['card2'] });
+  const again = await prompt({ t: 2.667, to: 5.333, elements: ['card2'] });
   assert.match(
     again,
     /<trail>\[\{"id":"[^"]+","text":"再调一下","status":"open","layer":"card1","thread":\[\{"author":"[^"]+","text":"还是慢"\}\]\}\]<\/trail>/,
   );
-  await assert.rejects(run('add_note', { composition: 'teaser', t: 1, text: 'x', layers: ['nope'] }), /element "nope" is not in teaser/);
+  await assert.rejects(run('add_note', { composition: 'teaser', t: 1, text: 'x', elements: ['nope'] }), /element "nope" is not in teaser/);
   await assert.rejects(run('add_note', { composition: 'teaser', t: 1, text: 'x', track: 'nope' }), /no element in teaser is on track "nope"/);
 });

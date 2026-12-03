@@ -2,8 +2,9 @@
 // there is a shell. The desktop engines (`api`, `deepseek`) and the web version's engine get the same tools, names and
 // schemas: in a tab `node:fs` is the project kept in browser storage (web/src/node/fs.ts) and there is no shell, so bash
 // is left out. Their permissions stand in for the settings Claude Code and Codex have: reading and changing files in
-// the project, and reading the product codebases linked to it, go ahead; a command, or a read or change anywhere else,
-// is the person's call (TurnInput.ask).
+// the project, and reading the product codebases linked to it, go ahead, and so does a command that only reads in the
+// project (ls, find, cat, grep…); any other command, or a read or change anywhere else, is the person's call
+// (TurnInput.ask).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -27,11 +28,43 @@ const within = (dir: string, p: string) => {
   const r = path.relative(dir, p);
   return r === '' || (!r.startsWith('..') && !path.isAbsolute(r));
 };
+// commands that only read and print; each word of a command line must start with one of these
+const READ_COMMANDS = new Set(
+  'ls find cat head tail grep egrep rg wc file stat du pwd echo printf tree sort uniq cut basename dirname realpath which true'.split(' '),
+);
+// what turns one of them into a writer or a runner of other commands
+const WRITES_IN_FIND = new Set(['-delete', '-exec', '-execdir', '-ok', '-okdir', '-fprint', '-fprint0', '-fprintf', '-fls']);
+/** Whether a shell command only reads inside the project: every command in it (split at ; && || |) is one that only
+ * reads, nothing is redirected into a file or substituted, and no path leaves the project (absolute, ~ or ..). */
+export function readsOnly(command: string): boolean {
+  // output thrown away (2>/dev/null, >/dev/null, 2>&1) writes nothing
+  command = command.replace(/\d?>\s*\/dev\/null|2>&1/g, ' ');
+  // redirections, substitutions, variables and a command sent to the background
+  if (/[<>`$]|\\\n|(^|[^&])&([^&]|$)/.test(command)) return false;
+  const parts = command.split(/&&|\|\||;|\||\n/).map((s) => s.trim());
+  return parts.every((part) => {
+    if (!part) return true;
+    const words = part.match(/'[^']*'|"[^"]*"|\S+/g) ?? [];
+    const [cmd, ...args] = words;
+    if (!cmd || !READ_COMMANDS.has(cmd)) return false;
+    if (cmd === 'find' && args.some((a) => WRITES_IN_FIND.has(a))) return false;
+    // options that write a file or run another program
+    if (cmd === 'sort' && args.some((a) => /^(-o|--output|--compress-program)/.test(a))) return false;
+    if (cmd === 'tree' && args.some((a) => a.startsWith('-o'))) return false;
+    if (cmd === 'rg' && args.some((a) => a.startsWith('--pre'))) return false;
+    if (cmd === 'file' && args.some((a) => /^(-C|--compile)/.test(a))) return false;
+    return args.every((a) => {
+      const bare = a.replace(/^['"]|['"]$/g, '');
+      return !bare.startsWith('/') && !bare.startsWith('~') && !bare.split('/').includes('..');
+    });
+  });
+}
 /** Whether this call may run without asking the person. */
 export function allowedAlone(tool: string, input: Record<string, unknown>, projectDir: string, dirs: string[] = []): boolean {
   const target = resolve(projectDir, input.path);
   if (WRITES.has(tool)) return within(projectDir, target);
   if (READS.has(tool)) return [projectDir, ...dirs].some((d) => within(d, target));
+  if (tool === 'bash') return typeof input.command === 'string' && readsOnly(input.command);
   return false;
 }
 

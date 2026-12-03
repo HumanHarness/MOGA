@@ -29,7 +29,7 @@ import {
   revision,
   send,
   setAutoAccept,
-  stands,
+  standsAlone,
   type Threshold,
   tabs,
   tell,
@@ -348,7 +348,7 @@ const outsideAsked = new Set<string>();
 scopeEffect(() => {
   autoAccept();
   for (const b of batches()) {
-    const sure = b.by ? [] : b.pending.filter((u) => stands(u.confidence) && !outsideAsked.has(`${b.to}/${u.id}`));
+    const sure = b.by ? [] : b.pending.filter((u) => standsAlone(u) && !outsideAsked.has(`${b.to}/${u.id}`));
     for (const u of sure) outsideAsked.add(`${b.to}/${u.id}`);
     if (sure.length) void accept(b.from, b.to, sure);
   }
@@ -510,7 +510,12 @@ function Row(props: { from: string; to: string; u: Unit; title: string; index: n
 }
 
 /** The last change a reply made: its id, or null when it changed nothing. */
-const lastOf = (m: Message) => versions().find((c) => c.author.by?.message === m.id)?.id ?? null;
+export const lastOf = (m: Message) => versions().find((c) => c.author.by?.message === m.id)?.id ?? null;
+/** The elements a reply's change touched, once its change list (TurnChanges) has loaded them; none before. */
+export function unitsOf(m: Message): Unit[] {
+  const to = lastOf(m);
+  return m.checkpoint && to ? (changes()[keyOf(m.checkpoint, to)]?.units ?? []) : [];
+}
 
 /** Under a reply that changed the project: each element it touched, to keep or take back on its own. */
 export function TurnChanges(props: { m: Message }) {
@@ -528,7 +533,7 @@ export function TurnChanges(props: { m: Message }) {
   // (each once: the list of what waits is read again only after the answer)
   const asked = new Set<string>();
   effect(() => {
-    const sure = m.status === 'done' ? waiting().filter((u) => stands(u.confidence) && !asked.has(u.id)) : [];
+    const sure = m.status === 'done' ? waiting().filter((u) => standsAlone(u) && !asked.has(u.id)) : [];
     for (const u of sure) asked.add(u.id);
     if (sure.length) void accept(m.checkpoint!, to()!, sure);
   });

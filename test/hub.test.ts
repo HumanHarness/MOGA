@@ -290,3 +290,38 @@ test('a library folder goes to the Hub as a bundle: its card counts what it hold
   // a name stays one kind
   await assert.rejects(run(kit, 'hub_publish', { tag: 'price-tag', version: '9.0.0', name: 'price-kit', preview: false }), /is a bundle/);
 });
+
+test('a publisher chooses the cover on a card, keeps it across versions, and can go back to the packed ones', async () => {
+  const ctx = createContext(tmpProject());
+  writeTile(ctx.project.dir, 'Cover');
+  const png = path.join(ctx.project.dir, 'banner.png');
+  fs.writeFileSync(png, Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(64, 1)]));
+  const r = await run(ctx, 'hub_publish', { tag: 'price-tag', version: '1.0.0', name: 'cover-tag', preview: false, cover: 'banner.png' });
+  assert.match(r.cover, /\/v1\/covers\/cover-tag\/[0-9a-f]{32}\.png$/);
+  let [card] = (await run(user, 'hub_search', { query: 'cover-tag' })).packages;
+  assert.equal(card.cover, true);
+  assert.equal(card.previews.light, r.cover);
+  assert.equal(card.previews.dark, r.cover);
+  const got = await fetch(r.cover);
+  assert.equal(got.headers.get('content-type'), 'image/png');
+  assert.match(got.headers.get('cache-control') ?? '', /immutable/);
+
+  // not a picture, too big
+  fs.writeFileSync(path.join(ctx.project.dir, 'clip.mp4'), 'not a picture');
+  await assert.rejects(run(ctx, 'hub_cover', { name: 'cover-tag', image: 'clip.mp4' }), /PNG, JPEG or WebP/);
+  await assert.rejects(run(ctx, 'hub_cover', { name: 'cover-tag', image_data: Buffer.alloc(3 * 1024 * 1024).toString('base64') }), /at most 2 MB/);
+
+  // a new picture replaces the old one (gone from the bucket); a new version keeps it; reset goes back
+  const jpg = Buffer.concat([Buffer.from('ffd8ffe0', 'hex'), Buffer.alloc(32, 2)]).toString('base64');
+  const next = await run(ctx, 'hub_cover', { name: 'cover-tag', image_data: jpg });
+  assert.match(next.cover, /\.jpeg$/);
+  assert.ok(!bucket.keys().includes(r.cover.split('/v1/')[1]));
+  writeTile(ctx.project.dir, 'Cover 2');
+  await run(ctx, 'hub_update', { name: 'cover-tag', preview: false });
+  [card] = (await run(user, 'hub_search', { query: 'cover-tag' })).packages;
+  assert.equal(card.previews.light, next.cover);
+  assert.deepEqual(await run(ctx, 'hub_cover', { name: 'cover-tag', reset: true }), { name: 'cover-tag', cover: null });
+  [card] = (await run(user, 'hub_search', { query: 'cover-tag' })).packages;
+  assert.equal(card.cover, undefined);
+  assert.deepEqual(card.previews, {});
+});

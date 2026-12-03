@@ -5,7 +5,7 @@ Decisions about what a composition document holds and how its parts are named. T
 ## 1. A composition holds elements and compositions; there are no scenes
 
 <a id="no-scenes"></a>
-_Accepted with the version 2 document (PR 1 of the scene removal). The tools, feedback records and library templates still say `scene` in places; later changes rename them._
+_Accepted with the version 2 document (PR 1 of the scene removal). The tools and feedback records dropped `scene` in PR 3 (section 3); the Studio's own wiring still says it in places._
 
 A composition document holds `elements`, drawn in order (the last on top). Each element has its own `start` and `end`, counted from the start of the composition that holds it, and its keyframe and motion times count from its own start. A composition placed inside another is an element of type `composition`: written inline (its own `elements`) or referenced by name. A nested composition may carry a `background`, a `camera` and the `transition` that brings it in over the nested composition before it, which plays on under it for the transition's length. The composition's length is `meta.duration`. Element ids are unique in the whole composition, so an element is named `<composition>#<element>`. A version 1 document (scenes) is read as version 2 on load: one scene becomes the composition itself, several become nested compositions, and every frame renders as before.
 
@@ -23,3 +23,14 @@ Music, a voice-over or an effect is an element of type `audio` (props `src`, `in
 Why: a sound beside the picture in `meta` was a second timeline with its own fields (`at`, `dur`) that the timeline, feedback and nesting could not reach, and `rect` and `shape` were two names for "a drawn shape". With one kind of element per kind of thing, the element types are video, audio, text, image, code (with components) and shape, plus nested compositions.
 
 Enforced by: `test/migrate.test.ts` (the sound track and its mix, an audio element draws nothing), the `add_sound` test, and the render goldens, which did not change.
+
+## 3. Every tool names an element `element`
+
+<a id="element-arguments"></a>
+_Accepted with PR 3 of the scene removal._
+
+Every operation names the thing it acts on `element`, and several `elements` (`set_props { element, props }`, `set_motion { elements: [{ element, motion }] }`, `add_note { element }`, `mark_example { scope: "element", element }`, `show_in_studio { element }`), whether it is a layer or a nested composition. A judgement of a whole nested composition is an element judgement on its id. Feedback no longer records the scene it was said in: a note on an element is placed by the element, and one on no element by the composition it was said in (`anchor.in`). The old argument names, `layer`, `layers` and `scene` (and the scopes `layer` and `scene`), are still read and mean the same, and stored records that carry a scene are read in the new form.
+
+Why: with scenes gone, `scene` named nothing, and `layer` beside `element` (`get_composition`, `move_element`, `render`) gave one thing two names, so a model had to learn which tool wanted which. One name, everywhere, also lets the chat show any tool call's target the same way.
+
+Enforced by: `test/library.test.ts` (every scope, old and new names), `test/ops.test.ts` (set_props, set_motion, stagger, notes), and `renamedArgs` in `ops/registry.ts`, which every call goes through.

@@ -1,6 +1,6 @@
 [
-  { "fresh": true, "text": "这三张卡片入场太慢了，快一点", "note": { "t": 2.667, "to": 5.333, "layer": "card1" } },
+  { "fresh": true, "text": "这三张卡片入场太慢了，快一点", "note": { "t": 2.667, "to": 5.333, "element": "card1" } },
   { "fresh": true, "text": "标签文字太小了，再大一点", "note": { "t": 2.667, "to": 5.333 } },
   { "fresh": true, "text": "这一段的标题改成主色", "note": { "t": 5.333, "to": 8 } },
-  { "fresh": true, "text": "这条横线再宽一点", "note": { "t": 0, "to": 2.667, "layer": "kicker" } }
+  { "fresh": true, "text": "这条横线再宽一点", "note": { "t": 0, "to": 2.667, "element": "kicker" } }
 ]

@@ -24,8 +24,12 @@ const SWITCHES = new Set(['open_project', 'new_project']);
 const USE_PROJECT = {
   name: 'use_project',
   description:
-    'Which project the other tools work on from now: an id from list_projects, its name, or a project folder (one with moga.json; it is remembered as opened). open_project and new_project also switch to the project they open or make. Returns the project and its compositions.',
-  inputSchema: { type: 'object', required: ['project'], properties: { project: { type: 'string', description: 'An id from list_projects, or a folder.' } } },
+    'Which project the other tools work on from now: an id from search kind project, its name, or a project folder (one with moga.json; it is remembered as opened). open_project and new_project also switch to the project they open or make. Returns the project and its compositions.',
+  inputSchema: {
+    type: 'object',
+    required: ['project'],
+    properties: { project: { type: 'string', description: 'An id from search kind project, or a folder.' } },
+  },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 };
 
@@ -52,7 +56,8 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
     tools: [
       ...(by ? [] : [USE_PROJECT]),
       ...registry.operations
-        .filter((o) => !STUDIO_ONLY.has(o.name) && (!by || !(APP_ONLY.has(o.name) || o.name in REPLACED)))
+        // what another tool covers (REPLACED) still runs when named, but is not listed: one tool per job
+        .filter((o) => !STUDIO_ONLY.has(o.name) && !(o.name in REPLACED) && (!by || !APP_ONLY.has(o.name)))
         .map((o) => ({ name: o.name, description: o.description, inputSchema: o.input, annotations: annotations(o) })),
     ],
   }));
@@ -87,7 +92,7 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
         return { content: [{ type: 'text', text: JSON.stringify({ ...entry, compositions: c.project.list('compositions') }) }] };
       }
       if (STUDIO_ONLY.has(name)) throw new Error(`${name} is for the person, in the Studio or with the moga command line, not for an agent`);
-      if (!ctx && !ANY_PROJECT.has(name)) throw new Error('no project picked yet: list_projects then use_project, or new_project to make one');
+      if (!ctx && !ANY_PROJECT.has(name)) throw new Error('no project picked yet: search kind project then use_project, or new_project to make one');
       // the project operations read no project of their own
       const result = await registry.run(name, args || {}, {
         ...(ctx ?? ({} as Context)),

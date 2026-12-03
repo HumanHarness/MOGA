@@ -108,7 +108,7 @@ async function sendFeedback() {
         t: u?.at ?? playhead(),
         text,
         about: on.id,
-        ...(u?.layer ? { layer: u.layer } : {}),
+        ...(u?.layer ? { element: u.layer } : {}),
       }).catch(() => null)
     : null;
   await w.run(async () => {

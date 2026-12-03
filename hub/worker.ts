@@ -16,6 +16,9 @@
 //   POST /v1/packages/<name>/unlist          take the whole package off: out of search, no downloads (owner)
 //   POST /v1/packages/<name>/relist          put it back                                    (signed in, owner)
 //   DELETE /v1/packages/<name>               delete it and its files; the name is free again (signed in, owner)
+//   POST /v1/packages/<name>/cover           its cover: a PNG, JPEG or WebP as the body, up to 2 MB (owner)
+//   DELETE /v1/packages/<name>/cover         back to the covers packed with each version     (owner)
+//   GET  /v1/covers/<key>                    a chosen cover (named by its hash: cached for good)
 //   POST /v1/auth/device                     start signing in: a code to confirm in the browser (WorkOS)
 //   POST /v1/auth/token  { device_code }     once confirmed: a session token for this computer
 //   POST /v1/auth/logout                     end this session                               (signed in)
@@ -76,8 +79,9 @@ export function compareVersions(a: string, b: string): number {
   return xp < yp ? -1 : 1;
 }
 
-const hex = async (s: string) =>
-  [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+const hexBytes = async (b: Uint8Array) =>
+  [...new Uint8Array(await crypto.subtle.digest('SHA-256', b as Uint8Array<ArrayBuffer>))].map((x) => x.toString(16).padStart(2, '0')).join('');
+const hex = (s: string) => hexBytes(new TextEncoder().encode(s));
 
 type Who = { id: string; admin: boolean };
 
@@ -143,7 +147,11 @@ const card = (r: Row, base: string) => {
     listed: r.listed === undefined ? true : !!r.listed,
     publisher: r.owner === 'moga' ? { name: 'MOGA' } : r.owner ? { name: r.owner_name || 'someone', avatar: avatarUrl(r, base) } : undefined,
     updated: r.updated_at,
-    previews: Object.fromEntries(previews.map((p) => [p.replace('.png', ''), `${base}/v1/previews/${r.hash}/${p}`])),
+    // a cover the publisher chose stands for both themes; otherwise the ones packed with the version
+    previews: r.cover
+      ? { light: `${base}/v1/${String(r.cover)}`, dark: `${base}/v1/${String(r.cover)}` }
+      : Object.fromEntries(previews.map((p) => [p.replace('.png', ''), `${base}/v1/previews/${r.hash}/${p}`])),
+    ...(r.cover ? { cover: true } : {}),
   };
 };
 
@@ -320,14 +328,55 @@ async function remove(env: Env, who: Who, name: string): Promise<Response> {
   const no = await owned(env, who, name);
   if (no) return no;
   const { results } = await env.DB.prepare(`SELECT hash, previews FROM versions WHERE name = ?`).bind(name).all<{ hash: string; previews: string | null }>();
+  const c = await env.DB.prepare(`SELECT cover FROM packages WHERE name = ?`).bind(name).first<{ cover: string | null }>();
   await env.DB.batch([
     env.DB.prepare(`DELETE FROM versions WHERE name = ?`).bind(name),
     env.DB.prepare(`DELETE FROM imports WHERE name = ?`).bind(name),
     env.DB.prepare(`DELETE FROM packages WHERE name = ?`).bind(name),
   ]);
   const keys = results.flatMap((v) => [`blobs/${v.hash}.mogapkg`, ...(JSON.parse(v.previews ?? '[]') as string[]).map((f) => `previews/${v.hash}/${f}`)]);
+  if (c?.cover) keys.push(c.cover);
   if (keys.length) await env.BLOBS.delete(keys);
   return json({ name, deleted: true, versions: results.length }, 200, 'no-store');
+}
+
+const MAX_COVER = 2 * 1024 * 1024;
+/** The picture's type from its first bytes: PNG, JPEG or WebP, or '' for anything else. */
+const imageType = (b: Uint8Array) =>
+  b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47
+    ? 'png'
+    : b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff
+      ? 'jpeg'
+      : String.fromCharCode(...b.slice(0, 4)) === 'RIFF' && String.fromCharCode(...b.slice(8, 12)) === 'WEBP'
+        ? 'webp'
+        : '';
+
+/** Sets a package's cover (bytes), or takes it back to the packed ones (null); the old picture is deleted. */
+async function setCover(env: Env, req: Request, u: URL, who: Who, name: string, clear: boolean): Promise<Response> {
+  const no = await owned(env, who, name);
+  if (no) return no;
+  const had = await env.DB.prepare(`SELECT cover FROM packages WHERE name = ?`).bind(name).first<{ cover: string | null }>();
+  let key: string | null = null;
+  if (!clear) {
+    const b = new Uint8Array(await req.arrayBuffer());
+    if (b.length > MAX_COVER) return fail(413, 'a cover is at most 2 MB');
+    const type = imageType(b);
+    if (!type) return fail(400, 'a cover is a PNG, JPEG or WebP picture');
+    key = `covers/${name.replace(/^@/, '').replace('/', '-')}/${(await hexBytes(b)).slice(0, 32)}.${type}`;
+    await env.BLOBS.put(key, b, { httpMetadata: { contentType: `image/${type}` } });
+  }
+  await env.DB.prepare(`UPDATE packages SET cover = ?, updated_at = ? WHERE name = ?`).bind(key, now(), name).run();
+  if (had?.cover && had.cover !== key) await env.BLOBS.delete(had.cover);
+  return json({ name, cover: key ? `${u.origin}/v1/${key}` : null }, 200, 'no-store');
+}
+
+async function cover(env: Env, key: string): Promise<Response> {
+  if (!/^covers\/[a-z0-9-]+\/[0-9a-f]{32}\.(png|jpeg|webp)$/.test(key)) return fail(400, 'not a cover');
+  const o = await env.BLOBS.get(key);
+  if (!o) return fail(404, 'no such cover');
+  return new Response(await o.arrayBuffer(), {
+    headers: { 'content-type': `image/${key.split('.').pop()}`, 'cache-control': 'public, max-age=31536000, immutable', ...cors },
+  });
 }
 
 // Accounts. Signing in is WorkOS's device flow, as a CLI does it: MOGA asks for a code, the person confirms it in their
@@ -444,7 +493,7 @@ async function logout(env: Env, req: Request): Promise<Response> {
   return json({ ok: true }, 200, 'no-store');
 }
 
-const PACKAGE_ACTIONS = ['unlist', 'relist'];
+const PACKAGE_ACTIONS = ['unlist', 'relist', 'cover'];
 
 /** <name>[/<version>[/yank]] or <name>/<unlist|relist> after /v1/packages/, a name being @scope/name or name. */
 function packagePath(rest: string): { name: string; version?: string; action?: string } | null {
@@ -474,6 +523,7 @@ export default {
         if (b) return await blob(env, ctx, req, b[1]);
         const pv = /^\/v1\/previews\/([^/]+)\/([^/]+)$/.exec(u.pathname);
         if (pv) return await preview(env, pv[1], pv[2]);
+        if (u.pathname.startsWith('/v1/covers/')) return await cover(env, u.pathname.slice('/v1/'.length));
         const av = /^\/v1\/avatars\/([^/]+)$/.exec(u.pathname);
         if (av) return await avatar(env, decodeURIComponent(av[1]));
         if (u.pathname.startsWith('/v1/packages/')) {
@@ -499,16 +549,17 @@ export default {
         if (u.pathname.startsWith('/v1/packages/')) {
           const p = packagePath(u.pathname.slice('/v1/packages/'.length));
           if (p?.version && p.action === 'yank') return await yank(env, req, who, p.name, p.version);
+          if (p && !p.version && p.action === 'cover') return await setCover(env, req, u, who, p.name, false);
           if (p && !p.version && p.action) return await setListed(env, who, p.name, p.action === 'relist');
         }
         return fail(404, 'not found');
       }
       if (req.method === 'DELETE') {
         const p = u.pathname.startsWith('/v1/packages/') ? packagePath(u.pathname.slice('/v1/packages/'.length)) : null;
-        if (!p || p.version || p.action) return fail(404, 'not found');
+        if (!p || p.version || (p.action && p.action !== 'cover')) return fail(404, 'not found');
         const who = await whoIs(req, env);
         if (!who) return fail(401, 'sign in first');
-        return await remove(env, who, p.name);
+        return p.action === 'cover' ? await setCover(env, req, u, who, p.name, true) : await remove(env, who, p.name);
       }
       return fail(405, 'method not allowed');
     } catch (e) {

@@ -32,6 +32,7 @@ import {
   type Timeline,
   type TimelineAnswer,
   timelineOf,
+  type Unit,
 } from './api';
 import { streamTurn } from './chat-stream';
 import { withRef } from './log';
@@ -156,11 +157,11 @@ export const appearance = signal<Appearance>('system');
 /** Which key sends a chat message: Enter (Shift+Enter starts a new line), or Ctrl/⌘+Enter (Enter starts one). */
 export type SendKey = 'enter' | 'mod-enter';
 export const sendKey = signal<SendKey>('enter');
-/** How a reply shows the work it did (its thoughts, tool calls and what it said along the way): in a card that stays
- * open while it works and folds when it is done, leaving the answer out ('card'); or folded into one line above the
- * whole answer ('line'). */
-export type ReplySteps = 'card' | 'line';
-export const replySteps = signal<ReplySteps>('card');
+/** How a reply shows the work it did (its thoughts and tool calls): every call on its own row ('list', the default),
+ * or calls that look and calls that change folded into a group each ('groups'). An older setting ('card', 'line')
+ * reads as the default. */
+export type ReplySteps = 'list' | 'groups';
+export const replySteps = signal<ReplySteps>('list');
 void Storage.getItem('moga.settings').then((v) => {
   if (!v) return;
   const s = JSON.parse(v) as {
@@ -181,7 +182,7 @@ void Storage.getItem('moga.settings').then((v) => {
   }
   defaultEngine.set(s.engine ?? null);
   if (s.send) sendKey.set(s.send);
-  if (s.steps === 'card' || s.steps === 'line') replySteps.set(s.steps);
+  if (s.steps === 'list' || s.steps === 'groups') replySteps.set(s.steps);
   // a scheme no longer offered (the expressive variant) falls back to the default
   if (s.scheme && s.scheme in themes.schemes) {
     scheme.set(s.scheme);
@@ -483,9 +484,8 @@ export async function addNote(
     composition: composition(),
     t: +at.t.toFixed(3),
     ...(at.to !== undefined ? { to: +at.to.toFixed(3) } : {}),
-    ...(at.scene ? { scene: at.scene } : {}),
-    ...(at.layer ? { layer: at.layer } : {}),
-    ...(at.layers?.length ? { layers: at.layers } : {}),
+    ...(at.layer ? { element: at.layer } : {}),
+    ...(at.layers?.length ? { elements: at.layers } : {}),
     ...(at.track ? { track: at.track } : {}),
     text,
     ...(rating.scores && Object.keys(rating.scores).length ? { scores: rating.scores } : {}),
@@ -806,7 +806,8 @@ function follow(id: string) {
 }
 // ---- keeping by default, by how sure the agent was: each change carries the agent's own confidence (high, medium,
 // low), and the person picks the least sure one that still stands by itself. Below it, a change waits for 同意; at or
-// above it, it is kept as its reply finishes (it still shows, and can still be taken back). Only 'all' also lets the
+// above it, it is kept as its reply finishes (it still shows, and can still be taken back). A project's text files
+// (TASTE.md, skills, notes) are kept under any threshold but 'none'. Only 'all' also lets the
 // agent go on with what it asks first (a command, a read outside the project): a question has no confidence. Kept on
 // this device; the old on/off setting reads as 'all' or 'none'.
 export type Threshold = 'none' | 'high' | 'medium' | 'all';
@@ -826,6 +827,13 @@ export function stands(c: Confidence | undefined, t: Threshold = autoAccept()) {
   if (t === 'none') return false;
   const sure = c ?? 'medium';
   return sure === 'high' || (t === 'medium' && sure === 'medium');
+}
+/** A project's text files (TASTE.md, a skill, notes): a change to one stands by itself unless nothing does. */
+const DOC = /\.(md|markdown|txt)$/i;
+/** Whether a change to this element stands by itself: a text file's under any threshold but 'none', else as sure as
+ * the agent said it was. */
+export function standsAlone(u: { kind: Unit['kind']; file: string; confidence?: Unit['confidence'] }, t: Threshold = autoAccept()) {
+  return u.kind === 'file' && DOC.test(u.file) ? t !== 'none' : stands(u.confidence, t);
 }
 // the agent's questions already notified about or answered, by id: each asks once
 const asked = new Set<string>();

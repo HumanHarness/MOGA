@@ -182,17 +182,19 @@ export class Project {
   private missing(kind: Kind, name: string): string {
     const what = kind === 'assets' ? 'asset' : 'composition';
     const there = this.list(kind);
-    const holder =
-      kind === 'compositions'
-        ? there.find((c) => {
-            try {
-              return !!MG.findElement(MG.migrate(readJSON(this.file(kind, c))), name);
-            } catch {
-              return false;
-            }
-          })
-        : undefined;
+    const holder = kind === 'compositions' ? this.holderOf(name) : undefined;
     return `${what} "${name}" not found${holder ? `; "${name}" is an element of composition "${holder}" (pass composition "${holder}", element "${name}")` : ''}. ${there.length ? `The ${kind}: ${there.slice(0, 20).join(', ')}${there.length > 20 ? ', …' : ''}` : `The project has no ${kind}`}`;
+  }
+  /** The composition that has an element with this id (none when it is a composition itself, or in none). */
+  holderOf(id: string): string | undefined {
+    if (this.list('compositions').includes(id)) return undefined;
+    return this.list('compositions').find((c) => {
+      try {
+        return !!MG.findElement(MG.migrate(readJSON(this.file('compositions', c))), id);
+      } catch {
+        return false;
+      }
+    });
   }
   put<T>(kind: Kind, name: string, value: T): T {
     const v = kind === 'compositions' && value && typeof value === 'object' && 'notes' in value ? (this.absorbNotes(name, value as Doc) as T) : value;

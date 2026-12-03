@@ -5,7 +5,7 @@ description: Turn the person's vague feedback on colour, layout or motion ("颜�
 
 The person said something about the look that a rule could keep. Lead them from the words to a number; do not guess the rule for them.
 
-1. `list_features` with their words, the composition, and the scene or layer they meant. `pointedAt` is what the words most likely mean, with each feature's value now.
+1. `search` kind feature with their words (q), the composition, and filter { element } for the element they meant. `pointedAt` is what the words most likely mean, with each feature's value now.
 2. Ask which one they mean, in their language and their terms, offering the two or three likeliest from `pointedAt` (for 土: too grey (chroma), too dark (lightness), or a brownish hue (family)?). One question, short.
 3. Make two or three variants: copies of the composition (`get_composition`, then `put_composition` under a new name) that differ only in that feature, as its `vary` says, using colour tokens (add a project token for a new colour) rather than raw hex. Show each (`look` at the same moment) side by side.
 4. When they choose, `pick_variant` with the variants, their pick, the scene or layer, and their reason in their words.
