@@ -93,6 +93,7 @@ MOGA follows Suh's axiomatic design ([reference](https://www.helywin.com/posts/2
 4. **Zigzag.** Decompose an FR only after you have chosen its DP; the children (`children`) live inside that DP.
 5. **Fewest FRs, least information.** Do not add an FR or DP when an existing one covers the need. Among designs that satisfy the independence axiom, choose the simplest (fewest parts, fewest options, standard parts).
 6. **Every operation names its FR** (`fr: 'FRn'` in the registry).
+7. **One file, one concern.** A source file stays within 800 lines (`design/max-lines.json`). Past that, split it into cohesive modules inside the same DP. The giants already over the limit are listed there and may only shrink: put new code in a new module, and run `pnpm design` after a split to record the smaller size.
 
 Adding a feature: edit `design/axioms.json` (FR, DP, modules, dependsOn) → `pnpm design` → write the code → `pnpm lint`.
 
@@ -109,17 +110,19 @@ The Studio is styled only through StyleX and design tokens, so an agent can neve
 
 `pnpm lint` runs Oxlint and `scripts/design-lint.ts`, which fails on:
 
-| Rule                                                         | Catches                                      |
-| ------------------------------------------------------------ | -------------------------------------------- |
-| `axiom/fr-names-technology`                                  | an FR that names a technology                |
-| `axiom/coupled`                                              | a DP depending on a same or higher level DP  |
-| `axiom/upward-import`, `axiom/undeclared-import`             | code importing across DPs against the matrix |
-| `axiom/cycle`                                                | an import cycle                              |
-| `axiom/orphan`                                               | a source file no DP owns                     |
-| `axiom/op-without-fr`                                        | an operation with no or an unknown FR        |
-| `axiom/stale-doc`                                            | `docs/design.md` out of date (`pnpm design`) |
-| `style/raw-length`, `style/raw-color`                        | raw lengths or colours instead of tokens     |
-| `style/escape-hatch`, `style/raw-element`, `style/local-css` | styling around StyleX                        |
+| Rule                                                         | Catches                                                   |
+| ------------------------------------------------------------ | --------------------------------------------------------- |
+| `axiom/fr-names-technology`                                  | an FR that names a technology                             |
+| `axiom/coupled`                                              | a DP depending on a same or higher level DP               |
+| `axiom/upward-import`, `axiom/undeclared-import`             | code importing across DPs against the matrix              |
+| `axiom/cycle`                                                | an import cycle                                           |
+| `axiom/orphan`                                               | a source file no DP owns                                  |
+| `axiom/op-without-fr`                                        | an operation with no or an unknown FR                     |
+| `axiom/stale-doc`                                            | `docs/design.md` out of date (`pnpm design`)              |
+| `size/max-lines`                                             | a source file over 800 lines, or a listed giant that grew |
+| `size/stale-limit`                                           | `design/max-lines.json` out of date (`pnpm design`)       |
+| `style/raw-length`, `style/raw-color`                        | raw lengths or colours instead of tokens                  |
+| `style/escape-hatch`, `style/raw-element`, `style/local-css` | styling around StyleX                                     |
 
 Keep CI light and do the heavy work locally:
 
