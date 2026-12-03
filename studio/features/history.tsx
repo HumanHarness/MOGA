@@ -94,9 +94,6 @@ export function fieldName(path: string) {
 }
 
 const onlyHere = scoped(true);
-/** What the 反馈与历史 panel lists: everything, what waits for a look, the feedback threads, or the changes alone. */
-export type HistoryFilter = 'all' | 'waiting' | 'feedback' | 'changes';
-export const historyFilter = scoped<HistoryFilter>('all');
 /** The step feedback is being written on (from its 写反馈): the panel's box below says so, and sends it to the agent. */
 export const writingOn = scoped<{ id: string; title: string } | null>(null);
 const open = scoped<string | null>(null);
@@ -113,7 +110,6 @@ export const historyHere = () => onlyHere();
 /** The panel's guide is done: the list it showed and the name it typed go back. */
 export function resetHistory(here: boolean) {
   onlyHere.set(here);
-  historyFilter.set('all');
   naming.set(false);
   snapName.set('');
 }
@@ -309,6 +305,23 @@ export function runsOf(cs: Commit[]) {
 }
 
 /** Which steps show (this tab's or the whole project's) and naming the version now: the panel's tools for its history. */
+/** The panel header's tools: which changes are listed (this tab's or the whole project's), and keeping a snapshot. */
+export function HistoryScope() {
+  return (
+    <>
+      <IconButton
+        icon={onlyHere() ? 'app-window' : 'layers'}
+        label={onlyHere() ? tr('history.this_tab') : tr('history.whole_project')}
+        size="sm"
+        onPress={() => onlyHere.set(!onlyHere())}
+        testID="history-scope"
+      />
+      <IconButton icon="bookmark" label={tr('history.snapshot')} size="sm" onPress={() => naming.set(!naming())} testID="snapshot" />
+    </>
+  );
+}
+
+/** Naming a snapshot, under the panel's head while the header's bookmark is on. */
 export function HistoryTools() {
   const snap = async () => {
     const n = snapName().trim();
@@ -322,29 +335,21 @@ export function HistoryTools() {
     });
   };
   return (
-    <View class="gap-(--space-2)">
+    <If when={naming()}>
       <View class="flex-row items-center gap-(--space-2)">
-        <Chip label={tr('history.this_tab')} icon="app-window" selected={onlyHere()} onPress={() => onlyHere.set(true)} testID="history-here" />
-        <Chip label={tr('history.whole_project')} icon="layers" selected={!onlyHere()} onPress={() => onlyHere.set(false)} testID="history-all" />
-        <View class="flex-1" />
-        <IconButton icon="bookmark" label={tr('history.snapshot')} size="sm" onPress={() => naming.set(!naming())} testID="snapshot" />
-      </View>
-      <If when={naming()}>
-        <View class="flex-row items-center gap-(--space-2)">
-          <View class="flex-1">
-            <TextField
-              value={snapName()}
-              onChange={snapName.set}
-              onSubmit={() => void snap()}
-              autoFocus
-              label={tr('history.snapshot_name')}
-              placeholder={tr('history.snapshot_placeholder')}
-              testID="snapshot-name"
-            />
-          </View>
-          <Button label={tr('history.save')} size="sm" onPress={() => void snap()} testID="snapshot-save" />
+        <View class="flex-1">
+          <TextField
+            value={snapName()}
+            onChange={snapName.set}
+            onSubmit={() => void snap()}
+            autoFocus
+            label={tr('history.snapshot_name')}
+            placeholder={tr('history.snapshot_placeholder')}
+            testID="snapshot-name"
+          />
         </View>
-      </If>
-    </View>
+        <Button label={tr('history.save')} size="sm" onPress={() => void snap()} testID="snapshot-save" />
+      </View>
+    </If>
   );
 }
