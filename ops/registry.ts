@@ -5468,19 +5468,8 @@ export const ANY_PROJECT = new Set([
   'new_project',
   'indexed_folders',
   'index_folder',
-  'logs',
-  'export_logs',
-  'analytics',
-  'set_analytics',
-  'track',
-  'beta',
-  'beta_redeem',
-  'beta_apply',
-  'beta_tags',
-  'beta_related_tags',
-  'beta_invites',
-  'beta_sign_out',
-  'doctor',
+  // what MOGA keeps for the person (usage, the log, analytics, the beta) and what it needs on the computer (doctor)
+  ...[...HOME_OPERATIONS, ...SETUP_OPERATIONS].map((o) => o.name),
 ]);
 
 /** An issue as a caller reads it: the rules say layer, the tools say element. */
