@@ -123,6 +123,10 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
   },
   'example/repeat': { sev: 'error', doc: 'An element a person marked as a bad example is back, unchanged.' },
   'component/prop': { sev: 'error', doc: 'A component prop is not in its schema, or its value has the wrong type or is not an allowed value.' },
+  'adjustment/code-beneath': {
+    sev: 'error',
+    doc: "A code element drawn before an adjustment element: the grade reads back what is under it, and a code element's sandboxed page cannot be read back, so it does not show. Put it after the adjustment element.",
+  },
   'composition/missing': { sev: 'error', doc: 'A composition layer names a composition the project does not have; it draws nothing.' },
   'code/empty': { sev: 'error', doc: 'A code layer has no page (props.html), or no box (w × h) to draw it in; it shows nothing.' },
   'code/network': {
@@ -612,6 +616,17 @@ export function lintDoc(
               'Use fit "contain" or "cover", or give the layer a box of the same shape.',
             );
         }
+      }
+      if (l.type === 'code') {
+        const at = s.layers.indexOf(l);
+        const grade = s.layers.find((x, j) => x.type === 'adjustment' && j > at);
+        if (grade)
+          add(
+            'adjustment/code-beneath',
+            L,
+            `drawn under the adjustment element "${grade.id}", where its page does not show`,
+            `Move it after "${grade.id}" in the element list (it is then not graded), or render what it draws as a video or image.`,
+          );
       }
       if (l.type === 'code') {
         const html = String(l.props.html ?? '');

@@ -98,7 +98,15 @@ export type Job = {
 type Encoder = ChildProcessWithoutNullStreams & { finished: Promise<{ code: number | null; stderr: string }> };
 
 const CACHE_VERSION = 2;
-const STAGE_FILES = ['runtime/stage.html', 'runtime/runtime.ts', 'runtime/protocol.ts', 'core/core.ts', 'runtime/m3e.css'];
+const STAGE_FILES = [
+  'runtime/stage.html',
+  'runtime/runtime.ts',
+  'runtime/protocol.ts',
+  'runtime/adjust.ts',
+  'core/core.ts',
+  'core/grade.ts',
+  'runtime/m3e.css',
+];
 let stageHash: string | undefined;
 const stageCodeHash = () =>
   (stageHash ??= crypto

@@ -75,6 +75,7 @@ const ICON: Record<string, IconName> = {
   set_format: 'rectangle-horizontal',
   nest_composition: 'combine',
   add_code: 'file-code',
+  add_adjustment: 'sliders-horizontal',
   add_sound: 'audio-lines',
   new_component: 'component',
   put_component: 'component',

@@ -12,4 +12,5 @@ One file per user-facing feature. Each has four sections: `Sub-features`, `How t
 | Descriptions: find media by what it shows | CLI, HTTP, MCP | no | [descriptions.md](descriptions.md) |
 | Motion components: title, strap, list, quote, end card, subtitles (@moga/motion) | CLI, HTTP, MCP | no | [motion-components.md](motion-components.md) |
 | Eases between keyframes: speed curves, volume curves, code params | CLI, HTTP, MCP, Studio | no | [keyframe-curves.md](keyframe-curves.md) |
+| Grading: adjustment elements (exposure, contrast, curve, LUT) | CLI, HTTP, MCP, Studio | no | [grading.md](grading.md) |
 | Downloads from MOGA Hub: progress, resume, retries, integrity, cancel | CLI, HTTP, MCP, Studio | no | [hub-downloads.md](hub-downloads.md) |

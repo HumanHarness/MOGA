@@ -62,8 +62,11 @@ export const TRANSITIONS: Record<TransitionType, string> = {
  * An element of type composition with `elements` instead is a group: an inline composition at the outer one's size and
  * frame rate, with its own time window, camera, background and the transition that brings it in.
  */
-/** rect: the old name of a shape with no path, read as one. */
-export type LayerType = 'text' | 'rect' | 'image' | 'video' | 'audio' | 'component' | 'shape' | 'composition' | 'code' | 'html';
+/** rect: the old name of a shape with no path, read as one.
+ * adjustment: grades everything drawn before it in its composition, ground included (After Effects' adjustment layer):
+ * exposure, contrast, saturation, temperature, tint, curve and a .cube LUT (lut, lutMix), mixed in by its opacity
+ * (core/grade.ts). It covers the whole frame and has no box of its own. */
+export type LayerType = 'text' | 'rect' | 'image' | 'video' | 'audio' | 'component' | 'shape' | 'composition' | 'code' | 'html' | 'adjustment';
 
 /** Layout checks a layer opts out of, each with the reason a reviewer reads (e.g. "the sheet slides over the list"). */
 /** Rules a layer opts out of, each with the reason a reviewer reads. together: it enters with another layer on purpose (both say so), e.g. mirrored cards of one stagger wave. */

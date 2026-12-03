@@ -31,6 +31,8 @@ import './protocol.ts';
 import { Footage, drawFrame } from './footage.ts';
 import * as diag from './diag.ts';
 import { CodeFrame } from './code.ts';
+import { makePass, type Pass } from './adjust.ts';
+import { gradeOf, parseCube, type Cube } from '../core/grade.ts';
 const SVG = 'http://www.w3.org/2000/svg';
 
 /**
@@ -186,11 +188,40 @@ type Theme = 'light' | 'dark';
     return v;
   }
 
+  // .cube files adjustment elements name, read once per load: path → LUT (null when it could not be read)
+  const cubes = new Map<string, Cube | null>();
+  async function loadCubes(docs: Compiled[]) {
+    const srcs = new Set(
+      docs.flatMap((c) =>
+        layersOf(c)
+          .filter((l) => l.type === 'adjustment' && l.props.lut)
+          .map((l) => String(l.props.lut)),
+      ),
+    );
+    cubes.clear();
+    await Promise.all(
+      [...srcs].map(async (src) => {
+        try {
+          const r = await fetch(local(src));
+          if (!r.ok) throw new Error(`${r.status}`);
+          cubes.set(src, parseCube(await r.text()));
+        } catch (e) {
+          console.warn(`LUT ${src}: ${e instanceof Error ? e.message : e}`);
+          cubes.set(src, null);
+        }
+      }),
+    );
+  }
+
   let pending: Promise<void>[] = [];
   function makeView(root: HTMLDivElement, C: Compiled, depth = 0): View {
     const nodes = new Map<string, LayerEl>(),
       sceneEls = new Map<string, HTMLDivElement>(),
-      worldEls = new Map<string, HTMLDivElement>(),
+      // a group's world, split in two at each adjustment element: what is under it and what is over it
+      worldEls = new Map<string, HTMLDivElement[]>(),
+      // where a group's ground is painted: its scene, or under its first adjustment element so the grade takes it too
+      grounds = new Map<string, HTMLElement>(),
+      passes = new Map<string, Pass>(),
       subs: View[] = [];
     function cssVars() {
       // components read --md-sys-* from the token stylesheet (m3e.css), selected by mode and seed
@@ -271,7 +302,7 @@ type Theme = 'light' | 'dark';
       const world = document.createElement('div');
       world.className = 'world';
       se.appendChild(world);
-      worldEls.set(g.id, world);
+      worldEls.set(g.id, [world]);
       const byId = new Map(g.layers.map((l) => [l.id, l]));
       for (const ch of g.children) {
         if (ch.group !== undefined) {
@@ -330,6 +361,34 @@ type Theme = 'light' | 'dark';
         else if (world.childElementCount) se.appendChild(e);
         else se.insertBefore(e, world);
         nodes.set(l.id, e);
+      }
+      adjustments(g, se);
+    }
+
+    // An adjustment element grades everything drawn before it in its group, ground included (After Effects' adjustment
+    // layer). What is under it moves into its pass's holder (runtime/adjust.ts), and the world splits there: the
+    // elements after it go on in a new world over the pass, moved by the same camera. A second one takes the first
+    // pass along with what lies between them, so grades stack in order.
+    function adjustments(g: CompiledGroup, se: HTMLDivElement) {
+      const worlds = worldEls.get(g.id)!;
+      for (const ch of g.children) {
+        const l = ch.layer === undefined ? undefined : g.layers.find((x) => x.id === ch.layer);
+        if (l?.type !== 'adjustment') continue;
+        const a = nodes.get(l.id)!;
+        const top = worlds[worlds.length - 1];
+        if (a.parentElement === top) {
+          const over = document.createElement('div');
+          over.className = 'world';
+          while (a.nextSibling) over.appendChild(a.nextSibling);
+          se.insertBefore(over, top.nextSibling);
+          se.insertBefore(a, over);
+          worlds.push(over);
+        }
+        const pass = makePass(C.meta.width, C.meta.height, passes.size + depth * 1000);
+        se.insertBefore(pass.node, a);
+        while (pass.node.previousSibling) pass.holder.insertBefore(pass.node.previousSibling, pass.holder.firstChild);
+        if (!grounds.has(g.id)) grounds.set(g.id, pass.holder);
+        passes.set(l.id, pass);
       }
     }
 
@@ -785,24 +844,33 @@ type Theme = 'light' | 'dark';
         se.style.filter =
           (blur > 0.05 && !swap ? `blur(${blur.toFixed(2)}px)` : '') +
           (glow > 0.001 ? ` contrast(${(1 - glow).toFixed(3)}) brightness(${(1 + glow).toFixed(3)})` : '');
-        worldEls.get(scene.id)!.style.filter = blur > 0.05 && swap ? `blur(${blur.toFixed(2)}px)` : '';
+        for (const w of worldEls.get(scene.id)!) w.style.filter = blur > 0.05 && swap ? `blur(${blur.toFixed(2)}px)` : '';
         // iris: the next scene opens in a circle from the centre (radius to the far corner)
         se.style.clipPath = inType === 'iris' && ki < 1 ? `circle(${(ki * Math.hypot(W, C.meta.height)) / 2}px at 50% 50%)` : '';
         se.style.transform = tr;
         se.style.opacity = String(op);
         // the composition paints its ground; a group only the one it names
-        se.style.background = scene.background
+        (grounds.get(scene.id) ?? se).style.background = scene.background
           ? resolve(scene.background, C.tokens, theme)
           : scene.parent === null
             ? resolve(C.meta.background || '{md.sys.color.surface}', C.tokens, theme)
             : '';
         const cam = cameraAt(scene, lt);
         // the camera puts world point (x, y) at the frame centre, zoomed
-        worldEls.get(scene.id)!.style.transform =
+        const placed =
           (drift ? `translateX(${drift}px) ` : '') +
           (cam ? `translate(${C.meta.width / 2}px,${C.meta.height / 2}px) scale(${cam.zoom}) translate(${-cam.x}px,${-cam.y}px)` : '');
+        for (const w of worldEls.get(scene.id)!) w.style.transform = placed;
         for (const l of scene.layers) {
           const e = nodes.get(l.id)!;
+          if (l.type === 'adjustment') {
+            // outside its window the pass still draws what is under it, ungraded
+            e.style.display = 'none';
+            const live = layerLive(l, scene, t);
+            const p = live ? layerProps(l, t - l.start, C, theme) : {};
+            passes.get(l.id)?.set(gradeOf(p), live ? clamp(Number(p.opacity ?? 1)) : 0, live ? (cubes.get(String(p.lut ?? '')) ?? null) : null);
+            continue;
+          }
           // outside its own window it is gone (a code layer stays in layout, see hideScene)
           if (!layerLive(l, scene, t)) {
             if (l.type === 'code') e.style.visibility = 'hidden';
@@ -1128,11 +1196,13 @@ type Theme = 'light' | 'dark';
     // page never paints the new document with the old view)
     if (next.doc.components) await loadComponents(next);
     else own.clear();
+    await loadCubes([next, ...Object.values(next.nested || {})]);
     C = next;
     theme = C.meta.theme || theme;
     view = makeView(stage, C);
     window.TOTAL = duration(C);
     window.FRAMES = C.frames;
+    window.SETTLE = stage.querySelector('canvas.adjust') ? 1 : 0;
     const docs = [C, ...Object.values(C.nested || {})];
     // a kept site's own fonts, then its frozen pieces
     for (const href of new Set(docs.flatMap((c) => c.meta.fonts ?? []))) {
