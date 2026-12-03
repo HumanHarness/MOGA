@@ -136,6 +136,14 @@ _Avoid_: editor, dashboard
 A conversation in which an agent works on a project for a person.
 _Avoid_: session, thread
 
+**Skill**:
+Instructions for the agent in `skills/<name>/SKILL.md` (MOGA's, which every project has, and the project's own): a person asks for one with "/name" in a message.
+_Avoid_: prompt, recipe
+
+**Guide**:
+A skill (front matter `kind: guide`) on how to make a kind of film (3D, an explainer, a promo…), listed to the agent on every turn so it reads the ones that fit before building, without being asked.
+_Avoid_: handbook, craft, playbook
+
 **Render**:
 Painting a composition's frames into a video file.
 _Avoid_: export (for this), encode
