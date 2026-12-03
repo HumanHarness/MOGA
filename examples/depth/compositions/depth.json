@@ -1,0 +1,1197 @@
+{
+  "version": 2,
+  "meta": {
+    "title": "Depth",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "duration": 12,
+    "theme": "dark"
+  },
+  "camera": {
+    "props": {
+      "lens": 1200,
+      "aperture": 34,
+      "focus": "@title"
+    },
+    "anim": [
+      {
+        "prop": "x",
+        "at": 0,
+        "dur": 4.4,
+        "to": 1020,
+        "ease": {
+          "curve": "inOutCubic",
+          "dur": 4.4
+        },
+        "from": 900
+      },
+      {
+        "prop": "x",
+        "at": 4.4,
+        "dur": 3.2,
+        "to": 920,
+        "ease": {
+          "curve": "inOutCubic",
+          "dur": 3.2
+        }
+      },
+      {
+        "prop": "x",
+        "at": 7.6,
+        "dur": 4.4,
+        "to": 1000,
+        "ease": {
+          "curve": "inOutCubic",
+          "dur": 4.4
+        }
+      },
+      {
+        "prop": "z",
+        "at": 4.4,
+        "dur": 3.4,
+        "to": -1500,
+        "ease": {
+          "curve": "inOutCubic",
+          "dur": 3.4
+        }
+      },
+      {
+        "prop": "z",
+        "at": 7.8,
+        "dur": 4.2,
+        "to": -1700,
+        "ease": {
+          "curve": "outCubic",
+          "dur": 4.2
+        }
+      },
+      {
+        "prop": "focus",
+        "at": 2.8,
+        "dur": 1.2,
+        "to": "@hero",
+        "ease": {
+          "curve": "inOutCubic",
+          "dur": 1.2
+        },
+        "from": "@title"
+      },
+      {
+        "prop": "focus",
+        "at": 9.8,
+        "dur": 1.0,
+        "to": "@caption",
+        "ease": {
+          "curve": "inOutCubic",
+          "dur": 1.0
+        },
+        "from": "@hero"
+      }
+    ]
+  },
+  "elements": [
+    {
+      "id": "dot0",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": 1745,
+        "y": -743,
+        "z": -2291,
+        "w": 15,
+        "h": 15,
+        "fill": "{md.sys.color.primary}",
+        "radius": 7.5,
+        "opacity": 0.51
+      }
+    },
+    {
+      "id": "dot1",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": 999,
+        "y": -848,
+        "z": -2626,
+        "w": 12,
+        "h": 12,
+        "fill": "{md.sys.color.tertiary}",
+        "radius": 6.0,
+        "opacity": 0.47
+      }
+    },
+    {
+      "id": "dot2",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": 567,
+        "y": 1521,
+        "z": -259,
+        "w": 13,
+        "h": 13,
+        "fill": "{md.sys.color.secondary}",
+        "radius": 6.5,
+        "opacity": 0.35
+      }
+    },
+    {
+      "id": "dot3",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": 3288,
+        "y": 771,
+        "z": -1486,
+        "w": 29,
+        "h": 29,
+        "fill": "{md.sys.color.on-surface}",
+        "radius": 14.5,
+        "opacity": 0.46
+      }
+    },
+    {
+      "id": "dot4",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": 2824,
+        "y": -91,
+        "z": -7510,
+        "w": 11,
+        "h": 11,
+        "fill": "{md.sys.color.primary}",
+        "radius": 5.5,
+        "opacity": 0.36
+      }
+    },
+    {
+      "id": "dot5",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": 2604,
+        "y": -418,
+        "z": -642,
+        "w": 19,
+        "h": 19,
+        "fill": "{md.sys.color.tertiary}",
+        "radius": 9.5,
+        "opacity": 0.53
+      }
+    },
+    {
+      "id": "dot6",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": 1208,
+        "y": -772,
+        "z": -4811,
+        "w": 21,
+        "h": 21,
+        "fill": "{md.sys.color.secondary}",
+        "radius": 10.5,
+        "opacity": 0.32
+      }
+    },
+    {
+      "id": "dot7",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": 583,
+        "y": -18,
+        "z": -1348,
+        "w": 30,
+        "h": 30,
+        "fill": "{md.sys.color.on-surface}",
+        "radius": 15.0,
+        "opacity": 0.53
+      }
+    },
+    {
+      "id": "dot8",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": 2491,
+        "y": 1137,
+        "z": -3325,
+        "w": 19,
+        "h": 19,
+        "fill": "{md.sys.color.primary}",
+        "radius": 9.5,
+        "opacity": 0.4
+      }
+    },
+    {
+      "id": "dot9",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": 2911,
+        "y": 1228,
+        "z": -4295,
+        "w": 26,
+        "h": 26,
+        "fill": "{md.sys.color.tertiary}",
+        "radius": 13.0,
+        "opacity": 0.42
+      }
+    },
+    {
+      "id": "dot10",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": 534,
+        "y": 1311,
+        "z": -7541,
+        "w": 14,
+        "h": 14,
+        "fill": "{md.sys.color.secondary}",
+        "radius": 7.0,
+        "opacity": 0.36
+      }
+    },
+    {
+      "id": "dot11",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": 1835,
+        "y": 1334,
+        "z": -3612,
+        "w": 11,
+        "h": 11,
+        "fill": "{md.sys.color.on-surface}",
+        "radius": 5.5,
+        "opacity": 0.53
+      }
+    },
+    {
+      "id": "dot12",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": 1976,
+        "y": 823,
+        "z": -6704,
+        "w": 19,
+        "h": 19,
+        "fill": "{md.sys.color.primary}",
+        "radius": 9.5,
+        "opacity": 0.53
+      }
+    },
+    {
+      "id": "dot13",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": 3272,
+        "y": 462,
+        "z": -3350,
+        "w": 35,
+        "h": 35,
+        "fill": "{md.sys.color.tertiary}",
+        "radius": 17.5,
+        "opacity": 0.57
+      }
+    },
+    {
+      "id": "dot14",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": 1725,
+        "y": 2019,
+        "z": -185,
+        "w": 31,
+        "h": 31,
+        "fill": "{md.sys.color.secondary}",
+        "radius": 15.5,
+        "opacity": 0.63
+      }
+    },
+    {
+      "id": "dot15",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": 1837,
+        "y": -892,
+        "z": -1977,
+        "w": 22,
+        "h": 22,
+        "fill": "{md.sys.color.on-surface}",
+        "radius": 11.0,
+        "opacity": 0.48
+      }
+    },
+    {
+      "id": "dot16",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": -1333,
+        "y": 1345,
+        "z": -1044,
+        "w": 14,
+        "h": 14,
+        "fill": "{md.sys.color.primary}",
+        "radius": 7.0,
+        "opacity": 0.35
+      }
+    },
+    {
+      "id": "dot17",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": 2891,
+        "y": -718,
+        "z": -1681,
+        "w": 22,
+        "h": 22,
+        "fill": "{md.sys.color.tertiary}",
+        "radius": 11.0,
+        "opacity": 0.48
+      }
+    },
+    {
+      "id": "dot18",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": 2620,
+        "y": 1632,
+        "z": -4096,
+        "w": 37,
+        "h": 37,
+        "fill": "{md.sys.color.secondary}",
+        "radius": 18.5,
+        "opacity": 0.41
+      }
+    },
+    {
+      "id": "dot19",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": 2958,
+        "y": 1913,
+        "z": -3022,
+        "w": 21,
+        "h": 21,
+        "fill": "{md.sys.color.on-surface}",
+        "radius": 10.5,
+        "opacity": 0.36
+      }
+    },
+    {
+      "id": "dot20",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": -427,
+        "y": 495,
+        "z": -1110,
+        "w": 17,
+        "h": 17,
+        "fill": "{md.sys.color.primary}",
+        "radius": 8.5,
+        "opacity": 0.54
+      }
+    },
+    {
+      "id": "dot21",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": 539,
+        "y": 148,
+        "z": -1802,
+        "w": 10,
+        "h": 10,
+        "fill": "{md.sys.color.tertiary}",
+        "radius": 5.0,
+        "opacity": 0.53
+      }
+    },
+    {
+      "id": "dot22",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": 1041,
+        "y": 893,
+        "z": -7325,
+        "w": 31,
+        "h": 31,
+        "fill": "{md.sys.color.secondary}",
+        "radius": 15.5,
+        "opacity": 0.57
+      }
+    },
+    {
+      "id": "dot23",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": 2416,
+        "y": 1664,
+        "z": -132,
+        "w": 37,
+        "h": 37,
+        "fill": "{md.sys.color.on-surface}",
+        "radius": 18.5,
+        "opacity": 0.62
+      }
+    },
+    {
+      "id": "dot24",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": -1102,
+        "y": 943,
+        "z": -2839,
+        "w": 22,
+        "h": 22,
+        "fill": "{md.sys.color.primary}",
+        "radius": 11.0,
+        "opacity": 0.32
+      }
+    },
+    {
+      "id": "dot25",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": -796,
+        "y": 60,
+        "z": -239,
+        "w": 16,
+        "h": 16,
+        "fill": "{md.sys.color.tertiary}",
+        "radius": "{md.sys.shape.corner.small}",
+        "opacity": 0.32
+      }
+    },
+    {
+      "id": "dot26",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": -1112,
+        "y": 131,
+        "z": 298,
+        "w": 15,
+        "h": 15,
+        "fill": "{md.sys.color.secondary}",
+        "radius": 7.5,
+        "opacity": 0.31
+      }
+    },
+    {
+      "id": "dot27",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": -868,
+        "y": -203,
+        "z": -6695,
+        "w": 28,
+        "h": 28,
+        "fill": "{md.sys.color.on-surface}",
+        "radius": 14.0,
+        "opacity": 0.44
+      }
+    },
+    {
+      "id": "dot28",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": 2774,
+        "y": 2019,
+        "z": -2613,
+        "w": 14,
+        "h": 14,
+        "fill": "{md.sys.color.primary}",
+        "radius": 7.0,
+        "opacity": 0.49
+      }
+    },
+    {
+      "id": "dot29",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": -1109,
+        "y": 68,
+        "z": -3571,
+        "w": 13,
+        "h": 13,
+        "fill": "{md.sys.color.tertiary}",
+        "radius": 6.5,
+        "opacity": 0.41
+      }
+    },
+    {
+      "id": "dot30",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": -1520,
+        "y": 1893,
+        "z": -6331,
+        "w": 15,
+        "h": 15,
+        "fill": "{md.sys.color.secondary}",
+        "radius": 7.5,
+        "opacity": 0.51
+      }
+    },
+    {
+      "id": "dot31",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": -1499,
+        "y": 624,
+        "z": -873,
+        "w": 26,
+        "h": 26,
+        "fill": "{md.sys.color.on-surface}",
+        "radius": 13.0,
+        "opacity": 0.69
+      }
+    },
+    {
+      "id": "dot32",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": -282,
+        "y": 140,
+        "z": -6607,
+        "w": 31,
+        "h": 31,
+        "fill": "{md.sys.color.primary}",
+        "radius": 15.5,
+        "opacity": 0.37
+      }
+    },
+    {
+      "id": "dot33",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": 2411,
+        "y": 29,
+        "z": -5876,
+        "w": 26,
+        "h": 26,
+        "fill": "{md.sys.color.tertiary}",
+        "radius": 13.0,
+        "opacity": 0.39
+      }
+    },
+    {
+      "id": "dot34",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": 2794,
+        "y": 1458,
+        "z": -6192,
+        "w": 40,
+        "h": 40,
+        "fill": "{md.sys.color.secondary}",
+        "radius": "{md.sys.shape.corner.large-increased}",
+        "opacity": 0.63
+      }
+    },
+    {
+      "id": "dot35",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": 1052,
+        "y": 107,
+        "z": -5619,
+        "w": 17,
+        "h": 17,
+        "fill": "{md.sys.color.on-surface}",
+        "radius": 8.5,
+        "opacity": 0.31
+      }
+    },
+    {
+      "id": "shot1",
+      "type": "composition",
+      "space": "shared",
+      "start": 0,
+      "end": 7.4,
+      "elements": [
+        {
+          "id": "title",
+          "type": "text",
+          "start": 0,
+          "props": {
+            "text": "Depth, not layers",
+            "x": 960,
+            "y": 490,
+            "z": 0,
+            "fontSize": 128,
+            "fontWeight": 700,
+            "color": "{md.sys.color.on-surface}"
+          },
+          "anim": [
+            {
+              "prop": "opacity",
+              "at": 0,
+              "dur": 0.6,
+              "to": 1,
+              "ease": {
+                "curve": "outCubic",
+                "dur": 0.6
+              },
+              "from": 0
+            }
+          ]
+        },
+        {
+          "id": "sub",
+          "type": "text",
+          "start": 0.3,
+          "props": {
+            "text": "every element lives at a z you can animate",
+            "x": 960,
+            "y": 610,
+            "z": -40,
+            "fontSize": 40,
+            "fontWeight": 500,
+            "color": "{md.sys.color.on-surface-variant}"
+          },
+          "anim": [
+            {
+              "prop": "opacity",
+              "at": 0,
+              "dur": 0.6,
+              "to": 1,
+              "ease": {
+                "curve": "outCubic",
+                "dur": 0.6
+              },
+              "from": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "shot2",
+      "type": "composition",
+      "space": "shared",
+      "start": 4.6,
+      "end": 12,
+      "elements": [
+        {
+          "id": "reach",
+          "type": "shape",
+          "start": 0,
+          "props": {
+            "x": 200,
+            "y": 600,
+            "z": -2000,
+            "w": 560,
+            "h": 340,
+            "fill": "{md.sys.color.surface-container-highest}",
+            "radius": "{md.sys.shape.corner.extra-large-increased}"
+          },
+          "anim": [
+            {
+              "prop": "opacity",
+              "at": 0,
+              "dur": 0.7,
+              "to": 1,
+              "ease": {
+                "curve": "outCubic",
+                "dur": 0.7
+              },
+              "from": 0
+            },
+            {
+              "prop": "y",
+              "at": 0,
+              "dur": 1.0,
+              "to": 600,
+              "ease": {
+                "curve": "outCubic",
+                "dur": 1.0
+              },
+              "from": 800
+            }
+          ]
+        },
+        {
+          "id": "reach-k",
+          "type": "text",
+          "start": 0,
+          "props": {
+            "text": "Reach",
+            "x": 90,
+            "y": 490,
+            "z": -2000,
+            "fontSize": 48,
+            "fontWeight": 600,
+            "color": "{md.sys.color.on-surface-variant}"
+          },
+          "anim": [
+            {
+              "prop": "opacity",
+              "at": 0,
+              "dur": 0.7,
+              "to": 1,
+              "ease": {
+                "curve": "outCubic",
+                "dur": 0.7
+              },
+              "from": 0
+            },
+            {
+              "prop": "y",
+              "at": 0,
+              "dur": 1.0,
+              "to": 490,
+              "ease": {
+                "curve": "outCubic",
+                "dur": 1.0
+              },
+              "from": 690
+            }
+          ]
+        },
+        {
+          "id": "reach-v",
+          "type": "text",
+          "start": 0,
+          "props": {
+            "text": "2.4M",
+            "x": 140,
+            "y": 620,
+            "z": -2000,
+            "fontSize": "{video.type.display-large}",
+            "fontWeight": 700,
+            "color": "{md.sys.color.on-surface}"
+          },
+          "anim": [
+            {
+              "prop": "opacity",
+              "at": 0,
+              "dur": 0.7,
+              "to": 1,
+              "ease": {
+                "curve": "outCubic",
+                "dur": 0.7
+              },
+              "from": 0
+            },
+            {
+              "prop": "y",
+              "at": 0,
+              "dur": 1.0,
+              "to": 620,
+              "ease": {
+                "curve": "outCubic",
+                "dur": 1.0
+              },
+              "from": 820
+            }
+          ]
+        },
+        {
+          "id": "retention",
+          "type": "shape",
+          "start": "8f",
+          "props": {
+            "x": 960,
+            "y": 600,
+            "z": -2350,
+            "w": 560,
+            "h": 340,
+            "fill": "{md.sys.color.surface-container-highest}",
+            "radius": "{md.sys.shape.corner.extra-large-increased}"
+          },
+          "anim": [
+            {
+              "prop": "opacity",
+              "at": 0,
+              "dur": 0.7,
+              "to": 1,
+              "ease": {
+                "curve": "outCubic",
+                "dur": 0.7
+              },
+              "from": 0
+            },
+            {
+              "prop": "y",
+              "at": 0,
+              "dur": 1.0,
+              "to": 600,
+              "ease": {
+                "curve": "outCubic",
+                "dur": 1.0
+              },
+              "from": 800
+            }
+          ]
+        },
+        {
+          "id": "retention-k",
+          "type": "text",
+          "start": "8f",
+          "props": {
+            "text": "Retention",
+            "x": 850,
+            "y": 490,
+            "z": -2350,
+            "fontSize": 48,
+            "fontWeight": 600,
+            "color": "{md.sys.color.on-surface-variant}"
+          },
+          "anim": [
+            {
+              "prop": "opacity",
+              "at": 0,
+              "dur": 0.7,
+              "to": 1,
+              "ease": {
+                "curve": "outCubic",
+                "dur": 0.7
+              },
+              "from": 0
+            },
+            {
+              "prop": "y",
+              "at": 0,
+              "dur": 1.0,
+              "to": 490,
+              "ease": {
+                "curve": "outCubic",
+                "dur": 1.0
+              },
+              "from": 690
+            }
+          ]
+        },
+        {
+          "id": "retention-v",
+          "type": "text",
+          "start": "8f",
+          "props": {
+            "text": "68%",
+            "x": 900,
+            "y": 620,
+            "z": -2350,
+            "fontSize": "{video.type.display-large}",
+            "fontWeight": 700,
+            "color": "{md.sys.color.on-surface}"
+          },
+          "anim": [
+            {
+              "prop": "opacity",
+              "at": 0,
+              "dur": 0.7,
+              "to": 1,
+              "ease": {
+                "curve": "outCubic",
+                "dur": 0.7
+              },
+              "from": 0
+            },
+            {
+              "prop": "y",
+              "at": 0,
+              "dur": 1.0,
+              "to": 620,
+              "ease": {
+                "curve": "outCubic",
+                "dur": 1.0
+              },
+              "from": 820
+            }
+          ]
+        },
+        {
+          "id": "growth",
+          "type": "shape",
+          "start": 0.5,
+          "props": {
+            "x": 1720,
+            "y": 600,
+            "z": -2700,
+            "w": 560,
+            "h": 340,
+            "fill": "{md.sys.color.surface-container-highest}",
+            "radius": "{md.sys.shape.corner.extra-large-increased}"
+          },
+          "anim": [
+            {
+              "prop": "opacity",
+              "at": 0,
+              "dur": 0.7,
+              "to": 1,
+              "ease": {
+                "curve": "outCubic",
+                "dur": 0.7
+              },
+              "from": 0
+            },
+            {
+              "prop": "y",
+              "at": 0,
+              "dur": 1.0,
+              "to": 600,
+              "ease": {
+                "curve": "outCubic",
+                "dur": 1.0
+              },
+              "from": 800
+            }
+          ]
+        },
+        {
+          "id": "growth-k",
+          "type": "text",
+          "start": 0.5,
+          "props": {
+            "text": "Growth",
+            "x": 1610,
+            "y": 490,
+            "z": -2700,
+            "fontSize": 48,
+            "fontWeight": 600,
+            "color": "{md.sys.color.on-surface-variant}"
+          },
+          "anim": [
+            {
+              "prop": "opacity",
+              "at": 0,
+              "dur": 0.7,
+              "to": 1,
+              "ease": {
+                "curve": "outCubic",
+                "dur": 0.7
+              },
+              "from": 0
+            },
+            {
+              "prop": "y",
+              "at": 0,
+              "dur": 1.0,
+              "to": 490,
+              "ease": {
+                "curve": "outCubic",
+                "dur": 1.0
+              },
+              "from": 690
+            }
+          ]
+        },
+        {
+          "id": "growth-v",
+          "type": "text",
+          "start": 0.5,
+          "props": {
+            "text": "+32%",
+            "x": 1660,
+            "y": 620,
+            "z": -2700,
+            "fontSize": "{video.type.display-large}",
+            "fontWeight": 700,
+            "color": "{md.sys.color.on-surface}"
+          },
+          "anim": [
+            {
+              "prop": "opacity",
+              "at": 0,
+              "dur": 0.7,
+              "to": 1,
+              "ease": {
+                "curve": "outCubic",
+                "dur": 0.7
+              },
+              "from": 0
+            },
+            {
+              "prop": "y",
+              "at": 0,
+              "dur": 1.0,
+              "to": 620,
+              "ease": {
+                "curve": "outCubic",
+                "dur": 1.0
+              },
+              "from": 820
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "shot3",
+      "type": "composition",
+      "space": "shared",
+      "start": 9.2,
+      "end": 12,
+      "elements": [
+        {
+          "id": "caption",
+          "type": "text",
+          "start": 0,
+          "props": {
+            "text": "z is just a number you animate",
+            "x": 960,
+            "y": -180,
+            "z": -3000,
+            "fontSize": 150,
+            "fontWeight": 700,
+            "color": "{md.sys.color.on-surface}"
+          },
+          "anim": [
+            {
+              "prop": "opacity",
+              "at": 0,
+              "dur": 0.8,
+              "to": 1,
+              "ease": {
+                "curve": "outCubic",
+                "dur": 0.8
+              },
+              "from": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hero-card",
+      "type": "shape",
+      "start": 0,
+      "props": {
+        "x": 1380,
+        "y": 380,
+        "z": -3000,
+        "w": 600,
+        "h": 330,
+        "fill": "{md.sys.color.primary}",
+        "radius": 40
+      },
+      "anim": [
+        {
+          "prop": "z",
+          "at": 4.6,
+          "dur": 5.0,
+          "to": -1650,
+          "ease": {
+            "curve": "inOutCubic",
+            "dur": 5.0
+          }
+        },
+        {
+          "prop": "x",
+          "at": 4.6,
+          "dur": 2.2,
+          "to": 1080,
+          "ease": {
+            "curve": "inOutCubic",
+            "dur": 2.2
+          }
+        },
+        {
+          "prop": "x",
+          "at": 6.8,
+          "dur": 2.8,
+          "to": 900,
+          "ease": {
+            "curve": "inOutCubic",
+            "dur": 2.8
+          }
+        },
+        {
+          "prop": "y",
+          "at": 4.6,
+          "dur": 5.0,
+          "to": 670,
+          "ease": {
+            "curve": "inOutCubic",
+            "dur": 5.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "hero",
+      "type": "text",
+      "start": 0,
+      "props": {
+        "text": "Hero card",
+        "x": 1380,
+        "y": 380,
+        "z": -3000,
+        "fontSize": 92,
+        "fontWeight": 700,
+        "color": "{md.sys.color.on-primary}"
+      },
+      "anim": [
+        {
+          "prop": "z",
+          "at": 4.6,
+          "dur": 5.0,
+          "to": -1650,
+          "ease": {
+            "curve": "inOutCubic",
+            "dur": 5.0
+          }
+        },
+        {
+          "prop": "x",
+          "at": 4.6,
+          "dur": 2.2,
+          "to": 1080,
+          "ease": {
+            "curve": "inOutCubic",
+            "dur": 2.2
+          }
+        },
+        {
+          "prop": "x",
+          "at": 6.8,
+          "dur": 2.8,
+          "to": 900,
+          "ease": {
+            "curve": "inOutCubic",
+            "dur": 2.8
+          }
+        },
+        {
+          "prop": "y",
+          "at": 4.6,
+          "dur": 5.0,
+          "to": 670,
+          "ease": {
+            "curve": "inOutCubic",
+            "dur": 5.0
+          }
+        }
+      ]
+    }
+  ]
+}

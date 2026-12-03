@@ -83,3 +83,37 @@ export function inlineCompositions(doc: { elements?: Nested[] }): Nested[] {
 
 export const isLabel = (v: unknown): v is Label => typeof v === 'string' && (LABELS as readonly string[]).includes(v);
 export const isCompositionIcon = (v: unknown): v is CompositionIcon => typeof v === 'string' && (COMPOSITION_ICONS as readonly string[]).includes(v);
+
+/**
+ * What a package holds, by kind, as the market shows it: each kind of bundle item (ops/bundles.ts) its own label and
+ * icon, so a pack's chips tell a component from a colour look or a skill at a glance. A bundle itself is blue.
+ */
+export const ITEM_LOOK = {
+  bundle: { label: 'blue', icon: 'box' },
+  component: { label: 'teal', icon: 'component' },
+  skill: { label: 'purple', icon: 'wand-sparkles' },
+  rule: { label: 'pink', icon: 'list-checks' },
+  lut: { label: 'clay', icon: 'palette' },
+  token: { label: 'amber', icon: 'swatch-book' },
+} as const satisfies Record<string, { label: Label; icon: string }>;
+
+/** The icons a component can take: a composition's, or the component mark (its default). */
+export const COMPONENT_ICONS = ['component', ...COMPOSITION_ICONS] as const;
+export type ComponentIcon = (typeof COMPONENT_ICONS)[number];
+export const isComponentIcon = (v: unknown): v is ComponentIcon => typeof v === 'string' && (COMPONENT_ICONS as readonly string[]).includes(v);
+
+/** The labels a component without its own takes in a pack, one after another round the wheel from teal (no red). */
+const PACK_ROUND: readonly Label[] = ['teal', 'blue', 'purple', 'pink', 'clay', 'amber', 'green'];
+
+/**
+ * A component's label and icon: its schema's own (`x-moga-label`, `x-moga-icon`), else its kind's (teal, the component
+ * mark). In a pack (`at`, its place among the pack's components) one with no label of its own takes the next colour
+ * round the wheel instead, so a pack of several reads as several things.
+ */
+export function componentLook(schema: { 'x-moga-label'?: unknown; 'x-moga-icon'?: unknown } | undefined, at?: number): { label: Label; icon: ComponentIcon } {
+  const own = schema?.['x-moga-label'];
+  return {
+    label: isLabel(own) ? own : at === undefined ? ITEM_LOOK.component.label : PACK_ROUND[at % PACK_ROUND.length]!,
+    icon: isComponentIcon(schema?.['x-moga-icon']) ? schema['x-moga-icon'] : 'component',
+  };
+}

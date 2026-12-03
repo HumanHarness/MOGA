@@ -6,7 +6,8 @@ import path from 'node:path';
 import type { Entry } from '../../core/log.ts';
 import type { Operation } from '../operation.ts';
 import * as projects from '../projects.ts';
-import { PERIODS, usageReport } from '../usage.ts';
+import { PERIODS, recordActivity, usageReport } from '../usage.ts';
+import { activityReport } from '../activity.ts';
 import { PRICES_AS_OF, prices, setPrice } from '../pricing.ts';
 import { logBundle, queryLog, scrubHome } from '../log-store.ts';
 import { tracesOf } from '../log-traces.ts';
@@ -27,17 +28,46 @@ export const HOME_OPERATIONS: Operation[] = [
     name: 'usage',
     fr: 'FR10',
     description:
-      "What the agents' model calls used and cost over a period (today by hour, 7d and 4w by day, 12w by week, in local time): totals; one bar per hour, day or week split by model (or by service with by: provider); each service and model with its calls, input, cache read, cache write and output tokens, its price and its cost in US dollars; and the latest calls. Covers conversations on every engine, in every project. Each call's cost is what its service reported (OpenRouter, OpenCode Go at list price, Claude Code), else its model's official price from list_prices, else nothing (unpriced); costs are split by kind (spend: input, cacheRead, cacheWrite, output) in the price's proportions, with cacheSaved, what the cache saved against full input price. A plan (Claude Code, Codex, OpenCode Go) shows what the same tokens cost at list price.",
+      "What the agents' model calls used and cost over a period (today by hour, 7d and 4w by day, 12w by week, in local time): totals; one bar per hour, day or week split by model (or by service with by: provider); each service and model with its calls, input, cache read, cache write and output tokens, its price and its cost in US dollars; each project (null: outside any project), the most recently used first, with its last call, calls, tokens and cost, and the models it used with each one's calls, tokens, cost and share of the project's tokens; and the latest calls. Covers conversations on every engine, in every project, or in one with project. Each call's cost is what its service reported (OpenRouter, OpenCode Go at list price, Claude Code), else its model's official price from list_prices, else nothing (unpriced); costs are split by kind (spend: input, cacheRead, cacheWrite, output) in the price's proportions, with cacheSaved, what the cache saved against full input price. A plan (Claude Code, Codex, OpenCode Go) shows what the same tokens cost at list price.",
     input: {
       type: 'object',
       properties: {
         period: { enum: PERIODS, default: '7d' },
         by: { enum: ['model', 'provider'], default: 'model' },
         recent: { type: 'integer', minimum: 0, maximum: 200, default: 20, description: 'How many of the latest calls to list' },
+        project: { type: 'string', description: "Only this project's calls (its name, as projects lists it)" },
       },
     },
     positional: ['period'],
-    run: (_ctx, i) => usageReport({ period: i.period, by: i.by, recent: i.recent }),
+    run: (_ctx, i) => usageReport({ period: i.period, by: i.by, recent: i.recent, project: i.project }),
+  },
+  {
+    name: 'activity',
+    fr: 'FR10',
+    description:
+      'How the person has been spending their time making films, for the start screen: a day per square over the last weeks (starting on a Monday, ending today, local time) with the seconds spent editing (a project open in front of them, in use), the seconds spent conversing with an agent (each turn, sent to done) and the tokens its model calls used; the last 7 days against the 7 before; the days in a row with something done; the project most time went into this week; and a greeting (key, n) picked from those numbers: first, away (n days since), late, tokens, busy, streak (n days), quiet, or the time of day (morning, afternoon, evening).',
+    input: {
+      type: 'object',
+      properties: { weeks: { type: 'integer', minimum: 1, maximum: 53, default: 26, description: 'How many weeks of squares' } },
+    },
+    positional: ['weeks'],
+    run: (_ctx, i) => activityReport({ weeks: i.weeks }),
+  },
+  {
+    name: 'record_activity',
+    writes: true,
+    fr: 'FR10',
+    description:
+      'Record time the person spent editing in a project (the app sends it every few minutes while a project window is in front and in use). Time conversing with an agent is recorded by the conversation itself. Kept in the MOGA home (activity.jsonl); a stretch is at most four hours.',
+    input: {
+      type: 'object',
+      required: ['seconds'],
+      properties: {
+        seconds: { type: 'number', exclusiveMinimum: 0, maximum: 14400 },
+        project: { type: 'string', description: "The project's name" },
+      },
+    },
+    run: (_ctx, i) => recordActivity({ kind: 'edit', seconds: i.seconds, project: i.project }),
   },
   {
     name: 'logs',

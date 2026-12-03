@@ -144,5 +144,7 @@ const isIcon = (v: unknown): v is CompositionIcon => typeof v === 'string' && (C
 /** A composition's label and icon as the server gave them, or the defaults. */
 export const labelOf = (v: unknown): Label => (isLabel(v) ? v : DEFAULT_LABEL);
 export const iconOfComposition = (v: unknown): CompositionIcon => (isIcon(v) ? v : DEFAULT_ICON);
+/** A component's own icon (its schema's x-moga-icon, core/labels.ts COMPONENT_ICONS): the component mark or a composition's. */
+export const isComponentIcon = (v: unknown): v is 'component' | CompositionIcon => v === 'component' || isIcon(v);
 /** A kind of element or asset's colour (undefined: one with no colour of its own, drawn as before). */
 export const kindLabel = (kind: string | undefined): Label | undefined => (kind ? KIND_LABEL[kind] : undefined);
