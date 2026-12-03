@@ -1,0 +1,41 @@
+{
+  "title": "Ink reveal",
+  "description": "Drops of ink land one after another and bloom together until the frame is one colour; after the cut the ink is eaten away by blooms of the new shot. Seeded, so every render matches. Place it over the whole frame, on top, centred on the cut between two shots (about 1.2 s: the cut at its middle).",
+  "properties": {
+    "drops": {
+      "type": "number",
+      "description": "How many drops, 3 to 24",
+      "default": 9,
+      "minimum": 3,
+      "maximum": 24
+    },
+    "seed": {
+      "type": "number",
+      "description": "Another number scatters the drops differently",
+      "default": 7,
+      "minimum": 0,
+      "maximum": 9999
+    },
+    "palette": {
+      "type": "string",
+      "description": "Colours it paints with, M3 roles from the scheme: primary, tertiary, secondary, inverse (a dark cover on a light film) or surface (quiet)",
+      "enum": ["primary", "tertiary", "secondary", "inverse", "surface"],
+      "default": "primary"
+    },
+    "hold": {
+      "type": "number",
+      "description": "Seconds it stays fully covering at the middle of the element, where the cut goes",
+      "default": 0.06,
+      "minimum": 0,
+      "maximum": 0.5
+    },
+    "progress": {
+      "type": "number",
+      "description": "-1: runs on the element's own clock (covered at its middle). Keyframe 0 → 1 (covers) → 2 (uncovers) to land the cover on a beat",
+      "default": -1,
+      "minimum": -1,
+      "maximum": 2,
+      "x-m3e-animatable": true
+    }
+  }
+}

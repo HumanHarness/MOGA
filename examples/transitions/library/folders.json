@@ -1,0 +1,12 @@
+{
+  "folders": ["transitions"],
+  "items": {
+    "component:ink-reveal": "transitions",
+    "component:light-sweep": "transitions",
+    "component:shape-reveal": "transitions",
+    "component:tile-dissolve": "transitions",
+    "component:whip-blur": "transitions",
+    "component:wipe-panels": "transitions",
+    "skill:transitions": "transitions"
+  }
+}
