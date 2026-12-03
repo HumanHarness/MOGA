@@ -141,26 +141,6 @@ launcher.less:
   de: 'Weniger zeigen'
   fr: 'Afficher moins'
   pt: 'Mostrar menos'
-launcher.look:
-  en: 'Language, appearance and layout'
-  zh: '语言、外观与布局'
-  zh-Hant: '語言、外觀與版面'
-  ja: '言語・外観・レイアウト'
-  ko: '언어, 외관, 레이아웃'
-  es: 'Idioma, apariencia y disposición'
-  de: 'Sprache, Aussehen und Layout'
-  fr: 'Langue, apparence et disposition'
-  pt: 'Idioma, aparência e layout'
-launcher.look_body:
-  en: 'Pick once and confirm: the start screen will not ask again, and Settings can change it any time.'
-  zh: '选好后点「好了」，启动页就不再问，以后在设置里随时能改。'
-  zh-Hant: '選好後點「好了」，啟動頁就不再問，以後在設定裡隨時能改。'
-  ja: '一度選んで確定すれば、スタート画面では二度と聞きません。設定からいつでも変更できます。'
-  ko: '한 번 고르고 확인하면 시작 화면에서 다시 묻지 않습니다. 설정에서 언제든 바꿀 수 있습니다.'
-  es: 'Elige una vez y confirma: la pantalla de inicio no volverá a preguntar, y puedes cambiarlo en Ajustes cuando quieras.'
-  de: 'Einmal wählen und bestätigen: Der Startbildschirm fragt nicht noch mal, und in den Einstellungen kannst du es jederzeit ändern.'
-  fr: "Choisissez une fois et confirmez : l'écran d'accueil ne redemandera pas, et les Réglages permettent de changer à tout moment."
-  pt: 'Escolha uma vez e confirme: a tela inicial não pergunta de novo, e dá para mudar nos Ajustes quando quiser.'
 launcher.missing:
   en: 'Folder is gone: %{dir}'
   zh: '文件夹不见了：%{dir}'
@@ -381,16 +361,6 @@ launcher.change_ai:
   de: 'Ändern'
   fr: 'Changer'
   pt: 'Trocar'
-launcher.look_done:
-  en: 'Done'
-  zh: '好了'
-  zh-Hant: '好了'
-  ja: '完了'
-  ko: '완료'
-  es: 'Listo'
-  de: 'Fertig'
-  fr: 'Terminé'
-  pt: 'Pronto'
 launcher.ai_new:
   en: 'New project from AI'
   zh: '从 AI 新建工程'

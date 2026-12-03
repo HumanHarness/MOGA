@@ -88,55 +88,40 @@ const CHAT = (): Node => ({ t: 'split', id: 'root', axis: 'row', kids: [stack('c
 /** The web version starts simple. */
 const DEFAULT = (): Node => (WEB ? SIMPLE() : FULL());
 
-/** Ways to lay the window out to start from: what most people need, more for those who manage many files, less (talk
- * and watch, as on the web), and the least (talk, and see each change in the history). Each is a place to start; panels can still be moved and opened after. */
-export type Preset = 'default' | 'pro' | 'simple' | 'chat';
+/** Ways to lay the window out to start from, asked the first time a project opens: all by talking (each change seen
+ * before and after, no timeline), talking beside the preview (the timeline a switch on the rail away), and the
+ * traditional way with the timeline under the preview. Each is a place to start; panels can still be moved and opened
+ * after. */
+export type Preset = 'chat' | 'simple' | 'default';
+const PRESET = (id: Preset, title: () => string, body: () => string, make: () => Node) => ({
+  id,
+  get title() {
+    return title();
+  },
+  get body() {
+    return body();
+  },
+  make,
+});
 export const PRESETS: { id: Preset; title: string; body: string; make: () => Node }[] = [
-  {
-    id: 'default',
-    get title() {
-      return tr('preset.default');
-    },
-    get body() {
-      return tr('preset.default_body');
-    },
-    make: FULL,
-  },
-  {
-    id: 'pro',
-    get title() {
-      return tr('preset.pro');
-    },
-    get body() {
-      return tr('preset.pro_body');
-    },
-    make: () => ({
-      t: 'split',
-      id: 'root',
-      axis: 'row',
-      kids: [stack('chat'), { t: 'split', id: 'main', axis: 'col', kids: [stack(PREVIEW), stack('timeline')] }, stack('library')],
-    }),
-  },
-  {
-    id: 'simple',
-    get title() {
-      return tr('preset.simple');
-    },
-    get body() {
-      return tr('preset.simple_body');
-    },
-    make: SIMPLE,
-  },
-  {
-    id: 'chat',
-    get title() {
-      return tr('preset.chat');
-    },
-    get body() {
-      return tr('preset.chat_body');
-    },
-    make: CHAT,
-  },
+  PRESET(
+    'chat',
+    () => tr('preset.chat'),
+    () => tr('preset.chat_body'),
+    CHAT,
+  ),
+  PRESET(
+    'simple',
+    () => tr('preset.simple'),
+    () => tr('preset.simple_body'),
+    SIMPLE,
+  ),
+  PRESET(
+    'default',
+    () => tr('preset.default'),
+    () => tr('preset.default_body'),
+    FULL,
+  ),
 ];
 
 export const layout = scoped<Node | null>(DEFAULT());

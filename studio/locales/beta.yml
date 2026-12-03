@@ -451,16 +451,6 @@ beta.name:
   de: 'Name'
   fr: 'Nom'
   pt: 'Nome'
-beta.need_profile:
-  en: "This code hasn't been used yet. Tell us who you are and what you'd make with MOGA, and you're in."
-  zh: '这个邀请码是第一次使用。说说你是谁、想用 MOGA 做什么，就能进来了。'
-  zh-Hant: '這個邀請碼是第一次使用。說說你是誰、想用 MOGA 做什麼，就能進來了。'
-  ja: 'このコードは初めて使われます。あなたのことと MOGA で作りたいものを教えてください。'
-  ko: '처음 사용하는 코드입니다. 어떤 분인지, MOGA로 무엇을 만들고 싶은지 알려 주시면 바로 시작할 수 있어요.'
-  es: 'Es la primera vez que se usa este código. Cuéntanos quién eres y qué harías con MOGA, y listo.'
-  de: 'Dieser Code wird zum ersten Mal benutzt. Erzähl kurz, wer du bist und was du mit MOGA machen willst.'
-  fr: "Ce code n'a pas encore servi. Dites-nous qui vous êtes et ce que vous feriez avec MOGA, et c'est parti."
-  pt: 'É a primeira vez que este código é usado. Conte quem você é e o que faria com o MOGA, e pronto.'
 beta.no_code:
   en: 'No code yet?'
   zh: '还没有邀请码？'
