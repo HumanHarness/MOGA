@@ -99,6 +99,7 @@ const FIELDS: Record<string, string> = {
   name: 'edit_elements name',
   end: 'edit_elements end',
   space: 'edit_elements { element: "<nested composition id>", space: "shared" } (beside props, not in them)',
+  card: 'edit_elements { element: "<id>", card: "<the card\'s element>" } (beside props, not in them)',
 };
 /** A colour prop, by the type that has it. */
 const COLOUR: Partial<Record<PropType, string>> = { text: 'color', shape: 'fill' };

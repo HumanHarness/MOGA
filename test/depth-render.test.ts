@@ -96,3 +96,27 @@ test('a composition element marked shared paints like the inline one: its elemen
   // the named composition's white ground is not drawn: its frame is gone
   assert.ok(near(pixel(between, 600, 40), '#20242c'), `the ground at the edge is ${pixel(between, 600, 40)}`);
 });
+
+test('a card turned in depth keeps its parts on it: the dot stays in front of its own background', { timeout: 180000 }, async () => {
+  // without the card, the dot (100 px right of the background's centre) would swing back behind the turned
+  // background's centre depth and be drawn under it
+  const deck = (card: boolean) => ({
+    version: 2,
+    meta: { title: 'deck', width: W, height: H, fps: 10, duration: 1, background: '#20242c' },
+    camera: { props: { lens: 800, aperture: 0 } },
+    elements: [
+      { id: 'bg', type: 'shape', props: { x: 320, y: 180, w: 400, h: 200, fill: BLUE }, anim: [{ prop: 'tiltY', from: 0, to: -60, at: 0, dur: 0.2 }] },
+      { id: 'dot', type: 'shape', props: { x: 420, y: 180, w: 40, h: 40, fill: RED }, ...(card ? { card: 'bg' } : {}), allow: { overlap: 'on its card' } },
+    ],
+  });
+  await run('put_composition', { name: 'deck', composition: deck(true) });
+  const [p] = await stills('deck', [0.5]);
+  // the card turned −60° about its middle: its right half comes nearer, so the dot is now at 320 + 100·cos 60° = 370,
+  // seen a little right of that, and drawn over the background
+  const reds = Array.from({ length: W }, (_, x) => x).filter((x) => near(pixel(p, x, H / 2), RED));
+  assert.ok(reds.length > 0, 'the dot shows');
+  const mid = (reds[0] + reds[reds.length - 1]) / 2;
+  assert.ok(mid > 360 && mid < 400, `the dot sits where its place on the turned card is (centre ${mid})`);
+  // the dot is drawn at its card's depth: tilted with it, so it is foreshortened too
+  assert.ok(reds.length < 40, `the dot turns with the card (${reds.length} px wide)`);
+});

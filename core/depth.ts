@@ -98,8 +98,8 @@ export function spaceOf(c: Compiled, g: CompiledGroup): CompiledGroup {
   return s;
 }
 
-/** What the data rules say about a depth space: a focus on an element that is not there, and a shared group that asks
- * for what only a frame of its own draws (its camera, ground, transition or an adjustment). */
+/** What the data rules say about a depth space: a focus on an element that is not there, a card that is not there,
+ * and a shared group that asks for what only a frame of its own draws (its camera, ground, transition or an adjustment). */
 export function depthIssues(c: Compiled): { rule: string; layer?: string; message: string; fix: string }[] {
   const out: { rule: string; layer?: string; message: string; fix: string }[] = [];
   const ids = new Set(layersOf(c).flatMap((l) => [l.id, ...(l.name ? [l.name] : [])]));
@@ -111,6 +111,15 @@ export function depthIssues(c: Compiled): { rule: string; layer?: string; messag
           ...(g.id ? { layer: g.id } : {}),
           message: `camera ${r.field} follows "@${r.id}", which is no element here`,
           fix: 'Name an element of this composition (its id or name), or give focus a z.',
+        });
+    const here = new Map(g.layers.map((l) => [l.id, l]));
+    for (const l of g.layers)
+      if (l.card && (l.card === l.id || !here.has(l.card) || here.get(l.card)!.card))
+        out.push({
+          rule: 'depth/card-unknown',
+          layer: l.id,
+          message: `is on card "${l.card}", which ${l.card === l.id ? 'is itself' : here.has(l.card) ? 'is on a card itself' : 'is no other element of its group'}`,
+          fix: 'Name the element that is the card (its background, most often), in the same group and on no card itself.',
         });
     if (!g.shared) continue;
     const lost = [

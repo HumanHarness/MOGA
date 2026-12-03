@@ -50,6 +50,11 @@ export const ELEMENT_OPERATIONS: Operation[] = [
               order: { enum: ['front', 'forward', 'backward', 'back'] },
               into: { type: 'string', description: 'Nested composition id to move it into ("" the top)' },
               space: { enum: ['flat', 'shared', null], description: 'A nested composition only: "shared" puts its elements into the depth space it is in' },
+              card: {
+                type: ['string', 'null'],
+                description:
+                  "The element whose card this one is part of (an element of the same group, most often the card's background): it travels, turns (rotate, tiltX, tiltY), scales and fades with that element as one plane, keeping its own place on it; null takes it off",
+              },
             },
           },
         },
@@ -190,6 +195,17 @@ export const ELEMENT_OPERATIONS: Operation[] = [
             }
             if (x.space === 'shared') l.space = 'shared';
             else delete l.space;
+          }
+          if (x.card !== undefined) {
+            if (x.card === null) delete l.card;
+            else {
+              const card = elementOf(d, String(x.card));
+              const group = siblingsOf(d.elements ?? [], l.id);
+              if (card === l) throw new Error(`"${x.element}" cannot be on its own card`);
+              if (!group?.includes(card)) throw new Error(`"${x.card}" is not in the same group as "${x.element}": a card is an element beside it`);
+              if (card.card) throw new Error(`"${x.card}" is on a card itself ("${card.card}"): put "${x.element}" on "${card.card}"`);
+              l.card = card.id;
+            }
           }
           if (x.name === null) delete l.name;
           else if (x.name !== undefined) l.name = x.name;
@@ -470,3 +486,13 @@ export const ELEMENT_OPERATIONS: Operation[] = [
     },
   },
 ];
+
+/** The elements beside the one with this id (its group's), or undefined when it is not there. */
+function siblingsOf(els: Layer[], id: string): Layer[] | undefined {
+  if (els.some((e) => e.id === id)) return els;
+  for (const e of els) {
+    const found = e.elements && siblingsOf(e.elements, id);
+    if (found) return found;
+  }
+  return undefined;
+}

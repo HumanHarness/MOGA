@@ -179,6 +179,10 @@ export type Layer = {
   hotspot?: [number, number];
   on?: string;
   path?: PathStop[];
+  /** The element whose card this one is part of (runtime/depth.ts onCard): it turns, travels, scales and fades with
+   * that element as one plane (that element's x, y, z, tiltX, tiltY, rotate, scale and opacity, as moved from where it
+   * rests), keeping its own place on it, and is drawn in that element's depth, in element order. */
+  card?: string;
   /** A group (type composition): the elements it holds, drawn in order (the last on top). */
   elements?: Layer[];
   /** A group's ground, painted under its elements (default: none, what is under it shows). */

@@ -10,6 +10,7 @@ import { cameraProps, camOf, depthIndex, lensBlur, nearFade, project, spaceOf, z
 import { lintDoc } from '../core/lint.ts';
 import type { Doc } from '../core/types.ts';
 import { readDoc } from '../core/collapse.ts';
+import { onCard } from '../runtime/depth.ts';
 import { tmpProject } from './helpers.ts';
 
 const cam = (o: Partial<Cam> = {}): Cam => ({ x: 960, y: 540, zoom: 1, focus: 0, aperture: 30, z: 0, lens: 1200, ...o });
@@ -211,4 +212,56 @@ test('a shared composition element stands its shot where it is placed: x and y m
   // placed at the centre, as every shared composition element so far: nothing moves
   assert.deepEqual(at(home['home-card']), [600, 540, 100]);
   assert.deepEqual(at(home['home-bare']), [undefined, undefined, undefined]);
+});
+
+test('an element on a card turns with it as one plane, in its depth, and edit_elements puts it on one', async () => {
+  const lay = (id: string, props: Record<string, unknown>, card?: string) => ({ id, type: 'shape', props, ...(card ? { card } : {}) }) as any;
+  const bg = lay('bg', { x: 960, y: 540, w: 800, h: 400 });
+  const title = lay('title', { x: 1160, y: 540, z: 0 }, 'bg');
+  const layers = [bg, title];
+  const at = (q: Record<string, unknown>) => onCard(title, { ...title.props }, layers, (m) => (m === bg ? { ...bg.props, ...q } : m.props));
+  // at rest it is where it is
+  assert.deepEqual([at({}).x, at({}).y, at({}).z, at({}).cardZ], [1160, 540, 0, 0]);
+  // the card turns 90° about its vertical axis: the title, 200 px right of its centre, swings back 200 px
+  const turned = at({ tiltY: 90 });
+  assert.ok(Math.abs(turned.x - 960) < 1e-6 && Math.abs(turned.z + 200) < 1e-6 && turned.tiltY === 90 && turned.cardZ === 0);
+  // the card travels, grows and fades: the title keeps its place on it
+  const moved = at({ x: 1000, y: 600, z: -300, scale: 2, opacity: 0.5 });
+  assert.deepEqual([moved.x, moved.y, moved.z, moved.scale, moved.opacity, moved.cardZ], [1400, 600, -300, 2, 0.5, -300]);
+  // turned in its plane a quarter: right becomes down
+  const spun = at({ rotate: 90 });
+  assert.ok(Math.abs(spun.x - 960) < 1e-6 && Math.abs(spun.y - 740) < 1e-6 && spun.rotate === 90);
+  // an element on no card, or on one that is not there, is left as it is
+  assert.equal(
+    onCard(bg, bg.props, layers, () => ({})),
+    bg.props,
+  );
+
+  const ctx = createContext(tmpProject());
+  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+  await run('put_composition', {
+    name: 'deck',
+    composition: {
+      version: 2,
+      meta: { width: 1920, height: 1080, fps: 30, duration: 2 },
+      elements: [
+        lay('bg', { x: 960, y: 540, w: 800, h: 400, fill: '#eee' }),
+        lay('dot', { x: 800, y: 540, w: 40, h: 40, fill: '#000' }),
+        { id: 'other', type: 'composition', elements: [lay('far', { x: 100, y: 100, w: 10, h: 10, fill: '#000' })] },
+      ],
+    },
+  });
+  const edit = (x: Record<string, unknown>) => run('edit_elements', { composition: 'deck', elements: [x] });
+  await edit({ element: 'dot', card: 'bg' });
+  assert.equal((ctx.project.get('compositions', 'deck') as Doc).elements![1].card, 'bg');
+  await assert.rejects(edit({ element: 'bg', card: 'dot' }), /on a card itself/);
+  await assert.rejects(edit({ element: 'dot', card: 'dot' }), /its own card/);
+  await assert.rejects(edit({ element: 'far', card: 'bg' }), /not in the same group/);
+  await edit({ element: 'dot', card: null });
+  assert.equal((ctx.project.get('compositions', 'deck') as Doc).elements![1].card, undefined);
+  // lint names a card that is not there
+  const bad = lintDoc(
+    MG.compile({ version: 2, meta: { width: 1920, height: 1080, fps: 30, duration: 1 }, elements: [lay('a', { x: 1 }, 'ghost')] } as Doc, {}),
+  );
+  assert.ok(bad.some((i: { rule: string }) => i.rule === 'depth/card-unknown'));
 });

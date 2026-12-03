@@ -38,7 +38,15 @@ export function collapseShared(doc: Doc): Doc {
       const own = Number(child.meta?.duration) || 0;
       const end = l.end !== undefined ? sec(l.end) : own ? start + own : undefined;
       const at = placeOf(p, child);
-      const rename = (e: Layer): Layer => ({ ...e, id: `${l.id}-${e.id}`, ...(e.elements ? { elements: e.elements.map(rename) } : {}) });
+      const re = (id: string | undefined) => id && `${l.id}-${id}`;
+      const rename = (e: Layer): Layer => ({
+        ...e,
+        id: re(e.id)!,
+        ...(e.card ? { card: re(e.card) } : {}),
+        ...(e.on ? { on: re(e.on) } : {}),
+        ...(e.clicks ? { clicks: re(e.clicks) } : {}),
+        ...(e.elements ? { elements: e.elements.map(rename) } : {}),
+      });
       return {
         id: l.id,
         type: 'composition',
