@@ -9,7 +9,7 @@ import { space } from '../ui/shape';
 import { TextField } from '../ui/field';
 import { Dot, Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
-import { base, fileUrl, op, outUrl, type Codebase, type Example, type Message, type Question, type Quote, type Ref } from '../api';
+import { base, fileUrl, op, outUrl, working, type Codebase, type Example, type Message, type Question, type Quote, type Ref } from '../api';
 import {
   chat,
   chats,
@@ -70,6 +70,7 @@ import { Starters } from './starters';
 import { ago } from './launcher';
 import { AssignmentBar, Assignments, modeLabel, nested, NewOrchestrator, Reports, sender, titleOf } from './assignments';
 import { KeySetup } from './providers';
+import { Later, SendButtons, sendDuring } from './held';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, perScope, scoped } from '../scope';
 
@@ -578,6 +579,7 @@ function Bubble(props: { m: Message }) {
         <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
           {mine ? sender(m) : `${ENGINE_NAME[m.engine ?? ''] ?? 'Agent'}${m.model ? ' · ' + m.model : ''}`}
         </Text>
+        {mine && m.later ? <Later m={m} /> : null}
         <Press
           onPress={() => quote({ kind: 'message', message: m.id, excerpt: m.text.slice(0, 120) })}
           accessibilityLabel={tr('chat.quote_message')}
@@ -943,7 +945,7 @@ function Composer() {
   const recall = recallKeys((older) => back(older));
   const ed = draftEditor((key) => {
     if (ed.composing || confirming) return;
-    if (sends(key, sendKey())) void submit();
+    if (sends(key, sendKey()) || (key === 'Alt-Enter' && busy())) void submit(key === 'Alt-Enter');
     else ed.run(command('splitBlock'));
   }, recall);
   cleanup(() => {
@@ -954,7 +956,7 @@ function Composer() {
   const words = signal(false);
   const skill = draftSkill;
   // an orchestrator takes the next message while it works: the server answers them in turn
-  const busy = computed(() => chat()?.messages.at(-1)?.status === 'running' && !chat()?.orchestrator);
+  const busy = computed(() => !!chat() && working(chat()!) && !chat()?.orchestrator);
   // everything that goes along, each a chip in the text
   const drafts = computed<Draft[]>(() => [...draftQuotes().map((q) => ({ quote: q })), ...draftRefs().map((r) => ({ ref: r }))]);
   const look = (d: Draft) => lookOf(d, untracked(examples), untracked(timeline)?.notes ?? []);
@@ -1230,9 +1232,9 @@ function Composer() {
     else if (st.lastKey === 'Enter' || st.lastKey === 'Tab') pick(options()[hi()]!);
   });
   const sendable = () => words() || !!skill() || drafts().length > 0;
-  const submit = async () => {
-    // what is typed stays while a model is set up above, and goes once one is
-    if (!sendable() || busy() || needsModel()) return;
+  const submit = async (queue = false) => {
+    // what is typed stays while a model is set up above, and goes once one is; while the agent answers it steers it
+    if (!sendable() || needsModel()) return;
     // the words; the chips go along as the message's quotes and references (chips alone send no words of their own)
     const t = wordsOf(ed.getJSON());
     const s = skill();
@@ -1243,7 +1245,7 @@ function Composer() {
     cursor = undefined;
     keepTyped(key(), null);
     skill.set('');
-    await send(t || (s ? `/${s}` : ''), s || undefined);
+    await (busy() ? sendDuring(t || `/${s}`, s || undefined, queue) : send(t || (s ? `/${s}` : ''), s || undefined));
   };
   const hasChips = () => !!(focusRef() || skill());
   // @ or / from the buttons: the sign goes in at the caret (after a space), which opens its list as typing it would
@@ -1415,12 +1417,7 @@ function Composer() {
           <View class="min-w-0 shrink">
             <ModelMenu compact={boxWidth() < MODEL_ICON_BELOW} label={tr('chat.model')} testID="engine-pick" />
           </View>
-          <If
-            when={busy()}
-            else={<IconButton icon="send" label={tr('chat.send')} variant="filled" onPress={submit} disabled={!sendable() || needsModel()} testID="send" />}
-          >
-            <IconButton icon="square" label={tr('chat.stop')} variant="tonal" onPress={stop} />
-          </If>
+          <SendButtons busy={busy()} disabled={!sendable() || needsModel()} onSend={() => void submit()} onStop={stop} />
         </View>
       </View>
     </View>

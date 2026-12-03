@@ -222,7 +222,7 @@ export class Assignments {
     await this.host.send({ chat: c.id, ...said, ...(refs.length ? { refs } : {}), background: true, ...(from === 'orchestrator' ? { from } : {}) });
     return { chat: c.id, title: c.title, mode, status: 'working' as const, ...(owns.length ? { owns } : {}) };
   }
-  /** The next instructions to an assignment: a resolved one is reopened, one still working refuses. */
+  /** The next instructions to an assignment: a resolved one is reopened, one still working reads them before its next step. */
   async sendToAssignment(
     orchestrator: string,
     chat: string,
@@ -231,10 +231,11 @@ export class Assignments {
   ) {
     const said = this.said(this.orchestratorOf(orchestrator), typeof a === 'string' ? { text: a, forward: false } : a);
     const c = this.assignmentOf(orchestrator, chat);
-    if (this.host.busy(c.id)) throw new Error(`"${c.title}" is still working: wait for its report`);
+    const busy = this.host.busy(c.id);
+    // one still working takes it into the turn it is on (steer): its report then answers both
     if (c.resolved) this.resolveAssignment(orchestrator, chat, true);
     await this.host.send({ chat, ...said, background: true, ...(from === 'orchestrator' ? { from } : {}) });
-    return { chat, title: c.title, status: 'working' as const, ...(c.resolved ? { reopened: true } : {}) };
+    return { chat, title: c.title, status: 'working' as const, ...(c.resolved ? { reopened: true } : {}), ...(busy ? { steered: true } : {}) };
   }
   /** What an assignment is sent: the person's last message to the orchestrator as they wrote it, with what they quoted,
    * mentioned and the /skill they asked for (forward, the default), and the orchestrator's text after it; without

@@ -262,7 +262,11 @@ export type Message = {
   /** A message the person did not write: an orchestrator's instructions to its assignment, or its assignments' reports. */
   from?: 'orchestrator' | 'report';
   reports?: { chat: string; title: string; status: 'done' | 'error' }[];
+  /** Sent while a turn ran: waiting to steer it (pending), read by it (steered), or waiting for its own turn (queued). */
+  later?: 'pending' | 'steered' | 'queued';
 };
+/** Whether a conversation's agent is still at work: a reply coming, or a message sent meanwhile not yet answered. */
+export const working = (c: { messages: Message[] }) => c.messages.some((m) => m.status === 'running' || m.later === 'pending' || m.later === 'queued');
 /** One change in the version history (op history). */
 export type Commit = {
   id: string;

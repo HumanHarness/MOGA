@@ -94,7 +94,7 @@ export function orchestratorTools(claims: boolean) {
     {
       name: 'send_to_assignment',
       description:
-        'Send an assignment its next instructions: a follow-up on what it did, or a fix after its report. A resolved one is reopened first. One still working is refused: wait for its report.',
+        'Send an assignment its next instructions: a follow-up on what it did, or a fix after its report. A resolved one is reopened first. One still working reads them before its next step, and its report answers both.',
       inputSchema: {
         type: 'object',
         required: ['chat'],

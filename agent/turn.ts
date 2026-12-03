@@ -65,5 +65,8 @@ export type TurnInput = {
   /** Asks the person these questions; resolves with their answers (none for a question they skipped, all none when the
    * turn was stopped). Without it, the agent cannot ask and decides for itself. */
   question?: (qs: Question[]) => Promise<Answers>;
+  /** What the person sent while the turn runs (steer): taken before the next step, so the turn goes on with it. An
+   * engine without it leaves those messages to a turn of their own once this one ends. */
+  steer?: () => string | undefined;
 };
 export type TurnResult = { text: string; session?: string; tools: ToolCall[]; model?: string; transcript?: Transcript };

@@ -36,7 +36,7 @@ import {
   type Unit,
 } from './api';
 import { streamTurn } from './chat-stream';
-import { assignmentsWorking, lookAgain } from './assignments';
+import { assignmentsWorking, lookAgain, working } from './assignments';
 import { withRef } from './log';
 import { openSide } from './panels';
 import { askPermission, excerpt, LONG_TURN_MS, notify } from './notify';
@@ -639,7 +639,7 @@ export async function openChat(id: string) {
       chat.set(c);
       sessionsOpen.set(false);
     });
-    if (c.messages.at(-1)?.status === 'running' || c.orchestrator) follow(id);
+    if (working(c) || c.orchestrator) follow(id);
   });
 }
 export async function newChat(engine: Engine['id'], pick: Pick = {}, orchestrate = false) {
@@ -793,7 +793,7 @@ async function sendIn(c: Chat, text: string, to: Engine['id'] | null, pick: Pick
   if (chat.of(w)()?.id === id) {
     const saved = await op<Chat>('get_chat', { id }, w);
     w.run(() => chat.set(saved));
-    if (saved.messages.at(-1)?.status === 'running' || saved.orchestrator) return w.run(() => follow(id));
+    if (working(saved) || saved.orchestrator) return w.run(() => follow(id));
     void turnEnded(saved, Date.now() - started);
   } else if (Date.now() - started >= LONG_TURN_MS)
     void notify(r.error ? 'replyFailed' : 'replyDone', {
@@ -813,7 +813,7 @@ function follow(id: string) {
     const c = await op<Chat>('get_chat', { id }, w);
     w.run(() => chat.set(c));
     if (c.messages.at(-1)?.role === 'agent') askedNow(c, c.messages.at(-1)!.asks);
-    const busy = c.messages.at(-1)?.status === 'running' || (await assignmentsWorking(c, w, chats));
+    const busy = working(c) || (await assignmentsWorking(c, w, chats));
     if (again(c, busy)) setTimeout(tick, 700);
     else {
       const last = c.messages.at(-1);

@@ -73,7 +73,7 @@ export const CHAT_OPERATIONS: Operation[] = [
     fr: 'FR8',
     unlocked: true,
     description:
-      'Send a message in a conversation and let the agent answer. quotes point at an earlier message, a moment of a composition (t, optionally a circled region in composition pixels and the layers in it) or an example; refs are @-mentions (composition, asset, scene, track, layer, example, note, template, reference, media; a linked codebase by name, or a file in one as code "<codebase>/<path>"), and a ref with focus is the tab the person has open; skill invokes a /skill. With background the reply is returned at once and fills in as the agent works (follow it with get_chat). To an orchestrator, the message is split and handed to assignments, which run at once; it can take another message while they run, and stop_chat on it stops them all.',
+      'Send a message in a conversation and let the agent answer. quotes point at an earlier message, a moment of a composition (t, optionally a circled region in composition pixels and the layers in it) or an example; refs are @-mentions (composition, asset, scene, track, layer, example, note, template, reference, media; a linked codebase by name, or a file in one as code "<codebase>/<path>"), and a ref with focus is the tab the person has open; skill invokes a /skill. While the agent is still answering, the message steers its turn (or with queue waits for its own), and comes back as the message itself. With background the reply is returned at once and fills in as the agent works (follow it with get_chat). To an orchestrator, the message is split and handed to assignments, which run at once; it can take another message while they run, and stop_chat on it stops them all.',
     mutates: true,
     input: {
       type: 'object',
@@ -137,6 +137,11 @@ export const CHAT_OPERATIONS: Operation[] = [
           },
         },
         background: S.background,
+        queue: {
+          type: 'boolean',
+          description:
+            'While the agent is still answering: wait for a turn of its own once this one ends. Without it, the message steers the turn: the agent reads it before its next step and goes on with it.',
+        },
         stream: {
           type: 'boolean',
           description:
@@ -159,6 +164,14 @@ export const CHAT_OPERATIONS: Operation[] = [
     input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
     positional: ['id'],
     run: (ctx, i) => ctx.chats.stop(i.id),
+  },
+  {
+    name: 'withdraw_message',
+    writes: true,
+    fr: 'FR8',
+    description: 'Take back a message sent while the agent was answering (steering or queued), before the agent reads it.',
+    input: { type: 'object', required: ['chat', 'message'], properties: { chat: { type: 'string' }, message: { type: 'string' } } },
+    run: (ctx, i) => ctx.chats.withdraw(i.chat, i.message),
   },
   {
     name: 'create_assignment',
@@ -189,7 +202,7 @@ export const CHAT_OPERATIONS: Operation[] = [
     fr: 'FR8',
     writes: true,
     description:
-      "Send an orchestrator's assignment its next instructions, as the orchestrator would (it reports back when done); a resolved one is reopened, one still working refuses. To talk to an assignment yourself, use chat_send.",
+      "Send an orchestrator's assignment its next instructions, as the orchestrator would (it reports back when done); a resolved one is reopened, one still working reads them before its next step. To talk to an assignment yourself, use chat_send.",
     input: {
       type: 'object',
       required: ['orchestrator', 'chat', 'text'],

@@ -109,8 +109,15 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
           ? { thinking: { type: 'disabled' } }
           : {}
         : { reasoning_effort: i.thinking };
+    // what the person sent since the last step goes in before the next one (steer)
+    const steered = () => {
+      const t = i.steer?.();
+      if (t) messages.push({ role: 'user', content: t });
+      return !!t;
+    };
     for (let step = 0; step < STEPS; step++) {
       if (i.signal?.aborted) throw new Error('stopped');
+      if (step) steered();
       const res = await post(
         () =>
           fetch(`${api.url}/chat/completions`, {
@@ -148,7 +155,11 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         // errors on what it touched, so a change made over several steps is judged whole
         const found = lintRounds < LINT_ROUNDS && pending ? await lintNow(i.conversation, pending) : '';
         pending = undefined;
-        if (!found) return { text, tools: calls, model: api.model, transcript: transcript() };
+        if (!found) {
+          // a message sent as the reply was written: the turn answers it too
+          if (steered()) continue;
+          return { text, tools: calls, model: api.model, transcript: transcript() };
+        }
         lintRounds++;
         touched = new Map();
         messages.push({ role: 'user', content: found });
@@ -222,6 +233,7 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
           // the conversation goes on as if the model had said its reply after the answers: a turn that ends on a
           // tool answer is not one a model was trained to go on from
           if (replied.length) messages.push({ role: 'assistant', content: replied.join('\n\n') });
+          if (steered()) continue;
           return { text, tools: calls, model: api.model, transcript: transcript() };
         }
         lintRounds++;
