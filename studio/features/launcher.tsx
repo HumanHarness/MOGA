@@ -2,7 +2,8 @@
 // page. Its first screen is the window's height with two columns in the middle of it, away from the top edge: on the
 // left MOGA and its tagline, then the ways in, one under the other: the sample project (where the onboarding runs), a
 // new project, a project folder (the system's folder picker opens at once: folder.ts) and a .moga file; on the right
-// the projects opened lately and the person's cloud projects. The language sits at the top right, where anyone who
+// a greeting with the last week's time and a square per day (home.tsx), the projects opened lately and the person's
+// cloud projects. The language sits at the top right, where anyone who
 // cannot read this one looks for it; the look and the layout are asked once a project opens (setup.tsx). Below, on
 // scrolling, MOGA Hub's public projects to open as a copy (cloud.tsx).
 // Opened from `moga serve` (the npm package), what MOGA still needs on this computer (./doctor), under the ways in.
@@ -31,6 +32,7 @@ import { HOME_TILE, homeLogo, homeScroll, MARK_SHARE, splashDone, TILE_RADIUS } 
 import { loadShelves, ProjectShelves } from './cloud';
 import { account, loadAccount } from './account';
 import { byOpened, filterProjects, groupByOpened } from './recent-groups';
+import { HomeCard, loadActivity } from './home';
 
 const leave = () => launching.set(false);
 /** Goes into a project from the start screen. Left from a project on the desktop, the project this window works on
@@ -235,6 +237,10 @@ function Page() {
     if (who === undefined) void loadAccount();
     loadShelves();
   });
+  // how the person has been doing, asked again each time the screen shows
+  effect(() => {
+    if (launching() && reachable() !== false) void loadActivity();
+  });
   const go = async () => {
     const v = text().trim();
     if (!v) return;
@@ -415,6 +421,7 @@ function Page() {
               testID="launch-side"
             >
               <>
+                <HomeCard />
                 <Section title={tr('launcher.recent')}>
                   <If
                     when={all().length > 0}

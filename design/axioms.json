@@ -229,10 +229,10 @@
     },
     {
       "id": "FR10",
-      "fr": "Show a person what the agents' model calls used and what they cost, by service and model, over time.",
-      "dp": "DP10 Usage ledger: one line per model call (engine, service, model, and how much input, cached input and output it took) kept in the MOGA home, and a price per model (built in, overridden by the person) that turns those amounts into money when they are read.",
+      "fr": "Show a person what the agents' model calls used and what they cost, by service and model, over time, and how they spent their own time making films.",
+      "dp": "DP10 Usage ledger: one line per model call (engine, service, model, and how much input, cached input and output it took) kept in the MOGA home, and a price per model (built in, overridden by the person) that turns those amounts into money when they are read; beside it, a line per stretch of the person's own time editing or conversing (activity.jsonl), read back a day at a time with those tokens.",
       "level": 2,
-      "modules": ["ops/usage.ts", "ops/pricing.ts"],
+      "modules": ["ops/usage.ts", "ops/pricing.ts", "ops/activity.ts"],
       "dependsOn": ["DP1"]
     },
     {

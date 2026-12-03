@@ -8,7 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { COMPOSITION_ICONS, KIND_LABEL, LABELS } from '../core/labels.ts';
+import { COMPOSITION_ICONS, ITEM_LOOK, KIND_LABEL, LABELS, componentLook } from '../core/labels.ts';
+import { labelRows, type Labelled } from '../ops/labels.ts';
 import { tmpProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
@@ -72,4 +73,22 @@ test("the Studio's copy of the lists is core's", () => {
   assert.deepEqual(list('COMPOSITION_ICONS'), [...COMPOSITION_ICONS]);
   const kinds = Object.fromEntries([...src.matchAll(/^  (\w+): '(\w+)',$/gm)].map((m) => [m[1], m[2]]));
   assert.deepEqual({ ...kinds, composition: 'blue' }, KIND_LABEL);
+});
+
+test("a component's chip: its schema's label and icon, else teal and the component mark, round the wheel in a pack", () => {
+  assert.deepEqual(componentLook({ 'x-moga-label': 'amber', 'x-moga-icon': 'zap' }, 3), { label: 'amber', icon: 'zap' });
+  assert.deepEqual(componentLook({ 'x-moga-label': 'orange', 'x-moga-icon': 'cat' }), { label: 'teal', icon: 'component' });
+  assert.deepEqual(
+    [0, 1, 2, 7].map((k) => componentLook({}, k).label),
+    ['teal', 'blue', 'purple', 'teal'],
+  );
+  assert.ok(!Object.values(ITEM_LOOK).some((l) => (l.label as string) === 'red'), 'red stays a judgement, never a kind');
+});
+
+test('a component row in the library takes its own label and icon', async () => {
+  await run('new_component', { tag: 'pulse-dot' });
+  const f = path.join(ctx.project.dir, 'components', 'pulse-dot', 'schema.json');
+  fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), 'x-moga-label': 'pink', 'x-moga-icon': 'heart' }));
+  const [row] = labelRows([{ kind: 'component', name: 'pulse-dot' } as Labelled & { kind: string; name: string }], ctx.project, []);
+  assert.deepEqual([row!.label, row!.icon], ['pink', 'heart']);
 });
