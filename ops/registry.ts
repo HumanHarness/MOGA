@@ -3,6 +3,7 @@
 // are all generated from this list, so nothing exists in the UI that an agent cannot do.
 // Every operation names the functional requirement it serves (`fr`, see design/axioms.json).
 import { feedbackEvents, feedbackOf } from './registry/feedback-events.ts';
+import { FEEDBACK_EXPORT_OPERATIONS } from './registry/feedback-export.ts';
 import { revert as revertCommit } from './revert.ts';
 import { SORT_INPUT, sortRows } from './library-sort.ts';
 import { filePath, forget as forgetMedia, idOf, mediaTable, moved, MEDIA_REF, pathOf, resolveMedia, withPlaceholders } from './media-ids.ts';
@@ -1844,8 +1845,7 @@ export const OPERATIONS: Operation[] = [
       if (asked.length) i.kind = rest;
       i.q = i.q ?? '';
       const lib = new Library(ctx.project);
-      // #tag in the words, or tag: hits with that tag
-      // (a colour, #d93025, is a word)
+      // #tag in the words, or tag: hits with that tag (a colour, #d93025, is a word)
       const TAG = /(?:^|\s)#(?![0-9a-f]{3}(?:[0-9a-f]{3}(?:[0-9a-f]{2})?)?(?:\s|$))(\S+)/giu;
       const tagged = [...String(i.q).matchAll(TAG)].map((m) => m[1]!.toLowerCase());
       if (i.tag) tagged.push(String(i.tag).toLowerCase());
@@ -2060,8 +2060,7 @@ export const OPERATIONS: Operation[] = [
       if (!path.isAbsolute(i.to)) throw new Error('to must be an absolute path');
       const from = path.resolve(i.from);
       if (!(ctx.project.config.references ?? []).some((r) => path.resolve(ctx.project.dir, r) === from)) throw new Error(`${i.from} is not a linked video`);
-      // the id of the old path now names the new one, so layers that name it by id follow; link_reference gave to an id
-      // of its own, which goes
+      // the id of the old path now names the new one, so layers that name it by id follow; link_reference gave it an id of its own, which goes
       const known = Object.entries(mediaTable(ctx.project.dir)).find(([, e]) => path.resolve(ctx.project.dir, e.path) === from)?.[0];
       const r = (await registry.run('link_reference', { path: path.resolve(i.to) }, ctx)) as Reference & { id: string; src: string };
       if (known && known !== r.id) {
@@ -3874,6 +3873,7 @@ export const OPERATIONS: Operation[] = [
       return { file, bytes: bytes.length };
     },
   },
+  ...FEEDBACK_EXPORT_OPERATIONS,
   {
     name: 'reveal',
     writes: true,

@@ -23,6 +23,7 @@ const errors = signal<Entry[]>([]);
 const problem = signal('');
 const busy = signal<string | null>(null);
 const saved = signal('');
+const feedbackSaved = signal('');
 
 /** MOGA's errors of the last week and the Studio's own, newest first, one per reference. */
 async function load() {
@@ -52,6 +53,27 @@ export async function packLog(ref?: string): Promise<string> {
   else await reveal(r.path);
   track('logs_exported', { scope: ref ? 'error' : 'all' });
   return tr('diagnostics.saved', { name, n: r.counts.entries });
+}
+
+/** Packs this project's feedback for the MOGA team (`export_feedback`): the project, its feedback with what it was
+ * given on, the history, the conversations and the log. Shown in its folder on the desktop, downloaded on the web. */
+async function exportFeedback() {
+  busy.set('feedback');
+  try {
+    const r = await op<{ path: string; content?: string; feedback: number }>('export_feedback', {
+      entries: clientLog(),
+      ...(installed() ? { version: installed()!.version } : {}),
+      ...(WEB ? { inline: true } : {}),
+    });
+    const name = r.path.split(/[\\/]/).pop()!;
+    if (WEB) saveFile(name, new Blob([Uint8Array.from(atob(r.content ?? ''), (c) => c.charCodeAt(0))], { type: 'application/zip' }));
+    else await reveal(r.path);
+    feedbackSaved.set(tr('diagnostics.feedback_saved', { name, n: r.feedback }));
+  } catch (e) {
+    problem.set(withRef(e));
+  } finally {
+    busy.set(null);
+  }
 }
 
 async function exportLog(ref?: string) {
@@ -158,6 +180,28 @@ export function DiagnosticsPage() {
         <If when={saved()}>
           <Text class={`${SMALL} text-muted-foreground`} testID="diagnostics-saved">
             {saved()}
+          </Text>
+        </If>
+      </Card>
+      <Card
+        title={tr('diagnostics.feedback_export')}
+        body={tr('diagnostics.feedback_export_body')}
+        action={
+          <Button
+            label={busy() === 'feedback' ? tr('diagnostics.exporting') : tr('diagnostics.export_button')}
+            icon="download"
+            variant="tonal"
+            size="sm"
+            disabled={!!busy()}
+            onPress={() => void exportFeedback()}
+            testID="diagnostics-feedback-export"
+          />
+        }
+        testID="diagnostics-feedback-export-card"
+      >
+        <If when={feedbackSaved()}>
+          <Text class={`${SMALL} text-muted-foreground`} testID="diagnostics-feedback-saved">
+            {feedbackSaved()}
           </Text>
         </If>
       </Card>

@@ -71,6 +71,36 @@ diagnostics.exporting:
   de: 'Exportiert…'
   fr: 'Export en cours…'
   pt: 'Exportando…'
+diagnostics.feedback_export:
+  en: 'Export feedback for the MOGA team'
+  zh: '导出反馈给 MOGA 团队'
+  zh-Hant: '匯出回饋給 MOGA 團隊'
+  ja: 'MOGA チームへのフィードバックを書き出す'
+  ko: 'MOGA 팀에 보낼 피드백 내보내기'
+  es: 'Exportar opiniones para el equipo de MOGA'
+  de: 'Feedback für das MOGA-Team exportieren'
+  fr: "Exporter les retours pour l'équipe MOGA"
+  pt: 'Exportar feedback para a equipe do MOGA'
+diagnostics.feedback_export_body:
+  en: 'One file with this project, every comment and good or bad mark with the frame it was given on, what the agent changed, the conversations and the log. Send it to us if you like; nothing is uploaded.'
+  zh: '一个文件，包含这个工程、每条评论和好评差评及当时的画面、Agent 改了什么、对话和日志。愿意的话发给我们；不会自动上传。'
+  zh-Hant: '一個檔案，包含這個專案、每則評論和好評負評及當時的畫面、Agent 改了什麼、對話和日誌。願意的話傳給我們；不會自動上傳。'
+  ja: 'このプロジェクト、各コメントと良い・悪いの評価とその時の画面、エージェントの変更、会話、ログをまとめた 1 ファイル。よければ送ってください。自動でアップロードはしません。'
+  ko: '이 프로젝트, 모든 댓글과 좋음·나쁨 평가와 그때의 화면, 에이전트가 바꾼 것, 대화와 로그를 담은 파일 하나. 원하면 보내 주세요. 자동으로 올라가지 않습니다.'
+  es: 'Un archivo con este proyecto, cada comentario y marca de bien o mal con el fotograma, lo que cambió el agente, las conversaciones y el registro. Envíanoslo si quieres; no se sube nada.'
+  de: 'Eine Datei mit diesem Projekt, jedem Kommentar und jeder Gut-/Schlecht-Markierung samt Bild, was der Agent geändert hat, den Unterhaltungen und dem Protokoll. Schick sie uns, wenn du magst; hochgeladen wird nichts.'
+  fr: "Un fichier avec ce projet, chaque commentaire et marque bon ou mauvais avec l'image, ce que l'agent a changé, les conversations et le journal. Envoyez-le-nous si vous voulez ; rien n'est envoyé automatiquement."
+  pt: 'Um arquivo com este projeto, cada comentário e marca de bom ou ruim com o quadro, o que o agente mudou, as conversas e o registro. Envie para nós se quiser; nada é enviado automaticamente.'
+diagnostics.feedback_saved:
+  en: 'Saved %{name} (%{n} pieces of feedback)'
+  zh: '已保存 %{name}（%{n} 条反馈）'
+  zh-Hant: '已儲存 %{name}（%{n} 則回饋）'
+  ja: '%{name} を保存しました（フィードバック %{n} 件）'
+  ko: '%{name} 저장됨(피드백 %{n}개)'
+  es: 'Se guardó %{name} (opiniones: %{n})'
+  de: '%{name} gespeichert (Feedback: %{n})'
+  fr: '%{name} enregistré (retours : %{n})'
+  pt: '%{name} salvo (feedbacks: %{n})'
 diagnostics.feedback_text:
   en: 'Also send what my feedback says'
   zh: '同时发送我的反馈内容'
