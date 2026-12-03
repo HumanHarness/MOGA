@@ -83,6 +83,25 @@ test("J and L cuts move a shot's sound, cutaways keep the sound under them, musi
   assert.equal(readMusic(laid.music)?.src, 'media/music.mp3');
 });
 
+test('a roll moves one cut and nothing else', () => {
+  const shots = editShots(
+    [
+      { id: 'a', src: 'a.webm', in: 0, dur: 3 },
+      { id: 'b', src: 'a.webm', in: 5, dur: 3 },
+      { id: 'c', src: 'b.webm', dur: 2 },
+    ],
+    { change: [{ shot: 'a', roll: 0.5 }] },
+  );
+  assert.deepEqual(
+    shots.map((s) => [s.id, s.in, s.dur]),
+    [
+      ['a', 0, 3.5],
+      ['b', 5.5, 2.5],
+      ['c', undefined, 2],
+    ],
+  );
+});
+
 test('snap rounds shots to whole beats', () => {
   const laid = layout(
     [

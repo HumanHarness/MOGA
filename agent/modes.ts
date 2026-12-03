@@ -5,6 +5,8 @@ import { recipes, signature, type RecipeMode } from '../ops/recipes.ts';
 
 export type ChatMode = 'motion' | 'edit';
 export const MODES: ChatMode[] = ['motion', 'edit'];
+/** How many recipes the system prompt lists by signature; past it, search finds them. */
+const LISTED = 12;
 
 /** Operations each mode sends from the start, on top of the core ones (toolset.ts). */
 export const MODE_TOOLS: Record<ChatMode, string[]> = {
@@ -39,9 +41,22 @@ export async function modeNote(mode: ChatMode | undefined, projectDir: string, r
   try {
     list = (await recipes(projectDir, repo))
       .filter((r) => r.recipe.mode === mode || r.recipe.mode === ('any' satisfies RecipeMode))
-      .map((r) => `${signature(r.name, r.recipe)}: ${r.recipe.description}`);
+      .map((r) => `${signature(r.name, r.recipe)}: ${r.recipe.description.split(/(?<=\.)\s/)[0]}`);
   } catch {
     // a broken recipe in the project leaves the list out; list_recipes says which
   }
-  return [BRIEF[mode], ...(list.length ? ['<recipes call="use_recipe { composition, recipe, params, at?, id? }">', ...list, '</recipes>'] : [])].join('\n');
+  // a library, not a tool list: the first ones as signatures, the rest found with search (kind recipe) when there are many
+  const shown = list.slice(0, LISTED);
+  const more = list.length - shown.length;
+  return [
+    BRIEF[mode],
+    ...(list.length
+      ? [
+          '<recipes call="use_recipe { composition, recipe, params, at?, id? }">',
+          ...shown,
+          ...(more ? [`…and ${more} more: search kind recipe with words`] : []),
+          '</recipes>',
+        ]
+      : []),
+  ].join('\n');
 }

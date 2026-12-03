@@ -38,7 +38,7 @@ export type SequenceInput = {
   track?: string;
   at?: number;
   shots?: Shot[];
-  change?: (Partial<Shot> & { shot: string; remove?: boolean })[];
+  change?: (Partial<Shot> & { shot: string; remove?: boolean; roll?: number })[];
   insert?: (Shot & { after?: string })[];
   overlays?: Overlay[];
   music?: Music | null;
@@ -127,7 +127,19 @@ export function editShots(shots: Shot[], i: Pick<SequenceInput, 'change' | 'inse
       out.splice(k, 1);
       continue;
     }
-    const { shot: _, remove: __, ...rest } = c;
+    if (c.roll) {
+      // a roll edit moves the cut after this shot: it gets longer by roll, the next starts that much later in its
+      // file and is shorter by as much, so nothing after them moves
+      const a = out[k],
+        b = out[k + 1];
+      if (!b) throw new Error(`roll moves the cut after ${c.shot}, and it is the last shot`);
+      if (typeof a.dur !== 'number' || typeof b.dur !== 'number') throw new Error('roll needs both shots timed in seconds (dur)');
+      if (b.dur - c.roll <= 0 || a.dur + c.roll <= 0) throw new Error(`a roll of ${c.roll} s leaves a shot with no length`);
+      out[k] = { ...a, dur: +(a.dur + c.roll).toFixed(3) };
+      out[k + 1] = { ...b, in: +((b.in ?? 0) + c.roll * (b.rate ?? 1)).toFixed(3), dur: +(b.dur - c.roll).toFixed(3) };
+      continue;
+    }
+    const { shot: _, remove: __, roll: ___, ...rest } = c;
     // a new out or dur replaces the other
     const next = { ...out[k], ...rest };
     if (rest.out !== undefined && rest.dur === undefined) delete next.dur;

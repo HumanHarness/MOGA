@@ -344,7 +344,8 @@ function view(p: Project): View {
     layers,
     sounds: (c.meta.sounds ?? []) as Sound[],
     length: c.frames / c.meta.fps,
-    texts: layers.filter((l) => l.type === 'text').map((l) => String(l.props.text ?? '')),
+    // a component's words are in its attrs (a button's label)
+    texts: layers.flatMap((l) => (l.type === 'text' ? [String(l.props.text ?? '')] : l.type === 'component' ? Object.values(l.props.attrs ?? {}).map(String) : [])),
   };
 }
 

@@ -1730,7 +1730,7 @@ export const OPERATIONS: Operation[] = [
     name: 'sequence',
     fr: 'FR1',
     description:
-      'Cut footage as an editor does: shots laid end to end on one track (a group, default id "cut"), each starting where the last ends, so there are never gaps or overlaps. shots replaces the whole list, in order: { src (a media id or file), in (seconds into the file), dur (seconds, "12f" or "4b") or out (seconds into the file), sound (its own sound\'s volume, default 1 when the file has sound; 0 mutes), lead (J-cut: its sound starts that many seconds before its picture), lag (L-cut: its sound runs on under the next shot), transition: dissolve with tdur (default cut) }. change edits shots by id and ripples the rest: [{ shot, dur | in | out | sound | lead | lag | transition…, remove: true }]; insert puts new shots after one ({ after: id, "" for first; none: at the end }). overlays (cutaways, B-roll) cover the cut from at (seconds on the sequence) for dur while the sound under them goes on. music lays a bed under the whole sequence: { src, volume (0.8), duck (its volume under every shot whose own sound is 0.5 or louder: voice, 0.2–0.3 is usual), fadeIn, fadeOut }. snap rounds every shot to whole beats (bpm, or meta.bpm). Answers with the cut as an edit list: each shot\'s time on the sequence and in its file. Every call lays the whole track again from what it holds, so a trim never leaves a hole.',
+      'Cut footage as an editor does: shots laid end to end on one track (a group, default id "cut"), each starting where the last ends, so there are never gaps or overlaps. shots replaces the whole list, in order: { src (a media id or file), in (seconds into the file), dur (seconds, "12f" or "4b") or out (seconds into the file), sound (its own sound\'s volume, default 1 when the file has sound; 0 mutes), lead (J-cut: its sound starts that many seconds before its picture), lag (L-cut: its sound runs on under the next shot), transition: dissolve with tdur (default cut) }. change edits shots by id and ripples the rest: [{ shot, dur | in | out | sound | lead | lag | transition…, remove: true }]; a slip is a new in with the same dur, a roll ({ shot, roll: s }) moves the cut after it without moving anything else; insert puts new shots after one ({ after: id, "" for first; none: at the end }). overlays (cutaways, B-roll) cover the cut from at (seconds on the sequence) for dur while the sound under them goes on. music lays a bed under the whole sequence: { src, volume (0.8), duck (its volume under every shot whose own sound is 0.5 or louder: voice, 0.2–0.3 is usual), fadeIn, fadeOut }. snap rounds every shot to whole beats (bpm, or meta.bpm). Answers with the cut as an edit list: each shot\'s time on the sequence and in its file. Every call lays the whole track again from what it holds, so a trim never leaves a hole.',
     mutates: true,
     input: {
       type: 'object',
@@ -1745,7 +1745,16 @@ export const OPERATIONS: Operation[] = [
           items: {
             type: 'object',
             required: ['shot'],
-            properties: { shot: { type: 'string', description: 'A shot id' }, remove: { type: 'boolean' }, ...SHOT_FIELDS },
+            properties: {
+              shot: { type: 'string', description: 'A shot id' },
+              remove: { type: 'boolean' },
+              roll: {
+                type: 'number',
+                description:
+                  'Roll edit: move the cut after this shot by these seconds (+ later); the next shot starts that much later in its file, nothing else moves',
+              },
+              ...SHOT_FIELDS,
+            },
           },
         },
         insert: { type: 'array', items: { type: 'object', required: ['src'], properties: { after: { type: 'string' }, ...SHOT_FIELDS } } },
