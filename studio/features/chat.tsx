@@ -11,6 +11,7 @@ import { Icon } from '../ui/icon';
 import { base, fileUrl, op, outUrl, type Codebase } from '../api';
 import {
   chat,
+  error,
   focusRef,
   info,
   sessionsOpen,
@@ -36,6 +37,8 @@ import {
 } from '../store';
 
 import { ModelMenu } from './model-menu';
+import { noteSent, sendWait } from './send-throttle';
+import { sayLimit } from './model-limit';
 import { ContextRing } from './context-ring';
 import { chipOf, chipsIn, draftEditor, recallKeys, wordsOf, keyOf, lookOf, syncChips, type Draft } from './draft';
 import { importBytes, importFiles, importPaths, importPicked, refOfImport, type Imported } from './imports';
@@ -393,6 +396,10 @@ function Composer() {
   const submit = async () => {
     // what is typed stays while a model is set up above, and goes once one is
     if (!sendable() || busy() || needsModel()) return;
+    // faster than a person writes: held back, the words kept (send-throttle.ts)
+    const wait = sendWait();
+    if (wait) return error.set(tr('chat.too_fast', { s: Math.ceil(wait / 1000) }));
+    noteSent();
     // the words; the chips go along as the message's quotes and references (chips alone send no words of their own)
     const t = wordsOf(ed.getJSON());
     const s = skill();
@@ -404,6 +411,7 @@ function Composer() {
     keepTyped(key(), null);
     skill.set('');
     await send(t || (s ? `/${s}` : ''), s || undefined);
+    sayLimit();
   };
   const hasChips = () => !!(focusRef() || skill());
   // @ or / from the buttons: the sign goes in at the caret (after a space), which opens its list as typing it would
