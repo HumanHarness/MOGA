@@ -59,6 +59,7 @@ import * as packages from './packages.ts';
 import * as bundles from './bundles.ts';
 import { readAny } from './package-format.ts';
 import * as hub from './hub.ts';
+import { cancelDownload, listDownloads, reportTo } from './download.ts';
 import { systemFonts } from './fonts.ts';
 import * as tokens from './tokens.ts';
 import { Project as ProjectDir } from './project.ts';
@@ -1314,7 +1315,7 @@ export const OPERATIONS: Operation[] = [
     prepare: async (_ctx, i) => {
       if ([i.path, i.url, i.data].filter(Boolean).length !== 1) throw new Error('give one of path (a .mogapkg file), url or data (base64)');
       const fromUrl = !i.path && !i.data && /^[a-z]+:\/\//i.test(i.url ?? '');
-      return fromUrl ? await packages.fetchPackage(i.url) : undefined;
+      return fromUrl ? await packages.fetchPackage(i.url, { project: path.resolve(_ctx.project.dir), ...reportTo(_ctx) }) : undefined;
     },
     run: (ctx, i, fetched?: Uint8Array) => {
       const fromUrl = !!fetched;
@@ -1364,8 +1365,17 @@ export const OPERATIONS: Operation[] = [
       properties: { name: { type: 'string', description: '<name> or <name>@<version>' }, as: { type: 'string' }, replace: { type: 'boolean', default: false } },
     },
     positional: ['name'],
-    prepare: (ctx, i) => hub.fetchFromHub(ctx.project, i.name),
+    prepare: (ctx, i) => hub.fetchFromHub(ctx.project, i.name, reportTo(ctx)),
     run: (ctx, i, fetched: hub.HubFetch) => hub.importFetched(ctx.project, fetched, { as: i.as, replace: i.replace }),
+  },
+  {
+    name: 'downloads',
+    writes: true,
+    fr: 'FR1',
+    description:
+      'Downloads under way for this project (hub_import, import_package url), then the last few that ended: id, label (the package), status (downloading, retrying, checking, done, failed, cancelled), received and total bytes, rate (bytes a second), attempt, resumedFrom (bytes kept from an earlier try) and error. cancel: <id> stops one; the operation that started it fails with "cancelled" and nothing is left behind. A dropped connection is retried by itself and continues where it stopped.',
+    input: { type: 'object', properties: { cancel: { type: 'string', description: 'The id of a download to stop' } } },
+    run: (ctx, i) => (i.cancel ? cancelDownload(i.cancel) : listDownloads(path.resolve(ctx.project.dir))),
   },
   {
     name: 'hub_outdated',

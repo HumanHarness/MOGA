@@ -36,9 +36,11 @@ type Stmt = {
   run(): Promise<unknown>;
 };
 export type D1 = { prepare(sql: string): Stmt; batch(s: Stmt[]): Promise<unknown> };
-type Obj = { arrayBuffer(): Promise<ArrayBuffer> };
+type Obj = { arrayBuffer(): Promise<ArrayBuffer>; body?: ReadableStream; size?: number };
 export type R2 = {
-  get(key: string): Promise<Obj | null>;
+  /** with range, only those bytes (R2's own ranged read); size is the whole object's */
+  get(key: string, o?: { range?: { offset: number; length?: number } }): Promise<Obj | null>;
+  head?(key: string): Promise<{ size: number } | null>;
   put(key: string, value: Uint8Array, o?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
   delete(keys: string | string[]): Promise<unknown>;
 };
@@ -58,8 +60,9 @@ type Ctx = { waitUntil(p: Promise<unknown>): void };
 
 const cors = {
   'access-control-allow-origin': '*',
-  'access-control-allow-headers': 'authorization, content-type, x-moga-project',
+  'access-control-allow-headers': 'authorization, content-type, x-moga-project, range, if-range',
   'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS',
+  'access-control-expose-headers': 'content-length, content-range, accept-ranges, etag',
 };
 const json = (v: unknown, status = 200, cache = 'public, max-age=30') =>
   new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': cache, ...cors } });
@@ -209,10 +212,34 @@ async function blob(env: Env, ctx: Ctx, req: Request, hash: string): Promise<Res
   if (!v) return fail(404, 'no such package');
   if (v.state !== 'listed') return fail(410, `taken down${v.reason ? `: ${v.reason}` : ''}`);
   if (!v.listed) return fail(410, 'its publisher took it off the hub');
-  const o = await env.BLOBS.get(`blobs/${hash}.mogapkg`);
+  // a download that was cut off asks for the rest (Range: bytes=<from>-); a package never changes under its hash, so its
+  // hash is the validator and If-Range always holds
+  const key = `blobs/${hash}.mogapkg`;
+  const etag = `"${hash}"`;
+  const ranged = /^bytes=(\d+)-(\d*)$/.exec(req.headers.get('range') ?? '');
+  const ifRange = req.headers.get('if-range');
+  const from = ranged && (!ifRange || ifRange === etag) ? Number(ranged[1]) : 0;
+  const to = ranged && ranged[2] ? Number(ranged[2]) : undefined;
+  const head = { 'content-type': 'application/zip', 'cache-control': 'no-store', 'accept-ranges': 'bytes', etag, ...cors };
+  if (from > 0 || to !== undefined) {
+    const whole = env.BLOBS.head ? await env.BLOBS.head(key) : null;
+    const size = whole?.size;
+    if (size === undefined) return fail(404, 'no such package');
+    if (from >= size || (to !== undefined && to < from)) return new Response(null, { status: 416, headers: { ...head, 'content-range': `bytes */${size}` } });
+    const end = Math.min(size - 1, to ?? size - 1);
+    const o = await env.BLOBS.get(key, { range: { offset: from, length: end - from + 1 } });
+    if (!o) return fail(404, 'no such package');
+    // the rest of a download counted when it began
+    if (from === 0) ctx.waitUntil(countImport(env, String(v.name), req.headers.get('x-moga-project')));
+    return new Response(o.body ?? (await o.arrayBuffer()), {
+      status: 206,
+      headers: { ...head, 'content-length': String(end - from + 1), 'content-range': `bytes ${from}-${end}/${size}` },
+    });
+  }
+  const o = await env.BLOBS.get(key);
   if (!o) return fail(404, 'no such package');
   ctx.waitUntil(countImport(env, String(v.name), req.headers.get('x-moga-project')));
-  return new Response(await o.arrayBuffer(), { headers: { 'content-type': 'application/zip', 'cache-control': 'no-store', ...cors } });
+  return new Response(o.body ?? (await o.arrayBuffer()), { headers: { ...head, ...(o.size !== undefined ? { 'content-length': String(o.size) } : {}) } });
 }
 
 /** One more import; a project seen for the first time also counts once toward projects. */
