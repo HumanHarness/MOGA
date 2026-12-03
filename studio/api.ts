@@ -218,9 +218,10 @@ export type Ref = {
     | 'codebase'
     | 'code'
     | 'site'
+    | 'document'
     | 'token'
     | 'rule';
-  /** A codebase by its name; a code file as "<codebase>/<path>"; a site by its name. */
+  /** A codebase by its name; a code file as "<codebase>/<path>"; a site or a document by its name. */
   id: string;
   scene?: string;
   composition?: string;
@@ -252,8 +253,9 @@ export type Message = {
   tools?: ToolCall[];
   /** What the model thought, each at the length of the text and the number of tools that came before it. */
   thinking?: { text: string; at: number; tools: number }[];
-  /** Once done: tokens in and out, and how long the reply took (ms). */
-  usage?: { input?: number; output?: number; ms?: number };
+  /** Once done: tokens in and out, how long the reply took (ms), and what it cost in US dollars (`price`: at the
+   * official prices, as the usage page estimates it). */
+  usage?: { input?: number; output?: number; ms?: number; cost?: number; costSource?: 'reported' | 'price' };
   /** What the agent asked before doing something the person's settings do not allow by themselves; `allow` once answered.
    * With questions, what it asked the person before going on, and their answers (question → picks or their words). */
   asks?: { id: string; tool: string; title?: string; allow?: boolean; questions?: Question[]; answers?: Record<string, string> }[];
@@ -276,11 +278,7 @@ export type Commit = {
   snapshot?: string;
   /** The feedback (note or mark ids) the agent said this change answers. */
   feedback?: string[];
-  /** How sure the agent said it was. */
-  confidence?: Confidence;
 };
-/** How sure an agent is of a change. */
-export type Confidence = 'high' | 'medium' | 'low';
 export type FieldChange = { path: string; before?: unknown; after?: unknown };
 /** Where an element is in a version: its scene's span, when it comes in, a moment it has landed. */
 /** clear: when the composition it is in has finished its transition in (ops/review.ts). */
@@ -310,8 +308,6 @@ export type Unit = {
   was?: { scene: string };
   /** The feedback this element's change answers, as the agent named it: keeping it resolves that feedback. */
   feedback?: FeedbackLink[];
-  /** How sure the agent was of it, the least sure of its commits that said. */
-  confidence?: Confidence;
 };
 export type FeedbackLink = { id: string; text: string; status: 'open' | 'resolved'; verdict?: 'good' | 'bad'; author: string; composition?: string };
 /** One change an agent made for a piece of feedback, and what the person made of it. */

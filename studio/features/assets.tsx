@@ -88,6 +88,7 @@ const opens = (r: Row) =>
   r.kind !== 'template' &&
   r.kind !== 'codebase' &&
   r.kind !== 'site' &&
+  r.kind !== 'document' &&
   r.kind !== 'component' &&
   (r.kind !== 'media' || r.media === 'image' || r.media === 'audio');
 /** Opens a tab in the preview, and shows the preview if it was hidden or behind another panel's tab, so the press

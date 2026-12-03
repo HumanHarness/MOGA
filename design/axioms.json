@@ -53,6 +53,7 @@
         "ops/ffmpeg.ts",
         "ops/codebases.ts",
         "ops/sites.ts",
+        "ops/documents.ts",
         "ops/site-style.ts",
         "ops/ratings.ts",
         "ops/organize.ts",

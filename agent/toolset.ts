@@ -7,7 +7,7 @@
 // Operations that belong to the app rather than to the work (chats, engines, beta, analytics, projects) are left out.
 /** A tool as a source lists it (the same shape as api-chat.ts's Tool). */
 import { EDITS } from './endlint.ts';
-import { MODE_TOOLS, modeFunction, modeInput, type ChatMode } from './modes.ts';
+import { MODE_TOOLS, modeFunction, type ChatMode } from './modes.ts';
 
 type Tool = { name: string; description?: string; inputSchema: unknown };
 /** Asking the person (ask.ts): sent from the start where the turn can ask. */
@@ -88,6 +88,7 @@ export const REPLACED: Record<string, string> = {
   delete_reference: 'remove',
   unlink_codebase: 'remove',
   delete_site: 'remove',
+  delete_document: 'remove',
   remove_folder: 'remove',
   remove_example: 'remove',
   delete_lint_rule: 'remove',
@@ -131,6 +132,7 @@ export const AREAS: [string, string[]][] = [
       'add_site',
       'link_codebase',
       'lookup',
+      'read_document',
       'remove',
       'folder',
       'import_item',
@@ -312,6 +314,6 @@ function modeToolset(byName: Map<string, Tool>, mode: ChatMode): Toolset {
     has: (name) => on.includes(name),
     load: (names) => `this mode has only ${on.join(', ')}${names.length ? `: no ${names.join(', ')}` : ''}`,
     loaded: () => on,
-    input: modeInput,
+    input: (_, input) => input,
   };
 }
