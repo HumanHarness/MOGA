@@ -76,7 +76,9 @@ function tabModules(): Plugin {
 
 // The page is the Studio itself: studio/ packaged for the web by NSH (`pnpm web:studio` writes it to web/.studio/),
 // with boot.ts started first so MOGA answers before the Studio asks.
-const STUDIO = path.join(web, '.studio');
+// MOGA_WEB_STUDIO names another packaged Studio: the boot test (test/web-boot.test.ts) builds with a stand-in where nsh
+// is not installed (CI)
+const STUDIO = process.env.MOGA_WEB_STUDIO ? path.resolve(process.env.MOGA_WEB_STUDIO) : path.join(web, '.studio');
 /**
  * What the page shows before the Studio starts (the browser fetching its wasm): the launch's first frame, the MOGA mark
  * on its tile in the middle, so the launch animation (studio/features/splash.tsx) takes over from it without a blank.
@@ -343,6 +345,7 @@ export default defineConfig({
     alias: [
       { find: /^(node:)?fs$/, replacement: node('fs.ts') },
       { find: /^(node:)?crypto$/, replacement: node('crypto.ts') },
+      { find: /^(node:)?async_hooks$/, replacement: node('async_hooks.ts') },
       {
         find: /^(node:)?(child_process|http|os|module|readline)$/,
         replacement: node('unavailable.ts'),
