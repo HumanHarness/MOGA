@@ -78,6 +78,15 @@ export const PACKS: Record<string, Pack> = {
     description:
       "The moments an explainer is built from: a chapter card whose number hits hard, a line whose key words are marked by hand (highlight, underline, circle or strike), a note with a hand-drawn arrow to its target, steps that light up one by one, and a hub with spokes drawing out to what connects to it. In the scheme's own colours, with the guide that teaches an agent to time them against the voice.",
   },
+  backgrounds: {
+    dir: 'examples/backgrounds',
+    shared: 'bg.ts',
+    folder: 'backgrounds',
+    name: '@moga/backgrounds',
+    title: 'Backgrounds',
+    description:
+      "The ground a shot stands on and the texture over it: a mesh gradient that flows in the scheme's colours, a dot field that breathes and pulses on a beat, light falling across a wall with a sweep that catches it, halftone dots that move like print, and film grain over everything. Drawn on the GPU from time alone, so every render matches, with the guide that teaches an agent to keep the words readable on them.",
+  },
 };
 
 const REPO = path.resolve(import.meta.dirname, '..');
