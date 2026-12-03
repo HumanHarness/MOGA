@@ -1,0 +1,500 @@
+// Packages and MOGA Hub: pack a component or folder, import a package, and everything a person does on the Hub (search,
+// publish, sign in, favourites, covers, unlist, delete). Part of the operation registry (DP6): ops/registry.ts lists
+// these in OPERATIONS at their place, so the order every surface shows stays the same.
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Context } from '../context.ts';
+import { runOperation, type Operation } from '../operation.ts';
+import * as packages from '../packages.ts';
+import * as bundles from '../bundles.ts';
+import { readAny } from '../package-format.ts';
+import * as hub from '../hub.ts';
+import { cancelDownload, listDownloads, reportTo } from '../download.ts';
+import { folders } from '../organize.ts';
+
+export const PACKAGE_OPERATIONS: Operation[] = [
+  {
+    name: 'pack_folder',
+    fr: 'FR1',
+    description:
+      "Pack a library folder into one bundle anyone can import with import_package: what is filed in it and every folder below that is this project's own, its components (components/<tag>/), skills (skills/<name>/), code rules (lint/<id>.ts) and the rules written in TASTE.md, at out/packages/<name>-<version>.mogapkg (or in `to`). A package holds code, text, data, fonts and pictures only (no video or sound), up to 8 MB and 200 files, and each component must build on its own. name defaults to the folder's name (give one when that is not lowercase letters, digits and -), title to the folder's name, license to MIT; the cover is the first component's (preview_component's last frame). Returns the file, the manifest (items) and skipped: what the folder holds that a bundle leaves out, with why.",
+    input: {
+      type: 'object',
+      required: ['folder', 'version'],
+      properties: {
+        folder: { type: 'string', description: 'A library folder, e.g. 片头/卡片' },
+        version: { type: 'string', description: 'e.g. 1.0.0' },
+        name: { type: 'string', description: 'Package name, e.g. @acme/motion-kit' },
+        title: { type: 'string' },
+        description: { type: 'string' },
+        license: { type: 'string', default: 'MIT' },
+        to: { type: 'string', description: 'The folder to write it in (default out/packages)' },
+        preview: { type: 'boolean', default: true, description: "Put the first component's light and dark covers in it" },
+      },
+    },
+    positional: ['folder', 'version'],
+    run: async (ctx, i) => {
+      const warnings: string[] = [];
+      const { items } = bundles.folderContents(ctx.project, i.folder);
+      const first = items.find((x) => x.kind === 'component');
+      const previews = first && i.preview !== false ? await coverOf(ctx, first.name, warnings) : undefined;
+      const { bytes, manifest, skipped } = bundles.packFolder(ctx.project, i.folder, { ...(i as bundles.BundleOptions), previews });
+      const dir = i.to ? path.resolve(ctx.project.dir, i.to) : path.join(ctx.outDir, 'packages');
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, packages.fileName(manifest));
+      fs.writeFileSync(file, bytes);
+      const { files, ...m } = manifest;
+      return {
+        file,
+        bytes: bytes.length,
+        ...m,
+        files: Object.keys(files),
+        previews: Object.keys(previews ?? {}),
+        ...(skipped.length ? { skipped } : {}),
+        ...(warnings.length ? { warnings } : {}),
+      };
+    },
+  },
+  {
+    name: 'folder_bundle',
+    fr: 'FR1',
+    description:
+      "What pack_folder would put in a bundle of a library folder (items: its components, skills and rules of this project's own, from that folder and every folder below) and what it leaves out (skipped, with why). Reads only.",
+    input: { type: 'object', required: ['folder'], properties: { folder: { type: 'string' } } },
+    positional: ['folder'],
+    run: (ctx, i) => bundles.folderContents(ctx.project, i.folder),
+  },
+  {
+    name: 'pack_component',
+    writes: true,
+    fr: 'FR1',
+    description:
+      "Pack a project component (components/<tag>/) into one package file anyone can import into another project with import_package: out/packages/<name>-<version>.mogapkg, or in the folder `to`. It must build on its own (its own files only, nothing from this project's node_modules). name defaults to the tag (an optional @scope/: @acme/price-ticker), version is major.minor.patch, title and description default to the schema's, license to MIT. The same folder always packs to the same bytes and hash. Returns the file and the manifest (name, version, hash, files).",
+    input: {
+      type: 'object',
+      required: ['tag', 'version'],
+      properties: {
+        tag: { type: 'string' },
+        version: { type: 'string', description: 'e.g. 1.0.0' },
+        name: { type: 'string', description: 'Package name, default the tag; e.g. @acme/price-ticker' },
+        title: { type: 'string' },
+        description: { type: 'string' },
+        license: { type: 'string', default: 'MIT' },
+        to: { type: 'string', description: 'The folder to write it in (default out/packages)' },
+        preview: {
+          type: 'boolean',
+          default: true,
+          description: 'Put light and dark covers in it (the settled last frame, from preview_component), shown on its card',
+        },
+      },
+    },
+    positional: ['tag', 'version'],
+    run: async (ctx, i) => {
+      const warnings: string[] = [];
+      const previews = i.preview !== false ? await coverOf(ctx, i.tag, warnings) : undefined;
+      const { bytes, manifest } = packages.packComponent(ctx.project.dir, i.tag, { ...(i as packages.PackOptions), previews });
+      const dir = i.to ? path.resolve(ctx.project.dir, i.to) : path.join(ctx.outDir, 'packages');
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, packages.fileName(manifest));
+      fs.writeFileSync(file, bytes);
+      const { files, ...m } = manifest;
+      return { file, bytes: bytes.length, ...m, files: Object.keys(files), previews: Object.keys(previews ?? {}), ...(warnings.length ? { warnings } : {}) };
+    },
+  },
+  {
+    name: 'import_package',
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      "Import a component package (a .mogapkg from pack_component) into this project, from a file (path), a web address (url, https) or its bytes (data, base64). It is checked whole first (every file's hash and the package hash), copied into components/<tag>/ (as: another tag) and recorded in moga.json packages { name, version, hash }: the copy is the project's own, renders never read the package again, and nothing changes when the package is updated or taken down. The same content already here is left as it is (already); another version of the same package replaces one not changed here (replaced); a component changed here, or another one under that tag, needs as or replace. Use it like any project component afterwards (search kind component, preview_component).",
+    mutates: true,
+    input: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'A .mogapkg file' },
+        url: { type: 'string', description: 'https://…/<name>-<version>.mogapkg' },
+        data: { type: 'string', description: 'The file, base64' },
+        as: { type: 'string', description: 'Import under this tag instead of the one it was packed as' },
+        replace: { type: 'boolean', default: false, description: 'Overwrite what is under the tag, changes made here included' },
+      },
+    },
+    positional: ['path'],
+    // a download is made before the project's lock is taken
+    prepare: async (_ctx, i) => {
+      if ([i.path, i.url, i.data].filter(Boolean).length !== 1) throw new Error('give one of path (a .mogapkg file), url or data (base64)');
+      const fromUrl = !i.path && !i.data && /^[a-z]+:\/\//i.test(i.url ?? '');
+      return fromUrl ? await packages.fetchPackage(i.url, { project: path.resolve(_ctx.project.dir), ...reportTo(_ctx) }) : undefined;
+    },
+    run: (ctx, i, fetched?: Uint8Array) => {
+      const fromUrl = !!fetched;
+      const bytes = i.data ? Buffer.from(i.data, 'base64') : fetched ? fetched : fs.readFileSync(path.resolve(ctx.project.dir, i.path ?? i.url));
+      if (readAny(bytes).manifest.kind === 'bundle')
+        return bundles.importBundle(ctx.project, bytes, { replace: i.replace, url: fromUrl ? i.url : undefined, folder: i.as });
+      return packages.importPackage(ctx.project, bytes, { as: i.as, replace: i.replace, url: fromUrl ? i.url : undefined });
+    },
+  },
+  {
+    name: 'list_packages',
+    fr: 'FR1',
+    description:
+      "The component packages imported into this project (moga.json packages), by tag: name, version, hash, the address it came from, and whether its folder was changed here since (modified: it is the project's own from then on) or is gone (missing).",
+    input: { type: 'object', properties: {} },
+    run: (ctx) => packages.packageStatus(ctx.project),
+  },
+  {
+    name: 'hub_search',
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      "Search MOGA Hub, the online library of component packages (no sign-in): words match a package's name, title, description or tag; with none, every package. sort orders them: updated (default, the newest first), new (first published), hot (most downloads in the last 7 days), rising (the biggest gain over the 7 days before, at least 3 downloads this week), downloads (all time) or favorites. Each result: name, tag, title, description, version, size, imports (every download), favorites, recent (downloads this week, for hot and rising), preview pictures (light, dark) and, when this project has it, imported { tag, version }. Bring one in with hub_import. Fails when offline; nothing local depends on it.",
+    input: {
+      type: 'object',
+      properties: {
+        query: { type: 'string' },
+        sort: { type: 'string', enum: [...hub.HUB_SORTS], default: 'updated' },
+        limit: { type: 'integer', minimum: 1, maximum: 100, default: 30 },
+      },
+    },
+    positional: ['query'],
+    run: (ctx, i) => hub.searchFor(ctx.project, i.query ?? '', i.limit ?? 30, i.sort ?? 'updated'),
+  },
+  {
+    name: 'hub_info',
+    openWorld: true,
+    fr: 'FR1',
+    description: 'One package on MOGA Hub: what search shows, and every version (listed, or taken down with the reason).',
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string', description: 'e.g. @moga/stat-tile' } } },
+    positional: ['name'],
+    run: (_ctx, i) => hub.info(i.name),
+  },
+  {
+    name: 'hub_import',
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      "Import a package from MOGA Hub: <name> (its newest version) or <name>@<version>. It is downloaded, checked whole and copied into components/<tag>/ like import_package (as: another tag; replace: overwrite changes made here), pinned by its hash in moga.json packages. The copy is the project's own from then on.",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['name'],
+      properties: { name: { type: 'string', description: '<name> or <name>@<version>' }, as: { type: 'string' }, replace: { type: 'boolean', default: false } },
+    },
+    positional: ['name'],
+    prepare: (ctx, i) => hub.fetchFromHub(ctx.project, i.name, reportTo(ctx)),
+    run: (ctx, i, fetched: hub.HubFetch) => hub.importFetched(ctx.project, fetched, { as: i.as, replace: i.replace }),
+  },
+  {
+    name: 'downloads',
+    writes: true,
+    fr: 'FR1',
+    description:
+      'Downloads under way for this project (hub_import, import_package url), then the last few that ended: id, label (the package), status (downloading, retrying, checking, done, failed, cancelled), received and total bytes, rate (bytes a second), attempt, resumedFrom (bytes kept from an earlier try) and error. cancel: <id> stops one; the operation that started it fails with "cancelled" and nothing is left behind. A dropped connection is retried by itself and continues where it stopped.',
+    input: { type: 'object', properties: { cancel: { type: 'string', description: 'The id of a download to stop' } } },
+    run: (ctx, i) => (i.cancel ? cancelDownload(i.cancel) : listDownloads(path.resolve(ctx.project.dir))),
+  },
+  {
+    name: 'hub_outdated',
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      'The imported packages MOGA Hub has a newer version of (latest), or took down (takenDown: why), with whether the copy here was changed (modified). Update one with hub_import <name> (replace: true if modified and the changes may go).',
+    input: { type: 'object', properties: {} },
+    run: (ctx) => hub.outdated(ctx.project),
+  },
+  {
+    name: 'hub_publish',
+    writes: true,
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      'Publish a project component (tag) or a library folder as a bundle (folder: its components, skills and rules) to MOGA Hub: packs it (pack_component or pack_folder: version, name, title, description, license, with light and dark previews) and sends it; it is listed at once for anyone to import, under the name of whoever signed in. A name belongs to whoever published it first; a version once published never changes: publish a new version instead. Needs an account (hub_sign_in), or MOGA_HUB_TOKEN.',
+    input: {
+      type: 'object',
+      required: ['version'],
+      properties: {
+        tag: { type: 'string' },
+        folder: { type: 'string', description: 'A library folder to publish as a bundle, instead of tag' },
+        cover: { type: 'string', description: 'A picture file for its card, in place of the packed covers (as hub_cover)' },
+        cover_data: { type: 'string', description: 'The cover itself, base64' },
+        version: { type: 'string' },
+        name: { type: 'string', description: 'e.g. @acme/price-ticker (default the tag)' },
+        title: { type: 'string' },
+        description: { type: 'string' },
+        license: { type: 'string', default: 'MIT' },
+        preview: { type: 'boolean', default: true },
+      },
+    },
+    positional: ['tag', 'version'],
+    run: async (ctx, i) => {
+      if (!i.tag === !i.folder) throw new Error('give tag (a component) or folder (a bundle), one of them');
+      const packed = (await runOperation(i.folder ? 'pack_folder' : 'pack_component', i, ctx)) as { file: string; warnings?: string[]; skipped?: unknown[] };
+      const r = await hub.publish(new Uint8Array(fs.readFileSync(packed.file)));
+      const cover = i.cover || i.cover_data ? (await hub.setCover(r.name, coverBytes(ctx, { image: i.cover, image_data: i.cover_data }))).cover : undefined;
+      return {
+        ...r,
+        file: packed.file,
+        ...(cover ? { cover } : {}),
+        ...(packed.warnings ? { warnings: packed.warnings } : {}),
+        ...(packed.skipped ? { skipped: packed.skipped } : {}),
+      };
+    },
+  },
+  {
+    name: 'hub_yank',
+    writes: true,
+    destructive: true,
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      'Take a version down from MOGA Hub (<name>@<version>, with a reason): it leaves search and can no longer be downloaded; projects that imported it keep their copy and see why in search kind package with filter {outdated: true}. Only its publisher can (hub_sign_in).',
+    input: { type: 'object', required: ['name', 'reason'], properties: { name: { type: 'string' }, reason: { type: 'string', minLength: 1 } } },
+    positional: ['name', 'reason'],
+    run: (_ctx, i) => hub.yank(i.name, i.reason),
+  },
+  {
+    name: 'hub_sign_in',
+    fr: 'FR1',
+    description:
+      'Sign in to MOGA Hub to publish (searching and importing need no account). Returns a code and the page to confirm it on (verification_uri_complete: open it; the person signs in with Google or GitHub there). With wait (the CLI default when run in a terminal), it waits for the confirmation and keeps the session in the MOGA home; otherwise finish with hub_sign_in_check.',
+    input: {
+      type: 'object',
+      properties: { wait: { type: 'boolean', default: false, description: 'Wait here until the code is confirmed (up to its expiry)' } },
+    },
+    run: async (_ctx, i) => {
+      const s = await hub.signIn();
+      if (!i.wait) return s;
+      process.stderr.write(`Open ${s.verification_uri_complete} and confirm ${s.user_code}\n`);
+      let every = (s.interval || 5) * 1000;
+      const until = Date.now() + (s.expires_in || 300) * 1000;
+      while (Date.now() < until) {
+        await new Promise((r) => setTimeout(r, every));
+        const r = await hub.signInCheck(s.device_code);
+        if ('user' in r) return r;
+        if (r.slow) every += 5000;
+      }
+      throw new Error('the code expired before it was confirmed; sign in again');
+    },
+  },
+  {
+    name: 'hub_sign_in_check',
+    fr: 'FR1',
+    description:
+      'Whether the code from hub_sign_in was confirmed: { pending: true } (ask again after its interval; slow: wait longer), or { user } once it was, the session then kept on this computer for every Hub call.',
+    input: { type: 'object', required: ['device_code'], properties: { device_code: { type: 'string' } } },
+    positional: ['device_code'],
+    run: (_ctx, i) => hub.signInCheck(i.device_code),
+  },
+  {
+    name: 'hub_sign_out',
+    fr: 'FR1',
+    description: 'Sign out of MOGA Hub on this computer (the session ends on the Hub too).',
+    input: { type: 'object', properties: {} },
+    run: () => hub.signOut(),
+  },
+  {
+    name: 'hub_me',
+    fr: 'FR1',
+    description: 'Who is signed in to MOGA Hub on this computer: { user: { id, name, email, avatar } }, or { user: null }.',
+    input: { type: 'object', properties: {} },
+    run: async () => ({ user: await hub.me() }),
+  },
+  {
+    name: 'hub_profile',
+    fr: 'FR1',
+    description:
+      'Change what MOGA Hub shows on your packages: name (1 to 40 characters) and/or avatar (a PNG or JPEG file up to 512 KB; "" removes it). Starts from what the Google or GitHub sign-in brought.',
+    input: {
+      type: 'object',
+      properties: {
+        name: { type: 'string' },
+        avatar: { type: 'string', description: 'A picture file, or "" for none' },
+        avatar_data: { type: 'string', description: 'The picture itself, base64 (instead of avatar)' },
+      },
+    },
+    run: (ctx, i) =>
+      hub.setProfile({
+        name: i.name,
+        avatar: i.avatar_data
+          ? new Uint8Array(Buffer.from(i.avatar_data, 'base64'))
+          : i.avatar === undefined
+            ? undefined
+            : i.avatar === ''
+              ? null
+              : new Uint8Array(fs.readFileSync(path.resolve(ctx.project.dir, i.avatar))),
+      }),
+  },
+  {
+    name: 'hub_mine',
+    fr: 'FR1',
+    description:
+      'What you published on MOGA Hub, newest first, each with imports (every download) and projects (how many different projects imported it). Needs hub_sign_in.',
+    input: { type: 'object', properties: {} },
+    run: async (ctx) => {
+      const r = await hub.myPackages();
+      // local: this project has the component under its tag, so hub_update can publish its next version from here
+      const here = new Set(folders(ctx.project));
+      return {
+        packages: r.packages.map((c) => ({
+          ...c,
+          local: c.kind === 'bundle' ? !!c.folder && here.has(c.folder) : fs.existsSync(path.join(ctx.project.dir, 'components', c.tag)),
+        })),
+      };
+    },
+  },
+  {
+    name: 'hub_favorites',
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      'The MOGA Hub packages you keep as favorites, newest first: each { name, title, favorited, available, package }. A package taken off the Hub stays on the list with available: false and unavailable (deleted, unlisted or taken-down) until you remove it with hub_unfavorite. Needs hub_sign_in.',
+    input: { type: 'object', properties: {} },
+    run: () => hub.favorites(),
+  },
+  {
+    name: 'hub_favorite',
+    openWorld: true,
+    idempotent: true,
+    fr: 'FR1',
+    description:
+      'Keep a MOGA Hub package as a favorite (it must be on the Hub); its favorites count goes up by one. Answers { name, favorited, favorites }. Needs hub_sign_in.',
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string', description: 'e.g. @moga/motion' } } },
+    positional: ['name'],
+    run: (_ctx, i) => hub.setFavorite(i.name, true),
+  },
+  {
+    name: 'hub_unfavorite',
+    openWorld: true,
+    idempotent: true,
+    fr: 'FR1',
+    description: 'Stop keeping a MOGA Hub package as a favorite, also one no longer on the Hub. Needs hub_sign_in.',
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+    positional: ['name'],
+    run: (_ctx, i) => hub.setFavorite(i.name, false),
+  },
+  {
+    name: 'hub_update',
+    fr: 'FR1',
+    description:
+      "Publish this project's copy of one of your MOGA Hub packages as its next version: the component under the package's tag (or tag), or for a bundle the library folder it was packed from (or folder), is packed with the same name, title, description and license, as the patch after the newest version ever published (or version). Fails when nothing changed since the newest version. Projects that imported an earlier version keep their copy; search kind package with filter {outdated: true} shows them the new one. Needs hub_sign_in.",
+    input: {
+      type: 'object',
+      required: ['name'],
+      properties: {
+        name: { type: 'string', description: 'The package, e.g. @acme/price-ticker' },
+        tag: { type: 'string', description: "The project component to publish (default the package's tag)" },
+        folder: { type: 'string', description: "A bundle's library folder (default the one it was packed from)" },
+        version: { type: 'string', description: 'Default: the patch after the newest' },
+        preview: { type: 'boolean', default: true, description: 'New light and dark covers' },
+      },
+    },
+    positional: ['name'],
+    run: async (ctx, i) => {
+      const pkg = await hub.info(i.name);
+      const bundle = pkg.kind === 'bundle';
+      const tag = i.tag ?? pkg.tag;
+      const folder = i.folder ?? pkg.folder ?? '';
+      const what = bundle ? `folder ${folder}` : tag;
+      if (pkg.version) {
+        const now = bundle
+          ? bundles.packFolder(ctx.project, folder, { version: pkg.version, name: i.name }).manifest.files
+          : packages.packComponent(ctx.project.dir, tag, { version: pkg.version, name: i.name }).manifest.files;
+        const was = (await hub.manifestOf(i.name, pkg.version)).files;
+        const same = Object.keys(now).length === Object.keys(was).length && Object.entries(now).every(([f, h]) => was[f] === h);
+        if (same && !i.version) throw new Error(`${what} has not changed since ${i.name}@${pkg.version}`);
+      }
+      const version = i.version ?? hub.nextVersion(pkg.versions.map((v) => v.version));
+      const r = (await runOperation(
+        'hub_publish',
+        { ...(bundle ? { folder } : { tag }), version, name: i.name, title: pkg.title, description: pkg.description, license: pkg.license, preview: i.preview },
+        ctx,
+      )) as Record<string, unknown>;
+      return { ...r, previous: pkg.version };
+    },
+  },
+  {
+    name: 'hub_cover',
+    fr: 'FR1',
+    description:
+      "Choose the cover on one of your MOGA Hub packages' cards, in place of the light and dark covers packed with each version: image (a PNG, JPEG or WebP file) or image_data (its bytes, base64), up to 2 MB; 16:9 fills the card (1600×900 is a good size), anything else is cropped to the middle. reset: true goes back to the packed covers. Kept across new versions. Needs hub_sign_in.",
+    input: {
+      type: 'object',
+      required: ['name'],
+      properties: {
+        name: { type: 'string' },
+        image: { type: 'string', description: 'A picture file' },
+        image_data: { type: 'string', description: 'The picture itself, base64' },
+        reset: { type: 'boolean', default: false },
+      },
+    },
+    positional: ['name', 'image'],
+    run: (ctx, i) => {
+      if ([i.image, i.image_data, i.reset].filter(Boolean).length !== 1) throw new Error('give image, image_data or reset: true, one of them');
+      return hub.setCover(i.name, i.reset ? null : coverBytes(ctx, i));
+    },
+  },
+  {
+    name: 'read_picture',
+    fr: 'FR1',
+    description:
+      'A PNG, JPEG or WebP file on this computer as { type, size, data } (data: its bytes, base64), up to 2 MB: what a picture dropped on the desktop Studio becomes, as a cover to show and send to hub_cover.',
+    input: { type: 'object', required: ['path'], properties: { path: { type: 'string', description: 'The picture file' } } },
+    positional: ['path'],
+    run: (ctx, i) => {
+      const bytes = fs.readFileSync(path.resolve(ctx.project.dir, i.path));
+      const type = pictureType(bytes);
+      if (!type) throw new Error(`${path.basename(i.path)} is not a PNG, JPEG or WebP picture`);
+      if (bytes.length > 2 * 1024 * 1024) throw new Error(`${path.basename(i.path)} is over 2 MB`);
+      return { type, size: bytes.length, data: bytes.toString('base64') };
+    },
+  },
+  {
+    name: 'hub_unlist',
+    fr: 'FR1',
+    description:
+      'Take one of your packages off MOGA Hub, every version at once: it leaves search and can no longer be downloaded, until hub_relist puts it back. Projects that imported it keep their copy. Needs hub_sign_in.',
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+    positional: ['name'],
+    run: (_ctx, i) => hub.setListed(i.name, false),
+  },
+  {
+    name: 'hub_relist',
+    fr: 'FR1',
+    description: 'Put a package you took off MOGA Hub (hub_unlist) back: it is in search and can be imported again. Needs hub_sign_in.',
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+    positional: ['name'],
+    run: (_ctx, i) => hub.setListed(i.name, true),
+  },
+  {
+    name: 'hub_delete',
+    fr: 'FR1',
+    description:
+      'Delete one of your packages from MOGA Hub for good: every version, its covers and its import counts. Projects that imported it keep their copy (it is theirs); the name becomes free for anyone. To hide it for a while instead, hub_unlist. Needs hub_sign_in.',
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+    positional: ['name'],
+    run: (_ctx, i) => hub.remove(i.name),
+  },
+];
+
+/** png, jpeg or webp, from a picture's first bytes; '' for anything else. */
+const pictureType = (b: Uint8Array) =>
+  b[0] === 0x89 && b[1] === 0x50 ? 'png' : b[0] === 0xff && b[1] === 0xd8 ? 'jpeg' : String.fromCharCode(...b.subarray(8, 12)) === 'WEBP' ? 'webp' : '';
+/** A chosen cover's bytes, from a file or base64. */
+const coverBytes = (ctx: Context, i: { image?: string; image_data?: string }) =>
+  new Uint8Array(i.image_data ? Buffer.from(i.image_data, 'base64') : fs.readFileSync(path.resolve(ctx.project.dir, i.image!)));
+
+/** A component's light and dark covers: the last frame of preview_component, where its animation has settled, so it
+ * shows the component whole. A failure is a warning: the package goes without a cover. */
+async function coverOf(ctx: Context, tag: string, warnings: string[]): Promise<Record<string, Uint8Array> | undefined> {
+  try {
+    const pv = (await runOperation('preview_component', { tag, theme: 'both', frames: 2 }, ctx)) as {
+      frames: { file: string; theme: string }[];
+      errors: string[];
+    };
+    if (pv.errors.length) throw new Error(`it threw while drawing: ${pv.errors[0]}`);
+    const last = new Map(pv.frames.map((f) => [f.theme, f.file]));
+    return Object.fromEntries([...last].map(([theme, f]) => [`${theme}.png`, new Uint8Array(fs.readFileSync(path.resolve(ctx.project.dir, f)))]));
+  } catch (e) {
+    warnings.push(`packed without a preview: ${(e as Error).message}`);
+    return undefined;
+  }
+}
