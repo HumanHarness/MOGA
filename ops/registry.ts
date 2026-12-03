@@ -2918,7 +2918,7 @@ export const OPERATIONS: Operation[] = [
     name: 'import_file',
     fr: 'FR1',
     description:
-      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with list_references, and a video layer names it by its absolute path); a video given as data, an image, sound or subtitle file goes under media/ (listed with browse as media); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name". data is the file\'s bytes in base64, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path }.',
+      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with list_references, and a video layer names it by its absolute path); a video given as data, an image, sound or subtitle file goes under media/ (listed with browse as media); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it. data is the file\'s bytes in base64, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path }.',
     mutates: true,
     input: {
       type: 'object',
@@ -3002,7 +3002,32 @@ export const OPERATIONS: Operation[] = [
           throw new Error('a skill needs a name (front matter "name: my-skill", or the file named my-skill.md): lowercase letters, digits and -');
         return { kind: 'skill', name, path: write(path.join(ctx.project.dir, 'skills', name, 'SKILL.md')) };
       }
-      throw new Error(`MOGA does not know ${ext || 'this kind of file'}: a video, image, sound, subtitle, asset (.json) or skill (.md)`);
+      // a component package (pack_component) comes in as import_package brings it, under its own tag
+      if (ext === '.mogapkg') {
+        const r = packages.importPackage(ctx.project, bytes, { replace: i.replace });
+        return { kind: 'component', name: r.tag, path: `components/${r.tag}` };
+      }
+      // a composition or an asset exported as one file (export_item zip) comes in as import_item brings a bundle
+      if (base.toLowerCase().endsWith('.moga.zip')) {
+        let file = i.path as string | undefined;
+        let tmp: string | null = null;
+        if (i.data) {
+          fs.mkdirSync(os.tmpdir(), { recursive: true });
+          tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-import-'));
+          file = path.join(tmp, base);
+          fs.writeFileSync(file, bytes);
+        }
+        try {
+          const r = (await registry.run('import_item', { bundle: file }, ctx)) as { kind: string; name: string };
+          const kind = r.kind === 'compositions' ? 'composition' : 'asset';
+          return { kind, name: r.name, path: `${r.kind}/${r.name}.json` };
+        } finally {
+          if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
+        }
+      }
+      throw new Error(
+        `MOGA does not know ${ext || 'this kind of file'}: a video, image, sound, subtitle, asset (.json), skill (.md), an exported composition or asset (.moga.zip) or a component package (.mogapkg)`,
+      );
     },
   },
   {
@@ -5047,13 +5072,13 @@ export const OPERATIONS: Operation[] = [
     name: 'import_item',
     fr: 'FR1',
     description:
-      "Copy a composition or an asset into this project from another project (project: its id, from list_projects, with kind and name) or from an exported bundle (bundle: a .moga folder from export_item; kind and name default to what it holds): with the assets its layers use, its media files, the translations of its strings and the project tokens it names (added only where this project lacks them; ones already here win). The copy is this project's own: editing it never changes the original. It remembers where it came from (meta.from / from: project, name, version). An asset already here and the same is shared; one that differs is copied as <name>-2 and the copy points at it. as names the copy (a free name is found otherwise). kind taste brings another project's taste (its TASTE.md: motion presets and limits, rules learned from feedback with their cases, tokens, its prose, its own style package, and the rule files in rules/*.md, added where missing): with no TASTE.md here it is taken whole, otherwise only what is missing is added and what this taste already says is kept. Read warnings: what may not read the same here.",
+      "Copy a composition or an asset into this project from another project (project: its id, from list_projects, with kind and name) or from an exported bundle (bundle: a .moga folder, or a .moga.zip file, from export_item; kind and name default to what it holds): with the assets its layers use, its media files, the translations of its strings and the project tokens it names (added only where this project lacks them; ones already here win). The copy is this project's own: editing it never changes the original. It remembers where it came from (meta.from / from: project, name, version). An asset already here and the same is shared; one that differs is copied as <name>-2 and the copy points at it. as names the copy (a free name is found otherwise). kind taste brings another project's taste (its TASTE.md: motion presets and limits, rules learned from feedback with their cases, tokens, its prose, its own style package, and the rule files in rules/*.md, added where missing): with no TASTE.md here it is taken whole, otherwise only what is missing is added and what this taste already says is kept. Read warnings: what may not read the same here.",
     mutates: true,
     input: {
       type: 'object',
       properties: {
         project: { type: 'string', pattern: '^p[0-9a-f]{10}$' },
-        bundle: { type: 'string' },
+        bundle: { type: 'string', description: 'A .moga folder, or a .moga.zip file, from export_item' },
         kind: { enum: ['composition', 'asset', 'taste'] },
         name: { type: 'string' },
         as: { type: 'string' },
@@ -5063,11 +5088,18 @@ export const OPERATIONS: Operation[] = [
     run: (ctx, i) => {
       if (!i.project === !i.bundle) throw new Error('give project (an id from list_projects) or bundle (a .moga folder), one of them');
       if (i.bundle) {
-        const b = exchange.readBundle(i.bundle);
-        if ((i.kind ?? (b.kind === 'taste' ? 'taste' : '')) === 'taste') return exchange.importTaste(i.bundle, ctx.project, b.from.projectName ?? b.name);
-        const kind = i.kind ? (i.kind === 'composition' ? 'compositions' : 'assets') : (b.kind as exchange.Kind);
-        const name = i.name ?? b.name;
-        return exchange.copyInto(new ProjectDir(i.bundle), ctx.project, kind, name, { as: i.as, from: b.name === name ? b.from : undefined });
+        // a zipped bundle (export_item zip) is unpacked into a temp folder first, removed once it is copied
+        const zipped = fs.statSync(i.bundle, { throwIfNoEntry: false })?.isFile() ? exchange.unzipBundle(i.bundle) : null;
+        const dir = zipped?.dir ?? i.bundle;
+        try {
+          const b = exchange.readBundle(dir);
+          if ((i.kind ?? (b.kind === 'taste' ? 'taste' : '')) === 'taste') return exchange.importTaste(dir, ctx.project, b.from.projectName ?? b.name);
+          const kind = i.kind ? (i.kind === 'composition' ? 'compositions' : 'assets') : (b.kind as exchange.Kind);
+          const name = i.name ?? b.name;
+          return exchange.copyInto(new ProjectDir(dir), ctx.project, kind, name, { as: i.as, from: b.name === name ? b.from : undefined });
+        } finally {
+          if (zipped) fs.rmSync(zipped.root, { recursive: true, force: true });
+        }
       }
       const other = new ProjectDir(projects.projectById(i.project).dir);
       if (i.kind === 'taste') return exchange.importTaste(other.dir, ctx.project, other.name);
@@ -5120,6 +5152,11 @@ export const OPERATIONS: Operation[] = [
         kind: { enum: ['composition', 'asset', 'taste'] },
         name: { type: 'string', description: "The composition or asset (for taste: the bundle's name, default taste)" },
         to: { type: 'string', description: 'The folder to write the bundle in (default out/exports, where an earlier bundle of the same name is replaced)' },
+        zip: {
+          type: 'boolean',
+          default: false,
+          description: 'Write it as one file, <name>.moga.zip, instead of a folder (for a browser download or an email)',
+        },
       },
     },
     positional: ['kind', 'name', 'to'],
@@ -5135,8 +5172,26 @@ export const OPERATIONS: Operation[] = [
       if (!i.name) throw new Error('give name: the composition or asset to export');
       // out/exports is MOGA's own: exporting again replaces the bundle there (a folder given is never overwritten)
       const to = i.to ?? path.join(ctx.outDir, 'exports');
-      if (!i.to) fs.rmSync(path.join(to, `${i.name}.moga`), { recursive: true, force: true });
-      return exchange.exportBundle(ctx.project, i.kind === 'composition' ? 'compositions' : 'assets', i.name, to);
+      const kind = i.kind === 'composition' ? 'compositions' : 'assets';
+      if (!i.zip) {
+        if (!i.to) fs.rmSync(path.join(to, `${i.name}.moga`), { recursive: true, force: true });
+        return exchange.exportBundle(ctx.project, kind, i.name, to);
+      }
+      // the folder is made in a temp folder of its own and zipped: only the .zip lands in `to`
+      const file = path.resolve(to, `${i.name}.moga.zip`);
+      if (i.to && fs.existsSync(file)) throw new Error(`${file} exists already`);
+      // the temp folder may not exist yet in the web version's in-memory file system
+      fs.mkdirSync(os.tmpdir(), { recursive: true });
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-export-'));
+      try {
+        const r = exchange.exportBundle(ctx.project, kind, i.name, tmp);
+        const bytes = exchange.zipBundle(r.bundle);
+        fs.mkdirSync(to, { recursive: true });
+        fs.writeFileSync(file, bytes);
+        return { ...r, bundle: file, bytes: bytes.length };
+      } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+      }
     },
   },
   {
