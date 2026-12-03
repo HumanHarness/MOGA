@@ -30,7 +30,7 @@ test('inputs are validated against the schema', async () => {
 test('a preset late in a scene trips motion/unsettled; moving it back clears it', async () => {
   await run('set_motion', { composition: 'teaser', layer: 'headline', motion: [{ use: 'chars-rise', at: 2.5 }] });
   let r = await run('lint', { composition: 'teaser', render: false });
-  assert.ok(r.issues.some((x: any) => x.rule === 'motion/unsettled' && x.layer === 'headline'));
+  assert.ok(r.issues.some((x: any) => x.rule === 'motion/unsettled' && x.element === 'headline'));
   await run('set_motion', {
     composition: 'teaser',
     layer: 'headline',
@@ -81,7 +81,7 @@ test('a composition shows in another language from locales/<lang>.json, and gaps
   assert.equal((await run('lint', { composition: 'teaser', lang: 'en', render: false })).issues.length, 0);
   await run('put_strings', { lang: 'en', strings: { '一句话，组一支小队': null } });
   const issues = (await run('lint', { composition: 'teaser', lang: 'en', render: false })).issues;
-  assert.ok(issues.some((x: any) => x.rule === 'i18n/missing' && x.layer === 'ask'));
+  assert.ok(issues.some((x: any) => x.rule === 'i18n/missing' && x.element === 'ask'));
   assert.equal(MG.layerOf(ctx.project.compiled({ composition: 'teaser', lang: 'en' }), 'ask')!.props.text, '一句话，组一支小队');
   await assert.rejects(run('still', { composition: 'teaser', t: [1], lang: 'fr' }), /no translations for "fr"/);
 });
@@ -179,7 +179,7 @@ test('TASTE.md extends a style; bad fields are dropped with a diagnostic and the
 test('motion presets expand into keyframes that remember their preset; the motion table measures them', async () => {
   const rows = await run('motion', { composition: 'teaser', element: 'intro' });
   // the headline enters letter by letter: each letter rises 24 px
-  const y = rows.find((r: any) => r.layer === 'headline' && r.prop === 'char:y');
+  const y = rows.find((r: any) => r.element === 'headline' && r.prop === 'char:y');
   assert.deepEqual([y.preset, y.role, y.from, y.to], ['chars-rise', 'enter', 24, 0]);
   assert.equal(y.peakSpeed, Math.round(24 * 7.5)); // out(3) over 0.4 s starts at 3 / 0.4 moves a second
   const presets = await run('list_motion', { role: 'emphasis' });
@@ -205,7 +205,7 @@ test('motion rules audit curves by role: overshoot, speed, stagger, exits, linea
   await run('put_composition', { name: 'teaser', composition: doc });
   try {
     const r = await run('lint', { composition: 'teaser', render: false });
-    const has = (rule: string, layer: string) => r.issues.some((x: any) => x.rule === rule && x.layer === layer);
+    const has = (rule: string, layer: string) => r.issues.some((x: any) => x.rule === rule && x.element === layer);
     assert.ok(has('motion/stagger', 'label2'));
     assert.ok(has('motion/unknown-preset', 'label1'));
     assert.ok(has('motion/overshoot', 'card3')); // opacity on a spatial spring
@@ -225,7 +225,7 @@ test('label lists in components (m3e-list rows) are translated, keeping their ic
   const s = await run('list_strings', { lang: 'en', composition: 'teaser-slash' });
   assert.equal(s.find((x: any) => x.source === '周报').translation, 'Weekly report');
   const c = await run('motion', { composition: 'teaser-slash' });
-  assert.ok(c.some((m: any) => m.layer === 'field' && m.preset === 'type-on' && m.role === 'progress'));
+  assert.ok(c.some((m: any) => m.element === 'field' && m.preset === 'type-on' && m.role === 'progress'));
 });
 
 test('a spring by feel: bounce and perceived duration map to stiffness and damping and back', async () => {
@@ -446,7 +446,7 @@ test('measured curves: a bezier ease token, letter-by-letter entrances, and the 
   await run('put_composition', { name: 'teaser', composition: doc });
   try {
     let r = await run('lint', { composition: 'teaser', render: false });
-    const has = (rule: string) => r.issues.some((x: any) => x.rule === rule && x.layer === 'ask');
+    const has = (rule: string) => r.issues.some((x: any) => x.rule === rule && x.element === 'ask');
     assert.ok(has('motion/block-text'));
     assert.ok(has('motion/early'));
     // split and late enough: clean; a split headline's last letter must still land before the cut
@@ -471,11 +471,11 @@ test('a camera compiles like an element: defaults, keyframes, and the motion rul
   await run('put_composition', { name: 'teaser', composition: doc });
   try {
     const moves = await run('motion', { composition: 'teaser', element: doc.elements[0].id });
-    const zoom = moves.find((m: any) => m.layer === '@camera' && m.prop === 'zoom');
+    const zoom = moves.find((m: any) => m.element === '@camera' && m.prop === 'zoom');
     assert.equal(zoom.from, 1, 'the camera rests at zoom 1');
     assert.ok(zoom.peakSpeed > 0, 'a zoom moves the frame edge');
     const r = await run('lint', { composition: 'teaser', render: false });
-    assert.ok(r.issues.some((i: any) => i.layer === doc.elements[0].id + '/@camera' && i.rule === 'motion/too-fast'));
+    assert.ok(r.issues.some((i: any) => i.element === doc.elements[0].id + '/@camera' && i.rule === 'motion/too-fast'));
   } finally {
     await run('put_composition', { name: 'teaser', composition: keep });
   }
@@ -500,7 +500,7 @@ test('benchmark lessons as rules: product name, typing cadence, early transition
     await run('put_composition', { name: 'teaser', composition: doc });
     return (await run('lint', { composition: 'teaser', render: false })).issues as any[];
   };
-  const has = (issues: any[], rule: string, layer?: string) => issues.some((x) => x.rule === rule && (!layer || x.layer === layer));
+  const has = (issues: any[], rule: string, layer?: string) => issues.some((x) => x.rule === rule && (!layer || x.element === layer));
   try {
     // someone else's name, even run into Chinese
     ask.props.text = '认识Poke，你的小队';
@@ -560,7 +560,7 @@ test('a blur too faint to see is flagged for review', async () => {
   try {
     await run('put_composition', { name: 'teaser', composition: doc });
     let r = await run('lint', { composition: 'teaser', render: false });
-    assert.ok(r.issues.some((x: any) => x.rule === 'motion/weak-blur' && x.layer === 'ask'));
+    assert.ok(r.issues.some((x: any) => x.rule === 'motion/weak-blur' && x.element === 'ask'));
     ask.anim[0].from = 12;
     await run('put_composition', { name: 'teaser', composition: doc });
     r = await run('lint', { composition: 'teaser', render: false });
@@ -582,7 +582,7 @@ test('a press that morphs the shape back and forth is flagged (L-5)', async () =
   try {
     await run('put_composition', { name: 'teaser', composition: doc });
     let r = await run('lint', { composition: 'teaser', render: false });
-    assert.ok(r.issues.some((x: any) => x.rule === 'motion/shape-morph' && x.layer === 'ask'));
+    assert.ok(r.issues.some((x: any) => x.rule === 'motion/shape-morph' && x.element === 'ask'));
     ask.anim[1].at = 2;
     await run('put_composition', { name: 'teaser', composition: doc });
     r = await run('lint', { composition: 'teaser', render: false });
@@ -627,7 +627,7 @@ test('taste from feedback: good and bad notes become a proposed rule, accepted i
 
     // the rule now fires on the rejected layers in the composition, not on the kept ones
     const r = await run('lint', { composition: 'teaser', render: false });
-    const hits = r.issues.filter((x: any) => x.rule === 'taste/calm-entrances').map((x: any) => x.layer);
+    const hits = r.issues.filter((x: any) => x.rule === 'taste/calm-entrances').map((x: any) => x.element);
     assert.ok(hits.includes('cta') && !hits.includes('headline'));
 
     // a rule that contradicts its cases is refused; one edited by hand past them is a regression
@@ -694,7 +694,7 @@ test('fast-forwarding footage (its in keyed linearly) is not linear motion', asy
   await run('put_composition', { name: 'teaser', composition: doc });
   try {
     const issues = (await run('lint', { composition: 'teaser', render: false })).issues;
-    assert.ok(!issues.some((x: any) => x.rule === 'motion/linear' && String(x.layer ?? x.where ?? x.message).includes('clip')));
+    assert.ok(!issues.some((x: any) => x.rule === 'motion/linear' && String(x.element ?? x.where ?? x.message).includes('clip')));
   } finally {
     await run('put_composition', { name: 'teaser', composition: keep });
   }

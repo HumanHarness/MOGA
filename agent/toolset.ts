@@ -11,7 +11,7 @@ type Tool = { name: string; description?: string; inputSchema: unknown };
 /** What the agent reaches for on almost every turn: read, edit, check, look, find feedback. */
 export const CORE = [
   'get_composition',
-  'layers_at',
+  'elements_at',
   'trail',
   'set_props',
   'set_motion',

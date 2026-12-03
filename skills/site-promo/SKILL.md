@@ -20,17 +20,18 @@ A promo is not a tour of screenshots and not a deck. It tells a short story in m
    - **Features** (8 to 14 s): for each feature, its element or part comes in (`build` for a part, `pop` for a card or button, `typing` text into an input element's place), its heading rises beside it, and a line or shape links it to the next. Carry one thing across each change: the camera keeps its direction, or an element moves and rescales into the next beat.
    - **CTA** (3 to 4 s): the main button element (its real markup) settles in the centre, is pressed once (`squish`, with a `tap` pointer if there is one), then the address under it; end on a `fade`.
 3. Build it, layout first, then motion:
-   - **Elements, not pictures.** A piece of the page is an html layer: `{ "type": "html", "props": { "src": "<part or element html>", "x": .., "y": .., "w": .. } }`. x, y is its centre; w scales it (keep it near its own w, or at most 1.6 times for a button or logo); `build: <s>` makes a part's blocks enter one after another. Animate the whole layer with presets (`pop`, `grow`, `rise`, `glide`, `squish`) and `anim` on x, y, scale, opacity.
+   - **Elements, not pictures.** A piece of the page is an html element: `{ "type": "html", "props": { "src": "<part or element html>", "x": .., "y": .., "w": .. } }`. x, y is its centre; w scales it (keep it near its own w, or at most 1.6 times for a button or logo); `build: <s>` makes a part's blocks enter one after another. Animate the whole layer with presets (`pop`, `grow`, `rise`, `glide`, `squish`) and `anim` on x, y, scale, opacity.
    - **Fill the frame.** The frame is 1920x1080 and a beat is about one thing, centred near y 540 of its place in the world: that thing fills half to four fifths of the frame's width. Scale elements up to get there (a button or input at w 640 to 900, a card at w 900 to 1300, a part at w 1500 to 1800, or push the camera's zoom to 1.6 to 2.4 onto it); a page element at its own small size in a big empty frame is a failure. A line sits next to its element, never alone in the top third over an empty frame.
-   - **Type in the site's font.** Text layers take the site's font family by name in `font` when its `<fonts loaded="true">`, and its colours as `{site.<name>.*}` tokens (a colour is one string). Big kinetic lines (`fontSize` 96 to 160 for the hook, 64 to 88 for lines after it), split by word or character.
+   - **Type in the site's font.** Text elements take the site's font family by name in `font` when its `<fonts loaded="true">`, and its colours as `{site.<name>.*}` tokens (a colour is one string). Big kinetic lines (`fontSize` 96 to 160 for the hook, 64 to 88 for lines after it), split by word or character.
    - **Shapes for motion.** Lines (a `shape` with no `d`, `h` 2 to 4 and `draw`), dots and rings (a `shape` with no `d` and `radius` half its size; a ring has `stroke` and `strokeWidth` and no fill), drawn in the site's accent. They move all the time: `idle: true`, or an `anim` on x, y, rotate, scale.
-   - **One camera.** Lay the beats out in one world (one scene, or a few scenes joined by `push` / `zoom`) and move the scene camera between them (`camera.anim` on x, y, zoom with `{video.motion.spring.soft}` or `glide`; never linear), so beats flow into each other instead of cutting.
+   - **One camera.** Lay the beats out in one world (one composition, or a few compositions nested in it and joined by `push` / `zoom`) and move the camera between them (`camera.anim` on x, y, zoom with `{video.motion.spring.soft}` or `glide`; never linear), so beats flow into each other instead of cutting.
    - **Overlap.** The next move starts about a third of the way into the last one's settle; words arrive while the camera still eases. Nothing holds still for more than about 1.5 s.
      The shape of it, so there is nothing to probe (the camera's x, y is the world point at the frame's centre):
 
    ```json
    {
      "id": "film",
+     "type": "composition",
      "start": 0,
      "end": 24,
      "background": "{site.<name>.bg}",
@@ -41,7 +42,7 @@ A promo is not a tour of screenshots and not a deck. It tells a short story in m
          { "prop": "x", "to": 4800, "at": 9.5, "ease": "{video.motion.spring.glide}" }
        ]
      },
-     "layers": [
+     "elements": [
        {
          "id": "hook",
          "type": "text",
@@ -66,5 +67,5 @@ A promo is not a tour of screenshots and not a deck. It tells a short story in m
    }
    ```
 
-4. Run `lint` until it has no errors, then `sheet` and `preview` and look at them: a frame that is only a screenshot-like page band with nothing moving is a failure (build it, or move into one element of it); two neighbouring frames that look like separate slides need a camera move or a carried layer between them.
+4. Run `lint` until it has no errors, then `sheet` and `preview` and look at them: a frame that is only a screenshot-like page band with nothing moving is a failure (build it, or move into one element of it); two neighbouring frames that look like separate slides need a camera move or a carried element between them.
 5. Reply with the plan from step 1 (promise, problem, features, call to action, in the site's words), the composition name, and one line per beat on what moves.

@@ -323,7 +323,7 @@ export class Project {
 }
 
 // RFC 6902 subset (add, replace, remove, test) so agents can make surgical edits. In a list, a step may name an item by
-// its id instead of its index (/elements/team/elements/card1/props/x): what a person points at, and what layers_at answers.
+// its id instead of its index (/elements/team/elements/card1/props/x): what a person points at, and what elements_at answers.
 export type PatchOp = { op: 'add' | 'replace' | 'remove' | 'test'; path: string; value?: unknown };
 const idOf = (v: unknown) => (v && typeof v === 'object' && typeof (v as { id?: unknown }).id === 'string' ? (v as { id: string }).id : undefined);
 /** A path step in a list: its index, or the index of the item with that id; -1 when there is none. */

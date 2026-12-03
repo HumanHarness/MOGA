@@ -87,10 +87,13 @@ import { bind, here, perScope, scoped } from '../scope';
 const ENGINE_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', deepseek: 'DeepSeek' };
 /** Below this composer width the model shows its maker's mark alone (Tobs' ICON_ONLY). */
 const MODEL_ICON_BELOW = 300;
+/** Operations renamed since a chat was had (ops/registry.ts OLD_NAMES): an old reply still names its tools. */
+const RENAMED_OPS: Record<string, string> = { layers_at: 'elements_at' };
 /** A tool by its name in the Studio's language (studio/locales/tool.yml): a MOGA operation, or an agent's own file and
  * shell tools; one with no name there (another MCP server's) shows as it is called. */
 const toolName = (name: string) => {
-  const key = `tool.${name.replace(/^mcp__moga__/, '')}`;
+  const op = name.replace(/^mcp__moga__/, '');
+  const key = `tool.${RENAMED_OPS[op] ?? op}`;
   const said = tr(key);
   return said.endsWith(key) ? name : said;
 };

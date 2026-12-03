@@ -90,7 +90,7 @@ test('picks between colour variants distill into a chroma rule that lint applies
 
     await run('accept_rule', { rule: { ...p.rule, id: 'not-muddy' } });
     const lint = await run('lint', { composition: 'r1-muddy', render: false });
-    assert.ok(lint.issues.some((x: any) => x.rule === 'taste/not-muddy' && x.layer === 'card'));
+    assert.ok(lint.issues.some((x: any) => x.rule === 'taste/not-muddy' && x.element === 'card'));
     assert.ok(!(await run('lint', { composition: 'r1-clear', render: false })).issues.some((x: any) => x.rule === 'taste/not-muddy'));
 
     // the rule is a library item: listed with its cases, filed in a folder, and @-mentioned as data
@@ -138,7 +138,7 @@ test('a rule written as code runs on every lint, is checked before it is trusted
   assert.deepEqual(put.found.teaser, []);
   // a third hue in the team scene: the edit itself answers with the new issue
   const edit = await run('set_props', { composition: 'teaser', layer: 'card3', props: { fill: '#e0a000' } });
-  assert.ok(edit.lint.issues.some((x: any) => x.rule === 'project/two-hues' && x.layer === 'team'));
+  assert.ok(edit.lint.issues.some((x: any) => x.rule === 'project/two-hues' && x.element === 'team'));
   const full = await run('lint', { composition: 'teaser', render: false });
   assert.ok(full.issues.some((x: any) => x.rule === 'project/two-hues'));
 

@@ -372,6 +372,16 @@ tool.distill:
   de: 'Regeln ableiten'
   fr: 'Distiller des règles'
   pt: 'Destilar regras'
+tool.elements_at:
+  en: 'Find elements on screen'
+  zh: '查看画面元素'
+  zh-Hant: '檢視畫面元素'
+  ja: '画面の要素を確認'
+  ko: '화면의 요소 보기'
+  es: 'Buscar elementos en pantalla'
+  de: 'Elemente auf dem Bild finden'
+  fr: "Trouver les éléments à l'écran"
+  pt: 'Encontrar elementos na tela'
 tool.export_item:
   en: 'Export item'
   zh: '导出条目'
@@ -542,16 +552,6 @@ tool.jobs:
   de: 'Renderjobs prüfen'
   fr: 'Voir les rendus'
   pt: 'Ver renderizações'
-tool.layers_at:
-  en: 'Find layers on screen'
-  zh: '查看画面图层'
-  zh-Hant: '檢視畫面圖層'
-  ja: '画面のレイヤーを確認'
-  ko: '화면의 레이어 보기'
-  es: 'Buscar capas en pantalla'
-  de: 'Ebenen auf dem Bild finden'
-  fr: "Trouver les calques à l'écran"
-  pt: 'Encontrar camadas na tela'
 tool.link_codebase:
   en: 'Link codebase'
   zh: '关联代码库'
