@@ -166,6 +166,89 @@ test('a turn that changed a composition is linted once at its end, and errors on
   assert.equal(asked.length, 4);
 });
 
+test('an edit that already says its reply ends the turn when lint is clean, and goes on when it is not', async (t) => {
+  const asked: any[] = [];
+  const edit = (id: string, size: number, content: string) => ({
+    role: 'assistant',
+    content,
+    tool_calls: [
+      { id, type: 'function', function: { name: 'set_props', arguments: `{"composition":"teaser","layer":"headline","props":{"fontSize":${size}}}` } },
+    ],
+  });
+  // the first edit overflows: the model sees why and edits again, saying its reply with that edit too
+  const replies = [edit('a', 400, '放大了'), edit('b', 160, '放大到 160')];
+  t.mock.method(globalThis, 'fetch', async (_u: string, init: RequestInit) => {
+    asked.push(JSON.parse(String(init.body)));
+    return Response.json({ choices: [{ message: replies[asked.length - 1] }] });
+  });
+  let lints = 0;
+  const tools = {
+    list: async () => [
+      { name: 'set_props', inputSchema: { type: 'object' } },
+      { name: 'lint', inputSchema: { type: 'object' } },
+    ],
+    call: async (name: string) => {
+      if (name !== 'lint') return { ok: true, text: '{"saved":"1 elements"}' };
+      const issues = lints++ === 0 ? [{ rule: 'layout/overflow', severity: 'error', layer: 'headline', message: 'runs off' }] : [];
+      return { ok: true, text: JSON.stringify({ errors: issues.length, issues }) };
+    },
+    close() {},
+  };
+  const r = await apiTurn(
+    { url: 'https://x', key: 'k', model: 'm', provider: 'opencode-go' },
+    tools,
+    { system: 's', prompt: 'p', conversation: 'c', projectDir: '', repo: '' },
+    () => {},
+  );
+  assert.equal(asked.length, 2, 'no request only to say what the edit did');
+  assert.match(asked[1].messages.at(-1).content, /layout\/overflow on headline/);
+  assert.equal(r.text, '放大了\n\n放大到 160');
+  // the transcript ends on the edit's answer, and the next turn goes on from there
+  assert.equal((r.transcript!.messages.at(-1) as { role: string }).role, 'tool');
+});
+
+test('a lint slower than the wait does not hold the reply: its errors come with the next message', async (t) => {
+  process.env.MOGA_LINT_WAIT_MS = '20';
+  t.after(() => delete process.env.MOGA_LINT_WAIT_MS);
+  const asked: any[] = [];
+  const replies = [
+    {
+      role: 'assistant',
+      content: '放大了',
+      tool_calls: [
+        { id: 'a', type: 'function', function: { name: 'set_props', arguments: '{"composition":"teaser","layer":"headline","props":{"fontSize":400}}' } },
+      ],
+    },
+    { role: 'assistant', content: '改小了' },
+  ];
+  t.mock.method(globalThis, 'fetch', async (_u: string, init: RequestInit) => {
+    asked.push(JSON.parse(String(init.body)));
+    return Response.json({ choices: [{ message: replies[asked.length - 1] }] });
+  });
+  const tools = {
+    list: async () => [
+      { name: 'set_props', inputSchema: { type: 'object' } },
+      { name: 'lint', inputSchema: { type: 'object' } },
+    ],
+    call: async (name: string) => {
+      if (name !== 'lint') return { ok: true, text: '{"saved":"1 elements"}' };
+      await new Promise((r) => setTimeout(r, 100));
+      return {
+        ok: true,
+        text: JSON.stringify({ errors: 1, issues: [{ rule: 'layout/overflow', severity: 'error', layer: 'headline', message: 'runs off' }] }),
+      };
+    },
+    close() {},
+  };
+  const api = { url: 'https://x', key: 'k', model: 'm', provider: 'opencode-go' as const };
+  const first = await apiTurn(api, tools, { system: 's', prompt: 'p', conversation: 'slow', projectDir: '', repo: '' }, () => {});
+  assert.equal(asked.length, 1);
+  assert.equal(first.text, '放大了');
+  await apiTurn(api, tools, { system: 's', prompt: '再看看', conversation: 'slow', projectDir: '', repo: '', transcript: first.transcript }, () => {});
+  const sent = asked[1].messages.at(-1).content;
+  assert.match(sent, /layout\/overflow on headline[\s\S]*from your last turn[\s\S]*再看看$/);
+});
+
 test('a Claude Code or Codex turn is linted at its end, and errors on what it touched go back in the same session', async () => {
   const prompts: [string, string | undefined][] = [];
   const turns = [
