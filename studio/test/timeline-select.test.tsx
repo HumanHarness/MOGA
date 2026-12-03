@@ -31,10 +31,12 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.shows('id:part-team-card2 >> id:picked')).toBe(false);
     await app.waitUntil(() => ['kicker', 'headline', 'sub'].every((l) => app.shows(`id:picked-box-${l}`)), { timeout: 5000 });
     // later in the scene: the outlines are drawn where the elements are now
+    await app.clear('id:clock');
     await app.type('id:clock', '0.1');
     await app.submit('id:clock');
     await app.wait(600);
     const early = app.layout('id:picked-box-headline');
+    await app.clear('id:clock');
     await app.type('id:clock', '2.2');
     await app.submit('id:clock');
     await app.wait(600);
@@ -44,6 +46,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(late!.width > early!.width).toBe(true);
     await app.screenshot(out(`timeline-follow-${colorScheme}`));
     // the next scene: none of them is on screen, so no outline
+    await app.clear('id:clock');
     await app.type('id:clock', '4');
     await app.submit('id:clock');
     await app.waitUntil(() => !app.shows('id:picked-box-headline') && !app.shows('id:picked-box-kicker'), { timeout: 5000 });

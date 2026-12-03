@@ -18,6 +18,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     const clock = () => app.value('id:clock');
+    await app.clear('id:clock');
     await app.type('id:clock', '2');
     await app.submit('id:clock');
     await app.waitUntil(() => clock() === '0:02.00', { timeout: 3000 });
@@ -32,6 +33,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:clock-unit');
     await app.waitUntil(() => clock() === '90', { timeout: 3000 });
     await app.screenshot(out(`clock-frames-${colorScheme}`));
+    await app.clear('id:clock');
     await app.type('id:clock', '45');
     await app.submit('id:clock');
     await app.press('id:clock-unit');

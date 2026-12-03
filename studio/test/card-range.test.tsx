@@ -19,6 +19,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
+    await app.clear('id:clock');
     await app.type('id:clock', '6.2');
     await app.submit('id:clock');
     await app.keyboard.press('m');

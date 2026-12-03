@@ -153,13 +153,15 @@ export const levels = scopedComputed(() => {
   if (s.scope === 'frame' && !s.region)
     out.push({ key: 'frame', label: `${(s.t ?? playhead()).toFixed(2)} s`, detail: tr('scope.frame'), active: true, go: () => pickFrame(s.t) });
   if (s.scope === 'range') out.push({ key: 'range', label: secs(s.from ?? 0, s.to ?? 0), detail: tr('pick.range'), active: true, go: () => {} });
-  // several components picked together: one level naming them all
-  if (s.scope === 'layer' && s.layers && s.layers.length > 1)
+  // several components picked together, or the ones a stretch brushed on the timeline takes: one level naming them
+  // all, so a bare stretch and a stretch with elements in it read apart
+  const many = s.scope === 'layer' && s.layers && s.layers.length > 1;
+  if ((many || s.scope === 'range') && s.layers?.length)
     out.push({
       key: 'layers',
       label: s.layers.join(tr('common.list_sep')),
-      detail: tr('pick.n_components', { n: s.layers.length }),
-      active: true,
+      detail: s.layers.length > 1 ? tr('pick.n_components', { n: s.layers.length }) : tr('pick.component'),
+      active: !!many,
       go: () => {},
     });
   const layer = s.scope === 'layer' && !(s.layers && s.layers.length > 1) ? s.layer : undefined;

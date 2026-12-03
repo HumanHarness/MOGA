@@ -9,6 +9,7 @@ import { Icon, type IconName, type Tone } from '../ui/icon';
 import type { Example, Note, Quote, Ref } from '../api';
 import { paletteOpen } from '../store';
 import { ACTIONS, keysOf } from '../shortcuts';
+import { SEND_KEYS, type EnterKey } from '../ui/send-keys';
 import { t as tr } from 'nsh/i18n';
 
 /** One thing that goes along with the message. */
@@ -117,11 +118,6 @@ const ChipNode = defineExtension({
 });
 
 const KEYS = ['ArrowUp', 'ArrowDown', 'Enter', 'Tab'];
-/** The composer's Enter keys, as the editor names them. */
-export const SEND_KEYS = ['Enter', 'Shift-Enter', 'Mod-Enter'] as const;
-export type EnterKey = (typeof SEND_KEYS)[number];
-/** Whether a press of `key` sends under the setting, or starts a new line. */
-export const sends = (key: EnterKey, setting: 'enter' | 'mod-enter') => (setting === 'enter' ? key === 'Enter' : key === 'Mod-Enter');
 
 /** The palette's keys while the words are being typed: the web's editor keeps every key (the app's keymap does not hear
  * them), so the editor takes these and opens the palette; where the keymap hears them first, this changes nothing. */

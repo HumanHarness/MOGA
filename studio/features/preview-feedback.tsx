@@ -6,7 +6,7 @@ import { Button as Press } from 'nsh/base';
 import { SplitButton } from '../ui/select';
 import { Button, IconButton, VerdictSplit } from '../ui/button';
 import { Chip } from '../ui/chip';
-import { composition, dimensions, phrases, selection, timeline, duration, afterSaying, setAfterSaying, type AfterSaying } from '../store';
+import { composition, dimensions, sendKey, phrases, selection, timeline, duration, afterSaying, setAfterSaying, type AfterSaying } from '../store';
 import { Icon, type IconName } from '../ui/icon';
 import { TextField } from '../ui/field';
 import {
@@ -21,7 +21,6 @@ import {
   picked,
   quoteSelection,
   scores,
-  seek,
   life,
   setEnd,
   solo,
@@ -33,7 +32,6 @@ import {
   writing,
   AFTER,
 } from './feedback';
-import { frameAll, frameStretch } from './timeline';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, scoped } from '../scope';
 
@@ -163,6 +161,10 @@ export function RangeBar() {
  * preview keeps its whole width. It says when and what, and takes thumbs, words, tags and dimensions. */
 export function FeedbackCard() {
   const isSolo = computed(() => !!solo() && solo() === selection()?.layer);
+  const elements = computed(() => {
+    const s = selection();
+    return s && (s.scope === 'range' || s.scope === 'layer') && s.layers && (s.scope === 'range' || s.layers.length > 1) ? s.layers : [];
+  });
   return (
     <View class="gap-(--space-5)" testID="feedback-card">
       <View class="gap-(--space-4)">
@@ -173,12 +175,15 @@ export function FeedbackCard() {
               <Press
                 onPress={l.go}
                 selected={l.active}
-                class="h-8 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) hover:bg-accent selected:bg-secondary-container"
+                class="h-8 min-w-0 max-w-full flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) hover:bg-accent selected:bg-secondary-container"
                 accessibilityLabel={`${l.detail} ${l.label}`}
                 testID={`level-${l.key}`}
               >
                 <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{l.detail}</Text>
-                <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{l.label}</Text>
+                {/* many elements' names give way here: the line under the time lists them all */}
+                <Text class="min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
+                  {l.label}
+                </Text>
               </Press>
             </>
           ))}
@@ -201,6 +206,15 @@ export function FeedbackCard() {
             {spanText()}
           </Text>
         </View>
+        {/* what in it, by name: a stretch brushed over elements, or several picked together (a bare stretch has none) */}
+        <If when={elements().length}>
+          <View class="flex-row items-start gap-(--space-3)">
+            <Icon name="layers" size={16} tone="muted-foreground" />
+            <Text class="min-w-0 flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground" testID="feedback-elements">
+              {elements().join(tr('common.list_sep'))}
+            </Text>
+          </View>
+        </If>
         <RangeBar />
         {/* looking at it and handing it on: alone on the preview, or quoted into the chat. Quoting says nothing about it,
             so it sits here, apart from what is said below */}
@@ -211,14 +225,8 @@ export function FeedbackCard() {
               icon="scan"
               variant={isSolo() ? 'filled' : 'tonal'}
               onPress={() => {
-                if (isSolo()) {
-                  solo.set(null);
-                  frameAll();
-                } else {
-                  solo.set(selection()!.layer!);
-                  frameStretch(span().from, span().to);
-                  seek(span().from);
-                }
+                // the timeline and the playhead stay where they are: only the preview changes
+                solo.set(isSolo() ? null : selection()!.layer!);
               }}
               testID="solo"
             />
@@ -236,6 +244,8 @@ export function FeedbackCard() {
           multiline
           value={draft()}
           onChange={draft.set}
+          sendKey={sendKey()}
+          onSubmit={() => void submit()}
           label={writing() === 'good' || writing() === 'bad' ? tr('preview.write_reason') : tr('preview.write_comment')}
           placeholder={
             writing() === 'good' ? tr('preview.good_placeholder') : writing() === 'bad' ? tr('preview.bad_placeholder') : tr('preview.comment_placeholder')

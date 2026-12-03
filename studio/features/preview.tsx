@@ -404,7 +404,8 @@ function Clock(props: { jump: string; onJump: (v: string) => void }) {
         class="h-10 flex-row items-center gap-(--space-1) rounded-l-(--radius) pl-(--space-3) pr-(--space-2) hover:bg-accent"
         testID="clock-unit"
       >
-        <Icon name={frames() ? 'film' : 'clock'} size={16} tone="muted-foreground" />
+        {/* the mark at the size of the unit beside it, not over it */}
+        <Icon name={frames() ? 'film' : 'clock'} size={14} tone="muted-foreground" />
         <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-muted-foreground">
           {frames() ? tr('preview.frames_unit') : tr('preview.seconds_unit')}
         </Text>
@@ -416,9 +417,10 @@ function Clock(props: { jump: string; onJump: (v: string) => void }) {
           // the frame follows as it is typed
           go(value);
         }}
+        // the time it shows stays in to edit, the caret after it: frame 30, ⌫ and 8 go to 38
         onFocus={() => {
+          props.onJump(now());
           editing.set(true);
-          props.onJump('');
         }}
         onBlur={() => editing.set(false)}
         onSubmit={() => {
