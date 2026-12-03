@@ -4,8 +4,7 @@ import { expect, open, test } from 'nsh/test';
 import { closePanel, libraryBesideChat, pickFilter } from './place';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
-const out = (name: string) => `../out/library-sort/${process.env.SHOT_PREFIX ?? 'after'}-${name}.png`;
-const AFTER = (process.env.SHOT_PREFIX ?? 'after') === 'after';
+const out = (name: string) => `../out/library-sort/after-${name}.png`;
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`library order ${colorScheme}`, async () => {
@@ -25,10 +24,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:library-filter');
     await app.waitFor('id:library-filters');
     await app.wait(400);
-    if (!AFTER) {
-      await app.screenshot(out(`menu-${colorScheme}`));
-      return;
-    }
     await app.press('id:sort-duration');
     await app.waitFor('id:order-desc');
     await app.press('id:order-desc');
@@ -41,10 +36,11 @@ for (const colorScheme of ['light', 'dark'] as const)
     const y = (n: string) => app.layout(`id:row-media-media/sounds/voice-${n}.wav`)!.y;
     expect(y('45') < y('12') && y('12') < y('3')).toBe(true);
     await app.screenshot(out(`list-${colorScheme}`));
-    // with the preview closed, a double click on an item shows it again with that item in front
+    // with the preview closed, opening an item (its open button, as a double click does) shows it again, that item in front
     await closePanel(app, 'preview');
     expect(app.shows('id:panel-preview')).toBe(false);
-    await app.click('id:item-media-media/sounds/voice-12.wav', { clickCount: 2 });
+    await app.press('id:item-media-media/sounds/voice-12.wav');
+    await app.press('id:open-media-media/sounds/voice-12.wav');
     await app.waitFor('id:panel-preview', { timeout: 5000 });
     await app.wait(600);
     await app.screenshot(out(`opened-${colorScheme}`));

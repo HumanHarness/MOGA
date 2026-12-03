@@ -301,6 +301,16 @@ library.empty.none_body:
   de: 'Versuch andere Wörter oder weniger Arten.'
   fr: "Essayez d'autres mots ou moins de types."
   pt: 'Tente outras palavras ou menos tipos.'
+library.empty.filtered_body:
+  en: 'Nothing here is of the kinds picked. Take a filter off.'
+  zh: '这里没有所选类型的内容，去掉一个筛选试试。'
+  zh-Hant: '這裡沒有所選類型的內容，去掉一個篩選試試。'
+  ja: '選んだ種類のものはここにありません。絞り込みを一つ外してください。'
+  ko: '고른 종류가 여기에 없어요. 필터를 하나 빼 보세요.'
+  es: 'Aquí no hay nada de los tipos elegidos. Quita un filtro.'
+  de: 'Hier gibt es nichts der gewählten Arten. Nimm einen Filter weg.'
+  fr: "Rien ici n'est des types choisis. Retirez un filtre."
+  pt: 'Não há nada aqui dos tipos escolhidos. Tire um filtro.'
 library.empty.project:
   en: 'This project is still empty'
   zh: '这个工程还是空的'
