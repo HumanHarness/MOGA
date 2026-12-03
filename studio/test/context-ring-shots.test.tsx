@@ -1,5 +1,6 @@
-// The composer's context ring, where the approval picker was: how full the conversation's context is, and what it cost
-// so far beside it; pressed, what fills the context, part by part, with every tool the agent called.
+// The composer's context ring, where the approval picker was: how full the conversation's context is (the ring alone,
+// no money on it); pressed, what fills the context, part by part, with every tool the agent called, and what the
+// conversation cost so far.
 // Needs `moga serve` on its default port over a seeded demo (node scripts/studio-seed.ts) with a conversation the
 // newest DeepSeek on OpenCode Go answered (OPENCODE_GO_API_KEY), titled 标题动效:
 //   moga new_chat --engine deepseek --composition teaser --title 标题动效, then a chat_send or two in it.
@@ -25,9 +26,9 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:session-list');
     await app.press('text:标题动效');
     await app.waitFor('id:context-ring');
-    // the ring fills once the chat's context is read; the money beside it once any call cost something
-    await app.waitFor('id:context-cost-chip', { timeout: 10000 });
-    await app.wait(400);
+    // the ring fills once the chat's context is read
+    await app.wait(1000);
+    expect(app.texts().some((t) => t.startsWith('$'))).toBe(false);
     await app.screenshot(out(`context-ring-${colorScheme}`));
     await app.press('id:context-ring');
     await app.waitFor('id:context-breakdown');

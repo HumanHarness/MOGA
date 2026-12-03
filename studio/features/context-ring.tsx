@@ -1,8 +1,8 @@
 // Beside the composer's model: a ring of how full the conversation's context is, as Tobs' composer shows it. Pressed,
 // it opens what fills the context (chat_context): a bar of the parts, then each part with its tokens and share (the
 // system prompt, tool definitions, the person's words, skills, quotes, @-mentions, the composition's index, a compacted
-// summary, replies, thinking, and every tool the agent called with how often and how much it brought in). Beside the
-// ring, what the conversation cost so far in money (an orchestrator's assignments included), once it cost anything.
+// summary, replies, thinking, and every tool the agent called with how often and how much it brought in), and what the
+// conversation cost so far in money (an orchestrator's assignments included): in the popover only, never on the ring.
 import { Canvas, computed, effect, Scroll, signal, Text, token, View } from 'nsh';
 import { Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
@@ -111,12 +111,9 @@ export function ContextRing(props: { testID?: string }) {
     const u = usage();
     return u && u.window > 0 ? u.used / u.window : 0;
   };
-  const spent = () => usage()?.cost?.total ?? 0;
   const label = () => {
     const u = usage();
-    if (!u) return tr('context.title');
-    const said = tr('context.label', { used: tokens(u.used), window: tokens(u.window), percent: percent(share()) });
-    return spent() > 0 ? `${said} · ${tr('context.cost_label', { cost: money(spent()) })}` : said;
+    return u ? tr('context.label', { used: tokens(u.used), window: tokens(u.window), percent: percent(share()) }) : tr('context.title');
   };
   return (
     <Popover
@@ -135,14 +132,9 @@ export function ContextRing(props: { testID?: string }) {
           testID={props.testID}
           accessibilityLabel={label()}
           tooltip={<Hint off={open()}>{label()}</Hint>}
-          class={`h-8 min-w-8 flex-row items-center justify-center gap-(--space-1) rounded-(--radius-full) ${spent() > 0 ? 'px-(--space-2)' : ''} ${open() ? 'bg-secondary-container' : 'hover:bg-accent'}`}
+          class={`h-8 w-8 items-center justify-center rounded-(--radius-full) ${open() ? 'bg-secondary-container' : 'hover:bg-accent'}`}
         >
           <Ring share={share()} level={ringLevel(usage())} />
-          <If when={spent() > 0}>
-            <Text class={`${SMALL} tabular-nums text-muted-foreground`} testID="context-cost-chip">
-              {money(spent())}
-            </Text>
-          </If>
         </View>
       }
     >

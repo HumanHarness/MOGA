@@ -41,16 +41,6 @@ context.cost_at_price:
   de: 'Ein Teil ist zu den offiziellen Modellpreisen berechnet.'
   fr: 'Une partie est calculée aux prix officiels des modèles.'
   pt: 'Parte é calculada pelos preços oficiais dos modelos.'
-context.cost_label:
-  en: 'Cost so far: %{cost}'
-  zh: '累计花费：%{cost}'
-  zh-Hant: '累計花費：%{cost}'
-  ja: 'これまでの費用：%{cost}'
-  ko: '지금까지 비용: %{cost}'
-  es: 'Coste hasta ahora: %{cost}'
-  de: 'Bisherige Kosten: %{cost}'
-  fr: 'Coût jusqu’ici : %{cost}'
-  pt: 'Custo até agora: %{cost}'
 context.cost_own:
   en: 'This chat'
   zh: '本会话'
