@@ -41,7 +41,7 @@ import { isSample, openSample, startGuide } from './guide';
 import { chooseFiles, importFiles, importPaths, refOfImport, type Imported } from './assets';
 import { askLayout, LanguagePick } from './setup';
 import { t as tr } from 'nsh/i18n';
-import { here, onScope, scopeEffect, scoped, scopedComputed, scopes, type Win } from '../scope';
+import { here, scopeEffect, scoped, scopedComputed, scopes, type Win } from '../scope';
 import { openProject, windowOf } from '../windows';
 import { notify } from '../notify';
 import { loadShelves, ProjectShelves } from './cloud';
