@@ -331,7 +331,7 @@ function followed() {
     if (box) out.push({ ...p, box, el: l });
   }
   // back to front: the outline of an element in front, and its name, are drawn over those behind it
-  return backToFront(out, (o) => o.el).map(({ el: _, ...o }) => o);
+  return backToFront(out, (o) => o.el).map((o) => ({ scene: o.scene, layer: o.layer, box: o.box }));
 }
 function drawSoon() {
   if (drawing) return;
