@@ -1,5 +1,5 @@
-// The library's filters (where to look, kinds, media) as a menu and as chips of what is on, and the grid or list
-// switch in its header. Split from assets.tsx.
+// The library's filters (where to look, kinds, media) and its order as a menu and as chips of what is on, and the
+// grid or list switch in its header. Split from assets.tsx.
 import { Text, View, type JSX } from 'nsh';
 import { Button, Hint } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -9,7 +9,25 @@ import { Popover } from 'nsh/base';
 import { spot } from '../ui/spot';
 import { t as tr } from 'nsh/i18n';
 import { scoped } from '../scope';
-import { KIND_ICON, KIND_TITLE, MEDIA_FILTERS, SCOPES, SHOWN, kinds, media, scope, setView, type Kind, type Media, view } from './assets-library';
+import {
+  KIND_ICON,
+  KIND_TITLE,
+  MEDIA_FILTERS,
+  SCOPES,
+  SHOWN,
+  SORTS,
+  SORT_LABEL,
+  kinds,
+  media,
+  order,
+  scope,
+  setSort,
+  setView,
+  sort,
+  type Kind,
+  type Media,
+  view,
+} from './assets-library';
 
 /** How many of a kind the listing holds: 素材 counts the videos, media, codebases and sites under it too. */
 export const countOf = (c: Partial<Record<Kind, number>> | undefined, k: Kind) =>
@@ -82,6 +100,32 @@ export function FilterMenu(props: { counts: Partial<Record<Kind, number>> | unde
             <Chip label={x.label} icon={x.icon} selected={scope() === x.id} onPress={() => scope.set(x.id)} testID={`scope-${x.id}`} />
           ))}
         </FilterSection>
+        {/* the order: online, MOGA Hub ranks its own packages */}
+        <If when={scope() !== 'online'}>
+          <FilterSection title={tr('library.filter.sort')} testID="sorts">
+            {SORTS.map((x) => (
+              <Chip label={SORT_LABEL(x.id)} icon={x.icon} selected={sort() === x.id} onPress={() => setSort(x.id)} testID={`sort-${x.id}`} />
+            ))}
+          </FilterSection>
+          <If when={sort() !== 'default'}>
+            <View class="flex-row flex-wrap gap-(--space-2)" testID="orders">
+              <Chip
+                label={tr('library.sort.asc')}
+                icon="arrow-up-narrow-wide"
+                selected={order() === 'asc'}
+                onPress={() => setSort(sort(), 'asc')}
+                testID="order-asc"
+              />
+              <Chip
+                label={tr('library.sort.desc')}
+                icon="arrow-down-wide-narrow"
+                selected={order() === 'desc'}
+                onPress={() => setSort(sort(), 'desc')}
+                testID="order-desc"
+              />
+            </View>
+          </If>
+        </If>
         <If when={on()}>
           <View class="flex-row justify-end">
             <Button label={tr('library.filter.clear')} icon="x" variant="text" size="sm" onPress={clearFilters} testID="library-filter-clear" />
@@ -100,8 +144,9 @@ export function clearFilters() {
 /** What the menu has on, under the search while the menu is shut: each a chip whose × takes it off. Nothing on, no row. */
 export function ActiveFilters(props: { toggle: (k: Kind) => void }) {
   const scoped_ = () => SCOPES.find((x) => x.id === scope() && x.id !== 'here');
+  const sorted = () => scope() !== 'online' && sort() !== 'default';
   return (
-    <If when={filtersOn() > 0}>
+    <If when={filtersOn() > 0 || sorted()}>
       <View class="flex-row flex-wrap gap-(--space-2)" testID="active-filters">
         {scoped_() ? (
           <Chip label={scoped_()!.label} icon={scoped_()!.icon} selected onRemove={() => scope.set('here')} testID={`active-scope-${scope()}`} />
@@ -114,6 +159,16 @@ export function ActiveFilters(props: { toggle: (k: Kind) => void }) {
               <Chip label={m.label} icon={m.icon} selected onRemove={() => toggleMedia(m.id)} testID={`active-media-${m.id}`} />
             ))
           : null}
+        {/* an order other than the project's own, said with its direction; × goes back to it */}
+        {sorted() ? (
+          <Chip
+            label={SORT_LABEL(sort())}
+            icon={order() === 'asc' ? 'arrow-up-narrow-wide' : 'arrow-down-wide-narrow'}
+            selected
+            onRemove={() => setSort('default', 'asc')}
+            testID="active-sort"
+          />
+        ) : null}
       </View>
     </If>
   );
