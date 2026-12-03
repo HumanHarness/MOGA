@@ -50,7 +50,24 @@ export type Progress = {
 };
 
 type Cached = { size: number; mtimeMs: number; sha256: string; chunks: string[] };
-type State = { hub: string; dir: string; project: string; base: string | null; baseFiles: Record<string, string>; cache: Record<string, Cached> };
+/** The last auto sync of a folder (cloud-sync.ts): what it did, when, and why it stopped. */
+export type SyncReport = {
+  state: 'current' | 'saved' | 'pulled' | 'conflict' | 'error';
+  at: string;
+  snapshot?: string | null;
+  /** conflict: the cloud's newer save, from another computer */
+  theirs?: string;
+  error?: string;
+};
+type State = {
+  hub: string;
+  dir: string;
+  project: string;
+  base: string | null;
+  baseFiles: Record<string, string>;
+  cache: Record<string, Cached>;
+  sync?: SyncReport;
+};
 
 const stateFile = (dir: string) => path.join(home(), 'cloud', `${idOf(dir)}.json`);
 function loadState(dir: string): State | null {
@@ -67,6 +84,33 @@ function saveState(s: State) {
 }
 /** The cloud project this folder is bound to, or null. */
 export const cloudOf = (dir: string) => loadState(path.resolve(dir))?.project ?? null;
+/** The folder's cloud project, the snapshot it last matched and its last auto sync; null when it is not in the cloud. */
+export function bindingOf(dir: string): { project: string; base: string | null; sync?: SyncReport } | null {
+  const s = loadState(path.resolve(dir));
+  return s && { project: s.project, base: s.base, sync: s.sync };
+}
+/** Keeps the folder's last auto sync with its binding. */
+export function recordSync(dir: string, sync: SyncReport) {
+  const s = loadState(path.resolve(dir));
+  if (s) saveState({ ...s, sync });
+}
+/** Whether the folder changed since it last matched the cloud: any file (work), or only its version history (history/),
+ * which grows by itself with every change. Reads only files whose size or time changed. */
+export function changesHere(dir: string, name: string): { any: boolean; work: boolean } {
+  const d = path.resolve(dir);
+  const s = loadState(d);
+  if (!s) return { any: true, work: true };
+  const now = manifestOf(d, name, { cache: s.cache });
+  saveState({ ...s, cache: now.cache });
+  const mine = Object.fromEntries(Object.entries(now.manifest.files).map(([r, f]) => [r, f.sha256]));
+  const differ = (keep: (r: string) => boolean) => {
+    const a = Object.entries(mine).filter(([r]) => keep(r));
+    const b = Object.entries(s.baseFiles).filter(([r]) => keep(r));
+    return a.length !== b.length || a.some(([r, h]) => s.baseFiles[r] !== h);
+  };
+  const work = differ((r) => !r.startsWith('history/'));
+  return { work, any: work || differ(() => true) };
+}
 
 const needAccount = (what: string) => {
   if (!token()) throw new Error(`${what} needs an account: sign in first (hub_sign_in)`);
@@ -379,8 +423,10 @@ export async function cloudOpen(id: string, o: Progress & { snapshot?: string; n
  * newest is opened as a project beside it. */
 export async function cloudPull(
   dir: string,
-  o: Progress = {},
-): Promise<{ updated: string[]; removed: string[]; snapshot: string } | { conflict: true; opened: OpenResult } | { current: true; snapshot: string }> {
+  o: Progress & { open?: boolean } = {},
+): Promise<
+  { updated: string[]; removed: string[]; snapshot: string } | { conflict: true; opened?: OpenResult; theirs: string } | { current: true; snapshot: string }
+> {
   needAccount('pulling from the cloud');
   const d = path.resolve(dir);
   const s = loadState(d);
@@ -401,12 +447,17 @@ export async function cloudPull(
         .sort(),
     );
   const changedHere = work(mine) !== work(s.baseFiles);
-  if (changedHere) return { conflict: true, opened: await cloudOpen(s.project, { ...o, snapshot: p.latest, name: `${p.name} (cloud)` }) };
+  // open: false (auto sync) leaves both as they are, for the person to choose
+  if (changedHere)
+    return o.open === false
+      ? { conflict: true, theirs: p.latest }
+      : { conflict: true, theirs: p.latest, opened: await cloudOpen(s.project, { ...o, snapshot: p.latest, name: `${p.name} (cloud)` }) };
   const theirs = await call<Manifest>(`/v1/projects/${s.project}/snapshots/${p.latest}`, { headers: authed() });
   const updated: string[] = [];
   for (const [rel, f] of Object.entries(theirs.files)) {
     if (mine[rel] === f.sha256) continue;
-    writeInto(d, rel, f.size ? await fetchFile(s.project, rel, f, o) : new Uint8Array());
+    const bytes = f.size ? await fetchFile(s.project, rel, f, o) : new Uint8Array();
+    writeInto(d, rel, rel === COMMITS && mine[rel] ? bothLogs(fs.readFileSync(path.join(d, rel)), bytes) : bytes);
     updated.push(rel);
   }
   const removed = Object.keys(mine).filter((r) => !theirs.files[r] && !r.startsWith('history/'));
@@ -415,6 +466,14 @@ export async function cloudPull(
   s.baseFiles = Object.fromEntries(Object.entries(theirs.files).map(([r, f]) => [r, f.sha256]));
   saveState(s);
   return { updated, removed, snapshot: p.latest };
+}
+
+const COMMITS = 'history/commits.jsonl';
+/** The version history is one line per change, only ever added to: a pull keeps this folder's lines and adds the cloud's. */
+function bothLogs(mine: Uint8Array, theirs: Uint8Array): Uint8Array {
+  const lines = (b: Uint8Array) => new TextDecoder().decode(b).split('\n').filter(Boolean);
+  const have = new Set(lines(theirs));
+  return new TextEncoder().encode([...lines(theirs), ...lines(mine).filter((l) => !have.has(l))].join('\n') + '\n');
 }
 
 export type PublishInput = { title?: string; description?: string; tags?: string[]; license: License; rights: boolean; chats?: boolean };

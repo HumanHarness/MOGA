@@ -1,0 +1,101 @@
+// Auto sync (FR1): once the person turns it on (cloud/sync.json in the MOGA home) and is signed in, each project this
+// MOGA works on keeps step with its cloud save, so they can carry on from another computer. A sync never overwrites
+// anything: with changes only here it saves; with a newer save from another computer and nothing changed here it
+// takes that save in (cloud_pull); with both it stops and records a conflict for the person to settle (open the
+// cloud's beside this one, or save this one anyway). The version history (history/) only grows, so changes to it
+// alone never count as a conflict.
+// When: `moga serve` and `moga mcp` look at their projects every LOOK ms (files only: sizes and times, nothing read
+// again), save when something changed, and ask the Hub for another computer's save every ASK ms; a command-line
+// operation that writes syncs its project before it ends.
+import fs from 'node:fs';
+import path from 'node:path';
+import { home } from './projects.ts';
+import { token } from './hub.ts';
+import { bindingOf, changesHere, cloudPull, cloudSave, projectInfo, recordSync, type OwnCard, type SyncReport } from './cloud.ts';
+
+export const LOOK = 30_000;
+export const ASK = 5 * 60_000;
+
+const file = () => path.join(home(), 'cloud', 'sync.json');
+
+/** Whether the person turned auto sync on for this computer. */
+export function autoSync(): boolean {
+  try {
+    return (JSON.parse(fs.readFileSync(file(), 'utf8')) as { auto?: boolean }).auto === true;
+  } catch {
+    return false;
+  }
+}
+
+export function setAutoSync(auto: boolean) {
+  fs.mkdirSync(path.dirname(file()), { recursive: true });
+  fs.writeFileSync(file(), JSON.stringify({ auto }));
+  return { auto };
+}
+
+const nameOf = (dir: string) => {
+  try {
+    return (JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as { name?: string }).name || path.basename(dir);
+  } catch {
+    return path.basename(dir);
+  }
+};
+
+const busy = new Set<string>();
+
+/** One sync of the project in dir, now. ask: false skips asking the Hub when nothing changed here. */
+export async function syncNow(dir: string, o: { ask?: boolean } = {}): Promise<SyncReport | { state: 'signed-out' | 'busy' }> {
+  const d = path.resolve(dir);
+  if (!token()) return { state: 'signed-out' };
+  if (busy.has(d)) return { state: 'busy' };
+  busy.add(d);
+  const at = () => new Date().toISOString();
+  const done = (r: SyncReport) => (recordSync(d, r), r);
+  try {
+    const name = nameOf(d);
+    const bound = bindingOf(d);
+    if (!bound) return done({ state: 'saved', at: at(), snapshot: (await cloudSave(d, name)).snapshot });
+    const here = changesHere(d, name);
+    if (!here.any && o.ask === false) return bound.sync?.state === 'conflict' ? bound.sync : done({ state: 'current', at: at(), snapshot: bound.base });
+    const latest = ((await projectInfo(bound.project)) as OwnCard).latest;
+    if (latest && latest !== bound.base) {
+      if (here.work) return done({ state: 'conflict', at: at(), snapshot: bound.base, theirs: latest });
+      await cloudPull(d, { open: false });
+      // this folder's own history lines were kept beside the cloud's: send them up too
+      if (changesHere(d, name).any) await cloudSave(d, name);
+      return done({ state: 'pulled', at: at(), snapshot: bindingOf(d)?.base });
+    }
+    if (!here.any) return done({ state: 'current', at: at(), snapshot: bound.base });
+    return done({ state: 'saved', at: at(), snapshot: (await cloudSave(d, name)).snapshot });
+  } catch (e) {
+    const m = (e as Error).message;
+    // another computer saved between asking and saving
+    if (/newer save/.test(m)) return done({ state: 'conflict', at: at(), snapshot: bindingOf(d)?.base });
+    return done({ state: 'error', at: at(), error: m });
+  } finally {
+    busy.delete(d);
+  }
+}
+
+/** What the person sees: whether auto sync is on, whether they are signed in, and this project's cloud save and last sync. */
+export function syncStatus(dir: string) {
+  const b = bindingOf(dir);
+  return { auto: autoSync(), signedIn: !!token(), project: b?.project ?? null, snapshot: b?.base ?? null, last: b?.sync ?? null };
+}
+
+/** Keeps the projects dirs() names in step while auto sync is on; stops when the returned function is called. */
+export function keepSynced(dirs: () => string[]): () => void {
+  const asked = new Map<string, number>();
+  const tick = async () => {
+    if (!autoSync() || !token()) return;
+    for (const d of dirs()) {
+      const ask = Date.now() - (asked.get(d) ?? 0) >= ASK;
+      if (ask) asked.set(d, Date.now());
+      await syncNow(d, { ask });
+    }
+  };
+  const timer = setInterval(() => void tick(), LOOK);
+  timer.unref();
+  void tick();
+  return () => clearInterval(timer);
+}

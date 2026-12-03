@@ -63,9 +63,9 @@ async function save(force = false) {
     w.run(() => saving.set(false));
   }
 }
-/** From the library's 导出: this project to the cloud, signing in first if needed. */
 /** requireSignIn, after asking MOGA who is signed in when this run has not asked yet (the library never does). */
 const signedIn = (next: () => void) => (account() === undefined ? void loadAccount().then(() => requireSignIn(next)) : requireSignIn(next));
+/** From the library's 导出: this project to the cloud, signing in first if needed. */
 export const saveToCloud = () => signedIn(() => void save());
 
 // ---- publishing
@@ -80,7 +80,6 @@ const cover = signal<ChosenCover | null>(null);
 const busy = signal(false);
 const problem = signal('');
 
-/** From the library's 导出: the dialog that makes this project public. */
 /** The ways the whole project goes out, after 导出视频 in the library's 导出 menu: a .moga file, a folder, a cloud save
  * or a public project. */
 export const projectExports = () => [
@@ -96,6 +95,7 @@ export function exportProjectVia(v: string) {
   if (v === 'public') return startPublishProject();
 }
 
+/** From the library's 导出: the dialog that makes this project public. */
 export function startPublishProject() {
   signedIn(() => {
     title.set(info()?.name ?? '');
