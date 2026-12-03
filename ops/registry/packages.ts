@@ -9,7 +9,7 @@ import * as packages from '../packages.ts';
 import * as bundles from '../bundles.ts';
 import { readAny } from '../package-format.ts';
 import { previewHint } from '../component-build.ts';
-import { inkOf } from '../ink.ts';
+import { coverOf, itemCovers } from '../item-covers.ts';
 import * as hub from '../hub.ts';
 import { cancelDownload, listDownloads, reportTo } from '../download.ts';
 import { folders } from '../organize.ts';
@@ -341,19 +341,37 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         description: { type: 'string' },
         license: { type: 'string', default: 'MIT' },
         preview: { type: 'boolean', default: true },
+        item_covers: {
+          type: 'boolean',
+          default: true,
+          description: "A bundle: give each component and colour look in it a cover of its own, so the market's card for it shows it",
+        },
       },
     },
     positional: ['tag', 'version'],
     run: async (ctx, i) => {
       if (!i.tag === !i.folder) throw new Error('give tag (a component) or folder (a bundle), one of them');
-      const packed = (await runOperation(i.folder ? 'pack_folder' : 'pack_component', i, ctx)) as { file: string; warnings?: string[]; skipped?: unknown[] };
+      const packed = (await runOperation(i.folder ? 'pack_folder' : 'pack_component', i, ctx)) as {
+        file: string;
+        items?: { kind: string; name: string }[];
+        warnings?: string[];
+        skipped?: unknown[];
+      };
       const r = await hub.publish(new Uint8Array(fs.readFileSync(packed.file)));
       const cover = i.cover || i.cover_data ? (await hub.setCover(r.name, coverBytes(ctx, { image: i.cover, image_data: i.cover_data }))).cover : undefined;
+      const warnings = [...(packed.warnings ?? [])];
+      let covered = 0;
+      if (i.folder && i.item_covers !== false && i.preview !== false)
+        for (const c of await itemCovers(ctx, packed.items ?? [], warnings)) {
+          await hub.setItemCover(r.hash, c.kind, c.name, c.theme, c.png);
+          covered++;
+        }
       return {
         ...r,
         file: packed.file,
         ...(cover ? { cover } : {}),
-        ...(packed.warnings ? { warnings: packed.warnings } : {}),
+        ...(i.folder ? { item_covers: covered } : {}),
+        ...(warnings.length ? { warnings } : {}),
         ...(packed.skipped ? { skipped: packed.skipped } : {}),
       };
     },
@@ -684,30 +702,6 @@ const pictureType = (b: Uint8Array) =>
 /** A chosen cover's bytes, from a file or base64. */
 const coverBytes = (ctx: Context, i: { image?: string; image_data?: string }) =>
   new Uint8Array(i.image_data ? Buffer.from(i.image_data, 'base64') : fs.readFileSync(path.resolve(ctx.project.dir, i.image!)));
-
-/** A component's light and dark covers: the frame of preview_component that shows the most of it (an entrance has
- * landed, an exit has not begun), so the card shows the component whole. A failure is a warning: the package goes
- * without a cover. So is a component with no x-moga-preview, which the Hub shows over the whole frame with its defaults. */
-async function coverOf(ctx: Context, tag: string, warnings: string[]): Promise<Record<string, Uint8Array> | undefined> {
-  try {
-    const pv = (await runOperation('preview_component', { tag, theme: 'both', frames: 6 }, ctx)) as {
-      frames: { file: string; theme: string }[];
-      errors: string[];
-    };
-    if (pv.errors.length) throw new Error(`it threw while drawing: ${pv.errors[0]}`);
-    const best = new Map<string, { file: Uint8Array; ink: number }>();
-    for (const f of pv.frames) {
-      const file = new Uint8Array(fs.readFileSync(path.resolve(ctx.project.dir, f.file)));
-      const { ink } = inkOf(file);
-      // ties go to the later frame, where its animation has settled
-      if (ink >= (best.get(f.theme)?.ink ?? -1)) best.set(f.theme, { file, ink });
-    }
-    return Object.fromEntries([...best].map(([theme, b]) => [`${theme}.png`, b.file]));
-  } catch (e) {
-    warnings.push(`packed without a preview: ${(e as Error).message}`);
-    return undefined;
-  }
-}
 
 /** A warning for each component its publisher has not framed (x-moga-preview), so the Hub's live preview shows it well. */
 function framingWarnings(ctx: Context, tags: string[], warnings: string[]) {

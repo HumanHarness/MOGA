@@ -17,6 +17,8 @@ import { PNG } from 'pngjs';
 import { thumbHashToRGBA } from 'thumbhash';
 import { backfill, MISSING, type CoverRow, type VersionRow } from '../scripts/hub-placeholders.ts';
 import { backfillItems, MISSING_ITEMS, type ItemsRow } from '../scripts/hub-items.ts';
+import { coversOf, uncovered, type CoverRow as ItemCoverRow } from '../scripts/hub-item-covers.ts';
+import { setItemCover } from '../ops/hub.ts';
 import { tmpProject } from './helpers.ts';
 
 // WorkOS, as far as signing in goes: a code that is confirmed on the second ask, for whoever's code it is
@@ -405,6 +407,62 @@ test('the items backfill lists what versions published before items hold', async
   assert.equal(sql.length, 1);
   for (const line of sql) await env.DB.prepare(line).run();
   assert.equal((await run(user, 'hub_items', { query: 'shop-kit' })).items.length, 3);
+});
+
+test("a bundle's colour looks and components get covers of their own on the Hub, which the market's item cards show", async () => {
+  const kit = createContext(tmpProject());
+  const look = (k: number) =>
+    ['LUT_3D_SIZE 2', ...Array.from({ length: 8 }, (_, i) => [i & 1, (i >> 1) & 1, (i >> 2) & 1].map((v) => v * k).join(' '))].join('\n') + '\n';
+  fs.mkdirSync(path.join(kit.project.dir, 'media', 'luts'), { recursive: true });
+  fs.writeFileSync(path.join(kit.project.dir, 'media', 'luts', 'dim.cube'), look(0.6));
+  await run(kit, 'put_token', { ref: '{looks.ink}', type: 'color', value: '#c2410c' });
+  await run(kit, 'move_to_folder', {
+    folder: 'looks',
+    items: [
+      { kind: 'media', name: 'media/luts/dim.cube' },
+      { kind: 'token', name: 'looks.ink' },
+    ],
+  });
+  // published with covers: the look's is made at once (the scene, its right half dimmed)
+  const r = await run(kit, 'hub_publish', { folder: 'looks', version: '1.0.0', name: 'looks-kit' });
+  assert.equal(r.item_covers, 1);
+  const items = (await run(user, 'hub_items', { query: 'looks-kit' })).items;
+  const dim = items.find((i: any) => i.kind === 'lut');
+  assert.match(dim.previews.light, new RegExp(`/v1/items/${r.hash}/lut/dim/light\\.png$`));
+  assert.ok(dim.placeholders?.light, 'its placeholder beside it');
+  const png = PNG.sync.read(Buffer.from(await (await fetch(dim.previews.light)).arrayBuffer()));
+  assert.deepEqual([png.width, png.height], [960, 540]);
+  const blue = (x: number, y: number) => png.data[(y * 960 + x) * 4 + 2]!;
+  assert.ok(blue(900, 20) < blue(60, 20) - 40, 'the sky in the right half through the look, darker');
+  // a token says its value, so the market draws a colour as a swatch
+  const ink = items.find((i: any) => i.kind === 'token');
+  assert.deepEqual([ink.type, ink.value, ink.previews], ['color', '#c2410c', undefined]);
+  assert.ok((await run(user, 'hub_info', { name: 'looks-kit' })).items.some((i: any) => i.previews?.light));
+
+  // only a PNG, of an item the version holds, from its publisher
+  const tiny = new Uint8Array(PNG.sync.write(Object.assign(new PNG({ width: 2, height: 2 }), { data: Buffer.alloc(16, 200) })));
+  await assert.rejects(setItemCover(r.hash, 'lut', 'nope', 'dark', tiny), /has no lut nope/);
+  await assert.rejects(setItemCover(r.hash, 'lut', 'dim', 'dark', new Uint8Array([1, 2, 3])), /PNG/);
+  const set = await setItemCover(r.hash, 'lut', 'dim', 'dark', tiny);
+  assert.deepEqual(Object.keys(set.previews!).sort(), ['dark', 'light']);
+
+  // a bundle published before: the backfill finds what has none and makes it in a scratch project
+  await env.DB.prepare(`UPDATE versions SET items = ? WHERE hash = ?`)
+    .bind(JSON.stringify(items.map(({ kind, name, title, description }: any) => ({ kind, name, title, description }))), r.hash)
+    .run();
+  const row = await env.DB.prepare(`SELECT name, version, hash, items FROM versions WHERE hash = ?`).bind(r.hash).first<ItemCoverRow>();
+  assert.deepEqual(
+    uncovered(row!).map((i) => i.name),
+    ['dim'],
+  );
+  const o = await bucket.get(`blobs/${r.hash}.mogapkg`);
+  const warnings: string[] = [];
+  const made = await coversOf(new Uint8Array(await o!.arrayBuffer()), uncovered(row!), warnings);
+  assert.deepEqual(
+    made.map((c) => `${c.kind}:${c.name}:${c.theme}`),
+    ['lut:dim:light'],
+  );
+  assert.deepEqual(warnings, []);
 });
 
 test('a publisher chooses the cover on a card, keeps it across versions, and can go back to the packed ones', async () => {

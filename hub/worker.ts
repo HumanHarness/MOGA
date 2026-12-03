@@ -9,6 +9,7 @@
 //   GET  /v1/packages?q=&sort=&kind=&limit=&offset=  search the listed packages: sort updated (default), new, hot,
 //                                            rising, downloads or favorites (see RANKINGS); kind component or bundle
 //   GET  /v1/items?q=&kind=&sort=            what the listed packages hold, one by one, a bundle's items too (items.ts)
+//   GET|POST /v1/items/<hash>/<kind>/<name>/<light|dark>.png   one item's cover (items.ts)
 //   GET  /v1/packages/<name>                 a package and its versions and what its newest version holds
 //   GET  /v1/packages/<name>/<version>       one version's manifest
 //   GET  /v1/blobs/<hash>                    the .mogapkg (counts an import; a version taken down is gone)
@@ -36,9 +37,9 @@
 //   DELETE /v1/me/favorites/<name>           stop keeping it, whatever became of it              (signed in)
 //   GET  /v1/avatars/<user id>               a picture someone chose
 // Whole projects (cloud saves, and the ones made public) are projects.ts's: /v1/projects…, /v1/chunks…, /v1/me/projects.
-import { itemsOf, MAX_PACKAGE_BYTES, NAME, readAny, VERSION } from '../ops/package-format.ts';
+import { itemsOf, MAX_PACKAGE_BYTES, NAME, readAny, VERSION, type PackageItem } from '../ops/package-format.ts';
 import { avatarUrl, cors, fail, hex, hexBytes, imageType, json, MAX_COVER, now, OWNER, whoIs, type Ctx, type Env, type Row, type Who } from './base.ts';
-import { items } from './items.ts';
+import { itemOut, itemPreview, itemPreviewKeys, itemPreviewPath, items, setItemPreview } from './items.ts';
 import { card, dayOf, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { projectRoute } from './projects.ts';
 
@@ -135,7 +136,7 @@ async function info(env: Env, u: URL, name: string): Promise<Response> {
   return json({
     ...card({ ...p, hash: head?.hash, size: head?.size, previews: head?.previews, placeholders: head?.placeholders, manifest: head?.manifest }, u.origin),
     // what the newest version holds, one by one (none for a version published before items were)
-    ...(head?.items ? { items: JSON.parse(String(head.items)) } : {}),
+    ...(head?.items ? { items: (JSON.parse(String(head.items)) as PackageItem[]).map((it) => itemOut(it, String(head.hash), u.origin)) } : {}),
     versions,
   });
 }
@@ -337,7 +338,9 @@ async function setListed(env: Env, who: Who, name: string, listed: boolean): Pro
 async function remove(env: Env, who: Who, name: string): Promise<Response> {
   const no = await owned(env, who, name);
   if (no) return no;
-  const { results } = await env.DB.prepare(`SELECT hash, previews FROM versions WHERE name = ?`).bind(name).all<{ hash: string; previews: string | null }>();
+  const { results } = await env.DB.prepare(`SELECT hash, previews, items FROM versions WHERE name = ?`)
+    .bind(name)
+    .all<{ hash: string; previews: string | null; items: string | null }>();
   const c = await env.DB.prepare(`SELECT cover FROM packages WHERE name = ?`).bind(name).first<{ cover: string | null }>();
   await env.DB.batch([
     env.DB.prepare(`DELETE FROM versions WHERE name = ?`).bind(name),
@@ -352,6 +355,7 @@ async function remove(env: Env, who: Who, name: string): Promise<Response> {
     // previews kept under every format so far
     ...Array.from({ length: STAGE_FORMAT }, (_, k) => `stage/${k + 1}/${v.hash}.json`),
     ...(JSON.parse(v.previews ?? '[]') as string[]).map((f) => `previews/${v.hash}/${f}`),
+    ...itemPreviewKeys(v.hash, v.items),
   ]);
   if (c?.cover) keys.push(c.cover);
   if (keys.length) await env.BLOBS.delete(keys);
@@ -613,6 +617,8 @@ export default {
       if (req.method === 'GET') {
         if (u.pathname === '/v1/packages') return await search(env, u);
         if (u.pathname === '/v1/items') return await items(env, u);
+        const ip = itemPreviewPath(u.pathname);
+        if (ip) return await itemPreview(env, ip);
         const b = /^\/v1\/blobs\/([^/]+)$/.exec(u.pathname);
         if (b) return await blob(env, ctx, req, b[1]);
         const st = /^\/v1\/stage\/([^/]+)$/.exec(u.pathname);
@@ -643,6 +649,8 @@ export default {
         if (u.pathname === '/v1/auth/logout') return await logout(env, req);
         if (u.pathname === '/v1/me') return await setMe(env, req, u, who);
         if (u.pathname === '/v1/packages') return await publish(env, req, who);
+        const ipp = itemPreviewPath(u.pathname);
+        if (ipp) return await setItemPreview(env, req, who, ipp);
         if (u.pathname.startsWith('/v1/packages/')) {
           const p = packagePath(u.pathname.slice('/v1/packages/'.length));
           if (p?.version && p.action === 'yank') return await yank(env, req, who, p.name, p.version);

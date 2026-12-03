@@ -467,3 +467,13 @@ export async function setCover(name: string, image: Uint8Array | null): Promise<
       })
     : call(`/v1/packages/${enc(name)}/cover`, { method: 'DELETE', headers });
 }
+
+/** Sets the cover of one item a published version holds (a component's frame, a colour look on a chart): a PNG, shown
+ * on the item's own card. The package's publisher (or MOGA) only. */
+export function setItemCover(hash: string, kind: string, name: string, theme: 'light' | 'dark', png: Uint8Array) {
+  return call<{ package: string; version: string; previews?: Record<string, string> }>(`/v1/items/${hash}/${kind}/${encodeURIComponent(name)}/${theme}.png`, {
+    method: 'POST',
+    body: png as unknown as BodyInit,
+    headers: { ...owner("setting an item's cover"), 'content-type': 'image/png', ...placeholderHeader(png) },
+  });
+}

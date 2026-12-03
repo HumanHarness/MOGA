@@ -258,7 +258,17 @@ function checkBundle(m: BundleManifest, files: Record<string, Uint8Array>): void
 }
 
 /** One thing a package holds, as the Hub lists it on its own: a bundle's item, or a component package's component. */
-export type PackageItem = { kind: BundleKind; name: string; title: string; description: string };
+export type PackageItem = {
+  kind: BundleKind;
+  name: string;
+  title: string;
+  description: string;
+  /** a token's $type and $value (a plain value only), so a listing can draw it: a colour as a swatch */
+  type?: string;
+  value?: string;
+  /** the covers the Hub keeps for it beside the package (hub/items.ts), by theme: light, dark */
+  previews?: string[];
+};
 
 /** What a package holds, item by item, with the title and description each gives itself: a component's schema.json,
  * a skill's SKILL.md front matter, a rule's reason, a token's $description. Read from the checked files, no disk. */
@@ -276,7 +286,8 @@ export function itemsOf(m: Manifest | BundleManifest, files: Record<string, Uint
   const list = m.kind === 'component' ? [{ kind: 'component' as const, name: m.tag }] : m.items;
   return list.map((i) => {
     let title = '',
-      description = '';
+      description = '',
+      token: { type?: string; value?: string } = {};
     if (i.kind === 'component') {
       const s = json(m.kind === 'component' ? 'schema.json' : `components/${i.name}/schema.json`);
       [title, description] = [str(s.title), str(s.description)];
@@ -288,8 +299,10 @@ export function itemsOf(m: Manifest | BundleManifest, files: Record<string, Uint
       description = str(r.because) || str(/description:\s*(['"`])(.*?)\1/.exec(text(`lint/${i.name}.ts`))?.[2]);
     } else if (i.kind === 'token') {
       const t = json(`tokens/${i.name}.json`);
-      description = str(t.$description) || [str(t.$type), typeof t.$value === 'object' ? '' : String(t.$value ?? '')].filter(Boolean).join(' · ');
+      const value = typeof t.$value === 'string' || typeof t.$value === 'number' ? String(t.$value).slice(0, 200) : '';
+      description = str(t.$description) || [str(t.$type), value].filter(Boolean).join(' · ');
+      token = { ...(str(t.$type) ? { type: str(t.$type) } : {}), ...(value ? { value } : {}) };
     }
-    return { kind: i.kind, name: i.name, title: title || i.name, description };
+    return { kind: i.kind, name: i.name, title: title || i.name, description, ...token };
   });
 }
