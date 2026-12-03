@@ -413,6 +413,9 @@ test('a nested composition renders inside its layer, and an edit to it renders t
 
 test('a background render reports progress and cancels cleanly: no pages or encoders left behind', async () => {
   const live = { ...ctx, surface: 'mcp' as const };
+  // the clips earlier tests keep with feedback render in the background on stage pages of their own: let them finish
+  const { clipsSettled } = await import('../ops/registry.ts');
+  await clipsSettled();
   fs.rmSync(ctx.renderer.cacheDir(), { recursive: true, force: true });
   const job: any = await registry.run('render', { composition: 'teaser', background: true }, live);
   assert.equal(job.status, 'running');
