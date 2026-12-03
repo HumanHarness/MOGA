@@ -6,7 +6,7 @@
 // header's moves. Search and Settings sit at the bottom; on the web the desktop app's download above them.
 // When the switches are taller than the window (an iPad held sideways, a short window), the rail scrolls; on a touch
 // screen a swipe up or down scrolls it and only a sideways drag takes a panel out (DragSource).
-import { keymap, platform, Scroll, signal, Text, View } from 'nsh';
+import { colorScheme, keymap, platform, Scroll, signal, Text, View } from 'nsh';
 import { LogoMark } from '../ui/logo';
 import { Button as Press, Tooltip } from 'nsh/base';
 import { Icon } from '../ui/icon';
@@ -53,7 +53,13 @@ function Switch(props: { p: PanelDef }) {
         <View class="h-8 w-14 items-center justify-center rounded-(--radius-full) group-hover:bg-accent group-selected:bg-secondary-container">
           {/* while something of its own is under way (files coming into the library), the icon is a ring of how far */}
           {props.p.progress?.() !== undefined ? (
-            <CircularProgress size={22} value={() => props.p.progress?.() ?? null} testID={`rail-progress-${props.p.id}`} />
+            <CircularProgress
+              size={22}
+              value={() => props.p.progress?.() ?? null}
+              // on the light theme's selected pill (secondary-container) the usual track would vanish
+              track={() => (on() && colorScheme() !== 'dark' ? 'surface-container-lowest' : 'secondary-container')}
+              testID={`rail-progress-${props.p.id}`}
+            />
           ) : (
             <Icon name={props.p.icon} size={20} tone={on() ? 'on-secondary-container' : 'muted-foreground'} />
           )}
