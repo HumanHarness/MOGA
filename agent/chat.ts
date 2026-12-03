@@ -17,7 +17,7 @@ import * as versions from '../ops/history.ts';
 import { mediaKind, probeReference } from '../ops/references.ts';
 import { describedLine, descriptionOf, readDescriptions, shownIn } from '../ops/descriptions.ts';
 import { codebases, inside, roleOf, splitCodeId, summarize } from '../ops/codebases.ts';
-import { getSite, siteTokens } from '../ops/sites.ts';
+import { documentRef, siteRef } from './ref-material.ts';
 import { at, pathOf, readOwn, usesOf } from '../ops/tokens.ts';
 import { boundOf, describeRules } from '../ops/taste.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
@@ -72,6 +72,7 @@ export type Ref = {
     | 'codebase'
     | 'code'
     | 'site'
+    | 'document'
     | 'token'
     | 'rule';
   /** A codebase by its name; a code file as "<codebase>/<path>"; a site by its name. */
@@ -547,47 +548,9 @@ export class Chats {
         const folder = fs.statSync(f).isDirectory();
         return `<${tag} kind="${folder ? 'code-folder' : 'code'}" codebase="${codebase.name}" path="${esc(f)}"${folder ? '' : ` role="${roleOf(rel)}"`}/>`;
       }
-      if (r.kind === 'site') {
-        // a website to make a promo of: its pictures (to look at, and to show: src is what an image element takes), its
-        // parts with their words, and the values it uses, so the film shows what it says in its own look
-        const w = getSite(this.project.dir, r.id);
-        const st = w.style;
-        const tokens = siteTokens(w) as Record<string, { $value: string; $extensions?: { dark: string } }>;
-        const size = (k: string) => (k === 'full' && w.full ? ` w="${w.full.w}" h="${w.full.h}"` : k === 'full' ? '' : ' w="1440" h="900"');
-        // with the page's own elements kept, the pictures are only to look at: the film is built from the elements
-        const live = (w.parts ?? []).length > 0;
-        const shots = Object.entries(w.shots).map(
-          ([k, v]) => `\n  <picture theme="${k}" path="${esc(path.join(this.project.dir, v))}"${live ? '' : ` src="/${esc(v)}"`}${size(k)}/>`,
-        );
-        const sections = live
-          ? (w.parts ?? []).map(
-              (x) =>
-                `\n  <part html="${esc(x.html)}" w="${x.w}" h="${x.h}" heading="${esc(x.heading)}">${esc(x.text.slice(0, 300))}${x.elements
-                  .map(
-                    (e) =>
-                      `\n    <element kind="${e.kind}" html="${esc(e.html)}" x="${e.x}" y="${e.y}" w="${e.w}" h="${e.h}">${esc(e.text.slice(0, 120))}</element>`,
-                  )
-                  .join('')}\n  </part>`,
-            )
-          : (w.sections ?? []).map(
-              (x) => `\n  <section src="/${esc(x.shot)}" y="${x.y}" w="${x.w}" h="${x.h}" heading="${esc(x.heading)}">${esc(x.text)}</section>`,
-            );
-        return `<${tag} kind="site" name="${w.name}" url="${esc(w.url)}" title="${esc(w.title)}">
-  <description>${esc(st.description)}</description>${shots.join('')}${sections.join('')}
-  <colors>${st.colors.map((c) => `${c.as} ${c.color} ${Math.round(c.share * 100)}%`).join('; ')}</colors>
-  <fonts${w.fonts ? ' loaded="true"' : ''}>${st.fonts.map((f) => `${f.family} ${Math.round(f.share * 100)}%`).join('; ')}</fonts>
-  <radii>${st.radii.map((x) => `${x.radius} ×${x.count}`).join('; ')}</radii>${
-    Object.keys(tokens).length
-      ? `\n  <tokens>${Object.entries(tokens)
-          .slice(0, 60)
-          .map(([k, t]) => `{site.${w.name}.${k}} ${t.$value}${t.$extensions ? ` / dark ${t.$extensions.dark}` : ''}`)
-          .join('; ')}</tokens>`
-      : ''
-  }
-  <headings>${esc(st.headings.join(' | '))}</headings>
-  <buttons>${esc(st.buttons.join(' | '))}</buttons>
-</${tag}>`;
-      }
+      // the person's material: a website for its look, a document to read
+      if (r.kind === 'site') return siteRef(this.project.dir, r.id, tag);
+      if (r.kind === 'document') return documentRef(this.project.dir, r.id, tag);
       if (r.kind === 'token') {
         // one of the project's own design tokens: layers take it by its ref, and changing it changes every one of them
         const n = at(readOwn(this.project), pathOf(r.id));
