@@ -182,3 +182,12 @@ test("a project's own tokens travel in a bundle: each one added to the importing
     /token kit.type.body: its \$type is "gradient"/,
   );
 });
+
+test('a package is read only up to its limit: a small zip that would unpack past it is refused before inflating', async () => {
+  const { readAny, MAX_BYTES, MAX_FILES } = await import('../ops/package-format.ts');
+  assert.equal(MAX_BYTES, 32 * 1024 * 1024);
+  assert.equal(MAX_FILES, 500);
+  const bomb = zipSync({ 'moga-package.json': new TextEncoder().encode('{}'), 'bundle/a.json': new Uint8Array(48 * 1024 * 1024) }, { level: 9 });
+  assert.ok(bomb.length < 1024 * 1024);
+  assert.throws(() => readAny(bomb), /more than 32 MB or 500 files/);
+});

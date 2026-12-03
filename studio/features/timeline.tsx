@@ -39,7 +39,7 @@ import {
 import { t as tr } from 'nsh/i18n';
 import { bind, here, scoped } from '../scope';
 import { ACTIONS_MIN, ACTIONS_WIDE, Chooser, ClipActions, ClipFeedback, Feedback, exampleSpan, hoverPart, type FeedItem } from './timeline-feedback';
-import { Lane, Ruler, Span, brushEnd, brushMove, brushStart, drawn, onTracksScroll } from './timeline-brush';
+import { Lane, Ruler, Span, brushEnd, brushMove, brushStart, brushing, drawn, onTracksScroll } from './timeline-brush';
 export { edgeStep } from './timeline-brush';
 import { homeOf, partial, picked, shownRows, toggleGroup, type Block, type Row } from './timeline-rows';
 export { rowsOf, toggleGroup } from './timeline-rows';
@@ -116,6 +116,7 @@ function GroupLane(props: { row: Extract<Row, { kind: 'group' }>; pps: number; i
         onResponderRelease={() => {
           if (at.moved) return brushEnd();
           drawn().brush = null;
+          brushing.set(false);
           tap();
         }}
         onResponderTerminate={brushEnd}
