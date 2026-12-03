@@ -290,15 +290,13 @@ export function Questions(props: { a: NonNullable<Message['asks']>[number]; ques
     );
   };
   return (
-    <View class={`gap-(--space-3) rounded-(--radius) ${open() ? 'bg-secondary-container px-(--space-4) py-(--space-3)' : ''}`} testID={`ask-${a.id}`}>
+    <View class={`gap-(--space-3) rounded-(--radius) ${open() ? 'bg-surface-container-high px-(--space-4) py-(--space-3)' : ''}`} testID={`ask-${a.id}`}>
       <View class="flex-row items-center gap-(--space-2)">
-        <Icon name="message-circle-question-mark" size={16} tone={open() ? 'on-secondary-container' : 'muted-foreground'} />
-        <Text class={`${ANSWER} font-medium ${open() ? 'text-on-secondary-container' : 'text-foreground'}`}>
-          {open() ? tr('chat.questions') : a.answers ? tr('chat.answered') : tr('chat.skipped')}
-        </Text>
+        <Icon name="message-circle-question-mark" size={16} tone={open() ? 'foreground' : 'muted-foreground'} />
+        <Text class={`${ANSWER} font-medium text-foreground`}>{open() ? tr('chat.questions') : a.answers ? tr('chat.answered') : tr('chat.skipped')}</Text>
       </View>
       <If when={open()}>
-        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-on-secondary-container" testID="ask-goes-on">
+        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="ask-goes-on">
           {tr('chat.questions_go_on')}
         </Text>
       </If>
@@ -306,7 +304,7 @@ export function Questions(props: { a: NonNullable<Message['asks']>[number]; ques
         <View class="gap-(--space-2)" testID={`question-${n}`}>
           <View class="flex-row flex-wrap items-center gap-(--space-2)">
             {q.header ? <Chip label={q.header} size="sm" tone={open() ? 'raised' : 'neutral'} /> : null}
-            <Text class={`${ANSWER} min-w-0 flex-1 ${open() ? 'text-on-secondary-container' : 'text-foreground'}`}>{q.question}</Text>
+            <Text class={`${ANSWER} min-w-0 flex-1 text-foreground`}>{q.question}</Text>
           </View>
           <If
             when={open()}
@@ -326,7 +324,7 @@ export function Questions(props: { a: NonNullable<Message['asks']>[number]; ques
                   accessibilityRole={q.multiSelect ? 'checkbox' : 'radio'}
                   selected={on(q, o.label)}
                   class={`flex-row items-start gap-(--space-3) px-(--space-4) py-(--space-3) ${cornersOf(k, q.options.length + 1)} ${
-                    on(q, o.label) ? 'bg-primary-container' : 'bg-surface-container-high hover:bg-surface-container-highest'
+                    on(q, o.label) ? 'bg-primary-container' : 'bg-surface-container-low hover:bg-surface-container-highest'
                   }`}
                   testID={`option-${n}-${k}`}
                 >
@@ -348,7 +346,7 @@ export function Questions(props: { a: NonNullable<Message['asks']>[number]; ques
                   </View>
                 </Press>
               ))}
-              <View class={`bg-surface-container-high pl-(--space-7) ${cornersOf(q.options.length, q.options.length + 1)}`}>
+              <View class={`bg-surface-container-low pl-(--space-7) ${cornersOf(q.options.length, q.options.length + 1)}`}>
                 <TextField
                   value={own()[q.question] ?? ''}
                   onChange={(v) => own.set({ ...own(), [q.question]: v })}
