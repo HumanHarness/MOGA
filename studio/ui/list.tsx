@@ -7,9 +7,10 @@ import { Button as Press } from 'nsh/base';
 import { Icon, type IconName, type Tone } from './icon';
 
 /** The corners of a row by its place in the list: the outer corners large, the joins small. */
-export function cornersOf(i: number, n: number) {
+export function cornersOf(i: number, n: number, joined = false) {
   const top = i === 0 ? 'rounded-t-(--radius-lg)' : 'rounded-t-(--radius-xs)';
-  const bottom = i === n - 1 ? 'rounded-b-(--radius-lg)' : 'rounded-b-(--radius-xs)';
+  // a row with something opened under it meets it with small corners, as a split button's halves do
+  const bottom = i === n - 1 && !joined ? 'rounded-b-(--radius-lg)' : 'rounded-b-(--radius-xs)';
   return `${top} ${bottom}`;
 }
 
@@ -43,12 +44,14 @@ export function ListRow(props: {
   onPress?: () => void;
   selected?: boolean;
   dim?: boolean;
+  /** Something opens under the row (its settings): the row's lower corners are small where the two meet. */
+  joined?: boolean;
   fill?: Fill;
   label?: string;
   testID?: string;
   pressID?: string;
 }) {
-  const shape = () => cornersOf(props.index, props.count);
+  const shape = () => cornersOf(props.index, props.count, props.joined);
   const badge = () => props.badge ?? { box: 'bg-secondary-container', ink: 'on-secondary-container' as Tone };
   return (
     <View

@@ -37,8 +37,8 @@ function saveSession(s: Session | null) {
   if (s) writeFileAtomic(sessionFile(), JSON.stringify(s, null, 2), { mode: 0o600 });
   else fs.rmSync(sessionFile(), { force: true });
 }
-const token = () => env().MOGA_HUB_TOKEN || session()?.token;
-const authed = (): Record<string, string> => {
+export const token = () => env().MOGA_HUB_TOKEN || session()?.token;
+export const authed = (): Record<string, string> => {
   const t = token();
   return t ? { authorization: `Bearer ${t}` } : {};
 };
@@ -78,7 +78,7 @@ export type HubCard = {
 export type HubVersion = { version: string; hash: string; size: number; state: 'listed' | 'yanked'; reason?: string; published: string; url?: string };
 export type HubInfo = HubCard & { versions: HubVersion[] };
 
-async function call<T>(p: string, init?: RequestInit): Promise<T> {
+export async function call<T>(p: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
     res = await fetch(hubUrl() + p, { ...init, headers: { 'user-agent': 'moga', ...init?.headers } });
