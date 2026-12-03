@@ -29,6 +29,7 @@ import type { Doc, Layer, Time } from '../core/types.ts';
 export const HEARTBEAT = { ms: 15_000 };
 import { ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
 import type { Answers, Question, Transcript } from './turn.ts';
+import { modeNote, type ChatMode } from './modes.ts';
 
 export type Region = { x: number; y: number; w: number; h: number };
 /** Where a judged example sits: what, when and where on screen, so an agent can go straight to it. */
@@ -106,6 +107,8 @@ export type Chat = {
   model?: string;
   provider?: string;
   composition?: string;
+  /** The craft the chat was started for (modes.ts): its tools sent from the start, its brief and its recipes. */
+  mode?: ChatMode;
   session?: string;
   createdAt: string;
   messages: Message[];
@@ -138,6 +141,8 @@ export class Chats {
   private repo: string;
   // turns in flight, so a person can stop one
   private running = new Map<string, AbortController>();
+  /** Each mode's part of the system prompt (its brief and recipes), read when a turn of a chat in it starts. */
+  private modeNotes = new Map<ChatMode, string>();
   /** What the agent asked and waits on: question id → its chat and the answer to give. */
   private asks = new Map<string, { chat: string; reply: Message; answer: (allow: boolean, answers?: Answers) => void }>();
   // what each turn in flight has said so far, and who is listening: a stream that joins late replays it
@@ -249,12 +254,13 @@ export class Chats {
     fs.writeFileSync(this.file(c.id), JSON.stringify(c, null, 2) + '\n');
     return c;
   }
-  create(to: EngineId | Target, composition?: string, title?: string): Chat {
+  create(to: EngineId | Target, composition?: string, title?: string, mode?: ChatMode): Chat {
     const t = typeof to === 'string' ? { engine: to } : to;
     return this.save({
       id: newId('c'),
       title: title || '新对话',
       engine: t.engine,
+      ...(mode ? { mode } : {}),
       ...(t.model ? { model: t.model } : {}),
       ...(t.engine === 'api' && t.provider ? { provider: t.provider } : {}),
       ...(composition ? { composition } : {}),
@@ -724,7 +730,7 @@ export class Chats {
   /** The standing instructions of a conversation: how to work, kept short, the same on every turn (it opens every
    * request, so a change would void the provider's cache of all that follows). What depends on the turn goes in
    * the message: the composition the person is on, and how to treat a kind of thing once they point at it. */
-  system(_c?: Chat): string {
+  system(c?: Chat): string {
     const parts = [
       `You are the agent inside MOGA, working on the motion-graphics project "${this.project.name}". Read and change the project only through MOGA's tools (they keep its history, its checks and the app in step): search finds or lists anything it holds by kind (compositions, assets, templates, media, references, feedback, rules, tokens, presets, components…), lookup opens one, remove deletes one. Your file tools are for code: the product's codebase and lint/<id>.ts. To change a text file in the project (TASTE.md, a skill, a note), use edit or write, never a shell command: they go ahead without asking, a command that writes waits for the person. Not every MOGA operation is loaded: load_tools lists the others.`,
       `Work quickly, in few steps. Most requests are one or two edits:
@@ -735,6 +741,7 @@ export class Chats {
       `Vague taste ("颜色有点土", "太挤了") can be measured: search kind feature with their words, ask which feature they mean (offer the two or three likeliest), make two or three variants that change only it, record their choice with pick_variant; after a few picks offer distill's top proposal as a rule in their words, and accept_rule only when they agree. A standard one bound cannot say is code: write lint/<id>.ts, then check_lint_rule { id }.`,
       `Asking. When a request to make something is a sentence or two and leaves open what would change the whole film (length, aspect, look, language, a voice or music) and the project, its taste and its references do not tell you, ask before you build: one question call (AskUserQuestion in Claude Code, ask_person otherwise) with up to four questions, each two to four options with the one you recommend first. Decide everything else yourself (palette, easing, layout, timing) and say what you chose. Do not ask when the request already says it, or about an edit to something that exists; when they skip, decide and go on.`,
       this.codeNote(),
+      c?.mode ? (this.modeNotes.get(c.mode) ?? '') : '',
     ];
     return parts.filter(Boolean).join('\n');
   }
@@ -772,6 +779,7 @@ export class Chats {
     }
     if (i.model) c.model = i.model;
     if (i.provider && c.engine === 'api') c.provider = i.provider;
+    if (c.mode) this.modeNotes.set(c.mode, await modeNote(c.mode, this.project.dir, this.repo));
     const engine = ENGINES[c.engine];
     const ok = engine.available(c.provider);
     if (!ok.ok) throw new Error(`${engine.label} is not available: ${ok.detail}`);
@@ -838,6 +846,7 @@ export class Chats {
         .turn(
           {
             system: this.system(c),
+            ...(c.mode ? { mode: c.mode } : {}),
             prompt: history ? `${history}\n\n${prompt}` : prompt,
             session: c.session,
             ...(context ? { transcript: context.transcript } : {}),

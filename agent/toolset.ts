@@ -5,6 +5,7 @@
 // never change within a conversation: they come before the messages, so a change would void the provider's cache of
 // everything after them.
 // Operations that belong to the app rather than to the work (chats, engines, beta, analytics, projects) are left out.
+import { MODE_TOOLS, type ChatMode } from './modes.ts';
 /** A tool as a source lists it (the same shape as api-chat.ts's Tool). */
 type Tool = { name: string; description?: string; inputSchema: unknown };
 /** Asking the person (ask.ts): sent from the start where the turn can ask. */
@@ -59,7 +60,7 @@ export const REPLACED: Record<string, string> = {
   reference_frame: 'look',
   ...Object.fromEntries(
     (
-      'browse list_assets list_compositions list_tokens list_motion list_components list_packages list_styles list_notes list_examples ' +
+      'browse list_assets list_compositions list_tokens list_motion list_recipes list_components list_packages list_styles list_notes list_examples ' +
       'list_dimensions list_phrases list_references missing_references list_media find_media list_codebases list_sites list_templates ' +
       'list_plugins list_skills list_projects list_features hub_search hub_outdated'
     )
@@ -87,7 +88,10 @@ export const LOAD = 'load_tools';
 /** load_tools lists the operations it does not send by area, as names alone: a name says what it does, and the area
  * says what it is about (an operation in none is listed under Other). */
 export const AREAS: [string, string[]][] = [
-  ['Make and change', ['new_composition', 'put_composition', 'put_asset', 'set_format', 'nest_composition', 'add_code', 'add_sound', 'use_template']],
+  [
+    'Make and change',
+    ['new_composition', 'put_composition', 'put_asset', 'set_format', 'nest_composition', 'add_code', 'add_sound', 'use_template', 'use_recipe', 'sequence'],
+  ],
   ['Components', ['new_component', 'put_component', 'preview_component']],
   ['Notes and examples', ['add_note', 'reply_note', 'resolve_note', 'mark_example', 'promote_example', 'guard_example', 'check_examples']],
   ['Taste and checks', ['taste', 'pick_variant', 'features', 'cases', 'distill', 'accept_rule', 'lint', 'check_lint_rule', 'motion', 'compare']],
@@ -189,16 +193,18 @@ export type Toolset = {
   loaded(): string[];
 };
 
-/** The toolset of a conversation: CORE, the file tools and any operation its first message names, the rest through
+/** The toolset of a conversation: CORE, its mode's operations, the file tools and any operation its first message names, the rest through
  * load_tools (which answers with their schemas) and run. Given the names an earlier turn sent, exactly those. */
-export function toolset(all: Tool[], prompt = '', sent?: string[]): Toolset {
+export function toolset(all: Tool[], prompt = '', sent?: string[], mode?: ChatMode): Toolset {
   const byName = new Map(all.filter((t) => !APP_ONLY.has(t.name)).map((t) => [t.name, t]));
   const on = new Set<string>();
   if (sent) {
     for (const n of sent) if (byName.has(n)) on.add(n);
   } else {
     const code = CODE.test(prompt);
-    for (const t of byName.values()) if (CORE.includes(t.name) || t.name === 'read' || t.name === ASK_TOOL || (code && FILE.has(t.name))) on.add(t.name);
+    const extra = mode ? MODE_TOOLS[mode] : [];
+    for (const t of byName.values())
+      if (CORE.includes(t.name) || extra.includes(t.name) || t.name === 'read' || t.name === ASK_TOOL || (code && FILE.has(t.name))) on.add(t.name);
     // a skill or a message that names an operation will use it: send it from the start
     for (const name of byName.keys()) if (!on.has(name) && !(name in REPLACED) && name.includes('_') && new RegExp(`\\b${name}\\b`).test(prompt)) on.add(name);
   }
