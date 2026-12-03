@@ -3,6 +3,7 @@
 // One server can work on any of the person's projects: it starts on the one it was given (--project, or the folder it
 // runs in), else the one opened last, and use_project (or open_project / new_project) moves it to another. So an
 // agent set up once, anywhere, can pick a project, make one, and import into it.
+import { keepSynced } from '../ops/cloud-sync.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -240,6 +241,8 @@ export async function serveStdio(projectDir?: string, by?: Context['by'], lintAt
   const start: Context | null = dir ? { ...createContext(dir), ...(by ? { by } : {}), ...(lintAtEnd ? { lintAtEnd } : {}) } : null;
   const { server, current } = createMcpServer(start, by, lintAtEnd);
   await server.connect(new StdioServerTransport());
+  // an outside agent's MOGA keeps its project synced (auto sync); a chat's own tool server leaves that to moga serve
+  if (!by) keepSynced(() => [current()?.project.dir].filter((d): d is string => !!d));
   const bye = async () => {
     await current()?.renderer.close();
     process.exit(0);
