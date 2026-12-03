@@ -51,6 +51,8 @@
         "ops/organize.ts",
         "ops/media-ids.ts",
         "ops/history.ts",
+        "ops/revert.ts",
+        "core/sequence.ts",
         "ops/trail.ts",
         "ops/projects.ts",
         "ops/exchange.ts",
