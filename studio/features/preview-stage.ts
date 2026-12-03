@@ -1,0 +1,334 @@
+// The preview's bridge to its stage page: loading it (with a trace of each step, retry, and a diagnosis to copy),
+// restarting a page that never says hello, the messages it sends back (hover, picks, boxes), keeping it on the
+// composition, theme and time the app shows, playback, and asking it what is in a region. Split from preview.tsx.
+import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
+import type { Region } from '../api';
+import { base, WEB } from '../api';
+import { asset, composition, lang, reference, mode, playhead, playing, selection, timeline, duration, revision, tell, type ElementPick } from '../store';
+import { looking, picksOf } from './feedback';
+import { comparing, loopSpan } from './compare';
+import { t as tr } from 'nsh/i18n';
+import { note, noteError } from '../log';
+import { here, perScope, scoped, scopedComputed, scopeEffect } from '../scope';
+
+export type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
+export type Picked = { scene: string; layers: { layer: string; box: Region }[] };
+/** A window's stage: its page, the loads sent to it and the answers awaited from it. */
+export const st = perScope(() => ({
+  web: null as WebViewRef | null,
+  /** When the last load was sent, for how long the stage took to answer it (the log's stage.loaded). */
+  loadAt: 0,
+  /** The number of the last load sent; the stage echoes it, so an answer to an older load is told apart. */
+  loadSeq: 0,
+  hitWaiter: null as ((r: Hit) => void) | null,
+  pickWaiter: null as ((r: Picked) => void) | null,
+  timer: undefined as ReturnType<typeof setInterval> | undefined,
+  /** The hit questions in order: the stage answers in order, and each waits for the one before. */
+  hits: Promise.resolve() as Promise<unknown>,
+  unionKey: '',
+  unionWait: undefined as ReturnType<typeof setTimeout> | undefined,
+  nowAt: -1,
+  hoverAt: 0,
+  /** When the stage page last said hello (it is running and listening), ms since the app started; 0: not yet. */
+  helloAt: 0,
+  slowTimer: undefined as ReturnType<typeof setTimeout> | undefined,
+  /** How many times the stage page was started again for not saying hello. */
+  restarts: 0,
+}));
+
+// a compare tab has stages of its own (features/compare.tsx); this one is not on screen then
+export const post = (m: object) => {
+  if (!comparing()) st().web?.postMessage(JSON.stringify(m));
+};
+export const ready = scoped(false);
+export const stageHtml = scoped('');
+
+/** How the last load went, step by step: the preview's own state (loading, slow, failed) and the diagnosis a person
+ * copies to report it. `document` is the web version reading the document to hand over; `sent` is the load reaching
+ * the stage's frame; `drawn` is the stage's answer. */
+export type LoadStep = 'document' | 'sent' | 'drawn';
+export type LoadTrace = {
+  seq: number;
+  what: string;
+  started: number;
+  steps: { step: LoadStep; ms: number }[];
+  error?: { step: 'document' | 'stage'; message: string; ref: string };
+};
+export const trace = scoped<LoadTrace | null>(null);
+export const failed = scopedComputed(() => !!trace()?.error);
+/** No answer after SLOW_MS: the load may still land, but the person sees where it waits and can retry or report it. */
+export const slow = scoped(false);
+export const SLOW_MS = 15000;
+export const now = () => Math.round(performance.now());
+export function mark(seq: number, step: LoadStep) {
+  const t = untracked(trace);
+  if (!t || t.seq !== seq) return;
+  trace.set({ ...t, steps: [...t.steps, { step, ms: now() - t.started }] });
+}
+export function fail(seq: number, step: 'document' | 'stage', message: string) {
+  const t = untracked(trace);
+  if (!t || t.seq !== seq) return;
+  clearTimeout(st().slowTimer);
+  slow.set(false);
+  // kept in the event log too (Settings › Diagnostics, export_logs), under a reference a person can quote
+  const ref = noteError(step === 'stage' ? 'stage.load' : 'stage.document', new Error(message || 'the stage could not load'), {
+    seq,
+    ms: Date.now() - st().loadAt,
+  });
+  trace.set({ ...t, error: { step, message, ref } });
+  tell(tr('preview.failed_toast', { why: tr(`preview.step.${step}`) }), { label: tr('preview.copy_details'), run: copyDiagnosis });
+}
+/** Everything a person can paste into a report: what was shown, the build, the stage, each step with its time. */
+export function diagnosis(): string {
+  const t = untracked(trace);
+  const tl = untracked(timeline);
+  const lines = [
+    'MOGA preview diagnosis',
+    `when: ${new Date().toISOString()}`,
+    `app: ${WEB ? 'web' : 'desktop'} · ${platform.os} · server ${base()}`,
+    `showing: ${t?.what ?? '(nothing)'} · theme ${untracked(mode)}${untracked(lang) ? ' · lang ' + untracked(lang) : ''} · t ${untracked(playhead).toFixed(2)} s`,
+    tl ? `format: ${tl.width}×${tl.height} · ${tl.fps} fps · ${tl.duration} s` : 'format: unknown',
+    `stage page: ${!untracked(stageHtml) ? 'not fetched' : st().helloAt ? `running (hello at ${st().helloAt} ms)` : 'fetched, never said hello'}`,
+  ];
+  if (t) {
+    lines.push(`load #${t.seq}, started at ${t.started} ms:`);
+    for (const s of t.steps) lines.push(`  +${s.ms} ms  ${s.step}`);
+    if (t.error) lines.push(`  failed at ${t.error.step} (${t.error.ref}): ${t.error.message}`);
+    else if (!t.steps.some((s) => s.step === 'drawn')) lines.push(`  no answer after ${now() - t.started} ms`);
+  }
+  const ua = (globalThis as { navigator?: { userAgent?: string } }).navigator?.userAgent;
+  if (ua) lines.push(`browser: ${ua}`);
+  return lines.join('\n');
+}
+export function copyDiagnosis() {
+  const w = here();
+  void Clipboard.writeText(diagnosis()).then(
+    (r) => w.run(() => tell(tr(r === 'failed' ? 'preview.copy_failed' : 'preview.copied'))),
+    () => w.run(() => tell(tr('preview.copy_failed'))),
+  );
+}
+/** Loads the stage again; a stage page that never started is fetched again first. */
+export function retry() {
+  if (!st().helloAt) {
+    const w = here();
+    const html = untracked(stageHtml);
+    stageHtml.set('');
+    queueMicrotask(() => w.run(() => stageHtml.set(html)));
+  }
+  ready.set(false);
+  load();
+}
+
+// A stage page that never says hello is started again, at most twice: WebView2 sometimes takes the page and then sits
+// idle before fetching its scripts (seen on a busy Windows PC, for seconds or for good), and a page that is not running
+// never answers a load. A page that starts normally says hello within about 2.5 s.
+export const HELLO_MS = 8000;
+scopeEffect(() => {
+  if (!stageHtml()) return;
+  const w = here();
+  const own = st();
+  const t = setTimeout(
+    () =>
+      w.run(() => {
+        if (own.helloAt || own.restarts >= 2) return;
+        own.restarts++;
+        note('warn', 'stage.restart', { data: { restarts: own.restarts, after: HELLO_MS } });
+        retry();
+      }),
+    HELLO_MS,
+  );
+  return () => clearTimeout(t);
+});
+export const hovered = scoped<{ layer: string; box: Region } | null>(null);
+
+/** Where each picked element is drawn on the frame shown, as the stage says after every frame: the outlines follow
+ * them as the playhead moves, and one not on screen has none. `key` names the picks it answers for. */
+export type FollowedBox = { scene: string; layer: string; box: Region };
+export const followed = scoped<{ key: string; boxes: FollowedBox[] } | null>(null);
+export const picksKey = (picks: ElementPick[]) => picks.map((k) => `${k.scene}/${k.layer}`).join('|');
+scopeEffect(() => {
+  const picks = picksOf(selection());
+  // a stage started again follows nothing: tell it once it is ready
+  if (!ready()) return followed.set(null);
+  const key = picksKey(picks);
+  if (key === untracked(followed)?.key) return;
+  followed.set(null);
+  post({ type: 'follow', picks });
+});
+export function onBoxes(boxes: FollowedBox[]) {
+  followed.set({ key: picksKey(picksOf(untracked(selection))), boxes });
+}
+
+// the stage page, loaded as HTML with the server as its base: NSH puts its message bridge into it on every platform
+// only the answer for the server the window uses now counts: an older one (the server it started with, before the
+// one in Storage was read) can land later, and would blank the stage
+scopeEffect(() => {
+  const at = base();
+  const current = base.of(here());
+  const set = (html: string) => untracked(current) === at && stageHtml.set(html);
+  const w = here();
+  fetch(`${at}/runtime/stage.html`)
+    .then((r) => r.text())
+    .then((html) => w.run(() => set(html)))
+    .catch(() => w.run(() => set('')));
+});
+
+export function onMessage(data: string) {
+  let m: { type: string; duration?: number; scene?: string; layers?: unknown[]; seq?: number; message?: string };
+  try {
+    m = JSON.parse(data);
+  } catch {
+    return;
+  }
+  if (m.type === 'hello') {
+    st().helloAt = now();
+    load();
+  } else if (m.type === 'loaded') {
+    // a late answer to a load that a newer one replaced: the newer one answers for itself
+    if (m.seq !== undefined && m.seq !== st().loadSeq) return;
+    note('info', 'stage.loaded', { ok: true, ms: Date.now() - st().loadAt, data: { seq: m.seq ?? null } });
+    mark(st().loadSeq, 'drawn');
+    clearTimeout(st().slowTimer);
+    slow.set(false);
+    if (untracked(trace)?.error) trace.set({ ...untracked(trace)!, error: undefined });
+    ready.set(true);
+    if (playing()) post({ type: 'play', t: playhead() });
+    else post({ type: 'frame', t: playhead() });
+  } else if (m.type === 'error' && m.seq !== undefined) {
+    if (m.seq === st().loadSeq) fail(m.seq, 'stage', (m as { message?: string }).message ?? '');
+  } else if (m.type === 'time' && playing()) {
+    playhead.set((m as unknown as { t: number }).t);
+    const b = (m as { boxes?: FollowedBox[] }).boxes;
+    if (b) onBoxes(b);
+  } else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? []);
+  else if (m.type === 'ended') playing.set(false);
+  else if (m.type === 'hit')
+    st().hitWaiter?.({ scene: m.scene ?? '', layers: (m.layers as string[]) ?? [], boxes: (m as { boxes?: Record<string, Region> }).boxes ?? {} });
+  else if (m.type === 'pick') {
+    const r = m as unknown as Picked & { hover: boolean };
+    if (r.hover) hovered.set(r.layers[0] ?? null);
+    else st().pickWaiter?.(r);
+  }
+}
+export function load() {
+  const w = here();
+  const seq = ++st().loadSeq;
+  st().loadAt = Date.now();
+  note('debug', 'stage.load', { data: { seq, composition: composition() ?? null, asset: asset() ?? null, reference: reference() ? 'yes' : null } });
+  const l = lang() ? { lang: lang() } : {};
+  const named = reference() ? `reference ${reference()}` : composition() ? `composition ${composition()}` : asset() ? `asset ${asset()}` : '';
+  trace.set(named ? { seq, what: named, started: now(), steps: [] } : null);
+  const own = st();
+  clearTimeout(own.slowTimer);
+  slow.set(false);
+  if (named) own.slowTimer = setTimeout(() => w.run(() => seq === own.loadSeq && !untracked(ready) && !untracked(trace)?.error && slow.set(true)), SLOW_MS);
+  /** Hands the load to the stage's frame, once it is still the newest. */
+  const send = (m: object) => {
+    if (seq !== own.loadSeq) return;
+    post(m);
+    mark(seq, 'sent');
+  };
+  if (reference()) {
+    const ref = reference();
+    if (!WEB) return send({ type: 'load', reference: ref, seq });
+    // the stage's frame cannot fetch on the web: the app reads the video and hands it over
+    return void fetch(`${base()}/reference?${new URLSearchParams({ path: ref, inline: '1' })}`)
+      .then(async (r) => ({ status: r.status, body: (await r.json()) as { src?: string; error?: string } }))
+      .then(({ status, body }) =>
+        w.run(() => {
+          if (!body.src) return fail(seq, 'document', body.error || `HTTP ${status}`);
+          mark(seq, 'document');
+          send({ type: 'load', reference: ref, src: body.src, seq });
+        }),
+      )
+      .catch((e: Error) => w.run(() => fail(seq, 'document', String(e?.message ?? e))));
+  }
+  const what: Record<string, string> | null = composition() ? { composition: composition()! } : asset() ? { asset: asset()! } : null;
+  if (!what) return;
+  const msg = { type: 'load', ...what, theme: mode(), ...l, seq };
+  if (!WEB) return send(msg);
+  // on the web the stage's frame has no origin of its own and cannot reach MOGA: the app hands it the document, with
+  // its media inlined
+  const q = new URLSearchParams({ ...what, ...(lang() ? { lang: lang()! } : {}), inline: '1' });
+  fetch(`${base()}/api/stage?${q}`)
+    .then(async (r) => ({ status: r.status, body: (await r.json()) as { doc?: unknown; tokens?: unknown; error?: string } }))
+    // only the newest load is sent: an older answer that arrives late would put the stage back on what it replaced
+    .then(({ status, body }) =>
+      w.run(() => {
+        // the frame cannot fetch a document itself: without one there is nothing to send, only a reason to show
+        if (!body.doc) return fail(seq, 'document', body.error || `HTTP ${status}`);
+        mark(seq, 'document');
+        send({ ...msg, doc: body.doc, tokens: body.tokens });
+      }),
+    )
+    .catch((e: Error) => w.run(() => fail(seq, 'document', String(e?.message ?? e))));
+}
+// keep the stage on the composition or asset, theme and time the app shows
+scopeEffect(() => {
+  composition();
+  asset();
+  reference();
+  lang();
+  revision();
+  ready.set(false);
+  load();
+});
+scopeEffect(() => post({ type: 'theme', theme: mode() }));
+scopeEffect(() => {
+  if (ready()) post({ type: 'solo', ...looking() });
+});
+// while it plays, the stage keeps the time and the playhead follows it
+scopeEffect(() => {
+  if (ready() && !playing()) post({ type: 'frame', t: playhead() });
+});
+
+// play in real time from the playhead: a composition plays on the stage's own clock, every frame at the composition's
+// rate and frame-exact (the stage reports each one); a reference video, and a compare tab, are stepped from here
+scopeEffect(() => {
+  clearInterval(st().timer);
+  if (!playing()) return;
+  // a compare tab's two stages follow the playhead: it is stepped from here too, up to the longer version's end
+  if (!reference() && !comparing()) {
+    if (untracked(ready)) post({ type: 'play', t: untracked(playhead) });
+    return;
+  }
+  let start = Date.now() - untracked(playhead) * 1000;
+  // an element looked at in 反馈与历史 plays its own stretch over and over, when it starts playing inside it (played
+  // from elsewhere, it plays on as ever)
+  const l0 = untracked(loopSpan);
+  const looped = !!l0 && untracked(playhead) >= l0.from - 0.05 && untracked(playhead) <= l0.to + 0.05;
+  const w = here();
+  st().timer = setInterval(() => w.run(step), 1000 / 30);
+  function step() {
+    const d = duration();
+    const t = (Date.now() - start) / 1000;
+    const l = looped ? loopSpan() : null;
+    if (l && t >= l.to) {
+      start = Date.now() - l.from * 1000;
+      playhead.set(l.from);
+    } else if (t >= d) {
+      playhead.set(Math.max(0, d - 1 / 30));
+      playing.set(false);
+    } else playhead.set(t);
+  }
+});
+
+/** What is in the region at t (each layer with its box), or with \`to\`, on any frame from t to it. One question at a
+ * time: the stage answers in order, and each waits for the one before. */
+export function hit(t: number, region: Region, to?: number) {
+  const w = here();
+  const ask = () =>
+    new Promise<Hit>((resolve) =>
+      w.run(() => {
+        st().hitWaiter = resolve;
+        post({ type: 'hit', t, region, ...(to !== undefined && to > t ? { to } : {}) });
+        setTimeout(() => resolve({ scene: '', layers: [], boxes: {} }), 3000);
+      }),
+    );
+  const r = st().hits.then(ask, ask);
+  st().hits = r;
+  return r;
+}
+
+/** A region circled on the frame and stretched over time: what is in it on any frame of the stretch goes with it
+ * (computed again as an end moves), and on the frame shown, what is in it now is outlined. */

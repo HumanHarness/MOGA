@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Operation } from '../operation.ts';
 import * as cloud from '../cloud.ts';
+import * as sync from '../cloud-sync.ts';
 import { reportTo } from '../download.ts';
 
 export const CLOUD_OPERATIONS: Operation[] = [
@@ -31,6 +32,35 @@ export const CLOUD_OPERATIONS: Operation[] = [
     mutates: true,
     input: { type: 'object', properties: {} },
     run: (ctx) => cloud.cloudPull(ctx.project.dir, { ...reportTo(ctx), progress: ctx.progress }),
+  },
+  {
+    name: 'cloud_sync_status',
+    fr: 'FR1',
+    description:
+      "Whether auto sync is on for this computer (auto) and you are signed in (signedIn), this project's cloud project and the snapshot it last matched, and its last sync (last: state current, saved, pulled, conflict or error, at, theirs: the other computer's newer save when both changed, error). With auto on, MOGA saves each project it works on to the cloud when it changes and takes in another computer's saves when nothing changed here; when both changed it stops and records a conflict, settled by cloud_pull (opens the cloud's beside this one) or cloud_save force (keeps this one).",
+    input: { type: 'object', properties: {} },
+    run: (ctx) => sync.syncStatus(ctx.project.dir),
+  },
+  {
+    name: 'set_cloud_sync',
+    writes: true,
+    idempotent: true,
+    fr: 'FR1',
+    description:
+      "Turn auto sync on or off for this computer (kept in the MOGA home; the app, the command line and agents follow it): every project MOGA works on is kept in step with its cloud save, so you can carry on from another computer. Only the person's own answer sets it. Needs hub_sign_in to do anything.",
+    input: { type: 'object', required: ['auto'], properties: { auto: { type: 'boolean' } } },
+    positional: ['auto'],
+    run: (_ctx, i) => sync.setAutoSync(i.auto),
+  },
+  {
+    name: 'cloud_sync',
+    writes: true,
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      "Sync this project with its cloud save now, as auto sync does: save it when it changed here (the first sync makes its cloud project), take in another computer's newer save when nothing changed here, and when both changed change nothing and answer state: conflict (see cloud_sync_status). Answers state: current, saved, pulled, conflict, error or signed-out. Needs hub_sign_in.",
+    input: { type: 'object', properties: {} },
+    run: (ctx) => sync.syncNow(ctx.project.dir),
   },
   {
     name: 'cloud_projects',
