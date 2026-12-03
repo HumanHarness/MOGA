@@ -1,0 +1,54 @@
+{
+  "title": "Typewriter",
+  "description": "Text typed a character at a time with a person's rhythm (a little uneven, a pause after a space or a stop), the caret hugging the last character: solid while typing, then blinking. On its own, in a search field or on a terminal line; leaves by erasing backwards, fading, or not at all. The line never shifts as it grows. Place it over the whole frame.",
+  "properties": {
+    "text": { "type": "string", "description": "What is typed", "default": "trymoga.app", "x-m3e-text": true },
+    "look": {
+      "type": "string",
+      "description": "plain: the words alone; field: in a search field with a magnifier; terminal: on a command line with a prompt and a block caret",
+      "enum": ["plain", "field", "terminal"],
+      "default": "plain"
+    },
+    "cps": {
+      "type": "number",
+      "description": "Characters typed a second, on average (10-25 reads as a person typing)",
+      "default": 14,
+      "minimum": 4,
+      "maximum": 40
+    },
+    "size": {
+      "type": "number",
+      "description": "Type size in px at 1080p (0: 96 or 72 alone, 64 in a field or terminal)",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 240
+    },
+    "align": { "type": "string", "description": "Centred, or set on the left of the title-safe area", "enum": ["center", "left"], "default": "center" },
+    "start": {
+      "type": "number",
+      "description": "Seconds into the element it appears (a field or terminal first, then the typing)",
+      "default": 0.2,
+      "minimum": 0
+    },
+    "hold": {
+      "type": "number",
+      "description": "Seconds it stays once typed before it leaves (0: it leaves so it is gone at the element's end)",
+      "default": 0,
+      "minimum": 0
+    },
+    "exit": {
+      "type": "string",
+      "description": "erase: deleted backwards as by a held backspace; fade: fades down; none: stays to the element's end",
+      "enum": ["erase", "fade", "none"],
+      "default": "fade"
+    },
+    "focus": {
+      "type": "number",
+      "description": "1: fully present; keyframe toward 0.3 to push it back (dimmer, softer, smaller)",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    }
+  }
+}
