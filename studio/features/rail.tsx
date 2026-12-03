@@ -1,15 +1,17 @@
 // The Control Rail: one full-height column at the window's left edge. The logo at its top leads out of the project, to
 // every project (hovered, it plays and says so). Its switches show the panels (pressing the one already showing never
-// hides it: the panel flashes, so the eye finds it; it closes from its header's right-click menu), and dragged out they
-// put one where it is dropped: a side, or another panel's header as a tab. Search and Settings sit at the bottom; on
-// the web the desktop app's download above them.
+// hides it: the panel flashes, so the eye finds it; it closes from its header's right-click menu, or its switch's), and
+// dragged out they put one where it is dropped: a side, or another panel's header as a tab. Right-clicked, a switch
+// offers to open its panel (or close it while it shows), on the desktop to open it in a window of its own, and the
+// header's moves. Search and Settings sit at the bottom; on the web the desktop app's download above them.
 // When the switches are taller than the window (an iPad held sideways, a short window), the rail scrolls; on a touch
 // screen a swipe up or down scrolls it and only a sideways drag takes a panel out (DragSource).
-import { keymap, Scroll, signal, Text, View } from 'nsh';
+import { keymap, platform, Scroll, signal, Text, View } from 'nsh';
 import { LogoMark } from '../ui/logo';
 import { Button as Press, Tooltip } from 'nsh/base';
 import { Icon } from '../ui/icon';
-import { DragSource, panelDrag } from '../ui/panel';
+import { Menu } from 'nsh/desktop';
+import { DragSource, DrawnMenu, panelDrag, railMenu } from '../ui/panel';
 import { spot } from '../ui/spot';
 import { settingsOpen } from './settings';
 import { DownloadApp } from './download';
@@ -27,28 +29,28 @@ const keyLabel = (k: string) => {
 };
 
 function Switch(props: { p: PanelDef }) {
-  const on = () => isOpen(props.p.id);
-  const press = () => {
-    // from Settings, a switch goes back to the panels and shows its own
-    if (settingsOpen()) {
-      settingsOpen.set(false);
-      open(props.p.id);
-    } else reveal(props.p.id);
+  const on = () => isOpen(props.p.id) && !settingsOpen();
+  // from Settings, a switch goes back to the panels and shows its own
+  const show = () => {
+    settingsOpen.set(false);
+    open(props.p.id);
   };
+  const press = () => (settingsOpen() ? show() : reveal(props.p.id));
   // dragged off the rail, a panel opens where it is dropped: a side, or another panel's header as a tab
-  return (
+  const sw = (
     <DragSource id={props.p.id}>
       <Press
         // the guide presses and drags a switch through the same code as a hand
         ref={spot(`rail-${props.p.id}`, () => press, { drag: panelDrag(props.p.id) })}
         onPress={press}
-        selected={on() && !settingsOpen()}
+        onContextMenu={platform.os === 'web' ? undefined : (e) => void Menu.popup(railMenu(props.p.id, on, show), e.pagePosition)}
+        selected={on()}
         accessibilityLabel={props.p.title}
         class="group items-center gap-(--space-1) py-(--space-2)"
         testID={`rail-${props.p.id}`}
       >
         <View class="h-8 w-14 items-center justify-center rounded-(--radius-full) group-hover:bg-accent group-selected:bg-secondary-container">
-          <Icon name={props.p.icon} size={20} tone={on() && !settingsOpen() ? 'on-secondary-container' : 'muted-foreground'} />
+          <Icon name={props.p.icon} size={20} tone={on() ? 'on-secondary-container' : 'muted-foreground'} />
           {/* an M3 large badge over the icon's top right: how many wait in it */}
           <If when={props.p.badge?.()}>
             <View
@@ -67,6 +69,8 @@ function Switch(props: { p: PanelDef }) {
       </Press>
     </DragSource>
   );
+  // the browser draws its own: the guide, and opening or closing the panel
+  return platform.os === 'web' ? <DrawnMenu id={props.p.id} title={props.p.title} trigger={sw} rail shown={on} onOpen={show} /> : sw;
 }
 
 export function Rail() {
