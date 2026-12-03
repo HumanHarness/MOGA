@@ -1,20 +1,13 @@
 // One conversation turn on an OpenAI-compatible chat completions API (DP8): the `api` engine (a provider the person
 // brought a key for) and DeepSeek on OpenCode Go both run it. MOGA's operations reach the model as functions from a
 // tool source: the MCP server on the desktop, the registry itself in the web version.
-import type { ToolCall, TurnEvent, TurnInput, TurnResult } from './turn.ts';
+import type { Image, ToolCall, Tools, TurnEvent, TurnInput, TurnResult } from './turn.ts';
 import { fromCompletion } from '../ops/usage.ts';
 import { LOAD, REPLY, RUN, toolset } from './toolset.ts';
 import { compactResult } from './results.ts';
 import { EDITS, LINT_ROUNDS, lintReport, touch, type Touched } from './endlint.ts';
 
-export type Tool = { name: string; description?: string; inputSchema: unknown };
-/** A picture a tool answered with (look): base64 data and its type. */
-export type Image = { mimeType: string; data: string };
-export type Tools = {
-  list(): Promise<Tool[]>;
-  call(name: string, input: unknown): Promise<{ ok: boolean; text: string; images?: Image[] }>;
-  close(): void;
-};
+export type { Image, Tool, Tools } from './turn.ts';
 /** `provider` names the service in the usage ledger (a ProviderId). */
 export type Api = { url: string; key: string; model: string; provider: string; headers?: Record<string, string> };
 

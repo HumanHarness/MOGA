@@ -14,7 +14,11 @@ const seen: any[] = [];
 let srv: http.Server;
 let run: (name: string, input: Record<string, unknown>) => Promise<any>;
 let chats: any;
-const call = (name: string, args: unknown, id = name) => ({ role: 'assistant', content: null, tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] });
+const call = (name: string, args: unknown, id = name) => ({
+  role: 'assistant',
+  content: null,
+  tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify(args) } }],
+});
 
 before(async () => {
   srv = http.createServer(async (req, res) => {
@@ -27,14 +31,29 @@ before(async () => {
     const user = [...b.messages].reverse().find((m: any) => m.role === 'user').content as string;
     let message: unknown;
     if (system.startsWith('You are the orchestrator')) {
-      if (last.role === 'user' && user.includes('<assignment-report')) message = { role: 'assistant', content: '两件都做完了：按钮上移，标语改了位置。' };
+      if (last.role === 'user' && user.includes('谢谢')) message = { role: 'assistant', content: '不客气。' };
+      else if (last.role === 'user' && user.includes('<assignment-report')) message = { role: 'assistant', content: '两件都做完了：按钮上移，标语改了位置。' };
       else if (last.role === 'user')
         message = {
           role: 'assistant',
           content: null,
           tool_calls: [
-            { id: 'a1', type: 'function', function: { name: 'create_assignment', arguments: JSON.stringify({ title: '按钮上移', mode: 'design', text: 'move cta up: y 600', owns: ['cta'] }) } },
-            { id: 'a2', type: 'function', function: { name: 'create_assignment', arguments: JSON.stringify({ title: '标语下移', mode: 'design', text: 'move url down: y 1000', owns: ['url'] }) } },
+            {
+              id: 'a1',
+              type: 'function',
+              function: {
+                name: 'create_assignment',
+                arguments: JSON.stringify({ title: '按钮上移', mode: 'design', text: 'move cta up: y 600', owns: ['cta'] }),
+              },
+            },
+            {
+              id: 'a2',
+              type: 'function',
+              function: {
+                name: 'create_assignment',
+                arguments: JSON.stringify({ title: '标语下移', mode: 'design', text: 'move url down: y 1000', owns: ['url'] }),
+              },
+            },
           ],
         };
       else message = { role: 'assistant', content: '分给了两个对话，同时在做。' };
@@ -42,8 +61,10 @@ before(async () => {
       // an assignment: its first step edits what it was asked to; the url one also tries the cta, which is not its own
       const mine = user.includes('move cta') ? 'cta' : 'url';
       const tried = b.messages.filter((m: any) => m.role === 'tool').length;
-      if (last.role === 'user') message = call('edit_elements', { composition: 'teaser', elements: [{ element: mine, props: { y: mine === 'cta' ? 600 : 1000 } }] });
-      else if (mine === 'url' && tried === 1) message = call('edit_elements', { composition: 'teaser', elements: [{ element: 'cta', props: { y: 1 } }] }, 'steal');
+      if (last.role === 'user')
+        message = call('edit_elements', { composition: 'teaser', elements: [{ element: mine, props: { y: mine === 'cta' ? 600 : 1000 } }] });
+      else if (mine === 'url' && tried === 1)
+        message = call('edit_elements', { composition: 'teaser', elements: [{ element: 'cta', props: { y: 1 } }] }, 'steal');
       else message = { role: 'assistant', content: `${mine} 改好了` };
     }
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ choices: [{ message }] }));
@@ -62,16 +83,38 @@ after(() => srv?.close());
 
 test('an operation names its elements: element, elements, layer, and the ids in a patch path', () => {
   assert.deepEqual(elementsNamed({ composition: 'm', elements: [{ element: 'a' }, { element: 'b' }] }).sort(), ['a', 'b']);
-  assert.deepEqual(elementsNamed({ name: 'm', patch: [{ op: 'replace', path: '/elements/intro/elements/title/props/text' }, { op: 'add', path: '/elements/-' }] }).sort(), ['intro', 'title']);
+  assert.deepEqual(
+    elementsNamed({
+      name: 'm',
+      patch: [
+        { op: 'replace', path: '/elements/intro/elements/title/props/text' },
+        { op: 'add', path: '/elements/-' },
+      ],
+    }).sort(),
+    ['intro', 'title'],
+  );
   assert.deepEqual(elementsNamed({ element: 'x', layers: ['y'] }).sort(), ['x', 'y']);
 });
 
 test("an orchestrator's toolset is its assignment tools, a few reads and asking: nothing that edits", () => {
-  const all = [...orchestratorTools(true), ...['get_composition', 'look', 'edit_elements', 'patch_composition', 'ask_person', 'search'].map((name) => ({ name, inputSchema: {} }))];
+  const all = [
+    ...orchestratorTools(true),
+    ...['get_composition', 'look', 'edit_elements', 'patch_composition', 'ask_person', 'search'].map((name) => ({ name, inputSchema: {} })),
+  ];
   const names = toolset(all as never, '', undefined, 'orchestrate')
     .functions()
     .map((f) => f.function.name);
-  assert.deepEqual(names.sort(), ['ask_person', 'create_assignment', 'get_composition', 'list_assignments', 'look', 'read_assignment', 'resolve_assignment', 'search', 'send_to_assignment']);
+  assert.deepEqual(names.sort(), [
+    'ask_person',
+    'create_assignment',
+    'get_composition',
+    'list_assignments',
+    'look',
+    'read_assignment',
+    'resolve_assignment',
+    'search',
+    'send_to_assignment',
+  ]);
   const create = orchestratorTools(true).find((t) => t.name === 'create_assignment')!.inputSchema.properties as any;
   assert.deepEqual(create.mode.enum, ['compose', 'edit', 'design']);
   assert.match(create.mode.description, /^compose: places and times/);
@@ -108,15 +151,34 @@ test('an orchestrator hands out, its assignments run at once and report back, an
   ]);
   // the url assignment could not move the cta, which the other one owns
   const url = list.find((a: any) => a.title === '标语下移');
-  const steal = chats.get(url.chat).messages.at(-1).tools.find((t: any) => t.id === 'steal' || (t.name === 'edit_elements' && JSON.stringify(t.input).includes('"cta"')));
+  const steal = chats
+    .get(url.chat)
+    .messages.at(-1)
+    .tools.find((t: any) => t.id === 'steal' || (t.name === 'edit_elements' && JSON.stringify(t.input).includes('"cta"')));
   assert.equal(steal.ok, false);
   const doc = await run('get_composition', { name: 'teaser', element: 'cta' });
-  assert.equal(JSON.stringify(doc).includes('"y":600'), true, 'the cta keeps its owner\'s change');
+  assert.equal(JSON.stringify(doc).includes('"y":600'), true, "the cta keeps its owner's change");
   // read shows what it changed; resolve frees what it owned
   const read = await run('read_assignment', { orchestrator: o.id, chat: url.chat });
-  assert.ok(read.changes.some((c: any) => c.after === '1000'), JSON.stringify(read.changes));
+  assert.ok(
+    read.changes.some((c: any) => c.after === '1000'),
+    JSON.stringify(read.changes),
+  );
   await run('resolve_assignment', { orchestrator: o.id, chat: url.chat });
   assert.equal((await run('list_assignments', { orchestrator: o.id })).length, 1);
   assert.equal((await run('list_assignments', { orchestrator: o.id, status: 'resolved' }))[0].chat, url.chat);
   assert.equal((await run('list_assignments', { orchestrator: o.id, status: 'all', q: 'url down' }))[0].chat, url.chat);
+
+  // the person talks to an assignment directly: the orchestrator is not woken, and hears of it on its next turn, once
+  const cta = list.find((a: any) => a.title === '按钮上移');
+  const direct = await run('chat_send', { chat: cta.chat, text: 'move cta a bit higher' });
+  assert.equal(direct.reply.status, 'done');
+  assert.equal(chats.get(o.id).messages.length, 4, 'no turn for the orchestrator');
+  await run('chat_send', { chat: o.id, text: '谢谢' });
+  const told = seen.filter((b) => b.messages[0].content.startsWith('You are the orchestrator')).at(-1);
+  const prompt = [...told.messages].reverse().find((m: any) => m.role === 'user').content;
+  assert.match(prompt, new RegExp(`<person-to-assignment chat="${cta.chat}" title="按钮上移">\nperson: move cta a bit higher\nassignment: cta 改好了`));
+  await run('chat_send', { chat: o.id, text: '谢谢' });
+  const again = seen.filter((b) => b.messages[0].content.startsWith('You are the orchestrator')).at(-1);
+  assert.doesNotMatch([...again.messages].reverse().find((m: any) => m.role === 'user').content, /person-to-assignment/);
 });

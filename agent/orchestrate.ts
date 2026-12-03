@@ -45,7 +45,10 @@ export function orchestratorTools(claims: boolean) {
           title: { type: 'string', description: "What it does, 2 to 6 words, in the person's language" },
           brief: { type: 'string', description: 'One sentence on what it sets out to do' },
           mode: modeProp,
-          text: { type: 'string', description: "Its instructions, in the person's language, with every detail that bears on it (names, ids, times, words to use)" },
+          text: {
+            type: 'string',
+            description: "Its instructions, in the person's language, with every detail that bears on it (names, ids, times, words to use)",
+          },
           composition: { type: 'string', description: 'The composition it works on (default: the one the person is on)' },
           ...(claims
             ? {
@@ -53,7 +56,7 @@ export function orchestratorTools(claims: boolean) {
                   type: 'array',
                   items: { type: 'string' },
                   description:
-                    'Element ids it alone may change while it is open (from the composition index); the others are refused on them. Leave out for new elements it makes. Give each element to one assignment.',
+                    "Element ids it alone may change while it is open: the first word of an element's line in the composition index (url, cta, title), never a path (/elements/3). The others are refused on them. Leave out for new elements it makes. Give each element to one assignment.",
                 },
               }
             : {}),
@@ -88,7 +91,7 @@ export function orchestratorTools(claims: boolean) {
     {
       name: 'resolve_assignment',
       description:
-        "Resolve an assignment whose part is done (it leaves the list and gives up what it owns), or reopen one (reopen: true). Resolve one once its report shows the part done; keep it open while the person may still follow up on it.",
+        'Resolve an assignment whose part is done (it leaves the list and gives up what it owns), or reopen one (reopen: true). Resolve one once its report shows the part done; keep it open while the person may still follow up on it.',
       inputSchema: { type: 'object', required: ['chat'], properties: { chat: { type: 'string' }, reopen: { type: 'boolean' } } },
     },
   ];

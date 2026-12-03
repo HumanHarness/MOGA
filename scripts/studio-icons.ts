@@ -133,6 +133,8 @@ export const ICONS = [
   'swatch-book',
   'braces',
   'unlink',
+  // an orchestrator and its assignments (studio/features/chat.tsx)
+  'split',
 ];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });

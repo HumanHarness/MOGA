@@ -5358,7 +5358,7 @@ export const OPERATIONS: Operation[] = [
     fr: 'FR8',
     writes: true,
     description:
-      "Start an assignment for an orchestrator (new_chat mode orchestrate), as it would: a chat of its own that does one part of the work in the mode given, at once beside the others, and reports back to the orchestrator when its turn ends. owns: element ids it alone may change while it is open.",
+      'Start an assignment for an orchestrator (new_chat mode orchestrate), as it would: a chat of its own that does one part of the work in the mode given, at once beside the others, and reports back to the orchestrator when its turn ends. owns: element ids it alone may change while it is open.',
     input: {
       type: 'object',
       required: ['orchestrator', 'title', 'mode', 'text'],
@@ -5380,7 +5380,11 @@ export const OPERATIONS: Operation[] = [
     writes: true,
     description:
       "Send an orchestrator's assignment its next instructions, as the orchestrator would (it reports back when done); a resolved one is reopened, one still working refuses. To talk to an assignment yourself, use chat_send.",
-    input: { type: 'object', required: ['orchestrator', 'chat', 'text'], properties: { orchestrator: { type: 'string' }, chat: { type: 'string' }, text: { type: 'string' } } },
+    input: {
+      type: 'object',
+      required: ['orchestrator', 'chat', 'text'],
+      properties: { orchestrator: { type: 'string' }, chat: { type: 'string' }, text: { type: 'string' } },
+    },
     run: (ctx, i) => ctx.chats.sendToAssignment(i.orchestrator, i.chat, i.text),
   },
   {
@@ -5415,7 +5419,11 @@ export const OPERATIONS: Operation[] = [
     fr: 'FR8',
     writes: true,
     description: "Resolve an orchestrator's assignment whose part is done (it leaves the list and gives up the elements it owns), or reopen one (reopen).",
-    input: { type: 'object', required: ['orchestrator', 'chat'], properties: { orchestrator: { type: 'string' }, chat: { type: 'string' }, reopen: { type: 'boolean' } } },
+    input: {
+      type: 'object',
+      required: ['orchestrator', 'chat'],
+      properties: { orchestrator: { type: 'string' }, chat: { type: 'string' }, reopen: { type: 'boolean' } },
+    },
     positional: ['orchestrator', 'chat'],
     run: (ctx, i) => ctx.chats.resolveAssignment(i.orchestrator, i.chat, !!i.reopen),
   },

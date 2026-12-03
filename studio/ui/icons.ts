@@ -126,6 +126,8 @@ import captionsOff from '../icons/captions-off.svg';
 import messageCircleQuestionMark from '../icons/message-circle-question-mark.svg';
 import circle from '../icons/circle.svg';
 import squareCheck from '../icons/square-check.svg';
+import split from '../icons/split.svg';
+
 export const ICONS = {
   'message-square': messageSquare,
   hash: hash,
@@ -253,5 +255,6 @@ export const ICONS = {
   'message-circle-question-mark': messageCircleQuestionMark,
   circle: circle,
   'square-check': squareCheck,
+  split,
 };
 export type IconName = keyof typeof ICONS;

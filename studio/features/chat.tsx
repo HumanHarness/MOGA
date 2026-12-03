@@ -9,7 +9,7 @@ import { space } from '../ui/shape';
 import { TextField } from '../ui/field';
 import { Dot, Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
-import { base, fileUrl, op, outUrl, type Codebase, type Example, type Message, type Question, type Quote, type Ref } from '../api';
+import { base, fileUrl, op, outUrl, type ChatSummary, type Codebase, type Example, type Message, type Question, type Quote, type Ref } from '../api';
 import {
   chat,
   chats,
@@ -18,6 +18,7 @@ import {
   focusRef,
   info,
   renameChat,
+  resolveAssignment,
   sessionsOpen,
   tabs,
   watchSessions,
@@ -96,7 +97,112 @@ function Header() {
           </Text>
         </If>
       </View>
+      <If when={orchestratorEngine()}>
+        <IconButton icon="split" label={tr('chat.new_orchestrator')} onPress={() => newChat(orchestratorEngine()!, {}, true)} testID="new-orchestrator" />
+      </If>
       <IconButton icon="square-pen" label={tr('chat.new')} onPress={() => newChat(fallbackEngine())} testID="new-chat" />
+    </View>
+  );
+}
+
+/** An orchestrator plans with DeepSeek or a model service: the one the composer is on when it is one, else the first ready. */
+const orchestratorEngine = () => {
+  const ok = (id?: string | null) => (id === 'deepseek' || id === 'api') && engines().some((e) => e.id === id && e.ok);
+  return [fallbackEngine(), 'deepseek', 'api'].find(ok) as 'deepseek' | 'api' | undefined;
+};
+/** A chat's mode as a word: compose, edit, or (none) design. */
+const modeLabel = (m?: string) =>
+  tr(m === 'compose' || m === 'lite' ? 'chat.mode_compose' : m === 'edit' || m === 'cut' ? 'chat.mode_edit' : 'chat.mode_design');
+const toneOf = (status: string) => (status === 'running' ? 'primary' : status === 'error' ? 'bad' : 'muted') as 'primary' | 'bad' | 'muted';
+
+/** Above an assignment's conversation: the orchestrator it works for (a press goes back), its mode, and resolving it. */
+function AssignmentBar() {
+  const parent = () => chats().find((c) => c.id === chat()?.parent);
+  return (
+    <If when={chat()?.parent}>
+      <View class="flex-row items-center gap-(--space-2) px-(--space-3) pb-(--space-2)" testID="assignment-bar">
+        <Press
+          onPress={() => openChat(chat()!.parent!)}
+          accessibilityLabel={tr('chat.back_to', { title: titleOf(parent()?.title) })}
+          class="flex-1 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-2) py-(--space-1) hover:bg-accent"
+          testID="back-to-orchestrator"
+        >
+          <Icon name="split" size={16} tone="primary" />
+          <Text class="truncate text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-primary">
+            {tr('chat.back_to', { title: titleOf(parent()?.title) })}
+          </Text>
+        </Press>
+        <Chip label={modeLabel(chat()?.mode)} size="sm" />
+        <Button
+          label={chat()?.resolved ? tr('chat.reopen') : tr('chat.resolve')}
+          icon={chat()?.resolved ? 'rotate-ccw-clock' : 'check'}
+          variant="text"
+          size="sm"
+          onPress={() => void resolveAssignment(chat()!, !!chat()?.resolved)}
+          testID="resolve-assignment"
+        />
+      </View>
+    </If>
+  );
+}
+
+/** The assignments an orchestrator's reply started or sent on, as cards in the conversation: each says how it is
+ * going and what it last said, and opens its own conversation, where the person may talk to it directly. */
+function Assignments(props: { m: Message }) {
+  const shown = computed(() => {
+    const kids = chats().filter((c) => c.parent === chat()?.id);
+    const ids = (props.m.tools ?? []).flatMap((t) => {
+      const i = (t.input ?? {}) as { title?: string; chat?: string };
+      if (t.ok === false) return [];
+      if (t.name === 'send_to_assignment') return i.chat ? [i.chat] : [];
+      if (t.name !== 'create_assignment') return [];
+      // a new assignment is the orchestrator's conversation of that title made at this reply or after it
+      const made = kids.filter((c) => c.title === i.title && c.createdAt >= props.m.at).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      return made[0] ? [made[0].id] : [];
+    });
+    return [...new Set(ids)].map((id) => kids.find((c) => c.id === id)).filter((c): c is ChatSummary => !!c);
+  });
+  return (
+    <If when={shown().length}>
+      <View class="gap-(--space-2)" testID="assignments">
+        {shown().map((a) => (
+          <Press
+            onPress={() => openChat(a.id)}
+            accessibilityLabel={tr('chat.open', { title: titleOf(a.title) })}
+            class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) bg-surface-container px-(--space-4) py-(--space-3) hover:bg-surface-container-high"
+            testID={`assignment-${a.id}`}
+          >
+            <Dot tone={a.resolved ? 'good' : toneOf(a.status)} />
+            <View class="flex-1 gap-(--space-1)">
+              <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{titleOf(a.title)}</Text>
+              <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                {a.status === 'running' ? tr('chat.answering') : a.resolved ? tr('chat.resolved') : a.preview || tr('chat.no_messages')}
+              </Text>
+            </View>
+            <Chip label={modeLabel(a.mode)} size="sm" />
+          </Press>
+        ))}
+      </View>
+    </If>
+  );
+}
+
+/** The reports of an orchestrator's assignments, as they reach it: a line with each one, to open. */
+function Reports(props: { m: Message }) {
+  return (
+    <View class="flex-row flex-wrap items-center gap-(--space-2)" testID="reports">
+      <Icon name="split" size={16} tone="muted-foreground" />
+      <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{tr('chat.reports')}</Text>
+      {(props.m.reports ?? []).map((r, i) => (
+        <Chip
+          testID={`report-${i}`}
+          label={r.title}
+          icon={r.status === 'error' ? 'x' : 'check'}
+          tone={r.status === 'error' ? 'bad' : 'good'}
+          size="sm"
+          onPress={() => void openChat(r.chat)}
+        />
+      ))}
     </View>
   );
 }
@@ -116,7 +222,10 @@ function Sessions() {
   const title = signal('');
   const shown = computed(() => {
     const q = query().trim().toLowerCase();
-    return chats().filter((c) => !q || c.title.toLowerCase().includes(q) || c.preview.toLowerCase().includes(q));
+    const hit = chats().filter((c) => !q || c.title.toLowerCase().includes(q) || c.preview.toLowerCase().includes(q));
+    // an orchestrator's assignments sit under it, the open ones first
+    const kids = (id: string) => hit.filter((c) => c.parent === id).sort((a, b) => Number(!!a.resolved) - Number(!!b.resolved));
+    return hit.filter((c) => !c.parent || !hit.some((p) => p.id === c.parent)).flatMap((c) => [c, ...kids(c.id)]);
   });
   return (
     <View class="flex-1 gap-(--space-3) px-(--space-4) pb-(--space-4)">
@@ -125,7 +234,7 @@ function Sessions() {
         <If when={shown().length} else={<Empty icon="message-square" title={tr('chat.none')} body={tr('chat.none_body')} />}>
           {shown().map((c) => (
             <View
-              class={`flex-row items-center gap-(--space-2) rounded-(--radius-lg) pr-(--space-2) ${c.id === chat()?.id ? 'bg-secondary-container' : 'hover:bg-surface-container'}`}
+              class={`flex-row items-center gap-(--space-2) rounded-(--radius-lg) pr-(--space-2) ${c.parent ? 'ml-(--space-6)' : ''} ${c.id === chat()?.id ? 'bg-secondary-container' : 'hover:bg-surface-container'}`}
               testID={`session-${c.id}`}
             >
               <Press
@@ -160,7 +269,7 @@ function Sessions() {
                   <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
                     {c.status === 'running' ? tr('chat.answering') : c.preview || tr('chat.no_messages')}
                   </Text>
-                  <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`${ENGINE_NAME[c.engine] ?? c.engine} · ${tr('chat.count', { n: c.count })} · ${ago(c.last)}`}</Text>
+                  <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`${c.orchestrator ? tr('chat.orchestrator') : c.parent ? modeLabel(c.mode) + (c.resolved ? ' · ' + tr('chat.resolved') : '') : (ENGINE_NAME[c.engine] ?? c.engine)} · ${tr('chat.count', { n: c.count })} · ${ago(c.last)}`}</Text>
                 </View>
               </Press>
               <IconButton
@@ -532,6 +641,7 @@ function Asked(props: { a: NonNullable<Message['asks']>[number]; running: boolea
 
 function Bubble(props: { m: Message }) {
   const m = props.m;
+  if (m.from === 'report') return <Reports m={m} />;
   const mine = m.role === 'user';
   return (
     // only what the person said is a bubble; a reply is Markdown on the panel's ground at its full width
@@ -556,6 +666,7 @@ function Bubble(props: { m: Message }) {
         </If>
         {/* the reply: its work folded (a card, or a line), then the answer in full */}
         {mine ? null : <Reply m={m} />}
+        {!mine && chat()?.orchestrator ? <Assignments m={m} /> : null}
         <If when={m.error}>
           <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{m.ref ? `${m.error} (${m.ref})` : m.error}</Text>
         </If>
@@ -577,7 +688,11 @@ function Bubble(props: { m: Message }) {
       </View>
       <View class="flex-row items-center gap-(--space-2) px-(--space-2)">
         <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
-          {mine ? tr('chat.me') : `${ENGINE_NAME[m.engine ?? ''] ?? 'Agent'}${m.model ? ' · ' + m.model : ''}`}
+          {mine
+            ? m.from === 'orchestrator'
+              ? tr('chat.orchestrator')
+              : tr('chat.me')
+            : `${ENGINE_NAME[m.engine ?? ''] ?? 'Agent'}${m.model ? ' · ' + m.model : ''}`}
         </Text>
         <Press
           onPress={() => quote({ kind: 'message', message: m.id, excerpt: m.text.slice(0, 120) })}
@@ -954,7 +1069,8 @@ function Composer() {
   // the words typed, and whether any were (chips alone can be sent: what they point at is the message)
   const words = signal(false);
   const skill = draftSkill;
-  const busy = computed(() => chat()?.messages.at(-1)?.status === 'running');
+  // an orchestrator takes the next message while it works: the server answers them in turn
+  const busy = computed(() => chat()?.messages.at(-1)?.status === 'running' && !chat()?.orchestrator);
   // everything that goes along, each a chip in the text
   const drafts = computed<Draft[]>(() => [...draftQuotes().map((q) => ({ quote: q })), ...draftRefs().map((r) => ({ ref: r }))]);
   const look = (d: Draft) => lookOf(d, untracked(examples), untracked(timeline)?.notes ?? []);
@@ -1574,6 +1690,9 @@ export function ChatPane() {
       testID="chat-pane"
     >
       <Header />
+      <If when={!sessionsOpen()}>
+        <AssignmentBar />
+      </If>
       <If when={!sessionsOpen()} else={<Sessions />}>
         <View class="flex-1">
           <If

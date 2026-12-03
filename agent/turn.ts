@@ -1,8 +1,16 @@
 // What one conversation turn takes and gives (DP8), shared by the engines and the loop they run API models with.
 import type { Usage } from '../ops/usage.ts';
 import type { ChatMode } from './modes.ts';
-import type { Tools } from './api-chat.ts';
 
+/** A tool as a source lists it, and the source: the MCP server, the file tools, an orchestrator's own (api-chat.ts). */
+export type Tool = { name: string; description?: string; inputSchema: unknown };
+/** A picture a tool answered with (look): base64 data and its type. */
+export type Image = { mimeType: string; data: string };
+export type Tools = {
+  list(): Promise<Tool[]>;
+  call(name: string, input: unknown): Promise<{ ok: boolean; text: string; images?: Image[] }>;
+  close(): void;
+};
 /** A tool the agent called; `at` is how much of the reply's text came before it, so a chat shows text and tools in
  * the order they happened. */
 export type ToolCall = { name: string; input?: unknown; ok?: boolean; at?: number };

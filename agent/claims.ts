@@ -32,7 +32,8 @@ export function elementsNamed(input: unknown): string[] {
         s.forEach((x, k) => k > 0 && s[k - 1] === 'elements' && x !== '-' && !/^\d+$/.test(x) && out.add(x));
       }
     } else if (Array.isArray(v)) v.forEach((x) => walk(x, key));
-    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) walk(x, k === 'id' && (key === 'elements' || key === 'layers') ? 'element' : k);
+    else if (v && typeof v === 'object')
+      for (const [k, x] of Object.entries(v)) walk(x, k === 'id' && (key === 'elements' || key === 'layers') ? 'element' : k);
   };
   walk(input);
   return [...out];

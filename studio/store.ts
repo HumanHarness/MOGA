@@ -638,13 +638,14 @@ export async function openChat(id: string) {
       chat.set(c);
       sessionsOpen.set(false);
     });
-    if (c.messages.at(-1)?.status === 'running') follow(id);
+    if (c.messages.at(-1)?.status === 'running' || c.orchestrator) follow(id);
   });
 }
-export async function newChat(engine: Engine['id'], pick: Pick = {}) {
+export async function newChat(engine: Engine['id'], pick: Pick = {}, orchestrate = false) {
   const w = here();
   const c = await op<Chat>('new_chat', {
     engine,
+    ...(orchestrate ? { mode: 'orchestrate' } : {}),
     ...(pick.model ? { model: pick.model } : {}),
     ...(engine === 'api' && pick.provider ? { provider: pick.provider } : {}),
     ...(composition() ? { composition: composition() } : {}),
@@ -674,6 +675,16 @@ export async function deleteChat(id: string) {
   w.run(() => {
     chats.set(list);
     if (chat()?.id === id) chat.set(null);
+  });
+}
+/** Resolves an orchestrator's assignment (it leaves the open list and gives up what it owns), or reopens it. */
+export async function resolveAssignment(c: Chat, reopen = false) {
+  const w = here();
+  await op('resolve_assignment', { orchestrator: c.parent, chat: c.id, ...(reopen ? { reopen } : {}) });
+  const [saved, list] = await Promise.all([op<Chat>('get_chat', { id: c.id }, w), op<ChatSummary[]>('list_chats', {}, w)]);
+  w.run(() => {
+    chats.set(list);
+    if (chat()?.id === c.id) chat.set(saved);
   });
 }
 // while the list shows a session the agent is still answering, keep the list current
@@ -793,7 +804,8 @@ async function sendIn(c: Chat, text: string, to: Engine['id'] | null, pick: Pick
   if (chat.of(w)()?.id === id) {
     const saved = await op<Chat>('get_chat', { id }, w);
     w.run(() => chat.set(saved));
-    if (saved.messages.at(-1)?.status === 'running') return w.run(() => follow(id));
+    // an orchestrator's assignments report back after its reply: follow it as they do
+    if (saved.messages.at(-1)?.status === 'running' || saved.orchestrator) return w.run(() => follow(id));
     void turnEnded(saved, Date.now() - started);
   } else if (Date.now() - started >= LONG_TURN_MS)
     void notify(r.error ? 'replyFailed' : 'replyDone', {
@@ -808,12 +820,19 @@ async function sendIn(c: Chat, text: string, to: Engine['id'] | null, pick: Pick
 // a turn started elsewhere (another window, the CLI) fills in on the server: read it until it is done
 function follow(id: string) {
   const w = here();
+  // an orchestrator's reports start a moment after its last assignment ends: a few quiet looks more before stopping
+  let quiet = 0;
   const tick = async () => {
     if (chat.of(w)()?.id !== id) return;
     const c = await op<Chat>('get_chat', { id }, w);
     w.run(() => chat.set(c));
     if (c.messages.at(-1)?.role === 'agent') askedNow(c, c.messages.at(-1)!.asks);
-    if (c.messages.at(-1)?.status === 'running') setTimeout(tick, 700);
+    // an orchestrator's assignments report back on their own: follow it while any of them works
+    const working = c.orchestrator ? (await op<ChatSummary[]>('list_chats', {}, w)).filter((x) => x.parent === id) : [];
+    if (working.length) w.run(() => chats.set([...chats().filter((x) => x.parent !== id), ...working]));
+    const busy = c.messages.at(-1)?.status === 'running' || working.some((x) => x.status === 'running');
+    quiet = busy ? 0 : quiet + 1;
+    if (busy || (c.orchestrator && quiet < 5)) setTimeout(tick, 700);
     else {
       const last = c.messages.at(-1);
       void turnEnded(c, last?.usage?.ms ?? Date.now() - Date.parse(last?.at ?? ''));

@@ -122,6 +122,8 @@ export type Message = {
   reports?: { chat: string; title: string; status: 'done' | 'error' }[];
   /** An assignment's reply its orchestrator has had as a report. */
   reported?: boolean;
+  /** What the person said to an assignment directly, once its orchestrator has been told on its next turn. */
+  relayed?: boolean;
 };
 /** A conversation, and who answers in it: an engine, the model it answers with (the engine's default without one), and
  * for the api engine the model service (the one Settings made active without one). */
@@ -383,8 +385,9 @@ export class Chats {
     // the composition the person is on, as it is now, so a turn starts editing instead of reading it
     const on = m.refs?.find((r) => r.kind === 'composition' && r.focus)?.id ?? c.composition;
     if (!brief && on) parts.push(now ?? this.current(on) + (APPEND_ONLY.has(c.engine) && !c.mode && !c.orchestrator ? '\n' + this.catalog() : ''));
-    // an orchestrator sees its open assignments on every message, to send a follow-up to the one it follows
-    if (!brief && c.orchestrator) parts.push(this.openAssignments(c.id));
+    // an orchestrator sees its open assignments on every message, to send a follow-up to the one it follows, and what
+    // the person said to any of them directly since its last turn (told then, never waking it by itself)
+    if (!brief && c.orchestrator) parts.push(this.openAssignments(c.id), this.relay(c.id));
     parts.push(m.text);
     return parts.join('\n\n');
   }
@@ -968,6 +971,26 @@ export class Chats {
         };
       });
   }
+  /** What the person said to an orchestrator's assignments directly since it was last told, with each reply so far;
+   * marked as told. '' when nothing. */
+  private relay(orchestrator: string): string {
+    const out: string[] = [];
+    for (const x of this.list().filter((k) => k.parent === orchestrator)) {
+      const c = this.get(x.id);
+      let told = false;
+      c.messages.forEach((m, k) => {
+        if (m.role !== 'user' || m.from || m.relayed) return;
+        const r = c.messages[k + 1];
+        const answer = r?.status === 'running' ? '(still answering)' : (r?.error ? `failed: ${r.error}` : (r?.text ?? '')).replace(/\s+/g, ' ').slice(0, 300);
+        out.push(
+          `<person-to-assignment chat="${c.id}" title="${c.title.replace(/"/g, "'")}">\nperson: ${m.text}\nassignment: ${answer}\n</person-to-assignment>`,
+        );
+        m.relayed = told = true;
+      });
+      if (told) this.save(c);
+    }
+    return out.join('\n');
+  }
   /** An orchestrator's open assignments, one line each, as its messages carry them. */
   private openAssignments(orchestrator: string): string {
     const open = this.assignments(orchestrator).slice(0, 12);
@@ -987,6 +1010,19 @@ export class Chats {
     const owns = this.claims ? [...new Set(a.owns ?? [])] : [];
     // an element goes to one open assignment: a second claim on it is refused, naming the owner
     if (owns.length) {
+      const on = a.composition || o.composition;
+      const ids = new Set<string>();
+      const walk = (els: Layer[] = []) => els.forEach((e) => (ids.add(e.id), walk((e as { elements?: Layer[] }).elements)));
+      try {
+        if (on) walk(migrate(this.project.get('compositions', on)).elements as Layer[]);
+      } catch {
+        // a composition not made yet has nothing to own
+      }
+      const unknown = owns.filter((e) => !ids.has(e));
+      if (unknown.length)
+        throw new Error(
+          `no element ${unknown.join(', ')} in ${on ?? 'the composition'}: owns takes element ids from the index (the first word of a line), not paths`,
+        );
       const taken = this.assignments(orchestrator).flatMap((x) => (x.owns ?? []).filter((e) => owns.includes(e)).map((e) => `${e} (${x.title}, ${x.chat})`));
       if (taken.length) throw new Error(`already owned by an open assignment: ${taken.join(', ')}. Send the part to that one, or resolve it first`);
     }
@@ -1014,9 +1050,9 @@ export class Chats {
     const last = [...c.messages].reverse().find((m) => m.role === 'agent');
     const mine = versions.commits(this.project).filter((x) => x.author.by?.chat === c.id && x.parent && !x.reverts && !x.undoes);
     const changes = mine.flatMap((x) =>
-      versions.diff(this.project, x.parent!, x.id).files.flatMap((f) =>
-        f.changes.slice(0, 40).map((ch) => ({ file: f.path, path: ch.path, before: short(ch.before), after: short(ch.after) })),
-      ),
+      versions
+        .diff(this.project, x.parent!, x.id)
+        .files.flatMap((f) => f.changes.slice(0, 40).map((ch) => ({ file: f.path, path: ch.path, before: short(ch.before), after: short(ch.after) }))),
     );
     return {
       chat: c.id,
@@ -1090,9 +1126,13 @@ export class Chats {
       return { chat: c.id, title: c.title, status: m.status === 'error' ? 'error' : 'done', text: m.text, ...(m.error ? { error: m.error } : {}) };
     });
     if (inRow >= REPORTS_IN_A_ROW) return log('warn', 'agent.report_capped', { chat: o.id, data: { reports: reports.length } });
-    await this.send({ chat: o.id, text: reportText(reports), from: 'report', reports: reports.map(({ chat, title, status }) => ({ chat, title, status })), background: true }).catch(
-      (e: Error) => logError('agent.report', e, { chat: o.id }),
-    );
+    await this.send({
+      chat: o.id,
+      text: reportText(reports),
+      from: 'report',
+      reports: reports.map(({ chat, title, status }) => ({ chat, title, status })),
+      background: true,
+    }).catch((e: Error) => logError('agent.report', e, { chat: o.id }));
   }
   /** The turn in flight in a chat as an AI SDK UI message stream (text parts, and each MOGA operation the agent ran
    * as a tool part), ending when the turn does. Empty when nothing is running. */

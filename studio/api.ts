@@ -258,6 +258,9 @@ export type Message = {
   ref?: string;
   /** The version the project was at when this reply started. */
   checkpoint?: string;
+  /** A message the person did not write: an orchestrator's instructions to its assignment, or its assignments' reports. */
+  from?: 'orchestrator' | 'report';
+  reports?: { chat: string; title: string; status: 'done' | 'error' }[];
 };
 /** One change in the version history (op history). */
 export type Commit = {
@@ -356,9 +359,13 @@ export type Batch = {
   pending: Unit[];
 };
 export type Diff = { from: string; to: string; files: { path: string; status: 'added' | 'removed' | 'changed'; changes: FieldChange[] }[] };
-export type Chat = { id: string; title: string; engine: EngineId; model?: string; provider?: string; composition?: string; messages: Message[] };
-export type ChatSummary = {
+/** An orchestrator reads the project and hands the work to assignments (agent/orchestrate.ts); an assignment names its
+ * orchestrator (parent) and works in a mode (compose, edit; none is design). */
+type ChatRole = { mode?: string; orchestrator?: boolean; parent?: string; brief?: string; owns?: string[]; resolved?: string };
+export type Chat = ChatRole & { id: string; title: string; engine: EngineId; model?: string; provider?: string; composition?: string; messages: Message[] };
+export type ChatSummary = ChatRole & {
   id: string;
+  createdAt: string;
   title: string;
   engine: EngineId;
   count: number;
