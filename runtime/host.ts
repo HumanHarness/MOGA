@@ -141,6 +141,7 @@ let loaded: { doc: any; tokens: any } | null = null;
 /** Sets a value at a history path: a step into a list of items with ids goes by id. */
 function setPath(doc: any, path: string, value: unknown) {
   const segs = path.split('/').slice(1);
+  if (segs.some((k) => k === '__proto__' || k === 'constructor' || k === 'prototype')) return;
   let at = doc;
   for (let i = 0; i < segs.length; i++) {
     const k = segs[i]!;
