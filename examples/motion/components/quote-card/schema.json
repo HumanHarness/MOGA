@@ -8,21 +8,35 @@
       "default": "Simple things should be simple, complex things should be possible.",
       "x-m3e-text": true
     },
-    "by": { "type": "string", "description": "Who said it (empty: none)", "default": "Alan Kay", "x-m3e-text": true },
+    "by": {
+      "type": "string",
+      "description": "Who said it (empty: none)",
+      "default": "Alan Kay",
+      "x-m3e-text": true
+    },
     "mark": {
       "type": "string",
       "description": "Words of the quote to highlight, exactly as they appear in it (empty: none)",
       "default": "",
       "x-m3e-text": true
     },
-    "start": { "type": "number", "description": "Seconds into the element the opening mark appears", "default": 0.2, "minimum": 0 },
+    "start": {
+      "type": "number",
+      "description": "Seconds into the element the opening mark appears",
+      "default": 0.2,
+      "minimum": 0
+    },
     "hold": {
       "type": "number",
       "description": "Seconds it stays once the attribution is in (0: it leaves so it is gone at the element's end; give the element the quote's reading time)",
       "default": 0,
       "minimum": 0
     },
-    "exit": { "type": "boolean", "description": "Leave at the end of the hold (false: stay to the element's end)", "default": true },
+    "exit": {
+      "type": "boolean",
+      "description": "Leave at the end of the hold (false: stay to the element's end)",
+      "default": true
+    },
     "highlight": {
       "type": "number",
       "description": "How far the accent underline has swept under the marked words, 0 to 1 (-1: sweep on its own once the quote has landed). Keyframe it to land the emphasis on a beat of the voice",
@@ -39,5 +53,13 @@
       "maximum": 1,
       "x-m3e-animatable": true
     }
+  },
+  "x-moga-preview": {
+    "attrs": {
+      "text": "Simple things should be simple, complex things should be possible.",
+      "by": "Alan Kay",
+      "mark": "complex things should be possible"
+    },
+    "dur": 7
   }
 }

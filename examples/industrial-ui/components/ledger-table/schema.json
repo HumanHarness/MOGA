@@ -1,0 +1,68 @@
+{
+  "title": "Ledger table",
+  "description": "A table divided by hairlines and nothing else: a figure label and a // title over a heavy rule, then the rules draw out and the cells decode into place, each set inside its own cell. The first row names the columns (small), the first column names the rows (bold Chinese); figures in the wide face, words in bold Chinese. Anchored at the top left; fills the box's width.",
+  "properties": {
+    "fig": {
+      "type": "string",
+      "description": "The figure label",
+      "default": "FIG. 01-5  ·  示意",
+      "x-m3e-text": true
+    },
+    "title": {
+      "type": "string",
+      "description": "The title over the heavy rule",
+      "default": "// LEDGER",
+      "x-m3e-text": true
+    },
+    "cells": {
+      "type": "string",
+      "description": "Rows of cells a|b|c, the first row the header",
+      "default": "项目|读数|状态\n数据库|2.6 MB|正常\n磁盘|15.7 GB|1.5 GB",
+      "x-m3e-text": true
+    },
+    "rowHeight": {
+      "type": "number",
+      "description": "Height of a row, px",
+      "default": 120,
+      "minimum": 40,
+      "maximum": 400
+    },
+    "scale": {
+      "type": "number",
+      "description": "Scales every size (1 is drawn for a 1920×1080 frame)",
+      "default": 1,
+      "minimum": 0.3,
+      "maximum": 3
+    },
+    "theme": {
+      "type": "string",
+      "description": "Draw in this theme instead of the film's (auto: the film's)",
+      "enum": ["auto", "light", "dark"],
+      "default": "auto"
+    },
+    "accent": {
+      "type": "string",
+      "description": "The one accent colour: yellow, lime, ice, amber, or any hex",
+      "default": "yellow"
+    },
+    "paper": {
+      "type": "string",
+      "description": "The paper's tint",
+      "enum": ["neutral", "warm", "cool"],
+      "default": "neutral"
+    },
+    "exit": {
+      "type": "string",
+      "description": "How it leaves over its last 0.45 s: wipe (clipped away to the left), fade, or none (stays whole until the shot ends, under a transition or at a cut)",
+      "enum": ["wipe", "fade", "none"],
+      "default": "none"
+    }
+  },
+  "x-moga-preview": {
+    "w": 860,
+    "h": 520,
+    "x": 960,
+    "y": 520,
+    "dur": 3
+  }
+}

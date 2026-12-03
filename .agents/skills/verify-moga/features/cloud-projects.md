@@ -1,0 +1,26 @@
+# Whole projects on MOGA Hub
+
+## Sub-features
+
+- `cloud-save`, `cloud-open`, `cloud-pull`, `cloud-projects`, `cloud-delete`: a private cloud save of the whole project (chats and version history included), opened on another computer.
+- `set-cloud-sync`, `cloud-sync`, `cloud-sync-status`: auto sync. With it on, `moga serve` and `moga mcp` save each project when it changes and take in another computer's saves; a writing CLI command syncs before it ends. Both changed: a conflict, nothing overwritten.
+- `hub-publish-project`, `hub-unpublish-project`, `hub-projects`, `hub-project`, `hub-project-cover`: a public project anyone opens a copy of (no chats, no paths of the author's computer), under a license.
+
+## How to get to it (user POV)
+
+The library's control bar (above its search): the cloud status (存到云端 / 同步中 with a turning ring / 已同步 / 同步冲突; signed in only; a press syncs now) and the 工程 menu (打包, 复制到工程文件夹, 公开到 Marketplace…). 导出 shows beside 添加素材 only while compositions, 素材 or components are picked. The start screen: 我的云端项目 and 发现项目. Settings › 账号 › 云同步: the switch, the last sync, and 打开云端版本 / 保留这台的 on a conflict (also a notice in the project window).
+
+## Driving it with verify-moga
+
+Run a Hub on this computer and sign in to it, never to the live one: `node scripts/hub-local.ts --sign-in-as Vain --projects` (port 8788), then with the run's home `MOGA_HUB_URL=http://127.0.0.1:8788 node cli/moga.ts hub-sign-in --wait true --project $RUN/project`. Unset `MOGA_HUB_TOKEN`: it signs in as MOGA itself and wins over the session.
+
+Two computers are two MOGA homes signed in as the same person. Save on one (`cloud-save` or `cloud-sync`), `cloud-open <id>` on the other, change a file on both and `cloud-sync` answers `conflict` without touching either; `cloud-save --force` settles it.
+
+The Agent journey (latest DeepSeek on OpenCode Go, see [agent-conversation.md](agent-conversation.md)): 「把这个工程保存到云端」 calls `cloud_save`; 「公开到 Marketplace…」 calls `hub_publish_project`; on the second home 「把我自己的云存档打开」 calls `cloud_projects` then `cloud_open`, and the opened project's `chats/` holds the conversation with its thinking.
+
+Studio: `studio/test/cloud-shots.test.tsx` (start screen, 导出, publish dialog) and `studio/test/cloud-sync-shots.test.tsx` (a conflict, in Settings and as a notice) against `moga serve` on such a project.
+
+## Gotchas
+
+- `hub/local.ts` keeps everything in memory: restarting the local Hub forgets sessions and projects, and the homes' bindings point at nothing.
+- The Agent's file tools see only its own project: after `cloud_open` it cannot read the opened project's files from the same conversation.

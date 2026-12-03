@@ -15,6 +15,7 @@ import {
   inGroupTime,
   siblingGroups,
 } from './core.ts';
+import { COMPOSITION_ICONS, LABELS, inlineCompositions, isCompositionIcon, isLabel } from './labels.ts';
 import type { Compiled, CompiledLayer, Components, Issue, MotionLimits, MotionRole, PropSchema, Severity } from './types.ts';
 
 export type { Issue, Severity };
@@ -33,6 +34,10 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
   },
   'token/raw-ease': { sev: 'warn', doc: 'Inline spring or easing instead of a {md.sys.motion.spring.*} token.' },
   'timeline/gap': { sev: 'error', doc: 'Scenes must tile the timeline with no gap or overlap.' },
+  'composition/label': {
+    sev: 'error',
+    doc: "A composition's label or icon (meta.label, meta.icon, or an inline one's label and icon) is not one of core/labels.ts: the Studio cannot colour it.",
+  },
   'timeline/off-frame': { sev: 'warn', doc: 'A time falls between frames; it was snapped to the nearest frame.' },
   'timeline/beat': { sev: 'warn', doc: 'Scene boundary is not on the beat grid (meta.bpm).' },
   'continuity/hard-cut': {
@@ -123,6 +128,10 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
   },
   'example/repeat': { sev: 'error', doc: 'An element a person marked as a bad example is back, unchanged.' },
   'component/prop': { sev: 'error', doc: 'A component prop is not in its schema, or its value has the wrong type or is not an allowed value.' },
+  'adjustment/code-beneath': {
+    sev: 'error',
+    doc: "A code element drawn before an adjustment element: the grade reads back what is under it, and a code element's sandboxed page cannot be read back, so it does not show. Put it after the adjustment element.",
+  },
   'composition/missing': { sev: 'error', doc: 'A composition layer names a composition the project does not have; it draws nothing.' },
   'code/empty': { sev: 'error', doc: 'A code layer has no page (props.html), or no box (w × h) to draw it in; it shows nothing.' },
   'code/network': {
@@ -295,6 +304,16 @@ export function lintDoc(
         "Use one {token} ref whose dark value is the dark colour (a site's colours are {site.<name>.*}).",
       );
   };
+  // a composition's label and icon are names from a short list (core/labels.ts)
+  for (const [where, label, icon] of [
+    [{}, c.meta.label, c.meta.icon] as const,
+    ...inlineCompositions(c.doc).map((l) => [{ layer: l.id }, l.label, l.icon] as const),
+  ]) {
+    if (label !== undefined && !isLabel(label))
+      add('composition/label', where, `label ${JSON.stringify(label)} is not a colour label`, `Use one of ${LABELS.join(', ')}.`);
+    if (icon !== undefined && !isCompositionIcon(icon))
+      add('composition/label', where, `icon ${JSON.stringify(icon)} is not a composition icon`, `Use one of ${COMPOSITION_ICONS.join(', ')}.`);
+  }
   for (const o of c.offFrame || [])
     add(
       'timeline/off-frame',
@@ -612,6 +631,17 @@ export function lintDoc(
               'Use fit "contain" or "cover", or give the layer a box of the same shape.',
             );
         }
+      }
+      if (l.type === 'code') {
+        const at = s.layers.indexOf(l);
+        const grade = s.layers.find((x, j) => x.type === 'adjustment' && j > at);
+        if (grade)
+          add(
+            'adjustment/code-beneath',
+            L,
+            `drawn under the adjustment element "${grade.id}", where its page does not show`,
+            `Move it after "${grade.id}" in the element list (it is then not graded), or render what it draws as a video or image.`,
+          );
       }
       if (l.type === 'code') {
         const html = String(l.props.html ?? '');

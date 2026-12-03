@@ -5,6 +5,9 @@
   "build": 2,
   "icon": "art/app-icon.png",
   "theme": "theme.json",
+  "dependencies": {
+    "moga-native": { "path": "ext/moga-native", "targets": ["macos", "windows"] }
+  },
   "updater": {
     "url": "https://download.trymoga.app/latest.json",
     "publicKey": "J6ATggcgjHJndLROHFY9Xp8uGBzSyIXRDzTVFteNJ+g="

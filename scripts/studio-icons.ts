@@ -5,6 +5,17 @@ import path from 'node:path';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 export const ICONS = [
+  // composition icons (core/labels.ts)
+  'rocket',
+  'party-popper',
+  'megaphone',
+  'presentation',
+  'smartphone',
+  'heart',
+  'zap',
+  'gift',
+  'trophy',
+  'lightbulb',
   'message-square',
   'hash',
   'folder',
@@ -20,6 +31,13 @@ export const ICONS = [
   'list-filter',
   'file-code',
   'globe',
+  'cloud',
+  'cloud-upload',
+  'cloud-check',
+  'cloud-alert',
+  'cloud-off',
+  'folder-cog',
+  'badge-check',
   'ruler',
   'arrow-up',
   'bot',
@@ -90,11 +108,9 @@ export const ICONS = [
   'video',
   'camera',
   'chevron-up',
-  'skip-forward',
   'camera-off',
   'carets-to-axis-dashed-horizontal',
   'chevron-right',
-  'chevron-up',
   'mouse-pointer-click',
   'palette',
   'keyboard',
@@ -137,11 +153,22 @@ export const ICONS = [
   'unlink',
   // an orchestrator and its assignments (studio/features/chat.tsx)
   'split',
+  'clipboard-paste',
+  'arrow-down-a-z',
+  'timer',
+  'calendar-plus',
+  'calendar-clock',
+  'arrow-up-narrow-wide',
+  'arrow-down-wide-narrow',
+  'grip-vertical',
 ];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });
 for (const name of ICONS) {
-  const mod = await import(path.join(REPO, 'node_modules/lucide-react/dist/esm/icons', name + '.mjs'));
+  const file = path.join(REPO, 'node_modules/lucide-react/dist/esm/icons', name + '.mjs');
+  // a renamed icon's old name is a module that re-exports the new one
+  const alias = /from '\.\/(.+?\.mjs)'/.exec(fs.readFileSync(file, 'utf8'));
+  const mod = await import(alias ? path.join(path.dirname(file), alias[1]!) : file);
   const nodes = (mod.__iconData.node as [string, Record<string, string>][])
     .map(
       ([tag, attrs]) =>

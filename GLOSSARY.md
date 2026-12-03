@@ -15,7 +15,7 @@ A video with its own size, frame rate and length, made of elements and other com
 _Avoid_: scene, group, precomp, sub-composition, clip, shot
 
 **Element**:
-One thing a composition shows or plays, with its own start and end in that composition: a video, audio, text, image, code or shape.
+One thing a composition shows or plays, with its own start and end in that composition: a video, audio, text, image, code, shape or adjustment.
 _Avoid_: layer, track, item, node
 
 **Video element**:
@@ -38,6 +38,10 @@ _Avoid_: picture layer, bitmap
 An element drawn by code: one of the project's components, a sandboxed page, or a captured piece of a website.
 _Avoid_: component layer, html layer, kit component, effect
 
+**Adjustment element**:
+An element that colour-grades everything drawn before it in its composition (exposure, contrast, saturation, white balance, curve, a LUT), mixed in by its opacity; what comes after it is drawn over it ungraded.
+_Avoid_: adjustment layer, grade layer, filter, effect layer
+
 **Shape element**:
 An element that is a filled or stroked box or path.
 _Avoid_: rect, rectangle layer
@@ -49,6 +53,18 @@ _Avoid_: kit, widget, custom element
 **Package**:
 A component packed into one file at one version, which another project imports as its own copy, pinned by its content hash.
 _Avoid_: plugin, library, dependency (an imported package is a copy, not a reference)
+
+**Cloud save**:
+A snapshot of a whole project kept on MOGA Hub that only its owner sees and opens, on any computer they sign in on; each account keeps up to its quota.
+_Avoid_: backup, upload (saving is never publishing)
+
+**Auto sync**:
+A setting of a computer that keeps every project MOGA works on in step with its cloud save: it saves what changed here and takes in another computer's save, and when both changed it stops at a conflict for the person to settle.
+_Avoid_: merge, live collaboration (two computers never edit one copy at once, and nothing is merged but the version history)
+
+**Public project**:
+One cloud save its owner published, under a license, for anyone to find and open a copy of; later saves stay private until published again.
+_Avoid_: template, shared project, fork (an opened copy is the opener's own)
 
 **Asset**:
 A reusable element template that elements in any composition start from.
@@ -65,6 +81,10 @@ _Avoid_: annotation, caption, note, mark, marker
 **Transition**:
 How a nested composition replaces the one before it, while that one plays on under it for the transition's length.
 _Avoid_: cut (except the transition that is none), wipe (as the general word)
+
+**Label**:
+The colour a composition or element is shown in across the Studio (its icon, its bar on the timeline, its box on the preview), one of eight named colours. Each kind of element has its own; a composition takes the one the Agent or a person gives it, with an icon from a fixed set, so several compositions are told apart at a glance.
+_Avoid_: tag, colour tag, category, layer colour
 
 **Camera**:
 The view a composition is seen through: where it looks, how far it is zoomed, and what is in focus.
@@ -93,7 +113,7 @@ An audio element's volume keyframed over its time (a duck under a voice, a swell
 _Avoid_: envelope, automation
 
 **Param**:
-A number a code element's page draws by (`param:<name>`), keyframed like any prop and read by the page at each time, so the page's moves keep MOGA's eases.
+A value a code element's page draws by (`param:<name>`), keyframed like any prop and read by the page at each time, so the page's moves keep MOGA's eases. The element declares each in `params` (its type, range, unit, the name a person reads, and a default); the Studio's knobs for it are made from that.
 _Avoid_: uniform, variable
 
 **Token**:

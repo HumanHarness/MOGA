@@ -1,0 +1,50 @@
+// Colour labels and composition icons (core/labels.ts) where the Studio reads them: a composition's in info and the
+// library, each inline composition's on the timeline, and every library row's colour by its kind.
+import { DEFAULT_ICON, DEFAULT_LABEL, KIND_LABEL, inlineCompositions, isCompositionIcon, isLabel, type CompositionIcon, type Label } from '../core/labels.ts';
+import type { Compiled, Doc } from '../core/types.ts';
+import * as projects from './projects.ts';
+import type { Project } from './project.ts';
+
+export type Labelled = { label?: Label; icon?: CompositionIcon };
+/** A composition's label and icon (or an inline one's), the defaults for none or one not on the list. */
+export const labelsOf = (o: { label?: unknown; icon?: unknown } | undefined): Required<Labelled> => ({
+  label: isLabel(o?.label) ? o.label : DEFAULT_LABEL,
+  icon: isCompositionIcon(o?.icon) ? o.icon : DEFAULT_ICON,
+});
+
+/** The compositions nested inline in a compiled one, with their windows, transitions, labels and icons (timeline). */
+export function nestedOf(c: Compiled) {
+  const own = new Map(inlineCompositions(c.doc).map((l) => [l.id, l]));
+  return c.groups
+    .filter((g) => g.parent !== null)
+    .map((g) => ({
+      id: g.id,
+      parent: g.parent,
+      start: +g.start.toFixed(3),
+      end: +g.end.toFixed(3),
+      transition: g.transition?.type ?? 'cut',
+      ...labelsOf(own.get(g.id)),
+    }));
+}
+
+type Row = Labelled & { kind: string; name: string; media?: string; project?: { id: string } };
+/**
+ * Gives each library row its colour: a composition its own label and icon (from this project or the other one it is
+ * in), an asset its type's, a component, a video, a picture or a sound its kind's. Returns the rows.
+ */
+export function labelRows<R extends Row>(rows: R[], here: Project, others: Project[]): R[] {
+  const by = new Map(others.map((o) => [projects.idOf(o.dir), o]));
+  for (const r of rows) {
+    if (r.kind === 'composition') {
+      const p = r.project ? by.get(r.project.id) : here;
+      Object.assign(r, labelsOf((p?.get('compositions', r.name) as Doc | undefined)?.meta));
+    } else if (r.kind === 'asset') {
+      const l = KIND_LABEL[String((r.project ? by.get(r.project.id) : here)?.get('assets', r.name)?.type ?? '')];
+      if (l) r.label = l;
+    } else if (r.kind === 'component' || r.kind === 'reference' || r.kind === 'media') {
+      const l = KIND_LABEL[r.kind === 'component' ? 'component' : (r.media ?? '')];
+      if (l) r.label = l;
+    }
+  }
+  return rows;
+}

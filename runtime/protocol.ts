@@ -3,6 +3,8 @@
 //   window.TOTAL / FRAMES    duration in seconds / whole frames
 //   window.renderFrame(t)    paint time t (seconds); window.renderFrameIndex(n) paints frame n exactly; both return a
 //                            promise when a video layer is still loading its frame
+//   window.SETTLE            compositor frames a picture needs after a paint before it shows it all: 1 when an
+//                            adjustment element grades in a canvas (its drawing shows a frame later), else 0
 //   window.MOGA              load(doc, tokens), setTheme(theme), play(t, onFrame), pause() and scrub(t), and the compiled doc;
 //                            inspect(t) once injected
 import type { Compiled, Doc, Issue, TokenTree } from '../core/types.ts';
@@ -39,6 +41,7 @@ declare global {
     ready: Promise<void>;
     TOTAL: number;
     FRAMES: number;
+    SETTLE: number;
     /** Resolves once a video layer's new frame has arrived (undefined when nothing was waited for). */
     renderFrame(t: number): Promise<void> | void;
     renderFrameIndex(n: number): Promise<void> | void;

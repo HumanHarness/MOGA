@@ -268,6 +268,9 @@ export async function switchProject(id: string) {
   if (here().win === 'main') void Storage.setItem('moga.project', id);
   const s = here();
   await loadProject();
+  // marked opened now, so the start screen's 最近 lists it first
+  const dir = s.run(() => info()?.dir);
+  if (dir) void op('open_project', { dir }, s).catch(() => {});
   await s.run(loadChats);
 }
 
@@ -903,14 +906,9 @@ export async function stop() {
   if (c) await op('stop_chat', { id: c.id });
 }
 
-/** The start screen is showing (null until the launch has read whether it may: `moga.launcher` = `off` keeps it away,
- * as the tests do). It shows on every launch, and again from the rail's 全部工程 (or the projects panel). */
+/** The start screen is showing (null until launch.ts has read whether it may). It shows on every launch, and again from
+ * the rail's 全部工程 (or the projects panel). */
 export const launching = scoped<boolean | null>(null);
-// the first window's: a project window opened later starts on its project
-const first = here();
-void Storage.getItem('moga.launcher')
-  .catch(() => null)
-  .then((v) => launching.of(first).set(v !== 'off'));
 /** The start screen was opened from the project this window works on: it offers the way back to it. */
 export const leftProject = scoped(false);
 export const showLauncher = () =>

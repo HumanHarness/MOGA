@@ -1,9 +1,10 @@
-// Bundles (FR1.2): a library folder's components, skills and rules packed into one package, so a set of things made
+// Bundles (FR1.2): a library folder's components, skills, rules, colour looks and design tokens packed into one package, so a set of things made
 // to work together (a component kit with the skill that teaches it and the rules that keep it honest) travels as one.
 // The format is in package-format.ts (kind "bundle"). Packing takes what is filed in the folder and every folder below:
-// project components, the project's own skills, its code rules (lint/<id>.ts) and the rules written in its TASTE.md.
-// Anything else filed there (compositions, media, MOGA's own skills, rules its style brings) is left out and said so.
-// Importing puts each item where it lives (components/<tag>/, skills/<name>/, lint/<id>.ts, a rule in TASTE.md), files
+// project components, the project's own skills, its code rules (lint/<id>.ts), the rules written in its TASTE.md and
+// its colour looks (.cube LUTs under media/luts/) and its own design tokens (each as tokens/<path>.json). Anything else filed there (compositions, other media, MOGA's own skills, rules its style brings) is left out and said so.
+// Importing puts each item where it lives (components/<tag>/, skills/<name>/, lint/<id>.ts, a rule in TASTE.md,
+// media/luts/<name>.cube, a token in the project's own tokens file), files
 // them in a library folder of the bundle's, and records the bundle in moga.json "bundles":
 //   { "<name>": { name, version, hash, url?, folder, items: { "<kind>:<name>": "<hash of that item as imported>" } } }
 // Every item is checked before anything is written. One already here and the same is left; one that came from this
@@ -28,6 +29,10 @@ import {
   PREVIEW,
   PREVIEWS,
   readAny,
+  itemOfPath,
+  checkTokenNode,
+  LUT_NAME,
+  TOKEN_NAME,
   RULE_ID,
   SKILL_NAME,
   VERSION,
@@ -36,10 +41,14 @@ import {
 } from './package-format.ts';
 import type { Project } from './project.ts';
 import { codeRuleDir, ownTasteRule, putTasteRule } from './taste.ts';
+import { at as tokenAt, readOwnAt, setTokenNode } from './tokens.ts';
 
 export type BundleRecord = { name: string; version: string; hash: string; url?: string; folder: string; items: Record<string, string> };
 type Files = Record<string, Uint8Array>;
 const keyOf = (i: { kind: string; name: string }) => `${i.kind}:${i.name}`;
+/** Where a colour look lives in a project, and in a bundle; a library files it as the media file it is. */
+const lutPath = (name: string) => `media/luts/${name}.cube`;
+const filedAs = (i: { kind: BundleKind; name: string }): Item => (i.kind === 'lut' ? { kind: 'media', name: lutPath(i.name) } : (i as Item));
 
 /** An item's files as they are in the project now, by the path each takes in a bundle (empty: it is not here). */
 export function itemFiles(dir: string, i: { kind: BundleKind; name: string }): Files {
@@ -47,6 +56,14 @@ export function itemFiles(dir: string, i: { kind: BundleKind; name: string }): F
     fs.existsSync(at) ? Object.fromEntries(Object.entries(folderFiles(at)).map(([rel, b]) => [`${base}/${rel}`, b])) : {};
   if (i.kind === 'component') return under(`components/${i.name}`, path.join(componentsDir(dir), i.name));
   if (i.kind === 'skill') return under(`skills/${i.name}`, path.join(dir, 'skills', i.name));
+  if (i.kind === 'token') {
+    const n = TOKEN_NAME.test(i.name) ? tokenAt(readOwnAt(dir), i.name.split('.')) : undefined;
+    return n ? { [`tokens/${i.name}.json`]: new TextEncoder().encode(JSON.stringify(n, null, 2) + '\n') } : {};
+  }
+  if (i.kind === 'lut') {
+    const f = path.join(dir, 'media', 'luts', `${i.name}.cube`);
+    return fs.existsSync(f) ? { [lutPath(i.name)]: new Uint8Array(fs.readFileSync(f)) } : {};
+  }
   const code = path.join(codeRuleDir({ dir }), `${i.name}.ts`);
   if (fs.existsSync(code)) return { [`lint/${i.name}.ts`]: new Uint8Array(fs.readFileSync(code)) };
   const rule = ownTasteRule(dir, i.name);
@@ -61,15 +78,26 @@ export function folderContents(p: Project, folder: string): { items: { kind: Bun
   const items: { kind: BundleKind; name: string }[] = [];
   const skipped: Skipped[] = [];
   for (const i of itemsIn(p, folder).sort((a, b) => keyOf(a).localeCompare(keyOf(b)))) {
-    if (i.kind === 'component' || i.kind === 'skill' || i.kind === 'rule') {
+    if (i.kind === 'component' || i.kind === 'skill' || i.kind === 'rule' || i.kind === 'token') {
       const it = { kind: i.kind, name: i.name };
       if (Object.keys(itemFiles(p.dir, it)).length) items.push(it);
       else
         skipped.push({
           ...it,
-          why: i.kind === 'skill' ? "MOGA's own skill: every project has it" : i.kind === 'rule' ? 'it comes with the style, not this project' : 'it is gone',
+          why:
+            i.kind === 'skill'
+              ? "MOGA's own skill: every project has it"
+              : i.kind === 'rule'
+                ? 'it comes with the style, not this project'
+                : i.kind === 'token'
+                  ? "not one of this project's own tokens (a kit token: every project has it)"
+                  : 'it is gone',
         });
-    } else skipped.push({ kind: i.kind, name: i.name, why: 'a bundle carries components, skills and rules' });
+    } else if (i.kind === 'media' && itemOfPath(i.name)?.kind === 'lut') {
+      const it = { kind: 'lut' as const, name: itemOfPath(i.name)!.name };
+      if (Object.keys(itemFiles(p.dir, it)).length) items.push(it);
+      else skipped.push({ ...it, why: 'it is gone' });
+    } else skipped.push({ kind: i.kind, name: i.name, why: 'a bundle carries components, skills, rules, colour looks (media/luts/*.cube) and tokens' });
   }
   return { items, skipped };
 }
@@ -86,7 +114,7 @@ export function packFolder(p: Project, folder: string, o: BundleOptions): { byte
     throw new Error(`invalid package name "${name}": give name (lowercase letters, digits and -, with an optional @scope/), e.g. motion-kit`);
   if (!VERSION.test(o.version || '')) throw new Error(`invalid version "${o.version}": use major.minor.patch, e.g. 1.0.0`);
   const { items, skipped } = folderContents(p, at);
-  if (!items.length) throw new Error(`folder "${at}" holds no components, skills or rules of this project's to bundle`);
+  if (!items.length) throw new Error(`folder "${at}" holds no components, skills, rules, colour looks or tokens of this project's to bundle`);
   const files: Files = {};
   for (const i of items) {
     const f = itemFiles(p.dir, i);
@@ -187,6 +215,8 @@ export function importBundle(p: Project, bytes: Uint8Array, o: { replace?: boole
     }
     if (item.kind === 'skill' && !SKILL_NAME.test(item.name)) throw new Error(`invalid skill name ${item.name}`);
     if (item.kind === 'rule' && !RULE_ID.test(item.name)) throw new Error(`invalid rule id ${item.name}`);
+    if (item.kind === 'lut' && !LUT_NAME.test(item.name)) throw new Error(`invalid look name ${item.name}`);
+    if (item.kind === 'token') checkTokenNode(item.name, new TextDecoder().decode(mine[`tokens/${item.name}.json`] ?? new Uint8Array()));
     const state = now === null ? 'added' : now === hash ? 'already' : rec?.items[k] === now ? 'updated' : o.replace ? 'replaced' : null;
     if (!state) conflicts.push(k);
     else plan.push({ item, files: mine, hash, state });
@@ -202,7 +232,7 @@ export function importBundle(p: Project, bytes: Uint8Array, o: { replace?: boole
   }
   for (const x of plan) if (x.item.kind === 'component') moduleCode(p.dir, x.item.name);
   const folder = folderPath(o.folder ?? m.folder);
-  if (folder) moveTo(p, m.items as Item[], folder);
+  if (folder) moveTo(p, m.items.map(filedAs), folder);
   out.folder = folder;
   setBundleRecord(p, {
     name: m.name,
@@ -220,9 +250,17 @@ const belongs = (rel: string, i: { kind: BundleKind; name: string }) =>
     ? rel.startsWith(`components/${i.name}/`)
     : i.kind === 'skill'
       ? rel.startsWith(`skills/${i.name}/`)
-      : rel === `lint/${i.name}.ts` || rel === `taste/${i.name}.json`;
+      : i.kind === 'lut'
+        ? rel === lutPath(i.name)
+        : i.kind === 'token'
+          ? rel === `tokens/${i.name}.json`
+          : rel === `lint/${i.name}.ts` || rel === `taste/${i.name}.json`;
 
 function write(p: Project, i: { kind: BundleKind; name: string }, files: Files): void {
+  if (i.kind === 'token') {
+    setTokenNode(p, i.name, checkTokenNode(i.name, new TextDecoder().decode(files[`tokens/${i.name}.json`])));
+    return;
+  }
   if (i.kind === 'rule' && files[`taste/${i.name}.json`]) {
     const rule = JSON.parse(new TextDecoder().decode(files[`taste/${i.name}.json`])) as TasteRule;
     if (rule?.id !== i.name) throw new Error(`taste/${i.name}.json is not the rule ${i.name}`);
@@ -230,7 +268,8 @@ function write(p: Project, i: { kind: BundleKind; name: string }, files: Files):
     putTasteRule(p.dir, rule);
     return;
   }
-  if (i.kind !== 'rule') fs.rmSync(path.join(p.dir, i.kind === 'component' ? 'components' : 'skills', i.name), { recursive: true, force: true });
+  if (i.kind === 'component' || i.kind === 'skill')
+    fs.rmSync(path.join(p.dir, i.kind === 'component' ? 'components' : 'skills', i.name), { recursive: true, force: true });
   for (const [rel, b] of Object.entries(files)) {
     const f = path.join(p.dir, ...rel.split('/'));
     fs.mkdirSync(path.dirname(f), { recursive: true });

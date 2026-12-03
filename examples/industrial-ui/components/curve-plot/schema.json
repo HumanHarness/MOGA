@@ -1,0 +1,54 @@
+{
+  "title": "Curve plot",
+  "description": "The motion's curves, drawn: small hairline plots whose curves draw out with a dot riding the end, each labelled (wide English over short Chinese); then three heavy bars slam in, the middle one in the accent. Fills its box.",
+  "properties": {
+    "curves": {
+      "type": "string",
+      "description": "Curves, one per line: LABEL|中文|curve (snap, mech, ease, or x1,y1,x2,y2)",
+      "default": "APPEAR|出现时用|snap\nIN / OUT|进入和退出|mech\nCOLOUR|颜色变化|ease",
+      "x-m3e-text": true
+    },
+    "bars": {
+      "type": "boolean",
+      "description": "Show the three bars after the curves",
+      "default": true
+    },
+    "step": {
+      "type": "number",
+      "description": "Seconds between plots",
+      "default": 0.3,
+      "minimum": 0,
+      "maximum": 3
+    },
+    "theme": {
+      "type": "string",
+      "description": "Draw in this theme instead of the film's (auto: the film's)",
+      "enum": ["auto", "light", "dark"],
+      "default": "auto"
+    },
+    "accent": {
+      "type": "string",
+      "description": "The one accent colour: yellow, lime, ice, amber, or any hex",
+      "default": "yellow"
+    },
+    "paper": {
+      "type": "string",
+      "description": "The paper's tint",
+      "enum": ["neutral", "warm", "cool"],
+      "default": "neutral"
+    },
+    "exit": {
+      "type": "string",
+      "description": "How it leaves over its last 0.45 s: wipe (clipped away to the left), fade, or none (stays whole until the shot ends, under a transition or at a cut)",
+      "enum": ["wipe", "fade", "none"],
+      "default": "none"
+    }
+  },
+  "x-moga-preview": {
+    "w": 800,
+    "h": 460,
+    "x": 960,
+    "y": 540,
+    "dur": 3
+  }
+}

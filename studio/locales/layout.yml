@@ -51,6 +51,16 @@ layout.drop_edge:
   de: 'Loslassen, um %{me} in %{edge} zu setzen'
   fr: 'Relâchez pour placer %{me} dans %{edge}'
   pt: 'Solte para mover %{me} para %{edge}'
+layout.drop_hide:
+  en: 'Let go to close %{me}'
+  zh: '松开，关闭%{me}'
+  zh-Hant: '鬆開，關閉%{me}'
+  ja: '離すと %{me} を閉じます'
+  ko: '놓으면 %{me}을(를) 닫습니다'
+  es: 'Suelta para cerrar %{me}'
+  de: 'Loslassen, um %{me} zu schließen'
+  fr: 'Relâchez pour fermer %{me}'
+  pt: 'Solte para fechar %{me}'
 layout.drop_move:
   en: 'Let go to move %{me} here'
   zh: '松开，%{me}换到这个位置'
@@ -151,6 +161,16 @@ layout.no_other_panels:
   de: 'Keine anderen Panels geöffnet'
   fr: 'Aucun autre panneau ouvert'
   pt: 'Nenhum outro painel aberto'
+layout.open:
+  en: 'Open'
+  zh: '打开'
+  zh-Hant: '開啟'
+  ja: '開く'
+  ko: '열기'
+  es: 'Abrir'
+  de: 'Öffnen'
+  fr: 'Ouvrir'
+  pt: 'Abrir'
 layout.pop_out:
   en: 'Open in its own window'
   zh: '在独立窗口中打开'

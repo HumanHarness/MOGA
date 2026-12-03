@@ -14,7 +14,7 @@ import {
   badgeOf,
   batches,
   focused,
-  KIND_ICON,
+  unitIcon,
   loadPending,
   openCompare,
   pending,
@@ -28,10 +28,10 @@ import {
   unitWhat,
   Verdict,
 } from './review';
-import { chipText, CompareControls, comparing, stepBy, stepPlace, target, units } from './compare';
+import { chipText, CompareControls, CompareSettings, comparing, stepBy, stepPlace, target, units } from './compare';
 import { locked } from './beta';
 import { HistoryScope } from './history';
-import { Tune } from './tune';
+import { Tune, tunes } from './tune';
 import { t as tr } from 'nsh/i18n';
 import { perScope, scopeEffect } from '../scope';
 
@@ -85,6 +85,7 @@ export function HistoryCounts() {
       <If when={composition() && checks()}>
         <Chip label={String(checks()!.n)} icon={checks()!.icon} tone={checks()!.tone} hint={checks()!.hint} testID="lint-status" />
       </If>
+      <CompareSettings />
       <HistoryScope />
     </View>
   );
@@ -95,12 +96,15 @@ export function HistoryCounts() {
 function Row(props: { from: string; to: string; title: string; u: Unit; index: number; count: number }) {
   const u = props.u;
   const on = () => focused() === u.id;
+  // what opens under the row (its values to tune, or why it is taken back) continues it: small corners where they meet
+  const open = () => on() && (rejecting() || tunes(u));
+  const under = () => `rounded-t-(--radius-xs) ${props.index === props.count - 1 ? 'rounded-b-(--radius-lg)' : 'rounded-b-(--radius-xs)'}`;
   return (
     <>
       <ListRow
         index={props.index}
         count={props.count}
-        icon={KIND_ICON[u.kind]}
+        icon={unitIcon(u)}
         badge={badgeOf(u)}
         headline={unitName(u)}
         supporting={[u.scene && u.kind === 'layer' ? u.scene : '', unitWhat(u)].filter(Boolean).join(' · ')}
@@ -109,14 +113,15 @@ function Row(props: { from: string; to: string; title: string; u: Unit; index: n
         trailing={<Verdict from={props.from} to={props.to} u={u} title={props.title} where={on() ? 'focus' : undefined} />}
         onPress={() => (on() ? focused.set(null) : openCompare({ from: props.from, to: props.to, title: props.title, unit: u, instead: true }))}
         selected={on()}
+        joined={open()}
         label={tr('review.compare_unit', { name: chipText(u) })}
         pressID={`review-unit-${u.id}`}
       />
       <If when={on() && !rejecting()}>
-        <Tune u={u} />
+        <Tune u={u} shape={under()} />
       </If>
       <If when={on() && rejecting()}>
-        <RejectCard from={props.from} to={props.to} u={u} />
+        <RejectCard from={props.from} to={props.to} u={u} shape={under()} />
       </If>
     </>
   );
@@ -182,9 +187,7 @@ export function Comparing() {
             />
           </If>
         </View>
-        <View class="px-(--space-2)">
-          <CompareControls />
-        </View>
+        <CompareControls />
         <If when={shown().length}>
           <ListCard>
             {shown().map((u, k) => (

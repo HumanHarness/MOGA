@@ -32,7 +32,6 @@ const sampleText = import.meta.glob(
     '../../examples/tobs/**/*.{json,md}',
     '../../examples/{sample,sample-en,tobs}/components/**/*.{ts,tsx,js,jsx}',
     '!**/golden/**',
-    '!**/plugins/**',
     '!**/out/**',
   ],
   { query: '?raw', import: 'default' },

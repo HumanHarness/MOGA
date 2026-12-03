@@ -6,15 +6,26 @@
       "type": "array",
       "description": "The lines in order, one sentence or less each (two short lines at most once wrapped)",
       "default": ["Place one element.", "Key the few things it exposes.", "Then say what to change."],
-      "items": { "type": "string", "x-m3e-text": true }
+      "items": {
+        "type": "string",
+        "x-m3e-text": true
+      }
     },
     "cues": {
       "type": "array",
       "description": "When each line starts, in seconds from the element's start (the same order as lines; a missing one follows the line before)",
       "default": [],
-      "items": { "type": "number" }
+      "items": {
+        "type": "number"
+      }
     },
-    "size": { "type": "number", "description": "Type size in px at 1080p", "default": 40, "minimum": 24, "maximum": 72 },
+    "size": {
+      "type": "number",
+      "description": "Type size in px at 1080p",
+      "default": 40,
+      "minimum": 24,
+      "maximum": 72
+    },
     "position": {
       "type": "string",
       "description": "At the foot of the frame, or the head (when the foot carries something)",
@@ -29,5 +40,29 @@
       "maximum": 400,
       "x-m3e-animatable": true
     }
+  },
+  "x-moga-preview": {
+    "attrs": {
+      "lines": ["The engine might act upon other things besides number.", "It weaves algebraic patterns", "just as the loom weaves flowers and leaves."],
+      "cues": [0.4, 3.4, 5.2]
+    },
+    "dur": 7.5,
+    "anim": [
+      {
+        "prop": "attr:lift",
+        "from": 0,
+        "to": 190,
+        "at": "14f",
+        "dur": 0.5,
+        "ease": "{md.sys.motion.spring.standard.spatial.default}"
+      },
+      {
+        "prop": "attr:lift",
+        "to": 0,
+        "at": "180f",
+        "dur": 0.5,
+        "ease": "{md.sys.motion.spring.standard.spatial.default}"
+      }
+    ]
   }
 }

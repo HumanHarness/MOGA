@@ -1,0 +1,116 @@
+{
+  "title": "3D device",
+  "description": "A phone or a laptop in real 3D (three.js), modelled from rounded shapes: metal lit by a soft studio, glass that catches the light, and a screen that shows a screenshot. It turns in on its own, the laptop's lid opens, and it floats gently. Key turn, tilt, open, zoom and scroll. Give it a roomy box (e.g. 900 × 900 for a phone, 1600 × 1000 for a laptop); the device fills about 80 % of it.",
+  "properties": {
+    "device": {
+      "type": "string",
+      "description": "phone or laptop",
+      "enum": ["phone", "laptop"],
+      "default": "phone"
+    },
+    "src": {
+      "type": "string",
+      "description": "A screenshot for the screen, a project file such as /media/app.png (it fills the screen's width)",
+      "default": ""
+    },
+    "scroll": {
+      "type": "number",
+      "description": "How far the screenshot is scrolled up, in its own pixels",
+      "default": 0,
+      "minimum": 0,
+      "x-m3e-animatable": true
+    },
+    "screen": {
+      "type": "string",
+      "description": "The screen's colour where the screenshot does not reach",
+      "default": "",
+      "x-m3e-token": "color"
+    },
+    "finish": {
+      "type": "string",
+      "description": "Colour of the metal",
+      "enum": ["graphite", "silver", "titanium", "midnight", "blue"],
+      "default": "graphite"
+    },
+    "turn": {
+      "type": "number",
+      "description": "Turn about the upright axis, degrees (+ shows its right side)",
+      "default": 0,
+      "minimum": -180,
+      "maximum": 180,
+      "x-m3e-animatable": true
+    },
+    "tilt": {
+      "type": "number",
+      "description": "Lean toward the camera (+) or away (−), degrees",
+      "default": 0,
+      "minimum": -60,
+      "maximum": 60,
+      "x-m3e-animatable": true
+    },
+    "open": {
+      "type": "number",
+      "description": "Laptop only: how far the lid is open, 0 shut to 1 (105°)",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    },
+    "float": {
+      "type": "number",
+      "description": "How much it bobs and sways, 0 still to 2",
+      "default": 0.4,
+      "minimum": 0,
+      "maximum": 2,
+      "x-m3e-animatable": true
+    },
+    "zoom": {
+      "type": "number",
+      "description": "Camera zoom, 1 fits the device to the box",
+      "default": 1,
+      "minimum": 0.3,
+      "maximum": 4,
+      "x-m3e-animatable": true
+    },
+    "shadow": {
+      "type": "boolean",
+      "description": "A soft shadow on the floor under it",
+      "default": true
+    },
+    "enter": {
+      "type": "string",
+      "description": "How it arrives: turn (swings in from the side while rising; the laptop opens), rise, or none",
+      "enum": ["turn", "rise", "none"],
+      "default": "turn"
+    }
+  },
+  "x-moga-preview": {
+    "w": 1720,
+    "h": 1000,
+    "attrs": {
+      "device": "laptop",
+      "finish": "silver",
+      "turn": -26,
+      "tilt": 0
+    },
+    "dur": 6,
+    "anim": [
+      {
+        "prop": "attr:turn",
+        "from": -26,
+        "to": 16,
+        "at": 0.8,
+        "dur": 5.0,
+        "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
+      },
+      {
+        "prop": "attr:scroll",
+        "from": 0,
+        "to": 300,
+        "at": 2.8,
+        "dur": 1.6,
+        "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
+      }
+    ]
+  }
+}

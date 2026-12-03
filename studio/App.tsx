@@ -6,8 +6,10 @@
 //
 // Each project open is a window of its own (windows.ts), all drawn here from one engine: each window's components work
 // in its scope (scope.ts), so its project, tabs, conversation and layout are its own.
+import { SelectionToolbar } from './features/selection-toolbar';
 import { cleanup, colorScheme, computed, createMotion, effect, Image, mount, signal, Storage, Text, token, untracked, View, type ViewRef } from 'nsh';
-import { Button as Press, ResizablePanel, ResizablePanelGroup } from 'nsh/base';
+import { Button as Press, ResizablePanel, ResizablePanelGroup, type ResizeHandleContext } from 'nsh/base';
+import { ClosingHint, handleState } from './ui/collapse';
 import { Window } from 'nsh/desktop';
 import { InPanel } from './ui/spot';
 import { bind, focusScope, here, onScope, perScope, scoped, scopes, ScopeContext, settle, type Win } from './scope';
@@ -20,6 +22,8 @@ import { SPRING } from './ui/motion';
 import mark from './art/moga-mark.svg';
 import { ChatPane } from './features/chat';
 import { AssetsPane, LibraryViewSwitch } from './features/assets';
+import { ProjectMenu, PublishProjectDialog } from './features/cloud';
+import { CloudStatus } from './features/cloud-sync';
 import { FeedbackHistoryPane } from './features/feedback-history';
 import { HistoryCounts } from './features/inbox';
 import { queue } from './features/review';
@@ -34,6 +38,7 @@ import {
   dockBack,
   dragAt,
   draggingPanel,
+  draggingTab,
   dropAt,
   floating,
   frontOf,
@@ -49,13 +54,16 @@ import {
   type Stack,
   type Target,
 } from './panels';
+import { failures, overall, railNote } from './features/imports';
 import { error, info, launching, loadChats, loadProject, mode, notice, type Notice, uiLangTag } from './store';
+import './launch';
 import { op, projectId, WEB, type ProjectEntry } from './api';
 import { bindShortcuts } from './shortcuts';
 import { FormatDialog } from './features/format';
 import { ExportDialog, ExportsPane, EXPORTS } from './features/export';
 import { ChangelogDialog, showWhatsNew } from './features/changelog';
 import { AnalyticsDialog, askAnalytics } from './features/consent';
+import { LayoutDialog } from './features/setup';
 import { AccountDialogs } from './features/account';
 import { BetaLock, untilUnlocked } from './features/beta';
 import { followProject } from './features/live';
@@ -90,7 +98,18 @@ onScope(() => {
     place: 'side',
     order: 20,
     render: () => <AssetsPane />,
-    actions: () => <LibraryViewSwitch />,
+    // files coming in: the switch is a ring of how far all of them have got, and marks one that did not come in
+    progress: overall,
+    alert: () => failures() > 0,
+    note: railNote,
+    // the control bar: this project's cloud sync, what is done with the whole project, and how the library lists
+    actions: () => (
+      <View class="flex-row items-center gap-(--space-1)">
+        <CloudStatus />
+        <ProjectMenu />
+        <LibraryViewSwitch />
+      </View>
+    ),
   });
   registerPanel({
     id: 'history',
@@ -243,12 +262,17 @@ function Part(props: { n: Node }) {
       handleClass={n.axis === 'row' ? H_HANDLE : V_HANDLE}
       handleAccessibilityLabel={n.axis === 'row' ? tr('layout.resize_width') : tr('layout.resize_height')}
       onResize={(e) => setSizes(n.id, e.sizes)}
+      // held past where a part can shrink, the part is drawn going away; let go then, it closes (ui/collapse.tsx)
+      renderHandle={bind((h: ResizeHandleContext) => {
+        handleState(n.id, n.axis, MIN_SIZE(n.axis), h);
+        return <View />;
+      })}
     >
       {n.kids.map((k, i) => (
         <ResizablePanel
           ref={bind((r: ViewRef) => refs().parts.set(`${n.id}:${i}`, r))}
           size={saved()?.[i] ?? want(k, n.axis, n.kids)}
-          minSize={n.axis === 'row' ? 280 : 160}
+          minSize={MIN_SIZE(n.axis)}
           class="flex"
         >
           <Part n={k} />
@@ -258,7 +282,7 @@ function Part(props: { n: Node }) {
   );
 }
 
-const dropId = (t: Target) => ('edge' in t ? `drop-window-${t.edge}` : 'split' in t ? 'drop-gap' : `drop-${t.where}`);
+const dropId = (t?: Target) => (!t ? 'drop-tab' : 'edge' in t ? `drop-window-${t.edge}` : 'split' in t ? 'drop-gap' : `drop-${t.where}`);
 /** Where a dragged panel would land: the room it would take there, filled in, saying what happens; in a header, a
  * bar between the tabs where it goes in. */
 function DropHint() {
@@ -301,7 +325,7 @@ function DropHint() {
 
 /** The dragged panel's icon and title, under the pointer. */
 function DragChip() {
-  const p = () => panels().find((x) => x.id === draggingPanel());
+  const p = () => panels().find((x) => x.id === draggingPanel()) ?? draggingTab();
   return (
     <If when={dragAt() && p()}>
       <View
@@ -316,6 +340,8 @@ function DragChip() {
   );
 }
 
+/** The smallest a part of a split gets along its axis; dragged past it, it closes. */
+const MIN_SIZE = (axis: 'row' | 'col') => (axis === 'row' ? 280 : 160);
 const H_HANDLE = 'w-0.5 rounded-(--radius-full) group-hover:bg-primary/40 group-active:bg-primary';
 const V_HANDLE = 'h-0.5 rounded-(--radius-full) group-hover:bg-primary/40 group-active:bg-primary';
 
@@ -392,7 +418,10 @@ function App() {
           <SettingsScreen />
         </If>
       </View>
-      <If when={draggingPanel()}>
+      <View class="absolute inset-0" style={{ pointerEvents: 'none' }}>
+        <ClosingHint />
+      </View>
+      <If when={draggingPanel() || draggingTab()}>
         <View class="absolute inset-0 bg-surface-container-highest/40" style={{ pointerEvents: 'none' }}>
           <DropHint />
           <DragChip />
@@ -410,11 +439,16 @@ function App() {
       <If when={first()}>
         <ChangelogDialog />
         <AnalyticsDialog />
+        <LayoutDialog />
         <AccountDialogs />
+        <PublishProjectDialog />
       </If>
       <GuideLayer />
+      {/* what is picked, said about right there: over where the snack bar shows */}
+      <SelectionToolbar />
       {/* what a shortcut just did (撤回了…), for a moment, over the bottom of the window */}
       <Snackbar />
+      {/* everything coming in (files, Hub downloads), each with how far it has got, until the last one is in */}
       {/* the launch, over everything: the mark, then a zoom through it into the app */}
       <If when={first()}>
         <Splash />
@@ -425,6 +459,8 @@ function App() {
 
 /** What just happened, for a moment over the bottom of the window, with one step on from it: a tertiary-container pill
  * (like the videos' step chip) that grows in on the spatial spring and fades out on the fast effects spring. */
+/** The snack bar's widest, so a long message wraps rather than running off the window. */
+const SNACK_MAX = 720;
 function Snackbar() {
   const kept = signal<Notice | null>(null);
   const m = createMotion({ initial: { opacity: 0, scale: 0.9, translateY: 12 } });
@@ -446,11 +482,15 @@ function Snackbar() {
       <View class="absolute inset-x-0 bottom-(--space-6) items-center" style={{ pointerEvents: 'box-none' }}>
         <View
           class={`min-h-12 flex-row items-center gap-(--space-3) rounded-(--radius-full) bg-tertiary-container py-(--space-2) pl-(--space-4) shadow-lg ${n()!.action ? 'pr-(--space-2)' : 'pr-(--space-5)'}`}
-          style={m.style}
+          // a long message (an import's why) wraps to two lines inside the window, never under its action
+          style={{ ...m.style, maxWidth: SNACK_MAX }}
           testID="notice"
         >
           <Image src={mark} style={{ width: 20, height: 20, tintColor: token('on-tertiary-container') }} />
-          <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-on-tertiary-container" testID="notice-text">
+          <Text
+            class="line-clamp-2 shrink text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-on-tertiary-container"
+            testID="notice-text"
+          >
             {n()!.text}
           </Text>
           <If when={n()!.action}>

@@ -1,0 +1,87 @@
+{
+  "app-detail-dark": {
+    "path": "media/screens/app-detail-dark.jpg",
+    "bytes": 154976,
+    "hash": "f2aca3aa107befb7"
+  },
+  "app-detail-light": {
+    "path": "media/screens/app-detail-light.jpg",
+    "bytes": 153075,
+    "hash": "3360d8c781ed092c"
+  },
+  "app-home-dark": {
+    "path": "media/screens/app-home-dark.jpg",
+    "bytes": 118879,
+    "hash": "ae1a4bb5e9c64036"
+  },
+  "app-home-light": {
+    "path": "media/screens/app-home-light.jpg",
+    "bytes": 119808,
+    "hash": "b8c969053c141553"
+  },
+  "app-list-dark": {
+    "path": "media/screens/app-list-dark.jpg",
+    "bytes": 109934,
+    "hash": "57495be4344428a6"
+  },
+  "app-list-light": {
+    "path": "media/screens/app-list-light.jpg",
+    "bytes": 111548,
+    "hash": "f349fd59cdb5900a"
+  },
+  "app-settings-dark": {
+    "path": "media/screens/app-settings-dark.jpg",
+    "bytes": 85323,
+    "hash": "2089ce5108bc070d"
+  },
+  "app-settings-light": {
+    "path": "media/screens/app-settings-light.jpg",
+    "bytes": 85931,
+    "hash": "b79b8106e77e624b"
+  },
+  "app-sheet-dark": {
+    "path": "media/screens/app-sheet-dark.jpg",
+    "bytes": 87569,
+    "hash": "665d2b66c0d2e4da"
+  },
+  "app-sheet-light": {
+    "path": "media/screens/app-sheet-light.jpg",
+    "bytes": 96668,
+    "hash": "993d006b9c674987"
+  },
+  "app-states-dark": {
+    "path": "media/screens/app-states-dark.jpg",
+    "bytes": 111014,
+    "hash": "4e1fe1830eac85a7"
+  },
+  "app-states-dialog-light": {
+    "path": "media/screens/app-states-dialog-light.jpg",
+    "bytes": 78205,
+    "hash": "57275113aaa4857d"
+  },
+  "app-states-light": {
+    "path": "media/screens/app-states-light.jpg",
+    "bytes": 111613,
+    "hash": "a639ad7f3fc68a68"
+  },
+  "web-console-dark": {
+    "path": "media/screens/web-console-dark.jpg",
+    "bytes": 120789,
+    "hash": "c30fc093997fff08"
+  },
+  "web-reading-light": {
+    "path": "media/screens/web-reading-light.jpg",
+    "bytes": 113036,
+    "hash": "7a6e448ecbaffe21"
+  },
+  "web-showcase-dark": {
+    "path": "media/screens/web-showcase-dark.jpg",
+    "bytes": 75581,
+    "hash": "44bf1dcf82c733ea"
+  },
+  "web-showcase-light": {
+    "path": "media/screens/web-showcase-light.jpg",
+    "bytes": 78513,
+    "hash": "2674d8a92b6313e2"
+  }
+}

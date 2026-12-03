@@ -19,12 +19,12 @@ export const CORE = ['get_composition', 'timeline', 'trail', 'edit_elements', 'p
 /** The app's own operations: a conversation inside MOGA has no use for them. */
 export const APP_ONLY = new Set(
   (
-    'info list_engines list_agent_models list_providers set_provider list_models usage logs export_logs analytics set_analytics track ' +
+    'info list_engines list_agent_models list_providers set_provider list_models usage logs export_logs analytics set_analytics set_cloud_sync track ' +
     'beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out list_prices set_price ' +
     'list_skills list_chats get_chat new_chat chat_send stop_chat withdraw_message answer_agent rename_chat delete_chat ' +
     'create_assignment send_to_assignment wait_assignments list_assignments read_assignment resolve_assignment orchestration set_orchestration ' +
     'list_projects working_projects open_project indexed_folders index_folder export_project pack_project reveal open_pack new_project use_project ' +
-    'jobs cancel ci undo_state pending_changes review_change edit_change list_fonts list_plugins clip_height ' +
+    'jobs cancel ci undo_state pending_changes review_change edit_change list_fonts list_plugins clip_height upload_part ' +
     // what the person does in the Studio: settling and scoring feedback, the library's dimensions and phrases
     'set_note_status review_note rate_example list_dimensions set_dimension remove_dimension list_phrases set_phrase'
   ).split(' '),
@@ -34,7 +34,7 @@ export const APP_ONLY = new Set(
  * even one connected from outside over MCP: an agent does not judge its own work or sign the person in. */
 export const STUDIO_ONLY = new Set(
   (
-    'beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out analytics set_analytics track ' +
+    'beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out analytics set_analytics set_cloud_sync track ' +
     'list_prices set_price list_engines list_agent_models list_providers set_provider list_models usage ' +
     'list_chats get_chat new_chat chat_send stop_chat withdraw_message answer_agent rename_chat delete_chat orchestration set_orchestration ' +
     'review_change edit_change review_note set_note_status rate_example set_dimension remove_dimension set_phrase reveal undo_state clip_height ' +
@@ -102,7 +102,21 @@ export const LOAD = 'load_tools';
 /** load_tools lists the operations it does not send by area, as names alone: a name says what it does, and the area
  * says what it is about (an operation in none is listed under Other). */
 export const AREAS: [string, string[]][] = [
-  ['Make and change', ['new_composition', 'put_composition', 'put_asset', 'set_format', 'nest_composition', 'add_code', 'add_sound', 'use_template']],
+  [
+    'Make and change',
+    [
+      'new_composition',
+      'put_composition',
+      'put_asset',
+      'set_format',
+      'set_label',
+      'nest_composition',
+      'add_code',
+      'add_adjustment',
+      'add_sound',
+      'use_template',
+    ],
+  ],
   ['Design tokens', ['put_token', 'delete_token', 'import_tokens']],
   ['Components', ['new_component', 'put_component', 'preview_component']],
   ['Notes and examples', ['note', 'mark_example', 'promote_example', 'guard_example', 'check_examples']],
@@ -128,19 +142,19 @@ export const AREAS: [string, string[]][] = [
       'show_in_studio',
     ],
   ],
-  ['Output', ['render', 'pin']],
+  ['Output', ['render', 'pin', 'doctor']],
   ['Files on disk', ['write', 'edit', 'ls', 'find', 'grep', 'bash']],
   ['Packages and MOGA Hub', ['pack_component', 'pack_folder', 'folder_bundle', 'import_package', 'downloads']],
 ];
 
-/** The names, by area; hub_ operations go with the packages. */
+/** The names, by area; hub_ and cloud_ operations go with the packages. */
 export function catalog(names: string[]): string {
   const left = new Set(names);
   const lines = AREAS.map(([area, ns]) => {
     const here = ns.filter((n) => left.delete(n));
     if (area.includes('Hub'))
       for (const n of left)
-        if (n.startsWith('hub_')) {
+        if (n.startsWith('hub_') || n.startsWith('cloud_')) {
           here.push(n);
           left.delete(n);
         }

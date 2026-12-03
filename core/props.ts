@@ -2,6 +2,7 @@
 // schema declares. The paint code in runtime/runtime.ts and core/core.ts reads exactly these; any other prop is
 // silently ignored there, so the editing ops refuse it instead, with the prop the type has for it.
 import type { LayerType } from './types.ts';
+import { ADJUSTMENT_PROPS } from './grade.ts';
 
 export type PropType = Exclude<LayerType, 'rect'> | 'group';
 
@@ -34,9 +35,10 @@ export const TYPE_PROPS: Record<PropType, readonly string[]> = {
   audio: ['src', 'in', 'volume', 'fadeIn', 'fadeOut'],
   composition: ['composition', 'in', 'start', 'rate', 'loop', 'fit', 'radius', 'shadow'],
   group: [],
-  code: ['html', 'drive', 'seed', 'start', 'radius'],
+  code: ['html', 'drive', 'seed', 'start', 'radius', 'params'],
   html: ['src', 'html', 'build', 'buildGap', 'radius'],
   component: ['tag', 'attrs', 'seed'],
+  adjustment: ADJUSTMENT_PROPS,
 };
 
 /** Prefixed props: a split text's units move on char:<prop>, a component's attrs are attr:<name>, a code element's
@@ -86,7 +88,8 @@ const COLOUR: Partial<Record<PropType, string>> = { text: 'color', shape: 'fill'
 export const propType = (type: LayerType | undefined, group = false): PropType => (group ? 'group' : !type || type === 'rect' ? 'shape' : type);
 
 /** Every prop name a type has (not the prefixed ones). A sound is not on screen, and a group paints none of its own. */
-export const propsOf = (t: PropType): string[] => (t === 'audio' || t === 'group' ? [...TYPE_PROPS[t]] : [...COMMON_PROPS, ...TYPE_PROPS[t]]);
+export const propsOf = (t: PropType): string[] =>
+  t === 'audio' || t === 'group' ? [...TYPE_PROPS[t]] : t === 'adjustment' ? ['opacity', ...TYPE_PROPS[t]] : [...COMMON_PROPS, ...TYPE_PROPS[t]];
 
 /**
  * Why a type has no such prop, with the one it has for it, or undefined when it has it. attrs is the component's
@@ -125,9 +128,10 @@ export function propsGuide(): string {
   return [
     `every element: ${COMMON_PROPS.join(', ')} (x, y: its centre)`,
     ...(['text', 'shape', 'image', 'video', 'composition', 'html'] as const).map((t) => `${t === 'shape' ? 'shape (rect)' : t}: ${own(t)}`),
-    `code: ${own('code')}; values for its page as "param:<name>" (keyframe them for a curve the page reads)`,
+    `code: ${own('code')}; values for its page as "param:<name>" (keyframe them for a curve the page reads), each declared in params { <name>: { type, label, min, max, step, unit, options, default } } so a person can tune it`,
     `audio (no picture, none of the above): ${own('audio')}; keyframes on volume make its level curve (a duck under a voice, a swell), eased like any keyframe`,
     `component: ${own('component')}; its attrs in attrs{} (list_components tag), keyframed as "attr:<name>"`,
+    `adjustment (grades everything under it; no box): opacity (how much of the grade), ${own('adjustment')}`,
     'a group (a composition with elements): none of its own',
   ].join('; ');
 }

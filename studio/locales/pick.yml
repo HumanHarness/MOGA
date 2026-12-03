@@ -41,16 +41,6 @@ pick.composition_word:
   de: 'Ganzer Film'
   fr: 'Film entier'
   pt: 'Filme inteiro'
-pick.in_film:
-  en: 'in the film'
-  zh: '片中'
-  zh-Hant: '片中'
-  ja: '動画内'
-  ko: '영상 속'
-  es: 'en el video'
-  de: 'im Film'
-  fr: 'dans le film'
-  pt: 'no filme'
 pick.layer:
   en: 'Component %{name}'
   zh: '组件 %{name}'

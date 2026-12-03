@@ -82,6 +82,32 @@ export function schemaOf(composition: string, element: string) {
   return s();
 }
 
+/** A code layer's declared value (add_code's params): what its knob is made of. */
+export type ParamSpec = {
+  type: 'number' | 'color' | 'boolean' | 'text' | 'choice';
+  label?: string;
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+  options?: string[];
+};
+const params = new Map<string, ReturnType<typeof signal<Record<string, ParamSpec> | null>>>();
+/** A code element's declared params, by name (null until read, or when it declares none). */
+export function paramsOf(composition: string, element: string) {
+  const key = `${composition}/${element}`;
+  let s = params.get(key);
+  if (!s) {
+    s = signal<Record<string, ParamSpec> | null>(null);
+    params.set(key, s);
+    const got = s;
+    void op<{ element?: { props?: { params?: Record<string, ParamSpec> } } }>('get_composition', { name: composition, element })
+      .then((r) => r.element?.props?.params && got.set(r.element.props.params))
+      .catch(() => undefined);
+  }
+  return s();
+}
+
 /** A component prop as a key (attr:kind, or kind under props.attrs), else null. */
 export const attrOf = (path: string, key: string) => (key.startsWith('attr:') ? key.slice(5) : /\/attrs\/[^/]+$/.test(path) ? key : null);
 

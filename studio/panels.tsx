@@ -37,6 +37,13 @@ export type PanelDef = {
   actions?: () => JSX.Element;
   /** A figure on its rail switch (what waits in it), so it is seen while the panel is closed; 0 shows none. */
   badge?: () => number;
+  /** Something under way that belongs to it, shown as a ring on its rail switch: how far (0..1), null while not known,
+   * undefined when nothing is (the icon shows). */
+  progress?: () => number | null | undefined;
+  /** Something in it needs a look (an import that failed): a small error dot on its rail switch. */
+  alert?: () => boolean;
+  /** What its rail switch adds for a screen reader while progress or alert shows. */
+  note?: () => string;
   /** false: render draws its own Panel and header (the preview, the timeline), so it has a place of its own, no tabs. */
   chrome?: boolean;
   /** Controls at the right end of its header while it shows (the library's grid/list switch). */
@@ -88,55 +95,40 @@ const CHAT = (): Node => ({ t: 'split', id: 'root', axis: 'row', kids: [stack('c
 /** The web version starts simple. */
 const DEFAULT = (): Node => (WEB ? SIMPLE() : FULL());
 
-/** Ways to lay the window out to start from: what most people need, more for those who manage many files, less (talk
- * and watch, as on the web), and the least (talk, and see each change in the history). Each is a place to start; panels can still be moved and opened after. */
-export type Preset = 'default' | 'pro' | 'simple' | 'chat';
+/** Ways to lay the window out to start from, asked the first time a project opens: all by talking (each change seen
+ * before and after, no timeline), talking beside the preview (the timeline a switch on the rail away), and the
+ * traditional way with the timeline under the preview. Each is a place to start; panels can still be moved and opened
+ * after. */
+export type Preset = 'chat' | 'simple' | 'default';
+const PRESET = (id: Preset, title: () => string, body: () => string, make: () => Node) => ({
+  id,
+  get title() {
+    return title();
+  },
+  get body() {
+    return body();
+  },
+  make,
+});
 export const PRESETS: { id: Preset; title: string; body: string; make: () => Node }[] = [
-  {
-    id: 'default',
-    get title() {
-      return tr('preset.default');
-    },
-    get body() {
-      return tr('preset.default_body');
-    },
-    make: FULL,
-  },
-  {
-    id: 'pro',
-    get title() {
-      return tr('preset.pro');
-    },
-    get body() {
-      return tr('preset.pro_body');
-    },
-    make: () => ({
-      t: 'split',
-      id: 'root',
-      axis: 'row',
-      kids: [stack('chat'), { t: 'split', id: 'main', axis: 'col', kids: [stack(PREVIEW), stack('timeline')] }, stack('library')],
-    }),
-  },
-  {
-    id: 'simple',
-    get title() {
-      return tr('preset.simple');
-    },
-    get body() {
-      return tr('preset.simple_body');
-    },
-    make: SIMPLE,
-  },
-  {
-    id: 'chat',
-    get title() {
-      return tr('preset.chat');
-    },
-    get body() {
-      return tr('preset.chat_body');
-    },
-    make: CHAT,
-  },
+  PRESET(
+    'chat',
+    () => tr('preset.chat'),
+    () => tr('preset.chat_body'),
+    CHAT,
+  ),
+  PRESET(
+    'simple',
+    () => tr('preset.simple'),
+    () => tr('preset.simple_body'),
+    SIMPLE,
+  ),
+  PRESET(
+    'default',
+    () => tr('preset.default'),
+    () => tr('preset.default_body'),
+    FULL,
+  ),
 ];
 
 export const layout = scoped<Node | null>(DEFAULT());
@@ -150,6 +142,9 @@ const homes = scoped<Record<string, Target>>({});
 export const floating = scoped<string[]>([]);
 
 const KEY = 'moga.layout.v2';
+/** Panels that are gone, which a saved layout may still name: the sample project's 参考 plugin (its reference videos
+ * and their marks), removed. */
+const RETIRED = ['marks'];
 /** Where a window keeps its layout: the first window as it always has, a project's own window under its project. */
 const keyOf = (w = here()) => (w.win === 'main' ? KEY : `${KEY}@${projectId.of(w)()}`);
 /** Reads the window's layout: its own, else the one last saved in the first window (a project's window starts as the
@@ -174,12 +169,14 @@ function restore(v: string | null, borrowed = false) {
       homes?: Record<string, Target>;
       floating?: string[];
     };
-    if (l.layout !== undefined) layout.set(l.layout);
-    if (l.fronts) fronts.set(l.fronts);
+    // a panel MOGA no longer has leaves the layout, and its place goes with it, so no empty place is left behind
+    const gone = (id: string) => RETIRED.includes(id);
+    if (l.layout !== undefined) layout.set(tidy(RETIRED.reduce(without, l.layout)));
+    if (l.fronts) fronts.set(Object.fromEntries(Object.entries(l.fronts).filter(([, id]) => !gone(id))));
     if (l.sizes) sizes.set(l.sizes);
-    if (l.homes) homes.set(l.homes);
+    if (l.homes) homes.set(Object.fromEntries(Object.entries(l.homes).filter(([id, to]) => !gone(id) && !('near' in to && gone(to.near)))));
     // the panels another window popped out stay with it
-    if (l.floating && !WEB && !borrowed) floating.set(l.floating.filter((id) => id !== PREVIEW));
+    if (l.floating && !WEB && !borrowed) floating.set(l.floating.filter((id) => id !== PREVIEW && !gone(id)));
   } catch {
     /* an older layout: the default */
   }
@@ -441,8 +438,11 @@ export const subs = scopedComputed(() => Object.fromEntries(panels().map((p) => 
 /** A panel being dragged by its handle, where the pointer is, and where it would land (drawn, with what happens). */
 export const draggingPanel = scoped<string | null>(null);
 export const dragAt = scoped<{ x: number; y: number } | null>(null);
+/** A preview tab being dragged along its strip to another spot: its icon and title, for the chip under the pointer. */
+export const draggingTab = scoped<{ icon: IconName; title: string } | null>(null);
+/** Where a drag lands: a panel's target, or (with no `to`) a spot in the preview's tab strip. */
 export type Drop = {
-  to: Target;
+  to?: Target;
   x: number;
   y: number;
   w: number;

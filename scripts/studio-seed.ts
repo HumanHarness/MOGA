@@ -18,8 +18,7 @@ const en = process.argv[process.argv.indexOf('--lang') + 1] === 'en' && process.
 /** The words in the seed's language: Chinese, or English with `--lang en`. */
 const L = (zh: string, english: string) => (en ? english : zh);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-studio-'));
-// the demo is the plain Studio: the example's plugin panel (a sample of the plugin API) stays out of it
-fs.cpSync(path.join(REPO, 'examples/tobs'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) && !s.includes(`${path.sep}plugins`) });
+fs.cpSync(path.join(REPO, 'examples/tobs'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
 const ctx = createContext(dir);
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 
@@ -118,6 +117,16 @@ if (!process.argv.includes('--plain')) {
     agent,
   );
 }
+// colour labels and icons, as the agent gives them when it makes compositions
+await run('set_label', { composition: 'teaser', icon: 'rocket' });
+await run('set_label', { composition: 'teaser-slash', label: 'pink', icon: 'sparkles' });
+for (const [element, label, icon] of [
+  ['intro', 'blue', 'film'],
+  ['team', 'green', 'users'],
+  ['action', 'pink', 'mouse-pointer-click'],
+  ['endcard', 'red', 'party-popper'],
+])
+  await run('set_label', { composition: 'teaser', element, label, icon });
 // the button's place in the document: the "action" composition nested in the teaser
 const teaser = await run('get_composition', { name: 'teaser' });
 const action = teaser.elements.findIndex((e: { id: string }) => e.id === 'action');

@@ -15,13 +15,25 @@ export const VIDEO = ['.mp4', '.mov', '.webm', '.m4v', '.mkv'];
 export const IMAGE = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.avif'];
 export const AUDIO = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac'];
 export const SUBTITLE = ['.srt', '.vtt', '.ass', '.ssa'];
-export type MediaKind = 'video' | 'image' | 'audio' | 'subtitle';
+/** A colour look (3D LUT) an adjustment element grades through, kept under media/luts/. */
+export const LUT = ['.cube'];
+export type MediaKind = 'video' | 'image' | 'audio' | 'subtitle' | 'lut';
 export const mediaKind = (name: string): MediaKind | null => {
   const x = path.extname(name).toLowerCase();
-  return VIDEO.includes(x) ? 'video' : IMAGE.includes(x) ? 'image' : AUDIO.includes(x) ? 'audio' : SUBTITLE.includes(x) ? 'subtitle' : null;
+  return VIDEO.includes(x)
+    ? 'video'
+    : IMAGE.includes(x)
+      ? 'image'
+      : AUDIO.includes(x)
+        ? 'audio'
+        : SUBTITLE.includes(x)
+          ? 'subtitle'
+          : LUT.includes(x)
+            ? 'lut'
+            : null;
 };
 
-/** The images, sounds and subtitles under media/ (videos are listReferences'): path, kind and size in bytes. */
+/** The images, sounds, subtitles and colour looks under media/ (videos are listReferences'): path, kind and size in bytes. */
 export function listMedia(dir: string): { path: string; name: string; kind: Exclude<MediaKind, 'video'>; bytes: number }[] {
   const root = path.join(dir, 'media');
   const out: { path: string; name: string; kind: Exclude<MediaKind, 'video'>; bytes: number }[] = [];

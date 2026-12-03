@@ -1,0 +1,67 @@
+{
+  "title": "Laptop frame",
+  "description": "A realistic laptop from the front, drawn (thin black bezel with a camera, aluminium lid edge, slim base with a thumb scoop). Its lid opens on its hinge in perspective as it enters; its screen (16 : 10) shows a screenshot or lets the layers under it show through. Size the element about 3 : 2 (e.g. 1200 × 790). Key open (0 closed, 1 open) and scroll.",
+  "properties": {
+    "src": {
+      "type": "string",
+      "description": "A screenshot for the screen, a project file such as /media/site.png (it fills the screen's width)",
+      "default": ""
+    },
+    "scroll": {
+      "type": "number",
+      "description": "How far the screenshot is scrolled up, in its own pixels",
+      "default": 0,
+      "minimum": 0,
+      "x-m3e-animatable": true
+    },
+    "screen": {
+      "type": "string",
+      "description": "The screen's colour where the screenshot does not reach: a colour or token, or transparent to show the layers under the laptop",
+      "default": "",
+      "x-m3e-token": "color"
+    },
+    "finish": {
+      "type": "string",
+      "description": "Colour of the aluminium",
+      "enum": ["silver", "graphite", "titanium", "midnight", "blue"],
+      "default": "silver"
+    },
+    "open": {
+      "type": "number",
+      "description": "How far the lid is open, 0 (shut) to 1 (upright)",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    },
+    "tiltX": {
+      "type": "number",
+      "description": "Lean the whole laptop back (+) or forward (−), degrees",
+      "default": 0,
+      "minimum": -30,
+      "maximum": 30,
+      "x-m3e-animatable": true
+    },
+    "shadow": {
+      "type": "boolean",
+      "description": "A soft shadow on the floor under it",
+      "default": true
+    },
+    "enter": {
+      "type": "string",
+      "description": "How it arrives: open (the lid lifts on its hinge, 1.3 s), rise (up from below) or none",
+      "enum": ["open", "rise", "none"],
+      "default": "open"
+    }
+  },
+  "x-moga-preview": {
+    "w": 1360,
+    "h": 898,
+    "y": 500,
+    "attrs": {
+      "finish": "silver",
+      "enter": "open"
+    },
+    "dur": 6
+  }
+}

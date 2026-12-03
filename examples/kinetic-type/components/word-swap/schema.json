@@ -2,14 +2,27 @@
   "title": "Word swap",
   "description": "A line that stays put while one word in it keeps changing: the lead and trail enter once, each new word rolls up into the slot as the old one leaves through the top, and the slot's width follows the word on a spring (on a pill, the pill stretches with it). Swaps every few seconds, or keyframe index to land each word on a beat. Place it over the whole frame.",
   "properties": {
-    "lead": { "type": "string", "description": "The words before the slot (empty: none)", "default": "Make it", "x-m3e-text": true },
+    "lead": {
+      "type": "string",
+      "description": "The words before the slot (empty: none)",
+      "default": "Make it",
+      "x-m3e-text": true
+    },
     "words": {
       "type": "array",
       "description": "The words that take turns in the slot, in order; the last one stays",
       "default": ["faster", "clearer", "yours"],
-      "items": { "type": "string", "x-m3e-text": true }
+      "items": {
+        "type": "string",
+        "x-m3e-text": true
+      }
     },
-    "trail": { "type": "string", "description": "The words after the slot (empty: none)", "default": "", "x-m3e-text": true },
+    "trail": {
+      "type": "string",
+      "description": "The words after the slot (empty: none)",
+      "default": "",
+      "x-m3e-text": true
+    },
     "look": {
       "type": "string",
       "description": "plain: the word in the primary colour; pill: the word on a primary-container pill that stretches with it",
@@ -38,15 +51,29 @@
       "minimum": 0,
       "maximum": 320
     },
-    "align": { "type": "string", "description": "Centred, or set on the left of the title-safe area", "enum": ["center", "left"], "default": "center" },
-    "start": { "type": "number", "description": "Seconds into the element the lead starts rising", "default": 0.2, "minimum": 0 },
+    "align": {
+      "type": "string",
+      "description": "Centred, or set on the left of the title-safe area",
+      "enum": ["center", "left"],
+      "default": "center"
+    },
+    "start": {
+      "type": "number",
+      "description": "Seconds into the element the lead starts rising",
+      "default": 0.2,
+      "minimum": 0
+    },
     "hold": {
       "type": "number",
       "description": "Seconds it stays on the last word before it leaves (0: it leaves so it is gone at the element's end)",
       "default": 0,
       "minimum": 0
     },
-    "exit": { "type": "boolean", "description": "Leave at the end of the hold (false: stay to the element's end)", "default": true },
+    "exit": {
+      "type": "boolean",
+      "description": "Leave at the end of the hold (false: stay to the element's end)",
+      "default": true
+    },
     "focus": {
       "type": "number",
       "description": "1: fully present; keyframe toward 0.3 to push it back (dimmer, softer, smaller)",
@@ -55,5 +82,30 @@
       "maximum": 1,
       "x-m3e-animatable": true
     }
+  },
+  "x-moga-preview": {
+    "attrs": {
+      "lead": "Make it",
+      "words": ["faster", "clearer", "yours"],
+      "look": "pill"
+    },
+    "dur": 6.0,
+    "anim": [
+      {
+        "prop": "attr:index",
+        "from": 0,
+        "to": 1,
+        "at": 1.6,
+        "dur": 0.5,
+        "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+      },
+      {
+        "prop": "attr:index",
+        "to": 2,
+        "at": 3.0,
+        "dur": 0.5,
+        "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+      }
+    ]
   }
 }

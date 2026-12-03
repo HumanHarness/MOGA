@@ -4,11 +4,17 @@
 import { MEDIA_REF, pathOf } from '../media-ids.ts';
 import fs from 'node:fs';
 import path from 'node:path';
+import { GRADE_OPERATIONS } from './grade.ts';
 import { elementOf, evenSides, formatSize, listOf, mediaRef, mutateComposition } from './editing.ts';
 import { S } from './inputs.ts';
 import { MG, applyPatch, type PatchOp } from '../project.ts';
 import type { Doc, Layer } from '../../core/types.ts';
+import { COMPOSITION_ICONS, LABELS } from '../../core/labels.ts';
 import type { Operation } from '../operation.ts';
+import { CODE_PARAMS, codeProps } from './code-params.ts';
+
+const LABEL = { enum: [...LABELS], description: `Colour label: ${LABELS.join(', ')} (default blue)` };
+const ICON = { enum: [...COMPOSITION_ICONS], description: 'Icon the Studio shows for it (Lucide; default clapperboard)' };
 
 export const COMPOSITION_OPERATIONS: Operation[] = [
   {
@@ -63,6 +69,8 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
         fps: { ...S.fps, default: 30 },
         duration: { type: 'number', exclusiveMinimum: 0, maximum: 3600, default: 5 },
         theme: { enum: ['light', 'dark'], default: 'light' },
+        label: LABEL,
+        icon: ICON,
       },
     },
     positional: ['name'],
@@ -75,7 +83,15 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
         i.name,
         () => ({
           version: MG.DOC_VERSION,
-          meta: { ...(i.title ? { title: i.title } : {}), ...size, fps: i.fps ?? 30, duration: i.duration ?? 5, theme: i.theme ?? 'light' },
+          meta: {
+            ...(i.title ? { title: i.title } : {}),
+            ...size,
+            fps: i.fps ?? 30,
+            duration: i.duration ?? 5,
+            theme: i.theme ?? 'light',
+            ...(i.label ? { label: i.label } : {}),
+            ...(i.icon ? { icon: i.icon } : {}),
+          },
           elements: [],
         }),
         true,
@@ -104,6 +120,51 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
         d.meta = { ...d.meta, ...size, ...(i.fps ? { fps: i.fps } : {}) };
       });
       return { composition: i.composition, meta: doc.meta };
+    },
+  },
+  {
+    name: 'set_label',
+    idempotent: true,
+    fr: 'FR1',
+    description:
+      'Give a composition its colour label and icon, as After Effects labels its layers: the Studio colours it with them wherever it shows (library, tabs, timeline bars, the pick box, chat), so compositions are told apart at a glance. Pick a label per composition when you make several (new_composition takes label and icon too); every kind of element already has its own fixed colour. `element` labels a composition nested inline in this one instead (a group). null takes one away (default: blue, clapperboard).',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['composition'],
+      properties: {
+        composition: S.composition,
+        element: { type: 'string', description: 'A composition nested inline in this one (its element id or name) to label instead' },
+        label: { anyOf: [LABEL, { type: 'null' }] },
+        icon: { anyOf: [ICON, { type: 'null' }] },
+      },
+    },
+    positional: ['composition', 'label', 'icon'],
+    run: (ctx, i) => {
+      if (i.label === undefined && i.icon === undefined) throw new Error('give a label, an icon or both');
+      const set = (o: { label?: unknown; icon?: unknown }) => {
+        for (const k of ['label', 'icon'] as const) {
+          if (i[k] === null) delete o[k];
+          else if (i[k] !== undefined) o[k] = i[k];
+        }
+      };
+      let out: { label?: unknown; icon?: unknown } = {};
+      mutateComposition(ctx, i.composition, (d) => {
+        if (!i.element) {
+          d.meta = { ...d.meta };
+          set(d.meta);
+          out = d.meta;
+          return;
+        }
+        const f = MG.findElement(d, i.element);
+        if (!f || !Array.isArray(f.el.elements))
+          throw new Error(
+            `no composition nested inline as "${i.element}" in ${i.composition} (a composition referenced by name takes its own label: set_label on it)`,
+          );
+        set(f.el);
+        out = f.el;
+      });
+      return { composition: i.composition, ...(i.element ? { element: i.element } : {}), label: out.label ?? null, icon: out.icon ?? null };
     },
   },
   {
@@ -159,7 +220,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     name: 'add_code',
     fr: 'FR1',
     description:
-      'Add a code element: a page you write (HTML, CSS, JavaScript) drawn into a box, for what keyframes cannot say: three.js and WebGL 3D, shaders, canvas, particles and physics, GSAP, Lottie, CSS animations. It runs in a sandboxed frame (no network to the project, no operations) and gets `window.MOGA_CODE` = { fps, width, height, seed, theme, colors: { "md.sys.color.primary": "#…", … }, t }. How it is driven (`drive`, default auto, picked from what the page offers): seek — set `window.seek = (t) => { … }` and draw time t (seconds from the element\'s start); any frame in any order, the fastest and the one to prefer, e.g. three.js: pose the scene for t and call renderer.render. adapter — no seek and no clock of its own: GSAP timelines, Lottie and CSS / Web Animations are seeked to t for you. clock — anything else (requestAnimationFrame loops, timers, Date, performance.now, stateful simulations): its clocks are virtual and step exactly one frame at a time, so frames are the same every run, but reaching a time means stepping there from the start (scrubbing back reloads the page). Math.random is seeded by `seed` in every mode. three.js is there already: `import * as THREE from "three"` and its addons from "three/addons/…" in a module script (the skill:three-d guide). Load other libraries from the project (import_file, then "/media/<file>" in an import or a script src) rather than the network. Values the page moves by (a camera angle, a progress, a speed) can be MOGA keyframes instead of numbers in the code, so each segment has its own curve like any keyframe (a bezier [x1, y1, x2, y2], a spring, a named curve): set props "param:<name>" and keyframe "param:<name>" with edit_elements, and the page reads them at t as `MOGA_CODE.params.<name>` and as seek\'s second argument, `window.seek = (t, params) => { … }`. To shape a move inside the code instead, `MOGA_CODE.bezier(u, [x1, y1, x2, y2])` is the same speed curve a keyframe takes (u from 0 to 1). The element is type "code" with props.html; change it later with edit_elements (props html, drive, seed; start; motion; keyframes) like any element.',
+      'Add a code element: a page you write (HTML, CSS, JavaScript) drawn into a box, for what keyframes cannot say: three.js and WebGL 3D, shaders, canvas, particles and physics, GSAP, Lottie, CSS animations. It runs in a sandboxed frame (no network to the project, no operations) and gets `window.MOGA_CODE` = { fps, width, height, seed, theme, colors: { "md.sys.color.primary": "#…", … }, t }. How it is driven (`drive`, default auto, picked from what the page offers): seek — set `window.seek = (t) => { … }` and draw time t (seconds from the element\'s start); any frame in any order, the fastest and the one to prefer, e.g. three.js: pose the scene for t and call renderer.render. adapter — no seek and no clock of its own: GSAP timelines, Lottie and CSS / Web Animations are seeked to t for you. clock — anything else (requestAnimationFrame loops, timers, Date, performance.now, stateful simulations): its clocks are virtual and step exactly one frame at a time, so frames are the same every run, but reaching a time means stepping there from the start (scrubbing back reloads the page). Math.random is seeded by `seed` in every mode. three.js is there already: `import * as THREE from "three"` and its addons from "three/addons/…" in a module script (the skill:three-d guide). Load other libraries from the project (import_file, then "/media/<file>" in an import or a script src) rather than the network. Values the page moves by (a camera angle, a progress, a speed) can be MOGA keyframes instead of numbers in the code, so each segment has its own curve like any keyframe (a bezier [x1, y1, x2, y2], a spring, a named curve): declare each in params (its type, range, unit and the name a person sees: what the Studio\'s knobs for it are made from; a person tunes these, so declare every value the page reads), set props "param:<name>" and keyframe "param:<name>" with edit_elements, and the page reads them at t as `MOGA_CODE.params.<name>` and as seek\'s second argument, `window.seek = (t, params) => { … }`. To shape a move inside the code instead, `MOGA_CODE.bezier(u, [x1, y1, x2, y2])` is the same speed curve a keyframe takes (u from 0 to 1). The element is type "code" with props.html; change it later with edit_elements (props html, drive, seed, params; start; motion; keyframes) like any element.',
     mutates: true,
     input: {
       type: 'object',
@@ -178,6 +239,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
         drive: { enum: ['auto', 'seek', 'adapter', 'clock'], default: 'auto' },
         seed: { type: 'integer', minimum: 1, description: 'Seed for Math.random (default 1)' },
         radius: { type: 'number', minimum: 0, description: 'Corner radius of the box in px' },
+        params: CODE_PARAMS,
       },
     },
     positional: ['composition'],
@@ -186,9 +248,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
       const html = i.html ?? fs.readFileSync(path.resolve(ctx.project.dir, i.file), 'utf8');
       const meta = ctx.project.compiled({ composition: i.composition }).meta;
       const id = i.id ?? 'code';
-      const props: Record<string, unknown> = { html, x: i.x ?? meta.width / 2, y: i.y ?? meta.height / 2, w: i.w ?? meta.width, h: i.h ?? meta.height };
-      for (const k of ['start', 'seed', 'radius']) if (i[k] !== undefined) props[k] = i[k];
-      if (i.drive && i.drive !== 'auto') props.drive = i.drive;
+      const props = { html, x: i.x ?? meta.width / 2, y: i.y ?? meta.height / 2, w: i.w ?? meta.width, h: i.h ?? meta.height, ...codeProps(i) };
       mutateComposition(ctx, i.composition, (d) => {
         if (MG.findElement(d, id)) throw new Error(`${i.composition} has an element "${id}" already: pass another id`);
         listOf(d, i.into).push({ id, type: 'code', props: props as Layer['props'] });
@@ -197,6 +257,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
       return { composition: i.composition, element: id, box: { x: l.props.x, y: l.props.y, w: l.props.w, h: l.props.h }, bytes: html.length };
     },
   },
+  ...GRADE_OPERATIONS,
   {
     name: 'add_sound',
     fr: 'FR1',

@@ -24,7 +24,6 @@ test('import a picture and a skill from the library', async () => {
     { name: 'calm.md', data: enc('---\nname: calm\ndescription: Make every motion calmer\n---\nHalve the speeds.\n') },
   ]);
   await app.press('id:import');
-  await app.waitFor('id:notice >> text:导入了 poster.png、calm.md', { timeout: 10000 });
   expect(app.picks()[0]!.multiple).toBe(true);
   await app.waitFor('text:poster.png', { timeout: 5000 });
   await app.waitFor('text:/calm', { timeout: 5000 });

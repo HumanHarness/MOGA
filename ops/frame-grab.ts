@@ -92,17 +92,25 @@ export async function openGrabber(url: string, width: number, height: number): P
       await new Promise((r) => setTimeout(r, 5));
     }
     await evaluate('window.ready');
+    // an adjustment element's canvas shows its drawing one compositor frame after the paint that drew it
+    const settle = Number(await evaluate('window.SETTLE | 0')) || 0;
+    // and under begin-frame control its first drawing shows blank: let it draw before the first frame is asked for
+    for (let k = 0; k < settle * 3; k++) await call('HeadlessExperimental.beginFrame', { interval: 1000 / 60 });
     let last: Buffer | null = null;
     return {
       errors,
       async frame(n, quality) {
         await diag.span('render.paint', () => evaluate(`window.renderFrameIndex(${Math.floor(n)})`));
-        // a frame that changed nothing on screen comes back without a picture: it is the picture before it
-        for (let k = 0; k < 5; k++) {
+        // a frame that changed nothing on screen comes back without a picture: it is the picture before it. With
+        // settle frames, the last picture among them is the frame (a frame given no picture would take its damage)
+        let pic: Buffer | null = null;
+        for (let k = 0; k < 5 + settle; k++) {
           const r = await diag.span('render.grab', () =>
             call('HeadlessExperimental.beginFrame', { interval: 1000 / 60, screenshot: { format: 'jpeg', quality } }),
           );
-          if (r.screenshotData) return (last = Buffer.from(r.screenshotData, 'base64'));
+          if (r.screenshotData) pic = Buffer.from(r.screenshotData, 'base64');
+          if (k < settle) continue;
+          if (pic) return (last = pic);
           if (last) return last;
         }
         throw new Error(`no picture for frame ${n}`);

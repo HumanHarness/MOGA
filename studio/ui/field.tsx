@@ -1,6 +1,7 @@
 // Text entry: an M3 filled text field look over nsh/base Input.
-import { View, type PasteEvent } from 'nsh';
+import { cleanup, keymap, View, type InputRef, type PasteEvent } from 'nsh';
 import { Input } from 'nsh/base';
+import { imeGuard, type SendSetting } from './send-keys';
 import { Icon, type IconName } from './icon';
 import { spot } from './spot';
 
@@ -10,6 +11,9 @@ export function TextField(props: {
   placeholder?: string;
   multiline?: boolean;
   onSubmit?: () => void;
+  /** Several lines that submit as the chat's composer sends (the setting: Enter, or Ctrl/⌘+Enter), the rest of the
+   * Enter keys starting a line; an Enter an input method takes does neither. */
+  sendKey?: SendSetting;
   onSelectionChange?: (at: number) => void;
   testID?: string;
   /** What the field is for, for screen readers and tests (the placeholder is only a hint). */
@@ -29,19 +33,46 @@ export function TextField(props: {
   /** What was pasted into it (files too: a screenshot, a copied image); with pasteReport, the paste inserts no text. */
   onPaste?: (e: PasteEvent) => void;
   pasteReport?: boolean;
+  /** The input itself, to give it the focus from elsewhere (a key). */
+  inputRef?: (r: InputRef) => void;
 }) {
+  const ime = imeGuard();
+  // Enter submits natively where the setting says Enter; Ctrl/⌘+Enter is the field's key while it has the focus
+  const submit = () => {
+    if (!ime.active) props.onSubmit?.();
+  };
+  const sendsOnEnter = () => !props.multiline || props.sendKey === 'enter';
+  let unbind: (() => void) | undefined;
+  const blur = () => {
+    unbind?.();
+    unbind = undefined;
+  };
+  cleanup(() => {
+    ime.dispose();
+    blur();
+  });
   const input = (
     <Input
+      ref={props.inputRef}
       value={props.value}
       onChange={({ value }) => props.onChange(value)}
-      onSubmit={() => props.onSubmit?.()}
+      onSubmit={submit}
+      onCompositionChange={(e) => ime.change(e.composing)}
       onSelectionChange={({ end }) => props.onSelectionChange?.(end)}
       placeholder={props.placeholder}
       multiline={props.multiline}
-      submitBehavior={props.multiline ? 'newline' : 'submit'}
+      submitBehavior={sendsOnEnter() ? 'submit' : 'newline'}
       autoFocus={props.autoFocus}
       selectTextOnFocus={props.selectTextOnFocus}
-      onBlur={props.onBlur}
+      onFocus={() => {
+        blur();
+        // 'always': a multiline input would otherwise keep Ctrl/⌘+Enter as its own
+        if (props.multiline && props.sendKey === 'mod-enter') unbind = keymap.bind('mod+enter', submit, { when: 'always' });
+      }}
+      onBlur={() => {
+        blur();
+        props.onBlur?.();
+      }}
       onPaste={props.onPaste}
       pasteBehavior={props.pasteReport ? 'report' : undefined}
       onKeyPress={props.onEscape ? ({ key }) => key === 'Escape' && props.onEscape?.() : undefined}

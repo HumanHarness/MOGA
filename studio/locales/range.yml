@@ -1,26 +1,6 @@
 # The Studio's words for range, in every language the Studio speaks. Keys name what a text is for; edit both languages together.
 _version: 2
 
-range.fine:
-  en: 'Fine · by frame'
-  zh: '微调 · 按帧'
-  zh-Hant: '微調 · 按幀'
-  ja: '微調整 · フレーム単位'
-  ko: '미세 조정 · 프레임 단위'
-  es: 'Fino · por fotograma'
-  de: 'Fein · pro Bild'
-  fr: 'Fin · par image'
-  pt: 'Fino · por quadro'
-range.frames:
-  en: 'By frame'
-  zh: '按帧'
-  zh-Hant: '按幀'
-  ja: 'フレーム単位'
-  ko: '프레임 단위'
-  es: 'Por fotograma'
-  de: 'Pro Bild'
-  fr: 'Par image'
-  pt: 'Por quadro'
 range.handle:
   en: '%{end} %{at}; drag left or right, hold Shift for seconds, Option to fine-tune'
   zh: '%{end} %{at}，左右拖动；按住 Shift 按秒，按住 Option 微调'
@@ -51,13 +31,3 @@ range.label:
   de: 'Der Abschnitt, um den es in diesem Feedback geht'
   fr: 'Le passage concerné par cet avis'
   pt: 'O trecho de que este feedback trata'
-range.seconds:
-  en: 'Whole seconds'
-  zh: '按整秒'
-  zh-Hant: '按整秒'
-  ja: '秒単位'
-  ko: '초 단위'
-  es: 'Segundos enteros'
-  de: 'Ganze Sekunden'
-  fr: 'Secondes entières'
-  pt: 'Segundos inteiros'

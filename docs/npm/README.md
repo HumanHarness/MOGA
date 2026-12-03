@@ -34,11 +34,13 @@ One server works across projects: `new_project`, `list_projects`, `use_project` 
 
 ## What it needs once
 
+`npx -y moga doctor` checks all of it and prints the command for anything missing; `npx -y moga doctor --fix` downloads Chromium for you. Agents call the same check as the `doctor` tool, and `moga serve` shows it on the Studio's start screen.
+
 - **Node.js 22.18 or newer.**
 - **Chromium for Playwright.** MOGA renders every frame in a headless Chromium. The first render tells you if it is missing; download it once with:
 
   ```bash
-  npx -y playwright@1.63.0 install chromium
+  npx -y playwright@1.65.0 install chromium
   ```
 
 - **ffmpeg** on your `PATH`, to encode MP4s, read video footage and compare against references: `brew install ffmpeg` (macOS), `sudo apt install ffmpeg` (Debian, Ubuntu) or `winget install ffmpeg` (Windows).
@@ -49,6 +51,7 @@ The same operations run from a shell:
 
 ```bash
 npx -y moga help                        # every operation
+npx -y moga doctor                      # what is missing here, and how to install it
 npx -y moga new-project --name teaser   # a project to start from
 npx -y moga lint teaser                 # scene lint: data and render rules, light and dark
 npx -y moga still teaser 4.4 --theme dark

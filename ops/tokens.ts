@@ -7,8 +7,10 @@ import path from 'node:path';
 import type { Project } from './project.ts';
 import { tracked } from './history.ts';
 
-export type TokenType = 'color' | 'dimension' | 'number' | 'fontFamily' | 'duration' | 'spring' | 'cubicBezier';
-export const TOKEN_TYPES: TokenType[] = ['color', 'dimension', 'number', 'fontFamily', 'duration', 'spring', 'cubicBezier'];
+import { TOKEN_TYPES as TYPES } from './package-format.ts';
+
+export type TokenType = (typeof TYPES)[number];
+export const TOKEN_TYPES: TokenType[] = [...TYPES];
 type Node = { [k: string]: unknown };
 
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
@@ -28,6 +30,25 @@ export function ownFile(p: Project): string {
 export function readOwn(p: Project): Node {
   const f = path.resolve(p.dir, ownFile(p));
   return fs.existsSync(f) ? (JSON.parse(fs.readFileSync(f, 'utf8')) as Node) : {};
+}
+/** The project's own tokens tree, from its folder alone (a bundle reads items by folder). */
+export function readOwnAt(dir: string): Node {
+  const cfg = path.join(dir, 'moga.json');
+  const rel = (fs.existsSync(cfg) ? (JSON.parse(fs.readFileSync(cfg, 'utf8')) as { tokens?: string }).tokens : undefined) ?? 'tokens.json';
+  const f = path.resolve(dir, rel);
+  return fs.existsSync(f) ? (JSON.parse(fs.readFileSync(f, 'utf8')) as Node) : {};
+}
+/** Puts a whole token node (as a bundle carries it) at its path in the project's own tokens, in place of any there. */
+export function setTokenNode(p: Project, name: string, node: Node): void {
+  const parts = pathOf(name);
+  const tree = readOwn(p);
+  let g: Node = tree;
+  for (const k of parts.slice(0, -1)) {
+    if (!own(g[k]) || '$value' in (g[k] as Node)) g[k] = {};
+    g = g[k] as Node;
+  }
+  g[parts.at(-1)!] = structuredClone(node);
+  writeOwn(p, tree);
 }
 function writeOwn(p: Project, tree: Node) {
   const rel = ownFile(p);

@@ -9,6 +9,8 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { ownTasteRule, putTasteRule } from '../ops/taste.ts';
 import { tmpProject } from './helpers.ts';
+import crypto from 'node:crypto';
+import { contentHash } from '../ops/package-format.ts';
 
 const from = createContext(tmpProject());
 const to = createContext(tmpProject());
@@ -100,4 +102,92 @@ test('import_package puts each item in its place, files them, and updates only w
   assert.deepEqual(up.updated.sort(), ['component:score-tile', 'rule:score-max']);
   assert.deepEqual(up.already, ['rule:score-size']);
   assert.equal(ownTasteRule(to.project.dir, 'score-max')?.because, 'B: scores read from afar');
+});
+
+test('a colour look (media/luts/<name>.cube) travels in a bundle, filed where the bundle files it', async () => {
+  const look = (k: number) =>
+    ['LUT_3D_SIZE 2', ...Array.from({ length: 8 }, (_, i) => [i & 1, (i >> 1) & 1, (i >> 2) & 1].map((v) => v * k).join(' '))].join('\n') + '\n';
+  fs.mkdirSync(path.join(from.project.dir, 'media', 'luts'), { recursive: true });
+  fs.writeFileSync(path.join(from.project.dir, 'media', 'luts', 'dim.cube'), look(0.8));
+  await run(from, 'move_to_folder', { folder: '调色', items: [{ kind: 'media', name: 'media/luts/dim.cube' }] });
+  const r = await run(from, 'pack_folder', { folder: '调色', version: '1.0.0', name: 'looks', preview: false });
+  assert.deepEqual(
+    r.items.map((i: any) => `${i.kind}:${i.name}`),
+    ['lut:dim'],
+  );
+  const got = await run(to, 'import_package', { path: r.file });
+  assert.deepEqual(got.added, ['lut:dim']);
+  assert.equal(fs.readFileSync(path.join(to.project.dir, 'media', 'luts', 'dim.cube'), 'utf8'), look(0.8));
+  const listed = await run(to, 'browse', { folder: '调色' });
+  assert.ok(JSON.stringify(listed).includes('media/luts/dim.cube'));
+  // a file that is not a 3D LUT does not get in
+  const z = unzipSync(fs.readFileSync(r.file));
+  const m = JSON.parse(new TextDecoder().decode(z['moga-package.json']));
+  const bad = new TextEncoder().encode('LUT_3D_SIZE 2\n0 0 0\n');
+  z['bundle/media/luts/dim.cube'] = bad;
+  m.files['media/luts/dim.cube'] = crypto.createHash('sha256').update(bad).digest('hex');
+  m.hash = contentHash(m.files);
+  z['moga-package.json'] = new TextEncoder().encode(JSON.stringify(m));
+  await assert.rejects(run(to, 'import_package', { data: Buffer.from(zipSync(z)).toString('base64'), replace: true }), /look dim: a 2³ LUT has 8 rows/);
+});
+
+test("a project's own tokens travel in a bundle: each one added to the importing project's tokens, updated by a new version", async () => {
+  const a = createContext(tmpProject());
+  const b = createContext(tmpProject());
+  await run(a, 'put_token', { ref: '{kit.type.body}', type: 'dimension', value: '32px', description: 'body text' });
+  await run(a, 'put_token', { ref: '{kit.weight.heavy}', type: 'number', value: 800 });
+  await run(a, 'move_to_folder', {
+    folder: '套件',
+    items: [
+      { kind: 'token', name: 'kit.type.body' },
+      { kind: 'token', name: 'kit.weight.heavy' },
+      { kind: 'token', name: 'md.sys.color.primary' },
+    ],
+  });
+  const r = await run(a, 'pack_folder', { folder: '套件', version: '1.0.0', name: 'type-kit', preview: false });
+  assert.deepEqual(
+    r.items.map((i: any) => `${i.kind}:${i.name}`),
+    ['token:kit.type.body', 'token:kit.weight.heavy'],
+  );
+  assert.ok(r.files.includes('tokens/kit.type.body.json'));
+  assert.equal(r.skipped[0].name, 'md.sys.color.primary');
+  // the importing project keeps its own tokens and gains these, filed in the bundle's folder
+  await run(b, 'put_token', { ref: '{brand.red}', type: 'color', value: '#ff0000' });
+  const got = await run(b, 'import_package', { path: r.file });
+  assert.deepEqual(got.added, ['token:kit.type.body', 'token:kit.weight.heavy']);
+  const own = JSON.parse(fs.readFileSync(path.join(b.project.dir, 'tokens.json'), 'utf8'));
+  assert.equal(own.brand.red.$value, '#ff0000');
+  assert.deepEqual(own.kit.type.body, { $type: 'dimension', $value: '32px', $description: 'body text' });
+  assert.equal(own.kit.weight.heavy.$value, 800);
+  assert.ok(JSON.stringify(await run(b, 'browse', { folder: '套件' })).includes('kit.type.body'));
+  // a new version updates a token not changed here; one changed here stops it unless replace
+  await run(a, 'put_token', { ref: '{kit.weight.heavy}', value: 900 });
+  const v2 = await run(a, 'pack_folder', { folder: '套件', version: '1.1.0', name: 'type-kit', preview: false });
+  const up = await run(b, 'import_package', { path: v2.file });
+  assert.deepEqual(up.updated, ['token:kit.weight.heavy']);
+  await run(b, 'put_token', { ref: '{kit.type.body}', value: '36px' });
+  await run(a, 'put_token', { ref: '{kit.type.body}', value: '30px' });
+  const v3 = await run(a, 'pack_folder', { folder: '套件', version: '1.2.0', name: 'type-kit', preview: false });
+  await assert.rejects(run(b, 'import_package', { path: v3.file }), /token:kit.type.body/);
+  // a token file that is not a token does not get in
+  const z = unzipSync(fs.readFileSync(r.file));
+  const m = JSON.parse(new TextDecoder().decode(z['moga-package.json']));
+  const bad = new TextEncoder().encode(JSON.stringify({ $type: 'gradient', $value: 1 }));
+  z['bundle/tokens/kit.type.body.json'] = bad;
+  m.files['tokens/kit.type.body.json'] = crypto.createHash('sha256').update(bad).digest('hex');
+  m.hash = contentHash(m.files);
+  z['moga-package.json'] = new TextEncoder().encode(JSON.stringify(m));
+  await assert.rejects(
+    run(b, 'import_package', { data: Buffer.from(zipSync(z)).toString('base64'), replace: true }),
+    /token kit.type.body: its \$type is "gradient"/,
+  );
+});
+
+test('a package is read only up to its limit: a small zip that would unpack past it is refused before inflating', async () => {
+  const { readAny, MAX_BYTES, MAX_FILES } = await import('../ops/package-format.ts');
+  assert.equal(MAX_BYTES, 32 * 1024 * 1024);
+  assert.equal(MAX_FILES, 500);
+  const bomb = zipSync({ 'moga-package.json': new TextEncoder().encode('{}'), 'bundle/a.json': new Uint8Array(48 * 1024 * 1024) }, { level: 9 });
+  assert.ok(bomb.length < 1024 * 1024);
+  assert.throws(() => readAny(bomb), /more than 32 MB or 500 files/);
 });

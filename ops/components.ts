@@ -135,7 +135,29 @@ export function contentKey(dir: string): string {
   walk(dir);
   return h.digest('hex');
 }
+/**
+ * contentKey of a folder that is not on disk: its files by path ("/" between folders), hashed in the order contentKey
+ * walks them (each folder's names sorted, a folder's files before the next name). A build made elsewhere for these
+ * files (the Hub's live preview) is kept under it, so the web version finds it once they are written.
+ */
+export function contentKeyOf(files: Record<string, Uint8Array>): string {
+  const h = crypto.createHash('sha256');
+  const order = (a: string, b: string) => {
+    const x = a.split('/'),
+      y = b.split('/');
+    for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i]! < y[i]! ? -1 : 1;
+    return x.length - y.length;
+  };
+  for (const rel of Object.keys(files)
+    .filter((r) => !r.split('/').some((n) => n === 'node_modules' || n.startsWith('.')))
+    .sort(order))
+    h.update(`${rel}\n`).update(files[rel]!).update('\n');
+  return h.digest('hex');
+}
 const prebuilt = new Map<string, string>();
+/** The folder in a component's own where builds made elsewhere are kept, as <contentKey>.js (a dot folder: no part of
+ * the component, its package or its key). */
+export const BUILT = '.build';
 /** Builds made elsewhere, by the contentKey of the folder they were made from: used where esbuild is not. */
 export function addPrebuilt(builds: Record<string, string>): void {
   for (const [k, code] of Object.entries(builds)) prebuilt.set(k, code);
@@ -154,8 +176,12 @@ export function moduleCode(projectDir: string, tag: string): string {
   try {
     es = loadEsbuild();
   } catch (e) {
-    const made = prebuilt.get(contentKey(f.dir));
+    const k = contentKey(f.dir);
+    const made = prebuilt.get(k);
     if (made) return made;
+    // a build kept with the component when it came from the Hub (openPackage)
+    const kept = path.join(f.dir, BUILT, `${k}.js`);
+    if (fs.existsSync(kept)) return fs.readFileSync(kept, 'utf8');
     throw e;
   }
   let out;

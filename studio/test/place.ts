@@ -43,3 +43,12 @@ export async function pickFilter(app: App, chip: string) {
   await app.keyboard.press('escape');
   await app.wait(300);
 }
+/** Presses a compare setting (look, frame range, timing, labels): they sit behind the history header's gear, which
+ * closes again after. */
+export async function compareSetting(app: App, id: string) {
+  await app.press('id:compare-settings');
+  await app.waitFor(`id:${id}`, { timeout: 5000 });
+  await app.press(`id:${id}`);
+  await app.press('id:compare-settings');
+  await app.waitUntil(() => !app.shows('id:compare-settings-menu'), { timeout: 3000 });
+}

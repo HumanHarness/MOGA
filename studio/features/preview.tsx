@@ -2,426 +2,66 @@
 // A person points at components, not pixels: hovering outlines the component under the pointer, a click picks it (a
 // second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
 // a stretch of time. Circling a region stays for what is not one component.
-import {
-  Clipboard,
-  computed,
-  createMotion,
-  effect,
-  Image,
-  platform,
-  Scroll,
-  signal,
-  Text,
-  untracked,
-  View,
-  WebView,
-  type InputRef,
-  type WebViewRef,
-} from 'nsh';
+import { elementLabel } from './labels';
+import { computed, createMotion, effect, Image, Scroll, signal, Text, untracked, View, WebView, type InputRef } from 'nsh';
 import { Button as Press, Input, TextView, type TextViewBlock, type TextViewDocument } from 'nsh/base';
-import { SplitButton } from '../ui/select';
-import { Button, IconButton, VerdictSplit } from '../ui/button';
+import { Button, IconButton } from '../ui/button';
 import { spot, type Point } from '../ui/spot';
 import { wheelScrub } from './wheel-scrub';
-import { Chip } from '../ui/chip';
 import type { Region } from '../api';
+import { Box } from '../ui/pick-box';
 import { base, fileUrl, op, WEB } from '../api';
 import {
   asset,
   composition,
-  dimensions,
   setTimeUnit,
   stamp,
   timeUnit,
   info,
-  lang,
   reference,
   mediaFile,
   docItem,
-  mode,
-  phrases,
   playhead,
   playing,
   quote,
   selection,
   timeline,
   duration,
-  afterSaying,
-  setAfterSaying,
-  type AfterSaying,
-  revision,
   refresh,
-  tell,
-  type ElementPick,
 } from '../store';
 import { regionText } from './describe';
-import { Icon, type IconName } from '../ui/icon';
-import { TextField } from '../ui/field';
+import { Icon } from '../ui/icon';
 import { Panel, PanelHeader } from '../ui/panel';
 import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
 import { heard, held, seekSound, sounding, toggleSound } from './listen';
-import {
-  canSubmit,
-  create,
-  draft,
-  judge,
-  levels,
-  offered,
-  offeredTags,
-  pick,
-  picked,
-  pickLayer,
-  openLayer,
-  secondPress,
-  looking,
-  toggleLayer,
-  quoteSelection,
-  scores,
-  seek,
-  life,
-  setEnd,
-  solo,
-  span,
-  spanText,
-  submit,
-  tag,
-  tagged,
-  writing,
-  AFTER,
-  picksOf,
-} from './feedback';
-import { frameAll, frameStretch } from './timeline';
+import { pickLayer, openLayer, secondPress, toggleLayer, seek, picksOf } from './feedback';
 import { docTitle, isSound, OpenTabs, tabsInTimeline } from './tabs';
 import { ExportButton } from './export';
-import { CompareLabels, CompareStage, comparing, loopSpan } from './compare';
+import { CompareLabels, CompareStage, comparing } from './compare';
 import { Slider } from '../ui/scrub';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
-import { note, noteError } from '../log';
-import { bind, here, perScope, scoped, scopedComputed, scopeEffect } from '../scope';
-
-type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
-type Picked = { scene: string; layers: { layer: string; box: Region }[] };
-/** A window's stage: its page, the loads sent to it and the answers awaited from it. */
-const st = perScope(() => ({
-  web: null as WebViewRef | null,
-  /** When the last load was sent, for how long the stage took to answer it (the log's stage.loaded). */
-  loadAt: 0,
-  /** The number of the last load sent; the stage echoes it, so an answer to an older load is told apart. */
-  loadSeq: 0,
-  hitWaiter: null as ((r: Hit) => void) | null,
-  pickWaiter: null as ((r: Picked) => void) | null,
-  timer: undefined as ReturnType<typeof setInterval> | undefined,
-  /** The hit questions in order: the stage answers in order, and each waits for the one before. */
-  hits: Promise.resolve() as Promise<unknown>,
-  unionKey: '',
-  unionWait: undefined as ReturnType<typeof setTimeout> | undefined,
-  nowAt: -1,
-  hoverAt: 0,
-  /** When the stage page last said hello (it is running and listening), ms since the app started; 0: not yet. */
-  helloAt: 0,
-  slowTimer: undefined as ReturnType<typeof setTimeout> | undefined,
-  /** How many times the stage page was started again for not saying hello. */
-  restarts: 0,
-}));
-
-// a compare tab has stages of its own (features/compare.tsx); this one is not on screen then
-const post = (m: object) => {
-  if (!comparing()) st().web?.postMessage(JSON.stringify(m));
-};
-const ready = scoped(false);
-const stageHtml = scoped('');
-
-/** How the last load went, step by step: the preview's own state (loading, slow, failed) and the diagnosis a person
- * copies to report it. `document` is the web version reading the document to hand over; `sent` is the load reaching
- * the stage's frame; `drawn` is the stage's answer. */
-type LoadStep = 'document' | 'sent' | 'drawn';
-type LoadTrace = {
-  seq: number;
-  what: string;
-  started: number;
-  steps: { step: LoadStep; ms: number }[];
-  error?: { step: 'document' | 'stage'; message: string; ref: string };
-};
-const trace = scoped<LoadTrace | null>(null);
-const failed = scopedComputed(() => !!trace()?.error);
-/** No answer after SLOW_MS: the load may still land, but the person sees where it waits and can retry or report it. */
-const slow = scoped(false);
-const SLOW_MS = 15000;
-const now = () => Math.round(performance.now());
-function mark(seq: number, step: LoadStep) {
-  const t = untracked(trace);
-  if (!t || t.seq !== seq) return;
-  trace.set({ ...t, steps: [...t.steps, { step, ms: now() - t.started }] });
-}
-function fail(seq: number, step: 'document' | 'stage', message: string) {
-  const t = untracked(trace);
-  if (!t || t.seq !== seq) return;
-  clearTimeout(st().slowTimer);
-  slow.set(false);
-  // kept in the event log too (Settings › Diagnostics, export_logs), under a reference a person can quote
-  const ref = noteError(step === 'stage' ? 'stage.load' : 'stage.document', new Error(message || 'the stage could not load'), {
-    seq,
-    ms: Date.now() - st().loadAt,
-  });
-  trace.set({ ...t, error: { step, message, ref } });
-  tell(tr('preview.failed_toast', { why: tr(`preview.step.${step}`) }), { label: tr('preview.copy_details'), run: copyDiagnosis });
-}
-/** Everything a person can paste into a report: what was shown, the build, the stage, each step with its time. */
-export function diagnosis(): string {
-  const t = untracked(trace);
-  const tl = untracked(timeline);
-  const lines = [
-    'MOGA preview diagnosis',
-    `when: ${new Date().toISOString()}`,
-    `app: ${WEB ? 'web' : 'desktop'} · ${platform.os} · server ${base()}`,
-    `showing: ${t?.what ?? '(nothing)'} · theme ${untracked(mode)}${untracked(lang) ? ' · lang ' + untracked(lang) : ''} · t ${untracked(playhead).toFixed(2)} s`,
-    tl ? `format: ${tl.width}×${tl.height} · ${tl.fps} fps · ${tl.duration} s` : 'format: unknown',
-    `stage page: ${!untracked(stageHtml) ? 'not fetched' : st().helloAt ? `running (hello at ${st().helloAt} ms)` : 'fetched, never said hello'}`,
-  ];
-  if (t) {
-    lines.push(`load #${t.seq}, started at ${t.started} ms:`);
-    for (const s of t.steps) lines.push(`  +${s.ms} ms  ${s.step}`);
-    if (t.error) lines.push(`  failed at ${t.error.step} (${t.error.ref}): ${t.error.message}`);
-    else if (!t.steps.some((s) => s.step === 'drawn')) lines.push(`  no answer after ${now() - t.started} ms`);
-  }
-  const ua = (globalThis as { navigator?: { userAgent?: string } }).navigator?.userAgent;
-  if (ua) lines.push(`browser: ${ua}`);
-  return lines.join('\n');
-}
-function copyDiagnosis() {
-  const w = here();
-  void Clipboard.writeText(diagnosis()).then(
-    (r) => w.run(() => tell(tr(r === 'failed' ? 'preview.copy_failed' : 'preview.copied'))),
-    () => w.run(() => tell(tr('preview.copy_failed'))),
-  );
-}
-/** Loads the stage again; a stage page that never started is fetched again first. */
-function retry() {
-  if (!st().helloAt) {
-    const w = here();
-    const html = untracked(stageHtml);
-    stageHtml.set('');
-    queueMicrotask(() => w.run(() => stageHtml.set(html)));
-  }
-  ready.set(false);
-  load();
-}
-
-// A stage page that never says hello is started again, at most twice: WebView2 sometimes takes the page and then sits
-// idle before fetching its scripts (seen on a busy Windows PC, for seconds or for good), and a page that is not running
-// never answers a load. A page that starts normally says hello within about 2.5 s.
-const HELLO_MS = 8000;
-scopeEffect(() => {
-  if (!stageHtml()) return;
-  const w = here();
-  const own = st();
-  const t = setTimeout(
-    () =>
-      w.run(() => {
-        if (own.helloAt || own.restarts >= 2) return;
-        own.restarts++;
-        note('warn', 'stage.restart', { data: { restarts: own.restarts, after: HELLO_MS } });
-        retry();
-      }),
-    HELLO_MS,
-  );
-  return () => clearTimeout(t);
-});
-const hovered = scoped<{ layer: string; box: Region } | null>(null);
-
-/** Where each picked element is drawn on the frame shown, as the stage says after every frame: the outlines follow
- * them as the playhead moves, and one not on screen has none. `key` names the picks it answers for. */
-type FollowedBox = { scene: string; layer: string; box: Region };
-const followed = scoped<{ key: string; boxes: FollowedBox[] } | null>(null);
-const picksKey = (picks: ElementPick[]) => picks.map((k) => `${k.scene}/${k.layer}`).join('|');
-scopeEffect(() => {
-  const picks = picksOf(selection());
-  // a stage started again follows nothing: tell it once it is ready
-  if (!ready()) return followed.set(null);
-  const key = picksKey(picks);
-  if (key === untracked(followed)?.key) return;
-  followed.set(null);
-  post({ type: 'follow', picks });
-});
-function onBoxes(boxes: FollowedBox[]) {
-  followed.set({ key: picksKey(picksOf(untracked(selection))), boxes });
-}
-
-// the stage page, loaded as HTML with the server as its base: NSH puts its message bridge into it on every platform
-// only the answer for the server the window uses now counts: an older one (the server it started with, before the
-// one in Storage was read) can land later, and would blank the stage
-scopeEffect(() => {
-  const at = base();
-  const current = base.of(here());
-  const set = (html: string) => untracked(current) === at && stageHtml.set(html);
-  const w = here();
-  fetch(`${at}/runtime/stage.html`)
-    .then((r) => r.text())
-    .then((html) => w.run(() => set(html)))
-    .catch(() => w.run(() => set('')));
-});
-
-function onMessage(data: string) {
-  let m: { type: string; duration?: number; scene?: string; layers?: unknown[]; seq?: number; message?: string };
-  try {
-    m = JSON.parse(data);
-  } catch {
-    return;
-  }
-  if (m.type === 'hello') {
-    st().helloAt = now();
-    load();
-  } else if (m.type === 'loaded') {
-    // a late answer to a load that a newer one replaced: the newer one answers for itself
-    if (m.seq !== undefined && m.seq !== st().loadSeq) return;
-    note('info', 'stage.loaded', { ok: true, ms: Date.now() - st().loadAt, data: { seq: m.seq ?? null } });
-    mark(st().loadSeq, 'drawn');
-    clearTimeout(st().slowTimer);
-    slow.set(false);
-    if (untracked(trace)?.error) trace.set({ ...untracked(trace)!, error: undefined });
-    ready.set(true);
-    if (playing()) post({ type: 'play', t: playhead() });
-    else post({ type: 'frame', t: playhead() });
-  } else if (m.type === 'error' && m.seq !== undefined) {
-    if (m.seq === st().loadSeq) fail(m.seq, 'stage', (m as { message?: string }).message ?? '');
-  } else if (m.type === 'time' && playing()) {
-    playhead.set((m as unknown as { t: number }).t);
-    const b = (m as { boxes?: FollowedBox[] }).boxes;
-    if (b) onBoxes(b);
-  } else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? []);
-  else if (m.type === 'ended') playing.set(false);
-  else if (m.type === 'hit')
-    st().hitWaiter?.({ scene: m.scene ?? '', layers: (m.layers as string[]) ?? [], boxes: (m as { boxes?: Record<string, Region> }).boxes ?? {} });
-  else if (m.type === 'pick') {
-    const r = m as unknown as Picked & { hover: boolean };
-    if (r.hover) hovered.set(r.layers[0] ?? null);
-    else st().pickWaiter?.(r);
-  }
-}
-function load() {
-  const w = here();
-  const seq = ++st().loadSeq;
-  st().loadAt = Date.now();
-  note('debug', 'stage.load', { data: { seq, composition: composition() ?? null, asset: asset() ?? null, reference: reference() ? 'yes' : null } });
-  const l = lang() ? { lang: lang() } : {};
-  const named = reference() ? `reference ${reference()}` : composition() ? `composition ${composition()}` : asset() ? `asset ${asset()}` : '';
-  trace.set(named ? { seq, what: named, started: now(), steps: [] } : null);
-  const own = st();
-  clearTimeout(own.slowTimer);
-  slow.set(false);
-  if (named) own.slowTimer = setTimeout(() => w.run(() => seq === own.loadSeq && !untracked(ready) && !untracked(trace)?.error && slow.set(true)), SLOW_MS);
-  /** Hands the load to the stage's frame, once it is still the newest. */
-  const send = (m: object) => {
-    if (seq !== own.loadSeq) return;
-    post(m);
-    mark(seq, 'sent');
-  };
-  if (reference()) {
-    const ref = reference();
-    if (!WEB) return send({ type: 'load', reference: ref, seq });
-    // the stage's frame cannot fetch on the web: the app reads the video and hands it over
-    return void fetch(`${base()}/reference?${new URLSearchParams({ path: ref, inline: '1' })}`)
-      .then(async (r) => ({ status: r.status, body: (await r.json()) as { src?: string; error?: string } }))
-      .then(({ status, body }) =>
-        w.run(() => {
-          if (!body.src) return fail(seq, 'document', body.error || `HTTP ${status}`);
-          mark(seq, 'document');
-          send({ type: 'load', reference: ref, src: body.src, seq });
-        }),
-      )
-      .catch((e: Error) => w.run(() => fail(seq, 'document', String(e?.message ?? e))));
-  }
-  const what: Record<string, string> | null = composition() ? { composition: composition()! } : asset() ? { asset: asset()! } : null;
-  if (!what) return;
-  const msg = { type: 'load', ...what, theme: mode(), ...l, seq };
-  if (!WEB) return send(msg);
-  // on the web the stage's frame has no origin of its own and cannot reach MOGA: the app hands it the document, with
-  // its media inlined
-  const q = new URLSearchParams({ ...what, ...(lang() ? { lang: lang()! } : {}), inline: '1' });
-  fetch(`${base()}/api/stage?${q}`)
-    .then(async (r) => ({ status: r.status, body: (await r.json()) as { doc?: unknown; tokens?: unknown; error?: string } }))
-    // only the newest load is sent: an older answer that arrives late would put the stage back on what it replaced
-    .then(({ status, body }) =>
-      w.run(() => {
-        // the frame cannot fetch a document itself: without one there is nothing to send, only a reason to show
-        if (!body.doc) return fail(seq, 'document', body.error || `HTTP ${status}`);
-        mark(seq, 'document');
-        send({ ...msg, doc: body.doc, tokens: body.tokens });
-      }),
-    )
-    .catch((e: Error) => w.run(() => fail(seq, 'document', String(e?.message ?? e))));
-}
-// keep the stage on the composition or asset, theme and time the app shows
-scopeEffect(() => {
-  composition();
-  asset();
-  reference();
-  lang();
-  revision();
-  ready.set(false);
-  load();
-});
-scopeEffect(() => post({ type: 'theme', theme: mode() }));
-scopeEffect(() => {
-  if (ready()) post({ type: 'solo', ...looking() });
-});
-// while it plays, the stage keeps the time and the playhead follows it
-scopeEffect(() => {
-  if (ready() && !playing()) post({ type: 'frame', t: playhead() });
-});
-
-// play in real time from the playhead: a composition plays on the stage's own clock, every frame at the composition's
-// rate and frame-exact (the stage reports each one); a reference video, and a compare tab, are stepped from here
-scopeEffect(() => {
-  clearInterval(st().timer);
-  if (!playing()) return;
-  // a compare tab's two stages follow the playhead: it is stepped from here too, up to the longer version's end
-  if (!reference() && !comparing()) {
-    if (untracked(ready)) post({ type: 'play', t: untracked(playhead) });
-    return;
-  }
-  let start = Date.now() - untracked(playhead) * 1000;
-  // an element looked at in 反馈与历史 plays its own stretch over and over, when it starts playing inside it (played
-  // from elsewhere, it plays on as ever)
-  const l0 = untracked(loopSpan);
-  const looped = !!l0 && untracked(playhead) >= l0.from - 0.05 && untracked(playhead) <= l0.to + 0.05;
-  const w = here();
-  st().timer = setInterval(() => w.run(step), 1000 / 30);
-  function step() {
-    const d = duration();
-    const t = (Date.now() - start) / 1000;
-    const l = looped ? loopSpan() : null;
-    if (l && t >= l.to) {
-      start = Date.now() - l.from * 1000;
-      playhead.set(l.from);
-    } else if (t >= d) {
-      playhead.set(Math.max(0, d - 1 / 30));
-      playing.set(false);
-    } else playhead.set(t);
-  }
-});
-
-/** What is in the region at t (each layer with its box), or with \`to\`, on any frame from t to it. One question at a
- * time: the stage answers in order, and each waits for the one before. */
-function hit(t: number, region: Region, to?: number) {
-  const w = here();
-  const ask = () =>
-    new Promise<Hit>((resolve) =>
-      w.run(() => {
-        st().hitWaiter = resolve;
-        post({ type: 'hit', t, region, ...(to !== undefined && to > t ? { to } : {}) });
-        setTimeout(() => resolve({ scene: '', layers: [], boxes: {} }), 3000);
-      }),
-    );
-  const r = st().hits.then(ask, ask);
-  st().hits = r;
-  return r;
-}
-
-/** A region circled on the frame and stretched over time: what is in it on any frame of the stretch goes with it
- * (computed again as an end moves), and on the frame shown, what is in it now is outlined. */
+import { bind, here, scoped, scopedComputed, scopeEffect } from '../scope';
+import {
+  SLOW_MS,
+  copyDiagnosis,
+  failed,
+  followed,
+  hit,
+  hovered,
+  onMessage,
+  picksKey,
+  post,
+  ready,
+  retry,
+  slow,
+  st,
+  stageHtml,
+  trace,
+  type Picked,
+} from './preview-stage';
+export { FeedbackCard } from './preview-feedback';
 const regionNow = scoped<Record<string, Region>>({});
 scopeEffect(() => {
   const s = selection();
@@ -616,20 +256,6 @@ function Canvas(props: { width: number; height: number }) {
   );
 }
 
-function Box(p: { box: Region; name: string; strong: boolean; k: number; testID?: string }) {
-  return (
-    <View
-      class={`absolute rounded-(--radius-sm) ${p.strong ? 'bg-primary/25' : 'bg-primary/12'}`}
-      style={{ left: p.box.x * p.k, top: p.box.y * p.k, width: p.box.w * p.k, height: p.box.h * p.k, pointerEvents: 'none' }}
-      testID={p.testID}
-    >
-      <View class={`absolute -top-(--space-6) left-0 h-5 justify-center rounded-t-(--radius-sm) px-(--space-2) ${p.strong ? 'bg-primary' : 'bg-primary/70'}`}>
-        <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-primary-foreground">{p.name}</Text>
-      </View>
-    </View>
-  );
-}
-
 /** The component under the pointer (dashed) and the picked ones (solid), each with its name on a tab. A picked
  * element's outline is where the stage draws it on the frame shown, so it follows the element as the playhead moves
  * and is gone while the element is off screen; until the stage answers, it is where it was picked. */
@@ -650,427 +276,19 @@ function Outlines(props: { width: number }) {
   return (
     <>
       <If when={hovered() && !picks().some((p) => p.layer === hovered()!.layer)}>
-        <Box box={hovered()!.box} name={hovered()!.layer} strong={false} k={k()} />
+        <Box box={hovered()!.box} name={hovered()!.layer} strong={false} k={k()} label={elementLabel(hovered()!.layer)} />
       </If>
       {shown().map((b) => (
-        <Box box={b.box} name={b.layer} strong k={k()} testID={`picked-box-${b.layer}`} />
+        <Box box={b.box} name={b.layer} strong k={k()} label={elementLabel(b.layer)} testID={`picked-box-${b.layer}`} />
       ))}
       {/* a circled region: what is in it on the frame shown, which changes as the playhead moves through its stretch */}
       {Object.entries(regionNow()).map(([name, b]) => (
-        <Box box={b} name={name} strong k={k()} testID={`region-now-${name}`} />
+        <Box box={b} name={name} strong k={k()} label={elementLabel(name)} testID={`region-now-${name}`} />
       ))}
     </>
   );
 }
 
-/** By the picked component: its levels (component, asset, scene, whole video), the stretch the feedback is about,
- * and the comment or judgement. */
-/** The stretch a piece of feedback is about, chosen on the card itself (there may be no timeline on screen): the film
- * as a track, the picked elements' time on it as a band, and an M3 range slider's two handles, each with its time
- * over it. Dragging a handle moves that end and the preview with it, so it lands where the problem starts or stops:
- * by frames; held with Shift, by whole seconds; held with Option (Alt), eight times finer, still by frames. From a
- * moment, the drag's direction says which end it pulls out; a press on the track moves the nearer end there. The
- * keys do the same to the playhead (arrows a frame, Shift a second) and I / O set an end there. */
-/** From a handle's centre to the track: half its 4 px width and M3E's 6 px gap. */
-const GAP = 8;
-function RangeBar() {
-  const width = signal(0);
-  const fps = () => timeline()?.fps || 30;
-  const d = () => duration() || 1;
-  const x = (t: number) => (t / d()) * width();
-  const tOf = (px: number) => (px / Math.max(1, width())) * d();
-  const dragging = signal<'from' | 'to' | null>(null);
-  const mode = signal<'frames' | 'seconds' | 'fine'>('frames');
-  let x0 = 0;
-  let t0 = 0;
-  let which: 'from' | 'to' = 'from';
-  const snap = (t: number) => (mode() === 'seconds' ? Math.round(t) : Math.round(t * fps()) / fps());
-  /** An end's time as the timeline shows it: seconds to the hundredth and the frame. */
-  const stamp = (t: number) => `${t.toFixed(2)} s · f${Math.round(t * fps())}`;
-  const done = () => dragging.set(null);
-  const handle = (end: 'from' | 'to') => (
-    <View
-      class="absolute top-0 bottom-0 w-6 -ml-(--space-4) items-center justify-center"
-      style={{ left: x(span()[end]) }}
-      onStartShouldSetResponder={() => true}
-      onResponderGrant={(e) => {
-        x0 = e.pageX;
-        t0 = span()[end];
-        which = end;
-        mode.set(e.modifiers?.shift ? 'seconds' : e.modifiers?.alt ? 'fine' : 'frames');
-        dragging.set(end);
-      }}
-      onResponderMove={(e) => {
-        const dt = tOf(e.pageX - x0) / (mode() === 'fine' ? 8 : 1);
-        // from a moment both handles sit together: the drag's direction says which end it pulls out
-        if (span().from === span().to && dt) which = dt < 0 ? 'from' : 'to';
-        if (dragging() !== which) dragging.set(which);
-        setEnd(which, snap(t0 + dt));
-      }}
-      onResponderRelease={done}
-      onResponderTerminate={done}
-      accessibilityLabel={tr('range.handle', { end: end === 'from' ? tr('timeline.from') : tr('timeline.to'), at: stamp(span()[end]) })}
-      testID={`card-range-${end}`}
-    >
-      <View class="h-11 rounded-(--radius-full) bg-primary" style={{ width: dragging() === end ? 2 : 4 }} />
-    </View>
-  );
-  // each end's time over its handle, kept inside the card; the one being dragged stands out, and says how it snaps
-  const label = (end: 'from' | 'to') => {
-    const W = 120;
-    const at = () => Math.max(0, Math.min(width() - W, x(span()[end]) - (end === 'from' ? W - 12 : 12)));
-    return (
-      <View class={`absolute top-0 w-30 ${end === 'from' ? 'items-end' : 'items-start'}`} style={{ left: at() }}>
-        <View class={`h-6 justify-center rounded-(--radius-sm) px-(--space-2) ${dragging() === end ? 'bg-inverse-surface' : ''}`}>
-          <Text
-            class={`tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) ${dragging() === end ? 'text-inverse-on-surface' : 'text-muted-foreground'}`}
-            testID={`card-range-${end}-time`}
-          >
-            {stamp(span()[end])}
-          </Text>
-        </View>
-      </View>
-    );
-  };
-  const both = () => span().from === span().to;
-  /** A stretch of track from a to b (px): active between the handles, else inactive with the elements' time inside. */
-  const seg = (a: number, b: number, active: boolean) => {
-    const w = b - a;
-    if (w <= 0) return null;
-    const outerL = a <= 0,
-      outerR = b >= width();
-    const l = life();
-    return (
-      <View
-        class={`absolute h-4 overflow-hidden ${outerL ? 'rounded-l-(--radius-sm)' : 'rounded-l-(--radius-xs)'} ${outerR ? 'rounded-r-(--radius-sm)' : 'rounded-r-(--radius-xs)'} ${active ? 'bg-primary' : 'bg-surface-container-highest'}`}
-        style={{ left: a, width: w }}
-      >
-        {!active && l ? (
-          <View class="absolute top-0 bottom-0 bg-secondary-container" style={{ left: x(l.start) - a, width: Math.max(2, x(l.end) - x(l.start)) }} />
-        ) : null}
-      </View>
-    );
-  };
-  return (
-    <View class="gap-(--space-1)">
-      <View class="h-6">
-        {label('from')}
-        <If when={!both()}>{label('to')}</If>
-      </View>
-      <View
-        class="h-11 justify-center"
-        onLayout={bind((e) => width.set(e.bounds.size.width))}
-        onStartShouldSetResponder={() => true}
-        onResponderGrant={(e) => {
-          const t = snap(tOf(e.locationX));
-          const { from, to } = span();
-          setEnd(Math.abs(t - from) <= Math.abs(t - to) ? 'from' : 'to', t);
-        }}
-        accessibilityLabel={tr('range.label')}
-        testID="card-range"
-      >
-        {/* M3 Expressive's range slider: the track is cut around each handle, a gap on either side of it, so an end
-            sits exactly on its time. Outer ends are half its height round, the ends at a handle extra-small (radius-full beside a small corner would scale the small one to nothing); the picked elements'
-            time shows inside the inactive track */}
-        {seg(0, x(span().from) - GAP, false)}
-        <If when={!both()}>{seg(x(span().from) + GAP, x(span().to) - GAP, true)}</If>
-        {seg(x(span().to) + GAP, width(), false)}
-        {handle('from')}
-        {handle('to')}
-      </View>
-      <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground" testID="card-range-hint">
-        {dragging() ? (mode() === 'seconds' ? tr('range.seconds') : mode() === 'fine' ? tr('range.fine') : tr('range.frames')) : tr('range.hint')}
-      </Text>
-    </View>
-  );
-}
-
-/** What is said about the picked part: the card at the head of the feedback panel (features/comments.tsx), so the
- * preview keeps its whole width. It says when and what, and takes thumbs, words, tags and dimensions. */
-export function FeedbackCard() {
-  const isSolo = computed(() => !!solo() && solo() === selection()?.layer);
-  return (
-    <View class="gap-(--space-5)" testID="feedback-card">
-      <View class="gap-(--space-4)">
-        <View class="flex-row flex-wrap items-center gap-(--space-2) pr-(--space-8)">
-          {levels().map((l, i) => (
-            <>
-              {i ? <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">›</Text> : null}
-              <Press
-                onPress={l.go}
-                selected={l.active}
-                class="h-8 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) hover:bg-accent selected:bg-secondary-container"
-                accessibilityLabel={`${l.detail} ${l.label}`}
-                testID={`level-${l.key}`}
-              >
-                <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{l.detail}</Text>
-                <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{l.label}</Text>
-              </Press>
-            </>
-          ))}
-        </View>
-        <View class="absolute right-(--space-2) top-(--space-2)">
-          <IconButton
-            icon="x"
-            label={selection() ? tr('shortcut.clear') : tr('rail.close')}
-            size="sm"
-            onPress={() => {
-              selection.set(null);
-              writing.set(null);
-            }}
-            testID="card-close"
-          />
-        </View>
-        <View class="flex-row items-center gap-(--space-3)">
-          <Icon name="film" size={16} tone="muted-foreground" />
-          <Text class="tabular-nums text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground" testID="feedback-span">
-            {spanText()}
-          </Text>
-        </View>
-        <RangeBar />
-        {/* looking at it and handing it on: alone on the preview, or quoted into the chat. Quoting says nothing about it,
-            so it sits here, apart from what is said below */}
-        <View class="flex-row flex-wrap items-center gap-(--space-3)">
-          <If when={selection()?.layer}>
-            <Button
-              label={isSolo() ? tr('preview.see_all') : tr('preview.solo')}
-              icon="scan"
-              variant={isSolo() ? 'filled' : 'tonal'}
-              onPress={() => {
-                if (isSolo()) {
-                  solo.set(null);
-                  frameAll();
-                } else {
-                  solo.set(selection()!.layer!);
-                  frameStretch(span().from, span().to);
-                  seek(span().from);
-                }
-              }}
-              testID="solo"
-            />
-          </If>
-          <View class="flex-1" />
-          <If when={composition()}>
-            <Button label={tr('preview.quote_to_chat')} icon="quote" variant="outlined" onPress={() => quoteSelection(selection())} testID="card-quote" />
-          </If>
-        </View>
-      </View>
-      {/* saying something about it: the field always open, thumbs and 发表 under it; 发表 appears once there is something to post */}
-      <View class="gap-(--space-4)" testID="feedback-say">
-        {/* the words take a line of their own and may run to several lines; thumbs and 记下 go under them */}
-        <TextField
-          multiline
-          value={draft()}
-          onChange={draft.set}
-          label={writing() === 'good' || writing() === 'bad' ? tr('preview.write_reason') : tr('preview.write_comment')}
-          placeholder={
-            writing() === 'good' ? tr('preview.good_placeholder') : writing() === 'bad' ? tr('preview.bad_placeholder') : tr('preview.comment_placeholder')
-          }
-          testID="feedback-draft"
-        />
-        <View class="flex-row items-center gap-(--space-3)">
-          <VerdictSplit
-            value={writing() === 'good' || writing() === 'bad' ? (writing() as 'good' | 'bad') : null}
-            onChange={judge}
-            labels={{ good: tr('common.good'), bad: tr('common.bad') }}
-            testIDs={{ good: 'card-good', bad: 'card-bad' }}
-          />
-          <View class="flex-1" />
-          <If when={canSubmit()}>
-            <SplitButton
-              label={AFTER[afterSaying()].button}
-              icon={AFTER[afterSaying()].icon}
-              onPress={() => void submit()}
-              items={(Object.keys(AFTER) as AfterSaying[]).map((k) => ({ value: k, title: AFTER[k].title }))}
-              value={afterSaying()}
-              onChange={(v) => setAfterSaying(v as AfterSaying)}
-              menuLabel={tr('after.label')}
-              testID="feedback-submit"
-              menuTestID="feedback-after"
-            />
-          </If>
-        </View>
-        {/* what it is (tags) and how good (dimensions, scored by dragging), always in sight; + makes either on the spot */}
-        <View class="flex-row flex-wrap items-center gap-(--space-3)" testID="tags-dimensions">
-          <CreateChip />
-          {tagged().map((t) => (
-            <Chip label={t} icon="hash" tone="primary" onRemove={() => tagged.set(tagged().filter((x) => x !== t))} testID={`tagged-${t}`} />
-          ))}
-          {dimensions().map((d) => (
-            <DimensionChip id={d.id} name={d.name} />
-          ))}
-          {offeredTags().map((o) => (
-            <Chip
-              label={o.fresh ? tr('preview.new_tag', { tag: o.tag }) : o.tag}
-              icon="hash"
-              tone="raised"
-              onPress={() => tag(o.tag)}
-              testID={`tag-${o.tag}`}
-            />
-          ))}
-        </View>
-        {/* reusable phrases: the ones picked, then those that fit the typing */}
-        <If when={picked().length || offered().length}>
-          <View class="flex-row flex-wrap gap-(--space-3)" testID="phrases">
-            {picked().map((id) => (
-              <Chip
-                label={phrases().find((p) => p.id === id)?.text ?? id}
-                icon="quote"
-                tone={writing() === 'good' ? 'good' : writing() === 'bad' ? 'bad' : 'raised'}
-                onRemove={() => picked.set(picked().filter((x) => x !== id))}
-              />
-            ))}
-            {offered().map((p) => (
-              <Chip label={`${p.text} · ${p.uses}`} icon="plus" tone="raised" onPress={() => pick(p.id)} testID={`phrase-${p.text}`} />
-            ))}
-          </View>
-        </If>
-      </View>
-    </View>
-  );
-}
-
-/**
- * The + at the head of the tags and dimensions: pressed, it becomes a chip one types into, ending in a split button
- * that makes what is typed a tag (on this mark) or a dimension (for the library); Enter makes it, Escape or x leaves.
- */
-const creating = scoped(false);
-const createKind = scoped<'tag' | 'dimension'>('tag');
-const createText = scoped('');
-function CreateChip() {
-  const done = async () => {
-    const w = here();
-    await create(createKind(), createText());
-    w.run(() => {
-      createText.set('');
-      creating.set(false);
-    });
-  };
-  const kinds = () => [
-    { value: 'tag', title: tr('preview.create_tag'), icon: 'hash' as IconName },
-    { value: 'dimension', title: tr('preview.create_dimension'), icon: 'sliders-horizontal' as IconName },
-  ];
-  return (
-    <>
-      <If when={creating()}>
-        <View
-          class="h-10 flex-row items-center gap-(--space-2) rounded-(--radius-sm) bg-surface-container-highest pl-(--space-3) pr-(--space-1)"
-          testID="create-chip"
-        >
-          <Icon name={createKind() === 'tag' ? 'hash' : 'sliders-horizontal'} size={16} tone="muted-foreground" />
-          <View class="w-36">
-            <TextField
-              bare
-              autoFocus
-              value={createText()}
-              onChange={createText.set}
-              onSubmit={() => void done()}
-              label={createKind() === 'tag' ? tr('preview.create_tag') : tr('preview.create_dimension')}
-              placeholder={createKind() === 'tag' ? tr('preview.tag_placeholder') : tr('preview.dimension_placeholder')}
-              testID="create-input"
-            />
-          </View>
-          <SplitButton
-            size="sm"
-            label={createKind() === 'tag' ? tr('preview.make_tag') : tr('preview.make_dimension')}
-            onPress={() => void done()}
-            disabled={!createText().trim()}
-            items={kinds()}
-            value={createKind()}
-            onChange={(v) => createKind.set(v as 'tag' | 'dimension')}
-            menuLabel={tr('preview.create_kind')}
-            testID="create-submit"
-            menuTestID="create-kind"
-          />
-          <IconButton
-            icon="x"
-            label={tr('common.cancel')}
-            size="sm"
-            onPress={() => {
-              createText.set('');
-              creating.set(false);
-            }}
-            testID="create-cancel"
-          />
-        </View>
-      </If>
-      <If when={!creating()}>
-        <IconButton icon="plus" label={tr('preview.create')} variant="tonal" size="sm" onPress={() => creating.set(true)} testID="create-open" />
-      </If>
-    </>
-  );
-}
-
-/**
- * A dimension as a chip. Press and drag sideways to score it: every STEP pixels is one point, the score shows while the
- * finger moves, and it holds on release. Unscored it starts from the middle; a tap on a scored chip clears it.
- */
-const STEP = 20;
-function DimensionChip(props: { id: string; name: string }) {
-  const live = signal<number | null>(null);
-  let x0 = 0;
-  let from = 3;
-  let moved = false;
-  const score = () => live() ?? scores()[props.id];
-  const set = (n: number | undefined) => {
-    const { [props.id]: _cur, ...rest } = scores();
-    scores.set(n === undefined ? rest : { ...rest, [props.id]: n });
-  };
-  const end = () => {
-    if (live() !== null) set(live()!);
-    else if (!moved && scores()[props.id] !== undefined) set(undefined);
-    live.set(null);
-  };
-  return (
-    <View
-      onStartShouldSetResponder={() => true}
-      onResponderGrant={(e) => {
-        x0 = e.pageX;
-        from = scores()[props.id] ?? 3;
-        moved = false;
-      }}
-      onResponderMove={(e) => {
-        const dx = e.pageX - x0;
-        if (!moved && Math.abs(dx) < 4) return;
-        moved = true;
-        live.set(Math.max(1, Math.min(5, from + Math.round(dx / STEP))));
-      }}
-      onResponderRelease={end}
-      onResponderTerminate={end}
-      accessibilityLabel={tr('preview.rate', { name: props.name, score: score() ?? tr('preview.unrated') })}
-      testID={`rate-${props.id}`}
-      class={`h-8 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) select-none ${
-        live() !== null ? 'bg-primary' : score() !== undefined ? 'bg-primary-container' : 'bg-surface-container-highest'
-      }`}
-    >
-      <Text
-        class={`text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium ${
-          live() !== null ? 'text-primary-foreground' : score() !== undefined ? 'text-on-primary-container' : 'text-foreground'
-        }`}
-      >
-        {props.name}
-      </Text>
-      {/* its number, nothing until it has one; while dragging, the five steps so the next one is in sight */}
-      <If when={live() !== null}>
-        <View class="flex-row items-center gap-(--space-1)">
-          {[1, 2, 3, 4, 5].map((n) => (
-            <View class={`h-3 w-1 rounded-(--radius-full) bg-primary-foreground ${n <= (live() ?? 0) ? '' : 'opacity-30'}`} />
-          ))}
-        </View>
-      </If>
-      <If when={score() !== undefined}>
-        <Text
-          class={`text-(length:--type-body-medium) leading-(--type-body-medium-line) font-semibold tabular-nums ${live() !== null ? 'text-primary-foreground' : 'text-on-primary-container'}`}
-          testID={`rate-${props.id}-score`}
-        >
-          {String(score())}
-        </Text>
-      </If>
-    </View>
-  );
-}
-
-/** Whether a tab is open: a new project has none, and its preview says so rather than show an empty stage. */
 const showing = scopedComputed(() => !!(composition() || asset() || reference() || mediaFile() || docItem()));
 /** A tab with nothing to play or check: a picture or sound, or a text. */
 const still = () => !!(mediaFile() || docItem());
@@ -1174,7 +392,8 @@ function Clock(props: { jump: string; onJump: (v: string) => void }) {
         class="h-10 flex-row items-center gap-(--space-1) rounded-l-(--radius) pl-(--space-3) pr-(--space-2) hover:bg-accent"
         testID="clock-unit"
       >
-        <Icon name={frames() ? 'film' : 'clock'} size={16} tone="muted-foreground" />
+        {/* the mark at the size of the unit beside it, not over it */}
+        <Icon name={frames() ? 'film' : 'clock'} size={14} tone="muted-foreground" />
         <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-muted-foreground">
           {frames() ? tr('preview.frames_unit') : tr('preview.seconds_unit')}
         </Text>
@@ -1186,9 +405,10 @@ function Clock(props: { jump: string; onJump: (v: string) => void }) {
           // the frame follows as it is typed
           go(value);
         }}
+        // the time it shows stays in to edit, the caret after it: frame 30, ⌫ and 8 go to 38
         onFocus={() => {
+          props.onJump(now());
           editing.set(true);
-          props.onJump('');
         }}
         onBlur={() => editing.set(false)}
         onSubmit={() => {

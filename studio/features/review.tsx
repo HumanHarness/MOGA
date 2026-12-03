@@ -4,6 +4,8 @@
 // and says why (退回并说明): the reason becomes a bad note on the element and goes to the agent, which tries again.
 // Pressing an element opens it before and after in the preview (features/compare.tsx). Nothing here edits: the agent
 // edits, a person judges.
+import { iconOfComposition } from '../ui/labels';
+import { compositionIcon } from './labels';
 import { computed, effect, signal, Storage, Text, View } from 'nsh';
 import { Picker } from '../ui/select';
 import { Button as Press } from 'nsh/base';
@@ -52,6 +54,16 @@ export async function loadChanges(from: string, to: string) {
 }
 
 export const KIND_ICON: Record<Unit['kind'], IconName> = { layer: 'layers', scene: 'film', composition: 'clapperboard', asset: 'shapes', file: 'sticky-note' };
+/** A unit's icon: a composition's or nested composition's own (core/labels.ts), else its kind's. Its colour stays its
+ * change's (added, removed, changed): what happened to it matters more there than which one it is. */
+export function unitIcon(u: Unit): IconName {
+  if (u.kind === 'composition') return compositionIcon(u.composition);
+  if (u.kind === 'scene') {
+    const s = timeline()?.scenes.find((x) => x.id === u.scene);
+    if (s) return iconOfComposition(s.icon);
+  }
+  return KIND_ICON[u.kind];
+}
 export function unitName(u: Unit) {
   if (u.kind === 'layer') return u.layer!;
   if (u.kind === 'scene') return tr('review.scene', { name: u.scene });
@@ -59,11 +71,17 @@ export function unitName(u: Unit) {
   if (u.kind === 'asset') return u.asset!;
   return u.file.replace(/^.*\//, '');
 }
-/** A field by its own name: /scenes/a/layers/b/props/fontSize → props.fontSize. */
+/** A field by its own name: /scenes/a/layers/b/props/fontSize → props.fontSize; a code layer's value by the name its
+ * page reads it by (props/param:speed → speed). */
 export function leaf(path: string) {
   const parts = path.split('/').filter(Boolean);
   const i = parts.findIndex((x) => ['props', 'anim', 'meta', 'motion', 'preview', 'camera'].includes(x));
-  return i < 0 ? (parts.at(-1) ?? '/') : parts.slice(i).join('.');
+  return i < 0
+    ? (parts.at(-1) ?? '/')
+    : parts
+        .slice(i)
+        .join('.')
+        .replace(/^props\.param:/, '');
 }
 /** What it did, in a few words: 新增 / 删除 / 改了 3 处 (props.fontSize). */
 export function unitWhat(u: Unit) {
@@ -477,7 +495,7 @@ export function Verdict(props: { from: string; to: string; u: Unit; title: strin
 }
 
 /** Not agreeing: take it back alone, or take it back and tell the agent why (it tries again). */
-export function RejectCard(props: { from: string; to: string; u: Unit }) {
+export function RejectCard(props: { from: string; to: string; u: Unit; shape?: string }) {
   const text = signal('');
   const done = () => {
     rejecting.set(false);
@@ -489,7 +507,10 @@ export function RejectCard(props: { from: string; to: string; u: Unit }) {
     await rollback(props.from, props.to, [props.u], t || undefined);
   };
   return (
-    <View class="gap-(--space-3) self-stretch rounded-(--radius-lg) bg-surface-container-high px-(--space-4) py-(--space-3)" testID="reject-card">
+    <View
+      class={`gap-(--space-3) self-stretch ${props.shape ?? 'rounded-(--radius-lg)'} bg-surface-container-high px-(--space-4) py-(--space-3)`}
+      testID="reject-card"
+    >
       <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">
         {tr('review.reject_title', { name: unitName(props.u) })}
       </Text>
@@ -543,7 +564,7 @@ function Row(props: { from: string; to: string; u: Unit; title: string; index: n
     <ListRow
       index={props.index}
       count={props.count}
-      icon={KIND_ICON[u.kind]}
+      icon={unitIcon(u)}
       badge={badgeOf(u)}
       headline={unitName(u)}
       supporting={[u.scene && u.kind === 'layer' ? u.scene : '', unitWhat(u)].filter(Boolean).join(' · ')}

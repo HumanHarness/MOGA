@@ -10,6 +10,8 @@ import { outPath, urlPath } from './file-url';
 type Page = { mogaInPage?: boolean; mogaServed?: boolean; location?: { origin: string }; top?: Page | null };
 const page = ((globalThis as Page).top ?? globalThis) as Page;
 export const WEB = !!page.mogaInPage;
+/** Opened from `moga serve` (the npm package, no desktop app around it). */
+export const SERVED = !!page.mogaServed;
 export const DEFAULT_SERVER = WEB || page.mogaServed ? page.location!.origin : 'http://127.0.0.1:8790';
 // the app's frame is not one the page's service worker answers for, so its requests go out through the page
 if (WEB) (globalThis as { fetch: typeof fetch }).fetch = (input, init) => (page as unknown as { fetch: typeof fetch }).fetch(input, init);
@@ -127,7 +129,8 @@ export type Timeline = {
   fps: number;
   width: number;
   height: number;
-  scenes: { id: string; start: number; end: number; transition: string }[];
+  /** The compositions nested inline, with the label and icon each was given (ui/labels.ts). */
+  scenes: { id: string; start: number; end: number; transition: string; label?: string; icon?: string }[];
   /** composition: the composition a nested layer shows (null for any other track). */
   tracks: {
     track: string;
@@ -144,7 +147,7 @@ export type Timeline = {
 };
 /** What the timeline operation answers: the compositions nested in this one, and each track's parts by element. */
 export type TimelineAnswer = Omit<Timeline, 'scenes' | 'tracks'> & {
-  compositions: { id: string; parent: string | null; start: number; end: number; transition: string }[];
+  compositions: { id: string; parent: string | null; start: number; end: number; transition: string; label?: string; icon?: string }[];
   tracks: (Omit<Timeline['tracks'][number], 'parts'> & { parts: { in: string; element: string; name?: string; start: number; end: number }[] })[];
 };
 /**
@@ -162,7 +165,7 @@ export function timelineOf(t: TimelineAnswer): Timeline {
   return {
     ...rest,
     scenes: rows.length
-      ? rows.map(({ id, start, end, transition }) => ({ id, start, end, transition }))
+      ? rows.map(({ id, start, end, transition, label, icon }) => ({ id, start, end, transition, label, icon }))
       : [{ id: '', start: 0, end: t.duration, transition: 'cut' }],
     tracks: tracks.map((x) => ({
       ...x,
@@ -180,11 +183,12 @@ export type Info = {
   id: string;
   dir: string;
   name: string;
-  compositions: { name: string; title: string; duration: number }[];
+  /** label and icon: what the composition was given (ui/labels.ts reads them, with the defaults). */
+  compositions: { name: string; title: string; duration: number; label?: string; icon?: string }[];
   assets: string[];
   langs: string[];
 };
-export type Media = { path: string; name: string; kind: 'image' | 'audio' | 'subtitle'; bytes: number };
+export type Media = { path: string; name: string; kind: 'image' | 'audio' | 'subtitle' | 'lut'; bytes: number };
 export type Reference = { path: string; name: string; duration: number; fps: number; width: number; height: number; good: string[]; bad: string[] };
 /** A dimension the library scores marks on, 1 to 5 (list_dimensions). */
 export type Dimension = { id: string; name: string; description?: string; scale?: Record<string, string>; scored?: number; mean?: number | null };

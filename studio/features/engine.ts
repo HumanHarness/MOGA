@@ -71,7 +71,7 @@ if (-not $env:APPDATA) { $env:APPDATA = [Environment]::GetFolderPath('Applicatio
 if (-not $env:LOCALAPPDATA) { $env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData') }
 if (-not $env:USERPROFILE) { $env:USERPROFILE = [Environment]::GetFolderPath('UserProfile') }
 `;
-function powershell(script: string): [string, string[]] {
+export function powershell(script: string): [string, string[]] {
   script = PS_ENV + script;
   let bin = '';
   for (let i = 0; i < script.length; i++) {

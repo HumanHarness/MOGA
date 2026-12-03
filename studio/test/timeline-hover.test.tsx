@@ -37,6 +37,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`timeline-hover-${colorScheme}`));
     await app.press('id:part-quote-intro-headline');
     await app.waitFor('id:composer >> id:draft-chip', { timeout: 3000 });
+    // the quote picked it: the toolbar that came up for the pick goes with the pick
+    await app.press('id:toolbar-close');
     await wide(app);
     // the quote's chip made the composer taller and the timeline shorter: bring the headline's row back into view
     await app.scroll('id:tracks', 600);
@@ -44,5 +46,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.hover('id:part-intro-headline');
     await app.waitFor('id:part-comment-intro-headline', { timeout: 3000 });
     await app.press('id:part-comment-intro-headline');
-    await app.waitFor('id:feedback-draft', { timeout: 3000 });
+    // 批注: the toolbar's words take it, the 反馈与历史 panel stays shut
+    await app.waitFor('id:toolbar-draft', { timeout: 3000 });
+    await app.keyboard.press('f');
+    expect(app.value('id:toolbar-draft')).toBe('f');
   }, 60000);
