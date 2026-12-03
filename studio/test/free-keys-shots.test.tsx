@@ -1,5 +1,5 @@
-// With nothing that can answer, the setup card offers the services with a free model first (Gemini, GLM, OpenRouter):
-// one press picks the service and its free model and says what the free use is limited by.
+// With nothing that can answer, the setup card's first step offers the services with a free model as chips (GLM first in
+// Chinese, Gemini, OpenRouter): one press picks the service and its free model and says in one line what limits it.
 // Run against a `moga serve` that has no agent ready (no keys, no `claude` or `codex` on its PATH).
 import { expect, open, test } from 'nsh/test';
 
@@ -22,6 +22,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:chat-setup-free-zhipu');
     await app.wait(300);
     expect(app.texts().some((t) => t.startsWith('glm-4.7-flash'))).toBe(true);
+    expect(app.shows('id:chat-setup-free-note')).toBe(true);
     await app.screenshot(out(`free-setup-zhipu-${colorScheme}`));
     await app.press('id:chat-setup-free-gemini');
     await app.wait(300);
