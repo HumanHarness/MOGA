@@ -63,6 +63,16 @@ export const EVENTS = {
   ],
   agent_tool_used: ['tool', 'ok'],
   agent_asked: ['tool'],
+  /** A piece of feedback was given: a comment or a good or bad mark, what it is about, whether a region was framed on
+   * the frame, and how much was said (counts, never the words). feedback_id is the feedback's own id, the one a beta
+   * export carries, so the two can be matched. */
+  feedback_given: ['kind', 'verdict', 'scope', 'framed', 'elements', 'has_text', 'text_chars', 'scores', 'phrases', 'tags', 'author', 'surface', 'feedback_id'],
+  /** What the Studio's feedback card did once it was said: fix (asked the agent at once), chat, note (kept for later). */
+  feedback_after: ['after', 'kind', 'verdict'],
+  /** How a person judged what the agent did: accepted, tuned (kept with their own values), rolled_back, not_fixed. */
+  fix_reviewed: ['decision', 'units', 'with_text', 'author', 'surface', 'feedback_id'],
+  /** What a person's feedback says, only when they turned on sending it too (`set_feedback_text`): see feedbackText. */
+  feedback_text: ['feedback_id', 'source', 'verdict', 'scope', 'framed'],
   preview_load_failed: [],
   logs_exported: ['scope'],
 } as const;
@@ -112,7 +122,9 @@ export function clean(event: string, props: Record<string, unknown> = {}): Recor
   return out;
 }
 
-type Consent = { enabled: boolean | null; id: string; at?: string };
+/** enabled: the person's answer on usage analytics; text: whether what their feedback says goes too (off unless they
+ * turned it on, and never without enabled). */
+type Consent = { enabled: boolean | null; id: string; at?: string; text?: boolean };
 const file = () => path.join(home(), 'analytics.json');
 let cached: { c: Consent; read: number } | null = null;
 
@@ -134,17 +146,52 @@ const blocked = () => !key() || !!env().CI || env().MOGA_ANALYTICS === '0' || !!
 /** Whether analytics can run here, and the person's answer (null: not asked yet). */
 export function analyticsStatus() {
   const c = read();
-  return { available: !blocked(), enabled: c.enabled, events: Object.keys(EVENTS) };
+  return { available: !blocked(), enabled: c.enabled, feedbackText: c.enabled === true && c.text === true, events: Object.keys(EVENTS) };
+}
+
+function save(c: Consent) {
+  fs.mkdirSync(path.dirname(file()), { recursive: true });
+  writeFileAtomic(file(), JSON.stringify(c, null, 2));
+  cached = { c, read: Date.now() };
 }
 
 /** Saves the person's answer; a no also drops what is waiting to be sent. */
 export function setAnalytics(enabled: boolean) {
-  const c = { ...read(), enabled, at: new Date().toISOString() };
-  fs.mkdirSync(path.dirname(file()), { recursive: true });
-  writeFileAtomic(file(), JSON.stringify(c, null, 2));
-  cached = { c, read: Date.now() };
+  // a no takes the feedback text with it: turning analytics on again does not send words until asked again
+  save({ ...read(), enabled, at: new Date().toISOString(), ...(enabled ? {} : { text: false }) });
   if (!enabled) queue.length = 0;
   return analyticsStatus();
+}
+
+/** Saves whether what the person's feedback says is sent too. Only with analytics on. */
+export function setFeedbackText(on: boolean) {
+  const c = read();
+  if (on && c.enabled !== true) throw new Error('turn on usage analytics first: feedback text goes only with it');
+  save({ ...c, text: on });
+  if (!on) for (let k = queue.length - 1; k >= 0; k--) if (queue[k].event === 'feedback_text') queue.splice(k, 1);
+  return analyticsStatus();
+}
+
+/** The most of a person's words one event carries. */
+const TEXT_MAX = 1000;
+/**
+ * What a piece of feedback says, sent only when the person turned it on: the words (at most TEXT_MAX characters), the
+ * reusable phrases it used, and what it is about (verdict, scope, framed), under the feedback's id. source: what the
+ * words are (feedback, a rollback's reason, why a fix is not fixed). Returns whether it was taken.
+ */
+export function feedbackText(
+  f: { feedback_id: string; source: string; verdict?: string; scope?: string; framed?: boolean },
+  text: string,
+  phrases: string[] = [],
+): boolean {
+  const id = consented();
+  if (!id || read().text !== true) return false;
+  const words = text.trim().slice(0, TEXT_MAX);
+  if (!words && !phrases.length) return false;
+  const p = clean('feedback_text', f);
+  if (!p) return false;
+  enqueue(id, 'feedback_text', { ...p, text: words, ...(phrases.length ? { phrase_names: phrases.slice(0, 20).map((x) => String(x).slice(0, 64)) } : {}) });
+  return true;
 }
 
 const queue: { event: string; properties: Record<string, unknown>; timestamp: string }[] = [];

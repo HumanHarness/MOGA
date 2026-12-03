@@ -2,6 +2,7 @@
 // for its input and a run function. The CLI, the MCP server and the HTTP API (which the Studio uses)
 // are all generated from this list, so nothing exists in the UI that an agent cannot do.
 // Every operation names the functional requirement it serves (`fr`, see design/axioms.json).
+import { feedbackEvents, feedbackOf } from './registry/feedback-events.ts';
 import { revert as revertCommit } from './revert.ts';
 import { SORT_INPUT, sortRows } from './library-sort.ts';
 import { filePath, forget as forgetMedia, idOf, mediaTable, moved, MEDIA_REF, pathOf, resolveMedia, withPlaceholders } from './media-ids.ts';
@@ -371,12 +372,6 @@ function fixOf(e: Example): Partial<Example> {
 }
 
 /** What a verdict did to the feedback the change answered, for the result. */
-const feedbackOf = (fb: { answered: string[]; reopened: string[]; waiting: string[] }) => ({
-  ...(fb.answered.length ? { answered: fb.answered } : {}),
-  ...(fb.reopened.length ? { reopened: fb.reopened } : {}),
-  ...(fb.waiting.length ? { waiting: fb.waiting } : {}),
-});
-
 /** The heights a kept clip can have, and the default: short clips at 720p are light enough to keep with every case. */
 export const CLIP_HEIGHTS = [480, 720, 1080] as const;
 const clipHeight = (ctx: Context) => ctx.project.config.clipHeight ?? 720;
@@ -4685,6 +4680,7 @@ export const registry = {
         const r = await registry.runOp(name, input, ctx);
         // a change is a step a person would look for; a read is kept only in memory, for an export
         log(mutates ? 'info' : 'debug', `op.${name}`, { ok: true, ms: Math.round(performance.now() - t0), ...(mutates ? { data: { input } } : {}) });
+        if (mutates) feedbackEvents(name, input, r, ctx);
         return r;
       } catch (e) {
         logError(`op.${name}`, e, { ms: Math.round(performance.now() - t0), data: { input } });

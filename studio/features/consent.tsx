@@ -15,7 +15,8 @@ import { VERSION, whatsNewOpen } from './changelog';
 import { splashDone } from './splash';
 import { GuideLayer } from './guide';
 
-export type Analytics = { available: boolean; enabled: boolean | null };
+/** feedbackText: what the person's feedback says goes too (Settings › Diagnostics; off unless they turn it on). */
+export type Analytics = { available: boolean; enabled: boolean | null; feedbackText?: boolean };
 /** Whether analytics can run in this build, and the person's answer (null: not asked yet). */
 export const analytics = signal<Analytics | null>(null);
 const asking = signal(false);
@@ -29,6 +30,10 @@ export const loadAnalytics = () =>
 export async function setAnalytics(enabled: boolean) {
   analytics.set(await op<Analytics>('set_analytics', { enabled }));
   if (enabled) void track('app_opened', { platform: WEB ? 'web' : 'desktop', version: VERSION, web: WEB });
+}
+
+export async function setFeedbackText(enabled: boolean) {
+  analytics.set(await op<Analytics>('set_feedback_text', { enabled }));
 }
 
 /** Records a usage event; MOGA drops it unless the person said yes. */

@@ -12,7 +12,7 @@ import { reveal } from './export';
 import { saveFile } from './save-file';
 import { t as tr } from 'nsh/i18n';
 import { Segmented } from '../ui/tabs';
-import { analytics, loadAnalytics, setAnalytics, track } from './consent';
+import { analytics, loadAnalytics, setAnalytics, setFeedbackText, track } from './consent';
 import { DoctorChecks, loadDoctor } from './doctor';
 
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
@@ -117,7 +117,27 @@ export function DiagnosticsPage() {
             />
           }
           testID="diagnostics-analytics-card"
-        />
+        >
+          <If when={analytics()!.enabled === true}>
+            <View class="flex-row items-start gap-(--space-3)" testID="diagnostics-feedback-text">
+              <View class="flex-1 gap-(--space-1)">
+                <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
+                  {tr('diagnostics.feedback_text')}
+                </Text>
+                <Text class={`${SMALL} text-muted-foreground`}>{tr('diagnostics.feedback_text_body')}</Text>
+              </View>
+              <Segmented
+                value={analytics()!.feedbackText ? 'on' : 'off'}
+                items={[
+                  { value: 'on', label: tr('diagnostics.analytics_on') },
+                  { value: 'off', label: tr('diagnostics.analytics_off') },
+                ]}
+                onChange={(v) => void setFeedbackText(v === 'on').catch((e) => problem.set(withRef(e)))}
+                testID="diagnostics-feedback-text-switch"
+              />
+            </View>
+          </If>
+        </Card>
       ) : null}
       <Card
         title={tr('diagnostics.export')}

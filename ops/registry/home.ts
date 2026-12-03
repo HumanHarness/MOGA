@@ -9,7 +9,7 @@ import * as projects from '../projects.ts';
 import { PERIODS, usageReport } from '../usage.ts';
 import { PRICES_AS_OF, prices, setPrice } from '../pricing.ts';
 import { logBundle, queryLog } from '../log-store.ts';
-import { analyticsStatus, EVENTS, setAnalytics, track } from '../analytics.ts';
+import { analyticsStatus, EVENTS, setAnalytics, setFeedbackText, track } from '../analytics.ts';
 import {
   apply as betaApply,
   betaStatus,
@@ -101,6 +101,17 @@ export const HOME_OPERATIONS: Operation[] = [
     input: { type: 'object', required: ['enabled'], properties: { enabled: { type: 'boolean' } } },
     positional: ['enabled'],
     run: (_ctx, i) => setAnalytics(i.enabled),
+  },
+  {
+    name: 'set_feedback_text',
+    writes: true,
+    idempotent: true,
+    fr: 'FR12',
+    description:
+      "Turn on or off sending what this person's feedback says, with usage analytics (which must be on): the words of a comment or a good or bad mark (at most 1,000 characters), the reusable phrases it used, why a change was rolled back and why a fix is not fixed, each with the feedback's id, so the MOGA team can see where the agent's first pass went wrong. Off unless the person turns it on; turning analytics off turns it off. Only a person's own answer sets it: an agent never turns it on.",
+    input: { type: 'object', required: ['enabled'], properties: { enabled: { type: 'boolean' } } },
+    positional: ['enabled'],
+    run: (_ctx, i) => setFeedbackText(i.enabled),
   },
   {
     name: 'track',

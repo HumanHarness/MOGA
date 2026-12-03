@@ -1,6 +1,7 @@
 // Feedback on what a person points at: a component picked on the preview, a block or lane on the timeline, a circled
 // region. One selection, the stretch of time it is about (set by dragging the range on the ruler while the preview
 // follows), and what the person says about it: a comment, or good or bad.
+import { track } from './consent';
 import { untracked } from 'nsh';
 import { op, type Region, type Timeline } from '../api';
 import {
@@ -348,6 +349,7 @@ export async function submit(how: AfterSaying = afterSaying()) {
       rating,
     );
   else await markExample(s, w, text, rating);
+  track('feedback_after', { after: how, kind: w === 'note' ? 'comment' : 'mark', verdict: w === 'note' ? 'none' : w });
   await at.run(() => {
     reset();
     // the card stays open on what is picked, ready for the next thing to say about it

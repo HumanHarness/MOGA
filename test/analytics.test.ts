@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { analyticsStatus, clean, eventOf, exceptionOf, frameOf, modelOf, setAnalytics, track } from '../ops/analytics.ts';
+import { analyticsStatus, clean, eventOf, exceptionOf, frameOf, modelOf, setAnalytics, setFeedbackText, track } from '../ops/analytics.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 process.env.MOGA_POSTHOG_KEY = 'phc_test';
@@ -152,4 +152,48 @@ test("an error's stack keeps MOGA's own file paths, never the folders above them
   assert.equal(ex.$exception_fingerprint, 'TypeError|op.search|core/a.ts:inner');
   assert.equal(ex.ref, 'E-1A2B');
   assert.equal(JSON.stringify(ex).includes('/x/'), false);
+});
+
+test('feedback text goes only when the person turned it on, and only with analytics', () => {
+  setAnalytics(false);
+  assert.throws(() => setFeedbackText(true), /analytics first/);
+  setAnalytics(true);
+  assert.equal(analyticsStatus().feedbackText, false);
+  assert.equal(setFeedbackText(true).feedbackText, true);
+  // a no to analytics takes it with it, and a later yes does not bring it back
+  setAnalytics(false);
+  setAnalytics(true);
+  assert.equal(analyticsStatus().feedbackText, false);
+  setAnalytics(false);
+});
+
+test('a piece of feedback is counted by what it is about, never by its words', () => {
+  const p = clean('feedback_given', {
+    kind: 'mark',
+    verdict: 'bad',
+    scope: 'frame',
+    framed: true,
+    elements: 2,
+    has_text: true,
+    text_chars: 41,
+    author: 'person',
+    feedback_id: 'ex-m4k2a1',
+    text: 'the logo bounces too much',
+  });
+  assert.deepEqual(p, {
+    kind: 'mark',
+    verdict: 'bad',
+    scope: 'frame',
+    framed: true,
+    elements: 2,
+    has_text: true,
+    text_chars: 41,
+    author: 'person',
+    feedback_id: 'ex-m4k2a1',
+  });
+  assert.deepEqual(clean('fix_reviewed', { decision: 'rolled_back', units: 3, with_text: true, feedback: 'too slow' }), {
+    decision: 'rolled_back',
+    units: 3,
+    with_text: true,
+  });
 });

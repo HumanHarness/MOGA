@@ -71,6 +71,26 @@ diagnostics.exporting:
   de: 'Exportiert…'
   fr: 'Export en cours…'
   pt: 'Exportando…'
+diagnostics.feedback_text:
+  en: 'Also send what my feedback says'
+  zh: '同时发送我的反馈内容'
+  zh-Hant: '同時傳送我的回饋內容'
+  ja: 'フィードバックの内容も送る'
+  ko: '피드백 내용도 보내기'
+  es: 'Enviar también lo que dice mi opinión'
+  de: 'Auch senden, was mein Feedback sagt'
+  fr: 'Envoyer aussi le contenu de mes retours'
+  pt: 'Enviar também o que meu feedback diz'
+diagnostics.feedback_text_body:
+  en: 'The words of your comments and good or bad marks, and why you took a change back, so we can see where the agent got it wrong. Never your files, videos or project names. Off unless you turn it on.'
+  zh: '你写的评论和好评、差评的文字，以及撤回修改的原因，帮我们看清 Agent 哪里没做好。不含文件、视频或工程名。你不打开就不发送。'
+  zh-Hant: '你寫的評論和好評、負評的文字，以及撤回修改的原因，幫我們看清 Agent 哪裡沒做好。不含檔案、影片或專案名稱。你不打開就不傳送。'
+  ja: 'コメントや良い・悪いの評価に書いた言葉と、変更を取り消した理由。エージェントがどこでうまくいかなかったかを知るためです。ファイル、動画、プロジェクト名は送りません。オンにしない限り送信しません。'
+  ko: '댓글과 좋음·나쁨 평가에 쓴 글, 변경을 되돌린 이유. 에이전트가 어디서 잘못했는지 알기 위해서입니다. 파일, 영상, 프로젝트 이름은 보내지 않습니다. 켜지 않으면 보내지 않습니다.'
+  es: 'Las palabras de tus comentarios y marcas de bien o mal, y por qué deshiciste un cambio, para ver dónde falló el agente. Nunca tus archivos, vídeos ni nombres de proyectos. Desactivado salvo que lo actives.'
+  de: 'Die Worte deiner Kommentare und Gut-/Schlecht-Markierungen und warum du eine Änderung zurückgenommen hast, damit wir sehen, wo der Agent danebenlag. Nie deine Dateien, Videos oder Projektnamen. Aus, bis du es einschaltest.'
+  fr: "Les mots de vos commentaires et de vos marques bon ou mauvais, et pourquoi vous avez annulé un changement, pour voir où l'agent s'est trompé. Jamais vos fichiers, vidéos ou noms de projets. Désactivé sauf si vous l'activez."
+  pt: 'As palavras dos seus comentários e marcas de bom ou ruim, e por que você desfez uma mudança, para vermos onde o agente errou. Nunca seus arquivos, vídeos ou nomes de projetos. Desligado até você ligar.'
 diagnostics.no_errors:
   en: 'No errors in the last 7 days'
   zh: '最近 7 天没有错误'
