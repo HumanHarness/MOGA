@@ -9,7 +9,7 @@
 //     severity: 'warn',            // error | warn | review (default warn)
 //     frames: true,                // paint each shot's middle frame (light; themes: ['light', 'dark'] for both)
 //     check({ doc, groups, features, color, frames }) {
-//       return [{ layer: 'intro', message: '…', fix: '…' }];
+//       return [{ element: 'intro', message: '…', fix: '…' }];
 //     },
 //   };
 //
@@ -55,12 +55,13 @@ export type RuleInput = {
     contrast: (a: Color, b: Color) => number;
     family: (c: Color) => string;
   };
-  /** A layer's box at rest in composition pixels (text estimated), or null. */
-  box(layer: string): { x: number; y: number; w: number; h: number } | null;
+  /** An element's box at rest in composition pixels (text estimated), or null. */
+  box(element: string): { x: number; y: number; w: number; h: number } | null;
   /** The painted frames the rule asked for; empty when lint runs without rendering. */
   frames: Frame[];
 };
-export type Finding = { message: string; fix?: string; layer?: string; t?: number; severity?: Severity };
+/** element names the element it is about (layer, the old name, is still read). */
+export type Finding = { message: string; fix?: string; element?: string; layer?: string; t?: number; severity?: Severity };
 export type CodeRule = {
   id: string;
   file: string;
@@ -234,7 +235,7 @@ export async function runCodeRules(
           severity: x.severity && SEVERITIES.includes(x.severity) ? x.severity : r.severity,
           message: x.message,
           fix: x.fix ?? r.description,
-          ...(x.layer ? { layer: x.layer } : {}),
+          ...((x.element ?? x.layer) ? { layer: x.element ?? x.layer } : {}),
           ...(typeof x.t === 'number' ? { t: x.t } : {}),
         });
       }
