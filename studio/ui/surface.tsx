@@ -1,6 +1,12 @@
-// Containers: a pane section, an empty state, a status dot.
-import { Text, View, type JSX } from 'nsh';
+// Containers: a pane section, an empty state, a status dot, a picture over its blurred placeholder.
+import { Image, Text, View, type JSX } from 'nsh';
 import { Icon, type IconName } from './icon';
+import { FADE_MS, placeholderUrl } from './placeholder';
+
+/** A picture that shows its blurred placeholder (a ThumbHash) at once and fades in over it once loaded. */
+export function Picture(props: { src: string; placeholder?: string; class: string; testID?: string }) {
+  return <Image src={props.src} placeholder={placeholderUrl(props.placeholder)} fadeDuration={FADE_MS} class={props.class} testID={props.testID} />;
+}
 
 export function Empty(props: { icon: IconName; title: string; body?: string }) {
   return (
