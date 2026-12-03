@@ -164,6 +164,14 @@ _Avoid_: subtask, worker, sub-chat
 What an assignment said when its turn ended, as the orchestrator receives it.
 _Avoid_: result, callback
 
+**Steer**:
+A message sent while the agent answers that its turn reads before its next step, going on with it. The default.
+_Avoid_: interrupt, inject
+
+**Queue**:
+A message sent while the agent answers that waits for a turn of its own once this one ends (Alt+Enter).
+_Avoid_: backlog, pending
+
 **Skill**:
 Instructions for the agent in `skills/<name>/SKILL.md` (MOGA's, which every project has, and the project's own): a person asks for one with "/name" in a message.
 _Avoid_: prompt, recipe
