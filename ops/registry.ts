@@ -82,7 +82,8 @@ import { propType, propsGuide, unknownProp } from '../core/props.ts';
 import { TRANSITIONS } from '../core/types.ts';
 import type { UIMessageChunk } from 'ai';
 import { collectText, type Where } from '../core/i18n.ts';
-import { matching } from './search-index.ts';
+import { matching, partly } from './search-index.ts';
+import { alternatives, colourWords, joinPhrases, pieces } from './search-words.ts';
 import { textScore } from './search-text.ts';
 import * as refs from './refs.ts';
 import { relPath } from './rel.ts';
@@ -3305,15 +3306,18 @@ export const OPERATIONS: Operation[] = [
       i.q = i.q ?? '';
       const lib = new Library(ctx.project);
       // #tag in the words, or tag: hits with that tag
-      const tagged = [...String(i.q).matchAll(/(?:^|\s)#(\S+)/gu)].map((m) => m[1]!.toLowerCase());
+      // (a colour, #d93025, is a word)
+      const TAG = /(?:^|\s)#(?![0-9a-f]{3}(?:[0-9a-f]{3}(?:[0-9a-f]{2})?)?(?:\s|$))(\S+)/giu;
+      const tagged = [...String(i.q).matchAll(TAG)].map((m) => m[1]!.toLowerCase());
       if (i.tag) tagged.push(String(i.tag).toLowerCase());
-      i.q = String(i.q).replace(/(?:^|\s)#\S+/gu, ' ');
+      i.q = String(i.q).replace(TAG, ' ');
       const verdictWords: Record<string, 'good' | 'bad'> = { good: 'good', bad: 'bad', 好: 'good', 不好: 'bad', 正例: 'good', 反例: 'bad' };
       const words = String(i.q).toLowerCase().split(/\s+/).filter(Boolean);
       const verdict = words.map((w) => verdictWords[w]).find(Boolean);
       // 可读性<=2, 节奏>=4, readability=3: marks scored that way on a dimension
       const cmp = words.map((w) => /^(.+?)(<=|>=|=|<|>)([1-5])$/u.exec(w)).filter((m): m is RegExpExecArray => !!m);
-      const terms = words.filter((w) => !verdictWords[w] && !cmp.some((m) => m[0] === w));
+      // "screen recording" is one word to look for, not two
+      const terms = joinPhrases(words.filter((w) => !verdictWords[w] && !cmp.some((m) => m[0] === w)));
       const okScore = (sc?: Record<string, number>) =>
         cmp.every(([, d, op, n]) => {
           const v = Object.entries(sc ?? {}).find(([k]) => k.toLowerCase() === d)?.[1];
@@ -3415,6 +3419,8 @@ export const OPERATIONS: Operation[] = [
             detail: [String(n.$type ?? ''), v, ...(label ? [k] : []), ...(typeof n.$description === 'string' ? [n.$description] : [])]
               .filter(Boolean)
               .join(' · '),
+            // a colour is also found by its hue: 红, red
+            words: n.$type === 'color' && typeof n.$value === 'string' ? colourWords(n.$value) : [],
           };
         }),
         ...(want('component') ? Object.entries(ctx.project.components()) : []).map(([tag, c]) => {
@@ -3480,38 +3486,64 @@ export const OPERATIONS: Operation[] = [
       const where = filed(ctx.project);
       const folderOf = (h: Hit) => where[`${h.kind}:${h.id}`] ?? '';
       const fieldsOf = (h: Hit) => [h.id, h.title, h.address, h.detail ?? '', ...(h.tags ?? []), ...(h.words ?? []), folderOf(h)];
-      // a word inside the name, title or address counts for more than one inside the detail or a tag
-      const score = (h: Hit) => {
-        let s = 0;
-        for (const w of terms)
-          s += Math.max(
-            ...fieldsOf(h).map((f, k) => {
-              const v = textScore(f, w);
-              return k >= 3 && v === 2 ? 1 : v;
-            }),
-          );
-        return s || 1;
-      };
+      // each word as itself or a word asking for the same thing (片头 for 开场, music for 配乐)
+      const alts = terms.map(alternatives);
+      // a word in the name, title or address counts for more than one in the detail, and that more than one in a tag,
+      // the words inside (a composition's element ids and text) or the folder; a word of its group a little less than
+      // the word itself
+      const weight = (k: number) => (k < 3 ? 1 : k === 3 ? 0.6 : 0.4);
+      const wordScore = (h: Hit, ws: string[]) =>
+        Math.max(
+          ...ws.map((w, a) =>
+            Math.max(
+              ...fieldsOf(h).map((f, k) => {
+                const v = textScore(f, w);
+                // in a name or title, the more of it the word is, the closer: 转场 in 形状转场 before a long note
+                const close = v && k < 3 ? (2 * [...w].length) / Math.max([...f].length, 1) : 0;
+                return (v + close) * weight(k) * (a ? 0.75 : 1);
+              }),
+            ),
+          ),
+        );
+      // the library's things before what was said or done about them: a note, a rule, a step of the history
+      const prior: Record<string, number> = { example: 0.8, rule: 0.7, commit: 0.5 };
+      const score = (h: Hit) => (alts.reduce((s, ws) => s + wordScore(h, ws), 0) || 1) * (prior[h.kind] ?? 1);
       const keyOf = (h: Hit) => `${h.kind}:${h.id}`;
       const hasTags = (h: Hit) => tagged.every((t) => (h.tags ?? []).some((x) => x.toLowerCase() === t || x.toLowerCase() === '@' + t));
-      const found = await matching(
-        ctx.project.dir,
-        all.map((h) => ({ key: keyOf(h), fields: fieldsOf(h) })),
-        terms,
-      );
+      const docs = all.map((h) => ({ key: keyOf(h), fields: fieldsOf(h) }));
+      const found = await matching(ctx.project.dir, docs, alts);
+      // too few hold every word whole: also what holds most of them, a run of Chinese read as the words in it
+      // ("片头的标志" finds 片头标志（蓄力）), after the ones that hold them all
+      const part =
+        terms.length && found.size < 5
+          ? partly(
+              ctx.project.dir,
+              docs,
+              terms.map((t) => pieces(t).map(alternatives)),
+            )
+          : new Map<string, number>();
+      const share = (h: Hit) => (found.has(keyOf(h)) ? 2 : (part.get(keyOf(h)) ?? 0));
       const inComposition = (h: Hit) =>
         !i.composition || h.address === i.composition || h.address.startsWith(i.composition + '/') || h.address.startsWith(i.composition + '@');
       return [
         ...out,
         ...all
-          .filter((h) => found.has(keyOf(h)) && inComposition(h))
+          .filter((h) => (found.has(keyOf(h)) || part.has(keyOf(h))) && inComposition(h))
           .filter((h) => want(h.kind) && hasTags(h) && (!verdict || h.verdict === verdict) && (!cmp.length || (h.kind === 'example' && okScore(h.scores))))
           // in brief: a title and one line, so a page of hits stays small; lookup has the rest
           .map((full) => {
             const { words: _, ...h } = full;
-            return { ...h, ref: refOf(h), title: refs.brief(h.title, 80), ...(h.detail ? { detail: refs.brief(h.detail, 240) } : {}), score: score(full) };
+            return {
+              ...h,
+              ref: refOf(h),
+              title: refs.brief(h.title, 80),
+              ...(h.detail ? { detail: refs.brief(h.detail, 240) } : {}),
+              score: score(full),
+              share: share(full),
+            };
           })
-          .sort((a, b) => b.score - a.score)
+          .sort((a, b) => b.share - a.share || b.score - a.score)
+          .map(({ share: _share, ...h }) => h)
           .slice(0, i.limit ?? 20),
       ];
     },
