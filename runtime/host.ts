@@ -140,6 +140,51 @@ function ink(root: HTMLElement) {
   for (const c of [...root.children, ...(root.shadowRoot ? root.shadowRoot.children : [])]) if (!walk(c)) return null;
   return x1 > x0 && y1 > y0 ? { L: x0, T: y0, R: x1, B: y1 } : null;
 }
+/** Whether an element makes a stacking context of its own: its children are painted in it, as a block, at its z-index. */
+function stacks(e: HTMLElement, cs: CSSStyleDeclaration) {
+  return (
+    (cs.position !== 'static' && cs.zIndex !== 'auto') ||
+    Number(cs.opacity) < 1 ||
+    cs.transform !== 'none' ||
+    cs.filter !== 'none' ||
+    cs.clipPath !== 'none' ||
+    cs.mixBlendMode !== 'normal' ||
+    cs.isolation === 'isolate' ||
+    e.id === 'stage'
+  );
+}
+/** From the stage down to `e`: each element that orders `e` among its neighbours (its stacking contexts, then `e`). */
+function stackPath(e: HTMLElement) {
+  const out: HTMLElement[] = [e];
+  for (let n = e.parentElement; n && n !== document.body; n = n.parentElement) if (stacks(n, getComputedStyle(n))) out.unshift(n);
+  return out;
+}
+const zOf = (e: HTMLElement) => parseInt(getComputedStyle(e).zIndex) || 0;
+/**
+ * Which of two elements the stage paints over the other, as the browser stacks them: below the stacking context they
+ * share, the one whose context (or itself) has the higher z-index (in a depth space, the nearer: runtime/depth.ts),
+ * else the one later in the page. Negative: `a` is behind.
+ */
+function paintOrder(a: HTMLElement, b: HTMLElement) {
+  const pa = stackPath(a),
+    pb = stackPath(b);
+  let i = 0;
+  while (i < pa.length - 1 && i < pb.length - 1 && pa[i] === pb[i]) i++;
+  const x = pa[i]!,
+    y = pb[i]!;
+  if (x !== y) {
+    const d = zOf(x) - zOf(y);
+    if (d) return d;
+  }
+  if (a.contains(b)) return -1;
+  if (b.contains(a)) return 1;
+  return a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
+}
+/** Elements with something attached, back to front, so what is drawn over them for each (a box, its name) stacks as they do. */
+function backToFront<T>(items: T[], el: (x: T) => HTMLElement) {
+  return items.sort((p, q) => paintOrder(el(p), el(q)));
+}
+
 /**
  * Where a layer is drawn on the frame shown, in composition pixels: its box as moved, scaled and turned, narrowed to
  * what shows of it (its own clip, as a bar grows by its clip; a clipping box around it), and for a component or a
@@ -276,16 +321,17 @@ function setPath(doc: any, path: string, value: unknown) {
 function followed() {
   if (video) return [];
   const k = scale();
-  const out: { scene: string; layer: string; box: Box }[] = [];
+  const out: { scene: string; layer: string; box: Box; el: HTMLElement }[] = [];
   for (const p of follow) {
     // element ids are unique in a composition; p.scene (its group) is kept for the caller
     const l = document.querySelector<HTMLElement>(`[data-layer="${CSS.escape(p.layer)}"]`);
     if (l?.closest<HTMLElement>('.scene')?.style.display === 'none') continue;
     if (!l || !visible(l)) continue;
     const box = drawnBox(l, k);
-    if (box) out.push({ ...p, box });
+    if (box) out.push({ ...p, box, el: l });
   }
-  return out;
+  // back to front: the outline of an element in front, and its name, are drawn over those behind it
+  return backToFront(out, (o) => o.el).map(({ el: _, ...o }) => o);
 }
 function drawSoon() {
   if (drawing) return;
@@ -395,7 +441,7 @@ async function handle(m: Msg) {
     const k = innerWidth / window.MOGA.compiled.meta.width;
     /** The layers drawn in the region on the frame shown now, each with its box. */
     const inRegion = () => {
-      const boxes: Record<string, Box> = {};
+      const found: { layer: string; box: Box; el: HTMLElement }[] = [];
       let scene = '';
       for (const el of document.querySelectorAll<HTMLElement>('#stage > .scene, [data-group]')) {
         if (el.style.display === 'none') continue;
@@ -406,9 +452,13 @@ async function handle(m: Msg) {
           const b = drawnBox(l, k);
           if (!b) continue;
           const { x, y, w, h } = b;
-          if (x < r.x + r.w && x + w > r.x && y < r.y + r.h && y + h > r.y && l.dataset.layer) boxes[l.dataset.layer] ??= { x, y, w, h };
+          if (x < r.x + r.w && x + w > r.x && y < r.y + r.h && y + h > r.y && l.dataset.layer && !found.some((f) => f.layer === l.dataset.layer))
+            found.push({ layer: l.dataset.layer, box: { x, y, w, h }, el: l });
         }
       }
+      // back to front, as the stage stacks them: the Studio draws each box (and its name) in this order
+      const boxes: Record<string, Box> = {};
+      for (const f of backToFront(found, (f) => f.el)) boxes[f.layer] = f.box;
       return { scene, boxes };
     };
     if (typeof m.t === 'number' && typeof m.to === 'number' && m.to > m.t) {

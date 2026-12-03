@@ -33,6 +33,9 @@ fs.writeFileSync(
             ],
           },
           { id: 'plain', type: 'shape', props: { x: 300, y: 150, w: 60, h: 60, fill: '#f88' } },
+          // two that overlap: listed first but nearer (z), so drawn over the one listed after it
+          { id: 'near', type: 'shape', props: { x: 300, y: 260, w: 40, h: 30, fill: '#8f8', z: 2 } },
+          { id: 'far', type: 'shape', props: { x: 320, y: 260, w: 40, h: 30, fill: '#ff8' } },
         ],
       },
     ],
@@ -106,5 +109,24 @@ test('a picked element is outlined as drawn, and followed as it changes shape', 
   const pick = await page.evaluate(() => (window as any).__got.find((m: any) => m.type === 'pick'));
   assert.equal(pick.layers[0].layer, 'bar');
   near(pick.layers[0].box.h, 40, 'picked as drawn');
+
+  // the boxes come back to front, as the stage stacks the elements, whatever order they were picked in, so the
+  // Studio draws the nearer element's box and name over the farther one's
+  await send({
+    type: 'follow',
+    picks: [
+      { scene: 'one', layer: 'near' },
+      { scene: 'one', layer: 'far' },
+    ],
+  });
+  await page.waitForFunction(() => (window as any).__got.filter((m: any) => m.type === 'boxes').at(-1).boxes.length === 2);
+  assert.deepEqual(
+    (await last()).map((b) => b.layer),
+    ['far', 'near'],
+  );
+  await send({ type: 'hit', t: 0, region: { x: 270, y: 240, w: 80, h: 40 } });
+  await page.waitForFunction(() => (window as any).__got.some((m: any) => m.type === 'hit'));
+  const hit = await page.evaluate(() => (window as any).__got.find((m: any) => m.type === 'hit'));
+  assert.deepEqual(Object.keys(hit.boxes), ['far', 'near']);
   await page.close();
 });
