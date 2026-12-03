@@ -76,9 +76,13 @@ export function itemOfPath(rel: string): { kind: BundleKind; name: string } | nu
 }
 export const PREVIEW = 'preview/';
 export const PREVIEWS = ['light.png', 'dark.png'];
-/** Big enough for a component with its own modules and a few pictures, small enough to read in one go. */
-export const MAX_BYTES = 8 * 1024 * 1024;
-export const MAX_FILES = 200;
+/** Big enough for a kit with a full CJK font, high-precision colour looks or many full-size pictures, small enough for
+ * the Hub to read a package in one go inside its Worker's memory. */
+export const MAX_BYTES = 32 * 1024 * 1024;
+export const MAX_FILES = 500;
+/** The most a package file itself may be: its files barely compress (fonts and pictures are compressed already), plus
+ * its two covers. */
+export const MAX_PACKAGE_BYTES = MAX_BYTES + 8 * 1024 * 1024;
 export const NAME = /^(@[a-z0-9][a-z0-9-]{0,38}\/)?[a-z0-9][a-z0-9-]{0,63}$/;
 export const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?$/;
 /** A custom element name: lowercase, at least one hyphen; moga- is MOGA's own. */
@@ -155,9 +159,20 @@ export function readAny(bytes: Uint8Array): {
   previews: Record<string, Uint8Array>;
 } {
   let entries: Record<string, Uint8Array>;
+  // the sizes a zip declares are checked before anything is inflated, so a small file cannot unpack into a huge one
+  let declared = 0,
+    count = 0;
   try {
-    entries = unzipSync(bytes);
-  } catch {
+    entries = unzipSync(bytes, {
+      filter: (f) => {
+        declared += f.originalSize;
+        count++;
+        if (declared > MAX_PACKAGE_BYTES || count > MAX_FILES + 3) throw new Error('too large');
+        return true;
+      },
+    });
+  } catch (e) {
+    if ((e as Error).message === 'too large') throw new Error(`the package holds more than ${MAX_BYTES / 1048576} MB or ${MAX_FILES} files`);
     throw new Error('not a MOGA package: it is not a zip file');
   }
   const raw = entries[MANIFEST];
