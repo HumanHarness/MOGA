@@ -654,9 +654,16 @@ export default {
     const u = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (u.pathname === '/' || u.pathname === '/v1') return json({ name: 'MOGA Hub', api: '/v1/packages' });
-    if (env.RATE) {
+    // a chunk or a blob is read by its hash, so a project opening reads one per file: those count against READS, which
+    // allows a whole project at once, and everything else against RATE
+    const limiter = req.method === 'GET' && /^\/v1\/(chunks|blobs)\//.test(u.pathname) ? env.READS : env.RATE;
+    if (limiter) {
       const ip = req.headers.get('cf-connecting-ip') ?? 'local';
-      if (!(await env.RATE.limit({ key: ip })).success) return fail(429, 'too many requests; try again in a minute');
+      if (!(await limiter.limit({ key: ip })).success) {
+        const r = fail(429, 'too many requests; try again in a minute');
+        r.headers.set('retry-after', '60');
+        return r;
+      }
     }
     try {
       const pr = await projectRoute(req, env, ctx, u);
