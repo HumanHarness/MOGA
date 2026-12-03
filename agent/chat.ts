@@ -144,6 +144,8 @@ export type Chat = {
   mode?: ChatMode;
   /** An orchestrator: it reads the project and edits nothing; it hands the work to assignments (orchestrate.ts). */
   orchestrator?: boolean;
+  /** An orchestrator that is an agent outside MOGA (over MCP): it has no turns here, and waits for reports itself. */
+  outside?: boolean;
   /** An assignment: the orchestrator that started it, what it sets out to do, the elements it alone may change while
    * open (claims.ts), and when it was resolved. */
   parent?: string;
@@ -329,7 +331,7 @@ export class Chats {
     fs.writeFileSync(this.file(c.id), JSON.stringify(c, null, 2) + '\n');
     return c;
   }
-  create(to: EngineId | Target, composition?: string, title?: string, as?: { parent: string; brief?: string; owns?: string[] }): Chat {
+  create(to: EngineId | Target, composition?: string, title?: string, as?: { parent?: string; brief?: string; owns?: string[]; outside?: boolean }): Chat {
     const t = typeof to === 'string' ? { engine: to } : to;
     return this.save({
       id: newId('c'),
@@ -989,6 +991,8 @@ export class Chats {
   }
   assignments: Assignments['assignments'] = (o, f) => this.assign.assignments(o, f);
   createAssignment: Assignments['createAssignment'] = (o, a, from) => this.assign.createAssignment(o, a, from);
+  waitAssignments: Assignments['waitAssignments'] = (o, w) => this.assign.waitAssignments(o, w);
+  outside: Assignments['outside'] = (e) => this.assign.outside(e);
   sendToAssignment: Assignments['sendToAssignment'] = (o, c, t, from) => this.assign.sendToAssignment(o, c, t, from);
   readAssignment: Assignments['readAssignment'] = (o, c) => this.assign.readAssignment(o, c);
   resolveAssignment: Assignments['resolveAssignment'] = (o, c, r) => this.assign.resolveAssignment(o, c, r);

@@ -14,8 +14,6 @@ import type { Thinking } from './turn.ts';
 export type AssignmentStatus = 'working' | 'idle' | 'error' | 'resolved';
 /** Reports an orchestrator gets in a row with no word from the person, before they wait for one. */
 const REPORTS_IN_A_ROW = 4;
-/** A value as an assignment's changes show it: short. */
-const short = (v: unknown) => (v === undefined ? null : JSON.stringify(v).slice(0, 160));
 const now = () => new Date().toISOString();
 
 /** What a message pointed at, passed on as it is (chat.ts Ref and Quote). */
@@ -44,6 +42,7 @@ type AChat = {
   mode?: string;
   composition?: string;
   orchestrator?: boolean;
+  outside?: boolean;
   parent?: string;
   brief?: string;
   owns?: string[];
@@ -55,15 +54,15 @@ type Reported = { chat: string; title: string; status: 'done' | 'error' };
 /** What assignments need of the conversations (Chats). */
 export type AssignmentHost = {
   project: Project;
-  list(): { id: string; parent?: string }[];
+  list(): { id: string; parent?: string; orchestrator?: boolean; outside?: boolean; createdAt: string }[];
   get(id: string): AChat;
   save(c: AChat): void;
   /** A chat of its own for an assignment, on its orchestrator's engine: mode is compose or edit, none is design. */
   create(
-    to: { engine: string; model?: string; provider?: string; mode?: 'compose' | 'edit'; thinking?: Thinking },
+    to: { engine: string; model?: string; provider?: string; mode?: 'compose' | 'edit'; thinking?: Thinking; orchestrator?: boolean },
     composition: string | undefined,
     title: string,
-    as: { parent: string; brief?: string; owns?: string[] },
+    as: { parent?: string; brief?: string; owns?: string[]; outside?: boolean },
   ): AChat;
   send(i: {
     chat: string;
@@ -107,7 +106,7 @@ export class Assignments {
   }
   private assignmentOf(orchestrator: string, chat: string): AChat {
     const c = this.host.get(chat);
-    if (c.parent !== orchestrator) throw new Error(`chat ${chat} is not an assignment of this orchestrator (list_assignments lists them)`);
+    if (c.parent !== orchestrator) throw new Error(`chat ${chat} is not an assignment of this orchestrator (the open ones are listed in each message)`);
     return c;
   }
   private statusOf(c: AChat): AssignmentStatus {
@@ -254,17 +253,16 @@ export class Assignments {
       ...(person.skill ? { skill: person.skill } : {}),
     };
   }
-  /** One assignment in full: what it was asked, its last report, and every field its changes set. */
+  /** One assignment in full: what it was asked, its last report, and the fields it changed (where, not the values). */
   readAssignment(orchestrator: string, chat: string) {
     const c = this.assignmentOf(orchestrator, chat);
     const asked = c.messages.filter((m) => m.role === 'user').map((m) => m.text);
     const last = [...c.messages].reverse().find((m) => m.role === 'agent');
     const mine = versions.commits(this.host.project).filter((x) => x.author.by?.chat === c.id && x.parent && !x.reverts && !x.undoes);
-    const changes = mine.flatMap((x) =>
-      versions
-        .diff(this.host.project, x.parent!, x.id)
-        .files.flatMap((f) => f.changes.slice(0, 40).map((ch) => ({ file: f.path, path: ch.path, before: short(ch.before), after: short(ch.after) }))),
-    );
+    // where it changed things, not the values: its report says what it did
+    const changed = [
+      ...new Set(mine.flatMap((x) => versions.diff(this.host.project, x.parent!, x.id).files.flatMap((f) => f.changes.map((ch) => `${f.path} ${ch.path}`)))),
+    ];
     return {
       chat: c.id,
       title: c.title,
@@ -274,7 +272,7 @@ export class Assignments {
       ...(c.owns?.length ? { owns: c.owns } : {}),
       asked,
       report: last ? { text: last.text, status: last.status, ...(last.error ? { error: last.error } : {}) } : null,
-      changes: changes.slice(0, 80),
+      changed: changed.slice(0, 80),
     };
   }
   /** Resolves an assignment (it leaves the list and gives up what it owns), or reopens one. */
@@ -296,7 +294,6 @@ export class Assignments {
         try {
           if (name === 'create_assignment') return { ok: true, text: json(await this.createAssignment(o.id, i as never)) };
           if (name === 'send_to_assignment') return { ok: true, text: json(await this.sendToAssignment(o.id, i.chat, i)) };
-          if (name === 'list_assignments') return { ok: true, text: json(this.assignments(o.id, i)) };
           if (name === 'read_assignment') return { ok: true, text: json(this.readAssignment(o.id, i.chat)) };
           if (name === 'resolve_assignment') return { ok: true, text: json(this.resolveAssignment(o.id, i.chat, !!i.reopen)) };
           return { ok: false, text: `unknown tool ${name}` };
@@ -307,6 +304,32 @@ export class Assignments {
       close() {},
     };
   }
+  /** The orchestrator of an agent outside MOGA (over MCP), which hands out work itself: the newest one, else a new one
+   * on `engine`. It has no turns here; the agent waits for its reports (waitAssignments). */
+  outside(engine: string): string {
+    const had = this.host
+      .list()
+      .filter((x) => x.orchestrator && x.outside)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+    return had?.id ?? this.host.create({ engine, orchestrator: true }, undefined, '外部 agent 的编排', { outside: true }).id;
+  }
+  /** Waits until the assignments (all the open ones, or those named) have ended their turns, or `seconds` pass; their
+   * reports since the last wait, and the ones still working. */
+  async waitAssignments(orchestrator: string, w: { chats?: string[]; seconds?: number } = {}) {
+    const ids = w.chats?.length ? w.chats : this.assignments(orchestrator).map((a) => a.chat);
+    const until = Date.now() + Math.min(Math.max(w.seconds ?? 240, 1), 600) * 1000;
+    while (ids.some((id) => this.host.busy(id)) && Date.now() < until) await new Promise((ok) => setTimeout(ok, 500));
+    const reports: Report[] = [];
+    for (const id of ids) {
+      const c = this.assignmentOf(orchestrator, id);
+      const m = c.messages.at(-1);
+      if (this.host.busy(id) || m?.role !== 'agent' || m.reported) continue;
+      m.reported = true;
+      this.host.save(c);
+      reports.push({ chat: c.id, title: c.title, status: m.status === 'error' ? 'error' : 'done', text: m.text, ...(m.error ? { error: m.error } : {}) });
+    }
+    return { reports, working: ids.filter((id) => this.host.busy(id)) };
+  }
   /** Once every turn an orchestrator started has ended, it gets their reports as one message and answers the person.
    * Reports in a row are capped, so an orchestrator and its assignments never keep each other going. */
   async report(orchestrator: string) {
@@ -316,6 +339,8 @@ export class Assignments {
     } catch {
       return;
     }
+    // an agent outside MOGA takes its reports with waitAssignments
+    if (o.outside) return;
     // the orchestrator still at work reports when its own turn ends
     if (this.host.inTurn(o.id)) return;
     const kids = this.host

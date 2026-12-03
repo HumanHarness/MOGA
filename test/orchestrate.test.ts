@@ -106,7 +106,7 @@ test("an orchestrator's toolset is its assignment tools and asking, with reads o
       .functions()
       .map((f) => f.function.name)
       .sort();
-  const own = ['ask_person', 'create_assignment', 'list_assignments', 'read_assignment', 'resolve_assignment', 'send_to_assignment'];
+  const own = ['ask_person', 'create_assignment', 'read_assignment', 'resolve_assignment', 'send_to_assignment'];
   assert.deepEqual(names(), own);
   process.env.MOGA_ORCHESTRATOR_READS = '1';
   try {
@@ -167,8 +167,8 @@ test('an orchestrator hands out, its assignments run at once and report back, an
   // read shows what it changed; resolve frees what it owned
   const read = await run('read_assignment', { orchestrator: o.id, chat: url.chat });
   assert.ok(
-    read.changes.some((c: any) => c.after === '1000'),
-    JSON.stringify(read.changes),
+    read.changed.some((c: string) => c.includes('url')),
+    JSON.stringify(read.changed),
   );
   await run('resolve_assignment', { orchestrator: o.id, chat: url.chat });
   assert.equal((await run('list_assignments', { orchestrator: o.id })).length, 1);
@@ -214,4 +214,25 @@ test('reports that are all done reach the person without a turn, resolve their a
   await run('chat_send', { chat: o.id, text: '谢谢' });
   const again = seen.filter((b) => b.messages[0].content.startsWith('You are the orchestrator')).at(-1);
   assert.doesNotMatch([...again.messages].reverse().find((m: any) => m.role === 'user').content, /assignment-report/);
+});
+
+test('an agent outside MOGA hands out work itself: assignments of its own orchestrator, reports when it waits for them', async () => {
+  const turns = () => seen.filter((b) => b.messages[0].content.startsWith('You are the orchestrator')).length;
+  const before = turns();
+  const a = await run('create_assignment', { title: '按钮上移', mode: 'design', text: 'move cta up: y 600' });
+  const b = await run('create_assignment', { title: '标语下移', mode: 'design', text: 'move url down: y 1000' });
+  assert.equal(a.orchestrator, b.orchestrator, 'one orchestrator of its own');
+  assert.equal(chats.get(a.orchestrator).outside, true);
+  const r = await run('wait_assignments', { seconds: 60 });
+  assert.deepEqual(r.working, []);
+  assert.deepEqual(r.reports.map((x: any) => [x.title, x.status, x.text]).sort(), [
+    ['按钮上移', 'done', 'cta 改好了'],
+    ['标语下移', 'done', 'url 改好了'],
+  ]);
+  // a report is given once; the orchestrator of its own takes no turn and says nothing
+  assert.deepEqual((await run('wait_assignments', { seconds: 1 })).reports, []);
+  assert.equal(turns(), before);
+  assert.equal(chats.get(a.orchestrator).messages.length, 0);
+  await run('resolve_assignment', { chat: a.chat });
+  await run('resolve_assignment', { chat: b.chat });
 });

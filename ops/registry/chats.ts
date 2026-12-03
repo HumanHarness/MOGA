@@ -7,6 +7,15 @@ import { ENGINES } from '../../agent/engines.ts';
 import { readOrchestration, writeOrchestration } from '../../agent/orchestrate.ts';
 import type { Operation } from '../operation.ts';
 
+/** The orchestrator an assignment operation names; none: the one of an agent outside MOGA (over MCP), which hands out
+ * work itself and waits for the reports with wait_assignments. */
+const ORCH = {
+  type: 'string',
+  description: 'The orchestrator chat. Leave it out when you, the agent calling, hand out the work yourself: you get an orchestrator of your own.',
+} as const;
+const orch = (ctx: Context, i: { orchestrator?: string }) =>
+  i.orchestrator || ctx.chats.outside(readOrchestration().assignments?.engine ?? (ENGINES.api.available().ok ? 'api' : 'deepseek'));
+
 export const CHAT_OPERATIONS: Operation[] = [
   {
     name: 'list_skills',
@@ -178,12 +187,12 @@ export const CHAT_OPERATIONS: Operation[] = [
     fr: 'FR8',
     writes: true,
     description:
-      'Start an assignment for an orchestrator (new_chat mode orchestrate), as it would: a chat of its own that does one part of the work in the mode given, at once beside the others, and reports back to the orchestrator when its turn ends. owns: element ids it alone may change while it is open.',
+      'Start an assignment: a MOGA chat of its own that does one part of the work in the mode given (compose: from motion components; edit: from footage, pictures and sound; design: anything), at once beside the others. Start several, then wait_assignments for their reports. text is its whole instructions. owns: element ids it alone may change while it is open.',
     input: {
       type: 'object',
-      required: ['orchestrator', 'title', 'mode', 'text'],
+      required: ['title', 'mode', 'text'],
       properties: {
-        orchestrator: { type: 'string' },
+        orchestrator: ORCH,
         title: { type: 'string' },
         brief: { type: 'string' },
         mode: { enum: ['compose', 'edit', 'design'] },
@@ -194,8 +203,21 @@ export const CHAT_OPERATIONS: Operation[] = [
       },
     },
     // from here (not the orchestrator's own call) the text is the instructions, unless forward passes on its person's message
-    run: (ctx, { orchestrator, ...a }) =>
-      ctx.chats.createAssignment(orchestrator, { forward: false, ...a } as Parameters<Context['chats']['createAssignment']>[1]),
+    run: async (ctx, { orchestrator, ...a }) => {
+      const o = orch(ctx, { orchestrator });
+      return { orchestrator: o, ...(await ctx.chats.createAssignment(o, { forward: false, ...a } as Parameters<Context['chats']['createAssignment']>[1])) };
+    },
+  },
+  {
+    name: 'wait_assignments',
+    fr: 'FR8',
+    description:
+      "Wait until the assignments (every open one, or those named) end their turns, at most seconds (default 240, at most 600); answers with each one's report since the last wait and the ones still working (wait again for those).",
+    input: {
+      type: 'object',
+      properties: { orchestrator: ORCH, chats: { type: 'array', items: { type: 'string' } }, seconds: { type: 'number' } },
+    },
+    run: (ctx, i) => ctx.chats.waitAssignments(orch(ctx, i), { chats: i.chats, seconds: i.seconds }),
   },
   {
     name: 'send_to_assignment',
@@ -205,10 +227,10 @@ export const CHAT_OPERATIONS: Operation[] = [
       "Send an orchestrator's assignment its next instructions, as the orchestrator would (it reports back when done); a resolved one is reopened, one still working reads them before its next step. To talk to an assignment yourself, use chat_send.",
     input: {
       type: 'object',
-      required: ['orchestrator', 'chat', 'text'],
-      properties: { orchestrator: { type: 'string' }, chat: { type: 'string' }, text: { type: 'string' } },
+      required: ['chat', 'text'],
+      properties: { orchestrator: ORCH, chat: { type: 'string' }, text: { type: 'string' } },
     },
-    run: (ctx, i) => ctx.chats.sendToAssignment(i.orchestrator, i.chat, i.text),
+    run: (ctx, i) => ctx.chats.sendToAssignment(orch(ctx, i), i.chat, i.text),
   },
   {
     name: 'orchestration',
@@ -250,25 +272,22 @@ export const CHAT_OPERATIONS: Operation[] = [
       "An orchestrator's assignments, most recently active first: chat, title, brief, mode, composition, status (working, idle, error, resolved), owns and the start of its last report. status defaults to every one not resolved; q finds words in the title, brief or anything said in it.",
     input: {
       type: 'object',
-      required: ['orchestrator'],
       properties: {
-        orchestrator: { type: 'string' },
+        orchestrator: ORCH,
         status: { enum: ['open', 'working', 'idle', 'error', 'resolved', 'all'] },
         mode: { enum: ['compose', 'edit', 'design'] },
         composition: S.composition,
         q: { type: 'string' },
       },
     },
-    positional: ['orchestrator'],
-    run: (ctx, { orchestrator, ...f }) => ctx.chats.assignments(orchestrator, f),
+    run: (ctx, { orchestrator, ...f }) => ctx.chats.assignments(orch(ctx, { orchestrator }), f),
   },
   {
     name: 'read_assignment',
     fr: 'FR8',
-    description: "One of an orchestrator's assignments in full: what it was asked, its last report, and every field its changes set (before and after).",
-    input: { type: 'object', required: ['orchestrator', 'chat'], properties: { orchestrator: { type: 'string' }, chat: { type: 'string' } } },
-    positional: ['orchestrator', 'chat'],
-    run: (ctx, i) => ctx.chats.readAssignment(i.orchestrator, i.chat),
+    description: "One of an orchestrator's assignments in full: what it was asked, its last report, and the fields it changed (where, not the values).",
+    input: { type: 'object', required: ['chat'], properties: { orchestrator: ORCH, chat: { type: 'string' } } },
+    run: (ctx, i) => ctx.chats.readAssignment(orch(ctx, i), i.chat),
   },
   {
     name: 'resolve_assignment',
@@ -277,11 +296,10 @@ export const CHAT_OPERATIONS: Operation[] = [
     description: "Resolve an orchestrator's assignment whose part is done (it leaves the list and gives up the elements it owns), or reopen one (reopen).",
     input: {
       type: 'object',
-      required: ['orchestrator', 'chat'],
-      properties: { orchestrator: { type: 'string' }, chat: { type: 'string' }, reopen: { type: 'boolean' } },
+      required: ['chat'],
+      properties: { orchestrator: ORCH, chat: { type: 'string' }, reopen: { type: 'boolean' } },
     },
-    positional: ['orchestrator', 'chat'],
-    run: (ctx, i) => ctx.chats.resolveAssignment(i.orchestrator, i.chat, !!i.reopen),
+    run: (ctx, i) => ctx.chats.resolveAssignment(orch(ctx, i), i.chat, !!i.reopen),
   },
   {
     name: 'answer_agent',

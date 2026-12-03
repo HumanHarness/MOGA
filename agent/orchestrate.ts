@@ -45,7 +45,7 @@ export function writeOrchestration(s: { assignments?: AssignModel }) {
   writeFileAtomic(settingsFile(), JSON.stringify(s, null, 2) + '\n');
 }
 /** The orchestrator's own tools, run in the process that runs the conversations (Chats.assignmentTools). */
-export const ORCH_TOOLS = ['create_assignment', 'send_to_assignment', 'list_assignments', 'read_assignment', 'resolve_assignment'];
+export const ORCH_TOOLS = ['create_assignment', 'send_to_assignment', 'read_assignment', 'resolve_assignment'];
 
 const modeProp = {
   enum: Object.keys(MODE_INFO),
@@ -106,22 +106,8 @@ export function orchestratorTools(claims: boolean) {
       },
     },
     {
-      name: 'list_assignments',
-      description:
-        'Your assignments, most recently active first: chat id, title, brief, mode, composition, status (working, idle, error, resolved), owns and the start of its last report. Filter by status (default: every one not resolved), mode, composition, or q (words in the title, brief or anything said in it).',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          status: { enum: ['open', 'working', 'idle', 'error', 'resolved', 'all'] },
-          mode: { enum: Object.keys(MODE_INFO) },
-          composition: { type: 'string' },
-          q: { type: 'string' },
-        },
-      },
-    },
-    {
       name: 'read_assignment',
-      description: 'One assignment in full: its instructions, its last report, and what it changed (each element and field, before and after).',
+      description: 'One assignment in full: its instructions, its last report, and the fields it changed (where, not the values).',
       inputSchema: { type: 'object', required: ['chat'], properties: { chat: { type: 'string' } } },
     },
     {
