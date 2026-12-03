@@ -7,7 +7,7 @@
 // only the Studio's words change.
 // Pictures land in out/readme/<feature>-<lang>-<scheme>.png; copy the ones the README shows to docs/readme/studio/.
 import { open, test, type App } from 'nsh/test';
-import { pickFilter } from './place';
+import { pickFilter, compareSetting } from './place';
 import manifest from '../nsh.json';
 
 const LANGS = {
@@ -249,11 +249,11 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         await app.waitFor('id:turn-changes-mdemo02', { timeout: 15000 });
         await app.press('id:compare-c:teaser/endcard/logo');
         await app.waitFor('id:stage-before', { timeout: 15000 });
-        await app.press('id:look-side');
+        await compareSetting(app, 'look-side');
         await shot(app, 'compare', lang, scheme, 2000);
-        await app.press('id:look-wipe');
+        await compareSetting(app, 'look-wipe');
         await shot(app, 'compare-wipe', lang, scheme, 1500);
-        await app.press('id:look-side');
+        await compareSetting(app, 'look-side');
         await app.press('id:focus-reject-c:teaser/endcard/logo');
         await app.type('id:reject-reason', L.reason);
         await shot(app, 'review', lang, scheme, 800);

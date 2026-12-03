@@ -34,7 +34,7 @@ export const TYPE_PROPS: Record<PropType, readonly string[]> = {
   audio: ['src', 'in', 'volume', 'fadeIn', 'fadeOut'],
   composition: ['composition', 'in', 'start', 'rate', 'loop', 'fit', 'radius', 'shadow'],
   group: [],
-  code: ['html', 'drive', 'seed', 'start', 'radius'],
+  code: ['html', 'drive', 'seed', 'start', 'radius', 'params'],
   html: ['src', 'html', 'build', 'buildGap', 'radius'],
   component: ['tag', 'attrs', 'seed'],
 };
@@ -125,7 +125,7 @@ export function propsGuide(): string {
   return [
     `every element: ${COMMON_PROPS.join(', ')} (x, y: its centre)`,
     ...(['text', 'shape', 'image', 'video', 'composition', 'html'] as const).map((t) => `${t === 'shape' ? 'shape (rect)' : t}: ${own(t)}`),
-    `code: ${own('code')}; values for its page as "param:<name>" (keyframe them for a curve the page reads)`,
+    `code: ${own('code')}; values for its page as "param:<name>" (keyframe them for a curve the page reads), each declared in params { <name>: { type, label, min, max, step, unit, options, default } } so a person can tune it`,
     `audio (no picture, none of the above): ${own('audio')}; keyframes on volume make its level curve (a duck under a voice, a swell), eased like any keyframe`,
     `component: ${own('component')}; its attrs in attrs{} (list_components tag), keyframed as "attr:<name>"`,
     'a group (a composition with elements): none of its own',

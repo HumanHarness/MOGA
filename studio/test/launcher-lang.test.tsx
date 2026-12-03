@@ -13,7 +13,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       network: 'live',
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': JSON.stringify({ ui: 'de' }), 'moga.onboarded': '1', 'moga.seen-version': '9.9.9' },
     });
-    await app.waitFor('id:launch-look', { timeout: 20000 });
+    await app.waitFor('id:launch-lang', { timeout: 20000 });
     await app.wait(2500); // the launch's zoom
     await app.press('id:launch-lang');
     for (const l of UI_LANGUAGES) await app.waitFor(`text:${l.title}`, { timeout: 3000 });
