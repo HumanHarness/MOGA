@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registry } from '../ops/registry.ts';
 import { FILE_TOOLS } from '../agent/files.ts';
-import { APP_ONLY, CORE, LOAD, REPLACED, RUN, lean, toolset } from '../agent/toolset.ts';
+import { APP_ONLY, CORE, LOAD, REPLACED, RUN, STUDIO_ONLY, lean, toolset } from '../agent/toolset.ts';
 import { compactResult } from '../agent/results.ts';
 import { apiTurn } from '../agent/api-chat.ts';
 import { lintedTurn } from '../agent/engines.ts';
@@ -28,10 +28,12 @@ test('a turn starts with the core operations, read and load_tools; the app-only 
   // every operation that is not sent is listed in load_tools by name, under its area
   const loader = s.functions().at(-2)!.function.description!;
   for (const o of registry.operations)
-    if (!sent.includes(o.name) && !APP_ONLY.has(o.name) && !(o.name in REPLACED)) assert.match(loader, new RegExp(`\\b${o.name}\\b`));
+    if (!sent.includes(o.name) && !APP_ONLY.has(o.name) && !STUDIO_ONLY.has(o.name) && !(o.name in REPLACED))
+      assert.match(loader, new RegExp(`\\b${o.name}\\b`));
   assert.match(loader, /Versions: history, snapshot/);
   assert.doesNotMatch(loader, /Other:/);
-  for (const n of ['chat_send', 'beta_redeem']) assert.doesNotMatch(loader, new RegExp(`\\b${n}\\b`));
+  // what only the person does (signing in to the Hub, translations) is no agent's
+  for (const n of ['chat_send', 'beta_redeem', 'hub_sign_in', 'hub_publish', 'list_strings']) assert.doesNotMatch(loader, new RegExp(`\\b${n}\\b`));
 });
 
 test('an operation the prompt names is sent from the start; the others are read with load_tools and called with run, and the functions never change', () => {

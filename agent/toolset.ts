@@ -116,7 +116,7 @@ export const AREAS: [string, string[]][] = [
       'show_in_studio',
     ],
   ],
-  ['Output and languages', ['render', 'pin', 'list_strings', 'put_strings']],
+  ['Output', ['render', 'pin']],
   ['Files on disk', ['write', 'edit', 'ls', 'find', 'grep', 'bash']],
   ['Packages and MOGA Hub', ['pack_component', 'pack_folder', 'folder_bundle', 'import_package', 'read_picture']],
 ];
@@ -206,7 +206,7 @@ export type Toolset = {
 /** The toolset of a conversation: CORE, the file tools and any operation its first message names, the rest through
  * load_tools (which answers with their schemas) and run. Given the names an earlier turn sent, exactly those. */
 export function toolset(all: Tool[], prompt = '', sent?: string[]): Toolset {
-  const byName = new Map(all.filter((t) => !APP_ONLY.has(t.name)).map((t) => [t.name, t]));
+  const byName = new Map(all.filter((t) => !APP_ONLY.has(t.name) && !STUDIO_ONLY.has(t.name)).map((t) => [t.name, t]));
   const on = new Set<string>();
   if (sent) {
     for (const n of sent) if (byName.has(n)) on.add(n);

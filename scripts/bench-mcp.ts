@@ -1,5 +1,6 @@
 // What an outside agent pays to use MOGA over MCP, measured live (DP8): each task is a fresh copy of examples/tobs and
-// a fresh conversation with the newest DeepSeek on OpenCode Go (OPENCODE_GO_API_KEY), given exactly the tools MCP lists.
+// a fresh conversation with the newest DeepSeek on OpenCode Go (OPENCODE_GO_API_KEY), given exactly the tools MCP lists
+// and the server's instructions in its system prompt, as a client such as Claude Code puts them.
 // Per task: done (the reply or the project afterwards shows it), model requests, tool calls, input tokens (cached
 // apart), output tokens, cost at the model's list price and seconds. Run it on two commits to compare (A/B).
 //   pnpm bench:mcp [tasks.json] [--runs 2] [--only 3,5]   writes out/bench/mcp.json (behind a proxy: NODE_USE_ENV_PROXY=1)
@@ -146,7 +147,7 @@ async function run(task: Task) {
   const messages: any[] = [
     {
       role: 'system',
-      content: `You are an agent connected to MOGA, a motion-graphics tool, over MCP, working on the project "Tobs" (already open). Use the tools to answer or to make the change, in few steps, then reply to the person in their language in a line or two.`,
+      content: `You are an agent connected to MOGA, a motion-graphics tool, over MCP, working on the project "Tobs" (already open). Use the tools to answer or to make the change, in few steps, then reply to the person in their language in a line or two.${client.getInstructions() ? '\n\n' + client.getInstructions() : ''}`,
     },
     { role: 'user', content: task.text },
   ];
