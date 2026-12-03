@@ -159,7 +159,8 @@ export class Project {
       'tokens:' + this.dir,
       () => this.tokenFiles(),
       () => {
-        const own = this.config.tokens ? readJSON(path.resolve(this.dir, this.config.tokens)) : {};
+        const file = this.config.tokens && path.resolve(this.dir, this.config.tokens);
+        const own = file && fs.existsSync(file) ? readJSON(file) : {};
         return MG.mergeTokens(readJSON(KIT_TOKENS), readJSON(VIDEO_TOKENS), sitesTokens(this.dir), own, this.taste().tokens);
       },
     );

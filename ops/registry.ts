@@ -59,6 +59,7 @@ import * as bundles from './bundles.ts';
 import { readAny } from './package-format.ts';
 import * as hub from './hub.ts';
 import { systemFonts } from './fonts.ts';
+import * as tokens from './tokens.ts';
 import { Project as ProjectDir } from './project.ts';
 import { ENGINES } from '../agent/engines.ts';
 import { PROVIDERS, hasKey, keyOf, listModelInfo, providerOf, readProviders, writeProviders } from '../agent/providers.ts';
@@ -849,17 +850,75 @@ export const OPERATIONS: Operation[] = [
       const meta = i.composition ? ctx.project.stageDoc(i.composition).meta : undefined;
       const scheme = { seed: i.seed ?? meta?.seed, variant: i.variant ?? meta?.variant };
       const dark = meta?.theme === 'dark';
-      return Object.entries(MG.flattenTokens(ctx.project.tokens(), scheme))
+      const tree = ctx.project.tokens();
+      const ownTree = tokens.readOwn(ctx.project);
+      const uses = tokens.useCounts(ctx.project);
+      return Object.entries(MG.flattenTokens(tree, scheme))
         .filter(([, v]) => !i.type || v.type === i.type)
-        .map(([k, v]) => ({
-          ref: `{${k}}`,
-          type: v.type,
-          value: dark && v.dark !== undefined ? v.dark : v.value,
-          dark: v.dark,
-          ...(v.type === 'spring'
-            ? { settle: MG.settleTime(v.value.stiffness, v.value.damping), feel: MG.springFeel(v.value.stiffness, v.value.damping) }
-            : {}),
-        }));
+        .map(([k, v]) => {
+          const parts = k.split('.');
+          const description = tokens.at(tree, parts)?.$description;
+          return {
+            ref: `{${k}}`,
+            type: v.type,
+            value: dark && v.dark !== undefined ? v.dark : v.value,
+            dark: v.dark,
+            own: !!tokens.at(ownTree, parts),
+            uses: uses.get(`{${k}}`) ?? 0,
+            ...(typeof description === 'string' ? { description } : {}),
+            ...(v.type === 'spring'
+              ? { settle: MG.settleTime(v.value.stiffness, v.value.damping), feel: MG.springFeel(v.value.stiffness, v.value.damping) }
+              : {}),
+          };
+        });
+    },
+  },
+  {
+    name: 'put_token',
+    fr: 'FR1',
+    description:
+      "Make a design token of the project's own, or change one: brand.red, size.title, space.gutter, font.display. Compositions use it as {brand.red}, and changing its value changes every place that uses it. Setting a kit token (md.sys.color.primary) makes the project's value win over the kit's. A colour can have its dark-theme value too. A new token needs its type; a known one keeps it. Each change is a step of the history, so undo takes it back.",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['ref', 'value'],
+      properties: {
+        ref: { type: 'string', description: 'Its name as used, {brand.red}: words of letters, digits, - and _ joined by dots' },
+        type: {
+          enum: tokens.TOKEN_TYPES,
+          description: 'For a new token: color, dimension (a size or spacing in px), number, fontFamily, duration (ms), spring, cubicBezier',
+        },
+        value: { description: 'The value: #d93025, 96, "Inter", 300, { stiffness, damping }, [x1, y1, x2, y2]; another token\'s ref to follow it' },
+        dark: { description: "A colour's value in the dark theme" },
+        description: { type: 'string', description: 'A line on what it is for' },
+      },
+    },
+    positional: ['ref', 'value'],
+    run: (ctx, i) => {
+      const known = MG.flattenTokens(ctx.project.tokens())[tokens.pathOf(i.ref).join('.')];
+      const ref = tokens.putToken(ctx.project, i, known);
+      return { token: ref, uses: tokens.usesOf(ctx.project, ref).reduce((s, u) => s + u.count, 0) };
+    },
+  },
+  {
+    name: 'delete_token',
+    destructive: true,
+    fr: 'FR1',
+    description:
+      "Delete one of the project's own tokens. One still in use needs replace, the token to put in every place instead (the compositions, assets and templates are rewritten). A kit token cannot be deleted; deleting the project's value of one goes back to the kit's.",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['ref'],
+      properties: {
+        ref: { type: 'string', description: 'The token, {brand.red}' },
+        replace: { type: 'string', description: 'The token to use in its place, {brand.blue}' },
+      },
+    },
+    positional: ['ref', 'replace'],
+    run: (ctx, i) => {
+      const before = MG.flattenTokens(ctx.project.tokens());
+      return tokens.deleteToken(ctx.project, i.ref, i.replace, (r) => tokens.pathOf(r).join('.') in before && r !== i.ref);
     },
   },
   {
