@@ -63,9 +63,9 @@ async function save(force = false) {
     w.run(() => saving.set(false));
   }
 }
-/** From the library's 导出: this project to the cloud, signing in first if needed. */
 /** requireSignIn, after asking MOGA who is signed in when this run has not asked yet (the library never does). */
 const signedIn = (next: () => void) => (account() === undefined ? void loadAccount().then(() => requireSignIn(next)) : requireSignIn(next));
+/** From the library's 导出: this project to the cloud, signing in first if needed. */
 export const saveToCloud = () => signedIn(() => void save());
 
 // ---- publishing
@@ -80,7 +80,6 @@ const cover = signal<ChosenCover | null>(null);
 const busy = signal(false);
 const problem = signal('');
 
-/** From the library's 导出: the dialog that makes this project public. */
 /** The ways the whole project goes out, after 导出视频 in the library's 导出 menu: a .moga file, a folder, a cloud save
  * or a public project. */
 export const projectExports = () => [
@@ -96,6 +95,7 @@ export function exportProjectVia(v: string) {
   if (v === 'public') return startPublishProject();
 }
 
+/** From the library's 导出: the dialog that makes this project public. */
 export function startPublishProject() {
   signedIn(() => {
     title.set(info()?.name ?? '');
@@ -299,8 +299,9 @@ export function loadShelves() {
   else mine.set(null);
 }
 
-/** Public projects to explore, then the person's cloud projects; enter goes into a project once it is here. */
-export function ProjectShelves(props: { enter: (id: string) => unknown }) {
+/** The person's cloud projects, then public projects to explore; enter goes into a project once it is here. only shows
+ * one of the two: the start screen puts the person's own beside the projects opened lately, and the Hub's below. */
+export function ProjectShelves(props: { enter: (id: string) => unknown; only?: 'mine' | 'explore' }) {
   const open = async (id: string) => {
     const w = here();
     opening.set(id);
@@ -323,7 +324,7 @@ export function ProjectShelves(props: { enter: (id: string) => unknown }) {
   const mineShown = computed(() => mine()?.projects ?? []);
   return (
     <>
-      {mineShown().length ? (
+      {props.only !== 'explore' && mineShown().length ? (
         <Shelf
           title={tr('cloud.mine')}
           body={tr('cloud.mine_body', { used: bytes(mine()!.used), quota: mine()!.quota ? bytes(mine()!.quota!) : '∞' })}
@@ -354,7 +355,7 @@ export function ProjectShelves(props: { enter: (id: string) => unknown }) {
           </View>
         </Shelf>
       ) : null}
-      {explore().length ? (
+      {props.only !== 'mine' && explore().length ? (
         <Shelf title={tr('cloud.discover')} body={tr('cloud.discover_body')} testID="launch-explore">
           <View class="flex-row flex-wrap gap-(--space-3)">
             {explore().map((c) => (

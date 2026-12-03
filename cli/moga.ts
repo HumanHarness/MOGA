@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // MOGA CLI, generated from the operation registry: `moga <operation> [args] [--flag value]`.
 // Extra commands: `moga serve` (Studio + HTTP API) and `moga mcp` (MCP server over stdio).
+import { autoSync, keepSynced, syncNow } from '../ops/cloud-sync.ts';
 import { ANY_PROJECT, clipsSettled, registry, OPS } from '../ops/registry.ts';
 import { findProject } from '../ops/project.ts';
 import type { Context } from '../ops/context.ts';
@@ -142,6 +143,8 @@ function serveStart(): string {
     base = `http://127.0.0.1:${port}`;
     ctx.renderer.baseUrl = base;
     openProject(ctx.project.dir);
+    // auto sync: this project and every other one opened here
+    keepSynced(() => [ctx.project.dir, ...[...open.keys()].map((id) => projectById(id).dir)]);
     console.log(`MOGA → http://127.0.0.1:${port}/  (${ctx.project.dir})`);
     return;
   }
@@ -173,6 +176,8 @@ function serveStart(): string {
     else if (cmd === 'doctor' && !flags.json) printDoctor(r as unknown as Doctor);
     else console.log(JSON.stringify(r, null, 2));
     if ((cmd === 'lint' && r.errors) || (cmd === 'ci' && r.verdict === 'fail') || (cmd === 'doctor' && !r.ok)) process.exitCode = 1;
+    // auto sync: a change made from the command line reaches the cloud before the command ends
+    if (op.writes && !free && !/^(cloud|hub)/.test(op.name) && autoSync()) await syncNow(ctx.project.dir);
   } catch (e) {
     const ref = (e as LoggedError).ref;
     console.error('error: ' + (e as Error).message + (ref ? ` (${ref}: moga logs ${ref})` : ''));
