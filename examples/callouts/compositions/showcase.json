@@ -1,0 +1,256 @@
+{
+  "version": 2,
+  "meta": {
+    "title": "Callouts",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "theme": "light",
+    "background": "{md.sys.color.surface}"
+  },
+  "elements": [
+    {
+      "id": "chapter",
+      "type": "composition",
+      "start": 0.0,
+      "end": 3.6,
+      "elements": [
+        {
+          "id": "chapter-el",
+          "type": "component",
+          "props": {
+            "tag": "chapter-card",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "number": "01",
+              "title": "Write it once",
+              "kicker": "Chapter"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "highlight",
+      "type": "composition",
+      "start": 3.6,
+      "end": 7.4,
+      "elements": [
+        {
+          "id": "hl-el",
+          "type": "component",
+          "props": {
+            "tag": "marker-text",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "text": "Edit once, ship everywhere",
+              "marks": "once, everywhere",
+              "style": "highlight"
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "underline",
+      "type": "composition",
+      "start": 7.4,
+      "end": 11.0,
+      "elements": [
+        {
+          "id": "ul-el",
+          "type": "component",
+          "props": {
+            "tag": "marker-text",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "text": "Renders finish in seconds, not hours",
+              "marks": "seconds",
+              "style": "underline"
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "circle",
+      "type": "composition",
+      "start": 11.0,
+      "end": 14.6,
+      "elements": [
+        {
+          "id": "ci-el",
+          "type": "component",
+          "props": {
+            "tag": "marker-text",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "text": "One link for the whole team",
+              "marks": "One link",
+              "style": "circle"
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "arrow",
+      "type": "composition",
+      "start": 14.6,
+      "end": 18.6,
+      "elements": [
+        {
+          "id": "arrow-card",
+          "type": "component",
+          "props": {
+            "tag": "chapter-card",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "number": "2.0",
+              "title": "Out now",
+              "kicker": "Version",
+              "exit": false
+            }
+          }
+        },
+        {
+          "id": "arrow-el",
+          "type": "component",
+          "props": {
+            "tag": "arrow-note",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "text": "Twice as fast",
+              "tx": 620,
+              "ty": 400,
+              "lx": 980,
+              "ly": 230,
+              "bend": 0.4,
+              "look": "pill",
+              "start": 0.9
+            }
+          },
+          "allow": {
+            "overlap": "the note points at the card under it"
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "steps",
+      "type": "composition",
+      "start": 18.6,
+      "end": 23.2,
+      "elements": [
+        {
+          "id": "steps-el",
+          "type": "component",
+          "props": {
+            "tag": "step-flow",
+            "x": 960,
+            "y": 540,
+            "w": 1600,
+            "h": 600,
+            "attrs": {
+              "steps": "Write: a sentence, Render: in the cloud, Share: one link"
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "hub",
+      "type": "composition",
+      "start": 23.2,
+      "end": 27.8,
+      "elements": [
+        {
+          "id": "hub-el",
+          "type": "component",
+          "props": {
+            "tag": "hub-spokes",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "center": "MOGA",
+              "items": "Figma, Slack, Notion, GitHub, Linear, Drive"
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "chapter2",
+      "type": "composition",
+      "start": 27.8,
+      "end": 31.4,
+      "elements": [
+        {
+          "id": "chapter2-el",
+          "type": "component",
+          "props": {
+            "tag": "chapter-card",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "number": "03",
+              "title": "Share the cut",
+              "kicker": "Chapter",
+              "align": "center"
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.3
+      }
+    }
+  ]
+}

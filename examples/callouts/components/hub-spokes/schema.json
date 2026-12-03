@@ -1,0 +1,34 @@
+{
+  "title": "Hub and spokes",
+  "description": "One thing at the centre and what connects to it: the hub pops in, spokes draw out to the items around it clockwise from the top, each item popping in as its spoke arrives, and a small pulse runs out along each spoke while it holds. Place it over the whole frame.",
+  "properties": {
+    "center": { "type": "string", "description": "The hub, a word or two", "default": "MOGA", "x-m3e-text": true },
+    "items": {
+      "type": "string",
+      "description": "What connects to it, separated by commas (three to eight read best)",
+      "default": "Figma, Slack, Notion, GitHub, Linear, Drive",
+      "x-m3e-text": true
+    },
+    "start": { "type": "number", "description": "Seconds into the element the hub pops in", "default": 0.2, "minimum": 0 },
+    "every": { "type": "number", "description": "Seconds between one spoke and the next", "default": 0.18, "minimum": 0.08, "maximum": 1 },
+    "hold": {
+      "type": "number",
+      "description": "Seconds it stays settled before it leaves (0: it leaves so it is gone at the element's end)",
+      "default": 0,
+      "minimum": 0
+    },
+    "exit": { "type": "boolean", "description": "Leave at the end of the hold (false: stay to the element's end)", "default": true },
+    "focus": {
+      "type": "number",
+      "description": "1: it is what the eye is on; keyframe toward 0.3 to push it back",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    }
+  },
+  "x-moga-preview": {
+    "attrs": { "center": "MOGA", "items": "Figma, Slack, Notion, GitHub, Linear, Drive" },
+    "dur": 4
+  }
+}
