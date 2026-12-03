@@ -372,8 +372,19 @@ export function hide(id: string) {
   layout.set(tidy(without(layout(), id)));
   save();
 }
-/** The rail's switch: showing hides it; shown behind a tab or hidden, it comes to the front; popped out, its window
- * comes to the front. */
+/** A panel asked to show itself while it already shows: the count goes up each time, and the panel flashes once. */
+export const flashing = scoped<{ id: string; n: number } | null>(null);
+export function flash(id: string) {
+  flashing.set({ id, n: (flashing()?.n ?? 0) + 1 });
+}
+/** The rail's switch: hidden or behind a tab, it comes to the front; already showing, it flashes where it is (it never
+ * hides: that is its header's right-click menu); popped out, its window comes to the front. */
+export function reveal(id: string) {
+  if (isFloating(id)) return open(id);
+  if (isOpen(id)) return flash(id);
+  open(id);
+}
+/** Shows a panel, or hides the one showing (Settings' shown/hidden chips). */
 export function toggle(id: string) {
   if (isFloating(id)) return open(id);
   if (isOpen(id)) return hide(id);
@@ -409,7 +420,6 @@ export function dockBack(id: string, show = true) {
 }
 
 // the names the rest of the app uses
-export const toggleSide = toggle;
 export const toggleSub = toggle;
 export const openSide = open;
 export const subs = scopedComputed(() => Object.fromEntries(panels().map((p) => [p.id, isShown(p.id) || isFloating(p.id)])) as Record<string, boolean>);

@@ -1401,7 +1401,7 @@ export function PreviewPane() {
   });
   const d = computed(() => duration() || 1);
   return (
-    <Panel testID="panel-preview">
+    <Panel id={PREVIEW} testID="panel-preview">
       <Toolbar />
       <CopyNote />
       <View class="flex-1 flex-row pr-(--space-3) pb-(--space-3)">

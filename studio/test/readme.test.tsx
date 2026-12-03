@@ -170,8 +170,9 @@ const start = async (lang: Lang, colorScheme: 'light' | 'dark', storage: Record<
     },
   });
   await app.waitFor('id:stage-ready', { timeout: 30000 });
-  // in a headless browser the page's first click only wakes it: spend it on the logo
-  await app.drag('id:rail-logo', { x: 0, y: 0 });
+  // in a headless browser the page's first click only wakes it: spend it on the conversation's switch (it shows, so a
+  // press that lands only flashes it)
+  await app.drag('id:rail-chat', { x: 0, y: 0 });
   return app;
 };
 const shot = (app: App, feature: string, lang: Lang, scheme: string, settle = 800) =>
