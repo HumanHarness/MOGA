@@ -89,6 +89,41 @@ test('an export names no home folder and lands in the project out/ folder', asyn
   assert.ok(bundle.entries.some((e: { ev: string }) => e.ev === 'studio.open'));
 });
 
+test('an export carries the agent conversations its steps belong to, with what the model read', async () => {
+  const chats = path.join(ctx.project.dir, 'chats');
+  fs.mkdirSync(chats, { recursive: true });
+  const msgs = [
+    { id: 'm1', role: 'user', text: '你好', at: new Date().toISOString() },
+    { id: 'm2', role: 'agent', text: '你好！', at: new Date().toISOString(), tools: [{ name: 'ls', input: { path: '.' }, ok: true }], status: 'done' },
+  ];
+  fs.writeFileSync(path.join(chats, 'ctrace1.json'), JSON.stringify({ id: 'ctrace1', title: '你好', engine: 'deepseek', messages: msgs }));
+  const transcript = {
+    tools: [{ type: 'function', function: { name: 'ls', parameters: {} } }],
+    messages: [
+      { role: 'system', content: 'You are the agent inside MOGA' },
+      { role: 'user', content: `${os.homedir()}/x <project-now compositions="0">` },
+      { role: 'tool', content: 'x'.repeat(9000) },
+    ],
+  };
+  fs.writeFileSync(path.join(chats, 'ctrace1.context'), JSON.stringify({ tokens: 1200, transcript }));
+  withScope({ chat: 'ctrace1', turn: 'tt1' }, () => log('info', 'agent.turn', {}));
+  const r = (await registry.run('export_logs', {}, ctx)) as { path: string; counts: { conversations?: number } };
+  assert.equal(r.counts.conversations, 1);
+  const [c] = JSON.parse(fs.readFileSync(r.path, 'utf8')).conversations;
+  assert.equal(c.id, 'ctrace1');
+  assert.deepEqual(c.messages[1].tools, [{ name: 'ls', input: { path: '.' }, ok: true }]);
+  assert.deepEqual(c.model_context.functions, ['ls']);
+  assert.equal(c.model_context.messages[0].content, 'You are the agent inside MOGA');
+  // no home folder, and a long tool answer is cut
+  assert.match(c.model_context.messages[1].content, /^~\/x /);
+  assert.match(c.model_context.messages[2].content, /… \(1000 more characters\)$/);
+  // named outright, or left out
+  const named = (await registry.run('export_logs', { hours: 0, chat: 'ctrace1' }, ctx)) as { counts: { conversations?: number } };
+  assert.equal(named.counts.conversations, 1);
+  const none = (await registry.run('export_logs', { conversations: false }, ctx)) as { counts: { conversations?: number } };
+  assert.equal(none.counts.conversations, undefined);
+});
+
 test('a week of days is kept, older ones go', () => {
   fs.mkdirSync(logsDir(), { recursive: true });
   fs.writeFileSync(path.join(logsDir(), 'moga-2020-01-01.jsonl'), '{}\n');

@@ -25,12 +25,12 @@ import { recordUsage } from '../ops/usage.ts';
 import { log, logError, withScope } from '../core/log.ts';
 import { docLayers, findElement, flattenTokens, groupAtTime, isGroup, layersOf, migrate, toFrames } from '../core/core.ts';
 import type { Doc, Layer, Time } from '../core/types.ts';
-
 /** How often a silent turn's stream says it is still alive (a test may shorten it). */
 export const HEARTBEAT = { ms: 15_000 };
 import { ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
 import type { Answers, Question, Transcript } from './turn.ts';
 import { modeSystem, type ChatMode, modeOf } from './modes.ts';
+import { projectNow } from './project-now.ts';
 
 export type Region = { x: number; y: number; w: number; h: number };
 /** Where a judged example sits: what, when and where on screen, so an agent can go straight to it. */
@@ -366,9 +366,9 @@ export class Chats {
     }
     for (const r of m.refs ?? [])
       parts.push(brief ? `<mention kind="${r.kind}" id="${r.scene ? r.scene + '/' : ''}${r.id}"/>` : this.describeRef(r, c.composition));
-    // the composition the person is on, as it is now, so a turn starts editing instead of reading it
+    // the composition the person is on, as it is now, so a turn starts editing instead of reading it; on none, the project
     const on = m.refs?.find((r) => r.kind === 'composition' && r.focus)?.id ?? c.composition;
-    if (!brief && on) parts.push(now ?? this.current(on) + (APPEND_ONLY.has(c.engine) && !c.mode ? '\n' + this.catalog() : ''));
+    if (!brief) parts.push(on ? (now ?? this.current(on) + (APPEND_ONLY.has(c.engine) && !c.mode ? '\n' + this.catalog() : '')) : projectNow(this.project));
     parts.push(m.text);
     return parts.join('\n\n');
   }

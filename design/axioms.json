@@ -234,7 +234,7 @@
       "fr": "Let a person see what happened, step by step, when something goes wrong, and hand it to whoever helps them.",
       "dp": "DP11 Event log: one entry per step (an operation, an agent's turn, tool call or question, an error) with its time, level, the call and turn it belongs to, how long it took and, for an error, a short reference shown beside the message; kept in a ring in each process and a week of daily records in the MOGA home, read back by reference and packed for a bug report with secrets and the home folder taken out.",
       "level": 2,
-      "modules": ["core/log.ts", "ops/log-store.ts"],
+      "modules": ["core/log.ts", "ops/log-store.ts", "ops/log-traces.ts"],
       "dependsOn": ["DP1"]
     },
     {
