@@ -125,3 +125,12 @@ test('edit_elements edits the camera as "@camera", keys a focus pull on an eleme
   await edit({ element: 'shot', space: 'flat' });
   assert.equal((ctx.project.get('compositions', 'deep') as Doc).elements![0].space, undefined);
 });
+
+test('tiltX and tiltY turn an element about its own axes in perspective; untilted adds nothing', async () => {
+  const { tilt } = await import('../runtime/depth.ts');
+  assert.equal(tilt({}, 1600), '');
+  assert.equal(tilt({ tiltY: 70 }, 1600), 'perspective(1600.0px) rotateY(70deg) ');
+  assert.equal(tilt({ tiltX: 20, tiltY: -10 }, 2000), 'perspective(2000.0px) rotateX(-20deg) rotateY(-10deg) ');
+  const { propsOf } = await import('../core/props.ts');
+  assert.ok(propsOf('composition').includes('tiltY') && propsOf('text').includes('tiltX'));
+});

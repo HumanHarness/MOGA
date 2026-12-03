@@ -17,7 +17,7 @@ export function placeInDepth(e: HTMLElement, l: CompiledLayer, p: Record<string,
     else e.style.display = 'none';
     return 0;
   }
-  e.style.transform = `translate(${q.sx}px,${q.sy}px) translate(-50%,-50%) rotate(${p.rotate || 0}deg) scale(${(p.scale ?? 1) * q.s})`;
+  e.style.transform = `translate(${q.sx}px,${q.sy}px) translate(-50%,-50%) ${tilt(p, cam.lens * cam.zoom)}rotate(${p.rotate || 0}deg) scale(${(p.scale ?? 1) * q.s})`;
   e.style.zIndex = depthIndex(q.d);
   if (seen < 1) e.style.opacity = String(clamp(Number(p.opacity ?? 1)) * seen);
   // a CSS filter is drawn before the transform scales it: divide by the scale to get screen px
@@ -30,3 +30,14 @@ export function placeInDepth(e: HTMLElement, l: CompiledLayer, p: Record<string,
 
 /** The z-index a flat group inside a depth space is drawn at: the depth of life size (z 0), plus its transition's order. */
 export const flatGroupIndex = (cam: Cam, order: string): string => String(Number(depthIndex(cam.lens + cam.z)) + (Number(order) || 0));
+
+// Tilt: an element turned about its own horizontal (tiltX) or vertical (tiltY) axis, drawn in perspective, as a card flips.
+/** The CSS that tilts an element, seen from eye px away (the camera's lens in a depth space), or "" when it is not tilted. */
+export function tilt(p: Record<string, any>, eye: number): string {
+  const x = Number(p.tiltX) || 0,
+    y = Number(p.tiltY) || 0;
+  if (!x && !y) return '';
+  return `perspective(${Math.max(1, eye).toFixed(1)}px) ${x ? `rotateX(${-x}deg) ` : ''}${y ? `rotateY(${y}deg) ` : ''}`;
+}
+/** How far the eye is from a flat composition's elements when they tilt: as a 50 mm lens sees a 1080 px frame. */
+export const FLAT_EYE = 2000;
