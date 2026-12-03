@@ -15,6 +15,7 @@ import {
   inGroupTime,
   siblingGroups,
 } from './core.ts';
+import { depthIssues } from './depth.ts';
 import type { Compiled, CompiledLayer, Components, Issue, MotionLimits, MotionRole, PropSchema, Severity } from './types.ts';
 
 export type { Issue, Severity };
@@ -45,6 +46,11 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
     doc: "Nothing moves for longer than the taste's maxHold (3 s by default). Add a moving hold or cut sooner, or confirm the stillness is meant.",
   },
   'motion/unknown-preset': { sev: 'error', doc: 'A layer uses a motion preset the style and TASTE.md do not define.' },
+  'depth/focus-unknown': { sev: 'error', doc: 'A camera focus follows "@<element>", and no element of the composition has that id or name.' },
+  'depth/shared-look': {
+    sev: 'warn',
+    doc: 'A nested composition that shares the space it is in (space "shared") has its own camera, ground, transition or adjustment element, which it does not draw.',
+  },
   'motion/hand-keyed': {
     sev: 'review',
     doc: "Keyframes written by hand instead of a motion preset, so the style's rules know less about them. Confirm, or use a preset (list_motion).",
@@ -727,5 +733,6 @@ export function lintDoc(
         'Add an idle drift ("idle": true) or a slow push, or shorten it.',
       );
   });
+  for (const d of depthIssues(c)) add(d.rule, d.layer ? { layer: d.layer } : {}, d.message, d.fix);
   return issues;
 }

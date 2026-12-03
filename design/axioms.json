@@ -28,6 +28,7 @@
       "level": 1,
       "modules": [
         "core/core.ts",
+        "core/depth.ts",
         "core/migrate.ts",
         "core/eases.ts",
         "core/types.ts",
@@ -145,6 +146,8 @@
         "runtime/runtime.ts",
         "runtime/footage.ts",
         "runtime/transitions.ts",
+        "runtime/depth.ts",
+        "runtime/typing.ts",
         "runtime/component-ctx.ts",
         "runtime/code.ts",
         "runtime/adjust.ts",

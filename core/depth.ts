@@ -1,0 +1,131 @@
+// Depth space: a composition whose camera has a lens draws its elements in perspective. Every element stays flat and
+// faces the camera; its z (px, 0 = life size when the camera is at z 0, larger = nearer, as CSS and three.js count it)
+// sets how big it is drawn,
+// where it sits, what is in front of it and how far out of focus it is. A group marked `space: "shared"` puts its
+// elements into the space it is in, so an element of the outer composition can pass between them.
+import { layerProps, layersOf, clamp } from './core.ts';
+import type { Compiled, CompiledGroup, CompiledLayer, CompiledSegment, Value } from './types.ts';
+
+/** A camera at one moment. lens 0 is the flat camera (2D pan and zoom, z only orders and blurs). */
+export type Cam = { x: number; y: number; zoom: number; focus: number; aperture: number; z: number; lens: number };
+export const NO_CAM: Cam = { x: 0, y: 0, zoom: 1, focus: 0, aperture: 0, z: 0, lens: 0 };
+
+/** Where an element at (x, y, z) lands on a W × H frame: its distance from the eye, its scale, its centre on screen. */
+export type Projected = { d: number; s: number; sx: number; sy: number };
+export function project(x: number, y: number, z: number, cam: Cam, W: number, H: number): Projected {
+  const d = cam.lens + cam.z - z;
+  const s = (cam.lens / d) * cam.zoom;
+  return { d, s, sx: W / 2 + (x - cam.x) * s, sy: H / 2 + (y - cam.y) * s };
+}
+
+/** Nearer than this share of the lens an element has passed the camera and is not drawn; it fades out on the way. */
+const NEAR = 0.05,
+  FADE = 0.25;
+/** How much of an element still shows at distance d (0: passed the camera). */
+export const nearFade = (d: number, lens: number): number => clamp((d - NEAR * lens) / ((FADE - NEAR) * lens));
+
+/** The largest depth-of-field blur, px on screen: past it a filter costs more than it shows. */
+const MAX_BLUR = 120;
+/**
+ * Depth-of-field blur in screen px, as a lens draws it (the circle of confusion grows with |1/d − 1/d_focus|):
+ * aperture is the blur of something infinitely far when the focus is at life size (z = camera z), so a thing rushing
+ * past the camera melts into a large soft shape and the far ground softens a little.
+ */
+export function lensBlur(d: number, cam: Cam): number {
+  const dF = cam.lens + cam.z - cam.focus;
+  if (d <= 0 || dF <= 0) return MAX_BLUR;
+  return Math.min(MAX_BLUR, cam.aperture * cam.lens * Math.abs(1 / d - 1 / dF));
+}
+
+/** The CSS z-index that draws nearer things over farther ones (ties keep the document order). */
+export const depthIndex = (d: number): string => String(Math.max(1, 10_000_000 - Math.round(d * 10)));
+
+/** A focus that names an element ("@hero") follows that element's z. */
+export const FOCUS_REF = /^@(.+)$/;
+const refOf = (v: unknown): string | null => (typeof v === 'string' ? (FOCUS_REF.exec(v)?.[1] ?? null) : null);
+
+/** Every element a camera's focus names, with where it names it. */
+export function focusRefs(cam: CompiledLayer): { id: string; field: string }[] {
+  const out: { id: string; field: string }[] = [];
+  const id = refOf(cam.props.focus);
+  if (id) out.push({ id, field: 'props.focus' });
+  cam.anim.forEach((s, i) => {
+    if (s.prop !== 'focus') return;
+    for (const k of ['from', 'to'] as const) {
+      const r = refOf(s[k]);
+      if (r) out.push({ id: r, field: `anim[${i}].${k}` });
+    }
+  });
+  return out;
+}
+
+/** An element's z at absolute time t (held at its first value before it starts and its last after it ends). */
+export function zAt(c: Compiled, id: string, t: number): number | undefined {
+  const l = layersOf(c).find((x) => x.id === id || x.name === id);
+  if (!l) return undefined;
+  return Number(layerProps(l, clamp(t, l.start, l.end) - l.start, c).z) || 0;
+}
+
+/**
+ * The camera's props at its own time lt (absolute time t): a focus written "@id" is that element's z at t, so a pull
+ * from "@title" to "@hero" moves the focus from wherever the title is to wherever the hero is, and then follows it.
+ */
+export function cameraProps(cam: CompiledLayer, lt: number, t: number, c: Compiled, theme?: string): Record<string, any> {
+  if (!focusRefs(cam).length) return layerProps(cam, lt, c, theme);
+  const z = (v: Value | undefined): Value | undefined => {
+    const id = refOf(v);
+    return id === null ? v : (zAt(c, id, t) ?? 0);
+  };
+  const anim = cam.anim.map((s): CompiledSegment => (s.prop === 'focus' ? { ...s, from: z(s.from), to: z(s.to)! } : s));
+  return layerProps({ ...cam, props: { ...cam.props, focus: z(cam.props.focus as Value)! }, anim }, lt, c, theme);
+}
+
+/** A camera from its props. */
+export const camOf = (p: Record<string, any>): Cam => ({
+  x: +p.x,
+  y: +p.y,
+  zoom: +p.zoom || 1,
+  focus: +p.focus || 0,
+  aperture: +p.aperture || 0,
+  z: +p.z || 0,
+  lens: Math.max(0, +p.lens || 0),
+});
+
+/** The group whose camera a group is seen through: itself, or for a shared group the space it shares. */
+export function spaceOf(c: Compiled, g: CompiledGroup): CompiledGroup {
+  let s = g;
+  while (s.shared && s.parent !== null) s = c.groups.find((x) => x.id === s.parent)!;
+  return s;
+}
+
+/** What the data rules say about a depth space: a focus on an element that is not there, and a shared group that asks
+ * for what only a frame of its own draws (its camera, ground, transition or an adjustment). */
+export function depthIssues(c: Compiled): { rule: string; layer?: string; message: string; fix: string }[] {
+  const out: { rule: string; layer?: string; message: string; fix: string }[] = [];
+  const ids = new Set(layersOf(c).flatMap((l) => [l.id, ...(l.name ? [l.name] : [])]));
+  for (const g of c.groups) {
+    for (const r of g.camera ? focusRefs(g.camera) : [])
+      if (!ids.has(r.id))
+        out.push({
+          rule: 'depth/focus-unknown',
+          ...(g.id ? { layer: g.id } : {}),
+          message: `camera ${r.field} follows "@${r.id}", which is no element here`,
+          fix: 'Name an element of this composition (its id or name), or give focus a z.',
+        });
+    if (!g.shared) continue;
+    const lost = [
+      g.camera && 'camera',
+      g.background && 'background',
+      g.transition && 'transition',
+      g.layers.some((l) => l.type === 'adjustment') && 'adjustment element',
+    ].filter(Boolean);
+    if (lost.length)
+      out.push({
+        rule: 'depth/shared-look',
+        layer: g.id,
+        message: `shares the space it is in, so its ${lost.join(', ')} ${lost.length > 1 ? 'are' : 'is'} not drawn`,
+        fix: 'Move it to the composition whose space it shares, or give this one a frame of its own again (set_depth unshare).',
+      });
+  }
+  return out;
+}

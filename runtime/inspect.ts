@@ -8,7 +8,7 @@ import './protocol.ts';
 
 type Box = { x: number; y: number; w: number; h: number };
 type Run = { text: string; box: Box; size: number; color: string | null; bg: string | null };
-type Placed = { l: CompiledLayer; box: Box; runs: Run[]; where: { layer: string; t: number } };
+type Placed = { l: CompiledLayer; box: Box; runs: Run[]; where: { layer: string; t: number }; d?: number };
 
 // The smallest readable text at 1080p: an error below SIZE_ERROR, a warning below SIZE_WARN (readable at 720p).
 const SIZE_ERROR = 20,
@@ -59,7 +59,7 @@ function textRuns(e: HTMLElement, toBox: (r: DOMRect) => Box, k: number, px: num
 }
 
 // Props whose change moves or reveals a layer: while one of them is still settling, overlap is part of a move.
-const GEOMETRY = /^(x|y|w|h|scale|rotate|opacity)$/;
+const GEOMETRY = /^(x|y|z|w|h|scale|rotate|opacity)$/;
 function moving(l: CompiledLayer, lt: number, C: Compiled): boolean {
   return l.anim.some((seg) => {
     if (!GEOMETRY.test(seg.prop) || lt < seg.at) return false;
@@ -76,6 +76,8 @@ function spacing(placed: Placed[], px: number): Issue[] {
     for (let j = 0; j < i; j++) {
       const a = placed[i],
         b = placed[j];
+      // in a depth space (core/depth.ts) one in front of the other is layered, not colliding: apart by a tenth of the nearer's distance
+      if (a.d !== undefined && b.d !== undefined && Math.abs(a.d - b.d) > 0.1 * Math.min(a.d, b.d)) continue;
       const [outer, inner] = contains(a.box, b.box) ? [a, b] : contains(b.box, a.box) ? [b, a] : [null, null];
       if (outer && inner) {
         // text laid inside a component's box must not land on the component's own text
@@ -269,6 +271,8 @@ const SEEN = 0.2,
         const box = toBox(e.getBoundingClientRect());
         // with a scene camera, a layer can be elsewhere in the world: off the frame it is not on screen
         if (box.x >= W || box.y >= H || box.x + box.w <= 0 || box.y + box.h <= 0) continue;
+        // out of focus in a depth space (core/depth.ts), it is scenery, not something to read or lay out
+        if (Number(e.dataset.blur || 0) > 2) continue;
         const p = layerProps(l, t - l.start, C, theme);
         // a split line whose first character has not arrived is not on screen yet, whatever the layer's opacity
         if (l.props.split && Number(p['char:opacity'] ?? 1) < 0.1) continue;
@@ -320,7 +324,8 @@ const SEEN = 0.2,
         const still = !moving(l, t - l.start, C);
 
         const runs = (l.type === 'text' || l.type === 'component') && still && p.opacity > 0.9 ? textRuns(e, toBox, k, H / 1080) : [];
-        if (p.opacity > 0.5 && box.w > 1 && box.h > 1 && still) placed.push({ l, box, runs, where });
+        if (p.opacity > 0.5 && box.w > 1 && box.h > 1 && still)
+          placed.push({ l, box, runs, where, ...(e.dataset.depth ? { d: Number(e.dataset.depth) } : {}) });
         // largest text it shows, at 1080p: a text layer's own size, or the biggest run inside a component
         const textSize = l.type === 'text' ? ((Number(p.fontSize) || 0) * (Number(p.scale) || 1)) / (H / 1080) : Math.max(0, ...runs.map((r) => r.size));
         boxes.set(l.id, { box, still, seen: p.opacity > 0.5 && box.w > 1 && box.h > 1, text: textSize });
