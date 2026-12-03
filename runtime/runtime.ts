@@ -32,6 +32,7 @@ import { Footage, drawFrame } from './footage.ts';
 import * as diag from './diag.ts';
 import { CodeFrame } from './code.ts';
 import { groupLook, sceneBlurrer, svgDefs } from './transitions.ts';
+import { seeded, settled } from './component-ctx.ts';
 const SVG = 'http://www.w3.org/2000/svg';
 
 /**
@@ -230,14 +231,6 @@ type Theme = 'light' | 'dark';
       ctxFor = { theme: th, v };
       return v;
     }
-    // a number in [0, 1) from the layer's seed and i: the same every frame, every render
-    const seeded = (seed: number) => (i: number) => {
-      let h = (Math.imul(seed | 0, 0x9e3779b1) ^ Math.imul((i | 0) + 0x632be5ab, 0x85ebca6b)) >>> 0;
-      h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0;
-      h = Math.imul(h ^ (h >>> 12), 0x297a2d39) >>> 0;
-      return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
-    };
-
     function colorTokens() {
       if (colorsFor?.theme === theme) return colorsFor.v;
       const v: Record<string, string> = {};
@@ -588,6 +581,8 @@ type Theme = 'light' | 'dark';
             duration: Math.max(0, l.end - l.start),
             seed,
             random: seeded(seed),
+            wait: (w: Promise<unknown>) => void pending.push(settled(w)),
+            src: local,
           });
         } catch (err) {
           componentError(String(p.tag), err);

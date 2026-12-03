@@ -204,3 +204,24 @@ test('ctx gives a component M3E motion and tokens: ease, tween, token and a seed
     await p.close();
   }
 });
+
+test('ctx.wait holds the frame until what the component loads has settled; ctx.src finds a project file', async () => {
+  const probe = `export default class extends HTMLElement {
+  renderAt(t, props, ctx) {
+    this.dataset.src = ctx.src('/media/x.png');
+    if (this.dataset.done) return;
+    ctx.wait(new Promise((r) => setTimeout(() => { this.dataset.done = '1'; r(); }, 300)));
+  }
+}`;
+  await run('put_component', { tag: 'wait-probe', code: probe, schema: { properties: {} } });
+  await run('put_asset', { name: 'waiter', asset: { description: 'w', type: 'component', props: { tag: 'wait-probe', w: 100, h: 100 } } });
+  const p = await ctx.renderer.page({ asset: 'waiter' });
+  try {
+    await p.evaluate(() => window.renderFrame(0.1));
+    const el = await p.evaluate(() => ({ ...(document.querySelector('[data-layer="waiter"] > *') as HTMLElement).dataset }));
+    assert.equal(el.done, '1', 'renderFrame resolved before the load settled');
+    assert.ok(String(el.src).endsWith('/media/x.png'));
+  } finally {
+    await p.close();
+  }
+});
