@@ -1,6 +1,7 @@
 // MOGA Hub on this computer, with the example components (examples/components) published to it, previews and all.
-// node scripts/hub-local.ts [--port 8788] [--sign-in-as <name>]; then run the Studio or `moga` with
-// MOGA_HUB_URL=http://127.0.0.1:8788. --sign-in-as answers sign-in without a browser, as that person.
+// node scripts/hub-local.ts [--port 8788] [--sign-in-as <name>] [--projects]; then run the Studio or `moga` with
+// MOGA_HUB_URL=http://127.0.0.1:8788. --sign-in-as answers sign-in without a browser, as that person. --projects also
+// makes the example projects public as MOGA's own, each with a still of its first composition as its cover.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -27,5 +28,21 @@ for (const tag of fs.readdirSync(path.join(dir, 'components')).sort()) {
   const r = (await registry.run('hub_publish', { tag, version: '1.0.0', name: `@moga/${tag}` }, ctx)) as { name: string; warnings?: string[] };
   console.log(`published ${r.name}${r.warnings?.length ? ` (${r.warnings.join('; ')})` : ''}`);
 }
+if (process.argv.includes('--projects'))
+  for (const name of ['sample-en', 'tobs', 'motion']) {
+    const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-hub-project-'));
+    fs.cpSync(path.join(REPO, 'examples', name), copy, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+    const c = createContext(copy);
+    const first = fs
+      .readdirSync(path.join(copy, 'compositions'))
+      .sort()[0]
+      .replace(/\.json$/, '');
+    const [still] = (await registry.run('still', { composition: first, t: [2] }, c)) as { file: string }[];
+    const cover = fs.readFileSync(path.resolve(copy, still.file)).toString('base64');
+    fs.rmSync(path.join(copy, 'out'), { recursive: true, force: true });
+    const title = JSON.parse(fs.readFileSync(path.join(copy, 'moga.json'), 'utf8')).name ?? name;
+    const r = (await registry.run('hub_publish_project', { title, license: 'CC-BY-4.0', rights: true, cover_data: cover }, c)) as { id: string };
+    console.log(`made ${title} public as ${r.id}`);
+  }
 delete process.env.MOGA_HUB_TOKEN;
 console.log(`MOGA Hub on ${url}${person ? ` (sign-in answers as ${person})` : ''}`);
