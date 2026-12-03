@@ -20,6 +20,16 @@ Why: the website and the Studio need a "what is good right now" view that is not
 
 Enforced by: [rankings and favorites](../../test/hub.test.ts).
 
+## Whole projects: cloud saves and public projects, one upload in chunks
+
+A whole project goes to the Hub as a snapshot: a manifest of its files (path, size, sha256) over chunks of at most 32 MB, each kept once in R2 by its hash (`hub/projects.ts`, `ops/cloud.ts`). Saving to the cloud and publishing are two acts on it. A cloud save is private to its owner and counts toward their quota (`users.quota`, else `HUB_QUOTA`, else 1 GB) over the distinct chunks of all their snapshots. Publishing makes one snapshot public under a license (`CC-BY-4.0`, `CC-BY-NC-4.0`, `CC0-1.0`, `view-only`) after the owner confirms they may share its media; that snapshot leaves out `chats/` (unless asked) and the paths of the owner's computer in `moga.json`. Opening a public project makes a copy that is the opener's own, its `moga.json` `from` naming the source and its license: a copy of a view-only project cannot be published, a copy of anyone's credits them.
+
+Two computers saving one project are kept simple: each folder remembers the snapshot it last matched (base). A save over a newer cloud save is refused unless forced, and a forced one leaves the other in the history (the newest 10 snapshots and the published one are kept). A pull updates a folder with no changes of its own since base; otherwise it opens the cloud's newest as a project beside it. No file is merged and nothing is ever overwritten silently.
+
+Why chunks and not the one-file `.moga` pack: a Worker request carries at most 100 MB, footage makes projects large, and a save after a small edit should send only what changed. Chunks are also exactly what `ops/download.ts` already fetches with resume and a hash check.
+
+Enforced by: [cloud saves and public projects](../../test/cloud.test.ts).
+
 <a id="live-preview"></a>
 
 ## Live preview: the Hub builds each package's components, nothing asked of the publisher

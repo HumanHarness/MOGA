@@ -17,7 +17,9 @@ import {
   isNumberToken,
   isToken,
   numberTokens,
+  paramsOf,
   schemaOf,
+  type ParamSpec,
   tokenNumber,
   tokenTitle,
   word,
@@ -49,7 +51,7 @@ export function fieldName(path: string) {
 type Kind = 'number' | 'place' | 'time' | 'text' | 'bool' | 'choice' | 'color' | 'font';
 type Knob = { path: string; key: string; kind: Kind; before?: unknown; after: unknown };
 /** Several values that belong together: the element's props, a keyframe, a motion preset used, a camera. */
-type Group = { path: string; title?: string; knobs: Knob[] };
+type Group = { path: string; title?: string; knobs: Knob[]; param?: string };
 const PLACE = new Set(['x', 'y', 'cx', 'cy', 'left', 'top', 'right', 'bottom', 'x1', 'y1', 'x2', 'y2', 'by']);
 const TIME = new Set(['at', 'dur', 'start', 'end', 'delay', 'stagger']);
 // what names a keyframe or a preset, never a value to tune
@@ -111,12 +113,19 @@ function groupsOf(u: Unit, knobs: Knob[]): Group[] {
       const n = m ? Number(at.split('/').at(-1)) + 1 : 0;
       const title = m
         ? m[2] === 'anim'
-          ? tr('review.tune_keyframe', { n: String(Number.isFinite(n) ? n : 1), prop: item?.prop ? word(`call.prop.${item.prop}`, item.prop) : '' })
+          ? tr('review.tune_keyframe', {
+              n: String(Number.isFinite(n) ? n : 1),
+              prop: item?.prop
+                ? isParam(item.prop)
+                  ? tr('review.code_param_named', { name: item.prop.replace(PARAM, '') })
+                  : word(`call.prop.${item.prop}`, item.prop)
+                : '',
+            })
           : tr('review.tune_motion', { n: String(Number.isFinite(n) ? n : 1), use: item?.use ?? '' })
         : at.endsWith('/props')
           ? undefined
           : short(at);
-      g = { path: at, title, knobs: [] };
+      g = { path: at, title, knobs: [], ...(item?.prop && isParam(item.prop) ? { param: item.prop.replace(PARAM, '') } : {}) };
       groups.push(g);
     }
     g.knobs.push(k);
@@ -157,7 +166,11 @@ const short = (path: string) =>
     .split(' › ')
     .at(-1)!
     .replace(/^props\./, '')
-    .replace(/^(anim|motion)\.\d+\./, '');
+    .replace(/^(anim|motion)\.\d+\./, '')
+    .replace(/^param:/, '');
+/** A code layer's own value ("param:<name>"): named as its page names it (MOGA_CODE.params.<name>). */
+const PARAM = /^param:/;
+const isParam = (key: string) => PARAM.test(key);
 const shown = (v: unknown, step = 0.01) =>
   typeof v === 'number' ? (step >= 1 ? String(Math.round(v)) : v.toFixed(2).replace(/\.?0+$/, '')) : v === undefined ? '' : String(v);
 const KEY_WORDS: Record<string, 'review.tune_at' | 'review.tune_dur' | 'review.tune_from' | 'review.tune_to'> = {
@@ -171,6 +184,8 @@ const nameOf = (k: Knob, schema?: Record<string, { description?: string }> | nul
   if (KEY_WORDS[k.key] && /\/(anim|motion)\//.test(k.path)) return tr(KEY_WORDS[k.key]!);
   const attr = attrOf(k.path, k.key);
   if (attr) return schema?.[attr]?.description?.split(/[,(—]/)[0]!.trim() || attr;
+  // a code layer's value by the name its page reads it by
+  if (isParam(k.key)) return k.key.replace(PARAM, '');
   // the Studio's word for a prop (fontSize → 字号), its name in the file when it has none
   return word(`call.prop.${k.key}`, short(k.path));
 };
@@ -182,7 +197,10 @@ const nameOf = (k: Knob, schema?: Record<string, { description?: string }> | nul
  * a text field, yes or no a switch; each keyframe and preset used is a group of its own. The after side of the compare
  * follows; keeping the element keeps these values, and the agent hears what it set and what the person set instead.
  */
-export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone: () => void } }) {
+/** Whether an element has values to tune here (Tune shows something for it). */
+export const tunes = (u: Unit, edit = false) => !!knobsOf(u).length && !!u.composition && u.file.startsWith('compositions/') && (edit || pending(u));
+/** `shape`: its corners, when it opens under a row it continues (as a split button's halves meet: small where they join). */
+export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone: () => void }; shape?: string }) {
   const knobs = knobsOf(props.u);
   const groups = groupsOf(props.u, knobs);
   // each value its own memo: dragging one repaints its row only, not every row reading the tuned values
@@ -198,6 +216,19 @@ export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone
   const value = (k: Knob) => memos.get(k.path)!();
   // a component's props: their names and enums from its schema
   const schema = () => (props.u.composition && props.u.layer && knobs.some((k) => attrOf(k.path, k.key)) ? schemaOf(props.u.composition, props.u.layer) : null);
+  // a code layer's values: as its params declare them (a name a person reads, a unit, a range, a few to pick from)
+  const paramName = (k: Knob) => (isParam(k.key) ? k.key.replace(PARAM, '') : groups.find((g) => g.knobs.includes(k) && /\/(from|to)$/.test(k.path))?.param);
+  const specs = () => (props.u.composition && props.u.layer && knobs.some(paramName) ? paramsOf(props.u.composition, props.u.layer) : null);
+  const specOf = (k: Knob): ParamSpec | undefined => {
+    const n = paramName(k);
+    return n ? specs()?.[n] : undefined;
+  };
+  const labelOf = (s: ParamSpec | undefined) => (s?.label ? (s.unit ? `${s.label} (${s.unit})` : s.label) : undefined);
+  const nm = (k: Knob) => (isParam(k.key) ? labelOf(specOf(k)) : undefined) ?? nameOf(k, schema());
+  const titleOf = (g: Group) => {
+    const l = g.param ? labelOf(specs()?.[g.param]) : undefined;
+    return l ? g.title!.replace(tr('review.code_param_named', { name: g.param! }), tr('review.code_param_named', { name: l })) : g.title;
+  };
   const tuned = (k: Knob) => value(k) !== k.after;
   const set = (k: Knob, v: unknown) => {
     const values = { ...(tuning()?.unit === props.u.id ? tuning()!.values : {}) };
@@ -262,6 +293,12 @@ export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone
   const label = (text: string, ks: Knob[]) => (
     <View class="w-20 min-w-0">
       <Text class="truncate text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-foreground">{text}</Text>
+      {/* a value of the code layer's own, not one of MOGA's props: said so under its name */}
+      <If when={isParam(ks[0]!.key) && !ks.some(tuned)}>
+        <Text class="truncate text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground" testID={`tune-param-${ks[0]!.path}`}>
+          {tr('review.code_param')}
+        </Text>
+      </If>
       <If when={ks.some(tuned)}>
         <Text
           class="truncate tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground"
@@ -284,7 +321,7 @@ export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone
           step={step}
           px={step >= 1 ? 1 : 4}
           onChange={(v) => set(k, v)}
-          label={tr('review.tune_label', { name: prefix ?? nameOf(k, schema()) })}
+          label={tr('review.tune_label', { name: prefix ?? nm(k) })}
           changed={tuned(k)}
           testID={`tune-field-${k.path}`}
         />
@@ -321,8 +358,10 @@ export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone
     // a number, or a size token: a slider and a field, or the token it follows, and either to the other
     const numberRow = () => {
       const num = (v: unknown) => tokenNumber(v, props.u.composition) ?? 0;
-      const r = reach(num(k.after), k.before === undefined ? undefined : num(k.before));
-      const name = () => nameOf(k, schema());
+      const sp = specOf(k);
+      const auto = reach(num(k.after), k.before === undefined ? undefined : num(k.before));
+      const r = { min: sp?.min ?? auto.min, max: sp?.max ?? auto.max, step: sp?.step ?? auto.step };
+      const name = () => nm(k);
       const free = (
         <View class="flex-row items-center gap-(--space-2)">
           {label(name(), ks)}
@@ -338,7 +377,7 @@ export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone
           />
           {field(k)}
           <Picker
-            icon="braces"
+            icon="swatch-book"
             items={[{ value: NEW, title: tr('tokens.save_as') }, ...numberTokens(k.key)]}
             value={null}
             onChange={(v) => (v === NEW ? saving.set(k.path) : set(k, v))}
@@ -377,7 +416,7 @@ export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone
     if (k.kind === 'place' || k.kind === 'time')
       return (
         <View class="flex-row items-center gap-(--space-2)">
-          {label(pair ? tr('review.tune_place') : nameOf(k, schema()), ks)}
+          {label(pair ? tr('review.tune_place') : nm(k), ks)}
           <View class="flex-1 flex-row flex-wrap items-center justify-end gap-(--space-3)">{pair ? [field(k, 'X'), field(pair, 'Y')] : field(k)}</View>
           {reset(ks)}
         </View>
@@ -385,12 +424,12 @@ export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone
     if (k.kind === 'bool')
       return (
         <View class="flex-row items-center gap-(--space-2)">
-          {label(nameOf(k, schema()), ks)}
+          {label(nm(k), ks)}
           <View class="flex-1 flex-row justify-end">
             <Switch
               checked={value(k) as boolean}
               onChange={(on) => set(k, on)}
-              label={tr('review.tune_label', { name: nameOf(k, schema()) })}
+              label={tr('review.tune_label', { name: nm(k) })}
               testID={`tune-switch-${k.path}`}
             />
           </View>
@@ -399,27 +438,22 @@ export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone
       );
     const text = (
       <View class="flex-row items-center gap-(--space-2)">
-        {label(nameOf(k, schema()), ks)}
-        <TextValue
-          value={value(k) as string}
-          onChange={(v) => set(k, v)}
-          label={tr('review.tune_label', { name: nameOf(k, schema()) })}
-          testID={`tune-text-${k.path}`}
-        />
+        {label(nm(k), ks)}
+        <TextValue value={value(k) as string} onChange={(v) => set(k, v)} label={tr('review.tune_label', { name: nm(k) })} testID={`tune-text-${k.path}`} />
         {reset(ks)}
       </View>
     );
     const colorRow =
       k.kind === 'color' ? (
         <View class="flex-row items-center gap-(--space-2)">
-          {label(nameOf(k, schema()), ks)}
+          {label(nm(k), ks)}
           <ColorValue
             value={value(k) as string}
             color={colorOf(value(k) as string, props.u.composition)}
             title={colorName(value(k) as string)}
             presets={colorPresets(value(k) as string, props.u.composition)}
             onChange={(v) => set(k, v)}
-            label={tr('review.tune_label', { name: nameOf(k, schema()) })}
+            label={tr('review.tune_label', { name: nm(k) })}
             onSave={() => saving.set(k.path)}
             onManage={manage}
             words={{ save: tr('tokens.save_as'), manage: tr('tokens.manage') }}
@@ -443,20 +477,39 @@ export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone
             return isToken(v) ? (fontItems(v).find((i) => i.value === v)?.font ?? 'sans') : v;
           })}
           <View class="flex-row items-center gap-(--space-2)">
-            {label(nameOf(k, schema()), ks)}
+            {label(nm(k), ks)}
             <Combo
               size="sm"
               items={fontItems(value(k) as string)}
               value={value(k) as string}
               onChange={(v) => set(k, v)}
-              label={tr('review.tune_label', { name: nameOf(k, schema()) })}
+              label={tr('review.tune_label', { name: nm(k) })}
               placeholder={tr('review.font_search')}
               empty={tr('review.font_none')}
               testID={`tune-font-${k.path}`}
             />
-            <IconButton icon="braces" label={tr('tokens.save_as')} size="sm" onPress={() => saving.set(k.path)} testID={`tune-token-${k.path}`} />
+            <IconButton icon="swatch-book" label={tr('tokens.save_as')} size="sm" onPress={() => saving.set(k.path)} testID={`tune-token-${k.path}`} />
             {reset(ks)}
           </View>
+        </View>
+      );
+    const options = specOf(k)?.options;
+    if (options?.length)
+      return (
+        <View class="flex-row items-center gap-(--space-2)">
+          {label(nm(k), ks)}
+          <View class="min-w-0 flex-1 flex-row">
+            <Picker
+              items={options.map((o) => ({ value: o, title: o }))}
+              value={value(k) as string}
+              onChange={(v) => set(k, v)}
+              label={tr('review.tune_label', { name: nm(k) })}
+              outlined
+              grow
+              testID={`tune-choice-${k.path}`}
+            />
+          </View>
+          {reset(ks)}
         </View>
       );
     if (k.kind !== 'choice') return text;
@@ -467,13 +520,13 @@ export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone
     return (
       <If when={items()} else={text}>
         <View class="flex-row items-center gap-(--space-2)">
-          {label(nameOf(k, schema()), ks)}
+          {label(nm(k), ks)}
           <View class="min-w-0 flex-1 flex-row">
             <Picker
               items={items() ?? []}
               value={value(k) as string}
               onChange={(v) => set(k, v)}
-              label={tr('review.tune_label', { name: nameOf(k, schema()) })}
+              label={tr('review.tune_label', { name: nm(k) })}
               outlined
               grow
               testID={`tune-choice-${k.path}`}
@@ -504,7 +557,7 @@ export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone
   return (
     <If when={knobs.length && props.u.composition && props.u.file.startsWith('compositions/') && (props.edit || pending(props.u))}>
       <View
-        class="gap-(--space-3) rounded-(--radius) bg-surface-container px-(--space-4) py-(--space-3)"
+        class={`gap-(--space-3) ${props.shape ?? 'rounded-(--radius)'} bg-surface-container px-(--space-4) py-(--space-3)`}
         testID={`${props.edit ? 'edit' : 'tune'}-${props.u.id}`}
       >
         <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
@@ -516,7 +569,7 @@ export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone
             testID={`tune-group-${g.path}`}
           >
             {g.title ? (
-              <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">{g.title}</Text>
+              <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">{titleOf(g)}</Text>
             ) : null}
             {g.knobs.map((k, i) => row(g, k, i))}
           </View>
