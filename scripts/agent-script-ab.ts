@@ -24,11 +24,16 @@ const edit = OPS.edit_elements!;
 const full = { input: edit.input, description: edit.description };
 const withoutScript = {
   input: { ...full.input, properties: Object.fromEntries(Object.entries((full.input as { properties: object }).properties).filter(([k]) => k !== 'script')) },
-  description: full.description.replace(/ Many elements by one rule.*It runs first; elements, align and distribute apply after it\./, ''),
+  description: full.description.replace(
+    / Many elements by one rule.*It runs first, and align and distribute measure where it put things; elements apply last\./,
+    '',
+  ),
 };
 if (withoutScript.description === full.description) throw new Error('edit_elements describes no script to take out');
 // arm script-only: edit_elements takes nothing but a script, so every change is code
-const SCRIPT_PART = full.description.match(/ Many elements by one rule.*It runs first; elements, align and distribute apply after it\./)![0];
+const SCRIPT_PART = full.description.match(
+  / Many elements by one rule.*It runs first, and align and distribute measure where it put things; elements apply last\./,
+)![0];
 const scriptOnly = {
   input: {
     type: 'object',
@@ -40,7 +45,7 @@ const scriptOnly = {
     SCRIPT_PART.replace(
       ' Many elements by one rule (a grid, a stagger, a wave, the same change to a set): script, a JavaScript body that computes and assigns them, instead of listing each one:',
       '',
-    ).replace(' It runs first; elements, align and distribute apply after it.', '') +
+    ).replace(' It runs first, and align and distribute measure where it put things; elements apply last.', '') +
     ' Props of any kind: e.set({ text, fill, fontSize… }), tokens like "{md.sys.color.primary}". For anything else (adding, removing, transitions) use patch_composition.',
 };
 const ONE_EDIT = /2\. Change it\. One edit_elements call[^\n]*?Anything else/;
@@ -58,6 +63,8 @@ const ONE_EDIT = /2\. Change it\. One edit_elements call[^\n]*?Anything else/;
   };
 }
 let ARM = '';
+// arm cand: the next step of a hill climb, a change to edit_elements' description measured against both
+const candidate = { input: full.input, description: full.description };
 
 // ---------------------------------------------------------------- the composition the tasks edit
 const messy = (k: number, a: number, b: number) => Math.round(a + ((((Math.sin(k * 12.9898) * 43758.5453) % 1) + 1) % 1) * b);
@@ -328,7 +335,7 @@ globalThis.fetch = (async (url: Parameters<typeof fetch>[0], init?: RequestInit)
 }) as typeof fetch;
 
 let requests: { input: number; cached: number; output: number }[] = [];
-let answers: { tool: string; chars: number; ok: boolean; ms: number }[] = [];
+let answers: { tool: string; chars: number; ok: boolean; ms: number; err?: string; code?: string }[] = [];
 ENGINES.deepseek.turn = (i, on) => {
   const tools = desktopTools(i);
   const measured: Tools = {
@@ -338,11 +345,20 @@ ENGINES.deepseek.turn = (i, on) => {
       const r = await tools.call(name, input);
       // run calls an operation the toolset does not send: count the operation it ran
       const op = name === 'run' ? `run:${(input as { name?: string })?.name}` : name;
+      // which form an edit took: its fields, and how long its input was (what the model wrote)
+      const form =
+        name === 'edit_elements'
+          ? `[${Object.keys(input as object)
+              .filter((k) => k !== 'composition')
+              .join('+')} ${JSON.stringify(input).length}]`
+          : '';
       answers.push({
-        tool: op,
+        tool: op + form,
         chars: r.text.length,
         ok: r.ok,
         ms: Math.round(performance.now() - t0),
+        ...(r.ok ? {} : { err: r.text.slice(0, 400) }),
+        ...((input as { script?: string })?.script ? { code: (input as { script: string }).script } : {}),
       });
       return r;
     },
@@ -403,7 +419,7 @@ for (let rep = 0; rep < REPS; rep++)
     for (const arm of ARMS) {
       // arm edit is edit_elements without its script field; arm script has it
       ARM = arm;
-      const shape = arm === 'edit' ? withoutScript : arm === 'script-only' ? scriptOnly : full;
+      const shape = arm === 'edit' ? withoutScript : arm === 'script-only' ? scriptOnly : arm === 'cand' ? candidate : full;
       edit.input = shape.input as typeof edit.input;
       edit.description = shape.description;
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-script-ab-'));
@@ -468,6 +484,7 @@ for (let rep = 0; rep < REPS; rep++)
         s,
         requests: requests.length,
         tools: answers.map((a) => a.tool),
+        calls: answers,
         failed: answers.filter((a) => !a.ok).length,
         input,
         cached,

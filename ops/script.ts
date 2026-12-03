@@ -12,6 +12,7 @@ import type { Compiled, Doc, Layer } from '../core/types.ts';
 type View = Record<string, unknown>;
 
 export type ScriptResult = {
+  changedIn?: Record<string, number>;
   changed: Record<string, Record<string, unknown>>;
   log?: string[];
   result?: unknown;
@@ -58,6 +59,8 @@ export function runScript(doc: Doc, c: Compiled, assets: Record<string, { motion
       };
       const v: View = {
         id: raw.id,
+        // the name edit_elements gives it, which a script reaches for too
+        element: raw.id,
         use: raw.use ?? null,
         type: k?.type ?? 'composition',
         in: k ? k.group : (g?.parent ?? ''),
@@ -127,6 +130,12 @@ export function runScript(doc: Doc, c: Compiled, assets: Record<string, { motion
   };
   walk(doc.elements ?? []);
 
+  // whether an element is anywhere inside a nested composition
+  const parentOf = new Map(views.map((e) => [e.id as string, e.in as string]));
+  const isUnder = (id: string, group: string): boolean => {
+    for (let p = parentOf.get(id); p; p = parentOf.get(p)) if (p === group) return true;
+    return false;
+  };
   const log: string[] = [];
   const glob = (p: string | RegExp) => {
     const re =
@@ -141,7 +150,10 @@ export function runScript(doc: Doc, c: Compiled, assets: Record<string, { motion
     return views.filter((e) => !e.isComposition && re.test(e.id as string));
   };
   const sandbox = {
-    els: views,
+    // the elements themselves; the nested compositions apart (they have times but no props or presets of their own)
+    els: views.filter((e) => !e.isComposition),
+    comps: views.filter((e) => e.isComposition),
+    inside: (id: string) => views.filter((e) => !e.isComposition && (e.in === id || isUnder(e.id as string, id))),
     el: (id: string) => {
       const v = byId.get(id);
       if (!v) throw new Error(`element "${id}" not found`);
@@ -165,7 +177,10 @@ export function runScript(doc: Doc, c: Compiled, assets: Record<string, { motion
       filename: 'script',
     });
   } catch (e) {
-    throw new Error(`the script threw: ${e instanceof Error ? e.message : String(e)}`);
+    const m = e instanceof Error ? e.message : String(e);
+    // the slip a model makes most: an element with no preset of its own has e.motion = []
+    const hint = /reading '0'|setting 'at'|reading 'at'/.test(m) ? ' (an element without a preset has e.motion = []: assign e.motion = [{ use, at }])' : '';
+    throw new Error(`the script threw: ${m}${hint}`);
   }
   // what changed, field by field, so the answer shows the numbers the script produced
   const changed: ScriptResult['changed'] = {};
@@ -184,7 +199,14 @@ export function runScript(doc: Doc, c: Compiled, assets: Record<string, { motion
     }
   };
   diff(doc.elements ?? []);
+  // how many it changed in each nested composition, so a script that reached too far shows at a glance
+  const where: Record<string, number> = {};
+  for (const id of Object.keys(changed)) {
+    const k = (parentOf.get(id) ?? '') || '(top)';
+    where[k] = (where[k] ?? 0) + 1;
+  }
   return {
+    changedIn: where,
     changed,
     ...(log.length ? { log: log.slice(0, 50) } : {}),
     ...(result !== undefined ? { result: JSON.parse(JSON.stringify(result) ?? 'null') } : {}),
