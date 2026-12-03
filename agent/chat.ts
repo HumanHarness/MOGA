@@ -21,7 +21,7 @@ import { getSite, siteTokens } from '../ops/sites.ts';
 import { at, pathOf, readOwn, usesOf } from '../ops/tokens.ts';
 import { boundOf, describeRules } from '../ops/taste.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
-import { recordUsage } from '../ops/usage.ts';
+import { addToReply, recordUsage } from '../ops/usage.ts';
 import { log, logError, withScope } from '../core/log.ts';
 import { docLayers, findElement, flattenTokens, groupAtTime, isGroup, layersOf, migrate, toFrames } from '../core/core.ts';
 import type { Doc, Layer, Time } from '../core/types.ts';
@@ -103,8 +103,9 @@ export type Message = {
   tools?: ToolCall[];
   /** What the model thought, each at the length of the text and the number of tools that came before it. */
   thinking?: { text: string; at: number; tools: number }[];
-  /** Once done: tokens in and out, and how long the reply took (ms). */
-  usage?: { input?: number; output?: number; ms?: number };
+  /** Once done: tokens in and out, how long the reply took (ms), and what it cost in US dollars (`costSource`: what the
+   * service reported, else at the models' official prices; none when a call had no price). */
+  usage?: { input?: number; output?: number; ms?: number; cost?: number; costSource?: 'reported' | 'price' };
   /** What the agent asked the person before doing something their settings do not allow by themselves; `allow` once answered. */
   asks?: { id: string; tool: string; title?: string; allow?: boolean; questions?: Question[]; answers?: Answers }[];
   status?: 'running' | 'done' | 'error';
@@ -838,8 +839,7 @@ export class Chats {
             // what a model call used goes to the usage ledger; the reply keeps only its totals, to show under it once done
             if (e.kind === 'usage') {
               read = e.usage.input + e.usage.cacheRead + e.usage.cacheWrite;
-              const u = reply.usage ?? {};
-              reply.usage = { input: (u.input ?? 0) + e.usage.input + e.usage.cacheRead + e.usage.cacheWrite, output: (u.output ?? 0) + e.usage.output };
+              reply.usage = addToReply(reply.usage, e.usage);
               return recordUsage({ ...e.usage, engine: c.engine, purpose: 'chat', billing: e.billing, project: this.project.name, chat: c.id });
             }
             if (e.kind === 'tool')
