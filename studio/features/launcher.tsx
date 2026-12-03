@@ -18,7 +18,6 @@ import { op, WEB, type EngineId, type ProjectEntry } from '../api';
 import { defaultEngine, draftSkill, engines, info, launching, leftProject, mention, nextEngine, saveSettings, send, sendingTo, tell } from '../store';
 import { openSide } from '../panels';
 import { Chip } from '../ui/chip';
-import { Dot } from '../ui/surface';
 import { ProviderSettings } from './providers';
 import { goTo, openPackFile } from './projects';
 import { reachable } from './beta';
@@ -26,7 +25,7 @@ import { isSample, openSample, startGuide } from './guide';
 import { chooseFiles, importFiles, importPaths, refOfImport, type Imported } from './assets';
 import { AppearancePick, LanguagePick, PresetPick, SeedPick } from './setup';
 import { t as tr } from 'nsh/i18n';
-import { here, scoped, type Win } from '../scope';
+import { here, scoped, scopedComputed, type Win } from '../scope';
 import { openProject } from '../windows';
 
 const leave = () => launching.set(false);
@@ -43,6 +42,8 @@ async function enter(id: string): Promise<Win> {
 }
 
 const all = scoped<ProjectEntry[]>([]);
+/** How many of the projects listed on this window's start screen the AI is still working in. */
+export const workingCount = scopedComputed(() => all().filter((p) => p.working).length);
 const asking = scoped<'new' | 'open' | 'ai' | null>(null);
 const text = scoped('');
 const problem = scoped('');
@@ -116,8 +117,10 @@ function Recent(props: { p: ProjectEntry }) {
         void enter(p.id);
       }}
       disabled={p.missing}
-      class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2) hover:bg-surface-container-highest"
-      accessibilityLabel={tr('launcher.open_project', { name: p.name })}
+      class={`flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2) ${p.working ? 'bg-primary-container/40 hover:bg-primary-container/60' : 'hover:bg-surface-container-highest'}`}
+      accessibilityLabel={
+        p.working ? `${tr('launcher.open_project', { name: p.name })}，${tr('launcher.working')}` : tr('launcher.open_project', { name: p.name })
+      }
       testID={`launch-project-${p.id}`}
     >
       <View class="h-8 w-8 items-center justify-center rounded-(--radius) bg-surface-container-high">
@@ -130,9 +133,9 @@ function Recent(props: { p: ProjectEntry }) {
         </Text>
       </View>
       {p.working ? (
-        <View class="flex-row items-center gap-(--space-1)" testID={`launch-working-${p.id}`}>
-          <Dot tone="primary" />
-          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-primary">{tr('launcher.working')}</Text>
+        <View class="flex-row items-center gap-(--space-2) rounded-(--radius-full) bg-primary px-(--space-3) py-(--space-1)" testID={`launch-working-${p.id}`}>
+          <Icon name="sparkles" size={14} tone="primary-foreground" />
+          <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-primary-foreground">{tr('launcher.working')}</Text>
         </View>
       ) : (
         <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">

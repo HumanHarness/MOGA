@@ -49,7 +49,7 @@ import {
   type Stack,
   type Target,
 } from './panels';
-import { error, info, launching, loadChats, loadProject, mode, notice, type Notice, uiLangTag } from './store';
+import { chat, error, info, launching, loadChats, loadProject, mode, notice, type Notice, uiLangTag } from './store';
 import { op, projectId, WEB, type ProjectEntry } from './api';
 import { bindShortcuts } from './shortcuts';
 import { FormatDialog } from './features/format';
@@ -63,7 +63,7 @@ import { GuideLayer } from './features/guide';
 // every panel's own guide, offered by the right-click menu of its tab
 import './features/panel-guides';
 import { Palette } from './features/palette';
-import { Launcher } from './features/launcher';
+import { Launcher, workingCount } from './features/launcher';
 import { openLinked } from './features/projects';
 import { Splash, splashReady } from './features/splash';
 import { ensureEngine } from './features/engine';
@@ -473,11 +473,18 @@ function Snackbar() {
   );
 }
 
-/** The window's title (the browser tab's, on the web): the open project's name, or MOGA on the start screen. */
+/** Whether the AI is at work for this window: in its project, or on its start screen in any project listed there. */
+const aiWorking = () => (launching() ? workingCount() > 0 : chat()?.messages.at(-1)?.status === 'running');
+
+/** The window's title (the browser tab's, on the web): the open project's name, or MOGA on the start screen; led by
+ * a mark while the AI is at work, so the taskbar, the window switcher and the tab show it. */
 const windowTitle = () => {
   const name = launching() ? '' : info()?.name;
-  return name ? `${name} · MOGA` : WEB ? tr('web.title') : 'MOGA';
+  const title = name ? `${name} · MOGA` : WEB ? tr('web.title') : 'MOGA';
+  return aiWorking() ? `● ${tr('launcher.working')} · ${title}` : title;
 };
+/** While the AI is at work, the window's taskbar button or the Dock's icon shows progress that has no end yet. */
+const windowProgress = () => (aiWorking() ? { state: 'indeterminate' as const } : null);
 
 /** A panel popped out of the layout: a window of its own that the project's window owns (above it, closed with it),
  * the panel filling it as it would a place. Closing the window puts the panel back where it was; the project's window
@@ -529,6 +536,7 @@ function ProjectWindow(props: { s: Win }) {
       <Window
         id={s.win}
         title={s.run(windowTitle)}
+        progress={s.run(windowProgress)}
         defaultSize={{ width: 1440, height: 900 }}
         // the first window opens where the system puts it; a project's own where it was last
         restoreBounds={s.win !== 'main'}
