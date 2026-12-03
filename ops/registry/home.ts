@@ -11,7 +11,8 @@ import { activityReport } from '../activity.ts';
 import { PRICES_AS_OF, prices, setPrice } from '../pricing.ts';
 import { logBundle, queryLog, scrubHome } from '../log-store.ts';
 import { tracesOf } from '../log-traces.ts';
-import { analyticsStatus, EVENTS, setAnalytics, track } from '../analytics.ts';
+import { analyticsStatus, EVENTS, setAnalytics, setFeedbackText, track } from '../analytics.ts';
+import { shareFeedback } from './feedback-share.ts';
 import {
   apply as betaApply,
   betaStatus,
@@ -143,6 +144,47 @@ export const HOME_OPERATIONS: Operation[] = [
     input: { type: 'object', required: ['enabled'], properties: { enabled: { type: 'boolean' } } },
     positional: ['enabled'],
     run: (_ctx, i) => setAnalytics(i.enabled),
+  },
+  {
+    name: 'set_feedback_text',
+    writes: true,
+    idempotent: true,
+    fr: 'FR12',
+    description:
+      "Turn on or off sharing this person's feedback with the MOGA team, with usage analytics (which must be on): the words of a comment or a good or bad mark (at most 1,000 characters), the reusable phrases it used, why a change was rolled back and why a fix is not fixed, each with the feedback's id, so the MOGA team can see where the agent's first pass went wrong. With it on, session adds the conversation before each new piece of feedback and screenshot the frame it was given on with what was framed (share_feedback). Off unless the person turns it on; turning analytics off turns it off. Either answer is the answer to the question the Studio asks at a person's first feedback. Only a person's own answer sets it: an agent never turns it on.",
+    input: {
+      type: 'object',
+      required: ['enabled'],
+      properties: {
+        enabled: { type: 'boolean' },
+        session: { type: 'boolean', description: 'Also share the conversation before each piece of feedback' },
+        screenshot: { type: 'boolean', description: 'Also share the frame it was given on, with what was framed boxed' },
+      },
+    },
+    positional: ['enabled'],
+    run: (_ctx, i) =>
+      setFeedbackText(i.enabled, {
+        ...(i.session !== undefined ? { session: i.session } : {}),
+        ...(i.screenshot !== undefined ? { screenshot: i.screenshot } : {}),
+      }),
+  },
+  {
+    name: 'share_feedback',
+    writes: true,
+    fr: 'FR12',
+    description:
+      'Share one piece of feedback (a comment or a good or bad mark, by id) with the MOGA team, as the person chose in set_feedback_text: kept as out/feedback/shared/<id>.zip with the feedback as given, the conversation before it (session) and its frame with what was framed boxed (screenshot). The Studio calls it for the feedback that brought the question, once the person said yes; later feedback is shared as it is given. Nothing happens while sharing is off.',
+    input: {
+      type: 'object',
+      required: ['id'],
+      properties: { id: { type: 'string' }, session: { type: 'boolean' }, screenshot: { type: 'boolean' } },
+    },
+    positional: ['id'],
+    run: (ctx, i) =>
+      shareFeedback(ctx, i.id, {
+        ...(i.session !== undefined ? { session: i.session } : {}),
+        ...(i.screenshot !== undefined ? { screenshot: i.screenshot } : {}),
+      }),
   },
   {
     name: 'track',
