@@ -1,5 +1,5 @@
 // A MOGA project on disk:
-//   moga.json                 { name, lang?: source language (default zh), tokens?: "<path to extra DTCG tokens, merged over MOGA's>",
+//   moga.json                 { name, lang?: source language (default zh), tokens?: "<DTCG token file>" or ["<set>", …, "<own>"] (merged over MOGA's in order),
 //                               forbiddenNames?: placeholder or other brands' names that must never appear (lint copy/product-name),
 //                               references?: videos linked where they already are on disk (not copied), see references.ts
 //                               codebases?: the product's source folders, linked the same way, see codebases.ts }
@@ -33,7 +33,8 @@ export type Kind = 'assets' | 'compositions';
 export type Target = ({ composition: string; asset?: undefined } | { asset: string; composition?: undefined }) & { lang?: string };
 type Config = {
   name?: string;
-  tokens?: string;
+  /** The project's token sets: a file, or files in the order they merge (the last is the project's own). */
+  tokens?: string | string[];
   lang?: string;
   forbiddenNames?: string[];
   references?: string[];
@@ -134,13 +135,18 @@ export class Project {
   taste(): Taste {
     return readTaste(this.dir);
   }
+  /** The project's token sets (moga.json "tokens": a file, or files in the order they merge), as absolute paths. */
+  tokenSetFiles(): string[] {
+    const t = this.config.tokens as string | string[] | undefined;
+    return (t === undefined ? [] : Array.isArray(t) ? t : [t]).map((f) => path.resolve(this.dir, f));
+  }
   // The files the design values come from.
   private tokenFiles(): string[] {
     return [
       path.join(this.dir, 'moga.json'),
       KIT_TOKENS,
       VIDEO_TOKENS,
-      ...(this.config.tokens ? [path.resolve(this.dir, this.config.tokens)] : []),
+      ...this.tokenSetFiles(),
       path.join(this.dir, 'TASTE.md'),
       ...styleFiles(this.dir),
       ...walk(path.join(this.dir, 'sites')),
@@ -166,9 +172,12 @@ export class Project {
       `tokens${withOwn ? '' : '-kit'}:` + this.dir,
       () => this.tokenFiles(),
       () => {
-        const file = withOwn && this.config.tokens && path.resolve(this.dir, this.config.tokens);
-        const own = file && fs.existsSync(file) ? readJSON(file) : {};
-        return MG.mergeTokens(readJSON(KIT_TOKENS), readJSON(VIDEO_TOKENS), sitesTokens(this.dir), own, this.taste().tokens);
+        const own = withOwn
+          ? this.tokenSetFiles()
+              .filter((f) => fs.existsSync(f))
+              .map((f) => readJSON(f))
+          : [];
+        return MG.mergeTokens(readJSON(KIT_TOKENS), readJSON(VIDEO_TOKENS), sitesTokens(this.dir), ...own, this.taste().tokens);
       },
     );
   }

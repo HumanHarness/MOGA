@@ -26,6 +26,7 @@ test('a token is made, used, changed, listed with its uses, and taken back by un
     value: '#d93025',
     dark: '#f28b82',
     own: true,
+    set: 'tokens',
     uses: 0,
     description: 'The brand red',
   });
@@ -109,4 +110,54 @@ test('lint names the token a raw size already is, the project’s own first', as
     .filter((x) => x.rule === 'token/raw-size')
     .map((x) => x.message);
   assert.deepEqual(raw, ['fontSize: 48 is {video.type.headline}', 'fontSize: 96 is {size.title}']);
+});
+
+test('importSet copies a set, refusing until conflicts are settled', async () => {
+  const { importSet, putToken, newSet, listSets } = await import('../ops/tokens.ts');
+  const ctx = createContext(tmpProject());
+  const a = ctx.project;
+  const b = createContext(tmpProject()).project;
+  newSet(b, 'brand');
+  putToken(b, { ref: '{brand.red}', type: 'color', value: '#d93025', set: 'brand' });
+  putToken(b, { ref: '{brand.ink}', type: 'color', value: '#202124', set: 'brand' });
+  putToken(a, { ref: '{brand.red}', type: 'color', value: '#ff0000' });
+
+  const first = importSet(a, b, { set: 'brand' });
+  assert.equal(first.imported, '');
+  assert.deepEqual(first.conflicts, [{ ref: '{brand.red}', mine: '#ff0000', theirs: '#d93025' }]);
+
+  const kept = importSet(a, b, { set: 'brand', conflicts: 'skip' });
+  assert.equal(kept.imported, 'brand');
+  assert.deepEqual(
+    listSets(a).map((x) => [x.name, x.count, x.own]),
+    [
+      ['brand', 1, false],
+      ['tokens', 1, true],
+    ],
+  );
+  const list = (await registry.run('list_tokens', { type: 'color' }, ctx)) as Tok[];
+  assert.equal(list.find((t) => t.ref === '{brand.red}')!.value, '#ff0000');
+  assert.equal(list.find((t) => t.ref === '{brand.ink}')!.value, '#202124');
+
+  // again, theirs taking over: the copy gets its own name and this project's red leaves its own set
+  const taken = importSet(a, b, { set: 'brand', conflicts: 'replace' });
+  assert.equal(taken.imported, 'brand-2');
+  const after = (await registry.run('list_tokens', { type: 'color' }, ctx)) as (Tok & { set?: string })[];
+  assert.deepEqual([after.find((t) => t.ref === '{brand.red}')!.value, after.find((t) => t.ref === '{brand.red}')!.set], ['#d93025', 'brand-2']);
+  // a set whose token is used is kept until it is replaced; an unused one goes
+  await registry.run('new_composition', { name: 'promo' }, ctx);
+  await registry.run(
+    'patch_composition',
+    { name: 'promo', patch: [{ op: 'add', path: '/elements/-', value: { id: 't', type: 'text', props: { text: 'Hi', color: '{brand.red}' } } }] },
+    ctx,
+  );
+  await assert.rejects(registry.run('delete_token_set', { name: 'brand-2' }, ctx), /\{brand\.red\} from "brand-2" is still used/);
+  await registry.run('delete_token_set', { name: 'brand' }, ctx);
+  await assert.rejects(registry.run('delete_token_set', { name: 'tokens' }, ctx), /project's own/);
+  // undo brings the set back
+  await registry.run('undo', {}, ctx);
+  assert.deepEqual(
+    listSets(a).map((x) => x.name),
+    ['brand', 'brand-2', 'tokens'],
+  );
 });

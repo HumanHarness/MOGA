@@ -931,7 +931,7 @@ export const OPERATIONS: Operation[] = [
       const scheme = { seed: i.seed ?? meta?.seed, variant: i.variant ?? meta?.variant };
       const dark = meta?.theme === 'dark';
       const tree = ctx.project.tokens();
-      const ownTree = tokens.readOwn(ctx.project);
+      const owned = tokens.sets(ctx.project).map((x) => ({ name: x.name, tree: tokens.readSet(ctx.project, x) }));
       const uses = tokens.useCounts(ctx.project);
       const kit = MG.flattenTokens(ctx.project.kitTokens(), scheme);
       return Object.entries(MG.flattenTokens(tree, scheme))
@@ -939,15 +939,18 @@ export const OPERATIONS: Operation[] = [
         .map(([k, v]) => {
           const parts = k.split('.');
           const description = tokens.at(tree, parts)?.$description;
+          const holder = owned.findLast((o) => !!tokens.at(o.tree, parts));
           return {
             ref: `{${k}}`,
             type: v.type,
             value: dark && v.dark !== undefined ? v.dark : v.value,
             dark: v.dark,
             ...(dark && v.dark !== undefined ? { light: v.value } : {}),
-            own: !!tokens.at(ownTree, parts),
+            own: !!holder,
+            // the set of the project's that gives its value
+            ...(holder ? { set: holder.name } : {}),
             // the project's value of one of the kit's: deleting it goes back to the kit's
-            ...(tokens.at(ownTree, parts) && k in kit ? { kit: true } : {}),
+            ...(holder && k in kit ? { kit: true } : {}),
             uses: uses.get(`{${k}}`) ?? 0,
             ...(typeof description === 'string' ? { description } : {}),
             ...(v.type === 'spring'
@@ -975,6 +978,7 @@ export const OPERATIONS: Operation[] = [
         value: { description: 'The value: #d93025, 96, "Inter", 300, { stiffness, damping }, [x1, y1, x2, y2]; another token\'s ref to follow it' },
         dark: { description: "A colour's value in the dark theme" },
         description: { type: 'string', description: 'A line on what it is for' },
+        set: { type: 'string', description: "The token set to keep it in (list_token_sets); default: the set it is in already, else the project's own" },
       },
     },
     positional: ['ref', 'value'],
@@ -997,14 +1001,70 @@ export const OPERATIONS: Operation[] = [
       properties: {
         ref: { type: 'string', description: 'The token, {brand.red}' },
         replace: { type: 'string', description: 'The token to use in its place, {brand.blue}' },
+        set: { type: 'string', description: 'The set to delete it from (default: the one that gives its value)' },
       },
     },
     positional: ['ref', 'replace'],
     run: (ctx, i) => {
       const before = MG.flattenTokens(ctx.project.tokens());
       const inKit = tokens.pathOf(i.ref).join('.') in MG.flattenTokens(ctx.project.kitTokens());
-      return tokens.deleteToken(ctx.project, i.ref, i.replace, (r) => tokens.pathOf(r).join('.') in before && r !== i.ref, inKit);
+      return tokens.deleteToken(ctx.project, i.ref, i.replace, (r) => tokens.pathOf(r).join('.') in before && r !== i.ref, inKit, i.set);
     },
+  },
+  {
+    name: 'list_token_sets',
+    fr: 'FR1',
+    description:
+      "The project's token sets, in the order they merge (a later one wins): each with its name, file, how many tokens and a few of its colours. The last is the project's own, where a token is made unless another set is named; a set copied from another project (import_tokens) sits before it.",
+    input: { type: 'object', properties: {} },
+    run: (ctx) => tokens.listSets(ctx.project),
+  },
+  {
+    name: 'new_token_set',
+    fr: 'FR1',
+    description: "Make an empty token set (tokens/<name>.json), merged before the project's own: a brand, a type scale. put_token { set } fills it.",
+    mutates: true,
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string', description: 'e.g. brand' } } },
+    positional: ['name'],
+    run: (ctx, i) => tokens.newSet(ctx.project, i.name),
+  },
+  {
+    name: 'delete_token_set',
+    destructive: true,
+    fr: 'FR1',
+    description:
+      "Delete a token set that is not the project's own. One whose tokens are still used (and no other set or the kit defines) is refused, naming them.",
+    mutates: true,
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+    positional: ['name'],
+    run: (ctx, i) => {
+      const kit = MG.flattenTokens(ctx.project.kitTokens());
+      const name = i.name as string;
+      const others = tokens.sets(ctx.project).filter((x) => x.name !== name);
+      return tokens.deleteSet(ctx.project, name, (ref) => {
+        const parts = tokens.pathOf(ref);
+        return parts.join('.') in kit || others.some((x) => !!tokens.at(tokens.readSet(ctx.project, x), parts));
+      });
+    },
+  },
+  {
+    name: 'import_tokens',
+    fr: 'FR1',
+    description:
+      "Copy a token set from another project (project: its id, from search kind project; set: its name there, default its own) into this one as a set of its own, so its tokens can be used here ({brand.red}). The copy is this project's: changing it never changes the other. A token this project already defines with another value is a conflict: without conflicts nothing is copied and they are listed (ref, mine, theirs); conflicts replace takes theirs, skip keeps this project's.",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['project'],
+      properties: {
+        project: { type: 'string', pattern: '^p[0-9a-f]{10}$' },
+        set: { type: 'string', description: "The set's name in that project (list_token_sets there); default: that project's own" },
+        as: { type: 'string', description: 'Its name here (default: its name there, or the project name for its own set)' },
+        conflicts: { enum: ['replace', 'skip'] },
+      },
+    },
+    positional: ['project', 'set'],
+    run: (ctx, i) => tokens.importSet(ctx.project, new ProjectDir(projects.projectById(i.project).dir), { set: i.set, as: i.as, conflicts: i.conflicts }),
   },
   {
     name: 'list_components',
