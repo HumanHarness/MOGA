@@ -58,23 +58,50 @@ async function indexFor(scope: string, docs: Doc[]): Promise<Db | null> {
   return db;
 }
 
-/** The keys of the docs that hold every word (as written or by pinyin); all of them for no words. */
-export async function matching(scope: string, docs: Doc[], words: string[]): Promise<Set<string>> {
-  const ws = words.map(normalize).filter(Boolean);
+/** The keys of the docs that hold every word (as written or by pinyin), a word being any of its alternatives (the word
+ * and the words that ask for the same thing); all of them for no words. */
+export async function matching(scope: string, docs: Doc[], words: string[][]): Promise<Set<string>> {
+  const ws = words.map((alts) => alts.map(normalize).filter(Boolean)).filter((alts) => alts.length);
   if (!ws.length) return new Set(docs.map((d) => d.key));
   const db = await indexFor(scope, docs);
   if (!db) {
     const bodies = docs.map((d) => [d.key, bodyOf(d)] as const);
-    return new Set(bodies.filter(([, b]) => ws.every((w) => b.includes(w))).map(([k]) => k));
+    return new Set(bodies.filter(([, b]) => ws.every((alts) => alts.some((w) => b.includes(w)))).map(([k]) => k));
   }
-  // three characters or more: the trigram index; fewer: LIKE over the same rows
-  const long = ws.filter((w) => [...w].length >= 3);
-  const short = ws.filter((w) => [...w].length < 3);
-  const where = [...(long.length ? ['doc MATCH ?'] : []), ...short.map(() => "body LIKE ? ESCAPE '\\'")];
-  const args = [
-    ...(long.length ? [long.map((w) => `"${w.replaceAll('"', '""')}"`).join(' AND ')] : []),
-    ...short.map((w) => `%${w.replace(/[\\%_]/g, (c) => '\\' + c)}%`),
-  ];
-  const rows = db.prepare(`SELECT key FROM doc WHERE ${where.join(' AND ')}`).all(...args) as { key: string }[];
-  return new Set(rows.map((r) => r.key));
+  // each word: the keys any of its alternatives finds; three characters or more by the trigram index, fewer by LIKE
+  let out: Set<string> | undefined;
+  for (const alts of ws) {
+    const keys = new Set<string>();
+    for (const w of alts) {
+      const rows = (
+        [...w].length >= 3
+          ? db.prepare('SELECT key FROM doc WHERE doc MATCH ?').all(`"${w.replaceAll('"', '""')}"`)
+          : db.prepare("SELECT key FROM doc WHERE body LIKE ? ESCAPE '\\'").all(`%${w.replace(/[\\%_]/g, (c) => '\\' + c)}%`)
+      ) as { key: string }[];
+      for (const r of rows) if (!out || out.has(r.key)) keys.add(r.key);
+    }
+    out = keys;
+    if (!out.size) break;
+  }
+  return out ?? new Set();
+}
+
+const texts = new Map<string, { sig: string; all: (readonly [string, string])[] }>();
+/** How much of the words each doc holds, when not all of them whole: each word is read as its pieces (a run of Chinese
+ * as the words in it), each piece as any of its alternatives; a doc's share is the mean, over the words, of the share
+ * of their pieces it holds. Only docs holding at least `least` of it. */
+export function partly(scope: string, docs: Doc[], words: string[][][], least = 0.5): Map<string, number> {
+  const ws = words.filter((ps) => ps.length);
+  const out = new Map<string, number>();
+  if (!ws.length) return out;
+  const sig = createHash('sha1').update(JSON.stringify(docs)).digest('hex');
+  let have = texts.get(scope);
+  if (have?.sig !== sig) texts.set(scope, (have = { sig, all: docs.map((d) => [d.key, bodyOf(d)] as const) }));
+  for (const [key, body] of have.all) {
+    let share = 0;
+    for (const ps of ws) share += ps.filter((alts) => alts.some((w) => body.includes(w))).length / ps.length;
+    share /= ws.length;
+    if (share >= least) out.set(key, share);
+  }
+  return out;
 }
