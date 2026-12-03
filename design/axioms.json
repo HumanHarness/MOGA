@@ -55,6 +55,7 @@
         "core/sequence.ts",
         "ops/trail.ts",
         "ops/projects.ts",
+        "ops/write-atomic.ts",
         "ops/exchange.ts",
         "ops/packages.ts",
         "ops/bundles.ts",

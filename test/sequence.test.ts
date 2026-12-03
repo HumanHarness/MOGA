@@ -129,3 +129,32 @@ test('changes from two processes at once both land: each waits for the project l
   const ids = (ctx.project.get('compositions', 'seq').elements ?? []).map((l) => l.id).sort();
   assert.equal(ids.length, 11, ids.join(','));
 });
+
+test('a change that runs past the stale time keeps its lock; a lock left behind is taken', async () => {
+  const ctx = createContext(tmpProject());
+  const was = { ...history.lockTiming };
+  Object.assign(history.lockTiming, { beatMs: 20, staleMs: 150 });
+  try {
+    const order: string[] = [];
+    const slow = history.exclusive(ctx.project, async () => {
+      order.push('slow start');
+      await new Promise((ok) => setTimeout(ok, 600));
+      order.push('slow end');
+    });
+    await new Promise((ok) => setTimeout(ok, 30));
+    await history.exclusive(ctx.project, () => void order.push('second'));
+    await slow;
+    assert.deepEqual(order, ['slow start', 'slow end', 'second']);
+
+    // a process that died holding it: its lock stops beating and is broken
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const lock = path.join(ctx.project.dir, 'history', 'lock');
+    fs.mkdirSync(lock, { recursive: true });
+    const old = new Date(Date.now() - 1000);
+    fs.utimesSync(lock, old, old);
+    assert.equal(await history.exclusive(ctx.project, () => 'taken'), 'taken');
+  } finally {
+    Object.assign(history.lockTiming, was);
+  }
+});

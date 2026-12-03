@@ -190,12 +190,22 @@ function write(p: Project, c: Commit): Commit {
 // ---- one change at a time: conversations run their operations in processes of their own (each its MCP server), and
 // a change reads the files, edits them and records the commit; two at once would each write over the other's
 const holding = new AsyncLocalStorage<string>();
+/** How often a held lock says it is still held, and how long without that before a waiter takes it as left behind (its
+ * process ended). A change may take longer than the second (a site opened, a package fetched): only a lock that stopped
+ * beating is broken, never one whose change is still going. */
+export const lockTiming = { beatMs: 5_000, staleMs: 30_000 };
 /** Runs fn while no other process (or call) changes this project: a lock directory beside the history, taken by
- * mkdir (atomic), waited for, and broken when left behind for a minute. A call inside one already holding it runs. */
-export async function exclusive<T>(p: Project, fn: () => T | Promise<T>): Promise<T> {
-  if (holding.getStore() === p.dir) return fn();
-  const lock = path.join(dirOf(p), 'lock');
-  fs.mkdirSync(dirOf(p), { recursive: true });
+ * mkdir (atomic), waited for, and broken when left behind (no beat for lockTiming.staleMs). A call inside one already holding it
+ * runs. */
+export function exclusive<T>(p: Project, fn: () => T | Promise<T>): Promise<T> {
+  return exclusiveDir(p.dir, fn);
+}
+/** `exclusive` by the project's folder, for a write that has no Project at hand (an agent's own file tools). */
+export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<T>): Promise<T> {
+  if (holding.getStore() === projectDir) return fn();
+  const dir = path.join(projectDir, 'history');
+  const lock = path.join(dir, 'lock');
+  fs.mkdirSync(dir, { recursive: true });
   for (let k = 0; ; k++) {
     try {
       fs.mkdirSync(lock);
@@ -203,16 +213,26 @@ export async function exclusive<T>(p: Project, fn: () => T | Promise<T>): Promis
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
       try {
-        if (Date.now() - fs.statSync(lock).mtimeMs > 60_000) fs.rmSync(lock, { recursive: true, force: true });
+        if (Date.now() - fs.statSync(lock).mtimeMs > lockTiming.staleMs) fs.rmSync(lock, { recursive: true, force: true });
       } catch {
         // released meanwhile
       }
       await new Promise((ok) => setTimeout(ok, Math.min(5 + k * 5, 50)));
     }
   }
+  const beat = setInterval(() => {
+    try {
+      const now = new Date();
+      fs.utimesSync(lock, now, now);
+    } catch {
+      // released meanwhile
+    }
+  }, lockTiming.beatMs);
+  beat.unref();
   try {
-    return await holding.run(p.dir, fn);
+    return await holding.run(projectDir, fn);
   } finally {
+    clearInterval(beat);
     fs.rmSync(lock, { recursive: true, force: true });
   }
 }

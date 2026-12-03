@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { home } from '../ops/projects.ts';
+import { writeFileAtomic } from '../ops/write-atomic.ts';
 
 export type ProviderId =
   | 'deepseek'
@@ -219,7 +220,7 @@ export function readProviders(): ProviderSettings {
 }
 export function writeProviders(s: ProviderSettings) {
   fs.mkdirSync(path.dirname(file()), { recursive: true });
-  fs.writeFileSync(file(), JSON.stringify(s, null, 2) + '\n', { mode: 0o600 });
+  writeFileAtomic(file(), JSON.stringify(s, null, 2) + '\n', { mode: 0o600 });
 }
 
 /** Where requests for a provider go: its own URL, or on the web the relay for the ones a page cannot call. */

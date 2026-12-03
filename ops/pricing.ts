@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { home } from './projects.ts';
+import { writeFileAtomic } from './write-atomic.ts';
 
 /** US dollars per million tokens. `input` is input that was not read from or written to the cache. */
 export type Price = { input: number; output: number; cacheRead?: number; cacheWrite?: number };
@@ -75,7 +76,7 @@ export function setPrice(model: string, p: Price | null): PriceEntry | null {
     };
   } else delete own[k];
   fs.mkdirSync(home(), { recursive: true });
-  fs.writeFileSync(file(), JSON.stringify(own, null, 2) + '\n');
+  writeFileAtomic(file(), JSON.stringify(own, null, 2) + '\n');
   return priceOf(k) ?? null;
 }
 

@@ -12,6 +12,7 @@ import { home } from './projects.ts';
 import { importPackage, records, packageStatus, type ImportResult } from './packages.ts';
 import { bundleRecords, bundleStatus, importBundle, type BundleImport } from './bundles.ts';
 import { readAny } from './package-format.ts';
+import { writeFileAtomic } from './write-atomic.ts';
 
 const env = () => (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
 export const hubUrl = () => (env().MOGA_HUB_URL ?? 'https://hub.trymoga.app').replace(/\/$/, '');
@@ -31,7 +32,7 @@ export function session(): Session | null {
 }
 function saveSession(s: Session | null) {
   fs.mkdirSync(home(), { recursive: true });
-  if (s) fs.writeFileSync(sessionFile(), JSON.stringify(s, null, 2), { mode: 0o600 });
+  if (s) writeFileAtomic(sessionFile(), JSON.stringify(s, null, 2), { mode: 0o600 });
   else fs.rmSync(sessionFile(), { force: true });
 }
 const token = () => env().MOGA_HUB_TOKEN || session()?.token;
