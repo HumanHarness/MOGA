@@ -18,9 +18,23 @@ test('a file dropped on the conversation, away from the composer, is imported an
     storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor('id:chat-pane', { timeout: 20000 });
+  // the demo's conversation, with its messages to drop on (another test may have left a new one open)
+  await app.press('id:sessions');
+  await app.press('id:session-list >> text:这里按钮按下的时候形状来回变形，看着很晃');
+  await app.waitFor('id:messages', { timeout: 5000 });
   await app.dropFiles('id:messages', [MARK]);
   await app.waitUntil(() => app.count('id:composer >> id:draft-chip') === 1, { timeout: 10000 });
   await app.waitFor('label:引用 moga-mark.svg', { timeout: 3000 });
+  // the toast goes to the library, where it is listed first, marked new
+  await app.press('text:在素材里查看');
+  await app.waitUntil(
+    () => {
+      const t = app.texts();
+      const k = t.indexOf('moga-mark.svg');
+      return k >= 0 && t[k + 1] === '新';
+    },
+    { timeout: 10000 },
+  );
 }, 60000);
 
 test('files dropped on the start screen wait there for the new project', async () => {

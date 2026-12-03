@@ -192,15 +192,8 @@ function Detail(props: { c: Commit }) {
                           testID={`edit-unit-${u.id}`}
                         />
                       </If>
-                      <If when={hovered() === k && u.decision !== 'rolled_back'}>
-                        <IconButton
-                          icon="undo-2"
-                          label={tr('history.undo_unit')}
-                          size="sm"
-                          onPress={() => void takeBack(c, [u])}
-                          testID={`undo-unit-${u.id}`}
-                        />
-                      </If>
+                      {/* taking an element back is the same ✕ everywhere (here, in the compare, in the reply's card) */}
+                      <Verdict from={c.parent!} to={c.id} u={u} title={title} />
                     </View>
                   }
                 >
@@ -229,7 +222,8 @@ function Detail(props: { c: Commit }) {
           />
         </If>
         <If when={!waitsFor(c)}>
-          <If when={c.parent}>
+          {/* taken back whole already: nothing left to take back */}
+          <If when={c.parent && units().some((u) => u.decision !== 'rolled_back' && u.now === 'after')}>
             <Button label={tr('history.undo_step')} icon="undo-2" variant="tonal" size="sm" onPress={() => void takeBack(c)} testID="version-undo-step" />
           </If>
           <Button
