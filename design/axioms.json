@@ -63,6 +63,7 @@
         "ops/bundles.ts",
         "ops/package-format.ts",
         "ops/hub.ts",
+        "ops/download.ts",
         "ops/review.ts",
         "ops/search-text.ts",
         "ops/search-index.ts",
@@ -274,12 +275,12 @@
       "dp": "DP9 Browser trial: the operation registry, the stage and the export running in one tab on an in-memory copy of the project kept in browser storage, driven by an agent on the person's own model key, served by a stateless edge worker that only relays providers browsers cannot reach.",
       "level": 8,
       "modules": ["web/"],
-      "dependsOn": ["DP1", "DP2", "DP3", "DP6", "DP7", "DP8", "DP11", "DP12", "DP13"]
+      "dependsOn": ["DP1", "DP2", "DP3", "DP4", "DP6", "DP7", "DP8", "DP11", "DP12", "DP13"]
     }
   ],
   "tooling": {
-    "$comment": "Not design parameters: they check the design, so they may read every level.",
-    "modules": ["scripts/", "test/", "app/vite.config.ts"]
+    "$comment": "Not design parameters: they check or build the design, so they may read every level.",
+    "modules": ["scripts/", "test/", "app/vite.config.ts", "web/vite.config.ts"]
   },
   "bannedInFR": [
     "react",

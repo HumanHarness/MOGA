@@ -7,7 +7,7 @@
 // Operations that belong to the app rather than to the work (chats, engines, beta, analytics, projects) are left out.
 /** A tool as a source lists it (the same shape as api-chat.ts's Tool). */
 import { EDITS } from './endlint.ts';
-import { LITE, liteFunction, liteInput, type ChatMode } from './lite.ts';
+import { MODE_TOOLS, modeFunction, modeInput, type ChatMode } from './modes.ts';
 
 type Tool = { name: string; description?: string; inputSchema: unknown };
 /** Asking the person (ask.ts): sent from the start where the turn can ask. */
@@ -21,7 +21,7 @@ export const APP_ONLY = new Set(
     'info list_engines list_agent_models list_providers set_provider list_models usage logs export_logs analytics set_analytics track ' +
     'beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out list_prices set_price ' +
     'list_skills list_chats get_chat new_chat chat_send stop_chat answer_agent rename_chat delete_chat ' +
-    'list_projects open_project indexed_folders index_folder export_project pack_project reveal open_pack new_project use_project ' +
+    'list_projects working_projects open_project indexed_folders index_folder export_project pack_project reveal open_pack new_project use_project ' +
     'jobs cancel ci undo_state pending_changes review_change edit_change list_fonts list_plugins clip_height ' +
     // what the person does in the Studio: settling and scoring feedback, the library's dimensions and phrases
     'set_note_status review_note rate_example list_dimensions set_dimension remove_dimension list_phrases set_phrase'
@@ -128,7 +128,7 @@ export const AREAS: [string, string[]][] = [
   ],
   ['Output', ['render', 'pin']],
   ['Files on disk', ['write', 'edit', 'ls', 'find', 'grep', 'bash']],
-  ['Packages and MOGA Hub', ['pack_component', 'pack_folder', 'folder_bundle', 'import_package']],
+  ['Packages and MOGA Hub', ['pack_component', 'pack_folder', 'folder_bundle', 'import_package', 'downloads']],
 ];
 
 /** The names, by area; hub_ operations go with the packages. */
@@ -211,7 +211,7 @@ export type Toolset = {
   load(names: string[]): string;
   /** The names sent, to send the same ones on the conversation's next turn. */
   loaded(): string[];
-  /** A call's input as its operation takes it (lite mode fills in what its schemas leave out). */
+  /** A call's input as its operation takes it (a mode fills in what its schemas leave out). */
   input(name: string, input: unknown): unknown;
 };
 
@@ -219,7 +219,7 @@ export type Toolset = {
  * load_tools (which answers with their schemas) and run. Given the names an earlier turn sent, exactly those. */
 export function toolset(all: Tool[], prompt = '', sent?: string[], mode?: ChatMode): Toolset {
   const byName = new Map(all.filter((t) => !APP_ONLY.has(t.name) && !STUDIO_ONLY.has(t.name)).map((t) => [t.name, t]));
-  if (mode) return liteToolset(byName, mode);
+  if (mode) return modeToolset(byName, mode);
   const on = new Set<string>();
   if (sent) {
     for (const n of sent) if (byName.has(n)) on.add(n);
@@ -283,21 +283,21 @@ export function toolset(all: Tool[], prompt = '', sent?: string[], mode?: ChatMo
   };
 }
 
-/** A lite conversation's toolset (lite.ts): its few operations with their cut schemas, and no way to the rest. */
-function liteToolset(byName: Map<string, Tool>, mode: ChatMode): Toolset {
-  const on = LITE.filter((n) => byName.has(n));
+/** A mode's toolset (modes.ts): its few operations with their cut schemas, and no way to the rest. */
+function modeToolset(byName: Map<string, Tool>, mode: ChatMode): Toolset {
+  const on = MODE_TOOLS.filter((n) => byName.has(n));
   return {
     functions: () =>
       on.map((name) => {
-        const f = liteFunction(name, mode)!;
+        const f = modeFunction(name, mode)!;
         return {
           type: 'function' as const,
           function: { name, description: f.description, parameters: EDITS.test(name) ? withReply(f.parameters) : f.parameters },
         };
       }),
     has: (name) => on.includes(name),
-    load: (names) => `lite mode has only ${on.join(', ')}${names.length ? `: no ${names.join(', ')}` : ''}`,
+    load: (names) => `this mode has only ${on.join(', ')}${names.length ? `: no ${names.join(', ')}` : ''}`,
     loaded: () => on,
-    input: liteInput,
+    input: modeInput,
   };
 }

@@ -13,6 +13,7 @@ import { importPackage, records, packageStatus, type ImportResult } from './pack
 import { bundleRecords, bundleStatus, importBundle, type BundleImport } from './bundles.ts';
 import { readAny } from './package-format.ts';
 import { writeFileAtomic } from './write-atomic.ts';
+import { download, type Download } from './download.ts';
 
 const env = () => (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
 export const hubUrl = () => (env().MOGA_HUB_URL ?? 'https://hub.trymoga.app').replace(/\/$/, '');
@@ -91,19 +92,6 @@ async function call<T>(p: string, init?: RequestInit): Promise<T> {
   if (!res.ok) throw new Error((body as { error?: string })?.error ?? `the online library answered ${res.status}`);
   return body as T;
 }
-const bytesOf = async (url: string, headers: Record<string, string> = {}): Promise<Uint8Array> => {
-  let res: Response;
-  try {
-    res = await fetch(url, { headers: { 'user-agent': 'moga', ...headers } });
-  } catch (e) {
-    throw new Error(`the online library is unreachable (offline?): ${(e as Error).message}`);
-  }
-  if (!res.ok) {
-    const e = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(e.error ?? `could not download the package: ${res.status}`);
-  }
-  return new Uint8Array(await res.arrayBuffer());
-};
 const enc = (name: string) => name.split('/').map(encodeURIComponent).join('/');
 
 /** How the Hub can order a search (hub/worker.ts RANKINGS): updated (the default), new, hot (downloads in the last 7
@@ -138,11 +126,12 @@ export function parseRef(ref: string): { name: string; version?: string } {
   return at > 0 ? { name: ref.slice(0, at), version: ref.slice(at + 1) } : { name: ref };
 }
 
-/** Downloads a version from the Hub and imports it (importPackage: checked whole, copied in, pinned by hash). */
 /** A package downloaded from MOGA Hub, checked and imported by importFetched: apart, so the download is made before the
  * project's lock is taken. */
 export type HubFetch = { bytes: Uint8Array; url: string };
-export async function fetchFromHub(p: Project, ref: string): Promise<HubFetch> {
+/** Downloads a version from the Hub (download.ts: progress, resumed after a dropped connection, retried, cancellable)
+ * and checks it is that version: every file's hash and the package hash it is listed under. */
+export async function fetchFromHub(p: Project, ref: string, o: { onProgress?: (d: Download) => void; signal?: AbortSignal } = {}): Promise<HubFetch> {
   const { name, version } = parseRef(ref);
   const pkg = await info(name);
   const v = version ? pkg.versions.find((x) => x.version === version) : pkg.versions.find((x) => x.version === pkg.version);
@@ -155,7 +144,19 @@ export async function fetchFromHub(p: Project, ref: string): Promise<HubFetch> {
     .update(`moga-project:${path.resolve(p.dir)}`)
     .digest('base64url')
     .slice(0, 22);
-  return { bytes: await bytesOf(url, { 'x-moga-project': project }), url };
+  const bytes = await download(url, {
+    label: `${name}@${v.version}`,
+    project: path.resolve(p.dir),
+    headers: { 'x-moga-project': project },
+    key: `hub-${v.hash.replace(/^sha256-/, '').slice(0, 32)}`,
+    ...(typeof v.size === 'number' && v.size > 0 ? { size: v.size } : {}),
+    check: (b) => {
+      const m = readAny(b).manifest;
+      if (m.hash !== v.hash) throw new Error(`it is ${m.hash}, not ${v.hash}`);
+    },
+    ...o,
+  });
+  return { bytes, url };
 }
 export function importFetched(p: Project, { bytes, url }: HubFetch, o: { as?: string; replace?: boolean } = {}): ImportResult | BundleImport {
   if (readAny(bytes).manifest.kind === 'bundle') return importBundle(p, bytes, { replace: o.replace, url, folder: o.as });

@@ -5,6 +5,7 @@
 - `new-chat`, `chat-send`, `stop-chat`, `get-chat`, `list-chats`: a conversation about a composition, with quotes, @ mentions and `/skill`.
 - Guides: every skill with `kind: guide` in its front matter (MOGA's `skills/brief`, `elements`, `three-d`, `explainer`, `promo`, `generative`, `styles`, `characters`, `sound`, and a project's own) is listed in the system prompt; the agent reads the ones that fit with `lookup skill:<name>` (whole, not cut at 4,000 characters) before building a new film. Proof: on an empty project, 「做一个 10 秒的 3D 片头」 calls `run lookup` with `skill:three-d` before `add_code`, and the code layer imports `three` by name.
 - Engines (`list-engines`): `api` (a model service set with `set-provider`), `claude` (Claude Code), `codex`.
+- Setting up a model from the composer: while no engine is ready (`list-engines` all `ok: false`), the composer shows 先接上一个模型 (`studio/features/providers.tsx` `KeySetup`): pick a model and the service it comes through (makers down the left, their models on the right, as Tobs' model menu), paste the key, 接上 runs `set-provider` with both, and the card goes once an engine is ready; Send stays off until then. On the desktop, 再检查一次 reads `list-engines` again for a Claude Code or Codex login made outside the Studio.
 - `answer-agent`: allow or refuse what the agent asked to do.
 - `usage`: what the model calls used and cost.
 
@@ -25,6 +26,8 @@ node cli/moga.ts pending-changes --project $RUN/project
 ```
 
 Proof: the reply, the tools it called (`get-chat`), and the change it made (`changes`, a still before and after). For changes to the system prompt or tools, `pnpm bench:agent` gives the token numbers for the PR.
+
+Setting up from the composer: serve a project with no agent ready (a fresh `HOME`, no `OPENCODE_GO_API_KEY`, no `claude` or `codex` on `PATH`), then `cd studio && nsh test --target web test/chat-setup.test.tsx` checks the card shows, Send and 接上 are off, and writes `out/studio-nsh/chat-setup-<lang>-<scheme>.png`. To see it connect, pick OpenCode Go in the card, paste the key and press 接上: the card goes and the model menu names the service's model.
 
 In the Studio, a reply shows its work above the answer: its thoughts (set like the answer, without a label), then each tool call as a row with the tool's own icon, its name and what it looked at or changed (`studio/features/calls.tsx`); a call that changed an element says whether that change waits, was accepted or rolled back. Settings › 回复的过程 picks 清单 (a row per call, the default) or 分组 (runs of looking and of changing folded into a group each). `studio/test/chat-steps.test.tsx` drives both against the seeded project.
 
