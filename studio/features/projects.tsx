@@ -1,7 +1,7 @@
 // Projects (FR1): every project open is a window of its own. The projects themselves are listed on the start screen
 // (全部工程 at the top of the rail); this module moves a window to one, and keeps what a whole project does: go out as
 // one .moga file (saved beside the renders on the desktop, downloaded on the web), come in from one as a new project,
-// or be copied into the first folder indexed in Settings. The library's 导出 and the start screen offer them.
+// or be copied into the first folder indexed in Settings. The control bar's 工程 menu and the start screen offer them.
 import { Picker as Files, Storage } from 'nsh';
 import { op, WEB, type ProjectEntry } from '../api';
 import { base64 } from '../file-url';

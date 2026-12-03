@@ -49,7 +49,7 @@ import { SCOPE, where } from './describe';
 import { spot } from '../ui/spot';
 import { popMenu, RightMenu, type MenuEntry } from '../ui/menu';
 import { openExport } from './export';
-import { exportProjectVia, projectExports } from './cloud';
+import { ExportPicked } from './library-export';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, onScope, perScope, scoped, scopeEffect } from '../scope';
 import { openFormat } from './format';
@@ -1249,17 +1249,6 @@ function addVia(v: string) {
   if (v === 'project') scope.set('all');
   if (v === 'token') openTokens('color', { create: true });
 }
-/** What goes out: the picked compositions (or the one in the preview) as video, or the whole project. */
-function exportVia(v: string) {
-  if (v === 'video')
-    return openExport(
-      pickedRows()
-        .filter((r) => r.kind === 'composition' && !r.project)
-        .map((r) => r.name),
-    );
-  exportProjectVia(v);
-}
-
 /** How many of a kind the listing holds: 素材 counts the videos, media, codebases and sites under it too. */
 const countOf = (c: Partial<Record<Kind, number>> | undefined, k: Kind) =>
   (c?.[k] ?? 0) + (k === 'asset' ? (c?.component ?? 0) + (c?.reference ?? 0) + (c?.media ?? 0) + (c?.codebase ?? 0) + (c?.site ?? 0) : 0);
@@ -1426,7 +1415,7 @@ export function AssetsPane() {
           </View>
           <FilterMenu counts={counts()} toggle={toggle} />
         </View>
-        {/* what comes in and what goes out, each a word and an icon: 添加素材 picks files, its arrow the other ways in */}
+        {/* what comes in, and what goes out of what is picked: 添加素材 picks files, its arrow the other ways in */}
         <View class="flex-row flex-wrap items-center gap-(--space-2)" testID="library-actions">
           <SplitButton
             size="sm"
@@ -1446,16 +1435,7 @@ export function AssetsPane() {
             testID="import"
             menuTestID="import-more"
           />
-          <Picker
-            outlined
-            lead="download"
-            label={tr('library.export')}
-            placeholder={tr('library.export')}
-            value={null}
-            items={[{ value: 'video', title: tr('library.export_video'), icon: 'film' }, ...projectExports()]}
-            onChange={exportVia}
-            testID="library-export"
-          />
+          <ExportPicked rows={pickedRows()} />
           <View class="flex-1" />
           <IconButton icon="clapperboard" label={tr('preview.new_composition')} onPress={() => openFormat('new')} testID="new-composition" />
           <IconButton icon="folder-plus" label={tr('library.new_folder')} onPress={() => void makeFolder()} testID="new-folder" />

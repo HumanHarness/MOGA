@@ -8,7 +8,7 @@
 
 ## How to get to it (user POV)
 
-The library's 导出 menu: 保存到云端, 公开到 Marketplace…. The start screen: 我的云端项目 and 发现项目. Settings › 账号 › 云同步: the switch, the last sync, and 打开云端版本 / 保留这台的 on a conflict (also a notice in the project window).
+The library's control bar (above its search): the cloud status (存到云端 / 同步中 with a turning ring / 已同步 / 同步冲突; signed in only; a press syncs now) and the 工程 menu (打包, 复制到工程文件夹, 公开到 Marketplace…). 导出 shows beside 添加素材 only while compositions, 素材 or components are picked. The start screen: 我的云端项目 and 发现项目. Settings › 账号 › 云同步: the switch, the last sync, and 打开云端版本 / 保留这台的 on a conflict (also a notice in the project window).
 
 ## Driving it with verify-moga
 

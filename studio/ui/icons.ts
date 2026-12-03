@@ -16,6 +16,10 @@ import fileCode from '../icons/file-code.svg';
 import globe from '../icons/globe.svg';
 import cloud from '../icons/cloud.svg';
 import cloudUpload from '../icons/cloud-upload.svg';
+import cloudCheck from '../icons/cloud-check.svg';
+import cloudAlert from '../icons/cloud-alert.svg';
+import cloudOff from '../icons/cloud-off.svg';
+import folderCog from '../icons/folder-cog.svg';
 import badgeCheck from '../icons/badge-check.svg';
 import ruler from '../icons/ruler.svg';
 import arrowUp from '../icons/arrow-up.svg';
@@ -25,7 +29,6 @@ import logIn from '../icons/log-in.svg';
 import keyRound from '../icons/key-round.svg';
 import plug from '../icons/plug.svg';
 import upload from '../icons/upload.svg';
-import clipboardPaste from '../icons/clipboard-paste.svg';
 import users from '../icons/users.svg';
 import bookmark from '../icons/bookmark.svg';
 import undo2 from '../icons/undo-2.svg';
@@ -45,6 +48,7 @@ import checkCheck from '../icons/check-check.svg';
 import signalLow from '../icons/signal-low.svg';
 import signalMedium from '../icons/signal-medium.svg';
 import signalHigh from '../icons/signal-high.svg';
+import skipForward from '../icons/skip-forward.svg';
 import chevronLeft from '../icons/chevron-left.svg';
 import search from '../icons/search.svg';
 import trash from '../icons/trash.svg';
@@ -87,7 +91,6 @@ import panelBottom from '../icons/panel-bottom.svg';
 import video from '../icons/video.svg';
 import camera from '../icons/camera.svg';
 import chevronUp from '../icons/chevron-up.svg';
-import skipForward from '../icons/skip-forward.svg';
 import cameraOff from '../icons/camera-off.svg';
 import caretsToAxisDashedHorizontal from '../icons/carets-to-axis-dashed-horizontal.svg';
 import chevronRight from '../icons/chevron-right.svg';
@@ -110,7 +113,6 @@ import logOut from '../icons/log-out.svg';
 import mailCheck from '../icons/mail-check.svg';
 import circleCheck from '../icons/circle-check.svg';
 import bell from '../icons/bell.svg';
-
 import scanEye from '../icons/scan-eye.svg';
 import wandSparkles from '../icons/wand-sparkles.svg';
 import filePen from '../icons/file-pen.svg';
@@ -122,15 +124,17 @@ import pencilLine from '../icons/pencil-line.svg';
 import terminal from '../icons/terminal.svg';
 import fileText from '../icons/file-text.svg';
 import listChecks from '../icons/list-checks.svg';
-import pipette from '../icons/pipette.svg';
-import swatchBook from '../icons/swatch-book.svg';
-import braces from '../icons/braces.svg';
-import unlink from '../icons/unlink.svg';
 import captions from '../icons/captions.svg';
 import captionsOff from '../icons/captions-off.svg';
 import messageCircleQuestionMark from '../icons/message-circle-question-mark.svg';
 import circle from '../icons/circle.svg';
 import squareCheck from '../icons/square-check.svg';
+import pipette from '../icons/pipette.svg';
+import swatchBook from '../icons/swatch-book.svg';
+import braces from '../icons/braces.svg';
+import unlink from '../icons/unlink.svg';
+import clipboardPaste from '../icons/clipboard-paste.svg';
+
 export const ICONS = {
   'message-square': messageSquare,
   hash: hash,
@@ -149,6 +153,10 @@ export const ICONS = {
   globe: globe,
   cloud: cloud,
   'cloud-upload': cloudUpload,
+  'cloud-check': cloudCheck,
+  'cloud-alert': cloudAlert,
+  'cloud-off': cloudOff,
+  'folder-cog': folderCog,
   'badge-check': badgeCheck,
   ruler: ruler,
   'arrow-up': arrowUp,
@@ -158,7 +166,6 @@ export const ICONS = {
   'key-round': keyRound,
   plug: plug,
   upload: upload,
-  'clipboard-paste': clipboardPaste,
   users: users,
   bookmark: bookmark,
   'undo-2': undo2,
@@ -178,6 +185,7 @@ export const ICONS = {
   'signal-low': signalLow,
   'signal-medium': signalMedium,
   'signal-high': signalHigh,
+  'skip-forward': skipForward,
   'chevron-left': chevronLeft,
   search: search,
   trash: trash,
@@ -220,7 +228,6 @@ export const ICONS = {
   video: video,
   camera: camera,
   'chevron-up': chevronUp,
-  'skip-forward': skipForward,
   'camera-off': cameraOff,
   'carets-to-axis-dashed-horizontal': caretsToAxisDashedHorizontal,
   'chevron-right': chevronRight,
@@ -229,7 +236,7 @@ export const ICONS = {
   keyboard: keyboard,
   'chart-column-stacked': chartColumnStacked,
   'refresh-cw': refreshCw,
-  repeat,
+  repeat: repeat,
   copy: copy,
   star: star,
   server: server,
@@ -254,14 +261,15 @@ export const ICONS = {
   terminal: terminal,
   'file-text': fileText,
   'list-checks': listChecks,
-  pipette,
-  'swatch-book': swatchBook,
-  braces,
-  unlink,
   captions: captions,
   'captions-off': captionsOff,
   'message-circle-question-mark': messageCircleQuestionMark,
   circle: circle,
   'square-check': squareCheck,
+  pipette: pipette,
+  'swatch-book': swatchBook,
+  braces: braces,
+  unlink: unlink,
+  'clipboard-paste': clipboardPaste,
 };
 export type IconName = keyof typeof ICONS;

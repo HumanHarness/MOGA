@@ -80,7 +80,14 @@ export async function syncNow(dir: string, o: { ask?: boolean } = {}): Promise<S
 /** What the person sees: whether auto sync is on, whether they are signed in, and this project's cloud save and last sync. */
 export function syncStatus(dir: string) {
   const b = bindingOf(dir);
-  return { auto: autoSync(), signedIn: !!token(), project: b?.project ?? null, snapshot: b?.base ?? null, last: b?.sync ?? null };
+  return {
+    auto: autoSync(),
+    signedIn: !!token(),
+    project: b?.project ?? null,
+    snapshot: b?.base ?? null,
+    last: b?.sync ?? null,
+    syncing: busy.has(path.resolve(dir)),
+  };
 }
 
 /** Keeps the projects dirs() names in step while auto sync is on; stops when the returned function is called. */
