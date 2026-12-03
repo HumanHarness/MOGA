@@ -52,8 +52,6 @@ export const ICONS = [
   'component',
   'check-check',
   'signal-low',
-  'signal-medium',
-  'signal-high',
   'skip-forward',
   'chevron-left',
   'search',

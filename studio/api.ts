@@ -274,11 +274,7 @@ export type Commit = {
   snapshot?: string;
   /** The feedback (note or mark ids) the agent said this change answers. */
   feedback?: string[];
-  /** How sure the agent said it was. */
-  confidence?: Confidence;
 };
-/** How sure an agent is of a change. */
-export type Confidence = 'high' | 'medium' | 'low';
 export type FieldChange = { path: string; before?: unknown; after?: unknown };
 /** Where an element is in a version: its scene's span, when it comes in, a moment it has landed. */
 /** clear: when the composition it is in has finished its transition in (ops/review.ts). */
@@ -308,8 +304,6 @@ export type Unit = {
   was?: { scene: string };
   /** The feedback this element's change answers, as the agent named it: keeping it resolves that feedback. */
   feedback?: FeedbackLink[];
-  /** How sure the agent was of it, the least sure of its commits that said. */
-  confidence?: Confidence;
 };
 export type FeedbackLink = { id: string; text: string; status: 'open' | 'resolved'; verdict?: 'good' | 'bad'; author: string; composition?: string };
 /** One change an agent made for a piece of feedback, and what the person made of it. */

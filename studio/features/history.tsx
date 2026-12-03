@@ -12,21 +12,7 @@ import { Icon, type IconName } from '../ui/icon';
 import { op, type Commit } from '../api';
 import { activeTab, asset, composition, loadVersions, restoreTo, versions } from '../store';
 import { openSide } from '../panels';
-import {
-  badgeOf,
-  batches,
-  changes,
-  ConfidenceChip,
-  focused,
-  KIND_ICON,
-  loadChanges,
-  openCompare,
-  rollback,
-  sourceOf,
-  unitName,
-  unitState,
-  Verdict,
-} from './review';
+import { badgeOf, batches, changes, focused, KIND_ICON, loadChanges, openCompare, rollback, sourceOf, unitName, unitState, Verdict } from './review';
 import { cornersOf } from '../ui/list';
 import { chipText } from './compare';
 import { fieldName, Tune } from './tune';
@@ -283,10 +269,9 @@ export function Row(props: { c: Commit; latest: boolean; index: number; count: n
                 {[who(c), when(c.at), props.latest ? tr('history.now') : ''].filter(Boolean).join(' · ')}
               </Text>
             </View>
-            <If when={waits() || c.confidence || (c.changes.length && c.op !== 'start')}>
+            <If when={waits() || (c.changes.length && c.op !== 'start')}>
               <View class="flex-row flex-wrap gap-(--space-1)">
                 {waits() ? <Chip label={tr('history.waiting')} icon="eye" tone="primary" size="sm" /> : null}
-                <ConfidenceChip c={c.confidence} />
                 {c.op !== 'start' ? c.changes.slice(0, 3).map((x) => <Chip size="sm" label={fileName(x.path)} icon={FILE_ICON(x.path)} />) : null}
                 {c.op !== 'start' && c.changes.length > 3 ? <Chip size="sm" label={`+${c.changes.length - 3}`} /> : null}
               </View>

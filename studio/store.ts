@@ -1,7 +1,7 @@
 // The app's state: signals read by the panes, and the functions that change them (through operations).
 import { batch, computed, effect, localeSettings, setColorScheme, setTheme, signal, Storage } from 'nsh';
 import type { RichNodeJSON } from 'nsh/base';
-import { here, perScope, scoped, scopedComputed, scopeEffect } from './scope';
+import { here, perScope, scoped, scopedComputed } from './scope';
 import { langTag, pickLanguage } from './languages';
 import base from './theme.json';
 import themes from './themes.json';
@@ -10,7 +10,6 @@ import {
   projectId,
   type Chat,
   type Commit,
-  type Confidence,
   type ChatSummary,
   type Engine,
   type ModelGroup,
@@ -33,7 +32,6 @@ import {
   type Timeline,
   type TimelineAnswer,
   timelineOf,
-  type Unit,
 } from './api';
 import { streamTurn } from './chat-stream';
 import { withRef } from './log';
@@ -824,68 +822,16 @@ function follow(id: string) {
   };
   setTimeout(tick, 500);
 }
-// ---- keeping by default, by how sure the agent was: each change carries the agent's own confidence (high, medium,
-// low), and the person picks the least sure one that still stands by itself. Below it, a change waits for 同意; at or
-// above it, it is kept as its reply finishes (it still shows, and can still be taken back). A project's text files
-// (TASTE.md, skills, notes) are kept under any threshold but 'none'. Only 'all' also lets the
-// agent go on with what it asks first (a command, a read outside the project): a question has no confidence. Kept on
-// this device; the old on/off setting reads as 'all' or 'none'.
-export type Threshold = 'none' | 'high' | 'medium' | 'all';
-export const autoAccept = signal<Threshold>('high');
-void Storage.getItem('moga.review').then((v) => {
-  if (!v) return;
-  const saved = JSON.parse(v) as { auto?: boolean | Threshold };
-  autoAccept.set(saved.auto === true ? 'all' : saved.auto === false ? 'none' : (saved.auto ?? 'high'));
-});
-export function setAutoAccept(t: Threshold) {
-  autoAccept.set(t);
-  void Storage.setItem('moga.review', JSON.stringify({ auto: t }));
-}
-/** Whether a change this sure stands by itself under the person's threshold; one that said nothing counts as medium. */
-export function stands(c: Confidence | undefined, t: Threshold = autoAccept()) {
-  if (t === 'all') return true;
-  if (t === 'none') return false;
-  const sure = c ?? 'medium';
-  return sure === 'high' || (t === 'medium' && sure === 'medium');
-}
-/** A project's text files (TASTE.md, a skill, notes): a change to one stands by itself unless nothing does. */
-const DOC = /\.(md|markdown|txt)$/i;
-/** Whether a change to this element stands by itself: a text file's under any threshold but 'none', else as sure as
- * the agent said it was. */
-export function standsAlone(u: { kind: Unit['kind']; file: string; confidence?: Unit['confidence'] }, t: Threshold = autoAccept()) {
-  return u.kind === 'file' && DOC.test(u.file) ? t !== 'none' : stands(u.confidence, t);
-}
 // the agent's questions already notified about or answered, by id: each asks once
 const asked = new Set<string>();
-/** The agent asks before doing something its settings do not allow by themselves: agreeing by default answers it,
- * otherwise it waits on the person, so say so. */
+/** The agent asks the person something: it waits on them, so say so. */
 function askedNow(c: Chat, asks: Message['asks']) {
   for (const a of asks ?? []) {
     if (a.allow !== undefined || asked.has(a.id)) continue;
     asked.add(a.id);
-    // questions are the person's to answer: agreeing by default says yes to commands and edits, not to what they want
-    if (autoAccept() === 'all' && !a.questions) {
-      allowNow(c.id, a.id);
-      continue;
-    }
     void notify('agentAsks', { id: `ask:${a.id}`, title: tr('notify.agent_asks'), body: a.questions?.[0]?.question ?? a.title ?? a.tool ?? c.title });
   }
 }
-// the questions agreeing by default answered, by id: each once (again if the answer did not go through)
-const allowed = new Set<string>();
-function allowNow(id: string, ask: string) {
-  if (allowed.has(ask)) return;
-  allowed.add(ask);
-  void op('answer_agent', { chat: id, ask, allow: true }).catch(() => allowed.delete(ask));
-}
-// turned on while the agent waits on a question: it goes on at once
-scopeEffect(() => {
-  if (autoAccept() !== 'all') return;
-  const c = chat();
-  const last = c?.messages.at(-1);
-  if (!c || last?.role !== 'agent' || last.status !== 'running') return;
-  for (const a of last.asks ?? []) if (a.allow === undefined && !a.questions) allowNow(c.id, a.id);
-});
 /** A reply that took a while and ended while MOGA was not in front: the system says it is done (or failed), with its
  * first line. */
 function turnEnded(c: Chat, ms: number) {
