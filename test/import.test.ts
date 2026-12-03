@@ -192,3 +192,20 @@ test('rename: a composition, an asset or a component keeps every use of it', asy
   );
   for (const n of ['outer', 'intro']) await run('remove', { kind: 'composition', id: n });
 });
+
+test('a picture or video in the library carries a blurred placeholder, worked out once and kept', async () => {
+  const { PNG } = await import('pngjs');
+  const { thumbHashToRGBA } = await import('thumbhash');
+  const png = new PNG({ width: 160, height: 90 });
+  for (let i = 0; i < 160 * 90; i++) png.data.set([30, 160, 60, 255], i * 4);
+  await run('import_file', { name: 'field.png', data: PNG.sync.write(png).toString('base64') });
+  const row = (await run('browse', { deep: true })).items.find((r: { name: string }) => r.name === 'media/field.png');
+  const got = thumbHashToRGBA(Buffer.from(row.placeholder, 'base64'));
+  assert.ok(Math.abs(got.w / got.h - 16 / 9) < 0.2 && got.rgba[1] > got.rgba[0], `${got.w}x${got.h} ${got.rgba.slice(0, 3)}`);
+  // kept under out/ by file: the next browse reads no picture
+  const kept = JSON.parse(fs.readFileSync(path.join(ctx.outDir, 'placeholders.json'), 'utf8'));
+  assert.equal(kept[path.join(ctx.project.dir, 'media/field.png')].placeholder, row.placeholder);
+  // a file that is not a picture has none, and the library still lists it
+  const broken = (await run('browse', { deep: true })).items.find((r: { name: string }) => r.name === 'media/logo.png');
+  assert.equal(broken.placeholder, undefined);
+});

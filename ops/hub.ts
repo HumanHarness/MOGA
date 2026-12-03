@@ -12,6 +12,7 @@ import { home } from './projects.ts';
 import { importPackage, records, packageStatus, type ImportResult } from './packages.ts';
 import { bundleRecords, bundleStatus, importBundle, type BundleImport } from './bundles.ts';
 import { readAny } from './package-format.ts';
+import { placeholderOf } from './placeholder.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 import { download, type Download } from './download.ts';
 
@@ -71,6 +72,8 @@ export type HubCard = {
   updated: string;
   /** light and dark covers (the settled last frame), when the package has them */
   previews: Record<string, string>;
+  /** each cover's blurred stand-in by theme (a ThumbHash in base64, ops/placeholder.ts), shown until it loads */
+  placeholders?: Record<string, string>;
 };
 export type HubVersion = { version: string; hash: string; size: number; state: 'listed' | 'yanked'; reason?: string; published: string; url?: string };
 export type HubInfo = HubCard & { versions: HubVersion[] };
@@ -203,10 +206,21 @@ export async function outdated(p: Project): Promise<Outdated[]> {
 /** Sends a packed package to the Hub; it is listed at once. */
 export async function publish(bytes: Uint8Array): Promise<{ name: string; version: string; hash: string; latest?: string; already?: boolean }> {
   if (!token()) throw new Error('publishing needs an account: sign in first (hub_sign_in)');
+  // the covers' placeholders go with them, so a card shows a blurred one at once
+  const previews = readAny(bytes).previews;
+  const placeholders = Object.fromEntries(
+    Object.entries(previews)
+      .map(([file, b]) => [file.replace(/\.png$/, ''), placeholderOf(b)] as const)
+      .filter(([, p]) => p),
+  );
   return call('/v1/packages', {
     method: 'POST',
     body: bytes as unknown as BodyInit,
-    headers: { ...authed(), 'content-type': 'application/zip' },
+    headers: {
+      ...authed(),
+      'content-type': 'application/zip',
+      ...(Object.keys(placeholders).length ? { 'x-moga-placeholders': JSON.stringify(placeholders) } : {}),
+    },
   });
 }
 
@@ -338,6 +352,11 @@ export function nextVersion(versions: string[]): string {
 /** The manifest of one version (its files' hashes). */
 export const manifestOf = (name: string, version: string) => call<{ files: Record<string, string>; hash: string }>(`/v1/packages/${enc(name)}/${version}`);
 
+const placeholderHeader = (image: Uint8Array): Record<string, string> => {
+  const p = placeholderOf(image);
+  return p ? { 'x-moga-placeholder': p } : {};
+};
+
 /** Sets the cover shown on one of your packages' cards (a PNG, JPEG or WebP, 16:9 looks best, up to 2 MB), or null to
  * go back to the covers packed with each version. */
 export async function setCover(name: string, image: Uint8Array | null): Promise<{ name: string; cover: string | null }> {
@@ -346,7 +365,7 @@ export async function setCover(name: string, image: Uint8Array | null): Promise<
     ? call(`/v1/packages/${enc(name)}/cover`, {
         method: 'POST',
         body: image as unknown as BodyInit,
-        headers: { ...headers, 'content-type': 'application/octet-stream' },
+        headers: { ...headers, 'content-type': 'application/octet-stream', ...placeholderHeader(image) },
       })
     : call(`/v1/packages/${enc(name)}/cover`, { method: 'DELETE', headers });
 }

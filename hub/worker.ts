@@ -15,11 +15,13 @@
 //   GET  /v1/stage/<hash>                    its live preview: each component built and set in a document a stage loads
 //                                            (hub/stage.ts); counts no import, kept once built
 //   POST /v1/packages                        publish: the .mogapkg as the body              (signed in)
+//                                            x-moga-placeholders: { light, dark }, its covers' ThumbHashes
 //   POST /v1/packages/<name>/<version>/yank  take a version down: { reason }               (signed in, owner)
 //   POST /v1/packages/<name>/unlist          take the whole package off: out of search, no downloads (owner)
 //   POST /v1/packages/<name>/relist          put it back                                    (signed in, owner)
 //   DELETE /v1/packages/<name>               delete it and its files; the name is free again (signed in, owner)
 //   POST /v1/packages/<name>/cover           its cover: a PNG, JPEG or WebP as the body, up to 2 MB (owner)
+//                                            x-moga-placeholder: its ThumbHash
 //   DELETE /v1/packages/<name>/cover         back to the covers packed with each version     (owner)
 //   GET  /v1/covers/<key>                    a chosen cover (named by its hash: cached for good)
 //   POST /v1/auth/device                     start signing in: a code to confirm in the browser (WorkOS)
@@ -70,7 +72,7 @@ type Ctx = { waitUntil(p: Promise<unknown>): void };
 
 const cors = {
   'access-control-allow-origin': '*',
-  'access-control-allow-headers': 'authorization, content-type, x-moga-project, range, if-range',
+  'access-control-allow-headers': 'authorization, content-type, x-moga-project, range, if-range, x-moga-placeholders, x-moga-placeholder',
   'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
   'access-control-expose-headers': 'content-length, content-range, accept-ranges, etag',
 };
@@ -168,7 +170,30 @@ const card = (r: Row, base: string) => {
       ? { light: `${base}/v1/${String(r.cover)}`, dark: `${base}/v1/${String(r.cover)}` }
       : Object.fromEntries(previews.map((p) => [p.replace('.png', ''), `${base}/v1/previews/${r.hash}/${p}`])),
     ...(r.cover ? { cover: true } : {}),
+    // each picture's blurred stand-in (a ThumbHash in base64), shown until the picture has loaded
+    ...placeholdersOf(r),
   };
+};
+
+/** A ThumbHash in base64 (about 25 bytes; ops/placeholder.ts): the publisher's MOGA works it out from the picture. */
+const PLACEHOLDER = /^[A-Za-z0-9+/]{7,64}={0,2}$/;
+/** The placeholders a publish sends in its header, `{ "light": "…", "dark": "…" }`: only well-formed ones are kept. */
+const sentPlaceholders = (req: Request): Record<string, string> => {
+  try {
+    const v = JSON.parse(req.headers.get('x-moga-placeholders') ?? '{}') as Record<string, unknown>;
+    return Object.fromEntries(Object.entries(v).filter(([k, p]) => (k === 'light' || k === 'dark') && typeof p === 'string' && PLACEHOLDER.test(p))) as Record<
+      string,
+      string
+    >;
+  } catch {
+    return {};
+  }
+};
+/** The card's placeholders: a chosen cover's for both themes (none when it has none), else the packed covers'. */
+const placeholdersOf = (r: Row): { placeholders?: Record<string, string> } => {
+  if (r.cover) return r.cover_placeholder ? { placeholders: { light: String(r.cover_placeholder), dark: String(r.cover_placeholder) } } : {};
+  const p = r.placeholders ? (JSON.parse(String(r.placeholders)) as Record<string, string>) : {};
+  return Object.keys(p).length ? { placeholders: p } : {};
 };
 
 const DAY = 86_400_000;
@@ -201,7 +226,7 @@ async function search(env: Env, u: URL): Promise<Response> {
   const week = dayOf(6),
     fortnight = dayOf(13);
   const { results } = await env.DB.prepare(
-    `SELECT p.*, v.hash, v.size, v.previews, v.manifest, ${OWNER}${ranked ? ', coalesce(d.recent, 0) AS recent, coalesce(d.earlier, 0) AS earlier' : ''}
+    `SELECT p.*, v.hash, v.size, v.previews, v.placeholders, v.manifest, ${OWNER}${ranked ? ', coalesce(d.recent, 0) AS recent, coalesce(d.earlier, 0) AS earlier' : ''}
      FROM packages p JOIN versions v ON v.name = p.name AND v.version = p.latest
      LEFT JOIN users u ON u.id = p.owner
      ${
@@ -223,7 +248,9 @@ async function search(env: Env, u: URL): Promise<Response> {
 async function info(env: Env, u: URL, name: string): Promise<Response> {
   const p = await env.DB.prepare(`SELECT p.*, ${OWNER} FROM packages p LEFT JOIN users u ON u.id = p.owner WHERE p.name = ?`).bind(name).first();
   if (!p) return fail(404, `no package ${name}`);
-  const { results } = await env.DB.prepare(`SELECT version, hash, size, previews, manifest, state, reason, created_at FROM versions WHERE name = ?`)
+  const { results } = await env.DB.prepare(
+    `SELECT version, hash, size, previews, placeholders, manifest, state, reason, created_at FROM versions WHERE name = ?`,
+  )
     .bind(name)
     .all();
   const versions = results
@@ -238,7 +265,10 @@ async function info(env: Env, u: URL, name: string): Promise<Response> {
       url: v.state === 'listed' && p.listed ? `${u.origin}/v1/blobs/${v.hash}` : undefined,
     }));
   const head = results.find((v) => v.version === p.latest);
-  return json({ ...card({ ...p, hash: head?.hash, size: head?.size, previews: head?.previews, manifest: head?.manifest }, u.origin), versions });
+  return json({
+    ...card({ ...p, hash: head?.hash, size: head?.size, previews: head?.previews, placeholders: head?.placeholders, manifest: head?.manifest }, u.origin),
+    versions,
+  });
 }
 
 async function manifest(env: Env, name: string, version: string): Promise<Response> {
@@ -332,6 +362,12 @@ async function preview(env: Env, hash: string, file: string): Promise<Response> 
   return new Response(await o.arrayBuffer(), { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=3600', ...cors } });
 }
 
+/** The placeholders sent with a publish, for the covers it packs, as stored (null: none). */
+const placeholdersJson = (req: Request, previews: Record<string, unknown>) => {
+  const p = Object.fromEntries(Object.entries(sentPlaceholders(req)).filter(([k]) => `${k}.png` in previews));
+  return Object.keys(p).length ? JSON.stringify(p) : null;
+};
+
 async function publish(env: Env, req: Request, who: Who): Promise<Response> {
   const bytes = new Uint8Array(await req.arrayBuffer());
   if (bytes.length > 16 * 1024 * 1024) return fail(413, 'the package is too large');
@@ -353,8 +389,8 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
     // the same content again: its covers (outside the hash) may be new, so they replace the old ones
     for (const [file, b] of Object.entries(pkg.previews)) await env.BLOBS.put(`previews/${m.hash}/${file}`, b, { httpMetadata: { contentType: 'image/png' } });
     if (Object.keys(pkg.previews).length)
-      await env.DB.prepare(`UPDATE versions SET previews = ? WHERE name = ? AND version = ?`)
-        .bind(JSON.stringify(Object.keys(pkg.previews)), m.name, m.version)
+      await env.DB.prepare(`UPDATE versions SET previews = ?, placeholders = ? WHERE name = ? AND version = ?`)
+        .bind(JSON.stringify(Object.keys(pkg.previews)), placeholdersJson(req, pkg.previews), m.name, m.version)
         .run();
     return json({ name: m.name, version: m.version, hash: m.hash, already: true }, 200, 'no-store');
   }
@@ -375,13 +411,16 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
       : env.DB.prepare(
           `INSERT INTO packages (name, scope, kind, tag, title, description, license, owner, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).bind(m.name, scope, m.kind, tag, m.title, m.description, m.license, who.id, t, t),
-    env.DB.prepare(`INSERT INTO versions (name, version, hash, size, manifest, previews, publisher, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+    env.DB.prepare(
+      `INSERT INTO versions (name, version, hash, size, manifest, previews, placeholders, publisher, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(
       m.name,
       m.version,
       m.hash,
       bytes.length,
       JSON.stringify(m),
       JSON.stringify(Object.keys(pkg.previews)),
+      placeholdersJson(req, pkg.previews),
       who.id,
       t,
     ),
@@ -469,7 +508,11 @@ async function setCover(env: Env, req: Request, u: URL, who: Who, name: string, 
     key = `covers/${name.replace(/^@/, '').replace('/', '-')}/${(await hexBytes(b)).slice(0, 32)}.${type}`;
     await env.BLOBS.put(key, b, { httpMetadata: { contentType: `image/${type}` } });
   }
-  await env.DB.prepare(`UPDATE packages SET cover = ?, updated_at = ? WHERE name = ?`).bind(key, now(), name).run();
+  // its placeholder comes with it (x-moga-placeholder); a cover sent without one has none, never the old one's
+  const ph = req.headers.get('x-moga-placeholder') ?? '';
+  await env.DB.prepare(`UPDATE packages SET cover = ?, cover_placeholder = ?, updated_at = ? WHERE name = ?`)
+    .bind(key, key && PLACEHOLDER.test(ph) ? ph : null, now(), name)
+    .run();
   if (had?.cover && had.cover !== key) await env.BLOBS.delete(had.cover);
   return json({ name, cover: key ? `${u.origin}/v1/${key}` : null }, 200, 'no-store');
 }
@@ -581,7 +624,7 @@ async function avatar(env: Env, id: string): Promise<Response> {
 
 async function myPackages(env: Env, u: URL, who: Who): Promise<Response> {
   const { results } = await env.DB.prepare(
-    `SELECT p.*, v.hash, v.size, v.previews, v.manifest, ${OWNER} FROM packages p LEFT JOIN versions v ON v.name = p.name AND v.version = p.latest
+    `SELECT p.*, v.hash, v.size, v.previews, v.placeholders, v.manifest, ${OWNER} FROM packages p LEFT JOIN versions v ON v.name = p.name AND v.version = p.latest
      LEFT JOIN users u ON u.id = p.owner WHERE p.owner = ? ORDER BY p.updated_at DESC`,
   )
     .bind(who.id)
@@ -600,7 +643,7 @@ const unavailable = (r: Row): 'deleted' | 'unlisted' | 'taken-down' | undefined 
 async function favorites(env: Env, u: URL, who: Who): Promise<Response> {
   const { results } = await env.DB.prepare(
     `SELECT p.*, f.name AS fav_name, f.title AS fav_title, f.created_at AS favorited, f.deleted_at, p.name AS pkg_name,
-       v.hash, v.size, v.previews, v.manifest, ${OWNER}
+       v.hash, v.size, v.previews, v.placeholders, v.manifest, ${OWNER}
      FROM favorites f LEFT JOIN packages p ON p.name = f.name AND f.deleted_at IS NULL
      LEFT JOIN versions v ON v.name = p.name AND v.version = p.latest
      LEFT JOIN users u ON u.id = p.owner
