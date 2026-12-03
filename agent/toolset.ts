@@ -100,9 +100,9 @@ export function lean(v: unknown, key = ''): unknown {
       out[k] = Object.fromEntries(Object.entries(x as Record<string, unknown>).map(([p, y]) => [p, lean(y, p)]));
     else out[k] = lean(x);
   }
-  // a batch (layers: [{ …same fields }]) names the fields the single form already describes instead of repeating them
+  // a batch (elements: [{ …same fields }]) names the fields the single form already describes instead of repeating them
   const props = out.properties as Record<string, Record<string, any>> | undefined;
-  const each = props?.layers?.items?.properties as Record<string, unknown> | undefined;
+  const each = props?.elements?.items?.properties as Record<string, unknown> | undefined;
   if (props && each)
     for (const [f, y] of Object.entries(each))
       if (f in props && JSON.stringify(props[f]) === JSON.stringify(y) && JSON.stringify(y).length > 40) each[f] = { description: `as ${f} above` };

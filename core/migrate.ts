@@ -3,7 +3,7 @@
 // several become compositions nested in it, one per scene, with the scene's window, transition, background and camera. Times inside a
 // layer were counted from its scene's start and now count from the element's start, which is the scene's, so no time
 // changes and every frame renders as it did. The sound track (meta.sounds) becomes audio elements of the composition, and a rectangle a shape with no path.
-import type { Doc, DocV1, Layer, Note, Props, Scene } from './types.ts';
+import type { Doc, DocV1, Layer, Props, Scene } from './types.ts';
 
 /** The document version this MOGA writes. */
 export const DOC_VERSION = 2;
@@ -125,7 +125,7 @@ export const migrate = (doc: DocV1): Doc => migrateDoc(doc).doc;
  * when its id clashed), or, said about a whole scene, at the nested composition the scene became (none when the one scene is now
  * the composition itself).
  */
-export function migrateNote<N extends Pick<Note, 'scene' | 'layer'>>(n: N, doc: DocV1, renamed: Renamed): N {
+export function migrateNote<N extends { scene?: string; layer?: string }>(n: N, doc: DocV1, renamed: Renamed): N {
   if (!n.scene) return n;
   const { scene, ...rest } = n;
   const groups = (doc.scenes?.length || 0) > 1;

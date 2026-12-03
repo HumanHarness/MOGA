@@ -271,10 +271,9 @@ function badExamples(ctx: VerifyContext, i: Pick1): Issue[] {
   const bad = new Library(ctx.project).examples({ verdict: 'bad' });
   if (!bad.length) return [];
   const assets = ctx.project.assets();
-  const issue = (e: Example, scene?: string, layer?: string): Issue => ({
+  const issue = (e: Example, layer?: string): Issue => ({
     rule: 'example/repeat',
     severity: RULES['example/repeat'].sev,
-    ...(scene ? { scene } : {}),
     ...(layer ? { layer } : {}),
     example: e.id,
     message: `${e.scope === 'asset' ? `asset ${e.asset}` : e.scope} is unchanged from bad example ${e.id}: ${e.note}`,
@@ -285,7 +284,7 @@ function badExamples(ctx: VerifyContext, i: Pick1): Issue[] {
     return bad.filter((e) => e.scope === 'asset' && e.hash === h).map((e) => issue(e));
   }
   const doc = ctx.project.get('compositions', i.composition || '');
-  return repeats(doc, assets, bad).map((r) => issue(r.example, r.scene, r.layer));
+  return repeats(doc, assets, bad).map((r) => issue(r.example, r.layer));
 }
 
 export type GuardProof = { example: string; rule: string; caught: boolean; issues: Issue[] };

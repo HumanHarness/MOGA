@@ -20,7 +20,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Issue } from '../core/lint.ts';
 import { contrastRatio, deltaE, hueFamily, layerBox, oklch } from '../core/design-features.ts';
-import { features, sceneFeatures, type Features } from '../core/taste-rules.ts';
+import { features, compositionFeatures, type Features } from '../core/taste-rules.ts';
 import type { Compiled, Severity } from '../core/types.ts';
 import { groupAtTime, groupOf, layerOf, shots } from '../core/core.ts';
 import type { Project, Target } from './project.ts';
@@ -195,7 +195,7 @@ export async function runCodeRules(
     groups: c.groups,
     features: (id) => {
       const g = groupOf(c, id);
-      if (g) return sceneFeatures(c, g);
+      if (g) return compositionFeatures(c, g);
       const l = layerOf(c, id);
       if (!l) throw new Error(`no element "${id}"`);
       return features(c, groupOf(c, l.group)!, l);

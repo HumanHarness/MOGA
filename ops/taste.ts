@@ -159,6 +159,8 @@ export function checkRule(r: any): TasteRule | string {
   if (!r || typeof r !== 'object') return 'not a map';
   if (typeof r.id !== 'string' || !/^[a-z][a-z0-9-]*$/.test(r.id)) return 'id: lowercase letters, digits and -';
   if (typeof r.feature !== 'string' || !r.feature) return 'feature: a feature name (distill lists them)';
+  // scene.* is the old name of composition.* (what a whole composition, or one nested in it, measures)
+  if (r.feature.startsWith('scene.')) r = { ...r, feature: 'composition.' + r.feature.slice(6) };
   const n = (k: string) => r[k] === undefined || num(r[k], () => true);
   const names = (k: string) => r[k] === undefined || (Array.isArray(r[k]) && r[k].every((x: unknown) => typeof x === 'string'));
   if (!n('max') || !n('min')) return 'max/min: numbers';

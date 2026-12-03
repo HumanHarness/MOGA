@@ -52,15 +52,15 @@ format.fps:
   fr: "Fréquence d'images"
   pt: 'Taxa de quadros'
 format.fps_body:
-  en: "The preview steps through frames at this rate, and exports use it too. Times are in seconds, so changing the frame rate doesn't change how long scenes are."
-  zh: '预览按这个帧率一帧一帧走，导出也是这个帧率。时间按秒记，改帧率不会改变场景的长短。'
-  zh-Hant: '預覽按這個幀率一幀一幀走，匯出也是這個幀率。時間按秒記，改幀率不會改變場景的長短。'
-  ja: 'プレビューはこのレートでフレームを進め、書き出しも同じレートを使います。時間は秒で記録されるので、フレームレートを変えてもシーンの長さは変わりません。'
-  ko: '미리보기는 이 속도로 프레임을 넘기고, 내보내기도 같은 속도를 씁니다. 시간은 초 단위로 기록되므로 프레임 레이트를 바꿔도 장면 길이는 바뀌지 않습니다.'
-  es: 'La vista previa avanza fotograma a fotograma a esta velocidad y la exportación también la usa. Los tiempos están en segundos, así que cambiarla no cambia la duración de las escenas.'
-  de: 'Die Vorschau springt in dieser Rate durch die Bilder, und Exporte nutzen sie auch. Zeiten sind in Sekunden, eine andere Bildrate ändert also nicht die Länge der Szenen.'
-  fr: "L'aperçu avance image par image à cette fréquence, et les exports l'utilisent aussi. Les durées sont en secondes : changer la fréquence ne change pas la longueur des scènes."
-  pt: 'A prévia avança os quadros nessa taxa, e as exportações também a usam. Os tempos são em segundos, então mudar a taxa não muda a duração das cenas.'
+  en: "The preview steps through frames at this rate, and exports use it too. Times are in seconds, so changing the frame rate doesn't change how long anything lasts."
+  zh: '预览按这个帧率一帧一帧走，导出也是这个帧率。时间按秒记，改帧率不会改变任何东西的长短。'
+  zh-Hant: '預覽按這個幀率一幀一幀走，匯出也是這個幀率。時間按秒記，改幀率不會改變任何東西的長短。'
+  ja: 'プレビューはこのレートでフレームを進め、書き出しも同じレートを使います。時間は秒で記録されるので、フレームレートを変えても長さは変わりません。'
+  ko: '미리보기는 이 속도로 프레임을 넘기고, 내보내기도 같은 속도를 씁니다. 시간은 초 단위로 기록되므로 프레임 레이트를 바꿔도 길이는 바뀌지 않습니다.'
+  es: 'La vista previa avanza fotograma a fotograma a esta velocidad y la exportación también la usa. Los tiempos están en segundos, así que cambiarla no cambia la duración de nada.'
+  de: 'Die Vorschau springt in dieser Rate durch die Bilder, und Exporte nutzen sie auch. Zeiten sind in Sekunden, eine andere Bildrate ändert also keine Länge.'
+  fr: "L'aperçu avance image par image à cette fréquence, et les exports l'utilisent aussi. Les durées sont en secondes : changer la fréquence ne change aucune durée."
+  pt: 'A prévia avança os quadros nessa taxa, e as exportações também a usam. Os tempos são em segundos, então mudar a taxa não muda nenhuma duração.'
 format.height:
   en: 'Height'
   zh: '高'

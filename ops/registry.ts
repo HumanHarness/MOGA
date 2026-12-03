@@ -203,7 +203,7 @@ function sameBytes(a: string, b: string) {
   }
 }
 function allCases(ctx: Context): Case[] {
-  // the cases are what was said at a layer or a scene with a verdict: comments, findings and good/bad marks alike
+  // the cases are what was said at an element with a verdict: comments, findings and good/bad marks alike
   return ctx.project.list('compositions').flatMap((n) => casesOf(ctx.project.compiled({ composition: n }), n, notesOf(ctx.project, n)));
 }
 
@@ -304,7 +304,7 @@ const stretch = (ctx: Context, i: In): { from: string; to: string } => {
   if (!i.from) throw new Error('give from (and to), or commit');
   return { from: i.from, to: i.to ?? 'now' };
 };
-const range = (ctx: Context, i: In) => MG.frameRange(ctx.project.compiled(target(i)), { element: i.element ?? i.scene, from: i.from, to: i.to });
+const range = (ctx: Context, i: In) => MG.frameRange(ctx.project.compiled(target(i)), { element: i.element, from: i.from, to: i.to });
 const toFrame = (ctx: Context, i: In, t: number | string) => {
   const c = ctx.project.compiled(target(i));
   return Math.min(c.frames - 1, Math.round(MG.toFrames(t, c.meta.fps, c.meta.bpm)));
@@ -424,10 +424,9 @@ async function stretchOf(ctx: Context, e: Example): Promise<{ from: number; to: 
     tracks: { track: string; parts: { in: string; element: string; start: number; end: number }[] }[];
   };
   if (e.scope === 'composition') return { from: 0, to: tl.duration };
-  if (e.scope === 'scene') {
-    const sc = tl.compositions.find((x) => x.id === e.scene);
-    return sc && real(sc.start, sc.end);
-  }
+  // a nested composition judged whole: its window
+  const sc = e.scope === 'layer' ? tl.compositions.find((x) => x.id === e.layer) : undefined;
+  if (sc) return real(sc.start, sc.end);
   const parts = tl.tracks
     .filter((t) => (e.scope === 'track' ? t.track === e.track : true))
     .flatMap((t) => t.parts)
@@ -586,10 +585,12 @@ function placeNotes(ctx: Context, composition: string, c: ReturnType<Project['co
     return since.get(v)!;
   };
   return notes.map((n) => {
-    const id = n.layer ?? n.scene;
-    if (!n.anchor || !id) return n;
-    // said about a scene that is now the composition itself (a version 1 document with one scene): on its clock
-    const whole = !n.layer && !MG.groupOf(c, id);
+    if (!n.anchor) return n;
+    // about an element: on its clock; else on the clock of the composition it was said in ("" the top one)
+    const id = n.layer ?? n.anchor.in;
+    if (id === undefined) return n;
+    // (a version 1 scene that is now the composition itself has no nested composition of its own: the top one's clock)
+    const whole = id === '' || id === 'main' || (!n.layer && !MG.groupOf(c, id));
     const s = whole ? c.groups[0] : (MG.groupOf(c, id) ?? MG.layerOf(c, id));
     const at = whole ? { key: '' } : MG.findElement(c.doc, id);
     if (!s || !at) return { ...n, lost: true };
@@ -753,7 +754,7 @@ export const OPERATIONS: Operation[] = [
     positional: ['name'],
     run: (ctx, i) => {
       const doc = ctx.project.get('compositions', i.name);
-      const id = i.element ?? i.layer ?? i.scene;
+      const id = i.element;
       if (!id) return doc;
       const f = MG.findElement(doc, id);
       if (!f) throw new Error(`no element "${id}" in ${i.name} (elements: ${MG.elementIds(doc).slice(0, 30).join(', ')})`);
@@ -1447,7 +1448,7 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Create or replace a whole composition document: { version: 2, meta, elements } (a version 1 document with scenes is turned into this on the way in). Footage is an element of type "video" (props src: a path under media/, or the absolute path of a linked video, as search kind reference gives it; in, start, rate, fit); music, voice-over and effects are elements of type "audio" (props src, in, volume, fadeIn, fadeOut; start and end place them; see add_sound).',
+      'Create or replace a whole composition document: { version: 2, meta, elements } (a version 1 document is turned into this on the way in). Footage is an element of type "video" (props src: a path under media/, or the absolute path of a linked video, as search kind reference gives it; in, start, rate, fit); music, voice-over and effects are elements of type "audio" (props src, in, volume, fadeIn, fadeOut; start and end place them; see add_sound).',
     mutates: true,
     input: {
       type: 'object',
@@ -1550,7 +1551,7 @@ export const OPERATIONS: Operation[] = [
       for (const k of ['w', 'h', 'scale', 'fit', 'in', 'start', 'rate', 'loop', 'radius']) if (i[k] !== undefined) props[k] = i[k];
       mutateComposition(ctx, i.composition, (d) => {
         if (MG.findElement(d, id)) throw new Error(`${i.composition} has an element "${id}" already: pass another id`);
-        listOf(d, i.into ?? i.scene).push({ id, type: 'composition', props: props as Layer['props'] });
+        listOf(d, i.into).push({ id, type: 'composition', props: props as Layer['props'] });
       });
       const c = ctx.project.compiled({ composition: i.composition });
       const l = MG.layerOf(c, id)!;
@@ -1599,7 +1600,7 @@ export const OPERATIONS: Operation[] = [
       if (i.drive && i.drive !== 'auto') props.drive = i.drive;
       mutateComposition(ctx, i.composition, (d) => {
         if (MG.findElement(d, id)) throw new Error(`${i.composition} has an element "${id}" already: pass another id`);
-        listOf(d, i.into ?? i.scene).push({ id, type: 'code', props: props as Layer['props'] });
+        listOf(d, i.into).push({ id, type: 'code', props: props as Layer['props'] });
       });
       const l = MG.layerOf(ctx.project.compiled({ composition: i.composition }), id)!;
       return { composition: i.composition, element: id, box: { x: l.props.x, y: l.props.y, w: l.props.w, h: l.props.h }, bytes: html.length };
@@ -1725,32 +1726,32 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Set static props on an element, or on several at once with layers (each merged over what the element has and its asset, so a prop it takes from its asset is set too). Values may be token refs like "{md.sys.color.primary}".',
+      'Set static props on an element, or on several at once with elements (each merged over what the element has and its asset, so a prop it takes from its asset is set too). Values may be token refs like "{md.sys.color.primary}".',
     mutates: true,
     input: {
       type: 'object',
       required: ['composition'],
       properties: {
         composition: S.composition,
-        layer: { type: 'string', description: 'The element id' },
+        element: { type: 'string', description: 'The element id' },
         props: { type: 'object' },
-        layers: {
+        elements: {
           type: 'array',
-          description: 'Several elements in one change, instead of layer and props',
+          description: 'Several elements in one change, instead of element and props',
           items: {
             type: 'object',
-            required: ['layer', 'props'],
-            properties: { layer: { type: 'string' }, props: { type: 'object' } },
+            required: ['element', 'props'],
+            properties: { element: { type: 'string' }, props: { type: 'object' } },
           },
         },
       },
     },
     run: (ctx, i) => {
-      const each: { layer: string; props: Layer['props'] }[] = i.layers ?? (i.layer && i.props ? [{ layer: i.layer, props: i.props }] : []);
-      if (!each.length) throw new Error('set_props takes layer and props, or layers: [{ layer, props }]');
+      const each: { element: string; props: Layer['props'] }[] = i.elements ?? (i.element && i.props ? [{ element: i.element, props: i.props }] : []);
+      if (!each.length) throw new Error('set_props takes element and props, or elements: [{ element, props }]');
       return mutateComposition(ctx, i.composition, (d) => {
         for (const x of each) {
-          const l = elementOf(d, x.layer);
+          const l = elementOf(d, x.element);
           l.props = { ...l.props, ...x.props };
         }
       });
@@ -1764,21 +1765,21 @@ export const OPERATIONS: Operation[] = [
     mutates: true,
     input: {
       type: 'object',
-      required: ['composition', 'layer', 'prop', 'to', 'at'],
+      required: ['composition', 'element', 'prop', 'to', 'at'],
       properties: {
         composition: S.composition,
-        layer: { type: 'string', description: 'The element id' },
+        element: { type: 'string', description: 'The element id' },
         prop: { type: 'string', description: 'The prop to move, e.g. x, opacity, scale' },
         from: { description: 'Value at the start of the segment' },
         to: { description: 'Value at its end' },
         at: S.time,
         ease: { type: 'string', default: '{md.sys.motion.spring.standard.spatial.default}', description: 'A spring token' },
-        index: { type: 'integer', minimum: 0, description: 'Update this segment (index in layer.anim) instead of adding one' },
+        index: { type: 'integer', minimum: 0, description: "Update this segment (index in the element's anim) instead of adding one" },
       },
     },
     run: (ctx, i) =>
       mutateComposition(ctx, i.composition, (d) => {
-        const l = elementOf(d, i.layer);
+        const l = elementOf(d, i.element);
         l.anim = l.anim || [];
         const seg = {
           prop: i.prop,
@@ -1788,7 +1789,7 @@ export const OPERATIONS: Operation[] = [
           ease: i.ease || '{md.sys.motion.spring.standard.spatial.default}',
         };
         if (i.index !== undefined) {
-          if (!l.anim[i.index]) throw new Error(`no segment ${i.index} on ${i.layer}`);
+          if (!l.anim[i.index]) throw new Error(`no segment ${i.index} on ${i.element}`);
           l.anim[i.index] = seg;
         } else l.anim.push(seg);
       }),
@@ -1799,29 +1800,29 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      "Set an element's motion presets, or several elements' at once with layers: motion: [{ use, at, by? }] (use: a preset from search kind preset; at: from the element's start, seconds, \"12f\" or \"1b\"; by: how far, replacing the preset's relative distance). It replaces the element's list, and the asset's; [] means no preset motion, null goes back to the asset's.",
+      "Set an element's motion presets, or several elements' at once with elements: motion: [{ use, at, by? }] (use: a preset from search kind preset; at: from the element's start, seconds, \"12f\" or \"1b\"; by: how far, replacing the preset's relative distance). It replaces the element's list, and the asset's; [] means no preset motion, null goes back to the asset's.",
     mutates: true,
     input: {
       type: 'object',
       required: ['composition'],
       properties: {
         composition: S.composition,
-        layer: { type: 'string', description: 'The element id' },
+        element: { type: 'string', description: 'The element id' },
         motion: MOTION_LIST,
-        layers: {
+        elements: {
           type: 'array',
-          description: 'Several elements in one change, instead of layer and motion',
-          items: { type: 'object', required: ['layer', 'motion'], properties: { layer: { type: 'string' }, motion: MOTION_LIST } },
+          description: 'Several elements in one change, instead of element and motion',
+          items: { type: 'object', required: ['element', 'motion'], properties: { element: { type: 'string' }, motion: MOTION_LIST } },
         },
       },
     },
     run: (ctx, i) => {
-      const each: { layer: string; motion: Layer['motion'] | null }[] =
-        i.layers ?? (i.layer && i.motion !== undefined ? [{ layer: i.layer, motion: i.motion }] : []);
-      if (!each.length) throw new Error('set_motion takes layer and motion, or layers: [{ layer, motion }]');
+      const each: { element: string; motion: Layer['motion'] | null }[] =
+        i.elements ?? (i.element && i.motion !== undefined ? [{ element: i.element, motion: i.motion }] : []);
+      if (!each.length) throw new Error('set_motion takes element and motion, or elements: [{ element, motion }]');
       return mutateComposition(ctx, i.composition, (d) => {
         for (const x of each) {
-          const l = elementOf(d, x.layer);
+          const l = elementOf(d, x.element);
           if (x.motion === null) delete l.motion;
           else l.motion = x.motion;
         }
@@ -1832,14 +1833,14 @@ export const OPERATIONS: Operation[] = [
     name: 'stagger_layers',
     fr: 'FR1',
     description:
-      'Start several elements one after another, the way Anime.js stagger() does: each layer\'s first motion preset starts at `at` plus `each` seconds per step of distance from where the wave starts (from: first, last, center, edges, random, a layer index, or [x, y] as fractions of the group\'s box). Distance is measured on the frame, so a grid of cards waves out in rings from the centre; ease (a named curve, "in(2)", "out(3)") bends the spread, seed fixes random. Returns each layer\'s new start (whole frames). Layers the wave starts together (mirrored cards) get allow.together, so motion/stagger knows it is meant.',
+      'Start several elements one after another, the way Anime.js stagger() does: each element\'s first motion preset starts at `at` plus `each` seconds per step of distance from where the wave starts (from: first, last, center, edges, random, an index in elements, or [x, y] as fractions of the box they fill). Distance is measured on the frame, so a grid of cards waves out in rings from the centre; ease (a named curve, "in(2)", "out(3)") bends the spread, seed fixes random. Returns each element\'s new start (whole frames). Elements the wave starts together (mirrored cards) get allow.together, so motion/stagger knows it is meant.',
     mutates: true,
     input: {
       type: 'object',
-      required: ['composition', 'layers', 'each'],
+      required: ['composition', 'elements', 'each'],
       properties: {
         composition: S.composition,
-        layers: { type: 'array', items: { type: 'string' }, minItems: 2, description: 'Element ids, in order (first and last follow it)' },
+        elements: { type: 'array', items: { type: 'string' }, minItems: 2, description: 'Element ids, in order (first and last follow it)' },
         at: {
           type: 'number',
           minimum: 0,
@@ -1859,7 +1860,7 @@ export const OPERATIONS: Operation[] = [
     },
     run: (ctx, i) => {
       const c = ctx.project.compiled(target(i));
-      const compiled = (i.layers as string[]).map((id) => {
+      const compiled = (i.elements as string[]).map((id) => {
         const k = MG.layerOf(c, id);
         if (!k) throw new Error(`element "${id}" not found`);
         return k;
@@ -1867,12 +1868,12 @@ export const OPERATIONS: Operation[] = [
       // one clock for the wave: the composition the first element is in; each element's own times count from its start
       const zero = MG.groupOf(c, compiled[0].group)!.start;
       const assets = ctx.project.assets();
-      const out: { layer: string; at: number; frame: number }[] = [];
+      const out: { element: string; at: number; frame: number }[] = [];
       mutateComposition(ctx, i.composition, (d) => {
-        const ls = (i.layers as string[]).map((id) => elementOf(d, id));
+        const ls = (i.elements as string[]).map((id) => elementOf(d, id));
         const motions = ls.map((l) => structuredClone(l.motion ?? (l.use ? assets[l.use]?.motion : undefined) ?? []));
         const bare = ls.filter((_, j) => !motions[j].length).map((l) => l.id);
-        if (bare.length) throw new Error(`no motion preset on ${bare.join(', ')}: give each layer an entrance with set_motion first`);
+        if (bare.length) throw new Error(`no motion preset on ${bare.join(', ')}: give each element an entrance with set_motion first`);
         const points = ls.map((_l, j): [number, number] => {
           const p = compiled[j].props;
           const n = (k: string) => Number(MG.resolve(p[k] as any, c.tokens)) || 0;
@@ -1888,7 +1889,7 @@ export const OPERATIONS: Operation[] = [
           const f = Math.round((base + delays[j]) * fps);
           motions[j][0].at = `${f - Math.round(off[j] * fps)}f`;
           l.motion = motions[j];
-          out.push({ layer: l.id, at: +(f / fps).toFixed(3), frame: f });
+          out.push({ element: l.id, at: +(f / fps).toFixed(3), frame: f });
         });
         // mirrored layers of one wave start together on purpose: say so where motion/stagger reads it
         ls.forEach((l, j) => {
@@ -1907,7 +1908,7 @@ export const OPERATIONS: Operation[] = [
     name: 'pick_variant',
     fr: 'FR1',
     description:
-      'A person compared variants and picked one (Anime.js keeps versions to switch between; here the choice is taste): the picked composition is marked good and every other one bad, on the same scene or layer when given (else the whole composition), each mark naming what it was compared with. They become cases like any mark, so after a few picks distill can say what the person keeps choosing. Make the variants first as separate compositions (copies with one thing changed: a curve, a stagger, a timing).',
+      'A person compared variants and picked one (Anime.js keeps versions to switch between; here the choice is taste): the picked composition is marked good and every other one bad, on the same element (or nested composition) when given (else the whole composition), each mark naming what it was compared with. They become cases like any mark, so after a few picks distill can say what the person keeps choosing. Make the variants first as separate compositions (copies with one thing changed: a curve, a stagger, a timing).',
     mutates: true,
     input: {
       type: 'object',
@@ -1915,8 +1916,7 @@ export const OPERATIONS: Operation[] = [
       properties: {
         variants: { type: 'array', items: S.composition, minItems: 2, description: 'The compositions compared' },
         pick: { ...S.composition, description: 'The one the person chose (one of variants)' },
-        scene: { type: 'string', description: 'The nested composition compared (same id in every variant)' },
-        layer: { type: 'string', description: 'The element compared (same id in every variant)' },
+        element: { type: 'string', description: 'The element or nested composition compared (same id in every variant)' },
         note: { type: 'string', minLength: 1, description: "Why, in the person's words" },
         still: { type: 'boolean', default: false, description: 'Render the judged frame next to each mark' },
       },
@@ -1926,7 +1926,7 @@ export const OPERATIONS: Operation[] = [
       if (!variants.includes(i.pick)) throw new Error(`pick "${i.pick}" is not one of the variants`);
       for (const v of variants) ctx.project.get('compositions', v);
       const mark = OPERATIONS.find((o) => o.name === 'mark_example')!;
-      const scope = i.layer ? 'layer' : i.scene ? 'scene' : 'composition';
+      const scope = i.element ? 'element' : 'composition';
       const others = variants.filter((v) => v !== i.pick);
       const out = [];
       for (const v of variants) {
@@ -1937,8 +1937,7 @@ export const OPERATIONS: Operation[] = [
             verdict: good ? 'good' : 'bad',
             scope,
             composition: v,
-            ...(i.scene ? { scene: i.scene } : {}),
-            ...(i.layer ? { layer: i.layer } : {}),
+            ...(i.element ? { element: i.element } : {}),
             note: i.note ? `${i.note} (${said})` : said,
             tags: ['variant'],
             still: i.still ?? false,
@@ -1969,7 +1968,7 @@ export const OPERATIONS: Operation[] = [
     name: 'add_note',
     fr: 'FR7',
     description:
-      'Leave a review note at a moment, or on a stretch from t to `to` (and optionally a layer). People write here; agents read open notes and fix them. Returns the note with its id: reply_note adds to its thread, resolve_note closes it. verdict "good" or "bad" makes the note a case of the person\'s taste: distill turns good and bad cases into rules.',
+      'Leave a review note at a moment, or on a stretch from t to `to` (and optionally an element). People write here; agents read open notes and fix them. Returns the note with its id: reply_note adds to its thread, resolve_note closes it. verdict "good" or "bad" makes the note a case of the person\'s taste: distill turns good and bad cases into rules.',
     mutates: true,
     input: {
       type: 'object',
@@ -1979,7 +1978,7 @@ export const OPERATIONS: Operation[] = [
         t: S.t,
         to: { type: 'number', minimum: 0, description: 'End of the stretch the note is about (seconds); leave out for one moment.' },
         text: { type: 'string', minLength: 1, description: 'What the note says' },
-        layer: { type: 'string', description: 'The element the note is about' },
+        element: { type: 'string', description: 'The element (or nested composition) the note is about' },
         author: { type: 'string', default: 'human', description: 'Who wrote it' },
         refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise (an agent naming the asset a person meant)' },
         about: { type: 'string', description: 'The id of the change (commit) this feedback is about: a person writing on a step of the history' },
@@ -1995,10 +1994,9 @@ export const OPERATIONS: Operation[] = [
     },
     run: (ctx, i) => {
       const c = ctx.project.compiled({ composition: i.composition });
-      const own = i.layer ? MG.layerOf(c, i.layer) : undefined;
-      if (i.layer && !own && !MG.groupOf(c, i.layer)) throw new Error(`element "${i.layer}" is not in ${i.composition}`);
-      const sc = own ? MG.groupOf(c, own.group)! : (MG.groupOf(c, i.layer ?? '') ?? MG.groupAtTime(c, i.t));
-      const scene = sc.id;
+      // its clock: the element's it is about, else the nested composition on screen at t
+      const on = i.element ? (MG.layerOf(c, i.element) ?? MG.groupOf(c, i.element)) : MG.groupAtTime(c, i.t);
+      if (!on) throw new Error(`element "${i.element}" is not in ${i.composition}`);
       const t = +i.t.toFixed(3);
       const to = i.to !== undefined && i.to > i.t ? +i.to.toFixed(3) : undefined;
       // where it sits is the composition's it is in, not the film's: it follows that composition when it moves, and
@@ -2007,8 +2005,7 @@ export const OPERATIONS: Operation[] = [
         id: 'n' + Date.now().toString(36) + crypto.randomBytes(1).toString('hex'),
         scope: to !== undefined ? 'range' : 'frame',
         composition: i.composition,
-        ...(scene ? { scene } : {}),
-        ...(i.layer ? { layer: i.layer } : {}),
+        ...(i.element ? { layer: i.element } : {}),
         t,
         ...(to !== undefined ? { from: t, to } : {}),
         note: i.text,
@@ -2022,7 +2019,7 @@ export const OPERATIONS: Operation[] = [
         ...(i.about ? { about: history.get(ctx.project, i.about).id } : {}),
         createdAt: new Date().toISOString(),
         snapshot: undefined,
-        anchor: { offset: +(i.t - sc.start).toFixed(3), version: history.checkpoint(ctx.project) },
+        anchor: { offset: +(i.t - on.start).toFixed(3), version: history.checkpoint(ctx.project), ...(i.element ? {} : { in: (on as { id: string }).id }) },
       };
       delete e.snapshot;
       new Library(ctx.project).save(e);
@@ -2062,7 +2059,7 @@ export const OPERATIONS: Operation[] = [
         const at = measured.filter((m) => m.features[name] !== undefined);
         if (!at.length) return {};
         // a feature of the composition once per composition, an element's per element
-        const whole = name.startsWith('scene.');
+        const whole = name.startsWith('composition.');
         const seen = new Set<string>();
         return {
           now: at
@@ -2093,7 +2090,7 @@ export const OPERATIONS: Operation[] = [
     name: 'cases',
     fr: 'FR3',
     description:
-      "Every good and bad case in the project (notes with a verdict, and the library's marks), each measured at its layer or scene in the features taste rules use. distill proposes rules from these same cases; read cases to see the evidence behind one.",
+      "Every good and bad case in the project (notes with a verdict, and the library's marks), each measured at its element in the features taste rules use. distill proposes rules from these same cases; read cases to see the evidence behind one.",
     input: { type: 'object', properties: {} },
     run: (ctx) => allCases(ctx),
   },
@@ -2496,20 +2493,19 @@ export const OPERATIONS: Operation[] = [
     name: 'mark_example',
     fr: 'FR1',
     description:
-      "Record a judgement as an example: verdict good (an exemplar to reuse) or bad (a failure that must not come back, checked like a failing test). scope says what is judged: composition, range (from/to), frame (t, optionally a circled region in composition pixels), scene, track (an asset name, or a layer id for an inline layer), layer (scene + layer; from/to narrows it to part of the element's time, kept on the film's clock and as local seconds on the element's own), asset, or reference (a video under media/: from/to or t in its seconds, optionally a region in its own pixels; a good one says which part is worth copying). @names in the note are kept as mentions. A snapshot of exactly what was judged is kept, and the frame is rendered next to it unless still=false.",
+      "Record a judgement as an example: verdict good (an exemplar to reuse) or bad (a failure that must not come back, checked like a failing test). scope says what is judged: composition, range (from/to), frame (t, optionally a circled region in composition pixels and the elements in it), track (an asset name, or an element id for an inline element), element (an element, or a nested composition as a whole; from/to narrows it to part of the element's time, kept on the film's clock and as local seconds on the element's own), asset, or reference (a video under media/: from/to or t in its seconds, optionally a region in its own pixels; a good one says which part is worth copying). @names in the note are kept as mentions. A snapshot of exactly what was judged is kept, and the frame is rendered next to it unless still=false.",
     mutates: true,
     input: {
       type: 'object',
       required: ['verdict', 'scope'],
       properties: {
         verdict: { enum: ['good', 'bad'] },
-        scope: { enum: ['composition', 'range', 'frame', 'scene', 'track', 'layer', 'asset', 'reference'] },
+        scope: { enum: ['composition', 'range', 'frame', 'track', 'element', 'asset', 'reference'] },
         composition: S.composition,
         asset: S.asset,
         reference: S.reference,
-        scene: { type: 'string' },
         track: { type: 'string' },
-        layer: { type: 'string' },
+        element: { type: 'string', description: 'With scope element: the element or nested composition judged' },
         t: S.t,
         from: S.t,
         to: S.t,
@@ -2519,7 +2515,7 @@ export const OPERATIONS: Operation[] = [
           properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number', exclusiveMinimum: 0 }, h: { type: 'number', exclusiveMinimum: 0 } },
           description: 'The circled part of the frame, in composition pixels (a reference: in its own pixels)',
         },
-        layers: { type: 'array', items: { type: 'string' }, description: 'Layers inside the region' },
+        elements: { type: 'array', items: { type: 'string' }, description: 'Elements inside the region' },
         note: { type: 'string', minLength: 1, description: 'What is good or bad about it, in a sentence (may be left out when phrases say it)' },
         tags: { type: 'array', items: { type: 'string' }, description: 'e.g. typing, cursor-click, transition' },
         scores: S.scores,
@@ -2538,7 +2534,11 @@ export const OPERATIONS: Operation[] = [
     },
     run: async (ctx, i) => {
       const lib = new Library(ctx.project);
-      const { still, clip, phrases: said, ...rest } = i;
+      // kept as the library keeps it: an element is a layer there
+      const { still, clip, phrases: said, element, elements, ...rest } = i;
+      if (rest.scope === 'element') rest.scope = 'layer';
+      if (element !== undefined) rest.layer = element;
+      if (elements !== undefined) rest.layers = elements;
       if (rest.region && rest.scope !== 'frame' && rest.scope !== 'reference') throw new Error('a region belongs to a frame: use scope frame with t');
       rest.scores = checkScores(ctx.project, rest.scores);
       if (!rest.scores) delete rest.scores;
@@ -2556,7 +2556,7 @@ export const OPERATIONS: Operation[] = [
       } else if (still !== false) {
         const tg: Target = e.scope === 'asset' ? { asset: e.asset! } : { composition: e.composition! };
         const c = ctx.project.compiled(tg);
-        const sc = e.scene ? MG.groupOf(c, e.scene) : undefined;
+        const sc = e.scope === 'layer' && e.layer ? MG.groupOf(c, e.layer === 'main' ? '' : e.layer) : undefined;
         const t = e.t ?? (e.from !== undefined ? ((e.from ?? 0) + (e.to ?? e.from)) / 2 : sc ? (sc.start + sc.end) / 2 : (c.frames - 1) / c.meta.fps);
         const frame = Math.min(c.frames - 1, Math.round(t * c.meta.fps));
         const [f] = await ctx.renderer.stills(tg, [frame], { outDir: path.join(ctx.outDir, 'tmp', 'examples') });
@@ -3351,7 +3351,7 @@ export const OPERATIONS: Operation[] = [
     fr: 'FR1',
     description: 'Stop using a website as a reference: its pictures and values under sites/<name>/ are removed.',
     mutates: true,
-    input: { type: 'object', required: ['name'], properties: { name: { type: 'string', description: 'Site name from list_sites' } } },
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string', description: 'Site name (search kind site)' } } },
     positional: ['name'],
     run: (ctx, i) => {
       removeSite(ctx.project.dir, i.name);
@@ -3841,7 +3841,7 @@ export const OPERATIONS: Operation[] = [
     name: 'promote_example',
     fr: 'FR1',
     description:
-      'Make a good example reusable under a name: a layer becomes an asset (component level); a scene, range or frame becomes a clip template; a track a track template; a whole composition a composition template. Use templates with use_template.',
+      'Make a good example reusable under a name: an element becomes an asset (component level), or a clip template when it is a nested composition; a range or frame becomes a clip template; a track a track template; a whole composition a composition template. Use templates with use_template.',
     mutates: true,
     input: { type: 'object', required: ['id', 'name'], properties: { id: { type: 'string' }, name: S.name, description: { type: 'string' } } },
     positional: ['id', 'name'],
@@ -3866,8 +3866,8 @@ export const OPERATIONS: Operation[] = [
     name: 'get_template',
     fr: 'FR1',
     description:
-      'Read one template in full (its scenes or track, the assets it brings, where it was promoted from) before putting it in a composition with use_template. search kind template lists the names.',
-    input: { type: 'object', required: ['name'], properties: { name: { ...S.name, description: 'Template name from list_templates' } } },
+      'Read one template in full (its nested compositions or track, the assets it brings, where it was promoted from) before putting it in a composition with use_template. search kind template lists the names.',
+    input: { type: 'object', required: ['name'], properties: { name: { ...S.name, description: 'Template name (search kind template)' } } },
     positional: ['name'],
     run: (ctx, i) => new Library(ctx.project).template(i.name),
   },
@@ -3875,7 +3875,7 @@ export const OPERATIONS: Operation[] = [
     name: 'use_template',
     fr: 'FR1',
     description:
-      'Put a template into a composition at a time (seconds). A clip or composition template inserts its scenes there and moves later scenes back; a track template lays its layers onto the scenes already there. Assets the template needs and the project lacks are added.',
+      'Put a template into a composition at a time (seconds). A clip or composition template inserts its nested compositions there and moves later ones back; a track template lays its elements onto the nested compositions already there. Assets the template needs and the project lacks are added.',
     mutates: true,
     input: { type: 'object', required: ['template', 'composition'], properties: { template: S.name, composition: S.composition, at: { ...S.t, default: 0 } } },
     positional: ['template', 'composition'],
@@ -4521,7 +4521,7 @@ export const OPERATIONS: Operation[] = [
     name: 'lint',
     fr: 'FR3',
     description:
-      'Scene lint for a composition or an asset: data rules (tokens, timeline, beat grid, springs settling, dead holds, reading time) and, unless render=false, render rules in light and dark (safe area, overflow, overlap, contrast). Every issue carries a fix hint.',
+      'Lint a composition or an asset: data rules (tokens, timeline, beat grid, springs settling, dead holds, reading time) and, unless render=false, render rules in light and dark (safe area, overflow, overlap, contrast). Every issue carries a fix hint.',
     input: { type: 'object', properties: { composition: S.composition, asset: S.asset, lang: S.lang, render: { type: 'boolean', default: true } } },
     positional: ['composition'],
     run: (ctx, i) => {
@@ -4570,15 +4570,14 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      "Points the person's Studio at something, so they look at what you mean: opens the composition (or asset) in a tab, goes to second t, and picks the layer in its scene; or, with guide, plays the onboarding (a pointer shows each task on the real Studio, then the person does it) or a panel's own guide (how a panel is used, by mouse, touchpad and touch). Nothing in the project changes; an open Studio follows at once.",
+      "Points the person's Studio at something, so they look at what you mean: opens the composition (or asset) in a tab, goes to second t, and picks the element; or, with guide, plays the onboarding (a pointer shows each task on the real Studio, then the person does it) or a panel's own guide (how a panel is used, by mouse, touchpad and touch). Nothing in the project changes; an open Studio follows at once.",
     input: {
       type: 'object',
       properties: {
         composition: S.composition,
         asset: { type: 'string', description: 'Asset name, instead of composition' },
         t: { type: 'number', minimum: 0, description: 'Second to go to' },
-        scene: { type: 'string', description: 'Scene id' },
-        layer: { type: 'string', description: 'A layer of scene (or of the scene on screen at t).' },
+        element: { type: 'string', description: 'An element to pick (an element id is the same in every composition nested in it)' },
         guide: {
           type: 'string',
           enum: ['onboarding', 'studio', 'library', 'timeline', 'preview', 'chat', 'comments', 'history', 'exports', 'projects'],
@@ -4765,14 +4764,14 @@ export const OPERATIONS: Operation[] = [
         composition: S.composition,
         theme: S.theme,
         lang: S.lang,
-        perScene: { type: 'integer', minimum: 1, maximum: 6, default: 3, description: 'Frames per scene' },
+        per: { type: 'integer', minimum: 1, maximum: 6, default: 3, description: 'Frames per shot' },
       },
     },
     positional: ['composition'],
     image: true,
     run: async (ctx, i) => {
       const c = ctx.project.compiled(target(i));
-      const files = await ctx.renderer.stills(target(i), keyFrames(c, i.perScene || 3), {
+      const files = await ctx.renderer.stills(target(i), keyFrames(c, i.per || i.perScene || 3), {
         theme: i.theme,
         outDir: path.join(ctx.outDir, 'tmp', i.composition + langSuffix(i)),
       });
@@ -5445,8 +5444,7 @@ export const OPERATIONS: Operation[] = [
               composition: u.composition,
               t: u.start ?? u.at ?? 0,
               ...(u.end !== undefined && u.start !== undefined && u.end > u.start ? { to: u.end } : {}),
-              ...(u.scene ? { scene: u.scene } : {}),
-              ...(u.layer ? { layer: u.layer } : {}),
+              ...((u.layer ?? u.scene) ? { element: u.layer ?? u.scene } : {}),
               text: i.feedback,
               author: 'human',
               verdict: 'bad',
@@ -5662,8 +5660,60 @@ export function unquoteJson(i: In, schema?: { properties?: Record<string, { type
   }
   return changed ? out : null;
 }
+/**
+ * The input in the names every operation takes now: an element is named `element` (several, `elements`), whatever it is
+ * (a layer, a nested composition). The old names, `layer`, `layers` and `scene`, are still read, so a caller or a
+ * model that learnt them goes on working. Null when nothing was renamed.
+ */
+export function renamedArgs(i: In, schema?: { properties?: Record<string, any> }): In | null {
+  const props = schema?.properties ?? {};
+  const out: In = { ...i };
+  let changed = false;
+  // layer before scene: a layer was named with its scene, and the layer is what was meant
+  for (const [old, now] of [
+    ['layer', 'element'],
+    ['scene', 'element'],
+    ['layers', 'elements'],
+  ] as const) {
+    if (out[old] === undefined || old in props || !(now in props)) continue;
+    out[now] ??= out[old];
+    delete out[old];
+    changed = true;
+  }
+  // a list of { layer, … } (set_props, set_motion)
+  if (props.elements?.items?.properties?.element && Array.isArray(out.elements))
+    out.elements = out.elements.map((x: unknown) => {
+      if (!x || typeof x !== 'object' || !('layer' in x) || 'element' in x) return x;
+      changed = true;
+      const { layer, ...rest } = x as { layer: unknown };
+      return { element: layer, ...rest };
+    });
+  // a scope named after what it judged (mark_example, pick_variant)
+  if ((out.scope === 'layer' || out.scope === 'scene') && props.scope?.enum?.includes('element') && !props.scope.enum.includes(out.scope)) {
+    out.scope = 'element';
+    changed = true;
+  }
+  return changed ? out : null;
+}
 // confidence is required of agents (their schemas say so) but not checked here: a person's own edit, or an agent that
 // leaves it out, counts as medium
+/**
+ * A nested composition named where a composition is asked for (composition "intro" for the intro inside "teaser"):
+ * a model reads "the compositions nested in it" and takes one for a composition of its own. The call goes to the
+ * composition that holds it, on that element when the operation takes one and was given none.
+ */
+function nestedTarget(ctx: Context, op: string, i: In, schema: { properties?: Record<string, any> }): In {
+  const key = typeof i.composition === 'string' ? 'composition' : NAMES_A_COMPOSITION.has(op) && typeof i.name === 'string' ? 'name' : undefined;
+  if (!key) return i;
+  const id = i[key] as string;
+  const holder = ctx.project.holderOf(id);
+  if (!holder) return i;
+  const out: In = { ...i, [key]: holder };
+  if ('element' in (schema.properties ?? {}) && out.element === undefined && out.elements === undefined) out.element = id;
+  return out;
+}
+/** Operations that name the composition they read or change `name`. */
+const NAMES_A_COMPOSITION = new Set(['get_composition']);
 for (const o of OPERATIONS) o.validate = ajv.compile({ ...o.input, required: o.input.required?.filter((r) => r !== 'confidence') });
 
 // the operations that edit an asset or a composition, after which the target is linted (data rules only)
@@ -5737,6 +5787,8 @@ export const registry = {
     const op = OPS[name];
     if (!op) throw new Error(`unknown operation "${name}". Run "moga help" to list them.`);
     let i = structuredClone((input || {}) as In);
+    i = renamedArgs(i, op.input as { properties?: Record<string, any> }) ?? i;
+    i = nestedTarget(ctx, name, i, op.input as { properties?: Record<string, any> });
     if (!op.validate!(i)) {
       const why = `invalid input for ${name}: ${inputErrors(op.validate!.errors)}`;
       // models often send a list or an object as its JSON text (kind: "[\"rule\"]"): take it as what it says

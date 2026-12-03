@@ -97,9 +97,9 @@ test('the agent reads lean schemas: no patterns, shared words said once, a batch
   const motion = sent.find((f) => f.function.name === 'set_motion')!.function.parameters as any;
   assert.doesNotMatch(JSON.stringify(sent), /"pattern"/);
   assert.equal(motion.properties.feedback.description, 'Ids of the feedback this change answers');
-  assert.deepEqual(motion.properties.layers.items.properties.motion, { description: 'as motion above' });
+  assert.deepEqual(motion.properties.elements.items.properties.motion, { description: 'as motion above' });
   // the operation itself still checks the full schema
-  assert.ok((registry.operations.find((o) => o.name === 'set_motion')!.input as any).properties.layers.items.properties.motion.items);
+  assert.ok((registry.operations.find((o) => o.name === 'set_motion')!.input as any).properties.elements.items.properties.motion.items);
 });
 
 test('a turn that changed a composition is linted once at its end, and errors on what it touched send it back', async (t) => {
