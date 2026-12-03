@@ -13,7 +13,7 @@ Eight components that show a product the way launch films do, filed in the libra
 | `callout-note`  | a dot on the target, a line drawing out, a label landing                                                     | `tx`, `ty`, `lx`, `ly`                            |
 | `spot-light`    | everything dimmed but one hole that closes in like an iris and hops when keyed                               | `x`, `y`, `w`, `h`, `radius`, `dim`               |
 
-The devices are modelled here from rounded shapes; no maker's model, logo or artwork is used. `media/` holds two screenshots of a made-up app for the showcase. `compositions/showcase.json` plays every component at 1080p 60 fps, light and dark.
+The devices are modelled here from rounded shapes; no maker's model, logo or artwork is used. `media/` holds two screenshots of made-up products (a travel app and a dashboard), designed here for the showcase. `compositions/showcase.json` plays every component at 1080p 60 fps, light and dark.
 
 ```
 node scripts/official-package.ts product-ui [project…]     # pack out/packages/moga-product-ui-<v>.mogapkg, import it into each project

@@ -13,7 +13,7 @@
       "id": "laptop3d",
       "type": "composition",
       "start": 0,
-      "end": 5.5,
+      "end": 6,
       "background": "{md.sys.color.surface-container}",
       "elements": [
         {
@@ -22,32 +22,32 @@
           "props": {
             "tag": "device-3d",
             "x": 960,
-            "y": 500,
-            "w": 1600,
-            "h": 940,
+            "y": 540,
+            "w": 1720,
+            "h": 1000,
             "attrs": {
               "device": "laptop",
               "src": "media:web-dashboard",
               "finish": "silver",
-              "turn": -16,
-              "tilt": 4
+              "turn": -26,
+              "tilt": 0
             }
           },
           "bleed": true,
           "anim": [
             {
               "prop": "attr:turn",
-              "from": -16,
-              "to": 10,
-              "at": 0.6,
-              "dur": 4.6,
+              "from": -26,
+              "to": 16,
+              "at": 0.8,
+              "dur": 5.0,
               "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
             },
             {
               "prop": "attr:scroll",
               "from": 0,
-              "to": 330,
-              "at": 2.4,
+              "to": 300,
+              "at": 2.8,
               "dur": 1.6,
               "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
             }
@@ -56,71 +56,101 @@
       ]
     },
     {
-      "id": "phones",
+      "id": "phone3d",
       "type": "composition",
-      "start": 5.5,
-      "end": 11.5,
+      "start": 6,
+      "end": 14,
       "background": "{md.sys.color.surface-container-low}",
       "elements": [
         {
-          "id": "ph3",
+          "id": "ph",
           "type": "component",
           "props": {
             "tag": "device-3d",
-            "x": 600,
+            "x": 960,
             "y": 540,
-            "w": 760,
-            "h": 960,
+            "w": 900,
+            "h": 1030,
             "attrs": {
               "device": "phone",
-              "src": "media:app-feed",
+              "src": "media:app-trails",
               "finish": "titanium",
-              "turn": 24
+              "turn": 0,
+              "float": 0.5
             }
           },
           "bleed": true,
           "anim": [
             {
+              "prop": "attr:scroll",
+              "from": 0,
+              "to": 1650,
+              "at": 1.5,
+              "dur": 1.8,
+              "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
+            },
+            {
               "prop": "attr:turn",
-              "from": 24,
-              "to": -14,
-              "at": 0.9,
-              "dur": 4.4,
+              "from": 0,
+              "to": 180,
+              "at": 3.7,
+              "dur": 1.3,
+              "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
+            },
+            {
+              "prop": "attr:turn",
+              "from": 180,
+              "to": 360,
+              "at": 5.6,
+              "dur": 1.3,
               "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
             },
             {
               "prop": "attr:scroll",
-              "from": 0,
-              "to": 700,
-              "at": 2.6,
-              "dur": 1.4,
+              "from": 1650,
+              "to": 3050,
+              "at": 6.4,
+              "dur": 1.2,
               "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
             }
           ]
-        },
+        }
+      ],
+      "transition": {
+        "type": "slide",
+        "dur": 0.7
+      }
+    },
+    {
+      "id": "phone2d",
+      "type": "composition",
+      "start": 14,
+      "end": 20,
+      "background": "{md.sys.color.surface-container}",
+      "elements": [
         {
-          "id": "ph2",
+          "id": "pf",
           "type": "component",
           "props": {
             "tag": "phone-frame",
-            "x": 1320,
-            "y": 560,
-            "w": 400,
-            "h": 866,
+            "x": 960,
+            "y": 540,
+            "w": 450,
+            "h": 975,
             "attrs": {
-              "src": "media:app-feed",
+              "src": "media:app-trails",
               "finish": "graphite",
-              "tiltY": -10,
               "enter": "rise"
             }
           },
+          "bleed": true,
           "anim": [
             {
               "prop": "attr:scroll",
               "from": 0,
-              "to": 520,
-              "at": 3.2,
-              "dur": 1.2,
+              "to": 1650,
+              "at": 1.2,
+              "dur": 1.4,
               "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
             }
           ]
@@ -136,49 +166,50 @@
             "h": 1080,
             "attrs": {
               "look": "touch",
-              "stops": ["1360 700", "1320 440 click", "1320 440"],
-              "at": [1.0, 1.8, 2.4]
+              "stops": ["1060 720", "870 640 click", "870 640"],
+              "at": [2.2, 3.0, 3.5]
             }
           },
           "allow": {
             "overlap": "the finger taps the phone"
           },
-          "start": 0.0,
-          "end": 2.6
+          "start": 0,
+          "end": 3.8
         },
         {
           "id": "ban",
           "type": "component",
           "props": {
             "tag": "toast-note",
-            "x": 1180,
-            "y": 190,
-            "w": 720,
-            "h": 168,
+            "x": 960,
+            "y": 202.5,
+            "w": 640,
+            "h": 150,
             "attrs": {
-              "title": "Render finished",
-              "body": "Launch film, cut 3 is ready",
-              "app": "Studio"
+              "title": "Fjord edge is filling up",
+              "body": "2 spots left for June 14. Book now to keep your place.",
+              "app": "Wander",
+              "enter": "pop"
             }
           },
           "allow": {
-            "overlap": "a notification drops over the scene"
+            "overlap": "the notification leaps out of the phone"
           },
-          "start": 2.2,
-          "end": 5.4
+          "start": 3.3,
+          "end": 5.8
         }
       ],
       "transition": {
-        "type": "slide",
+        "type": "cover",
         "dur": 0.7
       }
     },
     {
       "id": "laptop2d",
       "type": "composition",
-      "start": 11.5,
-      "end": 17,
-      "background": "{md.sys.color.surface-container}",
+      "start": 20,
+      "end": 26,
+      "background": "{md.sys.color.surface-container-low}",
       "elements": [
         {
           "id": "lap2",
@@ -194,20 +225,10 @@
               "finish": "silver",
               "enter": "open"
             }
-          },
-          "anim": [
-            {
-              "prop": "attr:scroll",
-              "from": 0,
-              "to": 180,
-              "at": 3.4,
-              "dur": 1.2,
-              "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
-            }
-          ]
+          }
         },
         {
-          "id": "call",
+          "id": "c1",
           "type": "component",
           "props": {
             "tag": "callout-note",
@@ -217,21 +238,21 @@
             "h": 1080,
             "attrs": {
               "text": "Renders per day",
-              "tx": 980,
-              "ty": 400,
-              "lx": 1340,
-              "ly": 220,
+              "tx": 1144,
+              "ty": 411,
+              "lx": 1444,
+              "ly": 241,
               "look": "pill"
             }
           },
           "allow": {
-            "overlap": "it points at the laptop"
+            "overlap": "it points at the screen"
           },
-          "start": 1.6,
-          "end": 3.4
+          "start": 1.7,
+          "end": 3.7
         },
         {
-          "id": "call2",
+          "id": "c2",
           "type": "component",
           "props": {
             "tag": "callout-note",
@@ -240,32 +261,32 @@
             "w": 1920,
             "h": 1080,
             "attrs": {
-              "text": "Ready to share",
-              "tx": 1250,
-              "ty": 640,
-              "lx": 1500,
-              "ly": 760,
+              "text": "Review time is down 31 %",
+              "tx": 1153,
+              "ty": 268,
+              "lx": 823,
+              "ly": 228,
               "look": "card"
             }
           },
           "allow": {
-            "overlap": "it points at the laptop"
+            "overlap": "it points at the screen"
           },
-          "start": 3.6,
-          "end": 5.5
+          "start": 3.8,
+          "end": 5.9
         }
       ],
       "transition": {
-        "type": "cover",
+        "type": "slide",
         "dur": 0.7
       }
     },
     {
       "id": "browser",
       "type": "composition",
-      "start": 17,
-      "end": 24,
-      "background": "{md.sys.color.surface-container-low}",
+      "start": 26,
+      "end": 34,
+      "background": "{md.sys.color.surface-container}",
       "elements": [
         {
           "id": "web",
@@ -288,7 +309,7 @@
               "prop": "attr:scroll",
               "from": 0,
               "to": 240,
-              "at": 5.7,
+              "at": 6.4,
               "dur": 1.0,
               "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
             }
@@ -304,8 +325,8 @@
             "w": 1920,
             "h": 1080,
             "attrs": {
-              "stops": ["1000 760", "1570 172 click", "1480 420", "1200 700"],
-              "at": [1.4, 2.4, 3.9, 5.2]
+              "stops": ["1000 760", "1578 183 click", "1460 480", "1240 700"],
+              "at": [1.5, 2.6, 4.2, 6.2]
             }
           },
           "allow": {
@@ -318,7 +339,7 @@
           "props": {
             "tag": "toast-note",
             "x": 960,
-            "y": 940,
+            "y": 950,
             "w": 480,
             "h": 64,
             "attrs": {
@@ -330,8 +351,8 @@
           "allow": {
             "overlap": "the toast shows on the page"
           },
-          "start": 2.6,
-          "end": 4.0
+          "start": 2.8,
+          "end": 4.4
         },
         {
           "id": "spot",
@@ -343,33 +364,33 @@
             "w": 1920,
             "h": 1080,
             "attrs": {
-              "x": 1068,
-              "y": 276,
-              "w": 1160,
-              "h": 124,
-              "radius": 18
+              "x": 1084,
+              "y": 292,
+              "w": 1136,
+              "h": 152,
+              "radius": 22
             }
           },
           "bleed": true,
           "allow": {
             "overlap": "it dims the page around its target"
           },
-          "start": 3.0,
-          "end": 5.6,
+          "start": 3.4,
+          "end": 6.2,
           "anim": [
             {
               "prop": "attr:x",
-              "from": 1068,
-              "to": 1210,
-              "at": 1.4,
+              "from": 1084,
+              "to": 1225,
+              "at": 1.6,
               "dur": 0.7,
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "attr:w",
-              "from": 1160,
-              "to": 252,
-              "at": 1.4,
+              "from": 1136,
+              "to": 290,
+              "at": 1.6,
               "dur": 0.7,
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             }
@@ -381,7 +402,7 @@
           "props": {
             "tag": "toast-note",
             "x": 960,
-            "y": 940,
+            "y": 950,
             "w": 760,
             "h": 60,
             "attrs": {
@@ -394,8 +415,8 @@
           "allow": {
             "overlap": "the snackbar shows on the page"
           },
-          "start": 5.0,
-          "end": 6.5
+          "start": 5.9,
+          "end": 7.5
         }
       ],
       "transition": {

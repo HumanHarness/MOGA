@@ -55,7 +55,7 @@ export function set(e: HTMLElement | SVGElement, prop: string, v: string) {
 
 /** Show a picture in an <img>, the frame waiting until it has decoded (ctx.wait), so a render never shows it half
  * loaded. An empty src hides it. */
-export function picture(img: HTMLImageElement, src: string, ctx: Ctx) {
+export function picture(img: HTMLImageElement, src: string, ctx: Ctx, then?: () => void) {
   const url = src ? (ctx.src ? ctx.src(src) : src) : '';
   if (img.dataset.src === url) return;
   img.dataset.src = url;
@@ -66,7 +66,8 @@ export function picture(img: HTMLImageElement, src: string, ctx: Ctx) {
   }
   img.style.display = '';
   img.src = url;
-  ctx.wait?.(img.decode());
+  // what depends on its size is worked out again once it has decoded, before the frame is taken
+  ctx.wait?.(then ? img.decode().then(then) : img.decode());
 }
 
 /** A screen's content: a screenshot scrolled `scroll` px (at the screenshot's own width) inside a box, or the scheme's
@@ -81,15 +82,18 @@ export function screen(cls: string) {
   return {
     el,
     draw(src: string, scroll: number, ctx: Ctx, fill = 'var(--md-sys-color-surface)') {
-      picture(img, src, ctx);
+      // the screenshot fills the screen's width; scroll moves it up (in the screenshot's px scaled to the screen)
+      // never past the screenshot's end: the last screenful stays put
+      const place = () => {
+        const k = img.naturalWidth ? el.clientWidth / img.naturalWidth : 1;
+        const end = img.naturalHeight ? Math.max(0, img.naturalHeight - el.clientHeight / k) : Infinity;
+        set(el, 'backgroundPosition', `0px ${(-clamp(scroll, 0, end) * k).toFixed(2)}px`);
+      };
+      picture(img, src, ctx, place);
       const url = img.dataset.src || '';
       set(el, 'backgroundColor', fill);
       set(el, 'backgroundImage', url ? `url("${url}")` : 'none');
-      // the screenshot fills the screen's width; scroll moves it up (in the screenshot's px scaled to the screen)
-      // never past the screenshot's end: the last screenful stays put
-      const k = img.naturalWidth ? el.clientWidth / img.naturalWidth : 1;
-      const end = img.naturalHeight ? Math.max(0, img.naturalHeight - el.clientHeight / k) : Infinity;
-      set(el, 'backgroundPosition', `0px ${(-clamp(scroll, 0, end) * k).toFixed(2)}px`);
+      place();
     },
   };
 }

@@ -1,8 +1,8 @@
 {
-  "app-feed": {
-    "path": "media/app-feed.png",
-    "bytes": 603555,
-    "hash": "3a5ca8c43cf2a0c2"
+  "app-trails": {
+    "path": "media/app-trails.png",
+    "bytes": 1176183,
+    "hash": "abfefd41806f4459"
   },
   "web-dashboard": {
     "path": "media/web-dashboard.png",

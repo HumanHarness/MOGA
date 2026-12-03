@@ -26,7 +26,7 @@ The screenshot is a project file (`import_file`, then `"src": "media:<id>"`), as
 - **Frames** (`phone-frame`, `laptop-frame`, `browser-frame`) take their own size as their box: a phone about 420 × 910 (9 : 19.5), a laptop about 1300 × 858, a browser about 1440 × 860. Keep the subject large: a device filling half the frame or more reads; a small one is a thumbnail.
 - **`device-3d`** draws into a roomy box and fits the device to about 80 % of it: 760 × 960 for a phone, 1600 × 940 for a laptop. Its box is bigger than what you see, so mark it `"bleed": true`. One 3D device per shot; two side by side cost twice the render time.
 - **Overlays** (`cursor-click`, `callout-note`, `spot-light`) cover the whole frame (960, 540, 1920 × 1080) and take their points in frame pixels; put them above the device. They sit over other layers on purpose, so give each `"allow": { "overlap": "<why>" }`; `spot-light`'s hole starts as big as the frame, so it is `"bleed": true` too.
-- **`toast-note`** takes the notification's own size and reads on video from there: a banner about 720 × 168, a toast 480 × 64, a snackbar 760 × 60. Drop a banner from the top over a phone or near the frame's top; a toast or snackbar at the bottom (`from: bottom`).
+- **`toast-note`** takes the notification's own size and reads on video from there: a banner about 720 × 168, a toast 480 × 64, a snackbar 760 × 60. Over a phone, give a banner `enter: pop` and centre it on the phone's top: it grows out of the screen toward the viewer, wider than the phone, which reads on video where a phone-sized banner would not. Elsewhere drop it from the top; a toast or snackbar at the bottom (`from: bottom`).
 
 ```json
 {
@@ -53,7 +53,8 @@ A product shot is a sequence of one thing at a time: the device lands (about 1 s
 - `toast-note` drops on a spring as its element starts and leaves over its last 0.4 s: 1.5 to 3 s on screen is enough to read a line.
 - `callout-note`: its dot, line and label arrive within half a second; hold it about 2 s, then end the element (it folds away over its last 0.35 s). One callout at a time; key `tx, ty` to follow a moving target.
 - `spot-light` closes in from the frame over `iris` seconds (0.9). To move to the next thing, key `x, y, w, h` together with a spatial spring, rather than ending one spotlight and starting another.
-- `scroll` and `turn` move with `{md.sys.motion.spring.expressive.spatial.slow}`: a slow push, not a jump.
+- `scroll` and `turn` move with `{md.sys.motion.spring.expressive.spatial.slow}`: a slow push, not a jump. A 3D phone can flip to show its back (`turn` 0 → 180, hold, 180 → 360); one device per shot.
+- Points for `cursor-click`, `callout-note` and `spot-light` come from the screenshot's own layout, not by eye: a `browser-frame` page starts `64 × w / 1440` px below the window's top and shows the screenshot at `w / its width`; `laptopBox(w, h)` in `laptop-frame` gives the screen's rectangle.
 - For a real zoom into the screen, key the camera of the shot (`camera.zoom`) with `spot-light` or after it.
 
 ## Keep it honest

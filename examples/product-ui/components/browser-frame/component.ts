@@ -29,6 +29,13 @@ export function typedAt(n: number, s: number): number {
   return n;
 }
 
+/** When the last of n characters lands, in seconds after typing starts. */
+export function doneAt(n: number): number {
+  let at = 0;
+  for (let i = 0; i < n; i++) at += (1 / 14) * (0.5 + (Math.sin(i * 12.9898) * 43758.5453 - Math.floor(Math.sin(i * 12.9898) * 43758.5453)));
+  return at;
+}
+
 /** The window's bar height for a window w px wide (64 px at 1440, so its type reads on video), so a layer meant for the page can go under it. */
 export const barHeight = (w: number) => Math.max(36, (w * 64) / 1440);
 
@@ -131,9 +138,18 @@ export default class BrowserFrame extends HTMLElement {
     const n = own ?? Math.round(chars.length * clamp(p.typed ?? 1));
     const typed = chars.length ? n / chars.length : 1;
     url.textContent = chars.slice(0, n).join('');
+    // the caret sits right after the last character (no gap), solid while keys land, blinking just before and after
     set(caret, 'width', px(1.5 * u));
     set(caret, 'height', px(19 * u));
-    set(caret, 'opacity', typed > 0 && typed < 1 ? '1' : '0');
+    set(caret, 'marginLeft', px(-8 * u + 1 * u));
+    let on: boolean;
+    if (own !== null) {
+      const s0 = t - p.typeAt;
+      const done = n === chars.length ? s0 - doneAt(chars.length) : -1;
+      const typing = s0 >= 0 && n < chars.length;
+      on = typing || (s0 >= -0.6 && s0 < 0 && Math.floor(s0 * 2.4) % 2 === 0) || (done >= 0 && done < 1 && Math.floor(done * 2.4) % 2 === 0);
+    } else on = typed > 0 && typed < 1;
+    set(caret, 'opacity', on ? '1' : '0');
     set(scr.el, 'top', px(bh));
     const fill = p.screen === 'transparent' ? 'transparent' : p.screen ? p.screen : 'var(--md-sys-color-surface)';
     set(win, 'background', fill === 'transparent' ? 'transparent' : 'var(--md-sys-color-surface-container)');

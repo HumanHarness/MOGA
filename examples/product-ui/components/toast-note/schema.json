@@ -1,18 +1,59 @@
 {
   "title": "Toast note",
-  "description": "A notification that drops in on a spring and leaves over the element's last 0.4 s. banner is a frosted system notification (app icon, app name, time, title, body; about 720 × 168, it scales with the width), toast a compact pill (about 480 × 64, it scales with the height), snackbar a dark bar with an action (about 760 × 60). Its type reads on video from those sizes up. Drawn in the scheme's colours, so it follows light and dark. Size the element to the notification.",
+  "description": "A notification that drops in on a spring and leaves over the element's last 0.4 s. banner is a frosted system notification (app icon, title and time, two lines of body; about 720 × 168, it scales with the width), toast a compact pill (about 480 × 64, it scales with the height), snackbar a dark bar with an action (about 760 × 60). Its type reads on video from those sizes up. Drawn in the scheme's colours, so it follows light and dark. Size the element to the notification.",
   "properties": {
-    "look": { "type": "string", "description": "banner, toast or snackbar", "enum": ["banner", "toast", "snackbar"], "default": "banner" },
-    "title": { "type": "string", "description": "The first line (bold)", "default": "Render finished", "x-m3e-text": true },
-    "body": { "type": "string", "description": "The second line", "default": "Launch film, cut 3 is ready to share", "x-m3e-text": true },
-    "app": { "type": "string", "description": "Banner: the app's name above the title", "default": "Studio", "x-m3e-text": true },
-    "time": { "type": "string", "description": "Banner: the time at the right", "default": "now", "x-m3e-text": true },
+    "look": {
+      "type": "string",
+      "description": "banner, toast or snackbar",
+      "enum": ["banner", "toast", "snackbar"],
+      "default": "banner"
+    },
+    "title": {
+      "type": "string",
+      "description": "The first line (bold)",
+      "default": "Render finished",
+      "x-m3e-text": true
+    },
+    "body": {
+      "type": "string",
+      "description": "The second line",
+      "default": "Launch film, cut 3 is ready to share",
+      "x-m3e-text": true
+    },
+    "app": {
+      "type": "string",
+      "description": "The app's name: its first letter is the icon when icon is empty",
+      "default": "Studio",
+      "x-m3e-text": true
+    },
+    "time": {
+      "type": "string",
+      "description": "Banner: the time at the right",
+      "default": "now",
+      "x-m3e-text": true
+    },
     "icon": {
       "type": "string",
       "description": "The icon: a picture such as /media/icon.png, or a letter or emoji (the app's first letter when empty)",
       "default": ""
     },
-    "action": { "type": "string", "description": "Snackbar: the action at the right", "default": "Undo", "x-m3e-text": true },
-    "from": { "type": "string", "description": "The edge it drops in from", "enum": ["top", "bottom"], "default": "top" }
+    "action": {
+      "type": "string",
+      "description": "Snackbar: the action at the right",
+      "default": "Undo",
+      "x-m3e-text": true
+    },
+    "from": {
+      "type": "string",
+      "description": "The edge it drops in from",
+      "enum": ["top", "bottom"],
+      "default": "top"
+    },
+    "enter": {
+      "type": "string",
+      "description": "drop (in from its edge) or pop (grows out of where it sits, toward the viewer: a notification leaping out of a phone)",
+      "enum": ["drop", "pop"],
+      "default": "drop"
+    }
   }
 }
