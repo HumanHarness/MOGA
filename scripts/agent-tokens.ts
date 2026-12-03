@@ -93,7 +93,8 @@ ENGINES.deepseek.turn = (i, on) => {
     },
   };
   return apiTurn({ url: DEEPSEEK.url, key, model: i.model ?? DEEPSEEK.model, provider: 'opencode-go' }, measured, i, (e) => {
-    if (e.kind === 'usage') requests.push({ input: e.usage.input + e.usage.cacheRead + e.usage.cacheWrite, cached: e.usage.cacheRead, output: e.usage.output ?? 0 });
+    if (e.kind === 'usage')
+      requests.push({ input: e.usage.input + e.usage.cacheRead + e.usage.cacheWrite, cached: e.usage.cacheRead, output: e.usage.output ?? 0 });
     on(e);
   });
 };

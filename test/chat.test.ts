@@ -103,7 +103,10 @@ test('a message with a circled moment, a mention and /mark reaches the model as 
   assert.match(prompt, /<assets-used>\n[\s\S]*ctaButton \(component\): /);
   assert.match(prompt, /<tokens-used>\n[\s\S]*\{video\.type\.display-large\} 112\n/);
   // a pointed moment says where it is and brings each pointed layer as it is now, with its patch path and asset
-  assert.match(prompt, /<moment composition="teaser" t="6.200" region="x 760, y 620, w 400, h 160 \(composition pixels\)" in="action" time-in-it="0.867" trail="none">/);
+  assert.match(
+    prompt,
+    /<moment composition="teaser" t="6.200" region="x 760, y 620, w 400, h 160 \(composition pixels\)" in="action" time-in-it="0.867" trail="none">/,
+  );
   assert.match(prompt, /<layer id="cta" path="\/elements\/2\/elements\/1" time="5\.333–8s">\{"use":"ctaButton","props":\{"y":620\}/);
   assert.match(prompt, /<asset name="ctaButton" type="component">\{"props":\{"tag":"m3e-button"/);
   // the open tab and each mention arrive with what is known about them
@@ -363,7 +366,13 @@ test('a note brings everything it is about as it is now: several picked elements
   const c = ctxRef.chats.create('deepseek', 'teaser');
   const prompt = async (note: Record<string, unknown>) => {
     const n = await run('add_note', { composition: 'teaser', text: '再调一下', ...note });
-    return ctxRef.chats.compose(c, { id: 'm', role: 'user', text: '再调一下', at: new Date().toISOString(), quotes: [{ kind: 'note', composition: 'teaser', id: n.id }] });
+    return ctxRef.chats.compose(c, {
+      id: 'm',
+      role: 'user',
+      text: '再调一下',
+      at: new Date().toISOString(),
+      quotes: [{ kind: 'note', composition: 'teaser', id: n.id }],
+    });
   };
   const block = (id: string) => new RegExp(`<layer id="${id}" path="/elements/\\d+/elements/\\d+" time="[\\d.]+–[\\d.]+s">`);
   // several elements picked together: each in full, not only the first
@@ -386,7 +395,10 @@ test('a note brings everything it is about as it is now: several picked elements
   const first = (await run('list_notes', { composition: 'teaser' })).find((n: any) => n.layers?.includes('card1'));
   await run('reply_note', { composition: 'teaser', id: first.id, text: '还是慢' });
   const again = await prompt({ t: 2.667, to: 5.333, layers: ['card2'] });
-  assert.match(again, /<trail>\[\{"id":"[^"]+","text":"再调一下","status":"open","layer":"card1","thread":\[\{"author":"[^"]+","text":"还是慢"\}\]\}\]<\/trail>/);
+  assert.match(
+    again,
+    /<trail>\[\{"id":"[^"]+","text":"再调一下","status":"open","layer":"card1","thread":\[\{"author":"[^"]+","text":"还是慢"\}\]\}\]<\/trail>/,
+  );
   await assert.rejects(run('add_note', { composition: 'teaser', t: 1, text: 'x', layers: ['nope'] }), /element "nope" is not in teaser/);
   await assert.rejects(run('add_note', { composition: 'teaser', t: 1, text: 'x', track: 'nope' }), /no element in teaser is on track "nope"/);
 });

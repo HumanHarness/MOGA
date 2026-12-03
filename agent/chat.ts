@@ -498,15 +498,16 @@ export class Chats {
     const used = all.filter((m) => named.has(m.name));
     if (!used.length) return '';
     const round = (x: unknown) => (typeof x === 'number' ? +x.toFixed(3) : x);
-    const lines = used.map((m) =>
-      `${m.name} (${m.role}): ${JSON.stringify(
-        m.steps.map((s) => {
-          const st = s as Record<string, unknown>;
-          return Object.fromEntries(
-            ['prop', 'from', 'to', 'by', 'ease', 'at', 'overshoot', 'settle'].filter((k) => st[k] !== undefined).map((k) => [k, round(st[k])]),
-          );
-        }),
-      )}`,
+    const lines = used.map(
+      (m) =>
+        `${m.name} (${m.role}): ${JSON.stringify(
+          m.steps.map((s) => {
+            const st = s as Record<string, unknown>;
+            return Object.fromEntries(
+              ['prop', 'from', 'to', 'by', 'ease', 'at', 'overshoot', 'settle'].filter((k) => st[k] !== undefined).map((k) => [k, round(st[k])]),
+            );
+          }),
+        )}`,
     );
     return `<motion-used>\n    ${lines.join('\n    ')}\n  </motion-used>`;
   }

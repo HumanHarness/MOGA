@@ -48,12 +48,12 @@ const whereOf = (x: { scene?: string; layer?: string; layers?: string[]; track?:
   x.layers && x.layers.length > 1
     ? tr('comments.at_layer', { name: x.layers.join(tr('common.list_sep')) })
     : x.layer
-    ? tr('comments.at_layer', { name: x.layer })
-    : x.track
-      ? tr('comments.at_track', { name: x.track })
-      : x.scene
-        ? tr('comments.at_scene', { name: x.scene })
-        : '';
+      ? tr('comments.at_layer', { name: x.layer })
+      : x.track
+        ? tr('comments.at_track', { name: x.track })
+        : x.scene
+          ? tr('comments.at_scene', { name: x.scene })
+          : '';
 
 export function items(): Item[] {
   const tl = timeline();
