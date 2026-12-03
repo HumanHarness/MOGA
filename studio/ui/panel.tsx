@@ -16,6 +16,7 @@ import {
   flashing,
   hide,
   isFloating,
+  isOpen,
   open,
   panelGuide,
   panels,
@@ -167,31 +168,36 @@ function Handle(props: { id: string; icon?: IconName; title?: string; front?: bo
   );
   // the browser has no menus of the system's: a drawn one, that plays the guide and closes the panel (moving it is the
   // drag's there)
-  return WEB ? (
-    <ContextMenu trigger={handle} popupClass="min-w-40 rounded-(--radius) bg-surface-container-highest p-(--space-2) shadow-lg">
+  return WEB ? <DrawnMenu id={props.id} title={props.title} trigger={handle} /> : handle;
+}
+
+/** The right-click menu the browser draws (it has no menus of the system's) around a panel's handle or rail switch:
+ * the panel's guide, then closing it; on a rail switch (`rail`), opening it while it does not show (`shown`), as
+ * `onOpen` does. Moving it and windows of its own are the drag's and the desktop's. */
+export function DrawnMenu(props: { id: string; title?: string; trigger: JSX.Element; rail?: boolean; shown?: () => boolean; onOpen?: () => void }) {
+  const pre = props.rail ? 'rail-' : '';
+  const row = 'h-10 flex-row items-center gap-(--space-3) rounded-(--radius-sm) px-(--space-3) hover:bg-accent';
+  const word = 'text-(length:--type-label-large) leading-(--type-label-large-line) text-foreground';
+  return (
+    <ContextMenu trigger={props.trigger} popupClass="min-w-40 rounded-(--radius) bg-surface-container-highest p-(--space-2) shadow-lg">
       {panelGuide.has(props.id) ? (
-        <DrawnItem
-          onSelect={() => panelGuide.start(props.id)}
-          class="h-10 flex-row items-center gap-(--space-3) rounded-(--radius-sm) px-(--space-3) hover:bg-accent"
-          testID={`panel-guide-${props.id}`}
-        >
+        <DrawnItem onSelect={() => panelGuide.start(props.id)} class={row} testID={`${pre}panel-guide-${props.id}`}>
           <Icon name="info" size={18} tone="foreground" />
-          <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) text-foreground">
-            {tr('guide.panel.open', { name: props.title ?? '' })}
-          </Text>
+          <Text class={word}>{tr('guide.panel.open', { name: props.title ?? '' })}</Text>
         </DrawnItem>
       ) : null}
-      <DrawnItem
-        onSelect={() => hide(props.id)}
-        class="h-10 flex-row items-center gap-(--space-3) rounded-(--radius-sm) px-(--space-3) hover:bg-accent"
-        testID={`close-${props.id}`}
-      >
-        <Icon name="x" size={18} tone="foreground" />
-        <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) text-foreground">{tr('layout.hide')}</Text>
-      </DrawnItem>
+      {props.shown && !props.shown() ? (
+        <DrawnItem onSelect={() => (props.onOpen ?? (() => open(props.id)))()} class={row} testID={`${pre}open-${props.id}`}>
+          <Icon name="eye" size={18} tone="foreground" />
+          <Text class={word}>{tr('layout.open')}</Text>
+        </DrawnItem>
+      ) : (
+        <DrawnItem onSelect={() => hide(props.id)} class={row} testID={`${pre}close-${props.id}`}>
+          <Icon name="x" size={18} tone="foreground" />
+          <Text class={word}>{tr('layout.hide')}</Text>
+        </DrawnItem>
+      )}
     </ContextMenu>
-  ) : (
-    handle
   );
 }
 
@@ -268,22 +274,29 @@ function guideItems(id: string): MenuItem[] {
 /** What a right click offers: the panel's guide, then its moves: into another place as a tab, beside a place, to the
  * window's edge, into a window of its own, or away. A popped-out panel's: back into the main window, or away. */
 export function placeMenu(id: string): MenuItem[] {
-  if (isFloating(id))
-    return [
-      ...guideItems(id),
-      { label: tr('layout.dock_back'), onSelect: () => dockBack(id) },
-      { type: 'separator' },
-      { label: tr('layout.hide'), onSelect: () => hide(id) },
-    ] as MenuItem[];
+  if (isFloating(id)) return [...guideItems(id), dockItem(id), { type: 'separator' }, closeItem(id)] as MenuItem[];
+  return [...guideItems(id), closeItem(id), ...popItems(id), { type: 'separator' }, ...moveItems(id)] as MenuItem[];
+}
+
+/** What a rail switch's right click offers: the panel's guide, then opening it (closing it while it shows), a window of
+ * its own (or back from one), and the header's moves. `shown` and `onOpen` let the rail say what showing is (from
+ * Settings no panel shows, and opening one leaves Settings). */
+export function railMenu(id: string, shown: () => boolean = () => isOpen(id), onOpen: () => void = () => open(id)): MenuItem[] {
+  const toggle = shown() ? closeItem(id) : { label: tr('layout.open'), onSelect: onOpen };
+  if (isFloating(id)) return [...guideItems(id), toggle, dockItem(id)] as MenuItem[];
+  return [...guideItems(id), toggle, ...popItems(id), { type: 'separator' }, ...moveItems(id)] as MenuItem[];
+}
+
+const closeItem = (id: string): MenuItem => ({ label: tr('layout.hide'), onSelect: () => hide(id) });
+const dockItem = (id: string): MenuItem => ({ label: tr('layout.dock_back'), onSelect: () => dockBack(id) });
+const popItems = (id: string): MenuItem[] => (canPopOut(id) ? [{ label: tr('layout.pop_out'), onSelect: () => popOut(id) }] : []);
+/** Into another place as a tab, beside a place, to the window's edge. */
+function moveItems(id: string): MenuItem[] {
   const others = shownPlaces().filter((p) => !p.place.tabs.includes(id) || p.place.tabs.length > 1);
   const near = (p: (typeof others)[number]) => p.place.tabs.find((x) => x !== id)!;
   const none = [{ label: tr('layout.no_other_panels'), disabled: true }];
   const tabs = others.filter((p) => !p.place.tabs.includes(id) && canTab(id, near(p)));
   return [
-    ...guideItems(id),
-    { label: tr('layout.hide'), onSelect: () => hide(id) },
-    ...(canPopOut(id) ? [{ label: tr('layout.pop_out'), onSelect: () => popOut(id) }] : []),
-    { type: 'separator' },
     {
       label: tr('layout.menu_tab'),
       submenu: tabs.length ? tabs.map((p) => ({ label: p.title, onSelect: () => place(id, { near: near(p), where: 'tab' }) })) : none,
