@@ -261,6 +261,16 @@ shortcut.new_window:
   de: 'Neues Fenster'
   fr: 'Nouvelle fenêtre'
   pt: 'Nova janela'
+shortcut.settings:
+  en: 'Open Settings'
+  zh: '打开设置'
+  zh-Hant: '打開設定'
+  ja: '設定を開く'
+  ko: '설정 열기'
+  es: 'Abrir Ajustes'
+  de: 'Optionen öffnen'
+  fr: 'Ouvrir les réglages'
+  pt: 'Abrir Ajustes'
 shortcut.say:
   en: 'Write about the selection'
   zh: '为选中的写反馈'
