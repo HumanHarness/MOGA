@@ -21,7 +21,7 @@ export const APP_ONLY = new Set(
     'beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out list_prices set_price ' +
     'list_skills list_chats get_chat new_chat chat_send stop_chat answer_agent rename_chat delete_chat ' +
     'list_projects open_project indexed_folders index_folder export_project pack_project reveal open_pack new_project use_project ' +
-    'jobs cancel ci undo_state pending_changes review_change edit_change list_plugins clip_height ' +
+    'jobs cancel ci undo_state pending_changes review_change edit_change list_fonts list_plugins clip_height ' +
     // what the person does in the Studio: settling and scoring feedback, the library's dimensions and phrases
     'set_note_status review_note rate_example list_dimensions set_dimension remove_dimension list_phrases set_phrase'
   ).split(' '),

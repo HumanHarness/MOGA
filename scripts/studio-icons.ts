@@ -128,6 +128,7 @@ export const ICONS = [
   'message-circle-question-mark',
   'circle',
   'square-check',
+  'pipette',
 ];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });

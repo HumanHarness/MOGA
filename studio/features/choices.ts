@@ -16,7 +16,6 @@ export const word = (key: string, fallback: string) => {
 };
 
 const ENUMS: Record<string, string[]> = {
-  font: ['sans', 'serif', 'mono', 'flex'],
   fit: ['contain', 'cover', 'fill'],
   align: ['left', 'center', 'right'],
   textAlign: ['left', 'center', 'right'],
@@ -89,7 +88,7 @@ const tokenItem = (t: Token): PickerItem => ({ value: t.ref, title: tokenTitle(t
 
 /** Whether a prop is one of a few values, without waiting for anything: a token, an easing, a known enum, a component prop. */
 export const choosable = (path: string, key: string, v: unknown) =>
-  typeof v === 'string' && (isToken(v) || key === 'ease' || key in ENUMS || attrOf(path, key) !== null);
+  typeof v === 'string' && ((isToken(v) && !v.startsWith('{md.sys.color.')) || key === 'ease' || key in ENUMS || attrOf(path, key) !== null);
 
 /** The values a prop can take, the one it has among them; null when it is free text after all (a component prop with no
  * enum). */
@@ -121,4 +120,76 @@ export function choicesOf(path: string, key: string, v: unknown, schema: Record<
     items.unshift(t ? tokenItem(t) : { value: v, title: isToken(v) ? tokenTitle(v) : key === 'ease' ? easeTitle(v) : v });
   }
   return items;
+}
+
+// --- colours: the design system's as presets, any other as one's own ----------------------------------------------
+
+const COLOR_KEYS = new Set(['color', 'fill', 'stroke', 'background', 'tint', 'glow', 'shadowColor', 'borderColor']);
+const CSS_COLOR = /^(#[0-9a-f]{3,8}|rgba?\(|hsla?\(|hsb\(|oklch\(|oklab\(|lab\(|lch\()/i;
+/** Whether a prop is a colour: a colour token, a colour written out, or a colour prop's value. */
+export const isColor = (key: string, v: unknown) =>
+  typeof v === 'string' && (v.startsWith('{md.sys.color.') || CSS_COLOR.test(v.trim()) || (COLOR_KEYS.has(key) && !isToken(v)));
+/** The colour a value is now: a token's (in the theme of the composition), else itself. */
+export function colorOf(v: string, dark = false) {
+  // a token not known yet (the tokens are still coming), or no colour a picker reads (none, currentColor): no fill
+  const t = isToken(v) ? tokenList()?.find((x) => x.ref === v) : undefined;
+  const c = isToken(v) ? (t ? (dark && typeof t.dark === 'string' ? t.dark : t.value) : '') : v;
+  return typeof c === 'string' && (CSS_COLOR.test(c.trim()) || (/^[a-z]+$/i.test(c) && !/^(none|currentcolor|inherit|initial|unset)$/i.test(c)))
+    ? c
+    : 'transparent';
+}
+/** What a colour is called: a token's role, else the colour as written. */
+export const colorName = (v: string) => (isToken(v) ? tokenTitle(v) : v);
+// the roles a person picks from, by family, then the neutrals; fixed, dim and the outer surface tiers are the theme's own
+const FAMILY_ROLES: [string, string[]][] = [
+  ['primary', ['primary', 'on-primary', 'primary-container', 'on-primary-container', 'inverse-primary']],
+  ['secondary', ['secondary', 'on-secondary', 'secondary-container', 'on-secondary-container']],
+  ['tertiary', ['tertiary', 'on-tertiary', 'tertiary-container', 'on-tertiary-container']],
+  ['error', ['error', 'on-error', 'error-container', 'on-error-container']],
+];
+/** The design system's colours by family, each with the colour it is now and its name; with the token set when it is
+ * not among them. */
+export function colorPresets(current: string, dark = false) {
+  const all = tokenList() ?? [];
+  const byRole = new Map(all.filter((t) => t.ref.startsWith('{md.sys.color.')).map((t) => [t.ref.slice(14, -1), t]));
+  const groups = FAMILY_ROLES.map(([family, roles]) => ({
+    title: colorTitle(family),
+    items: roles
+      .map((r) => byRole.get(r))
+      .filter((t): t is Token => !!t)
+      .map((t) => ({ value: t.ref, color: colorOf(t.ref, dark), title: tokenTitle(t.ref) })),
+  }));
+  // the neutrals: every other role but the theme's own tiers (fixed, dim, the lowest and brightest surfaces, shadow)
+  const taken = new Set(FAMILY_ROLES.flatMap(([, r]) => r));
+  groups.push({
+    title: colorTitle('surface'),
+    items: [...byRole.entries()]
+      .filter(([r]) => !taken.has(r) && !/fixed|dim|lowest|bright|shadow/.test(r))
+      .map(([, t]) => ({ value: t.ref, color: colorOf(t.ref, dark), title: tokenTitle(t.ref) })),
+  });
+  if (isToken(current) && !groups.some((g) => g.items.some((i) => i.value === current)) && byRole.size)
+    groups[groups.length - 1]!.items.push({ value: current, color: colorOf(current, dark), title: tokenTitle(current) });
+  return groups.filter((g) => g.items.length);
+}
+
+// --- fonts: the bundled four, then the ones installed on this machine ---------------------------------------------
+
+const BUNDLED = ['sans', 'serif', 'mono', 'flex'];
+let fontsAsked = false;
+const fonts = signal<string[]>([]);
+/** The fonts a text can take: the four the Studio brings (by name), then this machine's (with where they come from). */
+export function fontItems(current: string) {
+  if (!fontsAsked) {
+    fontsAsked = true;
+    op<{ system: string[] }>('list_fonts')
+      .then((r) => fonts.set(r.system))
+      .catch(() => (fontsAsked = false));
+  }
+  const bundled = word('review.font_bundled', 'MOGA');
+  const system = word('review.font_system', 'System');
+  const items = [
+    ...BUNDLED.map((f) => ({ value: f, title: word(`call.choice.${f}`, f), detail: bundled })),
+    ...fonts().map((f) => ({ value: f, title: f, detail: system, font: f })),
+  ];
+  return items.some((i) => i.value === current) ? items : [{ value: current, title: current, detail: system }, ...items];
 }

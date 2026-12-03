@@ -7,7 +7,8 @@ import { BrandIcon, type Brand } from './brand';
 import { Icon } from './icon';
 import { spot } from './spot';
 
-export type ComboItem = { value: string; title: string; detail?: string; brand?: Brand };
+/** `font`: the item's title is drawn in this family (a font to pick shows what it looks like). */
+export type ComboItem = { value: string; title: string; detail?: string; brand?: Brand; font?: string };
 
 export function Combo(props: {
   items: ComboItem[];
@@ -23,6 +24,8 @@ export function Combo(props: {
   footer?: (shown: number) => string;
   /** A row that makes a new item from what is typed, when no title is exactly that (adding a tag of one's own). */
   create?: (query: string) => ComboItem | null;
+  /** sm: a row's field among others (a tuned value), as tall as their fields. */
+  size?: 'sm';
   testID?: string;
 }) {
   const query = signal('');
@@ -44,7 +47,7 @@ export function Combo(props: {
     return q ? props.items.filter((i) => searched(i).toLowerCase().includes(q)).length : props.items.length;
   };
   return (
-    <View ref={at}>
+    <View ref={at} class={props.size === 'sm' ? 'min-w-0 flex-1' : undefined}>
       <Combobox
         items={all().map((i) => ({ value: i.value, title: searched(i) }))}
         value={props.value ? [props.value] : []}
@@ -61,11 +64,11 @@ export function Combo(props: {
         accessibilityLabel={props.label}
         testID={props.testID}
         inputTestID={props.testID ? `${props.testID}-input` : undefined}
-        class={`h-10 flex-row items-center gap-(--space-2) rounded-(--radius) bg-muted pr-(--space-2) pl-(--space-4)`}
-        inputClass={`flex-1 h-10 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground ${chosen() ? 'placeholder:text-foreground' : 'placeholder:text-muted-foreground'}`}
+        class={`${props.size === 'sm' ? 'h-7 rounded-(--radius-xs) pr-(--space-1) pl-(--space-2)' : 'h-10 rounded-(--radius) pr-(--space-2) pl-(--space-4)'} min-w-0 flex-1 flex-row items-center gap-(--space-2) bg-muted`}
+        inputClass={`min-w-0 flex-1 ${props.size === 'sm' ? 'h-7 text-(length:--type-label-large) leading-(--type-label-large-line)' : 'h-10 text-(length:--type-body-medium) leading-(--type-body-medium-line)'} text-foreground ${chosen() ? 'placeholder:text-foreground' : 'placeholder:text-muted-foreground'}`}
         prefix={branded() ? <BrandIcon brand={chosen()?.brand} size={18} /> : <Icon name="search" size={16} tone="muted-foreground" />}
         triggerButton={
-          <View class="h-8 w-8 items-center justify-center rounded-(--radius-full) hover:bg-accent">
+          <View class={`${props.size === 'sm' ? 'h-6 w-6' : 'h-8 w-8'} items-center justify-center rounded-(--radius-full) hover:bg-accent`}>
             <Icon name="chevron-down" size={16} tone="muted-foreground" />
           </View>
         }
@@ -78,7 +81,10 @@ export function Combo(props: {
             <View class="flex-row items-center gap-(--space-3)">
               {branded() ? <BrandIcon brand={item?.brand} size={18} /> : null}
               <View class="min-w-0 flex-1">
-                <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground group-selected:font-semibold group-selected:text-primary">
+                <Text
+                  class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground group-selected:font-semibold group-selected:text-primary"
+                  style={item?.font ? { fontFamily: item.font } : undefined}
+                >
                   {item?.title ?? e.title}
                 </Text>
                 {item?.detail && item.detail !== item.title ? (

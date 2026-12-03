@@ -58,6 +58,7 @@ import * as packages from './packages.ts';
 import * as bundles from './bundles.ts';
 import { readAny } from './package-format.ts';
 import * as hub from './hub.ts';
+import { systemFonts } from './fonts.ts';
 import { Project as ProjectDir } from './project.ts';
 import { ENGINES } from '../agent/engines.ts';
 import { PROVIDERS, hasKey, keyOf, listModelInfo, providerOf, readProviders, writeProviders } from '../agent/providers.ts';
@@ -816,6 +817,14 @@ export const OPERATIONS: Operation[] = [
       if (!f) throw new Error(`no element "${id}" in ${i.name} (elements: ${MG.elementIds(doc).slice(0, 30).join(', ')})`);
       return { path: f.path, element: f.el };
     },
+  },
+  {
+    name: 'list_fonts',
+    fr: 'FR1',
+    description:
+      "List the font families installed on this machine, for a text layer's font (props.font takes a family name as well as sans, serif, mono or flex). A system font draws here, in the Studio and in renders made on this machine; another machine without it falls back to sans.",
+    input: { type: 'object', properties: {} },
+    run: async () => ({ bundled: ['sans', 'serif', 'mono', 'flex'], system: await systemFonts() }),
   },
   {
     name: 'list_tokens',

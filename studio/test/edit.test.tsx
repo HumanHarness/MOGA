@@ -12,6 +12,7 @@ const KICKER = 'c:teaser/intro/kicker';
 const HEADLINE = 'c:teaser/intro/headline';
 const SIZE = '/elements/intro/elements/headline/props/fontSize';
 const COLOR = '/elements/intro/elements/headline/props/color';
+const FONT = '/elements/intro/elements/headline/props/font';
 
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`edit a kept change and append a step (${colorScheme})`, async () => {
@@ -59,12 +60,19 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.drag(`id:tune-field-${SIZE}`, { x: 30 });
     await app.waitFor(`id:tune-reset-${SIZE}`, { timeout: 3000 });
     await app.screenshot(out(`edit-text-${colorScheme}`));
-    // the colour is a token: a menu of the roles by name, each with its swatch
-    await app.press(`id:tune-choice-${COLOR}`);
+    // the colour is a token: the design system's colours as presets, and a colour of one's own below them
+    await app.press(`id:tune-color-${COLOR}`);
+    await app.waitFor(`id:tune-color-${COLOR}-picker`, { timeout: 3000 });
     await app.wait(600);
     await app.screenshot(out(`edit-colors-${colorScheme}`));
-    await app.press('text:主色');
+    await app.press(`id:tune-color-${COLOR}-preset-{md.sys.color.primary}`);
     await app.waitFor(`id:tune-reset-${COLOR}`, { timeout: 3000 });
+    await app.keyboard.press('Escape');
+    // the font: the four that come with MOGA, then this computer's, found by typing
+    await app.press(`id:tune-font-${FONT}`);
+    await app.wait(600);
+    await app.screenshot(out(`edit-fonts-${colorScheme}`));
+    await app.keyboard.press('Escape');
     await app.press(`id:edit-confirm-${HEADLINE}`);
     // the human's step lands on top of the history; the agent's stays as it was
     await app.scroll('id:history', -3000);

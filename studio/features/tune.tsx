@@ -5,7 +5,9 @@
 // detail can go back to what it was before the change, and confirming appends a step of the person's own.
 import { computed, Text, View } from 'nsh';
 import { Picker } from '../ui/select';
-import { attrOf, choicesOf, choosable, schemaOf, word } from './choices';
+import { attrOf, choicesOf, choosable, colorName, colorOf, colorPresets, fontItems, isColor, schemaOf, word } from './choices';
+import { ColorValue } from '../ui/color';
+import { Combo } from '../ui/combo';
 import { NumberField, Slider, TextValue } from '../ui/scrub';
 import { Switch } from '../ui/switch';
 import { Button, IconButton } from '../ui/button';
@@ -26,7 +28,7 @@ export function fieldName(path: string) {
 /** A value the change set, as a path to it, with what it was before and what the agent set. kind says how it is set:
  * a number on a slider and a field; a place or a time (x, y, at, dur) in a field only, a slider says nothing about
  * where; a text or a token in a text field; a switch for yes and no. */
-type Kind = 'number' | 'place' | 'time' | 'text' | 'bool' | 'choice';
+type Kind = 'number' | 'place' | 'time' | 'text' | 'bool' | 'choice' | 'color' | 'font';
 type Knob = { path: string; key: string; kind: Kind; before?: unknown; after: unknown };
 /** Several values that belong together: the element's props, a keyframe, a motion preset used, a camera. */
 type Group = { path: string; title?: string; knobs: Knob[] };
@@ -61,9 +63,13 @@ function knobsOf(u: Unit): Knob[] {
             ? 'place'
             : 'number'
         : typeof after === 'string'
-          ? choosable(path, key, after)
-            ? 'choice'
-            : 'text'
+          ? key === 'font'
+            ? 'font'
+            : isColor(key, after)
+              ? 'color'
+              : choosable(path, key, after)
+                ? 'choice'
+                : 'text'
           : typeof after === 'boolean'
             ? 'bool'
             : null;
@@ -207,7 +213,13 @@ export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone
   );
   // a value as its row reads it: a choice by its name, a number to its step
   const say = (k: Knob, v: unknown) =>
-    k.kind === 'choice' ? (choicesOf(k.path, k.key, v, schema())?.find((i) => i.value === v)?.title ?? String(v)) : shown(v, stepOf(k));
+    k.kind === 'color'
+      ? colorName(String(v))
+      : k.kind === 'font'
+        ? (fontItems(String(v)).find((i) => i.value === v)?.title ?? String(v))
+        : k.kind === 'choice'
+          ? (choicesOf(k.path, k.key, v, schema())?.find((i) => i.value === v)?.title ?? String(v))
+          : shown(v, stepOf(k));
   const label = (text: string, ks: Knob[]) => (
     <View class="w-20 min-w-0">
       <Text class="truncate text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-foreground">{text}</Text>
@@ -300,6 +312,39 @@ export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone
         {reset(ks)}
       </View>
     );
+    if (k.kind === 'color')
+      return (
+        <View class="flex-row items-center gap-(--space-2)">
+          {label(nameOf(k, schema()), ks)}
+          <ColorValue
+            value={value(k) as string}
+            color={colorOf(value(k) as string)}
+            title={colorName(value(k) as string)}
+            presets={colorPresets(value(k) as string)}
+            onChange={(v) => set(k, v)}
+            label={tr('review.tune_label', { name: nameOf(k, schema()) })}
+            testID={`tune-color-${k.path}`}
+          />
+          {reset(ks)}
+        </View>
+      );
+    if (k.kind === 'font')
+      return (
+        <View class="flex-row items-center gap-(--space-2)">
+          {label(nameOf(k, schema()), ks)}
+          <Combo
+            size="sm"
+            items={fontItems(value(k) as string)}
+            value={value(k) as string}
+            onChange={(v) => set(k, v)}
+            label={tr('review.tune_label', { name: nameOf(k, schema()) })}
+            placeholder={tr('review.font_search')}
+            empty={tr('review.font_none')}
+            testID={`tune-font-${k.path}`}
+          />
+          {reset(ks)}
+        </View>
+      );
     if (k.kind !== 'choice') return text;
     // one of a few: a menu of them by name (a colour token with its swatch), never the token as written
     const items = () => choicesOf(k.path, k.key, value(k), schema());
