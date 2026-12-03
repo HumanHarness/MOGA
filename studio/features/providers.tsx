@@ -4,13 +4,14 @@
 // combo box that typing narrows and the arrows and Return pick from.
 // The same panel on the desktop and on the web; the onboarding guide points at its testIDs.
 import { batch, computed, effect, openUrl, signal, Text, untracked, View } from 'nsh';
+import { Button as Press } from 'nsh/base';
 import { TextField } from '../ui/field';
 import { Button } from '../ui/button';
 import { BrandIcon, brandOf, providerBrand, type Brand } from '../ui/brand';
 import { bareModel, bareName, ModelPicker, OTHER, type PickerRow } from './model-picker';
 import { op, WEB } from '../api';
 import { Icon } from '../ui/icon';
-import { engines, loadAgentModels } from '../store';
+import { engines, loadAgentModels, uiLocale } from '../store';
 import type { Engine } from '../api';
 import { t as tr } from 'nsh/i18n';
 
@@ -28,6 +29,8 @@ export type ProviderRow = {
   keyFrom?: 'saved' | 'env' | null;
   /** It runs on this computer and needs no key. */
   local?: boolean;
+  /** A model it serves free on a key anyone can make (agent/providers.ts): offered first in the setup card. */
+  free?: { model: string; limits: string };
 };
 type ModelInfo = { id: string; name?: string };
 type ModelList = { live: boolean; models: ModelInfo[] };
@@ -299,6 +302,49 @@ function Step(props: { n: number; label: string }) {
  * the composer's model menu changes it once there is a key. On the desktop, a login to Claude Code or Codex made
  * outside the Studio is found again with 再检查一次. Gone as soon as something can answer.
  */
+/** The services with a model free on a key anyone can make in a minute (no card): one press picks the service and that
+ * model, and says what the free use is limited by; step 2's 获取 key opens where the key is made. */
+const FREE = {
+  gemini: { name: 'providers.free_name_gemini', note: 'providers.free_gemini' },
+  zhipu: { name: 'providers.free_name_zhipu', note: 'providers.free_zhipu' },
+  openrouter: { name: 'providers.free_name_openrouter', note: 'providers.free_openrouter' },
+} as const;
+const freeOf = (id: string) => FREE[id as keyof typeof FREE];
+function FreeOffers(props: { id: string; onPick: (p: ProviderRow) => void }) {
+  // GLM first where the Studio speaks Chinese: it is the one reachable from mainland China without Google or a card
+  const offers = () =>
+    (providers()?.providers ?? [])
+      .filter((p) => p.free && freeOf(p.id))
+      .sort((a, b) => (uiLocale().startsWith('zh') ? Number(b.id === 'zhipu') - Number(a.id === 'zhipu') : 0));
+  const chosen = () => offers().find((p) => p.id === props.id);
+  return (
+    <If when={offers().length}>
+      <View class="gap-(--space-2)" testID="chat-setup-free">
+        <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">{tr('chat.setup.free')}</Text>
+        <View class="flex-row flex-wrap gap-(--space-2)">
+          {offers().map((p) => (
+            <Press
+              onPress={() => props.onPick(p)}
+              selected={props.id === p.id}
+              class="group h-8 flex-row items-center gap-(--space-2) rounded-(--radius-full) bg-muted px-(--space-3) hover:bg-accent selected:bg-secondary-container"
+              accessibilityLabel={tr(freeOf(p.id).name)}
+              testID={`chat-setup-free-${p.id}`}
+            >
+              {props.id === p.id ? <Icon name="check" size={16} tone="on-secondary-container" /> : <BrandIcon brand={providerBrand(p.id)} size={16} />}
+              <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) text-foreground group-selected:text-on-secondary-container">
+                {tr(freeOf(p.id).name)}
+              </Text>
+            </Press>
+          ))}
+        </View>
+        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="chat-setup-free-note">
+          {chosen() ? tr(freeOf(chosen()!.id).note) : tr('chat.setup.free_hint')}
+        </Text>
+      </View>
+    </If>
+  );
+}
+
 export function KeySetup() {
   const { key, url, model, status, busy, id, row, pick, save, empty, keyHint } = providerForm();
   const rechecking = signal(false);
@@ -328,6 +374,13 @@ export function KeySetup() {
           </Text>
         </View>
       </View>
+      <FreeOffers
+        id={id()}
+        onPick={(p) => {
+          pick(p.id);
+          model.set(p.free!.model);
+        }}
+      />
       <View class="gap-(--space-2)">
         <View class="flex-row items-center justify-between gap-(--space-2)">
           <View class="shrink-0">

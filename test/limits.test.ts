@@ -116,3 +116,10 @@ test('this device sends no faster than one message every two seconds and ten a m
   assert.equal(sendWait(NOW + 60_000), 0);
   resetSent();
 });
+
+test('list_providers names the free model of Gemini, GLM and OpenRouter', async () => {
+  const op = ENGINE_OPERATIONS.find((o) => o.name === 'list_providers')!;
+  const r = (await op.run({} as never, {})) as { providers: { id: string; free?: { model: string; limits: string } }[] };
+  const free = Object.fromEntries(r.providers.filter((p) => p.free).map((p) => [p.id, p.free!.model]));
+  assert.deepEqual(free, { openrouter: 'nvidia/nemotron-3-ultra-550b-a55b:free', gemini: 'gemini-3.8-flash', zhipu: 'glm-4.7-flash' });
+});
