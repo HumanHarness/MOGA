@@ -16,6 +16,9 @@ import { unzipSync, zipSync } from 'fflate';
 import { PNG } from 'pngjs';
 import { thumbHashToRGBA } from 'thumbhash';
 import { backfill, MISSING, type CoverRow, type VersionRow } from '../scripts/hub-placeholders.ts';
+import { backfillItems, MISSING_ITEMS, type ItemsRow } from '../scripts/hub-items.ts';
+import { coversOf, uncovered, type CoverRow as ItemCoverRow } from '../scripts/hub-item-covers.ts';
+import { setItemCover } from '../ops/hub.ts';
 import { tmpProject } from './helpers.ts';
 
 // WorkOS, as far as signing in goes: a code that is confirmed on the second ask, for whoever's code it is
@@ -326,6 +329,140 @@ test('a library folder goes to the Hub as a bundle: its card counts what it hold
   assert.deepEqual([o.name, o.latest, o.bundle, o.tag], ['price-kit', '1.0.1', true, 'prices']);
   // a name stays one kind
   await assert.rejects(run(kit, 'hub_publish', { tag: 'price-tag', version: '9.0.0', name: 'price-kit', preview: false }), /is a bundle/);
+});
+
+test("hub_items lists what packages hold one by one, a bundle's items too; hub_import items brings one in alone", async () => {
+  const kit = createContext(tmpProject());
+  writeTile(kit.project.dir, 'Items');
+  fs.mkdirSync(path.join(kit.project.dir, 'skills', 'tag-guide'), { recursive: true });
+  fs.writeFileSync(
+    path.join(kit.project.dir, 'skills', 'tag-guide', 'SKILL.md'),
+    '---\nname: tag-guide\ndescription: How to set prices on a card\n---\nUse price-tag.\n',
+  );
+  await run(kit, 'put_token', { ref: '{shop.gap}', type: 'dimension', value: '24px', description: 'space between tags' });
+  await run(kit, 'move_to_folder', {
+    folder: 'shop',
+    items: [
+      { kind: 'component', name: 'price-tag' },
+      { kind: 'skill', name: 'tag-guide' },
+      { kind: 'token', name: 'shop.gap' },
+    ],
+  });
+  await run(kit, 'hub_publish', { folder: 'shop', version: '1.0.0', name: 'shop-kit', preview: false, license: 'CC-BY-4.0' });
+
+  const all = (await run(user, 'hub_items', { query: 'shop-kit' })).items;
+  assert.deepEqual(
+    all.map((i: any) => `${i.kind}:${i.name}`),
+    ['component:price-tag', 'skill:tag-guide', 'token:shop.gap'],
+  );
+  const [tile, guide, gap] = all;
+  assert.equal(tile.title, 'Price tag');
+  assert.equal(guide.description, 'How to set prices on a card');
+  assert.equal(gap.description, 'space between tags');
+  assert.equal(tile.whole, false);
+  assert.equal(tile.package.name, 'shop-kit');
+  assert.equal(tile.package.license, 'CC-BY-4.0');
+  assert.equal(tile.import, 'shop-kit --items component:price-tag');
+  // narrowed to a kind, words matching the item itself
+  const skills = (await run(user, 'hub_items', { kind: 'skill', query: 'prices on a card' })).items;
+  assert.deepEqual(
+    skills.map((i: any) => `${i.package.name} ${i.name}`),
+    ['shop-kit tag-guide'],
+  );
+  // a component package is one item, the whole package
+  const whole = (await run(user, 'hub_items', { kind: 'component' })).items.filter((i: any) => i.whole);
+  assert.ok(whole.length && whole.every((i: any) => i.package.kind === 'component' && i.name === i.package.tag));
+  await assert.rejects(run(user, 'hub_items', { kind: 'video' }), /kind|enum|one of/);
+  // packages alone, narrowed to bundles
+  const bundles = (await run(user, 'hub_search', { kind: 'bundle' })).packages;
+  assert.ok(bundles.some((c: any) => c.name === 'shop-kit') && bundles.every((c: any) => c.kind === 'bundle'));
+  // the package's details list them too
+  assert.deepEqual(
+    (await run(user, 'hub_info', { name: 'shop-kit' })).items.map((i: any) => i.name),
+    ['price-tag', 'tag-guide', 'shop.gap'],
+  );
+
+  // one item alone: only the skill, marked imported; the component it names is related, not brought in
+  const p = createContext(tmpProject());
+  const got = await run(p, 'hub_import', { name: 'shop-kit', items: ['tag-guide'] });
+  assert.deepEqual(got.added, ['skill:tag-guide']);
+  assert.deepEqual(got.related, ['component:price-tag']);
+  assert.equal(got.license, 'CC-BY-4.0');
+  assert.ok(!fs.existsSync(path.join(p.project.dir, 'components', 'price-tag')));
+  assert.deepEqual(
+    (await run(p, 'hub_items', { query: 'shop-kit' })).items.map((i: any) => !!i.imported),
+    [false, true, false],
+  );
+});
+
+test('the items backfill lists what versions published before items hold', async () => {
+  const rows = (await env.DB.prepare(`SELECT name, version, hash FROM versions WHERE name = 'shop-kit'`).all<ItemsRow>()).results;
+  await env.DB.prepare(`UPDATE versions SET items = NULL WHERE name = 'shop-kit'`).run();
+  assert.equal((await run(user, 'hub_items', { query: 'shop-kit' })).items.length, 0, 'none listed without');
+  assert.ok((await env.DB.prepare(MISSING_ITEMS).all<ItemsRow>()).results.some((r) => r.name === 'shop-kit'));
+  const sql = await backfillItems(rows, async (h) => {
+    const o = await bucket.get(`blobs/${h}.mogapkg`);
+    return o ? new Uint8Array(await o.arrayBuffer()) : null;
+  });
+  assert.equal(sql.length, 1);
+  for (const line of sql) await env.DB.prepare(line).run();
+  assert.equal((await run(user, 'hub_items', { query: 'shop-kit' })).items.length, 3);
+});
+
+test("a bundle's colour looks and components get covers of their own on the Hub, which the market's item cards show", async () => {
+  const kit = createContext(tmpProject());
+  const look = (k: number) =>
+    ['LUT_3D_SIZE 2', ...Array.from({ length: 8 }, (_, i) => [i & 1, (i >> 1) & 1, (i >> 2) & 1].map((v) => v * k).join(' '))].join('\n') + '\n';
+  fs.mkdirSync(path.join(kit.project.dir, 'media', 'luts'), { recursive: true });
+  fs.writeFileSync(path.join(kit.project.dir, 'media', 'luts', 'dim.cube'), look(0.6));
+  await run(kit, 'put_token', { ref: '{looks.ink}', type: 'color', value: '#c2410c' });
+  await run(kit, 'move_to_folder', {
+    folder: 'looks',
+    items: [
+      { kind: 'media', name: 'media/luts/dim.cube' },
+      { kind: 'token', name: 'looks.ink' },
+    ],
+  });
+  // published with covers: the look's is made at once (the scene, its right half dimmed)
+  const r = await run(kit, 'hub_publish', { folder: 'looks', version: '1.0.0', name: 'looks-kit' });
+  assert.equal(r.item_covers, 1);
+  const items = (await run(user, 'hub_items', { query: 'looks-kit' })).items;
+  const dim = items.find((i: any) => i.kind === 'lut');
+  assert.match(dim.previews.light, new RegExp(`/v1/items/${r.hash}/lut/dim/light\\.png$`));
+  assert.ok(dim.placeholders?.light, 'its placeholder beside it');
+  const png = PNG.sync.read(Buffer.from(await (await fetch(dim.previews.light)).arrayBuffer()));
+  assert.deepEqual([png.width, png.height], [960, 540]);
+  const blue = (x: number, y: number) => png.data[(y * 960 + x) * 4 + 2]!;
+  assert.ok(blue(900, 20) < blue(60, 20) - 40, 'the sky in the right half through the look, darker');
+  // a token says its value, so the market draws a colour as a swatch
+  const ink = items.find((i: any) => i.kind === 'token');
+  assert.deepEqual([ink.type, ink.value, ink.previews], ['color', '#c2410c', undefined]);
+  assert.ok((await run(user, 'hub_info', { name: 'looks-kit' })).items.some((i: any) => i.previews?.light));
+
+  // only a PNG, of an item the version holds, from its publisher
+  const tiny = new Uint8Array(PNG.sync.write(Object.assign(new PNG({ width: 2, height: 2 }), { data: Buffer.alloc(16, 200) })));
+  await assert.rejects(setItemCover(r.hash, 'lut', 'nope', 'dark', tiny), /has no lut nope/);
+  await assert.rejects(setItemCover(r.hash, 'lut', 'dim', 'dark', new Uint8Array([1, 2, 3])), /PNG/);
+  const set = await setItemCover(r.hash, 'lut', 'dim', 'dark', tiny);
+  assert.deepEqual(Object.keys(set.previews!).sort(), ['dark', 'light']);
+
+  // a bundle published before: the backfill finds what has none and makes it in a scratch project
+  await env.DB.prepare(`UPDATE versions SET items = ? WHERE hash = ?`)
+    .bind(JSON.stringify(items.map(({ kind, name, title, description }: any) => ({ kind, name, title, description }))), r.hash)
+    .run();
+  const row = await env.DB.prepare(`SELECT name, version, hash, items FROM versions WHERE hash = ?`).bind(r.hash).first<ItemCoverRow>();
+  assert.deepEqual(
+    uncovered(row!).map((i) => i.name),
+    ['dim'],
+  );
+  const o = await bucket.get(`blobs/${r.hash}.mogapkg`);
+  const warnings: string[] = [];
+  const made = await coversOf(new Uint8Array(await o!.arrayBuffer()), uncovered(row!), warnings);
+  assert.deepEqual(
+    made.map((c) => `${c.kind}:${c.name}:${c.theme}`),
+    ['lut:dim:light'],
+  );
+  assert.deepEqual(warnings, []);
 });
 
 test('a publisher chooses the cover on a card, keeps it across versions, and can go back to the packed ones', async () => {

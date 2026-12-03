@@ -256,3 +256,53 @@ function checkBundle(m: BundleManifest, files: Record<string, Uint8Array>): void
       throw new Error(`rule ${i.name}: the bundle holds it as neither or both of lint/${i.name}.ts (code) and taste/${i.name}.json (TASTE.md)`);
   }
 }
+
+/** One thing a package holds, as the Hub lists it on its own: a bundle's item, or a component package's component. */
+export type PackageItem = {
+  kind: BundleKind;
+  name: string;
+  title: string;
+  description: string;
+  /** a token's $type and $value (a plain value only), so a listing can draw it: a colour as a swatch */
+  type?: string;
+  value?: string;
+  /** the covers the Hub keeps for it beside the package (hub/items.ts), by theme: light, dark */
+  previews?: string[];
+};
+
+/** What a package holds, item by item, with the title and description each gives itself: a component's schema.json,
+ * a skill's SKILL.md front matter, a rule's reason, a token's $description. Read from the checked files, no disk. */
+export function itemsOf(m: Manifest | BundleManifest, files: Record<string, Uint8Array>): PackageItem[] {
+  const text = (rel: string) => (files[rel] ? new TextDecoder().decode(files[rel]) : '');
+  const json = (rel: string): Record<string, unknown> => {
+    try {
+      const v = JSON.parse(text(rel));
+      return v && typeof v === 'object' ? v : {};
+    } catch {
+      return {};
+    }
+  };
+  const str = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, 500) : '');
+  const list = m.kind === 'component' ? [{ kind: 'component' as const, name: m.tag }] : m.items;
+  return list.map((i) => {
+    let title = '',
+      description = '',
+      token: { type?: string; value?: string } = {};
+    if (i.kind === 'component') {
+      const s = json(m.kind === 'component' ? 'schema.json' : `components/${i.name}/schema.json`);
+      [title, description] = [str(s.title), str(s.description)];
+    } else if (i.kind === 'skill') {
+      const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text(`skills/${i.name}/SKILL.md`))?.[1] ?? '';
+      description = str(/^description:\s*(.*)$/m.exec(front)?.[1]?.replace(/^["']|["']$/g, ''));
+    } else if (i.kind === 'rule') {
+      const r = json(`taste/${i.name}.json`);
+      description = str(r.because) || str(/description:\s*(['"`])(.*?)\1/.exec(text(`lint/${i.name}.ts`))?.[2]);
+    } else if (i.kind === 'token') {
+      const t = json(`tokens/${i.name}.json`);
+      const value = typeof t.$value === 'string' || typeof t.$value === 'number' ? String(t.$value).slice(0, 200) : '';
+      description = str(t.$description) || [str(t.$type), value].filter(Boolean).join(' · ');
+      token = { ...(str(t.$type) ? { type: str(t.$type) } : {}), ...(value ? { value } : {}) };
+    }
+    return { kind: i.kind, name: i.name, title: title || i.name, description, ...token };
+  });
+}
