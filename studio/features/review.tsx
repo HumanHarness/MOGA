@@ -59,11 +59,17 @@ export function unitName(u: Unit) {
   if (u.kind === 'asset') return u.asset!;
   return u.file.replace(/^.*\//, '');
 }
-/** A field by its own name: /scenes/a/layers/b/props/fontSize → props.fontSize. */
+/** A field by its own name: /scenes/a/layers/b/props/fontSize → props.fontSize; a code layer's value by the name its
+ * page reads it by (props/param:speed → speed). */
 export function leaf(path: string) {
   const parts = path.split('/').filter(Boolean);
   const i = parts.findIndex((x) => ['props', 'anim', 'meta', 'motion', 'preview', 'camera'].includes(x));
-  return i < 0 ? (parts.at(-1) ?? '/') : parts.slice(i).join('.');
+  return i < 0
+    ? (parts.at(-1) ?? '/')
+    : parts
+        .slice(i)
+        .join('.')
+        .replace(/^props\.param:/, '');
 }
 /** What it did, in a few words: 新增 / 删除 / 改了 3 处 (props.fontSize). */
 export function unitWhat(u: Unit) {
@@ -477,7 +483,7 @@ export function Verdict(props: { from: string; to: string; u: Unit; title: strin
 }
 
 /** Not agreeing: take it back alone, or take it back and tell the agent why (it tries again). */
-export function RejectCard(props: { from: string; to: string; u: Unit }) {
+export function RejectCard(props: { from: string; to: string; u: Unit; shape?: string }) {
   const text = signal('');
   const done = () => {
     rejecting.set(false);
@@ -489,7 +495,10 @@ export function RejectCard(props: { from: string; to: string; u: Unit }) {
     await rollback(props.from, props.to, [props.u], t || undefined);
   };
   return (
-    <View class="gap-(--space-3) self-stretch rounded-(--radius-lg) bg-surface-container-high px-(--space-4) py-(--space-3)" testID="reject-card">
+    <View
+      class={`gap-(--space-3) self-stretch ${props.shape ?? 'rounded-(--radius-lg)'} bg-surface-container-high px-(--space-4) py-(--space-3)`}
+      testID="reject-card"
+    >
       <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">
         {tr('review.reject_title', { name: unitName(props.u) })}
       </Text>
