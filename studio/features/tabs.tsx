@@ -1,16 +1,18 @@
 // The open tabs (compositions, assets, references, compare views, media and docs), browser style. They sit in one
 // header: the timeline's while the timeline is shown, else the preview's, so the strip stays where the playhead is.
-import { computed, effect, platform, Scroll, signal, Text, untracked, View, type JSX, type ScrollRef } from 'nsh';
+import { batch, computed, effect, platform, Scroll, signal, Text, untracked, View, type JSX, type ScrollRef, type ViewRef } from 'nsh';
 import { Button as Press, ContextMenu, MenuItem as MenuRow } from 'nsh/base';
 import { Menu } from 'nsh/desktop';
 import { t as tr } from 'nsh/i18n';
 import { Picker } from '../ui/select';
+import { spot } from '../ui/spot';
 import { Hint, IconButton } from '../ui/button';
 import { Icon, type IconName } from '../ui/icon';
 import { active, closeOtherTabs, closeTab, closeTabsRight, info, openTab, references, switchTab, tabs, type Tab } from '../store';
-import { isShown } from '../panels';
+import { dragAt, draggingTab, dropAt, isShown } from '../panels';
+import { DragHandle, slotAmong, type DragMoves } from '../ui/panel';
 import { openFormat } from './format';
-import { bind, scoped, scopedComputed } from '../scope';
+import { bind, here, scoped, scopedComputed } from '../scope';
 
 /** The tabs go in the timeline's header while the timeline is shown (beside the preview or alone), else in the preview's. */
 export const tabsInTimeline = scopedComputed(() => isShown('timeline'));
@@ -81,6 +83,23 @@ function TabMenu(props: { items: () => TabMenuItem[]; children: JSX.Element }) {
   );
 }
 
+/** Moves tab `from` to spot `to` (counted without it); the tab in front stays in front. Both headers show this one order. */
+export function moveTab(from: number, to: number) {
+  const list = [...tabs()];
+  const [t] = list.splice(from, 1);
+  if (!t || to === from) return;
+  list.splice(to, 0, t);
+  const front = tabs()[active()];
+  batch(() => {
+    tabs.set(list);
+    active.set(front ? list.indexOf(front) : 0);
+  });
+}
+
+/** Near either end of the strip while a tab is dragged, it scrolls this far each move, to reach the tabs out of view. */
+const DRAG_EDGE = 32;
+const DRAG_STEP = 16;
+
 // Browser-style tabs: compositions and assets open side by side; each keeps its own playhead and selection.
 /** `add: false` leaves out the + that opens another tab (the timeline's header keeps to its tabs). */
 export function OpenTabs(props: { add?: boolean } = {}) {
@@ -142,8 +161,67 @@ export function OpenTabs(props: { add?: boolean } = {}) {
     if (box.x < now) to(box.x);
     else if (box.x + box.width > now + w) to(box.x + box.width - w + 16);
   });
+  // A tab dragged along the strip goes to where it is let go, the way a panel's tab moves in its header: the same
+  // handle, the same bar between the tabs where it goes in, the same chip under the pointer.
+  const tabRefs: (ViewRef | undefined)[] = [];
+  const dragged = signal<number | null>(null);
+  let row: ViewRef | undefined;
+  const tabDrag = (i: number): DragMoves => {
+    type Box = { x: number; y: number; w: number; h: number };
+    let boxes: Box[] = [];
+    let area: Box | null = null;
+    let x0 = 0;
+    const box = async (r: ViewRef | undefined) => {
+      const m = await r?.measure().catch(() => null);
+      return m ? { x: m.pagePosition.x, y: m.pagePosition.y, w: m.bounds.size.width, h: m.bounds.size.height } : null;
+    };
+    // the others' boxes as they are now: measured when the drag starts, moved by however far the strip scrolled since
+    const others = () => boxes.flatMap((b, j) => (j === i ? [] : [{ x: b.x - (x() - x0), w: b.w }]));
+    const slot = (p: { x: number }) => slotAmong(others(), p.x);
+    const follow = (p: { x: number; y: number }) => {
+      dragAt.set(p);
+      if (!area) return;
+      if (p.x < area.x + DRAG_EDGE) byHand(x() - DRAG_STEP);
+      else if (p.x > area.x + area.w - DRAG_EDGE) byHand(x() + DRAG_STEP);
+      const { bar } = slot(p);
+      const at = Math.max(area.x, Math.min(area.x + area.w - 4, bar));
+      dropAt.set({ ...area, label: tr('layout.drop_move', { me: title(tabs()[i]!) }), bar: { x: at - 2, y: area.y + 8, w: 4, h: area.h - 16 } });
+    };
+    const end = (p: { x: number }, cancelled: boolean) => {
+      const to = cancelled || !area ? null : slot(p).index;
+      batch(() => {
+        draggingTab.set(null);
+        dragged.set(null);
+        dropAt.set(null);
+        dragAt.set(null);
+      });
+      if (to !== null) moveTab(i, to);
+    };
+    return {
+      grant: (e) => {
+        const t = tabs()[i];
+        if (!t) return;
+        draggingTab.set({ icon: tabIcon(t), title: title(t) });
+        dragged.set(i);
+        dragAt.set({ x: e.pageX, y: e.pageY });
+        x0 = x();
+        const w = here();
+        void Promise.all([box(row), ...tabs().map((_, j) => box(tabRefs[j]))]).then(([r, ...b]) =>
+          w.run(() => {
+            if (!draggingTab()) return;
+            area = r;
+            boxes = b.map((v) => v ?? { x: 0, y: 0, w: 0, h: 0 });
+            follow(untracked(dragAt) ?? { x: e.pageX, y: e.pageY });
+          }),
+        );
+      },
+      move: (e) => follow({ x: e.pageX, y: e.pageY }),
+      release: (e) => end({ x: e.pageX }, false),
+      cancel: (e) => end({ x: e.pageX }, true),
+    };
+  };
   return (
-    <View class="flex-1 flex-row items-center gap-(--space-1)">
+    <View class="flex-1 flex-row items-center gap-(--space-1)" ref={(r: ViewRef) => (row = r)}>
       <If when={x() > 1}>
         <IconButton icon="chevron-left" label={tr('preview.tabs_back')} size="sm" onPress={() => byHand(x() - view() * 0.8)} testID="tabs-back" />
       </If>
@@ -158,39 +236,52 @@ export function OpenTabs(props: { add?: boolean } = {}) {
         onLayout={bind((e) => view.set(e.bounds.size.width))}
       >
         <View class="flex-row items-center gap-(--space-2) pr-(--space-2)" onLayout={bind((e) => content.set(e.bounds.size.width))}>
-          {tabs().map((t, i) => (
-            <View
-              // a tab is at most 15rem wide: a long name (a compare tab's title is a whole sentence) ends in … and shows whole on hover
-              class={`h-9 max-w-60 flex-row items-center rounded-(--radius-full) pr-(--space-2) ${i === active() ? 'bg-surface-container-lowest' : 'hover:bg-accent'}`}
-              testID={`tab-${t.kind}-${t.name}`}
-              onLayout={bind((e) => (edges[i] = { x: e.bounds.origin.x, width: e.bounds.size.width }))}
-            >
-              <TabMenu items={() => tabMenu(i)}>
-                <Press
-                  onPress={() => switchTab(i)}
-                  onContextMenu={platform.os === 'web' ? undefined : (e) => popTabMenu(i, e.pagePosition)}
-                  selected={i === active()}
-                  class="h-9 min-w-0 shrink flex-row items-center gap-(--space-2) pl-(--space-4) pr-(--space-2)"
-                  accessibilityLabel={`${KIND_NAME(t.kind)} ${title(t)}`}
-                  tooltip={<Hint off={tabMenuOpen()}>{title(t)}</Hint>}
-                >
-                  <Icon name={tabIcon(t)} size={16} tone={i === active() ? 'primary' : 'muted-foreground'} />
-                  <Text
-                    class={`min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) ${i === active() ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
-                  >
-                    {title(t)}
-                  </Text>
-                </Press>
-              </TabMenu>
-              <IconButton
-                icon="x"
-                label={tr('layout.close_panel', { name: title(t) })}
-                size="sm"
-                onPress={() => closeTab(i)}
-                testID={`close-${t.kind}-${t.name}`}
-              />
-            </View>
-          ))}
+          {tabs().map((t, i) => {
+            const drag = tabDrag(i);
+            // the guide (and a test's picture of a held drag) drags a tab by the same handlers as a hand
+            const mine = spot(`tab-${t.kind}-${t.name}`, undefined, { drag });
+            return (
+              <View
+                // a tab is at most 15rem wide: a long name (a compare tab's title is a whole sentence) ends in … and shows whole on hover
+                class={`h-9 max-w-60 flex-row items-center rounded-(--radius-full) pr-(--space-2) ${dragged() === i ? 'bg-secondary-container' : i === active() ? 'bg-surface-container-lowest' : 'hover:bg-accent'}`}
+                testID={`tab-${t.kind}-${t.name}`}
+                ref={(r: ViewRef) => {
+                  tabRefs[i] = r;
+                  mine?.(r);
+                }}
+                onLayout={bind((e) => (edges[i] = { x: e.bounds.origin.x, width: e.bounds.size.width }))}
+              >
+                {/* a finger swipes the strip sideways to scroll it, so only a mouse drags a tab */}
+                <DragHandle drag={drag} movable={() => platform.desktop} class="min-w-0 shrink">
+                  <TabMenu items={() => tabMenu(i)}>
+                    <Press
+                      onPress={() => switchTab(i)}
+                      onContextMenu={platform.os === 'web' ? undefined : (e) => popTabMenu(i, e.pagePosition)}
+                      selected={i === active()}
+                      class="h-9 min-w-0 shrink flex-row items-center gap-(--space-2) pl-(--space-4) pr-(--space-2)"
+                      accessibilityLabel={`${KIND_NAME(t.kind)} ${title(t)}`}
+                      tooltip={<Hint off={tabMenuOpen()}>{title(t)}</Hint>}
+                      testID={`tab-handle-${t.kind}-${t.name}`}
+                    >
+                      <Icon name={tabIcon(t)} size={16} tone={i === active() ? 'primary' : 'muted-foreground'} />
+                      <Text
+                        class={`min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) ${i === active() ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
+                      >
+                        {title(t)}
+                      </Text>
+                    </Press>
+                  </TabMenu>
+                </DragHandle>
+                <IconButton
+                  icon="x"
+                  label={tr('layout.close_panel', { name: title(t) })}
+                  size="sm"
+                  onPress={() => closeTab(i)}
+                  testID={`close-${t.kind}-${t.name}`}
+                />
+              </View>
+            );
+          })}
         </View>
       </Scroll>
       <If when={max() - x() > 1}>

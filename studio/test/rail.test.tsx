@@ -1,5 +1,6 @@
 // The Control Rail: the logo leads out of the project, Search sits down by Settings, and a switch pressed while its
-// panel shows flashes the panel where it is instead of hiding it (it closes from its header's right-click menu).
+// panel shows flashes the panel where it is instead of hiding it (it closes from its header's right-click menu, or the
+// switch's, which opens it again).
 import { expect, open, test } from 'nsh/test';
 import { closePanel } from './place';
 
@@ -50,6 +51,19 @@ for (const colorScheme of ['light', 'dark'] as const)
     await closePanel(app, 'chat');
     expect(app.shows('id:panel-chat')).toBe(false);
     await app.press('id:rail-chat');
+    await app.waitFor('id:panel-chat');
+
+    // right-clicked, a switch closes its panel while it shows, and opens it while it does not
+    await app.rightClick('id:rail-chat');
+    await app.waitFor('id:rail-close-chat', { timeout: 3000 });
+    await app.screenshot(out(`rail-menu-close-${colorScheme}`));
+    await app.press('id:rail-close-chat');
+    await app.wait(300);
+    expect(app.shows('id:panel-chat')).toBe(false);
+    await app.rightClick('id:rail-chat');
+    await app.waitFor('id:rail-open-chat', { timeout: 3000 });
+    await app.screenshot(out(`rail-menu-open-${colorScheme}`));
+    await app.press('id:rail-open-chat');
     await app.waitFor('id:panel-chat');
 
     // hovered, the logo says it leads to every project

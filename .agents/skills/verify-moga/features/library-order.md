@@ -1,0 +1,26 @@
+# The library's order, and opening an item in the preview
+
+## Sub-features
+
+- `browse { sort, order }`: `default` (kind by kind, as the project keeps them), `name`, `duration` (compositions, videos, and sounds measured with ffprobe), `created`, `modified` (a component folder changed when any file in it last did). `order` is `asc` or `desc`; times start newest first, names A→Z, lengths shortest first. Items without the value (a picture's length, a token's times) go last either way.
+- Each item kept in a file carries `created` and `modified` (ms).
+- Studio: the library's filter menu has a 排序 section (类型, 名称, 时长, 创建时间, 修改时间) and 升序/降序 once one is picked; a non-default order shows as a chip under the search whose × goes back to 类型. Kept across launches (`moga.library-sort`).
+- Opening an item from the library (its button or a double click) shows the preview panel if it was hidden or behind another tab.
+
+## How to get to it (user POV)
+
+Library › the filter button beside the search › 排序. Double-click any composition, video, picture or sound with the preview panel closed.
+
+## Driving it with verify-moga
+
+```bash
+node cli/moga.ts browse --project $RUN/project --kind composition --sort modified --order desc | jq -c '[.items[] | {name, modified}]'
+node cli/moga.ts browse --project $RUN/project --sort duration | jq -c '[.items[] | {name, duration}]'
+```
+
+Studio: press `library-filter`, then `sort-duration` and `order-desc`; `active-sort` shows under the search. Hide the preview (header right-click › hide), double-click a row: the preview panel comes back with that tab in front.
+
+## Gotchas
+
+- Where the file system keeps no birth time, `created` is the earlier of its change times.
+- MOGA Hub (scope `online`) ranks its own packages; the order section is hidden there.

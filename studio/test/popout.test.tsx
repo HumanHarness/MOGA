@@ -41,7 +41,7 @@ test('a panel pops out into its own window and docks back where it was', async (
 
   // back from its menu: where it was, a tab beside the conversation
   await app.rightClick('id:handle-library');
-  expect((app.menu() ?? []).map((m) => m.label)).toEqual(['放回主窗口', '关闭']);
+  expect((app.menu() ?? []).map((m) => m.label)).toEqual(['素材怎么用', '放回主窗口', '关闭']);
   await app.chooseMenuItem('放回主窗口');
   await app.wait(300);
   expect(app.windowIds()).not.toContain('panel-library');
@@ -61,6 +61,46 @@ test('a panel pops out into its own window and docks back where it was', async (
   await app.chooseMenuItem('在独立窗口中打开');
   await app.waitFor('id:dock-library');
   await app.press('id:dock-library');
+  await app.wait(300);
+  expect(app.windowIds()).not.toContain('panel-library');
+  expect(app.shows('id:panel-library')).toBe(true);
+}, 120000);
+
+test('a rail switch right-clicked opens, closes or pops out its panel', async () => {
+  const app = await open('../App.tsx', {
+    locale: 'zh-CN',
+    width: 1440,
+    height: 900,
+    network: 'live',
+    platform: 'macos',
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+  });
+  await app.waitFor('id:panel-chat', { timeout: 20000 });
+  await app.press('id:rail-library');
+  await app.waitFor('id:panel-library');
+
+  // showing: close it, or a window of its own, then the header's moves
+  await app.rightClick('id:rail-library');
+  const shown = (app.menu() ?? []).map((m) => m.label);
+  expect(shown.slice(0, shown.indexOf('关闭') + 2).slice(-2)).toEqual(['关闭', '在独立窗口中打开']);
+  await app.chooseMenuItem('关闭');
+  await app.wait(300);
+  expect(app.shows('id:panel-library')).toBe(false);
+
+  // not showing: open it
+  await app.rightClick('id:rail-library');
+  expect((app.menu() ?? []).map((m) => m.label)).toContain('打开');
+  await app.chooseMenuItem('打开');
+  await app.waitFor('id:panel-library');
+
+  // straight into a window of its own, and back from the switch's menu
+  await app.rightClick('id:rail-library');
+  await app.chooseMenuItem('在独立窗口中打开');
+  await app.waitFor('id:window-library');
+  expect(app.windowIds()).toContain('panel-library');
+  await app.rightClick('id:rail-library');
+  expect((app.menu() ?? []).map((m) => m.label)).toContain('放回主窗口');
+  await app.chooseMenuItem('放回主窗口');
   await app.wait(300);
   expect(app.windowIds()).not.toContain('panel-library');
   expect(app.shows('id:panel-library')).toBe(true);

@@ -134,6 +134,12 @@ import swatchBook from '../icons/swatch-book.svg';
 import braces from '../icons/braces.svg';
 import unlink from '../icons/unlink.svg';
 import clipboardPaste from '../icons/clipboard-paste.svg';
+import arrowDownAZ from '../icons/arrow-down-a-z.svg';
+import timer from '../icons/timer.svg';
+import calendarPlus from '../icons/calendar-plus.svg';
+import calendarClock from '../icons/calendar-clock.svg';
+import arrowUpNarrowWide from '../icons/arrow-up-narrow-wide.svg';
+import arrowDownWideNarrow from '../icons/arrow-down-wide-narrow.svg';
 
 export const ICONS = {
   'message-square': messageSquare,
@@ -271,5 +277,11 @@ export const ICONS = {
   braces: braces,
   unlink: unlink,
   'clipboard-paste': clipboardPaste,
+  'arrow-down-a-z': arrowDownAZ,
+  timer: timer,
+  'calendar-plus': calendarPlus,
+  'calendar-clock': calendarClock,
+  'arrow-up-narrow-wide': arrowUpNarrowWide,
+  'arrow-down-wide-narrow': arrowDownWideNarrow,
 };
 export type IconName = keyof typeof ICONS;

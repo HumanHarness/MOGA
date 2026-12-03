@@ -1,6 +1,6 @@
-// A model service's whole list in Settings, in the same two-pane picker as the composer's setup (makers on the left,
-// their models and the service each comes through on the right), picked by typing and the keys; and the composer's buttons: the model is
-// picked from every model there is (Claude Code's and Codex's by their logins, each keyed service's), says its short
+// A model service's whole list in Settings, in the same two-pane picker as the composer's (makers on the left, their
+// models and the service each comes through on the right), picked by typing and the keys; and the composer's buttons:
+// the model is picked, in that picker, from every model there is (Claude Code's and Codex's by their logins, each keyed service's), says its short
 // name and folds to its mark when the chat panel is narrow; the approval choice is always its icon alone.
 // nsh test --target web test/models.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts) served on
 // 8790 whose MOGA home has OpenRouter set up with a key (any text: its catalogue answers without one, and the api engine
@@ -75,11 +75,18 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(300);
     await app.screenshot(out(`composer-menu-${colorScheme}`));
     expect(app.texts().some((t) => /^Claude Code · (API|订阅)/.test(t))).toBe(true);
+    // the same picker as Settings': the makers on the left, a maker's models through every service that has them
+    expect(app.shows('id:engine-pick-families')).toBe(true);
+    await app.press('id:engine-pick-family-claude');
+    await app.wait(300);
+    await app.screenshot(out(`composer-menu-maker-${colorScheme}`));
+    expect(app.texts().some((t) => t.startsWith('OpenRouter'))).toBe(true);
+    await app.press('id:engine-pick-family-all');
     // typing narrows all of them, by name or a pasted id
-    await app.type('text:搜索模型', 'deepseek/deepseek-v4.1-flash');
+    await app.type('text:搜索模型或服务', 'deepseek/deepseek-v4.1-flash');
     await app.wait(400);
     await app.screenshot(out(`composer-menu-typed-${colorScheme}`));
-    await app.press('text:DeepSeek: DeepSeek V4.1 Flash');
+    await app.press('text:DeepSeek V4.1 Flash');
     await app.wait(500);
     await app.screenshot(out(`composer-wide-${colorScheme}`));
     expect(app.texts().some((t) => /^v4\.1 flash$/i.test(t))).toBe(true);
