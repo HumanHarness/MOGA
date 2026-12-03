@@ -49,7 +49,7 @@ const PICTURES: Record<string, ImageAsset> = {
 /** What a person picks: the theme's icon, its vivid one, or a fixed look. */
 export const APP_ICONS = ['theme', 'vivid', 'graphite', 'onyx', 'porcelain', 'chrome', 'paper', 'glass'] as const;
 export type AppIconChoice = (typeof APP_ICONS)[number];
-/** The icon the app was packaged with (studio/art/app-icon.png): showing it puts the packaged one back. */
+/** The theme colour the app was packaged in (studio/art/app-icon.png is its light icon). */
 const PACKAGED = 'classic-blue';
 
 export const appIcon = signal<AppIconChoice>('theme');
@@ -69,16 +69,24 @@ export function setAppIcon(choice: AppIconChoice) {
   void Storage.setItem('moga.app-icon', choice);
 }
 
+// Bumped to show the picked icon again after something else replaced it (the Dock's export progress, cleared, puts
+// the bare app's icon back on macOS).
+const again = signal(0);
+/** Shows the picked icon again, after the Dock or the taskbar replaced it. */
+export const reshowAppIcon = () => again.set(again() + 1);
+
 void Promise.all([import('moga-native'), Storage.getItem('moga.app-icon')]).then(
   ([native, kept]) => {
     if (kept && (APP_ICONS as readonly string[]).includes(kept)) appIcon.set(kept as AppIconChoice);
-    let shown: string | null | undefined;
+    let shown: string | undefined;
+    let times = -1;
     effect(() => {
+      // always a picture, never the packaged icon by name: a development build has none of its own
       const id = iconFor(appIcon());
-      const want = id === PACKAGED ? null : id;
-      if (want === shown) return;
-      shown = want;
-      void native.AppIcon.set(want).then((ok) => {
+      if (id === shown && again() === times) return;
+      shown = id;
+      times = again();
+      void native.AppIcon.set(id).then((ok) => {
         if (ok) appIconSupported.set(true);
       });
     });
