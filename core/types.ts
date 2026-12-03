@@ -101,6 +101,8 @@ export type Asset = {
  */
 export type Layer = {
   id: string;
+  /** What people and the agent call it (e.g. "标题"): unique in its composition, and usable wherever the id goes. */
+  name?: string;
   use?: string;
   type?: LayerType;
   /** When it appears, in seconds ("12f", "4b") from its parent's start (default 0). Its own times (anim, motion, typing, path) count from here. */

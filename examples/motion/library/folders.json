@@ -1,0 +1,12 @@
+{
+  "folders": ["motion"],
+  "items": {
+    "component:end-card": "motion",
+    "component:list-reveal": "motion",
+    "component:lower-third": "motion",
+    "component:quote-card": "motion",
+    "component:subtitle-track": "motion",
+    "component:title-card": "motion",
+    "skill:motion-cards": "motion"
+  }
+}

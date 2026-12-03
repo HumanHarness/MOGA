@@ -578,17 +578,17 @@ test('a blur too faint to see is flagged for review', async () => {
 test('a press that morphs the shape back and forth is flagged (L-5)', async () => {
   const doc = await run('get_composition', { name: 'teaser' });
   const keep = structuredClone(doc);
-  const ask = doc.elements.find((s: any) => s.id === 'action').elements.find((l: any) => l.id === 'ask');
+  const card = doc.elements.find((s: any) => s.id === 'team').elements.find((l: any) => l.id === 'card1');
   const ease = '{md.sys.motion.spring.standard.spatial.fast}';
-  ask.anim = [
+  card.anim = [
     { prop: 'radius', from: 28, to: 12, at: 0.6, ease },
     { prop: 'radius', to: 28, at: 0.9, ease },
   ];
   try {
     await run('put_composition', { name: 'teaser', composition: doc });
     let r = await run('lint', { composition: 'teaser', render: false });
-    assert.ok(r.issues.some((x: any) => x.rule === 'motion/shape-morph' && x.element === 'ask'));
-    ask.anim[1].at = 2;
+    assert.ok(r.issues.some((x: any) => x.rule === 'motion/shape-morph' && x.element === 'card1'));
+    card.anim[1].at = 2;
     await run('put_composition', { name: 'teaser', composition: doc });
     r = await run('lint', { composition: 'teaser', render: false });
     assert.ok(!r.issues.some((x: any) => x.rule === 'motion/shape-morph'));
@@ -940,5 +940,76 @@ test('edit_elements script computes and assigns many elements in one edit', asyn
     );
   } finally {
     await run('delete_composition', { name: 'script-grid' });
+  }
+});
+
+test('patching a name that is no composition fails instead of making an empty one', async () => {
+  const before = (await run('info', {})).compositions.map((c: any) => c.name);
+  await assert.rejects(
+    run('patch_composition', { name: 'headline', patch: [{ op: 'replace', path: '/meta/title', value: 'x' }] }),
+    /element of composition "teaser"/,
+  );
+  await assert.rejects(run('patch_composition', { name: 'nope', patch: [] }), /no composition "nope"/);
+  assert.deepEqual(
+    (await run('info', {})).compositions.map((c: any) => c.name),
+    before,
+  );
+});
+
+test('an edit that sets a prop the element type lacks fails and names the one it has', async () => {
+  await assert.rejects(
+    run('edit_elements', { composition: 'teaser', elements: [{ element: 'headline', props: { fill: '#f00' } }] }),
+    /headline: text has no fill; use color/,
+  );
+  await assert.rejects(
+    run('edit_elements', { composition: 'teaser', elements: [{ element: 'card1', props: { color: '#f00' } }] }),
+    /card1: shape has no color; use fill/,
+  );
+  await assert.rejects(
+    run('edit_elements', {
+      composition: 'teaser',
+      elements: [
+        {
+          element: 'card1',
+          keyframes: {
+            width: [
+              { t: 0, v: 10 },
+              { t: 1, v: 20 },
+            ],
+          },
+        },
+      ],
+    }),
+    /card1: shape has no width; use w/,
+  );
+  await assert.rejects(run('edit_elements', { composition: 'teaser', elements: [{ element: 'team', props: { opacity: 0.5 } }] }), /a group has no props/);
+  // the type's own props, and char: keyframes on a split text, go through
+  await run('edit_elements', { composition: 'teaser', elements: [{ element: 'headline', props: { color: '#111', letterSpacing: -0.02 } }] });
+  await run('edit_elements', { composition: 'teaser', elements: [{ element: 'headline', props: { color: null, letterSpacing: null } }] });
+});
+
+test('an element has a name, unique in its composition, that stands for its id', async () => {
+  const keep = await run('get_composition', { name: 'teaser' });
+  try {
+    await run('patch_composition', { name: 'teaser', patch: [{ op: 'add', path: '/elements/headline/name', value: '标题' }] });
+    // the name goes where the id goes: edit_elements, a patch path, timeline
+    await run('edit_elements', { composition: 'teaser', elements: [{ element: '标题', props: { fontSize: 120 } }] });
+    await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/elements/标题/props/fontSize', value: 130 }] });
+    assert.ok(JSON.stringify(await run('get_composition', { name: 'teaser', element: '标题' })).includes('"fontSize":130'));
+    const tl = await run('timeline', { composition: 'teaser' });
+    assert.equal(tl.tracks.flatMap((t: any) => t.parts).find((p: any) => p.element === 'headline').name, '标题');
+    assert.ok((await run('search', { q: '标题', kind: 'composition' })).some((h: any) => h.id === 'teaser'));
+    // a second element may not take it, nor another's id
+    await assert.rejects(
+      run('edit_elements', { composition: 'teaser', elements: [{ element: 'sub', name: '标题' }] }),
+      /sub: the name "标题" is taken by headline: names are unique in a composition, e.g. "标题 2"/,
+    );
+    await assert.rejects(run('edit_elements', { composition: 'teaser', elements: [{ element: 'sub', name: 'kicker' }] }), /taken by kicker/);
+    // renamed, the old name is free again
+    await run('edit_elements', { composition: 'teaser', elements: [{ element: '标题', name: '主标题' }] });
+    await run('edit_elements', { composition: 'teaser', elements: [{ element: 'sub', name: '标题' }] });
+    assert.equal((await run('edit_elements', { composition: 'teaser', elements: [{ element: '主标题', name: null }] })).elements[0].name, undefined);
+  } finally {
+    await run('put_composition', { name: 'teaser', composition: keep });
   }
 });
