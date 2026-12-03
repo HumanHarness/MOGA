@@ -10,10 +10,13 @@
 //            with their length and may only shrink (`pnpm design` lowers the recorded lengths)
 //   style/*  the Studio (studio/) separates regions and shows states with tonal colour blocks, never lines:
 //            no borders, rings, outlines or dividers, and no colour literals; a value is dragged through studio/ui/scrub.tsx
-//            (a line handle, a number field a drag steps), never nsh/base's round-thumbed Slider
+//            (a line handle, a number field a drag steps), never nsh/base's round-thumbed Slider; nested corners are
+//            concentric (inner radius = outer radius - padding, scripts/concentric.ts; the ones from before the rule
+//            are counted in design/concentric.json and may only go down)
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkCorners, tightenCorners, type KnownCorners } from './concentric.ts';
 
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCE_DIRS = ['core', 'runtime', 'ops', 'cli', 'mcp', 'server', 'agent', 'studio', 'tokens', 'hub', 'web'];
@@ -381,10 +384,13 @@ async function main() {
   const docPath = path.join(REPO, 'docs/design.md');
   const sizePath = path.join(REPO, 'design/max-lines.json');
   const limits: MaxLines = JSON.parse(fs.readFileSync(sizePath, 'utf8'));
+  const cornersPath = path.join(REPO, 'design/concentric.json');
+  const corners: KnownCorners = JSON.parse(fs.readFileSync(cornersPath, 'utf8'));
   if (process.argv.includes('--write')) {
     fs.writeFileSync(docPath, matrixDoc(design));
     fs.writeFileSync(sizePath, JSON.stringify(tightenSize(limits, sourceFiles(SIZE_DIRS)), null, 2) + '\n');
-    console.log('wrote docs/design.md and design/max-lines.json');
+    fs.writeFileSync(cornersPath, JSON.stringify(tightenCorners(sourceFiles(['studio']), corners), null, 2) + '\n');
+    console.log('wrote docs/design.md, design/max-lines.json and design/concentric.json');
     return;
   }
   const { OPERATIONS } = await import('../ops/registry.ts');
@@ -394,6 +400,7 @@ async function main() {
     ...checkImports(design, files),
     ...checkSize(limits, sourceFiles(SIZE_DIRS)),
     ...files.filter((f) => f.rel.startsWith('studio/') && /\.tsx?$/.test(f.rel)).flatMap((f) => checkStudioStyle(f.rel, f.text)),
+    ...checkCorners(files, corners),
   ];
   if (!fs.existsSync(docPath) || fs.readFileSync(docPath, 'utf8') !== matrixDoc(design))
     issues.push({ rule: 'axiom/stale-doc', message: 'docs/design.md does not match design/axioms.json', fix: 'Run `pnpm design`.' });

@@ -287,12 +287,20 @@ function Page() {
     return byOpened(all().map((p) => (p.id === id ? { ...p, openedAt: new Date().toISOString() } : p)));
   };
   const shown = () => (everything() ? listed() : listed().slice(0, 6));
-  // while searching, the list keeps the height it had, so the page does not jump as matches come and go
-  const listHeight = signal(0);
+  // the first screen is centred until the list changes length (a search, 全部): from then on its parts stay where they
+  // are and the list grows or shrinks downwards, so the search field never moves under the person's eyes
+  const at = { top: 0, left: 0, right: 0 };
+  const pinned = signal<typeof at | null>(null);
   const searching = () => query().trim() !== '';
   const found = () => filterProjects(listed(), query());
   // two columns once the window has room for both; one under the other when it is narrow
   const wide = () => windowSize().width >= 960;
+  effect(() => {
+    if ((searching() || everything()) && !untracked(pinned)) pinned.set({ ...at });
+  });
+  effect(() => {
+    if (!launching()) pinned.set(null);
+  });
   return (
     <Scroll
       class="flex-1"
@@ -305,19 +313,28 @@ function Page() {
       <View class="w-full max-w-5xl">
         {/* the first screen: the window's height, its columns in the middle of it, so the page opens calm and away
             from the top edge; a little less than the window, so MOGA Hub's heading shows there is more below */}
-        <View class="justify-center gap-(--space-8) py-(--space-12)" style={{ minHeight: Math.max(560, windowSize().height - 72) }} testID="launch-first">
+        <View
+          class={`gap-(--space-8) pb-(--space-12) ${pinned() ? '' : 'justify-center pt-(--space-12)'}`}
+          style={{ minHeight: Math.max(560, windowSize().height - 72), ...(pinned() ? { paddingTop: pinned()!.top } : {}) }}
+          testID="launch-first"
+        >
           {/* left from a project: the way back to it, where the eye starts; the language, where anyone who cannot read
               this one looks for it */}
-          <View class="flex-row items-center">
+          <View class="flex-row items-center" onLayout={(e) => !pinned() && (at.top = e.bounds.origin.y)}>
             <If when={leftProject() && info()}>
               <Button variant="outlined" icon="chevron-left" label={tr('launcher.back', { name: info()!.name })} onPress={leave} testID="launch-back" />
             </If>
             <View class="flex-1" />
             <LanguagePick testID="launch-lang" />
           </View>
-          <View class={wide() ? 'flex-row items-center gap-(--space-12)' : 'gap-(--space-10)'}>
+          <View class={wide() ? `flex-row gap-(--space-12) ${pinned() ? 'items-start' : 'items-center'}` : 'gap-(--space-10)'}>
             {/* left: who we are, then the ways in */}
-            <View class={`gap-(--space-8) ${wide() ? 'w-96' : 'w-full'}`} testID="launch-start">
+            <View
+              class={`gap-(--space-8) ${wide() ? 'w-96' : 'w-full'}`}
+              style={pinned() && wide() ? { marginTop: pinned()!.left } : undefined}
+              onLayout={(e) => !pinned() && (at.left = e.bounds.origin.y)}
+              testID="launch-start"
+            >
               <View class="gap-(--space-5)">
                 {/* the launch's tile, the same proportions and colours, so a glide lands on it (splash.tsx); hidden until
                     the launch is over, so the one gliding in is the only one */}
@@ -391,7 +408,12 @@ function Page() {
             </View>
 
             {/* right: the projects to go back to */}
-            <View class={`gap-(--space-8) ${wide() ? 'flex-1 min-w-0' : 'w-full'}`} testID="launch-side">
+            <View
+              class={`gap-(--space-8) ${wide() ? 'flex-1 min-w-0' : 'w-full'}`}
+              style={pinned() && wide() ? { marginTop: pinned()!.right } : undefined}
+              onLayout={(e) => !pinned() && (at.right = e.bounds.origin.y)}
+              testID="launch-side"
+            >
               <>
                 <Section title={tr('launcher.recent')}>
                   <If
@@ -408,12 +430,9 @@ function Page() {
                       </View>
                     }
                   >
-                    <View
-                      class="gap-(--space-1) rounded-(--radius-xl) bg-surface-container p-(--space-2)"
-                      style={searching() ? { minHeight: listHeight() } : undefined}
-                      onLayout={(e) => !searching() && listHeight.set(e.bounds.size.height)}
-                      testID="launch-recent"
-                    >
+                    {/* concentric corners, as the palette's: the card's --radius-xl (28) is the field's and the rows' --radius-lg (16)
+                        plus its --space-4 (12) padding */}
+                    <View class="gap-(--space-1) rounded-(--radius-xl) bg-surface-container p-(--space-4)" testID="launch-recent">
                       <TextField
                         value={query()}
                         onChange={query.set}
@@ -421,6 +440,7 @@ function Page() {
                         label={tr('launcher.search')}
                         placeholder={tr('launcher.search')}
                         icon="search"
+                        large
                         testID="launch-search"
                       />
                       {/* typed: only what matches, no sections; else the last opened first, by when it was opened */}
@@ -476,10 +496,11 @@ function Page() {
   );
 }
 
-/** The name of a new project, or the folder of one to open where no folder picker can be asked; under its way in. */
+/** The name of a new project, or the folder of one to open where no folder picker can be asked; under its way in. Its
+ * corners are the field's (--radius, 12) plus its --space-3 (8) padding. */
 function Ask(props: { go: () => void }) {
   return (
-    <View class="gap-(--space-1) rounded-(--radius-xl) bg-surface-container p-(--space-3)">
+    <View class="gap-(--space-1) rounded-(--radius-lg-increased) bg-surface-container p-(--space-3)">
       <View class="flex-row items-center gap-(--space-2)">
         <View class="flex-1">
           <TextField

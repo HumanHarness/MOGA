@@ -13,13 +13,18 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.shows('id:launch-when-today')).toBe(true);
     await app.wait(3000); // the launch's zoom
     await app.screenshot(out(`launcher-sections-${colorScheme}`));
+    // the list grows downwards: the search field and the ways in stay where they were
+    const y = (id: string) => app.layout(`id:${id}`)!.y;
+    const before = [y('launch-search'), y('launch-sample')];
     await app.press('id:launch-all');
     await app.wait(300);
+    expect([y('launch-search'), y('launch-sample')]).toEqual(before);
     expect(app.shows('id:launch-when-older')).toBe(true);
     await app.screenshot(out(`launcher-sections-all-${colorScheme}`));
     // typing: no sections, only what matches
     await app.type('id:launch-search', '新品');
     await app.wait(300);
+    expect([y('launch-search'), y('launch-sample')]).toEqual(before);
     expect(app.shows('id:launch-when-today')).toBe(false);
     await app.screenshot(out(`launcher-search-${colorScheme}`));
     await app.type('id:launch-search', '没有这个');
