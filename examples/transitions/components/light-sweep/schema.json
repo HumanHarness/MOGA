@@ -1,6 +1,6 @@
 {
   "title": "Light sweep",
-  "description": "A band of light crosses the frame at a slant, burning the picture under it bright and soft; at the cut it is widest and the frame flashes to the lightest surface, then it carries on over the new shot. No colour of its own, only light. Place it over the whole frame, on top, centred on the cut between two shots (about 0.9 s: the cut at its middle).",
+  "description": "A band of light crosses the frame at a slant, burning the picture under it bright and soft; at the cut it is widest and the frame flashes to the lightest surface, then it carries on over the new shot. No colour of its own, only light. Place it over the whole frame, on top, centred on the cut between two shots (about 1.2 s: the cut at its middle).",
   "properties": {
     "angle": {
       "type": "number",
@@ -22,6 +22,13 @@
       "default": 1,
       "minimum": 0,
       "maximum": 1
+    },
+    "shutter": {
+      "type": "number",
+      "description": "Motion blur: how long the camera shutter stays open, in degrees of a frame (180 as on film, 0 for none). The faster a piece moves the longer it streaks",
+      "default": 180,
+      "minimum": 0,
+      "maximum": 360
     },
     "hold": {
       "type": "number",

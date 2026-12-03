@@ -1,6 +1,6 @@
 {
   "title": "Ink reveal",
-  "description": "Drops of ink land one after another and bloom together until the frame is one colour; after the cut the ink is eaten away by blooms of the new shot. Seeded, so every render matches. Place it over the whole frame, on top, centred on the cut between two shots (about 0.9 s: the cut at its middle).",
+  "description": "Drops of ink land one after another and bloom together until the frame is one colour; after the cut the ink is eaten away by blooms of the new shot. Seeded, so every render matches. Place it over the whole frame, on top, centred on the cut between two shots (about 1.2 s: the cut at its middle).",
   "properties": {
     "drops": {
       "type": "number",

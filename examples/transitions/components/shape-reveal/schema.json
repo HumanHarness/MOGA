@@ -1,6 +1,6 @@
 {
   "title": "Shape reveal",
-  "description": "An M3 Expressive shape grows from a point, turning as it swells, until it fills the frame; after the cut a hole in another shape opens from the same point, rounding into a circle, and the new shot shows through. circle and circle is an iris. Place it over the whole frame, on top, centred on the cut between two shots (about 0.9 s: the cut at its middle).",
+  "description": "An M3 Expressive shape grows from a point, turning as it swells, until it fills the frame; after the cut a hole in another shape opens from the same point, rounding into a circle, and the new shot shows through. circle and circle is an iris. Place it over the whole frame, on top, centred on the cut between two shots (about 1.2 s: the cut at its middle).",
   "properties": {
     "shape": {
       "type": "string",
@@ -40,6 +40,13 @@
       "description": "Colours it paints with, M3 roles from the scheme: primary, tertiary, secondary, inverse (a dark cover on a light film) or surface (quiet)",
       "enum": ["primary", "tertiary", "secondary", "inverse", "surface"],
       "default": "primary"
+    },
+    "shutter": {
+      "type": "number",
+      "description": "Motion blur: how long the camera shutter stays open, in degrees of a frame (180 as on film, 0 for none). The faster a piece moves the longer it streaks",
+      "default": 180,
+      "minimum": 0,
+      "maximum": 360
     },
     "hold": {
       "type": "number",

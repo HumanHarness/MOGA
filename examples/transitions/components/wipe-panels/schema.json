@@ -1,6 +1,6 @@
 {
   "title": "Panel wipe",
-  "description": "Bands of colour slice across the frame at a slant one after another until it is covered; the cut happens under them and they carry on out the far side, the top band first. Place it over the whole frame, on top, centred on the cut between two shots (about 0.9 s: the cut at its middle).",
+  "description": "Bands of colour slice across the frame at a slant one after another until it is covered; the cut happens under them and they carry on out the far side, the top band first. Place it over the whole frame, on top, centred on the cut between two shots (about 1.2 s: the cut at its middle).",
   "properties": {
     "panels": {
       "type": "number",
@@ -27,6 +27,13 @@
       "description": "Colours it paints with, M3 roles from the scheme: primary, tertiary, secondary, inverse (a dark cover on a light film) or surface (quiet)",
       "enum": ["primary", "tertiary", "secondary", "inverse", "surface"],
       "default": "primary"
+    },
+    "shutter": {
+      "type": "number",
+      "description": "Motion blur: how long the camera shutter stays open, in degrees of a frame (180 as on film, 0 for none). The faster a piece moves the longer it streaks",
+      "default": 180,
+      "minimum": 0,
+      "maximum": 360
     },
     "hold": {
       "type": "number",

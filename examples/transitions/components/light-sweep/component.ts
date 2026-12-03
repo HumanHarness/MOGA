@@ -3,12 +3,14 @@
 // widest and the frame flashes to the scheme's lightest surface for a frame or two; then it carries on out the far
 // side over the new shot. A premium product-film move: light edged with a tint of the primary colour, so it reads
 // on a light ground as well as a dark one.
-import { COVER, REVEAL, baseCss, clamp, h, mix, phase, set, type Ctx } from './cover.ts';
+import { baseCss, clamp, h, mix, motionBlur, phase, set, shutterOf, type Ctx } from './cover.ts';
 
-type Props = { angle: number; width: number; flash: number; hold: number; progress: number };
+const SWEEP = { curve: 'inOutCubic', dur: 1 };
+
+type Props = { angle: number; width: number; flash: number; shutter: number; hold: number; progress: number };
 
 export default class LightSweep extends HTMLElement {
-  private p?: { rig: HTMLElement; band: HTMLElement; core: HTMLElement; wash: HTMLElement };
+  private p?: { rig: HTMLElement; band: HTMLElement; core: HTMLElement; wash: HTMLElement; blur: ReturnType<typeof motionBlur> };
 
   build() {
     const core = h('div', 'core');
@@ -30,20 +32,27 @@ export default class LightSweep extends HTMLElement {
       rig,
       wash,
     );
-    this.p = { rig, band, core, wash };
+    this.p = { rig, band, core, wash, blur: motionBlur(this) };
   }
 
   renderAt(t: number, p: Props, ctx: Ctx) {
     if (!this.p) this.build();
-    const { rig, band, wash } = this.p!;
+    const { rig, band, core, wash, blur } = this.p!;
     const W = ctx.width || 1920;
     const { cover, reveal } = phase(t, ctx.duration, p.hold ?? 0.04, p.progress ?? -1);
     set(rig, 'transform', `rotate(${(p.angle ?? 18).toFixed(2)}deg)`);
     // the band's centre runs from far left to far right of the turned rig (twice the frame wide); it is widest at the cut
-    const travel = reveal > 0 ? 0.5 + 0.5 * ctx.ease(REVEAL, reveal, 1) : 0.5 * ctx.ease(COVER, cover, 1);
+    const centre = (tt: number) => {
+      const q = phase(tt, ctx.duration, p.hold ?? 0.04, p.progress ?? -1);
+      // one continuous stroke across the cut (it never stops at the middle), fastest there
+      const travel = ctx.ease(SWEEP, q.reveal > 0 ? 0.5 + 0.5 * q.reveal : 0.5 * q.cover, 1);
+      return (travel - 0.5) * W * 2.2;
+    };
     const swell = reveal > 0 ? 1 - reveal : cover;
     const width = W * clamp(p.width ?? 0.35, 0.05, 1) * mix(0.5, 1.6, swell * swell);
-    const x = (travel - 0.5) * W * 2.2 - width / 2;
+    const x = centre(t) - width / 2;
+    const open = shutterOf(p.shutter, ctx.fps, p.progress ?? -1);
+    blur.smear(core, open ? centre(t) - centre(t - open) : 0, 0);
     set(band, 'width', `${width.toFixed(1)}px`);
     set(band, 'transform', `translateX(${x.toFixed(1)}px)`);
     // under the band the picture brightens and softens, most at the cut

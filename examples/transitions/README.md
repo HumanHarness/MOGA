@@ -2,7 +2,7 @@
 
 Six components that each carry a designed transition between two shots as a single element, filed in the library folder `transitions` with the `transitions` guide that teaches an agent to pick, place and time them. They travel as one bundle, `@moga/transitions`, beside `@moga/motion` and `@moga/kinetic-type`.
 
-Each is an overlay placed across a cut: it covers the frame on the way in, the shots change underneath while it covers (the cut at the middle of the element), and it uncovers on the way out. They add what the built-in `transition` types (fade, push, zoom, blur, iris, ink) cannot: colour, shape and texture of their own.
+Each is an overlay placed across a cut: it covers the frame on the way in, the shots change underneath while it covers (the cut at the middle of the element), and it uncovers on the way out. They add what a group's own `transition` cannot: colour, shape and texture of their own. Each is motion-blurred by its own speed. The pack's guide also covers the slide-show transitions a group can take (slide, cover, uncover, cube, flip, split, clock, wipe, zoom-through), shown in `compositions/slideshow.json`.
 
 | Tag             | What it draws                                                                                     | Keyable    |
 | --------------- | ------------------------------------------------------------------------------------------------- | ---------- |

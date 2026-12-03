@@ -1,6 +1,6 @@
 {
   "title": "Whip blur",
-  "description": "The smear of a whip pan: the picture under it blurs, hardest at the cut, and streaks of light race across in the direction of travel. Put it over a push transition (about 0.3 s) or a fast camera pan between the two shots, travelling the same way. Place it over the whole frame, on top, centred on the cut between two shots (about 0.9 s: the cut at its middle).",
+  "description": "The smear of a whip pan: the picture under it blurs, hardest at the cut, and streaks of light race across in the direction of travel. Put it over a push transition (about 0.3 s) or a fast camera pan between the two shots, travelling the same way. Place it over the whole frame, on top, centred on the cut between two shots (about 1.2 s: the cut at its middle).",
   "properties": {
     "direction": {
       "type": "string",

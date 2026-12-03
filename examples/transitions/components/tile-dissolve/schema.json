@@ -1,6 +1,6 @@
 {
   "title": "Tile dissolve",
-  "description": "Tiles pop up in a ripple from a point, round while small and square once they meet, until the frame is one colour; after the cut they shrink away in the same ripple. order random scatters them like a dissolve. Place it over the whole frame, on top, centred on the cut between two shots (about 0.9 s: the cut at its middle).",
+  "description": "Tiles pop up in a ripple from a point, round while small and square once they meet, until the frame is one colour; after the cut they shrink away in the same ripple. order random scatters them like a dissolve. Place it over the whole frame, on top, centred on the cut between two shots (about 1.2 s: the cut at its middle).",
   "properties": {
     "size": {
       "type": "number",

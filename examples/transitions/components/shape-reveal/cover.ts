@@ -24,11 +24,54 @@ export const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 
 /** Covering: accelerates in, lands hard at full cover (the cut hides under the hardest moment). */
 export const COVER = { curve: 'inOutQuart', dur: 1 };
-/** Uncovering: leaves fast and settles soft, so the new shot is revealed with energy and lands calm. */
-export const REVEAL = { curve: 'outQuart', dur: 1 };
+/** Uncovering: the same curve back, so the cover eases into the cut and out of it (no jolt at the middle) and the
+ * new shot lands calm; motion blur carries the speed in between. */
+export const REVEAL = { curve: 'inOutQuart', dur: 1 };
 
-/** The element's length when it has none (placed with no end): 0.9 s, a cut in the middle. */
-export const DEFAULT_LENGTH = 0.9;
+/** The element's length when it has none (placed with no end): 1.2 s, a cut in the middle. */
+export const DEFAULT_LENGTH = 1.2;
+
+/** The shutter angle motion blur uses when the element sets none: 180°, a film camera's, so a piece that moves 40 px
+ * in a frame smears over 20 px. */
+export const SHUTTER = 180;
+
+/** How long before t the shutter opened, in seconds, for a shutter of `angle` degrees at `fps`; 0 (no blur) while a
+ * keyed `progress` drives the element, since the clock then says nothing about speed. */
+export function shutterOf(angle: unknown, fps: number, progress = -1): number {
+  if (progress >= 0) return 0;
+  const a = angle === undefined || angle === null || angle === '' ? SHUTTER : Number(angle);
+  return Number.isFinite(a) && a > 0 ? Math.min(a, 360) / 360 / (fps || 60) : 0;
+}
+
+let blurs = 0;
+
+/** Motion blur for the moving pieces of a transition, as After Effects draws it: each piece is smeared along the way it
+ * moved while the shutter was open, as a Gaussian stretched along that way (a streak of length L has a standard
+ * deviation of about 0.3 L). Make one per component (it adds a hidden <svg> of filters to the host), then `smear` each
+ * piece with how far it moved, in its own unturned axes, between the shutter opening and now. */
+export function motionBlur(host: Element) {
+  const id = `mb${++blurs}`;
+  const defs = svg('svg', { width: 0, height: 0, 'aria-hidden': 'true' });
+  (defs as SVGElement).style.position = 'absolute';
+  host.append(defs);
+  const filters = new Map<Element, SVGElement>();
+  return {
+    smear(piece: HTMLElement | SVGElement, dx: number, dy: number, extra = '') {
+      const sx = Math.abs(dx) * 0.3;
+      const sy = Math.abs(dy) * 0.3;
+      if (sx < 0.25 && sy < 0.25) return set(piece, 'filter', extra);
+      let f = filters.get(piece);
+      if (!f) {
+        f = svg('filter', { id: `${id}-${filters.size}`, x: '-50%', y: '-50%', width: '200%', height: '200%', 'color-interpolation-filters': 'sRGB' });
+        f.append(svg('feGaussianBlur', { in: 'SourceGraphic' }));
+        defs.append(f);
+        filters.set(piece, f);
+      }
+      attr(f.firstElementChild!, 'stdDeviation', `${sx.toFixed(2)} ${sy.toFixed(2)}`);
+      set(piece, 'filter', `url(#${f.id}) ${extra}`.trim());
+    },
+  };
+}
 
 /** Where a transition is at time t of an element `length` seconds long that stays fully covered for `hold` seconds
  * around its middle (the cut): `cover` 0 → 1 on the way in, `reveal` 0 → 1 on the way out, and whether it covers the

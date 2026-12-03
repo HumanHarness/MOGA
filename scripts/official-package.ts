@@ -38,7 +38,7 @@ export const PACKS: Record<string, Pack> = {
     name: '@moga/transitions',
     title: 'Transitions',
     description:
-      "Designed transitions placed across a cut as one element: a panel wipe, an M3 Expressive shape reveal (or iris), a tile dissolve, ink blooming, a light sweep and a whip-pan blur. Each covers on the way in, the shots change underneath, and it uncovers on the way out, in the scheme's own colours, with the guide that teaches an agent to place and time them.",
+      "Designed transitions placed across a cut as one element: a panel wipe, an M3 Expressive shape reveal (or iris), a tile dissolve, ink blooming, a light sweep and a whip-pan blur. Each covers on the way in, the shots change underneath, and it uncovers on the way out, in the scheme's own colours and motion-blurred by its own speed, with the guide that teaches an agent to place and time them and to use the slide-show transitions (slide, cover, uncover, cube, flip, split, clock, wipe, zoom-through).",
   },
 };
 

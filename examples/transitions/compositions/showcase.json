@@ -4,7 +4,7 @@
     "title": "Transitions",
     "width": 1920,
     "height": 1080,
-    "fps": 30,
+    "fps": 60,
     "theme": "light",
     "background": "{md.sys.color.surface}"
   },
@@ -13,7 +13,7 @@
       "id": "shot0",
       "type": "composition",
       "start": 0.0,
-      "end": 2.4,
+      "end": 2.8,
       "background": "{md.sys.color.surface}",
       "elements": [
         {
@@ -25,7 +25,13 @@
             "y": 440,
             "fontSize": "{video.type.display-large}",
             "color": "{md.sys.color.on-surface}"
-          }
+          },
+          "motion": [
+            {
+              "use": "rise",
+              "at": 0.2
+            }
+          ]
         },
         {
           "id": "s0-name",
@@ -36,15 +42,116 @@
             "y": 620,
             "fontSize": "{video.type.headline}",
             "color": "{md.sys.color.on-surface}"
-          }
+          },
+          "motion": [
+            {
+              "use": "rise",
+              "at": 0.3
+            }
+          ]
+        },
+        {
+          "id": "s0-dot0",
+          "type": "shape",
+          "props": {
+            "x": 600,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.primary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "30f",
+              "by": 360
+            }
+          ]
+        },
+        {
+          "id": "s0-dot1",
+          "type": "shape",
+          "props": {
+            "x": 690,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.tertiary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "35f",
+              "by": 360
+            }
+          ]
+        },
+        {
+          "id": "s0-dot2",
+          "type": "shape",
+          "props": {
+            "x": 780,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.primary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "40f",
+              "by": 360
+            }
+          ]
+        },
+        {
+          "id": "s0-dot3",
+          "type": "shape",
+          "props": {
+            "x": 870,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.tertiary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "45f",
+              "by": 360
+            }
+          ]
+        },
+        {
+          "id": "s0-dot4",
+          "type": "shape",
+          "props": {
+            "x": 960,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.primary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "50f",
+              "by": 360
+            }
+          ]
         }
       ]
     },
     {
       "id": "shot1",
       "type": "composition",
-      "start": 2.4,
-      "end": 4.8,
+      "start": 2.8,
+      "end": 5.6,
       "background": "{md.sys.color.primary-container}",
       "elements": [
         {
@@ -56,7 +163,13 @@
             "y": 440,
             "fontSize": "{video.type.display-large}",
             "color": "{md.sys.color.on-primary-container}"
-          }
+          },
+          "motion": [
+            {
+              "use": "rise",
+              "at": 0.2
+            }
+          ]
         },
         {
           "id": "s1-name",
@@ -67,15 +180,116 @@
             "y": 620,
             "fontSize": "{video.type.headline}",
             "color": "{md.sys.color.on-primary-container}"
-          }
+          },
+          "motion": [
+            {
+              "use": "rise",
+              "at": 0.3
+            }
+          ]
+        },
+        {
+          "id": "s1-dot0",
+          "type": "shape",
+          "props": {
+            "x": 600,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.primary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "30f",
+              "by": 360
+            }
+          ]
+        },
+        {
+          "id": "s1-dot1",
+          "type": "shape",
+          "props": {
+            "x": 690,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.tertiary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "35f",
+              "by": 360
+            }
+          ]
+        },
+        {
+          "id": "s1-dot2",
+          "type": "shape",
+          "props": {
+            "x": 780,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.primary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "40f",
+              "by": 360
+            }
+          ]
+        },
+        {
+          "id": "s1-dot3",
+          "type": "shape",
+          "props": {
+            "x": 870,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.tertiary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "45f",
+              "by": 360
+            }
+          ]
+        },
+        {
+          "id": "s1-dot4",
+          "type": "shape",
+          "props": {
+            "x": 960,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.primary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "50f",
+              "by": 360
+            }
+          ]
         }
       ]
     },
     {
       "id": "shot2",
       "type": "composition",
-      "start": 4.8,
-      "end": 7.2,
+      "start": 5.6,
+      "end": 8.4,
       "background": "{md.sys.color.surface-container-high}",
       "elements": [
         {
@@ -87,7 +301,13 @@
             "y": 440,
             "fontSize": "{video.type.display-large}",
             "color": "{md.sys.color.on-surface}"
-          }
+          },
+          "motion": [
+            {
+              "use": "rise",
+              "at": 0.2
+            }
+          ]
         },
         {
           "id": "s2-name",
@@ -98,15 +318,116 @@
             "y": 620,
             "fontSize": "{video.type.headline}",
             "color": "{md.sys.color.on-surface}"
-          }
+          },
+          "motion": [
+            {
+              "use": "rise",
+              "at": 0.3
+            }
+          ]
+        },
+        {
+          "id": "s2-dot0",
+          "type": "shape",
+          "props": {
+            "x": 600,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.primary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "30f",
+              "by": 360
+            }
+          ]
+        },
+        {
+          "id": "s2-dot1",
+          "type": "shape",
+          "props": {
+            "x": 690,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.tertiary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "35f",
+              "by": 360
+            }
+          ]
+        },
+        {
+          "id": "s2-dot2",
+          "type": "shape",
+          "props": {
+            "x": 780,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.primary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "40f",
+              "by": 360
+            }
+          ]
+        },
+        {
+          "id": "s2-dot3",
+          "type": "shape",
+          "props": {
+            "x": 870,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.tertiary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "45f",
+              "by": 360
+            }
+          ]
+        },
+        {
+          "id": "s2-dot4",
+          "type": "shape",
+          "props": {
+            "x": 960,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.primary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "50f",
+              "by": 360
+            }
+          ]
         }
       ]
     },
     {
       "id": "shot3",
       "type": "composition",
-      "start": 7.2,
-      "end": 9.6,
+      "start": 8.4,
+      "end": 11.2,
       "background": "{md.sys.color.tertiary-container}",
       "elements": [
         {
@@ -118,7 +439,13 @@
             "y": 440,
             "fontSize": "{video.type.display-large}",
             "color": "{md.sys.color.on-tertiary-container}"
-          }
+          },
+          "motion": [
+            {
+              "use": "rise",
+              "at": 0.2
+            }
+          ]
         },
         {
           "id": "s3-name",
@@ -129,15 +456,116 @@
             "y": 620,
             "fontSize": "{video.type.headline}",
             "color": "{md.sys.color.on-tertiary-container}"
-          }
+          },
+          "motion": [
+            {
+              "use": "rise",
+              "at": 0.3
+            }
+          ]
+        },
+        {
+          "id": "s3-dot0",
+          "type": "shape",
+          "props": {
+            "x": 600,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.primary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "30f",
+              "by": 360
+            }
+          ]
+        },
+        {
+          "id": "s3-dot1",
+          "type": "shape",
+          "props": {
+            "x": 690,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.tertiary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "35f",
+              "by": 360
+            }
+          ]
+        },
+        {
+          "id": "s3-dot2",
+          "type": "shape",
+          "props": {
+            "x": 780,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.primary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "40f",
+              "by": 360
+            }
+          ]
+        },
+        {
+          "id": "s3-dot3",
+          "type": "shape",
+          "props": {
+            "x": 870,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.tertiary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "45f",
+              "by": 360
+            }
+          ]
+        },
+        {
+          "id": "s3-dot4",
+          "type": "shape",
+          "props": {
+            "x": 960,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.primary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "50f",
+              "by": 360
+            }
+          ]
         }
       ]
     },
     {
       "id": "shot4",
       "type": "composition",
-      "start": 9.6,
-      "end": 12.0,
+      "start": 11.2,
+      "end": 14.0,
       "background": "{md.sys.color.surface}",
       "elements": [
         {
@@ -149,7 +577,13 @@
             "y": 440,
             "fontSize": "{video.type.display-large}",
             "color": "{md.sys.color.on-surface}"
-          }
+          },
+          "motion": [
+            {
+              "use": "rise",
+              "at": 0.2
+            }
+          ]
         },
         {
           "id": "s4-name",
@@ -160,15 +594,116 @@
             "y": 620,
             "fontSize": "{video.type.headline}",
             "color": "{md.sys.color.on-surface}"
-          }
+          },
+          "motion": [
+            {
+              "use": "rise",
+              "at": 0.3
+            }
+          ]
+        },
+        {
+          "id": "s4-dot0",
+          "type": "shape",
+          "props": {
+            "x": 600,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.primary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "30f",
+              "by": 360
+            }
+          ]
+        },
+        {
+          "id": "s4-dot1",
+          "type": "shape",
+          "props": {
+            "x": 690,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.tertiary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "35f",
+              "by": 360
+            }
+          ]
+        },
+        {
+          "id": "s4-dot2",
+          "type": "shape",
+          "props": {
+            "x": 780,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.primary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "40f",
+              "by": 360
+            }
+          ]
+        },
+        {
+          "id": "s4-dot3",
+          "type": "shape",
+          "props": {
+            "x": 870,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.tertiary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "45f",
+              "by": 360
+            }
+          ]
+        },
+        {
+          "id": "s4-dot4",
+          "type": "shape",
+          "props": {
+            "x": 960,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.primary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "50f",
+              "by": 360
+            }
+          ]
         }
       ]
     },
     {
       "id": "shot5",
       "type": "composition",
-      "start": 12.0,
-      "end": 14.4,
+      "start": 14.0,
+      "end": 16.8,
       "background": "{md.sys.color.secondary-container}",
       "elements": [
         {
@@ -180,7 +715,13 @@
             "y": 440,
             "fontSize": "{video.type.display-large}",
             "color": "{md.sys.color.on-secondary-container}"
-          }
+          },
+          "motion": [
+            {
+              "use": "rise",
+              "at": 0.2
+            }
+          ]
         },
         {
           "id": "s5-name",
@@ -191,15 +732,116 @@
             "y": 620,
             "fontSize": "{video.type.headline}",
             "color": "{md.sys.color.on-secondary-container}"
-          }
+          },
+          "motion": [
+            {
+              "use": "rise",
+              "at": 0.3
+            }
+          ]
+        },
+        {
+          "id": "s5-dot0",
+          "type": "shape",
+          "props": {
+            "x": 600,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.primary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "30f",
+              "by": 360
+            }
+          ]
+        },
+        {
+          "id": "s5-dot1",
+          "type": "shape",
+          "props": {
+            "x": 690,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.tertiary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "35f",
+              "by": 360
+            }
+          ]
+        },
+        {
+          "id": "s5-dot2",
+          "type": "shape",
+          "props": {
+            "x": 780,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.primary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "40f",
+              "by": 360
+            }
+          ]
+        },
+        {
+          "id": "s5-dot3",
+          "type": "shape",
+          "props": {
+            "x": 870,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.tertiary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "45f",
+              "by": 360
+            }
+          ]
+        },
+        {
+          "id": "s5-dot4",
+          "type": "shape",
+          "props": {
+            "x": 960,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.primary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "50f",
+              "by": 360
+            }
+          ]
         }
       ]
     },
     {
       "id": "shot6",
       "type": "composition",
-      "start": 14.4,
-      "end": 16.8,
+      "start": 16.8,
+      "end": 19.6,
       "background": "{md.sys.color.surface-container}",
       "elements": [
         {
@@ -211,7 +853,13 @@
             "y": 440,
             "fontSize": "{video.type.display-large}",
             "color": "{md.sys.color.on-surface}"
-          }
+          },
+          "motion": [
+            {
+              "use": "rise",
+              "at": 0.2
+            }
+          ]
         },
         {
           "id": "s6-name",
@@ -222,55 +870,163 @@
             "y": 620,
             "fontSize": "{video.type.headline}",
             "color": "{md.sys.color.on-surface}"
-          }
+          },
+          "motion": [
+            {
+              "use": "rise",
+              "at": 0.3
+            }
+          ]
+        },
+        {
+          "id": "s6-dot0",
+          "type": "shape",
+          "props": {
+            "x": 600,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.primary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "30f",
+              "by": 360
+            }
+          ]
+        },
+        {
+          "id": "s6-dot1",
+          "type": "shape",
+          "props": {
+            "x": 690,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.tertiary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "35f",
+              "by": 360
+            }
+          ]
+        },
+        {
+          "id": "s6-dot2",
+          "type": "shape",
+          "props": {
+            "x": 780,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.primary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "40f",
+              "by": 360
+            }
+          ]
+        },
+        {
+          "id": "s6-dot3",
+          "type": "shape",
+          "props": {
+            "x": 870,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.tertiary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "45f",
+              "by": 360
+            }
+          ]
+        },
+        {
+          "id": "s6-dot4",
+          "type": "shape",
+          "props": {
+            "x": 960,
+            "y": 820,
+            "w": 36,
+            "h": 36,
+            "fill": "{md.sys.color.primary}",
+            "d": "M18 0 A18 18 0 1 1 18 36 A18 18 0 1 1 18 0 Z"
+          },
+          "motion": [
+            {
+              "use": "glide",
+              "at": "50f",
+              "by": 360
+            }
+          ]
         }
       ],
       "transition": {
         "type": "push",
-        "dur": 0.3
+        "dur": 0.35
       }
     },
     {
       "id": "t-wipe-panels",
       "type": "component",
-      "start": 1.967,
-      "end": 2.833,
+      "start": 2.2,
+      "end": 3.4,
+      "bleed": true,
       "props": {
         "tag": "wipe-panels",
         "x": 960,
         "y": 540,
         "w": 1920,
         "h": 1080,
-        "attrs": {}
+        "attrs": {
+          "panels": 3
+        }
       },
       "allow": {
         "overlap": "a transition covers the shots on purpose"
-      },
-      "bleed": true
+      }
     },
     {
       "id": "t-shape-reveal",
       "type": "component",
-      "start": 4.367,
-      "end": 5.233,
+      "start": 5.0,
+      "end": 6.2,
+      "bleed": true,
       "props": {
         "tag": "shape-reveal",
         "x": 960,
         "y": 540,
         "w": 1920,
         "h": 1080,
-        "attrs": {}
+        "attrs": {
+          "shape": "cookie",
+          "hole": "flower",
+          "palette": "tertiary"
+        }
       },
       "allow": {
         "overlap": "a transition covers the shots on purpose"
-      },
-      "bleed": true
+      }
     },
     {
       "id": "t-tile-dissolve",
       "type": "component",
-      "start": 6.767,
-      "end": 7.633,
+      "start": 7.8,
+      "end": 9.0,
+      "bleed": true,
       "props": {
         "tag": "tile-dissolve",
         "x": 960,
@@ -281,32 +1037,34 @@
       },
       "allow": {
         "overlap": "a transition covers the shots on purpose"
-      },
-      "bleed": true
+      }
     },
     {
       "id": "t-ink-reveal",
       "type": "component",
-      "start": 9.167,
-      "end": 10.033,
+      "start": 10.6,
+      "end": 11.8,
+      "bleed": true,
       "props": {
         "tag": "ink-reveal",
         "x": 960,
         "y": 540,
         "w": 1920,
         "h": 1080,
-        "attrs": {}
+        "attrs": {
+          "palette": "primary"
+        }
       },
       "allow": {
         "overlap": "a transition covers the shots on purpose"
-      },
-      "bleed": true
+      }
     },
     {
       "id": "t-light-sweep",
       "type": "component",
-      "start": 11.567,
-      "end": 12.433,
+      "start": 13.4,
+      "end": 14.6,
+      "bleed": true,
       "props": {
         "tag": "light-sweep",
         "x": 960,
@@ -317,14 +1075,14 @@
       },
       "allow": {
         "overlap": "a transition covers the shots on purpose"
-      },
-      "bleed": true
+      }
     },
     {
       "id": "t-whip-blur",
       "type": "component",
-      "start": 14.1,
-      "end": 14.967,
+      "start": 16.5167,
+      "end": 17.4167,
+      "bleed": true,
       "props": {
         "tag": "whip-blur",
         "x": 960,
@@ -335,8 +1093,7 @@
       },
       "allow": {
         "overlap": "a transition covers the shots on purpose"
-      },
-      "bleed": true
+      }
     }
   ]
 }
