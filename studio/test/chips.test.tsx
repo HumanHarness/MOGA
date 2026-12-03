@@ -21,6 +21,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     // a comment made on the timeline goes into the composer as a chip of what and when
+    await app.clear('id:clock');
     await app.type('id:clock', '6.2');
     await app.submit('id:clock');
     await app.keyboard.press('m');

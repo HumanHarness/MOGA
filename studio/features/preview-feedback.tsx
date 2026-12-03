@@ -4,9 +4,9 @@
 import { computed, signal, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { SplitButton } from '../ui/select';
-import { Button, IconButton, VerdictSplit } from '../ui/button';
+import { Button, Hint, IconButton, VerdictSplit } from '../ui/button';
 import { Chip } from '../ui/chip';
-import { composition, dimensions, phrases, selection, timeline, duration, afterSaying, setAfterSaying, type AfterSaying } from '../store';
+import { composition, dimensions, sendKey, phrases, selection, timeline, duration, afterSaying, setAfterSaying, type AfterSaying } from '../store';
 import { Icon, type IconName } from '../ui/icon';
 import { TextField } from '../ui/field';
 import {
@@ -21,19 +21,16 @@ import {
   picked,
   quoteSelection,
   scores,
-  seek,
   life,
   setEnd,
   solo,
   span,
-  spanText,
   submit,
   tag,
   tagged,
   writing,
   AFTER,
 } from './feedback';
-import { frameAll, frameStretch } from './timeline';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, scoped } from '../scope';
 
@@ -126,7 +123,8 @@ export function RangeBar() {
     );
   };
   return (
-    <View class="gap-(--space-1)">
+    // how to drag it, on a pause over the bar rather than always in sight
+    <View class="gap-(--space-1)" tooltip={<Hint>{tr('range.hint')}</Hint>}>
       <View class="h-6">
         {label('from')}
         <If when={!both()}>{label('to')}</If>
@@ -152,38 +150,47 @@ export function RangeBar() {
         {handle('from')}
         {handle('to')}
       </View>
-      <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground" testID="card-range-hint">
-        {dragging() ? (mode() === 'seconds' ? tr('range.seconds') : mode() === 'fine' ? tr('range.fine') : tr('range.frames')) : tr('range.hint')}
-      </Text>
     </View>
   );
 }
 
 /** What is said about the picked part: the card at the head of the feedback panel (features/comments.tsx), so the
  * preview keeps its whole width. It says when and what, and takes thumbs, words, tags and dimensions. */
+/** The card's path and elements, opened from its one-line chip. */
+const pathOpen = scoped(false);
 export function FeedbackCard() {
   const isSolo = computed(() => !!solo() && solo() === selection()?.layer);
+  const elements = computed(() => {
+    const s = selection();
+    return s && (s.scope === 'range' || s.scope === 'layer') && s.layers && (s.scope === 'range' || s.layers.length > 1) ? s.layers : [];
+  });
+  // the innermost level, and the elements a stretch takes when that level is not already them
+  const summary = computed(() => {
+    const ls = levels();
+    const l = ls.find((x) => x.active) ?? ls[0];
+    if (!l) return '';
+    const names = l.key !== 'layers' && elements().length ? ` · ${elements().join(tr('common.list_sep'))}` : '';
+    return `${l.detail} ${l.label}${names}`;
+  });
   return (
     <View class="gap-(--space-5)" testID="feedback-card">
       <View class="gap-(--space-4)">
-        <View class="flex-row flex-wrap items-center gap-(--space-2) pr-(--space-8)">
-          {levels().map((l, i) => (
-            <>
-              {i ? <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">›</Text> : null}
-              <Press
-                onPress={l.go}
-                selected={l.active}
-                class="h-8 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) hover:bg-accent selected:bg-secondary-container"
-                accessibilityLabel={`${l.detail} ${l.label}`}
-                testID={`level-${l.key}`}
-              >
-                <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{l.detail}</Text>
-                <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{l.label}</Text>
-              </Press>
-            </>
-          ))}
-        </View>
-        <View class="absolute right-(--space-2) top-(--space-2)">
+        {/* what it is about, in one chip on one line beside ✕ (the time shows over the range bar below); pressed, it
+            opens the whole path and every element in it */}
+        <View class="flex-row items-center gap-(--space-2)">
+          <Press
+            onPress={() => pathOpen.set(!pathOpen())}
+            selected={pathOpen()}
+            class="h-8 min-w-0 flex-1 flex-row items-center gap-(--space-2) rounded-(--radius-sm) bg-secondary-container px-(--space-3) hover:bg-accent"
+            accessibilityLabel={summary()}
+            accessibilityState={{ expanded: pathOpen() }}
+            testID="card-path"
+          >
+            <Text class="min-w-0 flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-on-secondary-container">
+              {summary()}
+            </Text>
+            <Icon name={pathOpen() ? 'chevron-up' : 'chevron-down'} size={16} tone="on-secondary-container" />
+          </Press>
           <IconButton
             icon="x"
             label={selection() ? tr('shortcut.clear') : tr('rail.close')}
@@ -195,12 +202,39 @@ export function FeedbackCard() {
             testID="card-close"
           />
         </View>
-        <View class="flex-row items-center gap-(--space-3)">
-          <Icon name="film" size={16} tone="muted-foreground" />
-          <Text class="tabular-nums text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground" testID="feedback-span">
-            {spanText()}
-          </Text>
-        </View>
+        <If when={pathOpen()}>
+          <View class="gap-(--space-3)" testID="card-path-open">
+            <View class="flex-row flex-wrap items-center gap-(--space-2)">
+              {levels().map((l, i) => (
+                <>
+                  {i ? <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">›</Text> : null}
+                  <Press
+                    onPress={l.go}
+                    selected={l.active}
+                    class="h-8 min-w-0 max-w-full flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) hover:bg-accent selected:bg-secondary-container"
+                    accessibilityLabel={`${l.detail} ${l.label}`}
+                    testID={`level-${l.key}`}
+                  >
+                    <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{l.detail}</Text>
+                    {/* many elements' names give way here: the line below lists them all */}
+                    <Text class="min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
+                      {l.label}
+                    </Text>
+                  </Press>
+                </>
+              ))}
+            </View>
+            {/* what in it, by name: a stretch brushed over elements, or several picked together (a bare stretch has none) */}
+            <If when={elements().length}>
+              <View class="flex-row items-start gap-(--space-3) px-(--space-3)">
+                <Icon name="layers" size={16} tone="muted-foreground" />
+                <Text class="min-w-0 flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground" testID="feedback-elements">
+                  {elements().join(tr('common.list_sep'))}
+                </Text>
+              </View>
+            </If>
+          </View>
+        </If>
         <RangeBar />
         {/* looking at it and handing it on: alone on the preview, or quoted into the chat. Quoting says nothing about it,
             so it sits here, apart from what is said below */}
@@ -211,14 +245,8 @@ export function FeedbackCard() {
               icon="scan"
               variant={isSolo() ? 'filled' : 'tonal'}
               onPress={() => {
-                if (isSolo()) {
-                  solo.set(null);
-                  frameAll();
-                } else {
-                  solo.set(selection()!.layer!);
-                  frameStretch(span().from, span().to);
-                  seek(span().from);
-                }
+                // the timeline and the playhead stay where they are: only the preview changes
+                solo.set(isSolo() ? null : selection()!.layer!);
               }}
               testID="solo"
             />
@@ -236,6 +264,8 @@ export function FeedbackCard() {
           multiline
           value={draft()}
           onChange={draft.set}
+          sendKey={sendKey()}
+          onSubmit={() => void submit()}
           label={writing() === 'good' || writing() === 'bad' ? tr('preview.write_reason') : tr('preview.write_comment')}
           placeholder={
             writing() === 'good' ? tr('preview.good_placeholder') : writing() === 'bad' ? tr('preview.bad_placeholder') : tr('preview.comment_placeholder')

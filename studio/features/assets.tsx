@@ -1,6 +1,6 @@
 // Assets: one browser over the library (compositions, 素材 of every kind, skills) with folders, kind chips and a search
 // across every folder; + brings files in. Pointing and judging happen on the timeline under the preview.
-import { computed, Scroll, signal, Text, View, type JSX } from 'nsh';
+import { computed, effect, Scroll, signal, Text, View, type JSX, type ScrollRef } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -12,7 +12,7 @@ import { Picker, SplitButton } from '../ui/select';
 import { op, fileUrl, outUrl, type Example } from '../api';
 import { draftSkill, examples, mention, openTab, playing, refresh, tell, unmention } from '../store';
 import type { Ref } from '../api';
-import { isOpen, openSide } from '../panels';
+import { isOpen, openSide, PREVIEW } from '../panels';
 import { sounding, toggleSound } from './listen';
 import { concentric } from '../ui/shape';
 import { kindOf, openTokens } from './tokens';
@@ -29,7 +29,7 @@ import { allFolders, Crumbs, carried, dragProps, dropFill, dropProps, enter, mak
 import { codePath, importBytes, importFiles, importPaths, importPicked, linkCodebase, linking } from './assets-import';
 export { chooseFiles, importBytes, importFiles, importPaths, importPicked, refOfImport } from './assets-import';
 import { ClashDialog, importTokens } from './assets-tokens';
-import { ActiveFilters, FilterMenu } from './assets-filters';
+import { ActiveFilters, FilterMenu, filtersOn } from './assets-filters';
 export { LibraryViewSwitch } from './assets-filters';
 import { ExampleCard, seek } from './assets-example';
 export { ExampleCard, ExampleMedia } from './assets-example';
@@ -45,6 +45,7 @@ import {
   kinds,
   listing,
   localDetail,
+  sortedDetail,
   media,
   newName,
   parentOf,
@@ -52,6 +53,8 @@ import {
   query,
   renaming,
   scope,
+  sort,
+  order,
   type Kind,
   type Row,
   view,
@@ -86,19 +89,25 @@ const opens = (r: Row) =>
   r.kind !== 'site' &&
   r.kind !== 'component' &&
   (r.kind !== 'media' || r.media === 'image' || r.media === 'audio');
+/** Opens a tab in the preview, and shows the preview if it was hidden or behind another panel's tab, so the press
+ * always lands on what it opened. */
+function openPreview(t: Parameters<typeof openTab>[0]) {
+  openTab(t);
+  openSide(PREVIEW);
+}
 function open(r: Row) {
   if (r.project) return void importRow(r);
   if (!opens(r)) return cite(r);
-  if (r.kind === 'composition' || r.kind === 'asset' || r.kind === 'reference' || r.kind === 'media') openTab({ kind: r.kind, name: r.name });
+  if (r.kind === 'composition' || r.kind === 'asset' || r.kind === 'reference' || r.kind === 'media') openPreview({ kind: r.kind, name: r.name });
   // a rule, a skill or a code file is text: it opens to be read
-  else if (r.kind === 'rule' || r.kind === 'skill' || r.kind === 'code') openTab({ kind: 'doc', name: `${r.kind}:${r.name}` });
+  else if (r.kind === 'rule' || r.kind === 'skill' || r.kind === 'code') openPreview({ kind: 'doc', name: `${r.kind}:${r.name}` });
   // a token opens in the project's tokens, to be set
   else if (r.kind === 'token') openTokens(kindOf(r.type ?? ''), { token: `{${r.name}}` });
   else if (r.kind === 'example') {
     const e = examples().find((x) => x.id === r.name);
-    if (e?.reference) openTab({ kind: 'reference', name: e.reference });
-    else if (e?.composition) openTab({ kind: 'composition', name: e.composition });
-    else if (e?.asset) openTab({ kind: 'asset', name: e.asset });
+    if (e?.reference) openPreview({ kind: 'reference', name: e.reference });
+    else if (e?.composition) openPreview({ kind: 'composition', name: e.composition });
+    else if (e?.asset) openPreview({ kind: 'asset', name: e.asset });
     if (e && (e.t !== undefined || e.from !== undefined)) seek(e.t ?? e.from ?? 0);
   }
 }
@@ -220,7 +229,7 @@ function ItemRow(props: { r: Row }) {
           <View class="flex-1 gap-(--space-1)">
             <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{r.title}</Text>
             <Text class="tabular-nums truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-              {query() || kinds().length ? `${r.folder ? r.folder + ' · ' : ''}${localDetail(r.detail)}` : localDetail(r.detail)}
+              {sortedDetail(r, query() || kinds().length ? `${r.folder ? r.folder + ' · ' : ''}${localDetail(r.detail)}` : localDetail(r.detail))}
             </Text>
           </View>
         </View>
@@ -393,7 +402,7 @@ function ItemCard(props: { r: Row; width: number }) {
           )}
         </View>
         <Text class="tabular-nums truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-          {localDetail(r.detail).replace(/^[^·]+ · /, '')}
+          {sortedDetail(r, localDetail(r.detail).replace(/^[^·]+ · /, ''))}
         </Text>
         <If when={r.good || r.bad || r.project}>
           <View class="flex-row flex-wrap gap-(--space-2)">
@@ -518,6 +527,27 @@ function addVia(v: string) {
 }
 
 export function AssetsPane() {
+  // what the list shows: the listing, narrowed to the kinds of 素材 picked (the server lists every 素材)
+  const shown = computed(() => items().filter((r) => !media().length || !kinds().includes('asset') || (!!r.media && media().includes(r.media))));
+  // a new search, filter, order or folder starts at the top, where the best matches and the first items are
+  let box: ScrollRef | undefined;
+  effect(() => {
+    query();
+    kinds();
+    media();
+    scope();
+    folder();
+    sort();
+    order();
+    box?.scrollTo({ y: 0, animated: false });
+  });
+  // a search or a filter that finds nothing says so, rather than that the project or folder is empty
+  const searching = () => !!query().trim() || filtersOn() > 0;
+  /** Enter in the search opens the first item found, as the palette does. */
+  const openFirst = () => {
+    const r = shown().find((x) => x.kind !== 'example');
+    if (r) open(r);
+  };
   // the guide's demo rows count with the project's
   const counts = computed(() => {
     const c = listing()?.counts;
@@ -549,6 +579,8 @@ export function AssetsPane() {
             <TextField
               value={query()}
               onChange={query.set}
+              onSubmit={openFirst}
+              onEscape={() => query.set('')}
               label={tr('library.search')}
               placeholder={tr('library.search_placeholder')}
               testID="browse-search"
@@ -604,7 +636,7 @@ export function AssetsPane() {
       </If>
       <Picked />
       <ClashDialog />
-      <Scroll class="flex-1" contentClass="gap-(--space-1) px-(--space-2) pb-(--space-4)" testID="browser">
+      <Scroll ref={(r) => (box = r)} class="flex-1" contentClass="gap-(--space-1) px-(--space-2) pb-(--space-4)" testID="browser">
         <If when={folder() && !query() && !kinds().length}>
           <Press
             onPress={() => enter(parentOf(folder()))}
@@ -664,7 +696,7 @@ export function AssetsPane() {
         <If when={!!listing() && scope() !== 'online'}>
           <Enter class="gap-(--space-1)">
             {(() => {
-              const rows = items().filter((r) => !media().length || !kinds().includes('asset') || (!!r.media && media().includes(r.media)));
+              const rows = shown();
               const marks = rows
                 .filter((r) => r.kind === 'example')
                 .map((r) => examples().find((x) => x.id === r.name))
@@ -681,11 +713,11 @@ export function AssetsPane() {
             })()}
           </Enter>
         </If>
-        <If when={scope() !== 'online' && listing() && !listing()!.folders.length && !items().length}>
+        <If when={scope() !== 'online' && listing() && (searching() || !listing()!.folders.length) && !shown().length}>
           <Empty
-            icon="folder"
+            icon={searching() ? 'search' : 'folder'}
             title={
-              query()
+              searching()
                 ? tr('library.empty.none')
                 : scope() === 'shared'
                   ? tr('library.empty.shared')
@@ -694,8 +726,8 @@ export function AssetsPane() {
                     : tr('library.empty.project')
             }
             body={
-              query()
-                ? tr('library.empty.none_body')
+              searching()
+                ? tr(query() ? 'library.empty.none_body' : 'library.empty.filtered_body')
                 : scope() === 'shared'
                   ? tr('library.empty.shared_body')
                   : folder()
