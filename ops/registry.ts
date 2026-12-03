@@ -80,6 +80,7 @@ import { textScore } from './search-text.ts';
 import * as refs from './refs.ts';
 import { relPath } from './rel.ts';
 import { ffmpeg } from './ffmpeg.ts';
+import { describedLine, describedWords, descriptionOf, readDescriptions, writeDescription } from './descriptions.ts';
 
 /** What search finds. */
 const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'example', 'template', 'phrase', 'rule', 'commit'] as const;
@@ -174,6 +175,14 @@ async function listKind(ctx: Context, kind: string, i: In): Promise<unknown[]> {
   };
   const r = await registry.run(name, input, ctx);
   let rows = (l.rows ? l.rows(r) : Array.isArray(r) ? r : (Object.values(r as object).find(Array.isArray) ?? [r])) as Record<string, unknown>[];
+  // a component or preset someone described is found by those words too
+  if (kind === 'component' || kind === 'preset') {
+    const all = readDescriptions(ctx.project);
+    rows = rows.map((row) => {
+      const ref = `${kind}:${String(row.tag ?? row.name ?? '')}`;
+      return all[ref] ? { ...row, described: describedLine(descriptionOf(ctx.project, ref, all)) } : row;
+    });
+  }
   if (q && !asks) {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     rows = rows.filter((row) => {
@@ -2784,30 +2793,48 @@ export const OPERATIONS: Operation[] = [
         tags?: string[];
         scores?: Record<string, number>;
         ref?: string;
+        /** More words it is found by, not shown. */
+        words?: string[];
       };
       // feedback is what refs call an example (feedback:<id>)
       const kinds = i.kind === undefined ? null : new Set<string>([i.kind].flat().map((k: string) => (k === 'feedback' ? 'example' : k)));
       const want = (k: string) => !kinds || kinds.has(k);
+      // what an agent wrote down after looking (describe): found by its words, shown in the hit's one line
+      const described = readDescriptions(ctx.project);
+      const said_ = (ref: string) => {
+        const d = descriptionOf(ctx.project, ref, described);
+        return { line: describedLine(d), words: describedWords(d) };
+      };
       const all: Hit[] = [
         ...ctx.project.list('compositions').map((n) => {
-          const d = ctx.project.get('compositions', n) as { meta?: { title?: string } };
-          return { kind: 'composition', id: n, title: d.meta?.title ?? n, address: n };
+          const d = ctx.project.get('compositions', n) as Doc & { meta?: { title?: string } };
+          const ds = said_(`composition:${n}`);
+          // its own words, always as it is now: element ids, text, the media, components and compositions it uses
+          const own = MG.docLayers(d).flatMap(({ layer: l }) => {
+            const p = (l.props ?? {}) as Record<string, unknown>;
+            return [l.id, l.use, p.text, p.src, p.tag, p.composition].filter((x): x is string => typeof x === 'string');
+          });
+          return { kind: 'composition', id: n, title: d.meta?.title ?? n, address: n, ...(ds.line ? { detail: ds.line } : {}), words: [...ds.words, ...own] };
         }),
-        ...Object.entries(ctx.project.assets()).map(([n, a]) => ({
-          kind: 'asset',
-          id: n,
-          title: n,
-          address: `asset:${n}`,
-          detail: `${a.type} · ${a.description ?? ''}`,
-        })),
-        ...listReferences(ctx.project.dir, ctx.project.config.references).map((r) => ({
-          kind: 'reference',
-          id: r.path,
-          title: r.name,
-          address: r.path,
-          detail: `${r.duration} s · ${r.width}×${r.height}`,
-        })),
-        ...listMedia(ctx.project.dir).map((m) => ({ kind: 'media', id: m.path, title: m.name, address: m.path, detail: m.kind })),
+        ...Object.entries(ctx.project.assets()).map(([n, a]) => {
+          const ds = said_(`asset:${n}`);
+          return { kind: 'asset', id: n, title: n, address: `asset:${n}`, detail: `${a.type} · ${ds.line || (a.description ?? '')}`, words: ds.words };
+        }),
+        ...listReferences(ctx.project.dir, ctx.project.config.references).map((r) => {
+          const ds = said_(`media:${r.path}`);
+          return {
+            kind: 'reference',
+            id: r.path,
+            title: r.name,
+            address: r.path,
+            detail: `${r.duration} s · ${r.width}×${r.height}${ds.line ? ' · ' + ds.line : ' · not described yet'}`,
+            words: ds.words,
+          };
+        }),
+        ...listMedia(ctx.project.dir).map((m) => {
+          const ds = said_(`media:${m.path}`);
+          return { kind: 'media', id: m.path, title: m.name, address: m.path, detail: `${m.kind}${ds.line ? ' · ' + ds.line : m.kind === 'subtitle' ? '' : ' · not described yet'}`, words: ds.words };
+        }),
         // every piece of feedback: comments and findings as well as marks
         ...lib.examples({ all: true }).map((e) => ({
           kind: 'example',
@@ -2856,7 +2883,7 @@ export const OPERATIONS: Operation[] = [
             : h.kind === 'reference' || h.kind === 'media'
               ? `${h.kind}:${h.id}`
               : h.address;
-      const fieldsOf = (h: Hit) => [h.id, h.title, h.address, h.detail ?? '', ...(h.tags ?? [])];
+      const fieldsOf = (h: Hit) => [h.id, h.title, h.address, h.detail ?? '', ...(h.tags ?? []), ...(h.words ?? [])];
       // a word inside the name, title or address counts for more than one inside the detail or a tag
       const score = (h: Hit) => {
         let s = 0;
@@ -2884,7 +2911,10 @@ export const OPERATIONS: Operation[] = [
           .filter((h) => found.has(keyOf(h)) && inComposition(h))
           .filter((h) => want(h.kind) && hasTags(h) && (!verdict || h.verdict === verdict) && (!cmp.length || (h.kind === 'example' && okScore(h.scores))))
           // in brief: a title and one line, so a page of hits stays small; lookup has the rest
-          .map((h) => ({ ...h, ref: refOf(h), title: refs.brief(h.title, 80), ...(h.detail ? { detail: refs.brief(h.detail) } : {}), score: score(h) }))
+          .map((full) => {
+            const { words: _, ...h } = full;
+            return { ...h, ref: refOf(h), title: refs.brief(h.title, 80), ...(h.detail ? { detail: refs.brief(h.detail, 240) } : {}), score: score(full) };
+          })
           .sort((a, b) => b.score - a.score)
           .slice(0, i.limit ?? 20),
       ];
@@ -4762,7 +4792,17 @@ export const OPERATIONS: Operation[] = [
     },
     positional: ['composition', 't'],
     image: true,
-    run: (ctx, i) => look(ctx, i),
+    run: async (ctx, i) => {
+      const seen = await look(ctx, i);
+      // what was written about it before, or a reminder to write it now: the next turn then reads instead of looking
+      const media = i.media ?? i.reference;
+      const ref = media ? `media:${String(media).replace(/^\//, '')}` : i.component ? `component:${i.component}` : i.asset ? `asset:${i.asset}` : i.composition ? `composition:${i.composition}` : undefined;
+      if (!ref) return seen;
+      const d = descriptionOf(ctx.project, ref);
+      if (d) return { ...seen, described: { text: d.text, ...(d.spans ? { spans: d.spans } : {}), ...(d.stale ? { stale: true } : {}) } };
+      // a composition changes as it is edited: only the files and parts it is made from are worth describing on sight
+      return ref.startsWith('composition:') ? seen : { ...seen, describe: `nothing describes ${ref} yet: say what it shows with describe (spans for a video)` };
+    },
   },
   {
     name: 'sheet',
@@ -5374,6 +5414,34 @@ export const OPERATIONS: Operation[] = [
       const ref = typeof i.ref === 'string' && /^\s*\[/.test(i.ref) ? (unquoteJson({ ref: i.ref })?.ref ?? i.ref) : i.ref;
       return Array.isArray(ref) ? ref.map((r: string) => refs.open(ctx, r)) : refs.open(ctx, ref);
     },
+  },
+  {
+    name: 'describe',
+    writes: true,
+    idempotent: true,
+    fr: 'FR1',
+    description:
+      'Say in words what a picture, video, sound, component, motion preset, asset or composition shows, so search finds it by those words and later turns read them instead of looking again. Write one right after you look at something with none (look says so): what is in it (subject, setting, colours, mood, any words on screen), and for a video or sound spans of what happens when. A file or component that changes after is flagged stale. Empty text removes it; lookup and search return it.',
+    input: {
+      type: 'object',
+      required: ['ref', 'text'],
+      properties: {
+        ref: { type: 'string', description: 'media:<path> (a picture, video or sound under media/), component:<tag>, preset:<name>, asset:<name>, composition:<name>' },
+        text: { type: 'string', description: 'What it shows, in a sentence or two, in the project\'s language' },
+        spans: {
+          type: 'array',
+          description: 'For a video, sound or composition: what happens in each stretch, e.g. {from: 0, to: 3, text: "a hand pours coffee"}',
+          items: {
+            type: 'object',
+            required: ['from', 'to', 'text'],
+            properties: { from: { type: 'number', description: 'Seconds' }, to: { type: 'number', description: 'Seconds' }, text: { type: 'string' } },
+          },
+        },
+        tags: { type: 'array', items: { type: 'string' }, description: 'Words to find it by beyond the text, e.g. shot type' },
+      },
+    },
+    positional: ['ref', 'text'],
+    run: (ctx, i) => writeDescription(ctx.project, i.ref, { text: i.text, spans: i.spans, tags: i.tags }),
   },
   {
     name: 'pending_changes',
