@@ -62,6 +62,8 @@ export const hashesOf = (files: Record<string, Uint8Array>) => Object.fromEntrie
 
 /** Builds a component's files alone, in an empty project, so an import of the project it came from is caught. */
 export function buildsAlone(tag: string, files: Record<string, Uint8Array>): void {
+  // the web version's file system starts without one
+  fs.mkdirSync(os.tmpdir(), { recursive: true });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-pkg-'));
   try {
     fs.writeFileSync(path.join(tmp, 'moga.json'), '{}\n');
