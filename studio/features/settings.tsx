@@ -5,6 +5,7 @@
 // the latest errors with their references and the log packed for a report; the MOGA Hub account (its name and picture,
 // and the packages it published); and about MOGA: its code on GitHub and the
 // open-source projects it is built on.
+import { CloudSyncRow } from './cloud-sync';
 import { effect, keymap, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
 import { Segmented } from '../ui/tabs';
 import { Switch } from '../ui/switch';
@@ -334,7 +335,12 @@ function Page(props: { id: Section }) {
         </>
       );
     case 'account':
-      return <AccountPage Row={Row} />;
+      return (
+        <>
+          <AccountPage Row={Row} />
+          <CloudSyncRow Row={Row} />
+        </>
+      );
     case 'general':
       return (
         <>
