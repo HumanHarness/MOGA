@@ -71,6 +71,14 @@ const HINTS: Record<string, string> = {
   progress: 'draw',
   gain: 'volume',
 };
+/** Element fields a model puts among the props, and where each goes. */
+const FIELDS: Record<string, string> = {
+  allow: 'patch_composition /elements/<id>/allow, e.g. { "overlap": "why" }',
+  motion: 'edit_elements motion',
+  keyframes: 'edit_elements keyframes',
+  name: 'edit_elements name',
+  end: 'edit_elements end',
+};
 /** A colour prop, by the type that has it. */
 const COLOUR: Partial<Record<PropType, string>> = { text: 'color', shape: 'fill' };
 
@@ -93,6 +101,8 @@ export function unknownProp(t: PropType, prop: string, attrs?: string[]): string
   const have = propsOf(t);
   if (have.includes(prop)) return undefined;
   const label = t === 'group' ? 'a group' : t;
+  // fields of the element itself, not props: allow, motion, start, end, name
+  if (FIELDS[prop]) return `${prop} is not a prop but the element's own field: ${FIELDS[prop]}`;
   if (t === 'group') return `a group has no props of its own (${prop}): change its elements`;
   if (t === 'component' && attrs?.includes(prop)) return `${label} has no ${prop}; it is an attr: attrs: { ${prop}: … } (or "attr:${prop}" to keyframe it)`;
   const swap = /colou?r|fill/i.test(prop) && COLOUR[t] ? COLOUR[t] : HINTS[prop];
@@ -106,4 +116,16 @@ export function unknownProp(t: PropType, prop: string, attrs?: string[]): string
   ]
     .filter(Boolean)
     .join('; ');
+}
+
+/** The props by type in one line each, for a tool's description. */
+export function propsGuide(): string {
+  const own = (t: PropType) => TYPE_PROPS[t].join(', ');
+  return [
+    `every element: ${COMMON_PROPS.join(', ')} (x, y: its centre)`,
+    ...(['text', 'shape', 'image', 'video', 'composition', 'code', 'html'] as const).map((t) => `${t === 'shape' ? 'shape (rect)' : t}: ${own(t)}`),
+    `audio (no picture, none of the above): ${own('audio')}`,
+    `component: ${own('component')}; its attrs in attrs{} (list_components tag), keyframed as "attr:<name>"`,
+    'a group (a composition with elements): none of its own',
+  ].join('; ');
 }

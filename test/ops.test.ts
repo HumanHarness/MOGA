@@ -1013,3 +1013,37 @@ test('an element has a name, unique in its composition, that stands for its id',
     await run('put_composition', { name: 'teaser', composition: keep });
   }
 });
+
+test('a sound is not keyframed, and allow is a field of the element, not a prop', async () => {
+  const keep = await run('get_composition', { name: 'teaser' });
+  try {
+    await run('patch_composition', {
+      name: 'teaser',
+      patch: [{ op: 'add', path: '/elements/-', value: { id: 'bed', type: 'audio', props: { src: 'media/x.mp3', volume: 1 } } }],
+    });
+    await assert.rejects(
+      run('edit_elements', {
+        composition: 'teaser',
+        elements: [
+          {
+            element: 'bed',
+            keyframes: {
+              volume: [
+                { t: 4, v: 1 },
+                { t: 6, v: 0 },
+              ],
+            },
+          },
+        ],
+      }),
+      /bed: a sound's props are not keyframed \(volume\): fade it with fadeIn and fadeOut/,
+    );
+    await run('edit_elements', { composition: 'teaser', elements: [{ element: 'bed', props: { fadeOut: 2 } }] });
+    await assert.rejects(
+      run('edit_elements', { composition: 'teaser', elements: [{ element: 'headline', props: { allow: { overlap: 'on purpose' } } }] }),
+      /allow is not a prop but the element's own field: patch_composition/,
+    );
+  } finally {
+    await run('put_composition', { name: 'teaser', composition: keep });
+  }
+});

@@ -167,6 +167,33 @@ function existingInterview(dir: string) {
   fs.writeFileSync(f, JSON.stringify(doc, null, 2));
 }
 
+/** A frame of several kinds of element, to restyle: what a model gets wrong is which props each kind has. */
+function existingFrame(dir: string) {
+  const f = path.join(dir, 'compositions/main.json');
+  const doc = JSON.parse(fs.readFileSync(f, 'utf8'));
+  doc.meta.duration = 6;
+  doc.elements = [
+    { id: 'photo', type: 'image', props: { src: 'media/coffee.webp', x: 1300, y: 540, w: 900, h: 600, fit: 'cover' } },
+    { id: 'card', type: 'shape', props: { x: 560, y: 540, w: 760, h: 520, fill: '#ffffff' } },
+    { id: 'title', type: 'text', props: { text: '今日特调', x: 560, y: 470, fontSize: 96, color: '#111111' } },
+    { id: 'price', type: 'text', props: { text: '¥ 28', x: 560, y: 620, fontSize: 56, color: '#444444' } },
+    { id: 'music', type: 'audio', props: { src: 'media/music.mp3', volume: 1 } },
+  ];
+  fs.writeFileSync(f, JSON.stringify(doc, null, 2));
+}
+function existingStrap(dir: string) {
+  const f = path.join(dir, 'compositions/main.json');
+  const doc = JSON.parse(fs.readFileSync(f, 'utf8'));
+  doc.meta.duration = 6;
+  doc.elements = [
+    { id: 'bg', type: 'image', props: { src: 'media/street.webp', x: 960, y: 540, w: 1920, h: 1080, fit: 'cover' } },
+    { id: 'strap', type: 'shape', props: { x: 480, y: 900, w: 720, h: 150, fill: '#ffffff' } },
+    { id: 'who', type: 'text', props: { text: 'Vain', x: 480, y: 875, fontSize: 56, color: '#111111', fontWeight: 700 } },
+    { id: 'role', type: 'text', props: { text: 'MOGA 创始人', x: 480, y: 935, fontSize: 32, color: '#555555' } },
+  ];
+  fs.writeFileSync(f, JSON.stringify(doc, null, 2));
+}
+
 // ---------------------------------------------------------------- what each request is checked for
 const near = (a: number, b: number, tol = 0.15) => Math.abs(a - b) <= tol;
 const has = (v: View, s: string) => v.texts.some((t) => t.includes(s));
@@ -246,6 +273,59 @@ const TASKS: Task[] = [
         if (!l) return [`no "${s}"`];
         return near(l.start, a, 0.2) && near(l.end, b, 0.2) ? [] : [`"${s}" at ${l.start}–${l.end}`];
       });
+    },
+  },
+  {
+    id: 'p-restyle',
+    setup: existingFrame,
+    turns: [
+      '改一下样式：标题改成红色 #d32f2f、字号 120、字距稍微拉开；白色卡片改成圆角 24，加一圈 4 像素的灰色描边 #cccccc；照片也改成圆角 24；音乐音量降到 0.3，结尾淡出 2 秒。',
+    ],
+    done: (v) => {
+      const out: string[] = [];
+      const el = (id: string) => v.layers.find((l) => l.id === id);
+      const title = el('title'),
+        card = el('card'),
+        photo = el('photo');
+      if (String(title?.props.color).toLowerCase() !== '#d32f2f') out.push(`title color ${title?.props.color}`);
+      if (Number(title?.props.fontSize) !== 120) out.push(`title fontSize ${title?.props.fontSize}`);
+      if (!(Number(title?.props.letterSpacing) > 0)) out.push(`title letterSpacing ${title?.props.letterSpacing}`);
+      if (Number(card?.props.radius) !== 24) out.push(`card radius ${card?.props.radius}`);
+      if (String(card?.props.stroke).toLowerCase() !== '#cccccc' || Number(card?.props.strokeWidth) !== 4)
+        out.push(`card stroke ${card?.props.stroke} ${card?.props.strokeWidth}`);
+      if (Number(photo?.props.radius) !== 24) out.push(`photo radius ${photo?.props.radius}`);
+      const music = v.sounds.filter((s) => fileOf(s.src).includes('music'));
+      if (!music.some((m) => near(m.volume ?? 1, 0.3, 0.01))) out.push(`music volume ${music.map((m) => m.volume)}`);
+      if (!music.some((m) => near(m.fadeOut ?? 0, 2, 0.05))) out.push(`music fadeOut ${music.map((m) => m.fadeOut)}`);
+      return out;
+    },
+  },
+  {
+    id: 'p-strap',
+    setup: existingStrap,
+    turns: ['人名条改成深蓝底 #0d47a1、名字和头衔都改成白色，整条（底和字）透明度 0.9，一起往上挪 40 像素，再加个阴影。'],
+    done: (v) => {
+      const out: string[] = [];
+      const el = (id: string) => v.layers.find((l) => l.id === id);
+      const strap = el('strap'),
+        who = el('who'),
+        role = el('role');
+      if (String(strap?.props.fill).toLowerCase() !== '#0d47a1') out.push(`strap fill ${strap?.props.fill}`);
+      for (const [l, c] of [
+        [who, 'who'],
+        [role, 'role'],
+      ] as const)
+        if (!/^#fff(fff)?$|^white$/i.test(String(l?.props.color))) out.push(`${c} color ${l?.props.color}`);
+      for (const [l, y0, c] of [
+        [strap, 900, 'strap'],
+        [who, 875, 'who'],
+        [role, 935, 'role'],
+      ] as const) {
+        if (!near(Number(l?.props.y), y0 - 40, 1)) out.push(`${c} y ${l?.props.y}`);
+        if (!near(Number(l?.props.opacity ?? 1), 0.9, 0.01)) out.push(`${c} opacity ${l?.props.opacity}`);
+      }
+      if (!strap?.props.shadow) out.push('no shadow on the strap');
+      return out;
     },
   },
 ];
