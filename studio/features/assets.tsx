@@ -9,7 +9,7 @@ import { Empty, Picture } from '../ui/surface';
 import { Enter } from '../ui/motion';
 import { Icon } from '../ui/icon';
 import { Picker, SplitButton } from '../ui/select';
-import { op, fileUrl, outUrl, type Example } from '../api';
+import { base, op, fileUrl, outUrl, WEB, type Example } from '../api';
 import { draftSkill, examples, mention, openTab, playing, refresh, tell, unmention } from '../store';
 import type { Ref } from '../api';
 import { isOpen, openSide } from '../panels';
@@ -295,6 +295,10 @@ const asked = perScope(() => new Set<string>());
 function frameOf(r: Row): string {
   const w = here();
   if (r.kind === 'media' && r.media === 'image') return fileUrl(r.name);
+  // a frame part way in, where something is usually on screen
+  const t = r.duration ? +(r.duration * 0.4).toFixed(2) : 1;
+  // the web version runs no ffmpeg (reference_frame): the tab decodes the video's still itself (web/src/serve.ts /footage)
+  if (r.kind === 'reference' && WEB && !r.project) return `${base()}/footage?${new URLSearchParams({ src: r.name, fps: '30', n: String(Math.round(t * 30)) })}`;
   const k = keyOf(r);
   const got = frames()[k];
   if (got !== undefined || r.project || asked().has(k)) return got ?? '';
@@ -302,8 +306,6 @@ function frameOf(r: Row): string {
   asked().add(k);
   // rendered frames live under out/, which the server hands out as /files/
   const keep = (file?: string) => w.run(() => frames.set({ ...frames(), [k]: file ? outUrl(file) : '' }));
-  // a frame part way in, where something is usually on screen
-  const t = r.duration ? +(r.duration * 0.4).toFixed(2) : 1;
   (r.kind === 'reference'
     ? op<{ file: string }>('reference_frame', { reference: r.name, t })
     : op<{ file: string }[]>('still', { [r.kind]: r.name, t: [t] }).then((x) => x[0])

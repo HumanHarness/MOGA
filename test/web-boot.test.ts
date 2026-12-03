@@ -74,3 +74,23 @@ test('the web Studio starts: MOGA runs in the tab, the Studio takes over, and a 
   }
   assert.deepEqual(errors, []);
 });
+
+test('a hard reload (Shift+F5) starts too: the page loaded past the service worker asks it to take over', { timeout: 120_000 }, async () => {
+  const page = await browser.newPage();
+  const started = () =>
+    page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true && !!navigator.serviceWorker.controller, null, {
+      timeout: 60_000,
+    });
+  await page.goto(base);
+  await started();
+  // what Shift+F5 does: the page and everything it loads bypass the cache and the service worker
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Page.reload', { ignoreCache: true });
+  await page.waitForLoadState('load');
+  try {
+    await started();
+  } catch {
+    const step = await page.evaluate(() => document.getElementById('moga-boot-log')?.textContent?.trim());
+    assert.fail(`after a hard reload the page never started the Studio (the loading tile says "${step}")`);
+  }
+});
