@@ -191,3 +191,47 @@ test('a package is read only up to its limit: a small zip that would unpack past
   assert.ok(bomb.length < 1024 * 1024);
   assert.throws(() => readAny(bomb), /more than 32 MB or 500 files/);
 });
+
+test('import_package items brings one item of a bundle, with the tokens it uses, and adds to the record later', async () => {
+  const a = createContext(tmpProject());
+  const b = createContext(tmpProject());
+  writeKit(a.project.dir, 'A');
+  // the component reads a token of the kit's; the skill names the component
+  const schema = { ...SCHEMA, properties: { ...SCHEMA.properties, size: { type: 'string', default: '{kit.type.body}' } } };
+  fs.writeFileSync(path.join(a.project.dir, 'components', 'score-tile', 'schema.json'), JSON.stringify(schema));
+  await run(a, 'put_token', { ref: '{kit.type.body}', type: 'dimension', value: '32px' });
+  await run(a, 'put_token', { ref: '{kit.weight.heavy}', type: 'number', value: 800 });
+  await run(a, 'move_to_folder', {
+    folder: '记分',
+    items: [
+      { kind: 'component', name: 'score-tile' },
+      { kind: 'skill', name: 'score-kit' },
+      { kind: 'rule', name: 'score-max' },
+      { kind: 'token', name: 'kit.type.body' },
+      { kind: 'token', name: 'kit.weight.heavy' },
+    ],
+  });
+  const { file } = await run(a, 'pack_folder', { folder: '记分', version: '1.0.0', name: 'score-kit', preview: false });
+  await assert.rejects(run(b, 'import_package', { path: file, items: ['nope'] }), /no item nope; it holds component:score-tile/);
+  const r = await run(b, 'import_package', { path: file, items: ['score-tile'] });
+  assert.deepEqual(r.added.sort(), ['component:score-tile', 'token:kit.type.body']);
+  assert.deepEqual(r.required, ['token:kit.type.body']);
+  assert.deepEqual(r.related, []);
+  assert.equal(r.license, 'MIT');
+  assert.ok(fs.existsSync(path.join(b.project.dir, 'components/score-tile/schema.json')));
+  assert.ok(!fs.existsSync(path.join(b.project.dir, 'skills/score-kit')), 'the skill stays out');
+  const own = JSON.parse(fs.readFileSync(path.join(b.project.dir, 'tokens.json'), 'utf8'));
+  assert.equal(own.kit.type.body.$value, '32px');
+  assert.equal(own.kit.weight?.heavy, undefined, 'a token nothing asked for stays out');
+  const cfg = () => JSON.parse(fs.readFileSync(path.join(b.project.dir, 'moga.json'), 'utf8')).bundles['score-kit'];
+  assert.deepEqual(Object.keys(cfg().items), ['component:score-tile', 'token:kit.type.body']);
+  assert.equal(cfg().license, 'MIT');
+  // the skill names the component it teaches: related, not brought in again
+  const s = await run(b, 'import_package', { path: file, items: ['skill:score-kit'] });
+  assert.deepEqual(s.added, ['skill:score-kit']);
+  assert.deepEqual(s.related, ['component:score-tile']);
+  assert.deepEqual(Object.keys(cfg().items), ['component:score-tile', 'skill:score-kit', 'token:kit.type.body']);
+  // a component package has no items to pick
+  const one = await run(a, 'pack_component', { tag: 'score-tile', version: '1.0.0', preview: false });
+  await assert.rejects(run(b, 'import_package', { path: one.file, items: ['x'] }), /items picks from a bundle/);
+});
