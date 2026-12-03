@@ -1,0 +1,58 @@
+{
+  "title": "Light sweep",
+  "description": "Soft beams of light lying across the surface on a slant and drifting slowly, like window light moving over a wall; on each sweep beat a bright band passes across once, like light catching glass. Place it over the whole frame, under everything else (or with ground off, over a picture).",
+  "properties": {
+    "angle": {
+      "type": "number",
+      "description": "The beams' slant, in degrees from vertical",
+      "default": 20,
+      "minimum": -80,
+      "maximum": 80
+    },
+    "beams": {
+      "type": "number",
+      "description": "How many soft beams (0 to 6; 0: only the sweep)",
+      "default": 3,
+      "minimum": 0,
+      "maximum": 6
+    },
+    "speed": {
+      "type": "number",
+      "description": "How fast the beams drift (1: slow; 0: still)",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 4
+    },
+    "glow": {
+      "type": "number",
+      "description": "How bright the beams are (1: soft; 2: strong)",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 2,
+      "x-m3e-animatable": true
+    },
+    "sweep": {
+      "type": "string",
+      "description": "Seconds from the element's start when a bright band crosses the frame, comma separated (\"1.6, 4\"); each takes 1.2 s. Empty: none",
+      "default": ""
+    },
+    "ground": {
+      "type": "boolean",
+      "description": "Paint the surface under the light (false: only the light, over what is below)",
+      "default": true
+    },
+    "fade": {
+      "type": "number",
+      "description": "Seconds it fades in from its start and out before its end (0: none)",
+      "default": 0,
+      "minimum": 0
+    }
+  },
+  "x-moga-preview": {
+    "attrs": {
+      "speed": 2,
+      "sweep": "1.5, 3.5"
+    },
+    "dur": 5
+  }
+}

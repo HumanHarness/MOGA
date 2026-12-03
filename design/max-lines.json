@@ -4,7 +4,7 @@
   "over": {
     "ops/registry.ts": 4780,
     "runtime/runtime.ts": 1146,
-    "agent/chat.ts": 1079,
+    "agent/chat.ts": 1073,
     "studio/features/export.tsx": 1077,
     "ops/render.ts": 1055,
     "studio/store.ts": 865,

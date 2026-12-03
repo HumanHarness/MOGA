@@ -77,7 +77,7 @@ import * as packages from './packages.ts';
 import { systemFonts } from './fonts.ts';
 import * as tokens from './tokens.ts';
 import { Project as ProjectDir } from './project.ts';
-import { workingFolders, workingIn } from '../agent/chat.ts';
+import { workingFolders, workingIn } from '../agent/working.ts';
 import { logError, log, newCallId, scope as currentScope, withScope } from '../core/log.ts';
 import type { Compiled, Doc, Note } from '../core/types.ts';
 import { TRANSITIONS } from '../core/types.ts';

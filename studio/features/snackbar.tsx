@@ -11,6 +11,9 @@ import { Icon, type IconName } from '../ui/icon';
 import { Hint } from '../ui/button';
 import { SPRING } from '../ui/motion';
 import { packLog } from './diagnostics';
+import { size } from './imports';
+import { opening } from './projects';
+import { LinearProgress } from '../ui/progress';
 import mark from '../art/moga-mark.svg';
 
 /** The snack bar's widest, so a long message wraps rather than running off the window. */
@@ -42,6 +45,7 @@ export function Snackbar() {
   return (
     <View class="absolute inset-x-0 bottom-(--space-6) items-center gap-(--space-3) px-(--space-6)" style={{ pointerEvents: 'box-none' }}>
       <ErrorSnack />
+      <OpeningSnack />
       <NoticeSnack />
     </View>
   );
@@ -77,6 +81,49 @@ function NoticeSnack() {
             <Text class={`${LABEL} font-semibold text-tertiary-container`}>{n()!.action!.label}</Text>
           </Press>
         </If>
+      </View>
+    </If>
+  );
+}
+
+/** How wide the opening pill stays, so its bar does not jump as the bytes' words change. */
+const OPENING_WIDTH = 400;
+
+/** A project a link opens, while it comes: a card over the bottom of the window (on a surface, so the bar's track
+ * shows) with what it is and a bar of its bytes, then of setting it up; it goes once the project is open (or an error
+ * says why it did not). */
+function OpeningSnack() {
+  const { kept, style } = useSnack(opening);
+  const o = () => kept()!;
+  const value = () => (o().phase === 'downloading' && o().total ? Math.min(1, o().done / o().total) : null);
+  const detail = () => {
+    const x = o();
+    if (x.phase === 'opening') return tr('projects.link_unpacking');
+    if (!x.total) return tr('projects.link_downloaded', { done: size(x.done) });
+    return tr('imports.downloading', {
+      done: size(x.done),
+      size: size(x.total),
+      pct: Math.floor(value()! * 100),
+    });
+  };
+  return (
+    <If when={kept()}>
+      <View
+        class="flex-row items-center gap-(--space-3) rounded-(--radius-xl) bg-surface-container-high py-(--space-3) pr-(--space-5) pl-(--space-4) shadow-lg"
+        style={{ ...style, width: OPENING_WIDTH, maxWidth: '100%' }}
+        accessibilityLabel={detail()}
+        testID="opening"
+      >
+        <Image src={mark} style={{ width: 20, height: 20, tintColor: token('primary') }} />
+        <View class="shrink grow gap-(--space-1)">
+          <Text class={`line-clamp-1 ${LABEL} font-medium text-foreground`} testID="opening-text">
+            {o().name ? tr('projects.link_opening', { name: o().name }) : tr('projects.link_opening_unnamed')}
+          </Text>
+          <LinearProgress value={value} testID="opening-bar" />
+          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground tabular-nums" testID="opening-detail">
+            {detail()}
+          </Text>
+        </View>
       </View>
     </If>
   );
