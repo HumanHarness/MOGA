@@ -1,5 +1,5 @@
 // A question the agent asked: it went on with the recommended answers, and the card stays open to answer later, with the
-// recommended option marked. Needs `moga serve` on its default port, on a project whose newest conversation's
+// recommended option marked; one answer is a radio, several are checkboxes. Needs `moga serve` on its default port, on a project whose newest conversation's
 // reply asked ask_person questions no one answered. nsh test --target web test/question-shots.test.tsx
 import { expect, open, test } from 'nsh/test';
 
@@ -23,4 +23,12 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(800);
     await app.screenshot(out(`open-${colorScheme}`));
     expect(app.shows('id:ask-send')).toBe(true);
+    // one answer is a radio, several are checkboxes
+    await app.press('id:option-0-1');
+    await app.press('id:option-1-0');
+    await app.press('id:option-1-2');
+    await app.waitFor('id:radio-on');
+    await app.wait(400);
+    await app.screenshot(out(`picked-${colorScheme}`));
+    expect(app.shows('id:checkbox-on')).toBe(true);
   }, 600000);

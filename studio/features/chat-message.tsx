@@ -6,6 +6,7 @@ import { Button as Press, TextView } from 'nsh/base';
 import { Button, Hint, IconButton } from '../ui/button';
 import { BrandIcon } from '../ui/brand';
 import { Chip } from '../ui/chip';
+import { cornersOf, ListCard } from '../ui/list';
 import { TextField } from '../ui/field';
 import { Dot } from '../ui/surface';
 import { Icon } from '../ui/icon';
@@ -249,6 +250,16 @@ export function Reply(props: { m: Message }) {
  * 发送 hands the answers back and the turn goes on, 跳过 leaves them to the agent. Once answered, what was said. The agent
  * does not wait: with no answer it goes on with the first option, which it recommends, and an answer given later still
  * reaches it, so the card stays open after its turn. */
+/** A radio (one answer: a ring, a dot in it once picked) or a checkbox (several: a square, a check in it once picked). */
+function Mark(props: { multi: boolean; on: boolean }) {
+  const name = () => (props.multi ? (props.on ? 'square-check' : 'square') : props.on ? 'circle-dot' : 'circle');
+  return (
+    <View testID={`${props.multi ? 'checkbox' : 'radio'}${props.on ? '-on' : ''}`}>
+      <Icon name={name()} size={18} tone={props.on ? 'on-primary-container' : 'muted-foreground'} />
+    </View>
+  );
+}
+
 export function Questions(props: { a: NonNullable<Message['asks']>[number]; questions: Question[]; running: boolean }) {
   const a = props.a;
   const qs = props.questions;
@@ -305,23 +316,22 @@ export function Questions(props: { a: NonNullable<Message['asks']>[number]; ques
               </Text>
             }
           >
-            {/* each option a row to tap: what it is, then what choosing it means; a check (or a dot) once picked */}
-            <View class="gap-(--space-1)">
+            {/* a list card: each option a row of its own, a radio (one answer) or a checkbox (several) at its start, the
+                person's own answer the last row, running onto more lines */}
+            <ListCard testID={`options-${n}`}>
               {q.options.map((o, k) => (
                 <Press
                   onPress={() => pick(q, o.label)}
                   accessibilityLabel={o.label}
-                  class={`flex-row items-start gap-(--space-3) rounded-(--radius-sm) px-(--space-3) py-(--space-2) ${
+                  accessibilityRole={q.multiSelect ? 'checkbox' : 'radio'}
+                  selected={on(q, o.label)}
+                  class={`flex-row items-start gap-(--space-3) px-(--space-4) py-(--space-3) ${cornersOf(k, q.options.length + 1)} ${
                     on(q, o.label) ? 'bg-primary-container' : 'bg-surface-container-high hover:bg-surface-container-highest'
                   }`}
                   testID={`option-${n}-${k}`}
                 >
                   <View class="pt-(--space-1)">
-                    <Icon
-                      name={on(q, o.label) ? (q.multiSelect ? 'square-check' : 'circle-check') : q.multiSelect ? 'square' : 'circle'}
-                      size={16}
-                      tone={on(q, o.label) ? 'on-primary-container' : 'muted-foreground'}
-                    />
+                    <Mark multi={!!q.multiSelect} on={on(q, o.label)} />
                   </View>
                   <View class="min-w-0 flex-1 gap-(--space-1)">
                     <View class="flex-row flex-wrap items-center gap-(--space-2)">
@@ -338,15 +348,20 @@ export function Questions(props: { a: NonNullable<Message['asks']>[number]; ques
                   </View>
                 </Press>
               ))}
-            </View>
-            <TextField
-              value={own()[q.question] ?? ''}
-              onChange={(v) => own.set({ ...own(), [q.question]: v })}
-              onSubmit={() => ready() && void send()}
-              label={tr('chat.own_answer')}
-              placeholder={tr('chat.own_answer')}
-              testID={`own-${n}`}
-            />
+              <View class={`bg-surface-container-high pl-(--space-7) ${cornersOf(q.options.length, q.options.length + 1)}`}>
+                <TextField
+                  value={own()[q.question] ?? ''}
+                  onChange={(v) => own.set({ ...own(), [q.question]: v })}
+                  onSubmit={() => ready() && void send()}
+                  multiline
+                  sendKey="mod-enter"
+                  bare
+                  label={tr('chat.own_answer')}
+                  placeholder={tr('chat.own_answer')}
+                  testID={`own-${n}`}
+                />
+              </View>
+            </ListCard>
           </If>
         </View>
       ))}

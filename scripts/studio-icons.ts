@@ -144,6 +144,7 @@ export const ICONS = [
   'captions-off',
   'message-circle-question-mark',
   'circle',
+  'circle-dot',
   'square-check',
   'pipette',
   'swatch-book',

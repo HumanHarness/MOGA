@@ -136,6 +136,7 @@ import captions from '../icons/captions.svg';
 import captionsOff from '../icons/captions-off.svg';
 import messageCircleQuestionMark from '../icons/message-circle-question-mark.svg';
 import circle from '../icons/circle.svg';
+import circleDot from '../icons/circle-dot.svg';
 import squareCheck from '../icons/square-check.svg';
 import split from '../icons/split.svg';
 import pipette from '../icons/pipette.svg';
@@ -289,6 +290,7 @@ export const ICONS = {
   'captions-off': captionsOff,
   'message-circle-question-mark': messageCircleQuestionMark,
   circle: circle,
+  'circle-dot': circleDot,
   'square-check': squareCheck,
   split,
   pipette: pipette,
