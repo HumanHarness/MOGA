@@ -771,6 +771,16 @@ chat.to_end:
   de: 'Zum Neuesten'
   fr: 'Aller au plus récent'
   pt: 'Ir para o mais recente'
+chat.cost:
+  en: 'cost %{n}'
+  zh: '成本 %{n}'
+  zh-Hant: '成本 %{n}'
+  ja: 'コスト %{n}'
+  ko: '비용 %{n}'
+  es: 'coste %{n}'
+  de: 'Kosten %{n}'
+  fr: 'coût %{n}'
+  pt: 'custo %{n}'
 chat.tokens_in:
   en: '%{n} in'
   zh: '输入 %{n}'

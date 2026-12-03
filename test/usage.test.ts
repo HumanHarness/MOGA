@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { costOfRecord, fromClaudeCode, fromCodex, fromCompletion, readUsage, recordUsage, usageReport } from '../ops/usage.ts';
+import { addToReply, costOfRecord, fromClaudeCode, fromCodex, fromCompletion, readUsage, recordUsage, usageReport } from '../ops/usage.ts';
 import { costOf, modelKey, priceOf } from '../ops/pricing.ts';
 import { apiTurn } from '../agent/api-chat.ts';
 import type { TurnEvent } from '../agent/turn.ts';
@@ -183,4 +183,24 @@ test('a period: totals, a bar per day split by model, each model costed, the lat
   assert.equal(usageReport({ period: '12w', now }).totals.calls, 4);
   // the operation is the same report
   assert.equal((await run('usage', { period: '4w' })).period, '4w');
+});
+
+test("a reply's cost adds up its calls, and is not known once one has no price", () => {
+  const call = (model: string, reported?: number) => ({
+    provider: 'x',
+    model,
+    input: 1000,
+    output: 100,
+    cacheRead: 0,
+    cacheWrite: 0,
+    ...(reported === undefined ? {} : { reported }),
+  });
+  const one = addToReply(undefined, call('deepseek-v4.1-flash', 0.5));
+  assert.deepEqual(one, { input: 1000, output: 100, cost: 0.5, costSource: 'reported' });
+  const two = addToReply(one, call('deepseek-v4.1-flash'));
+  assert.equal(two.costSource, 'price', 'part of it at the official price');
+  assert.ok(Math.abs(two.cost! - (0.5 + (1000 * 0.3 + 100 * 1.2) / 1e6)) < 1e-12);
+  const three = addToReply(two, call('no-such-model'));
+  assert.equal(three.cost, undefined);
+  assert.equal(addToReply(three, call('deepseek-v4.1-flash')).cost, undefined, 'stays unknown');
 });
