@@ -15,7 +15,7 @@ A video with its own size, frame rate and length, made of elements and other com
 _Avoid_: scene, group, precomp, sub-composition, clip, shot
 
 **Element**:
-One thing a composition shows or plays, with its own start and end in that composition: a video, audio, text, image, code or shape.
+One thing a composition shows or plays, with its own start and end in that composition: a video, audio, text, image, code, shape or 3D model.
 _Avoid_: layer, track, item, node
 
 **Video element**:
@@ -38,6 +38,10 @@ _Avoid_: picture layer, bitmap
 An element drawn by code: one of the project's components, a sandboxed page, or a captured piece of a website.
 _Avoid_: component layer, html layer, kit component, effect
 
+**Model element**:
+An element that draws a 3D model from the project's media (glTF / GLB, OBJ, STL, FBX, PLY), fitted to its box, turned, spun and animated by time.
+_Avoid_: 3D layer, mesh, object
+
 **Shape element**:
 An element that is a filled or stroked box or path.
 _Avoid_: rect, rectangle layer
@@ -55,7 +59,7 @@ A reusable element template that elements in any composition start from.
 _Avoid_: preset (for this), symbol, prefab
 
 **Media**:
-A file of footage, sound, pictures or fonts the project keeps or links.
+A file of footage, sound, pictures, 3D models or fonts the project keeps or links.
 _Avoid_: asset (for files), resource
 
 **Transition**:

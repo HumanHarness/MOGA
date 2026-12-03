@@ -306,6 +306,8 @@ function afterRefresh(target: object | null, tl: Timeline | null, ex: Example[],
   op<Lint>('lint', { ...target, render: false }, s).then(lint.set, () => s.run(() => lint.set(null)));
 }
 
+/** A 3D model under media/ (ops/project.ts MODEL_FILE). */
+const MODEL_PATH = /^media\/.+\.(glb|gltf|obj|stl|fbx|ply)$/i;
 // each tab keeps where its playhead was and what was selected in it
 const views = perScope(() => new Map<string, { playhead: number; selection: Selection | null }>());
 const poster = perScope(() => ({ name: '' }));
@@ -327,9 +329,11 @@ function show(i: number) {
     lint.set(null);
     // a compare tab shows its change on a composition or an asset: the timeline and the playhead are that one's
     composition.set(t.kind === 'composition' ? t.name : (t.compare?.composition ?? ''));
-    asset.set(t.kind === 'asset' ? t.name : t.kind === 'compare' && !t.compare?.composition ? (t.compare?.asset ?? '') : '');
+    // a 3D model plays on the stage like an asset (on a turntable); a picture or a sound is looked at or listened to
+    const model = t.kind === 'media' && MODEL_PATH.test(t.name);
+    asset.set(t.kind === 'asset' || model ? t.name : t.kind === 'compare' && !t.compare?.composition ? (t.compare?.asset ?? '') : '');
     reference.set(t.kind === 'reference' ? t.name : '');
-    mediaFile.set(t.kind === 'media' ? t.name : '');
+    mediaFile.set(t.kind === 'media' && !model ? t.name : '');
     docItem.set(t.kind === 'doc' ? t.name : '');
     playhead.set(v?.playhead ?? 0);
     selection.set(v?.selection ?? null);

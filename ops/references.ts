@@ -15,13 +15,27 @@ export const VIDEO = ['.mp4', '.mov', '.webm', '.m4v', '.mkv'];
 export const IMAGE = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.avif'];
 export const AUDIO = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac'];
 export const SUBTITLE = ['.srt', '.vtt', '.ass', '.ssa'];
-export type MediaKind = 'video' | 'image' | 'audio' | 'subtitle';
+/** 3D models a model layer draws (runtime/model.ts). */
+export const MODEL = ['.glb', '.gltf', '.obj', '.stl', '.fbx', '.ply'];
+/** Files a model reads beside itself: an OBJ's materials, a .gltf's buffers. They go under media/ with it, and list with neither. */
+export const MODEL_PART = ['.mtl', '.bin'];
+export type MediaKind = 'video' | 'image' | 'audio' | 'subtitle' | 'model';
 export const mediaKind = (name: string): MediaKind | null => {
   const x = path.extname(name).toLowerCase();
-  return VIDEO.includes(x) ? 'video' : IMAGE.includes(x) ? 'image' : AUDIO.includes(x) ? 'audio' : SUBTITLE.includes(x) ? 'subtitle' : null;
+  return VIDEO.includes(x)
+    ? 'video'
+    : IMAGE.includes(x)
+      ? 'image'
+      : AUDIO.includes(x)
+        ? 'audio'
+        : SUBTITLE.includes(x)
+          ? 'subtitle'
+          : MODEL.includes(x)
+            ? 'model'
+            : null;
 };
 
-/** The images, sounds and subtitles under media/ (videos are listReferences'): path, kind and size in bytes. */
+/** The images, sounds, subtitles and 3D models under media/ (videos are listReferences'): path, kind and size in bytes. */
 export function listMedia(dir: string): { path: string; name: string; kind: Exclude<MediaKind, 'video'>; bytes: number }[] {
   const root = path.join(dir, 'media');
   const out: { path: string; name: string; kind: Exclude<MediaKind, 'video'>; bytes: number }[] = [];
@@ -478,7 +492,7 @@ export function findMedia(root: string, o: { kind?: MediaKind; query?: string; l
   found.sort((a, b) => b.modified.localeCompare(a.modified));
   const out = found.slice(0, o.limit ?? 50);
   for (const m of out.slice(0, o.probe ?? 20)) {
-    if (m.kind === 'subtitle') continue;
+    if (m.kind === 'subtitle' || m.kind === 'model') continue;
     const p = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height:format=duration', '-of', 'json', m.path]);
     // no ffprobe on this machine (spawn error), or a file it cannot read: list it without duration and size
     if (p.status !== 0 || !p.stdout) continue;

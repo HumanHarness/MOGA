@@ -36,8 +36,16 @@ const MIME: Record<string, string> = {
   '.webm': 'video/webm',
   '.mkv': 'video/x-matroska',
   '.woff': 'font/woff',
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json',
+  '.obj': 'model/obj',
+  '.mtl': 'model/mtl',
+  '.stl': 'model/stl',
+  '.ply': 'application/octet-stream',
+  '.fbx': 'application/octet-stream',
 };
-const STATIC = ['/runtime/', '/core/', '/node_modules/@fontsource/'];
+// three.js draws model layers (runtime/model.ts); the stage page's import map points at it
+const STATIC = ['/runtime/', '/core/', '/node_modules/@fontsource/', '/node_modules/three/'];
 
 // The stage page loads core/ and runtime/ TypeScript as ES modules; types are stripped on the way out
 // (no build step). Cached by mtime.

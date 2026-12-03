@@ -36,7 +36,7 @@ import {
   SOURCES as COMPONENT_SOURCES,
 } from './components.ts';
 import { checkSiteUrl, listSites, removeSite, saveSite, siteName, sitesDir } from './sites.ts';
-import { findMedia, listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame, type Reference } from './references.ts';
+import { MODEL_PART, findMedia, listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame, type Reference } from './references.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renameFolder, type Item } from './organize.ts';
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
@@ -169,7 +169,7 @@ const S = {
   fps: { type: 'number', minimum: 1, maximum: 120, description: 'Frames per second, any from 1 to 120 (24, 25, 30, 50, 60 are common; 23.976 and 29.97 too)' },
   name: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' },
   composition: { type: 'string', description: 'Composition name (file in compositions/ without .json)' },
-  asset: { type: 'string', description: 'Asset name (file in assets/ without .json)' },
+  asset: { type: 'string', description: 'Asset name (file in assets/ without .json), or a 3D model under media/ (media/robot.glb) to see it on a turntable' },
   reference: { type: 'string', description: 'A reference video: its path in the project, e.g. media/ref.mov (list_references)' },
   scores: {
     type: 'object',
@@ -1491,6 +1491,71 @@ export const OPERATIONS: Operation[] = [
       });
       const l = MG.layerOf(ctx.project.compiled({ composition: i.composition }), id)!;
       return { composition: i.composition, element: id, box: { x: l.props.x, y: l.props.y, w: l.props.w, h: l.props.h }, bytes: html.length };
+    },
+  },
+  {
+    name: 'add_model',
+    fr: 'FR1',
+    description:
+      'Put a 3D model someone already made into a composition, instead of modelling it in a code layer: a model element (type "model") that draws a .glb, .gltf, .obj, .stl, .fbx or .ply file under media/ (bring one in with import_file first) in its box with three.js. The model is centred and scaled to fit the box whatever units it was made in, lit like a photo studio, on a transparent ground. rotateX, rotateY, rotateZ turn it (degrees; keyframe them with set_keyframe to move it); spin turns it around its upright axis, degrees a second (a turntable: 30 is a slow showcase turn); zoom > 1 moves the camera in; fov is the lens (degrees, default 30); light scales the light (default 1); color is the colour of a model with no materials of its own (STL, PLY, an OBJ without its .mtl; a colour token works). A model that carries animations (glTF, FBX) plays its first one; clip picks another by name or number, false holds it still; rate is its speed. start = seconds into the element where its own time 0 falls. Prefer .glb: one file with its textures inside. Every pose is set from time, so frames render exactly in any order. Change it later with set_props, set_keyframe and set_motion like any layer.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['composition', 'src'],
+      properties: {
+        composition: S.composition,
+        src: { type: 'string', minLength: 1, description: 'The model under media/, e.g. media/robot.glb (list_media lists them, kind model)' },
+        into: { type: 'string', description: 'A composition nested inline in this one to put it in (default: this composition itself)' },
+        id: { type: 'string', minLength: 1, description: 'Element id (default: from the file name)' },
+        x: { type: 'number', description: 'Centre x in px (default: the frame centre)' },
+        y: { type: 'number', description: 'Centre y in px (default: the frame centre)' },
+        w: { type: 'number', exclusiveMinimum: 0, description: 'Box width in px (default: 70 % of the frame height)' },
+        h: { type: 'number', exclusiveMinimum: 0, description: 'Box height in px (default: 70 % of the frame height)' },
+        rotateX: { type: 'number', description: 'Tilt toward the viewer, degrees' },
+        rotateY: { type: 'number', description: 'Turn around the upright axis, degrees' },
+        rotateZ: { type: 'number', description: 'Roll, degrees' },
+        spin: { type: 'number', description: 'Turntable speed around the upright axis, degrees a second' },
+        zoom: { type: 'number', exclusiveMinimum: 0, description: 'Camera closer (> 1) or farther (< 1); 1 fits the model in the box' },
+        fov: { type: 'number', minimum: 5, maximum: 120, description: 'Lens field of view, degrees (default 30)' },
+        light: { type: 'number', minimum: 0, description: 'Light strength (default 1)' },
+        color: { type: 'string', description: 'Colour of a model without materials, e.g. {md.sys.color.primary}' },
+        clip: { type: ['string', 'integer', 'boolean'], description: 'Which animation the model plays: its name or number; false: none' },
+        rate: { type: 'number', description: 'Animation speed (default 1)' },
+        start: { type: 'number', minimum: 0, description: "Seconds into the element where the model's own time 0 falls" },
+        radius: { type: 'number', minimum: 0, description: 'Corner radius of the box in px' },
+      },
+    },
+    positional: ['composition', 'src'],
+    run: (ctx, i) => {
+      const src = String(i.src).replace(/^\//, '');
+      if (path.isAbsolute(src) || !src.startsWith('media/')) throw new Error(`a model is a file under media/ (import it with import_file first): ${i.src}`);
+      if (mediaKind(src) !== 'model') throw new Error(`${src} is not a 3D model MOGA draws (.glb, .gltf, .obj, .stl, .fbx, .ply)`);
+      if (!fs.existsSync(path.join(ctx.project.dir, src))) throw new Error(`no file at ${src}: import it with import_file first`);
+      const meta = ctx.project.compiled({ composition: i.composition }).meta;
+      const side = Math.round(meta.height * 0.7);
+      let id = i.id as string | undefined;
+      const props: Record<string, unknown> = { src: '/' + src, x: i.x ?? meta.width / 2, y: i.y ?? meta.height / 2, w: i.w ?? side, h: i.h ?? side };
+      for (const k of ['rotateX', 'rotateY', 'rotateZ', 'spin', 'zoom', 'fov', 'light', 'color', 'clip', 'rate', 'start', 'radius'])
+        if (i[k] !== undefined) props[k] = i[k];
+      mutateComposition(ctx, i.composition, (d) => {
+        const ids = new Set(MG.elementIds(d));
+        if (id && ids.has(id)) throw new Error(`${i.composition} has an element "${id}" already: pass another id`);
+        if (!id) {
+          const base =
+            src
+              .split('/')
+              .pop()!
+              .replace(/\.[^.]*$/, '')
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-')
+              .replace(/^-+|-+$/g, '') || 'model';
+          id = base;
+          for (let k = 2; ids.has(id); k++) id = `${base}-${k}`;
+        }
+        listOf(d, i.into ?? i.scene).push({ id, type: 'model', props: props as Layer['props'] });
+      });
+      const l = MG.layerOf(ctx.project.compiled({ composition: i.composition }), id!)!;
+      return { composition: i.composition, element: id, src: '/' + src, box: { x: l.props.x, y: l.props.y, w: l.props.w, h: l.props.h } };
     },
   },
   {
@@ -2848,7 +2913,7 @@ export const OPERATIONS: Operation[] = [
     name: 'list_media',
     fr: 'FR1',
     description:
-      "Pictures, sounds and subtitle files under media/ (videos are list_references): path in the project (media/…; an image layer's src is it with a leading /), name, kind and size in bytes. These are what a person @-mentions by name in the Studio.",
+      "Pictures, sounds, subtitle files and 3D models under media/ (videos are list_references): path in the project (media/…; an image or model layer's src is it with a leading /), name, kind and size in bytes. These are what a person @-mentions by name in the Studio.",
     input: { type: 'object', properties: {} },
     run: (ctx) => listMedia(ctx.project.dir),
   },
@@ -2856,13 +2921,13 @@ export const OPERATIONS: Operation[] = [
     name: 'find_media',
     fr: 'FR1',
     description:
-      'Look for footage, pictures, music or voice files on this computer, to bring in with import_file (path). Searches a folder (default: the home folder) and its subfolders, newest first; query keeps files whose name or folder holds every word; kind keeps one kind. Each result has its absolute path, size in bytes, when it changed, and for videos and sounds their length in seconds, for videos and pictures their width and height.',
+      'Look for footage, pictures, music, voice files or 3D models on this computer, to bring in with import_file (path). Searches a folder (default: the home folder) and its subfolders, newest first; query keeps files whose name or folder holds every word; kind keeps one kind. Each result has its absolute path, size in bytes, when it changed, and for videos and sounds their length in seconds, for videos and pictures their width and height.',
     input: {
       type: 'object',
       properties: {
         dir: { type: 'string', description: 'Absolute path of the folder to search (default: the home folder)' },
         query: { type: 'string', description: 'Words the file name or its folders must contain, e.g. "beach drone"' },
-        kind: { type: 'string', enum: ['video', 'image', 'audio', 'subtitle'] },
+        kind: { type: 'string', enum: ['video', 'image', 'audio', 'subtitle', 'model'] },
         limit: { type: 'integer', minimum: 1, maximum: 500, default: 50 },
       },
     },
@@ -2873,7 +2938,7 @@ export const OPERATIONS: Operation[] = [
     name: 'import_file',
     fr: 'FR1',
     description:
-      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with list_references, and a video layer names it by its absolute path); a video given as data, an image, sound or subtitle file goes under media/ (listed with browse as media); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name". data is the file\'s bytes in base64, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path }.',
+      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with list_references, and a video layer names it by its absolute path); a video given as data, an image, sound or subtitle file, or a 3D model (.glb, .gltf, .obj, .stl, .fbx, .ply; with the files it reads beside it: the .mtl and pictures of an OBJ, the .bin of a .gltf) goes under media/ (listed with browse as media; a model is drawn with add_model); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name". data is the file\'s bytes in base64, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path }.',
     mutates: true,
     input: {
       type: 'object',
@@ -2900,7 +2965,8 @@ export const OPERATIONS: Operation[] = [
       if (!/^[^/\\\0]{1,128}$/.test(base) || base.startsWith('.')) throw new Error(`not a file name: ${i.name}`);
       const stem = base.replace(/\.[^.]+$/, '');
       const ext = path.extname(base).toLowerCase();
-      const media = mediaKind(base);
+      // the files a model reads beside it (an OBJ's .mtl, a .gltf's .bin) go under media/ with it
+      const media = mediaKind(base) ?? (MODEL_PART.includes(ext) ? 'model-part' : null);
       // a video on this computer is used where it is, as an editor references its footage: nothing is copied (an
       // hour of video is several GB), it plays at once, and a layer names it by its absolute path. If it moves,
       // missing_references says so and relink_reference points the project at it again.
@@ -2957,7 +3023,9 @@ export const OPERATIONS: Operation[] = [
           throw new Error('a skill needs a name (front matter "name: my-skill", or the file named my-skill.md): lowercase letters, digits and -');
         return { kind: 'skill', name, path: write(path.join(ctx.project.dir, 'skills', name, 'SKILL.md')) };
       }
-      throw new Error(`MOGA does not know ${ext || 'this kind of file'}: a video, image, sound, subtitle, asset (.json) or skill (.md)`);
+      throw new Error(
+        `MOGA does not know ${ext || 'this kind of file'}: a video, image, sound, subtitle, 3D model (.glb, .gltf, .obj, .stl, .fbx, .ply), asset (.json) or skill (.md)`,
+      );
     },
   },
   {
@@ -3229,9 +3297,11 @@ export const OPERATIONS: Operation[] = [
             ? ('video' as const)
             : type === 'audio'
               ? ('audio' as const)
-              : /subtitle|caption/.test(type)
-                ? ('subtitle' as const)
-                : ('motion' as const);
+              : type === 'model'
+                ? ('model' as const)
+                : /subtitle|caption/.test(type)
+                  ? ('subtitle' as const)
+                  : ('motion' as const);
       const folderOf = (kind: string, name: string) => where[`${kind}:${name}`] ?? '';
       type Row = {
         kind: (typeof KINDS)[number];
@@ -3246,7 +3316,7 @@ export const OPERATIONS: Operation[] = [
         /** A composition's or a video's length in seconds (its thumbnail is a frame from it). */
         duration?: number;
         /** What kind of 素材 it is: code that moves (motion), or imported media. */
-        media?: 'motion' | 'video' | 'image' | 'audio' | 'subtitle' | 'code' | 'web';
+        media?: 'motion' | 'video' | 'image' | 'audio' | 'subtitle' | 'model' | 'code' | 'web';
         /** A file or folder in a codebase (kind code): what it is for, and whether it is a folder. */
         role?: string;
         isFolder?: boolean;
@@ -3323,7 +3393,7 @@ export const OPERATIONS: Operation[] = [
           kind: 'media',
           name: m.path,
           title: m.name,
-          detail: `素材 · ${{ image: '图片', audio: '音频', subtitle: '字幕' }[m.kind]} · ${m.bytes < 1e6 ? Math.ceil(m.bytes / 1e3) + ' KB' : (m.bytes / 1e6).toFixed(1) + ' MB'}`,
+          detail: `素材 · ${{ image: '图片', audio: '音频', subtitle: '字幕', model: '3D 模型' }[m.kind]} · ${m.bytes < 1e6 ? Math.ceil(m.bytes / 1e3) + ' KB' : (m.bytes / 1e6).toFixed(1) + ' MB'}`,
           media: m.kind,
           folder: folderOf('media', m.path),
           tags: [],

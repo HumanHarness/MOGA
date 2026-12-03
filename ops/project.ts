@@ -23,6 +23,19 @@ import type { Asset, Compiled, Components, Doc, Note, TokenTree } from '../core/
 
 export { MG };
 export const REPO = path.resolve(import.meta.dirname, '..');
+
+/** A 3D model file under media/ (ops/references.ts MODEL), by its path in the project. */
+export const MODEL_FILE = /^media\/.+\.(glb|gltf|obj|stl|fbx|ply)$/i;
+const MODEL_SPIN = 30;
+/**
+ * A 3D model under media/ looked at on its own (the Studio's tab for it, look, still, timeline with asset
+ * "media/robot.glb"): the model turning once around, slowly, in a box most of the frame high.
+ */
+export const modelAsset = (file: string): Asset => ({
+  description: `The 3D model ${file}, on a turntable`,
+  type: 'model',
+  props: { src: '/' + file, w: 900, h: 900, spin: MODEL_SPIN },
+});
 /** The CLI a child process runs, from REPO: the TypeScript itself in the repository, the built bundle in the npm package
  * (scripts/npm-package.ts), where this module is part of dist/moga.js. */
 export const CLI = import.meta.url.endsWith('.ts') ? 'cli/moga.ts' : 'dist/moga.js';
@@ -164,6 +177,8 @@ export class Project {
   get(kind: 'assets', name: string): Asset;
   get(kind: 'compositions', name: string): Doc;
   get(kind: Kind, name: string): Asset | Doc {
+    // a 3D model under media/ shows on its own as an asset would: on a turntable (MODEL_ASSET)
+    if (kind === 'assets' && MODEL_FILE.test(name) && fs.existsSync(path.join(this.dir, name))) return modelAsset(name);
     const f = this.file(kind, name);
     if (!fs.existsSync(f)) throw new Error(this.missing(kind, name));
     let v = readJSON(f);
@@ -296,7 +311,14 @@ export class Project {
     visit(doc, self ? [self] : []);
     return Object.keys(precomps).length ? { ...doc, precomps } : doc;
   }
-  assetDocSource(name: string, a: Asset = this.get('assets', name)): Doc {
+  assetDocSource(file: string, a: Asset = this.get('assets', file)): Doc {
+    // a model under media/ is named by its file's stem inside the doc: a path there would read as media to inline (web)
+    const name = MODEL_FILE.test(file)
+      ? path
+          .basename(file)
+          .replace(/\.[^.]+$/, '')
+          .replace(/[^A-Za-z0-9_-]+/g, '-') || 'model'
+      : file;
     const tokens = MG.flattenTokens(this.tokens());
     const c = MG.compile(this.withTaste({ meta: { duration: 1 }, elements: [{ id: name, use: name }], assets: { [name]: a } }), this.tokens());
     let settle = 0;
@@ -305,11 +327,12 @@ export class Project {
       const t = tokens[String(ref).slice(1, -1)];
       settle = Math.max(settle, seg.at + (t ? MG.settleTime(t.value.stiffness, t.value.damping) : 0.5));
     }
-    const end = Math.max(2, Math.ceil((settle + 1.2) * 30) / 30);
+    // a model on its turntable: one whole turn
+    const end = a.type === 'model' ? 360 / MODEL_SPIN : Math.max(2, Math.ceil((settle + 1.2) * 30) / 30);
     const preview = a.preview || {};
     return this.withTaste({
       version: MG.DOC_VERSION,
-      meta: { title: name, width: 1920, height: 1080, fps: 30, duration: end, background: preview.background || '{md.sys.color.surface}' },
+      meta: { title: path.basename(file), width: 1920, height: 1080, fps: 30, duration: end, background: preview.background || '{md.sys.color.surface}' },
       assets: { [name]: a },
       elements: [{ id: name, use: name, props: { x: 960, y: 540, ...preview.props } }],
     });

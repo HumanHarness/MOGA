@@ -6,8 +6,8 @@ import type { Project, Target } from '../../ops/project.ts';
 export type Theme = 'light' | 'dark';
 export type StageMeta = { duration: number; fps: number; width: number; height: number };
 type StageWindow = Window & {
-  renderFrameIndex(n: number): void;
-  renderFrame(t: number): void;
+  renderFrameIndex(n: number): Promise<void> | void;
+  renderFrame(t: number): Promise<void> | void;
   mogaCapture(scale: number): Promise<HTMLCanvasElement>;
   mogaSettled(): Promise<void>;
 };
@@ -91,7 +91,8 @@ export class StagePage {
 
   /** Paints frame n and takes a picture of it at the page's size. */
   async capture(n: number, scale = this.scale): Promise<HTMLCanvasElement> {
-    this.window.renderFrameIndex(n);
+    // what paints later (a model or code layer loading, a still of a clip) resolves the paint when it has drawn
+    await this.window.renderFrameIndex(n);
     await this.window.mogaSettled();
     return this.window.mogaCapture(scale);
   }

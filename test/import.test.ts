@@ -92,3 +92,28 @@ test('find_media lists media on this computer by kind and words, newest first, r
   );
   await assert.rejects(run('find_media', { dir: 'relative/dir' }), /absolute/);
 });
+
+test('a 3D model comes in as a model, is told apart by its bytes when it has no name, and opens on its own', async () => {
+  const { modelFormat } = await import('../runtime/model.ts');
+  const glb = Buffer.concat([Buffer.from('glTF'), Buffer.alloc(16)]);
+  assert.deepEqual(await run('import_file', { name: 'robot.glb', data: b64(glb) }), { kind: 'model', name: 'robot.glb', path: 'media/robot.glb' });
+  assert.equal((await run('import_file', { name: 'robot.bin', data: b64('x') })).kind, 'model-part');
+  const lib = await run('browse', { deep: true });
+  assert.ok(lib.items.some((r: { name: string; media?: string }) => r.name === 'media/robot.glb' && r.media === 'model'));
+  // the web version hands the stage data: URLs, so the format comes from the bytes
+  const ab = (b: Buffer | string) => new Uint8Array(Buffer.from(b)).buffer;
+  assert.equal(modelFormat('../media/a.OBJ'), 'obj');
+  assert.equal(modelFormat('data:application/octet-stream;base64,', ab(glb)), 'glb');
+  assert.equal(modelFormat('data:', ab('ply\nformat ascii 1.0\n')), 'ply');
+  assert.equal(modelFormat('data:', ab('Kaydara FBX Binary  \0')), 'fbx');
+  assert.equal(modelFormat('data:', ab('{"asset":{"version":"2.0"}}')), 'gltf');
+  assert.equal(modelFormat('data:', ab('solid x\nfacet normal 0 0 1\nendsolid x\n')), 'stl');
+  assert.equal(modelFormat('data:', ab('# made by hand\nv 0 0 0\nv 1 0 0\n')), 'obj');
+  // on its own, as an asset is: named by its stem inside the document (a path there would be inlined as media)
+  const doc = ctx.project.assetDoc('media/robot.glb');
+  assert.deepEqual(
+    (doc.elements ?? []).map((e) => [e.id, e.use]),
+    [['robot', 'robot']],
+  );
+  assert.equal(doc.assets?.robot?.type, 'model');
+});

@@ -20,6 +20,8 @@ function stagePage(): Plugin {
     // web/ sits beside runtime/, so the page's ../ paths hold as they are
     const out = src
       .replace(/src="(runtime|host)\.ts"/g, 'src="../runtime/$1.ts"')
+      // the build bundles three.js itself
+      .replace(/\s*<!-- three\.js[^>]*-->\s*<script type="importmap">[\s\S]*?<\/script>/, '')
       .replace(
         '</body>',
         '    <script type="module" src="../runtime/inspect.ts"></script>\n    <script type="module" src="./src/stage-capture.ts"></script>\n  </body>',

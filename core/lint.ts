@@ -115,6 +115,7 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
   'example/repeat': { sev: 'error', doc: 'An element a person marked as a bad example is back, unchanged.' },
   'component/prop': { sev: 'error', doc: 'A component prop is not in its schema, or its value has the wrong type or is not an allowed value.' },
   'composition/missing': { sev: 'error', doc: 'A composition layer names a composition the project does not have; it draws nothing.' },
+  'model/empty': { sev: 'error', doc: 'A model layer names no model file (props.src), or has no box (w × h) to draw it in; it shows nothing.' },
   'code/empty': { sev: 'error', doc: 'A code layer has no page (props.html), or no box (w × h) to draw it in; it shows nothing.' },
   'code/network': {
     sev: 'warn',
@@ -452,7 +453,7 @@ export function lintDoc(
         busy.push([seg.at, seg.at + settle]);
       });
       // idle layers, footage (a video layer plays) and code layers keep the group moving all the way through
-      if (l.idle || l.type === 'video' || l.type === 'code') busy.push([0, len]);
+      if (l.idle || l.type === 'video' || l.type === 'code' || (l.type === 'model' && Number(l.props.spin))) busy.push([0, len]);
       auditMotion(l, s.start, L);
       // a blur too faint to see (L-17)
       for (const g of l.anim.filter((g) => g.prop === 'blur' || g.prop === 'char:blur')) {
@@ -588,6 +589,13 @@ export function lintDoc(
             );
         }
       }
+      if (l.type === 'model' && (!String(l.props.src ?? '').trim() || !(Number(l.props.w) > 0) || !(Number(l.props.h) > 0)))
+        add(
+          'model/empty',
+          L,
+          !String(l.props.src ?? '').trim() ? 'the model layer names no model file' : 'the model layer has no box',
+          'Give it props.src (a model under media/, e.g. "/media/robot.glb") and a w × h box (add_model sets both).',
+        );
       if (l.type === 'code') {
         const html = String(l.props.html ?? '');
         if (!html.trim() || !(Number(l.props.w) > 0) || !(Number(l.props.h) > 0))

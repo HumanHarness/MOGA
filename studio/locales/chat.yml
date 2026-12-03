@@ -391,6 +391,16 @@ chat.media.image:
   de: 'Bild'
   fr: 'Image'
   pt: 'Imagem'
+chat.media.model:
+  en: '3D model'
+  zh: '3D 模型'
+  zh-Hant: '3D 模型'
+  ja: '3D モデル'
+  ko: '3D 모델'
+  es: 'Modelo 3D'
+  de: '3D-Modell'
+  fr: 'Modèle 3D'
+  pt: 'Modelo 3D'
 chat.media.subtitle:
   en: 'Subtitles'
   zh: '字幕'

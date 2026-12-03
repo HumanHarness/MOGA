@@ -191,6 +191,16 @@ palette.kind.audio:
   de: 'Ton'
   fr: 'Son'
   pt: 'Som'
+palette.kind.model:
+  en: '3D models'
+  zh: '3D 模型'
+  zh-Hant: '3D 模型'
+  ja: '3D モデル'
+  ko: '3D 모델'
+  es: 'Modelos 3D'
+  de: '3D-Modelle'
+  fr: 'Modèles 3D'
+  pt: 'Modelos 3D'
 palette.kind.subtitle:
   en: 'Subtitles'
   zh: '字幕'

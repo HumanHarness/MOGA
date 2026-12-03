@@ -118,6 +118,7 @@
         "runtime/runtime.ts",
         "runtime/footage.ts",
         "runtime/code.ts",
+        "runtime/model.ts",
         "runtime/diag.ts",
         "runtime/protocol.ts",
         "runtime/host.ts",

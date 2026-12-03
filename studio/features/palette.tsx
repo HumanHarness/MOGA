@@ -90,6 +90,7 @@ const ICON: Record<string, IconName> = {
   image: 'image',
   audio: 'mic',
   subtitle: 'type',
+  model: 'box',
 };
 
 /** Opens a search result in a preview tab; subtitles have no tab, they go into the message instead. */

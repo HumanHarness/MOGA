@@ -819,7 +819,7 @@ function mentionOptions(query: string): Option[] {
       icon: 'video',
       ref: { kind: 'reference', id: r.path, label: r.name },
     });
-  // a picture, a sound or subtitles in media/, by its file name
+  // a picture, a sound, subtitles or a 3D model in media/, by its file name
   for (const m of media())
     out.push({
       key: 'media:' + m.path,
@@ -827,7 +827,7 @@ function mentionOptions(query: string): Option[] {
       detail: tr(`chat.media.${m.kind}`),
       search: m.path,
       group: tr('chat.g.assets'),
-      icon: ({ image: 'image', audio: 'mic', subtitle: 'type' } as const)[m.kind] ?? 'image',
+      icon: ({ image: 'image', audio: 'mic', subtitle: 'type', model: 'box' } as const)[m.kind] ?? 'image',
       ref: { kind: 'media', id: m.path, label: m.name },
     });
   for (const a of info()?.assets ?? [])

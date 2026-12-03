@@ -36,7 +36,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - **FR1.9** Let a person keep or take back each part of a change on its own, after seeing it before and after.
     DP1.9 Change review: a change grouped by the element it touched (layer, scene, composition settings, asset, file), each kept, or put back to its value before in the files as they are now, with the person's decision kept; any version can be painted on the stage.
 - **FR2** Show any moment of a video, the same way every time.
-  DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it. (`runtime/stage.html`, `runtime/runtime.ts`, `runtime/footage.ts`, `runtime/code.ts`, `runtime/diag.ts`, `runtime/protocol.ts`, `runtime/host.ts`, `ops/stage-server.ts`)
+  DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it. (`runtime/stage.html`, `runtime/runtime.ts`, `runtime/footage.ts`, `runtime/code.ts`, `runtime/model.ts`, `runtime/diag.ts`, `runtime/protocol.ts`, `runtime/host.ts`, `ops/stage-server.ts`)
 - **FR3** Find craft problems before a person looks.
   DP3 Rule set: data rules on the document (including motion audited from each preset's measured curve) and layout rules on a painted frame, each with an id, a severity and a fix hint. (`core/lint.ts`, `runtime/inspect.ts`, `core/taste-rules.ts`, `core/design-features.ts`)
   - **FR3.1** Learn what a person wants from what they keep and what they reject.

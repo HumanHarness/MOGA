@@ -154,7 +154,7 @@ type Listing = {
 
 // what a person sees: 合成, 素材, 技能 and 规则 (the project's lint rules; projects have their own panel). A video brought in to learn from is a video
 // 素材, and the product's own source folder (a codebase, linked where it is) is a 代码 素材; templates and judged examples stay underneath (the agent reads them), out of the browser
-type Media = 'motion' | 'video' | 'image' | 'audio' | 'subtitle' | 'code' | 'web';
+type Media = 'motion' | 'video' | 'image' | 'audio' | 'subtitle' | 'model' | 'code' | 'web';
 const SHOWN: Kind[] = ['composition', 'asset', 'skill', 'rule'];
 const MEDIA: { id: Media; label: string; icon: IconName }[] = [
   {
@@ -184,6 +184,13 @@ const MEDIA: { id: Media; label: string; icon: IconName }[] = [
       return tr('library.media.audio');
     },
     icon: 'mic',
+  },
+  {
+    id: 'model',
+    get label() {
+      return tr('library.media.model');
+    },
+    icon: 'box',
   },
   {
     id: 'subtitle',
@@ -307,6 +314,7 @@ const DETAIL_WORDS: [RegExp, (...m: string[]) => string][] = [
   [/^素材 · 图片/, () => `${tr('chat.asset')} · ${tr('chat.media.image')}`],
   [/^素材 · 音频/, () => `${tr('chat.asset')} · ${tr('chat.media.audio')}`],
   [/^素材 · 字幕/, () => `${tr('chat.asset')} · ${tr('chat.media.subtitle')}`],
+  [/^素材 · 3D 模型/, () => `${tr('chat.asset')} · ${tr('chat.media.model')}`],
   [/^素材/, () => tr('chat.asset')],
   [/^模板/, () => tr('library.detail.template')],
   [/^网站/, () => tr('library.detail.site')],
@@ -346,7 +354,7 @@ scopeEffect(() => {
 });
 /** Bytes as base64, a chunk at a time (a long argument list would overflow the stack). */
 /** What a file became in the project (import_file's answer): media of a kind, an asset, a skill. */
-export type Imported = { kind: 'video' | 'image' | 'audio' | 'subtitle' | 'asset' | 'skill'; name: string; path: string };
+export type Imported = { kind: 'video' | 'image' | 'audio' | 'subtitle' | 'model' | 'model-part' | 'asset' | 'skill'; name: string; path: string };
 /** What an imported file is, as a reference a message can take along (a skill goes as /name instead). */
 export const refOfImport = (x: Imported): Ref =>
   x.kind === 'asset'
@@ -431,6 +439,14 @@ export async function importPicked(): Promise<Imported[]> {
           'srt',
           'vtt',
           'ass',
+          'glb',
+          'gltf',
+          'bin',
+          'obj',
+          'mtl',
+          'stl',
+          'fbx',
+          'ply',
           'json',
           'md',
         ],
@@ -499,7 +515,7 @@ const opens = (r: Row) =>
   r.kind !== 'codebase' &&
   r.kind !== 'site' &&
   r.kind !== 'component' &&
-  (r.kind !== 'media' || r.media === 'image' || r.media === 'audio');
+  (r.kind !== 'media' || r.media === 'image' || r.media === 'audio' || r.media === 'model');
 function open(r: Row) {
   if (r.project) return void importRow(r);
   if (!opens(r)) return cite(r);

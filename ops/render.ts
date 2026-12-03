@@ -98,7 +98,7 @@ export type Job = {
 type Encoder = ChildProcessWithoutNullStreams & { finished: Promise<{ code: number | null; stderr: string }> };
 
 const CACHE_VERSION = 2;
-const STAGE_FILES = ['runtime/stage.html', 'runtime/runtime.ts', 'runtime/protocol.ts', 'core/core.ts', 'runtime/m3e.css'];
+const STAGE_FILES = ['runtime/stage.html', 'runtime/runtime.ts', 'runtime/model.ts', 'runtime/protocol.ts', 'core/core.ts', 'runtime/m3e.css'];
 let stageHash: string | undefined;
 const stageCodeHash = () =>
   (stageHash ??= crypto
@@ -119,11 +119,11 @@ const sceneKey = (s: CompiledGroup) => {
   };
 };
 
-// A video layer's frames come from its clip, so a frame's key also names the clip's size and age (a clip replaced
-// under the same name renders again).
+// A video layer's frames come from its clip, and a model layer's from its model file, so a frame's key also names the
+// file's size and age (a clip or model replaced under the same name renders again).
 const footageStamp = (dir: string | undefined, s: CompiledGroup) =>
   s.layers
-    .filter((l) => l.type === 'video')
+    .filter((l) => l.type === 'video' || l.type === 'model')
     .map((l) => {
       const src = String(l.props.src ?? '');
       // a linked video by its absolute path, else a path in the project

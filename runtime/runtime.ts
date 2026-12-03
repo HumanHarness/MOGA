@@ -30,6 +30,7 @@ import './protocol.ts';
 import { Footage, drawFrame } from './footage.ts';
 import * as diag from './diag.ts';
 import { CodeFrame } from './code.ts';
+import { ModelView, modelPose } from './model.ts';
 const SVG = 'http://www.w3.org/2000/svg';
 
 /**
@@ -40,7 +41,7 @@ const SVG = 'http://www.w3.org/2000/svg';
 const PROJECT_DIRS = /^\/(media|out|assets|compositions)\//;
 const clipSrc = (src: string) => (PROJECT_DIRS.test(src) || !src.startsWith('/') ? src.replace(/^\//, '') : src);
 type Element_ = HTMLElement & { renderAt?: (t: number, props?: Record<string, unknown>, ctx?: Record<string, unknown>) => void };
-type LayerEl = HTMLDivElement & { _c?: Element_; _v?: View; _still?: Still; _code?: CodeFrame };
+type LayerEl = HTMLDivElement & { _c?: Element_; _v?: View; _still?: Still; _code?: CodeFrame; _model?: ModelView };
 /** A video layer's still: the one asked for last, whether one is on its way, and who waits for one to show. */
 type Still = { want: string; busy: boolean; waiters: { src: string; done: () => void }[] };
 /**
@@ -299,6 +300,8 @@ type Theme = 'light' | 'dark';
         }
         // a code layer: the author's page in a sandboxed frame (runtime/code.ts)
         if (l.type === 'code') e._code = new CodeFrame(e);
+        // a model layer: a 3D model file drawn by three.js into a canvas (runtime/model.ts)
+        if (l.type === 'model') e._model = new ModelView(e);
         // an html layer: a frozen piece of a website, filled once the stage loads (fillHtml)
         if (l.type === 'html') {
           const f = document.createElement('div');
@@ -558,6 +561,18 @@ type Theme = 'light' | 'dark';
             ms,
           ),
         );
+      } else if (l.type === 'model') {
+        e.style.width = w + 'px';
+        e.style.height = h + 'px';
+        e.style.borderRadius = (p.radius || 0) + 'px';
+        e.style.overflow = 'hidden';
+        e.style.background = p.fill || 'transparent';
+        // drawn at the page's pixel density (a render's scale), on its own time from `start`, on whole frames
+        const fps = C.meta.fps;
+        const at = Math.round(Math.max(0, lt - (Number(p.start) || 0)) * fps) / fps;
+        const mtl = p.mtl ? local(String(p.mtl)) : undefined;
+        const drawn = e._model!.show(local(String(p.src ?? '')), mtl, modelPose(p, at, w, h, Math.max(1, window.devicePixelRatio || 1)));
+        if (drawn) pending.push(drawn);
       } else if (l.type === 'component' && own.has(String(p.tag))) {
         // renderAt gets every prop typed, defaults filled in and tokens resolved, no attributes
         const mine = own.get(String(p.tag))!;

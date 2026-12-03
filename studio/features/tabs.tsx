@@ -28,8 +28,18 @@ const KIND_ICON: Record<Tab['kind'], IconName> = {
 const DOC_ICON: Record<string, IconName> = { rule: 'ruler', skill: 'slash', code: 'file-code', layer: 'component' };
 /** A picture or a sound under media/, by its file's extension. */
 export const isSound = (path: string) => /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.test(path);
+/** A 3D model under media/: its tab shows it turning on the stage, as an asset (ops/project.ts modelAsset). */
+export const isModel = (path: string) => /^media\/.+\.(glb|gltf|obj|stl|fbx|ply)$/i.test(path);
 const tabIcon = (t: Tab): IconName =>
-  t.kind === 'media' ? (isSound(t.name) ? 'mic' : 'image') : t.kind === 'doc' ? (DOC_ICON[t.name.split(':')[0]] ?? 'file-code') : KIND_ICON[t.kind];
+  t.kind === 'media'
+    ? isSound(t.name)
+      ? 'mic'
+      : isModel(t.name)
+        ? 'box'
+        : 'image'
+    : t.kind === 'doc'
+      ? (DOC_ICON[t.name.split(':')[0]] ?? 'file-code')
+      : KIND_ICON[t.kind];
 
 // a tab's right-click menu, as in a browser: close it, the others, or the ones to its right
 type TabMenuItem = { label: string; disabled?: boolean; onSelect: () => void };
