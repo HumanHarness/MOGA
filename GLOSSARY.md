@@ -76,12 +76,8 @@ _Avoid_: viewport
 A named move an element makes (rise, chars-in, press), with a role: enter, exit, emphasis, hold or progress.
 _Avoid_: animation preset, effect
 
-**Recipe**:
-A build of several elements with the craft already in it (a lower third, a title card, subtitles), which an agent calls with a few inputs like a function instead of placing each element itself.
-_Avoid_: template (a template is a fixed piece, not built from inputs), macro, preset (for this)
-
 **Sequence**:
-Shots of footage laid end to end on one track of a composition, each with its own sound, so a trim moves every later shot up and never leaves a gap.
+Shots of footage (or nested compositions) laid end to end on one track of a composition, each clip with its own sound, so a trim moves every later shot up and never leaves a gap.
 _Avoid_: timeline (the whole composition's), edit (for this)
 
 **Keyframe**:
@@ -143,10 +139,6 @@ _Avoid_: editor, dashboard
 **Chat**:
 A conversation in which an agent works on a project for a person.
 _Avoid_: session, thread
-
-**Mode**:
-The craft a chat is started for, motion design or editing footage, which decides the operations its agent gets first, the brief it works by and the recipes it is shown.
-_Avoid_: session type, persona, profile
 
 **Skill**:
 Instructions for the agent in `skills/<name>/SKILL.md` (MOGA's, which every project has, and the project's own): a person asks for one with "/name" in a message.

@@ -45,7 +45,8 @@ export type SequenceInput = {
   snap?: boolean;
   bpm?: number;
 };
-export type Media = { duration?: number; audio: boolean; still: boolean };
+/** A file's length and sound; composition names a nested composition (its sounds play inside it). */
+export type Media = { duration?: number; audio: boolean; still: boolean; composition?: string };
 export type Frame = { width: number; height: number; fps: number; bpm?: number };
 
 const probed = new Map<string, { mtime: number; m: Media }>();
@@ -85,12 +86,15 @@ const onFrame = (s: number, fps: number) => Math.round(s * fps) / fps;
 const r3 = (n: number) => +n.toFixed(3);
 
 /** The shots a track holds now, read back from its elements. */
+/** What a shot or a cutaway shows, as sequence takes it: a media file, or a nested composition as composition:<name>. */
+const srcOf = (l: Layer) => (l.type === 'composition' ? `composition:${String(l.props?.composition)}` : String(l.props?.src));
+
 export function readShots(track: Layer | undefined): Shot[] {
   if (!track?.elements) return [];
   const kids = track.elements;
   const sound = new Map(kids.filter((l) => l.type === 'audio' && l.id.endsWith('-sound')).map((l) => [l.id.slice(0, -'-sound'.length), l]));
   return kids
-    .filter((l) => l.type === 'video' || l.type === 'image')
+    .filter((l) => l.type === 'video' || l.type === 'image' || (l.type === 'composition' && typeof l.props?.composition === 'string'))
     .sort((a, b) => Number(a.start ?? 0) - Number(b.start ?? 0))
     .map((l) => {
       const p = l.props ?? {};
@@ -100,7 +104,7 @@ export function readShots(track: Layer | undefined): Shot[] {
       const fade = (l.anim ?? []).find((x) => x.prop === 'opacity');
       return {
         id: l.id,
-        src: String(p.src),
+        src: srcOf(l),
         ...(p.in !== undefined ? { in: Number(p.in) } : {}),
         dur: r3(e - s),
         ...(p.rate !== undefined && p.rate !== 1 ? { rate: Number(p.rate) } : {}),
@@ -223,11 +227,11 @@ export function layout(shots: Shot[], i: SequenceInput, f: Frame, media: (src: s
     const end = onFrame(start + dur, fps);
     kids.push({
       id,
-      type: m.still ? 'image' : 'video',
+      type: m.composition ? 'composition' : m.still ? 'image' : 'video',
       start,
       end,
       props: {
-        src: ref,
+        ...(m.composition ? { composition: m.composition } : { src: ref }),
         ...(m.still ? {} : { in: inn, ...(rate !== 1 ? { rate } : {}) }),
         x: W / 2,
         y: H / 2,
@@ -287,16 +291,24 @@ export function layout(shots: Shot[], i: SequenceInput, f: Frame, media: (src: s
       edl.push(`   over ${id}  ${r3(s)}–${r3(e)} s  ${o.src}${m.still ? ' (still)' : ` from ${o.in ?? 0} s`} (the sound under it goes on)`);
       return {
         id,
-        type: m.still ? 'image' : 'video',
+        type: m.composition ? 'composition' : m.still ? 'image' : 'video',
         start: s,
         end: e,
-        props: { src: ref, ...(m.still ? {} : { in: o.in ?? 0 }), x: W / 2, y: H / 2, w: W, h: H, fit: o.fit ?? 'cover' },
+        props: {
+          ...(m.composition ? { composition: m.composition } : { src: ref }),
+          ...(m.still ? {} : { in: o.in ?? 0 }),
+          x: W / 2,
+          y: H / 2,
+          w: W,
+          h: H,
+          fit: o.fit ?? 'cover',
+        },
         bleed: true,
       };
     });
     const extra: Layer[] = [];
     for (const o of i.overlays)
-      if ((o.sound ?? 0) > 0) {
+      if ((o.sound ?? 0) > 0 && !media(o.src).media.composition) {
         const it = items.find((x) => x.props?.src === media(o.src).ref && x.start === onFrame(secondsOf(o.at, f), fps))!;
         extra.push({ id: `${it.id}-sound`, type: 'audio', start: it.start, end: it.end, props: { src: it.props!.src, in: o.in ?? 0, volume: o.sound } });
       }
@@ -378,7 +390,7 @@ export function readOverlays(over: Layer | undefined): Overlay[] {
     .filter((l) => l.type !== 'audio')
     .map((l) => ({
       id: l.id,
-      src: String(l.props?.src),
+      src: srcOf(l),
       at: Number(l.start ?? 0),
       dur: r3(Number(l.end) - Number(l.start ?? 0)),
       ...(l.props?.in !== undefined ? { in: Number(l.props.in) } : {}),

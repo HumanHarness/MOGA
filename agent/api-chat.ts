@@ -83,7 +83,7 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
   try {
     // the operations editing needs, the rest one line each until the model loads them (toolset.ts); a conversation
     // goes on with the same functions and every message it had, byte for byte, so the provider's cache covers them
-    const set = toolset(await tools.list(), i.prompt, i.transcript?.tools, i.mode);
+    const set = toolset(await tools.list(), i.prompt, i.transcript?.tools);
     // the lint of the last turn's changes that finished after it ended: its errors come before this message
     const earlier = deferred.get(i.conversation);
     deferred.delete(i.conversation);

@@ -1,10 +1,10 @@
-// Chat modes A/B (DP8), measured live: the same requests, each in a fresh project and a fresh conversation, with the
-// newest DeepSeek on OpenCode Go (OPENCODE_GO_API_KEY), in a chat with no mode and in a chat in the request's mode
-// (motion or edit). Per run: seconds, model requests, tool calls, input / cached / output tokens, cost, whether the
-// result does what was asked (a check on the compiled composition), lint errors left, and a contact sheet to judge.
-//   node scripts/agent-modes.ts <arm: plain | mode> [runs=2] [task ids,…]     (behind a proxy: NODE_USE_ENV_PROXY=1)
-// Run it in a checkout of main too (copy this file there) for main's own numbers: there every arm is plain.
-// Writes out/bench/modes-<arm>.json (BENCH_OUT) and sheets under out/bench/modes-<arm>/.
+// Editing footage, measured live: the same requests, each in a fresh project and a fresh conversation, with the newest
+// DeepSeek on OpenCode Go (OPENCODE_GO_API_KEY). Per run: seconds, model requests, tool calls, input / cached / output
+// tokens, cost, whether the result does what was asked (a check on the compiled composition), lint errors left, and a
+// contact sheet to judge. Run it in this checkout and in one of main (copy this file there) to compare.
+//   node scripts/agent-editing.ts <label> [runs=2] [task ids,…]     (behind a proxy: NODE_USE_ENV_PROXY=1)
+// Writes out/bench/editing-<label>.json (BENCH_OUT) and sheets under out/bench/editing-<label>/; BENCH_KEEP=1 keeps
+// each run's project (its path is printed) to render.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -18,7 +18,7 @@ import { createContext } from '../ops/context.ts';
 import { layerProps } from '../core/core.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
-const arm = process.argv[2] === 'mode' ? 'mode' : 'plain';
+const arm = process.argv[2] || 'branch';
 const runs = Number(process.argv[3] ?? 2);
 const only = process.argv[4]?.split(',');
 const key = process.env.OPENCODE_GO_API_KEY;
@@ -29,11 +29,11 @@ const PRICE = { input: 0.15, cached: 0.003, output: 0.6 };
 type L = { id: string; type?: string; start: number; end: number; props: Record<string, any>; group: string };
 type Sound = { src: string; at?: number; in?: number; dur?: number; volume?: number; fadeIn?: number; fadeOut?: number };
 type View = { layers: L[]; sounds: Sound[]; length: number; texts: string[]; at: (t: number, id: string) => Record<string, any> | undefined };
-type Task = { id: string; mode: 'motion' | 'edit'; turns: string[]; setup?: (dir: string) => void; done: (v: View) => string[] };
+type Task = { id: string; turns: string[]; setup?: (dir: string) => void; done: (v: View) => string[] };
 
 // ---------------------------------------------------------------- the project every run starts from
 const SAMPLE = path.join(REPO, 'examples/sample/media');
-const fixture = path.join(os.tmpdir(), 'moga-modes-fixture');
+const fixture = path.join(os.tmpdir(), 'moga-editing-fixture');
 function makeFixture() {
   if (fs.existsSync(path.join(fixture, 'done'))) return;
   fs.rmSync(fixture, { recursive: true, force: true });
@@ -167,27 +167,6 @@ function existingInterview(dir: string) {
   fs.writeFileSync(f, JSON.stringify(doc, null, 2));
 }
 
-/** A card and its label at the left, or a ball up high: something to move. */
-function cardAndLabel(dir: string) {
-  const f = path.join(dir, 'compositions/main.json');
-  const doc = JSON.parse(fs.readFileSync(f, 'utf8'));
-  doc.meta.duration = 4;
-  doc.elements = [
-    { id: 'card', type: 'shape', props: { x: 400, y: 500, w: 360, h: 220, fill: '{md.sys.color.primary-container}', radius: '{md.sys.shape.corner.large}' } },
-    { id: 'label', type: 'text', props: { text: '跟随', x: 400, y: 680, fontSize: 40, color: '{md.sys.color.on-surface}' } },
-  ];
-  fs.writeFileSync(f, JSON.stringify(doc, null, 2));
-}
-function ball(dir: string) {
-  const f = path.join(dir, 'compositions/main.json');
-  const doc = JSON.parse(fs.readFileSync(f, 'utf8'));
-  doc.meta.duration = 3;
-  doc.elements = [
-    { id: 'ball', type: 'shape', props: { x: 960, y: 200, w: 160, h: 160, fill: '{md.sys.color.primary}', radius: '{md.sys.shape.corner.full}' } },
-  ];
-  fs.writeFileSync(f, JSON.stringify(doc, null, 2));
-}
-
 // ---------------------------------------------------------------- what each request is checked for
 const near = (a: number, b: number, tol = 0.15) => Math.abs(a - b) <= tol;
 const has = (v: View, s: string) => v.texts.some((t) => t.includes(s));
@@ -199,85 +178,7 @@ const fileOf = (src: string) =>
 /** Every check that fails, in words ([] = done). */
 const TASKS: Task[] = [
   {
-    id: 'm-follow',
-    mode: 'motion',
-    setup: cardAndLabel,
-    turns: ['从 0.5 秒开始，卡片在 1 秒内从左边移到右边（x 到 1500）；下面的标签跟着卡片走，但要慢半拍，最后停在卡片下面。'],
-    done: (v) => {
-      const out: string[] = [];
-      const cardEnd = v.at(3, 'card'),
-        labelEnd = v.at(3, 'label');
-      if (!cardEnd || Math.abs(cardEnd.x - 1500) > 40) out.push(`card ends at x ${cardEnd?.x}`);
-      if (!labelEnd || !cardEnd || Math.abs(labelEnd.x - cardEnd.x) > 40) out.push(`label ends at x ${labelEnd?.x}`);
-      // half-way across, the label is behind the card
-      const mid = Array.from({ length: 90 }, (_, k) => k / 30).find((t) => (v.at(t, 'card')?.x ?? 0) >= 950);
-      const lag = mid === undefined ? 0 : v.at(mid, 'card')!.x - v.at(mid, 'label')!.x;
-      if (!(lag > 40)) out.push(`label does not lag (${lag.toFixed(0)} px behind when the card is half-way)`);
-      return out;
-    },
-  },
-  {
-    id: 'm-squash',
-    mode: 'motion',
-    setup: ball,
-    turns: ['让小球从 0.3 秒开始掉下来，落到 y=850 的地面上，下落时拉长、落地时压扁，然后弹一下停住。'],
-    done: (v) => {
-      const out: string[] = [];
-      const end = v.at(2.9, 'ball');
-      if (!end || Math.abs(end.y - 850) > 40) out.push(`ball ends at y ${end?.y}`);
-      // deformed at some point: stretch, or keys on scale / w / h
-      const deformed = [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2].some((t) => {
-        const p = v.at(t, 'ball');
-        return p && (p.stretch || Math.abs((p.w ?? 160) - (p.h ?? 160)) > 8 || (p.scaleX && p.scaleX !== p.scaleY));
-      });
-      if (!deformed) out.push('never squashes or stretches');
-      return out;
-    },
-  },
-  {
-    id: 'm-title-list',
-    mode: 'motion',
-    turns: ['做一个开场：标题 Team of Bots，副标题“一支自己的 Bot 团队”；标题走完后接一个三点列表：会写代码、会审片、会记住你的口味。'],
-    done: (v) => [
-      ...['Team of Bots', '一支自己的 Bot 团队', '会写代码', '会审片', '会记住你的口味'].filter((s) => !has(v, s)).map((s) => `no text "${s}"`),
-      ...(() => {
-        const title = v.layers.find((l) => String(l.props.text ?? '').includes('Team of Bots'));
-        const item = v.layers.find((l) => String(l.props.text ?? '').includes('会写代码'));
-        return title && item && item.start < title.end - 0.6 ? ['the list arrives while the title is still up'] : [];
-      })(),
-    ],
-  },
-  {
-    id: 'm-lower-third',
-    mode: 'motion',
-    turns: ['在 2 秒的时候加一个人名条：Vain，MOGA 创始人，停 4 秒左右再走。'],
-    done: (v) => {
-      const name = v.layers.find((l) => String(l.props.text ?? '').includes('Vain'));
-      return [
-        ...(name ? [] : ['no "Vain"']),
-        ...(has(v, 'MOGA 创始人') ? [] : ['no role']),
-        ...(name && !near(name.start, 2, 0.35) ? [`name shows at ${name.start}`] : []),
-      ];
-    },
-  },
-  {
-    id: 'm-end-card',
-    mode: 'motion',
-    turns: ['做一个结尾卡：大标题 MOGA，一个“免费试用”的按钮，下面写 trymoga.app。'],
-    done: (v) => ['MOGA', '免费试用', 'trymoga.app'].filter((s) => !has(v, s)).map((s) => `no text "${s}"`),
-  },
-  {
-    id: 'm-quote',
-    mode: 'motion',
-    turns: ['做一段引用：“好的动画，是看不见的。” 署名：一位动画师。字一个个出来。'],
-    done: (v) => {
-      const q = v.layers.find((l) => String(l.props.text ?? '').includes('看不见'));
-      return [...(q ? [] : ['no quote']), ...(has(v, '动画师') ? [] : ['no attribution']), ...(q && !q.props.split ? ['the quote is not split'] : [])];
-    },
-  },
-  {
     id: 'e-montage',
-    mode: 'edit',
     turns: [
       '用素材剪一个快剪：街道、咖啡、桌面三张照片和城市夜景视频，配乐用 music.mp3。音乐 120 BPM，每 2 拍切一次，一共 8 个镜头（素材可以重复用），结尾音乐淡出。',
     ],
@@ -296,7 +197,6 @@ const TASKS: Task[] = [
   },
   {
     id: 'e-interview',
-    mode: 'edit',
     turns: [
       '用采访素材剪一段 12 秒：采访声音全程保留。6 秒到 9 秒用 app 录屏盖住采访画面（采访声音不断）。配乐 music.mp3 压在人声下面。开头给 Vain 加一个人名条，头衔 MOGA 创始人。',
     ],
@@ -318,7 +218,6 @@ const TASKS: Task[] = [
   },
   {
     id: 'e-ripple',
-    mode: 'edit',
     setup: existingCut,
     turns: ['把第二个镜头（咖啡）剪短 1 秒，后面的镜头往前补上，不要留空。'],
     done: (v) => {
@@ -334,7 +233,6 @@ const TASKS: Task[] = [
   },
   {
     id: 'e-subtitles',
-    mode: 'edit',
     setup: existingInterview,
     turns: ['给采访加字幕：0 到 3 秒“大家好，我是 Vain”，3 到 6 秒“今天聊聊 MOGA 是什么”，6 到 9 秒“以及我们怎么审片”。'],
     done: (v) => {
@@ -414,19 +312,18 @@ function view(p: Project): View {
 }
 
 makeFixture();
-const outDir = path.join(REPO, 'out/bench', `modes-${arm}`);
+const outDir = path.join(REPO, 'out/bench', `editing-${arm}`);
 fs.mkdirSync(outDir, { recursive: true });
 const report: unknown[] = [];
 for (const task of TASKS.filter((t) => !only || only.includes(t.id)))
   for (let run = 1; run <= runs; run++) {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), `moga-modes-${task.id}-`));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), `moga-editing-${task.id}-`));
     fs.cpSync(fixture, dir, { recursive: true });
     task.setup?.(dir);
     await describeMedia(dir);
     const project = new Project(dir);
     const chats = new Chats(project, REPO);
-    // main's create takes no mode: the fourth argument is ignored there
-    const chat = (chats.create as (...a: unknown[]) => { id: string })('deepseek', 'main', undefined, arm === 'mode' ? task.mode : undefined);
+    const chat = (chats.create as (...a: unknown[]) => { id: string })('deepseek', 'main');
     requests = [];
     calls = [];
     const t0 = Date.now();
@@ -463,7 +360,6 @@ for (const task of TASKS.filter((t) => !only || only.includes(t.id)))
     const cost = ((input - cached) * PRICE.input + cached * PRICE.cached + output * PRICE.output) / 1e6;
     const row = {
       task: task.id,
-      mode: task.mode,
       arm,
       run,
       status,
@@ -487,7 +383,10 @@ for (const task of TASKS.filter((t) => !only || only.includes(t.id)))
       `${task.id.padEnd(14)} #${run} ${row.done ? 'DONE' : 'FAIL'} ${String(s).padStart(4)}s ${String(row.requests).padStart(2)} req ${String(row.tools).padStart(2)} tools ` +
         `${String(input).padStart(7)} in ${String(output).padStart(6)} out $${cost.toFixed(4)} lint ${lintErrors}  ${calls.map((c) => c.tool + (c.ok ? '' : '!')).join(' ')}${fails.length ? '  ✗ ' + fails.join('; ') : ''}${error ? '  ERR ' + error.slice(0, 120) : ''}`,
     );
-    fs.writeFileSync(process.env.BENCH_OUT || path.join(REPO, `out/bench/modes-${arm}.json`), JSON.stringify({ model: DEEPSEEK.model, arm, report }, null, 2));
+    fs.writeFileSync(
+      process.env.BENCH_OUT || path.join(REPO, `out/bench/editing-${arm}.json`),
+      JSON.stringify({ model: DEEPSEEK.model, arm, report }, null, 2),
+    );
     if (process.env.BENCH_KEEP) console.log(`kept ${task.id} #${run} ${dir}`);
     else fs.rmSync(dir, { recursive: true, force: true });
   }

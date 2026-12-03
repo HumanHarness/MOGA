@@ -1,6 +1,5 @@
 // What one conversation turn takes and gives (DP8), shared by the engines and the loop they run API models with.
 import type { Usage } from '../ops/usage.ts';
-import type { ChatMode } from './modes.ts';
 
 /** A tool the agent called; `at` is how much of the reply's text came before it, so a chat shows text and tools in
  * the order they happened. */
@@ -29,8 +28,6 @@ export type TurnEvent =
 export type Transcript = { messages: unknown[]; tools: string[] };
 export type TurnInput = {
   system: string;
-  /** The craft the chat is in (modes.ts): its tools are sent from the start. */
-  mode?: ChatMode;
   /** The api engines: the conversation to go on from (none: start one). */
   transcript?: Transcript;
   prompt: string;

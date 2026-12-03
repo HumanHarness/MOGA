@@ -20,7 +20,7 @@ const NAME = 'moga';
 const MCP_NAME = 'io.github.humanharness/moga';
 
 /** Read from REPO at run time, so shipped as they are. */
-const FILES = ['runtime', 'core', 'tokens', 'styles', 'recipes', 'skills', 'examples/sample', 'examples/sample-en', 'app/dist', 'LICENSE'];
+const FILES = ['runtime', 'core', 'tokens', 'styles', 'skills', 'examples/sample', 'examples/sample-en', 'app/dist', 'LICENSE'];
 
 const read = (f: string) => JSON.parse(fs.readFileSync(path.join(ROOT, f), 'utf8'));
 const run = (cmd: string, args: string[], cwd = ROOT) => execFileSync(cmd, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' });

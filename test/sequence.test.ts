@@ -1,16 +1,9 @@
-// Chat modes, sequences and recipes: an editing chat cuts footage end to end with its sound and rippled trims, a recipe
-// builds its elements with the craft in them from a few params, and a chat in a mode gets its tools and brief.
+// Sequences: footage (and nested compositions) cut end to end, each shot with its own sound, trims that ripple, J and L
+// cuts, cutaways over a running voice and music ducked under speech.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { editShots, layout, readMusic, readShots, type Media } from '../ops/sequence.ts';
-import { bind, build, recipes, signature } from '../ops/recipes.ts';
-import { registry } from '../ops/registry.ts';
-import { FILE_TOOLS } from '../agent/files.ts';
-import { toolset } from '../agent/toolset.ts';
-import { MODE_TOOLS, modeNote } from '../agent/modes.ts';
-import path from 'node:path';
 
-const REPO = path.resolve(import.meta.dirname, '..');
 const frame = { width: 1920, height: 1080, fps: 30, bpm: 120 };
 const files: Record<string, Media> = {
   'a.webm': { duration: 10, audio: true, still: false },
@@ -119,41 +112,31 @@ test('snap rounds shots to whole beats', () => {
   );
 });
 
-test('a recipe is called like a function: its signature, its params checked, its elements prefixed and timed', async () => {
-  const all = await recipes(REPO, REPO);
-  const lt = all.find((r) => r.name === 'lower-third')!;
-  assert.equal(signature('lower-third', lt.recipe), 'lower-third(name, role?, side="left", hold?)');
-  assert.throws(() => bind('lower-third', lt.recipe, {}), /needs name/);
-  assert.throws(() => bind('lower-third', lt.recipe, { name: 'A', colour: 'red' }), /takes no colour/);
-  const out = build('lower-third', lt.recipe, { name: 'Vain', role: 'MOGA 创始人', hold: 4 }, frame, 'who', 2);
-  assert.ok(out.elements.every((l) => l.id.startsWith('who-') && l.start === 2));
-  assert.ok(out.end > 6 && out.end < 8);
-  // every key on a whole frame
-  for (const l of out.elements) for (const m of l.motion ?? []) assert.ok(Math.abs(Math.round(Number(m.at) * 30) - Number(m.at) * 30) < 0.03);
-  // every built-in recipe builds from its required params alone
-  const sample: Record<string, unknown> = { name: 'A', title: 'Title', text: 'Words', items: ['one', 'two'], src: 'media/x.webm', lines: [{ text: 'hi' }] };
-  for (const r of all) {
-    const p = Object.fromEntries(
-      Object.entries(r.recipe.params)
-        .filter(([, x]) => !x.optional && x.default === undefined)
-        .map(([k]) => [k, sample[k]]),
-    );
-    assert.ok(build(r.name, r.recipe, p, frame, r.name, 0).elements.length, r.name);
-  }
-});
-
-test('a chat in a mode gets its tools from the start and its brief with the recipes as signatures', async () => {
-  const all = [...registry.operations.map((o) => ({ name: o.name, description: o.description, inputSchema: o.input })), ...FILE_TOOLS];
-  const sent = (mode?: 'motion' | 'edit') =>
-    toolset(all, '', undefined, mode)
-      .functions()
-      .map((f) => f.function.name);
-  for (const n of MODE_TOOLS.edit) assert.ok(sent('edit').includes(n), n);
-  assert.ok(!sent().includes('sequence') && !sent().includes('use_recipe'));
-  const edit = await modeNote('edit', REPO, REPO);
-  assert.match(edit, /Mode: video editing/);
-  assert.match(edit, /subtitles\(lines: \[…\], size\?\)/);
-  assert.doesNotMatch(edit, /title-card\(/);
-  assert.match(await modeNote('motion', REPO, REPO), /title-card\(title, subtitle\?/);
-  assert.equal(await modeNote(undefined, REPO, REPO), '');
+test('a nested composition is cut like a clip: in, dur and ripple, with no sound of its own pulled out', () => {
+  const look = (src: string) =>
+    src === 'composition:title' ? { media: { duration: 3, audio: false, still: false, composition: 'title' }, ref: 'title' } : media(src);
+  const laid = layout(
+    [
+      { src: 'composition:title', in: 0.5, dur: 2 },
+      { src: 'a.webm', dur: 3 },
+    ],
+    {},
+    frame,
+    look,
+    new Set(),
+  );
+  const title = laid.track.elements!.find((l) => l.type === 'composition')!;
+  assert.deepEqual([title.start, title.end, title.props?.composition, title.props?.in, title.props?.src], [0, 2, 'title', 0.5, undefined]);
+  assert.ok(!laid.track.elements!.some((l) => l.id === `${title.id}-sound`));
+  // read back as composition:<name>, trimmed: the clip after it moves up
+  const shots = editShots(readShots(laid.track), { change: [{ shot: title.id, dur: 1 }] });
+  assert.equal(shots[0].src, 'composition:title');
+  const again = layout(shots, {}, frame, look, new Set());
+  assert.deepEqual(
+    again.track.elements!.filter((l) => l.type !== 'audio').map((l) => [l.start, l.end]),
+    [
+      [0, 1],
+      [1, 4],
+    ],
+  );
 });

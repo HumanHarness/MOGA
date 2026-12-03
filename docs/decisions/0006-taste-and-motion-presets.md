@@ -78,23 +78,19 @@ Sources: WeftCut ADR 0126; F. Thomas and O. Johnston, _The Illusion of Life_ (19
 (m3.material.io/styles/motion, springs as published in material-components-android `docs/theming/Motion.md`);
 WWDC23 session 10158 "Animate with springs".
 
-## Recipes and chat modes (prototype)
-
-A motion preset moves one element. Most requests are several elements decided together: a lower third is a plate, a
-bar, a name and a role, placed in the title-safe area, arriving in a set order and leaving faster than they came. A
-weaker model gets those decisions wrong one at a time, and spends steps finding out. **A recipe makes them once**:
-`recipes/<name>.ts` (MOGA's, or the project's own, which win) exports `{ mode, description, params, build }`, written
-by a strong model or a person; `use_recipe { composition, recipe, params, at, id }` runs it and puts its elements in,
-ids prefixed with `id` so edit_elements reaches them and a second call rebuilds them in place. It is a function, not a
-template: the inputs (text, items, a clip, a side) shape the layout and the timing (a line holds for its reading time).
+## Cutting footage: sequence
 
 Footage is cut, not keyframed. **`sequence`** lays shots end to end on one track: each clip paired with its own sound
 (a video element is silent), J and L cuts as `lead`/`lag`, dissolves as an overlap, cutaways over the cut with the
-sound under them running on, a music bed ducked under every shot that speaks. It reads the shots back from the
-elements, so `change: [{ shot, dur }]` ripples the rest instead of leaving a gap. The document holds only ordinary
-elements.
+sound under them running on, a music bed ducked under every shot that speaks. A shot is a media file or a nested
+composition (`composition:<name>`), so graphics made as precomps are cut beside the footage. It reads the shots back
+from the elements, so `change: [{ shot, dur }]` ripples the rest instead of leaving a gap. The document holds only
+ordinary elements.
 
-**A chat may have a mode** (`new_chat { mode: motion | edit }`): its operations are sent from the start (toolset.ts),
-the system prompt carries a short brief of what a professional in that craft decides and in which order, and the
-recipes of that mode listed as signatures (`lower-third(name, role?, side="left", hold?)`). A chat with no mode is
-unchanged. Recipes run with MOGA's permissions like a project's lint rules, and `import_item` never copies one.
+It is a tool of its own, not a prop of edit_elements, because it keeps a relation true across many elements (no gaps,
+each sound with its picture, the music under the voice) that a weaker model otherwise works out element by element and
+gets wrong: on DeepSeek, cutting requests without it failed or timed out, with it they finished in seconds.
+
+Tried and dropped (#213): chat modes (a brief and tools per craft), recipes called like functions, and motion
+instructions (follow, wiggle, stretch). The time recipes saved came from a ready-made piece taking one call, which
+components with exposed props already give; the instructions saved no steps over keys by hand.

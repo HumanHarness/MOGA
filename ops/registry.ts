@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Ajv, type ErrorObject, type ValidateFunction } from 'ajv';
-import { MG, applyPatch, Project, REPO, type Target } from './project.ts';
+import { MG, applyPatch, Project, type Target } from './project.ts';
 import { motionPresets } from './motion-presets.ts';
 import { contactSheet, lookSheet, PRESETS, type Progress, type Still } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, overStretch, proveGuard } from './verify.ts';
@@ -60,7 +60,6 @@ import { readAny } from './package-format.ts';
 import * as hub from './hub.ts';
 import { Project as ProjectDir } from './project.ts';
 import { ENGINES } from '../agent/engines.ts';
-import { MODES } from '../agent/modes.ts';
 import { PROVIDERS, hasKey, keyOf, listModelInfo, providerOf, readProviders, writeProviders } from '../agent/providers.ts';
 import { PERIODS, usageReport } from './usage.ts';
 import { PRICES_AS_OF, prices, setPrice } from './pricing.ts';
@@ -87,7 +86,6 @@ import { relPath } from './rel.ts';
 import { runScript } from './script.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import * as sequence from './sequence.ts';
-import * as recipes from './recipes.ts';
 import { describedLine, describedRef, describedWords, descriptionOf, readDescriptions, writeDescription } from './descriptions.ts';
 
 /** What search finds. */
@@ -97,7 +95,6 @@ const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'example', '
 const LISTS: Record<string, { op: (i: In) => string; fixed?: In; rows?: (r: any) => unknown[] }> = {
   token: { op: () => 'list_tokens' },
   preset: { op: () => 'list_motion' },
-  recipe: { op: () => 'list_recipes' },
   component: { op: () => 'list_components' },
   package: { op: (i) => (i.filter?.outdated ? 'hub_outdated' : 'list_packages') },
   skill: { op: () => 'list_skills' },
@@ -272,7 +269,7 @@ function formatSize(i: { format?: string; orientation?: string; width?: number; 
 /** A shot's fields (the sequence operation): the same in shots, change and insert. */
 const SHOT_FIELDS = {
   id: { type: 'string' },
-  src: { type: 'string', description: 'A media id or a file under media/' },
+  src: { type: 'string', description: 'A media id, a file under media/, or composition:<name> to cut a nested composition like a clip' },
   in: { type: 'number', minimum: 0, description: 'Seconds into the file where the shot starts' },
   dur: { type: ['number', 'string'], description: 'How long it is on screen: seconds, "12f" or "4b"' },
   out: { type: 'number', minimum: 0, description: 'Seconds into the file where it ends (instead of dur)' },
@@ -1477,76 +1474,6 @@ export const OPERATIONS: Operation[] = [
     run: (ctx, i) => motionPresets(ctx.project, i.role),
   },
   {
-    name: 'list_recipes',
-    fr: 'FR1',
-    description:
-      "Recipes the project can call with use_recipe: builds of several elements with the craft in them (a lower third, a title card, a list, subtitles…), each as a signature name(param, optional?, with=default) with what it builds. mode narrows to motion or edit recipes. A project's own recipes/<name>.ts win over MOGA's of the same name.",
-    input: { type: 'object', properties: { mode: { type: 'string', enum: ['motion', 'edit'] } } },
-    positional: ['mode'],
-    run: async (ctx, i) =>
-      (await recipes.recipes(ctx.project.dir, REPO))
-        .filter((r) => !i.mode || r.recipe.mode === i.mode)
-        .map((r) => ({
-          name: r.name,
-          mode: r.recipe.mode,
-          signature: recipes.signature(r.name, r.recipe),
-          description: r.recipe.description,
-          params: r.recipe.params,
-          source: r.source,
-        })),
-  },
-  {
-    name: 'use_recipe',
-    fr: 'FR1',
-    description:
-      'Call a recipe (list_recipes, or <recipes> in the conversation) with its params, like a function: it builds its elements into the composition from at (seconds) and answers with their ids and times. Their ids start with id (default: the recipe\'s name), so "lower-third-name" is the name in a lower third; change one afterwards with edit_elements, or call use_recipe again with the same id and new params to build it again in place (at defaults to where it was). into puts them inside a nested composition (times then count from its start).',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['composition', 'recipe'],
-      properties: {
-        composition: S.composition,
-        recipe: { type: 'string' },
-        params: { type: 'object', description: "The recipe's inputs, by name" },
-        at: { type: 'number', minimum: 0, description: 'When it starts (seconds)' },
-        id: { type: 'string', pattern: '^[a-z][a-z0-9-]{0,40}$', description: 'Prefix of its element ids' },
-        into: { type: 'string', description: 'A nested composition to build it in' },
-      },
-    },
-    positional: ['composition', 'recipe'],
-    run: async (ctx, i) => {
-      const all = await recipes.recipes(ctx.project.dir, REPO);
-      const found = all.find((r) => r.name === i.recipe);
-      if (!found) throw new Error(`no recipe "${i.recipe}": there are ${all.map((r) => recipes.signature(r.name, r.recipe)).join('; ')}`);
-      const id = i.id ?? i.recipe;
-      const meta = ctx.project.compiled({ composition: i.composition }).meta;
-      let out!: ReturnType<typeof recipes.build>;
-      mutateComposition(ctx, i.composition, (d) => {
-        const list = listOf(d, i.into);
-        const mine = (l: Layer) => l.id.startsWith(`${id}-`);
-        const was = list.findIndex(mine);
-        const at = i.at ?? (was >= 0 ? Number(list[was].start ?? 0) : 0);
-        out = recipes.build(i.recipe, found.recipe, i.params ?? {}, meta, id, at);
-        const kept = list.filter((l) => !mine(l));
-        const taken = new Set(MG.elementIds({ ...d, elements: d.elements!.filter((l) => !mine(l)) }));
-        const clash = out.elements.flatMap((l) => MG.elementIds({ elements: [l] })).find((x) => taken.has(x));
-        if (clash) throw new Error(`there is an element "${clash}" already: pass another id`);
-        // a call again builds in place; a new one goes on top
-        const k = was >= 0 ? was : kept.length;
-        list.splice(0, list.length, ...kept.slice(0, k), ...out.elements, ...kept.slice(k));
-        const end = out.end;
-        if (!i.into && d.meta?.duration !== undefined && sequence.secondsOf(d.meta.duration, meta) < end) d.meta.duration = end;
-      });
-      return {
-        composition: i.composition,
-        recipe: i.recipe,
-        start: Number(out.elements[0]?.start ?? 0),
-        end: out.end,
-        elements: out.elements.map((l) => `${l.id} ${l.type}${l.props?.text ? ` "${l.props.text}"` : ''} ${l.start}–${l.end}`),
-      };
-    },
-  },
-  {
     name: 'put_asset',
     idempotent: true,
     fr: 'FR1',
@@ -1731,7 +1658,7 @@ export const OPERATIONS: Operation[] = [
     name: 'sequence',
     fr: 'FR1',
     description:
-      'Cut footage as an editor does: shots laid end to end on one track (a group, default id "cut"), each starting where the last ends, so there are never gaps or overlaps. shots replaces the whole list, in order: { src (a media id or file), in (seconds into the file), dur (seconds, "12f" or "4b") or out (seconds into the file), sound (its own sound\'s volume, default 1 when the file has sound; 0 mutes), lead (J-cut: its sound starts that many seconds before its picture), lag (L-cut: its sound runs on under the next shot), transition: dissolve with tdur (default cut) }. change edits shots by id and ripples the rest: [{ shot, dur | in | out | sound | lead | lag | transition…, remove: true }]; a slip is a new in with the same dur, a roll ({ shot, roll: s }) moves the cut after it without moving anything else; insert puts new shots after one ({ after: id, "" for first; none: at the end }). overlays (cutaways, B-roll) cover the cut from at (seconds on the sequence) for dur while the sound under them goes on. music lays a bed under the whole sequence: { src, volume (0.8), duck (its volume under every shot whose own sound is 0.5 or louder: voice, 0.2–0.3 is usual), fadeIn, fadeOut }. snap rounds every shot to whole beats (bpm, or meta.bpm). Answers with the cut as an edit list: each shot\'s time on the sequence and in its file. Every call lays the whole track again from what it holds, so a trim never leaves a hole.',
+      'Cut footage as an editor does: shots laid end to end on one track (a group, default id "cut"), each starting where the last ends, so there are never gaps or overlaps. A shot is a media file or a nested composition (src composition:<name>: a graphic or a precomp cut like a clip, its own sounds playing inside it). shots replaces the whole list, in order: { src (a media id, a file, or composition:<name>), in (seconds into the file), dur (seconds, "12f" or "4b") or out (seconds into the file), sound (its own sound\'s volume, default 1 when the file has sound; 0 mutes), lead (J-cut: its sound starts that many seconds before its picture), lag (L-cut: its sound runs on under the next shot), transition: dissolve with tdur (default cut) }. change edits shots by id and ripples the rest: [{ shot, dur | in | out | sound | lead | lag | transition…, remove: true }]; a slip is a new in with the same dur, a roll ({ shot, roll: s }) moves the cut after it without moving anything else; insert puts new shots after one ({ after: id, "" for first; none: at the end }). overlays (cutaways, B-roll) cover the cut from at (seconds on the sequence) for dur while the sound under them goes on. music lays a bed under the whole sequence: { src, volume (0.8), duck (its volume under every shot whose own sound is 0.5 or louder: voice, 0.2–0.3 is usual), fadeIn, fadeOut }. snap rounds every shot to whole beats (bpm, or meta.bpm). Answers with the cut as an edit list: each shot\'s time on the sequence and in its file. Every call lays the whole track again from what it holds, so a trim never leaves a hole: trust the edit list it answers with instead of reading the composition again. As an editor: use the part of a file that does the job, not all of it; a shot lasts as long as its content needs (a sentence for speech, one or two beats in a montage on music, with snap), lengths varied, the first and last held longer; never cut speech mid-word; a cut by default, a dissolve only for time passing or a change of place; cutaways cover a jump in an interview while the voice runs on.',
     mutates: true,
     input: {
       type: 'object',
@@ -1802,6 +1729,15 @@ export const OPERATIONS: Operation[] = [
       const dir = ctx.project.dir;
       if (!ctx.project.list('compositions').includes(i.composition)) throw new Error(`composition "${i.composition}" not found`);
       const resolve = (src: string) => {
+        // a nested composition is a shot like a clip: in, dur and rate work the same; its sounds play inside it
+        const nested = /^composition:(.+)$/.exec(src);
+        if (nested) {
+          const n = nested[1];
+          if (!ctx.project.list('compositions').includes(n)) throw new Error(`composition "${n}" not found`);
+          if (n === i.composition) throw new Error(`${n} cannot be a shot of itself`);
+          const c = ctx.project.compiled({ composition: n });
+          return { media: { duration: c.frames / c.meta.fps, audio: false, still: false, composition: n }, ref: n };
+        }
         const ref = MEDIA_REF.exec(src);
         const rel = ref ? pathOf(dir, ref[1]) : src.replace(/^\//, '');
         if (rel === undefined) throw new Error(`${src} is not a file of this project (search kind media lists them)`);
@@ -5091,12 +5027,6 @@ export const OPERATIONS: Operation[] = [
         provider: PROVIDER,
         composition: S.composition,
         title: { type: 'string' },
-        mode: {
-          type: 'string',
-          enum: MODES,
-          description:
-            'The craft the chat is for: motion (motion design: titles, type, graphics) or edit (cutting footage and sound); its tools, brief and recipes come first. None: anything.',
-        },
       },
     },
     run: (ctx, i) =>
@@ -5104,7 +5034,6 @@ export const OPERATIONS: Operation[] = [
         { engine: i.engine || (i.provider ? 'api' : ENGINES.api.available().ok ? 'api' : 'deepseek'), model: i.model, provider: i.provider },
         i.composition,
         i.title,
-        i.mode,
       ),
   },
   {

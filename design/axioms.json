@@ -40,8 +40,6 @@
         "ops/script.ts",
         "tokens/",
         "styles/",
-        "recipes/",
-        "ops/recipes.ts",
         "ops/sequence.ts",
         "ops/library.ts",
         "ops/feedback.ts",
