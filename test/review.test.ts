@@ -68,7 +68,7 @@ test('a turn that changed two layers is two units; one is taken back alone, the 
   // the rollback is a change of its own: undo puts the agent's value back
   const h = (await run('history', { limit: 1 }))[0];
   assert.equal(h.op, 'review_change');
-  assert.match(h.message, /回滚 endcard › logo：太大了/);
+  assert.match(h.message, /撤回 endcard › logo：太大了/);
   await run('undo', {});
   assert.equal(layer('endcard', 'logo').props?.fontSize, 260);
 });

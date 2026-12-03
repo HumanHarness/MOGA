@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { compareVersions, type Env } from '../hub/worker.ts';
+import { compareVersions, dayOf, type Env } from '../hub/worker.ts';
 import { d1, r2, serve } from '../hub/local.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
@@ -18,6 +18,7 @@ const people: Record<string, { id: string; email: string; first_name: string; la
   'code-bo': { id: 'user_bo', email: 'bo@example.com', first_name: 'Bo', last_name: '', profile_picture_url: '' },
   'code-cy': { id: 'user_cy', email: 'cy@example.com', first_name: 'Cy', last_name: '', profile_picture_url: '' },
   'code-cy2': { id: 'user_cy', email: 'cy@example.com', first_name: 'Cy', last_name: '', profile_picture_url: '' },
+  'code-ana2': { id: 'user_ana', email: 'ana@example.com', first_name: 'Ana', last_name: 'Lima', profile_picture_url: '' },
   'code-bo2': { id: 'user_bo', email: 'bo@example.com', first_name: 'Bo', last_name: '', profile_picture_url: '' },
 };
 const asked = new Map<string, number>();
@@ -354,4 +355,82 @@ test('a publisher chooses the cover on a card, keeps it across versions, and can
   [card] = (await run(user, 'hub_search', { query: 'cover-tag' })).packages;
   assert.equal(card.cover, undefined);
   assert.deepEqual(card.previews, {});
+});
+
+const admin = { authorization: 'Bearer secret' };
+/** Downloads recorded `back` days ago, as if they had happened then. */
+const downloadedOn = (name: string, back: number, count: number) =>
+  env.DB.prepare(`INSERT INTO downloads (name, day, count) VALUES (?, ?, ?) ON CONFLICT (name, day) DO UPDATE SET count = count + excluded.count`)
+    .bind(name, dayOf(back), count)
+    .run();
+
+test('downloads count per day; hot, rising and new rank packages from them', async () => {
+  const ctx = createContext(tmpProject());
+  for (const name of ['rank-a', 'rank-b', 'rank-c']) {
+    writeTile(ctx.project.dir, name);
+    await run(ctx, 'hub_publish', { tag: 'price-tag', version: '1.0.0', name, preview: false });
+  }
+  await downloadedOn('rank-a', 10, 10); // popular the week before, quiet now
+  await downloadedOn('rank-a', 1, 2);
+  await downloadedOn('rank-b', 9, 1);
+  await downloadedOn('rank-b', 0, 5); // taking off
+  await run(createContext(tmpProject()), 'hub_import', { name: 'rank-c' });
+  await Promise.all(pending);
+  const today = await env.DB.prepare(`SELECT count FROM downloads WHERE name = 'rank-c' AND day = ?`).bind(dayOf()).first<{ count: number }>();
+  assert.equal(today?.count, 1, 'a download counts toward its day');
+
+  const order = async (sort: string) => (await run(user, 'hub_search', { query: 'rank-', sort })).packages.map((p: { name: string }) => p.name);
+  assert.deepEqual(await order('hot'), ['rank-b', 'rank-a', 'rank-c']);
+  assert.deepEqual(
+    (await run(user, 'hub_search', { query: 'rank-', sort: 'hot' })).packages.map((p: { recent: number }) => p.recent),
+    [5, 2, 1],
+  );
+  assert.deepEqual(await order('rising'), ['rank-b'], 'rising needs 3 downloads this week and more than the week before');
+  assert.deepEqual(await order('new'), ['rank-c', 'rank-b', 'rank-a']);
+  assert.equal((await fetch(`${base}/v1/packages?sort=loud`)).status, 400);
+});
+
+test('signed-in people keep favorites; a package taken off the Hub stays on the list, marked, until removed', async () => {
+  delete process.env.MOGA_HUB_TOKEN;
+  try {
+    await assert.rejects(run(user, 'hub_favorite', { name: 'rank-a' }), /sign in first/);
+    await signInAs('code-ana2');
+    assert.equal((await run(user, 'hub_favorite', { name: 'rank-a' })).favorites, 1);
+    assert.equal((await run(user, 'hub_favorite', { name: 'rank-a' })).favorites, 1, 'keeping it again counts once');
+    await run(user, 'hub_favorite', { name: 'rank-b' });
+    await assert.rejects(run(user, 'hub_favorite', { name: 'no-such-thing' }), /no package/);
+    assert.equal((await run(user, 'hub_info', { name: 'rank-a' })).favorites, 1);
+    assert.equal((await run(user, 'hub_search', { query: 'rank-', sort: 'favorites' })).packages[0].favorites, 1);
+
+    let list = (await run(user, 'hub_favorites')).favorites;
+    assert.deepEqual(
+      list.map((f: { name: string; available: boolean }) => [f.name, f.available]),
+      [
+        ['rank-b', true],
+        ['rank-a', true],
+      ],
+    );
+    assert.equal(list[0].package.title, 'Price tag');
+
+    // taken off: unlisted, and deleted (a new package may take the name later; it is not kept)
+    await fetch(`${base}/v1/packages/rank-a/unlist`, { method: 'POST', headers: admin });
+    await fetch(`${base}/v1/packages/rank-b`, { method: 'DELETE', headers: admin });
+    list = (await run(user, 'hub_favorites')).favorites;
+    assert.deepEqual(
+      list.map((f: { name: string; title: string; available: boolean; unavailable: string }) => [f.name, f.title, f.available, f.unavailable]),
+      [
+        ['rank-b', 'Price tag', false, 'deleted'],
+        ['rank-a', 'Price tag', false, 'unlisted'],
+      ],
+    );
+    await assert.rejects(run(user, 'hub_favorite', { name: 'rank-a' }), /no longer on the hub/);
+
+    // removed from the list, whatever became of it
+    assert.equal((await run(user, 'hub_unfavorite', { name: 'rank-a' })).favorites, 0);
+    await run(user, 'hub_unfavorite', { name: 'rank-b' });
+    assert.deepEqual((await run(user, 'hub_favorites')).favorites, []);
+    await run(user, 'hub_sign_out');
+  } finally {
+    process.env.MOGA_HUB_TOKEN = 'secret';
+  }
 });
