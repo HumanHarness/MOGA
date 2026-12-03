@@ -89,17 +89,43 @@ function Swatch(props: { seed: string; title: string }) {
   );
 }
 
-/** A window drawn small in one appearance, in the colours of the scheme picked: its side, a title in the primary
- * colour and two lines of text. */
-function Mini(props: { m: 'light' | 'dark'; half?: 'left' | 'right' }) {
+/** The Studio drawn small in one appearance, in the colours of the scheme picked, as the layout pictures draw it: the
+ * conversation with a few lines of text, the preview over the timeline. Panels are plain blocks with small corners;
+ * the dark one stays a soft grey, as the panels read in the dark Studio. */
+function Mini(props: { m: 'light' | 'dark'; half?: 'right' }) {
   const c = () => SCHEMES[scheme()]?.[props.m] ?? SCHEMES['classic-blue/tonal-spot']![props.m];
+  const dark = props.m === 'dark';
+  const ground = () => c()[dark ? 'surface-container-highest' : 'surface-container-high'];
+  const panel = () => c()[dark ? 'secondary-container' : 'surface-container-lowest'];
+  const ink = (w: string, k = 'muted-foreground', o = 0.3) => <View class={`h-1 ${w} rounded-(--radius-xs)`} style={{ backgroundColor: c()[k], opacity: o }} />;
   return (
-    <View class="flex-1 flex-row gap-(--space-1) p-(--space-1)" style={{ backgroundColor: c()['background'] }}>
-      {props.half === 'right' ? null : <View class="w-3 rounded-(--radius-xs)" style={{ backgroundColor: c()['surface-container-high'] }} />}
-      <View class="flex-1 gap-(--space-1) rounded-(--radius-xs) p-(--space-1)" style={{ backgroundColor: c()['surface-container'] }}>
-        <View class="h-2 w-3/4 rounded-(--radius-full)" style={{ backgroundColor: c()['primary'] }} />
-        <View class="h-1 w-full rounded-(--radius-full)" style={{ backgroundColor: c()['muted-foreground'] }} />
-        <View class="h-1 w-2/3 rounded-(--radius-full)" style={{ backgroundColor: c()['muted-foreground'] }} />
+    <View class="flex-1 flex-row gap-(--space-1) p-(--space-1)" style={{ backgroundColor: ground() }}>
+      {props.half === 'right' ? null : (
+        <View class="w-1/3 gap-(--space-1) rounded-(--radius-xs) p-(--space-1)" style={{ backgroundColor: panel() }}>
+          {ink('w-full')}
+          {ink('w-2/3')}
+          <View class="items-end">
+            <View
+              class="w-3/4 gap-(--space-1) rounded-(--radius-xs) p-(--space-1)"
+              style={{ backgroundColor: c()[dark ? 'surface-container-highest' : 'secondary-container'] }}
+            >
+              {ink('w-full', 'on-secondary-container', 0.35)}
+            </View>
+          </View>
+          {ink('w-3/4')}
+          {ink('w-1/2')}
+        </View>
+      )}
+      <View class="flex-1 gap-(--space-1)">
+        <View class="flex-1 items-center justify-center rounded-(--radius-xs)" style={{ backgroundColor: panel() }}>
+          <View class="h-1/2 w-1/2 rounded-(--radius-xs)" style={{ backgroundColor: c()['surface-container-highest'] }}>
+            <View class="m-(--space-1) h-1 w-1/3 rounded-(--radius-xs)" style={{ backgroundColor: c().primary, opacity: 0.55 }} />
+          </View>
+        </View>
+        <View class="h-4 flex-row items-center gap-(--space-1) rounded-(--radius-xs) p-(--space-1)" style={{ backgroundColor: panel() }}>
+          <View class="h-1 w-1/3 rounded-(--radius-xs)" style={{ backgroundColor: c().primary, opacity: 0.45 }} />
+          {ink('flex-1')}
+        </View>
       </View>
     </View>
   );
@@ -246,7 +272,7 @@ export function LayoutDialog() {
             <Text class={LABEL}>{tr('settings.seed')}</Text>
             <SeedPick />
           </View>
-          <View class="flex-row justify-end">
+          <View class="flex-row justify-end pt-(--space-3)">
             <Button label={tr('preset.next')} icon="chevron-right" onPress={() => step.set('layout')} testID="setup-next" />
           </View>
         </View>
@@ -254,7 +280,7 @@ export function LayoutDialog() {
       <If when={!look()}>
         <View class="gap-(--space-4)">
           <PresetPick />
-          <View class="flex-row justify-between">
+          <View class="flex-row justify-between pt-(--space-3)">
             <Button label={tr('preset.back')} icon="chevron-left" variant="text" onPress={() => step.set('look')} testID="setup-back" />
             <Button label={tr('preset.ask_go')} icon="check" onPress={() => (applyPreset(preset()), doneSetup())} testID="layout-go" />
           </View>
