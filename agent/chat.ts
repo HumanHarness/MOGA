@@ -15,7 +15,7 @@ import { trail } from '../ops/trail.ts';
 import { motionPresets } from '../ops/motion-presets.ts';
 import * as versions from '../ops/history.ts';
 import { mediaKind, probeReference } from '../ops/references.ts';
-import { describedLine, descriptionOf, readDescriptions } from '../ops/descriptions.ts';
+import { describedLine, descriptionOf, readDescriptions, shownIn } from '../ops/descriptions.ts';
 import { codebases, inside, roleOf, splitCodeId, summarize } from '../ops/codebases.ts';
 import { getSite, siteTokens } from '../ops/sites.ts';
 import { boundOf, describeRules } from '../ops/taste.ts';
@@ -483,7 +483,8 @@ export class Chats {
    * change it at once instead of reading first: the nested composition on screen then; each element picked (several,
    * a track's) or else each element on screen at that moment or in that stretch, in full with its JSON Patch path and
    * its time in the film (the first POINTED_MAX; the rest by id); and the trail of earlier feedback on them (each
-   * note's fixes and verdicts, and the values accepted fixes keep), or trail="none" when there is none. */
+   * note's fixes and verdicts, and the values accepted fixes keep), or trail="none" when there is none; and what the
+   * pictures and clips among them show there, as described (shownIn). */
   private pointed(
     tag: string,
     attrs: string,
@@ -510,6 +511,8 @@ export class Chats {
       else if (found.length < ids.length) where += ` elements="${ids.join(', ')}"`;
       const motion = this.motionOf(found.join('\n'));
       if (motion) body += '\n  ' + motion;
+      // what the pictures and clips about it show there, as described: no look needed to know
+      for (const line of shownIn(this.project, composition, ids, about.t, about.to)) body += '\n  ' + line;
       const story = this.trailOf(composition, ids, self);
       if (story) body += '\n  ' + story;
       else where += ' trail="none"';
@@ -624,7 +627,8 @@ export class Chats {
       if (r.kind === 'reference') {
         const v = probeReference(this.project.dir, r.id);
         const es = lib.examples({ reference: v.path });
-        return `<${tag} kind="reference" path="${esc(v.path)}" duration="${v.duration}" size="${v.width}x${v.height}" fps="${v.fps}">${es
+        const d = v.path.startsWith('media/') ? descriptionOf(this.project, v.path) : undefined;
+        return `<${tag} kind="reference" path="${esc(v.path)}" duration="${v.duration}" size="${v.width}x${v.height}" fps="${v.fps}">${d ? '\n  ' + describedLine(d) : ''}${es
           .map((e) => `\n  <example ${exampleAttrs(e)}>${e.note}</example>`)
           .join('')}\n</${tag}>`;
       }
@@ -702,7 +706,12 @@ export class Chats {
         const [block] = this.layerBlocks(this.project.get('compositions', of), [r.id]);
         if (block) return `<${tag} kind="element" composition="${of}">\n  ${block}\n</${tag}>`;
       }
-      if (r.kind === 'media') return `<${tag} kind="media" path="${esc(r.id)}" type="${mediaKind(r.id) ?? ''}"/>`;
+      if (r.kind === 'media') {
+        const d = descriptionOf(this.project, r.id);
+        return d
+          ? `<${tag} kind="media" path="${esc(r.id)}" type="${mediaKind(r.id) ?? ''}">${describedLine(d)}</${tag}>`
+          : `<${tag} kind="media" path="${esc(r.id)}" type="${mediaKind(r.id) ?? ''}" described="no"/>`;
+      }
       if (r.kind === 'note' && r.composition) {
         const n = notesOf(this.project, r.composition).find((x) => x.id === r.id);
         if (n)

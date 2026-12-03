@@ -97,3 +97,40 @@ test('a description follows its file when it moves', async () => {
   assert.equal(open.described.stale, undefined);
   await run('move_media', { media: 'media:street', to: 'media/street.webp' });
 });
+
+test('a picked moment or stretch says what its pictures show and which spans of a clip play there', async () => {
+  const { shownIn } = await import('../ops/descriptions.ts');
+  await run('describe', {
+    ref: 'media:media/app.webm',
+    text: 'Screen recording of the Studio',
+    spans: [
+      { from: 0, to: 3, text: 'three role cards' },
+      { from: 3, to: 7, text: 'a feedback card opens' },
+    ],
+  });
+  await run('describe', { ref: 'media:media/coffee.webp', text: 'A latte on a wooden table' });
+  // app plays from 5 s in promo, from its own 0 s: 9–10 s in promo is 4–5 s of the clip
+  const lines = shownIn(ctx.project, 'promo', ['app', 'coffee', 'desk'], 9, 10);
+  assert.equal(lines.length, 3);
+  assert.match(
+    lines.find((l) => l.includes('"app"'))!,
+    /clip="4–5s".*here: 3–7s a feedback card opens/,
+  );
+  assert.doesNotMatch(
+    lines.find((l) => l.includes('"app"'))!,
+    /three role cards/,
+  );
+  assert.match(
+    lines.find((l) => l.includes('"coffee"'))!,
+    /A latte on a wooden table/,
+  );
+  assert.match(
+    lines.find((l) => l.includes('"desk"'))!,
+    /not described yet/,
+  );
+  // the picture is named by its id there, as the element's src names it
+  assert.match(
+    lines.find((l) => l.includes('"coffee"'))!,
+    /src="media:coffee"/,
+  );
+});

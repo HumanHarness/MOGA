@@ -3412,9 +3412,13 @@ export const OPERATIONS: Operation[] = [
       const ext = path.extname(base).toLowerCase();
       const media = mediaKind(base);
       // a file is named by its id from now on: a layer's src is "media:<id>", which holds wherever the file goes
+      // a picture or clip just brought in also says when nothing describes it yet: whoever first looks at it says
+      // what it shows (describe), for every later search and every moment picked on it
       const named = (p: string) => {
         const id = idOf(ctx.project.dir, p)!;
-        return { kind: media, name: base, path: p, id, src: `media:${id}` };
+        const r = { kind: media, name: base, path: p, id, src: `media:${id}` };
+        const fresh = (media === 'image' || media === 'video') && !descriptionOf(ctx.project, r.src);
+        return fresh ? { ...r, describe: `not described yet: when you first look at it, say what it shows with describe ${r.src}` } : r;
       };
       // a video on this computer is used where it is, as an editor references its footage: nothing is copied (an
       // hour of video is several GB), it plays at once, and an element names it by its id. If it moves,
