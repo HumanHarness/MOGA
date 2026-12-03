@@ -5,9 +5,9 @@
 // it. Taking back and restoring are changes of their own, so they can be undone too. A snapshot names the version.
 import { LOOK } from '../ui/labels';
 import { compositionIcon, compositionLabel } from './labels';
-import { computed, Text, View } from 'nsh';
+import { computed, signal, Storage, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
-import { Button, IconButton } from '../ui/button';
+import { Button, IconButton, SplitButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Icon, type IconName, type Tone } from '../ui/icon';
@@ -272,8 +272,159 @@ function Detail(props: { c: Commit }) {
   );
 }
 
+/** PROTOTYPE: which compact row shows (moga.history-row: a, b, c; anything else the row as it is). */
+const rowLook = signal<string>('');
+void Storage.getItem('moga.history-row').then((v) => rowLook.set(v ?? ''));
+/** The elements a step changed, by name (its files while they load). */
+function namesOf(c: Commit) {
+  const own = c.parent ? changes()[`${c.parent}..${c.id}`] : undefined;
+  const all = own ? [...new Set(own.units.map(unitName))] : c.changes.map((x) => fileName(x.path));
+  return all.length > 2 ? `${all.slice(0, 2).join('、')} +${all.length - 2}` : all.join('、');
+}
+/** Keep or take back all of a step's waiting elements: one green and red pair, icons only. */
+function StepSplit(props: { c: Commit }) {
+  const n = () => waitingIn(props.c);
+  return (
+    <SplitButton
+      items={[
+        {
+          icon: 'check-check',
+          label: `${tr('history.accept_step')} (${n()})`,
+          tone: 'good',
+          onPress: () => void decideStep(props.c, 'accept'),
+          testID: `accept-step-${props.c.id}`,
+        },
+        {
+          icon: 'x',
+          label: `${tr('history.reject_step')} (${n()})`,
+          tone: 'bad',
+          onPress: () => void decideStep(props.c, 'rollback'),
+          testID: `reject-step-${props.c.id}`,
+        },
+      ]}
+    />
+  );
+}
+function Avatar(props: { c: Commit; size: 'sm' | 'md'; count?: number }) {
+  const agent = props.c.author.kind === 'agent';
+  return (
+    <View class="relative">
+      <View
+        class={`${props.size === 'sm' ? 'h-6 w-6' : 'h-8 w-8'} items-center justify-center rounded-(--radius-full) ${agent ? 'bg-primary-container' : 'bg-secondary-container'}`}
+      >
+        <Icon name={icon(props.c)} size={props.size === 'sm' ? 14 : 16} tone={agent ? 'on-primary-container' : 'on-secondary-container'} />
+      </View>
+      {props.count ? (
+        <View class="absolute -right-(--space-2) -top-(--space-2) h-4 min-w-4 items-center justify-center rounded-(--radius-full) bg-primary px-(--space-1)">
+          <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium tabular-nums text-primary-foreground">
+            {String(props.count)}
+          </Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+/** PROTOTYPE rows: a, two lines with the pair always shown; b, two lines with the pair on hover; c, one line. */
+function CompactRow(props: { c: Commit; latest: boolean; index: number; count: number; look: string }) {
+  const c = props.c;
+  const opened = () => open() === c.id;
+  const waits = () => waitsFor(c);
+  const undoable = () => !!c.parent && c.op !== 'start' && !waits();
+  const pressOpen = () => {
+    open.set(opened() ? null : c.id);
+    if (!opened() || !c.parent || c.op === 'start') return;
+    openCompare({ from: c.parent, to: c.id, title: commitTitle(c) });
+  };
+  const meta = () => [c.op !== 'start' ? namesOf(c) : '', who(c), when(c.at), props.latest ? tr('history.now') : ''].filter(Boolean).join(' · ');
+  const showPair = () => waits() && (props.look !== 'b' || hovered() === c.id || opened());
+  const trailing = (
+    <View class="flex-row items-center gap-(--space-1)">
+      <If when={showPair()}>
+        <StepSplit c={c} />
+      </If>
+      <If when={undoable() && hovered() === c.id && !opened()}>
+        <IconButton
+          icon="undo-2"
+          label={tr('history.undo_step')}
+          size="sm"
+          onPress={async () => {
+            const w = here();
+            if (!changes()[`${c.parent}..${c.id}`]) await loadChanges(c.parent!, c.id);
+            await w.run(() => takeBack(c));
+          }}
+          testID={`undo-step-${c.id}`}
+        />
+      </If>
+    </View>
+  );
+  return (
+    <View
+      class={`${cornersOf(props.index, props.count)} ${opened() ? 'bg-secondary-container' : 'bg-surface-container-highest'} py-(--space-2) pr-(--space-2)`}
+      onMouseEnter={() => hovered.set(c.id)}
+      onMouseLeave={() => leave(c.id)}
+    >
+      <View class="min-h-8 flex-row items-center gap-(--space-1)">
+        <Press
+          onPress={pressOpen}
+          selected={opened()}
+          ref={spot(props.latest ? 'version-latest' : undefined)}
+          class={`min-w-0 flex-1 flex-row items-center gap-(--space-3) pl-(--space-3) pr-(--space-1)`}
+          accessibilityLabel={tr('history.row', { title: commitTitle(c), who: who(c), when: when(c.at) })}
+          testID={`version-${c.id}`}
+        >
+          <Avatar c={c} size={props.look === 'c' ? 'sm' : 'md'} count={props.look === 'a' ? undefined : waits() ? waitingIn(c) : undefined} />
+          <If
+            when={props.look === 'c'}
+            else={
+              <View class="min-w-0 flex-1">
+                <View class="flex-row items-center gap-(--space-2)">
+                  <Text class="min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
+                    {commitTitle(c)}
+                  </Text>
+                  <If when={props.look === 'a' && waits() && waitingIn(c)}>
+                    <Chip size="sm" tone="primary" label={String(waitingIn(c))} hint={tr('history.waiting')} />
+                  </If>
+                </View>
+                <View class="flex-row items-center gap-(--space-2)">
+                  <Text class="min-w-0 shrink truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                    {meta()}
+                  </Text>
+                  <ConfidenceChip c={c.confidence} />
+                </View>
+              </View>
+            }
+          >
+            <View class="min-w-0 flex-1 flex-row items-baseline gap-(--space-2)">
+              <Text class="min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
+                {commitTitle(c)}
+              </Text>
+              <Text class="min-w-0 flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                {c.op !== 'start' ? namesOf(c) : ''}
+              </Text>
+              <Text class="shrink-0 tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{when(c.at)}</Text>
+            </View>
+          </If>
+        </Press>
+        {trailing}
+      </View>
+      <If when={opened()}>
+        <View class="pt-(--space-2)">
+          <Detail c={c} />
+        </View>
+      </If>
+    </View>
+  );
+}
+
 /** One step, a row of its run's list card: the badge says who, the title what, then who · when and the files. */
 export function Row(props: { c: Commit; latest: boolean; index: number; count: number }) {
+  return (
+    <If when={['a', 'b', 'c'].includes(rowLook())} else={<FullRow {...props} />}>
+      <CompactRow {...props} look={rowLook()} />
+    </If>
+  );
+}
+function FullRow(props: { c: Commit; latest: boolean; index: number; count: number }) {
   const c = props.c;
   const opened = () => open() === c.id;
   // an agent's step in a batch no one has looked at yet
