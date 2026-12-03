@@ -141,8 +141,20 @@ function serveStart(): string {
   const props = op.input.properties as Record<string, Schema>;
   (op.positional || []).forEach((k, j) => pos[j] !== undefined && (input[k] = coerce(pos[j], props[k])));
   for (const [k, v] of Object.entries(flags)) if (!['input', 'project', 'json'].includes(k)) input[camel(k)] = coerce(v, props[camel(k)]);
+  // a slow step (a download) draws one line that updates in place, on a terminal only
+  let drawn = false;
+  if (process.stderr.isTTY)
+    ctx.progress = ({ done, total, message }) => {
+      const pct = total ? ` ${Math.min(100, Math.floor((done / total) * 100))}%` : '';
+      process.stderr.write(`\r\x1b[2K${message}${pct}`);
+      drawn = true;
+    };
+  const stop = () => {
+    if (drawn) process.stderr.write('\r\x1b[2K');
+    drawn = false;
+  };
   try {
-    const r = (await registry.run(cmd, input, ctx)) as CheckResult & { verdict?: string };
+    const r = (await registry.run(cmd, input, ctx).finally(stop)) as CheckResult & { verdict?: string };
     if (cmd === 'lint' && !flags.json) printLint(r);
     else console.log(JSON.stringify(r, null, 2));
     if ((cmd === 'lint' && r.errors) || (cmd === 'ci' && r.verdict === 'fail')) process.exitCode = 1;
