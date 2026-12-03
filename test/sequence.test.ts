@@ -158,3 +158,64 @@ test('a change that runs past the stale time keeps its lock; a lock left behind 
     Object.assign(history.lockTiming, was);
   }
 });
+
+test('a document changed on disk outside MOGA while a change runs is not written over', async () => {
+  const fs = await import('node:fs');
+  const ctx = createContext(tmpProject());
+  const p = ctx.project;
+  const doc = { meta: { fps: 30, width: 1920, height: 1080 }, elements: [{ id: 'a', type: 'text', start: 0, end: 1, props: { text: 'A' } }] };
+  await history.exclusive(p, () => p.put('compositions', 't', doc));
+
+  // the change writes what it read, twice: its own writes are what it expects
+  await history.exclusive(p, () => {
+    const d = p.get('compositions', 't');
+    p.put('compositions', 't', { ...d, elements: [...(d.elements ?? [])] });
+    p.put('compositions', 't', d);
+  });
+
+  // an editor or a sync replaces the file between the read and the write: refused, theirs kept
+  const theirs = JSON.stringify({ ...doc, elements: [{ ...doc.elements[0], props: { text: 'theirs' } }] }, null, 2) + '\n';
+  await assert.rejects(
+    history.exclusive(p, () => {
+      const d = p.get('compositions', 't');
+      fs.writeFileSync(p.file('compositions', 't'), theirs);
+      p.put('compositions', 't', d);
+    }),
+    /changed on disk outside MOGA/,
+  );
+  assert.equal(fs.readFileSync(p.file('compositions', 't'), 'utf8'), theirs);
+});
+
+test('moga.json written by another process is what this one reads next', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const ctx = createContext(tmpProject());
+  const f = path.join(ctx.project.dir, 'moga.json');
+  const before = ctx.project.config.clipHeight;
+  fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), clipHeight: 1080 }, null, 2) + '\n');
+  assert.notEqual(before, 1080);
+  assert.equal(ctx.project.config.clipHeight, 1080);
+});
+
+test("a slow change's slow part runs before it takes the lock; other changes go on meanwhile", async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const ctx = createContext(tmpProject());
+  const lock = path.join(ctx.project.dir, 'history', 'lock');
+  let other = '';
+  // a website that takes a while to open; meanwhile a person's change lands
+  ctx.renderer.site = async (url: string, dir: string) => {
+    assert.equal(fs.existsSync(lock), false, 'the lock is not held while the page opens');
+    await registry.run('put_composition', { name: 'meanwhile', composition: { meta: { fps: 30, width: 1920, height: 1080 }, elements: [] } }, ctx);
+    other = 'landed';
+    fs.mkdirSync(dir, { recursive: true });
+    const shot = path.join(dir, 'light.png');
+    fs.writeFileSync(shot, 'png');
+    return { url, title: 'Example', shots: { light: shot }, style: { colors: [], vars: {}, fonts: [], radii: [], words: [] } } as any;
+  };
+  const site = (await registry.run('add_site', { url: 'https://example.com', name: 'ex' }, ctx)) as { shots: Record<string, string> };
+  assert.equal(other, 'landed');
+  assert.equal(site.shots.light, 'sites/ex/light.png');
+  assert.ok(fs.existsSync(path.join(ctx.project.dir, 'sites', 'ex', 'light.png')));
+  assert.deepEqual(fs.readdirSync(path.join(ctx.project.dir, 'sites')), ['ex']);
+});

@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Project } from './project.ts';
 import { fileMemo, kept } from './memo.ts';
+import { guarded } from './disk-guard.ts';
 import { migrate } from '../core/migrate.ts';
 
 /** A file's JSON as it is read today: a composition written before version 2 (scenes) as elements and compositions. */
@@ -230,7 +231,7 @@ export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<
   }, lockTiming.beatMs);
   beat.unref();
   try {
-    return await holding.run(projectDir, fn);
+    return await holding.run(projectDir, () => guarded(projectDir, fn));
   } finally {
     clearInterval(beat);
     fs.rmSync(lock, { recursive: true, force: true });
