@@ -229,10 +229,10 @@
     },
     {
       "id": "FR10",
-      "fr": "Show a person what the agents' model calls used and what they cost, by service and model, over time.",
-      "dp": "DP10 Usage ledger: one line per model call (engine, service, model, and how much input, cached input and output it took) kept in the MOGA home, and a price per model (built in, overridden by the person) that turns those amounts into money when they are read.",
+      "fr": "Show a person what the agents' model calls used and what they cost, by service and model, over time, and how they spent their own time making films.",
+      "dp": "DP10 Usage ledger: one line per model call (engine, service, model, and how much input, cached input and output it took) kept in the MOGA home, and a price per model (built in, overridden by the person) that turns those amounts into money when they are read; beside it, a line per stretch of the person's own time editing or conversing (activity.jsonl), read back a day at a time with those tokens.",
       "level": 2,
-      "modules": ["ops/usage.ts", "ops/pricing.ts"],
+      "modules": ["ops/usage.ts", "ops/pricing.ts", "ops/activity.ts"],
       "dependsOn": ["DP1"]
     },
     {
@@ -264,7 +264,7 @@
       "fr": "Let any actor perform every action through one contract.",
       "dp": "DP6 Operation registry, and the command line, agent tool server and web interface generated from it.",
       "level": 6,
-      "modules": ["ops/registry.ts", "ops/registry/", "ops/operation.ts", "ops/context.ts", "ops/refs.ts", "cli/", "mcp/", "server/"],
+      "modules": ["ops/registry.ts", "ops/registry/", "ops/operation.ts", "ops/context.ts", "ops/item-covers.ts", "ops/refs.ts", "cli/", "mcp/", "server/"],
       "dependsOn": ["DP1", "DP2", "DP3", "DP4", "DP5", "DP8", "DP10", "DP11", "DP12", "DP13"],
       "children": [
         {

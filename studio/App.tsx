@@ -61,6 +61,7 @@ import { FormatDialog } from './features/format';
 import { ExportDialog, ExportsPane, EXPORTS } from './features/export';
 import { ChangelogDialog, showWhatsNew } from './features/changelog';
 import { AnalyticsDialog, askAnalytics } from './features/consent';
+import { FeedbackShareDialog } from './features/feedback-share';
 import { LayoutDialog } from './features/setup';
 import { AccountDialogs } from './features/account';
 import { BetaLock, untilUnlocked } from './features/beta';
@@ -71,6 +72,7 @@ import './features/panel-guides';
 import { Palette } from './features/palette';
 import { Snackbar } from './features/snackbar';
 import { aiWorking, Launcher } from './features/launcher';
+import { noteActive } from './features/home';
 import { openLinked } from './features/projects';
 import { Splash, splashReady } from './features/splash';
 import { ensureEngine } from './features/engine';
@@ -405,7 +407,10 @@ function App() {
     <View
       class="flex-1 flex-row gap-(--panel-gap) bg-surface-container-highest p-(--panel-gap)"
       onLayout={bind((e) => windowSize.set({ width: e.bounds.size.width, height: e.bounds.size.height }))}
-      onMouseMove={bind((e) => draggingPanel() && follow(e.pagePosition))}
+      onMouseMove={bind((e) => {
+        noteActive();
+        if (draggingPanel()) follow(e.pagePosition);
+      })}
     >
       <Rail />
       <View class="flex-1" ref={bind((r: ViewRef) => (refs().area = r))} testID="layout">
@@ -438,6 +443,7 @@ function App() {
       <If when={first()}>
         <ChangelogDialog />
         <AnalyticsDialog />
+        <FeedbackShareDialog />
         <LayoutDialog />
         <AccountDialogs />
         <PublishProjectDialog />

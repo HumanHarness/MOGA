@@ -21,7 +21,8 @@ import { documentRef, siteRef } from './ref-material.ts';
 import { at, pathOf, readOwn, usesOf } from '../ops/tokens.ts';
 import { boundOf, describeRules } from '../ops/taste.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
-import { addToReply, recordUsage } from '../ops/usage.ts';
+import { timeTurn } from '../ops/usage.ts';
+import { turnUsage } from './turn-usage.ts';
 import { log, logError, withScope } from '../core/log.ts';
 import { docLayers, findElement, flattenTokens, groupAtTime, isGroup, layersOf, migrate, toFrames } from '../core/core.ts';
 import type { Doc, Layer, Time } from '../core/types.ts';
@@ -737,8 +738,8 @@ export class Chats {
     this.live.set(c.id, live);
     const tell = () => live.listeners.forEach((f) => f());
     let last = 0;
-    // how much the model read on the turn's last request: how big the conversation has grown
-    let read = 0;
+    // what the turn's model calls used; `read`: how much the model read on its last request, how big the conversation has grown
+    const used = turnUsage(c.engine, { chat: c.id, turn: reply.id }, this.project.name);
     const flush = (force = false) => {
       if (!force && Date.now() - last < 250) return;
       last = Date.now();
@@ -791,10 +792,9 @@ export class Chats {
           (e) => {
             // what a model call used goes to the usage ledger; the reply keeps only its totals, to show under it once done
             if (e.kind === 'usage') {
-              read = e.usage.input + e.usage.cacheRead + e.usage.cacheWrite;
-              if (api) reply.context = { ...reply.context, tokens: read }; // the api loop's size: what its latest request read
-              reply.usage = addToReply(reply.usage, e.usage);
-              return recordUsage({ ...e.usage, engine: c.engine, purpose: 'chat', billing: e.billing, project: this.project.name, chat: c.id });
+              reply.usage = used.call(reply.usage, e.usage, e.billing);
+              if (api) reply.context = { ...reply.context, tokens: used.read }; // the api loop's size: what its latest request read
+              return;
             }
             if (e.kind === 'context') {
               reply.context = { ...reply.context, tokens: e.tokens || reply.context?.tokens || 0, ...(e.window ? { window: e.window } : {}) };
@@ -815,12 +815,12 @@ export class Chats {
           // where each call fell in the text, as it streamed (the engine's list is the same calls, in the same order)
           reply.tools = r.tools.map((t, k) => ({ ...t, at: t.at ?? reply.tools?.[k]?.at }));
           reply.status = 'done';
-          reply.usage = { ...reply.usage, ms: Date.now() - Date.parse(reply.at) };
+          reply.usage = timeTurn(reply.usage, reply.at, this.project.name);
           if (r.model) reply.model = r.model;
           if (r.session) c.session = r.session;
           if (api && r.transcript)
-            this.keep(c.id, { transcript: r.transcript, tokens: read, ...(on ? { seen: { composition: on, index: this.current(on) } } : {}) });
-          log('info', 'agent.turn_end', { ...scope, ok: true, ms: reply.usage.ms, data: { model: r.model, tools: r.tools.length, ...reply.usage } });
+            this.keep(c.id, { transcript: r.transcript, tokens: used.read, ...(on ? { seen: { composition: on, index: this.current(on) } } : {}) });
+          log('info', 'agent.turn_end', { ...scope, ok: true, ms: reply.usage.ms, data: { ...used.totals(r.model), tools: r.tools.length, ...reply.usage } });
         })
         .catch((e: Error) => {
           reply.status = 'error';
@@ -828,7 +828,7 @@ export class Chats {
           reply.ref = logError('agent.turn_end', e, {
             ...scope,
             ms: Date.now() - Date.parse(reply.at),
-            data: { engine: c.engine, tools: reply.tools?.length ?? 0 },
+            data: { ...used.totals(), tools: reply.tools?.length ?? 0 },
           });
         })
         .finally(() => {
