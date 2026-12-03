@@ -13,6 +13,7 @@ import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import readline from 'node:readline';
 import { apiTurn, type Tool, type Tools } from './api-chat.ts';
+import { askTools, questionsOf } from './ask.ts';
 import { LINT_ROUNDS, lintReport, touch, type Touched } from './endlint.ts';
 import { fileTools, joinTools } from './files.ts';
 import { active, listModels, readProviders } from './providers.ts';
@@ -247,11 +248,22 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
       // the product's codebases are part of the workspace: reading its components and tokens needs no question
       ...(i.dirs?.length ? { additionalDirectories: i.dirs } : {}),
       permissionMode: 'default',
-      // what their settings would ask them about, asked in the conversation
-      canUseTool: async (tool, input) =>
-        (await (i.ask?.({ tool, input, title: describe(tool, input) }) ?? Promise.resolve(false)))
+      // what their settings would ask them about, asked in the conversation; and Claude Code's own questions to the person
+      // (AskUserQuestion), shown as options they tap, their picks handed back as its answers
+      canUseTool: async (tool, input) => {
+        if (tool === 'AskUserQuestion') {
+          if (!i.question) return { behavior: 'deny' as const, message: 'Nobody can answer here: decide yourself and say what you chose.' };
+          try {
+            const answers = await i.question(questionsOf(input));
+            return { behavior: 'allow' as const, updatedInput: { ...input, answers: Object.keys(answers).length ? answers : skipped(input) } };
+          } catch (e) {
+            return { behavior: 'deny' as const, message: (e as Error).message };
+          }
+        }
+        return (await (i.ask?.({ tool, input, title: describe(tool, input) }) ?? Promise.resolve(false)))
           ? { behavior: 'allow' as const, updatedInput: input }
-          : { behavior: 'deny' as const, message: 'The person said no to this in MOGA.' },
+          : { behavior: 'deny' as const, message: 'The person said no to this in MOGA.' };
+      },
     },
   });
   let text = '';
@@ -287,6 +299,10 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
   }
   return { text, session, tools, model };
 }
+
+/** Every question of an AskUserQuestion call answered as left to Claude, for when the person skipped them. */
+const skipped = (input: Record<string, unknown>) =>
+  Object.fromEntries(questionsOf(input).map((q) => [q.question, 'The person skipped this: decide yourself and say what you chose.']));
 
 // ---------------------------------------------------------------- Codex, JSON-RPC over stdio
 const codex: Engine = {
@@ -346,6 +362,20 @@ function codexTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult
       if (m.id !== undefined && m.method) {
         const q = rec(m.params);
         if (m.method.includes('mcp')) return send({ id: m.id, result: { decision: 'accept' } });
+        // Codex asking the person questions (request_user_input): options they tap, answered by each question's id
+        if (m.method === 'item/tool/requestUserInput') {
+          const asked = (Array.isArray(q.questions) ? q.questions : []) as Record<string, any>[];
+          const reply = (picked: Record<string, string>) =>
+            send({ id: m.id, result: { answers: Object.fromEntries(asked.map((x) => [x.id, { answers: picked[x.question] ? [picked[x.question]] : [] }])) } });
+          let qs;
+          try {
+            qs = questionsOf({ questions: asked });
+          } catch {
+            return reply({});
+          }
+          void (i.question?.(qs) ?? Promise.resolve({})).then(reply);
+          return;
+        }
         const tool = m.method.includes('fileChange') || m.method.includes('applyPatch') ? 'Edit' : 'Bash';
         const input = q.command ?? q.changes ?? q;
         void (i.ask?.({ tool, input, title: describe(tool, input) }) ?? Promise.resolve(false)).then((yes) =>
@@ -432,8 +462,9 @@ export const DEEPSEEK = {
   url: process.env.MOGA_AGENT_URL || 'https://opencode.ai/inference/go/v1',
   model: process.env.MOGA_AGENT_MODEL || 'deepseek-v4.1-flash',
 };
-/** MOGA's operations as functions, from the MCP server a person's own agent would use, and the file tools. */
-export const desktopTools = (i: TurnInput): Tools => joinTools(mcpTools(i), fileTools(i, { shell: true }));
+/** MOGA's operations as functions, from the MCP server a person's own agent would use, the file tools, and asking the
+ * person (ask.ts). */
+export const desktopTools = (i: TurnInput): Tools => joinTools(joinTools(mcpTools(i), fileTools(i, { shell: true })), askTools(i));
 /** MOGA's operations as functions, from the MCP server a person's own agent would use. */
 export function mcpTools(i: TurnInput): Tools {
   const mcp = new McpClient(mcpCommand(i));

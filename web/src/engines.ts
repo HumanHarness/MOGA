@@ -7,6 +7,7 @@
 import type { Context } from '../../ops/context.ts';
 import { apiTurn, type Tools } from '../../agent/api-chat.ts';
 import { fileTools, joinTools } from '../../agent/files.ts';
+import { askTools } from '../../agent/ask.ts';
 import { active, listModels, readProviders, route } from '../../agent/providers.ts';
 
 export type EngineId = 'api' | 'claude' | 'codex' | 'deepseek';
@@ -122,7 +123,7 @@ const api: Engine = {
     if ('missing' in a) throw new Error(a.missing);
     return apiTurn(
       { url: a.url, key: a.key, model: i.model ?? a.model, provider: a.provider.id, headers: a.headers },
-      joinTools(registryTools(i.projectDir), fileTools(i)),
+      joinTools(joinTools(registryTools(i.projectDir), fileTools(i)), askTools(i)),
       { ...i, system: i.system + WEB_NOTE },
       on,
     );
