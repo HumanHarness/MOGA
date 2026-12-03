@@ -3,6 +3,7 @@
 // to keep or take back on its own), so the preview has no panel of its own beside the picture and the frames keep all
 // the room.
 import { Text, View } from 'nsh';
+import { Slider } from 'nsh/base';
 import { IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { Icon, type IconName } from '../ui/icon';
@@ -26,11 +27,12 @@ import {
   unitName,
   UnitChips,
   unitWhat,
+  tuning,
   Verdict,
 } from './review';
 import { chipText, CompareControls, comparing, target, units } from './compare';
 import { locked } from './beta';
-import { HistoryScope } from './history';
+import { fieldName, HistoryScope } from './history';
 import { t as tr } from 'nsh/i18n';
 import { perScope, scoped, scopeEffect } from '../scope';
 
@@ -89,6 +91,100 @@ export function HistoryCounts() {
   );
 }
 
+/** A number the change set, as a path to it, with what it was before (if it was a number) and what the agent set. */
+type Knob = { path: string; before?: number; after: number };
+/** Every number a change set inside its fields, down to the leaves (a field can be a whole props object). */
+function knobsOf(u: Unit): Knob[] {
+  const out: Knob[] = [];
+  const walk = (path: string, before: unknown, after: unknown) => {
+    if (typeof after === 'number' && Number.isFinite(after)) {
+      if (before !== after) out.push({ path, after, ...(typeof before === 'number' ? { before } : {}) });
+    } else if (after && typeof after === 'object' && !Array.isArray(after))
+      for (const [k, v] of Object.entries(after)) walk(`${path}/${k}`, (before as Record<string, unknown> | undefined)?.[k], v);
+  };
+  for (const f of u.fields) if (f.path !== '/') walk(f.path, f.before, f.after);
+  return out;
+}
+/** A slider's reach around the agent's value: as far again as the change went, and never less than the value's own size. */
+function reach(k: Knob) {
+  const lo = Math.min(k.after, k.before ?? k.after);
+  const hi = Math.max(k.after, k.before ?? k.after);
+  if (lo >= 0 && hi <= 1) return { min: 0, max: 1, step: 0.01 };
+  const span = Math.max(hi - lo, Math.abs(k.after) * 0.5, 10);
+  const whole = Number.isInteger(k.after) && (k.before === undefined || Number.isInteger(k.before));
+  const min = lo - span < 0 && lo >= 0 ? 0 : Math.floor(lo - span);
+  return { min, max: Math.ceil(hi + span), step: whole ? 1 : 0.1 };
+}
+const short = (path: string) =>
+  fieldName(path)
+    .split(' › ')
+    .at(-1)!
+    .replace(/^props\./, '');
+const shown = (n: number, step: number) => (step >= 1 ? String(Math.round(n)) : n.toFixed(2).replace(/\.?0+$/, ''));
+
+/**
+ * Under the element looked at, while it waits: the numbers the agent set, each on a slider to tune it a little before
+ * keeping it (a position a little off, a size a little small). The after side of the compare follows the slider; keeping
+ * the element keeps these values, and the agent hears what it set and what the person set instead.
+ */
+function Tune(props: { u: Unit }) {
+  const knobs = knobsOf(props.u);
+  const value = (k: Knob) => tuning()?.values[k.path] ?? k.after;
+  const set = (k: Knob, v: number) => {
+    const values = { ...(tuning()?.unit === props.u.id ? tuning()!.values : {}) };
+    if (v === k.after) delete values[k.path];
+    else values[k.path] = v;
+    tuning.set(Object.keys(values).length ? { unit: props.u.id, values } : null);
+  };
+  return (
+    <If when={knobs.length && props.u.composition && props.u.file.startsWith('compositions/') && pending(props.u)}>
+      <View class="gap-(--space-2) rounded-(--radius) bg-surface-container px-(--space-4) py-(--space-3)" testID={`tune-${props.u.id}`}>
+        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('review.tune_hint')}</Text>
+        {knobs.map((k) => {
+          const r = reach(k);
+          return (
+            <View class="gap-(--space-1)">
+              <View class="flex-row items-center gap-(--space-2)">
+                <Text class="min-w-0 flex-1 truncate text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-foreground">
+                  {short(k.path)}
+                </Text>
+                <Text
+                  class={`tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) ${value(k) !== k.after ? 'text-primary' : 'text-muted-foreground'}`}
+                  testID={`tune-value-${k.path}`}
+                >
+                  {value(k) !== k.after ? tr('review.tuned_from', { agent: shown(k.after, r.step), mine: shown(value(k), r.step) }) : shown(k.after, r.step)}
+                </Text>
+                <If when={value(k) !== k.after}>
+                  <IconButton
+                    icon="rotate-ccw-clock"
+                    label={tr('review.tune_reset')}
+                    size="sm"
+                    onPress={() => set(k, k.after)}
+                    testID={`tune-reset-${k.path}`}
+                  />
+                </If>
+              </View>
+              <Slider
+                value={Math.min(r.max, Math.max(r.min, value(k)))}
+                min={r.min}
+                max={r.max}
+                step={r.step}
+                onChange={({ value: v }) => set(k, +(v as number).toFixed(r.step >= 1 ? 0 : 2))}
+                accessibilityLabel={tr('review.tune_label', { name: short(k.path) })}
+                class="h-6 justify-center"
+                trackClass="h-1 rounded-(--radius-full) bg-muted"
+                rangeClass="rounded-(--radius-full) bg-primary"
+                thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
+                testID={`tune-slider-${k.path}`}
+              />
+            </View>
+          );
+        })}
+      </View>
+    </If>
+  );
+}
+
 /** One element of the change compared, one row of a list card: press it to look at it alone; keep it or take it back. */
 function Row(props: { from: string; to: string; title: string; u: Unit; index: number; count: number }) {
   const u = props.u;
@@ -110,6 +206,9 @@ function Row(props: { from: string; to: string; title: string; u: Unit; index: n
         label={tr('review.compare_unit', { name: chipText(u) })}
         pressID={`review-unit-${u.id}`}
       />
+      <If when={on() && !rejecting()}>
+        <Tune u={u} />
+      </If>
       <If when={on() && rejecting()}>
         <RejectCard from={props.from} to={props.to} u={u} />
       </If>

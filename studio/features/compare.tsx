@@ -10,7 +10,7 @@ import { base, WEB, type Unit } from '../api';
 import { activeTab, compareLength, lang, mode, playhead, playing, revision, timeline } from '../store';
 import { Chip, ChipGroup } from '../ui/chip';
 import { Icon } from '../ui/icon';
-import { changedSpan, changes, focused, leaf, momentOf, openCompare, stepMoment, unitName, unitWhat, whole } from './review';
+import { changedSpan, changes, focused, leaf, momentOf, openCompare, stepMoment, tuning, unitName, unitWhat, whole } from './review';
 import { t as tr } from 'nsh/i18n';
 import { bind, onScope, perScope, scoped, scopeEffect } from '../scope';
 
@@ -200,6 +200,15 @@ function Stage(props: { version: string; side: 'before' | 'after'; testID: strin
   });
   effect(() => {
     if (ready()) post({ type: 'solo', layers: soloLayers(), hidden: [] });
+  });
+  // the person's tuned values over the agent's version; let go, the agent's again
+  let tuned = false;
+  effect(() => {
+    const v = props.side === 'after' ? tuning() : null;
+    const values = Object.entries(v?.values ?? {}).map(([path, value]) => ({ path, value }));
+    if (!ready() || (!values.length && !tuned)) return;
+    tuned = values.length > 0;
+    post({ type: 'tune', values });
   });
   const message = (data: string) => {
     let m: { type: string; duration?: number; message?: string };

@@ -367,3 +367,60 @@ test('feedback written on a step of the history names that step', async () => {
   assert.equal(listed!.about, step);
   await assert.rejects(run('add_note', { composition: 'teaser', t: 1, text: 'x', about: 'nope' }));
 });
+
+test('a person tunes a value of the change before keeping it; the agent hears what it set and what the person set', async () => {
+  const first = doc().elements![0]!;
+  const a = first.elements![0]!.id;
+  const note = await run('add_note', { composition: 'teaser', t: 0.5, layer: 'logo', text: 'logo 再大一点' });
+  const from = (await run('history', { limit: 1 }))[0].id;
+  await run('set_props', { composition: 'teaser', layer: 'logo', props: { fontSize: 260 }, feedback: [note.id], message: 'logo 放大到 260' }, agent);
+  await run('set_props', { composition: 'teaser', layer: a, props: { opacity: 0.35 } }, agent);
+  const to = (await run('history', { limit: 1 }))[0].id;
+  const fontSize = '/elements/endcard/elements/logo/props/fontSize';
+  const opacity = `/elements/${first.id}/elements/${a}/props/opacity`;
+
+  // only a field the change touched can be tuned
+  await assert.rejects(
+    run('review_change', {
+      from,
+      to,
+      units: ['c:teaser/endcard/logo'],
+      decision: 'accept',
+      tune: [{ unit: 'c:teaser/endcard/logo', path: '/elements/endcard/elements/logo/props/y', value: 1 }],
+    }),
+    /not a field the change/,
+  );
+  const r = await run('review_change', {
+    from,
+    to,
+    decision: 'accept',
+    clip: false,
+    tune: [
+      { unit: 'c:teaser/endcard/logo', path: fontSize, value: 240 },
+      { unit: `c:teaser/${first.id}/${a}`, path: opacity, value: 0.6 },
+    ],
+  });
+  assert.deepEqual(
+    r.tuned.map((t: any) => [t.path, t.agent, t.person]),
+    [
+      [fontSize, 260, 240],
+      [opacity, 0.35, 0.6],
+    ],
+  );
+  // the file has the person's values, as a commit of the person's own; nothing waits any more
+  assert.equal(layer('endcard', 'logo').props?.fontSize, 240);
+  assert.equal(layer(first.id, a).props?.opacity, 0.6);
+  const [h] = await run('history', { limit: 1 });
+  assert.match(h.message, /^微调 /);
+  const waiting = (await run('pending_changes', {})).flatMap((b: { pending: { id: string }[] }) => b.pending.map((u) => u.id));
+  assert.ok(!waiting.includes('c:teaser/endcard/logo') && !waiting.includes(`c:teaser/${first.id}/${a}`), 'nothing of the change waits');
+  // the feedback the logo answered: the agent's step, then what the person tuned and to what
+  const notes = await run('list_notes', { composition: 'teaser' });
+  const n = notes.find((x: { id: string }) => x.id === note.id);
+  assert.match(n.thread.at(-1).text, /fontSize：agent 给 260，我调到 240/);
+  assert.deepEqual(n.attempts.at(-1).tuned, [{ unit: 'c:teaser/endcard/logo', path: fontSize, agent: 260, person: 240 }]);
+  // the other element answered nothing: a resolved note on it says the same
+  const told = notes.find((x: any) => x.tags?.includes('tuned'));
+  assert.match(told.text, /opacity：agent 给 0.35，我调到 0.6/);
+  assert.equal(told.status, 'resolved');
+});
