@@ -11,14 +11,13 @@ import { t as tr } from 'nsh/i18n';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { ListCard, ListRow } from '../ui/list';
-import { Empty } from '../ui/surface';
+import { Empty, Picture } from '../ui/surface';
 import { scopeEffect } from '../scope';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
 import { dialogBox } from '../ui/dialog';
 import { op } from '../api';
 import { mode, refresh, tell } from '../store';
-import { FADE_MS, placeholderUrl } from '../ui/placeholder';
 
 export type HubUser = { id: string; name: string; email?: string; avatar?: string };
 type SignIn = { device_code: string; user_code: string; verification_uri_complete: string; interval: number; expires_in: number };
@@ -203,10 +202,10 @@ function toCover(bytes: Uint8Array): ChosenCover | string {
 export function CoverPicker(props: {
   chosen: ChosenCover | null;
   current?: string;
-  /** the current cover's blurred stand-in (a ThumbHash), shown until it has loaded */
-  placeholder?: string;
+  /** the current cover's blurred placeholder (a ThumbHash) */
+  blur?: string;
   auto: string;
-  onChoose: (c: ChosenCover) => void;
+  onChoose(c: ChosenCover): void;
   testID: string;
 }) {
   const over = signal(false);
@@ -258,13 +257,7 @@ export function CoverPicker(props: {
         testID={`${props.testID}-drop`}
       >
         {shown() && !over() ? (
-          <Image
-            src={shown()}
-            placeholder={props.chosen ? undefined : placeholderUrl(props.placeholder)}
-            fadeDuration={FADE_MS}
-            class="absolute inset-0 h-full w-full object-cover"
-            testID={`${props.testID}-image`}
-          />
+          <Picture src={shown()} placeholder={props.blur} class="absolute inset-0 h-full w-full object-cover" testID={`${props.testID}-image`} />
         ) : (
           <View class="items-center gap-(--space-2) px-(--space-4)">
             <Icon name="image" size={24} tone={over() ? 'on-primary-container' : 'muted-foreground'} />
@@ -742,7 +735,7 @@ function CoverDialog() {
       <CoverPicker
         chosen={newCover()}
         current={c()?.previews[mode()] ?? c()?.previews.light}
-        placeholder={c()?.placeholders?.[mode()] ?? c()?.placeholders?.light}
+        blur={c()?.placeholders?.[mode()] ?? c()?.placeholders?.light}
         auto={tr('account.cover_auto')}
         onChoose={newCover.set}
         testID="cover"

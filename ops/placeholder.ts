@@ -156,3 +156,21 @@ export function placeholders(outDir: string) {
     },
   };
 }
+
+type Listed = { kind: string; name: string; media?: string; duration?: number; placeholder?: string };
+
+/** The library's rows with their placeholders: a picture's, and a video's of the frame 40% in (the one its card
+ * shows). One not worked out yet is, for a second and a half each listing; the rest come on a later one. */
+export function withPlaceholders<T extends Listed>(rows: T[], dir: string, outDir: string): T[] {
+  const ph = placeholders(outDir);
+  const until = Date.now() + 1500;
+  for (const r of rows) {
+    const video = r.kind === 'reference';
+    if (!video && !(r.kind === 'media' && r.media === 'image')) continue;
+    const f = path.resolve(dir, r.name);
+    const p = Date.now() < until ? ph.get(f, video ? +((r.duration ?? 0) * 0.4).toFixed(2) : 0) : ph.peek(f);
+    if (p) r.placeholder = p;
+  }
+  ph.save();
+  return rows;
+}

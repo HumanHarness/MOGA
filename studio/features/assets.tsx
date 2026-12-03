@@ -18,13 +18,12 @@ import {
   type ViewRef,
 } from 'nsh';
 import { Button as Press } from 'nsh/base';
-import { Button } from '../ui/button';
+import { Button, Hint, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
-import { Empty } from '../ui/surface';
+import { Empty, Picture } from '../ui/surface';
 import { Enter } from '../ui/motion';
 import { Icon, type IconName } from '../ui/icon';
-import { IconButton } from '../ui/button';
 import { Picker, SplitButton } from '../ui/select';
 import { op, fileUrl, outUrl, type Example } from '../api';
 import { base64 } from '../file-url';
@@ -39,7 +38,6 @@ import { dialogBox } from '../ui/dialog';
 import { cornersOf } from '../ui/list';
 import { reloadTokens, tokenList } from './choices';
 import { kindOf, openTokens } from './tokens';
-import { Hint } from '../ui/button';
 import { OnlinePane } from './online';
 import { startPublish, startPublishFolder } from './account';
 
@@ -55,7 +53,6 @@ import { exportProject, packProject } from './projects';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, onScope, perScope, scoped, scopeEffect } from '../scope';
 import { openFormat } from './format';
-import { FADE_MS, placeholderUrl } from '../ui/placeholder';
 
 /** The frame a mark was judged on; a stretch plays its clip in place, as it looked then. */
 export function ExampleMedia(props: { e: Example; class: string }) {
@@ -157,9 +154,8 @@ type Row = {
   bad?: number;
   verdict?: 'good' | 'bad';
   media?: Media;
-  /** A composition's or a video's length (s). */
+  /** A composition's or a video's length (s); placeholder: its picture's blurred stand-in (a ThumbHash). */
   duration?: number;
-  /** A picture's or video's blurred stand-in (a ThumbHash), shown until its picture has loaded. */
   placeholder?: string;
   /** In another project (the 所有工程 view): 导入 copies it here. */
   project?: { id: string; name: string };
@@ -878,7 +874,7 @@ function RowMedia(props: { r: Row }) {
         class="h-10 w-14 overflow-hidden rounded-(--radius-sm) bg-muted"
         testID={`thumb-${r.name}`}
       >
-        <Image src={fileUrl(r.name)} placeholder={placeholderUrl(r.placeholder)} fadeDuration={FADE_MS} class="h-full w-full object-cover" />
+        <Picture src={fileUrl(r.name)} placeholder={r.placeholder} class="h-full w-full object-cover" />
       </Press>
     );
   const sound = r.kind === 'media' && r.media === 'audio';
@@ -1101,11 +1097,9 @@ function ItemCard(props: { r: Row; width: number }) {
             >
               {r.type === 'fontFamily' ? 'Aa' : (r.value ?? '')}
             </Text>
-          ) : frameOf(r) ? (
-            <Image src={frameOf(r)} placeholder={placeholderUrl(r.placeholder)} fadeDuration={FADE_MS} class="absolute inset-0 h-full w-full object-cover" />
-          ) : placeholderUrl(r.placeholder) ? (
-            // a video's frame is still being made: its blurred placeholder stands in meanwhile
-            <Image src={placeholderUrl(r.placeholder)} class="absolute inset-0 h-full w-full object-cover" testID={`card-placeholder-${r.name}`} />
+          ) : frameOf(r) || r.placeholder ? (
+            // a video's frame still being made: its blurred placeholder stands in meanwhile
+            <Picture src={frameOf(r)} placeholder={r.placeholder} class="absolute inset-0 h-full w-full object-cover" />
           ) : (
             <Icon name={iconOf(r)} size={24} tone="muted-foreground" />
           )}
