@@ -554,7 +554,7 @@ export type Batch = {
   /** Units no one has decided on yet and still as the agent left them. */
   pending: Unit[];
 };
-const NOT_WORK = new Set(['undo', 'redo', 'restore', 'review_change', 'edit_change', 'start', 'outside', 'snapshot']);
+const NOT_WORK = new Set(['undo', 'redo', 'revert', 'restore', 'review_change', 'edit_change', 'start', 'outside', 'snapshot']);
 const keyOf = (a: history.Author) => (a.by ? `turn:${a.by.chat}/${a.by.message}` : a.session ? `session:${a.session}` : `${a.surface ?? ''}:${a.client ?? ''}`);
 /** The agent's batches, newest first: each run of commits by one agent turn or connection, broken by anyone else's. */
 export function batches(p: Project, o: { limit?: number; pending?: boolean } = {}): Batch[] {

@@ -74,8 +74,18 @@ const SCHEMAS: Record<string, { description: string; parameters: unknown }> = {
 };
 
 /** The function a lite conversation sends for an operation (undefined: not one it sends). */
-export function liteFunction(name: string): { description: string; parameters: unknown } | undefined {
-  return SCHEMAS[name];
+export function liteFunction(name: string, mode: ChatMode = 'lite'): { description: string; parameters: unknown } | undefined {
+  const f = SCHEMAS[name];
+  // a rough cut has no components: its props are the element's own (text, color, src, volume …)
+  if (mode !== 'cut' || name !== 'edit_elements' || !f) return f;
+  return JSON.parse(
+    JSON.stringify(f)
+      .replace(
+        'props (one attr of a component as \\"attr:<name>\\": value; null removes)',
+        "props (the element's own, e.g. text, color, src, in, volume; null removes)",
+      )
+      .replace('e.g. { \\"attr:title\\": \\"Hi\\", \\"attr:side\\": \\"right\\" }', 'e.g. { \\"text\\": \\"Hi\\", \\"color\\": \\"#ff0000\\" }'),
+  );
 }
 
 /** An edit's input as the operation takes it: what the lite schema leaves out, filled in. The person asked for it, and

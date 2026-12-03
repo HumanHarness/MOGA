@@ -1974,6 +1974,9 @@ export const OPERATIONS: Operation[] = [
           const l = elementOf(d, x.element);
           if (x.props)
             for (const [k, v] of Object.entries(x.props as Record<string, unknown>)) {
+              // an attr is a component's: on a text or a picture it would be kept and never drawn
+              if (k.startsWith('attr:') && ['text', 'image', 'video', 'audio', 'shape'].includes(l.type ?? ''))
+                throw new Error(`"${x.element}" is a ${l.type} element, which has no attrs: set "${k.slice(5)}" itself, not "${k}"`);
               if (v === null) {
                 delete (l.props ??= {})[k];
                 // "attr:<prop>": null removes the attr however it was set, so the component's default shows

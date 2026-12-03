@@ -94,3 +94,16 @@ test('revert takes back one change from the middle of history and keeps the ones
   await run('revert', { commit: removal });
   assert.deepEqual(times(), { a: [0, 1.5], mid: [1.5, 2.5], b: [2.5, 4.5] });
 });
+
+test('an attr on a text element is refused, saying which prop to set', async () => {
+  const ctx = createContext(tmpProject());
+  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+  await run('put_composition', {
+    name: 't',
+    composition: { meta: { fps: 30, width: 1920, height: 1080 }, elements: [{ id: 'title', type: 'text', start: 0, end: 2, props: { text: 'Hi' } }] },
+  });
+  await assert.rejects(
+    run('edit_elements', { composition: 't', elements: [{ element: 'title', props: { 'attr:color': '#f00' } }], confidence: 'high' }),
+    /set "color" itself/,
+  );
+});

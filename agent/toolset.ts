@@ -104,7 +104,7 @@ export const AREAS: [string, string[]][] = [
   ['Components', ['new_component', 'put_component', 'preview_component']],
   ['Notes and examples', ['note', 'mark_example', 'promote_example', 'guard_example', 'check_examples']],
   ['Taste and checks', ['taste', 'pick_variant', 'features', 'cases', 'distill', 'accept_rule', 'lint', 'check_lint_rule', 'motion', 'compare']],
-  ['Versions', ['history', 'snapshot', 'restore', 'undo', 'redo']],
+  ['Versions', ['history', 'snapshot', 'restore', 'undo', 'redo', 'revert']],
   [
     'Files, references, library',
     [
@@ -218,7 +218,7 @@ export type Toolset = {
  * load_tools (which answers with their schemas) and run. Given the names an earlier turn sent, exactly those. */
 export function toolset(all: Tool[], prompt = '', sent?: string[], mode?: ChatMode): Toolset {
   const byName = new Map(all.filter((t) => !APP_ONLY.has(t.name) && !STUDIO_ONLY.has(t.name)).map((t) => [t.name, t]));
-  if (mode) return liteToolset(byName);
+  if (mode) return liteToolset(byName, mode);
   const on = new Set<string>();
   if (sent) {
     for (const n of sent) if (byName.has(n)) on.add(n);
@@ -283,12 +283,12 @@ export function toolset(all: Tool[], prompt = '', sent?: string[], mode?: ChatMo
 }
 
 /** A lite conversation's toolset (lite.ts): its few operations with their cut schemas, and no way to the rest. */
-function liteToolset(byName: Map<string, Tool>): Toolset {
+function liteToolset(byName: Map<string, Tool>, mode: ChatMode): Toolset {
   const on = LITE.filter((n) => byName.has(n));
   return {
     functions: () =>
       on.map((name) => {
-        const f = liteFunction(name)!;
+        const f = liteFunction(name, mode)!;
         return {
           type: 'function' as const,
           function: { name, description: f.description, parameters: EDITS.test(name) ? withReply(f.parameters) : f.parameters },
