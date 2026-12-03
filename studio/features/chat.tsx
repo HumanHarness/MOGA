@@ -38,7 +38,7 @@ import {
 import { ApprovalPicker } from './review';
 import { ModelMenu } from './model-menu';
 import { chipOf, chipsIn, draftEditor, recallKeys, wordsOf, keyOf, lookOf, syncChips, type Draft } from './draft';
-import { importBytes, importFiles, importPaths, importPicked, refOfImport, type Imported } from './assets';
+import { importBytes, importFiles, importPaths, importPicked, refOfImport, type Imported } from './imports';
 import { imeGuard, sends } from '../ui/send-keys';
 import { Starters } from './starters';
 import { KeySetup } from './providers';

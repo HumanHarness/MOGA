@@ -48,6 +48,8 @@ export function Chip(props: {
   /** A short figure after the label, quieter than it (how many people chose a tag). */
   count?: string;
   tone?: ChipTone;
+  /** The icon's colour on a neutral chip: what it names, in its colour label (ui/labels.ts). */
+  ink?: Tone;
   selected?: boolean;
   onPress?: () => void;
   onRemove?: () => void;
@@ -67,7 +69,7 @@ export function Chip(props: {
     >
       {props.icon ? (
         <View class="shrink-0">
-          <Icon name={props.icon} size={16} tone={ICON[tone()]} />
+          <Icon name={props.icon} size={16} tone={tone() === 'neutral' && props.ink ? props.ink : ICON[tone()]} />
         </View>
       ) : props.mark ? (
         <View class="shrink-0">{props.mark}</View>

@@ -1,0 +1,77 @@
+{
+  "title": "Screen card",
+  "description": "A screenshot shown as a figure in a manual: window (a dark title bar with the figure's label and a recording clock, the three-colour strip, the picture) or phone (a slim ink body with a cut corner). Opens like a shutter, top to bottom; can carry a hatched shadow. Keyframe scroll to move down a long page. Fills its box.",
+  "properties": {
+    "src": {
+      "type": "string",
+      "description": "The picture: a project file (media/…) or an address",
+      "default": ""
+    },
+    "look": {
+      "type": "string",
+      "description": "window or phone",
+      "default": "window",
+      "enum": ["window", "phone"]
+    },
+    "label": {
+      "type": "string",
+      "description": "The label in the window's title bar",
+      "default": "FIG. 02-1  /  TEMPLATES / READING",
+      "x-m3e-text": true
+    },
+    "rec": {
+      "type": "boolean",
+      "description": "Show the recording light and its clock",
+      "default": true
+    },
+    "scroll": {
+      "type": "number",
+      "description": "How far down the picture, px at its own width",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 20000,
+      "x-m3e-animatable": true
+    },
+    "shadow": {
+      "type": "boolean",
+      "description": "A hatched shadow under it",
+      "default": false
+    },
+    "fit": {
+      "type": "string",
+      "description": "width: the picture fills the width and scrolls; cover: it fills the screen",
+      "default": "width",
+      "enum": ["width", "cover"]
+    },
+    "theme": {
+      "type": "string",
+      "description": "Draw in this theme instead of the film's (auto: the film's)",
+      "enum": ["auto", "light", "dark"],
+      "default": "auto"
+    },
+    "accent": {
+      "type": "string",
+      "description": "The one accent colour: yellow, lime, ice, amber, or any hex",
+      "default": "yellow"
+    },
+    "paper": {
+      "type": "string",
+      "description": "The paper's tint",
+      "enum": ["neutral", "warm", "cool"],
+      "default": "neutral"
+    },
+    "exit": {
+      "type": "string",
+      "description": "How it leaves over its last 0.45 s: wipe (clipped away to the left), fade, or none (stays whole until the shot ends, under a transition or at a cut)",
+      "enum": ["wipe", "fade", "none"],
+      "default": "none"
+    }
+  },
+  "x-moga-preview": {
+    "w": 1120,
+    "h": 700,
+    "x": 960,
+    "y": 540,
+    "dur": 2.5
+  }
+}

@@ -82,6 +82,10 @@ _Avoid_: annotation, caption, note, mark, marker
 How a nested composition replaces the one before it, while that one plays on under it for the transition's length.
 _Avoid_: cut (except the transition that is none), wipe (as the general word)
 
+**Label**:
+The colour a composition or element is shown in across the Studio (its icon, its bar on the timeline, its box on the preview), one of eight named colours. Each kind of element has its own; a composition takes the one the Agent or a person gives it, with an icon from a fixed set, so several compositions are told apart at a glance.
+_Avoid_: tag, colour tag, category, layer colour
+
 **Camera**:
 The view a composition is seen through: where it looks, how far it is zoomed or has pushed in, its lens, and what is in focus.
 _Avoid_: viewport

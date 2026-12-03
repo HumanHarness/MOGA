@@ -2,12 +2,16 @@
 // listing the server gives back (with the guide's demo rows and what was brought in lately ahead), what is picked, and
 // the grid or list view. Split from assets.tsx.
 import { Storage } from 'nsh';
-import { type IconName } from '../ui/icon';
+import { type IconName, type Tone } from '../ui/icon';
+import { LABELS, LOOK, iconOfComposition, type Label } from '../ui/labels';
 import { op } from '../api';
 import { examples, templates } from '../store';
 import { tokenList } from './choices';
+import type { Imported } from './imports';
 import { t as tr } from 'nsh/i18n';
 import { onScope, scoped, scopeEffect } from '../scope';
+
+export type { Imported };
 
 export type Kind =
   | 'composition'
@@ -48,6 +52,9 @@ export type Row = {
   usedBy?: { project: string; projectName: string; as: string }[];
   /** A colour token's light and dark. */
   swatches?: string[];
+  /** Its colour label (a composition's own, or its kind's) and a composition's icon (ui/labels.ts). */
+  label?: string;
+  icon?: string;
   /** A token's type and its value as written. */
   type?: string;
   value?: string;
@@ -120,7 +127,13 @@ export const MEDIA_FILTERS = MEDIA.filter((m) => m.id !== 'code' && m.id !== 'we
 export const media = scoped<Media[]>([]);
 /** A row's icon: a 素材 by what it is (a sound, a picture), anything else by its kind. */
 export const iconOf = (r: Row): IconName =>
-  r.kind === 'media' && r.media ? (MEDIA.find((m) => m.id === r.media)?.icon ?? KIND_ICON.media) : KIND_ICON[r.kind];
+  r.kind === 'composition'
+    ? iconOfComposition(r.icon)
+    : r.kind === 'media' && r.media
+      ? (MEDIA.find((m) => m.id === r.media)?.icon ?? KIND_ICON.media)
+      : KIND_ICON[r.kind];
+/** A row's icon colour: its label's ink (a row with none, a skill or a rule, keeps the primary). */
+export const inkOf = (r: Row): Tone => (r.label && (LABELS as readonly string[]).includes(r.label) ? LOOK[r.label as Label].ink : 'primary');
 /** A kind in a sentence ("open composition intro"), and as a heading over a list of them. */
 export const KIND_NAME = (k: Kind) => tr(`library.kind.${k}`);
 export const KIND_TITLE = (k: Kind) => tr(`library.kinds.${k}`);
@@ -311,8 +324,6 @@ scopeEffect(() => {
   tokenList(); // a token made, changed or copied in
   void browse();
 });
-/** What a file became in the project (import_file's answer): media of a kind, an asset, a skill. */
-export type Imported = { kind: 'video' | 'image' | 'audio' | 'subtitle' | 'lut' | 'asset' | 'composition' | 'component' | 'skill'; name: string; path: string };
 // another project's rows are keyed by it too: its token set "tokens" is not this project's
 /** The row being copied in from another project, while it is. */
 export const importing = scoped('');

@@ -1,5 +1,6 @@
 // One message of the conversation: what it quotes, the agent's reply as steps (words, thoughts, the tools it used)
 // with its work summed up, the questions and permissions it asked, and taking a reply back. Split from chat.tsx.
+import { refLook } from './labels';
 import { signal, Text, View } from 'nsh';
 import { Button as Press, TextView } from 'nsh/base';
 import { Button } from '../ui/button';
@@ -385,7 +386,8 @@ export function Bubble(props: { m: Message }) {
             {(m.refs ?? []).map((r) => (
               <Chip
                 label={r.focus ? tr('chat.looking_at', { name: tabTitle(r.kind, r.id) }) : (r.label ?? r.id)}
-                icon={r.focus ? 'app-window' : REF_ICON[r.kind]}
+                icon={r.focus ? 'app-window' : (refLook(r).icon ?? REF_ICON[r.kind])}
+                ink={r.focus ? undefined : refLook(r).ink}
               />
             ))}
           </View>

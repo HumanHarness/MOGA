@@ -1,6 +1,7 @@
 // What answers in a conversation (FR8): the engines, the model services with their keys, and their models. Part of the
 // operation registry (DP6): ops/registry.ts lists these in OPERATIONS at their place, so the order every surface shows
 // stays the same.
+import os from 'node:os';
 import { ENGINES } from '../../agent/engines.ts';
 import { PROVIDERS, hasKey, keyOf, listModelInfo, providerOf, readProviders, writeProviders } from '../../agent/providers.ts';
 import type { Operation } from '../operation.ts';
@@ -56,7 +57,11 @@ export const ENGINE_OPERATIONS: Operation[] = [
           }
         });
       const s = readProviders();
-      const services = PROVIDERS.filter((p) => (!i.engine || i.engine === 'api') && hasKey(p, s) && (p.id !== 'custom' || s.url)).map(async (p) => {
+      // in a browser tab a server on this computer is asked only once the person picked it: asking every one on each
+      // load fails in the console, and the browser may ask the person to let the page reach the local network
+      const tab = (os.platform() as string) === 'browser';
+      const asks = (p: (typeof PROVIDERS)[number]) => hasKey(p, s) && (p.id !== 'custom' || !!s.url) && !(tab && p.local && s.active !== p.id);
+      const services = PROVIDERS.filter((p) => (!i.engine || i.engine === 'api') && asks(p)).map(async (p) => {
         const r = await listModelInfo(p, keyOf(p, s) ?? p.id, s).catch((err: Error) => ({ models: [], live: false, error: err.message }));
         // a server on this computer that is not running has no models to offer
         if (p.local && !r.live) return null;

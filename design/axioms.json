@@ -32,6 +32,8 @@
         "core/migrate.ts",
         "core/eases.ts",
         "core/types.ts",
+        "core/labels.ts",
+        "ops/labels.ts",
         "core/props.ts",
         "core/grade.ts",
         "core/i18n.ts",

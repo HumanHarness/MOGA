@@ -9,7 +9,7 @@ import { Empty, Picture } from '../ui/surface';
 import { Enter } from '../ui/motion';
 import { Icon } from '../ui/icon';
 import { Picker, SplitButton } from '../ui/select';
-import { op, fileUrl, outUrl, type Example } from '../api';
+import { base, op, fileUrl, outUrl, WEB, type Example } from '../api';
 import { draftSkill, examples, mention, openTab, playing, refresh, tell, unmention } from '../store';
 import type { Ref } from '../api';
 import { isOpen, openSide, PREVIEW } from '../panels';
@@ -26,8 +26,8 @@ import { ExportPicked } from './library-export';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, perScope, scoped } from '../scope';
 import { allFolders, Crumbs, carried, dragProps, dropFill, dropProps, enter, makeFolder, moveRows, pickedRows, renameFolder } from './assets-folders';
-import { codePath, importBytes, importFiles, importPaths, importPicked, linkCodebase, linking } from './assets-import';
-export { chooseFiles, importBytes, importFiles, importPaths, importPicked, refOfImport } from './assets-import';
+import { codePath, linkCodebase, linking } from './assets-import';
+import { ImportingRow, ImportPlaceholder, importBytes, importFiles, importFromProject, importPaths, importPicked, incoming, type Job } from './imports';
 import { ClashDialog, importTokens } from './assets-tokens';
 import { ActiveFilters, FilterMenu, filtersOn } from './assets-filters';
 export { LibraryViewSwitch } from './assets-filters';
@@ -39,6 +39,7 @@ import {
   demo,
   folder,
   iconOf,
+  inkOf,
   isFresh,
   items,
   keyOf,
@@ -118,13 +119,17 @@ async function importRow(r: Row) {
   importing.set(keyOf(r));
   const w = here();
   try {
-    const got = await op<{ name: string }>('import_item', { project: r.project.id, kind: r.kind, name: r.name });
+    // a job like any import: on the imports card while it copies, and kept there with why if it fails
+    const from = r.project.id;
+    const got = await w.run(() => importFromProject(r.title, () => op<{ name: string }>('import_item', { project: from, kind: r.kind, name: r.name })));
     await w.run(refresh);
     await w.run(browse);
     w.run(() => {
       if (r.kind === 'composition' || r.kind === 'asset') openTab({ kind: r.kind, name: got.name });
       tell(tr('library.copied_in', { title: r.title }));
     });
+  } catch (e) {
+    if (!(e as { cancelled?: boolean }).cancelled) w.run(() => tell((e as Error).message));
   } finally {
     w.run(() => importing.set(''));
   }
@@ -225,7 +230,7 @@ function ItemRow(props: { r: Row }) {
           accessibilityLabel={tr('library.row', { title: r.title, kind: KIND_NAME(r.kind) })}
           testID={`item-${r.kind}-${r.name}`}
         >
-          <Icon name={iconOf(r)} size={20} tone={here() ? 'on-secondary-container' : 'primary'} />
+          <Icon name={iconOf(r)} size={20} tone={here() ? 'on-secondary-container' : inkOf(r)} />
           <View class="flex-1 gap-(--space-1)">
             <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{r.title}</Text>
             <Text class="tabular-nums truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
@@ -304,6 +309,10 @@ const asked = perScope(() => new Set<string>());
 function frameOf(r: Row): string {
   const w = here();
   if (r.kind === 'media' && r.media === 'image') return fileUrl(r.name);
+  // a frame part way in, where something is usually on screen
+  const t = r.duration ? +(r.duration * 0.4).toFixed(2) : 1;
+  // the web version runs no ffmpeg (reference_frame): the tab decodes the video's still itself (web/src/serve.ts /footage)
+  if (r.kind === 'reference' && WEB && !r.project) return `${base()}/footage?${new URLSearchParams({ src: r.name, fps: '30', n: String(Math.round(t * 30)) })}`;
   const k = keyOf(r);
   const got = frames()[k];
   if (got !== undefined || r.project || asked().has(k)) return got ?? '';
@@ -311,8 +320,6 @@ function frameOf(r: Row): string {
   asked().add(k);
   // rendered frames live under out/, which the server hands out as /files/
   const keep = (file?: string) => w.run(() => frames.set({ ...frames(), [k]: file ? outUrl(file) : '' }));
-  // a frame part way in, where something is usually on screen
-  const t = r.duration ? +(r.duration * 0.4).toFixed(2) : 1;
   (r.kind === 'reference'
     ? op<{ file: string }>('reference_frame', { reference: r.name, t })
     : op<{ file: string }[]>('still', { [r.kind]: r.name, t: [t] }).then((x) => x[0])
@@ -377,7 +384,7 @@ function ItemCard(props: { r: Row; width: number }) {
             // a video's frame still being made: its blurred placeholder stands in meanwhile
             <Picture src={frameOf(r)} placeholder={r.placeholder} class="absolute inset-0 h-full w-full object-cover" />
           ) : (
-            <Icon name={iconOf(r)} size={24} tone="muted-foreground" />
+            <Icon name={iconOf(r)} size={24} tone={inkOf(r)} />
           )}
           {plays ? (
             <View class="absolute right-(--space-3) bottom-(--space-3) h-10 w-10 items-center justify-center rounded-(--radius-full) bg-primary">
@@ -386,7 +393,7 @@ function ItemCard(props: { r: Row; width: number }) {
           ) : null}
         </View>
         <View class="flex-row items-center gap-(--space-2)">
-          <Icon name={iconOf(r)} size={16} tone={here() ? 'on-secondary-container' : 'primary'} />
+          <Icon name={iconOf(r)} size={16} tone={here() ? 'on-secondary-container' : inkOf(r)} />
           <Text class="flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{r.title}</Text>
           <If when={isFresh(r)}>
             <Chip label={tr('library.new')} tone="primary" size="sm" testID={`new-${r.kind}-${r.name}`} />
@@ -442,7 +449,7 @@ function SwatchStrip(props: { colors: string[] }) {
 }
 
 /** The cards in as many columns as fit, each the same width. */
-function Grid(props: { rows: Row[] }) {
+function Grid(props: { rows: Row[]; coming?: Job[] }) {
   const width = signal(0);
   const GAP = 8;
   const cols = () => Math.max(1, Math.floor((width() + GAP) / (CARD_MIN + GAP)));
@@ -450,6 +457,8 @@ function Grid(props: { rows: Row[] }) {
   const w = () => Math.floor((width() - GAP * (cols() - 1)) / cols()) - 1;
   return (
     <View class="flex-row flex-wrap gap-(--space-3)" onLayout={bind((e) => width.set(e.bounds.size.width))} testID="library-grid">
+      {/* files still coming in first, where they will land */}
+      {width() ? (props.coming ?? []).map((j) => <ImportPlaceholder j={j} width={w()} radius={PICTURE_RADIUS} />) : null}
       {width() ? props.rows.map((r) => <ItemCard r={r} width={w()} />) : null}
     </View>
   );
@@ -527,6 +536,8 @@ function addVia(v: string) {
 }
 
 export function AssetsPane() {
+  // files on their way in show where they will land: in this project's own library
+  const coming = () => (scope() === 'here' ? incoming() : []);
   // what the list shows: the listing, narrowed to the kinds of 素材 picked (the server lists every 素材)
   const shown = computed(() => items().filter((r) => !media().length || !kinds().includes('asset') || (!!r.media && media().includes(r.media))));
   // a new search, filter, order or folder starts at the top, where the best matches and the first items are
@@ -707,13 +718,24 @@ export function AssetsPane() {
                   {marks.map((e) => (
                     <ExampleCard e={e} />
                   ))}
-                  {view() === 'grid' ? <Grid rows={rest} /> : rest.map((r) => <ItemRow r={r} />)}
+                  {view() === 'grid' ? (
+                    <Grid rows={rest} coming={coming()} />
+                  ) : (
+                    <>
+                      {coming().map((j) => (
+                        <ImportingRow j={j} />
+                      ))}
+                      {rest.map((r) => (
+                        <ItemRow r={r} />
+                      ))}
+                    </>
+                  )}
                 </>
               );
             })()}
           </Enter>
         </If>
-        <If when={scope() !== 'online' && listing() && (searching() || !listing()!.folders.length) && !shown().length}>
+        <If when={scope() !== 'online' && listing() && (searching() || !listing()!.folders.length) && !shown().length && !coming().length}>
           <Empty
             icon={searching() ? 'search' : 'folder'}
             title={

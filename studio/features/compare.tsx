@@ -5,6 +5,8 @@
 // the frames, the change on the timeline: a bar for each element it touched (new, removed, changed), and for the one
 // looked at, what it did field by field and the buttons to keep it or take it back. With no preview on screen (the
 // chat-only layout), 反馈与历史 draws the same frames itself, with a play button and a bar of their own.
+import { LOOK } from '../ui/labels';
+import { compositionIcon, compositionLabel, elementLabel } from './labels';
 import { computed, effect, keymap, signal, Storage, Text, View, WebView, type JSX, type WebViewRef } from 'nsh';
 import { Popover } from 'nsh/base';
 import { base, WEB, type Region, type Unit } from '../api';
@@ -369,7 +371,7 @@ function Marks(props: { side: 'before' | 'after'; width: number }) {
     <If when={marks()}>
       <View class="absolute inset-0 overflow-hidden" style={{ pointerEvents: 'none' }}>
         {shown().map((b) => (
-          <Box box={b.box} name={b.layer} strong k={k()} testID={`compare-mark-${props.side}`} />
+          <Box box={b.box} name={b.layer} strong k={k()} label={elementLabel(b.layer)} testID={`compare-mark-${props.side}`} />
         ))}
       </View>
     </If>
@@ -630,7 +632,8 @@ export function CompareControls() {
           {touched().map((c) => (
             <Chip
               label={c}
-              icon="clapperboard"
+              icon={compositionIcon(c)}
+              ink={LOOK[compositionLabel(c)].ink}
               selected={target()?.composition === c}
               onPress={() => openCompare({ from: target()!.from, to: target()!.to, title: target()!.title, composition: c, instead: true })}
               testID={`compare-composition-${c}`}

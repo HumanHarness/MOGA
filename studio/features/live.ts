@@ -10,7 +10,7 @@ import { pickLayer, seek } from './feedback';
 import { startGuide } from './guide';
 import { loadPending } from './review';
 import { reloadTokens } from './choices';
-import { downloadHeard, type DownloadState } from './online';
+import { downloadHeard, type DownloadState } from './imports';
 
 type Show = { composition?: string; asset?: string; t?: number; element?: string; guide?: string; task?: string; auto?: boolean; at: string };
 
