@@ -4,7 +4,10 @@
 import { ENGINE, MODEL, PROVIDER, S, UIStream, background } from './inputs.ts';
 import type { Context } from '../context.ts';
 import { ENGINES } from '../../agent/engines.ts';
-import type { Operation } from '../operation.ts';
+import { operations, type Operation } from '../operation.ts';
+import { estimateTokens } from '../../agent/context-usage.ts';
+import { toolset } from '../../agent/toolset.ts';
+import { chatContext } from '../../agent/chat-context.ts';
 
 export const CHAT_OPERATIONS: Operation[] = [
   {
@@ -146,6 +149,25 @@ export const CHAT_OPERATIONS: Operation[] = [
       if (streaming) return new UIStream(ctx.chats.stream(r.chat.id));
       return { chat: r.chat.id, reply: r.reply };
     },
+  },
+  {
+    name: 'chat_context',
+    fr: 'FR8',
+    description:
+      "How full a conversation's context is, and what fills it: used and window (tokens; measured: the engine's own count of the model's latest request, else estimated from the text), windowFrom (engine, model, or guess), compactAt (past it an api conversation is compacted before the next turn), and parts, largest first: system (the system prompt and how-to notes), tools (function definitions an api conversation sends), input (what the person wrote), skills, quotes, references (@-mentions), composition (the composition's index and pick lists), summary (a compacted past), replies, thinking, tool-calls (each tool's calls and answers, by tool). Each part is estimated from its text and scaled to the measured total. With chat, cost too: what the conversation cost so far in US dollars from the usage ledger (as the usage page counts it: what the service reported, else at the official price; a subscription's calls at what they would cost on a key), its own and, for an orchestrator, its assignments' (count and cost), with how many calls had no price. Without chat: what a new conversation with engine (and model) starts with.",
+    idempotent: true,
+    input: { type: 'object', properties: { chat: { type: 'string' }, engine: ENGINE, model: MODEL, provider: PROVIDER } },
+    positional: ['chat'],
+    run: (ctx, i) =>
+      chatContext(
+        ctx.chats,
+        i.chat,
+        (sent?: string[], mode?: Parameters<typeof toolset>[3]) => {
+          const all = operations().map((o) => ({ name: o.name, description: o.description, inputSchema: o.input }));
+          return all.length ? estimateTokens(JSON.stringify(toolset(all, '', sent, mode).functions())) : 0;
+        },
+        i.engine ? { engine: i.engine, ...(i.model ? { model: i.model } : {}), ...(i.provider ? { provider: i.provider } : {}) } : undefined,
+      ),
   },
   {
     name: 'stop_chat',
