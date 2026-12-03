@@ -425,8 +425,13 @@ test('a background render reports progress and cancels cleanly: no pages or enco
   const done: any = await registry.run('cancel', { job: job.id }, live);
   assert.equal(done.status, 'cancelled');
   const browser = await ctx.renderer.browser();
-  // pages kept warm for the next still or lint are the only ones left (never the render's)
-  assert.equal(browser.contexts().length, ctx.renderer.keptPages, 'every stage page of the render closed');
+  // the render's pages show its pin (teaser@<n>); pages kept warm for the next still or lint may stay
+  const open = browser.contexts().flatMap((c) => c.pages().map((p) => decodeURIComponent(p.url())));
+  assert.deepEqual(
+    open.filter((u) => u.includes('@')),
+    [],
+    'every stage page of the render closed',
+  );
   // only this process's encoders: the other render test files run alongside and start ffmpeg of their own
   const ffmpeg = execFileSync('sh', ['-c', `pgrep -P ${process.pid} -x ffmpeg || true`])
     .toString()
