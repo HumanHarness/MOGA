@@ -18,7 +18,7 @@ export const CORE = ['get_composition', 'timeline', 'trail', 'edit_elements', 'p
 /** The app's own operations: a conversation inside MOGA has no use for them. */
 export const APP_ONLY = new Set(
   (
-    'info list_engines list_agent_models list_providers set_provider list_models usage logs export_logs analytics set_analytics set_cloud_sync track ' +
+    'info list_engines list_agent_models list_providers set_provider list_models usage activity record_activity logs export_logs analytics set_analytics set_cloud_sync track ' +
     'beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out list_prices set_price ' +
     'list_skills list_chats get_chat new_chat chat_send stop_chat answer_agent rename_chat delete_chat ' +
     'list_projects working_projects open_project indexed_folders index_folder export_project pack_project reveal open_pack new_project use_project ' +
@@ -33,7 +33,7 @@ export const APP_ONLY = new Set(
 export const STUDIO_ONLY = new Set(
   (
     'beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out analytics set_analytics set_cloud_sync track ' +
-    'list_prices set_price list_engines list_agent_models list_providers set_provider list_models usage ' +
+    'list_prices set_price list_engines list_agent_models list_providers set_provider list_models usage activity record_activity ' +
     'list_chats get_chat new_chat chat_send stop_chat answer_agent rename_chat delete_chat ' +
     'review_change edit_change review_note set_note_status rate_example set_dimension remove_dimension set_phrase reveal undo_state clip_height ' +
     // their MOGA Hub account: signing in, publishing under their name, their profile; and freeing disk space
