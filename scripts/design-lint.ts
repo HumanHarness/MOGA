@@ -9,7 +9,8 @@
 //   style/*  Studio styles only through StyleX + design tokens: no className/style props, no raw elements,
 //            no colour literals, no raw lengths for spacing/radius/type/shadow, no local CSS files;
 //            the desktop Studio (studio/) separates regions and shows states with tonal colour blocks, never lines:
-//            no borders, rings, outlines or dividers, and no colour literals
+//            no borders, rings, outlines or dividers, and no colour literals; a value is dragged through studio/ui/scrub.tsx
+//            (a line handle, a number field a drag steps), never nsh/base's round-thumbed Slider
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -227,6 +228,16 @@ export function checkStudioStyle(rel: string, text: string): Finding[] {
     add('style/type', m.index, `${m[0]} is a raw type size`, 'Use an M3 type role: text-(length:--type-body-small) leading-(--type-body-small-line).');
   for (const m of code.matchAll(new RegExp(`${V}rounded(?:-[trblse]{1,2})?(?:-(?:none|xs|sm|md|lg|[2-4]?xl|full))?(?![\\w(-])`, 'g')))
     add('style/radius', m.index, `${m[0]} is a raw corner`, 'Use an M3 corner token: rounded-(--radius-sm) … rounded-(--radius-xl), rounded-(--radius-full).');
+  // a value set by dragging looks and works one way: a thick track cut around a line handle, or a number field a drag
+  // steps (studio/ui/scrub.tsx), never a round thumb
+  if (rel !== 'studio/ui/scrub.tsx')
+    for (const m of code.matchAll(/\bimport\s*\{[^}]*\bSlider\b[^}]*\}\s*from\s*['"]nsh\/base['"]/g))
+      add(
+        'style/slider',
+        m.index,
+        "nsh/base's Slider draws a thumb of its own",
+        'Use Slider (a line handle on a thick track), NumberField (type, or drag sideways) or a chip with scrub from studio/ui/scrub.tsx and studio/ui/chip.tsx.',
+      );
   // a dialog fits any window: its box is a share of the window at most (studio/ui/dialog.ts), never a fixed height
   for (const m of code.matchAll(/<Dialog\b/g))
     if (!/\bstyle=\{(?:\{\s*\.\.\.)?dialogBox\(/.test(openingTag(code, m.index)))

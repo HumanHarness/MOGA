@@ -185,18 +185,9 @@ function Detail(props: { c: Commit }) {
           );
         })}
       </View>
+      {/* the row itself opens before and after; a step still waiting is kept or taken back element by element above, and
+          only a step that is history (looked at) can be taken back whole or gone back to */}
       <View class="flex-row flex-wrap gap-(--space-2)">
-        <If when={c.parent}>
-          <Button
-            label={tr('history.compare')}
-            icon="git-compare"
-            variant="tonal"
-            size="sm"
-            onPress={() => openCompare({ from: c.parent!, to: c.id, title: commitTitle(c) })}
-            testID="version-compare"
-          />
-          <Button label={tr('history.undo_step')} icon="undo-2" variant="tonal" size="sm" onPress={() => void takeBack(c)} testID="version-undo-step" />
-        </If>
         <If when={c.op !== 'start'}>
           <Button
             label={tr('history.write_feedback')}
@@ -207,9 +198,21 @@ function Detail(props: { c: Commit }) {
             testID="version-feedback"
           />
         </If>
-        <Button label={tr('history.restore')} icon="rotate-ccw-clock" variant="text" size="sm" onPress={() => void restoreTo(c.id)} testID="version-restore" />
-        <If when={c.parent}>
-          <Button label={tr('history.before')} icon="clock" variant="text" size="sm" onPress={() => void restoreTo(c.id, true)} testID="version-before" />
+        <If when={!waitsFor(c)}>
+          <If when={c.parent}>
+            <Button label={tr('history.undo_step')} icon="undo-2" variant="tonal" size="sm" onPress={() => void takeBack(c)} testID="version-undo-step" />
+          </If>
+          <Button
+            label={tr('history.restore')}
+            icon="rotate-ccw-clock"
+            variant="text"
+            size="sm"
+            onPress={() => void restoreTo(c.id)}
+            testID="version-restore"
+          />
+          <If when={c.parent}>
+            <Button label={tr('history.before')} icon="clock" variant="text" size="sm" onPress={() => void restoreTo(c.id, true)} testID="version-before" />
+          </If>
         </If>
       </View>
     </View>
@@ -222,7 +225,7 @@ export function Row(props: { c: Commit; latest: boolean; index: number; count: n
   const opened = () => open() === c.id;
   // an agent's step in a batch no one has looked at yet
   const waits = () => waitsFor(c);
-  const undoable = !!c.parent && c.op !== 'start';
+  const undoable = () => !!c.parent && c.op !== 'start' && !waits();
   return (
     <View
       class={`gap-(--space-1) ${cornersOf(props.index, props.count)} ${opened() ? 'bg-secondary-container' : 'bg-surface-container-highest'} py-(--space-3) pr-(--space-3)`}
@@ -268,7 +271,7 @@ export function Row(props: { c: Commit; latest: boolean; index: number; count: n
         </Press>
         {/* taking back this step alone: shown while the pointer is over it (opened, the detail has it as a button) */}
         <View class="w-10 items-center pt-(--space-1)">
-          <If when={undoable && hovered() === c.id && !opened()}>
+          <If when={undoable() && hovered() === c.id && !opened()}>
             <IconButton
               icon="undo-2"
               label={tr('history.undo_step')}

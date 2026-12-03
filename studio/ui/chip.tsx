@@ -6,6 +6,7 @@ import { Button } from 'nsh/base';
 import { Icon, type IconName, type Tone } from './icon';
 import { spot } from './spot';
 import { Hint } from './button';
+import { scrubbing, type Scrub } from './scrub';
 import { t as tr } from 'nsh/i18n';
 
 /** raised: neutral on a surface that is itself container-high, such as a floating card. secondary and tertiary: a quiet
@@ -54,6 +55,9 @@ export function Chip(props: {
   size?: 'sm';
   /** What a chip that shows only an icon and a figure says in words: read out, and shown on hover. */
   hint?: string;
+  /** A value the chip holds too (how far a wipe goes): pressed and dragged sideways, the chip sets it, and a tap is a
+   * press. The value is the chip's figure (`count`) while it is shown. */
+  scrub?: Scrub;
   testID?: string;
 }) {
   const tone = (): ChipTone => (props.selected ? 'primary' : (props.tone ?? 'neutral'));
@@ -91,6 +95,32 @@ export function Chip(props: {
       ) : null}
     </View>
   );
+  if (props.scrub && props.onPress) {
+    const drag = scrubbing(
+      () => props.scrub!,
+      () => props.onPress?.(),
+    );
+    return (
+      <View
+        ref={spot(props.testID, () => props.onPress)}
+        {...drag.props}
+        role="button"
+        accessibilityLabel={props.hint ?? props.label}
+        accessibilityState={{ selected: !!props.selected }}
+        focusable
+        onKeyDown={(e) => {
+          const by = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+          if (!by) return;
+          const s = props.scrub!;
+          s.onChange(Math.max(s.min, Math.min(s.max, +(s.value + by * s.step * (e.modifiers.shift ? 10 : 1)).toFixed(6))));
+        }}
+        testID={props.testID}
+        class={`max-w-full min-w-0 rounded-(--radius-sm) select-none ${drag.held() ? 'opacity-80' : ''}`}
+      >
+        {body}
+      </View>
+    );
+  }
   return props.onPress ? (
     <Button
       ref={spot(props.testID, () => props.onPress)}

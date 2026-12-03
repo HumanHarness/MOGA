@@ -123,6 +123,8 @@ export const ICONS = [
   'terminal',
   'file-text',
   'list-checks',
+  'captions',
+  'captions-off',
 ];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });

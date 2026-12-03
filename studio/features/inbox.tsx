@@ -3,7 +3,7 @@
 // to keep or take back on its own), so the preview has no panel of its own beside the picture and the frames keep all
 // the room.
 import { Text, View } from 'nsh';
-import { Slider } from 'nsh/base';
+import { NumberField, Slider } from '../ui/scrub';
 import { IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { Icon, type IconName } from '../ui/icon';
@@ -142,19 +142,45 @@ function Tune(props: { u: Unit }) {
         <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('review.tune_hint')}</Text>
         {knobs.map((k) => {
           const r = reach(k);
+          const tuned = () => value(k) !== k.after;
+          // typed, a number may go past the slider's reach (not below 0 for one that never was, nor past 0–1 for a share)
+          const typed = r.max === 1 && r.min === 0 ? r : { ...r, min: r.min >= 0 ? 0 : -1e6, max: 1e6 };
+          const name = tr('review.tune_label', { name: short(k.path) });
           return (
-            <View class="gap-(--space-1)">
-              <View class="flex-row items-center gap-(--space-2)">
-                <Text class="min-w-0 flex-1 truncate text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-foreground">
-                  {short(k.path)}
-                </Text>
-                <Text
-                  class={`tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) ${value(k) !== k.after ? 'text-primary' : 'text-muted-foreground'}`}
-                  testID={`tune-value-${k.path}`}
-                >
-                  {value(k) !== k.after ? tr('review.tuned_from', { agent: shown(k.after, r.step), mine: shown(value(k), r.step) }) : shown(k.after, r.step)}
-                </Text>
-                <If when={value(k) !== k.after}>
+            <View class="flex-row items-center gap-(--space-2)">
+              <View class="w-20 min-w-0">
+                <Text class="truncate text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-foreground">{short(k.path)}</Text>
+                <If when={tuned()}>
+                  <Text
+                    class="truncate tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground"
+                    testID={`tune-value-${k.path}`}
+                  >
+                    {tr('review.tuned_from', { agent: shown(k.after, r.step), mine: shown(value(k), r.step) })}
+                  </Text>
+                </If>
+              </View>
+              <Slider
+                value={value(k)}
+                min={r.min}
+                max={r.max}
+                step={r.step}
+                onChange={(v) => set(k, v)}
+                label={name}
+                size="sm"
+                testID={`tune-slider-${k.path}`}
+              />
+              <NumberField
+                value={value(k)}
+                min={typed.min}
+                max={typed.max}
+                step={r.step}
+                onChange={(v) => set(k, v)}
+                label={name}
+                changed={tuned()}
+                testID={`tune-field-${k.path}`}
+              />
+              <View class="h-8 w-8">
+                <If when={tuned()}>
                   <IconButton
                     icon="rotate-ccw-clock"
                     label={tr('review.tune_reset')}
@@ -164,19 +190,6 @@ function Tune(props: { u: Unit }) {
                   />
                 </If>
               </View>
-              <Slider
-                value={Math.min(r.max, Math.max(r.min, value(k)))}
-                min={r.min}
-                max={r.max}
-                step={r.step}
-                onChange={({ value: v }) => set(k, +(v as number).toFixed(r.step >= 1 ? 0 : 2))}
-                accessibilityLabel={tr('review.tune_label', { name: short(k.path) })}
-                class="h-6 justify-center"
-                trackClass="h-1 rounded-(--radius-full) bg-muted"
-                rangeClass="rounded-(--radius-full) bg-primary"
-                thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
-                testID={`tune-slider-${k.path}`}
-              />
             </View>
           );
         })}
@@ -185,7 +198,8 @@ function Tune(props: { u: Unit }) {
   );
 }
 
-/** One element of the change compared, one row of a list card: press it to look at it alone; keep it or take it back. */
+/** One element of the change compared, one row of a list card: press it to look at it alone, again to look at the
+ * whole step; keep it or take it back. */
 function Row(props: { from: string; to: string; title: string; u: Unit; index: number; count: number }) {
   const u = props.u;
   const on = () => focused() === u.id;
@@ -201,7 +215,7 @@ function Row(props: { from: string; to: string; title: string; u: Unit; index: n
         chips={<UnitChips u={u} from={props.from} to={props.to} />}
         // a verdict on the element looked at goes on to the next one waiting
         trailing={<Verdict from={props.from} to={props.to} u={u} title={props.title} where={on() ? 'focus' : undefined} />}
-        onPress={() => openCompare({ from: props.from, to: props.to, title: props.title, unit: u, instead: true })}
+        onPress={() => (on() ? focused.set(null) : openCompare({ from: props.from, to: props.to, title: props.title, unit: u, instead: true }))}
         selected={on()}
         label={tr('review.compare_unit', { name: chipText(u) })}
         pressID={`review-unit-${u.id}`}

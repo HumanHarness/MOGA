@@ -35,10 +35,6 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.screenshot(out(`fh-waiting-${colorScheme}`));
     // a step opens before and after; how to look at the two is at the head of the panel, not beside the picture
     await app.press('id:history >> text:结尾 logo 放大到 260，看得清');
-    // one list, newest first: the step opens where it sits, further down
-    await app.scroll('id:history', 400);
-    await app.waitFor('id:version-compare', { timeout: 5000 });
-    await app.press('id:version-compare');
     await app.waitFor('id:review-current', { timeout: 10000 });
     expect(app.shows('id:review-side')).toBe(false);
     await app.waitFor('id:stage-before', { timeout: 10000 });
