@@ -8,14 +8,30 @@
 // project folder. A card's form opens under the cards, so
 // the API key is asked for only when the AI is the way in. Then the projects opened lately. The web build opens on the
 // same page.
-import { cleanup, effect, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
+import { effect, Notifications, Scroll, signal, Storage, Text, untracked, View, type JSX } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button } from '../ui/button';
 import { TextField } from '../ui/field';
 import { Icon, type IconName } from '../ui/icon';
 import { LogoMark } from '../ui/logo';
-import { op, WEB, type EngineId, type ProjectEntry } from '../api';
-import { defaultEngine, draftSkill, engines, info, launching, leftProject, mention, nextEngine, saveSettings, send, sendingTo, tell } from '../store';
+import { op, WEB, type ChatSummary, type EngineId, type ProjectEntry } from '../api';
+import {
+  chat,
+  chats,
+  defaultEngine,
+  draftSkill,
+  engines,
+  info,
+  launching,
+  openChat,
+  leftProject,
+  mention,
+  nextEngine,
+  saveSettings,
+  send,
+  sendingTo,
+  tell,
+} from '../store';
 import { openSide } from '../panels';
 import { Chip } from '../ui/chip';
 import { ProviderSettings } from './providers';
@@ -25,7 +41,7 @@ import { isSample, openSample, startGuide } from './guide';
 import { chooseFiles, importFiles, importPaths, refOfImport, type Imported } from './assets';
 import { AppearancePick, LanguagePick, PresetPick, SeedPick } from './setup';
 import { t as tr } from 'nsh/i18n';
-import { here, scoped, scopedComputed, type Win } from '../scope';
+import { here, onScope, scopeEffect, scoped, scopedComputed, type Win } from '../scope';
 import { openProject } from '../windows';
 
 const leave = () => launching.set(false);
@@ -42,8 +58,48 @@ async function enter(id: string): Promise<Win> {
 }
 
 const all = scoped<ProjectEntry[]>([]);
-/** How many of the projects listed on this window's start screen the AI is still working in. */
-export const workingCount = scopedComputed(() => all().filter((p) => p.working).length);
+
+/** The projects the AI is answering in on this server now, however the turn was started (this window, another, MCP),
+ * asked every few seconds in every window (working_projects reads memory only). The Dock's or the taskbar's badge
+ * counts them. */
+const workingIds = scoped<string[]>([]);
+onScope((s) => {
+  const ask = () => {
+    if (s.closed) return clearInterval(timer);
+    void op<{ id: string }[]>('working_projects', {}, s).then(
+      (l) =>
+        s.run(() => {
+          const ids = l.map((p) => p.id);
+          if (ids.join() === untracked(workingIds).join()) return;
+          workingIds.set(ids);
+          if (!WEB) void Notifications.setBadge(ids.length).catch(() => {});
+        }),
+      () => {},
+    );
+  };
+  const timer = setInterval(ask, 3000);
+  ask();
+});
+/** Whether the AI is at work for this window: in its project, or on its start screen in any project. */
+export const aiWorking = scopedComputed(() =>
+  launching() ? workingIds().length > 0 : workingIds().includes(info()?.id ?? '') || chat()?.messages.at(-1)?.status === 'running',
+);
+// a turn started outside this window (another window, MCP) shows here once the server says the project is at work:
+// the conversations are read again, and the one open is followed when it is the one answering
+scopeEffect(() => {
+  const id = info()?.id;
+  if (launching() || !id || !workingIds().includes(id) || untracked(() => chat()?.messages.at(-1)?.status === 'running')) return;
+  const w = here();
+  void op<ChatSummary[]>('list_chats', {}, w).then(
+    (list) =>
+      w.run(() => {
+        chats.set(list);
+        const open = chat();
+        if (open && list.some((c) => c.id === open.id && c.status === 'running')) void openChat(open.id);
+      }),
+    () => {},
+  );
+});
 const asking = scoped<'new' | 'open' | 'ai' | null>(null);
 const text = scoped('');
 const problem = scoped('');
@@ -109,6 +165,7 @@ function Way(props: { id: string; icon: IconName; title: string; body: string; s
 
 function Recent(props: { p: ProjectEntry }) {
   const p = props.p;
+  const busy = () => workingIds().includes(p.id);
   const here = () => info()?.id === p.id;
   return (
     <Press
@@ -117,9 +174,9 @@ function Recent(props: { p: ProjectEntry }) {
         void enter(p.id);
       }}
       disabled={p.missing}
-      class={`flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2) ${p.working ? 'bg-primary-container/40 hover:bg-primary-container/60' : 'hover:bg-surface-container-highest'}`}
+      class={`flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2) ${busy() ? 'bg-primary-container/40 hover:bg-primary-container/60' : 'hover:bg-surface-container-highest'}`}
       accessibilityLabel={
-        p.working ? `${tr('launcher.open_project', { name: p.name })}，${tr('launcher.working')}` : tr('launcher.open_project', { name: p.name })
+        busy() ? `${tr('launcher.open_project', { name: p.name })}，${tr('launcher.working')}` : tr('launcher.open_project', { name: p.name })
       }
       testID={`launch-project-${p.id}`}
     >
@@ -132,7 +189,7 @@ function Recent(props: { p: ProjectEntry }) {
           {p.missing ? tr('launcher.missing', { dir: p.dir }) : p.dir}
         </Text>
       </View>
-      {p.working ? (
+      {busy() ? (
         <View class="flex-row items-center gap-(--space-2) rounded-(--radius-full) bg-primary px-(--space-3) py-(--space-1)" testID={`launch-working-${p.id}`}>
           <Icon name="sparkles" size={14} tone="primary-foreground" />
           <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-primary-foreground">{tr('launcher.working')}</Text>
@@ -348,14 +405,6 @@ function Page() {
     const set = all.set;
     // asked again once MOGA answers, when it was started only after the app (the beta lock asked for `moga serve`)
     if (launching() && reachable() !== false) void op<ProjectEntry[]>('list_projects').then(set, () => set([]));
-  });
-  // while the AI still works in a project left for this screen, the list is asked again until it is done
-  effect(() => {
-    if (!launching() || !all().some((p) => p.working)) return;
-    const w = here();
-    const set = all.set;
-    const timer = setInterval(() => void op<ProjectEntry[]>('list_projects', {}, w).then(set, () => {}), 3000);
-    cleanup(() => clearInterval(timer));
   });
   const go = async () => {
     const v = text().trim();

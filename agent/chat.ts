@@ -161,6 +161,10 @@ const folderKey = (dir: string) => path.resolve(dir);
 export function workingIn(dir: string): boolean {
   return (working.get(folderKey(dir)) ?? 0) > 0;
 }
+/** The folders of the projects a chat turn runs in, in this process. */
+export function workingFolders(): string[] {
+  return [...working.keys()];
+}
 
 export class Chats {
   private project: Project;

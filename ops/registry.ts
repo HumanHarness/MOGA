@@ -62,7 +62,7 @@ import * as hub from './hub.ts';
 import { systemFonts } from './fonts.ts';
 import * as tokens from './tokens.ts';
 import { Project as ProjectDir } from './project.ts';
-import { workingIn } from '../agent/chat.ts';
+import { workingFolders, workingIn } from '../agent/chat.ts';
 import { ENGINES } from '../agent/engines.ts';
 import { PROVIDERS, hasKey, keyOf, listModelInfo, providerOf, readProviders, writeProviders } from '../agent/providers.ts';
 import { PERIODS, usageReport } from './usage.ts';
@@ -5962,6 +5962,14 @@ export const OPERATIONS: Operation[] = [
     run: () => projects.listProjects().map((p) => (workingIn(p.dir) ? { ...p, working: true } : p)),
   },
   {
+    name: 'working_projects',
+    fr: 'FR1',
+    description:
+      'The projects the AI is answering in on this server right now, however the turn was started (a window, another window, MCP, the HTTP API): id and folder each. Read from memory, so cheap to ask often; the Studio asks every few seconds to mark them on its windows.',
+    input: { type: 'object', properties: {} },
+    run: () => workingFolders().map((dir) => ({ id: projects.idOf(dir), dir })),
+  },
+  {
     name: 'open_project',
     writes: true,
     idempotent: true,
@@ -6601,6 +6609,7 @@ export const OPERATIONS: Operation[] = [
 /** Operations about the person's projects rather than one of them: they run before any project is picked. */
 export const ANY_PROJECT = new Set([
   'list_projects',
+  'working_projects',
   'open_project',
   'new_project',
   'indexed_folders',
