@@ -25,6 +25,7 @@ import {
   nestedTime,
 } from '../core/core.ts';
 import type { CompiledGroup } from '../core/types.ts';
+import { gainAt } from '../core/types.ts';
 import type { Compiled, CompiledLayer, Doc, StageComponent, TokenTree } from '../core/types.ts';
 import './protocol.ts';
 import { Footage, drawFrame } from './footage.ts';
@@ -172,6 +173,12 @@ type Theme = 'light' | 'dark';
     );
   }
   // a prop as its schema types it ("0.5" from attrs is a number), a token reference as its value in the theme shown
+  /** A code element's "param:<name>" props at this time, by name: what its page reads (MOGA_CODE.params). */
+  function params(p: Record<string, unknown>): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const k in p) if (k.startsWith('param:')) out[k.slice(6)] = p[k];
+    return out;
+  }
   function propValue(v: unknown, type: string | undefined, C: Compiled): unknown {
     if (typeof v === 'string' && v.startsWith('{')) v = resolve(v, C.tokens, theme) ?? v;
     if (type === 'number') return typeof v === 'number' ? v : Number(v);
@@ -557,6 +564,7 @@ type Theme = 'light' | 'dark';
             // the web's stage frame has no address of its own (about:srcdoc): its media come inlined (web/src/serve.ts)
             /^https?:/.test(location.href) ? new URL('..', location.href).href : '',
             ms,
+            params(p),
           ),
         );
       } else if (l.type === 'component' && own.has(String(p.tag))) {
@@ -1009,7 +1017,7 @@ type Theme = 'light' | 'dark';
       const src = ctx.createBufferSource();
       src.buffer = buf;
       const gain = ctx.createGain();
-      const vol = x.volume ?? 1;
+      const vol = x.gain ? 1 : (x.volume ?? 1);
       const start = t0 + Math.max(0, at);
       const len = Math.min(dur, buf.duration - skip);
       gain.gain.setValueAtTime(x.fadeIn ? 0 : vol, start);
@@ -1018,12 +1026,22 @@ type Theme = 'light' | 'dark';
         gain.gain.setValueAtTime(vol, start + Math.max(0, dur - x.fadeOut));
         gain.gain.linearRampToValueAtTime(0, start + dur);
       }
-      src.connect(gain).connect(ctx.destination);
+      src
+        .connect(envelope(ctx, x, start, Math.max(0, -at)))
+        .connect(gain)
+        .connect(ctx.destination);
       src.start(start, skip, len);
       voices.push(src);
     });
     const late = (ctx.outputLatency || 0) + (ctx.baseLatency || 0);
     return () => ctx.currentTime - t0 - late;
+  }
+  /** A keyframed volume (gain points) as a gain that follows it, from `off` seconds into the sound at `start`. */
+  function envelope(ctx: BaseAudioContext, x: { gain?: [number, number][]; volume?: number }, start: number, off: number): GainNode {
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(x.gain ? gainAt(x, off) : 1, start);
+    for (const [t, v] of x.gain ?? []) if (t > off) g.gain.linearRampToValueAtTime(v, start + t - off);
+    return g;
   }
   function stopSounds() {
     for (const v of voices) v.stop();
