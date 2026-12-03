@@ -16,7 +16,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 ## Requirements and design parameters
 
 - **FR1** Describe a video as editable data.
-  DP1 Document model: compositions (nested in compositions), elements, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/migrate.ts`, `core/eases.ts`, `core/types.ts`, `core/i18n.ts`, `ops/project.ts`, `ops/components.ts`, `ops/rel.ts`, `ops/taste.ts`, `ops/motion-presets.ts`, `tokens/`, `styles/`, `ops/library.ts`, `ops/feedback.ts`, `ops/references.ts`, `ops/ffmpeg.ts`, `ops/codebases.ts`, `ops/sites.ts`, `ops/site-style.ts`, `ops/ratings.ts`, `ops/organize.ts`, `ops/history.ts`, `ops/trail.ts`, `ops/projects.ts`, `ops/exchange.ts`, `ops/packages.ts`, `ops/bundles.ts`, `ops/package-format.ts`, `ops/hub.ts`, `ops/review.ts`, `ops/search-text.ts`, `ops/search-index.ts`)
+  DP1 Document model: compositions (nested in compositions), elements, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/migrate.ts`, `core/eases.ts`, `core/types.ts`, `core/i18n.ts`, `ops/project.ts`, `ops/components.ts`, `ops/rel.ts`, `ops/taste.ts`, `ops/motion-presets.ts`, `tokens/`, `styles/`, `ops/library.ts`, `ops/feedback.ts`, `ops/references.ts`, `ops/ffmpeg.ts`, `ops/codebases.ts`, `ops/sites.ts`, `ops/site-style.ts`, `ops/ratings.ts`, `ops/organize.ts`, `ops/history.ts`, `ops/trail.ts`, `ops/projects.ts`, `ops/exchange.ts`, `ops/packages.ts`, `ops/bundles.ts`, `ops/package-format.ts`, `ops/hub.ts`, `ops/review.ts`, `ops/search-text.ts`, `ops/search-index.ts`, `ops/descriptions.ts`)
   - **FR1.1** Place elements on a timeline and change them over time.
     DP1.1 Scenes, layers and keyframe segments.
   - **FR1.2** Reuse an element, a part of a timeline or a whole video in other videos.
@@ -35,6 +35,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
     DP1.8 Examples: a verdict, a scope (the whole video, a span, a moment with a circled region, a scene, a track, a layer or an asset), a note, the frame and a snapshot with a fingerprint of the judged element.
   - **FR1.9** Let a person keep or take back each part of a change on its own, after seeing it before and after.
     DP1.9 Change review: a change grouped by the element it touched (layer, scene, composition settings, asset, file), each kept, or put back to its value before in the files as they are now, with the person's decision kept; any version can be painted on the stage.
+  - **FR1.10** Find a picture, clip, sound or part by what it shows, without looking at it again.
+    DP1.10 Descriptions: words and timed marks an agent writes once it has seen a media file, component, motion preset, asset or composition, kept by ref with a fingerprint of what they describe (stale when it changes) and searched with the rest.
 - **FR2** Show any moment of a video, the same way every time.
   DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it. (`runtime/stage.html`, `runtime/runtime.ts`, `runtime/footage.ts`, `runtime/code.ts`, `runtime/diag.ts`, `runtime/protocol.ts`, `runtime/host.ts`, `ops/stage-server.ts`)
 - **FR3** Find craft problems before a person looks.

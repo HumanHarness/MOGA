@@ -554,7 +554,8 @@ type Theme = 'light' | 'dark';
           e._code!.show(
             String(p.html ?? ''),
             { fps, width: w, height: h, seed: Number(p.seed) || 1, drive, theme, colors: colorTokens() },
-            new URL('..', location.href).href,
+            // the web's stage frame has no address of its own (about:srcdoc): its media come inlined (web/src/serve.ts)
+            /^https?:/.test(location.href) ? new URL('..', location.href).href : '',
             ms,
           ),
         );

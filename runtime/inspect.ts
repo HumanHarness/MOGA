@@ -133,6 +133,94 @@ function spacing(placed: Placed[], px: number): Issue[] {
     }
   return out;
 }
+
+// continuity/handoff: what a frame shows of every drawn layer at any depth (inside nested compositions too), with the
+// opacity it reaches the screen at. Grounds (a layer over most of the frame) are left out: everything sits on them.
+type Seen = { el: Element; box: Box; op: number; name: string; scene: Element | null; swapping: boolean };
+function drawn(e: Element) {
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity;
+  const walk = (n: Element, depth: number) => {
+    if (depth > 12) return;
+    const r = n.getBoundingClientRect();
+    if (r.width >= 1 && r.height >= 1) {
+      x0 = Math.min(x0, r.left);
+      y0 = Math.min(y0, r.top);
+      x1 = Math.max(x1, r.right);
+      y1 = Math.max(y1, r.bottom);
+    }
+    for (const c of [...n.children, ...(n.shadowRoot ? n.shadowRoot.children : [])]) walk(c, depth + 1);
+  };
+  walk(e, 0);
+  return x1 > x0 ? { left: x0, top: y0, width: x1 - x0, height: y1 - y0 } : { left: 0, top: 0, width: 0, height: 0 };
+}
+function seenLayers(stage: HTMLElement, W: number, H: number, swaps = new Set<string>()): Seen[] {
+  const sr = stage.getBoundingClientRect(),
+    k = sr.width / W;
+  const out: Seen[] = [];
+  for (const e of stage.querySelectorAll<HTMLElement>('.layer')) {
+    if (e.classList.contains('composition') || e.classList.contains('group')) continue;
+    // a component's element can be laid out as a point with its drawing inside it (its shadow root too): then what
+    // it draws is the box
+    let r: { left: number; top: number; width: number; height: number } = e.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) r = drawn(e);
+    // text: its glyphs, not the width it may wrap to
+    if (e.classList.contains('text')) {
+      const range = document.createRange();
+      range.selectNodeContents(e);
+      const g = range.getBoundingClientRect();
+      if (g.width >= 1 && g.height >= 1) r = g;
+    }
+    // what a clipping box around it (a scene sliding out under a push, a nested composition's frame) cuts away is not seen
+    let L = r.left,
+      T = r.top,
+      R = r.left + r.width,
+      B = r.top + r.height;
+    for (let n = e.parentElement; n && n !== stage.parentElement; n = n.parentElement) {
+      const o = getComputedStyle(n).overflow;
+      if (o === 'visible') continue;
+      const c = n.getBoundingClientRect();
+      L = Math.max(L, c.left);
+      T = Math.max(T, c.top);
+      R = Math.min(R, c.right);
+      B = Math.min(B, c.bottom);
+    }
+    if (R - L < 1 || B - T < 1) continue;
+    r = { left: L, top: T, width: R - L, height: B - T };
+    const box = { x: (r.left - sr.left) / k, y: (r.top - sr.top) / k, w: r.width / k, h: r.height / k };
+    const x0 = Math.max(0, box.x),
+      y0 = Math.max(0, box.y),
+      x1 = Math.min(W, box.x + box.w),
+      y1 = Math.min(H, box.y + box.h);
+    const area = Math.max(0, x1 - x0) * Math.max(0, y1 - y0);
+    if (area < 1 || area > 0.6 * W * H) continue;
+    let op = 1;
+    for (let n: HTMLElement | null = e; n && n !== stage; n = n.parentElement) {
+      const cs = getComputedStyle(n);
+      if (cs.display === 'none' || cs.visibility === 'hidden') op = 0;
+      op *= parseFloat(cs.opacity) || 0;
+      if (op < 0.01) break;
+    }
+    // the outermost named layer it is drawn in, so a finding points at something the author can open
+    let name = '';
+    for (let n: HTMLElement | null = e; n && n !== stage; n = n.parentElement) if (n.dataset.layer) name = n.dataset.layer;
+    // the group it is in, and whether that group is in its transition (moving, fading, clipped or blurred as a whole)
+    const scene = e.closest('.scene') as HTMLElement | null;
+    const st = scene?.style;
+    const swapping =
+      (!!scene?.dataset.group && swaps.has(scene.dataset.group)) ||
+      (!!st && ((st.opacity !== '' && st.opacity !== '1') || !!st.transform || !!st.clipPath || !!st.filter));
+    out.push({ el: e, box, op, name, scene, swapping });
+  }
+  return out;
+}
+// SEEN: plainly there; FAINT: a ghost of it already shows; LOOK: how soon after a layer counts as gone (s)
+const SEEN = 0.2,
+  FAINT = 0.05,
+  SHIFT = 0.02,
+  LOOK = 0.25;
 {
   const stage = document.getElementById('stage') as HTMLDivElement;
 
@@ -322,6 +410,76 @@ function spacing(placed: Placed[], px: number): Issue[] {
         }
       }
     }
+    return out;
+  };
+
+  // Every time a layer starts, at any depth, in the composition's seconds: where something new can come in.
+  window.MOGA.starts = function starts(): number[] {
+    const out: number[] = [];
+    const walk = (C: Compiled, at: number, depth: number) => {
+      for (const g of C.groups)
+        for (const l of g.layers) {
+          out.push(at + l.start);
+          // an entrance keyed later than the layer's start (opacity or scale from nothing) is where it comes in too
+          for (const seg of l.anim) if (seg.prop === 'opacity' || seg.prop === 'scale' || seg.prop.startsWith('char:')) out.push(at + l.start + seg.at);
+          const child = l.type === 'composition' ? C.nested?.[String(l.props.composition)] : undefined;
+          if (child && depth < 8) walk(child, at + l.start, depth + 1);
+        }
+    };
+    walk(window.MOGA.compiled, 0, 0);
+    return [...new Set(out.map((t) => +t.toFixed(3)))].sort((a, b) => a - b);
+  };
+
+  // Something coming in (more opaque than dt before) whose box covers part of something going (less opaque than dt
+  // before), while both can be seen: the old one has not left and the new one is already on top of it.
+  window.MOGA.handoff = async function handoff(t: number, dt: number): Promise<Issue[]> {
+    const { width: W, height: H } = window.MOGA.compiled.meta;
+    const at = async (u: number) => {
+      await window.renderFrame(Math.max(0, u));
+      return new Map(seenLayers(stage, W, H).map((q) => [q.el, q.op]));
+    };
+    const before = await at(t - dt),
+      after = await at(t + LOOK);
+    await window.renderFrame(t);
+    // the composition's groups in a transition at t (in or out)
+    const swaps = new Set(
+      groupsAt(window.MOGA.compiled, t)
+        .filter((g) => g.pin < 1 || g.pout > 0)
+        .map((g) => g.group.id),
+    );
+    const now = seenLayers(stage, W, H, swaps);
+    // coming: it shows and is more opaque than a moment ago (fading in, or just appeared)
+    const coming = now.filter((q) => q.op >= FAINT && q.op > (before.get(q.el) ?? 0) + SHIFT);
+    // going: it is plainly there, and fading out or gone a moment later (cut away under what comes)
+    const going = now.filter((q) => q.op >= SEEN && (q.op < (before.get(q.el) ?? 0) - SHIFT || (after.get(q.el) ?? 0) < FAINT));
+    const allowed = new Set(window.MOGA.compiled.groups.flatMap((g) => g.layers.filter((l) => l.allow?.overlap).map((l) => l.id)));
+    const out: Issue[] = [];
+    const told = new Set<string>();
+    for (const a of coming)
+      for (const b of going) {
+        if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+        // two groups handing over in a transition (push, fade, zoom…): how they overlap is the transition's to draw
+        if (a.scene !== b.scene && (a.swapping || b.swapping)) continue;
+        // an overlap that is the point says so on the layer (a wipe over the cut), as for layout/collision
+        if (allowed.has(a.name) || allowed.has(b.name)) continue;
+        const ix = Math.min(a.box.x + a.box.w, b.box.x + b.box.w) - Math.max(a.box.x, b.box.x);
+        const iy = Math.min(a.box.y + a.box.h, b.box.y + b.box.h) - Math.max(a.box.y, b.box.y);
+        if (ix <= 2 || iy <= 2 || ix * iy < 0.25 * Math.min(a.box.w * a.box.h, b.box.w * b.box.h)) continue;
+        const key = a.name + '|' + b.name;
+        if (told.has(key)) continue;
+        told.add(key);
+        const what = (q: Seen) => (q.name ? `"${q.name}"` : 'a layer') + ` (${Math.round(q.op * 100)} %)`;
+        out.push({
+          rule: 'continuity/handoff',
+          severity: 'error',
+          ...(a.name ? { layer: a.name } : {}),
+          t: +t.toFixed(3),
+          box: a.box,
+          over: { layer: b.name, box: b.box },
+          message: `${what(a)} comes in over ${what(b)}, which has not left yet`,
+          fix: 'Let the old one leave before the new one arrives over it (start it later, or end the old one sooner and quicker), or bring the new one in where nothing is leaving.',
+        });
+      }
     return out;
   };
 }

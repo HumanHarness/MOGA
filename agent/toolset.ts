@@ -9,7 +9,7 @@
 type Tool = { name: string; description?: string; inputSchema: unknown };
 
 /** What the agent reaches for on almost every turn: read, edit, check, look, find feedback. */
-export const CORE = ['get_composition', 'elements_at', 'trail', 'set_props', 'set_motion', 'patch_composition', 'look', 'search'];
+export const CORE = ['get_composition', 'elements_at', 'trail', 'set_props', 'set_motion', 'patch_composition', 'look', 'search', 'describe'];
 /** The app's own operations: a conversation inside MOGA has no use for them. */
 export const APP_ONLY = new Set(
   (

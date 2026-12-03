@@ -67,6 +67,35 @@ test('layers at rest may not collide; a stated reason opts out', async () => {
   assert.equal((await lint()).length, 0);
 });
 
+test('something new may not come in over something that has not left yet', async () => {
+  const word = (id: string, text: string, start: number, end: number, x: number) => ({
+    id,
+    type: 'text',
+    start,
+    end,
+    props: { text, x, y: 540, fontSize: 160, color: '{md.sys.color.on-surface}' },
+    anim: [{ at: 0, prop: 'opacity', from: 0, to: 1, ease: '{md.sys.motion.spring.standard.effects.default}' }],
+  });
+  const doc = (nextAt: number, x: number) => ({
+    version: 2,
+    meta: { width: 1920, height: 1080, fps: 60, duration: 3 },
+    elements: [word('old', 'Before', 0, 1.5, 960), word('new', 'After', nextAt, 3, x)],
+  });
+  const handoff = async () => (await run('lint', { composition: 'handoff' })).issues.filter((x: any) => x.rule === 'continuity/handoff');
+  // the new word fades in where the old one still is, cut away a moment later
+  await run('put_composition', { name: 'handoff', composition: doc(1.2, 980) });
+  const hit = await handoff();
+  assert.equal(hit.length, 1);
+  assert.equal(hit[0].layer, 'new');
+  assert.match(hit[0].message, /over "old"/);
+  // once the old one has gone, the same place is free
+  await run('put_composition', { name: 'handoff', composition: doc(1.5, 980) });
+  assert.equal((await handoff()).length, 0);
+  // or the new one comes in somewhere else
+  await run('put_composition', { name: 'handoff', composition: doc(1.2, 1500) });
+  assert.equal((await handoff()).length, 0);
+});
+
 test('component text is read too: size floor, text laid on a component, contrast inside it', async () => {
   const issues = async () => (await run('lint', { composition: 'teaser-slash' })).issues;
   const slash = '/elements/1';
