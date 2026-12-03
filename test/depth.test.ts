@@ -119,7 +119,7 @@ test('edit_elements edits the camera as "@camera", keys a focus pull on an eleme
   await assert.rejects(edit({ element: '@camera', props: { focus: '@nobody' } }), /names no element/);
   await assert.rejects(edit({ element: '@camera', props: { blur: 3 } }), /camera has no blur/);
   await assert.rejects(edit({ element: '@camera', start: 1 }), /camera has no start/);
-  await assert.rejects(edit({ element: 'hero', space: 'shared' }), /not a composition/);
+  await assert.rejects(edit({ element: 'hero', space: 'shared' }), /not a nested composition/);
   await assert.rejects(edit({ element: 'shot', props: { space: 'shared' } }), /beside props/);
   await assert.rejects(edit({ element: 'shot@camera', props: { zoom: 2 } }), /shares the space/);
   await edit({ element: 'shot', space: 'flat' });
@@ -133,4 +133,37 @@ test('tiltX and tiltY turn an element about its own axes in perspective; untilte
   assert.equal(tilt({ tiltX: 20, tiltY: -10 }, 2000), 'perspective(2000.0px) rotateX(-20deg) rotateY(-10deg) ');
   const { propsOf } = await import('../core/props.ts');
   assert.ok(propsOf('composition').includes('tiltY') && propsOf('text').includes('tiltX'));
+});
+
+test('a composition element marked shared collapses: the elements of the composition it names join the outer space', async () => {
+  const ctx = createContext(tmpProject());
+  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+  const card = (id: string, x: number, z: number) => ({ id, type: 'shape', props: { x, y: 540, w: 300, h: 200, fill: '#1e88e5', z } });
+  await run('put_composition', {
+    name: 'cards',
+    composition: { version: 2, meta: { width: 1920, height: 1080, fps: 30, duration: 3 }, elements: [card('a', 600, -800), card('b', 1300, 200)] },
+  });
+  await run('put_composition', {
+    name: 'world',
+    composition: {
+      version: 2,
+      meta: { width: 1920, height: 1080, fps: 30, duration: 5 },
+      camera: { props: { lens: 1200 } },
+      elements: [{ id: 'shot', type: 'composition', props: { composition: 'cards', start: 1, x: 960, y: 540 } }, card('hero', 960, -300)],
+    },
+  });
+  await run('edit_elements', { composition: 'world', elements: [{ element: 'shot', space: 'shared' }] });
+  const c = ctx.project.compiled({ composition: 'world' });
+  const g = c.groups.find((x) => x.id === 'shot')!;
+  assert.ok(g.shared);
+  assert.deepEqual(
+    g.layers.map((l) => [l.id, l.start, l.end, l.props.z]),
+    [
+      ['shot-a', 1, 4, -800],
+      ['shot-b', 1, 4, 200],
+    ],
+  );
+  assert.equal(spaceOf(c, g).id, '');
+  await run('edit_elements', { composition: 'world', elements: [{ element: 'shot', props: { rate: 2 } }] });
+  await assert.rejects(run('edit_elements', { composition: 'world', elements: [{ element: 'shot', space: 'shared' }] }), /cannot share/);
 });

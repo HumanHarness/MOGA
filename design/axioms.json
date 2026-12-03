@@ -29,6 +29,7 @@
       "modules": [
         "core/core.ts",
         "core/depth.ts",
+        "core/collapse.ts",
         "core/migrate.ts",
         "core/eases.ts",
         "core/types.ts",

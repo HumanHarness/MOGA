@@ -1,6 +1,6 @@
 // MOGA core (DP1): pure, deterministic evaluation of a motion document. No wall clock anywhere.
 // Runs unchanged in Node and in the stage page (the stage server strips the types on the way out).
-import { resolveSequences } from './sequence.ts';
+import { readDoc } from './collapse.ts';
 import type {
   Compiled,
   CompiledGroup,
@@ -387,7 +387,7 @@ function expandMotion(
 // the composition and each of its groups, with the elements each holds placed on the composition's own clock.
 export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<string, Compiled>): Compiled {
   // a sequence's times follow from its order: written out before anything reads them
-  const doc = resolveSequences(migrate(input));
+  const doc = readDoc(input);
   // nested compositions first (one shared map, so a composition nested twice compiles once and every depth sees it)
   if (!nested && doc.precomps) {
     nested = {};

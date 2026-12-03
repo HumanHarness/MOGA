@@ -4,7 +4,8 @@
 import { CAMERA, cameraEdit, elementOf, listOf, mutateComposition } from './editing.ts';
 import { MOTION_LIST, S, UNIT, type Unit, oneOrMany, target, toFrame } from './inputs.ts';
 import { MG } from '../project.ts';
-import type { Layer } from '../../core/types.ts';
+import { cannotCollapse } from '../../core/collapse.ts';
+import type { Doc, Layer } from '../../core/types.ts';
 import { propsGuide } from '../../core/props.ts';
 import { runScript } from '../script.ts';
 import { operation, type In, type Operation } from '../operation.ts';
@@ -177,7 +178,16 @@ export const ELEMENT_OPERATIONS: Operation[] = [
           const l = elementOf(d, x.element);
           if (CAMERA.test(x.element)) cameraEdit(x, d);
           if (x.space !== undefined) {
-            if (!MG.isGroup(l)) throw new Error(`"${x.element}" is not a composition nested inline in this one: only one has a space`);
+            if (!MG.isGroup(l) && l.type !== 'composition') throw new Error(`"${x.element}" is not a nested composition: only one has a space`);
+            if (!MG.isGroup(l) && x.space === 'shared') {
+              const name = String(l.props?.composition ?? '');
+              let child: Doc | undefined;
+              try {
+                child = ctx.project.get('compositions', name) as Doc;
+              } catch {}
+              const why = cannotCollapse(l, child ? { [name]: child } : {});
+              if (why) throw new Error(`"${x.element}" cannot share the space it is in: ${why}`);
+            }
             if (x.space === 'shared') l.space = 'shared';
             else delete l.space;
           }

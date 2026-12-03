@@ -21,6 +21,7 @@ A promo is judged in seconds: does the first second grab, can every line be read
 - Stagger a group by 2–5 frames instead of moving it in unison. One main event at a time; the rest stays quiet.
 - A new beat every 1–2 s in a fast promo, yet every line keeps its reading hold: make it fast with fewer words, not shorter holds.
 - Carry from beat to beat: the element that ends one beat starts the next (it grows, moves, turns into the next frame). Shot lengths vary a lot, with at least one still moment.
+- **Depth (a camera with a lens):** move elements, never a whole shot. A full-frame composition is not a panel to spin or fly: the cards in it (a player, a feedback card, a chart) turn and travel, each as one card, while the ground stays the project's clean surface (depth reads from scale, blur and overlap, not from a dark void or a border around the frame). Shots that hand elements to each other share one space: put them in one composition, or nested ones with `space: "shared"`. Carry the cut with an element already there, never one that appears from nothing: the player's progress bar stretches into the next shot's timeline, a stroke becomes the next stroke, a dot becomes the next button. Something that must stay readable stays in front; send the old cards back (lower z) rather than through the camera across it.
 - End on a composed final frame (logo, offer, call to action) held long enough to read twice.
 
 ## 3. Copy

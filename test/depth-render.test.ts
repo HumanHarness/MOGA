@@ -75,3 +75,24 @@ test('a camera without a lens paints as before: element order, z only stacks', {
   // flat: no perspective (red is life size) and z still stacks, higher on top
   assert.ok(Math.abs(span(a, RED) - 160) <= 2, `red spans ${span(a, RED)}px`);
 });
+
+test('a composition element marked shared paints like the inline one: its elements join the outer space', { timeout: 180000 }, async () => {
+  const inline = doc(1200);
+  const shot = inline.elements[1]!;
+  await run('put_composition', {
+    name: 'cards',
+    composition: { version: 2, meta: { width: W, height: H, fps: 10, duration: 4, background: '#ffffff' }, elements: shot.elements },
+  });
+  await run('put_composition', {
+    name: 'deep-ref',
+    composition: {
+      ...inline,
+      elements: [inline.elements[0], { id: 'shot', type: 'composition', space: 'shared', props: { composition: 'cards', x: W / 2, y: H / 2 } }],
+    },
+  });
+  const [between] = await stills('deep-ref', [2.6]);
+  assert.ok(near(pixel(between, 320, 180), RED), 'between: behind red');
+  assert.ok(near(pixel(between, 346, 180), BLUE), 'between: in front of green');
+  // the named composition's white ground is not drawn: its frame is gone
+  assert.ok(near(pixel(between, 600, 40), '#20242c'), `the ground at the edge is ${pixel(between, 600, 40)}`);
+});

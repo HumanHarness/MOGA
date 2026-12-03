@@ -185,9 +185,10 @@ export type Layer = {
   background?: string;
   /** A group's camera. */
   camera?: Camera;
-  /** A group's space: "shared" puts its elements into the space of the composition it is in (one depth order, that
-   * composition's camera), so an element outside it can pass between them; its own camera, ground and transition are
-   * not drawn. Default "flat": the group is a frame of its own. */
+  /** A nested composition's space (inline, or a composition element naming another composition: core/collapse.ts):
+   * "shared" puts its elements into the space of the composition it is in (one depth order, that composition's camera),
+   * so an element outside it can pass between them; its own camera, ground, transition and box are not drawn. Default
+   * "flat": it is a frame of its own, one flat card in the outer space. */
   space?: 'flat' | 'shared';
   /** An inline composition's colour label and icon, as a named one's meta.label and meta.icon. */
   label?: Label;
