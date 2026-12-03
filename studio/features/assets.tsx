@@ -7,7 +7,6 @@ import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Empty, Picture } from '../ui/surface';
 import { Enter } from '../ui/motion';
-import { LinearProgress } from '../ui/progress';
 import { Icon } from '../ui/icon';
 import { Picker, SplitButton } from '../ui/select';
 import { op, fileUrl, outUrl, type Example } from '../api';
@@ -28,20 +27,7 @@ import { t as tr } from 'nsh/i18n';
 import { bind, here, perScope, scoped } from '../scope';
 import { allFolders, Crumbs, carried, dragProps, dropFill, dropProps, enter, makeFolder, moveRows, pickedRows, renameFolder } from './assets-folders';
 import { codePath, linkCodebase, linking } from './assets-import';
-import {
-  fraction,
-  iconOf as jobIcon,
-  ImportPlaceholder,
-  importBytes,
-  importFiles,
-  importFromProject,
-  importPaths,
-  importPicked,
-  incoming,
-  JobActions,
-  status,
-  type Job,
-} from './imports';
+import { ImportingRow, ImportPlaceholder, importBytes, importFiles, importFromProject, importPaths, importPicked, incoming, type Job } from './imports';
 import { ClashDialog, importTokens } from './assets-tokens';
 import { ActiveFilters, FilterMenu, filtersOn } from './assets-filters';
 export { LibraryViewSwitch } from './assets-filters';
@@ -471,29 +457,6 @@ function Grid(props: { rows: Row[]; coming?: Job[] }) {
       {/* files still coming in first, where they will land */}
       {width() ? (props.coming ?? []).map((j) => <ImportPlaceholder j={j} width={w()} radius={PICTURE_RADIUS} />) : null}
       {width() ? props.rows.map((r) => <ItemCard r={r} width={w()} />) : null}
-    </View>
-  );
-}
-
-/** A file still coming in, as a row in the list view: its kind, its name over how far it has got (or why it did not). */
-function ImportingRow(props: { j: Job }) {
-  const j = () => props.j;
-  const failed = () => j().state === 'failed';
-  return (
-    <View
-      class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) bg-surface-container px-(--space-3) py-(--space-2)"
-      testID={`importing-${j().name}`}
-    >
-      <Icon name={failed() ? 'circle-exclamation-point' : jobIcon(j())} size={20} tone={failed() ? 'bad-foreground' : 'primary'} />
-      <View class="flex-1 gap-(--space-1)">
-        <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-muted-foreground">{j().name}</Text>
-        {failed() ? (
-          <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{status(j())}</Text>
-        ) : (
-          <LinearProgress value={() => fraction(j())} />
-        )}
-      </View>
-      <JobActions j={j()} />
     </View>
   );
 }

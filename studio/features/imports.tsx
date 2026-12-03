@@ -504,3 +504,26 @@ export function ImportPlaceholder(props: { j: Job; width?: number; radius: numbe
     </View>
   );
 }
+
+/** A file still coming in, as a row in the list view: its kind, its name over how far it has got (or why it did not). */
+export function ImportingRow(props: { j: Job }) {
+  const j = () => props.j;
+  const failed = () => j().state === 'failed';
+  return (
+    <View
+      class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) bg-surface-container px-(--space-3) py-(--space-2)"
+      testID={`importing-${j().name}`}
+    >
+      <Icon name={failed() ? 'circle-exclamation-point' : iconOf(j())} size={20} tone={failed() ? 'bad-foreground' : 'primary'} />
+      <View class="flex-1 gap-(--space-1)">
+        <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-muted-foreground">{j().name}</Text>
+        {failed() ? (
+          <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{status(j())}</Text>
+        ) : (
+          <LinearProgress value={() => fraction(j())} />
+        )}
+      </View>
+      <JobActions j={j()} />
+    </View>
+  );
+}
