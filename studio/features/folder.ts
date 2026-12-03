@@ -35,12 +35,14 @@ async function askSystem(): Promise<string | null | 'unavailable'> {
   const long = { timeoutMs: 3_600_000 };
   try {
     if (proc.platform === 'macos') {
-      // the prompt goes in as an argument, so no text needs quoting for AppleScript; `activate` brings the dialog in front
+      // the prompt goes in as an argument, so no text needs quoting for AppleScript. osascript makes itself the active app
+      // first (NSApplication, no Automation prompt), so the dialog takes the keyboard: `tell me to activate` leaves it
+      // drawn in front but without focus, and Escape or Return go to the app before
       const r = await run(
         '/bin/zsh',
         [
           '-c',
-          `/usr/bin/osascript -e 'on run argv' -e 'tell me to activate' -e 'return POSIX path of (choose folder with prompt (item 1 of argv))' -e 'end run' "$1"`,
+          `/usr/bin/osascript -e 'use framework "AppKit"' -e 'use scripting additions' -e 'on run argv' -e "current application's NSApplication's sharedApplication()'s activateIgnoringOtherApps:true" -e 'return POSIX path of (choose folder with prompt (item 1 of argv))' -e 'end run' "$1"`,
           'moga',
           prompt,
         ],
