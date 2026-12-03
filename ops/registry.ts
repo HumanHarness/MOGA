@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Ajv, type ErrorObject, type ValidateFunction } from 'ajv';
-import { MG, applyPatch, Project, type Target } from './project.ts';
+import { MG, applyPatch, Project, type PatchOp, type Target } from './project.ts';
 import { motionPresets } from './motion-presets.ts';
 import { contactSheet, lookSheet, PRESETS, type Progress, type Still } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, overStretch, proveGuard } from './verify.ts';
@@ -649,6 +649,28 @@ function newPropsCheck(ctx: Context, was: Doc, next: Doc): void {
   if (bad.length) throw new Error(bad.join('\n'));
 }
 
+// A name stands for its element wherever an id goes, so it names one element: no other has it as its name or its id.
+function namesCheck(d: Doc, ids: string[]): void {
+  const taken = new Map<string, string>();
+  const walk = (ls: Layer[]) => {
+    for (const l of ls) {
+      if (l.name !== undefined) {
+        const n = l.name;
+        if (typeof n !== 'string' || !n.trim()) throw new Error(`${l.id}: a name is a non-empty string`);
+        const other = taken.get(n) ?? (ids.includes(n) && n !== l.id ? n : undefined);
+        if (other !== undefined) {
+          let k = 2;
+          while (taken.has(`${n} ${k}`) || ids.includes(`${n} ${k}`)) k++;
+          throw new Error(`${l.id}: the name "${n}" is taken by ${other}: names are unique in a composition, e.g. "${n} ${k}"`);
+        }
+        taken.set(n, l.id);
+      }
+      if (MG.isGroup(l)) walk(l.elements!);
+    }
+  };
+  walk(d.elements ?? []);
+}
+
 function mutateComposition(ctx: Context, name: string, fn: (d: Doc) => Doc | void, create = false): Doc {
   const have = ctx.project.list('compositions');
   // only put_composition makes a new one: an edit to a name that is not a composition would write into a new, empty
@@ -669,7 +691,8 @@ function mutateComposition(ctx: Context, name: string, fn: (d: Doc) => Doc | voi
   // element ids name an element anywhere in the composition, so two may not share one
   const ids = MG.elementIds(next);
   const twice = ids.find((x, k) => ids.indexOf(x) !== k);
-  if (twice !== undefined) throw new Error(`two elements are named "${twice}": element ids are unique in a composition`);
+  if (twice !== undefined) throw new Error(`two elements have the id "${twice}": element ids are unique in a composition`);
+  namesCheck(next, ids);
   // throws on a broken doc, or one that nests itself (through the compositions it nests)
   MG.compile(ctx.project.withPrecomps({ ...next, assets: ctx.project.assets() }, ctx.project.assets(), undefined, name), ctx.project.tokens());
   return ctx.project.put('compositions', name, next);
@@ -1772,7 +1795,7 @@ export const OPERATIONS: Operation[] = [
     name: 'patch_composition',
     fr: 'FR1',
     description:
-      "Apply an RFC 6902 JSON Patch (add, replace, remove, test) to a composition. In a list, a path step may be an item's id instead of its index, and an element's id finds it however deep it is nested: /elements/card1/props/x (the element ids get_composition and timeline show). A nested composition's transition in is { type, dur } on it: type cut, fade, push, zoom, blur, iris or ink (taste says what each does on the frame).",
+      'Apply an RFC 6902 JSON Patch (add, replace, remove, test) to a composition. In a list, a path step may be an item\'s id instead of its index, and an element\'s id or name finds it however deep it is nested: /elements/card1/props/x (the element ids get_composition and timeline show). Give each element you add a short name people would call it ("name": "标题"), unique in the composition: tools take it wherever they take an id. A nested composition\'s transition in is { type, dur } on it: type cut, fade, push, zoom, blur, iris or ink (taste says what each does on the frame).',
     mutates: true,
     input: {
       type: 'object',
@@ -1790,7 +1813,22 @@ export const OPERATIONS: Operation[] = [
       },
     },
     positional: ['name'],
-    run: (ctx, i) => mutateComposition(ctx, i.name, (d) => applyPatch(d, i.patch)),
+    run: (ctx, i) =>
+      mutateComposition(ctx, i.name, (d) => {
+        // a path step may be an element's name too
+        const names = MG.elementNames(d),
+          ids = new Set(MG.elementIds(d));
+        const plain = (k: string) => k.replace(/~1/g, '/').replace(/~0/g, '~');
+        const path = (p: string) =>
+          p
+            .split('/')
+            .map((k) => (!ids.has(plain(k)) && names.has(plain(k)) ? names.get(plain(k))! : k))
+            .join('/');
+        return applyPatch(
+          d,
+          (i.patch as PatchOp[]).map((o) => ({ ...o, path: path(o.path) })),
+        );
+      }),
   },
   {
     name: 'move_element',
@@ -1875,7 +1913,7 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Change elements of a composition in one change, sending only what changes. To line elements up, centre them or space them evenly, give align or distribute and let them measure the boxes on screen: do not work out x or y yourself. Per element: props (where it sits: x, y (its centre, not its corner), w, h, scale, rotate, opacity, or any prop of its type such as text, fontSize, fill; tokens like "{md.sys.color.primary}"; null removes one), start and end (when it is on its composition\'s clock: seconds, "12f" or "4b"), motion (presets: [{ use, at, by? }], search kind preset lists them; null goes back to the asset\'s), keyframes (per prop a list of stops { t, v, ease? }: t from the element\'s start, ease shapes the move into that stop, a spring token such as "{md.sys.motion.spring.standard.spatial.default}"; null clears that prop\'s keyframes), order (front, forward, backward, back) and into (a nested composition id, "" the top). To start several one after another, give each its own start or motion at. align: { elements, edge: left | center | right | top | middle | bottom, to: frame | safe | selection | an element id }, e.g. the top edges of three cards to the top of the frame. distribute: { elements, axis: horizontal | vertical, gap? }: with gap, the first (left- or top-most) stays where it is and the rest follow it gap pixels apart, their widths measured for you; without gap, three or more spread evenly between the outer two. Moving to a corner or an edge of the frame is align too (two aligns, edge right and edge top; to safe keeps it inside the title-safe area lint checks). In either, an entry can be a list of ids that move as one, such as a card and its label: [["card1", "label1"], ["card2", "label2"]]. Give a list of aligns or distributes for several. Both measure at t (default: half-way through the first element\'s time). Many elements by one rule (a grid, a stagger, a wave, the same change to a set): script, a JavaScript body that computes and assigns them, instead of listing each one: in scope inside(id) (the elements in that nested composition: narrow to the set asked for), els (every element of every nested composition), el(id), $(glob) (elements: $("card*")), comps (the nested compositions: start, end, shift), W, H, fps; per element e: e.x, e.y (centre), e.w, e.h, e.left, e.right, e.top, e.bottom, e.opacity, e.scale, e.rotate, e.fontSize to read and assign, e.set({ prop: v }), e.start, e.end (seconds on this composition\'s clock; assigning start moves it), e.shift(dt), e.motion ([{ use, at }], at from its own start; edit in place); e.g. inside("team").forEach((e, k) => { e.left = 120 + k * 300; e.motion[0].at = 0.2 + k * 0.08 }). The script reads every value itself, so it needs no read of the composition first. It runs first, and align and distribute measure where it put things; elements apply last.',
+      'Change elements of a composition in one change, sending only what changes. An element is named by its id or its name. Per element, name renames it (unique in the composition). To line elements up, centre them or space them evenly, give align or distribute and let them measure the boxes on screen: do not work out x or y yourself. Per element: props (where it sits: x, y (its centre, not its corner), w, h, scale, rotate, opacity, or any prop of its type such as text, fontSize, fill; tokens like "{md.sys.color.primary}"; null removes one), start and end (when it is on its composition\'s clock: seconds, "12f" or "4b"), motion (presets: [{ use, at, by? }], search kind preset lists them; null goes back to the asset\'s), keyframes (per prop a list of stops { t, v, ease? }: t from the element\'s start, ease shapes the move into that stop, a spring token such as "{md.sys.motion.spring.standard.spatial.default}"; null clears that prop\'s keyframes), order (front, forward, backward, back) and into (a nested composition id, "" the top). To start several one after another, give each its own start or motion at. align: { elements, edge: left | center | right | top | middle | bottom, to: frame | safe | selection | an element id }, e.g. the top edges of three cards to the top of the frame. distribute: { elements, axis: horizontal | vertical, gap? }: with gap, the first (left- or top-most) stays where it is and the rest follow it gap pixels apart, their widths measured for you; without gap, three or more spread evenly between the outer two. Moving to a corner or an edge of the frame is align too (two aligns, edge right and edge top; to safe keeps it inside the title-safe area lint checks). In either, an entry can be a list of ids that move as one, such as a card and its label: [["card1", "label1"], ["card2", "label2"]]. Give a list of aligns or distributes for several. Both measure at t (default: half-way through the first element\'s time). Many elements by one rule (a grid, a stagger, a wave, the same change to a set): script, a JavaScript body that computes and assigns them, instead of listing each one: in scope inside(id) (the elements in that nested composition: narrow to the set asked for), els (every element of every nested composition), el(id), $(glob) (elements: $("card*")), comps (the nested compositions: start, end, shift), W, H, fps; per element e: e.x, e.y (centre), e.w, e.h, e.left, e.right, e.top, e.bottom, e.opacity, e.scale, e.rotate, e.fontSize to read and assign, e.set({ prop: v }), e.start, e.end (seconds on this composition\'s clock; assigning start moves it), e.shift(dt), e.motion ([{ use, at }], at from its own start; edit in place); e.g. inside("team").forEach((e, k) => { e.left = 120 + k * 300; e.motion[0].at = 0.2 + k * 0.08 }). The script reads every value itself, so it needs no read of the composition first. It runs first, and align and distribute measure where it put things; elements apply last.',
     mutates: true,
     input: {
       type: 'object',
@@ -1888,7 +1926,8 @@ export const OPERATIONS: Operation[] = [
             type: 'object',
             required: ['element'],
             properties: {
-              element: { type: 'string', description: 'Element id (timeline lists them)' },
+              element: { type: 'string', description: 'Element id or name (timeline lists them)' },
+              name: { type: ['string', 'null'], description: 'A new name for it, unique in the composition; null removes it' },
               props: { type: 'object', description: 'Props to set, e.g. { x: 120, opacity: 0.8, text: "Hi" }' },
               start: S.time,
               end: S.time,
@@ -2026,6 +2065,8 @@ export const OPERATIONS: Operation[] = [
         if (before && script) ran = runScript(d, before, ctx.project.assets() as Record<string, { motion?: unknown[] }>, script);
         for (const x of each) {
           const l = elementOf(d, x.element);
+          if (x.name === null) delete l.name;
+          else if (x.name !== undefined) l.name = x.name;
           if (x.props)
             for (const [k, v] of Object.entries(x.props as Record<string, unknown>)) {
               if (v === null) delete (l.props ??= {})[k];
@@ -2078,7 +2119,16 @@ export const OPERATIONS: Operation[] = [
       return {
         elements: each.map((x) => {
           const f = MG.findElement(doc, x.element);
-          return { element: x.element, path: f?.path, props: f?.el.props, start: f?.el.start, end: f?.el.end, motion: f?.el.motion, anim: f?.el.anim };
+          return {
+            element: x.element,
+            ...(f?.el.name !== undefined ? { name: f.el.name } : {}),
+            path: f?.path,
+            props: f?.el.props,
+            start: f?.el.start,
+            end: f?.el.end,
+            motion: f?.el.motion,
+            anim: f?.el.anim,
+          };
         }),
         ...(ran ? { script: ran } : {}),
       };
@@ -2864,7 +2914,7 @@ export const OPERATIONS: Operation[] = [
           composition: string | null;
           type: string;
           component?: string;
-          parts: { in: string; element: string; start: number; end: number }[];
+          parts: { in: string; element: string; name?: string; start: number; end: number }[];
         }
       >();
       // a component element drawing one of the project's own components says which: it can be packed (pack_component)
@@ -2876,7 +2926,7 @@ export const OPERATIONS: Operation[] = [
           const nested = l.type === 'composition' && typeof l.props.composition === 'string' ? l.props.composition : null;
           const tag = l.type === 'component' && typeof l.props.tag === 'string' && own.has(l.props.tag) ? l.props.tag : undefined;
           const t = tracks.get(key) || { track: key, asset: l.use ?? null, composition: nested, type: l.type, ...(tag ? { component: tag } : {}), parts: [] };
-          t.parts.push({ in: g.id, element: l.id, start: +l.start.toFixed(3), end: +l.end.toFixed(3) });
+          t.parts.push({ in: g.id, element: l.id, ...(l.name !== undefined ? { name: l.name } : {}), start: +l.start.toFixed(3), end: +l.end.toFixed(3) });
           tracks.set(key, t);
         }
       const examples = new Library(ctx.project).examples(i.composition ? { composition: i.composition } : { asset: i.asset });
@@ -3206,7 +3256,7 @@ export const OPERATIONS: Operation[] = [
           // its own words, always as it is now: element ids, text, the media, components and compositions it uses
           const own = MG.docLayers(d).flatMap(({ layer: l }) => {
             const p = (l.props ?? {}) as Record<string, unknown>;
-            return [l.id, l.use, p.text, p.src, p.tag, p.composition].filter((x): x is string => typeof x === 'string');
+            return [l.id, l.name, l.use, p.text, p.src, p.tag, p.composition].filter((x): x is string => typeof x === 'string');
           });
           return { kind: 'composition', id: n, title: d.meta?.title ?? n, address: n, ...(ds.line ? { detail: ds.line } : {}), words: [...ds.words, ...own] };
         }),
@@ -5290,9 +5340,11 @@ export const OPERATIONS: Operation[] = [
       // the renderer says layer and group; the answer says element and the composition it is in
       const judged = <L extends { layer: string; group?: string }>({ layer: element, group, ...l }: L) => {
         const asset = MG.layerOf(c, element)?.use ?? null;
+        const name = MG.layerOf(c, element)?.name;
         const on = examples.filter((e) => e.layers?.includes(element) || e.layer === element || (asset && e.track === asset));
         return {
           element,
+          ...(name !== undefined ? { name } : {}),
           ...(group ? { in: group } : {}),
           ...l,
           asset,
@@ -6520,6 +6572,29 @@ function nestedTarget(ctx: Context, op: string, i: In, schema: { properties?: Re
   if ('element' in (schema.properties ?? {}) && out.element === undefined && out.elements === undefined) out.element = id;
   return out;
 }
+// An element may be named by its name instead of its id: the inputs that name elements are turned into ids here, so
+// every operation sees ids. A word that is an id stays as it is.
+const ELEMENT_KEYS = new Set(['element', 'layer', 'into', 'to', 'elements', 'layers', 'align', 'distribute']);
+function byName(ctx: Context, op: string, i: In): In {
+  const key = typeof i.composition === 'string' ? 'composition' : NAMES_A_COMPOSITION.has(op) && typeof i.name === 'string' ? 'name' : undefined;
+  if (!key || !ctx.project.list('compositions').includes(i[key] as string)) return i;
+  let doc: Doc;
+  try {
+    doc = MG.migrate(ctx.project.get('compositions', i[key] as string) as Doc);
+  } catch {
+    return i;
+  }
+  const names = MG.elementNames(doc);
+  if (!names.size) return i;
+  const ids = new Set(MG.elementIds(doc));
+  const id = (v: unknown): unknown => (typeof v === 'string' && !ids.has(v) && names.has(v) ? names.get(v) : v);
+  const deep = (v: unknown, k?: string): unknown => {
+    if (Array.isArray(v)) return v.map((x) => deep(x, k));
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([kk, x]) => [kk, ELEMENT_KEYS.has(kk) ? deep(x, kk) : x]));
+    return k ? id(v) : v;
+  };
+  return Object.fromEntries(Object.entries(i).map(([k, v]) => [k, ELEMENT_KEYS.has(k) ? deep(v, k) : v])) as In;
+}
 /** Operations that name the composition they read or change `name`. */
 const NAMES_A_COMPOSITION = new Set(['get_composition']);
 for (const o of OPERATIONS) o.validate = ajv.compile({ ...o.input, required: o.input.required?.filter((r) => r !== 'confidence') });
@@ -6599,6 +6674,7 @@ export const registry = {
     let i = structuredClone((input || {}) as In);
     i = renamedArgs(i, op.input as { properties?: Record<string, any> }) ?? i;
     i = nestedTarget(ctx, name, i, op.input as { properties?: Record<string, any> });
+    i = byName(ctx, name, i);
     if (!op.validate!(i)) {
       const why = `invalid input for ${name}: ${inputErrors(op.validate!.errors)}`;
       // models often send a list or an object as its JSON text (kind: "[\"rule\"]"): take it as what it says

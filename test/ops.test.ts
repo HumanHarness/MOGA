@@ -987,3 +987,29 @@ test('an edit that sets a prop the element type lacks fails and names the one it
   await run('edit_elements', { composition: 'teaser', elements: [{ element: 'headline', props: { color: '#111', letterSpacing: -0.02 } }] });
   await run('edit_elements', { composition: 'teaser', elements: [{ element: 'headline', props: { color: null, letterSpacing: null } }] });
 });
+
+test('an element has a name, unique in its composition, that stands for its id', async () => {
+  const keep = await run('get_composition', { name: 'teaser' });
+  try {
+    await run('patch_composition', { name: 'teaser', patch: [{ op: 'add', path: '/elements/headline/name', value: '标题' }] });
+    // the name goes where the id goes: edit_elements, a patch path, timeline
+    await run('edit_elements', { composition: 'teaser', elements: [{ element: '标题', props: { fontSize: 120 } }] });
+    await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/elements/标题/props/fontSize', value: 130 }] });
+    assert.ok(JSON.stringify(await run('get_composition', { name: 'teaser', element: '标题' })).includes('"fontSize":130'));
+    const tl = await run('timeline', { composition: 'teaser' });
+    assert.equal(tl.tracks.flatMap((t: any) => t.parts).find((p: any) => p.element === 'headline').name, '标题');
+    assert.ok((await run('search', { q: '标题', kind: 'composition' })).some((h: any) => h.id === 'teaser'));
+    // a second element may not take it, nor another's id
+    await assert.rejects(
+      run('edit_elements', { composition: 'teaser', elements: [{ element: 'sub', name: '标题' }] }),
+      /sub: the name "标题" is taken by headline: names are unique in a composition, e.g. "标题 2"/,
+    );
+    await assert.rejects(run('edit_elements', { composition: 'teaser', elements: [{ element: 'sub', name: 'kicker' }] }), /taken by kicker/);
+    // renamed, the old name is free again
+    await run('edit_elements', { composition: 'teaser', elements: [{ element: '标题', name: '主标题' }] });
+    await run('edit_elements', { composition: 'teaser', elements: [{ element: 'sub', name: '标题' }] });
+    assert.equal((await run('edit_elements', { composition: 'teaser', elements: [{ element: '主标题', name: null }] })).elements[0].name, undefined);
+  } finally {
+    await run('put_composition', { name: 'teaser', composition: keep });
+  }
+});
