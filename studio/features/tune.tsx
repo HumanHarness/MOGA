@@ -318,9 +318,9 @@ export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone
           {label(nameOf(k, schema()), ks)}
           <ColorValue
             value={value(k) as string}
-            color={colorOf(value(k) as string)}
+            color={colorOf(value(k) as string, props.u.composition)}
             title={colorName(value(k) as string)}
-            presets={colorPresets(value(k) as string)}
+            presets={colorPresets(value(k) as string, props.u.composition)}
             onChange={(v) => set(k, v)}
             label={tr('review.tune_label', { name: nameOf(k, schema()) })}
             testID={`tune-color-${k.path}`}

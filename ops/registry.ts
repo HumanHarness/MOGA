@@ -837,21 +837,29 @@ export const OPERATIONS: Operation[] = [
         type: { type: 'string', description: 'Filter by $type, e.g. color, spring, dimension' },
         seed: { type: 'string', description: 'Colour seed, e.g. classic-blue, mist-purple, forest-green, warm-amber (default classic-blue)' },
         variant: { type: 'string', description: 'Scheme variant: tonal-spot, vibrant, expressive, fidelity (default tonal-spot)' },
+        composition: {
+          type: 'string',
+          description: "The scheme of this composition (its meta.seed, meta.variant and the taste's): value is then the colour in its theme (meta.theme)",
+        },
       },
     },
     positional: ['type'],
-    run: (ctx, i) =>
-      Object.entries(MG.flattenTokens(ctx.project.tokens(), { seed: i.seed, variant: i.variant }))
+    run: (ctx, i) => {
+      const meta = i.composition ? ctx.project.stageDoc(i.composition).meta : undefined;
+      const scheme = { seed: i.seed ?? meta?.seed, variant: i.variant ?? meta?.variant };
+      const dark = meta?.theme === 'dark';
+      return Object.entries(MG.flattenTokens(ctx.project.tokens(), scheme))
         .filter(([, v]) => !i.type || v.type === i.type)
         .map(([k, v]) => ({
           ref: `{${k}}`,
           type: v.type,
-          value: v.value,
+          value: dark && v.dark !== undefined ? v.dark : v.value,
           dark: v.dark,
           ...(v.type === 'spring'
             ? { settle: MG.settleTime(v.value.stiffness, v.value.damping), feel: MG.springFeel(v.value.stiffness, v.value.damping) }
             : {}),
-        })),
+        }));
+    },
   },
   {
     name: 'list_components',

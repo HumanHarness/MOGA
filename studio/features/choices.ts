@@ -23,17 +23,20 @@ const ENUMS: Record<string, string[]> = {
 const FAMILIES = ['Sine', 'Quad', 'Cubic', 'Quart', 'Quint', 'Expo', 'Circ', 'Back', 'Elastic', 'Bounce'];
 const EASES = ['linear', ...['out', 'inOut', 'in'].flatMap((t) => FAMILIES.map((f) => t + f))];
 
-let asked = false;
-const tokens = signal<Token[] | null>(null);
-/** The project's design tokens, asked for once. */
-function tokenList() {
-  if (!asked) {
-    asked = true;
-    op<Token[]>('list_tokens')
-      .then((all) => tokens.set(all))
-      .catch(() => (asked = false));
+const lists = new Map<string, ReturnType<typeof signal<Token[] | null>>>();
+/** The project's design tokens in a composition's colour scheme and theme (its seed, variant, light or dark: a token's
+ * value is the colour it draws there), asked for once per composition. */
+function tokenList(composition = '') {
+  let s = lists.get(composition);
+  if (!s) {
+    s = signal<Token[] | null>(null);
+    lists.set(composition, s);
+    const got = s;
+    op<Token[]>('list_tokens', composition ? { composition } : {})
+      .then((all) => got.set(all))
+      .catch(() => lists.delete(composition));
   }
-  return tokens();
+  return s();
 }
 
 const schemas = new Map<string, ReturnType<typeof signal<Record<string, PropSchema> | null>>>();
@@ -129,11 +132,11 @@ const CSS_COLOR = /^(#[0-9a-f]{3,8}|rgba?\(|hsla?\(|hsb\(|oklch\(|oklab\(|lab\(|
 /** Whether a prop is a colour: a colour token, a colour written out, or a colour prop's value. */
 export const isColor = (key: string, v: unknown) =>
   typeof v === 'string' && (v.startsWith('{md.sys.color.') || CSS_COLOR.test(v.trim()) || (COLOR_KEYS.has(key) && !isToken(v)));
-/** The colour a value is now: a token's (in the theme of the composition), else itself. */
-export function colorOf(v: string, dark = false) {
+/** The colour a value is now: a token's (in the composition's scheme and theme), else itself. */
+export function colorOf(v: string, composition?: string) {
   // a token not known yet (the tokens are still coming), or no colour a picker reads (none, currentColor): no fill
-  const t = isToken(v) ? tokenList()?.find((x) => x.ref === v) : undefined;
-  const c = isToken(v) ? (t ? (dark && typeof t.dark === 'string' ? t.dark : t.value) : '') : v;
+  const t = isToken(v) ? tokenList(composition)?.find((x) => x.ref === v) : undefined;
+  const c = isToken(v) ? (t ? t.value : '') : v;
   return typeof c === 'string' && (CSS_COLOR.test(c.trim()) || (/^[a-z]+$/i.test(c) && !/^(none|currentcolor|inherit|initial|unset)$/i.test(c)))
     ? c
     : 'transparent';
@@ -149,15 +152,15 @@ const FAMILY_ROLES: [string, string[]][] = [
 ];
 /** The design system's colours by family, each with the colour it is now and its name; with the token set when it is
  * not among them. */
-export function colorPresets(current: string, dark = false) {
-  const all = tokenList() ?? [];
+export function colorPresets(current: string, composition?: string) {
+  const all = tokenList(composition) ?? [];
   const byRole = new Map(all.filter((t) => t.ref.startsWith('{md.sys.color.')).map((t) => [t.ref.slice(14, -1), t]));
   const groups = FAMILY_ROLES.map(([family, roles]) => ({
     title: colorTitle(family),
     items: roles
       .map((r) => byRole.get(r))
       .filter((t): t is Token => !!t)
-      .map((t) => ({ value: t.ref, color: colorOf(t.ref, dark), title: tokenTitle(t.ref) })),
+      .map((t) => ({ value: t.ref, color: colorOf(t.ref, composition), title: tokenTitle(t.ref) })),
   }));
   // the neutrals: every other role but the theme's own tiers (fixed, dim, the lowest and brightest surfaces, shadow)
   const taken = new Set(FAMILY_ROLES.flatMap(([, r]) => r));
@@ -165,10 +168,10 @@ export function colorPresets(current: string, dark = false) {
     title: colorTitle('surface'),
     items: [...byRole.entries()]
       .filter(([r]) => !taken.has(r) && !/fixed|dim|lowest|bright|shadow/.test(r))
-      .map(([, t]) => ({ value: t.ref, color: colorOf(t.ref, dark), title: tokenTitle(t.ref) })),
+      .map(([, t]) => ({ value: t.ref, color: colorOf(t.ref, composition), title: tokenTitle(t.ref) })),
   });
   if (isToken(current) && !groups.some((g) => g.items.some((i) => i.value === current)) && byRole.size)
-    groups[groups.length - 1]!.items.push({ value: current, color: colorOf(current, dark), title: tokenTitle(current) });
+    groups[groups.length - 1]!.items.push({ value: current, color: colorOf(current, composition), title: tokenTitle(current) });
   return groups.filter((g) => g.items.length);
 }
 
