@@ -524,8 +524,8 @@ export function CompareStage(props: { room: { width: number; height: number } })
 /** The frames drawn in 反馈与历史 rather than the preview: only while the preview is not on screen (the chat-only
  * layout, or closed), so a change is never drawn twice. */
 export const inline = () => comparing() && !!target() && !isOpen(PREVIEW);
-/** The tallest the frames get in the panel, so the list under them stays in reach. */
-const INLINE_MAX = 560;
+/** The tallest the frames get in the panel: they stay pinned over the list, which keeps the rest of the height. */
+const INLINE_MAX = 380;
 /** The room the frames get between their tags and the play row. */
 const INLINE_PAD = 40;
 
@@ -538,8 +538,8 @@ export function InlineCompare() {
     const aw = timeline()?.width ?? 16,
       ah = timeline()?.height ?? 9;
     const w = width();
-    // side by side two frames take a frame's height; one over the other, two of them: whichever CompareStage picks fits
-    const h = look() === 'side' ? (w * ah * 2) / aw : (w * ah) / aw;
+    // side by side: two frames across the width (a gap between); a wipe or onion skin: one frame at the full width
+    const h = look() === 'side' ? (((w - 16) / 2) * ah) / aw : (w * ah) / aw;
     return { width: w, height: Math.min(Math.round(h) + INLINE_PAD, INLINE_MAX) };
   });
   const end = () => Math.max(duration() - 1 / 30, 0.01);

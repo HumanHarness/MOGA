@@ -28,7 +28,7 @@ import {
   unitWhat,
   Verdict,
 } from './review';
-import { chipText, CompareControls, comparing, inline, InlineCompare, target, units } from './compare';
+import { chipText, CompareControls, comparing, target, units } from './compare';
 import { locked } from './beta';
 import { HistoryScope } from './history';
 import { Tune } from './tune';
@@ -135,8 +135,7 @@ function Heading(props: { text: string; icon: IconName }) {
   );
 }
 
-/** At the head of the panel while a compare tab is in front: how the two are looked at (and, with no preview on screen,
- * the two frames themselves), then the elements of the change
+/** At the head of the panel while a compare tab is in front: how the two are looked at, then the elements of the change
  * that wait for a decision (and the one looked at), and a way on to the next one waiting. What is decided already is
  * history: it is taken back or edited from its step in the list below. */
 export function Comparing() {
@@ -162,10 +161,6 @@ export function Comparing() {
         <View class="px-(--space-2)">
           <CompareControls />
         </View>
-        {/* no preview on screen: the change is seen here, before and after */}
-        <If when={inline()}>
-          <InlineCompare />
-        </If>
         <If when={shown().length}>
           <ListCard>
             {shown().map((u, k) => (
