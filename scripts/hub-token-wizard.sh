@@ -259,10 +259,14 @@ pause
 
 stage "Check the Hub takes it"
 say "Asking the Hub to take down a version that doesn't exist: 404 means the token works, 401 means it doesn't."
-sleep 5
-code=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
-  -H "authorization: Bearer $MOGA_HUB_TOKEN" -H 'content-type: application/json' \
-  -d '{"reason":"token check"}' "$HUB/v1/packages/__token-check__/0.0.0/yank")
+note "A new secret takes up to a minute to reach every Cloudflare location; retrying until then."
+for _ in $(seq 1 12); do
+  code=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
+    -H "authorization: Bearer $MOGA_HUB_TOKEN" -H 'content-type: application/json' \
+    -d '{"reason":"token check"}' "$HUB/v1/packages/__token-check__/0.0.0/yank")
+  [[ "$code" == 401 ]] || break
+  sleep 5
+done
 case "$code" in
   404) printf '  %s✓ the Hub accepts the token%s\n' "$GREEN" "$RESET" ;;
   401) warn "401: the Worker has a different token. Wait a few seconds and run this again (keep the saved token)."
