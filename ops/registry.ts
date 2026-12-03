@@ -1592,7 +1592,7 @@ export const OPERATIONS: Operation[] = [
     name: 'patch_composition',
     fr: 'FR1',
     description:
-      "Apply an RFC 6902 JSON Patch (add, replace, remove, test) to a composition. In a list, a path step may be an item's id instead of its index: /elements/team/elements/card1/props/x (the element ids get_composition and elements_at show). A nested composition's transition in is { type, dur } on it: type cut, fade, push, zoom, blur, iris or ink (taste says what each does on the frame).",
+      "Apply an RFC 6902 JSON Patch (add, replace, remove, test) to a composition. In a list, a path step may be an item's id instead of its index, and an element's id finds it however deep it is nested: /elements/card1/props/x (the element ids get_composition and elements_at show). A nested composition's transition in is { type, dur } on it: type cut, fade, push, zoom, blur, iris or ink (taste says what each does on the frame).",
     mutates: true,
     input: {
       type: 'object',
@@ -5564,13 +5564,26 @@ export function inputErrors(errors: ErrorObject[] | null | undefined): string {
 }
 /** The input with each field that is a JSON list or object written as a string parsed, and a lone string where the
  * schema wants a list made a list of one, or null when there is none. */
-export function unquoteJson(i: In, schema?: { properties?: Record<string, { type?: unknown }> }): In | null {
+export function unquoteJson(i: In, schema?: { properties?: Record<string, { type?: unknown; enum?: unknown[]; items?: { enum?: unknown[] } }> }): In | null {
   let changed = false;
   const out: In = { ...i };
+  // a word of an enum said as its plural (kind: "compositions" for "composition")
+  const word = (x: string, e?: unknown[]) => (e && !e.includes(x) && e.includes(x.replace(/s$/, '')) ? x.replace(/s$/, '') : x);
   for (const [k, v] of Object.entries(i)) {
-    // one item where a list is wanted (kind: "rule" for kind: ["rule"])
-    if (typeof v === 'string' && schema?.properties?.[k]?.type === 'array' && !/^\s*\[/.test(v)) {
-      out[k] = [v];
+    const p = schema?.properties?.[k];
+    if (typeof v === 'string' && p?.enum && word(v, p.enum) !== v) {
+      out[k] = word(v, p.enum);
+      changed = true;
+      continue;
+    }
+    // one item, or a few with commas, where a list is wanted (kind: "rule" for kind: ["rule"])
+    if (typeof v === 'string' && p?.type === 'array' && !/^\s*\[/.test(v)) {
+      out[k] = p.items?.enum ? v.split(/\s*,\s*/).map((x) => word(x, p.items!.enum)) : [v];
+      changed = true;
+      continue;
+    }
+    if (Array.isArray(v) && p?.items?.enum && v.some((x) => typeof x === 'string' && word(x, p.items!.enum) !== x)) {
+      out[k] = v.map((x) => (typeof x === 'string' ? word(x, p.items!.enum) : x));
       changed = true;
       continue;
     }
@@ -5721,7 +5734,7 @@ export const registry = {
     if (!op.validate!(i)) {
       const why = `invalid input for ${name}: ${inputErrors(op.validate!.errors)}`;
       // models often send a list or an object as its JSON text (kind: "[\"rule\"]"): take it as what it says
-      const fixed = unquoteJson(i, op.input as { properties?: Record<string, { type?: unknown }> });
+      const fixed = unquoteJson(i, op.input as Parameters<typeof unquoteJson>[1]);
       if (!fixed || !op.validate!(fixed)) throw new Error(why);
       i = fixed;
     }

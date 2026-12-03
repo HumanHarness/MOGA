@@ -90,6 +90,11 @@ test('patch_composition applies JSON Patch and refuses a broken result', async (
   await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/elements/2/transition/type', value: 'push' }] });
   assert.equal((await run('get_composition', { name: 'teaser' })).elements[2].transition.type, 'push');
   await assert.rejects(run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/nope/x', value: 1 }] }), /does not exist/);
+  // an element's id finds it inside the composition nested around it, as every other tool finds it
+  await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/elements/headline/props/y', value: 470 }] });
+  const intro = (await run('get_composition', { name: 'teaser' })).elements.find((e: any) => e.elements?.some((x: any) => x.id === 'headline'));
+  assert.equal(intro.elements.find((x: any) => x.id === 'headline').props.y, 470);
+  await assert.rejects(run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/elements/nobody/props/y', value: 1 }] }), /does not exist/);
 });
 
 test('notes round-trip: add, list open, resolve', async () => {
