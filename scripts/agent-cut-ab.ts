@@ -141,6 +141,27 @@ function existingCut(dir: string) {
   ];
   fs.writeFileSync(f, JSON.stringify(doc, null, 2));
 }
+/** The same three shots as a sequence: each says only how long it lasts, and a subtitle rides on the coffee shot. */
+function sequenceCut(dir: string) {
+  const f = path.join(dir, 'compositions/main.json');
+  const doc = JSON.parse(fs.readFileSync(f, 'utf8'));
+  const full = { x: 960, y: 540, w: 1920, h: 1080, fit: 'cover' };
+  delete doc.meta.duration;
+  doc.sequence = true;
+  doc.elements = [
+    { id: 'street', type: 'image', dur: 3, bleed: true, props: { src: 'media/street.webp', ...full } },
+    { id: 'coffee', type: 'image', dur: 3, bleed: true, props: { src: 'media/coffee.webp', ...full } },
+    { id: 'desk', type: 'image', dur: 3, bleed: true, props: { src: 'media/desk.webp', ...full } },
+    {
+      id: 'sub',
+      type: 'text',
+      attach: { to: 'coffee', at: 0.5 },
+      dur: 2,
+      props: { text: '一杯咖啡', x: 960, y: 980, fontSize: 48, color: '#ffffff', fontWeight: 600, shadow: true },
+    },
+  ];
+  fs.writeFileSync(f, JSON.stringify(doc, null, 2));
+}
 function existingInterview(dir: string) {
   const f = path.join(dir, 'compositions/main.json');
   const doc = JSON.parse(fs.readFileSync(f, 'utf8'));
@@ -228,6 +249,42 @@ const TASKS: Task[] = [
       if (!coffee || !near(coffee.end - coffee.start, 2, 0.05)) out.push(`coffee lasts ${coffee ? coffee.end - coffee.start : '-'}`);
       if (!desk || !near(desk.start, 5, 0.05)) out.push(`desk starts at ${desk?.start}`);
       if (desk && !near(desk.end - desk.start, 3, 0.05)) out.push(`desk lasts ${desk.end - desk.start}`);
+      return out;
+    },
+  },
+  {
+    id: 's-ripple',
+    setup: sequenceCut,
+    turns: ['把第二个镜头（咖啡）剪短 1 秒，后面的镜头往前补上，不要留空。'],
+    done: (v) => {
+      const at = (id: string) => v.layers.find((l) => l.id === id || String(l.props.src ?? '').includes(id));
+      const coffee = at('coffee'),
+        desk = at('desk'),
+        sub = v.layers.find((l) => String(l.props.text ?? '').includes('咖啡'));
+      const out: string[] = [];
+      if (!coffee || !near(coffee.end - coffee.start, 2, 0.05)) out.push(`coffee lasts ${coffee ? coffee.end - coffee.start : '-'}`);
+      if (!desk || !near(desk.start, 5, 0.05) || !near(desk.end - desk.start, 3, 0.05)) out.push(`desk at ${desk?.start}–${desk?.end}`);
+      if (!sub || !near(sub.start, 3.5, 0.05)) out.push(`subtitle at ${sub?.start}`);
+      if (!near(v.length, 8, 0.05)) out.push(`${v.length} s long, not 8`);
+      return out;
+    },
+  },
+  {
+    id: 's-insert',
+    setup: sequenceCut,
+    turns: ['在街道和咖啡之间插入 2 秒的 app 录屏（media/app.webm，从头开始）。'],
+    done: (v) => {
+      const at = (id: string) => v.layers.find((l) => l.id === id || String(l.props.src ?? '').includes(id));
+      const app = at('app'),
+        coffee = at('coffee'),
+        desk = at('desk'),
+        sub = v.layers.find((l) => String(l.props.text ?? '').includes('咖啡'));
+      const out: string[] = [];
+      if (!app || !near(app.start, 3, 0.05) || !near(app.end, 5, 0.05)) out.push(`app at ${app?.start}–${app?.end}`);
+      if (!coffee || !near(coffee.start, 5, 0.05)) out.push(`coffee starts at ${coffee?.start}`);
+      if (!desk || !near(desk.start, 8, 0.05)) out.push(`desk starts at ${desk?.start}`);
+      if (!sub || !near(sub.start, 5.5, 0.05)) out.push(`subtitle at ${sub?.start}`);
+      if (!near(v.length, 11, 0.05)) out.push(`${v.length} s long, not 11`);
       return out;
     },
   },

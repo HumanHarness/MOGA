@@ -132,7 +132,7 @@ Elements (times in seconds on the clock of the composition that holds them; a sh
 - image: as video without in.
 - audio {"id":"music","type":"audio","start":0,"end":12,"props":{"src":"media/m.mp3","in":0,"volume":1,"fadeIn":0,"fadeOut":0}}: volume 1 as recorded, about 0.25 under a voice; fadeIn and fadeOut in seconds.
 - text {"id":"sub1","type":"text","start":0,"end":3,"props":{"text":"…","x":960,"y":980,"fontSize":48,"color":"#ffffff","fontWeight":600,"shadow":true}}: a subtitle at the foot, a name strap at the lower left (x about 420, y about 900).
-Later elements draw on top. Shots go end to end: each starts where the one before ends. Shortening a shot moves every later shot (and its sound) earlier by the same amount, so no gap opens (a ripple). A cutaway is a picture on top for a stretch while the sound under it carries on. At b beats a minute a beat is 60/b s. Set meta.duration (replace /meta/duration) to where the cut ends.
+Later elements draw on top. Shots go end to end: each starts where the one before ends. Shortening a shot moves every later shot (and its sound) earlier by the same amount, so no gap opens (a ripple). A cutaway is a picture on top for a stretch while the sound under it carries on. At b beats a minute a beat is 60/b s. Set meta.duration (add /meta/duration) to where the cut ends, except in a sequence, whose length follows from its parts.
 Media in the project:
 ${media || '(none)'}
 ${CLOSING}`;
