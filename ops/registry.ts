@@ -5921,6 +5921,41 @@ export const OPERATIONS: Operation[] = [
     run: (ctx, i) => review.batches(ctx.project, { limit: i.limit ?? 20, pending: !i.all }),
   },
   {
+    name: 'edit_change',
+    fr: 'FR1',
+    description:
+      "Go on changing what an element of a change set, after it was kept: values (each a path inside a field the unit changed, /elements/logo/props/fontSize or a keyframe's /elements/intro/camera/anim/0/to, and its new value) are written into the files as they are now, as one commit of its own after the history, which stays as it was. A value set back to what it was before the change takes back just that detail. The element must still be there.",
+    mutates: true,
+    keepsHistory: true,
+    input: {
+      type: 'object',
+      required: ['values'],
+      properties: {
+        from: { type: 'string' },
+        to: { type: 'string' },
+        commit: { type: 'string' },
+        values: {
+          type: 'array',
+          minItems: 1,
+          items: { type: 'object', required: ['unit', 'path', 'value'], properties: { unit: { type: 'string' }, path: { type: 'string' }, value: {} } },
+        },
+        message: { type: 'string' },
+      },
+    },
+    run: async (ctx, i) => {
+      const r = stretch(ctx, i);
+      const all = review.changes(ctx.project, r.from, r.to);
+      const values = i.values as { unit: string; path: string; value: unknown }[];
+      const names = all.units.filter((u) => values.some((v) => v.unit === u.id)).map(review.label);
+      const changed = await history.around(
+        ctx.project,
+        { ...commitOf(ctx, 'edit_change', i), message: i.message || `接着改 ${names.join('、') || values.map((v) => v.unit).join('、')}` },
+        () => review.tune(ctx.project, all.from, all.to, values),
+      );
+      return { changed };
+    },
+  },
+  {
     name: 'review_change',
     fr: 'FR1',
     description:

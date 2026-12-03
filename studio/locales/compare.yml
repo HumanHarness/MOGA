@@ -311,13 +311,3 @@ compare.whole_step:
   de: 'Ganzer Schritt'
   fr: 'Étape entière'
   pt: 'Passo inteiro'
-compare.show_settled:
-  en: 'Kept or taken back: %{n}'
-  zh: '已定的 %{n} 个'
-  zh-Hant: '已定的 %{n} 個'
-  ja: '決定済み：%{n}'
-  ko: '결정됨: %{n}'
-  es: 'Ya decididos: %{n}'
-  de: 'Schon entschieden: %{n}'
-  fr: 'Déjà décidés : %{n}'
-  pt: 'Já decididos: %{n}'

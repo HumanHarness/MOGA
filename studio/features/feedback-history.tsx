@@ -15,7 +15,7 @@ import { ListCard } from '../ui/list';
 import { op, type Commit } from '../api';
 import { composition, error, loadVersions, mention, playhead, refresh, send, tell, timeline, versions } from '../store';
 import { Compose, FeedbackRow, items, type Item } from './comments';
-import { commitTitle, HistoryTools, Row, runsOf, shown, writingOn } from './history';
+import { commitTitle, HistoryTools, onlyWaiting, Row, runsOf, shown, waitsFor, writingOn } from './history';
 import { Comparing } from './inbox';
 import { changes, clip } from './review';
 import { t as tr } from 'nsh/i18n';
@@ -60,7 +60,17 @@ const entries = scopedComputed((): Entry[] => {
       };
     });
   const alone: Entry[] = runsOf(steps.filter((c) => !taken.has(c.id))).map((run) => ({ kind: 'run' as const, key: `run-${run[0]!.id}`, run, at: lastAt(run) }));
-  return [...threads, ...alone].sort((a, b) => b.at - a.at);
+  const all = [...threads, ...alone].sort((a, b) => b.at - a.at);
+  if (!onlyWaiting()) return all;
+  // only what waits: open feedback with the steps still waiting under it, and steps no one has looked at yet
+  return all.flatMap((e): Entry[] => {
+    if (e.kind === 'run') {
+      const run = e.run.filter(waitsFor);
+      return run.length ? [{ ...e, run }] : [];
+    }
+    const runs = e.runs.map((r) => r.filter(waitsFor)).filter((r) => r.length);
+    return e.it.note && (e.it.open || runs.length) ? [{ ...e, runs }] : [];
+  });
 });
 
 /** Feedback and the changes made for it, one card: the feedback first, then each step in order, newest first. */

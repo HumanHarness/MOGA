@@ -390,7 +390,7 @@ export function ApprovalPicker() {
 
 /** Values the person is tuning on the element looked at, by path: the after side of the compare paints them, and
  * keeping the element keeps them (the agent hears what it set and what the person set instead). */
-export const tuning = scoped<{ unit: string; values: Record<string, number> } | null>(null);
+export const tuning = scoped<{ unit: string; values: Record<string, unknown> } | null>(null);
 scopeEffect(() => {
   // another element looked at: what was tuned on the last one is let go
   focused();
