@@ -1,6 +1,6 @@
 // Settings: what a person sets once and then forgets, kept off the working panels. A screen of its own over the panels
-// (they stay as they were behind it): its sections down the left, the chosen one's page on the right. Appearance and
-// the colour scheme, the language the preview shows, system notifications, the agent new conversations start with, shortcuts, rating
+// (they stay as they were behind it): its sections down the left, the chosen one's page on the right. Appearance,
+// the colour scheme and the app icon, the language the preview shows, system notifications, the agent new conversations start with, shortcuts, rating
 // dimensions, project folders and the server, which panels exist (MOGA's own and the project's plugins), and diagnostics:
 // the latest errors with their references and the log packed for a report; the MOGA Hub account (its name and picture,
 // and the packages it published); and about MOGA: its code on GitHub and the
@@ -46,6 +46,7 @@ import { CAMERA, cameraEnabled, setCameraEnabled } from './camera';
 import { ChangelogRow } from './changelog';
 import { AFTER } from './feedback';
 import { AppearancePick, LanguagePick, PresetPick, SeedPick } from './setup';
+import { AppIconPick, appIconSupported } from './app-icon';
 import { ProviderSettings } from './providers';
 import { UsagePage } from './usage';
 import { CREDIT_COUNT, Credits, GitHubRow } from './about';
@@ -331,6 +332,11 @@ function Page(props: { id: Section }) {
               items={VARIANTS}
             />
           </Row>
+          {appIconSupported() ? (
+            <Row title={tr('settings.app_icon')} body={tr('settings.app_icon_body')}>
+              <AppIconPick />
+            </Row>
+          ) : null}
         </>
       );
     case 'account':
