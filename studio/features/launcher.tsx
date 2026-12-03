@@ -320,8 +320,8 @@ function Page() {
         {/* the first screen: the window's height, its columns in the middle of it, so the page opens calm and away
             from the top edge; a little less than the window, so MOGA Hub's heading shows there is more below */}
         <View
-          class={`gap-(--space-8) pb-(--space-12) ${pinned() ? '' : 'justify-center pt-(--space-12)'}`}
-          style={{ minHeight: Math.max(560, windowSize().height - 72), ...(pinned() ? { paddingTop: pinned()!.top } : {}) }}
+          class={`gap-(--space-8) pb-(--space-8) ${pinned() ? '' : 'justify-center pt-(--space-12)'}`}
+          style={{ minHeight: Math.max(560, windowSize().height - 160), ...(pinned() ? { paddingTop: pinned()!.top } : {}) }}
           testID="launch-first"
         >
           {/* left from a project: the way back to it, where the eye starts; the language, where anyone who cannot read

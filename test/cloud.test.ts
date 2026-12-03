@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { d1, r2, serve } from '../hub/local.ts';
-import type { Env } from '../hub/worker.ts';
+import { dayOf, type Env } from '../hub/worker.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
@@ -160,6 +160,8 @@ test('hub_publish_project makes a cleaned snapshot public; anyone opens a copy',
   );
   await Promise.all(pending);
   assert.equal((await run(laptop, 'hub_project', { id: cloudId })).opens, 1);
+  const today = await env.DB.prepare(`SELECT count FROM project_opens WHERE project = ? AND day = ?`).bind(cloudId, dayOf()).first<{ count: number }>();
+  assert.equal(today?.count, 1, 'an open counts toward its day');
 
   // Bo's copy is his: publishing it credits Ana
   const bosCard = await run(copy.dir, 'hub_publish_project', { license: 'CC-BY-4.0', rights: true });
@@ -228,4 +230,36 @@ test('opening or saving a project reads and sends its chunks under a limit of th
   assert.equal(listing.status, 429);
   assert.equal(listing.headers.get('retry-after'), '60', 'the downloader waits the minute out instead of giving up');
   assert.deepEqual(counted.splice(0), ['rate']);
+});
+
+test('opens per day rank public projects hot and rising', async () => {
+  const at = (days: number) => new Date(Date.now() - days * 86400e3).toISOString();
+  for (const [id, days] of [
+    ['pj_rank_a', 30],
+    ['pj_rank_b', 20],
+    ['pj_rank_c', 1],
+  ] as const)
+    await env.DB.prepare(
+      `INSERT INTO projects (id, owner, name, title, published, opens, published_at, created_at, updated_at) VALUES (?, 'user_bo', ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(id, id, `rank ${id.slice(-1)}`, `sn_${id}`, id === 'pj_rank_a' ? 40 : 6, at(days), at(days), at(days))
+      .run();
+  const opened = (id: string, back: number, count: number) =>
+    env.DB.prepare(`INSERT INTO project_opens (project, day, count) VALUES (?, ?, ?)`).bind(id, dayOf(back), count).run();
+  await opened('pj_rank_a', 10, 30); // much opened the week before, quiet now
+  await opened('pj_rank_a', 2, 2);
+  await opened('pj_rank_b', 9, 1);
+  await opened('pj_rank_b', 0, 5); // taking off
+  await opened('pj_rank_c', 0, 1);
+  const order = async (sort?: string) =>
+    (await run(laptop, 'hub_projects', { query: 'rank', ...(sort ? { sort } : {}) })).projects.map((p: { id: string }) => p.id);
+  assert.deepEqual(await order(), ['pj_rank_c', 'pj_rank_b', 'pj_rank_a'], 'newest published first');
+  assert.deepEqual(await order('hot'), ['pj_rank_b', 'pj_rank_a', 'pj_rank_c']);
+  assert.deepEqual(
+    (await run(laptop, 'hub_projects', { query: 'rank', sort: 'hot' })).projects.map((p: { recent: number }) => p.recent),
+    [5, 2, 1],
+  );
+  assert.deepEqual(await order('rising'), ['pj_rank_b'], 'rising needs 3 opens this week and more than the week before');
+  assert.deepEqual(await order('opens'), ['pj_rank_a', 'pj_rank_c', 'pj_rank_b']);
+  assert.equal((await fetch(`${url}/v1/projects?sort=loud`)).status, 400);
 });

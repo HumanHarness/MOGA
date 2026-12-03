@@ -586,7 +586,7 @@ export const setProjectCover = (id: string, image: Uint8Array | null): Promise<{
       })
     : ownerCall(id, 'resetting a cover', '/cover', { method: 'DELETE' });
 
-export const PROJECT_SORTS = ['updated', 'opens'] as const;
+export const PROJECT_SORTS = ['updated', 'hot', 'rising', 'opens'] as const;
 /** Public projects matching words in their title, description, tags or name; official: MOGA's own only. */
 export function searchProjects(
   q = '',

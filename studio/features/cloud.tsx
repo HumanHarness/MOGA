@@ -7,7 +7,7 @@ import { computed, Image, signal, Text, View, type JSX } from 'nsh';
 import { Dialog } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { Button, IconButton } from '../ui/button';
-import { Chip } from '../ui/chip';
+import { Chip, ChipGroup } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
 import { Picker } from '../ui/select';
@@ -33,6 +33,8 @@ export type ProjectCard = {
   size: number;
   files: number;
   opens: number;
+  /** Opens in the last 7 days, on the hot and rising rankings. */
+  recent?: number;
   publisher?: { name: string; avatar?: string; official?: boolean };
   official?: boolean;
   cover?: string;
@@ -236,7 +238,7 @@ function PublicCard(props: { c: ProjectCard; onOpen: (c: ProjectCard) => void })
       <View class="flex-row items-center gap-(--space-2)">
         <Avatar user={c.publisher ?? { name: '?' }} size={16} />
         <Text class="flex-1 truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-          {`${c.publisher?.name ?? ''} · ${bytes(c.size)}`}
+          {[c.publisher?.name ?? '', bytes(c.size), ...(c.recent ? [tr('cloud.week_opens', { n: c.recent })] : [])].join(' · ')}
         </Text>
       </View>
       {opening() === c.id ? (
@@ -277,27 +279,58 @@ function PublicCard(props: { c: ProjectCard; onOpen: (c: ProjectCard) => void })
   );
 }
 
-function Shelf(props: { title: string; body: string; testID: string; children: JSX.Element }) {
+function Shelf(props: { title: string; body: string; testID: string; tools?: JSX.Element; children: JSX.Element }) {
   return (
     <View class="gap-(--space-2)" testID={props.testID}>
       <View class="gap-(--space-1) px-(--space-1)">
         <Text class="text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">{props.title}</Text>
         <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{props.body}</Text>
       </View>
+      {props.tools}
       {props.children}
     </View>
   );
 }
 
+/** How 发现项目 is filtered: picks (MOGA's own, then the most opened), or one of the Hub's rankings (hub_projects sort),
+ * as the marketplace ranks packages. */
+const DISCOVER = [
+  { id: 'picks', icon: 'badge-check' },
+  { id: 'hot', icon: 'flame' },
+  { id: 'rising', icon: 'trending-up' },
+  { id: 'updated', icon: 'clock' },
+  { id: 'opens', icon: 'download' },
+] as const;
+type Discover = (typeof DISCOVER)[number]['id'];
+const discover = signal<Discover>('picks');
 const explore = signal<ProjectCard[]>([]);
+/** The Hub answered with something to show: the shelf, its filters with it, is there (offline, it is not). */
+const hubHas = signal(false);
 const mine = signal<{ projects: OwnCard[]; used: number; quota: number | null } | null>(null);
+let asked = 0;
+
+function loadExplore(by: Discover) {
+  const ask = ++asked;
+  const list = (input: Record<string, unknown>) => op<{ projects: ProjectCard[] }>('hub_projects', input).then((r) => r.projects);
+  const got =
+    by === 'picks'
+      ? Promise.all([list({ official: true, limit: 6 }), list({ sort: 'opens', limit: 16 }).catch(() => [])]).then(([a, b]) =>
+          [...a, ...b.filter((p) => !a.some((x) => x.id === p.id))].slice(0, 8),
+        )
+      : list({ sort: by, limit: 8 });
+  void got.then(
+    (projects) => {
+      if (ask !== asked) return;
+      explore.set(projects);
+      if (projects.length) hubHas.set(true);
+    },
+    () => ask === asked && explore.set([]),
+  );
+}
 
 /** Asks the Hub again (the start screen does, each time it shows). */
 export function loadShelves() {
-  void Promise.all([
-    op<{ projects: ProjectCard[] }>('hub_projects', { official: true, limit: 6 }).catch(() => ({ projects: [] })),
-    op<{ projects: ProjectCard[] }>('hub_projects', { sort: 'opens', limit: 12 }).catch(() => ({ projects: [] })),
-  ]).then(([a, b]) => explore.set([...a.projects, ...b.projects.filter((p) => !a.projects.some((x) => x.id === p.id))].slice(0, 6)));
+  loadExplore(discover());
   if (account()) void op<{ projects: OwnCard[]; used: number; quota: number | null }>('cloud_projects').then(mine.set, () => mine.set(null));
   else mine.set(null);
 }
@@ -328,6 +361,9 @@ export function ProjectShelves(props: { enter: (id: string) => unknown; only?: '
     );
   };
   const mineShown = computed(() => mine()?.projects ?? []);
+  // how many cards of at least basis-56 (224) a row holds, its gap --space-3 (8) between them
+  const shelfWidth = signal(0);
+  const perRow = computed(() => Math.max(1, Math.floor((shelfWidth() + 8) / (224 + 8))));
   return (
     <>
       {props.only !== 'explore' && mineShown().length ? (
@@ -361,13 +397,43 @@ export function ProjectShelves(props: { enter: (id: string) => unknown; only?: '
           </View>
         </Shelf>
       ) : null}
-      {props.only !== 'mine' && explore().length ? (
-        <Shelf title={tr('cloud.discover')} body={tr('cloud.discover_body')} testID="launch-explore">
-          <View class="flex-row flex-wrap gap-(--space-3)">
-            {explore().map((c) => (
-              <PublicCard c={c} onOpen={(x) => void open(x.id, x)} />
-            ))}
-          </View>
+      {props.only !== 'mine' && hubHas() ? (
+        <Shelf
+          title={tr('cloud.discover')}
+          body={tr('cloud.discover_body')}
+          testID="launch-explore"
+          tools={
+            <ChipGroup testID="explore-filters">
+              {DISCOVER.map((d) => (
+                <Chip
+                  label={tr(`cloud.sort.${d.id}`)}
+                  icon={d.icon}
+                  selected={discover() === d.id}
+                  onPress={() => {
+                    discover.set(d.id);
+                    loadExplore(d.id);
+                  }}
+                  testID={`explore-by-${d.id}`}
+                />
+              ))}
+            </ChipGroup>
+          }
+        >
+          {explore().length ? (
+            <View class="flex-row flex-wrap gap-(--space-3)" onLayout={(e) => shelfWidth.set(e.bounds.size.width)}>
+              {explore().map((c) => (
+                <PublicCard c={c} onOpen={(x) => void open(x.id, x)} />
+              ))}
+              {/* a short last row keeps the cards' width: empty cards fill it, as many as its row has room for */}
+              {Array.from({ length: (perRow() - (explore().length % perRow())) % perRow() }, () => (
+                <View class="min-w-0 grow basis-56" />
+              ))}
+            </View>
+          ) : (
+            <Text class="px-(--space-1) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground" testID="explore-none">
+              {tr(discover() === 'rising' ? 'cloud.none_rising' : 'cloud.none_here')}
+            </Text>
+          )}
         </Shelf>
       ) : null}
     </>

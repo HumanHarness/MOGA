@@ -36,11 +36,12 @@
 //   GET  /v1/avatars/<user id>               a picture someone chose
 // Whole projects (cloud saves, and the ones made public) are projects.ts's: /v1/projects…, /v1/chunks…, /v1/me/projects.
 import { MAX_PACKAGE_BYTES, NAME, readAny, VERSION } from '../ops/package-format.ts';
-import { avatarUrl, cors, fail, hex, hexBytes, imageType, json, MAX_COVER, now, OWNER, whoIs, type Ctx, type Env, type Row, type Who } from './base.ts';
+import { avatarUrl, cors, dayOf, fail, hex, hexBytes, imageType, json, MAX_COVER, now, OWNER, RISING_FLOOR, whoIs, type Ctx, type Env, type Row, type Who } from './base.ts';
 import { projectRoute } from './projects.ts';
 import { STAGE_FORMAT, stageOf } from './stage.ts';
 
 export type { D1, Env, R2 } from './base.ts';
+export { dayOf, RISING_FLOOR } from './base.ts';
 
 /** -1, 0 or 1: semver order, a pre-release before its release. */
 export function compareVersions(a: string, b: string): number {
@@ -128,16 +129,12 @@ const placeholdersOf = (r: Row): { placeholders?: Record<string, string> } => {
   return Object.keys(p).length ? { placeholders: p } : {};
 };
 
-const DAY = 86_400_000;
-/** The UTC day `back` days before now, as YYYY-MM-DD (the downloads table's day). */
-export const dayOf = (back = 0, at = Date.now()) => new Date(at - back * DAY).toISOString().slice(0, 10);
 
 /** How search may order packages. Hot and rising read the per-day downloads, as the Tobs Marketplace does with its
  * install receipts: hot is downloads in the last 7 days (ties: favorites, then all downloads); rising is the gain over
  * the 7 days before, for packages with at least RISING_FLOOR downloads this week and more than the week before. */
 export const RANKINGS = ['updated', 'new', 'hot', 'rising', 'downloads', 'favorites'] as const;
 export type Ranking = (typeof RANKINGS)[number];
-export const RISING_FLOOR = 3;
 const ORDER: Record<Ranking, string> = {
   updated: 'p.updated_at DESC',
   new: 'p.created_at DESC',
