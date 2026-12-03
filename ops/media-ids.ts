@@ -3,7 +3,7 @@
 // library/media.json { "<id>": { path, bytes, hash } }: path is relative to the project (media/…) or absolute for a
 // video linked where it is. The stage, renders and bundles see the file's current path (resolveMedia); a document
 // read with an old path (/media/x.webp) gets the file's id (mediaIds), written by its next edit. A file moved outside
-// MOGA is found again by its size and hash, under media/ or beside its old place.
+// MOGA is found again by its size and hash under media/ (a linked video that moved is relinked: relink_reference).
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -106,6 +106,8 @@ export function pathOf(dir: string, id: string): string | undefined {
   const e = t[id];
   if (!e) return undefined;
   if (fs.existsSync(abs(dir, e.path))) return e.path;
+  // a linked video that moved is listed (missing_references) and pointed at again (relink_reference), not looked for
+  if (path.isAbsolute(e.path)) return e.path;
   const found = find(dir, e);
   if (!found) return e.path;
   save(dir, { ...t, [id]: { ...e, path: found } });
