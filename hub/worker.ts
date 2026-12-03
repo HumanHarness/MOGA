@@ -12,6 +12,8 @@
 //   GET  /v1/packages/<name>/<version>       one version's manifest
 //   GET  /v1/blobs/<hash>                    the .mogapkg (counts an import; a version taken down is gone)
 //   GET  /v1/previews/<hash>/<light|dark>.png
+//   GET  /v1/stage/<hash>                    its live preview: each component built and set in a document a stage loads
+//                                            (hub/stage.ts); counts no import, kept once built
 //   POST /v1/packages                        publish: the .mogapkg as the body              (signed in)
 //   POST /v1/packages/<name>/<version>/yank  take a version down: { reason }               (signed in, owner)
 //   POST /v1/packages/<name>/unlist          take the whole package off: out of search, no downloads (owner)
@@ -34,6 +36,7 @@
 import { NAME, readAny, VERSION } from '../ops/package-format.ts';
 import { avatarUrl, cors, fail, hex, hexBytes, imageType, json, MAX_COVER, now, OWNER, whoIs, type Ctx, type Env, type Row, type Who } from './base.ts';
 import { projectRoute } from './projects.ts';
+import { STAGE_FORMAT, stageOf } from './stage.ts';
 
 export type { D1, Env, R2 } from './base.ts';
 
@@ -231,6 +234,28 @@ async function countImport(env: Env, name: string, project: string | null) {
   ]);
 }
 
+/** A listed version's live preview (hub/stage.ts), built the first time it is asked for and kept in the bucket. */
+async function stage(env: Env, hash: string): Promise<Response> {
+  if (!/^sha256-[0-9a-f]{64}$/.test(hash)) return fail(400, 'not a package hash');
+  const v = await env.DB.prepare(
+    `SELECT v.state, p.listed FROM versions v JOIN packages p ON p.name = v.name WHERE v.hash = ? ORDER BY v.state = 'listed' DESC LIMIT 1`,
+  )
+    .bind(hash)
+    .first();
+  if (!v) return fail(404, 'no such package');
+  if (v.state !== 'listed' || !v.listed) return fail(410, 'taken down');
+  const key = `stage/${STAGE_FORMAT}/${hash}.json`;
+  const headers = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=3600', ...cors };
+  const kept = await env.BLOBS.get(key);
+  if (kept) return new Response(await kept.arrayBuffer(), { headers });
+  if (!env.BUILD) return fail(503, 'this hub has no esbuild to build previews with');
+  const o = await env.BLOBS.get(`blobs/${hash}.mogapkg`);
+  if (!o) return fail(404, 'no such package');
+  const body = new TextEncoder().encode(JSON.stringify(await stageOf(new Uint8Array(await o.arrayBuffer()), env.BUILD)));
+  await env.BLOBS.put(key, body, { httpMetadata: { contentType: 'application/json' } });
+  return new Response(body, { headers });
+}
+
 async function preview(env: Env, hash: string, file: string): Promise<Response> {
   if (!/^sha256-[0-9a-f]{64}$/.test(hash) || !/^(light|dark)\.png$/.test(file)) return fail(400, 'not a preview');
   const o = await env.BLOBS.get(`previews/${hash}/${file}`);
@@ -341,7 +366,11 @@ async function remove(env: Env, who: Who, name: string): Promise<Response> {
     env.DB.prepare(`UPDATE favorites SET deleted_at = ? WHERE name = ? AND deleted_at IS NULL`).bind(now(), name),
     env.DB.prepare(`DELETE FROM packages WHERE name = ?`).bind(name),
   ]);
-  const keys = results.flatMap((v) => [`blobs/${v.hash}.mogapkg`, ...(JSON.parse(v.previews ?? '[]') as string[]).map((f) => `previews/${v.hash}/${f}`)]);
+  const keys = results.flatMap((v) => [
+    `blobs/${v.hash}.mogapkg`,
+    `stage/${STAGE_FORMAT}/${v.hash}.json`,
+    ...(JSON.parse(v.previews ?? '[]') as string[]).map((f) => `previews/${v.hash}/${f}`),
+  ]);
   if (c?.cover) keys.push(c.cover);
   if (keys.length) await env.BLOBS.delete(keys);
   return json({ name, deleted: true, versions: results.length }, 200, 'no-store');
@@ -592,6 +621,8 @@ export default {
         if (u.pathname === '/v1/packages') return await search(env, u);
         const b = /^\/v1\/blobs\/([^/]+)$/.exec(u.pathname);
         if (b) return await blob(env, ctx, req, b[1]);
+        const st = /^\/v1\/stage\/([^/]+)$/.exec(u.pathname);
+        if (st) return await stage(env, st[1]);
         const pv = /^\/v1\/previews\/([^/]+)\/([^/]+)$/.exec(u.pathname);
         if (pv) return await preview(env, pv[1], pv[2]);
         if (u.pathname.startsWith('/v1/covers/')) return await cover(env, u.pathname.slice('/v1/'.length));
