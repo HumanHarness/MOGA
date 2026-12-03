@@ -557,7 +557,9 @@ test('a project adds Studio panels as plugins; the example ships none', async ()
   // a folder without plugin.json is not a plugin
   fs.mkdirSync(path.join(ctx.project.dir, 'plugins', 'notes'));
   try {
-    assert.deepEqual(await run('list_plugins', {}), [{ id: 'shots', title: '镜头', icon: 'video', place: 'side', order: 30, url: '/plugins/shots/index.html' }]);
+    assert.deepEqual(await run('list_plugins', {}), [
+      { id: 'shots', title: '镜头', icon: 'video', place: 'side', order: 30, url: '/plugins/shots/index.html' },
+    ]);
   } finally {
     fs.rmSync(path.join(ctx.project.dir, 'plugins'), { recursive: true, force: true });
   }
