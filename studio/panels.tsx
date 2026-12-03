@@ -81,12 +81,16 @@ const FULL = (): Node => ({
 });
 /** The conversation and the preview only: the timeline is a switch on the rail away. */
 const SIMPLE = (): Node => ({ t: 'split', id: 'root', axis: 'row', kids: [stack('chat'), stack(PREVIEW)] });
+/** The conversation, with 反馈与历史 at its right: files dropped on the conversation come into the project, and each
+ * change is looked at before and after in the history (its own frames while there is no preview). The preview and
+ * every other panel are a switch on the rail away, for when the film itself is wanted. */
+const CHAT = (): Node => ({ t: 'split', id: 'root', axis: 'row', kids: [stack('chat'), stack('history')] });
 /** The web version starts simple. */
 const DEFAULT = (): Node => (WEB ? SIMPLE() : FULL());
 
-/** Ways to lay the window out to start from: what most people need, more for those who manage many files, and the
- * least (talk and watch, as on the web). Each is a place to start; panels can still be moved and opened after. */
-export type Preset = 'default' | 'pro' | 'simple';
+/** Ways to lay the window out to start from: what most people need, more for those who manage many files, less (talk
+ * and watch, as on the web), and the least (talk, and see each change in the history). Each is a place to start; panels can still be moved and opened after. */
+export type Preset = 'default' | 'pro' | 'simple' | 'chat';
 export const PRESETS: { id: Preset; title: string; body: string; make: () => Node }[] = [
   {
     id: 'default',
@@ -122,6 +126,16 @@ export const PRESETS: { id: Preset; title: string; body: string; make: () => Nod
       return tr('preset.simple_body');
     },
     make: SIMPLE,
+  },
+  {
+    id: 'chat',
+    get title() {
+      return tr('preset.chat');
+    },
+    get body() {
+      return tr('preset.chat_body');
+    },
+    make: CHAT,
   },
 ];
 
@@ -174,7 +188,7 @@ const save = () => void Storage.setItem(keyOf(), JSON.stringify({ layout: layout
 /** The preset last picked (null once the layout was laid out by hand from one, it is still the one it started as). */
 export const preset = signal<Preset>(WEB ? 'simple' : 'default');
 void Storage.getItem('moga.preset').then((v) => {
-  if (v === 'default' || v === 'pro' || v === 'simple') preset.set(v);
+  if (PRESETS.some((p) => p.id === v)) preset.set(v as Preset);
 });
 /** Lays the window out as a preset: its panels in their places, at their first sizes. */
 export function applyPreset(id: Preset) {
@@ -372,8 +386,19 @@ export function hide(id: string) {
   layout.set(tidy(without(layout(), id)));
   save();
 }
-/** The rail's switch: showing hides it; shown behind a tab or hidden, it comes to the front; popped out, its window
- * comes to the front. */
+/** A panel asked to show itself while it already shows: the count goes up each time, and the panel flashes once. */
+export const flashing = scoped<{ id: string; n: number } | null>(null);
+export function flash(id: string) {
+  flashing.set({ id, n: (flashing()?.n ?? 0) + 1 });
+}
+/** The rail's switch: hidden or behind a tab, it comes to the front; already showing, it flashes where it is (it never
+ * hides: that is its header's right-click menu); popped out, its window comes to the front. */
+export function reveal(id: string) {
+  if (isFloating(id)) return open(id);
+  if (isOpen(id)) return flash(id);
+  open(id);
+}
+/** Shows a panel, or hides the one showing (Settings' shown/hidden chips). */
 export function toggle(id: string) {
   if (isFloating(id)) return open(id);
   if (isOpen(id)) return hide(id);
@@ -409,7 +434,6 @@ export function dockBack(id: string, show = true) {
 }
 
 // the names the rest of the app uses
-export const toggleSide = toggle;
 export const toggleSub = toggle;
 export const openSide = open;
 export const subs = scopedComputed(() => Object.fromEntries(panels().map((p) => [p.id, isShown(p.id) || isFloating(p.id)])) as Record<string, boolean>);

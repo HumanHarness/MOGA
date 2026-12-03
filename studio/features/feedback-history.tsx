@@ -5,7 +5,9 @@
 // threshold; it is kept or taken back from its row, and kept it simply stays in the history. Any step takes feedback
 // of its own (写反馈): the box at the foot of the panel sends it to the agent as a prompt, kept as a note on the step,
 // so the change the agent makes for it joins its thread. While a compare tab is in front, the head of the panel holds
-// how the two are looked at and the change looked at, so the preview has no panel of its own.
+// how the two are looked at and the change looked at, so the preview has no panel of its own. With no preview on screen
+// (the chat-only layout), the change's frames are pinned over the list, so a value or a curve tuned below them is
+// seen before and after as it moves.
 import { Scroll, View } from 'nsh';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -17,6 +19,7 @@ import { composition, error, loadVersions, mention, playhead, refresh, send, tel
 import { Compose, FeedbackRow, items, type Item } from './comments';
 import { commitTitle, HistoryTools, onlyWaiting, Row, runsOf, shown, waitsFor, writingOn } from './history';
 import { Comparing } from './inbox';
+import { inline, InlineCompare } from './compare';
 import { changes, clip } from './review';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped, scopedComputed } from '../scope';
@@ -160,6 +163,12 @@ export function FeedbackHistoryPane() {
   const latest = () => versions()[0]?.id;
   return (
     <View class="flex-1">
+      {/* no preview on screen: the change before and after, held in view over the list while it scrolls */}
+      <If when={inline()}>
+        <View class="px-(--space-4) pb-(--space-2) pt-(--space-1)">
+          <InlineCompare />
+        </View>
+      </If>
       <Scroll class="flex-1" contentClass="gap-(--space-4) px-(--space-4) pt-(--space-1) pb-(--space-6)" testID="history">
         <Compose />
         <Comparing />

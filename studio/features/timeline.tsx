@@ -8,7 +8,7 @@
 // Times snap to frames.
 import { computed, Scroll, Storage, Text, untracked, View, type JSX, type PinchEvent, type ScrollRef, type WheelEvent } from 'nsh';
 import { Panel, PanelHeader } from '../ui/panel';
-import { Button as Press } from 'nsh/base';
+import { Button as Press, Input } from 'nsh/base';
 import { ScrollBar } from '../ui/scrub';
 import { Button, Hint, IconButton } from '../ui/button';
 import { Icon, type IconName, type Tone } from '../ui/icon';
@@ -27,6 +27,7 @@ import {
   reviewNote,
   selection,
   send,
+  tell,
   timeline,
   duration,
   versions,
@@ -1149,6 +1150,36 @@ function GroupHeader(props: { row: Extract<Row, { kind: 'group' }> }) {
   );
 }
 
+// an element's name is typed in place on its block, as a layer is renamed in After Effects
+const renamingPart = scoped<{ scene: string; layer: string } | null>(null);
+const partName = scoped('');
+const renaming = (p: Block) => renamingPart()?.scene === p.scene && renamingPart()?.layer === p.layer;
+/** A tap on a block's name picks the element, as one on the block does; a second one types a new name. */
+function nameTap(p: Block) {
+  if (!secondPress(`name:${p.scene}/${p.layer}`)) return toggleLayer(p.scene, p.layer);
+  partName.set(p.name ?? p.layer);
+  renamingPart.set({ scene: p.scene, layer: p.layer });
+}
+/** The name typed (Enter, or the field let go): the element takes it; empty takes its name away, so the id shows. */
+async function renamePart() {
+  const p = renamingPart();
+  const c = composition();
+  if (!p || !c) return;
+  renamingPart.set(null);
+  const was = timeline()
+    ?.tracks.flatMap((t) => t.parts)
+    .find((x) => x.scene === p.scene && x.layer === p.layer);
+  const name = partName().trim();
+  if (name === (was?.name ?? p.layer)) return;
+  const w = here();
+  try {
+    await op('edit_elements', { composition: c, elements: [{ element: p.layer, name: name && name !== p.layer ? name : null }] });
+  } catch (e) {
+    w.run(() => tell(tr('timeline.rename_error', { why: (e as Error).message })));
+  }
+  await w.run(refresh);
+}
+
 function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number; index: number; said: (p: Block) => FeedItem[] }) {
   const t = props.t;
   // a track the preview does not show now (hidden, or others soloed) is drawn faint
@@ -1171,7 +1202,7 @@ function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number
             onResponderTerminate={brushEnd}
             class={`absolute top-(--space-2) bottom-(--space-2) justify-center gap-(--space-1) overflow-hidden group rounded-(--radius-sm) px-(--space-3) hover:opacity-90 ${picked(p) ? 'bg-primary' : (TYPE_TINT[t.type] ?? TYPE_TINT.rect)} ${unseen() ? 'opacity-40' : ''}`}
             style={{ left: p.start * props.pps + 1, width: Math.max(6, (p.end - p.start) * props.pps - 2) }}
-            accessibilityLabel={tr('timeline.clip', { name: p.layer })}
+            accessibilityLabel={tr('timeline.clip', { name: p.name ?? p.layer })}
             testID={`part-${p.scene}-${p.layer}`}
             onMouseEnter={() => hoverPart.set(p)}
             onMouseLeave={() => hoverPart() === p && hoverPart.set(null)}
@@ -1189,11 +1220,42 @@ function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number
             </If>
             <View class="flex-row items-center gap-(--space-2)">
               <Icon name={TYPE_ICON[t.type] ?? 'box'} size={16} tone="muted-foreground" />
-              <Text
-                class={`flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) font-medium ${TYPE_INK[t.type] ?? 'text-foreground'} group-selected:text-primary-foreground`}
-              >
-                {p.layer}
-              </Text>
+              {renaming(p) ? (
+                // claims the press, so typing in it is not a tap on the block
+                <View class="flex-1" onStartShouldSetResponder={() => true}>
+                  <Input
+                    value={partName()}
+                    onChange={({ value }) => partName.set(value)}
+                    onSubmit={() => void renamePart()}
+                    onBlur={() => void renamePart()}
+                    onKeyPress={({ key }) => key === 'Escape' && renamingPart.set(null)}
+                    submitBehavior="submit"
+                    autoFocus
+                    selectTextOnFocus
+                    accessibilityLabel={tr('timeline.element_name')}
+                    testID="part-name-field"
+                    class="h-6 rounded-(--radius-sm) bg-surface-container-highest px-(--space-2) text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground"
+                  />
+                </View>
+              ) : (
+                <>
+                  {/* the name: a double click renames it (a double click anywhere else on the block opens it) */}
+                  <View
+                    class="shrink"
+                    onStartShouldSetResponder={() => true}
+                    onResponderRelease={() => nameTap(p)}
+                    accessibilityLabel={tr('timeline.rename_hint', { name: p.name ?? p.layer })}
+                    testID={`part-name-${p.scene}-${p.layer}`}
+                  >
+                    <Text
+                      class={`truncate text-(length:--type-body-small) leading-(--type-body-small-line) font-medium ${picked(p) ? 'text-primary-foreground' : (TYPE_INK[t.type] ?? 'text-foreground')}`}
+                    >
+                      {p.name ?? p.layer}
+                    </Text>
+                  </View>
+                  <View class="flex-1" />
+                </>
+              )}
               <ClipFeedback items={shown(p)} p={p} pps={props.pps} />
             </View>
             {/* hovered, the block offers what one does with it: quote it in the chat, or write a note on it */}
@@ -1276,7 +1338,10 @@ async function moveTrack(track: string, to: string) {
   await w.run(refresh);
 }
 
-function TrackHeader(props: { track: string; icon: IconName; inGroup?: boolean }) {
+/** A track of one element is called by that element's name, when it has one (as a layer is in After Effects). */
+const trackName = (t: Timeline['tracks'][number]) => (t.parts.length === 1 ? t.parts[0]!.name : undefined) ?? t.track;
+
+function TrackHeader(props: { track: string; name: string; icon: IconName; inGroup?: boolean }) {
   const off = () => hiddenTracks().includes(props.track);
   const alone = () => soloTracks().includes(props.track);
   return (
@@ -1285,14 +1350,14 @@ function TrackHeader(props: { track: string; icon: IconName; inGroup?: boolean }
         onPress={() => pickTrack(props.track)}
         selected={same(selection(), { scope: 'track', track: props.track })}
         class={`h-full flex-1 flex-row items-center gap-(--space-2) ${props.inGroup ? 'pl-(--space-7)' : 'pl-(--space-4)'} hover:bg-accent selected:bg-secondary-container`}
-        accessibilityLabel={props.track}
+        accessibilityLabel={props.name}
         testID={`track-header-${props.track}`}
       >
         <Icon name={props.icon} size={16} tone="muted-foreground" />
         <Text
           class={`flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) ${off() ? 'text-muted-foreground/50' : 'text-muted-foreground'}`}
         >
-          {props.track}
+          {props.name}
         </Text>
       </Press>
       <IconButton
@@ -1423,7 +1488,11 @@ export function TimelinePanel() {
             <View class="flex-row" onLayout={bind((e) => (drawn().tracksView.content = e.bounds.size.height))}>
               <View class={`${HEADER} mr-(--space-1) bg-surface-container`}>
                 {shownRows().map((r) =>
-                  r.kind === 'group' ? <GroupHeader row={r} /> : <TrackHeader track={r.t.track} icon={TYPE_ICON[r.t.type] ?? 'box'} inGroup={!!r.group} />,
+                  r.kind === 'group' ? (
+                    <GroupHeader row={r} />
+                  ) : (
+                    <TrackHeader track={r.t.track} name={trackName(r.t)} icon={TYPE_ICON[r.t.type] ?? 'box'} inGroup={!!r.group} />
+                  ),
                 )}
               </View>
               <View class="flex-1">

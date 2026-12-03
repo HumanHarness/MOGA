@@ -6,7 +6,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Project } from './project.ts';
 
-export const KINDS = ['composition', 'asset', 'component', 'reference', 'media', 'codebase', 'code', 'site', 'template', 'skill', 'rule', 'example'] as const;
+export const KINDS = [
+  'composition',
+  'asset',
+  'component',
+  'reference',
+  'media',
+  'codebase',
+  'code',
+  'site',
+  'token',
+  'template',
+  'skill',
+  'rule',
+  'example',
+] as const;
 export type Kind = (typeof KINDS)[number];
 export type Item = { kind: Kind; name: string };
 type Store = { folders: string[]; items: Record<string, string> };

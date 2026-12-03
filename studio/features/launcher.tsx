@@ -3,7 +3,9 @@
 // which panels it starts with; once confirmed that is left to Settings. Then the ways in, as cards: the sample project
 // (where the onboarding runs), a new project, a new project the AI makes (say what film to make and pick who makes it:
 // Claude Code or Codex on the desktop, a model service on the person's own key on the web; a project is made for it and
-// the Studio opens on the agent at work), and on the desktop a project folder. A card's form opens under the cards, so
+// the Studio opens on the agent at work; files dropped, pasted or picked there come into the new project's library and
+// go along with the first message, so a film can start from what the person already has), and on the desktop a
+// project folder. A card's form opens under the cards, so
 // the API key is asked for only when the AI is the way in. Then the projects opened lately. The web build opens on the
 // same page.
 import { effect, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
@@ -13,13 +15,14 @@ import { TextField } from '../ui/field';
 import { Icon, type IconName } from '../ui/icon';
 import { LogoMark } from '../ui/logo';
 import { op, WEB, type EngineId, type ProjectEntry } from '../api';
-import { defaultEngine, engines, info, launching, leftProject, nextEngine, saveSettings, send, sendingTo, tell } from '../store';
+import { defaultEngine, draftSkill, engines, info, launching, leftProject, mention, nextEngine, saveSettings, send, sendingTo, tell } from '../store';
 import { openSide } from '../panels';
 import { Chip } from '../ui/chip';
 import { ProviderSettings } from './providers';
 import { goTo, openPackFile } from './projects';
 import { reachable } from './beta';
 import { isSample, openSample, startGuide } from './guide';
+import { chooseFiles, importFiles, importPaths, refOfImport, type Imported } from './assets';
 import { AppearancePick, LanguagePick, PresetPick, SeedPick } from './setup';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped, type Win } from '../scope';
@@ -159,6 +162,58 @@ const starting = scoped(false);
 const keying = scoped(false);
 /** Picking another AI than the one already set up. */
 const changing = scoped(false);
+/** Files to start from, held until the project they go into is made: their bytes (dropped on the web, pasted, picked),
+ * or where they are on this computer (dropped on the desktop). */
+type Held = { name: string; file?: File | null; uri?: string };
+const held = scoped<Held[]>([]);
+const holdOver = scoped(false);
+const nameOfUri = (u: string) =>
+  decodeURIComponent(u.replace(/^file:\/\//, ''))
+    .split('/')
+    .pop() ?? u;
+function hold(files: { name: string; file: File | null }[], uris: string[]) {
+  const more: Held[] = [...files.map((f) => ({ name: f.name, file: f.file })), ...uris.map((u) => ({ name: nameOfUri(u), uri: u }))];
+  if (more.length) held.set([...held(), ...more]);
+}
+/** Brings the held files into the project open now, each going along with the first message. */
+async function bringHeld(list: Held[]) {
+  const w = here();
+  const files = list.flatMap((h) => (h.uri ? [] : [{ name: h.name, file: h.file ?? null }]));
+  const uris = list.flatMap((h) => (h.uri ? [h.uri] : []));
+  const got: Imported[] = [...(files.length ? await importFiles(files) : []), ...(uris.length ? await w.run(() => importPaths(uris)) : [])];
+  w.run(() => {
+    for (const x of got) {
+      if (x.kind === 'skill') draftSkill.set(x.name);
+      else {
+        const ref = refOfImport(x);
+        if (ref) mention(ref);
+      }
+    }
+  });
+  return got;
+}
+
+/** The files held, each a chip that lets go of it, and the way to pick more. */
+function HeldFiles() {
+  return (
+    <View class="flex-row flex-wrap items-center gap-(--space-2)" testID="launch-files">
+      {held().map((h, i) => (
+        <Chip label={h.name} icon="folder-input" size="sm" onRemove={() => held.set(held().filter((_, j) => j !== i))} testID={`launch-file-${i}`} />
+      ))}
+      <Button
+        label={tr('launcher.add_files')}
+        icon="folder-open"
+        variant="text"
+        size="sm"
+        onPress={() => {
+          const w = here();
+          void chooseFiles().then((f) => w.run(() => hold(f, [])));
+        }}
+        testID="launch-add-files"
+      />
+    </View>
+  );
+}
 
 /** Say what to make, pick who makes it: a new project for it, and the Studio opens on the agent making it. */
 function Ask() {
@@ -169,15 +224,19 @@ function Ask() {
   const chosen = () => (changing() ? null : (ready().find((e) => e.id === defaultEngine()) ?? null));
   const to = () => (ready().some((e) => e.id === who()) ? who() : (sendingTo() ?? ready()[0]?.id ?? null));
   const go = async () => {
-    const text = wish().trim();
+    const files = held();
+    // files alone are enough to start from: the agent is asked to make a film of them
+    const text = wish().trim() || (files.length ? tr('launcher.files_wish') : '');
     const engine = to();
     if (!text || !engine || starting()) return;
     starting.set(true);
     const w = here();
+    // named by what it is about, else by the first file
+    const name = wish().trim() ? nameFrom(text) : nameFrom(files[0]!.name.replace(/\.[^.]+$/, ''));
     try {
       let p: ProjectEntry | null = null;
       for (let k = 1; !p && k <= 5; k++)
-        p = await op<ProjectEntry>('new_project', { name: k === 1 ? nameFrom(text) : `${nameFrom(text)} ${k}` }).catch((e) => {
+        p = await op<ProjectEntry>('new_project', { name: k === 1 ? name : `${name} ${k}` }).catch((e) => {
           if (k === 5) throw e;
           return null;
         });
@@ -185,10 +244,13 @@ function Ask() {
         saveSettings({ engine: engine });
         changing.set(false);
         wish.set('');
+        held.set([]);
       });
       const to = await w.run(() => enter(p!.id));
-      await to.run(() => {
+      await to.run(async () => {
         openSide('chat');
+        // the project is made: the files go into its library first, and along with the message as references
+        if (files.length) await bringHeld(files);
         nextEngine.set(engine);
         return send(text);
       });
@@ -199,15 +261,31 @@ function Ask() {
     }
   };
   return (
-    <View class="gap-(--space-3) rounded-(--radius-xl) bg-surface-container p-(--space-4)" testID="launch-ask">
+    <View
+      class={`gap-(--space-3) rounded-(--radius-xl) p-(--space-4) ${holdOver() ? 'bg-primary-container' : 'bg-surface-container'}`}
+      onFileDragEnter={() => holdOver.set(true)}
+      onFileDragLeave={() => holdOver.set(false)}
+      onFileDrop={(e) => {
+        holdOver.set(false);
+        hold(e.files, e.files.length ? [] : e.uris);
+      }}
+      testID="launch-ask"
+    >
       <TextField
         value={wish()}
         onChange={wish.set}
         multiline
         label={tr('launcher.wish')}
         placeholder={tr('launcher.wish_placeholder')}
+        onPaste={(e) =>
+          hold(
+            e.files.map((f) => ({ name: f.name, file: f })),
+            e.uris,
+          )
+        }
         testID="launch-ask-text"
       />
+      <HeldFiles />
       <View class="flex-row flex-wrap items-center gap-(--space-2)">
         <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) text-muted-foreground">{tr('launcher.hand_to')}</Text>
         <If
@@ -241,7 +319,7 @@ function Ask() {
         <Button
           label={starting() ? tr('launcher.starting') : tr('launcher.start')}
           icon="sparkles"
-          disabled={starting() || !wish().trim() || !to()}
+          disabled={starting() || (!wish().trim() && !held().length) || !to()}
           onPress={() => void go()}
           testID="launch-ask-go"
         />

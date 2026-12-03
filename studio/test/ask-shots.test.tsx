@@ -18,8 +18,9 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.review': JSON.stringify({ auto: true }) },
     });
     await app.waitFor('id:stage', { timeout: 15000 });
-    // in a headless browser the page's first click only wakes it: spend it on the logo
-    await app.drag('id:rail-logo', { x: 0, y: 0 });
+    // in a headless browser the page's first click only wakes it: spend it on the conversation's switch (it shows, so a
+    // press that lands only flashes it)
+    await app.drag('id:rail-chat', { x: 0, y: 0 });
     await app.press('id:new-chat');
     await app.type('id:composer', '做一个咖啡店的宣传片');
     await app.press('id:send');

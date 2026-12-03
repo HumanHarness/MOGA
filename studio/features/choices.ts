@@ -5,8 +5,23 @@ import { signal } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { op } from '../api';
 import type { PickerItem } from '../ui/select';
+import type { ComboItem } from '../ui/combo';
 
-type Token = { ref: string; type: string; value: unknown; dark?: unknown };
+/** A design token as list_tokens gives it: its value in the scheme and theme asked for, light and dark, whether the
+ * project sets it and how many places use it. */
+export type Token = {
+  ref: string;
+  type: string;
+  value: unknown;
+  dark?: unknown;
+  light?: unknown;
+  own?: boolean;
+  kit?: boolean;
+  uses?: number;
+  description?: string;
+  /** Its name as people call it (品牌红), beside the id layers use. */
+  name?: string;
+};
 type PropSchema = { type?: string; description?: string; enum?: string[] };
 
 /** A word of the Studio's for a key, or the fallback when it has none. */
@@ -26,7 +41,7 @@ const EASES = ['linear', ...['out', 'inOut', 'in'].flatMap((t) => FAMILIES.map((
 const lists = new Map<string, ReturnType<typeof signal<Token[] | null>>>();
 /** The project's design tokens in a composition's colour scheme and theme (its seed, variant, light or dark: a token's
  * value is the colour it draws there), asked for once per composition. */
-function tokenList(composition = '') {
+export function tokenList(composition = '') {
   let s = lists.get(composition);
   if (!s) {
     s = signal<Token[] | null>(null);
@@ -37,6 +52,14 @@ function tokenList(composition = '') {
       .catch(() => lists.delete(composition));
   }
   return s();
+}
+
+/** The tokens changed (made, set or deleted, here or by an agent): every list is asked for again. */
+export function reloadTokens() {
+  for (const [composition, s] of lists)
+    void op<Token[]>('list_tokens', composition ? { composition } : {})
+      .then((all) => s.set(all))
+      .catch(() => undefined);
 }
 
 const schemas = new Map<string, ReturnType<typeof signal<Record<string, PropSchema> | null>>>();
@@ -80,12 +103,20 @@ function easeTitle(name: string) {
 /** A token by name: a colour role, a spring by its style and speed, else its last words. */
 export function tokenTitle(ref: string) {
   const path = ref.replace(/^\{|\}$/g, '').split('.');
+  // one of the project's own goes by its name as written (brand.red)
+  const t = lists
+    .get('')?.()
+    ?.find((x) => x.ref === ref);
+  if (t?.name) return t.name;
+  if (t?.own && !t.kit) return path.join('.');
   if (path[0] === 'md' && path[2] === 'color') return colorTitle(path.slice(3).join('.'));
   const spring = path.indexOf('spring');
   if (spring >= 0) return [word('call.choice.spring', 'spring'), ...path.slice(spring + 1).map((p) => word(`call.choice.${p}`, p))].join(' · ');
-  return path.slice(-2).join(' · ');
+  // a size or a state by what it is for (字号 · headline, 圆角 · large)
+  const [group, name] = path.slice(-2);
+  return name === undefined ? group! : `${word(`tokens.group_${group}`, group!)} · ${name}`;
 }
-const isToken = (v: unknown): v is string => typeof v === 'string' && /^\{[^{}]+\}$/.test(v);
+export const isToken = (v: unknown): v is string => typeof v === 'string' && /^\{[^{}]+\}$/.test(v);
 const swatch = (t: Token) => (t.type === 'color' && typeof t.value === 'string' ? t.value : undefined);
 const tokenItem = (t: Token): PickerItem => ({ value: t.ref, title: tokenTitle(t.ref), ...(swatch(t) ? { swatch: swatch(t) } : {}) });
 
@@ -170,6 +201,13 @@ export function colorPresets(current: string, composition?: string) {
       .filter(([r]) => !taken.has(r) && !/fixed|dim|lowest|bright|shadow/.test(r))
       .map(([, t]) => ({ value: t.ref, color: colorOf(t.ref, composition), title: tokenTitle(t.ref) })),
   });
+  // the project's own colours first
+  const own = all.filter((t) => t.type === 'color' && t.own && !t.kit);
+  if (own.length)
+    groups.unshift({
+      title: word('tokens.project', 'Project'),
+      items: own.map((t) => ({ value: t.ref, color: colorOf(t.ref, composition), title: t.ref.slice(1, -1) })),
+    });
   if (isToken(current) && !groups.some((g) => g.items.some((i) => i.value === current)) && byRole.size)
     groups[groups.length - 1]!.items.push({ value: current, color: colorOf(current, composition), title: tokenTitle(current) });
   return groups.filter((g) => g.items.length);
@@ -181,7 +219,7 @@ const BUNDLED = ['sans', 'serif', 'mono', 'flex'];
 let fontsAsked = false;
 const fonts = signal<string[]>([]);
 /** The fonts a text can take: the four the Studio brings (by name), then this machine's (with where they come from). */
-export function fontItems(current: string) {
+export function fontItems(current: string): ComboItem[] {
   if (!fontsAsked) {
     fontsAsked = true;
     op<{ system: string[] }>('list_fonts')
@@ -190,9 +228,52 @@ export function fontItems(current: string) {
   }
   const bundled = word('review.font_bundled', 'MOGA');
   const system = word('review.font_system', 'System');
+  const project = word('tokens.project', 'Project');
+  const own = (tokenList() ?? []).filter((t) => t.type === 'fontFamily');
   const items = [
+    ...own.map((t) => ({ value: t.ref, title: t.ref.slice(1, -1), detail: project, font: String(t.value) })),
     ...BUNDLED.map((f) => ({ value: f, title: word(`call.choice.${f}`, f), detail: bundled })),
     ...fonts().map((f) => ({ value: f, title: f, detail: system, font: f })),
   ];
   return items.some((i) => i.value === current) ? items : [{ value: current, title: current, detail: system }, ...items];
+}
+
+// --- numbers: the sizes and numbers a value can follow ---------------------------------------------------------------
+
+const NUMBER_TYPES = new Set(['dimension', 'number']);
+/** A token's number, in the composition's scheme. */
+export function tokenNumber(v: unknown, composition?: string): number | undefined {
+  if (typeof v === 'number') return v;
+  const t = isToken(v) ? tokenList(composition)?.find((x) => x.ref === v) : undefined;
+  return t && typeof t.value === 'number' ? t.value : undefined;
+}
+/** Whether a value is a size or a number token. */
+export const isNumberToken = (v: unknown) => isToken(v) && NUMBER_TYPES.has(tokenList()?.find((x) => x.ref === v)?.type ?? '');
+// the design system's sizes a prop is likely to take, by its name: a type size for a font size, a corner for a radius
+const FITS: [RegExp, RegExp][] = [
+  [/^(fontSize|size)$/, /\.(type|typescale)\./],
+  [/radius|corner/i, /\.corner\./],
+  [/^(gap|padding|margin|space|spacing|inset)/i, /\.spacing\./],
+  [/opacity|alpha/i, /\.state\./],
+];
+/** The sizes and numbers a prop's value can follow: the project's own first, then the design system's that fit the
+ * prop (its type sizes for a font size), each with its value. */
+export function numberTokens(key = ''): PickerItem[] {
+  const all = (tokenList() ?? []).filter((t) => NUMBER_TYPES.has(t.type));
+  const fit = FITS.find(([k]) => k.test(key))?.[1];
+  const mine = all.filter((t) => t.own);
+  const kit = all.filter((t) => !t.own && (!fit || fit.test(t.ref)));
+  return [...mine, ...kit].map((t) => ({
+    value: t.ref,
+    title: `${tokenTitle(t.ref)} · ${typeof t.value === 'number' ? t.value : String(t.value)}`,
+  }));
+}
+
+/** A value as the stage draws it: a token's own value in the theme shown (a token just made is not in the stage's
+ * tokens yet), anything else as it is. */
+export function drawn(v: unknown, composition: string | undefined, dark: boolean): unknown {
+  const t = isToken(v) ? tokenList(composition)?.find((x) => x.ref === v) : undefined;
+  if (!t) return v;
+  const light = t.light ?? t.value;
+  return dark ? (t.dark ?? light) : light;
 }

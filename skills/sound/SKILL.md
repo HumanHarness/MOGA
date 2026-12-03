@@ -31,7 +31,7 @@ A line appears 3–5 frames before it is sung and stays until the next one start
 
 ## 5. Mix
 
-Music sits well below a voice while it speaks (about 10–14 dB lower; lower `volume` under the lines, back up between them) and fades in and out (`fadeIn`, `fadeOut`); a supplied song is not trimmed, stretched or re-timed unless asked. The film ends with the music, not mid-note.
+Music sits well below a voice while it speaks (about 10–14 dB lower, a volume of 0.2–0.3) and comes back up between the lines: one music element with its volume keyframed (`edit_elements` keyframes on `volume`, a stop down just before each line and up just after it, each on a speed curve such as `[0.4, 0, 0.2, 1]` so it never steps), not the song cut into pieces. It fades in and out (`fadeIn`, `fadeOut`); a supplied song is not trimmed, stretched or re-timed unless asked. The film ends with the music, not mid-note.
 
 ## 6. Making your own sound
 

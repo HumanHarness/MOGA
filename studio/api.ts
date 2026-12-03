@@ -135,7 +135,8 @@ export type Timeline = {
     type: string;
     /** A component layer drawing one of the project's own components: its tag (what pack_component packs). */
     component?: string;
-    parts: { scene: string; layer: string; start: number; end: number }[];
+    /** name: what the element is called (unique in its composition), when it has one. */
+    parts: { scene: string; layer: string; name?: string; start: number; end: number }[];
   }[];
   examples: Example[];
   notes: Note[];
@@ -143,7 +144,7 @@ export type Timeline = {
 /** What the timeline operation answers: the compositions nested in this one, and each track's parts by element. */
 export type TimelineAnswer = Omit<Timeline, 'scenes' | 'tracks'> & {
   compositions: { id: string; parent: string | null; start: number; end: number; transition: string }[];
-  tracks: (Omit<Timeline['tracks'][number], 'parts'> & { parts: { in: string; element: string; start: number; end: number }[] })[];
+  tracks: (Omit<Timeline['tracks'][number], 'parts'> & { parts: { in: string; element: string; name?: string; start: number; end: number }[] })[];
 };
 /**
  * The timeline as the panels read it: a row for each composition nested directly in this one (or one row for the
@@ -162,7 +163,16 @@ export function timelineOf(t: TimelineAnswer): Timeline {
     scenes: rows.length
       ? rows.map(({ id, start, end, transition }) => ({ id, start, end, transition }))
       : [{ id: '', start: 0, end: t.duration, transition: 'cut' }],
-    tracks: tracks.map((x) => ({ ...x, parts: x.parts.map((p) => ({ scene: top.get(p.in) ?? '', layer: p.element, start: p.start, end: p.end })) })),
+    tracks: tracks.map((x) => ({
+      ...x,
+      parts: x.parts.map((p) => ({
+        scene: top.get(p.in) ?? '',
+        layer: p.element,
+        ...(p.name !== undefined ? { name: p.name } : {}),
+        start: p.start,
+        end: p.end,
+      })),
+    })),
   };
 }
 export type Info = {
@@ -189,7 +199,22 @@ export type Lint = {
   issues: { rule: string; severity: string; message: string; scene?: string; layer?: string }[];
 };
 export type Ref = {
-  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note' | 'reference' | 'media' | 'codebase' | 'code' | 'site' | 'rule';
+  kind:
+    | 'composition'
+    | 'scene'
+    | 'track'
+    | 'layer'
+    | 'asset'
+    | 'example'
+    | 'template'
+    | 'note'
+    | 'reference'
+    | 'media'
+    | 'codebase'
+    | 'code'
+    | 'site'
+    | 'token'
+    | 'rule';
   /** A codebase by its name; a code file as "<codebase>/<path>"; a site by its name. */
   id: string;
   scene?: string;
@@ -253,7 +278,8 @@ export type Commit = {
 export type Confidence = 'high' | 'medium' | 'low';
 export type FieldChange = { path: string; before?: unknown; after?: unknown };
 /** Where an element is in a version: its scene's span, when it comes in, a moment it has landed. */
-export type Place = { start: number; end: number; enter: number; at: number };
+/** clear: when the composition it is in has finished its transition in (ops/review.ts). */
+export type Place = { start: number; end: number; enter: number; at: number; clear?: number };
 /** One element a change touched (ops/review.ts): a layer, a scene, a composition's settings, an asset or a file. */
 export type Unit = {
   id: string;

@@ -8,6 +8,7 @@ import { asset, composition, openTab, refresh, revision, tabs, timeline } from '
 import { pickLayer, seek } from './feedback';
 import { startGuide } from './guide';
 import { loadPending } from './review';
+import { reloadTokens } from './choices';
 
 type Show = { composition?: string; asset?: string; t?: number; element?: string; guide?: string; task?: string; auto?: boolean; at: string };
 
@@ -23,6 +24,8 @@ function changed(file: string) {
     f.startsWith('components/')
   )
     revision.update((n) => n + 1);
+  // a token made, set or deleted: the tokens panel, the presets and the tuned values read them again
+  if (f.startsWith('tokens') || f === 'moga.json') reloadTokens();
   // the first film made in a project with nothing open (an agent started from the start screen) comes up on its own
   const made = /^compositions\/([^/]+)\.json$/.exec(f);
   if (made && !tabs().length) openTab({ kind: 'composition', name: made[1]! });

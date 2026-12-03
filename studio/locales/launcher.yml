@@ -272,15 +272,15 @@ launcher.start:
   fr: 'Démarrer'
   pt: 'Começar'
 launcher.start_note:
-  en: 'MOGA creates a new project and the AI makes the film in it; you can watch it change step by step before it is done.'
-  zh: 'MOGA 会新建一个工程，AI 在里面把片子做出来；做好之前你就能看着它一步步改。'
-  zh-Hant: 'MOGA 會新建一個專案，AI 在裡面把片子做出來；做好之前你就能看著它一步步改。'
-  ja: 'MOGA が新しいプロジェクトを作り、AI がその中で動画を作ります。完成までの変化を一歩ずつ見ていられます。'
-  ko: 'MOGA가 새 프로젝트를 만들고 AI가 그 안에서 영상을 만듭니다. 완성되기 전부터 한 단계씩 바뀌는 모습을 볼 수 있습니다.'
-  es: 'MOGA crea un proyecto nuevo y la IA hace el video dentro; puedes verlo cambiar paso a paso antes de que termine.'
-  de: 'MOGA legt ein neues Projekt an und die KI macht darin den Film; du kannst Schritt für Schritt zusehen, bis er fertig ist.'
-  fr: "MOGA crée un nouveau projet et l'IA y fait le film ; vous pouvez le voir évoluer étape par étape jusqu'à la fin."
-  pt: 'O MOGA cria um projeto novo e a IA faz o filme nele; você pode acompanhar passo a passo até ficar pronto.'
+  en: 'MOGA creates a new project and the AI makes the film in it; you can watch it change step by step before it is done. Drop or paste files here to start from them: they go into the project library.'
+  zh: 'MOGA 会新建一个工程，AI 在里面把片子做出来；做好之前你就能看着它一步步改。把素材拖到或粘贴到这里，就从它们开始：素材会进到工程素材库。'
+  zh-Hant: 'MOGA 會新建一個專案，AI 在裡面把片子做出來；做好之前你就能看著它一步步改。把素材拖到或貼上到這裡，就從它們開始：素材會進到專案素材庫。'
+  ja: 'MOGA が新しいプロジェクトを作り、AI がその中で動画を作ります。完成までの変化を一歩ずつ見ていられます。ここに素材をドロップか貼り付けすると、そこから始められます（素材はプロジェクトのライブラリに入ります）。'
+  ko: 'MOGA가 새 프로젝트를 만들고 AI가 그 안에서 영상을 만듭니다. 완성되기 전부터 한 단계씩 바뀌는 모습을 볼 수 있습니다. 여기에 소재를 끌어 놓거나 붙여 넣으면 그것으로 시작합니다. 소재는 프로젝트 라이브러리에 들어갑니다.'
+  es: 'MOGA crea un proyecto nuevo y la IA hace el video dentro; puedes verlo cambiar paso a paso antes de que termine. Suelta o pega archivos aquí para empezar con ellos: entran en la biblioteca del proyecto.'
+  de: 'MOGA legt ein neues Projekt an und die KI macht darin den Film; du kannst Schritt für Schritt zusehen, bis er fertig ist. Zieh Dateien hierher oder füge sie ein, um mit ihnen zu beginnen: Sie kommen in die Projektbibliothek.'
+  fr: "MOGA crée un nouveau projet et l'IA y fait le film ; vous pouvez le voir évoluer étape par étape jusqu'à la fin. Déposez ou collez des fichiers ici pour partir d’eux : ils entrent dans la médiathèque du projet."
+  pt: 'O MOGA cria um projeto novo e a IA faz o filme nele; você pode acompanhar passo a passo até ficar pronto. Solte ou cole arquivos aqui para começar com eles: eles entram na biblioteca do projeto.'
 launcher.starting:
   en: 'Creating the project…'
   zh: '正在建工程…'
@@ -391,3 +391,23 @@ launcher.ai_new:
   de: 'Neues Projekt mit KI'
   fr: "Nouveau projet avec l'IA"
   pt: 'Novo projeto com IA'
+launcher.add_files:
+  en: 'Add files'
+  zh: '添加素材'
+  zh-Hant: '新增素材'
+  ja: '素材を追加'
+  ko: '소재 추가'
+  es: 'Añadir archivos'
+  de: 'Dateien hinzufügen'
+  fr: 'Ajouter des fichiers'
+  pt: 'Adicionar arquivos'
+launcher.files_wish:
+  en: 'Make a short film from the files I brought in.'
+  zh: '用我导入的这些素材做一支短片。'
+  zh-Hant: '用我匯入的這些素材做一支短片。'
+  ja: '取り込んだ素材で短い動画を作って。'
+  ko: '가져온 소재로 짧은 영상을 만들어 줘.'
+  es: 'Haz un video corto con los archivos que traje.'
+  de: 'Mach einen kurzen Film aus den Dateien, die ich mitgebracht habe.'
+  fr: "Fais un court film avec les fichiers que j'ai apportés."
+  pt: 'Faça um filme curto com os arquivos que eu trouxe.'

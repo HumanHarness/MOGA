@@ -43,7 +43,7 @@ test('a part with no length, or attached to no part, says what to do', () => {
 test('in a project: insert by patch and trim by edit_elements, and the compiled times follow', async () => {
   const ctx = createContext(tmpProject());
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
-  const rect = (id: string, dur: number) => ({ id, type: 'shape', dur, props: { shape: 'rect', x: 960, y: 540, w: 400, h: 300, fill: '#336699' } });
+  const rect = (id: string, dur: number) => ({ id, type: 'shape', dur, props: { x: 960, y: 540, w: 400, h: 300, fill: '#336699' } });
   await run('put_composition', {
     name: 'seq',
     composition: { meta: { fps: 30, width: 1920, height: 1080 }, sequence: true, elements: [rect('a', 2), rect('b', 3)] },
@@ -58,7 +58,7 @@ test('in a project: insert by patch and trim by edit_elements, and the compiled 
 test('revert takes back one change from the middle of history and keeps the ones after it', async () => {
   const ctx = createContext(tmpProject());
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
-  const rect = (id: string, dur: number) => ({ id, type: 'shape', dur, props: { shape: 'rect', x: 960, y: 540, w: 400, h: 300, fill: '#336699' } });
+  const rect = (id: string, dur: number) => ({ id, type: 'shape', dur, props: { x: 960, y: 540, w: 400, h: 300, fill: '#336699' } });
   const last = () => history.head(ctx.project)!.id;
   const times = () => Object.fromEntries(layersOf(ctx.project.compiled({ composition: 'seq' })).map((l) => [l.id, [l.start, l.end]]));
   await run('put_composition', {
@@ -112,7 +112,7 @@ test('changes from two processes at once both land: each waits for the project l
   const { spawn } = await import('node:child_process');
   const dir = tmpProject();
   const ctx = createContext(dir);
-  const rect = (id: string) => ({ id, type: 'shape', dur: 1, props: { shape: 'rect', x: 960, y: 540, w: 400, h: 300, fill: '#336699' } });
+  const rect = (id: string) => ({ id, type: 'shape', dur: 1, props: { x: 960, y: 540, w: 400, h: 300, fill: '#336699' } });
   await registry.run(
     'put_composition',
     { name: 'seq', composition: { meta: { fps: 30, width: 1920, height: 1080 }, sequence: true, elements: [rect('a')] } },
@@ -122,7 +122,7 @@ test('changes from two processes at once both land: each waits for the project l
     new Promise<number>((ok) => {
       const code = `import { registry } from './ops/registry.ts'; import { createContext } from './ops/context.ts';
         const ctx = createContext(${JSON.stringify(dir)});
-        for (let k = 0; k < 5; k++) await registry.run('patch_composition', { name: 'seq', patch: [{ op: 'add', path: '/elements/-', value: { id: '${id}' + k, type: 'shape', dur: 1, props: { shape: 'rect', x: 960, y: 540, w: 10, h: 10, fill: '#000000' } } }], confidence: 'high' }, ctx);`;
+        for (let k = 0; k < 5; k++) await registry.run('patch_composition', { name: 'seq', patch: [{ op: 'add', path: '/elements/-', value: { id: '${id}' + k, type: 'shape', dur: 1, props: { x: 960, y: 540, w: 10, h: 10, fill: '#000000' } } }], confidence: 'high' }, ctx);`;
       spawn(process.execPath, ['--input-type=module', '-e', code], { cwd: process.cwd(), stdio: 'inherit' }).on('exit', (c) => ok(c ?? 1));
     });
   assert.deepEqual(await Promise.all([add('x'), add('y')]), [0, 0]);

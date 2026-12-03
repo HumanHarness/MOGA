@@ -90,16 +90,23 @@ export function SeedPick() {
 }
 
 /** A preset drawn small: its panels as blocks in their places (chat on the left, the preview, the timeline under it,
- * the library on the right). */
+ * the library on the right; for chat only, the history with its small before/after where the preview would be). */
 function Sketch(props: { id: Preset }) {
   const side = 'w-5 rounded-(--radius-xs) bg-muted-foreground/25';
   return (
     <View class="h-14 w-24 flex-row gap-(--space-1) rounded-(--radius-sm) bg-surface-container-highest p-(--space-1)">
       <View class={side} />
-      <View class="flex-1 gap-(--space-1)">
-        <View class="flex-1 rounded-(--radius-xs) bg-primary/45" />
-        {props.id === 'simple' ? null : <View class="h-3 rounded-(--radius-xs) bg-muted-foreground/25" />}
-      </View>
+      {/* chat only: the history at the right, its before/after frames inside it, no preview */}
+      {props.id === 'chat' ? (
+        <View class="flex-1 gap-(--space-1) rounded-(--radius-xs) bg-muted-foreground/25 p-(--space-1)">
+          <View class="h-5 rounded-(--radius-xs) bg-primary/45" />
+        </View>
+      ) : (
+        <View class="flex-1 gap-(--space-1)">
+          <View class="flex-1 rounded-(--radius-xs) bg-primary/45" />
+          {props.id === 'simple' ? null : <View class="h-3 rounded-(--radius-xs) bg-muted-foreground/25" />}
+        </View>
+      )}
       {props.id === 'pro' ? <View class="w-4 rounded-(--radius-xs) bg-tertiary/45" /> : null}
     </View>
   );

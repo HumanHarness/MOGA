@@ -18,6 +18,7 @@ import { mediaKind, probeReference } from '../ops/references.ts';
 import { describedLine, descriptionOf, readDescriptions, shownIn } from '../ops/descriptions.ts';
 import { codebases, inside, roleOf, splitCodeId, summarize } from '../ops/codebases.ts';
 import { getSite, siteTokens } from '../ops/sites.ts';
+import { at, pathOf, readOwn, usesOf } from '../ops/tokens.ts';
 import { boundOf, describeRules } from '../ops/taste.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
 import { recordUsage } from '../ops/usage.ts';
@@ -57,7 +58,22 @@ const exampleAttrs = (e: Example) =>
     .join(' ');
 /** Something the person @-mentioned, or (focus) the tab they had open when they wrote. */
 export type Ref = {
-  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note' | 'reference' | 'media' | 'codebase' | 'code' | 'site' | 'rule';
+  kind:
+    | 'composition'
+    | 'scene'
+    | 'track'
+    | 'layer'
+    | 'asset'
+    | 'example'
+    | 'template'
+    | 'note'
+    | 'reference'
+    | 'media'
+    | 'codebase'
+    | 'code'
+    | 'site'
+    | 'token'
+    | 'rule';
   /** A codebase by its name; a code file as "<codebase>/<path>"; a site by its name. */
   id: string;
   scene?: string;
@@ -559,6 +575,16 @@ export class Chats {
   <headings>${esc(st.headings.join(' | '))}</headings>
   <buttons>${esc(st.buttons.join(' | '))}</buttons>
 </${tag}>`;
+      }
+      if (r.kind === 'token') {
+        // one of the project's own design tokens: layers take it by its ref, and changing it changes every one of them
+        const n = at(readOwn(this.project), pathOf(r.id));
+        const v = (x: unknown) => (typeof x === 'string' ? x : JSON.stringify(x));
+        const dark = (n?.$extensions as { dark?: unknown } | undefined)?.dark;
+        const uses = usesOf(this.project, `{${pathOf(r.id).join('.')}}`).reduce((s, u) => s + u.count, 0);
+        return n
+          ? `<${tag} kind="token" ref="{${esc(r.id)}}" type="${String(n.$type ?? '')}" value="${esc(v(n.$value))}"${dark !== undefined ? ` dark="${esc(v(dark))}"` : ''} uses="${uses}"${typeof (n.$extensions as { name?: unknown } | undefined)?.name === 'string' ? ` name="${esc(String((n.$extensions as { name: string }).name))}"` : ''}${typeof n.$description === 'string' ? ` description="${esc(n.$description)}"` : ''}/>`
+          : `<${tag} kind="token" ref="{${esc(r.id)}}" gone="true"/>`;
       }
       if (r.kind === 'rule') {
         // a lint rule of the project's taste: what it measures and bounds, why, and the cases it must keep telling apart

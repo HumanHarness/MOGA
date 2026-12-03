@@ -888,6 +888,43 @@ function rank(options: Option[], query: string): Option[] {
 /** How long (ms) after a composition ends an Enter is still taken as the one that ended it. */
 const COMPOSED_MS = 80;
 
+/** Files dropped anywhere on the conversation, or pasted into the composer, come into the project's library (the project
+ * is there already: a drop on the start screen makes one first), and each goes along as a reference to what it
+ * became, a skill as /name. */
+async function bring(got: Promise<Imported[]>) {
+  const w = here();
+  const all = await got;
+  w.run(() => {
+    if (all.length) asking.set(null);
+    for (const x of all) {
+      if (x.kind === 'skill') draftSkill.set(x.name);
+      else {
+        const ref = refOfImport(x);
+        if (ref) mention(ref);
+      }
+    }
+  });
+}
+/** Files are held over the conversation. */
+const over = scoped(false);
+
+/** Over the whole conversation while files are held over it: where they go when let go. */
+function DropCover() {
+  return (
+    <If when={over()}>
+      <View class="absolute inset-0 items-center justify-center p-(--space-5)" style={{ pointerEvents: 'none' }} testID="chat-drop-cover">
+        <View class="items-center gap-(--space-2) rounded-(--radius-xl) bg-primary-container px-(--space-6) py-(--space-5)">
+          <Icon name="folder-input" size={24} tone="on-primary-container" />
+          <Text class="text-center text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-on-primary-container">
+            {tr('chat.drop_import')}
+          </Text>
+          <Text class="text-center text-(length:--type-body-small) leading-(--type-body-small-line) text-on-primary-container">{tr('chat.drop_library')}</Text>
+        </View>
+      </View>
+    </If>
+  );
+}
+
 function Composer() {
   // Enter sends or starts a new line, by the setting (Settings › Agent)
   // an Enter that confirms what an input method composes is the method's: it neither sends nor splits. It is heard a turn
@@ -1144,38 +1181,10 @@ function Composer() {
     const before = ed.textBetween(Math.max(0, end - 1), end);
     ed.insertContent((before && !/\s/.test(before) ? ' ' : '') + sign);
   };
-  // files pasted or dropped here come into the project, and each goes along as a reference to what it became
-  const bring = async (got: Promise<Imported[]>) => {
-    const w = here();
-    const all = await got;
-    w.run(() => {
-      if (all.length) asking.set(null);
-      for (const x of all) {
-        if (x.kind === 'skill') skill.set(x.name);
-        else {
-          const ref = refOfImport(x);
-          if (ref) mention(ref);
-        }
-      }
-    });
-  };
-  const over = signal(false);
   // how wide the composer is, which says how much its buttons may say
   const boxWidth = signal(Infinity);
   return (
-    <View
-      class="gap-(--space-3) p-(--space-4)"
-      onFileDragEnter={() => over.set(true)}
-      onFileDragLeave={() => over.set(false)}
-      onFileDrop={(e) => {
-        over.set(false);
-        void bring(e.files.length ? importFiles(e.files) : importPaths(e.uris));
-      }}
-      testID="composer-area"
-    >
-      <If when={over()}>
-        <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-on-primary-container">{tr('chat.drop_import')}</Text>
-      </If>
+    <View class="gap-(--space-3) p-(--space-4)" testID="composer-area">
       {/* a starter that needs the person's own files: a place to let them go, or to pick them; each comes into the
           project's media and goes along as a chip, as a drop anywhere on the composer does */}
       <If when={asking()}>
@@ -1479,7 +1488,16 @@ export function ChatPane() {
   const pane: Pane = { overlay: signal(0), away: signal(false), toEnd: () => {} };
   const emptyHeight = signal(0);
   return (
-    <View class="flex-1">
+    <View
+      class="flex-1"
+      onFileDragEnter={() => over.set(true)}
+      onFileDragLeave={() => over.set(false)}
+      onFileDrop={(e) => {
+        over.set(false);
+        void bring(e.files.length ? importFiles(e.files) : importPaths(e.uris));
+      }}
+      testID="chat-pane"
+    >
       <Header />
       <If when={!sessionsOpen()} else={<Sessions />}>
         <View class="flex-1">
@@ -1513,6 +1531,7 @@ export function ChatPane() {
           </View>
         </View>
       </If>
+      <DropCover />
     </View>
   );
 }

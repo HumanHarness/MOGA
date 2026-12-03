@@ -71,6 +71,9 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
           clearTimeout(timer);
           timer = setTimeout(() => res.write(`data: ${JSON.stringify({ file: f })}\n\n`), 60);
         });
+        // On Linux the recursive watch lists each new folder itself, and one that is gone by then (another process's
+        // footage stills, made in a .part folder and removed) is an error event: without a listener it ends the server
+        w.on('error', () => {});
         // render jobs report progress on the same stream
         const onJob = (job: unknown) => res.write(`data: ${JSON.stringify({ job })}\n\n`);
         ctx?.renderer.on('job', onJob);

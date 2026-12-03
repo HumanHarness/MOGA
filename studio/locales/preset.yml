@@ -61,3 +61,23 @@ preset.simple_body:
   de: 'Nur Chat und Vorschau, wie die Webversion'
   fr: "Juste le chat et l'aperçu, comme la version web"
   pt: 'Só chat e prévia, como a versão web'
+preset.chat:
+  en: 'Chat only'
+  zh: '仅对话'
+  zh-Hant: '僅對話'
+  ja: 'チャットのみ'
+  ko: '채팅만'
+  es: 'Solo chat'
+  de: 'Nur Chat'
+  fr: 'Chat seul'
+  pt: 'Só chat'
+preset.chat_body:
+  en: 'Chat and history: drop files into the chat, see each change before and after beside it'
+  zh: '对话加历史：素材拖进对话，每处修改的前后对比就在旁边看'
+  zh-Hant: '對話加歷史：素材拖進對話，每處修改的前後對比就在旁邊看'
+  ja: 'チャットと履歴：素材はチャットへ、変更の前後はその横で確認'
+  ko: '채팅과 기록: 소재는 채팅에, 변경 전후는 바로 옆에서 확인'
+  es: 'Chat e historial: suelta archivos en el chat y mira cada cambio antes y después al lado'
+  de: 'Chat und Verlauf: Dateien in den Chat, jede Änderung vorher und nachher daneben'
+  fr: 'Chat et historique : déposez vos fichiers dans le chat, voyez chaque changement avant et après à côté'
+  pt: 'Chat e histórico: solte arquivos no chat e veja cada mudança antes e depois ao lado'
