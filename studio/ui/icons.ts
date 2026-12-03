@@ -56,8 +56,6 @@ import rectangleHorizontal from '../icons/rectangle-horizontal.svg';
 import component from '../icons/component.svg';
 import checkCheck from '../icons/check-check.svg';
 import signalLow from '../icons/signal-low.svg';
-import signalMedium from '../icons/signal-medium.svg';
-import signalHigh from '../icons/signal-high.svg';
 import skipForward from '../icons/skip-forward.svg';
 import chevronLeft from '../icons/chevron-left.svg';
 import search from '../icons/search.svg';
@@ -150,6 +148,7 @@ import calendarPlus from '../icons/calendar-plus.svg';
 import calendarClock from '../icons/calendar-clock.svg';
 import arrowUpNarrowWide from '../icons/arrow-up-narrow-wide.svg';
 import arrowDownWideNarrow from '../icons/arrow-down-wide-narrow.svg';
+import gripVertical from '../icons/grip-vertical.svg';
 
 export const ICONS = {
   rocket: rocket,
@@ -209,8 +208,6 @@ export const ICONS = {
   component: component,
   'check-check': checkCheck,
   'signal-low': signalLow,
-  'signal-medium': signalMedium,
-  'signal-high': signalHigh,
   'skip-forward': skipForward,
   'chevron-left': chevronLeft,
   search: search,
@@ -303,5 +300,6 @@ export const ICONS = {
   'calendar-clock': calendarClock,
   'arrow-up-narrow-wide': arrowUpNarrowWide,
   'arrow-down-wide-narrow': arrowDownWideNarrow,
+  'grip-vertical': gripVertical,
 };
 export type IconName = keyof typeof ICONS;

@@ -53,6 +53,8 @@ function fileOf(dir: string, r: Sortable): string | undefined {
       return at(r.name);
     case 'site':
       return at('sites', r.name);
+    case 'document':
+      return at('documents', r.name);
     case 'skill':
       return at('skills', r.name, 'SKILL.md');
     case 'rule':

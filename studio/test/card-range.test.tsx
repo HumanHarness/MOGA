@@ -19,6 +19,8 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
+    // a pick no longer opens the 反馈与历史 panel: the card is in it
+    if (!app.shows('id:history')) await app.press('id:rail-history');
     await app.clear('id:clock');
     await app.type('id:clock', '6.2');
     await app.submit('id:clock');
@@ -53,6 +55,8 @@ test('the side panel holds what was said before about the picked element', async
     storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor('id:stage-ready', { timeout: 20000 });
+  // a pick no longer opens the 反馈与历史 panel: the card is in it
+  if (!app.shows('id:history')) await app.press('id:rail-history');
   // a tap on the element's block on the timeline picks it
   await app.drag('id:part-action-cta', { x: 1 });
   await app.waitFor('id:feedback-compose', { timeout: 5000 });
@@ -76,6 +80,8 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
+    // a pick no longer opens the 反馈与历史 panel: the card is in it
+    if (!app.shows('id:history')) await app.press('id:rail-history');
     await app.drag('id:part-action-cta', { x: 1 });
     await app.waitFor('id:feedback-compose', { timeout: 5000 });
     // no 批注 press first: the rating dimensions and the box to write in are in sight
