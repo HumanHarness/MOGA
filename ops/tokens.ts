@@ -72,13 +72,12 @@ export function useCounts(p: Project): Map<string, number> {
  * kit token set here is the project's from then on. `known` is the token as the project has it now, if it has it. */
 export function putToken(
   p: Project,
-  i: { ref: string; type?: TokenType; value: unknown; dark?: unknown; description?: string },
+  i: { ref: string; type?: TokenType; value?: unknown; dark?: unknown; description?: string; name?: string },
   known?: { type: string },
 ): string {
   const parts = pathOf(i.ref);
   const type = i.type ?? known?.type;
   if (!type) throw new Error(`a new token needs its type: ${TOKEN_TYPES.join(', ')}`);
-  if (i.value === undefined || i.value === null) throw new Error('give the token a value');
   const tree = readOwn(p);
   let n: Node = tree;
   for (const k of parts.slice(0, -1)) {
@@ -89,10 +88,17 @@ export function putToken(
   const was = own(n[last]) && '$value' in (n[last] as Node) ? (n[last] as Node) : {};
   const ext = { ...(own(was.$extensions) ? was.$extensions : {}) } as Node;
   if (i.dark !== undefined) ext.dark = i.dark;
+  // its name as people call it (品牌红), beside the id layers use: '' takes it away
+  if (i.name !== undefined) {
+    if (i.name.trim()) ext.name = i.name.trim();
+    else delete ext.name;
+  }
+  const value = i.value ?? was.$value;
+  if (value === undefined || value === null) throw new Error('give the token a value');
   const description = i.description ?? was.$description;
   n[last] = {
     $type: type,
-    $value: i.value,
+    $value: value,
     ...(description ? { $description: description } : {}),
     ...(Object.keys(ext).length ? { $extensions: ext } : {}),
   };

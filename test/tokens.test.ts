@@ -157,6 +157,14 @@ test("tokens of another project's are copied in like files: the same one shared,
     inside.items.map((r: { name: string; swatches?: string[] }) => [r.name, r.swatches]),
     [['brand.red', ['#d93025']]],
   );
+  // a name people read beside the id, as a Figma variable has: the library shows it, the id stays what layers use
+  await run('put_token', { ref: '{brand.red}', name: '品牌红' });
+  assert.equal(((await run('list_tokens', {})) as (Tok & { name?: string })[]).find((t) => t.ref === '{brand.red}')?.name, '品牌红');
+  assert.equal(await value('{brand.red}'), '#d93025');
+  const named = (await run('browse', { folder: '品牌', kind: ['token'] })).items[0];
+  assert.deepEqual([named.name, named.title], ['brand.red', '品牌红']);
+  await run('undo', {});
+
   // a copy in is a step of the history: undo puts this project's back
   await run('undo', {});
   assert.equal(await value('{brand.red}'), '#ff0000');

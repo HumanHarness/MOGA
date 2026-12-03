@@ -19,6 +19,8 @@ export type Token = {
   kit?: boolean;
   uses?: number;
   description?: string;
+  /** Its name as people call it (品牌红), beside the id layers use. */
+  name?: string;
 };
 type PropSchema = { type?: string; description?: string; enum?: string[] };
 
@@ -105,6 +107,7 @@ export function tokenTitle(ref: string) {
   const t = lists
     .get('')?.()
     ?.find((x) => x.ref === ref);
+  if (t?.name) return t.name;
   if (t?.own && !t.kit) return path.join('.');
   if (path[0] === 'md' && path[2] === 'color') return colorTitle(path.slice(3).join('.'));
   const spring = path.indexOf('spring');
