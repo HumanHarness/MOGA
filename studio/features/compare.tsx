@@ -5,6 +5,7 @@
 // the frames, the change on the timeline: a bar for each element it touched (new, removed, changed), and for the one
 // looked at, what it did field by field and the buttons to keep it or take it back. With no preview on screen (the
 // chat-only layout), 反馈与历史 draws the same frames itself, with a play button and a bar of their own.
+import { inContent } from '../ui/zoom';
 import { LOOK } from '../ui/labels';
 import { compositionIcon, compositionLabel, elementIcon, elementLabel } from './labels';
 import { computed, effect, keymap, signal, Storage, Text, View, WebView, type JSX, type WebViewRef } from 'nsh';
@@ -146,8 +147,8 @@ function DragLayer(props: { width: number; left?: number }) {
       class="absolute inset-0"
       onWheel={bind((e) => scrub(e, props.width))}
       onStartShouldSetResponder={() => look() !== 'side'}
-      onResponderGrant={grant}
-      onResponderMove={move}
+      onResponderGrant={(e) => grant(inContent(e))}
+      onResponderMove={(e) => move(inContent(e))}
       accessibilityLabel={tr('compare.drag')}
       testID="compare-drag"
     />

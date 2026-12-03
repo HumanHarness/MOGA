@@ -57,6 +57,7 @@ import { error, info, launching, loadChats, loadProject, mode, uiLangTag } from 
 import './launch';
 import { op, projectId, WEB, type ProjectEntry } from './api';
 import { bindShortcuts } from './shortcuts';
+import { unzoom, Zoomed } from './ui/zoom';
 import { FormatDialog } from './features/format';
 import { ExportDialog, ExportsPane, EXPORTS } from './features/export';
 import { ChangelogDialog, showWhatsNew } from './features/changelog';
@@ -409,7 +410,7 @@ function App() {
       onLayout={bind((e) => windowSize.set({ width: e.bounds.size.width, height: e.bounds.size.height }))}
       onMouseMove={bind((e) => {
         noteActive();
-        if (draggingPanel()) follow(e.pagePosition);
+        if (draggingPanel()) follow(unzoom(e.pagePosition));
       })}
     >
       <Rail />
@@ -494,20 +495,22 @@ function FloatingPanel(props: { id: string; s: Win }) {
         if (!e.open && e.reason !== 'parentClose') s.run(() => dockBack(props.id));
       }}
     >
-      <View class="flex-1 bg-surface-container-highest p-(--panel-gap)" testID={`window-${props.id}`}>
-        {!p ? null : p.chrome === false ? (
-          p.render()
-        ) : (
-          <Panel testID={`panel-${p.id}`}>
-            <PanelHeader icon={p.icon} title={p.title} handle={p.id}>
-              <View class="flex-1" />
-              {p.actions?.()}
-              <IconButton icon="panels-top-left" label={tr('layout.dock_back')} size="sm" onPress={() => dockBack(props.id)} testID={`dock-${p.id}`} />
-            </PanelHeader>
-            <PanelBody>{p.render()}</PanelBody>
-          </Panel>
-        )}
-      </View>
+      <Zoomed>
+        <View class="flex-1 bg-surface-container-highest p-(--panel-gap)" testID={`window-${props.id}`}>
+          {!p ? null : p.chrome === false ? (
+            p.render()
+          ) : (
+            <Panel testID={`panel-${p.id}`}>
+              <PanelHeader icon={p.icon} title={p.title} handle={p.id}>
+                <View class="flex-1" />
+                {p.actions?.()}
+                <IconButton icon="panels-top-left" label={tr('layout.dock_back')} size="sm" onPress={() => dockBack(props.id)} testID={`dock-${p.id}`} />
+              </PanelHeader>
+              <PanelBody>{p.render()}</PanelBody>
+            </Panel>
+          )}
+        </View>
+      </Zoomed>
     </Window>
   );
 }
@@ -528,7 +531,10 @@ function ProjectWindow(props: { s: Win }) {
       >
         {/* on the web the window is the browser tab: its title */}
         <Head title={s.run(windowTitle)} lang={uiLangTag()} />
-        <App />
+        {/* Ctrl/⌘ + and − (the desktop): the whole window, zoomed */}
+        <Zoomed>
+          <App />
+        </Zoomed>
       </Window>
       {/* panels popped out into windows of their own (the desktop only) */}
       <Each of={WEB ? [] : s.run(floating)}>{(id) => <FloatingPanel id={id()} s={s} />}</Each>

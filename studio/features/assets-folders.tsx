@@ -1,5 +1,6 @@
 // The library's folders: going into one, making, renaming and moving rows between them, the breadcrumbs, and dragging
 // rows onto a folder or a crumb. Split from assets.tsx.
+import { unzoom } from '../ui/zoom';
 import { computed, untracked, platform, Text, View, type PanEvent, type ViewRef } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Icon } from '../ui/icon';
@@ -172,7 +173,7 @@ export const dragProps = (r: Row) => ({
     dropOn.set(null);
     if (!rows || e.cancelled) return;
     const w = here();
-    void dropAt({ x: e.origin.x + e.translation.x, y: e.origin.y + e.translation.y }).then((to) => {
+    void dropAt(unzoom({ x: e.origin.x + e.translation.x, y: e.origin.y + e.translation.y })).then((to) => {
       const moving = to === null ? [] : rows.filter((x) => x.folder !== to);
       if (to !== null && moving.length) w.run(() => void moveRows(moving, to));
     });
