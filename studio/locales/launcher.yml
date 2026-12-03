@@ -251,3 +251,13 @@ launcher.tagline:
   de: 'Sag der KI einen Satz und bekomm einen Film. Wähl ein Projekt zum Starten.'
   fr: "Dites une phrase à l'IA et obtenez un film. Choisissez un projet pour commencer."
   pt: 'Diga uma frase à IA e ganhe um filme. Escolha um projeto para começar.'
+launcher.recent_empty:
+  en: 'Projects you make or open show up here.'
+  zh: '新建或打开的工程会出现在这里。'
+  zh-Hant: '新建或開啟的專案會出現在這裡。'
+  ja: '作成したり開いたりしたプロジェクトがここに表示されます。'
+  ko: '만들거나 연 프로젝트가 여기에 표시됩니다.'
+  es: 'Aquí aparecen los proyectos que creas o abres.'
+  de: 'Projekte, die du anlegst oder öffnest, erscheinen hier.'
+  fr: 'Les projets que vous créez ou ouvrez apparaissent ici.'
+  pt: 'Os projetos que você cria ou abre aparecem aqui.'

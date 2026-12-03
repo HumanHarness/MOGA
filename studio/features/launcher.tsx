@@ -1,10 +1,13 @@
 // The start screen, on every launch (as WeftCut opens on its own): before the whole Studio with all its buttons, a calm
-// page, with the language to pick at its top (how the window looks and which panels it starts with are asked once the
-// first project opens: setup.tsx). The ways in, as cards: the sample project
-// (where the onboarding runs), a new project, a project folder (the system's folder picker opens at once: folder.ts),
-// and a .moga file. Asking the AI for a film happens in the project, where the conversation is, not here. Then the
-// projects opened lately. The web build opens on the same page.
-import { effect, Notifications, Scroll, signal, Storage, Text, untracked, View, type JSX } from 'nsh';
+// page. Its first screen is the window's height with two columns in the middle of it, away from the top edge: on the
+// left MOGA and its tagline, then the ways in, one under the other: the sample project (where the onboarding runs), a
+// new project, a project folder (the system's folder picker opens at once: folder.ts) and a .moga file; on the right
+// the projects opened lately and the person's cloud projects. The language sits at the top right, where anyone who
+// cannot read this one looks for it; the look and the layout are asked once a project opens (setup.tsx). Below, on
+// scrolling, MOGA Hub's public projects to open as a copy (cloud.tsx).
+// A narrow window puts the columns one under the other. Asking the AI for a film happens in the project, where the
+// conversation is, not here. The web build opens on the same page.
+import { effect, Notifications, Scroll, signal, Storage, Text, untracked, View, type JSX, type ViewRef } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button } from '../ui/button';
 import { TextField } from '../ui/field';
@@ -20,6 +23,8 @@ import { askLayout, LanguagePick } from './setup';
 import { t as tr } from 'nsh/i18n';
 import { here, onScope, scopeEffect, scoped, scopedComputed, type Win } from '../scope';
 import { openProject } from '../windows';
+import { windowSize } from '../ui/panel';
+import { HOME_TILE, homeLogo, MARK_SHARE, splashDone, TILE_RADIUS } from './splash';
 import { loadShelves, ProjectShelves } from './cloud';
 import { account, loadAccount } from './account';
 
@@ -105,28 +110,28 @@ function Way(props: { id: string; icon: IconName; title: string; body: string; s
     <Press
       onPress={props.onPress}
       selected={props.open}
-      class={`flex-1 gap-(--space-3) rounded-(--radius-xl) p-(--space-4) ${props.strong ? 'bg-primary-container hover:bg-primary-container/85' : 'bg-surface-container hover:bg-surface-container-highest selected:bg-surface-container-highest'}`}
+      class={`flex-row items-center gap-(--space-4) rounded-(--radius-xl) px-(--space-4) py-(--space-4) ${props.strong ? 'bg-primary-container hover:bg-primary-container/85' : 'bg-surface-container hover:bg-surface-container-highest selected:bg-surface-container-highest'}`}
       accessibilityLabel={`${props.title}：${props.body}`}
       testID={`launch-${props.id}`}
     >
-      <View class="flex-row items-center justify-between">
-        <View class={`h-10 w-10 items-center justify-center rounded-(--radius-full) ${props.strong ? 'bg-primary' : 'bg-secondary-container'}`}>
-          <Icon name={props.icon} size={20} tone={props.strong ? 'primary-foreground' : 'on-secondary-container'} />
-        </View>
-        {props.badge ? (
-          <View class="rounded-(--radius-full) bg-tertiary-container px-(--space-2) py-(--space-1)">
-            <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-on-tertiary-container">{props.badge}</Text>
-          </View>
-        ) : null}
+      <View class={`h-10 w-10 items-center justify-center rounded-(--radius-full) ${props.strong ? 'bg-primary' : 'bg-secondary-container'}`}>
+        <Icon name={props.icon} size={20} tone={props.strong ? 'primary-foreground' : 'on-secondary-container'} />
       </View>
-      <View class="gap-(--space-1)">
+      <View class="flex-1 gap-(--space-1)">
+        <View class="flex-row items-center gap-(--space-2)">
+          <Text
+            class={`text-(length:--type-title-small) leading-(--type-title-small-line) font-medium ${props.strong ? 'text-on-primary-container' : 'text-foreground'}`}
+          >
+            {props.title}
+          </Text>
+          {props.badge ? (
+            <View class="rounded-(--radius-full) bg-tertiary-container px-(--space-2) py-(--space-1)">
+              <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-on-tertiary-container">{props.badge}</Text>
+            </View>
+          ) : null}
+        </View>
         <Text
-          class={`text-(length:--type-title-medium) leading-(--type-title-medium-line) font-medium ${props.strong ? 'text-on-primary-container' : 'text-foreground'}`}
-        >
-          {props.title}
-        </Text>
-        <Text
-          class={`text-(length:--type-body-small) leading-(--type-body-small-line) ${props.strong ? 'text-on-primary-container' : 'text-muted-foreground'}`}
+          class={`text-(length:--type-body-small) leading-(--type-body-small-line) line-clamp-2 ${props.strong ? 'text-on-primary-container' : 'text-muted-foreground'}`}
         >
           {props.body}
         </Text>
@@ -246,114 +251,168 @@ function Page() {
       w.run(() => startGuide());
     }
   };
-  const shown = () => (everything() ? all() : all().slice(0, 4));
+  const shown = () => (everything() ? all() : all().slice(0, 5));
+  // two columns once the window has room for both; one under the other when it is narrow
+  const wide = () => windowSize().width >= 960;
   return (
-    <Scroll class="flex-1" contentClass="flex-grow items-center justify-center px-(--space-6) py-(--space-10)" testID="launcher-scroll">
-      <View class="w-full max-w-3xl gap-(--space-8)">
-        {/* left from a project: the way back to it, where the eye starts */}
-        <If when={leftProject() && info()}>
-          <View class="flex-row">
-            <Button variant="outlined" icon="chevron-left" label={tr('launcher.back', { name: info()!.name })} onPress={leave} testID="launch-back" />
+    <Scroll class="flex-1" contentClass="items-center px-(--space-8)" testID="launcher-scroll">
+      <View class="w-full max-w-5xl">
+        {/* the first screen: the window's height, its columns in the middle of it, so the page opens calm and away
+            from the top edge; a little less than the window, so MOGA Hub's heading shows there is more below */}
+        <View class="justify-center gap-(--space-8) py-(--space-12)" style={{ minHeight: Math.max(560, windowSize().height - 72) }} testID="launch-first">
+          {/* left from a project: the way back to it, where the eye starts; the language, where anyone who cannot read
+              this one looks for it */}
+          <View class="flex-row items-center">
+            <If when={leftProject() && info()}>
+              <Button variant="outlined" icon="chevron-left" label={tr('launcher.back', { name: info()!.name })} onPress={leave} testID="launch-back" />
+            </If>
+            <View class="flex-1" />
+            <LanguagePick testID="launch-lang" />
           </View>
-        </If>
-        <View class="flex-row items-center gap-(--space-4)">
-          <View class="h-16 w-16 items-center justify-center rounded-(--radius-xl) bg-primary-container">
-            <LogoMark size={40} playing={() => false} tone="on-primary-container" />
+          <View class={wide() ? 'flex-row items-center gap-(--space-12)' : 'gap-(--space-10)'}>
+            {/* left: who we are, then the ways in */}
+            <View class={`gap-(--space-8) ${wide() ? 'w-96' : 'w-full'}`} testID="launch-start">
+              <View class="gap-(--space-5)">
+                {/* the launch's tile, the same proportions and colours, so a glide lands on it (splash.tsx); hidden until
+                    the launch is over, so the one gliding in is the only one */}
+                <View
+                  ref={(r: ViewRef) => homeLogo.set(r)}
+                  class="items-center justify-center bg-primary-container"
+                  style={{ width: HOME_TILE, height: HOME_TILE, borderRadius: HOME_TILE * TILE_RADIUS, opacity: splashDone() ? 1 : 0 }}
+                  testID="launch-logo"
+                >
+                  <LogoMark size={HOME_TILE * MARK_SHARE} playing={() => false} />
+                </View>
+                <View class="gap-(--space-2)">
+                  <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) font-semibold text-foreground">MOGA</Text>
+                  <Text class="text-(length:--type-body-large) leading-(--type-body-large-line) text-muted-foreground">{tr('launcher.tagline')}</Text>
+                </View>
+              </View>
+              <View class="gap-(--space-3)">
+                <Way
+                  id="sample"
+                  icon="clapperboard"
+                  title={tr('guide.open_sample')}
+                  body={tr('launcher.sample_body')}
+                  strong
+                  badge={firstTime() ? tr('launcher.first_time') : undefined}
+                  onPress={() => void sample()}
+                />
+                <Way
+                  id="new"
+                  icon="folder-plus"
+                  title={tr('projects.new')}
+                  body={tr('launcher.new_body')}
+                  open={asking() === 'new'}
+                  onPress={() => ask('new')}
+                />
+                <If when={asking() === 'new'}>
+                  <Ask go={go} />
+                </If>
+                <Way
+                  id="open"
+                  icon="folder-input"
+                  title={tr('launcher.open')}
+                  body={WEB ? tr('launcher.open_body_web') : tr('launcher.open_body')}
+                  open={asking() === 'open' || picking()}
+                  onPress={() => void pickFolder()}
+                />
+                <If when={asking() === 'open'}>
+                  <Ask go={go} />
+                </If>
+                {/* a project can also come as one .moga file; on the desktop it opens in a window of its own and this
+                      one stays on the start screen */}
+                <Way
+                  id="pack"
+                  icon="box"
+                  title={tr('launcher.pack')}
+                  body={tr('launcher.pack_body')}
+                  onPress={() => {
+                    const w = here();
+                    void openPackFile().then((done) => done && WEB && w.run(leave));
+                  }}
+                />
+                <If when={!asking() && problem()}>
+                  <Text class="px-(--space-1) text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive" testID="launch-problem">
+                    {problem()}
+                  </Text>
+                </If>
+              </View>
+            </View>
+
+            {/* right: the projects to go back to */}
+            <View class={`gap-(--space-8) ${wide() ? 'flex-1 min-w-0' : 'w-full'}`} testID="launch-side">
+              <>
+                <Section title={tr('launcher.recent')}>
+                  <If
+                    when={all().length > 0}
+                    else={
+                      <View
+                        class="items-center gap-(--space-2) rounded-(--radius-xl) bg-surface-container px-(--space-6) py-(--space-10)"
+                        testID="launch-recent-empty"
+                      >
+                        <Icon name="folder" size={24} tone="muted-foreground" />
+                        <Text class="text-center text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">
+                          {tr('launcher.recent_empty')}
+                        </Text>
+                      </View>
+                    }
+                  >
+                    <View class="gap-(--space-1) rounded-(--radius-xl) bg-surface-container p-(--space-2)" testID="launch-recent">
+                      {shown().map((p) => (
+                        <Recent p={p} />
+                      ))}
+                      <If when={all().length > 5}>
+                        <View class="flex-row px-(--space-1)">
+                          <Button
+                            variant="text"
+                            size="sm"
+                            label={everything() ? tr('launcher.less') : tr('launcher.all', { n: all().length })}
+                            onPress={() => everything.set(!everything())}
+                            testID="launch-all"
+                          />
+                        </View>
+                      </If>
+                    </View>
+                  </If>
+                </Section>
+                <ProjectShelves enter={enter} only="mine" />
+              </>
+            </View>
           </View>
-          <View class="flex-1 gap-(--space-1)">
-            <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) font-semibold text-foreground">MOGA</Text>
-            <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('launcher.tagline')}</Text>
-          </View>
-          {/* the language, where anyone who cannot read this one looks for it: the look and the layout are asked once a project opens */}
-          <LanguagePick testID="launch-lang" />
         </View>
 
-        <View class="gap-(--space-8)">
-          <View class="gap-(--space-3)">
-            <View class="flex-row gap-(--space-3)">
-              <Way
-                id="sample"
-                icon="clapperboard"
-                title={tr('guide.open_sample')}
-                body={tr('launcher.sample_body')}
-                strong
-                badge={firstTime() ? tr('launcher.first_time') : undefined}
-                onPress={() => void sample()}
-              />
-              <Way id="new" icon="folder-plus" title={tr('projects.new')} body={tr('launcher.new_body')} open={asking() === 'new'} onPress={() => ask('new')} />
-              <Way
-                id="open"
-                icon="folder-input"
-                title={tr('launcher.open')}
-                body={WEB ? tr('launcher.open_body_web') : tr('launcher.open_body')}
-                open={asking() === 'open' || picking()}
-                onPress={() => void pickFolder()}
-              />
-              {/* a project can also come as one .moga file; on the desktop it opens in a window of its own and this
-                  one stays on the start screen */}
-              <Way
-                id="pack"
-                icon="box"
-                title={tr('launcher.pack')}
-                body={tr('launcher.pack_body')}
-                onPress={() => {
-                  const w = here();
-                  void openPackFile().then((done) => done && WEB && w.run(leave));
-                }}
-              />
-            </View>
-            <If when={!asking() && problem()}>
-              <Text class="px-(--space-1) text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive" testID="launch-problem">
-                {problem()}
-              </Text>
-            </If>
-            <If when={asking() === 'new' || asking() === 'open'}>
-              <View class="gap-(--space-1) rounded-(--radius-xl) bg-surface-container p-(--space-3)">
-                <View class="flex-row items-center gap-(--space-2)">
-                  <View class="flex-1">
-                    <TextField
-                      value={text()}
-                      onChange={text.set}
-                      onSubmit={() => void go()}
-                      autoFocus
-                      label={asking() === 'new' ? tr('launcher.name') : tr('launcher.folder')}
-                      placeholder={asking() === 'new' ? tr('launcher.name_hint') : tr('launcher.folder_hint')}
-                      testID="launch-field"
-                    />
-                  </View>
-                  <Button label={asking() === 'new' ? tr('launcher.create') : tr('launcher.go_open')} onPress={() => void go()} testID="launch-go" />
-                </View>
-                <If when={problem()}>
-                  <Text class="px-(--space-1) text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{problem()}</Text>
-                </If>
-              </View>
-            </If>
-          </View>
-
-          <If when={all().length > 0}>
-            <Section title={tr('launcher.recent')}>
-              <View class="gap-(--space-1)" testID="launch-recent">
-                {shown().map((p) => (
-                  <Recent p={p} />
-                ))}
-                <If when={all().length > 4}>
-                  <View class="flex-row">
-                    <Button
-                      variant="text"
-                      size="sm"
-                      label={everything() ? tr('launcher.less') : tr('launcher.all', { n: all().length })}
-                      onPress={() => everything.set(!everything())}
-                      testID="launch-all"
-                    />
-                  </View>
-                </If>
-              </View>
-            </Section>
-          </If>
-          <ProjectShelves enter={enter} />
+        {/* below, on scrolling: what others made on MOGA Hub, to open as a copy of one's own */}
+        <View class="pb-(--space-12)" testID="launch-below">
+          <ProjectShelves enter={enter} only="explore" />
         </View>
       </View>
     </Scroll>
+  );
+}
+
+/** The name of a new project, or the folder of one to open where no folder picker can be asked; under its way in. */
+function Ask(props: { go: () => void }) {
+  return (
+    <View class="gap-(--space-1) rounded-(--radius-xl) bg-surface-container p-(--space-3)">
+      <View class="flex-row items-center gap-(--space-2)">
+        <View class="flex-1">
+          <TextField
+            value={text()}
+            onChange={text.set}
+            onSubmit={props.go}
+            autoFocus
+            label={asking() === 'new' ? tr('launcher.name') : tr('launcher.folder')}
+            placeholder={asking() === 'new' ? tr('launcher.name_hint') : tr('launcher.folder_hint')}
+            testID="launch-field"
+          />
+        </View>
+        <Button label={asking() === 'new' ? tr('launcher.create') : tr('launcher.go_open')} onPress={props.go} testID="launch-go" />
+      </View>
+      <If when={problem()}>
+        <Text class="px-(--space-1) text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{problem()}</Text>
+      </If>
+    </View>
   );
 }
 
