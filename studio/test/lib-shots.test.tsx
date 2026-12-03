@@ -26,9 +26,11 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(400);
     await app.screenshot(out(`add-menu-${colorScheme}`));
     await app.keyboard.press('escape');
-    await app.press('id:library-export');
+    // nothing picked, nothing to export: what goes out of the whole project is the control bar's 工程 menu
+    expect(app.shows('id:library-export')).toBe(false);
+    await app.press('id:project-menu');
     await app.wait(400);
-    await app.screenshot(out(`export-menu-${colorScheme}`));
+    await app.screenshot(out(`project-menu-${colorScheme}`));
     await app.keyboard.press('escape');
     // a card: a press picks it (a sound plays in place), a double click opens it in a tab
     await pickFilter(app, 'kind-asset');

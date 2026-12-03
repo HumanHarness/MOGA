@@ -22,6 +22,10 @@ export const ICONS = [
   'globe',
   'cloud',
   'cloud-upload',
+  'cloud-check',
+  'cloud-alert',
+  'cloud-off',
+  'folder-cog',
   'badge-check',
   'ruler',
   'arrow-up',
@@ -93,11 +97,9 @@ export const ICONS = [
   'video',
   'camera',
   'chevron-up',
-  'skip-forward',
   'camera-off',
   'carets-to-axis-dashed-horizontal',
   'chevron-right',
-  'chevron-up',
   'mouse-pointer-click',
   'palette',
   'keyboard',
@@ -138,11 +140,15 @@ export const ICONS = [
   'swatch-book',
   'braces',
   'unlink',
+  'clipboard-paste',
 ];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });
 for (const name of ICONS) {
-  const mod = await import(path.join(REPO, 'node_modules/lucide-react/dist/esm/icons', name + '.mjs'));
+  const file = path.join(REPO, 'node_modules/lucide-react/dist/esm/icons', name + '.mjs');
+  // a renamed icon's old name is a module that re-exports the new one
+  const alias = /from '\.\/(.+?\.mjs)'/.exec(fs.readFileSync(file, 'utf8'));
+  const mod = await import(alias ? path.join(path.dirname(file), alias[1]!) : file);
   const nodes = (mod.__iconData.node as [string, Record<string, string>][])
     .map(
       ([tag, attrs]) =>

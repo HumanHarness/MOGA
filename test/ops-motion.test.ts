@@ -2,6 +2,8 @@
 // stagger, compare, taste from feedback. No browser, no ffmpeg. Split from ops.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
@@ -544,6 +546,21 @@ test('compare: frame curves give lag, arrival and softness in plain words', () =
   // slow: the candidate takes 12 frames
   assert.ok(compareSeries(ref, ramp(5, 12, 9), 30).findings.some((f) => /too slow/.test(f)));
   assert.deepEqual(compareSeries(ref, ref, 30).findings, []);
+});
+
+test('a project adds Studio panels as plugins; the example ships none', async () => {
+  assert.deepEqual(await run('list_plugins', {}), []);
+  const dir = path.join(ctx.project.dir, 'plugins', 'shots');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'plugin.json'), JSON.stringify({ title: '镜头', icon: 'video', order: 30 }));
+  fs.writeFileSync(path.join(dir, 'index.html'), '<!doctype html>');
+  // a folder without plugin.json is not a plugin
+  fs.mkdirSync(path.join(ctx.project.dir, 'plugins', 'notes'));
+  try {
+    assert.deepEqual(await run('list_plugins', {}), [{ id: 'shots', title: '镜头', icon: 'video', place: 'side', order: 30, url: '/plugins/shots/index.html' }]);
+  } finally {
+    fs.rmSync(path.join(ctx.project.dir, 'plugins'), { recursive: true, force: true });
+  }
 });
 
 test('a refining note names what it refines', async () => {

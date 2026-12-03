@@ -87,3 +87,47 @@ export function LinearProgress(props: { value?: Accessor<number | null>; testID?
     />
   );
 }
+
+/** The M3 circular progress indicator, indeterminate and small (an icon's size): an arc on a faint track that turns
+ * and grows and shrinks as it goes, for a short wait that has no measure, as a sync. */
+export function CircularProgress(props: { size?: number; testID?: string }) {
+  const size = props.size ?? 16;
+  const now = signal(0);
+  let raf = 0;
+  const tick = (t: number) => {
+    now.set(t);
+    raf = requestAnimationFrame(tick);
+  };
+  raf = requestAnimationFrame(tick);
+  cleanup(() => raf && cancelAnimationFrame(raf));
+  return (
+    <Canvas
+      style={{ width: size, height: size }}
+      testID={props.testID}
+      draw={(cx, box) => {
+        const t = now();
+        const line = Math.max(2, Math.round(size / 8));
+        const r = Math.min(box.width, box.height) / 2 - line / 2;
+        const c = { x: box.width / 2, y: box.height / 2 };
+        cx.clearRect(0, 0, box.width, box.height);
+        cx.lineCap = 'round';
+        cx.lineWidth = line;
+        cx.strokeStyle = token('secondary-container') as string;
+        cx.beginPath();
+        cx.arc(c.x, c.y, r, 0, Math.PI * 2);
+        cx.stroke();
+        // the arc grows to three quarters of the ring and shrinks back each sweep, while the whole turns
+        const p = (t % SWEEP) / SWEEP;
+        const grow = easeInOut(p < 0.5 ? p * 2 : 2 - p * 2);
+        const length = Math.PI * 2 * (0.1 + 0.65 * grow);
+        // the tail catches up while it shrinks, and each sweep starts where the last one's tail stopped
+        const caught = Math.floor(t / SWEEP) + (p < 0.5 ? 0 : 1 - grow);
+        const start = (t / 1000) * Math.PI * 2 * 0.8 + Math.PI * 2 * 0.65 * caught;
+        cx.strokeStyle = token('primary') as string;
+        cx.beginPath();
+        cx.arc(c.x, c.y, r, start, start + length);
+        cx.stroke();
+      }}
+    />
+  );
+}

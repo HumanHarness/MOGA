@@ -169,3 +169,16 @@ test("tokens of another project's are copied in like files: the same one shared,
   await run('undo', {});
   assert.equal(await value('{brand.red}'), '#ff0000');
 });
+
+test('a search without kind finds a token by its id, name, pinyin, value and folder, and lookup opens it', async () => {
+  const ctx = createContext(tmpProject());
+  const run = (n: string, i: Record<string, unknown>) => registry.run(n, i, ctx) as Promise<any>;
+  await run('put_token', { ref: '{brand.primary}', type: 'color', value: '#d93025', name: '品牌主色' });
+  await run('move_to_folder', { folder: '品牌色', items: [{ kind: 'token', name: 'brand.primary' }] });
+  const refs = async (q: string) => ((await run('search', { q })) as { ref: string }[]).map((h) => h.ref);
+  for (const q of ['brand.primary', '品牌主色', 'pinpai zhuse', 'd93025', '品牌色']) assert.ok((await refs(q)).includes('token:brand.primary'), q);
+  // the rest of the library too: a skill by its name
+  assert.ok((await refs('brief')).includes('skill:brief'));
+  const open = await run('lookup', { ref: 'token:brand.primary' });
+  assert.deepEqual([open.title, open.detail.$value, open.detail.name], ['品牌主色', '#d93025', '品牌主色']);
+});

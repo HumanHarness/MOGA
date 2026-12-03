@@ -20,6 +20,8 @@ import { SPRING } from './ui/motion';
 import mark from './art/moga-mark.svg';
 import { ChatPane } from './features/chat';
 import { AssetsPane, LibraryViewSwitch } from './features/assets';
+import { ProjectMenu, PublishProjectDialog } from './features/cloud';
+import { CloudStatus } from './features/cloud-sync';
 import { FeedbackHistoryPane } from './features/feedback-history';
 import { HistoryCounts } from './features/inbox';
 import { queue } from './features/review';
@@ -58,7 +60,6 @@ import { ChangelogDialog, showWhatsNew } from './features/changelog';
 import { AnalyticsDialog, askAnalytics } from './features/consent';
 import { LayoutDialog } from './features/setup';
 import { AccountDialogs } from './features/account';
-import { PublishProjectDialog } from './features/cloud';
 import { BetaLock, untilUnlocked } from './features/beta';
 import { followProject } from './features/live';
 import { GuideLayer } from './features/guide';
@@ -92,7 +93,14 @@ onScope(() => {
     place: 'side',
     order: 20,
     render: () => <AssetsPane />,
-    actions: () => <LibraryViewSwitch />,
+    // the control bar: this project's cloud sync, what is done with the whole project, and how the library lists
+    actions: () => (
+      <View class="flex-row items-center gap-(--space-1)">
+        <CloudStatus />
+        <ProjectMenu />
+        <LibraryViewSwitch />
+      </View>
+    ),
   });
   registerPanel({
     id: 'history',
