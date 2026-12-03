@@ -8,6 +8,7 @@ import { Button, IconButton } from '../ui/button';
 import { spot, type Point } from '../ui/spot';
 import { wheelScrub } from './wheel-scrub';
 import type { Region } from '../api';
+import { Box } from '../ui/outline';
 import { base, fileUrl, op, WEB } from '../api';
 import {
   asset,
@@ -250,20 +251,6 @@ function Canvas(props: { width: number; height: number }) {
           <View class="absolute inset-y-0 right-0 w-0.5 bg-primary" />
         </View>
       </If>
-    </View>
-  );
-}
-
-function Box(p: { box: Region; name: string; strong: boolean; k: number; testID?: string }) {
-  return (
-    <View
-      class={`absolute rounded-(--radius-sm) ${p.strong ? 'bg-primary/25' : 'bg-primary/12'}`}
-      style={{ left: p.box.x * p.k, top: p.box.y * p.k, width: p.box.w * p.k, height: p.box.h * p.k, pointerEvents: 'none' }}
-      testID={p.testID}
-    >
-      <View class={`absolute -top-(--space-6) left-0 h-5 justify-center rounded-t-(--radius-sm) px-(--space-2) ${p.strong ? 'bg-primary' : 'bg-primary/70'}`}>
-        <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-primary-foreground">{p.name}</Text>
-      </View>
     </View>
   );
 }
