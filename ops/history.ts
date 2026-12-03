@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Project } from './project.ts';
+import { fileMemo, kept } from './memo.ts';
 import { migrate } from '../core/migrate.ts';
 
 /** A file's JSON as it is read today: a composition written before version 2 (scenes) as elements and compositions. */
@@ -105,18 +106,27 @@ function treeNow(p: Project) {
   return { tree, bodies };
 }
 
-export function commits(p: Project): Commit[] {
-  return fs.existsSync(logFile(p))
-    ? fs
-        .readFileSync(logFile(p), 'utf8')
-        .split('\n')
-        .filter(Boolean)
-        .map((l) => JSON.parse(l))
-    : [];
+// The log, read once per change of commits.jsonl, with its commits by id.
+const memo = fileMemo<{ list: Commit[]; byId: Map<string, Commit> }>();
+function log(p: Project): { list: Commit[]; byId: Map<string, Commit> } {
+  const f = logFile(p);
+  return memo(f, [f], () => {
+    const list: Commit[] = fs.existsSync(f)
+      ? fs
+          .readFileSync(f, 'utf8')
+          .split('\n')
+          .filter(Boolean)
+          .map((l) => JSON.parse(l))
+      : [];
+    return { list, byId: new Map(list.map((c) => [c.id, c])) };
+  });
 }
-export const head = (p: Project): Commit | null => commits(p).at(-1) ?? null;
+/** Every commit, oldest first (a new array; the commits in it are shared, never change one). */
+export const commits = (p: Project): Commit[] => log(p).list.slice();
+export const head = (p: Project): Commit | null => log(p).list.at(-1) ?? null;
 export function get(p: Project, id: string): Commit {
-  const c = commits(p).find((x) => x.id === id || x.id.startsWith(id));
+  const { list, byId } = log(p);
+  const c = byId.get(id) ?? list.find((x) => x.id.startsWith(id));
   if (!c) throw new Error(`commit "${id}" not found (history lists them)`);
   return c;
 }
@@ -220,8 +230,19 @@ export function checkpoint(p: Project): string {
 export function show(p: Project, id: string, file: string): unknown {
   const h = get(p, id).tree[file];
   if (!h) throw new Error(`"${file}" is not in commit ${id}`);
+  return object(p, h, file);
+}
+// Objects are named by their content's hash, so one read never goes stale: parsed once, then shared (never change one).
+const objects = new Map<string, unknown>();
+function object(p: Project, h: string, file: string): unknown {
+  // the same bytes read as a composition are migrated, as anything else not
+  const key = `${objFile(p, h)}:${file.endsWith('.json') ? (file.startsWith('compositions/') ? 'composition' : 'json') : 'text'}`;
+  if (objects.has(key)) return objects.get(key);
   const text = fs.readFileSync(objFile(p, h), 'utf8');
-  return file.endsWith('.json') ? current(file, JSON.parse(text)) : text;
+  const v = kept(file.endsWith('.json') ? current(file, JSON.parse(text)) : text);
+  if (objects.size > 4000) objects.clear();
+  objects.set(key, v);
+  return v;
 }
 
 /** Makes the files match a commit (all tracked files, or only `paths`). The caller records it as a commit. */

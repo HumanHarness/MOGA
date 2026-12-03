@@ -5,18 +5,22 @@
 const rec = (v: unknown): Record<string, any> => (v && typeof v === 'object' ? (v as Record<string, any>) : {});
 
 /** Operations that change a composition: a turn that ran one is linted at its end. */
-export const EDITS = /^(set_|edit_|patch_|put_composition|add_|new_composition|move_|stagger_|nest_|use_template|restore|undo|redo|remove)/;
+export const EDITS = /^(edit_elements|set_|patch_|put_composition|add_|new_composition|move_|stagger_|nest_|use_template|restore|undo|redo|remove)/;
 /** How many times a turn's end lint sends errors back before the turn ends anyway. */
 export const LINT_ROUNDS = 2;
 /** What a turn changed since its last lint: composition → the layers its edits named (null: any). */
 export type Touched = Map<string, Set<string> | null>;
-type Issue = { rule: string; severity: string; layer?: string; message?: string; fix?: string };
+type Issue = { rule: string; severity: string; element?: string; layer?: string; message?: string; fix?: string };
 
 /** The layers a call names (one, or a batch's), or null when it may touch any. */
 function layersOf(input: unknown): string[] | null {
   const i = rec(input);
-  if (typeof i.layer === 'string') return [i.layer];
-  if (Array.isArray(i.layers)) return i.layers.map((l) => String(rec(l).layer));
+  // align and distribute move what they name, measured: any element
+  if (i.align || i.distribute) return null;
+  const one = i.element ?? i.layer;
+  if (typeof one === 'string') return [one];
+  const many = i.elements ?? i.layers;
+  if (Array.isArray(many)) return many.map((l) => String(rec(l).element ?? rec(l).layer));
   return null;
 }
 
@@ -41,11 +45,12 @@ export async function lintReport(call: (name: string, input: unknown) => Promise
     } catch {
       continue;
     }
-    const errors = issues.filter((x) => x.severity === 'error' && (!layers || !x.layer || layers.has(x.layer)));
+    const at = (x: Issue) => x.element ?? x.layer;
+    const errors = issues.filter((x) => x.severity === 'error' && (!layers || !at(x) || layers.has(at(x)!)));
     if (!errors.length) continue;
     out.push(
       `<lint composition="${composition}" errors="${errors.length}">`,
-      ...errors.slice(0, 8).map((x) => `- ${x.rule}${x.layer ? ` on ${x.layer}` : ''}: ${x.message ?? ''}${x.fix ? ` (${x.fix})` : ''}`),
+      ...errors.slice(0, 8).map((x) => `- ${x.rule}${at(x) ? ` on ${at(x)}` : ''}: ${x.message ?? ''}${x.fix ? ` (${x.fix})` : ''}`),
       '</lint>',
     );
   }

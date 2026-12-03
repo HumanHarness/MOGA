@@ -17,6 +17,7 @@
     "bench:code": "node scripts/bench-code.ts",
     "bench:components": "node scripts/bench-components.ts",
     "bench:agent": "node scripts/agent-tokens.ts",
+    "bench:tools": "node scripts/bench-tools.ts",
     "bench:select": "node scripts/agent-select.ts",
     "bench:mcp": "node scripts/bench-mcp.ts",
     "bench:describe": "node scripts/bench-describe.ts",

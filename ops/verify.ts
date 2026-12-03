@@ -47,7 +47,7 @@ export async function inspect(renderer: Renderer, tg: Target, times: number[], t
     p.errors.forEach((m) => out.push({ rule: 'runtime/error', severity: 'error', message: m, fix: 'Fix the script error in the runtime or component.' }));
     return out;
   } finally {
-    await p.close();
+    await renderer.release(p);
   }
 }
 
@@ -88,7 +88,7 @@ export async function layersAt(renderer: Renderer, tg: Target, times: number[], 
       { times, r: region ?? null },
     );
   } finally {
-    await p.close();
+    await renderer.release(p);
   }
 }
 

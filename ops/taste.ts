@@ -13,6 +13,7 @@ import { BASE_LIMITS, mergeTokens } from '../core/core.ts';
 import { parseDocument } from 'yaml';
 import type { MotionLimits, MotionPreset, MotionRole, TasteRule, TokenTree } from '../core/types.ts';
 import { relPath } from './rel.ts';
+import { fileMemo } from './memo.ts';
 
 export const DEFAULT_STYLE = 'm3-expressive';
 const ROLES: MotionRole[] = ['enter', 'exit', 'emphasis', 'hold', 'progress'];
@@ -80,8 +81,31 @@ function hashDir(dir: string): string {
   return h.digest('hex');
 }
 
+/** Every file and folder the style packages a project can see are made of, for telling when one changed. */
+export function styleFiles(projectDir: string): string[] {
+  const out: string[] = [];
+  const walk = (d: string) => {
+    out.push(d);
+    if (!fs.existsSync(d)) return;
+    for (const n of fs.readdirSync(d, { withFileTypes: true }))
+      if (n.isDirectory()) walk(path.join(d, n.name));
+      else out.push(path.join(d, n.name));
+  };
+  walk(BUILTIN);
+  walk(path.join(projectDir, 'styles'));
+  return out;
+}
+const memo = fileMemo<any>();
+
 /** Style packages a project can extend: its own, then the built-ins (a project style never shadows a built-in). */
 export function listStyles(projectDir: string): StyleInfo[] {
+  return memo(
+    'styles:' + projectDir,
+    () => styleFiles(projectDir),
+    () => readStyles(projectDir),
+  );
+}
+function readStyles(projectDir: string): StyleInfo[] {
   const out = new Map<string, StyleInfo>();
   for (const [root, builtin] of [
     [BUILTIN, true],
@@ -227,8 +251,16 @@ export function writeRule(projectDir: string, rule: TasteRule): void {
   fs.writeFileSync(file, `---\n${front}\n---${m ? m[2] : '\n' + text}`);
 }
 
-/** The project's merged taste: its style, then TASTE.md over it. */
+/** The project's merged taste: its style, then TASTE.md over it. Kept until TASTE.md or a style package changes: a
+ * shared value, never changed in place. */
 export function readTaste(projectDir: string): Taste {
+  return memo(
+    'taste:' + projectDir,
+    () => [path.join(projectDir, 'TASTE.md'), ...styleFiles(projectDir)],
+    () => parseTaste(projectDir),
+  );
+}
+function parseTaste(projectDir: string): Taste {
   const diag: string[] = [];
   const file = path.join(projectDir, 'TASTE.md');
   const has = fs.existsSync(file);

@@ -6,6 +6,8 @@
 // everything after them.
 // Operations that belong to the app rather than to the work (chats, engines, beta, analytics, projects) are left out.
 /** A tool as a source lists it (the same shape as api-chat.ts's Tool). */
+import { EDITS } from './endlint.ts';
+
 type Tool = { name: string; description?: string; inputSchema: unknown };
 /** Asking the person (ask.ts): sent from the start where the turn can ask. */
 const ASK_TOOL = 'ask_person';
@@ -120,7 +122,7 @@ export const AREAS: [string, string[]][] = [
 ];
 
 /** The names, by area; hub_ operations go with the packages. */
-function catalog(names: string[]): string {
+export function catalog(names: string[]): string {
   const left = new Set(names);
   const lines = AREAS.map(([area, ns]) => {
     const here = ns.filter((n) => left.delete(n));
@@ -137,6 +139,18 @@ function catalog(names: string[]): string {
 }
 
 export const RUN = 'run';
+
+/** Taken by every edit (and run): the reply, said with the call that finishes the request, ends the turn when the
+ * call lands and the lint of the turn is clean (api-chat.ts), so no request is spent only on saying it. */
+export const REPLY = 'reply';
+const replyField = {
+  type: 'string',
+  description: 'When this call finishes the request: your reply, a line or two: what you changed where, and the idea behind it',
+};
+const withReply = (schema: unknown) => {
+  const o = schema as { properties?: Record<string, unknown> };
+  return o && typeof o === 'object' ? { ...o, properties: { ...o.properties, [REPLY]: replyField } } : schema;
+};
 
 /** The same words for the parameters every edit takes, said once in the system prompt instead of in each schema. */
 const SHARED: Record<string, string> = {
@@ -219,14 +233,18 @@ export function toolset(all: Tool[], prompt = '', sent?: string[]): Toolset {
     parameters: {
       type: 'object',
       required: ['name', 'input'],
-      properties: { name: { type: 'string' }, input: { type: 'object' } },
+      properties: { name: { type: 'string' }, input: { type: 'object' }, [REPLY]: replyField },
     },
   };
   return {
     functions: () => [
       ...[...on].map((n) => {
         const t = byName.get(n)!;
-        return { type: 'function' as const, function: { name: t.name, description: t.description, parameters: lean(t.inputSchema) } };
+        const parameters = lean(t.inputSchema);
+        return {
+          type: 'function' as const,
+          function: { name: t.name, description: t.description, parameters: EDITS.test(t.name) ? withReply(parameters) : parameters },
+        };
       }),
       ...(rest.length
         ? [
