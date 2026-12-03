@@ -63,11 +63,14 @@ function setup(dir: string) {
 }
 
 type L = { id: string; start: number; end: number; props: Record<string, any> };
+let layers: unknown[] = [];
 function checks(p: Project): string[] {
   const c = p.compiled({ composition: 'main' });
   const ls: L[] = layersOf(c).map((l) => ({ id: l.id, start: +l.start.toFixed(2), end: +l.end.toFixed(2), props: l.props as Record<string, any> }));
+  layers = ls.map((l) => ({ ...l, props: Object.fromEntries(Object.entries(l.props).filter(([, v]) => typeof v !== 'object')) }));
   const src = (s: string) => ls.find((l) => String(l.props.src ?? '').includes(s));
-  const text = (t: string) => ls.find((l) => String(l.props.text ?? '').includes(t));
+  // a text layer's text, or any text a component or code layer takes (title, label, ...)
+  const text = (t: string) => ls.find((l) => JSON.stringify(l.props).includes(t));
   const yellow = (c: unknown) => /^#?(ff|fe|fd|fc|fb|fa|f[0-9a-f])(d|e|f)[0-9a-f]/i.test(String(c)) || /yellow/i.test(String(c));
   const len = (l?: L) => (l ? +(l.end - l.start).toFixed(2) : -1);
   const fails: string[] = [];
@@ -85,8 +88,13 @@ function checks(p: Project): string[] {
     order.every((t, k) => t >= 0 && (k === 0 || t > order[k - 1]!)),
     `order ${order.join(', ')}`,
   );
-  const music = src('music');
-  want(!!music && Math.abs(Number(music.props.volume) - 0.6) < 0.05 && Number(music.props.fadeOut) > 0, 'music at 0.6, fading out');
+  // music may be cut into pieces: each at 0.6, the last fading out
+  const music = ls.filter((l) => String(l.props.src ?? '').includes('music'));
+  want(
+    music.length > 0 && music.every((m) => Math.abs(Number(m.props.volume ?? 1) - 0.6) < 0.05),
+    `music volume ${music.map((m) => m.props.volume).join(', ')}`,
+  );
+  want(Number(music.at(-1)?.props.fadeOut) > 0, 'music fades out');
   return fails;
 }
 
@@ -103,6 +111,17 @@ for (let run = 1; run <= runs; run++)
       arm === 'orch' ? chats.create({ engine: 'deepseek', orchestrator: true }, 'main', '编排') : chats.create({ engine: 'deepseek' }, 'main', '单个对话');
     const times: number[] = [];
     const errors: string[] = [];
+    // no one sits at the bench: what a turn asks the person (a shell command, a question) is allowed, and counted
+    let asked = 0;
+    const answering = setInterval(() => {
+      for (const { id } of chats.list())
+        for (const q of chats.get(id).messages.at(-1)?.asks ?? [])
+          if (q.allow === undefined && !q.answers)
+            try {
+              chats.answer(id, q.id, true);
+              asked++;
+            } catch {}
+    }, 1000);
     const t0 = Date.now();
     for (const text of TURNS) {
       const t = Date.now();
@@ -116,6 +135,7 @@ for (let run = 1; run <= runs; run++)
       times.push(Math.round((Date.now() - t) / 100) / 10);
       console.log(`  ${arm} turn ${times.length}: ${times.at(-1)}s`);
     }
+    clearInterval(answering);
     const sum = Object.values(byChat).reduce(
       (a, t) => ({
         requests: a.requests + t.requests,
@@ -145,14 +165,16 @@ for (let run = 1; run <= runs; run++)
       cached: read ? sum.cacheRead / read : 0,
       byChat,
       chats: kids,
+      asked,
       fails,
       errors,
+      layers,
     };
     report.push(row);
     const k = (n: number) => `${Math.round(n / 1000)}k`;
     console.log(
       `${arm.padEnd(6)} #${run} ${fails.length || errors.length ? 'FAIL' : 'DONE'} ${row.s}s  ${sum.requests} req  read ${k(read)} (cached ${Math.round(row.cached * 100)}%, fresh ${k(sum.input + sum.cacheWrite)})  wrote ${k(sum.output)}` +
-        `${kids ? `  ${kids} assignments` : ''}${fails.length ? '  ✗ ' + fails.join('; ') : ''}${errors.length ? '  ERR ' + errors.join('; ').slice(0, 160) : ''}`,
+        `${kids ? `  ${kids} assignments` : ''}${asked ? `  ${asked} asked` : ''}${fails.length ? '  ✗ ' + fails.join('; ') : ''}${errors.length ? '  ERR ' + errors.join('; ').slice(0, 160) : ''}`,
     );
     fs.mkdirSync(path.join(REPO, 'out/bench'), { recursive: true });
     fs.writeFileSync(path.join(REPO, 'out/bench/agent-long.json'), JSON.stringify({ model: DEEPSEEK.model, report }, null, 2));
