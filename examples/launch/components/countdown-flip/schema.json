@@ -1,0 +1,31 @@
+{
+  "title": "Countdown flip",
+  "description": "3, 2, 1 on a split-flap card: each second the top half of the number folds down over the next while a ring round the card drains; on zero the word (\"Live\") pops out on a spring and the ring bursts outward. Place it over the whole frame.",
+  "properties": {
+    "from": { "type": "number", "description": "The number it counts down from", "default": 3, "minimum": 1, "maximum": 99 },
+    "word": { "type": "string", "description": "What pops out on zero (empty: nothing)", "default": "Live", "x-m3e-text": true },
+    "each": { "type": "number", "description": "Seconds per number (match the music: 0.5 at 120 bpm)", "default": 1, "minimum": 0.4 },
+    "start": {
+      "type": "number",
+      "description": "Seconds into the element the first second starts (the card arrives just before)",
+      "default": 0.4,
+      "minimum": 0
+    },
+    "hold": {
+      "type": "number",
+      "description": "Seconds the word holds before it leaves (0: it leaves so it is gone at the element's end)",
+      "default": 0,
+      "minimum": 0
+    },
+    "exit": { "type": "boolean", "description": "Leave at the end of the hold (false: stay to the element's end)", "default": true },
+    "focus": {
+      "type": "number",
+      "description": "1: the countdown is what the eye is on; keyframe toward 0.3 to push it back",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    }
+  },
+  "x-moga-preview": { "attrs": { "from": 3, "word": "Live" }, "dur": 5 }
+}

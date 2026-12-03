@@ -1,0 +1,26 @@
+{
+  "title": "URL reveal",
+  "description": "Where to get it: an address bar grows out of a dot, the address types itself in with a blinking caret, a pointer glides in and clicks, and the bar answers with a ripple; the kicker (\"Available now\") rises above. Place it over the whole frame.",
+  "properties": {
+    "url": { "type": "string", "description": "The address, as people should type it (\"lumen.app\")", "default": "lumen.app", "x-m3e-text": true },
+    "kicker": { "type": "string", "description": "A short line above the bar (empty: none)", "default": "Available now", "x-m3e-text": true },
+    "click": { "type": "boolean", "description": "A pointer glides in and clicks the bar once the address is typed", "default": true },
+    "start": { "type": "number", "description": "Seconds into the element the bar appears", "default": 0.2, "minimum": 0 },
+    "hold": {
+      "type": "number",
+      "description": "Seconds it stays settled before it leaves (0: it leaves so it is gone at the element's end)",
+      "default": 0,
+      "minimum": 0
+    },
+    "exit": { "type": "boolean", "description": "Leave at the end of the hold (false: stay to the element's end)", "default": true },
+    "focus": {
+      "type": "number",
+      "description": "1: the address is what the eye is on; keyframe toward 0.3 to push it back",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    }
+  },
+  "x-moga-preview": { "attrs": { "url": "lumen.app", "kicker": "Available now" }, "dur": 4 }
+}

@@ -1,0 +1,171 @@
+{
+  "version": 2,
+  "meta": {
+    "title": "Launch",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "theme": "light",
+    "background": "{md.sys.color.surface}"
+  },
+  "elements": [
+    {
+      "id": "countdown",
+      "type": "composition",
+      "start": 0.0,
+      "end": 5.2,
+      "elements": [
+        {
+          "id": "cd-el",
+          "type": "component",
+          "props": {
+            "tag": "countdown-flip",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "from": 3,
+              "word": "Live"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "logo",
+      "type": "composition",
+      "start": 5.2,
+      "end": 9.2,
+      "elements": [
+        {
+          "id": "logo-el",
+          "type": "component",
+          "props": {
+            "tag": "logo-draw",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "name": "Lumen"
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "claim",
+      "type": "composition",
+      "start": 9.2,
+      "end": 12.6,
+      "elements": [
+        {
+          "id": "claim-el",
+          "type": "component",
+          "props": {
+            "tag": "claim-slam",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "text": "Faster. Simpler. Yours.",
+              "beat": 0.6
+            }
+          },
+          "bleed": true
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "name",
+      "type": "composition",
+      "start": 12.6,
+      "end": 16.8,
+      "elements": [
+        {
+          "id": "name-el",
+          "type": "component",
+          "props": {
+            "tag": "name-reveal",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "name": "LUMEN",
+              "tagline": "Light for every screen"
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "url",
+      "type": "composition",
+      "start": 16.8,
+      "end": 21.4,
+      "elements": [
+        {
+          "id": "url-el",
+          "type": "component",
+          "props": {
+            "tag": "url-reveal",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "url": "lumen.app",
+              "kicker": "Available now"
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "mark",
+      "type": "composition",
+      "start": 21.4,
+      "end": 24.8,
+      "elements": [
+        {
+          "id": "mark-el",
+          "type": "component",
+          "props": {
+            "tag": "logo-draw",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "name": "",
+              "size": 360
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.3
+      }
+    }
+  ]
+}
