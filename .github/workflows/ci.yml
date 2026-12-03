@@ -1,12 +1,21 @@
 name: moga-ci
-# Light on purpose: format, lint (including the design lint), types and fast tests, with no browser and no ffmpeg.
+# Light on purpose: format, lint (including the design lint), types and fast tests, with no ffmpeg.
 # Rendering, scene CI with golden frames and the headless Studio test run locally in `pnpm check`
 # (the pre-push hook), where the machine already has Chromium and ffmpeg. One browser check runs here: the web Studio
 # must start (test/web-boot.test.ts), since a Node module with no browser version turns the page white as it loads.
-on: [push, pull_request]
+# A PR runs once (pull_request) and main once (push): a push to a PR branch no longer runs the same checks twice, and
+# a newer push to a PR cancels the run it replaces.
+on:
+  push:
+    branches: [main]
+  pull_request:
+concurrency:
+  group: moga-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -16,11 +25,20 @@ jobs:
       - run: pnpm check:fast
   web:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
+      # The runner image already has Chrome's system libraries, so only Playwright's headless shell is downloaded (no
+      # apt step, which took 20 s to 5 min), and it is cached per Playwright version.
+      - id: pw
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - run: pnpm exec playwright install --only-shell chromium
       - run: pnpm test:web
