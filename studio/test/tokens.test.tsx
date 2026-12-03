@@ -35,6 +35,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.waitFor('id:token-edit-{brand.primary}-light', { timeout: 10000 });
     await app.wait(1500);
     await app.screenshot(out(`tokens-colors-${colorScheme}`));
+    // a name people read, beside its id: the library shows it
+    await app.type('id:token-name-{brand.primary}', '品牌主色');
+    await app.wait(2000);
+    await app.screenshot(out(`tokens-named-${colorScheme}`));
     // a colour of the design system opened: its light and dark value
     await app.press('id:token-open-{md.sys.color.primary}');
     await app.waitFor('id:token-edit-{md.sys.color.primary}-light', { timeout: 3000 });

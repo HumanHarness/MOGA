@@ -939,6 +939,7 @@ export const OPERATIONS: Operation[] = [
         .map(([k, v]) => {
           const parts = k.split('.');
           const description = tokens.at(tree, parts)?.$description;
+          const name = (tokens.at(tree, parts)?.$extensions as { name?: unknown } | undefined)?.name;
           return {
             ref: `{${k}}`,
             type: v.type,
@@ -950,6 +951,7 @@ export const OPERATIONS: Operation[] = [
             ...(tokens.at(ownTree, parts) && k in kit ? { kit: true } : {}),
             uses: uses.get(`{${k}}`) ?? 0,
             ...(typeof description === 'string' ? { description } : {}),
+            ...(typeof name === 'string' ? { name } : {}),
             ...(v.type === 'spring'
               ? { settle: MG.settleTime(v.value.stiffness, v.value.damping), feel: MG.springFeel(v.value.stiffness, v.value.damping) }
               : {}),
@@ -961,11 +963,11 @@ export const OPERATIONS: Operation[] = [
     name: 'put_token',
     fr: 'FR1',
     description:
-      "Make a design token of the project's own, or change one: brand.red, size.title, space.gutter, font.display. Compositions use it as {brand.red}, and changing its value changes every place that uses it. Setting a kit token (md.sys.color.primary) makes the project's value win over the kit's. A colour can have its dark-theme value too. A new token needs its type; a known one keeps it. Each change is a step of the history, so undo takes it back.",
+      "Make a design token of the project's own, or change one: brand.red, size.title, space.gutter, font.display. Compositions use it as {brand.red}, and changing its value changes every place that uses it. Setting a kit token (md.sys.color.primary) makes the project's value win over the kit's. A colour can have its dark-theme value too. name gives it a name people read (the id stays what layers use). A known token can be renamed without its value. A new token needs its type; a known one keeps it. Each change is a step of the history, so undo takes it back.",
     mutates: true,
     input: {
       type: 'object',
-      required: ['ref', 'value'],
+      required: ['ref'],
       properties: {
         ref: { type: 'string', description: 'Its name as used, {brand.red}: words of letters, digits, - and _ joined by dots' },
         type: {
@@ -975,6 +977,10 @@ export const OPERATIONS: Operation[] = [
         value: { description: 'The value: #d93025, 96, "Inter", 300, { stiffness, damping }, [x1, y1, x2, y2]; another token\'s ref to follow it' },
         dark: { description: "A colour's value in the dark theme" },
         description: { type: 'string', description: 'A line on what it is for' },
+        name: {
+          type: 'string',
+          description: 'Its name as people call it, shown in place of the id (品牌红, Brand red), as a Figma variable has; "" takes it away',
+        },
       },
     },
     positional: ['ref', 'value'],
@@ -4313,13 +4319,14 @@ export const OPERATIONS: Operation[] = [
       // the project's own design tokens, each a 素材 to file in folders, @ and copy into another project
       const tokenRows = (tree: ReturnType<typeof tokens.readOwn>) =>
         tokens.leaves(tree).map(([k, n]) => {
-          const dark = (n.$extensions as { dark?: unknown } | undefined)?.dark;
+          const { dark, name: label } = (n.$extensions ?? {}) as { dark?: unknown; name?: unknown };
           const v = typeof n.$value === 'string' || typeof n.$value === 'number' ? String(n.$value) : JSON.stringify(n.$value);
           return {
             kind: 'token' as const,
             name: k,
-            title: k,
-            detail: `Token · ${String(n.$type ?? '')} · ${v}`,
+            // its name as people call it, if it has one; the id (what layers use) is said beside it
+            title: typeof label === 'string' ? label : k,
+            detail: `Token · ${String(n.$type ?? '')} · ${v}${typeof label === 'string' ? ` · ${k}` : ''}`,
             type: String(n.$type ?? ''),
             value: v,
             ...(n.$type === 'color' && typeof n.$value === 'string'

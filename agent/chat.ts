@@ -579,7 +579,7 @@ export class Chats {
         const dark = (n?.$extensions as { dark?: unknown } | undefined)?.dark;
         const uses = usesOf(this.project, `{${pathOf(r.id).join('.')}}`).reduce((s, u) => s + u.count, 0);
         return n
-          ? `<${tag} kind="token" ref="{${esc(r.id)}}" type="${String(n.$type ?? '')}" value="${esc(v(n.$value))}"${dark !== undefined ? ` dark="${esc(v(dark))}"` : ''} uses="${uses}"${typeof n.$description === 'string' ? ` description="${esc(n.$description)}"` : ''}/>`
+          ? `<${tag} kind="token" ref="{${esc(r.id)}}" type="${String(n.$type ?? '')}" value="${esc(v(n.$value))}"${dark !== undefined ? ` dark="${esc(v(dark))}"` : ''} uses="${uses}"${typeof (n.$extensions as { name?: unknown } | undefined)?.name === 'string' ? ` name="${esc(String((n.$extensions as { name: string }).name))}"` : ''}${typeof n.$description === 'string' ? ` description="${esc(n.$description)}"` : ''}/>`
           : `<${tag} kind="token" ref="{${esc(r.id)}}" gone="true"/>`;
       }
       if (r.kind === 'rule') {

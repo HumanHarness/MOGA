@@ -3,7 +3,7 @@
 // change reaches every place at once. A token of the design system set here becomes the project's (and can go back);
 // the project's own are made here, and one in use is deleted only with another put in its place. Each change is a step
 // of the history, so undo takes it back.
-import { computed, Scroll, signal, Text, View } from 'nsh';
+import { computed, Scroll, signal, Text, View, type JSX } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { op } from '../api';
 import { composition, openTab } from '../store';
@@ -38,7 +38,7 @@ const kindTitle = (k: TokenKind) => tr(`tokens.kind_${k}` as 'tokens.kind_color'
 /** The design system's tokens a tab offers besides the project's: colour roles (not the seeds), every size, motion. */
 const offered = (t: Token) => !t.ref.startsWith('{md.ref.');
 /** What a token is called: one of the project's by its name as written (brand.red), the design system's in words. */
-export const tokenName = (t: Pick<Token, 'ref' | 'own' | 'kit'>) => (t.own && !t.kit ? t.ref.slice(1, -1) : tokenTitle(t.ref));
+export const tokenName = (t: Pick<Token, 'ref' | 'own' | 'kit' | 'name'>) => t.name || (t.own && !t.kit ? t.ref.slice(1, -1) : tokenTitle(t.ref));
 
 /** A value as its row reads it: a size in px, a duration in ms, a spring by its stiffness and damping, a curve. */
 export function sayValue(t: Pick<Token, 'type' | 'value'>) {
@@ -206,6 +206,9 @@ function TokenRow(props: { t: () => Token; index: () => number; count: () => num
       <If when={open()}>
         <View class="gap-(--space-3) px-(--space-3) pb-(--space-3)">
           <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{t().ref}</Text>
+          <If when={t().own}>
+            <NameField t={t()} />
+          </If>
           <ValueEditor t={t()} onChange={(c) => put(t(), c)} testID={`token-edit-${t().ref}`} />
           <If when={t().own}>
             <Removal t={t()} all={props.all()} />
@@ -213,6 +216,43 @@ function TokenRow(props: { t: () => Token; index: () => number; count: () => num
         </View>
       </If>
     </View>
+  );
+}
+
+/** A field with its word before it, as the value's rows have. */
+function Labelled(props: { text: string; children: JSX.Element }) {
+  return (
+    <View class="flex-row items-center gap-(--space-2)">
+      <Text class="w-16 text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-foreground">{props.text}</Text>
+      <View class="min-w-0 flex-1">{props.children}</View>
+    </View>
+  );
+}
+
+/** A token's name as people call it, set as it is typed (and sent once it rests): the id stays what layers use. */
+function NameField(props: { t: Token }) {
+  const name = signal(props.t.name ?? '');
+  let wait: ReturnType<typeof setTimeout> | undefined;
+  const send = () => {
+    clearTimeout(wait);
+    if (name().trim() === (props.t.name ?? '')) return;
+    void op('put_token', { ref: props.t.ref, name: name().trim() }).then(() => reloadTokens());
+  };
+  return (
+    <Labelled text={tr('tokens.label')}>
+      <TextField
+        value={name()}
+        onChange={(v) => {
+          name.set(v);
+          clearTimeout(wait);
+          wait = setTimeout(send, 600);
+        }}
+        onSubmit={send}
+        label={tr('tokens.label')}
+        placeholder={tr('tokens.label_hint')}
+        testID={`token-name-${props.t.ref}`}
+      />
+    </Labelled>
   );
 }
 
@@ -397,6 +437,7 @@ export function NewToken(props: { kind: TokenKind; value?: unknown; type?: strin
   const value = signal<unknown>(props.value ?? start(type()));
   const dark = signal<unknown>(undefined);
   const name = signal('');
+  const label = signal('');
   const error = signal('');
   const id = props.testID ?? 'token-new';
   const create = () => {
@@ -408,7 +449,13 @@ export function NewToken(props: { kind: TokenKind; value?: unknown; type?: strin
     const v = value();
     const s = v as { stiffness?: number; damping?: number };
     const sent = type() === 'spring' && s && typeof s === 'object' ? { stiffness: s.stiffness, dampingRatio: s.damping } : v;
-    void op('put_token', { ref, type: type(), value: sent, ...(dark() !== undefined ? { dark: dark() } : {}) })
+    void op('put_token', {
+      ref,
+      type: type(),
+      value: sent,
+      ...(dark() !== undefined ? { dark: dark() } : {}),
+      ...(label().trim() ? { name: label().trim() } : {}),
+    })
       .then(() => reloadTokens())
       .then(() => w.run(() => props.onDone(ref)))
       .catch((e: Error) => w.run(() => error.set(e.message)));
@@ -416,15 +463,27 @@ export function NewToken(props: { kind: TokenKind; value?: unknown; type?: strin
   return (
     <View class="gap-(--space-3) rounded-(--radius-lg) bg-surface-container-high p-(--space-3)" testID={id}>
       <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">{tr('tokens.new_title')}</Text>
-      <TextField
-        value={name()}
-        onChange={(v) => name.set(v)}
-        placeholder={tr(`tokens.name_hint_${props.kind}` as 'tokens.name_hint_color')}
-        label={tr('tokens.name')}
-        autoFocus
-        onSubmit={create}
-        testID={`${id}-name`}
-      />
+      <Labelled text={tr('tokens.id')}>
+        <TextField
+          value={name()}
+          onChange={(v) => name.set(v)}
+          placeholder={tr(`tokens.name_hint_${props.kind}` as 'tokens.name_hint_color')}
+          label={tr('tokens.id')}
+          autoFocus
+          onSubmit={create}
+          testID={`${id}-name`}
+        />
+      </Labelled>
+      <Labelled text={tr('tokens.label')}>
+        <TextField
+          value={label()}
+          onChange={(v) => label.set(v)}
+          placeholder={tr('tokens.label_hint')}
+          label={tr('tokens.label')}
+          onSubmit={create}
+          testID={`${id}-label`}
+        />
+      </Labelled>
       <If when={types.length > 1}>
         <Segmented
           value={type()}
