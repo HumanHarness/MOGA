@@ -27,6 +27,9 @@ test('a project opens in a window of its own, and comes back at the next launch'
   expect(app.shows('id:launcher')).toBe(false);
   expect(app.shows('text:Tobs teaser')).toBe(true);
   expect(JSON.parse(app.storage()['moga.windows'] ?? '[]')).toEqual([win!.slice('project-'.length)]);
+  // the new project is empty: its window draws its own state, not the one it was opened from (no second stage)
+  await app.waitFor('text:这个工程还没有合成', { timeout: 10000 });
+  expect(app.count('id:stage-frame')).toBe(1);
 
   // opening it again from this window brings its window forward: no second one
   await app.press('id:rail-home >> nth=0');

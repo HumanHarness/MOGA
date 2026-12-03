@@ -38,24 +38,6 @@
       "url": "https://github.com/anthropics/claude-agent-sdk-typescript"
     },
     {
-      "name": "@astryxdesign/cli",
-      "version": "0.7.17",
-      "license": "MIT",
-      "url": "https://github.com/meta/astryx/tree/HEAD/packages/cli"
-    },
-    {
-      "name": "@astryxdesign/core",
-      "version": "0.7.17",
-      "license": "MIT",
-      "url": "https://github.com/meta/astryx/tree/HEAD/packages/core"
-    },
-    {
-      "name": "@astryxdesign/theme-neutral",
-      "version": "0.7.17",
-      "license": "MIT",
-      "url": "https://github.com/meta/astryx/tree/HEAD/packages/themes/neutral"
-    },
-    {
       "name": "buffer",
       "version": "6.0.3",
       "license": "MIT",
@@ -75,6 +57,12 @@
     },
     {
       "name": "esbuild",
+      "version": "0.28.2",
+      "license": "MIT",
+      "url": "https://github.com/evanw/esbuild"
+    },
+    {
+      "name": "esbuild-wasm",
       "version": "0.28.2",
       "license": "MIT",
       "url": "https://github.com/evanw/esbuild"
@@ -111,7 +99,7 @@
     },
     {
       "name": "lucide-react",
-      "version": "1.84.0",
+      "version": "1.87.0",
       "license": "ISC",
       "url": "https://github.com/lucide-icons/lucide/tree/HEAD/packages/lucide-react"
     },
@@ -188,30 +176,6 @@
       "url": "https://github.com/pngjs/pngjs"
     },
     {
-      "name": "react",
-      "version": "19.3.1",
-      "license": "MIT",
-      "url": "https://github.com/react/react/tree/HEAD/packages/react"
-    },
-    {
-      "name": "react-dom",
-      "version": "19.3.1",
-      "license": "MIT",
-      "url": "https://github.com/react/react/tree/HEAD/packages/react-dom"
-    },
-    {
-      "name": "@stylexjs/stylex",
-      "version": "0.19.2",
-      "license": "MIT",
-      "url": "https://github.com/facebook/stylex"
-    },
-    {
-      "name": "@stylexjs/unplugin",
-      "version": "0.19.2",
-      "license": "MIT",
-      "url": "https://www.npmjs.com/package/@stylexjs/unplugin"
-    },
-    {
       "name": "three",
       "version": "0.187.0",
       "license": "MIT",
@@ -242,18 +206,6 @@
       "url": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/HEAD/types/pngjs"
     },
     {
-      "name": "@types/react",
-      "version": "19.3.3",
-      "license": "MIT",
-      "url": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/HEAD/types/react"
-    },
-    {
-      "name": "@types/react-dom",
-      "version": "19.3.0",
-      "license": "MIT",
-      "url": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/HEAD/types/react-dom"
-    },
-    {
       "name": "typescript",
       "version": "7.0.2",
       "license": "Apache-2.0",
@@ -270,12 +222,6 @@
       "version": "0.28.0",
       "license": "MIT",
       "url": "https://github.com/davidmyersdev/vite-plugin-node-polyfills"
-    },
-    {
-      "name": "@vitejs/plugin-react",
-      "version": "6.3.0",
-      "license": "MIT",
-      "url": "https://github.com/vitejs/vite-plugin-react/tree/HEAD/packages/plugin-react"
     },
     {
       "name": "wrangler",

@@ -37,9 +37,8 @@ test('publishing writes a receipt only after the readback, and removes the local
 });
 
 test('only Studio source outside tests needs pictures', () => {
-  assert.deepEqual(uiPaths(['studio/features/update.tsx', 'studio/test/update.test.tsx', 'ops/render.ts', 'app/src/App.tsx', 'studio/theme.json']), [
+  assert.deepEqual(uiPaths(['studio/features/update.tsx', 'studio/test/update.test.tsx', 'ops/render.ts', 'studio/theme.json']), [
     'studio/features/update.tsx',
-    'app/src/App.tsx',
     'studio/theme.json',
   ]);
 });

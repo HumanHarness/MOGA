@@ -1,6 +1,6 @@
 # PR visual evidence
 
-A PR that changes what a person sees or does in the Studio (`studio/`, the browser Studio in `app/src/`) shows it:
+A PR that changes what a person sees or does in the Studio (`studio/`) shows it:
 Before and After screenshots, light and dark, and a short recording when the change moves or takes several steps.
 A PR that changes how videos look shows the frames (`moga still`, `moga sheet`, a `moga preview` MP4). Put them in
 the PR body's **Change outline**, next to the view they explain. Adapted from Tobs (BotHarness/DeepSeekBot
@@ -17,7 +17,6 @@ the PR body's **Change outline**, next to the view they explain. Adapted from To
      `nsh test --target web <file>` against `pnpm serve`. `pnpm studio:shots` takes the standard set.
    - Native macOS app: `pnpm studio:native` (on the Mac). Label these pictures **macOS** and the others **web target**:
      the web target does not show native controls, menus or the update prompt.
-   - Browser Studio: `pnpm test:ui` writes `out/studio/`.
 3. Recordings, at most a few seconds around the change: on macOS `screencapture -v -V 8 out/pr/drag.mov` or
    QuickTime; from a test, screenshots every step joined with
    `ffmpeg -framerate 10 -i out/pr/step-%03d.png -pix_fmt yuv420p out/pr/drag.mp4`. Trim before publishing.
@@ -58,7 +57,7 @@ Embed the returned URL as `<img>` on its own line, or in a table whose header na
 
 ## The `pr-visual-evidence` check
 
-When a PR changes Studio source (`studio/**/*.ts(x)` outside tests, `studio/theme.json`, `app/src/**`), CI
+When a PR changes Studio source (`studio/**/*.ts(x)` outside tests, `studio/theme.json`), CI
 (`scripts/check-pr-visual-evidence.ts`) fails until the body has a `media.botharness.ai` picture marked Light (浅色)
 and one marked Dark (深色), Before and After labels (改前/改后), and a `Design review:` answer. A change that renders
 nothing differently (a rename, types only) takes the `no-visual-change` label instead. The check reruns when the
