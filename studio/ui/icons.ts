@@ -116,6 +116,9 @@ import pencilLine from '../icons/pencil-line.svg';
 import terminal from '../icons/terminal.svg';
 import fileText from '../icons/file-text.svg';
 import listChecks from '../icons/list-checks.svg';
+import messageCircleQuestionMark from '../icons/message-circle-question-mark.svg';
+import circle from '../icons/circle.svg';
+import squareCheck from '../icons/square-check.svg';
 export const ICONS = {
   'message-square': messageSquare,
   hash: hash,
@@ -233,5 +236,8 @@ export const ICONS = {
   terminal: terminal,
   'file-text': fileText,
   'list-checks': listChecks,
+  'message-circle-question-mark': messageCircleQuestionMark,
+  circle: circle,
+  'square-check': squareCheck,
 };
 export type IconName = keyof typeof ICONS;

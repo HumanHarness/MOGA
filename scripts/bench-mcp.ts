@@ -3,7 +3,8 @@
 // Per task: done (the reply or the project afterwards shows it), model requests, tool calls, input tokens (cached
 // apart), output tokens, cost at the model's list price and seconds. Run it on two commits to compare (A/B).
 //   pnpm bench:mcp [tasks.json] [--runs 2] [--only 3,5]   writes out/bench/mcp.json (behind a proxy: NODE_USE_ENV_PROXY=1)
-// tasks.json is a list of { text, reply?: regex source, doc?: { composition, element, prop, is?: value, not?: value } }.
+// tasks.json is a list of { text, reply?: regex source, doc?: { composition, element, prop, is?, not?, min?, max? }, before?: [{ name, arguments }] }
+// (before: tool calls made first, as earlier changes the task is about).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,8 +17,21 @@ import { DEEPSEEK } from '../agent/engines.ts';
 import { modelKey, prices } from '../ops/pricing.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
-type Check = { composition: string; element: string; prop: string; is?: unknown; not?: unknown };
-type Task = { text: string; reply?: string; doc?: Check };
+type Check = { composition: string; element: string; prop: string; is?: unknown; not?: unknown; min?: number; max?: number };
+type Task = { text: string; reply?: string; doc?: Check | Check[]; before?: { name: string; arguments: Record<string, unknown> }[] };
+const EDIT_HEADLINE = {
+  name: 'edit_elements',
+  arguments: { composition: 'teaser', elements: [{ element: 'headline', props: { fontSize: 140 } }], message: '标题字号改成 140', confidence: 'high' },
+};
+const EDIT_CARD2 = {
+  name: 'edit_elements',
+  arguments: {
+    composition: 'teaser',
+    elements: [{ element: 'card2', props: { fill: '{md.sys.color.primary}' } }],
+    message: 'card2 换成主色',
+    confidence: 'high',
+  },
+};
 const TASKS: Task[] = [
   { text: '项目里有哪些合成？', reply: 'teaser' },
   { text: '主色 primary 这个颜色 token 现在的值是多少？', reply: '#4e5e8c' },
@@ -40,6 +54,46 @@ const TASKS: Task[] = [
     },
   },
   { text: '把 teaser 里 card2 的颜色换成主色 primary 的 token', doc: { composition: 'teaser', element: 'card2', prop: 'fill', is: '{md.sys.color.primary}' } },
+  { text: 'teaser 第二幕的 label2 在画面的什么位置？', reply: '中|center|middle' },
+  {
+    text: '把 teaser 第二幕的 card3 移到画面右上角',
+    doc: [
+      { composition: 'teaser', element: 'card3', prop: 'x', min: 1280 },
+      { composition: 'teaser', element: 'card3', prop: 'y', max: 360 },
+    ],
+  },
+  {
+    text: 'teaser 第二幕的三张卡片 card1、card2、card3 顶边对齐到画面最上方',
+    doc: ['card1', 'card2', 'card3'].map((element) => ({ composition: 'teaser', element, prop: 'y', min: 240, max: 280 })),
+  },
+  {
+    text: '把 teaser 第二幕的三张卡片 card1、card2、card3 水平等距排开，卡片之间留 40 像素，card1 不动',
+    doc: [
+      { composition: 'teaser', element: 'card1', prop: 'x', min: 477, max: 483 },
+      { composition: 'teaser', element: 'card2', prop: 'x', min: 937, max: 943 },
+      { composition: 'teaser', element: 'card3', prop: 'x', min: 1397, max: 1403 },
+    ],
+  },
+  {
+    text: '刚才对 teaser 的那次改动具体改了什么？',
+    reply: '140',
+    before: [EDIT_HEADLINE],
+  },
+  {
+    text: 'teaser 的标题 headline 在改成 140 之前，字号是多少？',
+    reply: '112|display-large',
+    before: [EDIT_HEADLINE, EDIT_CARD2],
+  },
+  {
+    text: '有哪些 agent 做的改动还没人看过？分别改了什么？',
+    reply: '140|headline|字号|fontSize',
+    before: [EDIT_HEADLINE],
+  },
+  {
+    text: '把 teaser 恢复到改标题字号之前的版本',
+    doc: { composition: 'teaser', element: 'headline', prop: 'fontSize', not: 140 },
+    before: [EDIT_HEADLINE, EDIT_CARD2],
+  },
 ];
 
 const { values: flags, positionals } = parseArgs({ allowPositionals: true, options: { runs: { type: 'string', default: '1' }, only: { type: 'string' } } });
@@ -83,6 +137,10 @@ async function run(task: Task) {
   await server.connect(a);
   const client = new Client({ name: 'bench-mcp', version: '0' });
   await client.connect(b);
+  for (const b of task.before ?? []) {
+    const r: any = await client.callTool(b);
+    if (r.isError) throw new Error(`before ${b.name}: ${r.content?.[0]?.text}`);
+  }
   const { tools } = await client.listTools();
   const functions = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } }));
   const messages: any[] = [
@@ -132,9 +190,17 @@ async function run(task: Task) {
   let done: boolean | undefined;
   if (task.reply) done = new RegExp(task.reply, 'i').test(reply);
   if (task.doc) {
-    const d = ctx.project.get('compositions', task.doc.composition) as unknown as { elements: El[] };
-    const v = valueOf(find(d.elements, task.doc.element), task.doc.prop);
-    done = (task.doc.is === undefined || same(v, task.doc.is)) && (task.doc.not === undefined || !same(v, task.doc.not));
+    const ok = (k: Check) => {
+      const d = ctx.project.get('compositions', k.composition) as unknown as { elements: El[] };
+      const v = valueOf(find(d.elements, k.element), k.prop);
+      return (
+        (k.is === undefined || same(v, k.is)) &&
+        (k.not === undefined || !same(v, k.not)) &&
+        (k.min === undefined || Number(v) >= k.min) &&
+        (k.max === undefined || Number(v) <= k.max)
+      );
+    };
+    done = [task.doc].flat().every(ok);
   }
   await client.close();
   await ctx.renderer.close();
