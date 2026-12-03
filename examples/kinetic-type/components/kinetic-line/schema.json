@@ -2,14 +2,24 @@
   "title": "Kinetic line",
   "description": "One headline that enters with a named effect (pop, slam, rise, blur-in, tracking, flip), word by word in Latin and character by character in Chinese, holds for its reading time with a slow push in, then leaves faster than it came. accent colours part of it. Place it over the whole frame.",
   "properties": {
-    "text": { "type": "string", "description": "The line, a few words", "default": "Make it move", "x-m3e-text": true },
+    "text": {
+      "type": "string",
+      "description": "The line, a few words",
+      "default": "Make it move",
+      "x-m3e-text": true
+    },
     "effect": {
       "type": "string",
       "description": "pop: units spring up from nothing; slam: words hit from in front, a beat apart; rise: units rise out of a mask; blur-in: comes into focus from a soft, wide spread; tracking: letters close in slowly from very wide; flip: units flip up on their baseline",
       "enum": ["pop", "slam", "rise", "blur-in", "tracking", "flip"],
       "default": "pop"
     },
-    "accent": { "type": "string", "description": "Part of the text drawn in the primary colour (empty: none)", "default": "", "x-m3e-text": true },
+    "accent": {
+      "type": "string",
+      "description": "Part of the text drawn in the primary colour (empty: none)",
+      "default": "",
+      "x-m3e-text": true
+    },
     "size": {
       "type": "number",
       "description": "Type size in px at 1080p (0: from the length, 200 for a few words down to 60)",
@@ -17,15 +27,29 @@
       "minimum": 0,
       "maximum": 320
     },
-    "align": { "type": "string", "description": "Centred, or set on the left of the title-safe area", "enum": ["center", "left"], "default": "center" },
-    "start": { "type": "number", "description": "Seconds into the element the first unit starts moving", "default": 0.2, "minimum": 0 },
+    "align": {
+      "type": "string",
+      "description": "Centred, or set on the left of the title-safe area",
+      "enum": ["center", "left"],
+      "default": "center"
+    },
+    "start": {
+      "type": "number",
+      "description": "Seconds into the element the first unit starts moving",
+      "default": 0.2,
+      "minimum": 0
+    },
     "hold": {
       "type": "number",
       "description": "Seconds it stays settled before it leaves (0: it leaves so it is gone at the element's end)",
       "default": 0,
       "minimum": 0
     },
-    "exit": { "type": "boolean", "description": "Leave at the end of the hold (false: stay to the element's end, e.g. before a cut)", "default": true },
+    "exit": {
+      "type": "boolean",
+      "description": "Leave at the end of the hold (false: stay to the element's end, e.g. before a cut)",
+      "default": true
+    },
     "tracking": {
       "type": "number",
       "description": "Extra letter spacing in em; keyframe it from 0 to about 0.04 across the hold to open the line up",
@@ -42,5 +66,13 @@
       "maximum": 1,
       "x-m3e-animatable": true
     }
+  },
+  "x-moga-preview": {
+    "attrs": {
+      "text": "Make it pop",
+      "effect": "pop",
+      "accent": "pop"
+    },
+    "dur": 3.2
   }
 }

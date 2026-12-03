@@ -37,6 +37,7 @@
         "ops/project.ts",
         "ops/components.ts",
         "ops/component-build.ts",
+        "ops/ink.ts",
         "ops/rel.ts",
         "ops/taste.ts",
         "ops/motion-presets.ts",

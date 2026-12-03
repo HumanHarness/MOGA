@@ -8,6 +8,8 @@ import { runOperation, type Operation } from '../operation.ts';
 import * as packages from '../packages.ts';
 import * as bundles from '../bundles.ts';
 import { readAny } from '../package-format.ts';
+import { previewHint } from '../component-build.ts';
+import { inkOf } from '../ink.ts';
 import * as hub from '../hub.ts';
 import { cancelDownload, listDownloads, reportTo } from '../download.ts';
 import { folders } from '../organize.ts';
@@ -23,14 +25,27 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       type: 'object',
       required: ['folder', 'version'],
       properties: {
-        folder: { type: 'string', description: 'A library folder, e.g. 片头/卡片' },
+        folder: {
+          type: 'string',
+          description: 'A library folder, e.g. 片头/卡片',
+        },
         version: { type: 'string', description: 'e.g. 1.0.0' },
-        name: { type: 'string', description: 'Package name, e.g. @acme/motion-kit' },
+        name: {
+          type: 'string',
+          description: 'Package name, e.g. @acme/motion-kit',
+        },
         title: { type: 'string' },
         description: { type: 'string' },
         license: { type: 'string', default: 'MIT' },
-        to: { type: 'string', description: 'The folder to write it in (default out/packages)' },
-        preview: { type: 'boolean', default: true, description: "Put the first component's light and dark covers in it" },
+        to: {
+          type: 'string',
+          description: 'The folder to write it in (default out/packages)',
+        },
+        preview: {
+          type: 'boolean',
+          default: true,
+          description: "Put the first component's light and dark covers in it",
+        },
       },
     },
     positional: ['folder', 'version'],
@@ -38,6 +53,11 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       const warnings: string[] = [];
       const { items } = bundles.folderContents(ctx.project, i.folder);
       const first = items.find((x) => x.kind === 'component');
+      framingWarnings(
+        ctx,
+        items.filter((x) => x.kind === 'component').map((x) => x.name),
+        warnings,
+      );
       const previews = first && i.preview !== false ? await coverOf(ctx, first.name, warnings) : undefined;
       const { bytes, manifest, skipped } = bundles.packFolder(ctx.project, i.folder, { ...(i as bundles.BundleOptions), previews });
       const dir = i.to ? path.resolve(ctx.project.dir, i.to) : path.join(ctx.outDir, 'packages');
@@ -61,7 +81,11 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     fr: 'FR1',
     description:
       "What pack_folder would put in a bundle of a library folder (items: its components, skills and rules of this project's own, from that folder and every folder below) and what it leaves out (skipped, with why). Reads only.",
-    input: { type: 'object', required: ['folder'], properties: { folder: { type: 'string' } } },
+    input: {
+      type: 'object',
+      required: ['folder'],
+      properties: { folder: { type: 'string' } },
+    },
     positional: ['folder'],
     run: (ctx, i) => bundles.folderContents(ctx.project, i.folder),
   },
@@ -77,21 +101,28 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       properties: {
         tag: { type: 'string' },
         version: { type: 'string', description: 'e.g. 1.0.0' },
-        name: { type: 'string', description: 'Package name, default the tag; e.g. @acme/price-ticker' },
+        name: {
+          type: 'string',
+          description: 'Package name, default the tag; e.g. @acme/price-ticker',
+        },
         title: { type: 'string' },
         description: { type: 'string' },
         license: { type: 'string', default: 'MIT' },
-        to: { type: 'string', description: 'The folder to write it in (default out/packages)' },
+        to: {
+          type: 'string',
+          description: 'The folder to write it in (default out/packages)',
+        },
         preview: {
           type: 'boolean',
           default: true,
-          description: 'Put light and dark covers in it (the settled last frame, from preview_component), shown on its card',
+          description: 'Put light and dark covers in it (the frame of preview_component that shows the most of it), shown on its card',
         },
       },
     },
     positional: ['tag', 'version'],
     run: async (ctx, i) => {
       const warnings: string[] = [];
+      framingWarnings(ctx, [i.tag], warnings);
       const previews = i.preview !== false ? await coverOf(ctx, i.tag, warnings) : undefined;
       const { bytes, manifest } = packages.packComponent(ctx.project.dir, i.tag, { ...(i as packages.PackOptions), previews });
       const dir = i.to ? path.resolve(ctx.project.dir, i.to) : path.join(ctx.outDir, 'packages');
@@ -99,7 +130,14 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       const file = path.join(dir, packages.fileName(manifest));
       fs.writeFileSync(file, bytes);
       const { files, ...m } = manifest;
-      return { file, bytes: bytes.length, ...m, files: Object.keys(files), previews: Object.keys(previews ?? {}), ...(warnings.length ? { warnings } : {}) };
+      return {
+        file,
+        bytes: bytes.length,
+        ...m,
+        files: Object.keys(files),
+        previews: Object.keys(previews ?? {}),
+        ...(warnings.length ? { warnings } : {}),
+      };
     },
   },
   {
@@ -113,10 +151,20 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       type: 'object',
       properties: {
         path: { type: 'string', description: 'A .mogapkg file' },
-        url: { type: 'string', description: 'https://…/<name>-<version>.mogapkg' },
+        url: {
+          type: 'string',
+          description: 'https://…/<name>-<version>.mogapkg',
+        },
         data: { type: 'string', description: 'The file, base64' },
-        as: { type: 'string', description: 'Import under this tag instead of the one it was packed as' },
-        replace: { type: 'boolean', default: false, description: 'Overwrite what is under the tag, changes made here included' },
+        as: {
+          type: 'string',
+          description: 'Import under this tag instead of the one it was packed as',
+        },
+        replace: {
+          type: 'boolean',
+          default: false,
+          description: 'Overwrite what is under the tag, changes made here included',
+        },
       },
     },
     positional: ['path'],
@@ -124,14 +172,27 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     prepare: async (_ctx, i) => {
       if ([i.path, i.url, i.data].filter(Boolean).length !== 1) throw new Error('give one of path (a .mogapkg file), url or data (base64)');
       const fromUrl = !i.path && !i.data && /^[a-z]+:\/\//i.test(i.url ?? '');
-      return fromUrl ? await packages.fetchPackage(i.url, { project: path.resolve(_ctx.project.dir), ...reportTo(_ctx) }) : undefined;
+      return fromUrl
+        ? await packages.fetchPackage(i.url, {
+            project: path.resolve(_ctx.project.dir),
+            ...reportTo(_ctx),
+          })
+        : undefined;
     },
     run: (ctx, i, fetched?: Uint8Array) => {
       const fromUrl = !!fetched;
       const bytes = i.data ? Buffer.from(i.data, 'base64') : fetched ? fetched : fs.readFileSync(path.resolve(ctx.project.dir, i.path ?? i.url));
       if (readAny(bytes).manifest.kind === 'bundle')
-        return bundles.importBundle(ctx.project, bytes, { replace: i.replace, url: fromUrl ? i.url : undefined, folder: i.as });
-      return packages.importPackage(ctx.project, bytes, { as: i.as, replace: i.replace, url: fromUrl ? i.url : undefined });
+        return bundles.importBundle(ctx.project, bytes, {
+          replace: i.replace,
+          url: fromUrl ? i.url : undefined,
+          folder: i.as,
+        });
+      return packages.importPackage(ctx.project, bytes, {
+        as: i.as,
+        replace: i.replace,
+        url: fromUrl ? i.url : undefined,
+      });
     },
   },
   {
@@ -164,7 +225,13 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description: 'One package on MOGA Hub: what search shows, and every version (listed, or taken down with the reason).',
-    input: { type: 'object', required: ['name'], properties: { name: { type: 'string', description: 'e.g. @moga/stat-tile' } } },
+    input: {
+      type: 'object',
+      required: ['name'],
+      properties: {
+        name: { type: 'string', description: 'e.g. @moga/stat-tile' },
+      },
+    },
     positional: ['name'],
     run: (_ctx, i) => hub.info(i.name),
   },
@@ -178,7 +245,11 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     input: {
       type: 'object',
       required: ['name'],
-      properties: { name: { type: 'string', description: '<name> or <name>@<version>' }, as: { type: 'string' }, replace: { type: 'boolean', default: false } },
+      properties: {
+        name: { type: 'string', description: '<name> or <name>@<version>' },
+        as: { type: 'string' },
+        replace: { type: 'boolean', default: false },
+      },
     },
     positional: ['name'],
     prepare: (ctx, i) => hub.fetchFromHub(ctx.project, i.name, reportTo(ctx)),
@@ -190,7 +261,12 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     fr: 'FR1',
     description:
       'Downloads under way for this project (hub_import, import_package url), then the last few that ended: id, label (the package), status (downloading, retrying, checking, done, failed, cancelled), received and total bytes, rate (bytes a second), attempt, resumedFrom (bytes kept from an earlier try) and error. cancel: <id> stops one; the operation that started it fails with "cancelled" and nothing is left behind. A dropped connection is retried by itself and continues where it stopped.',
-    input: { type: 'object', properties: { cancel: { type: 'string', description: 'The id of a download to stop' } } },
+    input: {
+      type: 'object',
+      properties: {
+        cancel: { type: 'string', description: 'The id of a download to stop' },
+      },
+    },
     run: (ctx, i) => (i.cancel ? cancelDownload(i.cancel) : listDownloads(path.resolve(ctx.project.dir))),
   },
   {
@@ -214,11 +290,20 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       required: ['version'],
       properties: {
         tag: { type: 'string' },
-        folder: { type: 'string', description: 'A library folder to publish as a bundle, instead of tag' },
-        cover: { type: 'string', description: 'A picture file for its card, in place of the packed covers (as hub_cover)' },
+        folder: {
+          type: 'string',
+          description: 'A library folder to publish as a bundle, instead of tag',
+        },
+        cover: {
+          type: 'string',
+          description: 'A picture file for its card, in place of the packed covers (as hub_cover)',
+        },
         cover_data: { type: 'string', description: 'The cover itself, base64' },
         version: { type: 'string' },
-        name: { type: 'string', description: 'e.g. @acme/price-ticker (default the tag)' },
+        name: {
+          type: 'string',
+          description: 'e.g. @acme/price-ticker (default the tag)',
+        },
         title: { type: 'string' },
         description: { type: 'string' },
         license: { type: 'string', default: 'MIT' },
@@ -248,7 +333,14 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     fr: 'FR1',
     description:
       'Take a version down from MOGA Hub (<name>@<version>, with a reason): it leaves search and can no longer be downloaded; projects that imported it keep their copy and see why in search kind package with filter {outdated: true}. Only its publisher can (hub_sign_in).',
-    input: { type: 'object', required: ['name', 'reason'], properties: { name: { type: 'string' }, reason: { type: 'string', minLength: 1 } } },
+    input: {
+      type: 'object',
+      required: ['name', 'reason'],
+      properties: {
+        name: { type: 'string' },
+        reason: { type: 'string', minLength: 1 },
+      },
+    },
     positional: ['name', 'reason'],
     run: (_ctx, i) => hub.yank(i.name, i.reason),
   },
@@ -259,7 +351,13 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       'Sign in to MOGA Hub to publish (searching and importing need no account). Returns a code and the page to confirm it on (verification_uri_complete: open it; the person signs in with Google or GitHub there). With wait (the CLI default when run in a terminal), it waits for the confirmation and keeps the session in the MOGA home; otherwise finish with hub_sign_in_check.',
     input: {
       type: 'object',
-      properties: { wait: { type: 'boolean', default: false, description: 'Wait here until the code is confirmed (up to its expiry)' } },
+      properties: {
+        wait: {
+          type: 'boolean',
+          default: false,
+          description: 'Wait here until the code is confirmed (up to its expiry)',
+        },
+      },
     },
     run: async (_ctx, i) => {
       const s = await hub.signIn();
@@ -281,7 +379,11 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     fr: 'FR1',
     description:
       'Whether the code from hub_sign_in was confirmed: { pending: true } (ask again after its interval; slow: wait longer), or { user } once it was, the session then kept on this computer for every Hub call.',
-    input: { type: 'object', required: ['device_code'], properties: { device_code: { type: 'string' } } },
+    input: {
+      type: 'object',
+      required: ['device_code'],
+      properties: { device_code: { type: 'string' } },
+    },
     positional: ['device_code'],
     run: (_ctx, i) => hub.signInCheck(i.device_code),
   },
@@ -308,8 +410,14 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       type: 'object',
       properties: {
         name: { type: 'string' },
-        avatar: { type: 'string', description: 'A picture file, or "" for none' },
-        avatar_data: { type: 'string', description: 'The picture itself, base64 (instead of avatar)' },
+        avatar: {
+          type: 'string',
+          description: 'A picture file, or "" for none',
+        },
+        avatar_data: {
+          type: 'string',
+          description: 'The picture itself, base64 (instead of avatar)',
+        },
       },
     },
     run: (ctx, i) =>
@@ -358,7 +466,13 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     fr: 'FR1',
     description:
       'Keep a MOGA Hub package as a favorite (it must be on the Hub); its favorites count goes up by one. Answers { name, favorited, favorites }. Needs hub_sign_in.',
-    input: { type: 'object', required: ['name'], properties: { name: { type: 'string', description: 'e.g. @moga/motion' } } },
+    input: {
+      type: 'object',
+      required: ['name'],
+      properties: {
+        name: { type: 'string', description: 'e.g. @moga/motion' },
+      },
+    },
     positional: ['name'],
     run: (_ctx, i) => hub.setFavorite(i.name, true),
   },
@@ -368,7 +482,11 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description: 'Stop keeping a MOGA Hub package as a favorite, also one no longer on the Hub. Needs hub_sign_in.',
-    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+    input: {
+      type: 'object',
+      required: ['name'],
+      properties: { name: { type: 'string' } },
+    },
     positional: ['name'],
     run: (_ctx, i) => hub.setFavorite(i.name, false),
   },
@@ -381,11 +499,27 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       type: 'object',
       required: ['name'],
       properties: {
-        name: { type: 'string', description: 'The package, e.g. @acme/price-ticker' },
-        tag: { type: 'string', description: "The project component to publish (default the package's tag)" },
-        folder: { type: 'string', description: "A bundle's library folder (default the one it was packed from)" },
-        version: { type: 'string', description: 'Default: the patch after the newest' },
-        preview: { type: 'boolean', default: true, description: 'New light and dark covers' },
+        name: {
+          type: 'string',
+          description: 'The package, e.g. @acme/price-ticker',
+        },
+        tag: {
+          type: 'string',
+          description: "The project component to publish (default the package's tag)",
+        },
+        folder: {
+          type: 'string',
+          description: "A bundle's library folder (default the one it was packed from)",
+        },
+        version: {
+          type: 'string',
+          description: 'Default: the patch after the newest',
+        },
+        preview: {
+          type: 'boolean',
+          default: true,
+          description: 'New light and dark covers',
+        },
       },
     },
     positional: ['name'],
@@ -397,8 +531,14 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       const what = bundle ? `folder ${folder}` : tag;
       if (pkg.version) {
         const now = bundle
-          ? bundles.packFolder(ctx.project, folder, { version: pkg.version, name: i.name }).manifest.files
-          : packages.packComponent(ctx.project.dir, tag, { version: pkg.version, name: i.name }).manifest.files;
+          ? bundles.packFolder(ctx.project, folder, {
+              version: pkg.version,
+              name: i.name,
+            }).manifest.files
+          : packages.packComponent(ctx.project.dir, tag, {
+              version: pkg.version,
+              name: i.name,
+            }).manifest.files;
         const was = (await hub.manifestOf(i.name, pkg.version)).files;
         const same = Object.keys(now).length === Object.keys(was).length && Object.entries(now).every(([f, h]) => was[f] === h);
         if (same && !i.version) throw new Error(`${what} has not changed since ${i.name}@${pkg.version}`);
@@ -406,7 +546,15 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       const version = i.version ?? hub.nextVersion(pkg.versions.map((v) => v.version));
       const r = (await runOperation(
         'hub_publish',
-        { ...(bundle ? { folder } : { tag }), version, name: i.name, title: pkg.title, description: pkg.description, license: pkg.license, preview: i.preview },
+        {
+          ...(bundle ? { folder } : { tag }),
+          version,
+          name: i.name,
+          title: pkg.title,
+          description: pkg.description,
+          license: pkg.license,
+          preview: i.preview,
+        },
         ctx,
       )) as Record<string, unknown>;
       return { ...r, previous: pkg.version };
@@ -423,7 +571,10 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       properties: {
         name: { type: 'string' },
         image: { type: 'string', description: 'A picture file' },
-        image_data: { type: 'string', description: 'The picture itself, base64' },
+        image_data: {
+          type: 'string',
+          description: 'The picture itself, base64',
+        },
         reset: { type: 'boolean', default: false },
       },
     },
@@ -438,7 +589,11 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     fr: 'FR1',
     description:
       'A PNG, JPEG or WebP file on this computer as { type, size, data } (data: its bytes, base64), up to 2 MB: what a picture dropped on the desktop Studio becomes, as a cover to show and send to hub_cover.',
-    input: { type: 'object', required: ['path'], properties: { path: { type: 'string', description: 'The picture file' } } },
+    input: {
+      type: 'object',
+      required: ['path'],
+      properties: { path: { type: 'string', description: 'The picture file' } },
+    },
     positional: ['path'],
     run: (ctx, i) => {
       const bytes = fs.readFileSync(path.resolve(ctx.project.dir, i.path));
@@ -453,7 +608,11 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     fr: 'FR1',
     description:
       'Take one of your packages off MOGA Hub, every version at once: it leaves search and can no longer be downloaded, until hub_relist puts it back. Projects that imported it keep their copy. Needs hub_sign_in.',
-    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+    input: {
+      type: 'object',
+      required: ['name'],
+      properties: { name: { type: 'string' } },
+    },
     positional: ['name'],
     run: (_ctx, i) => hub.setListed(i.name, false),
   },
@@ -461,7 +620,11 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     name: 'hub_relist',
     fr: 'FR1',
     description: 'Put a package you took off MOGA Hub (hub_unlist) back: it is in search and can be imported again. Needs hub_sign_in.',
-    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+    input: {
+      type: 'object',
+      required: ['name'],
+      properties: { name: { type: 'string' } },
+    },
     positional: ['name'],
     run: (_ctx, i) => hub.setListed(i.name, true),
   },
@@ -470,7 +633,11 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     fr: 'FR1',
     description:
       'Delete one of your packages from MOGA Hub for good: every version, its covers and its import counts. Projects that imported it keep their copy (it is theirs); the name becomes free for anyone. To hide it for a while instead, hub_unlist. Needs hub_sign_in.',
-    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+    input: {
+      type: 'object',
+      required: ['name'],
+      properties: { name: { type: 'string' } },
+    },
     positional: ['name'],
     run: (_ctx, i) => hub.remove(i.name),
   },
@@ -485,19 +652,36 @@ const pictureType = (b: Uint8Array) =>
 const coverBytes = (ctx: Context, i: { image?: string; image_data?: string }) =>
   new Uint8Array(i.image_data ? Buffer.from(i.image_data, 'base64') : fs.readFileSync(path.resolve(ctx.project.dir, i.image!)));
 
-/** A component's light and dark covers: the last frame of preview_component, where its animation has settled, so it
- * shows the component whole. A failure is a warning: the package goes without a cover. */
+/** A component's light and dark covers: the frame of preview_component that shows the most of it (an entrance has
+ * landed, an exit has not begun), so the card shows the component whole. A failure is a warning: the package goes
+ * without a cover. So is a component with no x-moga-preview, which the Hub shows over the whole frame with its defaults. */
 async function coverOf(ctx: Context, tag: string, warnings: string[]): Promise<Record<string, Uint8Array> | undefined> {
   try {
-    const pv = (await runOperation('preview_component', { tag, theme: 'both', frames: 2 }, ctx)) as {
+    const pv = (await runOperation('preview_component', { tag, theme: 'both', frames: 6 }, ctx)) as {
       frames: { file: string; theme: string }[];
       errors: string[];
     };
     if (pv.errors.length) throw new Error(`it threw while drawing: ${pv.errors[0]}`);
-    const last = new Map(pv.frames.map((f) => [f.theme, f.file]));
-    return Object.fromEntries([...last].map(([theme, f]) => [`${theme}.png`, new Uint8Array(fs.readFileSync(path.resolve(ctx.project.dir, f)))]));
+    const best = new Map<string, { file: Uint8Array; ink: number }>();
+    for (const f of pv.frames) {
+      const file = new Uint8Array(fs.readFileSync(path.resolve(ctx.project.dir, f.file)));
+      const { ink } = inkOf(file);
+      // ties go to the later frame, where its animation has settled
+      if (ink >= (best.get(f.theme)?.ink ?? -1)) best.set(f.theme, { file, ink });
+    }
+    return Object.fromEntries([...best].map(([theme, b]) => [`${theme}.png`, b.file]));
   } catch (e) {
     warnings.push(`packed without a preview: ${(e as Error).message}`);
     return undefined;
   }
+}
+
+/** A warning for each component its publisher has not framed (x-moga-preview), so the Hub's live preview shows it well. */
+function framingWarnings(ctx: Context, tags: string[], warnings: string[]) {
+  const all = ctx.project.components();
+  for (const tag of tags)
+    if (all[tag] && !Object.keys(previewHint(all[tag])).length)
+      warnings.push(
+        `${tag} has no "x-moga-preview" in its schema.json: the Hub previews it over the whole 1920×1080 frame with its defaults. Add { w, h, attrs, anim, dur } as you would place it`,
+      );
 }

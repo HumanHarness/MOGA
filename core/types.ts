@@ -15,13 +15,31 @@ export type Bezier = { bezier: [number, number, number, number]; dur?: number };
 export type Curve = { curve: string; dur: number };
 export type Ease = string | Spring | FeltSpring | { linear: number } | Bezier | Curve;
 
-export type Segment = { prop: string; from?: Value; to: Value; at?: Time; ease?: Ease; dur?: number };
+export type Segment = {
+  prop: string;
+  from?: Value;
+  to: Value;
+  at?: Time;
+  ease?: Ease;
+  dur?: number;
+};
 /** What a motion preset is for. The rules audit each role differently (exits faster, no overshoot on effects…). */
 export type MotionRole = 'enter' | 'exit' | 'emphasis' | 'hold' | 'progress';
 /** One step of a preset. from/to: a value, a token, or "+N"/"-N" relative to the layer's resting prop; to omitted = the resting prop. */
-export type MotionStep = { prop: string; from?: Value; to?: Value; at?: Time; ease?: Ease; dur?: number };
+export type MotionStep = {
+  prop: string;
+  from?: Value;
+  to?: Value;
+  at?: Time;
+  ease?: Ease;
+  dur?: number;
+};
 /** A named motion template from the project's style: which props move, with which spring, relative to where the layer rests. */
-export type MotionPreset = { role: MotionRole; description?: string; steps: MotionStep[] };
+export type MotionPreset = {
+  role: MotionRole;
+  description?: string;
+  steps: MotionStep[];
+};
 /** Numbers the motion rules check (a style sets them, TASTE.md adjusts them). Pixels are for a 1080-pixel-tall frame. */
 export type MotionLimits = {
   /** Largest swing past the target, as a fraction of the move, per role. */
@@ -95,9 +113,18 @@ export type LayerType = 'text' | 'rect' | 'image' | 'video' | 'audio' | 'compone
 
 /** Layout checks a layer opts out of, each with the reason a reviewer reads (e.g. "the sheet slides over the list"). */
 /** Rules a layer opts out of, each with the reason a reviewer reads. together: it enters with another layer on purpose (both say so), e.g. mirrored cards of one stagger wave. */
-export type LayoutAllow = { overlap?: string; crowded?: string; together?: string };
+export type LayoutAllow = {
+  overlap?: string;
+  crowded?: string;
+  together?: string;
+};
 /** Where a copy came from: the project (its id and name then), the item's name there, and its version when copied. */
-export type Origin = { project: string; projectName?: string; name: string; version?: string };
+export type Origin = {
+  project: string;
+  projectName?: string;
+  name: string;
+  version?: string;
+};
 export type Asset = {
   /** Set on a copy taken from another project (ops/exchange.ts). */
   from?: Origin;
@@ -186,7 +213,15 @@ export type Typing = { at?: Time; cps?: number };
  */
 export type Camera = { props?: Props; anim?: Segment[]; motion?: MotionUse[] };
 /** A scene of a version 1 document: read once by migrate() (core/migrate.ts) into an element or a group, never written. */
-export type Scene = { id: string; start: Time; end: Time; transition?: Transition; background?: string; camera?: Camera; layers?: Layer[] };
+export type Scene = {
+  id: string;
+  start: Time;
+  end: Time;
+  transition?: Transition;
+  background?: string;
+  camera?: Camera;
+  layers?: Layer[];
+};
 /**
  * A review comment on a moment, or on a stretch from t to `to`, optionally on one layer. verdict marks it as a case of
  * the person's taste: "good" (keep doing this) or "bad" (never again). Cases are what distill reads to propose taste
@@ -242,7 +277,10 @@ export type Attempt = {
   /** What the agent said it did (the commits' messages). */
   message: string;
   /** Each element the commits changed, field by field, before and after. */
-  units: { id: string; fields: { path: string; before?: unknown; after?: unknown }[] }[];
+  units: {
+    id: string;
+    fields: { path: string; before?: unknown; after?: unknown }[];
+  }[];
   /** Why the person took it back. */
   why?: string;
   /** Values the person tuned before keeping it: what the agent set, and what the person set instead. */
@@ -253,8 +291,18 @@ export type Attempt = {
   fixed?: boolean;
 };
 /** One value a person tuned on an agent's change before keeping it: the agent's value and theirs. */
-export type Tuned = { unit: string; path: string; agent: unknown; person: unknown };
-export type NoteReply = { author: 'person' | 'agent'; text: string; at: string; commit?: string };
+export type Tuned = {
+  unit: string;
+  path: string;
+  agent: unknown;
+  person: unknown;
+};
+export type NoteReply = {
+  author: 'person' | 'agent';
+  text: string;
+  at: string;
+  commit?: string;
+};
 /**
  * A rule of a person's taste, written in TASTE.md (rules:) by hand or accepted from distill. It bounds one measured
  * feature of a layer (or of a scene, for scene.* features): max/min for numbers, not/only for names. cases are the
@@ -274,7 +322,11 @@ export type TasteRule = {
   because?: string;
   cases?: RuleCase[];
 };
-export type RuleCase = { id: string; verdict: 'good' | 'bad'; value: number | string };
+export type RuleCase = {
+  id: string;
+  verdict: 'good' | 'bad';
+  value: number | string;
+};
 export type Meta = {
   title?: string;
   width: number;
@@ -355,14 +407,22 @@ export type Doc = {
 export type DocV1 = Doc & { scenes?: Scene[] };
 
 /** A project component as the stage loads it: the module's code, a version of it, and each prop's type and default. */
-export type StageComponent = { code: string; v: string; props: Record<string, { type: string; default?: unknown }> };
+export type StageComponent = {
+  code: string;
+  v: string;
+  props: Record<string, { type: string; default?: unknown }>;
+};
 
 export type Token = { type?: string; value: any; dark?: any };
 export type Tokens = Record<string, Token>;
 export type TokenTree = { [k: string]: unknown };
 
 /** A segment carries the preset it came from, so the rules can audit it by role; hand-keyed segments have none. */
-export type CompiledSegment = Segment & { at: number; preset?: string; role?: MotionRole };
+export type CompiledSegment = Segment & {
+  at: number;
+  preset?: string;
+  role?: MotionRole;
+};
 export type CompiledTransition = { type: TransitionType; dur?: number };
 export type CompiledLayer = Omit<Layer, 'props' | 'anim' | 'typing' | 'path' | 'start' | 'end' | 'elements' | 'camera' | 'transition'> & {
   type: LayerType;
@@ -399,7 +459,14 @@ export type CompiledGroup = {
   layers: CompiledLayer[];
   children: { group?: string; layer?: string }[];
 };
-export type OffFrame = { group?: string; layer?: string; field: string; value: Time; frame: number; off: number };
+export type OffFrame = {
+  group?: string;
+  layer?: string;
+  field: string;
+  value: Time;
+  frame: number;
+  off: number;
+};
 export type UnknownMotion = { layer: string; use: string };
 export type Compiled = {
   doc: Doc;
@@ -414,18 +481,44 @@ export type Compiled = {
   nested?: Record<string, Compiled>;
 };
 
-export type Range = { fromFrame: number; toFrame: number; from: number; to: number; frames: number };
-export type Live = { group: CompiledGroup; lt: number; pin: number; inType: TransitionType | null; pout: number; outType: TransitionType | null };
+export type Range = {
+  fromFrame: number;
+  toFrame: number;
+  from: number;
+  to: number;
+  frames: number;
+};
+export type Live = {
+  group: CompiledGroup;
+  lt: number;
+  pin: number;
+  inType: TransitionType | null;
+  pout: number;
+  outType: TransitionType | null;
+};
 export type EaseSpec =
   | { kind: 'spring'; k: number; z: number; settle: number }
   | { kind: 'linear'; d: number; settle: number }
-  | { kind: 'bezier'; p: [number, number, number, number]; d: number; settle: number }
+  | {
+      kind: 'bezier';
+      p: [number, number, number, number];
+      d: number;
+      settle: number;
+    }
   | { kind: 'curve'; name: string; d: number; settle: number };
 
 /** A lint finding: rule id, severity, where, and a fix an agent can act on. */
 /** error: fix before handoff. warn: fix, or leave a note saying why. review: a departure to confirm, not a defect. */
 export type Severity = 'error' | 'warn' | 'review';
-export type Issue = { rule: string; severity: Severity; message: string; fix: string; layer?: string; t?: number; [k: string]: unknown };
+export type Issue = {
+  rule: string;
+  severity: Severity;
+  message: string;
+  fix: string;
+  layer?: string;
+  t?: number;
+  [k: string]: unknown;
+};
 
 /** JSON Schema of a component's props (components/<tag>/schema.json). */
 export type PropSchema = {
@@ -439,7 +532,11 @@ export type PropSchema = {
   'x-m3e-token'?: string;
   'x-m3e-text'?: boolean;
   /** Element schema of an array prop (a list of labels marks its items x-m3e-text). */
-  items?: { type: string; 'x-m3e-text'?: boolean; 'x-m3e-animatable'?: boolean };
+  items?: {
+    type: string;
+    'x-m3e-text'?: boolean;
+    'x-m3e-animatable'?: boolean;
+  };
 };
 export type ComponentSchema = {
   $id: string;
@@ -448,5 +545,23 @@ export type ComponentSchema = {
   properties: Record<string, PropSchema>;
   /** project: one of the project's own (components/<tag>/). */
   'x-moga-source'?: 'project';
+  /** How it is shown on its own (preview_component, the Hub's live preview, its cover), in a 1920×1080 frame. */
+  'x-moga-preview'?: PreviewHint;
+};
+/**
+ * A component's preview, as its publisher shows it: its box (w, h; centred, or at x, y), the props it is shown with,
+ * keyframes from the element's start, and how long it runs. under "cut" puts two shots beneath it that cut at its
+ * middle, for a transition or a blur; "shot" one shot, for a pointer, a callout or anything else drawn over a picture. Unset, it covers the whole frame with its
+ * defaults on its own clock for 2 seconds (3 on the Hub).
+ */
+export type PreviewHint = {
+  w?: number;
+  h?: number;
+  x?: number;
+  y?: number;
+  attrs?: Record<string, unknown>;
+  anim?: unknown[];
+  dur?: number;
+  under?: 'cut' | 'shot';
 };
 export type Components = Record<string, ComponentSchema>;

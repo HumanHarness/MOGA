@@ -2,7 +2,7 @@
 // its own in a preview document, ready for a stage to load and scrub (runtime/host.ts "load" with doc and tokens). The
 // website's market page shows it in place of the cover. Nothing here needs the publisher: any package that imports
 // has one. Built once per package hash and kept (the same bytes always build to the same preview).
-import { buildComponent, previewDoc, stageComponent, type Builder } from '../ops/component-build.ts';
+import { buildComponent, previewDoc, previewHint, stageComponent, type Builder } from '../ops/component-build.ts';
 import { readAny } from '../ops/package-format.ts';
 import { mergeTokens } from '../core/core.ts';
 import type { ComponentSchema, Doc, TokenTree } from '../core/types.ts';
@@ -10,7 +10,7 @@ import kit from '../tokens/m3e.json' with { type: 'json' };
 import video from '../tokens/tokens.json' with { type: 'json' };
 
 /** Bumped when what a preview holds changes, so previews kept under the old one are built again. */
-export const STAGE_FORMAT = 1;
+export const STAGE_FORMAT = 2;
 /** How long a preview runs, in seconds: long enough for an entrance and a settle, short enough to scrub. */
 export const PREVIEW_SECONDS = 3;
 
@@ -40,8 +40,8 @@ export async function stageOf(bytes: Uint8Array, es: Builder): Promise<Stage> {
     const item: StageItem = { tag, title: schema.title || tag, description: schema.description || '' };
     try {
       const code = await buildComponent(es, own);
-      // framed as preview_component frames it, so it matches the cover the publisher packed
-      const doc = previewDoc(tag, schema, { dur: PREVIEW_SECONDS });
+      // framed as preview_component frames it (its x-moga-preview, else the whole 16:9 frame), playing on its own clock
+      const doc = previewDoc(tag, schema, { dur: previewHint(schema).dur ?? PREVIEW_SECONDS });
       item.doc = { ...doc, components: { [tag]: stageComponent(code, schema, m.hash.slice(7, 17)) } };
     } catch (e) {
       item.error = `does not build: ${(e as { errors?: { text: string }[] }).errors?.[0]?.text ?? (e as Error).message}`;

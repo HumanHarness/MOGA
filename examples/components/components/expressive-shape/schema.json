@@ -37,9 +37,53 @@
       },
       "default": ["cookie-9", "flower"]
     },
-    "step": { "type": "number", "default": 0, "minimum": 0, "x-m3e-animatable": true },
-    "turn": { "type": "number", "default": 0, "x-m3e-animatable": true },
-    "scale": { "type": "number", "default": 1, "minimum": 0, "x-m3e-animatable": true },
-    "color": { "type": "string", "default": "{md.sys.color.primary}" }
+    "step": {
+      "type": "number",
+      "default": 0,
+      "minimum": 0,
+      "x-m3e-animatable": true
+    },
+    "turn": {
+      "type": "number",
+      "default": 0,
+      "x-m3e-animatable": true
+    },
+    "scale": {
+      "type": "number",
+      "default": 1,
+      "minimum": 0,
+      "x-m3e-animatable": true
+    },
+    "color": {
+      "type": "string",
+      "default": "{md.sys.color.primary}"
+    }
+  },
+  "x-moga-preview": {
+    "w": 480,
+    "h": 480,
+    "attrs": {
+      "shapes": ["cookie-9", "sunny"],
+      "turn": 90,
+      "scale": 0,
+      "color": "{md.sys.color.tertiary}"
+    },
+    "dur": 4,
+    "anim": [
+      {
+        "prop": "attr:scale",
+        "at": 0.867,
+        "from": 0,
+        "to": 1,
+        "ease": "{md.sys.motion.spring.expressive.spatial.fast}"
+      },
+      {
+        "prop": "attr:step",
+        "at": 1.4,
+        "from": 0,
+        "to": 1,
+        "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+      }
+    ]
   }
 }

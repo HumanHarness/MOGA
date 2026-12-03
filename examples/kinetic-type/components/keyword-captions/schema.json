@@ -6,13 +6,18 @@
       "type": "array",
       "description": "The captions in order, a short phrase each; put a keyword in [brackets]",
       "default": ["One element per [caption]", "Words land as they are [said]", "Keywords [pop]"],
-      "items": { "type": "string", "x-m3e-text": true }
+      "items": {
+        "type": "string",
+        "x-m3e-text": true
+      }
     },
     "cues": {
       "type": "array",
       "description": "When each caption starts, in seconds from the element's start (the same order as lines; a missing one follows the caption before)",
       "default": [],
-      "items": { "type": "number" }
+      "items": {
+        "type": "number"
+      }
     },
     "pace": {
       "type": "number",
@@ -21,7 +26,13 @@
       "minimum": 1,
       "maximum": 6
     },
-    "size": { "type": "number", "description": "Type size in px at 1080p", "default": 72, "minimum": 32, "maximum": 160 },
+    "size": {
+      "type": "number",
+      "description": "Type size in px at 1080p",
+      "default": 72,
+      "minimum": 32,
+      "maximum": 160
+    },
     "position": {
       "type": "string",
       "description": "At the foot of the frame, or in its middle (a vertical short)",
@@ -36,5 +47,12 @@
       "maximum": 500,
       "x-m3e-animatable": true
     }
+  },
+  "x-moga-preview": {
+    "attrs": {
+      "lines": ["One element per [caption]", "每个词说到时[弹出]", "Keywords [pop]"],
+      "cues": [0.3, 2.2, 4.0]
+    },
+    "dur": 6.0
   }
 }

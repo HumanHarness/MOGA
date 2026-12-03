@@ -55,5 +55,18 @@
       "enum": ["drop", "pop"],
       "default": "drop"
     }
+  },
+  "x-moga-preview": {
+    "w": 640,
+    "h": 150,
+    "y": 202.5,
+    "attrs": {
+      "title": "Fjord edge is filling up",
+      "body": "2 spots left for June 14. Book now to keep your place.",
+      "app": "Wander",
+      "enter": "pop"
+    },
+    "dur": 2.5,
+    "under": "shot"
   }
 }

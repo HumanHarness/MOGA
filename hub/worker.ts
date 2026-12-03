@@ -407,7 +407,8 @@ async function remove(env: Env, who: Who, name: string): Promise<Response> {
   ]);
   const keys = results.flatMap((v) => [
     `blobs/${v.hash}.mogapkg`,
-    `stage/${STAGE_FORMAT}/${v.hash}.json`,
+    // previews kept under every format so far
+    ...Array.from({ length: STAGE_FORMAT }, (_, k) => `stage/${k + 1}/${v.hash}.json`),
     ...(JSON.parse(v.previews ?? '[]') as string[]).map((f) => `previews/${v.hash}/${f}`),
   ]);
   if (c?.cover) keys.push(c.cover);

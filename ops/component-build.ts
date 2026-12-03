@@ -1,7 +1,7 @@
 // How a component's source becomes the one module the stage loads (FR1.3), on its own so the Hub's edge service builds
 // a package's components exactly as MOGA does: the same esbuild options, from files held in memory. No disk, no project.
 import type { BuildOptions } from 'esbuild';
-import type { ComponentSchema, Doc, StageComponent } from '../core/types.ts';
+import type { ComponentSchema, Doc, PreviewHint, StageComponent } from '../core/types.ts';
 
 /** A plain module: a component.js that imports nothing, which the stage loads as it is (in the web version too). */
 export const plain = (name: string, code: string) =>
@@ -43,7 +43,9 @@ export const BUILD = {
 } satisfies BuildOptions;
 
 /** What a build needs of esbuild: the npm package's build, or esbuild-wasm's (the Hub's edge service). */
-export type Builder = { build(o: BuildOptions): Promise<{ outputFiles?: { text: string }[] }> };
+export type Builder = {
+  build(o: BuildOptions): Promise<{ outputFiles?: { text: string }[] }>;
+};
 
 const LOADERS: Record<string, 'ts' | 'tsx' | 'js' | 'jsx' | 'json' | 'css' | 'text'> = {
   ts: 'ts',
@@ -72,10 +74,21 @@ export async function buildComponent(es: Builder, files: Record<string, string>)
         name: 'moga-folder',
         setup(b) {
           b.onResolve({ filter: /.*/ }, (a) => {
-            if (!a.path.startsWith('.') && !a.path.startsWith('/')) return { errors: [{ text: `${a.path}: a package builds from its own files only` }] };
+            if (!a.path.startsWith('.') && !a.path.startsWith('/'))
+              return {
+                errors: [
+                  {
+                    text: `${a.path}: a package builds from its own files only`,
+                  },
+                ],
+              };
             const p = new URL(a.path, 'file://' + (a.importer || '/')).pathname;
             const hit = [p, ...['.ts', '.tsx', '.js', '.jsx', '.mjs', '/index.ts', '/index.js'].map((x) => p + x)].find((x) => x.slice(1) in files);
-            return hit ? { path: hit, namespace: 'moga-folder' } : { errors: [{ text: `${a.path}: not in the component's folder` }] };
+            return hit
+              ? { path: hit, namespace: 'moga-folder' }
+              : {
+                  errors: [{ text: `${a.path}: not in the component's folder` }],
+                };
           });
           b.onLoad({ filter: /.*/, namespace: 'moga-folder' }, (a) => ({
             contents: files[a.path.slice(1)],
@@ -95,28 +108,50 @@ export function stageComponent(code: string, schema: ComponentSchema, version: s
     code,
     v: version,
     props: Object.fromEntries(
-      Object.entries(schema.properties).map(([k, p]) => [k, { type: p.type, ...(p.default !== undefined ? { default: p.default } : {}) }]),
+      Object.entries(schema.properties).map(([k, p]) => [
+        k,
+        {
+          type: p.type,
+          ...(p.default !== undefined ? { default: p.default } : {}),
+        },
+      ]),
     ),
   };
 }
 
+/** The frame a component is shown alone in: 1080p, the size its px props are written for. */
+export const PREVIEW_FRAME = { width: 1920, height: 1080 } as const;
+
 /**
- * A component shown on its own (preview_component, the Hub's live preview): one element in the middle of a 1280×720
- * frame for `dur` seconds, its props set, and by default every animatable number running from its minimum to its
- * maximum (else 0 to 1) over the first 80% of the time.
+ * A component shown on its own (preview_component, the Hub's live preview): one element in a 1080p frame for `dur`
+ * seconds. Placed as its schema's x-moga-preview says (how its publisher shows it: box, props, keyframes, length),
+ * else over the whole frame, so nothing it draws is cut off however it sizes itself. Without keyframes it plays on its
+ * own clock with its defaults; `animate` (a project's own component) also runs every animatable number from its
+ * minimum to its maximum (else 0 to 1) over the first 80% of the time.
  */
 export function previewDoc(
   tag: string,
   schema: ComponentSchema,
-  o: { dur?: number; w?: number; h?: number; attrs?: Record<string, unknown>; anim?: unknown[]; animate?: boolean } = {},
+  o: {
+    dur?: number;
+    w?: number;
+    h?: number;
+    attrs?: Record<string, unknown>;
+    anim?: unknown[];
+    animate?: boolean;
+  } = {},
 ): Doc {
-  const dur = o.dur ?? 2;
+  const hint = previewHint(schema);
+  const dur = o.dur ?? hint.dur ?? 2;
+  const attrs = o.attrs ?? hint.attrs ?? {};
   const anim =
     o.anim ??
-    (o.animate === false
+    hint.anim ??
+    // a component its publisher framed is shown as they framed it
+    (!o.animate || Object.keys(hint).length
       ? []
       : Object.entries(schema.properties)
-          .filter(([k, p]) => p['x-m3e-animatable'] && o.attrs?.[k] === undefined)
+          .filter(([k, p]) => p['x-m3e-animatable'] && attrs[k] === undefined)
           .map(([k, p]) => ({
             prop: `attr:${k}`,
             at: 0,
@@ -125,9 +160,93 @@ export function previewDoc(
             to: p.maximum ?? (typeof p.default === 'number' && p.default !== (p.minimum ?? 0) ? p.default : 1),
             ease: { curve: 'outCubic', dur: dur * 0.8 },
           })));
+  const { width, height } = PREVIEW_FRAME;
+  const w = o.w ?? hint.w ?? width;
+  const h = o.h ?? hint.h ?? height;
+  const el = {
+    id: tag,
+    type: 'component',
+    props: {
+      tag,
+      x: hint.x ?? width / 2,
+      y: hint.y ?? height / 2,
+      w,
+      h,
+      attrs,
+    },
+    anim,
+  };
   return {
     version: 2,
-    meta: { title: tag, width: 1280, height: 720, fps: 30, background: '{md.sys.color.surface}', duration: dur },
-    elements: [{ id: tag, type: 'component', props: { tag, x: 640, y: 360, w: o.w ?? 480, h: o.h ?? 480, attrs: o.attrs ?? {} }, anim }],
+    meta: {
+      title: schema.title || tag,
+      width,
+      height,
+      fps: 30,
+      background: '{md.sys.color.surface}',
+      duration: dur,
+    },
+    elements: hint.under === 'cut' ? [shot('a', 0, dur / 2), shot('b', dur / 2, dur), el] : hint.under === 'shot' ? [shot('a', 0, dur), el] : [el],
   } as Doc;
+}
+
+/** A shot a component is previewed over (a transition, over two): a scheme colour, a big letter and a line of dots. */
+function shot(id: 'a' | 'b', start: number, end: number) {
+  const [bg, ink, dot] =
+    id === 'a'
+      ? ['{md.sys.color.surface-container-high}', '{md.sys.color.on-surface}', '{md.sys.color.primary}']
+      : ['{md.sys.color.primary-container}', '{md.sys.color.on-primary-container}', '{md.sys.color.tertiary}'];
+  const { width, height } = PREVIEW_FRAME;
+  return {
+    id: `shot-${id}`,
+    type: 'composition',
+    start,
+    end,
+    background: bg,
+    elements: [
+      {
+        id: `${id}-letter`,
+        type: 'text',
+        props: {
+          text: id.toUpperCase(),
+          x: width / 2,
+          y: height * 0.42,
+          fontSize: 280,
+          fontWeight: 700,
+          color: ink,
+        },
+      },
+      ...[0, 1, 2, 3, 4].map((k) => ({
+        id: `${id}-dot${k}`,
+        type: 'shape',
+        props: {
+          x: width / 2 - 240 + k * 120,
+          y: height * 0.74,
+          w: 48,
+          h: 48,
+          fill: dot,
+          d: 'M24 0 A24 24 0 1 1 24 48 A24 24 0 1 1 24 0 Z',
+        },
+      })),
+    ],
+  };
+}
+
+/** A schema's x-moga-preview, each field kept only when it is the right kind (a bad one falls back, never fails). */
+export function previewHint(schema: ComponentSchema): PreviewHint {
+  const raw = schema['x-moga-preview'];
+  if (!raw || typeof raw !== 'object') return {};
+  const num = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : undefined);
+  const { width, height } = PREVIEW_FRAME;
+  const out: PreviewHint = {};
+  const set = <K extends keyof PreviewHint>(k: K, v: PreviewHint[K] | undefined) => v !== undefined && (out[k] = v);
+  set('w', num(raw.w, 16, width));
+  set('h', num(raw.h, 16, height));
+  set('x', num(raw.x, 0, width));
+  set('y', num(raw.y, 0, height));
+  set('dur', num(raw.dur, 0.2, 30));
+  if (raw.attrs && typeof raw.attrs === 'object' && !Array.isArray(raw.attrs)) out.attrs = raw.attrs;
+  if (Array.isArray(raw.anim)) out.anim = raw.anim;
+  if (raw.under === 'cut' || raw.under === 'shot') out.under = raw.under;
+  return out;
 }

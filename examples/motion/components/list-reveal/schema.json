@@ -6,19 +6,46 @@
       "type": "array",
       "description": "The lines, in order (2-6, a few words each)",
       "default": ["Place one element", "Key what it exposes", "Tweak it from feedback"],
-      "items": { "type": "string", "x-m3e-text": true }
+      "items": {
+        "type": "string",
+        "x-m3e-text": true
+      }
     },
-    "title": { "type": "string", "description": "A heading above the list (empty: none)", "default": "", "x-m3e-text": true },
-    "marker": { "type": "string", "description": "What leads each line: a dot, its number, or a check", "enum": ["dot", "number", "check"], "default": "dot" },
-    "start": { "type": "number", "description": "Seconds into the element the heading (or first item) starts", "default": 0.2, "minimum": 0 },
-    "pace": { "type": "number", "description": "Seconds between one item and the next (0: each item's reading time, 0.5-1.2 s)", "default": 0, "minimum": 0 },
+    "title": {
+      "type": "string",
+      "description": "A heading above the list (empty: none)",
+      "default": "",
+      "x-m3e-text": true
+    },
+    "marker": {
+      "type": "string",
+      "description": "What leads each line: a dot, its number, or a check",
+      "enum": ["dot", "number", "check"],
+      "default": "dot"
+    },
+    "start": {
+      "type": "number",
+      "description": "Seconds into the element the heading (or first item) starts",
+      "default": 0.2,
+      "minimum": 0
+    },
+    "pace": {
+      "type": "number",
+      "description": "Seconds between one item and the next (0: each item's reading time, 0.5-1.2 s)",
+      "default": 0,
+      "minimum": 0
+    },
     "hold": {
       "type": "number",
       "description": "Seconds it stays once the last item is in (0: it leaves so it is gone at the element's end; give the element time to read the list again, at least 2 s)",
       "default": 0,
       "minimum": 0
     },
-    "exit": { "type": "boolean", "description": "Leave at the end of the hold (false: stay to the element's end)", "default": true },
+    "exit": {
+      "type": "boolean",
+      "description": "Leave at the end of the hold (false: stay to the element's end)",
+      "default": true
+    },
     "active": {
       "type": "number",
       "description": "The item the voice is on (0 is the first; -1 none). Keyframe it on a spring from item to item: a tonal pill slides under it and the other items step back",
@@ -34,5 +61,38 @@
       "maximum": 1,
       "x-m3e-animatable": true
     }
+  },
+  "x-moga-preview": {
+    "attrs": {
+      "title": "How it works",
+      "items": ["Place one element", "Key what it exposes", "Tweak it from feedback"],
+      "marker": "number",
+      "hold": 3.2
+    },
+    "dur": 7.5,
+    "anim": [
+      {
+        "prop": "attr:active",
+        "from": -1,
+        "to": 0,
+        "at": 3.6,
+        "dur": 0.5,
+        "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+      },
+      {
+        "prop": "attr:active",
+        "to": 1,
+        "at": 4.5,
+        "dur": 0.5,
+        "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+      },
+      {
+        "prop": "attr:active",
+        "to": 2,
+        "at": 5.4,
+        "dur": 0.5,
+        "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+      }
+    ]
   }
 }
