@@ -3,7 +3,7 @@
 // tool source: the MCP server on the desktop, the registry itself in the web version.
 import type { ToolCall, TurnEvent, TurnInput, TurnResult } from './turn.ts';
 import { fromCompletion } from '../ops/usage.ts';
-import { LOAD, RUN, toolset } from './toolset.ts';
+import { LOAD, REPLY, RUN, toolset } from './toolset.ts';
 import { compactResult } from './results.ts';
 import { EDITS, LINT_ROUNDS, lintReport, touch, type Touched } from './endlint.ts';
 
@@ -156,7 +156,8 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
       let edited = false;
       // a step that edits and already says its reply ends the turn once its edits land and lint finds nothing: one
       // request instead of two, the second only to say what the first did
-      let final = !!String(msg.content ?? '').trim();
+      const replied: string[] = [];
+      let final = true;
       // pictures the step's tools answered with: shown to the model after every answer of the step (an API takes
       // images only in a user message, and a tool answer must follow its call)
       const seen: Image[] = [];
@@ -167,6 +168,10 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         } catch {
           // the model sent broken arguments: the tool reports it
         }
+        // the reply said with the call: not part of the operation's input
+        const said = rec(input)[REPLY];
+        if (typeof said === 'string' && said.trim()) replied.push(said.trim());
+        if (rec(input)[REPLY] !== undefined) delete rec(input)[REPLY];
         let name = String(tc.function.name);
         if (name === LOAD) {
           final = false;
@@ -194,6 +199,12 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         if (r.images?.length) seen.push(...r.images);
       }
       if (seen.length) final = false;
+      // only a step that said its reply (in its text, or with a call) ends the turn
+      if (replied.length) {
+        const say = replied.join('\n\n');
+        text += (text ? '\n\n' : '') + say;
+        on({ kind: 'text', text: say });
+      } else if (!String(msg.content ?? '').trim()) final = false;
       if (seen.length)
         messages.push({
           role: 'user',
