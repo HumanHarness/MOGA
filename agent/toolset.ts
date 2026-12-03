@@ -122,7 +122,7 @@ export const AREAS: [string, string[]][] = [
 ];
 
 /** The names, by area; hub_ operations go with the packages. */
-function catalog(names: string[]): string {
+export function catalog(names: string[]): string {
   const left = new Set(names);
   const lines = AREAS.map(([area, ns]) => {
     const here = ns.filter((n) => left.delete(n));
