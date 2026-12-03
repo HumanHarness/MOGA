@@ -12,7 +12,7 @@ import { IconButton } from '../ui/button';
 import { Picker, SplitButton } from '../ui/select';
 import { op, fileUrl, outUrl, type Example } from '../api';
 import { base64 } from '../file-url';
-import { draftSkill, examples, info, mention, openTab, playhead, playing, quote, refresh, send, tell, templates, unmention } from '../store';
+import { draftSkill, examples, info, loadProject, mention, openTab, playhead, playing, quote, refresh, send, tell, templates, unmention } from '../store';
 import type { Ref } from '../api';
 import { isOpen, openSide } from '../panels';
 import { sounding, toggleSound } from './listen';
@@ -399,7 +399,8 @@ export async function importPaths(uris: string[]): Promise<Imported[]> {
 async function afterImport(done: string[], got: Imported[]) {
   const w = here();
   if (done.length) tell(tr('library.imported', { names: done.join(tr('common.list_sep')) }));
-  await refresh();
+  // the project's summary too: an imported composition's tab is named by its title, as its row is
+  await loadProject();
   await w.run(browse);
   return got;
 }
