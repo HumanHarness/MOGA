@@ -28,7 +28,7 @@ test('MCP lists one tool per job: every operation but the Studio-only ones and t
     const hints = (name: string) => tools.find((t) => t.name === name)!.annotations;
     assert.deepEqual(hints('get_composition'), { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
     // writes outside the history (a job, a file in out/) is not read-only either
-    assert.equal(hints('cancel')!.readOnlyHint, false);
+    assert.equal(hints('jobs')!.readOnlyHint, false);
     assert.equal(hints('export_item')!.readOnlyHint, false);
     assert.deepEqual(hints('remove'), { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false });
     assert.equal(hints('edit_elements')!.idempotentHint, true);
@@ -66,6 +66,8 @@ test("by default MCP lists the core tools, with load_tools and run for the rest,
   try {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((t) => t.name).sort(), ['use_project', ...CORE, 'load_tools', 'run'].sort());
+    // what MOGA's own agent reads before its first step comes with the server's instructions: the composition as an index
+    assert.match(client.getInstructions()!, /<composition-now name="teaser"[\s\S]*\(front to back/);
     const text = (r: any) => (r.content as { text: string }[])[0].text;
     const load = tools.find((t) => t.name === 'load_tools')!;
     assert.match(load.description!, /Versions: history, snapshot, restore, undo, redo/);

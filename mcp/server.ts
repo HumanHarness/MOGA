@@ -15,6 +15,7 @@ import * as projects from '../ops/projects.ts';
 import { logError, type LoggedError } from '../core/log.ts';
 import { APP_ONLY, CORE, LOAD, REPLACED, RUN, STUDIO_ONLY, catalog } from '../agent/toolset.ts';
 import type { Operation } from '../ops/registry.ts';
+import { compositionNow, pickLists } from '../agent/chat.ts';
 
 type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string };
 
@@ -54,7 +55,7 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
     ctx = next;
     return ctx;
   };
-  const server = new Server({ name: 'moga', version: '0.1.0' }, { capabilities: { tools: {} } });
+  const server = new Server({ name: 'moga', version: '0.1.0' }, { capabilities: { tools: {} }, ...(start && !by ? { instructions: overview(start) } : {}) });
   // an agent answering in a MOGA conversation (by) works on its project: the app's own operations stay out of its tools;
   // what another tool covers (REPLACED) still runs when named, but is not listed: one tool per job
   const offered = registry.operations.filter((o) => !STUDIO_ONLY.has(o.name) && !(o.name in REPLACED) && (!by || !APP_ONLY.has(o.name)));
@@ -131,7 +132,13 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
             : projects.projectById(p);
         const c = await use(entry.dir);
         projects.openProject(entry.dir);
-        return { content: [{ type: 'text', text: JSON.stringify({ ...entry, compositions: c.project.list('compositions') }) }] };
+        // the project as JSON, then what an agent reads before working on it (as the instructions give the first one)
+        return {
+          content: [
+            { type: 'text', text: JSON.stringify({ ...entry, compositions: c.project.list('compositions') }) },
+            { type: 'text', text: overview(c) },
+          ],
+        };
       }
       if (STUDIO_ONLY.has(name)) throw new Error(`${name} is for the person, in the Studio or with the moga command line, not for an agent`);
       if (!ctx && !ANY_PROJECT.has(name)) throw new Error('no project picked yet: search kind project then use_project, or new_project to make one');
@@ -167,6 +174,33 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
     }
   });
   return { server, current: () => ctx };
+}
+
+/** Index budget, in characters, for the compositions an agent sees before it reads anything. */
+const OVERVIEW_MAX = 6_000;
+
+/** What an agent knows before its first call, as MOGA's own agent does: the project, each composition as an index
+ * (a tree as an editor's timeline shows it, with the assets and token values it uses) while they fit, the rest by
+ * name, then the motion presets to pick from. A client puts it in its system prompt. */
+export function overview(ctx: Context): string {
+  const names = ctx.project.list('compositions');
+  const parts = [
+    `MOGA project "${ctx.project.name}" is open. Read the index below instead of get_composition; read a part in full with get_composition { name, element }, and where things are on screen with timeline { composition, t }.`,
+  ];
+  let used = 0;
+  const left: string[] = [];
+  for (const n of names) {
+    const ix = compositionNow(ctx.project, n);
+    if (ix && used + ix.length <= OVERVIEW_MAX) {
+      parts.push(ix);
+      used += ix.length;
+    } else left.push(n);
+  }
+  if (left.length) parts.push(`Other compositions (get_composition { name } reads one): ${left.join(', ')}`);
+  // the motion presets to pick from; colour roles are a search away (search kind token)
+  const picks = pickLists(ctx.project).replace(/\n<color-roles[\s\S]*<\/color-roles>/, '');
+  if (picks) parts.push(picks);
+  return parts.join('\n\n');
 }
 
 /** The project a server starts on: the one named, the one it runs in, else the one opened last (or none yet). */

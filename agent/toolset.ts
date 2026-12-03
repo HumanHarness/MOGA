@@ -38,7 +38,10 @@ export const STUDIO_ONLY = new Set(
     // their MOGA Hub account: signing in, publishing under their name, their profile; and freeing disk space
     // translations: another language is its own composition, laid out for it
     'list_strings put_strings ' +
-    'hub_sign_in hub_sign_in_check hub_sign_out hub_me hub_profile hub_mine hub_publish hub_update hub_yank hub_unlist hub_relist hub_delete clean'
+    'hub_sign_in hub_sign_in_check hub_sign_out hub_me hub_profile hub_mine hub_publish hub_update hub_yank hub_unlist hub_relist hub_delete clean ' +
+    // what the person does with their own files and machine: a picture dropped on the Studio, a Hub card's cover, the
+    // folders they keep projects in, a .moga file they open, a bug report they send
+    'read_picture hub_cover indexed_folders index_folder open_pack export_logs'
   ).split(' '),
 );
 /** Operations another one already covers for an agent: search finds and lists every kind, lookup opens any ref, remove
@@ -50,6 +53,13 @@ export const REPLACED: Record<string, string> = {
   changes: 'history',
   show: 'history',
   pending_changes: 'history',
+  add_note: 'note',
+  reply_note: 'note',
+  resolve_note: 'note',
+  make_folder: 'folder',
+  move_to_folder: 'folder',
+  rename_folder: 'folder',
+  cancel: 'jobs',
   set_props: 'edit_elements',
   set_motion: 'edit_elements',
   set_keyframe: 'edit_elements',
@@ -91,7 +101,7 @@ export const LOAD = 'load_tools';
 export const AREAS: [string, string[]][] = [
   ['Make and change', ['new_composition', 'put_composition', 'put_asset', 'set_format', 'nest_composition', 'add_code', 'add_sound', 'use_template']],
   ['Components', ['new_component', 'put_component', 'preview_component']],
-  ['Notes and examples', ['add_note', 'reply_note', 'resolve_note', 'mark_example', 'promote_example', 'guard_example', 'check_examples']],
+  ['Notes and examples', ['note', 'mark_example', 'promote_example', 'guard_example', 'check_examples']],
   ['Taste and checks', ['taste', 'pick_variant', 'features', 'cases', 'distill', 'accept_rule', 'lint', 'check_lint_rule', 'motion', 'compare']],
   ['Versions', ['history', 'snapshot', 'restore', 'undo', 'redo']],
   [
@@ -106,9 +116,7 @@ export const AREAS: [string, string[]][] = [
       'link_codebase',
       'lookup',
       'remove',
-      'make_folder',
-      'move_to_folder',
-      'rename_folder',
+      'folder',
       'import_item',
       'export_item',
       'update_original',
@@ -116,9 +124,9 @@ export const AREAS: [string, string[]][] = [
       'show_in_studio',
     ],
   ],
-  ['Output and languages', ['render', 'pin', 'list_strings', 'put_strings']],
+  ['Output', ['render', 'pin']],
   ['Files on disk', ['write', 'edit', 'ls', 'find', 'grep', 'bash']],
-  ['Packages and MOGA Hub', ['pack_component', 'pack_folder', 'folder_bundle', 'import_package', 'read_picture']],
+  ['Packages and MOGA Hub', ['pack_component', 'pack_folder', 'folder_bundle', 'import_package']],
 ];
 
 /** The names, by area; hub_ operations go with the packages. */
@@ -206,7 +214,7 @@ export type Toolset = {
 /** The toolset of a conversation: CORE, the file tools and any operation its first message names, the rest through
  * load_tools (which answers with their schemas) and run. Given the names an earlier turn sent, exactly those. */
 export function toolset(all: Tool[], prompt = '', sent?: string[]): Toolset {
-  const byName = new Map(all.filter((t) => !APP_ONLY.has(t.name)).map((t) => [t.name, t]));
+  const byName = new Map(all.filter((t) => !APP_ONLY.has(t.name) && !STUDIO_ONLY.has(t.name)).map((t) => [t.name, t]));
   const on = new Set<string>();
   if (sent) {
     for (const n of sent) if (byName.has(n)) on.add(n);

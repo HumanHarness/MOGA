@@ -435,3 +435,11 @@ test('search finds Chinese names by pinyin, media files, and keeps a list of kin
   await run('put_asset', { name: 'endTitle', asset: { description: '片尾标题', type: 'text', props: { text: 'bye' } } });
   assert.ok((await ids('pianwei')).includes('asset:endTitle'));
 });
+
+test('folder makes, fills and renames a folder in one tool', async () => {
+  await run('folder', { folder: '收纳/盒子' });
+  await run('folder', { folder: '收纳', items: [{ kind: 'composition', name: 'teaser' }] });
+  await run('folder', { folder: '收纳', to: '整理' });
+  const hits = await run('search', { kind: 'composition', folder: '整理' });
+  assert.ok(JSON.stringify(hits).includes('teaser'), JSON.stringify(hits).slice(0, 200));
+});

@@ -1,5 +1,6 @@
 // What an outside agent pays to use MOGA over MCP, measured live (DP8): each task is a fresh copy of examples/tobs and
-// a fresh conversation with the newest DeepSeek on OpenCode Go (OPENCODE_GO_API_KEY), given exactly the tools MCP lists.
+// a fresh conversation with the newest DeepSeek on OpenCode Go (OPENCODE_GO_API_KEY), given exactly the tools MCP lists
+// and the server's instructions in its system prompt, as a client such as Claude Code puts them.
 // Per task: done (the reply or the project afterwards shows it), model requests, tool calls, input tokens (cached
 // apart), output tokens, cost at the model's list price and seconds. Run it on two commits to compare (A/B).
 //   pnpm bench:mcp [tasks.json] [--runs 2] [--only 3,5]   writes out/bench/mcp.json (behind a proxy: NODE_USE_ENV_PROXY=1)
@@ -18,7 +19,9 @@ import { modelKey, prices } from '../ops/pricing.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 type Check = { composition: string; element: string; prop: string; is?: unknown; not?: unknown; min?: number; max?: number };
-type Task = { text: string; reply?: string; doc?: Check | Check[]; before?: { name: string; arguments: Record<string, unknown> }[] };
+type Call = { name: string; arguments: Record<string, unknown> };
+/** after: a tool call made once the agent is done, whose answer must match the regex source in `match`. */
+type Task = { text: string; reply?: string; doc?: Check | Check[]; before?: Call[]; after?: Call & { match: string } };
 const EDIT_HEADLINE = {
   name: 'edit_elements',
   arguments: { composition: 'teaser', elements: [{ element: 'headline', props: { fontSize: 140 } }], message: '标题字号改成 140', confidence: 'high' },
@@ -94,6 +97,19 @@ const TASKS: Task[] = [
     doc: { composition: 'teaser', element: 'headline', prop: 'fontSize', not: 140 },
     before: [EDIT_HEADLINE, EDIT_CARD2],
   },
+  {
+    text: '在 teaser 第 9 秒的 logo 上留一条批注：logo 太小了',
+    after: { name: 'search', arguments: { kind: 'note', composition: 'teaser' }, match: 'logo 太小' },
+  },
+  {
+    text: 'teaser 里说 logo 太小的那条批注我已经改好了，帮我标记为已解决',
+    before: [{ name: 'add_note', arguments: { composition: 'teaser', t: 9.2, element: 'logo', text: 'logo 太小了' } }],
+    after: { name: 'search', arguments: { kind: 'note', composition: 'teaser' }, match: 'resolved' },
+  },
+  {
+    text: '建一个叫「片头」的文件夹，把 teaser 放进去',
+    after: { name: 'search', arguments: { kind: 'composition', folder: '片头' }, match: 'teaser' },
+  },
 ];
 
 const { values: flags, positionals } = parseArgs({ allowPositionals: true, options: { runs: { type: 'string', default: '1' }, only: { type: 'string' } } });
@@ -146,7 +162,7 @@ async function run(task: Task) {
   const messages: any[] = [
     {
       role: 'system',
-      content: `You are an agent connected to MOGA, a motion-graphics tool, over MCP, working on the project "Tobs" (already open). Use the tools to answer or to make the change, in few steps, then reply to the person in their language in a line or two.`,
+      content: `You are an agent connected to MOGA, a motion-graphics tool, over MCP, working on the project "Tobs" (already open). Use the tools to answer or to make the change, in few steps, then reply to the person in their language in a line or two.${client.getInstructions() ? '\n\n' + client.getInstructions() : ''}`,
     },
     { role: 'user', content: task.text },
   ];
@@ -201,6 +217,10 @@ async function run(task: Task) {
       );
     };
     done = [task.doc].flat().every(ok);
+  }
+  if (task.after) {
+    const r: any = await client.callTool({ name: task.after.name, arguments: task.after.arguments });
+    done = (done ?? true) && !r.isError && new RegExp(task.after.match, 'i').test((r.content ?? []).map((x: any) => x.text ?? '').join('\n'));
   }
   await client.close();
   await ctx.renderer.close();
