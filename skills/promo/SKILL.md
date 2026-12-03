@@ -13,6 +13,8 @@ A promo is judged in seconds: does the first second grab, can every line be read
 - **Safe area:** 5% margins in 16:9. In 9:16 keep copy and logo out of the top ~220 px and bottom ~320 px, where the apps' UI sits.
 - **One motif** that carries every transition (a ripple, a wedge, a route line, the product's own shape). Transitions grow from it, not from generic fades and wipes.
 
+- **Rich, not sparse:** a product shot shows real-looking content (a full screen of plausible rows, numbers, charts; several cards, not one), the subject fills half to four fifths of the frame, and the background has depth (a soft gradient, a few blurred shapes) rather than one flat colour.
+
 ## 2. Motion
 
 - Every key action has phases: a small anticipation, a decisive move, a landing, a little overshoot that settles, then a hold that can be read. Use spring eases and the project's motion presets (`<motion-presets>`, `list_motion`) rather than linear moves; nothing moves at one constant speed.

@@ -91,6 +91,8 @@ Build recognisable silhouettes from primitives; detail only where the camera goe
 - Brushed metal: `metalness` 1, `roughness` 0.3–0.45 (lower gives white streaks). Matte plastic: roughness 0.6–0.8. Glass: `transmission` 1, `thickness` 0.5. Clearcoat for car paint and phones.
 - Bloom (`UnrealBloomPass`) eats detail: only on the brightest points, and clamp values that can divide by zero (one NaN pixel blacks the frame).
 - A colour that must match a brand: `MeshBasicMaterial` or emissive, since lit colours shift.
+- Metal reflects its surroundings: with no `scene.environment` it renders nearly black. Keep the room environment from the page above.
+- Lint cannot see inside the canvas: keep MOGA text layers clear of where the 3D subject is drawn at every moment (shrink or move the subject before a title lands), and `look` to check.
 
 ## 6. Motion that reads as physical
 

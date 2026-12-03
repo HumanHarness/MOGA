@@ -18,7 +18,8 @@ Order: set up the objects, show the change, name it (a label or formula), hold t
 
 ## 2. Compute, do not draw by eye
 
-- Every position, curve and angle comes from the real relation: sample y = sin θ, Snell's law for a ray, the real data for a chart, shared vertices as the same numbers. Keyframes can hold computed values (write them from the formula); a curve or field that changes every frame is a code layer (`add_code`, canvas or SVG drawn in `seek(t)` from the formula).
+- Every position, curve and angle comes from the real relation: sample y = sin θ, Snell's law for a ray, the real data for a chart, shared vertices as the same numbers. Work the few numbers out yourself and write them into keyframes; a curve, ray or field that changes every frame is a code layer (`add_code`, canvas or SVG drawn in `seek(t)` from the formula, so the page does the maths). Do not write and run scripts to calculate: each command waits for the person.
+- The persistent example stays on screen and fills the frame through the whole film; nothing leaves before the next step has arrived.
 - One scale and one origin per diagram; the picture agrees with the numbers it states.
 - Only facts you are sure of, or that the person gave. Leave out a claim you cannot check. Mark schematic sizes "not to scale".
 
