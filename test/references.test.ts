@@ -203,7 +203,7 @@ test('a video on disk is used where it is: linked, not copied, played from there
   const src = path.join(away, 'podcast.mp4');
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=160x90:rate=30:duration=2', '-pix_fmt', 'yuv420p', src]);
   const v = await run('import_file', { path: src });
-  assert.deepEqual(v, { kind: 'video', name: 'podcast.mp4', path: src });
+  assert.deepEqual(v, { kind: 'video', name: 'podcast.mp4', path: src, id: 'podcast', src: 'media:podcast' });
   assert.ok(!fs.existsSync(path.join(ctx.project.dir, 'media', 'podcast.mp4')), 'not copied');
   assert.ok((await run('list_references', {})).some((r: any) => r.path === src && r.duration === 2));
   // a layer names it by its absolute path; the stage server gives its frames, and nothing outside the links
@@ -228,7 +228,9 @@ test('a video on disk is used where it is: linked, not copied, played from there
   assert.deepEqual(await run('missing_references', {}), [{ path: src, name: 'podcast.mp4', compositions: ['cut'] }]);
   assert.equal((await run('relink_reference', { from: src, to: moved })).path, moved);
   assert.deepEqual(await run('missing_references', {}), []);
-  assert.equal(MG.docLayers(ctx.project.get('compositions', 'cut'))[0].layer.props!.src, moved);
+  // the layer names it by its id, which now leads to where it is
+  assert.equal(MG.docLayers(ctx.project.get('compositions', 'cut'))[0].layer.props!.src, 'media:podcast');
+  assert.equal(MG.docLayers(ctx.project.stageDoc('cut'))[0].layer.props!.src, moved);
   // copy=true still copies a video into the project
   assert.equal((await run('import_file', { path: moved, copy: true })).path, 'media/moved.mp4');
 });

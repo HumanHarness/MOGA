@@ -94,17 +94,22 @@ test('a message with a circled moment, a mention and /mark reaches the model as 
   );
   const prompt = first.body.messages[1].content;
   assert.match(prompt, /<skill name="mark">/);
-  // the composition comes as an index of what is in it now, with the assets and token values it uses
+  // the composition comes as a tree of what is in it now, front to back as an editor's timeline shows it, each line
+  // with when it shows on the composition's clock; then the assets and token values it uses
   assert.match(
     prompt,
-    /<composition-now name="teaser" size="1920x1080" fps="30"[^>]*>\n  intro \(composition\) \/elements\/0 0–2\.667s[^\n]*\n    kicker \(shape\) \/elements\/0\/elements\/0 /,
+    /<composition-now name="teaser" size="1920x1080" fps="30"[^>]*>\n  \(front to back[^\n]*\n  endcard \(composition\) \/elements\/3 8–10\.667s[^\n]*\n    url \(subtitle\) \/elements\/3\/elements\/1 8–10\.667s /,
   );
-  assert.match(prompt, /\n    cta \(ctaButton\) \/elements\/2\/elements\/1 \{"y":620\} motion:pop@0\.5,press@1\.4\n/);
+  assert.match(prompt, /\n    kicker \(shape\) \/elements\/0\/elements\/0 0–2\.667s [^\n]*\n<\/composition-now>/);
+  assert.match(prompt, /\n    cta \(ctaButton\) \/elements\/2\/elements\/1 5\.333–8s \{"y":620\} motion:pop@0\.5,press@1\.4\n/);
   assert.match(prompt, /<assets-used>\n[\s\S]*ctaButton \(component\): /);
   assert.match(prompt, /<tokens-used>\n[\s\S]*\{video\.type\.display-large\} 112\n/);
   // a pointed moment says where it is and brings each pointed layer as it is now, with its patch path and asset
-  assert.match(prompt, /<moment composition="teaser" t="6.200" region="x 760, y 620, w 400, h 160 \(composition pixels\)" in="action" time-in-it="0.867">/);
-  assert.match(prompt, /<element id="cta" path="\/elements\/2\/elements\/1">\{"use":"ctaButton","props":\{"y":620\}/);
+  assert.match(
+    prompt,
+    /<moment composition="teaser" t="6.200" region="x 760, y 620, w 400, h 160 \(composition pixels\)" in="action" time-in-it="0.867" trail="none">/,
+  );
+  assert.match(prompt, /<element id="cta" path="\/elements\/2\/elements\/1" time="5\.333–8s">\{"use":"ctaButton","props":\{"y":620\}/);
   assert.match(prompt, /<asset name="ctaButton" type="component">\{"props":\{"tag":"m3e-button"/);
   // the open tab and each mention arrive with what is known about them
   assert.match(prompt, /<looking-at kind="composition" name="teaser" title="[^"]+" open-notes="\d+"\/>/);
@@ -303,6 +308,121 @@ test('the agent asks before what the person has not allowed, and goes on with th
   }
 });
 
+test('the agent asks the person questions with options before it goes on, and reads back their picks', async () => {
+  const { ENGINES } = await import('../agent/engines.ts');
+  const { askTools, answersText } = await import('../agent/ask.ts');
+  const real = ENGINES.claude;
+  let read = '';
+  ENGINES.claude = {
+    ...real,
+    available: () => ({ ok: true, detail: 'stub' }),
+    async turn(i, on) {
+      // as an API engine asks: the ask_person tool beside MOGA's operations
+      const tools = askTools(i);
+      assert.deepEqual(
+        (await tools.list()).map((t) => t.name),
+        ['ask_person'],
+      );
+      const bad = await tools.call('ask_person', { questions: [{ question: '多长？', options: [{ label: '30 秒' }] }] });
+      assert.equal(bad.ok, false, 'one option is not a choice');
+      const r = await tools.call('ask_person', {
+        questions: [
+          { question: '片子多长？', header: '时长', options: [{ label: '30 秒', description: '推荐' }, { label: '60 秒' }] },
+          { question: '要哪些元素？', options: [{ label: '配音' }, { label: '音乐' }, { label: '字幕' }], multiSelect: true },
+          { question: '什么风格？', options: [{ label: '极简' }, { label: '胶片' }] },
+        ],
+      });
+      read = r.text;
+      on({ kind: 'text', text: 'ok' });
+      return { text: 'ok', tools: [] };
+    },
+  };
+  try {
+    const chat = await run('new_chat', { engine: 'claude' });
+    const sent = run('chat_send', { chat: chat.id, text: '做个咖啡店的宣传片' });
+    let asked: any;
+    for (let k = 0; k < 50 && !asked; k++) {
+      await new Promise((r) => setTimeout(r, 20));
+      asked = ctxRef.chats.get(chat.id).messages.at(-1).asks?.[0];
+    }
+    assert.equal(asked.tool, 'ask_person');
+    assert.equal(asked.questions.length, 3);
+    assert.equal(asked.questions[1].multiSelect, true);
+    await run('answer_agent', { chat: chat.id, ask: asked.id, allow: true, answers: { '片子多长？': '30 秒', '要哪些元素？': '配音, 音乐' } });
+    await sent;
+    assert.match(read, /片子多长？\n→ 30 秒/);
+    assert.match(read, /要哪些元素？\n→ 配音, 音乐/);
+    assert.match(read, /什么风格？\n→ \(skipped: decide yourself\)/, "a question left out is the agent's to decide");
+    const after = await run('get_chat', { id: chat.id });
+    assert.deepEqual(after.messages.at(-1).asks[0].answers, { '片子多长？': '30 秒', '要哪些元素？': '配音, 音乐' });
+    assert.match(answersText([], {}), /skipped the questions/);
+  } finally {
+    ENGINES.claude = real;
+  }
+});
+
+test('stopping a turn after its question was answered stops it, and nothing throws', async () => {
+  const { ENGINES } = await import('../agent/engines.ts');
+  const real = ENGINES.claude;
+  ENGINES.claude = {
+    ...real,
+    available: () => ({ ok: true, detail: 'stub' }),
+    async turn(i) {
+      await i.question!([{ question: 'Which look?', options: [{ label: 'Paper' }, { label: 'Film' }] }]);
+      // building, until it is stopped
+      await new Promise((_, fail) => i.signal!.addEventListener('abort', () => fail(new Error('stopped')), { once: true }));
+      return { text: '', tools: [] };
+    },
+  };
+  try {
+    const chat = await run('new_chat', { engine: 'claude' });
+    const sent = run('chat_send', { chat: chat.id, text: 'make a promo' }).catch(() => {});
+    let asked: any;
+    for (let k = 0; k < 50 && !asked; k++) {
+      await new Promise((r) => setTimeout(r, 20));
+      asked = ctxRef.chats.get(chat.id).messages.at(-1).asks?.[0];
+    }
+    await run('answer_agent', { chat: chat.id, ask: asked.id, allow: true, answers: { 'Which look?': 'Film' } });
+    assert.deepEqual(await run('stop_chat', { id: chat.id }), { stopped: true });
+    await sent;
+    assert.equal(ctxRef.chats.get(chat.id).messages.at(-1).asks[0].answers['Which look?'], 'Film');
+  } finally {
+    ENGINES.claude = real;
+  }
+});
+
+test('the person can leave every question to the agent', async () => {
+  const { ENGINES } = await import('../agent/engines.ts');
+  const real = ENGINES.claude;
+  let got: unknown;
+  ENGINES.claude = {
+    ...real,
+    available: () => ({ ok: true, detail: 'stub' }),
+    async turn(i, on) {
+      got = await i.question!([{ question: 'Which look?', options: [{ label: 'Paper' }, { label: 'Film' }] }]);
+      on({ kind: 'text', text: 'ok' });
+      return { text: 'ok', tools: [] };
+    },
+  };
+  try {
+    const chat = await run('new_chat', { engine: 'claude' });
+    const sent = run('chat_send', { chat: chat.id, text: 'make a promo' });
+    let asked: any;
+    for (let k = 0; k < 50 && !asked; k++) {
+      await new Promise((r) => setTimeout(r, 20));
+      asked = ctxRef.chats.get(chat.id).messages.at(-1).asks?.[0];
+    }
+    await run('answer_agent', { chat: chat.id, ask: asked.id, allow: false, answers: { 'Which look?': 'Paper' } });
+    await sent;
+    assert.deepEqual(got, {}, 'skipping drops any picks');
+    const after = await run('get_chat', { id: chat.id });
+    assert.equal(after.messages.at(-1).asks[0].allow, false);
+    assert.equal(after.messages.at(-1).asks[0].answers, undefined);
+  } finally {
+    ENGINES.claude = real;
+  }
+});
+
 test('a reply keeps its thoughts and tool calls where they came in the text, streams them in order, and says what it took', async () => {
   const { createHandler } = await import('../server/http.ts');
   const { registry } = await import('../ops/registry.ts');
@@ -357,4 +477,45 @@ test('a reply keeps its thoughts and tool calls where they came in the text, str
     server.close();
     ENGINES.claude = real;
   }
+});
+
+test('a note brings everything it is about as it is now: several picked elements, a track, or what is on screen over its stretch, and their trail', async () => {
+  const c = ctxRef.chats.create('deepseek', 'teaser');
+  const prompt = async (note: Record<string, unknown>) => {
+    const n = await run('add_note', { composition: 'teaser', text: '再调一下', ...note });
+    return ctxRef.chats.compose(c, {
+      id: 'm',
+      role: 'user',
+      text: '再调一下',
+      at: new Date().toISOString(),
+      quotes: [{ kind: 'note', composition: 'teaser', id: n.id }],
+    });
+  };
+  const block = (id: string) => new RegExp(`<element id="${id}" path="/elements/\\d+/elements/\\d+" time="[\\d.]+–[\\d.]+s">`);
+  // several elements picked together: each in full, not only the first
+  const many = await prompt({ t: 2.667, to: 5.333, element: 'card1', elements: ['card1', 'card2', 'card3'] });
+  assert.match(many, /<note [^>]*elements="card1, card2, card3"[^>]*trail="none">/);
+  for (const id of ['card1', 'card2', 'card3']) assert.match(many, block(id));
+  assert.doesNotMatch(many.split('<composition-now')[0], /<element id="label1"/);
+  // with the motion they use measured, so a change to their timing needs no list_motion first
+  assert.match(many, /<motion-used>\n    grow \(enter\): \[\{"prop":"scale","from":0\.6,[^\n]*"settle":/);
+  // a track: every element showing its asset
+  const track = await prompt({ t: 2.667, to: 5.333, track: 'cardLabel' });
+  for (const id of ['label1', 'label2', 'label3']) assert.match(track, block(id));
+  assert.doesNotMatch(track.split('<composition-now')[0], /<element id="card1"/);
+  // a stretch with nothing picked: what is on screen in it, on whole frames (5.333 is where action starts)
+  const range = await prompt({ t: 5.333, to: 8 });
+  assert.match(range, /<note [^>]*in="action" time-in-it="0.000" elements-here="cta, ask" trail="none">/);
+  assert.match(range, block('ask'));
+  assert.match(range, block('cta'));
+  // earlier feedback on what it points at comes with it, so the agent need not read the trail
+  const first = (await run('list_notes', { composition: 'teaser' })).find((n: any) => n.layers?.includes('card1'));
+  await run('reply_note', { composition: 'teaser', id: first.id, text: '还是慢' });
+  const again = await prompt({ t: 2.667, to: 5.333, elements: ['card2'] });
+  assert.match(
+    again,
+    /<trail>\[\{"id":"[^"]+","text":"再调一下","status":"open","layer":"card1","thread":\[\{"author":"[^"]+","text":"还是慢"\}\]\}\]<\/trail>/,
+  );
+  await assert.rejects(run('add_note', { composition: 'teaser', t: 1, text: 'x', elements: ['nope'] }), /element "nope" is not in teaser/);
+  await assert.rejects(run('add_note', { composition: 'teaser', t: 1, text: 'x', track: 'nope' }), /no element in teaser is on track "nope"/);
 });

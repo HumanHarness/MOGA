@@ -6,10 +6,14 @@
 // everything after them.
 // Operations that belong to the app rather than to the work (chats, engines, beta, analytics, projects) are left out.
 /** A tool as a source lists it (the same shape as api-chat.ts's Tool). */
+import { EDITS } from './endlint.ts';
+
 type Tool = { name: string; description?: string; inputSchema: unknown };
+/** Asking the person (ask.ts): sent from the start where the turn can ask. */
+const ASK_TOOL = 'ask_person';
 
 /** What the agent reaches for on almost every turn: read, edit, check, look, find feedback. */
-export const CORE = ['get_composition', 'elements_at', 'trail', 'set_props', 'set_motion', 'patch_composition', 'look', 'search', 'describe'];
+export const CORE = ['get_composition', 'timeline', 'trail', 'edit_elements', 'patch_composition', 'look', 'search', 'describe'];
 /** The app's own operations: a conversation inside MOGA has no use for them. */
 export const APP_ONLY = new Set(
   (
@@ -41,6 +45,16 @@ export const STUDIO_ONLY = new Set(
  * deletes any kind. They stay operations (the Studio, the CLI and a person's own agent use them) and still run when an
  * agent names one, but neither MCP's tool list nor load_tools offers them. */
 export const REPLACED: Record<string, string> = {
+  elements_at: 'timeline',
+  diff: 'history',
+  changes: 'history',
+  show: 'history',
+  pending_changes: 'history',
+  set_props: 'edit_elements',
+  set_motion: 'edit_elements',
+  set_keyframe: 'edit_elements',
+  move_element: 'edit_elements',
+  stagger_layers: 'edit_elements',
   still: 'look',
   preview: 'look',
   sheet: 'look',
@@ -72,15 +86,71 @@ const FILE = new Set(['read', 'write', 'edit', 'ls', 'find', 'grep', 'bash']);
 const CODE = /<(mention|looking-at) kind="(code|code-folder|codebase)"|lint\/[\w-]+\.ts|check_lint_rule|kind="code"/;
 export const LOAD = 'load_tools';
 
-/** One line on what an operation does: its first sentence, cut short. */
-export function gist(description = ''): string {
-  const s = description.replace(/\s+/g, ' ').trim();
-  const end = s.search(/[.;](\s|$)/);
-  const first = end > 0 ? s.slice(0, end) : s;
-  return first.length > 44 ? first.slice(0, 41).replace(/\s+\S*$/, '') + '…' : first;
+/** load_tools lists the operations it does not send by area, as names alone: a name says what it does, and the area
+ * says what it is about (an operation in none is listed under Other). */
+export const AREAS: [string, string[]][] = [
+  ['Make and change', ['new_composition', 'put_composition', 'put_asset', 'set_format', 'nest_composition', 'add_code', 'add_sound', 'use_template']],
+  ['Components', ['new_component', 'put_component', 'preview_component']],
+  ['Notes and examples', ['add_note', 'reply_note', 'resolve_note', 'mark_example', 'promote_example', 'guard_example', 'check_examples']],
+  ['Taste and checks', ['taste', 'pick_variant', 'features', 'cases', 'distill', 'accept_rule', 'lint', 'check_lint_rule', 'motion', 'compare']],
+  ['Versions', ['history', 'snapshot', 'restore', 'undo', 'redo']],
+  [
+    'Files, references, library',
+    [
+      'import_file',
+      'link_reference',
+      'relink_reference',
+      'move_media',
+      'rename',
+      'add_site',
+      'link_codebase',
+      'lookup',
+      'remove',
+      'make_folder',
+      'move_to_folder',
+      'rename_folder',
+      'import_item',
+      'export_item',
+      'update_original',
+      'clean',
+      'show_in_studio',
+    ],
+  ],
+  ['Output and languages', ['render', 'pin', 'list_strings', 'put_strings']],
+  ['Files on disk', ['write', 'edit', 'ls', 'find', 'grep', 'bash']],
+  ['Packages and MOGA Hub', ['pack_component', 'pack_folder', 'folder_bundle', 'import_package', 'read_picture']],
+];
+
+/** The names, by area; hub_ operations go with the packages. */
+export function catalog(names: string[]): string {
+  const left = new Set(names);
+  const lines = AREAS.map(([area, ns]) => {
+    const here = ns.filter((n) => left.delete(n));
+    if (area.includes('Hub'))
+      for (const n of left)
+        if (n.startsWith('hub_')) {
+          here.push(n);
+          left.delete(n);
+        }
+    return here.length ? `${area}: ${here.join(', ')}` : '';
+  }).filter(Boolean);
+  if (left.size) lines.push(`Other: ${[...left].join(', ')}`);
+  return lines.join('; ');
 }
 
 export const RUN = 'run';
+
+/** Taken by every edit (and run): the reply, said with the call that finishes the request, ends the turn when the
+ * call lands and the lint of the turn is clean (api-chat.ts), so no request is spent only on saying it. */
+export const REPLY = 'reply';
+const replyField = {
+  type: 'string',
+  description: 'When this call finishes the request: your reply, a line or two: what you changed where, and the idea behind it',
+};
+const withReply = (schema: unknown) => {
+  const o = schema as { properties?: Record<string, unknown> };
+  return o && typeof o === 'object' ? { ...o, properties: { ...o.properties, [REPLY]: replyField } } : schema;
+};
 
 /** The same words for the parameters every edit takes, said once in the system prompt instead of in each schema. */
 const SHARED: Record<string, string> = {
@@ -142,7 +212,7 @@ export function toolset(all: Tool[], prompt = '', sent?: string[]): Toolset {
     for (const n of sent) if (byName.has(n)) on.add(n);
   } else {
     const code = CODE.test(prompt);
-    for (const t of byName.values()) if (CORE.includes(t.name) || t.name === 'read' || (code && FILE.has(t.name))) on.add(t.name);
+    for (const t of byName.values()) if (CORE.includes(t.name) || t.name === 'read' || t.name === ASK_TOOL || (code && FILE.has(t.name))) on.add(t.name);
     // a skill or a message that names an operation will use it: send it from the start
     for (const name of byName.keys()) if (!on.has(name) && !(name in REPLACED) && name.includes('_') && new RegExp(`\\b${name}\\b`).test(prompt)) on.add(name);
   }
@@ -150,9 +220,7 @@ export function toolset(all: Tool[], prompt = '', sent?: string[]): Toolset {
   const rest = [...byName.keys()].filter((n) => !on.has(n) && !(n in REPLACED));
   const loader = {
     name: LOAD,
-    description: `Read the input schemas of more of MOGA's operations, then call them with ${RUN}. The others: ${rest
-      .map((n) => `${n} (${gist(byName.get(n)!.description)})`)
-      .join('; ')}.`,
+    description: `Read the input schemas of more of MOGA's operations, then call them with ${RUN}. The others, by area: ${catalog(rest)}.`,
     parameters: {
       type: 'object',
       required: ['names'],
@@ -161,18 +229,22 @@ export function toolset(all: Tool[], prompt = '', sent?: string[]): Toolset {
   };
   const runner = {
     name: RUN,
-    description: `Call any operation in ${LOAD}'s list by name with its input. When its line there says enough (e.g. remove { kind, id }) call it directly; read its schema with ${LOAD} first only when you do not know its input (a wrong input answers with the schema).`,
+    description: `Call any operation in ${LOAD}'s list by name with its input. When you know its input (e.g. remove { kind, id }, undo {}) call it directly; otherwise read its schema with ${LOAD} first (a wrong input answers with the schema).`,
     parameters: {
       type: 'object',
       required: ['name', 'input'],
-      properties: { name: { type: 'string' }, input: { type: 'object' } },
+      properties: { name: { type: 'string' }, input: { type: 'object' }, [REPLY]: replyField },
     },
   };
   return {
     functions: () => [
       ...[...on].map((n) => {
         const t = byName.get(n)!;
-        return { type: 'function' as const, function: { name: t.name, description: t.description, parameters: lean(t.inputSchema) } };
+        const parameters = lean(t.inputSchema);
+        return {
+          type: 'function' as const,
+          function: { name: t.name, description: t.description, parameters: EDITS.test(t.name) ? withReply(parameters) : parameters },
+        };
       }),
       ...(rest.length
         ? [

@@ -91,6 +91,10 @@ export type Note = {
   resolution?: string;
   scene?: string;
   layer?: string;
+  /** The elements it is about when it is about several (picked together, or inside a circled region). */
+  layers?: string[];
+  /** A track picked: every element showing the same asset. */
+  track?: string;
   /** What a note says of the moment: bad or good. */
   verdict?: 'good' | 'bad';
   /** A good or bad mark (it is also in the examples, with its snapshot): the same record, listed once. */
@@ -202,6 +206,8 @@ export type Quote =
 /** A tool the agent called; `at` is how much of the reply's text came before it, so a chat shows text and tools in
  * the order they happened. */
 export type ToolCall = { name: string; input?: unknown; ok?: boolean; at?: number };
+/** Something the agent asks the person (agent/turn.ts): 2 to 4 options, one picked or (multiSelect) several. */
+export type Question = { question: string; header?: string; options: { label: string; description?: string }[]; multiSelect?: boolean };
 export type Message = {
   id: string;
   role: 'user' | 'agent';
@@ -218,8 +224,9 @@ export type Message = {
   thinking?: { text: string; at: number; tools: number }[];
   /** Once done: tokens in and out, and how long the reply took (ms). */
   usage?: { input?: number; output?: number; ms?: number };
-  /** What the agent asked before doing something the person's settings do not allow by themselves; `allow` once answered. */
-  asks?: { id: string; tool: string; title?: string; allow?: boolean }[];
+  /** What the agent asked before doing something the person's settings do not allow by themselves; `allow` once answered.
+   * With questions, what it asked the person before going on, and their answers (question → picks or their words). */
+  asks?: { id: string; tool: string; title?: string; allow?: boolean; questions?: Question[]; answers?: Record<string, string> }[];
   status?: 'running' | 'done' | 'error';
   error?: string;
   /** The error's reference in the log (Settings › Diagnostics, `moga logs <ref>`). */

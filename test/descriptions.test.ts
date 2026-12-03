@@ -53,10 +53,11 @@ test('a clip is described with timed spans, and searched by what happens in a st
 
 test('look on something not described yet asks for a description; describe with empty text removes one', async () => {
   const seen = await run('look', { media: 'media/desk.webp' });
-  assert.match(seen.describe, /nothing describes media:media\/desk\.webp/);
+  // a file is kept by its id (media-ids.ts), so its description follows it when it moves
+  assert.match(seen.describe, /nothing describes media:desk yet/);
   await run('describe', { ref: 'media:media/desk.webp', text: 'A tidy desk' });
   assert.equal((await run('search', { q: 'tidy desk' })).length, 1);
-  assert.deepEqual(await run('describe', { ref: 'media:media/desk.webp', text: '' }), { ref: 'media:media/desk.webp', removed: true });
+  assert.deepEqual(await run('describe', { ref: 'media:media/desk.webp', text: '' }), { ref: 'media:desk', removed: true });
   assert.equal((await run('search', { q: 'tidy desk' })).length, 0);
 });
 
@@ -88,6 +89,15 @@ test('components, presets and compositions take descriptions; a composition is a
   await assert.rejects(run('describe', { ref: 'thing:x', text: 'x' }), /describe takes/);
 });
 
+test('a description follows its file when it moves', async () => {
+  await run('describe', { ref: 'media:media/street.webp', text: 'A rainy street at night' });
+  await run('move_media', { media: 'media/street.webp', to: 'media/city/' });
+  const open = await run('lookup', { ref: 'media:media/city/street.webp' });
+  assert.equal(open.described.text, 'A rainy street at night');
+  assert.equal(open.described.stale, undefined);
+  await run('move_media', { media: 'media:street', to: 'media/street.webp' });
+});
+
 test('a picked moment or stretch says what its pictures show and which spans of a clip play there', async () => {
   const { shownIn } = await import('../ops/descriptions.ts');
   await run('describe', {
@@ -117,5 +127,10 @@ test('a picked moment or stretch says what its pictures show and which spans of 
   assert.match(
     lines.find((l) => l.includes('"desk"'))!,
     /not described yet/,
+  );
+  // the picture is named by its id there, as the element's src names it
+  assert.match(
+    lines.find((l) => l.includes('"coffee"'))!,
+    /src="media:coffee"/,
   );
 });

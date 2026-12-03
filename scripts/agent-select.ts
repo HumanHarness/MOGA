@@ -1,0 +1,106 @@
+// Which operation an agent reaches for (DP8), measured live: one request per message, each needing an operation the turn
+// does not send, with the newest DeepSeek on OpenCode Go (OPENCODE_GO_API_KEY). A hit is the right one named in the first
+// step (load_tools, run or a direct call). Run it before and after changing the toolset or load_tools' catalog.
+//   pnpm bench:select     (behind a proxy: NODE_USE_ENV_PROXY=1)
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Chats } from '../agent/chat.ts';
+import { Project } from '../ops/project.ts';
+import { registry } from '../ops/registry.ts';
+import { toolset, LOAD, RUN } from '../agent/toolset.ts';
+import { DEEPSEEK } from '../agent/engines.ts';
+const CASES: [string, string[]][] = [
+  ['把这个合成改成竖屏 9:16', ['set_format']],
+  ['给视频加一段背景音乐，用 media/music.mp3', ['add_sound']],
+  ['撤销刚才的修改', ['undo']],
+  ['导出成 mp4 视频', ['render']],
+  ['这个按钮的动画不错，记下来当好例子', ['mark_example']],
+  ['在 3 秒这里留个批注：字太小', ['add_note']],
+  ['第一条批注已经改好了，标记为已解决', ['resolve_note']],
+  ['看看最近都改了哪些版本', ['history']],
+  ['回到上一个保存的版本 v1', ['restore']],
+  ['把我做的 ring 组件发布到 MOGA Hub', ['hub_publish']],
+  ['从 MOGA Hub 装一个 price-ticker 组件', ['hub_import']],
+  ['新建一个 30 秒的竖屏合成，叫 reel', ['new_composition']],
+  ['把 ~/Movies/ref.mp4 这个视频作为参考加进项目', ['link_reference', 'import_file']],
+  ['做一个自定义组件：一个会转的环形进度条', ['new_component']],
+  ['把英文翻译补上', ['list_strings', 'put_strings']],
+  ['用一个模板做片头', ['use_template']],
+  ['根据我之前的好坏评价，总结出规则', ['distill', 'cases']],
+  ['清理一下磁盘空间', ['clean']],
+  ['参考 https://example.com 这个网站的风格', ['add_site']],
+  ['对比一下这段和参考视频的节奏', ['compare']],
+  ['把 teaser 嵌进 promo 这个合成里', ['nest_composition']],
+  ['给现在这个版本起个名字叫 v1', ['snapshot']],
+  ['把三张卡片依次出场，每张间隔 0.1 秒', ['edit_elements', 'stagger_layers', 'set_motion']],
+  ['加一个 three.js 的 3D 旋转地球', ['add_code']],
+];
+const key = process.env.OPENCODE_GO_API_KEY;
+if (!key) throw new Error('set OPENCODE_GO_API_KEY');
+const REPO = path.resolve(import.meta.dirname, '..');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sel-'));
+fs.cpSync(path.join(REPO, 'examples/tobs'), dir, { recursive: true, filter: (s) => !s.includes('/out') });
+const p = new Project(dir);
+const chats = new Chats(p, REPO);
+const all = registry.operations.map((o) => ({ name: o.name, description: o.description, inputSchema: o.input }));
+let hit = 0,
+  input = 0;
+const miss: string[] = [];
+const one = async ([text, want]: [string, string[]]) => {
+  const c = chats.create('deepseek', 'teaser');
+  const set = toolset(all, text);
+  const msg = (chats as any).compose(c, { id: 'm', role: 'user', text, at: '' }, false);
+  const body = {
+    model: DEEPSEEK.model,
+    messages: [
+      { role: 'system', content: (chats as any).system(c) },
+      { role: 'user', content: msg },
+    ],
+    tools: set.functions(),
+    tool_choice: 'auto',
+  };
+  for (let k = 0; ; k++) {
+    const r = await fetch(`${DEEPSEEK.url}/chat/completions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}`, 'x-opencode-session': `moga-select-${c.id}` },
+      body: JSON.stringify(body),
+    });
+    const j: any = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      if (k < 4) {
+        await new Promise((ok) => setTimeout(ok, 5000));
+        continue;
+      }
+      throw new Error(JSON.stringify(j).slice(0, 300));
+    }
+    input += j.usage?.prompt_tokens ?? 0;
+    const calls = (j.choices?.[0]?.message?.tool_calls ?? []) as any[];
+    const named = calls.flatMap((t) => {
+      const a = JSON.parse(t.function.arguments || '{}');
+      return t.function.name === LOAD ? (a.names ?? []) : t.function.name === RUN ? [a.name] : [t.function.name];
+    });
+    const ok = named.some((n: string) => want.includes(n));
+    if (ok) hit++;
+    else miss.push(`${text} → ${named.join(',') || '(no call)'}`);
+    return;
+  }
+};
+const queue = [...CASES];
+await Promise.all(
+  Array.from({ length: 4 }, async () => {
+    while (queue.length) await one(queue.shift()!);
+  }),
+);
+console.log(
+  `hit ${hit}/${CASES.length}  input ${input}  catalog ${
+    JSON.stringify(
+      toolset(all, '')
+        .functions()
+        .find((f) => f.function.name === LOAD),
+    ).length
+  }`,
+);
+for (const m of miss) console.log('  miss', m);
+fs.rmSync(dir, { recursive: true, force: true });
+process.exit(0);

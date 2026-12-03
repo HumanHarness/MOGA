@@ -2,12 +2,14 @@
 // for its input and a run function. The CLI, the MCP server and the HTTP API (which the Studio uses)
 // are all generated from this list, so nothing exists in the UI that an agent cannot do.
 // Every operation names the functional requirement it serves (`fr`, see design/axioms.json).
+import { filePath, forget as forgetMedia, idOf, mediaTable, moved, MEDIA_REF, pathOf, resolveMedia } from './media-ids.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Ajv, type ErrorObject, type ValidateFunction } from 'ajv';
 import { MG, applyPatch, Project, type Target } from './project.ts';
+import { motionPresets } from './motion-presets.ts';
 import { contactSheet, lookSheet, PRESETS, type Progress, type Still } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, overStretch, proveGuard } from './verify.ts';
 import { codeRules, describeRules, fileOf as ruleFile, loadRule, runCodeRules } from './code-rules.ts';
@@ -26,9 +28,11 @@ import {
   summarize,
   type Codebase,
 } from './codebases.ts';
-import { asNote, notesOf, onFeedback } from './feedback.ts';
+import { asNote, notesOf, onFeedback, trackElements } from './feedback.ts';
 import {
   componentFiles,
+  componentsDir,
+  checkTag,
   readProjectComponents,
   scaffold as scaffoldComponent,
   componentPaths,
@@ -38,7 +42,7 @@ import {
 import { checkSiteUrl, listSites, removeSite, saveSite, siteName, sitesDir } from './sites.ts';
 import { findMedia, listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame, type Reference } from './references.ts';
 import { spawn, spawnSync } from 'node:child_process';
-import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renameFolder, type Item } from './organize.ts';
+import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renamed, renameFolder, type Item } from './organize.ts';
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
 import { layerMoves, lintDoc, RULES } from '../core/lint.ts';
 import { boundOf, listStyles, checkRule, writeRule, CODE_RULE_ID } from './taste.ts';
@@ -80,7 +84,7 @@ import { textScore } from './search-text.ts';
 import * as refs from './refs.ts';
 import { relPath } from './rel.ts';
 import { ffmpeg } from './ffmpeg.ts';
-import { describedLine, describedWords, descriptionOf, readDescriptions, writeDescription } from './descriptions.ts';
+import { describedLine, describedRef, describedWords, descriptionOf, readDescriptions, writeDescription } from './descriptions.ts';
 
 /** What search finds. */
 const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'example', 'template', 'phrase', 'rule', 'commit'] as const;
@@ -113,6 +117,11 @@ const ALL_SEARCH_KINDS = [...new Set([...SEARCH_KINDS, 'feedback', ...Object.key
 
 // Inputs are checked against each operation's JSON Schema before run() sees them.
 export type In = Record<string, any>;
+/** An element id, or a list of ids that move as one (a card and its label). */
+type Unit = string | string[];
+const UNIT = { anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1 }] };
+/** One object, or a list of them. */
+const oneOrMany = (o: Record<string, unknown>) => ({ anyOf: [o, { type: 'array', items: o }] });
 export type Operation = {
   name: string;
   fr: string;
@@ -140,11 +149,16 @@ export type Operation = {
 // Every judged case: review notes with a verdict, and the library's marks on a composition (one store for judgements).
 // A mark becomes a note-shaped case: its element, or its only circled element; with none it is judged on what is on screen.
 /** The linked videos (absolute paths) a composition's video layers use. */
-const clipsOf = (d: Doc) =>
-  MG.docLayers(d)
+const clipsOf = (dir: string, d: Doc) =>
+  MG.docLayers(resolveMedia(dir, d))
     .map((x) => x.layer)
     .filter((l) => l.type === 'video' && path.isAbsolute(String(l.props?.src)))
     .map((l) => path.resolve(String(l.props!.src)));
+/** How a layer names a file: "media:<id>", or its path while it is not on disk. */
+const mediaRef = (dir: string, p: string) => {
+  const id = idOf(dir, p);
+  return id ? `media:${id}` : p;
+};
 /** Whether two files hold the same bytes, read a megabyte at a time. */
 /** One kind of search, listed by the operation that lists it: words go to its own query when it has one, else every
  * word must match somewhere in an item; filter is checked against that operation's input. */
@@ -193,6 +207,27 @@ async function listKind(ctx: Context, kind: string, i: In): Promise<unknown[]> {
   const tagged = i.tag ? rows.filter((row) => Array.isArray(row.tags) && row.tags.some((t) => String(t).toLowerCase() === String(i.tag).toLowerCase())) : rows;
   const limited = q || i.limit ? tagged.slice(0, i.limit ?? 20) : tagged;
   return limited.map((row) => ({ ...row, kind, ...(row.kind !== undefined && row.kind !== kind && row.type === undefined ? { type: row.kind } : {}) }));
+}
+
+/** Where a box sits in a frame of width × height: its center and four corners, the ninth of the frame it is in (place:
+ * top-left … center … bottom-right) and its distance to each edge, so moving it "to the top right" is arithmetic. */
+export function geometry(b: { x: number; y: number; w: number; h: number }, width: number, height: number) {
+  const cx = Math.round(b.x + b.w / 2);
+  const cy = Math.round(b.y + b.h / 2);
+  const col = cx < width / 3 ? 'left' : cx > (2 * width) / 3 ? 'right' : 'center';
+  const row = cy < height / 3 ? 'top' : cy > (2 * height) / 3 ? 'bottom' : 'middle';
+  const place = row === 'middle' ? col : col === 'center' ? row : `${row}-${col}`;
+  return {
+    center: [cx, cy],
+    corners: { tl: [b.x, b.y], tr: [b.x + b.w, b.y], bl: [b.x, b.y + b.h], br: [b.x + b.w, b.y + b.h] },
+    place,
+    margin: { left: b.x, right: width - b.x - b.w, top: b.y, bottom: height - b.y - b.h },
+  };
+}
+/** An element as elements_at answers it, with where its box sits (and, over a stretch, where it went). */
+function withPlace(e: Record<string, any>, width: number, height: number) {
+  const to = e.boxTo ? geometry(e.boxTo, width, height) : undefined;
+  return { ...e, ...(e.box ? geometry(e.box, width, height) : {}), ...(to ? { placeTo: to.place, centerTo: to.center } : {}) };
 }
 
 function sameBytes(a: string, b: string) {
@@ -332,9 +367,10 @@ async function look(ctx: Context, i: In): Promise<{ file: string; frames: { t: n
   const one = i.t !== undefined;
   const e = i.example ? new Library(ctx.project).example(i.example) : undefined;
   // a file under media/: a video is looked at as a reference is, a picture as it is
-  const media = i.media === undefined ? undefined : String(i.media).replace(/^\//, '');
+  const media = i.media === undefined ? undefined : filePath(ctx.project.dir, String(i.media));
   if (media && !fs.existsSync(path.join(ctx.project.dir, media))) throw new Error(`no media file "${media}" (search kind media)`);
-  const ref: string | undefined = i.reference ?? (media && mediaKind(media) === 'video' ? media : undefined) ?? e?.reference;
+  const ref: string | undefined =
+    (i.reference && filePath(ctx.project.dir, String(i.reference))) ?? (media && mediaKind(media) === 'video' ? media : undefined) ?? e?.reference;
   let files: Still[];
   let name: string;
   if (media && !ref) {
@@ -1418,39 +1454,14 @@ export const OPERATIONS: Operation[] = [
       properties: { role: { type: 'string', enum: ['enter', 'exit', 'emphasis', 'hold', 'progress'] } },
     },
     positional: ['role'],
-    run: (ctx, i) => {
-      const t = ctx.project.taste();
-      const tokens = MG.flattenTokens(ctx.project.tokens());
-      return Object.entries(t.motion)
-        .filter(([, p]) => !i.role || p.role === i.role)
-        .map(([name, p]) => ({
-          name,
-          role: p.role,
-          description: p.description,
-          steps: p.steps.map((st) => {
-            const e = MG.easeSpec(st, tokens);
-            const k = e && MG.curveStats(e);
-            return {
-              ...st,
-              ...(e?.kind === 'spring'
-                ? { stiffness: e.k, damping: e.z, feel: MG.springFeel(e.k, e.z) }
-                : e?.kind === 'bezier'
-                  ? { bezier: e.p, dur: e.d }
-                  : e?.kind === 'curve'
-                    ? { curve: e.name, dur: e.d }
-                    : {}),
-              ...(k ? { overshoot: k.overshoot, settle: k.settle, peak: k.peak } : { unresolved: true }),
-            };
-          }),
-        }));
-    },
+    run: (ctx, i) => motionPresets(ctx.project, i.role),
   },
   {
     name: 'put_asset',
     idempotent: true,
     fr: 'FR1',
     description:
-      'Create or replace a whole asset: { description, type: text|shape|image|component, props, anim[], preview? }. To change a few props where the asset is used, set_props on the element leaves the asset alone.',
+      'Create or replace a whole asset: { description, type: text|shape|image|component, props, anim[], preview? }. To change a few props where the asset is used, edit_elements on the element leaves the asset alone.',
     mutates: true,
     input: {
       type: 'object',
@@ -1539,7 +1550,7 @@ export const OPERATIONS: Operation[] = [
     name: 'nest_composition',
     fr: 'FR1',
     description:
-      'Place one composition inside another as an element (as a precomp in After Effects): a 9:16 card in a 16:9 video, a 4K shot shrunk into a frame. The nested one keeps its own size, frame rate, nested compositions and camera and plays from the element\'s `start` (seconds into the element) at `rate`, beginning `in` seconds into it; past its end it is gone unless `loop`. Its box is w × h (default: its own size, so scale 1 is pixel for pixel; `scale` and keyframes move it like any element), filled by `fit`: contain (whole picture, default), cover (fills, cropped) or fill (stretched). It paints its own background unless its meta.background is "transparent". A composition cannot nest itself, directly or through others. The element is type "composition" with props.composition; change it later with set_props, set_motion, set_keyframe.',
+      'Place one composition inside another as an element (as a precomp in After Effects): a 9:16 card in a 16:9 video, a 4K shot shrunk into a frame. The nested one keeps its own size, frame rate, nested compositions and camera and plays from the element\'s `start` (seconds into the element) at `rate`, beginning `in` seconds into it; past its end it is gone unless `loop`. Its box is w × h (default: its own size, so scale 1 is pixel for pixel; `scale` and keyframes move it like any element), filled by `fit`: contain (whole picture, default), cover (fills, cropped) or fill (stretched). It paints its own background unless its meta.background is "transparent". A composition cannot nest itself, directly or through others. The element is type "composition" with props.composition; change it later with edit_elements.',
     mutates: true,
     input: {
       type: 'object',
@@ -1588,7 +1599,7 @@ export const OPERATIONS: Operation[] = [
     name: 'add_code',
     fr: 'FR1',
     description:
-      'Add a code element: a page you write (HTML, CSS, JavaScript) drawn into a box, for what keyframes cannot say: three.js and WebGL 3D, shaders, canvas, particles and physics, GSAP, Lottie, CSS animations. It runs in a sandboxed frame (no network to the project, no operations) and gets `window.MOGA_CODE` = { fps, width, height, seed, theme, colors: { "md.sys.color.primary": "#…", … }, t }. How it is driven (`drive`, default auto, picked from what the page offers): seek — set `window.seek = (t) => { … }` and draw time t (seconds from the element\'s start); any frame in any order, the fastest and the one to prefer, e.g. three.js: pose the scene for t and call renderer.render. adapter — no seek and no clock of its own: GSAP timelines, Lottie and CSS / Web Animations are seeked to t for you. clock — anything else (requestAnimationFrame loops, timers, Date, performance.now, stateful simulations): its clocks are virtual and step exactly one frame at a time, so frames are the same every run, but reaching a time means stepping there from the start (scrubbing back reloads the page). Math.random is seeded by `seed` in every mode. Load libraries from the project (import_file, then "/media/three.module.min.js" in an import or a script src) rather than the network. The element is type "code" with props.html; change it later with set_props (html, start, drive, seed), set_motion and set_keyframe like any element.',
+      'Add a code element: a page you write (HTML, CSS, JavaScript) drawn into a box, for what keyframes cannot say: three.js and WebGL 3D, shaders, canvas, particles and physics, GSAP, Lottie, CSS animations. It runs in a sandboxed frame (no network to the project, no operations) and gets `window.MOGA_CODE` = { fps, width, height, seed, theme, colors: { "md.sys.color.primary": "#…", … }, t }. How it is driven (`drive`, default auto, picked from what the page offers): seek — set `window.seek = (t) => { … }` and draw time t (seconds from the element\'s start); any frame in any order, the fastest and the one to prefer, e.g. three.js: pose the scene for t and call renderer.render. adapter — no seek and no clock of its own: GSAP timelines, Lottie and CSS / Web Animations are seeked to t for you. clock — anything else (requestAnimationFrame loops, timers, Date, performance.now, stateful simulations): its clocks are virtual and step exactly one frame at a time, so frames are the same every run, but reaching a time means stepping there from the start (scrubbing back reloads the page). Math.random is seeded by `seed` in every mode. Load libraries from the project (import_file, then "/media/three.module.min.js" in an import or a script src) rather than the network. The element is type "code" with props.html; change it later with edit_elements (props html, drive, seed; start; motion; keyframes) like any element.',
     mutates: true,
     input: {
       type: 'object',
@@ -1650,7 +1661,9 @@ export const OPERATIONS: Operation[] = [
     positional: ['composition', 'src'],
     run: (ctx, i) => {
       const { composition, id: wanted, at, dur, ...sound } = i;
-      const src = String(sound.src).replace(/^\//, '');
+      const ref = MEDIA_REF.exec(String(sound.src));
+      const src = ref ? pathOf(ctx.project.dir, ref[1]) : String(sound.src).replace(/^\//, '');
+      if (src === undefined) throw new Error(`${sound.src} is not a file of this project (search kind media lists them)`);
       if (!ctx.project.list('compositions').includes(composition)) throw new Error(`composition "${composition}" not found`);
       if (!path.isAbsolute(src) && !fs.existsSync(path.join(ctx.project.dir, src))) throw new Error(`no file at ${src}: import it with import_file first`);
       let element: Layer | undefined;
@@ -1669,7 +1682,13 @@ export const OPERATIONS: Operation[] = [
           'sound';
         let id = base;
         for (let k = 2; ids.has(id); k++) id = `${base}-${k}`;
-        element = { id, type: 'audio', ...(at ? { start: at } : {}), ...(dur !== undefined ? { end: (at ?? 0) + dur } : {}), props: { ...sound, src } };
+        element = {
+          id,
+          type: 'audio',
+          ...(at ? { start: at } : {}),
+          ...(dur !== undefined ? { end: (at ?? 0) + dur } : {}),
+          props: { ...sound, src: mediaRef(ctx.project.dir, src) },
+        };
         (d.elements ??= []).push(element);
       });
       return { composition, element };
@@ -1679,7 +1698,7 @@ export const OPERATIONS: Operation[] = [
     name: 'patch_composition',
     fr: 'FR1',
     description:
-      "Apply an RFC 6902 JSON Patch (add, replace, remove, test) to a composition. In a list, a path step may be an item's id instead of its index, and an element's id finds it however deep it is nested: /elements/card1/props/x (the element ids get_composition and elements_at show). A nested composition's transition in is { type, dur } on it: type cut, fade, push, zoom, blur, iris or ink (taste says what each does on the frame).",
+      "Apply an RFC 6902 JSON Patch (add, replace, remove, test) to a composition. In a list, a path step may be an item's id instead of its index, and an element's id finds it however deep it is nested: /elements/card1/props/x (the element ids get_composition and timeline show). A nested composition's transition in is { type, dur } on it: type cut, fade, push, zoom, blur, iris or ink (taste says what each does on the frame).",
     mutates: true,
     input: {
       type: 'object',
@@ -1775,6 +1794,205 @@ export const OPERATIONS: Operation[] = [
           l.props = { ...l.props, ...x.props };
         }
       });
+    },
+  },
+  {
+    name: 'edit_elements',
+    idempotent: true,
+    fr: 'FR1',
+    description:
+      'Change elements of a composition in one change, sending only what changes. To line elements up, centre them or space them evenly, give align or distribute and let them measure the boxes on screen: do not work out x or y yourself. Per element: props (where it sits: x, y (its centre, not its corner), w, h, scale, rotate, opacity, or any prop of its type such as text, fontSize, fill; tokens like "{md.sys.color.primary}"; null removes one), start and end (when it is on its composition\'s clock: seconds, "12f" or "4b"), motion (presets: [{ use, at, by? }], search kind preset lists them; null goes back to the asset\'s), keyframes (per prop a list of stops { t, v, ease? }: t from the element\'s start, ease shapes the move into that stop, a spring token such as "{md.sys.motion.spring.standard.spatial.default}"; null clears that prop\'s keyframes), order (front, forward, backward, back) and into (a nested composition id, "" the top). To start several one after another, give each its own start or motion at. align: { elements, edge: left | center | right | top | middle | bottom, to: frame | safe | selection | an element id }, e.g. the top edges of three cards to the top of the frame. distribute: { elements, axis: horizontal | vertical, gap? }: with gap, the first (left- or top-most) stays where it is and the rest follow it gap pixels apart, their widths measured for you; without gap, three or more spread evenly between the outer two. Moving to a corner or an edge of the frame is align too (two aligns, edge right and edge top; to safe keeps it inside the title-safe area lint checks). In either, an entry can be a list of ids that move as one, such as a card and its label: [["card1", "label1"], ["card2", "label2"]]. Give a list of aligns or distributes for several. Both measure at t (default: half-way through the first element\'s time). For anything else (transitions, settings) use patch_composition.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['composition'],
+      properties: {
+        composition: S.composition,
+        elements: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['element'],
+            properties: {
+              element: { type: 'string', description: 'Element id (timeline lists them)' },
+              props: { type: 'object', description: 'Props to set, e.g. { x: 120, opacity: 0.8, text: "Hi" }' },
+              start: S.time,
+              end: S.time,
+              motion: MOTION_LIST,
+              keyframes: {
+                type: 'object',
+                description:
+                  'Per prop, its stops: { "opacity": [{ "t": 0, "v": 0 }, { "t": 0.4, "v": 1, "ease": "{md.sys.motion.spring.standard.effects.default}" }] }; null clears',
+              },
+              order: { enum: ['front', 'forward', 'backward', 'back'] },
+              into: { type: 'string', description: 'Nested composition id to move it into ("" the top)' },
+            },
+          },
+        },
+        align: oneOrMany({
+          type: 'object',
+          required: ['elements', 'edge'],
+          properties: {
+            elements: { type: 'array', items: UNIT, minItems: 1 },
+            edge: { enum: ['left', 'center', 'right', 'top', 'middle', 'bottom'] },
+            to: {
+              type: 'string',
+              description: 'frame (default), safe (the title-safe area lint checks, 5 % in from each edge), selection (their joint box) or an element id',
+            },
+          },
+        }),
+        distribute: oneOrMany({
+          type: 'object',
+          required: ['elements', 'axis'],
+          properties: {
+            elements: { type: 'array', items: UNIT, minItems: 2 },
+            axis: { enum: ['horizontal', 'vertical'] },
+            gap: { type: 'number', description: 'Pixels between neighbours' },
+          },
+        }),
+        t: { ...S.time, description: 'When align and distribute measure the boxes' },
+      },
+    },
+    run: async (ctx, i) => {
+      const each: In[] = i.elements ?? [];
+      if (!each.length && !i.align && !i.distribute)
+        throw new Error('give elements, align or distribute: elements: [{ element: "headline", props: { fontSize: 140 } }]');
+      // align and distribute: moves worked out from the boxes on screen, applied as x / y deltas
+      const moves = new Map<string, { x?: number; y?: number }>();
+      const aligns: { elements: Unit[]; edge: string; to?: string }[] = [i.align ?? []].flat();
+      const distributes: { elements: Unit[]; axis: string; gap?: number }[] = [i.distribute ?? []].flat();
+      if (aligns.length || distributes.length) {
+        const ids = [...aligns, ...distributes].flatMap((x) => x.elements.flat());
+        const c = ctx.project.compiled({ composition: i.composition });
+        const first = c.groups.flatMap((g) => g.layers).find((l) => l.id === ids[0]);
+        const t = i.t ?? (first ? +((first.start + first.end) / 2).toFixed(3) : 0);
+        const seen = (await OPS.elements_at!.run(ctx, { composition: i.composition, t })) as {
+          elements: { element: string; box: { x: number; y: number; w: number; h: number } }[];
+        };
+        // an entry is an element or a list that moves as one (a card and its label): its box is their joint box
+        const boxOf = (u: Unit) => {
+          const bs = [u].flat().map((id) => {
+            const b = seen.elements.find((e) => e.element === id)?.box;
+            if (!b) throw new Error(`"${id}" is not on screen at ${t} s: give t when it shows`);
+            return b;
+          });
+          const x = Math.min(...bs.map((b) => b.x)),
+            y = Math.min(...bs.map((b) => b.y));
+          return { x, y, w: Math.max(...bs.map((b) => b.x + b.w)) - x, h: Math.max(...bs.map((b) => b.y + b.h)) - y };
+        };
+        const W = c.meta.width,
+          H = c.meta.height;
+        const shift = (u: Unit, d: { x?: number; y?: number }) => {
+          for (const id of [u].flat()) {
+            const m = moves.get(id) ?? {};
+            moves.set(id, { x: (m.x ?? 0) + (d.x ?? 0), y: (m.y ?? 0) + (d.y ?? 0) });
+          }
+        };
+        for (const al of aligns) {
+          const bs = al.elements.map(boxOf);
+          const to = al.to ?? 'frame';
+          const ref =
+            to === 'frame'
+              ? { x: 0, y: 0, w: W, h: H }
+              : to === 'safe'
+                ? { x: W * 0.05, y: H * 0.05, w: W * 0.9, h: H * 0.9 }
+                : to === 'selection'
+                  ? boxOf(al.elements.flat())
+                  : boxOf(to);
+          const e = al.edge;
+          al.elements.forEach((u, k) => {
+            const b = bs[k]!;
+            if (e === 'left') shift(u, { x: ref.x - b.x });
+            if (e === 'right') shift(u, { x: ref.x + ref.w - (b.x + b.w) });
+            if (e === 'center') shift(u, { x: ref.x + ref.w / 2 - (b.x + b.w / 2) });
+            if (e === 'top') shift(u, { y: ref.y - b.y });
+            if (e === 'bottom') shift(u, { y: ref.y + ref.h - (b.y + b.h) });
+            if (e === 'middle') shift(u, { y: ref.y + ref.h / 2 - (b.y + b.h / 2) });
+          });
+        }
+        for (const di of distributes) {
+          if (di.elements.length < 3 && di.gap === undefined) throw new Error('distribute needs three or more, or a gap');
+          const h = di.axis === 'horizontal';
+          const pos = (b: { x: number; y: number }) => (h ? b.x : b.y);
+          const size = (b: { w: number; h: number }) => (h ? b.w : b.h);
+          const row = di.elements.map((u) => ({ u, b: boxOf(u) })).sort((a, b) => pos(a.b) - pos(b.b));
+          const span = pos(row.at(-1)!.b) + size(row.at(-1)!.b) - pos(row[0]!.b);
+          const gap = di.gap ?? (span - row.reduce((a, r) => a + size(r.b), 0)) / (row.length - 1);
+          let at = pos(row[0]!.b);
+          for (const r of row) {
+            shift(r.u, h ? { x: at - r.b.x } : { y: at - r.b.y });
+            at += size(r.b) + gap;
+          }
+        }
+        // a move is on the prop the element has, or its asset gives it
+        for (const [id, d] of moves) {
+          const now = MG.layerOf(c, id)?.props ?? {};
+          const props: Record<string, number> = {};
+          if (d.x) props.x = Math.round(Number(now.x ?? 0) + d.x);
+          if (d.y) props.y = Math.round(Number(now.y ?? 0) + d.y);
+          const was = each.find((x) => x.element === id);
+          if (was) was.props = { ...props, ...was.props };
+          else each.push({ element: id, props });
+        }
+      }
+      const doc = mutateComposition(ctx, i.composition, (d) => {
+        for (const x of each) {
+          const l = elementOf(d, x.element);
+          if (x.props)
+            for (const [k, v] of Object.entries(x.props as Record<string, unknown>)) {
+              if (v === null) delete (l.props ??= {})[k];
+              else (l.props ??= {})[k] = v as never;
+            }
+          if (x.start !== undefined) l.start = x.start;
+          if (x.end !== undefined) l.end = x.end;
+          if (x.motion === null) delete l.motion;
+          else if (x.motion !== undefined) l.motion = x.motion;
+          if (x.keyframes)
+            for (const [prop, stops] of Object.entries(x.keyframes as Record<string, { t: number | string; v: unknown; ease?: unknown }[] | null>)) {
+              l.anim = (l.anim ?? []).filter((g) => g.prop !== prop);
+              if (!stops?.length) continue;
+              const at = (s: { t: number | string }) =>
+                typeof s.t === 'number' ? s.t : Number(toFrame(ctx, i, s.t)) / ctx.project.compiled({ composition: i.composition }).meta.fps;
+              if (stops.length === 1) l.anim.push({ prop, to: stops[0]!.v as never, at: at(stops[0]!) });
+              for (let k = 1; k < stops.length; k++) {
+                const a = stops[k - 1]!,
+                  b = stops[k]!;
+                l.anim.push({
+                  prop,
+                  from: a.v as never,
+                  to: b.v as never,
+                  at: at(a),
+                  dur: +(at(b) - at(a)).toFixed(3),
+                  ease: (b.ease ?? '{md.sys.motion.spring.standard.spatial.default}') as never,
+                });
+              }
+            }
+          if (!l.anim?.length) delete l.anim;
+        }
+        // order and into last, so the edits above find each element where it was
+        for (const x of each) {
+          if (x.order === undefined && x.into === undefined) continue;
+          const f = MG.findElement(d, x.element)!;
+          if (x.into !== undefined) {
+            if (x.into === x.element || (x.into && MG.isGroup(f.el) && MG.findElement({ elements: f.el.elements }, x.into)))
+              throw new Error(`"${x.element}" cannot go into itself`);
+            f.list.splice(f.index, 1);
+            listOf(d, x.into).push(f.el);
+            continue;
+          }
+          const ls = f.list,
+            k = f.index;
+          const to = x.order === 'front' ? ls.length - 1 : x.order === 'back' ? 0 : Math.max(0, Math.min(ls.length - 1, k + (x.order === 'forward' ? 1 : -1)));
+          const [el] = ls.splice(k, 1);
+          ls.splice(to, 0, el!);
+        }
+      });
+      return {
+        elements: each.map((x) => {
+          const f = MG.findElement(doc, x.element);
+          return { element: x.element, path: f?.path, props: f?.el.props, start: f?.el.start, end: f?.el.end, motion: f?.el.motion, anim: f?.el.anim };
+        }),
+      };
     },
   },
   {
@@ -1893,7 +2111,7 @@ export const OPERATIONS: Operation[] = [
         const ls = (i.elements as string[]).map((id) => elementOf(d, id));
         const motions = ls.map((l) => structuredClone(l.motion ?? (l.use ? assets[l.use]?.motion : undefined) ?? []));
         const bare = ls.filter((_, j) => !motions[j].length).map((l) => l.id);
-        if (bare.length) throw new Error(`no motion preset on ${bare.join(', ')}: give each element an entrance with set_motion first`);
+        if (bare.length) throw new Error(`no motion preset on ${bare.join(', ')}: give each element an entrance with edit_elements (motion) first`);
         const points = ls.map((_l, j): [number, number] => {
           const p = compiled[j].props;
           const n = (k: string) => Number(MG.resolve(p[k] as any, c.tokens)) || 0;
@@ -1988,7 +2206,7 @@ export const OPERATIONS: Operation[] = [
     name: 'add_note',
     fr: 'FR7',
     description:
-      'Leave a review note at a moment, or on a stretch from t to `to` (and optionally an element). People write here; agents read open notes and fix them. Returns the note with its id: reply_note adds to its thread, resolve_note closes it. verdict "good" or "bad" makes the note a case of the person\'s taste: distill turns good and bad cases into rules.',
+      'Leave a review note at a moment, or on a stretch from t to `to` (and optionally an element, several elements, or a track). People write here; agents read open notes and fix them. Returns the note with its id: reply_note adds to its thread, resolve_note closes it. verdict "good" or "bad" makes the note a case of the person\'s taste: distill turns good and bad cases into rules.',
     mutates: true,
     input: {
       type: 'object',
@@ -1999,6 +2217,8 @@ export const OPERATIONS: Operation[] = [
         to: { type: 'number', minimum: 0, description: 'End of the stretch the note is about (seconds); leave out for one moment.' },
         text: { type: 'string', minLength: 1, description: 'What the note says' },
         element: { type: 'string', description: 'The element (or nested composition) the note is about' },
+        elements: { type: 'array', items: { type: 'string' }, description: 'The elements it is about, when several were picked together' },
+        track: { type: 'string', description: 'The track it is about: an asset name (every element showing it) or an inline element id' },
         author: { type: 'string', default: 'human', description: 'Who wrote it' },
         refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise (an agent naming the asset a person meant)' },
         about: { type: 'string', description: 'The id of the change (commit) this feedback is about: a person writing on a step of the history' },
@@ -2017,6 +2237,9 @@ export const OPERATIONS: Operation[] = [
       // its clock: the element's it is about, else the nested composition on screen at t
       const on = i.element ? (MG.layerOf(c, i.element) ?? MG.groupOf(c, i.element)) : MG.groupAtTime(c, i.t);
       if (!on) throw new Error(`element "${i.element}" is not in ${i.composition}`);
+      const elements: string[] = [...new Set((i.elements ?? []) as string[])];
+      for (const l of elements) if (!MG.layerOf(c, l) && !MG.groupOf(c, l)) throw new Error(`element "${l}" is not in ${i.composition}`);
+      if (i.track && !trackElements(ctx.project, i.composition, i.track).length) throw new Error(`no element in ${i.composition} is on track "${i.track}"`);
       const t = +i.t.toFixed(3);
       const to = i.to !== undefined && i.to > i.t ? +i.to.toFixed(3) : undefined;
       // where it sits is the composition's it is in, not the film's: it follows that composition when it moves, and
@@ -2026,6 +2249,8 @@ export const OPERATIONS: Operation[] = [
         scope: to !== undefined ? 'range' : 'frame',
         composition: i.composition,
         ...(i.element ? { layer: i.element } : {}),
+        ...(elements.length ? { layers: elements } : {}),
+        ...(i.track ? { track: i.track } : {}),
         t,
         ...(to !== undefined ? { from: t, to } : {}),
         note: i.text,
@@ -2440,10 +2665,52 @@ export const OPERATIONS: Operation[] = [
     name: 'timeline',
     fr: 'FR1',
     description:
-      'A composition (or one asset on its own) as a timeline: the compositions nested in it with their times, and tracks (every element showing the same asset, or one inline element id; composition names the composition file an element shows, component the project component a component element draws) with the time each part is on screen. Judged examples and review notes are listed where they sit. Read-only.',
-    input: { type: 'object', properties: { composition: S.composition, asset: S.asset, reference: S.reference } },
-    positional: ['composition'],
-    run: (ctx, i) => {
+      'Read a composition along its time, read-only. With t (seconds, "80f" or "4b"; or a list of times), or with element alone (then half-way through its time): what is on screen, each element with its box, center and four corners in composition pixels, where it sits in the frame (place: top-left … center … bottom-right) and its margin to each edge, the nested composition it is in and the asset it shows; element also gives that element in full (props, keyframes, motion) with its JSON Patch path. With t and to: every element seen in that stretch, when it is first and last on screen and where it went (boxTo). Without either: the nested compositions with their times and tracks (every element showing the same asset) with when each part is on screen, judged examples and review notes. region keeps elements overlapping a rectangle. One call usually answers where something is and how far to move it.',
+    input: {
+      type: 'object',
+      properties: {
+        composition: S.composition,
+        asset: S.asset,
+        reference: S.reference,
+        t: { anyOf: [S.time, { type: 'array', items: S.time, minItems: 1, maxItems: 20 }], description: 'A time, or a list of times: what is on screen then' },
+        to: { ...S.time, description: 'End of a stretch from t' },
+        element: { type: 'string', description: 'Also read this element (or nested composition) in full' },
+        region: {
+          type: 'object',
+          required: ['x', 'y', 'w', 'h'],
+          properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } },
+          description: 'Only elements overlapping this rectangle, in composition pixels',
+        },
+      },
+    },
+    positional: ['composition', 't'],
+    run: async (ctx, i) => {
+      const whole = i.element && i.composition ? OPS.get_composition!.run(ctx, { name: i.composition, element: i.element }) : undefined;
+      // an element alone: where it sits half-way through its time on screen, so one call answers "where is it"
+      if (i.t === undefined && i.element && i.composition && whole) {
+        const c = ctx.project.compiled(target(i));
+        const part = c.groups.flatMap((g) => g.layers).find((l) => l.id === i.element) ?? c.groups.find((g) => g.id === i.element);
+        if (part) i.t = +((part.start + part.end) / 2).toFixed(3);
+      }
+      if (i.t !== undefined) {
+        const seen = (await OPS.elements_at!.run(ctx, {
+          ...(i.composition ? { composition: i.composition } : { asset: i.asset }),
+          t: i.t,
+          ...(i.to !== undefined ? { to: i.to } : {}),
+          ...(i.region ? { region: i.region } : {}),
+        })) as Record<string, any>;
+        const c = ctx.project.compiled(target(i));
+        const placed = (r: Record<string, any>) => ({
+          ...r,
+          elements: (r.elements as Record<string, any>[]).map((e) => withPlace(e, c.meta.width, c.meta.height)),
+        });
+        const out = Array.isArray(seen) ? seen.map(placed) : placed(seen);
+        return whole
+          ? { size: { width: c.meta.width, height: c.meta.height }, at: out, element: whole }
+          : Array.isArray(out)
+            ? out
+            : { size: { width: c.meta.width, height: c.meta.height }, ...out };
+      }
       if (i.reference) {
         // a reference is pixels: one track, the whole video, with the marks made on it
         const r = probeReference(ctx.project.dir, i.reference);
@@ -2506,6 +2773,8 @@ export const OPERATIONS: Operation[] = [
         notes: i.composition ? placeNotes(ctx, i.composition, c, notesOf(ctx.project, i.composition)) : [],
         // a copy taken from another project says where from
         from: (i.composition ? ctx.project.get('compositions', i.composition).meta?.from : ctx.project.get('assets', i.asset!).from) ?? null,
+
+        ...(whole ? { element: whole } : {}),
       };
     },
   },
@@ -2826,7 +3095,7 @@ export const OPERATIONS: Operation[] = [
             kind: 'reference',
             id: r.path,
             title: r.name,
-            address: r.path,
+            address: mediaRef(ctx.project.dir, r.path),
             detail: `${r.duration} s · ${r.width}×${r.height}${ds.line ? ' · ' + ds.line : ' · not described yet'}`,
             words: ds.words,
           };
@@ -2837,7 +3106,7 @@ export const OPERATIONS: Operation[] = [
             kind: 'media',
             id: m.path,
             title: m.name,
-            address: m.path,
+            address: mediaRef(ctx.project.dir, m.path),
             detail: `${m.kind}${ds.line ? ' · ' + ds.line : m.kind === 'subtitle' ? '' : ' · not described yet'}`,
             words: ds.words,
           };
@@ -2946,7 +3215,7 @@ export const OPERATIONS: Operation[] = [
     name: 'link_reference',
     fr: 'FR1',
     description:
-      'Use a video where it already is on disk as a reference, without copying it (kept in moga.json "references"). Returns it as search kind reference does.',
+      'Use a video where it already is on disk as a reference, without copying it (kept in moga.json "references"). Returns it as search kind reference does, with its id and src ("media:<id>", what a video layer names it by).',
     mutates: true,
     input: { type: 'object', required: ['path'], properties: { path: { type: 'string', description: 'Absolute path of the video' } } },
     positional: ['path'],
@@ -2958,7 +3227,8 @@ export const OPERATIONS: Operation[] = [
       cfg.references = [...new Set([...(cfg.references ?? []), r.path])];
       fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
       ctx.project.config.references = cfg.references;
-      return r;
+      const id = idOf(ctx.project.dir, r.path)!;
+      return { ...r, id, src: `media:${id}` };
     },
   },
   {
@@ -2974,7 +3244,7 @@ export const OPERATIONS: Operation[] = [
         .map((f) => ({
           path: f,
           name: path.basename(f),
-          compositions: ctx.project.list('compositions').filter((n) => clipsOf(ctx.project.get('compositions', n) as Doc).includes(f)),
+          compositions: ctx.project.list('compositions').filter((n) => clipsOf(ctx.project.dir, ctx.project.get('compositions', n) as Doc).includes(f)),
         })),
   },
   {
@@ -2994,19 +3264,75 @@ export const OPERATIONS: Operation[] = [
       if (!path.isAbsolute(i.to)) throw new Error('to must be an absolute path');
       const from = path.resolve(i.from);
       if (!(ctx.project.config.references ?? []).some((r) => path.resolve(ctx.project.dir, r) === from)) throw new Error(`${i.from} is not a linked video`);
-      const r = (await registry.run('link_reference', { path: path.resolve(i.to) }, ctx)) as Reference;
+      // the id of the old path now names the new one, so layers that name it by id follow; link_reference gave to an id
+      // of its own, which goes
+      const known = Object.entries(mediaTable(ctx.project.dir)).find(([, e]) => path.resolve(ctx.project.dir, e.path) === from)?.[0];
+      const r = (await registry.run('link_reference', { path: path.resolve(i.to) }, ctx)) as Reference & { id: string; src: string };
+      if (known && known !== r.id) {
+        forgetMedia(ctx.project.dir, r.id);
+        moved(ctx.project.dir, known, r.path);
+        Object.assign(r, { id: known, src: `media:${known}` });
+      }
       const f = path.join(ctx.project.dir, 'moga.json');
       const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
       cfg.references = (cfg.references as string[]).filter((x) => path.resolve(ctx.project.dir, x) !== from);
       fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
       ctx.project.config.references = cfg.references;
       for (const n of ctx.project.list('compositions'))
-        if (clipsOf(ctx.project.get('compositions', n) as Doc).includes(from))
+        if (clipsOf(ctx.project.dir, ctx.project.get('compositions', n) as Doc).includes(from))
           mutateComposition(ctx, n, (d) => {
             for (const { layer: l } of MG.docLayers(d, false))
               if (l.type === 'video' && path.isAbsolute(String(l.props?.src)) && path.resolve(String(l.props!.src)) === from) l.props!.src = r.path;
           });
       return r;
+    },
+  },
+  {
+    name: 'move_media',
+    fr: 'FR1',
+    description:
+      'Rename a file under media/ or move it to another folder there, as an editor files its footage: every element names it by its id ("media:<id>"), so nothing that uses it changes. to is its new path in the project (media/brand/logo.png), or a folder ending in / (media/brand/) to keep its name. A file moved on disk outside MOGA is found again by itself; a linked video that moved is relink_reference. Returns { id, src, from, to }.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['media', 'to'],
+      properties: {
+        media: { type: 'string', description: 'The file: "media:<id>" (search kind media, its address) or its path' },
+        to: { type: 'string', description: 'Its new path under media/, or a folder ending in /' },
+      },
+    },
+    positional: ['media', 'to'],
+    run: (ctx, i) => {
+      const dir = ctx.project.dir;
+      const ref = MEDIA_REF.exec(i.media);
+      const id = ref ? ref[1] : idOf(dir, i.media);
+      const from = id === undefined ? undefined : pathOf(dir, id);
+      if (id === undefined || from === undefined) throw new Error(`${i.media} is not a file of this project (search kind media lists them)`);
+      if (path.isAbsolute(from)) throw new Error(`media:${id} is a linked video at ${from}: move it on disk, then relink_reference`);
+      const want = String(i.to).replace(/^\//, '');
+      const to = path
+        .normalize(want.endsWith('/') ? path.join(want, path.basename(from)) : want)
+        .split(path.sep)
+        .join('/');
+      if (!to.startsWith('media/') || to.includes('..')) throw new Error(`to is a path under media/ (${i.to})`);
+      if (to === from) return { id, src: `media:${id}`, from, to };
+      if (path.extname(to).toLowerCase() !== path.extname(from).toLowerCase()) throw new Error(`keep the extension: ${path.extname(from)}`);
+      const f = path.join(dir, to);
+      if (fs.existsSync(f)) throw new Error(`${to} exists already`);
+      // a document that still names it by its path names it by its id first (reading it writes that)
+      for (const kind of ['compositions', 'assets'] as const) for (const n of ctx.project.list(kind)) ctx.project.get(kind as 'assets', n);
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.renameSync(path.join(dir, from), f);
+      moved(dir, id, to);
+      // it stays in its library folder, and the marks on a reference video stay on it
+      for (const kind of ['media', 'reference'] as const) renamed(ctx.project, { kind, name: from }, { kind, name: to });
+      const lib = new Library(ctx.project);
+      for (const e of lib.examples({ all: true }))
+        if (e.reference === from) {
+          const { address: _a, gone: _g, ...own } = e as Example & { address?: string; gone?: boolean };
+          lib.save({ ...own, reference: to });
+        }
+      return { id, src: `media:${id}`, from, to };
     },
   },
   {
@@ -3057,7 +3383,7 @@ export const OPERATIONS: Operation[] = [
     name: 'import_file',
     fr: 'FR1',
     description:
-      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference, and a video element names it by its absolute path); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it. data is the file\'s bytes in base64, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path }.',
+      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it. data is the file\'s bytes in base64, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path, id, src } for a media file: an element names it by src ("media:<id>"), which still holds after the file is renamed or moved (move_media, or by hand on disk).',
     mutates: true,
     input: {
       type: 'object',
@@ -3073,105 +3399,109 @@ export const OPERATIONS: Operation[] = [
       },
     },
     run: async (ctx, i) => {
-      const r: { kind: string; name: string; path: string } = await (async () => {
-        if (!i.data && !i.path) throw new Error('give the bytes (data) or where the file is (path)');
-        if (i.path && !path.isAbsolute(i.path)) throw new Error('path must be absolute');
-        // a folder dropped on the library is a codebase: linked where it is, never copied
-        if (i.path && !i.data && fs.statSync(i.path, { throwIfNoEntry: false })?.isDirectory()) {
-          const c = (await registry.run('link_codebase', { path: i.path }, ctx)) as { name: string; path: string };
-          return { kind: 'codebase', name: c.name, path: c.path };
+      if (!i.data && !i.path) throw new Error('give the bytes (data) or where the file is (path)');
+      if (i.path && !path.isAbsolute(i.path)) throw new Error('path must be absolute');
+      // a folder dropped on the library is a codebase: linked where it is, never copied
+      if (i.path && !i.data && fs.statSync(i.path, { throwIfNoEntry: false })?.isDirectory()) {
+        const c = (await registry.run('link_codebase', { path: i.path }, ctx)) as { name: string; path: string };
+        return { kind: 'codebase', name: c.name, path: c.path };
+      }
+      const base = path.basename(i.name ?? i.path);
+      if (!/^[^/\\\0]{1,128}$/.test(base) || base.startsWith('.')) throw new Error(`not a file name: ${i.name}`);
+      const stem = base.replace(/\.[^.]+$/, '');
+      const ext = path.extname(base).toLowerCase();
+      const media = mediaKind(base);
+      // a file is named by its id from now on: a layer's src is "media:<id>", which holds wherever the file goes
+      // a picture or clip just brought in also says when nothing describes it yet: whoever first looks at it says
+      // what it shows (describe), for every later search and every moment picked on it
+      const named = (p: string) => {
+        const id = idOf(ctx.project.dir, p)!;
+        const r = { kind: media, name: base, path: p, id, src: `media:${id}` };
+        const fresh = (media === 'image' || media === 'video') && !descriptionOf(ctx.project, r.src);
+        return fresh ? { ...r, describe: `not described yet: when you first look at it, say what it shows with describe ${r.src}` } : r;
+      };
+      // a video on this computer is used where it is, as an editor references its footage: nothing is copied (an
+      // hour of video is several GB), it plays at once, and an element names it by its id. If it moves,
+      // search kind reference with filter {missing: true} says so and relink_reference points the project at it again.
+      if (media === 'video' && i.path && !i.data && !i.copy) {
+        const r = (await registry.run('link_reference', { path: path.resolve(i.path) }, ctx)) as { path: string };
+        return named(r.path);
+      }
+      // anything else on disk (or a video asked to be copied) is copied as it is, never read whole into memory (a
+      // Buffer holds at most 2 GiB); on a disk that clones files (APFS, Btrfs, ReFS) the copy is instant and takes no space
+      if (media && i.path && !i.data) {
+        const f = path.join(ctx.project.dir, 'media', base);
+        const rel = relPath(ctx.project.dir, f);
+        if (fs.existsSync(f) && !i.replace) {
+          if (sameBytes(f, i.path)) return named(rel);
+          throw new Error(`${rel} exists already (replace=true to replace it)`);
         }
-        const base = path.basename(i.name ?? i.path);
-        if (!/^[^/\\\0]{1,128}$/.test(base) || base.startsWith('.')) throw new Error(`not a file name: ${i.name}`);
-        const stem = base.replace(/\.[^.]+$/, '');
-        const ext = path.extname(base).toLowerCase();
-        const media = mediaKind(base);
-        // a video on this computer is used where it is, as an editor references its footage: nothing is copied (an
-        // hour of video is several GB), it plays at once, and a layer names it by its absolute path. If it moves,
-        // search kind reference with filter {missing: true} says so and relink_reference points the project at it again.
-        if (media === 'video' && i.path && !i.data && !i.copy) {
-          const r = (await registry.run('link_reference', { path: path.resolve(i.path) }, ctx)) as { path: string };
-          return { kind: media, name: base, path: r.path };
+        fs.mkdirSync(path.dirname(f), { recursive: true });
+        const tmp = `${f}.part-${process.pid}`;
+        // beside the server, which keeps answering while a disk without clones copies gigabytes
+        await fs.promises.copyFile(i.path, tmp, fs.constants.COPYFILE_FICLONE);
+        fs.renameSync(tmp, f);
+        return named(rel);
+      }
+      const bytes = i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path);
+      const write = (f: string) => {
+        // the same file again is the one already there (dropped twice, or onto the composer to talk about it)
+        if (fs.existsSync(f) && !i.replace && fs.readFileSync(f).equals(bytes)) return relPath(ctx.project.dir, f);
+        if (fs.existsSync(f) && !i.replace) throw new Error(`${relPath(ctx.project.dir, f)} exists already (replace=true to replace it)`);
+        fs.mkdirSync(path.dirname(f), { recursive: true });
+        fs.writeFileSync(f, bytes);
+        return relPath(ctx.project.dir, f);
+      };
+      if (media) return named(write(path.join(ctx.project.dir, 'media', base)));
+      if (ext === '.json') {
+        const name = stem.replace(/[^A-Za-z0-9_-]/g, '');
+        if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) throw new Error(`an asset is named by its file: letters, digits, - and _ (${base})`);
+        if (ctx.project.list('assets').includes(name) && !i.replace) throw new Error(`asset ${name} exists already (replace=true to replace it)`);
+        const asset = JSON.parse(bytes.toString('utf8'));
+        MG.compile({ meta: { duration: 1 }, elements: [{ id: 'a', use: name }], assets: { [name]: asset } } as Doc, ctx.project.tokens());
+        ctx.project.put('assets', name, asset);
+        return { kind: 'asset', name, path: `assets/${name}.json` };
+      }
+      if (ext === '.md') {
+        const text = bytes.toString('utf8');
+        const head = /^---\n([\s\S]*?)\n---/.exec(text);
+        const named =
+          head &&
+          /^name:\s*(.+)$/m
+            .exec(head[1])?.[1]
+            ?.trim()
+            .replace(/^['"]|['"]$/g, '');
+        const name = (named || (stem.toUpperCase() === 'SKILL' ? '' : stem)).replace(/^\//, '');
+        if (!/^[a-z0-9][a-z0-9-]*$/.test(name))
+          throw new Error('a skill needs a name (front matter "name: my-skill", or the file named my-skill.md): lowercase letters, digits and -');
+        return { kind: 'skill', name, path: write(path.join(ctx.project.dir, 'skills', name, 'SKILL.md')) };
+      }
+      // a component package (pack_component) comes in as import_package brings it, under its own tag
+      if (ext === '.mogapkg') {
+        const r = packages.importPackage(ctx.project, bytes, { replace: i.replace });
+        return { kind: 'component', name: r.tag, path: `components/${r.tag}` };
+      }
+      // a composition or an asset exported as one file (export_item zip) comes in as import_item brings a bundle
+      if (base.toLowerCase().endsWith('.moga.zip')) {
+        let file = i.path as string | undefined;
+        let tmp: string | null = null;
+        if (i.data) {
+          fs.mkdirSync(os.tmpdir(), { recursive: true });
+          tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-import-'));
+          file = path.join(tmp, base);
+          fs.writeFileSync(file, bytes);
         }
-        // anything else on disk (or a video asked to be copied) is copied as it is, never read whole into memory (a
-        // Buffer holds at most 2 GiB); on a disk that clones files (APFS, Btrfs, ReFS) the copy is instant and takes no space
-        if (media && i.path && !i.data) {
-          const f = path.join(ctx.project.dir, 'media', base);
-          const rel = relPath(ctx.project.dir, f);
-          if (fs.existsSync(f) && !i.replace) {
-            if (sameBytes(f, i.path)) return { kind: media, name: base, path: rel };
-            throw new Error(`${rel} exists already (replace=true to replace it)`);
-          }
-          fs.mkdirSync(path.dirname(f), { recursive: true });
-          const tmp = `${f}.part-${process.pid}`;
-          // beside the server, which keeps answering while a disk without clones copies gigabytes
-          await fs.promises.copyFile(i.path, tmp, fs.constants.COPYFILE_FICLONE);
-          fs.renameSync(tmp, f);
-          return { kind: media, name: base, path: rel };
+        try {
+          const r = (await registry.run('import_item', { bundle: file }, ctx)) as { kind: string; name: string };
+          const kind = r.kind === 'compositions' ? 'composition' : 'asset';
+          return { kind, name: r.name, path: `${r.kind}/${r.name}.json` };
+        } finally {
+          if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
         }
-        const bytes = i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path);
-        const write = (f: string) => {
-          // the same file again is the one already there (dropped twice, or onto the composer to talk about it)
-          if (fs.existsSync(f) && !i.replace && fs.readFileSync(f).equals(bytes)) return relPath(ctx.project.dir, f);
-          if (fs.existsSync(f) && !i.replace) throw new Error(`${relPath(ctx.project.dir, f)} exists already (replace=true to replace it)`);
-          fs.mkdirSync(path.dirname(f), { recursive: true });
-          fs.writeFileSync(f, bytes);
-          return relPath(ctx.project.dir, f);
-        };
-        if (media) return { kind: media, name: base, path: write(path.join(ctx.project.dir, 'media', base)) };
-        if (ext === '.json') {
-          const name = stem.replace(/[^A-Za-z0-9_-]/g, '');
-          if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) throw new Error(`an asset is named by its file: letters, digits, - and _ (${base})`);
-          if (ctx.project.list('assets').includes(name) && !i.replace) throw new Error(`asset ${name} exists already (replace=true to replace it)`);
-          const asset = JSON.parse(bytes.toString('utf8'));
-          MG.compile({ meta: { duration: 1 }, elements: [{ id: 'a', use: name }], assets: { [name]: asset } } as Doc, ctx.project.tokens());
-          ctx.project.put('assets', name, asset);
-          return { kind: 'asset', name, path: `assets/${name}.json` };
-        }
-        if (ext === '.md') {
-          const text = bytes.toString('utf8');
-          const head = /^---\n([\s\S]*?)\n---/.exec(text);
-          const named =
-            head &&
-            /^name:\s*(.+)$/m
-              .exec(head[1])?.[1]
-              ?.trim()
-              .replace(/^['"]|['"]$/g, '');
-          const name = (named || (stem.toUpperCase() === 'SKILL' ? '' : stem)).replace(/^\//, '');
-          if (!/^[a-z0-9][a-z0-9-]*$/.test(name))
-            throw new Error('a skill needs a name (front matter "name: my-skill", or the file named my-skill.md): lowercase letters, digits and -');
-          return { kind: 'skill', name, path: write(path.join(ctx.project.dir, 'skills', name, 'SKILL.md')) };
-        }
-        // a component package (pack_component) comes in as import_package brings it, under its own tag
-        if (ext === '.mogapkg') {
-          const r = packages.importPackage(ctx.project, bytes, { replace: i.replace });
-          return { kind: 'component', name: r.tag, path: `components/${r.tag}` };
-        }
-        // a composition or an asset exported as one file (export_item zip) comes in as import_item brings a bundle
-        if (base.toLowerCase().endsWith('.moga.zip')) {
-          let file = i.path as string | undefined;
-          let tmp: string | null = null;
-          if (i.data) {
-            fs.mkdirSync(os.tmpdir(), { recursive: true });
-            tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-import-'));
-            file = path.join(tmp, base);
-            fs.writeFileSync(file, bytes);
-          }
-          try {
-            const r = (await registry.run('import_item', { bundle: file }, ctx)) as { kind: string; name: string };
-            const kind = r.kind === 'compositions' ? 'composition' : 'asset';
-            return { kind, name: r.name, path: `${r.kind}/${r.name}.json` };
-          } finally {
-            if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
-          }
-        }
-        throw new Error(
-          `MOGA does not know ${ext || 'this kind of file'}: a video, image, sound, subtitle, asset (.json), skill (.md), an exported composition or asset (.moga.zip) or a component package (.mogapkg)`,
-        );
-      })();
-      // a picture or clip just brought in: whoever first looks at it says what it shows, for every later search
-      const fresh = (r.kind === 'image' || r.kind === 'video') && r.path.startsWith('media/') && !descriptionOf(ctx.project, r.path);
-      return fresh ? { ...r, describe: `not described yet: when you first look at it, say what it shows with describe media:${r.path}` } : r;
+      }
+      throw new Error(
+        `MOGA does not know ${ext || 'this kind of file'}: a video, image, sound, subtitle, asset (.json), skill (.md), an exported composition or asset (.moga.zip) or a component package (.mogapkg)`,
+      );
     },
   },
   {
@@ -3195,6 +3525,94 @@ export const OPERATIONS: Operation[] = [
       const [op, key] = REMOVE[i.kind as keyof typeof REMOVE];
       const withExamples = ['composition', 'asset', 'reference'].includes(i.kind);
       return OPS[op].run(ctx, { [key]: i.id, ...(withExamples ? { examples: i.examples ?? 'keep' } : {}) });
+    },
+  },
+  {
+    name: 'rename',
+    fr: 'FR1',
+    description:
+      'Rename a composition, an asset or a project component, as an editor renames a comp: everything that uses it follows (the compositions and assets that nest it, show it or draw it, its library folder, the feedback judged on it, a component package record), so nothing breaks. Returns { kind, from, to, updated: what was rewritten }.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['kind', 'from', 'to'],
+      properties: {
+        kind: { enum: ['composition', 'asset', 'component'] },
+        from: { type: 'string', minLength: 1, description: 'Its name now (a component by its tag)' },
+        to: { type: 'string', minLength: 1, description: 'Its new name' },
+      },
+    },
+    positional: ['kind', 'from', 'to'],
+    run: (ctx, i) => {
+      const { kind, from, to } = i as { kind: 'composition' | 'asset' | 'component'; from: string; to: string };
+      if (from === to) return { kind, from, to, updated: [] };
+      const p = ctx.project;
+      if (kind === 'component') {
+        checkTag(to);
+        const dir = path.join(componentsDir(p.dir), from);
+        if (!fs.existsSync(dir)) throw new Error(`component "${from}" not found (list_components lists them)`);
+        if (fs.existsSync(path.join(componentsDir(p.dir), to))) throw new Error(`there is already a component "${to}"`);
+        fs.renameSync(dir, path.join(componentsDir(p.dir), to));
+        const f = path.join(p.dir, 'moga.json');
+        const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
+        if (cfg.packages?.[from]) {
+          cfg.packages = Object.fromEntries(Object.entries(cfg.packages).map(([k, v]) => [k === from ? to : k, v]));
+          fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
+          (p.config as Record<string, unknown>).packages = cfg.packages;
+        }
+      } else {
+        const plural = kind === 'composition' ? 'compositions' : 'assets';
+        p.get(plural as 'assets', from); // throws, naming what there is, when there is none
+        if (p.list(plural).includes(to)) throw new Error(`there is already ${kind === 'asset' ? 'an' : 'a'} ${kind} "${to}"`);
+        p.put(plural, to, p.get(plural as 'assets', from));
+        p.remove(plural, from);
+      }
+      // every use of it, at any depth: a composition layer's props.composition, an element's use (and a document's own
+      // copy of the asset, by the same name), a component layer's props.tag
+      const rewrite = (x: unknown): boolean => {
+        if (Array.isArray(x)) return x.map(rewrite).some(Boolean);
+        if (!x || typeof x !== 'object') return false;
+        const o = x as Record<string, any>;
+        let hit = false;
+        if (kind === 'composition' && o.props?.composition === from) {
+          o.props.composition = to;
+          hit = true;
+        }
+        if (kind === 'asset' && o.use === from) {
+          o.use = to;
+          hit = true;
+        }
+        if (kind === 'asset' && o.assets && typeof o.assets === 'object' && !Array.isArray(o.assets) && from in o.assets) {
+          o.assets = Object.fromEntries(Object.entries(o.assets).map(([k, v]) => [k === from ? to : k, v]));
+          hit = true;
+        }
+        if (kind === 'component' && o.props?.tag === from && (o.type === 'component' || o.use !== undefined)) {
+          o.props.tag = to;
+          hit = true;
+        }
+        for (const v of Object.values(o)) if (rewrite(v)) hit = true;
+        return hit;
+      };
+      const updated: string[] = [];
+      for (const plural of ['compositions', 'assets'] as const)
+        for (const n of p.list(plural)) {
+          const v = structuredClone(p.get(plural as 'assets', n));
+          if (!rewrite(v)) continue;
+          p.put(plural, n, v);
+          updated.push(`${plural.slice(0, -1)}:${n}`);
+        }
+      renamed(p, { kind, name: from }, { kind, name: to });
+      // feedback judged on it stays on it
+      if (kind !== 'component') {
+        const lib = new Library(p);
+        for (const e of lib.examples({ all: true }))
+          if (e[kind] === from) {
+            const { address: _a, gone: _g, ...own } = e as Example & { address?: string; gone?: boolean };
+            lib.save({ ...own, [kind]: to });
+            updated.push(`example:${e.id}`);
+          }
+      }
+      return { kind, from, to, updated };
     },
   },
   {
@@ -4483,17 +4901,23 @@ export const OPERATIONS: Operation[] = [
     writes: true,
     fr: 'FR8',
     description:
-      'Answer what the agent asked in a conversation before doing something your Claude Code or Codex settings do not allow by themselves (a command, an edit): allow or not. The turn goes on once answered.',
+      'Answer what the agent asked in a conversation: before doing something your Claude Code or Codex settings do not allow by themselves (a command, an edit), allow or not; or, when it asked questions (the ask has questions), answers. The turn goes on once answered.',
     input: {
       type: 'object',
       required: ['chat', 'ask', 'allow'],
       properties: {
         chat: { type: 'string' },
         ask: { type: 'string', description: 'The id of the question (an ask event of chat_send).' },
-        allow: { type: 'boolean' },
+        allow: { type: 'boolean', description: 'For questions: true when answered, false to skip them all (the agent then decides for itself).' },
+        answers: {
+          type: 'object',
+          additionalProperties: { type: 'string' },
+          description:
+            "For questions: each question's text → the labels picked (several comma-separated) or the person's own words. A question left out was skipped.",
+        },
       },
     },
-    run: (ctx, i) => ctx.chats.answer(i.chat, i.ask, i.allow),
+    run: (ctx, i) => ctx.chats.answer(i.chat, i.ask, i.allow, i.allow ? i.answers : undefined),
   },
   {
     name: 'rename_chat',
@@ -4690,7 +5114,7 @@ export const OPERATIONS: Operation[] = [
     name: 'elements_at',
     fr: 'FR4',
     description:
-      'What is on screen (headless): the nested compositions showing (in a transition, both), and every visible element (its id, the id set_props and set_motion take) with its box in composition pixels, the nested composition it is in (in), the asset it shows and the good/bad examples judged on it. t is one time, or a list of times (one answer each). With to, the stretch from t to to: every element seen in it once, with when it is first and last on screen and its box then (boxTo when it moved), e.g. what shows during a transition. With region, only the elements overlapping it. Use it to find which element a person means by "that, there", and to check a change landed where it should.',
+      'What is on screen (headless): the nested compositions showing (in a transition, both), and every visible element (its id, the id edit_elements takes) with its box in composition pixels, the nested composition it is in (in), the asset it shows and the good/bad examples judged on it. t is one time, or a list of times (one answer each). With to, the stretch from t to to: every element seen in it once, with when it is first and last on screen and its box then (boxTo when it moved), e.g. what shows during a transition. With region, only the elements overlapping it. Use it to find which element a person means by "that, there", and to check a change landed where it should.',
     input: {
       type: 'object',
       required: ['t'],
@@ -4817,8 +5241,8 @@ export const OPERATIONS: Operation[] = [
       const seen = await look(ctx, i);
       // what was written about it before, or a reminder to write it now: the next turn then reads instead of looking
       const media = i.media ?? i.reference;
-      const ref = media
-        ? `media:${String(media).replace(/^\//, '')}`
+      let ref = media
+        ? `media:${filePath(ctx.project.dir, String(media))}`
         : i.component
           ? `component:${i.component}`
           : i.asset
@@ -4827,6 +5251,8 @@ export const OPERATIONS: Operation[] = [
               ? `composition:${i.composition}`
               : undefined;
       if (!ref) return seen;
+      // a file by its id, as describe keeps it
+      if (ref.startsWith('media:')) ref = describedRef(ref, ctx.project.dir).ref;
       const d = descriptionOf(ctx.project, ref);
       if (d) return { ...seen, described: { text: d.text, ...(d.spans ? { spans: d.spans } : {}), ...(d.stale ? { stale: true } : {}) } };
       // a composition changes as it is edited: only the files and parts it is made from are worth describing on sight
@@ -5369,22 +5795,31 @@ export const OPERATIONS: Operation[] = [
     name: 'history',
     fr: 'FR1',
     description:
-      'The version history, newest first: every change to compositions, assets, templates, TASTE.md, translations and moga.json is a commit with its author (person, or agent with the conversation turn), the operation, a message and the files it changed. path= only commits that changed that file; snapshots=true only named snapshots. Use it to see what you changed, then diff, show or restore.',
+      'The version history, read-only. Alone: every commit, newest first (a change to a composition, asset, template, TASTE.md or moga.json, with its author: the person, or an agent with its conversation turn; the operation, a message and the files it changed); path= only those that changed that file, snapshots=true only named versions. commit (or from..to, to defaulting to now): what that change did, element by element, with each field before and after, where it is on the timeline and what the person decided. commit with path: that file as it was then. pending=true: what agents changed that no one has looked at yet, one batch per agent run (all=true: decided ones too). restore goes back to a version, undo takes back the last change.',
     input: {
       type: 'object',
       properties: {
+        commit: { type: 'string', description: 'A commit id: what it changed, or with path that file as it was then' },
+        from: { type: 'string', description: 'With to: what changed over that stretch of commits' },
+        to: { type: 'string', description: 'Default: now' },
         path: { type: 'string', description: 'A file, e.g. compositions/teaser.json or assets/botCard.json' },
         snapshots: { type: 'boolean', default: false },
+        pending: { type: 'boolean', description: 'What agents changed that no one has looked at yet' },
+        all: { type: 'boolean', description: 'With pending: batches already decided too' },
         limit: { type: 'integer', minimum: 1, default: 50 },
       },
     },
-    run: (ctx, i) =>
-      history
+    run: (ctx, i) => {
+      if (i.pending) return OPS.pending_changes!.run(ctx, { limit: i.limit ?? 20, all: i.all });
+      if (i.commit && i.path) return OPS.show!.run(ctx, { commit: i.commit, path: i.path });
+      if (i.commit || i.from) return OPS.changes!.run(ctx, { commit: i.commit, from: i.from, to: i.to });
+      return history
         .commits(ctx.project)
         .reverse()
         .filter((c) => (!i.path || c.changes.some((x) => x.path === i.path)) && (!i.snapshots || c.snapshot))
-        .slice(0, i.limit)
-        .map(({ tree: _t, ...c }) => c),
+        .slice(0, i.limit ?? 50)
+        .map(({ tree: _t, ...c }) => c);
+    },
   },
   {
     name: 'diff',
@@ -5433,7 +5868,7 @@ export const OPERATIONS: Operation[] = [
         ref: {
           anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 10 }],
           description:
-            'rule:layout/collision, rule:taste/<id>, rule:project/<id>, taste, feedback:<id>, commit:<id>, asset:<name>, composition:<name>, template:<name>, phrase:<id>, reference:<path>, media:<path>, skill:<name>',
+            'rule:layout/collision, rule:taste/<id>, rule:project/<id>, taste, feedback:<id>, commit:<id>, asset:<name>, composition:<name>, template:<name>, phrase:<id>, reference:<path>, media:<id or path>, skill:<name>',
         },
       },
     },
@@ -5457,7 +5892,7 @@ export const OPERATIONS: Operation[] = [
       properties: {
         ref: {
           type: 'string',
-          description: 'media:<path> (a picture, video or sound under media/), component:<tag>, preset:<name>, asset:<name>, composition:<name>',
+          description: 'media:<id> (or its path: a picture, video or sound under media/), component:<tag>, preset:<name>, asset:<name>, composition:<name>',
         },
         text: { type: 'string', description: "What it shows, in a sentence or two, in the project's language" },
         spans: {
@@ -5493,7 +5928,7 @@ export const OPERATIONS: Operation[] = [
     name: 'review_change',
     fr: 'FR1',
     description:
-      "Keep or take back elements of a change (units from changes; default all of them). accept: kept as they are; the feedback a change answered (a unit's feedback) gets this change on its record once every element answering it is kept (attempts: the elements before and after, and a short clip), and stays open: a kept change can be only part of a fix, so the person marks the feedback resolved (review_note accepted), and the last kept change is then its fix. rollback: each goes back to what it was before the change, in the files as they are now, so everything else the change did stays; recorded as one commit, so undo puts it back; the feedback it answered opens again. feedback (with rollback): why, made before it is taken back so it is about what the agent did: added to the thread of the feedback the element answered, or else a bad note on the element; the agent reads it and tries again. Do not take back a person's accepted element on your own.",
+      "Keep or take back elements of a change (units from history with commit or from..to; default all of them). accept: kept as they are; the feedback a change answered (a unit's feedback) gets this change on its record once every element answering it is kept (attempts: the elements before and after, and a short clip), and stays open: a kept change can be only part of a fix, so the person marks the feedback resolved (review_note accepted), and the last kept change is then its fix. rollback: each goes back to what it was before the change, in the files as they are now, so everything else the change did stays; recorded as one commit, so undo puts it back; the feedback it answered opens again. feedback (with rollback): why, made before it is taken back so it is about what the agent did: added to the thread of the feedback the element answered, or else a bad note on the element; the agent reads it and tries again. Do not take back a person's accepted element on your own.",
     mutates: true,
     keepsHistory: true,
     input: {
@@ -5503,9 +5938,19 @@ export const OPERATIONS: Operation[] = [
         from: { type: 'string' },
         to: { type: 'string' },
         commit: { type: 'string' },
-        units: { type: 'array', items: { type: 'string' }, description: 'Unit ids from changes (c:teaser/endcard/logo); default every unit' },
+        units: { type: 'array', items: { type: 'string' }, description: 'Unit ids from history (c:teaser/endcard/logo); default every unit' },
         decision: { enum: ['accept', 'rollback'] },
         feedback: { type: 'string', description: 'Why it is taken back, for the agent (rollback only)' },
+        tune: {
+          type: 'array',
+          description:
+            "accept only: values the person tuned before keeping it, each a path inside a field the unit changed (/elements/logo/props/fontSize) and its value. Written as one commit; where it differs from the agent's value it is told to the agent: on the thread of the feedback the element answered, or else as a resolved note on the element",
+          items: {
+            type: 'object',
+            required: ['unit', 'path', 'value'],
+            properties: { unit: { type: 'string' }, path: { type: 'string' }, value: {} },
+          },
+        },
         clip: { type: 'boolean', default: true, description: 'Keep a short clip of a kept change with the feedback it answers' },
       },
     },
@@ -5515,13 +5960,49 @@ export const OPERATIONS: Operation[] = [
       const ids: string[] = i.units ?? all.units.map((u) => u.id);
       const units = ids.map((id) => {
         const u = all.units.find((x) => x.id === id);
-        if (!u) throw new Error(`no change to "${id}" in ${all.from}..${all.to} (changes lists them)`);
+        if (!u) throw new Error(`no change to "${id}" in ${all.from}..${all.to} (history { from, to } lists them)`);
         return u;
       });
       if (i.decision === 'accept') {
+        // tuned first, as a commit of the person's own: what is kept is the agent's change with the person's values
+        const tune = (i.tune ?? []) as { unit: string; path: string; value: unknown }[];
+        const tuned = tune.length
+          ? await history.around(
+              ctx.project,
+              {
+                ...commitOf(ctx, 'review_change', i),
+                message:
+                  i.message ||
+                  `微调 ${
+                    all.units
+                      .filter((u) => tune.some((t) => t.unit === u.id))
+                      .map(review.label)
+                      .join('、') || tune.map((t) => t.unit).join('、')
+                  }`,
+              },
+              () => review.tune(ctx.project, all.from, all.to, tune),
+            )
+          : [];
         review.record(ctx.project, all.from, all.to, ids, 'accepted');
         // the feedback these elements answer hears of it once every element that answers it is kept; the person marks it resolved
-        const fb = review.settle(ctx.project, all.from, all.to, ids, 'accepted');
+        const fb = review.settle(ctx.project, all.from, all.to, ids, 'accepted', undefined, tuned);
+        // a tuned element that answers no feedback, or feedback still waiting on its other elements: the agent hears of it
+        // in a note on the element, a case of the person's taste that needs no more work
+        const told = new Set(fb.answered);
+        for (const u of units) {
+          const mine = tuned.filter((t) => t.unit === u.id);
+          if (!mine.length || !u.composition || u.feedback?.some((f) => told.has(f.id))) continue;
+          const note = (await OPS.add_note!.run(ctx, {
+            composition: u.composition,
+            t: u.start ?? u.at ?? 0,
+            ...(u.end !== undefined && u.start !== undefined && u.end > u.start ? { to: u.end } : {}),
+            ...((u.layer ?? u.scene) ? { element: u.layer ?? u.scene } : {}),
+            text: `留下了，但微调了：${review.tunedText(all.units, mine)}`,
+            author: 'human',
+            tags: ['tuned'],
+          })) as Note | undefined;
+          if (note) await OPS.set_note_status!.run(ctx, { composition: u.composition, id: note.id, status: 'resolved' });
+        }
         for (const id of fb.answered) {
           const a = new Library(ctx.project).example(id).attempts?.at(-1);
           const span =
@@ -5535,7 +6016,7 @@ export const OPERATIONS: Operation[] = [
           if (span && i.clip !== false) keepFixClip(ctx, id, span);
         }
         if (fb.answered.length || fb.reopened.length) ctx.onChange?.({ op: 'set_note_status', input: { ids: fb.answered } });
-        return { decision: 'accepted', units: ids, ...feedbackOf(fb) };
+        return { decision: 'accepted', units: ids, ...(tuned.length ? { tuned } : {}), ...feedbackOf(fb) };
       }
       if (i.feedback && !units.length) throw new Error('nothing to give feedback on');
       const who = commitOf(ctx, 'review_change', i);
@@ -5711,7 +6192,7 @@ for (const o of OPERATIONS)
       items: { type: 'string' },
       maxItems: 12,
       description:
-        'What you read and followed to make this change, as refs from search or lookup: rule:<lint or taste rule>, taste, feedback:<id> (earlier feedback this follows; what it answers goes in feedback), commit:<id> (an earlier change it builds on), asset:, template:, skill:… The person sees them under the change, so they know why it is this way. Name only what shaped it.',
+        'What you read and followed to make this change, as refs from search or lookup: rule:<lint or taste rule>, taste, feedback:<id> (earlier feedback this follows; what it answers goes in feedback), commit:<id> (an earlier change it builds on), asset:, template:, skill:… The person sees them under the change, so they know why it is this way. Name only what shaped it, and leave it out when the person asked for exactly this change. A preset or a token is not a ref.',
     };
   }
 /** Who made a change and what it was: the Studio is a person, an agent works through MCP or the command line. */
@@ -5864,6 +6345,7 @@ const LINT_AFTER = new Set([
   'set_keyframe',
   'set_motion',
   'stagger_layers',
+  'edit_elements',
 ]);
 
 /** A chosen cover's bytes, from a file or base64. */

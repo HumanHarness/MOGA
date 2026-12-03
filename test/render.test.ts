@@ -87,6 +87,7 @@ test('something new may not come in over something that has not left yet', async
   const hit = await handoff();
   assert.equal(hit.length, 1);
   assert.equal(hit[0].element, 'new');
+  assert.equal(hit[0].over.element, 'old');
   assert.match(hit[0].message, /over "old"/);
   // once the old one has gone, the same place is free
   await run('put_composition', { name: 'handoff', composition: doc(1.5, 980) });
@@ -272,6 +273,71 @@ test('elements_at says what is on screen at a time and where; a region narrows i
   assert.deepEqual(await run('layers_at', { composition: 'teaser', t: 6.2 }), all);
 });
 
+test('timeline at a time says where each element sits: center, corners, place in the frame, margins; element reads it in full', async () => {
+  const at = await run('timeline', { composition: 'teaser', t: 4 });
+  assert.deepEqual(at.size, { width: 1920, height: 1080 });
+  const card1 = at.elements.find((e: any) => e.element === 'card1');
+  const card3 = at.elements.find((e: any) => e.element === 'card3');
+  assert.equal(card1.place, 'left');
+  assert.equal(card3.place, 'right');
+  assert.deepEqual(card1.center, [card1.box.x + card1.box.w / 2, card1.box.y + card1.box.h / 2].map(Math.round));
+  assert.deepEqual(card1.corners.br, [card1.box.x + card1.box.w, card1.box.y + card1.box.h]);
+  assert.equal(card1.margin.right, 1920 - card1.box.x - card1.box.w);
+  // over a stretch, where it went; with element, that element in full
+  const moved = await run('timeline', { composition: 'teaser', t: 2, to: 3.2, element: 'headline' });
+  const headline = moved.at.elements.find((e: any) => e.element === 'headline');
+  assert.ok(headline.boxTo && headline.placeTo);
+  assert.equal(moved.element.element.id, 'headline');
+  assert.match(moved.element.path, /^\/elements\//);
+  // element alone: where it sits half-way through its time, in the same call
+  const alone = await run('timeline', { composition: 'teaser', element: 'card3' });
+  assert.equal(alone.at.elements.find((e: any) => e.element === 'card3').place, 'right');
+  assert.equal(alone.element.element.id, 'card3');
+});
+
+test('edit_elements aligns and distributes by the boxes on screen, as Figma does', async () => {
+  await run('edit_elements', { composition: 'teaser', align: { elements: ['card1', 'card2', 'card3'], edge: 'top', to: 'frame' } });
+  // each card moves with its label, as one
+  const cx = (b: any) => b.x + b.w / 2;
+  const before = await run('timeline', { composition: 'teaser', t: 4 });
+  const off = (at: any, n: number) =>
+    cx(at.elements.find((e: any) => e.element === `label${n}`).box) - cx(at.elements.find((e: any) => e.element === `card${n}`).box);
+  await run('edit_elements', {
+    composition: 'teaser',
+    distribute: [
+      {
+        elements: [
+          ['card1', 'label1'],
+          ['card2', 'label2'],
+          ['card3', 'label3'],
+        ],
+        axis: 'horizontal',
+        gap: 40,
+      },
+    ],
+  });
+  const at = await run('timeline', { composition: 'teaser', t: 4 });
+  const box = (id: string) => at.elements.find((e: any) => e.element === id).box;
+  for (const n of [2, 3]) assert.ok(Math.abs(off(at, n) - off(before, n)) <= 2, `label${n} moved with card${n}`);
+  assert.deepEqual(
+    ['card1', 'card2', 'card3'].map((id) => Math.abs(box(id).y) <= 2),
+    [true, true, true],
+  );
+  assert.ok(Math.abs(box('card2').x - (box('card1').x + box('card1').w + 40)) <= 2);
+  assert.ok(Math.abs(box('card3').x - (box('card2').x + box('card2').w + 40)) <= 2);
+  // to a corner, inside the title-safe area
+  await run('edit_elements', {
+    composition: 'teaser',
+    align: [
+      { elements: [['card3', 'label3']], edge: 'right', to: 'safe' },
+      { elements: [['card3', 'label3']], edge: 'top', to: 'safe' },
+    ],
+  });
+  const corner = (await run('timeline', { composition: 'teaser', t: 4 })).elements.find((e: any) => e.element === 'card3').box;
+  assert.ok(Math.abs(corner.x + corner.w - 1824) <= 2 && Math.abs(corner.y - 54) <= 2, JSON.stringify(corner));
+  await assert.rejects(run('edit_elements', { composition: 'teaser', t: 0.5, align: { elements: ['card1'], edge: 'left' } }), /not on screen/);
+});
+
 test('elements_at takes a list of times, or a stretch, and leaves out what is pushed off the frame', async () => {
   const two = await run('elements_at', { composition: 'teaser', t: [1, '80f'] });
   assert.deepEqual(
@@ -413,6 +479,9 @@ test('a nested composition renders inside its layer, and an edit to it renders t
 
 test('a background render reports progress and cancels cleanly: no pages or encoders left behind', async () => {
   const live = { ...ctx, surface: 'mcp' as const };
+  // the clips earlier tests keep with feedback render in the background on stage pages of their own: let them finish
+  const { clipsSettled } = await import('../ops/registry.ts');
+  await clipsSettled();
   fs.rmSync(ctx.renderer.cacheDir(), { recursive: true, force: true });
   const job: any = await registry.run('render', { composition: 'teaser', background: true }, live);
   assert.equal(job.status, 'running');
@@ -422,7 +491,13 @@ test('a background render reports progress and cancels cleanly: no pages or enco
   const done: any = await registry.run('cancel', { job: job.id }, live);
   assert.equal(done.status, 'cancelled');
   const browser = await ctx.renderer.browser();
-  assert.equal(browser.contexts().length, 0, 'every stage page closed');
+  // the render's pages show its pin (teaser@<n>); pages kept warm for the next still or lint may stay
+  const open = browser.contexts().flatMap((c) => c.pages().map((p) => decodeURIComponent(p.url())));
+  assert.deepEqual(
+    open.filter((u) => u.includes('@')),
+    [],
+    'every stage page of the render closed',
+  );
   // only this process's encoders: the other render test files run alongside and start ffmpeg of their own
   const ffmpeg = execFileSync('sh', ['-c', `pgrep -P ${process.pid} -x ffmpeg || true`])
     .toString()
@@ -611,7 +686,7 @@ test('a sound that ends before the video does not cut the video short', async ()
     'csv=p=0',
     path.join(ctx.project.dir, 'out', 'short-sound.mp4'),
   ]).toString();
-  assert.ok(Math.abs(Number(v) - 2) < 0.1, `the video runs ${v} s, the composition 2 s`);
+  assert.ok(Math.abs(parseFloat(v) - 2) < 0.1, `the video runs ${v} s, the composition 2 s`);
 });
 
 // A render takes its frames from a begin-frame grabber. Where that browser stops answering (on Windows it never
@@ -675,4 +750,19 @@ test('a code rule reads the painted frames: the brand colour must cover a share 
   // without rendering, a rule that reads pixels waits for a full lint
   assert.ok(!(await run('lint', { composition: 'teaser', render: false })).issues.some((x: any) => x.rule === 'project/brand-share'));
   await run('delete_lint_rule', { id: 'brand-share' });
+});
+
+test('a stage page kept between calls paints, after an edit, what a fresh page paints', async () => {
+  const fresh = createContext(ctx.project.dir);
+  const [a] = (await registry.run('still', { composition: 'teaser', t: [3.2], theme: 'dark' }, fresh)) as any;
+  const want = fs.readFileSync(path.join(ctx.project.dir, a.file));
+  await fresh.renderer.close();
+  const title = ctx.project.get('compositions', 'teaser').meta?.title;
+  await run('still', { composition: 'teaser', t: [6], theme: 'dark' });
+  await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/meta/title', value: 'changed' }] });
+  await run('layers_at', { composition: 'teaser', t: 1 });
+  await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/meta/title', value: title }] });
+  const [b] = await run('still', { composition: 'teaser', t: [3.2], theme: 'dark' });
+  assert.ok(ctx.renderer.keptPages > 0, 'a page is kept for the next call');
+  assert.ok(want.equals(fs.readFileSync(path.join(ctx.project.dir, b.file))), 'the same pixels as a fresh page');
 });

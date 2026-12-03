@@ -254,8 +254,16 @@ async function after(from: string, to: string) {
 }
 export async function accept(from: string, to: string, units: Unit[]) {
   const w = here();
-  const r = await op<{ answered?: string[] }>('review_change', { from, to, units: units.map((u) => u.id), decision: 'accept' });
-  await w.run(() => Promise.all([loadChanges(from, to), loadPending(), ...(r.answered?.length ? [refresh()] : [])]));
+  const tune = units.flatMap(tunedOn);
+  const r = await op<{ answered?: string[] }>('review_change', {
+    from,
+    to,
+    units: units.map((u) => u.id),
+    decision: 'accept',
+    ...(tune.length ? { tune } : {}),
+  });
+  if (tune.length) w.run(() => tuning.set(null));
+  await w.run(() => Promise.all([loadChanges(from, to), loadPending(), ...(r.answered?.length || tune.length ? [refresh()] : [])]));
   // keeping the change is not the feedback done: it can be part of the way. Say which feedback now waits for a mark
   const kept = units.flatMap((u) => u.feedback ?? []).filter((f, k, all) => r.answered?.includes(f.id) && all.findIndex((x) => x.id === f.id) === k);
   if (kept.length) w.run(() => tell(tr('review.toast_answered', { text: kept.map((f) => clip(f.text)).join(tr('common.list_sep')) })));
@@ -380,6 +388,20 @@ export function ApprovalPicker() {
     />
   );
 }
+
+/** Values the person is tuning on the element looked at, by path: the after side of the compare paints them, and
+ * keeping the element keeps them (the agent hears what it set and what the person set instead). */
+export const tuning = scoped<{ unit: string; values: Record<string, number> } | null>(null);
+scopeEffect(() => {
+  // another element looked at: what was tuned on the last one is let go
+  focused();
+  tuning.set(null);
+});
+/** What is tuned on one element, as review_change takes it. */
+const tunedOn = (u: Unit) => {
+  const t = tuning();
+  return t && t.unit === u.id ? Object.entries(t.values).map(([path, value]) => ({ unit: u.id, path, value })) : [];
+};
 
 /** Not agreeing with an element: its popover is open in the compare tab (a reason is optional). */
 export const rejecting = scoped(false);

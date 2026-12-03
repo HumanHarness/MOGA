@@ -30,6 +30,11 @@ test('a change is a commit that says who made it, with what operation, and what 
   const d = await run('diff', { from: log[1].id, to: c.id });
   const field = d.files[0].changes.find((x: any) => x.path === '/meta/title');
   assert.deepEqual([field.before, field.after], [before, 'v2']);
+  // history answers the rest from the same call: what a commit changed, a file as it was, what no one has looked at
+  const what = await run('history', { commit: c.id });
+  assert.ok(JSON.stringify(what).includes('"after":"v2"'), JSON.stringify(what).slice(0, 300));
+  assert.equal((await run('history', { commit: log[1].id, path: 'compositions/teaser.json' })).meta.title, before);
+  assert.ok(Array.isArray(await run('history', { pending: true })));
   // an operation that changes nothing adds no commit
   await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/meta/title', value: 'v2' }] });
   assert.equal((await run('history', {})).length, log.length);

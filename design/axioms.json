@@ -36,6 +36,7 @@
         "ops/components.ts",
         "ops/rel.ts",
         "ops/taste.ts",
+        "ops/motion-presets.ts",
         "tokens/",
         "styles/",
         "ops/library.ts",
@@ -47,6 +48,7 @@
         "ops/site-style.ts",
         "ops/ratings.ts",
         "ops/organize.ts",
+        "ops/media-ids.ts",
         "ops/history.ts",
         "ops/trail.ts",
         "ops/projects.ts",
@@ -58,6 +60,7 @@
         "ops/review.ts",
         "ops/search-text.ts",
         "ops/search-index.ts",
+        "ops/memo.ts",
         "ops/descriptions.ts"
       ],
       "dependsOn": [],

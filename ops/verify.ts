@@ -1,6 +1,7 @@
 // Verification (DP5): run the rules against a target and compare frames with goldens.
 // Data rules come from core/lint.ts; render rules from runtime/inspect.ts, injected into a stage page
 // so the stage itself never carries lint code.
+import { idsIn } from './media-ids.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { lintDoc, pressAt, RULES, type Issue } from '../core/lint.ts';
@@ -46,7 +47,7 @@ export async function inspect(renderer: Renderer, tg: Target, times: number[], t
     p.errors.forEach((m) => out.push({ rule: 'runtime/error', severity: 'error', message: m, fix: 'Fix the script error in the runtime or component.' }));
     return out;
   } finally {
-    await p.close();
+    await renderer.release(p);
   }
 }
 
@@ -87,7 +88,7 @@ export async function layersAt(renderer: Renderer, tg: Target, times: number[], 
       { times, r: region ?? null },
     );
   } finally {
-    await p.close();
+    await renderer.release(p);
   }
 }
 
@@ -141,6 +142,16 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
         layer: l.id,
       });
   }
+  // a file named by an id the project does not have (resolveMedia leaves it as it is)
+  for (const l of layersOf(c))
+    for (const id of idsIn(l.props))
+      issues.push({
+        rule: 'media/unknown',
+        severity: RULES['media/unknown'].sev,
+        message: `media:${id} is not a file of this project`,
+        fix: 'Name a file search kind media lists (its address), or import_file it first.',
+        layer: l.id,
+      });
   // the person's own rules, from TASTE.md
   issues.push(...checkRules(c, taste.rules));
   // and the rules it wrote as code (lint/<id>.ts): data ones always, ones that read pixels when rendering

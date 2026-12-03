@@ -9,7 +9,7 @@ import { space } from '../ui/shape';
 import { TextField } from '../ui/field';
 import { Dot, Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
-import { base, fileUrl, op, outUrl, type Codebase, type Example, type Message, type Quote, type Ref } from '../api';
+import { base, fileUrl, op, outUrl, type Codebase, type Example, type Message, type Question, type Quote, type Ref } from '../api';
 import {
   chat,
   chats,
@@ -380,10 +380,117 @@ function Reply(props: { m: Message }) {
   );
 }
 
+/** What the agent asks the person before it goes on (a request of one sentence leaves the film's length or look open):
+ * each question with its options as chips to tap (one, or several where it says so) and a field for their own words;
+ * 发送 hands the answers back and the turn goes on, 跳过 leaves them to the agent. Once answered, what was said. */
+function Questions(props: { a: NonNullable<Message['asks']>[number]; questions: Question[]; running: boolean }) {
+  const a = props.a;
+  const qs = props.questions;
+  // per question: the labels picked, and what the person wrote instead of (or besides) them
+  const picked = signal<Record<string, string[]>>({});
+  const own = signal<Record<string, string>>({});
+  const sent = signal(false);
+  const open = () => a.allow === undefined && props.running && !sent();
+  const pick = (q: Question, label: string) => {
+    const now = picked()[q.question] ?? [];
+    const next = q.multiSelect ? (now.includes(label) ? now.filter((x) => x !== label) : [...now, label]) : now.includes(label) ? [] : [label];
+    picked.set({ ...picked(), [q.question]: next });
+  };
+  const on = (q: Question, label: string) => (picked()[q.question] ?? []).includes(label);
+  const answerOf = (q: Question) => [...(picked()[q.question] ?? []), ...[(own()[q.question] ?? '').trim()].filter(Boolean)].join(', ');
+  const ready = () => qs.every((q) => answerOf(q));
+  const send = async (skip = false) => {
+    const c = chat();
+    if (!c) return;
+    const w = here();
+    sent.set(true);
+    const answers = skip ? undefined : Object.fromEntries(qs.map((q) => [q.question, answerOf(q)]).filter(([, v]) => v));
+    await op('answer_agent', { chat: c.id, ask: a.id, allow: !skip, ...(answers ? { answers } : {}) }).catch((e: Error) =>
+      w.run(() => {
+        sent.set(false);
+        tell(e.message);
+      }),
+    );
+  };
+  return (
+    <View class={`gap-(--space-3) rounded-(--radius) ${open() ? 'bg-secondary-container px-(--space-4) py-(--space-3)' : ''}`} testID={`ask-${a.id}`}>
+      <View class="flex-row items-center gap-(--space-2)">
+        <Icon name="message-circle-question-mark" size={16} tone={open() ? 'on-secondary-container' : 'muted-foreground'} />
+        <Text class={`${ANSWER} font-medium ${open() ? 'text-on-secondary-container' : 'text-foreground'}`}>
+          {open() ? tr('chat.questions') : a.answers ? tr('chat.answered') : tr('chat.skipped')}
+        </Text>
+      </View>
+      {qs.map((q, n) => (
+        <View class="gap-(--space-2)" testID={`question-${n}`}>
+          <View class="flex-row flex-wrap items-center gap-(--space-2)">
+            {q.header ? <Chip label={q.header} size="sm" tone={open() ? 'raised' : 'neutral'} /> : null}
+            <Text class={`${ANSWER} min-w-0 flex-1 ${open() ? 'text-on-secondary-container' : 'text-foreground'}`}>{q.question}</Text>
+          </View>
+          <If
+            when={open()}
+            else={
+              <Text class={`${ANSWER} ${a.answers?.[q.question] ? 'text-foreground' : 'text-muted-foreground'}`} testID="question-answer">
+                {a.answers?.[q.question] ?? tr('chat.left_to_agent')}
+              </Text>
+            }
+          >
+            {/* each option a row to tap: what it is, then what choosing it means; a check (or a dot) once picked */}
+            <View class="gap-(--space-1)">
+              {q.options.map((o, k) => (
+                <Press
+                  onPress={() => pick(q, o.label)}
+                  accessibilityLabel={o.label}
+                  class={`flex-row items-start gap-(--space-3) rounded-(--radius-sm) px-(--space-3) py-(--space-2) ${
+                    on(q, o.label) ? 'bg-primary-container' : 'bg-surface-container-high hover:bg-surface-container-highest'
+                  }`}
+                  testID={`option-${n}-${k}`}
+                >
+                  <View class="pt-(--space-1)">
+                    <Icon
+                      name={on(q, o.label) ? (q.multiSelect ? 'square-check' : 'circle-check') : q.multiSelect ? 'square' : 'circle'}
+                      size={16}
+                      tone={on(q, o.label) ? 'on-primary-container' : 'muted-foreground'}
+                    />
+                  </View>
+                  <View class="min-w-0 flex-1 gap-(--space-1)">
+                    <Text class={`${ANSWER} font-medium ${on(q, o.label) ? 'text-on-primary-container' : 'text-foreground'}`}>{o.label}</Text>
+                    {o.description ? (
+                      <Text
+                        class={`text-(length:--type-body-small) leading-(--type-body-small-line) ${on(q, o.label) ? 'text-on-primary-container' : 'text-muted-foreground'}`}
+                      >
+                        {o.description}
+                      </Text>
+                    ) : null}
+                  </View>
+                </Press>
+              ))}
+            </View>
+            <TextField
+              value={own()[q.question] ?? ''}
+              onChange={(v) => own.set({ ...own(), [q.question]: v })}
+              onSubmit={() => ready() && void send()}
+              label={tr('chat.own_answer')}
+              placeholder={tr('chat.own_answer')}
+              testID={`own-${n}`}
+            />
+          </If>
+        </View>
+      ))}
+      <If when={open()}>
+        <View class="flex-row gap-(--space-2)">
+          <Button label={tr('chat.send_answers')} icon="send" size="sm" disabled={!ready()} onPress={() => void send()} testID="ask-send" />
+          <Button label={tr('chat.skip_questions')} variant="text" size="sm" onPress={() => void send(true)} testID="ask-skip" />
+        </View>
+      </If>
+    </View>
+  );
+}
+
 /** What the agent asked before going on (a command, an edit your settings do not allow by themselves): 允许 or 不行
  * while it waits, then what was answered. */
 function Asked(props: { a: NonNullable<Message['asks']>[number]; running: boolean }) {
   const a = props.a;
+  if (a.questions) return <Questions a={a} questions={a.questions} running={props.running} />;
   const answer = async (allow: boolean) => {
     const c = chat();
     if (!c) return;
@@ -670,7 +777,7 @@ function mentionOptions(query: string): Option[] {
   for (const n of (tl?.notes ?? []).filter((x) => x.status === 'open' && listedAsNote(x)))
     out.push({
       key: 'note:' + n.id,
-      label: whereOf(n.scene, n.layer),
+      label: whereOf(n.scene, n.layers?.length ? n.layers.join(' ') : (n.layer ?? n.track)),
       detail: n.text,
       file: { name: tl?.composition ?? '', icon: 'clapperboard', time: span(n.t, n.to) },
       search: `${tl?.composition ?? ''}@${+n.t.toFixed(2)}s ${n.layer ?? ''} 批注`,

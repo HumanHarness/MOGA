@@ -164,6 +164,10 @@ export type Note = {
   resolution?: string;
   /** The element it is about (a nested composition: all of it); none: the moment, or the stretch t..to. */
   layer?: string;
+  /** The elements it is about when it is about several (picked together, or inside a circled region). */
+  layers?: string[];
+  /** A track: every element showing the same asset (or the same inline element id). */
+  track?: string;
   verdict?: 'good' | 'bad';
   tags?: string[];
   /** The vaguer note or example this one makes precise. */
@@ -202,11 +206,15 @@ export type Attempt = {
   units: { id: string; fields: { path: string; before?: unknown; after?: unknown }[] }[];
   /** Why the person took it back. */
   why?: string;
+  /** Values the person tuned before keeping it: what the agent set, and what the person set instead. */
+  tuned?: Tuned[];
   /** The kept change as it looked, relative to the project (a short MP4 at the project's clip height). */
   clip?: string;
   /** The change that fixed it: the last kept one when the person marked the feedback resolved. */
   fixed?: boolean;
 };
+/** One value a person tuned on an agent's change before keeping it: the agent's value and theirs. */
+export type Tuned = { unit: string; path: string; agent: unknown; person: unknown };
 export type NoteReply = { author: 'person' | 'agent'; text: string; at: string; commit?: string };
 /**
  * A rule of a person's taste, written in TASTE.md (rules:) by hand or accepted from distill. It bounds one measured

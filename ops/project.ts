@@ -17,8 +17,10 @@ import path from 'node:path';
 import * as MG from '../core/core.ts';
 import { translate, type Messages } from '../core/i18n.ts';
 import { listSites, sitesTokens } from './sites.ts';
-import { readTaste, type Taste } from './taste.ts';
+import { readTaste, styleFiles, type Taste } from './taste.ts';
+import { fileMemo } from './memo.ts';
 import { projectSchemas, stageComponents } from './components.ts';
+import { mediaIds, resolveMedia } from './media-ids.ts';
 import type { Asset, Compiled, Components, Doc, Note, TokenTree } from '../core/types.ts';
 
 export { MG };
@@ -46,6 +48,19 @@ const writeJSON = (p: string, v: unknown) => {
   fs.mkdirSync(path.dirname(p), { recursive: true });
   fs.writeFileSync(p, JSON.stringify(v, null, 2) + '\n');
 };
+// Every file and folder under a folder (the folder itself first; nothing more when it is missing).
+function walk(dir: string, out: string[] = []): string[] {
+  out.push(dir);
+  if (!fs.existsSync(dir)) return out;
+  for (const n of fs.readdirSync(dir, { withFileTypes: true }))
+    if (n.isDirectory()) walk(path.join(dir, n.name), out);
+    else out.push(path.join(dir, n.name));
+  return out;
+}
+const KIT_TOKENS = path.join(REPO, 'tokens/m3e.json');
+const VIDEO_TOKENS = path.join(REPO, 'tokens/tokens.json');
+const memo = fileMemo<any>();
+
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const checkName = (n: string, kind: string) => {
   if (!NAME.test(n || '')) throw new Error(`invalid ${kind} name "${n}" (letters, digits, _ and -)`);
@@ -119,16 +134,34 @@ export class Project {
   taste(): Taste {
     return readTaste(this.dir);
   }
+  // The files the design values come from.
+  private tokenFiles(): string[] {
+    return [
+      path.join(this.dir, 'moga.json'),
+      KIT_TOKENS,
+      VIDEO_TOKENS,
+      ...(this.config.tokens ? [path.resolve(this.dir, this.config.tokens)] : []),
+      path.join(this.dir, 'TASTE.md'),
+      ...styleFiles(this.dir),
+      ...walk(path.join(this.dir, 'sites')),
+    ];
+  }
+  /** Every file a composition's stage doc can be made from: the design values, the documents, the translations and
+   * the project's own components. A compiled composition is kept while none of them changes. */
+  inputs(): string[] {
+    return [...this.tokenFiles(), ...['compositions', 'assets', 'locales', 'components'].flatMap((d) => walk(path.join(this.dir, d)))];
+  }
+  /** The design values, merged; kept until one of their files changes (shared: never change it in place). */
   tokens(): TokenTree {
     // M3 Expressive's tokens, MOGA's video additions, the kept sites' colours ({site.<name>.*}), the project's own
     // (moga.json "tokens"), then the style's and TASTE.md's
-    const own = this.config.tokens ? readJSON(path.resolve(this.dir, this.config.tokens)) : {};
-    return MG.mergeTokens(
-      readJSON(path.join(REPO, 'tokens/m3e.json')),
-      readJSON(path.join(REPO, 'tokens/tokens.json')),
-      sitesTokens(this.dir),
-      own,
-      this.taste().tokens,
+    return memo(
+      'tokens:' + this.dir,
+      () => this.tokenFiles(),
+      () => {
+        const own = this.config.tokens ? readJSON(path.resolve(this.dir, this.config.tokens)) : {};
+        return MG.mergeTokens(readJSON(KIT_TOKENS), readJSON(VIDEO_TOKENS), sitesTokens(this.dir), own, this.taste().tokens);
+      },
     );
   }
   // What the stage needs from the taste, folded into a doc: the colour scheme (the doc's own meta wins) and the
@@ -140,12 +173,20 @@ export class Project {
   }
   // the components a layer can use: the project's own (components/<tag>/), M3 Expressive's among them once imported
   components(): Components {
-    return projectSchemas(this.dir);
+    return memo(
+      'components:' + this.dir,
+      () => walk(path.join(this.dir, 'components')),
+      () => projectSchemas(this.dir),
+    );
   }
   /** The project's own components a stage doc uses, carried in it so the stage can load them wherever it runs. */
   withStageComponents(doc: Doc): Doc {
     const components = stageComponents(this.dir, doc);
     return components ? { ...doc, components } : doc;
+  }
+  /** A doc as the stage takes it: the project components it uses carried in it, its files by their current paths. */
+  withStage(doc: Doc): Doc {
+    return resolveMedia(this.dir, this.withStageComponents(doc));
   }
   file(kind: Kind, name: string): string {
     checkName(name, kind === 'assets' ? 'asset' : 'composition');
@@ -169,6 +210,10 @@ export class Project {
     let v = readJSON(f);
     // a version 1 composition (scenes) is read as elements and groups; it is written as version 2 by the next edit
     if (kind === 'compositions') v = MG.migrate(v);
+    // a file named by its path is named by its id (media-ids.ts), written so at once: the path stops holding when the
+    // file moves
+    const named = mediaIds(this.dir, v, this.config.references ?? []);
+    if (named !== v) writeJSON(f, (v = named));
     if (kind === 'compositions' && 'notes' in v) {
       const doc = this.absorbNotes(name, v);
       // the file is rewritten only when it held notes to move (an empty list is left for the next save to drop)
@@ -258,7 +303,8 @@ export class Project {
   }
   /** The stage doc of a composition and the assets as given (an older version of them, from the history). */
   stageDocOf(doc: Doc, assets: Record<string, Asset>, lang?: string, self?: string): Doc {
-    return this.withStageComponents(
+    // the stage loads files by their paths now: media ids resolved
+    return this.withStage(
       this.withPrecomps(
         this.localize(this.withTaste({ ...doc, meta: this.withFonts(doc.meta), assets: { ...assets, ...doc.assets } }), lang),
         assets,
@@ -274,7 +320,7 @@ export class Project {
   }
   // An asset previewed alone: one scene, centred, long enough for its entrance to settle.
   assetDoc(name: string, lang?: string, a?: Asset): Doc {
-    return this.withStageComponents(this.withPrecomps(this.localize(this.assetDocSource(name, a), lang), this.assets(), lang));
+    return this.withStage(this.withPrecomps(this.localize(this.assetDocSource(name, a), lang), this.assets(), lang));
   }
   /**
    * The compositions a stage doc nests (composition layers, at any depth), each as its own stage doc in the same
@@ -316,9 +362,15 @@ export class Project {
       elements: [{ id: name, use: name, props: { x: 960, y: 540, ...preview.props } }],
     });
   }
+  /** A composition or an asset compiled, kept until a file it can be made from changes (shared: never change it). */
   compiled(target: Target): Compiled {
-    const doc = target.asset !== undefined ? this.assetDoc(target.asset, target.lang) : this.stageDoc(target.composition, target.lang);
-    return MG.compile(doc, this.tokensFor(target.composition));
+    const key = `compiled:${this.dir}:${target.asset !== undefined ? 'asset:' + target.asset : 'composition:' + target.composition}:${target.lang ?? ''}`;
+    const make = () => {
+      const doc = target.asset !== undefined ? this.assetDoc(target.asset, target.lang) : this.stageDoc(target.composition, target.lang);
+      return MG.compile(doc, this.tokensFor(target.composition));
+    };
+    // a pin is this Project's own, frozen as it was
+    return this.isPinned(target.composition) ? make() : memo(key, () => this.inputs(), make);
   }
 }
 

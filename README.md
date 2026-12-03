@@ -456,6 +456,8 @@ claude mcp add moga -s user -- npx -y moga mcp
 
 For Codex, or any other MCP client, the command is `npx -y moga mcp`. Rendering needs Playwright's Chromium (`npx -y playwright@1.63.0 install chromium`, once) and ffmpeg on your `PATH`; the first render says so if either is missing. The [package page](https://www.npmjs.com/package/moga) has the details.
 
+The server lists the eight tools an agent uses on almost every step (`get_composition`, `timeline`, `trail`, `edit_elements`, `patch_composition`, `look`, `search`, `describe`), plus `load_tools`, which names the rest by area, and `run`, which calls any of them. An agent's context then holds a few thousand tokens of tools instead of tens of thousands. To list every operation as its own tool, set `MOGA_MCP_TOOLS=all`.
+
 Working in this repo, its `.mcp.json` already registers `moga mcp`, so Claude Code picks it up when you open it. To use your checkout in any folder: `claude mcp add moga -s user -- node <path-to-repo>/cli/moga.ts mcp`.
 
 One server works across projects: `use_project`, `open_project` and `new_project` switch between them, and `import_file` brings files in from your computer. Rendered frames come back as images, so the agent sees what it made.

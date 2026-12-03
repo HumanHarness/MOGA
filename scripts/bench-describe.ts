@@ -4,6 +4,7 @@
 // one on the same project: pick a background by what it shows, cut a stretch out of a montage clip, swap a shot, and
 // ask about a stretch they selected on the timeline. The files come in as a drop on the library does (import_file). Run it on two commits to compare (A/B).
 //   pnpm bench:describe [--runs 3] [--out name]     writes out/bench/describe-<name>.json (behind a proxy: NODE_USE_ENV_PROXY=1)
+import { MEDIA_REF, pathOf } from '../ops/media-ids.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -69,7 +70,12 @@ const shownAt = (p: Project, t: number): CompiledLayer[] => {
 const shows =
   (t: number, file: string, clip?: (l: CompiledLayer) => boolean): Check =>
   (p) =>
-    shownAt(p, t).some((l) => String(l.props.src ?? '').includes(file) && (!clip || clip(l)));
+    shownAt(p, t).some((l) => {
+      // an element names a file by its id ("media:coffee") or, in an older document, by its path
+      const src = String(l.props.src ?? '');
+      const id = MEDIA_REF.exec(src)?.[1];
+      return (id ? (pathOf(p.dir, id) ?? '') : src).includes(file) && (!clip || clip(l));
+    });
 /** The clip second shown at composition time t. */
 const clipAt = (l: CompiledLayer, t: number) => Number(l.props.in ?? 0) + (t - l.start) * Number(l.props.rate ?? 1);
 
