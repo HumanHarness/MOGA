@@ -171,6 +171,16 @@ chat.drop_import:
   de: 'Ablegen zum Importieren und Zitieren'
   fr: 'Déposer pour importer et citer'
   pt: 'Solte para importar e citar'
+chat.drop_library:
+  en: 'Each file goes into the project library'
+  zh: '每个文件都会进到工程素材库'
+  zh-Hant: '每個檔案都會進到專案素材庫'
+  ja: 'ファイルはすべてプロジェクトの素材ライブラリに入ります'
+  ko: '파일마다 프로젝트 소재 라이브러리에 들어갑니다'
+  es: 'Cada archivo entra en la biblioteca del proyecto'
+  de: 'Jede Datei kommt in die Projektbibliothek'
+  fr: 'Chaque fichier entre dans la médiathèque du projet'
+  pt: 'Cada arquivo entra na biblioteca do projeto'
 chat.drop_zone:
   en: 'Drop %{what} here'
   zh: '把%{what}拖到这里'

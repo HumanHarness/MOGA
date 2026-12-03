@@ -407,7 +407,13 @@ async function afterImport(done: string[], got: Imported[]) {
 /** Files picked from the computer come into the project; what each became. */
 export async function importPicked(): Promise<Imported[]> {
   const w = here();
-  const files = await Files.pickFiles({
+  const files = await chooseFiles();
+  return files.length ? w.run(() => importFiles(files)) : [];
+}
+/** Picks files MOGA can bring in (media, assets, packages), not yet brought in: the start screen holds them until the
+ * project they go into is made. */
+export function chooseFiles() {
+  return Files.pickFiles({
     multiple: true,
     filters: [
       {
@@ -442,7 +448,6 @@ export async function importPicked(): Promise<Imported[]> {
       },
     ],
   });
-  return files.length ? w.run(() => importFiles(files)) : [];
 }
 /** The product's source, a folder linked where it is (never copied) or a Git repository cloned: @ then reaches its
  * files and folders, its components and design tokens.

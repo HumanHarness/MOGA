@@ -3,10 +3,12 @@
 // across one frame, or the old one laid over the new (onion skin), as an image diff shows two pictures. A person
 // can look at the whole frame (an element's effect on the picture), only the element, or an asset on its own. Under
 // the frames, the change on the timeline: a bar for each element it touched (new, removed, changed), and for the one
-// looked at, what it did field by field and the buttons to keep it or take it back.
+// looked at, what it did field by field and the buttons to keep it or take it back. With no preview on screen (the
+// chat-only layout), 反馈与历史 draws the same frames itself, with a play button and a bar of their own.
 import { computed, effect, signal, Storage, Text, View, WebView, type WebViewRef } from 'nsh';
 import { base, WEB, type Unit } from '../api';
-import { activeTab, compareLength, lang, mode, playhead, playing, revision, timeline } from '../store';
+import { activeTab, compareLength, duration, lang, mode, playhead, playing, revision, stamp, timeline } from '../store';
+import { Slider } from '../ui/scrub';
 import { Chip, ChipGroup } from '../ui/chip';
 import { Icon } from '../ui/icon';
 import { IconButton } from '../ui/button';
@@ -14,6 +16,7 @@ import { changedSpan, changes, focused, leaf, openCompare, tuning, unitName, uni
 import { t as tr } from 'nsh/i18n';
 import { drawn } from './choices';
 import { bind, onScope, perScope, scoped, scopeEffect } from '../scope';
+import { isOpen, PREVIEW } from '../panels';
 
 /** The tab in front is a compare tab. */
 export const comparing = () => activeTab()?.kind === 'compare';
@@ -515,5 +518,61 @@ export function CompareStage(props: { room: { width: number; height: number } })
         <Frames width={frame().width} height={frame().height} stacked={frame().stacked} />
       </View>
     </If>
+  );
+}
+
+/** The frames drawn in 反馈与历史 rather than the preview: only while the preview is not on screen (the chat-only
+ * layout, or closed), so a change is never drawn twice. */
+export const inline = () => comparing() && !!target() && !isOpen(PREVIEW);
+/** The tallest the frames get in the panel, so the list under them stays in reach. */
+const INLINE_MAX = 560;
+/** The room the frames get between their tags and the play row. */
+const INLINE_PAD = 40;
+
+/** A change before and after in 反馈与历史 itself, at the panel's width: the two frames (side by side, or one over the
+ * other where the panel is narrow; a wipe or onion skin as chosen above), then a play button and a bar that move the
+ * one playhead both sides follow, as the preview's do. */
+export function InlineCompare() {
+  const width = signal(0);
+  const room = computed(() => {
+    const aw = timeline()?.width ?? 16,
+      ah = timeline()?.height ?? 9;
+    const w = width();
+    // side by side two frames take a frame's height; one over the other, two of them: whichever CompareStage picks fits
+    const h = look() === 'side' ? (w * ah * 2) / aw : (w * ah) / aw;
+    return { width: w, height: Math.min(Math.round(h) + INLINE_PAD, INLINE_MAX) };
+  });
+  const end = () => Math.max(duration() - 1 / 30, 0.01);
+  return (
+    <View class="gap-(--space-2) self-stretch" onLayout={bind((e) => width.set(e.bounds.size.width))} testID="compare-inline">
+      <If when={width() > 0}>
+        <View class="items-center justify-center overflow-hidden rounded-(--radius) bg-surface-container-low" style={{ height: room().height }}>
+          <CompareStage room={room()} />
+        </View>
+      </If>
+      <View class="flex-row items-center gap-(--space-3)">
+        <IconButton
+          icon={playing() ? 'pause' : 'play'}
+          label={playing() ? tr('preview.pause') : tr('preview.play')}
+          variant="tonal"
+          size="sm"
+          onPress={() => playing.set(!playing())}
+          testID="compare-inline-play"
+        />
+        <View class="min-w-0 flex-1">
+          <Slider
+            value={Math.min(playhead(), end())}
+            min={0}
+            max={end()}
+            step={1 / 30}
+            onStart={() => playing.set(false)}
+            onChange={(t) => playhead.set(Math.round(t * 30) / 30)}
+            label={tr('preview.time')}
+            text={stamp(playhead())}
+            testID="compare-inline-bar"
+          />
+        </View>
+      </View>
+    </View>
   );
 }

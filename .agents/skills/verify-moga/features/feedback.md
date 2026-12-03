@@ -20,7 +20,7 @@ node cli/moga.ts trail teaser --project $RUN/project | tee $RUN/evidence/trail.t
 grep -rl <note id> $RUN/project      # → library/examples/<id>.json
 ```
 
-Proof: the note written over HTTP comes back through the CLI `trail` and MCP `list_notes`, and its file is in the project. Studio: `studio/test/feedback-card.test.tsx` drives the card (against `node scripts/studio-seed.ts`).
+Proof: the note written over HTTP comes back through the CLI `trail` and MCP `list_notes`, and its file is in the project. Studio: `studio/test/feedback-card.test.tsx` drives the card (against `node scripts/studio-seed.ts`). The 仅对话 layout (conversation + 反馈与历史, no preview): `studio/test/chat-only.test.tsx` (web) picks a step and sees its before/after frames inside the history panel; `studio/test/chat-only-drop.test.tsx` (headless desktop) drops a file on the conversation and on the start screen's AI card.
 
 ## Gotchas
 
