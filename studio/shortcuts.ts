@@ -3,7 +3,8 @@
 // (an editor's cut, trim and move keys have nothing to do here). Defaults follow common editors: Space plays, the
 // arrows step a frame, Shift and an arrow a second, I and O set where a stretch starts and ends, M comments.
 import { effect, keymap, signal, Storage } from 'nsh';
-import { composition, loadProject, paletteOpen, playhead, playing, selection, settingsOpen, tell, timeline } from './store';
+import { composition, loadProject, paletteOpen, playhead, playing, selection, tell, timeline, tellError } from './store';
+import { settingsOpen } from './features/settings-open';
 import { op } from './api';
 import { here } from './scope';
 import { newWindow } from './windows';
@@ -33,7 +34,9 @@ async function step(name: 'undo' | 'redo') {
     const m = /^(撤回|重做)：([a-z_]+)(.*)$/s.exec(r.message);
     w.run(() => tell(m ? tr(m[1] === '撤回' ? 'shortcut.undid' : 'shortcut.redid', { what: opName(m[2]!) + m[3] }) : r.message));
   } catch (e) {
-    w.run(() => tell(/nothing to/.test(String(e)) ? (name === 'undo' ? tr('shortcut.nothing_to_undo') : tr('shortcut.nothing_to_redo')) : String(e)));
+    w.run(() =>
+      /nothing to/.test(String(e)) ? tell(name === 'undo' ? tr('shortcut.nothing_to_undo') : tr('shortcut.nothing_to_redo')) : tellError(String(e), e),
+    );
   }
 }
 

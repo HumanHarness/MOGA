@@ -12,6 +12,8 @@ import { toolset, LOAD, RUN } from '../agent/toolset.ts';
 import { DEEPSEEK } from '../agent/engines.ts';
 const CASES: [string, string[]][] = [
   ['把这个合成改成竖屏 9:16', ['set_format']],
+  ['把这个合成做成有纵深的 3D 空间，卡片从远处飞到镜头前，带景深模糊', ['edit_elements', 'set_props']],
+  ['焦点从标题慢慢拉到 hero 卡片上', ['edit_elements']],
   ['给视频加一段背景音乐，用 media/music.mp3', ['add_sound']],
   ['撤销刚才的修改', ['undo']],
   ['导出成 mp4 视频', ['render']],
@@ -35,6 +37,7 @@ const CASES: [string, string[]][] = [
   ['给现在这个版本起个名字叫 v1', ['snapshot']],
   ['把三张卡片依次出场，每张间隔 0.1 秒', ['edit_elements', 'stagger_layers', 'set_motion']],
   ['加一个 three.js 的 3D 旋转地球', ['add_code']],
+  ['读一下 brief 这份文档里讲价格的那一页', ['read_document', 'lookup']],
 ];
 const key = process.env.OPENCODE_GO_API_KEY;
 if (!key) throw new Error('set OPENCODE_GO_API_KEY');

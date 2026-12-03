@@ -15,7 +15,7 @@ import { TextField } from '../ui/field';
 import { Empty } from '../ui/surface';
 import { ListCard } from '../ui/list';
 import { op, type Commit } from '../api';
-import { composition, error, loadVersions, mention, playhead, refresh, send, tell, timeline, versions } from '../store';
+import { composition, error, loadVersions, mention, playhead, refresh, send, tell, timeline, versions, tellError } from '../store';
 import { Compose, FeedbackRow, items, type Item } from './comments';
 import { commitTitle, HistoryTools, onlyWaiting, Row, runsOf, shown, waitsFor, writingOn } from './history';
 import { Comparing } from './inbox';
@@ -124,7 +124,8 @@ async function sendFeedback() {
   });
   w.run(() => {
     void refresh();
-    tell(error() ? tr('history.feedback_not_sent') : tr('history.feedback_sent'));
+    if (error()) tellError(tr('history.feedback_not_sent'), error());
+    else tell(tr('history.feedback_sent'));
   });
 }
 

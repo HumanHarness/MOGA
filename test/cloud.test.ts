@@ -211,7 +211,7 @@ test('a file larger than a chunk goes up in pieces and comes back whole', async 
   await run(dir, 'cloud_delete', { id: saved.project });
 });
 
-test('opening a project reads its chunks under a limit of their own; a refusal says when to try again', async () => {
+test('opening or saving a project reads and sends its chunks under a limit of their own; a refusal says when to try again', async () => {
   const counted: string[] = [];
   const limiter = (name: string, ok: boolean) => ({ limit: async () => (counted.push(name), { success: ok }) });
   const ctx = { waitUntil: () => {} };
@@ -220,6 +220,9 @@ test('opening a project reads its chunks under a limit of their own; a refusal s
   // a chunk read counts against READS only, so RATE running out does not stop a project opening
   const chunk = await hub.fetch(new Request(`${url}/v1/chunks/${'0'.repeat(64)}?project=pnone`), e(false, true), ctx);
   assert.notEqual(chunk.status, 429);
+  assert.deepEqual(counted.splice(0), ['reads']);
+  // so does sending one, so saving a project of many files is not refused part way
+  await hub.fetch(new Request(`${url}/v1/chunks/${'0'.repeat(64)}`, { method: 'PUT', body: 'x' }), e(false, true), ctx);
   assert.deepEqual(counted.splice(0), ['reads']);
   const listing = await hub.fetch(new Request(`${url}/v1/projects`), e(false, true), ctx);
   assert.equal(listing.status, 429);

@@ -16,7 +16,8 @@ import { DragSource, DrawnMenu, panelDrag, railMenu } from '../ui/panel';
 import { spot } from '../ui/spot';
 import { DownloadApp } from './download';
 import { WEB } from '../api';
-import { launching, paletteOpen, settingsOpen, showLauncher } from '../store';
+import { launching, paletteOpen, showLauncher } from '../store';
+import { settingsOpen } from './settings-open';
 import { isOpen, open, panels, reveal, type PanelDef } from '../panels';
 import { t as tr } from 'nsh/i18n';
 

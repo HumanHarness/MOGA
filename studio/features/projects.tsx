@@ -6,10 +6,10 @@ import { Picker as Files, Storage } from 'nsh';
 import { op, WEB, type ProjectEntry } from '../api';
 import { base64 } from '../file-url';
 import { download, reveal } from './export';
-import { switchProject, tell } from '../store';
+import { switchProject, tell, tellError } from '../store';
 import { loadPlugins } from './plugins';
 import { t as tr } from 'nsh/i18n';
-import { here } from '../scope';
+import { here, scoped } from '../scope';
 import { moved, openProject, windowOf } from '../windows';
 
 /** Moves this window to a project (its start screen does): its tabs, conversation and library are that project's. */
@@ -31,7 +31,10 @@ export async function exportProject() {
     w.run(() => tell(tr('projects.exported', { dir: e.dir })));
   } catch (e) {
     w.run(() =>
-      tell((e as Error).message === 'say where to (to), or add a folder to index in Settings first' ? tr('projects.add_folder_first') : (e as Error).message),
+      tellError(
+        (e as Error).message === 'say where to (to), or add a folder to index in Settings first' ? tr('projects.add_folder_first') : (e as Error).message,
+        e,
+      ),
     );
   }
 }
@@ -47,7 +50,7 @@ export async function packProject() {
       w.run(() => tell(tr('projects.packed_web', { file: name })));
     } else w.run(() => tell(tr('projects.packed', { file: name }), { label: tr('export.show'), run: () => void reveal(r.file) }));
   } catch (e) {
-    w.run(() => tell((e as Error).message));
+    w.run(() => tellError((e as Error).message, e));
   }
 }
 
@@ -65,7 +68,7 @@ export async function openPackFile(): Promise<boolean> {
     s.run(() => tell(tr('projects.pack_opened', { name: p.name })));
     return true;
   } catch (e) {
-    w.run(() => tell((e as Error).message));
+    w.run(() => tellError((e as Error).message, e));
     return false;
   }
 }
@@ -101,38 +104,89 @@ async function hubBuilds(url: string): Promise<Record<string, string> | undefine
   }
 }
 
+/** A project a link opens (app.trymoga.app/?open=, from the site's samples and market), while it comes: its name, then
+ * its bytes as they download (total 0 while the size is not known), then setting it up. The snack bar shows it until
+ * the project is open or it failed (an error notice says why). */
+export type Opening = { name: string; phase: 'downloading' | 'opening'; done: number; total: number };
+export const opening = scoped<Opening | null>(null);
+
+/** The name a link gives its project (&name=, as the site's samples and market send it), else its file's name. */
+export function linkedName(href: string, url: string): string {
+  const given = new URL(href).searchParams.get('name')?.trim();
+  if (given) return given.slice(0, 80);
+  const file = decodeURIComponent(new URL(url).pathname.split('/').pop() ?? '');
+  return /\.moga$/i.test(file) ? file.replace(/\.moga$/i, '') : '';
+}
+
+/** Reads a response a chunk at a time, telling how far it has got (total 0 when the server did not say). */
+export async function readAll(r: Response, at: (done: number, total: number) => void): Promise<Uint8Array> {
+  const total = Number(r.headers.get('content-length')) || 0;
+  if (!r.body) {
+    const b = new Uint8Array(await r.arrayBuffer());
+    at(b.length, total);
+    return b;
+  }
+  const parts: Uint8Array[] = [];
+  let done = 0;
+  const reader = r.body.getReader();
+  at(0, total);
+  for (;;) {
+    const { done: end, value } = await reader.read();
+    if (end) break;
+    parts.push(value);
+    done += value.length;
+    // a compressed answer can say fewer bytes than come: the size then is not known after all
+    at(done, done > total ? 0 : total);
+  }
+  const out = new Uint8Array(done);
+  let o = 0;
+  for (const p of parts) out.set(p, (o += p.length) - p.length);
+  return out;
+}
+
 /** The web build opened as app.trymoga.app/?open=<a .moga file, or a Hub package> (the site's samples and market do):
  * that project opens here (a package as a project of its own, with a composition per component), the first time as a
  * new project, after that the copy made then, with what the person changed in it. The link leaves the
- * address bar either way, so a reload stays on the project. True once it is open. */
+ * address bar either way, so a reload stays on the project. While it comes, the snack bar says so, with its bytes as
+ * they download, so a person who arrived from the site sees why they are not in it yet. True once it is open. */
 export async function openLinked(): Promise<boolean> {
   if (!WEB) return false;
   // NSH runs the Studio in a frame of the page: the address is the page's
   const page = (globalThis.top ?? globalThis) as Window;
-  const url = linkedPack(page.location.href);
-  if (new URL(page.location.href).searchParams.has('open')) {
-    const clean = new URL(page.location.href);
+  const href = page.location.href;
+  const url = linkedPack(href);
+  if (new URL(href).searchParams.has('open')) {
+    const clean = new URL(href);
     clean.searchParams.delete('open');
+    clean.searchParams.delete('name');
     page.history.replaceState(page.history.state, '', clean.href);
   }
   if (!url) return false;
   const w = here();
+  const name = linkedName(href, url);
+  const show = (o: Opening | null) => w.run(() => opening.set(o));
+  show({ name, phase: 'opening', done: 0, total: 0 });
   try {
     const key = `moga.linked:${url}`;
     const kept = await Storage.getItem(key).catch(() => null);
     const list = await op<ProjectEntry[]>('list_projects', {}, w);
     let id = kept && list.some((p) => p.id === kept && !p.missing) ? kept : '';
     if (!id) {
-      const r = await fetch(url);
+      show({ name, phase: 'downloading', done: 0, total: 0 });
+      const [r, builds] = await Promise.all([fetch(url), hubBuilds(url)]);
       if (!r.ok) throw new Error(tr('projects.link_failed', { status: r.status }));
-      const p = await op<ProjectEntry>('open_pack', { data: base64(new Uint8Array(await r.arrayBuffer())), url, builds: await hubBuilds(url) }, w);
+      const bytes = await readAll(r, (done, total) => show({ name, phase: 'downloading', done, total }));
+      show({ name, phase: 'opening', done: 0, total: 0 });
+      const p = await op<ProjectEntry>('open_pack', { data: base64(bytes), url, builds }, w);
       id = p.id;
       await Storage.setItem(key, id).catch(() => {});
     }
     await goTo(id);
     return true;
   } catch (e) {
-    w.run(() => tell((e as Error).message));
+    w.run(() => tellError((e as Error).message, e));
     return false;
+  } finally {
+    show(null);
   }
 }

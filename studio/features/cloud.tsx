@@ -17,7 +17,7 @@ import { cloudJob, fraction, openFromHub, status, stopJob } from './imports';
 import { dialogBox } from '../ui/dialog';
 import { concentric } from '../ui/shape';
 import { op, type ProjectEntry } from '../api';
-import { info, tell } from '../store';
+import { info, tell, tellError } from '../store';
 import { here } from '../scope';
 import { account, Avatar, CoverPicker, loadAccount, requireSignIn, type ChosenCover } from './account';
 import { exportProject, packProject } from './projects';
@@ -315,7 +315,7 @@ export function ProjectShelves(props: { enter: (id: string) => unknown; only?: '
         : await op<ProjectEntry>('cloud_open', { id });
       await w.run(() => props.enter(p.id));
     } catch (e) {
-      w.run(() => tell((e as Error).message));
+      w.run(() => tellError((e as Error).message, e));
     } finally {
       w.run(() => opening.set(''));
     }
@@ -324,7 +324,7 @@ export function ProjectShelves(props: { enter: (id: string) => unknown; only?: '
     if (!p.dir) return void open(p.id);
     void op<ProjectEntry>('open_project', { dir: p.dir }).then(
       (e) => props.enter(e.id),
-      (e: Error) => tell(e.message),
+      (e: Error) => tellError(e.message, e),
     );
   };
   const mineShown = computed(() => mine()?.projects ?? []);

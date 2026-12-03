@@ -1,0 +1,10 @@
+{
+  "studio/features/assets-example.tsx": 1,
+  "studio/features/export-offer.tsx": 1,
+  "studio/features/export.tsx": 4,
+  "studio/features/imports.tsx": 1,
+  "studio/features/providers.tsx": 2,
+  "studio/features/selection-toolbar.tsx": 2,
+  "studio/features/setup.tsx": 4,
+  "studio/features/tokens.tsx": 2
+}

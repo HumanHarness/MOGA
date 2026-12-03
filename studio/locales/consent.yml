@@ -42,15 +42,15 @@ consent.no:
   fr: 'Non merci'
   pt: 'Não, obrigado'
 consent.sends:
-  en: 'Sent: which features and tools are used, how long they take, and which step failed.'
-  zh: '会发送：用了哪些功能和工具、各花了多久、哪一步出了错。'
-  zh-Hant: '會傳送：用了哪些功能和工具、各花了多久、哪一步出了錯。'
-  ja: '送信するもの：使った機能やツール、かかった時間、失敗したステップ。'
-  ko: '보내는 것: 사용한 기능과 도구, 걸린 시간, 실패한 단계.'
-  es: 'Se envía: qué funciones y herramientas se usan, cuánto tardan y qué paso falló.'
-  de: 'Gesendet: welche Funktionen und Werkzeuge genutzt werden, wie lange sie dauern und welcher Schritt fehlschlug.'
-  fr: "Envoyé : les fonctions et outils utilisés, leur durée et l'étape qui a échoué."
-  pt: 'Enviado: quais recursos e ferramentas são usados, quanto tempo levam e qual etapa falhou.'
+  en: 'Sent: which features, tools and AI models are used, how many tokens they take, how long things take, and which step failed.'
+  zh: '会发送：用了哪些功能、工具和 AI 模型，用了多少 token，各花了多久，哪一步出了错。'
+  zh-Hant: '會傳送：用了哪些功能、工具和 AI 模型，用了多少 token，各花了多久，哪一步出了錯。'
+  ja: '送信するもの：使った機能・ツール・AI モデル、使ったトークン数、かかった時間、失敗したステップ。'
+  ko: '보내는 것: 사용한 기능·도구·AI 모델, 사용한 토큰 수, 걸린 시간, 실패한 단계.'
+  es: 'Se envía: qué funciones, herramientas y modelos de IA se usan, cuántos tokens gastan, cuánto tardan y qué paso falló.'
+  de: 'Gesendet: welche Funktionen, Werkzeuge und KI-Modelle genutzt werden, wie viele Tokens sie verbrauchen, wie lange sie dauern und welcher Schritt fehlschlug.'
+  fr: "Envoyé : les fonctions, outils et modèles d'IA utilisés, le nombre de tokens consommés, leur durée et l'étape qui a échoué."
+  pt: 'Enviado: quais recursos, ferramentas e modelos de IA são usados, quantos tokens gastam, quanto tempo levam e qual etapa falhou.'
 consent.title:
   en: 'Help improve MOGA?'
   zh: '帮助改进 MOGA？'
