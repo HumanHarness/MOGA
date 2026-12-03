@@ -9,7 +9,7 @@ import { pickLayer, seek } from './feedback';
 import { startGuide } from './guide';
 import { loadPending } from './review';
 
-type Show = { composition?: string; asset?: string; t?: number; scene?: string; layer?: string; guide?: string; task?: string; auto?: boolean; at: string };
+type Show = { composition?: string; asset?: string; t?: number; element?: string; guide?: string; task?: string; auto?: boolean; at: string };
 
 const kept = perScope(() => ({ wait: undefined as ReturnType<typeof setTimeout> | undefined, seen: '' }));
 function changed(file: string) {
@@ -38,13 +38,14 @@ async function show(s: Show) {
   if (s.guide) return startGuide(s.guide, { auto: s.auto, at: s.task });
   openTab(s.composition ? { kind: 'composition', name: s.composition } : { kind: 'asset', name: s.asset! });
   if (s.t !== undefined) seek(s.t);
-  if (!s.layer) return;
-  // the layer's scene: the one named, else the one on screen at t
+  if (!s.element) return;
+  // the row the element is drawn in: its stretch on screen at t, else its first
   for (let i = 0; i < 40 && timeline.of(w)()?.composition !== (s.composition ?? null); i++) await new Promise((r) => setTimeout(r, 50));
   const tl = timeline.of(w)();
   const t = s.t ?? 0;
-  const scene = s.scene ?? tl?.scenes.find((x) => t >= x.start && t < x.end)?.id;
-  if (scene) w.run(() => pickLayer(scene, s.layer!));
+  const parts = tl?.tracks.flatMap((x) => x.parts).filter((p) => p.layer === s.element) ?? [];
+  const part = parts.find((p) => t >= p.start && t < p.end) ?? parts[0];
+  if (part) w.run(() => pickLayer(part.scene, s.element!));
 }
 
 /** Listens for as long as the window is on this server and project; reconnects when the stream drops. */

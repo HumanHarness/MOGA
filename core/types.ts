@@ -162,7 +162,7 @@ export type Note = {
   author: string;
   status: 'open' | 'resolved';
   resolution?: string;
-  scene?: string;
+  /** The element it is about (a nested composition: all of it); none: the moment, or the stretch t..to. */
   layer?: string;
   verdict?: 'good' | 'bad';
   tags?: string[];
@@ -176,8 +176,9 @@ export type Note = {
   review?: 'waiting' | 'accepted' | 'rejected';
   /** What an accepted fix set, each with the value the person rejected: an agent may not set it back. */
   keep?: { path: string; rejected: unknown; accepted: unknown }[];
-  /** Where it was said: its offset into its scene, and the version (commit) it was said about. */
-  anchor?: { offset: number; version: string };
+  /** Where it was said: its offset into the composition on screen, and the version (commit) it was said about. */
+  /** Where it sits: seconds into its element (or, said about no element, into the composition it was said in: `in`, "" the top one), and the version it was said about. */
+  anchor?: { offset: number; version: string; in?: string };
   /** Every change an agent made for it, and what the person made of each: the one kept is what fixed it. */
   attempts?: Attempt[];
   mark?: boolean;

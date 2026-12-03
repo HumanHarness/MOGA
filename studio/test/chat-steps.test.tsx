@@ -1,4 +1,5 @@
-// A reply as it happened: its thought, each tool on its own row by its name in the Studio's language, the text between
+// A reply as it happened: its thought, each tool on its own row by its name in the Studio's language and what it was
+// about (or grouped, as Settings says), the text between
 // them, and what the reply took; then the send key from Settings (Enter sends; Ctrl/⌘+Enter, and Enter starts a line),
 // with Shift+Enter starting a line under either.
 // Against `moga serve` with the seeded project (node scripts/studio-seed.ts): nsh test --target web test/chat-steps.test.tsx
@@ -36,35 +37,39 @@ const opened = async (colorScheme: 'light' | 'dark', settings = ZH, height = 900
 for (const colorScheme of ['light', 'dark'] as const)
   test(`reply steps ${colorScheme}`, async () => {
     const app = await opened(colorScheme);
-    // a finished reply folds its work into a card above the answer; pressed, it shows the steps
+    // the default list: a finished reply shows its thoughts and a row per call above the answer, each call by its
+    // Chinese name with what it was about; the line over them folds them away
     await app.waitFor('id:reply-work');
-    expect(app.shows('id:thinking')).toBe(false);
-    await app.screenshot(out(`chat-card-${colorScheme}`));
-    await app.press('id:reply-work-toggle');
     await app.waitFor('id:thinking');
-    // each call on its own row, in order, by its Chinese name; nothing counted up as ×N
     await app.waitFor('text:记录例子');
     await app.waitFor('text:改文档');
     await app.waitFor('text:改属性');
     await app.waitFor('text:检查');
+    await app.waitFor('id:tool-call-about');
     expect(app.shows('text:×')).toBe(false);
+    expect(app.shows('id:tool-call-group')).toBe(false);
     await app.waitFor('id:reply-stats');
     await app.wait(1500);
     await app.screenshot(out(`chat-steps-${colorScheme}`));
+    // pressed, a row shows what the call was given
+    await app.press('id:tool-call-press >> nth=0');
+    await app.waitFor('id:tool-call-input');
+    await app.press('id:reply-work-toggle');
+    expect(app.shows('id:thinking')).toBe(false);
+    await app.screenshot(out(`chat-folded-${colorScheme}`));
   }, 90000);
 
 for (const colorScheme of ['light', 'dark'] as const)
-  test(`reply steps as one line ${colorScheme}`, async () => {
-    // Settings' other way: the work folds into one line above the answer, and opens to the thoughts and calls
-    const app = await opened(colorScheme, JSON.stringify({ ui: 'zh-CN', steps: 'line' }));
-    await app.waitFor('id:reply-work-toggle', { timeout: 10000 });
-    expect(app.shows('id:thinking')).toBe(false);
-    await app.screenshot(out(`chat-line-${colorScheme}`));
-    await app.press('id:reply-work-toggle');
+  test(`reply steps grouped ${colorScheme}`, async () => {
+    // Settings' other way: calls one after another that all look, or all change, fold into a group each
+    const app = await opened(colorScheme, JSON.stringify({ ui: 'zh-CN', steps: 'groups' }));
+    await app.waitFor('id:reply-work', { timeout: 10000 });
     await app.waitFor('id:thinking');
-    await app.waitFor('text:改属性');
+    await app.waitFor('id:tool-call-group');
+    await app.screenshot(out(`chat-groups-${colorScheme}`));
+    await app.press('id:tool-call-group-toggle');
     await app.wait(500);
-    await app.screenshot(out(`chat-line-open-${colorScheme}`));
+    await app.screenshot(out(`chat-groups-open-${colorScheme}`));
   }, 90000);
 
 for (const colorScheme of ['light', 'dark'] as const)

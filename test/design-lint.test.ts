@@ -37,13 +37,13 @@ test('every layer carries its colour and place, every scene its palette, fill an
   assert.equal(card['color.brandDistance'], 0);
   assert.equal(card['layout.alignOff'], 0);
   assert.ok(card['layout.edge'] > 200 && card['layout.gap'] > 0);
-  assert.ok(card['scene.fill'] > 0.2 && card['scene.fill'] < 0.5);
+  assert.ok(card['composition.fill'] > 0.2 && card['composition.fill'] < 0.5);
   // a label on its card is read against the card, not the page
   const label = team.find((x: any) => x.element === 'label1').features;
   assert.ok(label['color.contrast'] > 4.5);
   assert.equal(label['color.brandDistance'], undefined); // a neutral text is never "off-brand"
   const intro = await run('features', { composition: 'teaser', element: 'headline' });
-  assert.ok(intro[0].features['scene.typeRatio'] > 2);
+  assert.ok(intro[0].features['composition.typeRatio'] > 2);
 });
 
 test('vague words point at the features to ask about: 土 at chroma, 挤 at spacing', async () => {
@@ -54,7 +54,7 @@ test('vague words point at the features to ask about: 土 at chroma, 挤 at spac
   assert.match(chroma.zh, /彩度/);
   assert.ok(chroma.vary && chroma.now.some((x: any) => x.element === 'card1'));
   const crowded = (await run('list_features', { words: 'too crowded, 太挤了' })).pointedAt.map((x: any) => x.feature);
-  assert.ok(crowded.includes('layout.gap') && crowded.includes('scene.fill'));
+  assert.ok(crowded.includes('layout.gap') && crowded.includes('composition.fill'));
   assert.ok(r.features.length >= 15);
 });
 
@@ -126,8 +126,8 @@ test('a rule written as code runs on every lint, is checked before it is trusted
   severity: 'warn',
   check({ groups, features }) {
     return groups
-      .filter((s) => s.id && features(s.id)['scene.hues'] > 2)
-      .map((s) => ({ layer: s.id, message: s.id + ' uses ' + features(s.id)['scene.hues'] + ' hue families', fix: 'Recolour the extra ones to the brand colour.' }));
+      .filter((s) => s.id && features(s.id)['composition.hues'] > 2)
+      .map((s) => ({ layer: s.id, message: s.id + ' uses ' + features(s.id)['composition.hues'] + ' hue families', fix: 'Recolour the extra ones to the brand colour.' }));
   },
 };
 `;
@@ -191,7 +191,7 @@ test('rules, skills and code files read as text for a document tab', async () =>
     assert.match(page.text, /\| teaser \| card1 \| color\.chroma is [\d.]+, above 0\.05 \|/);
     const skill = await run('read_item', { kind: 'skill', name: 'rule' });
     assert.equal(skill.format, 'markdown');
-    assert.match(skill.text, /list_features/);
+    assert.match(skill.text, /`search` kind feature/);
     await writeRule('nothing', "export default { description: '什么都不查', check() { return []; } };\n");
     const code = await run('read_item', { kind: 'rule', name: 'nothing' });
     assert.deepEqual([code.format, code.language, code.path], ['code', 'typescript', 'lint/nothing.ts']);

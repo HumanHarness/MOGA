@@ -304,7 +304,7 @@ export const libraryView = () => view();
 /** A row's detail as the server words it (in Chinese), in the language Studio shows: its kind, and the words around
  * the numbers. What the person or the agent wrote (descriptions) stays as written. */
 const DETAIL_WORDS: [RegExp, (...m: string[]) => string][] = [
-  [/^合成 · ([\d.]+) s · (\d+) 个场景/, (_, d, n) => tr('library.detail.composition', { d, n })],
+  [/^合成 · ([\d.]+) s · (\d+) 个元素/, (_, d, n) => tr('library.detail.composition', { d, n })],
   [/^技能 · 这个工程的/, () => tr('library.detail.skill_project')],
   [/^技能 · MOGA 自带/, () => tr('library.detail.skill_builtin')],
   [/^规则 · 这个工程的/, () => tr('library.detail.rule_project')],
@@ -354,14 +354,20 @@ scopeEffect(() => {
 });
 /** Bytes as base64, a chunk at a time (a long argument list would overflow the stack). */
 /** What a file became in the project (import_file's answer): media of a kind, an asset, a skill. */
-export type Imported = { kind: 'video' | 'image' | 'audio' | 'subtitle' | 'model' | 'model-part' | 'asset' | 'skill'; name: string; path: string };
+export type Imported = {
+  kind: 'video' | 'image' | 'audio' | 'subtitle' | 'model' | 'model-part' | 'asset' | 'composition' | 'component' | 'skill';
+  name: string;
+  path: string;
+};
 /** What an imported file is, as a reference a message can take along (a skill goes as /name instead). */
-export const refOfImport = (x: Imported): Ref =>
-  x.kind === 'asset'
-    ? { kind: 'asset', id: x.name, label: x.name }
-    : x.kind === 'video'
-      ? { kind: 'reference', id: x.path, label: x.name }
-      : { kind: 'media', id: x.path, label: x.name };
+export const refOfImport = (x: Imported): Ref | null =>
+  x.kind === 'component' || x.kind === 'skill'
+    ? null
+    : x.kind === 'asset' || x.kind === 'composition'
+      ? { kind: x.kind, id: x.name, label: x.name }
+      : x.kind === 'video'
+        ? { kind: 'reference', id: x.path, label: x.name }
+        : { kind: 'media', id: x.path, label: x.name };
 /** Brings files into the project, each by what it is (the server decides): media, an asset definition, a skill. */
 export async function importFiles(files: { name: string; file: File | null }[]): Promise<Imported[]> {
   const w = here();
@@ -449,6 +455,8 @@ export async function importPicked(): Promise<Imported[]> {
           'ply',
           'json',
           'md',
+          'zip',
+          'mogapkg',
         ],
       },
     ],

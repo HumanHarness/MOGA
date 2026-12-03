@@ -33,8 +33,10 @@ test('a turn starts with the core operations, read and load_tools; the app-only 
 });
 
 test('an operation the prompt names is sent from the start; the others are read with load_tools and called with run, and the functions never change', () => {
-  const s = toolset(all, '<skill name="rule">… list_features, then pick_variant …</skill>');
-  assert.ok(names(s).includes('list_features') && names(s).includes('pick_variant'));
+  const s = toolset(all, '<skill name="rule">… check_examples, then pick_variant; list_features is search now …</skill>');
+  assert.ok(names(s).includes('check_examples') && names(s).includes('pick_variant'));
+  // an operation another covers is not sent even when named: the one that covers it is
+  assert.ok(!names(s).includes('list_features') && names(s).includes('search'));
   assert.ok(!names(s).includes('distill'));
   const before = JSON.stringify(s.functions());
   const said = s.load(['distill', 'nope', 'set_props']);
@@ -84,7 +86,8 @@ test('operations another covers are not listed, and still run when named', () =>
       registry.operations.some((o) => o.name === by),
       by,
     );
-    assert.ok(s.has(old), old);
+    // the app's own (APP_ONLY) are not the conversation's to call by name at all
+    assert.ok(s.has(old) || APP_ONLY.has(old), old);
   }
   assert.match(loader, /\bremove \(/);
 });
@@ -94,9 +97,9 @@ test('the agent reads lean schemas: no patterns, shared words said once, a batch
   const motion = sent.find((f) => f.function.name === 'set_motion')!.function.parameters as any;
   assert.doesNotMatch(JSON.stringify(sent), /"pattern"/);
   assert.equal(motion.properties.feedback.description, 'Ids of the feedback this change answers');
-  assert.deepEqual(motion.properties.layers.items.properties.motion, { description: 'as motion above' });
+  assert.deepEqual(motion.properties.elements.items.properties.motion, { description: 'as motion above' });
   // the operation itself still checks the full schema
-  assert.ok((registry.operations.find((o) => o.name === 'set_motion')!.input as any).properties.layers.items.properties.motion.items);
+  assert.ok((registry.operations.find((o) => o.name === 'set_motion')!.input as any).properties.elements.items.properties.motion.items);
 });
 
 test('a turn that changed a composition is linted once at its end, and errors on what it touched send it back', async (t) => {

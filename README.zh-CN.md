@@ -439,7 +439,7 @@ pnpm studio                       # 原生桌面 Studio（先跑 pnpm serve）
 ```bash
 moga help                          # 列出所有操作
 moga lint teaser                   # 场景 lint（数据级 + 渲染级，浅色 + 深色）
-moga add-note --composition teaser --t 6.4 --layer cta --verdict bad --text "按钮按下太快，晚半拍"
+moga add-note --composition teaser --t 6.4 --element cta --verdict bad --text "按钮按下太快，晚半拍"
 moga distill                       # 从好坏意见里提炼规则
 moga still teaser 4.4 --theme dark # 无头渲染一帧
 moga render teaser                 # MP4

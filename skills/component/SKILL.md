@@ -5,7 +5,7 @@ description: Write a project component (components/<tag>/) when a video needs an
 
 A project component is a custom element the project owns. A layer uses it by its tag (`"type": "component"`, `props.tag`), so it keyframes, lints, translates and is reused. Reach for one when keyframes on plain layers would be a pile of rects; reach for a code layer instead for WebGL, a library or physics.
 
-1. `list_components` first: use one the project has when it fits (M3 Expressive's `m3e-*` elements come as `@m3e/*` packages: `import_package`). Otherwise `new_component <tag>` (a lowercase name with a hyphen) and read what it wrote.
+1. `search` kind component first: use one the project has when it fits (M3 Expressive's `m3e-*` elements come as `@m3e/*` packages: `import_package`). Otherwise `new_component <tag>` (a lowercase name with a hyphen) and read what it wrote.
 2. Write `component.tsx` with `put_component <tag> --file component.tsx` (or `.ts`, `.jsx`, `.js`). The default export is a class extending `HTMLElement` with `renderAt(t, props, ctx)`:
    - `t`: seconds since the scene began. `props`: the schema's props, typed, defaults filled in, colour tokens resolved for the theme.
    - Draw only from `t`, `props` and `ctx`. No timers, `requestAnimationFrame`, `Date`, CSS transitions or animations, or `Math.random`: any frame must render the same in any order. Build the DOM once (the first call), then only change it.

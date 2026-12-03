@@ -11,6 +11,8 @@
   "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "moga-hub" }],
   "ratelimits": [{ "name": "RATE", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } }],
   "routes": [{ "pattern": "hub.trymoga.app", "custom_domain": true }],
-  // secrets: HUB_ADMIN_TOKEN (publish and take down as MOGA itself). vars: WORKOS_CLIENT_ID, the AuthKit client people
-  // sign in with (public; no WorkOS secret key is needed for the device flow). Without it, signing in answers 503.
+  // secrets: HUB_ADMIN_TOKEN (publish and take down as MOGA itself). WORKOS_CLIENT_ID is the AuthKit client people sign
+  // in with: WorkOS project MOGA, environment Production (public; the device flow needs no WorkOS secret key). Without
+  // it, signing in answers 503.
+  "vars": { "WORKOS_CLIENT_ID": "client_01M8WK515XZVNF2JTNTP3Z53CR" },
 }
