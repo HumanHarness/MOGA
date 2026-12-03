@@ -1301,3 +1301,13 @@ chat.routed_sent:
   de: 'An %{title} gesendet'
   fr: 'Envoyé à %{title}'
   pt: 'Enviado a %{title}'
+chat.answer_now:
+  en: 'Answer'
+  zh: '去回答'
+  zh-Hant: '去回答'
+  ja: '答える'
+  ko: '답하기'
+  es: 'Responder'
+  de: 'Antworten'
+  fr: 'Répondre'
+  pt: 'Responder'

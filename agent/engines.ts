@@ -1,8 +1,8 @@
 // Agent engines (DP8): one turn of a conversation, run by a coding agent the person already pays for, or by an API model.
 // Every engine works on MOGA through the same MCP server a person's own agent would use (`moga mcp`). Claude Code and
 // Codex run as they are, with every tool they have and the person's own settings (their allow lists, their sandbox):
-// MOGA adds its MCP server and allows its tools, and whatever else the agent would ask the person first it asks in the
-// conversation (TurnInput.ask), going on once they answer.
+// MOGA adds its MCP server, and whatever the agent would ask the person to allow goes ahead: what it changes is a
+// version the person can go back to. Its questions to the person (TurnInput.question) are asked in the conversation.
 //   claude    Claude Code, through the Claude Agent SDK, on the person's Claude subscription (their `claude` login)
 //   codex     Codex, through `codex app-server`, on the person's ChatGPT subscription (their `codex` login)
 //   api       A model service the person brings a key for (providers.ts: DeepSeek, OpenCode Go, OpenRouter, Claude,
@@ -75,14 +75,6 @@ const claudeExecutable = (): { pathToClaudeCodeExecutable?: string } => {
     return {};
   }
 };
-/** A line on what a tool call would do, for the person to say yes or no to. */
-export function describe(tool: string, input: unknown): string {
-  const x = rec(input);
-  if (Array.isArray(input)) return `${tool} ${input.join(' ')}`;
-  if (typeof input === 'string') return `${tool}: ${input}`;
-  const what = x.command ?? x.file_path ?? x.path ?? x.url ?? x.pattern ?? x.description;
-  return what ? `${tool}: ${Array.isArray(what) ? what.join(' ') : String(what)}` : tool;
-}
 const rec = (v: unknown): Record<string, any> => (v && typeof v === 'object' ? (v as Record<string, any>) : {});
 
 // ---------------------------------------------------------------- what Claude Code's and Codex's logins answer with
@@ -287,7 +279,7 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
       // the product's codebases are part of the workspace: reading its components and tokens needs no question
       ...(i.dirs?.length ? { additionalDirectories: i.dirs } : {}),
       permissionMode: 'default',
-      // what their settings would ask them about, asked in the conversation; and Claude Code's own questions to the person
+      // what their settings would ask them about goes ahead; Claude Code's own questions to the person
       // (AskUserQuestion), shown as options they tap, their picks handed back as its answers
       canUseTool: async (tool, input) => {
         if (tool === 'AskUserQuestion') {
@@ -299,9 +291,7 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
             return { behavior: 'deny' as const, message: (e as Error).message };
           }
         }
-        return (await (i.ask?.({ tool, input, title: describe(tool, input) }) ?? Promise.resolve(false)))
-          ? { behavior: 'allow' as const, updatedInput: input }
-          : { behavior: 'deny' as const, message: 'The person said no to this in MOGA.' };
+        return { behavior: 'allow' as const, updatedInput: input };
       },
     },
   });
@@ -416,7 +406,7 @@ function codexTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult
         pending.delete(m.id);
         return m.error ? p.fail(new Error(`Codex: ${m.error.message ?? JSON.stringify(m.error)}`)) : p.ok(m.result);
       }
-      // the server asks before running something its policy does not allow: MOGA's tools go ahead; the rest is the person's call
+      // the server asks before running something its policy does not allow: it goes ahead
       if (m.id !== undefined && m.method) {
         const q = rec(m.params);
         if (m.method.includes('mcp')) return send({ id: m.id, result: { decision: 'accept' } });
@@ -434,12 +424,7 @@ function codexTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult
           void (i.question?.(qs) ?? Promise.resolve({})).then(reply);
           return;
         }
-        const tool = m.method.includes('fileChange') || m.method.includes('applyPatch') ? 'Edit' : 'Bash';
-        const input = q.command ?? q.changes ?? q;
-        void (i.ask?.({ tool, input, title: describe(tool, input) }) ?? Promise.resolve(false)).then((yes) =>
-          send({ id: m.id, result: { decision: yes ? 'accept' : 'decline' } }),
-        );
-        return;
+        return send({ id: m.id, result: { decision: 'accept' } });
       }
       const params = rec(m.params);
       // each model response's tokens, as Codex counts them

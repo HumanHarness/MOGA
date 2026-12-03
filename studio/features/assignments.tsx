@@ -87,8 +87,28 @@ export function Assignments(props: { m: Message }) {
             <Chip label={modeLabel(a.mode)} size="sm" />
           </Press>
         ))}
+        {shown()
+          .filter((a) => a.asking?.length)
+          .map((a) => (
+            <AssignmentAsk a={a} />
+          ))}
       </View>
     </If>
+  );
+}
+
+/** Questions an assignment's turn waits on the person for, shown on its orchestrator's conversation: they open the
+ * assignment, where they are answered. */
+function AssignmentAsk(props: { a: ChatSummary }) {
+  const a = props.a;
+  return (
+    <View
+      class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) bg-secondary-container px-(--space-4) py-(--space-3)"
+      testID={`assignment-ask-${a.id}`}
+    >
+      <Text class="flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-on-secondary-container">{`${titleOf(a.title)} · ${tr('chat.questions')}`}</Text>
+      <Button label={tr('chat.answer_now')} size="sm" onPress={() => openChat(a.id)} testID="assignment-ask-open" />
+    </View>
   );
 }
 

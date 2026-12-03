@@ -60,8 +60,6 @@ export type TurnInput = {
   model?: string;
   /** The api engine: the model service to answer with (one with a key); the one Settings made active without it. */
   provider?: string;
-  /** Asks the person whether the agent may do this; resolves with their answer. Without it, the answer is no. */
-  ask?: (a: Omit<Ask, 'id'>) => Promise<boolean>;
   /** Asks the person these questions; resolves with their answers (none for a question they skipped, all none when the
    * turn was stopped). Without it, the agent cannot ask and decides for itself. */
   question?: (qs: Question[]) => Promise<Answers>;

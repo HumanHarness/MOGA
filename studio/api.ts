@@ -379,6 +379,8 @@ export type ChatSummary = ChatRole & {
   last: string;
   status: 'running' | 'done' | 'error' | 'empty';
   preview: string;
+  /** The questions its turn waits on the person for (asks of its last message, unanswered). */
+  asking?: { id: string; tool: string; questions?: NonNullable<Message['asks']>[number]['questions'] }[];
 };
 export type EngineId = 'api' | 'claude' | 'codex' | 'deepseek';
 export type Engine = { id: EngineId; label: string; ok: boolean; detail: string };

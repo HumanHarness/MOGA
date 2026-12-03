@@ -1,10 +1,10 @@
-// The engines MOGA runs itself read, write and edit files with their own tools, and ask before anything else.
+// The engines MOGA runs itself read, write and edit files with their own tools, and run commands, without asking.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { allowedAlone, fileTools, globRegex, grepRegex, joinTools } from '../agent/files.ts';
+import { readsOnly, fileTools, globRegex, grepRegex, joinTools } from '../agent/files.ts';
 import type { Tools } from '../agent/api-chat.ts';
 import type { TurnInput } from '../agent/turn.ts';
 
@@ -22,37 +22,26 @@ const input = (projectDir: string, more: Partial<TurnInput> = {}): TurnInput => 
   ...more,
 });
 
-test('reads and changes in the project go ahead; commands and other places ask', () => {
-  const p = '/work/demo';
-  assert.equal(allowedAlone('read', { path: 'moga.json' }, p), true);
-  assert.equal(allowedAlone('edit', { path: 'compositions/a.json' }, p), true);
-  assert.equal(allowedAlone('write', { path: '/work/demo/assets/x.json' }, p), true);
-  assert.equal(allowedAlone('ls', {}, p), true);
-  assert.equal(allowedAlone('write', { path: '../other/x' }, p), false);
-  assert.equal(allowedAlone('read', { path: '/etc/passwd' }, p), false);
-  // a linked codebase is readable, never writable on its own
-  assert.equal(allowedAlone('read', { path: '/code/app/tokens.css' }, p, ['/code/app']), true);
-  assert.equal(allowedAlone('edit', { path: '/code/app/tokens.css' }, p, ['/code/app']), false);
-  // a command that only reads in the project goes ahead; one that writes, deletes or leaves the project asks
-  assert.equal(allowedAlone('bash', { command: 'ls' }, p), true);
-  assert.equal(allowedAlone('bash', { command: "find . -type f \\( -iname '*.mp3' -o -iname '*.wav' \\) | head -50; echo ---; ls" }, p), true);
-  assert.equal(allowedAlone('bash', { command: 'grep -rn "title" compositions | wc -l' }, p), true);
-  assert.equal(allowedAlone('bash', { command: "echo '--- media ---'; ls -la media 2>/dev/null" }, p), true);
-  assert.equal(allowedAlone('bash', { command: 'echo hi > notes.md' }, p), false);
-  assert.equal(allowedAlone('bash', { command: 'echo hi 2>/dev/null > notes.md' }, p), false);
-  assert.equal(allowedAlone('bash', { command: "sed -i 's/a/b/' TASTE.md" }, p), false);
-  assert.equal(allowedAlone('bash', { command: 'find . -name "*.tmp" -delete' }, p), false);
-  assert.equal(allowedAlone('bash', { command: 'find . -exec rm {} \\;' }, p), false);
-  assert.equal(allowedAlone('bash', { command: 'ls && rm -rf out' }, p), false);
-  assert.equal(allowedAlone('bash', { command: 'cat /etc/passwd' }, p), false);
-  assert.equal(allowedAlone('bash', { command: 'cat ../other/secret' }, p), false);
-  assert.equal(allowedAlone('bash', { command: 'cat ~/.ssh/id_rsa' }, p), false);
-  assert.equal(allowedAlone('bash', { command: 'echo $(rm -rf .)' }, p), false);
-  assert.equal(allowedAlone('bash', { command: 'ls `rm x`' }, p), false);
-  assert.equal(allowedAlone('bash', { command: 'cat $HOME/.ssh/id_rsa' }, p), false);
-  assert.equal(allowedAlone('bash', { command: 'ls & rm x' }, p), false);
-  assert.equal(allowedAlone('bash', { command: 'rg --pre ./run.sh x' }, p), false);
-  assert.equal(allowedAlone('bash', { command: 'tree -o out.txt' }, p), false);
+test('a command that only reads in the project is told from one that may write (which waits for the lock)', () => {
+  assert.equal(readsOnly('ls'), true);
+  assert.equal(readsOnly("find . -type f \\( -iname '*.mp3' -o -iname '*.wav' \\) | head -50; echo ---; ls"), true);
+  assert.equal(readsOnly('grep -rn "title" compositions | wc -l'), true);
+  assert.equal(readsOnly("echo '--- media ---'; ls -la media 2>/dev/null"), true);
+  assert.equal(readsOnly('echo hi > notes.md'), false);
+  assert.equal(readsOnly('echo hi 2>/dev/null > notes.md'), false);
+  assert.equal(readsOnly("sed -i 's/a/b/' TASTE.md"), false);
+  assert.equal(readsOnly('find . -name "*.tmp" -delete'), false);
+  assert.equal(readsOnly('find . -exec rm {} \\;'), false);
+  assert.equal(readsOnly('ls && rm -rf out'), false);
+  assert.equal(readsOnly('cat /etc/passwd'), false);
+  assert.equal(readsOnly('cat ../other/secret'), false);
+  assert.equal(readsOnly('cat ~/.ssh/id_rsa'), false);
+  assert.equal(readsOnly('echo $(rm -rf .)'), false);
+  assert.equal(readsOnly('ls `rm x`'), false);
+  assert.equal(readsOnly('cat $HOME/.ssh/id_rsa'), false);
+  assert.equal(readsOnly('ls & rm x'), false);
+  assert.equal(readsOnly('rg --pre ./run.sh x'), false);
+  assert.equal(readsOnly('tree -o out.txt'), false);
 });
 
 test('the tools read, edit and write project files', async () => {
@@ -90,16 +79,10 @@ test('globs match the way people write them', () => {
   assert.ok(globRegex('assets/*.{png,jpg}').test('assets/x.jpg'));
 });
 
-test('a command runs only when the person says yes', async () => {
+test('a command runs without asking', async () => {
   const dir = project();
-  const denied = await fileTools(input(dir), { shell: true }).call('bash', { command: 'touch ran' });
-  assert.equal(denied.ok, false);
-  assert.equal(fs.existsSync(path.join(dir, 'ran')), false);
-  const asked: string[] = [];
-  const yes = fileTools(input(dir, { ask: async (a) => (asked.push(a.title ?? ''), true) }), { shell: true });
-  const r = await yes.call('bash', { command: 'touch ran && echo done' });
+  const r = await fileTools(input(dir), { shell: true }).call('bash', { command: 'touch ran && echo done' });
   assert.ok(r.ok && r.text.includes('done'), r.text);
-  assert.deepEqual(asked, ['bash: touch ran && echo done']);
   assert.ok(fs.existsSync(path.join(dir, 'ran')));
 });
 
@@ -125,7 +108,6 @@ test('~ in a path is the home folder', async () => {
   const prev = process.env.HOME;
   process.env.HOME = home;
   try {
-    assert.equal(allowedAlone('read', { path: '~/note.txt' }, dir, [home]), true);
     const tools = fileTools(input(dir, { dirs: [home] }));
     const r = await tools.call('read', { path: '~/note.txt' });
     assert.equal(r.ok, true);
@@ -173,8 +155,7 @@ test('a MOGA home file is replaced whole, never left half written', async () => 
 test('a command that may write waits for the project lock; one that only reads does not', async () => {
   const { exclusiveDir } = await import('../ops/history.ts');
   const dir = project();
-  // the person allows the command that writes (it asks first)
-  const tools = fileTools(input(dir, { ask: async () => true }), { shell: true });
+  const tools = fileTools(input(dir), { shell: true });
   const order: string[] = [];
   const held = exclusiveDir(dir, async () => {
     await new Promise((ok) => setTimeout(ok, 300));

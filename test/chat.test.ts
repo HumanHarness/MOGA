@@ -292,41 +292,6 @@ test('a turn that goes quiet (a long render) keeps its stream alive with transie
   }
 });
 
-test('the agent asks before what the person has not allowed, and goes on with their answer', async () => {
-  const { ENGINES } = await import('../agent/engines.ts');
-  const real = ENGINES.claude;
-  let got: boolean | undefined;
-  ENGINES.claude = {
-    ...real,
-    available: () => ({ ok: true, detail: 'stub' }),
-    async turn(i, on) {
-      got = await i.ask!({ tool: 'Bash', input: { command: 'ls' }, title: 'Bash: ls' });
-      on({ kind: 'text', text: got ? 'ran it' : 'did not' });
-      return { text: got ? 'ran it' : 'did not', tools: [] };
-    },
-  };
-  try {
-    const chat = await run('new_chat', { engine: 'claude' });
-    const sent = run('chat_send', { chat: chat.id, text: '看看文件夹里有什么' });
-    let asked: any;
-    for (let k = 0; k < 50 && !asked; k++) {
-      await new Promise((r) => setTimeout(r, 20));
-      asked = ctxRef.chats.get(chat.id).messages.at(-1).asks?.[0];
-    }
-    assert.equal(asked.title, 'Bash: ls');
-    assert.equal(asked.allow, undefined);
-    await assert.rejects(run('answer_agent', { chat: chat.id, ask: 'nope', allow: true }), /nothing asked/);
-    await run('answer_agent', { chat: chat.id, ask: asked.id, allow: true });
-    await sent;
-    assert.equal(got, true);
-    const after = await run('get_chat', { id: chat.id });
-    assert.equal(after.messages.at(-1).text, 'ran it');
-    assert.equal(after.messages.at(-1).asks[0].allow, true);
-  } finally {
-    ENGINES.claude = real;
-  }
-});
-
 test('the agent asks the person questions with options before it goes on, and reads back their picks', async () => {
   const { ENGINES } = await import('../agent/engines.ts');
   const { askTools, answersText } = await import('../agent/ask.ts');

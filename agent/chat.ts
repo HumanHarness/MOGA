@@ -94,6 +94,8 @@ export type Quote =
   | { kind: 'note'; composition: string; id: string };
 /** Where an orchestrator passed a message of the person's: an assignment it started for it, or one it sent it on to. */
 export type Routed = { chat: string; title: string; how: 'started' | 'sent' };
+/** A question or permission a turn waits on the person for. */
+type Asking = Omit<NonNullable<Message['asks']>[number], 'answers'>;
 export type Message = {
   id: string;
   role: 'user' | 'agent';
@@ -299,7 +301,7 @@ export class Chats {
   }
   /** Most recently active first, each with how many messages it has, when it last moved, whether the agent is still answering,
    * and the start of its last message: what a list of sessions shows. */
-  list(): (Omit<Chat, 'messages'> & { count: number; last: string; status: 'running' | 'done' | 'error' | 'empty'; preview: string })[] {
+  list(): (Omit<Chat, 'messages'> & { count: number; last: string; status: 'running' | 'done' | 'error' | 'empty'; preview: string; asking?: Asking[] })[] {
     const d = path.join(this.project.dir, 'chats');
     if (!fs.existsSync(d)) return [];
     return (
@@ -309,8 +311,14 @@ export class Chats {
         .map((f) => JSON.parse(fs.readFileSync(path.join(d, f), 'utf8')) as Chat)
         .map(({ messages, ...c }) => {
           const m = messages.at(-1);
+          // the questions its turn waits on the person for, so an orchestrator showing it can send them there
+          const asking =
+            m?.status === 'running'
+              ? (m.asks ?? []).filter((a) => a.questions && a.allow === undefined).map(({ id, tool, questions }) => ({ id, tool, questions }))
+              : [];
           return {
             ...c,
+            ...(asking.length ? { asking } : {}),
             count: messages.length,
             last: m?.at ?? c.createdAt,
             status: m ? (m.status ?? 'done') : ('empty' as const),
@@ -743,7 +751,7 @@ export class Chats {
     const mode = modeOf(c?.mode);
     if (mode) return modeSystem(mode, this.project.name, { components: () => this.project.components(), media: () => this.mediaLines() });
     const parts = [
-      `You are the agent inside MOGA, working on the motion-graphics project "${this.project.name}". Read and change the project only through MOGA's tools (they keep its history, its checks and the app in step): search finds or lists anything it holds by kind (compositions, assets, templates, media, references, feedback, rules, tokens, presets, components…), lookup opens one, remove deletes one. Your file tools are for code: the product's codebase and lint/<id>.ts. To change a text file in the project (TASTE.md, a skill, a note), use edit or write, never a shell command: they go ahead without asking, a command that writes waits for the person. Not every MOGA operation is loaded: load_tools lists the others.`,
+      `You are the agent inside MOGA, working on the motion-graphics project "${this.project.name}". Read and change the project only through MOGA's tools (they keep its history, its checks and the app in step): search finds or lists anything it holds by kind (compositions, assets, templates, media, references, feedback, rules, tokens, presets, components…), lookup opens one, remove deletes one. Your file tools are for code: the product's codebase and lint/<id>.ts. To change a text file in the project (TASTE.md, a skill, a note), use edit or write, never a shell command: they keep the change readable and wait for the project's lock. Not every MOGA operation is loaded: load_tools lists the others.`,
       `Work quickly, in few steps. Most requests are one or two edits:
 1. Find it. <composition-now> indexes the composition as it is now: the compositions nested in it with their times (each is an element of this composition: pass composition = this one, element = its id), one line per element as a tree, front to back (id, asset, patch path, when it shows, text, own props, motion, keyed props, open feedback), then <assets-used> and <tokens-used> values. Trust it, and read a part in full only for what it leaves out (get_composition { name, element }: keyframes, long props; timeline { composition, t }: what is on screen at a time, each element with its box, center, corners and place in the frame, at a list of times, or over a stretch with t and to, such as a transition). <moment>, <note> and <mention> tags say where the person pointed, with each pointed layer in full. <motion-presets> and <color-roles> list what you can pick from: call search (kind preset or token) only for a preset's steps or another kind of token. Do not call search, taste or features unless the request needs them. To find a picture, clip, sound or component by what it shows, search with words first: one someone looked at before says what it shows (and what happens when, for a clip), and <media-used> says it for those in the composition; look only at what is not described yet, then describe it in the same step as your next call (spans for a clip), so no one looks at it again. Call reads that do not depend on each other together, in one step.
 2. Change it. One edit_elements call for every element you change: props (it sets props an element takes from its asset too), start and end, motion presets, keyframes, order; align and distribute line elements up instead of computing pixels. Anything else (adding, removing, transitions): patch_composition, every change in one call; something new reuses an asset judged good (search kind asset). When your turn ends, lint renders what you changed (overflow, overlap, safe area) and sends back any errors: fix them; no separate lint call.
@@ -885,17 +893,6 @@ export class Chats {
               if (ms.length) flush(true);
               return ms.map((m) => this.compose(c, m)).join('\n\n') || undefined;
             },
-            ask: (a) =>
-              new Promise<boolean>((answer) => {
-                const id = newId('q');
-                this.asks.set(id, { chat: c.id, reply, answer });
-                reply.asks = [...(reply.asks ?? []), { id, tool: a.tool, ...(a.title ? { title: a.title } : {}) }];
-                abort.signal.addEventListener('abort', () => this.asks.has(id) && this.answer(c.id, id, false), { once: true });
-                log('info', 'agent.ask', { ...scope, data: { ask: id, tool: a.tool, title: a.title } });
-                live.events.push({ kind: 'ask', ask: { id, ...a } });
-                tell();
-                flush(true);
-              }),
             // what the agent asks the person before it goes on: the turn waits on their picks (none once it is stopped)
             question: (questions) =>
               new Promise<Answers>((resolve) => {

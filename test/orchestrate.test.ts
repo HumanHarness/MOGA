@@ -244,3 +244,28 @@ test('an agent outside MOGA hands out work itself: assignments of its own orches
   await run('resolve_assignment', { chat: a.chat });
   await run('resolve_assignment', { chat: b.chat });
 });
+
+test('the questions an assignment waits on the person for show in the list, so its orchestrator can point to them', async () => {
+  const c = await run('new_chat', { engine: 'deepseek', composition: 'teaser' });
+  const saved = chats.get(c.id);
+  saved.messages = [
+    { id: 'u1', role: 'user', text: 'pick the music', at: new Date().toISOString() },
+    {
+      id: 'a1',
+      role: 'agent',
+      text: '',
+      at: new Date().toISOString(),
+      status: 'running',
+      asks: [
+        { id: 'q1', tool: 'ask_person', questions: [{ question: 'Which music?', options: ['calm', 'upbeat'] }] },
+        { id: 'q0', tool: 'ask_person', questions: [{ question: 'How long?', options: ['10 s', '30 s'] }], allow: true },
+      ],
+    },
+  ];
+  chats.save(saved);
+  const row = chats.list().find((x: any) => x.id === c.id);
+  assert.deepEqual(row.asking, [{ id: 'q1', tool: 'ask_person', questions: [{ question: 'Which music?', options: ['calm', 'upbeat'] }] }]);
+  saved.messages[1].status = 'done';
+  chats.save(saved);
+  assert.equal(chats.list().find((x: any) => x.id === c.id).asking, undefined, 'none once the turn ended');
+});
