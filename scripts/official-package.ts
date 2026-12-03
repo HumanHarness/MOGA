@@ -31,6 +31,15 @@ export const PACKS: Record<string, Pack> = {
     description:
       'Headlines that move: one line with six entrances (pop, slam, rise, blur-in, tracking, flip), a typewriter (plain, search field or terminal), a decode readout, a word that swaps in place, and short-video captions whose keywords pop. Each one element, in Latin or Chinese, with the guide that teaches an agent to use them.',
   },
+  transitions: {
+    dir: 'examples/transitions',
+    shared: 'cover.ts',
+    folder: 'transitions',
+    name: '@moga/transitions',
+    title: 'Transitions',
+    description:
+      "Designed transitions placed across a cut as one element: a panel wipe, an M3 Expressive shape reveal (or iris), a tile dissolve, ink blooming, a light sweep and a whip-pan blur. Each covers on the way in, the shots change underneath, and it uncovers on the way out, in the scheme's own colours, with the guide that teaches an agent to place and time them.",
+  },
 };
 
 const REPO = path.resolve(import.meta.dirname, '..');

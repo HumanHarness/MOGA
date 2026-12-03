@@ -1,0 +1,47 @@
+{
+  "title": "Panel wipe",
+  "description": "Bands of colour slice across the frame at a slant one after another until it is covered; the cut happens under them and they carry on out the far side, the top band first. Place it over the whole frame, on top, centred on the cut between two shots (about 0.9 s: the cut at its middle).",
+  "properties": {
+    "panels": {
+      "type": "number",
+      "description": "How many bands, 1 to 4",
+      "default": 3,
+      "minimum": 1,
+      "maximum": 4
+    },
+    "direction": {
+      "type": "string",
+      "description": "Which way it travels",
+      "enum": ["right", "left", "up", "down"],
+      "default": "right"
+    },
+    "angle": {
+      "type": "number",
+      "description": "Slant of the bands in degrees (0: upright edges)",
+      "default": 12,
+      "minimum": -45,
+      "maximum": 45
+    },
+    "palette": {
+      "type": "string",
+      "description": "Colours it paints with, M3 roles from the scheme: primary, tertiary, secondary, inverse (a dark cover on a light film) or surface (quiet)",
+      "enum": ["primary", "tertiary", "secondary", "inverse", "surface"],
+      "default": "primary"
+    },
+    "hold": {
+      "type": "number",
+      "description": "Seconds it stays fully covering at the middle of the element, where the cut goes",
+      "default": 0.06,
+      "minimum": 0,
+      "maximum": 0.5
+    },
+    "progress": {
+      "type": "number",
+      "description": "-1: runs on the element's own clock (covered at its middle). Keyframe 0 → 1 (covers) → 2 (uncovers) to land the cover on a beat",
+      "default": -1,
+      "minimum": -1,
+      "maximum": 2,
+      "x-m3e-animatable": true
+    }
+  }
+}

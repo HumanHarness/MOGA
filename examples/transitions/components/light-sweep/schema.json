@@ -1,0 +1,42 @@
+{
+  "title": "Light sweep",
+  "description": "A band of light crosses the frame at a slant, burning the picture under it bright and soft; at the cut it is widest and the frame flashes to the lightest surface, then it carries on over the new shot. No colour of its own, only light. Place it over the whole frame, on top, centred on the cut between two shots (about 0.9 s: the cut at its middle).",
+  "properties": {
+    "angle": {
+      "type": "number",
+      "description": "Slant of the band in degrees",
+      "default": 18,
+      "minimum": -45,
+      "maximum": 45
+    },
+    "width": {
+      "type": "number",
+      "description": "Width of the band as a share of the frame",
+      "default": 0.35,
+      "minimum": 0.05,
+      "maximum": 1
+    },
+    "flash": {
+      "type": "number",
+      "description": "How white the frame flashes at the cut, 0 (none, the cut shows) to 1",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 1
+    },
+    "hold": {
+      "type": "number",
+      "description": "Seconds it stays fully covering at the middle of the element, where the cut goes",
+      "default": 0.04,
+      "minimum": 0,
+      "maximum": 0.5
+    },
+    "progress": {
+      "type": "number",
+      "description": "-1: runs on the element's own clock (covered at its middle). Keyframe 0 → 1 (covers) → 2 (uncovers) to land the cover on a beat",
+      "default": -1,
+      "minimum": -1,
+      "maximum": 2,
+      "x-m3e-animatable": true
+    }
+  }
+}

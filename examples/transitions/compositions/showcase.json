@@ -1,0 +1,342 @@
+{
+  "version": 2,
+  "meta": {
+    "title": "Transitions",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "theme": "light",
+    "background": "{md.sys.color.surface}"
+  },
+  "elements": [
+    {
+      "id": "shot0",
+      "type": "composition",
+      "start": 0.0,
+      "end": 2.4,
+      "background": "{md.sys.color.surface}",
+      "elements": [
+        {
+          "id": "s0-num",
+          "type": "text",
+          "props": {
+            "text": "01",
+            "x": 960,
+            "y": 440,
+            "fontSize": "{video.type.display-large}",
+            "color": "{md.sys.color.on-surface}"
+          }
+        },
+        {
+          "id": "s0-name",
+          "type": "text",
+          "props": {
+            "text": "next: Panel wipe",
+            "x": 960,
+            "y": 620,
+            "fontSize": "{video.type.headline}",
+            "color": "{md.sys.color.on-surface}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "shot1",
+      "type": "composition",
+      "start": 2.4,
+      "end": 4.8,
+      "background": "{md.sys.color.primary-container}",
+      "elements": [
+        {
+          "id": "s1-num",
+          "type": "text",
+          "props": {
+            "text": "02",
+            "x": 960,
+            "y": 440,
+            "fontSize": "{video.type.display-large}",
+            "color": "{md.sys.color.on-primary-container}"
+          }
+        },
+        {
+          "id": "s1-name",
+          "type": "text",
+          "props": {
+            "text": "next: Shape reveal",
+            "x": 960,
+            "y": 620,
+            "fontSize": "{video.type.headline}",
+            "color": "{md.sys.color.on-primary-container}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "shot2",
+      "type": "composition",
+      "start": 4.8,
+      "end": 7.2,
+      "background": "{md.sys.color.surface-container-high}",
+      "elements": [
+        {
+          "id": "s2-num",
+          "type": "text",
+          "props": {
+            "text": "03",
+            "x": 960,
+            "y": 440,
+            "fontSize": "{video.type.display-large}",
+            "color": "{md.sys.color.on-surface}"
+          }
+        },
+        {
+          "id": "s2-name",
+          "type": "text",
+          "props": {
+            "text": "next: Tile dissolve",
+            "x": 960,
+            "y": 620,
+            "fontSize": "{video.type.headline}",
+            "color": "{md.sys.color.on-surface}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "shot3",
+      "type": "composition",
+      "start": 7.2,
+      "end": 9.6,
+      "background": "{md.sys.color.tertiary-container}",
+      "elements": [
+        {
+          "id": "s3-num",
+          "type": "text",
+          "props": {
+            "text": "04",
+            "x": 960,
+            "y": 440,
+            "fontSize": "{video.type.display-large}",
+            "color": "{md.sys.color.on-tertiary-container}"
+          }
+        },
+        {
+          "id": "s3-name",
+          "type": "text",
+          "props": {
+            "text": "next: Ink reveal",
+            "x": 960,
+            "y": 620,
+            "fontSize": "{video.type.headline}",
+            "color": "{md.sys.color.on-tertiary-container}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "shot4",
+      "type": "composition",
+      "start": 9.6,
+      "end": 12.0,
+      "background": "{md.sys.color.surface}",
+      "elements": [
+        {
+          "id": "s4-num",
+          "type": "text",
+          "props": {
+            "text": "05",
+            "x": 960,
+            "y": 440,
+            "fontSize": "{video.type.display-large}",
+            "color": "{md.sys.color.on-surface}"
+          }
+        },
+        {
+          "id": "s4-name",
+          "type": "text",
+          "props": {
+            "text": "next: Light sweep",
+            "x": 960,
+            "y": 620,
+            "fontSize": "{video.type.headline}",
+            "color": "{md.sys.color.on-surface}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "shot5",
+      "type": "composition",
+      "start": 12.0,
+      "end": 14.4,
+      "background": "{md.sys.color.secondary-container}",
+      "elements": [
+        {
+          "id": "s5-num",
+          "type": "text",
+          "props": {
+            "text": "06",
+            "x": 960,
+            "y": 440,
+            "fontSize": "{video.type.display-large}",
+            "color": "{md.sys.color.on-secondary-container}"
+          }
+        },
+        {
+          "id": "s5-name",
+          "type": "text",
+          "props": {
+            "text": "next: Whip blur",
+            "x": 960,
+            "y": 620,
+            "fontSize": "{video.type.headline}",
+            "color": "{md.sys.color.on-secondary-container}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "shot6",
+      "type": "composition",
+      "start": 14.4,
+      "end": 16.8,
+      "background": "{md.sys.color.surface-container}",
+      "elements": [
+        {
+          "id": "s6-num",
+          "type": "text",
+          "props": {
+            "text": "Fin",
+            "x": 960,
+            "y": 440,
+            "fontSize": "{video.type.display-large}",
+            "color": "{md.sys.color.on-surface}"
+          }
+        },
+        {
+          "id": "s6-name",
+          "type": "text",
+          "props": {
+            "text": "Six transitions, one element each",
+            "x": 960,
+            "y": 620,
+            "fontSize": "{video.type.headline}",
+            "color": "{md.sys.color.on-surface}"
+          }
+        }
+      ],
+      "transition": {
+        "type": "push",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "t-wipe-panels",
+      "type": "component",
+      "start": 1.967,
+      "end": 2.833,
+      "props": {
+        "tag": "wipe-panels",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "attrs": {}
+      },
+      "allow": {
+        "overlap": "a transition covers the shots on purpose"
+      },
+      "bleed": true
+    },
+    {
+      "id": "t-shape-reveal",
+      "type": "component",
+      "start": 4.367,
+      "end": 5.233,
+      "props": {
+        "tag": "shape-reveal",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "attrs": {}
+      },
+      "allow": {
+        "overlap": "a transition covers the shots on purpose"
+      },
+      "bleed": true
+    },
+    {
+      "id": "t-tile-dissolve",
+      "type": "component",
+      "start": 6.767,
+      "end": 7.633,
+      "props": {
+        "tag": "tile-dissolve",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "attrs": {}
+      },
+      "allow": {
+        "overlap": "a transition covers the shots on purpose"
+      },
+      "bleed": true
+    },
+    {
+      "id": "t-ink-reveal",
+      "type": "component",
+      "start": 9.167,
+      "end": 10.033,
+      "props": {
+        "tag": "ink-reveal",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "attrs": {}
+      },
+      "allow": {
+        "overlap": "a transition covers the shots on purpose"
+      },
+      "bleed": true
+    },
+    {
+      "id": "t-light-sweep",
+      "type": "component",
+      "start": 11.567,
+      "end": 12.433,
+      "props": {
+        "tag": "light-sweep",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "attrs": {}
+      },
+      "allow": {
+        "overlap": "a transition covers the shots on purpose"
+      },
+      "bleed": true
+    },
+    {
+      "id": "t-whip-blur",
+      "type": "component",
+      "start": 14.1,
+      "end": 14.967,
+      "props": {
+        "tag": "whip-blur",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "attrs": {}
+      },
+      "allow": {
+        "overlap": "a transition covers the shots on purpose"
+      },
+      "bleed": true
+    }
+  ]
+}

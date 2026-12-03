@@ -1,0 +1,60 @@
+{
+  "title": "Shape reveal",
+  "description": "An M3 Expressive shape grows from a point, turning as it swells, until it fills the frame; after the cut a hole in another shape opens from the same point, rounding into a circle, and the new shot shows through. circle and circle is an iris. Place it over the whole frame, on top, centred on the cut between two shots (about 0.9 s: the cut at its middle).",
+  "properties": {
+    "shape": {
+      "type": "string",
+      "description": "The shape that covers",
+      "enum": ["cookie", "clover", "burst", "flower", "circle"],
+      "default": "cookie"
+    },
+    "hole": {
+      "type": "string",
+      "description": "The shape of the hole that reveals (it rounds into a circle as it grows)",
+      "enum": ["cookie", "clover", "burst", "flower", "circle"],
+      "default": "flower"
+    },
+    "x": {
+      "type": "number",
+      "description": "Where it grows from, 0 (left) to 1 (right)",
+      "default": 0.5,
+      "minimum": 0,
+      "maximum": 1
+    },
+    "y": {
+      "type": "number",
+      "description": "Where it grows from, 0 (top) to 1 (bottom)",
+      "default": 0.5,
+      "minimum": 0,
+      "maximum": 1
+    },
+    "spin": {
+      "type": "number",
+      "description": "Degrees it turns while growing",
+      "default": 90,
+      "minimum": -360,
+      "maximum": 360
+    },
+    "palette": {
+      "type": "string",
+      "description": "Colours it paints with, M3 roles from the scheme: primary, tertiary, secondary, inverse (a dark cover on a light film) or surface (quiet)",
+      "enum": ["primary", "tertiary", "secondary", "inverse", "surface"],
+      "default": "primary"
+    },
+    "hold": {
+      "type": "number",
+      "description": "Seconds it stays fully covering at the middle of the element, where the cut goes",
+      "default": 0.06,
+      "minimum": 0,
+      "maximum": 0.5
+    },
+    "progress": {
+      "type": "number",
+      "description": "-1: runs on the element's own clock (covered at its middle). Keyframe 0 → 1 (covers) → 2 (uncovers) to land the cover on a beat",
+      "default": -1,
+      "minimum": -1,
+      "maximum": 2,
+      "x-m3e-animatable": true
+    }
+  }
+}
