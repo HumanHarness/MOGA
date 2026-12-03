@@ -299,8 +299,9 @@ export function loadShelves() {
   else mine.set(null);
 }
 
-/** Public projects to explore, then the person's cloud projects; enter goes into a project once it is here. */
-export function ProjectShelves(props: { enter: (id: string) => unknown }) {
+/** The person's cloud projects, then public projects to explore; enter goes into a project once it is here. only shows
+ * one of the two: the start screen puts the person's own beside the projects opened lately, and the Hub's below. */
+export function ProjectShelves(props: { enter: (id: string) => unknown; only?: 'mine' | 'explore' }) {
   const open = async (id: string) => {
     const w = here();
     opening.set(id);
@@ -323,7 +324,7 @@ export function ProjectShelves(props: { enter: (id: string) => unknown }) {
   const mineShown = computed(() => mine()?.projects ?? []);
   return (
     <>
-      {mineShown().length ? (
+      {props.only !== 'explore' && mineShown().length ? (
         <Shelf
           title={tr('cloud.mine')}
           body={tr('cloud.mine_body', { used: bytes(mine()!.used), quota: mine()!.quota ? bytes(mine()!.quota!) : '∞' })}
@@ -354,7 +355,7 @@ export function ProjectShelves(props: { enter: (id: string) => unknown }) {
           </View>
         </Shelf>
       ) : null}
-      {explore().length ? (
+      {props.only !== 'mine' && explore().length ? (
         <Shelf title={tr('cloud.discover')} body={tr('cloud.discover_body')} testID="launch-explore">
           <View class="flex-row flex-wrap gap-(--space-3)">
             {explore().map((c) => (
