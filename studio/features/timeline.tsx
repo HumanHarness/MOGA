@@ -11,7 +11,9 @@ import { Panel, PanelHeader } from '../ui/panel';
 import { Button as Press, Input } from 'nsh/base';
 import { ScrollBar } from '../ui/scrub';
 import { IconButton } from '../ui/button';
-import { Icon, type IconName } from '../ui/icon';
+import { Icon, type IconName, type Tone } from '../ui/icon';
+import { LOOK } from '../ui/labels';
+import { compositionIcon, trackLabel } from './labels';
 import { op, type Note, type Timeline } from '../api';
 import { Picker } from '../ui/select';
 import { composition, listedAsNote, playhead, refresh, selection, tell, timeline, duration, type ElementPick } from '../store';
@@ -37,7 +39,7 @@ import {
 import { t as tr } from 'nsh/i18n';
 import { bind, here, scoped } from '../scope';
 import { ACTIONS_MIN, ACTIONS_WIDE, Chooser, ClipActions, ClipFeedback, Feedback, exampleSpan, hoverPart, type FeedItem } from './timeline-feedback';
-import { Lane, Ruler, Span, brushEnd, brushMove, brushStart, drawn, onTracksScroll } from './timeline-brush';
+import { Lane, Ruler, Span, brushEnd, brushMove, brushStart, brushing, drawn, onTracksScroll } from './timeline-brush';
 export { edgeStep } from './timeline-brush';
 import { homeOf, partial, picked, shownRows, toggleGroup, type Block, type Row } from './timeline-rows';
 export { rowsOf, toggleGroup } from './timeline-rows';
@@ -47,21 +49,23 @@ import { NoteDetail, showResolved, waiting } from './timeline-note';
 
 export { NoteDetail, waiting };
 
-const TYPE_ICON: Record<string, IconName> = { text: 'type', image: 'image', rect: 'rectangle-horizontal', component: 'component', video: 'video' };
-const TYPE_TINT: Record<string, string> = {
-  text: 'bg-primary-container',
-  component: 'bg-tertiary-container',
-  image: 'bg-secondary-container',
-  rect: 'bg-surface-container-highest',
-  video: 'bg-secondary-container',
+const TYPE_ICON: Record<string, IconName> = {
+  text: 'type',
+  image: 'image',
+  rect: 'rectangle-horizontal',
+  shape: 'shapes',
+  component: 'component',
+  video: 'video',
+  audio: 'mic',
 };
-const TYPE_INK: Record<string, string> = {
-  text: 'text-on-primary-container',
-  component: 'text-on-tertiary-container',
-  image: 'text-on-secondary-container',
-  rect: 'text-foreground',
-  video: 'text-on-secondary-container',
+// a track takes its kind's colour label (or, nesting a composition, that composition's): its bars filled with the
+// label's container, its icons in the label's ink (ui/labels.ts)
+type TimelineTrack = Timeline['tracks'][number];
+const lookOf = (t: TimelineTrack) => {
+  const l = trackLabel(t);
+  return l ? LOOK[l] : undefined;
 };
+const iconOfTrack = (t: TimelineTrack): IconName => (t.composition ? compositionIcon(t.composition) : (TYPE_ICON[t.type] ?? 'box'));
 
 // ---- the bar above the lanes: its title, a word about the current frame, and zoom
 /** The note open on the timeline (kept with the feedback state, so what links to a note can open it). */
@@ -112,11 +116,12 @@ function GroupLane(props: { row: Extract<Row, { kind: 'group' }>; pps: number; i
         onResponderRelease={() => {
           if (at.moved) return brushEnd();
           drawn().brush = null;
+          brushing.set(false);
           tap();
         }}
         onResponderTerminate={brushEnd}
         class={`absolute top-(--space-2) bottom-(--space-2) flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-sm) pl-(--space-1) pr-(--space-3) ${
-          n() === 0 ? 'bg-secondary-container' : n() === g.parts.length ? 'bg-primary' : 'bg-primary/30'
+          n() === 0 ? LOOK[g.label].fill : n() === g.parts.length ? 'bg-primary' : 'bg-primary/30'
         }`}
         style={{ left: g.start * props.pps + 1, width: Math.max(6, (g.end - g.start) * props.pps - 2) }}
         accessibilityLabel={tr('timeline.group', { name: g.id, n: g.parts.length })}
@@ -136,13 +141,16 @@ function GroupLane(props: { row: Extract<Row, { kind: 'group' }>; pps: number; i
             <Icon
               name={g.open ? 'chevron-down' : 'chevron-right'}
               size={16}
-              tone={n() === g.parts.length && n() > 0 ? 'primary-foreground' : 'muted-foreground'}
+              tone={n() === g.parts.length && n() > 0 ? 'primary-foreground' : LOOK[g.label].onTone}
             />
           </Press>
         </View>
+        <If when={w() >= 72}>
+          <Icon name={g.icon} size={16} tone={n() === g.parts.length && n() > 0 ? 'primary-foreground' : LOOK[g.label].onTone} />
+        </If>
         <If when={w() >= 96}>
           <Text
-            class={`flex-1 truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) font-medium ${n() === g.parts.length && n() > 0 ? 'text-primary-foreground' : 'text-on-secondary-container'}`}
+            class={`flex-1 truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) font-medium ${n() === g.parts.length && n() > 0 ? 'text-primary-foreground' : LOOK[g.label].on}`}
           >
             {g.id}
           </Text>
@@ -152,7 +160,7 @@ function GroupLane(props: { row: Extract<Row, { kind: 'group' }>; pps: number; i
         </If>
         <If when={w() >= 56}>
           <Text
-            class={`tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) ${n() === g.parts.length && n() > 0 ? 'text-primary-foreground' : 'text-on-secondary-container'}`}
+            class={`tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) ${n() === g.parts.length && n() > 0 ? 'text-primary-foreground' : LOOK[g.label].on}`}
             testID={`group-count-${g.id}`}
           >
             {n() ? `${n()}/${g.parts.length}` : `${g.parts.length}`}
@@ -173,7 +181,7 @@ function GroupHeader(props: { row: Extract<Row, { kind: 'group' }> }) {
       testID={`group-header-${props.row.id}`}
     >
       <Icon name={props.row.open ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
-      <Icon name="layers" size={16} tone="muted-foreground" />
+      <Icon name={props.row.icon} size={16} tone={LOOK[props.row.label].ink} />
       <Text class="flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">{props.row.id}</Text>
       <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{`${props.row.parts.length}`}</Text>
     </Press>
@@ -230,7 +238,7 @@ function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number
             onResponderMove={brushMove}
             onResponderRelease={brushEnd}
             onResponderTerminate={brushEnd}
-            class={`absolute top-(--space-2) bottom-(--space-2) justify-center gap-(--space-1) overflow-hidden group rounded-(--radius-sm) px-(--space-3) hover:opacity-90 ${picked(p) ? 'bg-primary' : (TYPE_TINT[t.type] ?? TYPE_TINT.rect)} ${unseen() ? 'opacity-40' : ''}`}
+            class={`absolute top-(--space-2) bottom-(--space-2) justify-center gap-(--space-1) overflow-hidden group rounded-(--radius-sm) px-(--space-3) hover:opacity-90 ${picked(p) ? 'bg-primary' : (lookOf(t)?.fill ?? 'bg-surface-container-highest')} ${unseen() ? 'opacity-40' : ''}`}
             style={{ left: p.start * props.pps + 1, width: Math.max(6, (p.end - p.start) * props.pps - 2) }}
             accessibilityLabel={tr('timeline.clip', { name: p.name ?? p.layer })}
             testID={`part-${p.scene}-${p.layer}`}
@@ -249,7 +257,7 @@ function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number
               />
             </If>
             <View class="flex-row items-center gap-(--space-2)">
-              <Icon name={TYPE_ICON[t.type] ?? 'box'} size={16} tone="muted-foreground" />
+              <Icon name={iconOfTrack(t)} size={16} tone={picked(p) ? 'primary-foreground' : (lookOf(t)?.onTone ?? 'muted-foreground')} />
               {renaming(p) ? (
                 // claims the press, so typing in it is not a tap on the block
                 <View class="flex-1" onStartShouldSetResponder={() => true}>
@@ -278,7 +286,7 @@ function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number
                     testID={`part-name-${p.scene}-${p.layer}`}
                   >
                     <Text
-                      class={`truncate text-(length:--type-body-small) leading-(--type-body-small-line) font-medium ${picked(p) ? 'text-primary-foreground' : (TYPE_INK[t.type] ?? 'text-foreground')}`}
+                      class={`truncate text-(length:--type-body-small) leading-(--type-body-small-line) font-medium ${picked(p) ? 'text-primary-foreground' : (lookOf(t)?.on ?? 'text-foreground')}`}
                     >
                       {p.name ?? p.layer}
                     </Text>
@@ -371,7 +379,7 @@ async function moveTrack(track: string, to: string) {
 /** A track of one element is called by that element's name, when it has one (as a layer is in After Effects). */
 const trackName = (t: Timeline['tracks'][number]) => (t.parts.length === 1 ? t.parts[0]!.name : undefined) ?? t.track;
 
-function TrackHeader(props: { track: string; name: string; icon: IconName; inGroup?: boolean }) {
+function TrackHeader(props: { track: string; name: string; icon: IconName; tone?: Tone; inGroup?: boolean }) {
   const off = () => hiddenTracks().includes(props.track);
   const alone = () => soloTracks().includes(props.track);
   return (
@@ -383,7 +391,7 @@ function TrackHeader(props: { track: string; name: string; icon: IconName; inGro
         accessibilityLabel={props.name}
         testID={`track-header-${props.track}`}
       >
-        <Icon name={props.icon} size={16} tone="muted-foreground" />
+        <Icon name={props.icon} size={16} tone={props.tone ?? 'muted-foreground'} />
         <Text
           class={`flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) ${off() ? 'text-muted-foreground/50' : 'text-muted-foreground'}`}
         >
@@ -521,7 +529,7 @@ export function TimelinePanel() {
                   r.kind === 'group' ? (
                     <GroupHeader row={r} />
                   ) : (
-                    <TrackHeader track={r.t.track} name={trackName(r.t)} icon={TYPE_ICON[r.t.type] ?? 'box'} inGroup={!!r.group} />
+                    <TrackHeader track={r.t.track} name={trackName(r.t)} icon={iconOfTrack(r.t)} tone={lookOf(r.t)?.ink} inGroup={!!r.group} />
                   ),
                 )}
               </View>

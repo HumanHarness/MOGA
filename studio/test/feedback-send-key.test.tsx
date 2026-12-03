@@ -17,6 +17,8 @@ async function card(send: 'enter' | 'mod-enter', colorScheme: 'light' | 'dark' =
     storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': settings(send), 'moga.launcher': 'off' },
   });
   await app.waitFor('id:stage-ready', { timeout: 20000 });
+  // a pick no longer opens the 反馈与历史 panel: the card is in it
+  if (!app.shows('id:history')) await app.press('id:rail-history');
   await app.drag('id:part-action-cta', { x: 1 });
   await app.waitFor('id:feedback-draft', { timeout: 5000 });
   return app;

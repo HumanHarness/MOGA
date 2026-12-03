@@ -70,6 +70,10 @@ export class Renderer extends EventEmitter {
       await p.close();
     }
   }
+  /** Done with a page from page() (lint's render checks, ops/verify.ts): the tab keeps no warm pages, so it closes. */
+  async release(p: StagePage): Promise<void> {
+    await p.close();
+  }
   run<A>(task: Task<A>): Promise<A> {
     return task();
   }

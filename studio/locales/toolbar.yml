@@ -1,0 +1,23 @@
+# The Studio's words for the selection toolbar, in every language the Studio speaks. Keys name what a text is for; edit both languages together.
+_version: 2
+
+toolbar.more:
+  en: 'Tags and what is picked'
+  zh: '标签和选中内容'
+  zh-Hant: '標籤和選取內容'
+  ja: 'タグと選択内容'
+  ko: '태그와 선택 항목'
+  es: 'Etiquetas y selección'
+  de: 'Tags und Auswahl'
+  fr: 'Tags et sélection'
+  pt: 'Tags e seleção'
+toolbar.move:
+  en: 'Drag to move the toolbar'
+  zh: '拖动以移动工具栏'
+  zh-Hant: '拖動以移動工具列'
+  ja: 'ドラッグしてツールバーを移動'
+  ko: '드래그해 도구 모음 이동'
+  es: 'Arrastra para mover la barra'
+  de: 'Ziehen, um die Leiste zu verschieben'
+  fr: 'Faites glisser pour déplacer la barre'
+  pt: 'Arraste para mover a barra'

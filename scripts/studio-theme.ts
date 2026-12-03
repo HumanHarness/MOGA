@@ -5,6 +5,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { LABELS, LABEL_SOURCE } from '../core/labels.ts';
+
 const REPO = path.resolve(import.meta.dirname, '..');
 type Tok = { $value: string; $extensions?: { 'm3e.modes'?: Record<string, string> } };
 const m3e = JSON.parse(fs.readFileSync(path.join(REPO, 'tokens/m3e.json'), 'utf8'));
@@ -121,7 +123,23 @@ const CALM = new Set([
   'tertiary-container',
   'on-tertiary-container',
 ]);
+// colour labels (core/labels.ts): each label's ink (icons), container (bars, tiles) and the words on its container,
+// the same whatever scheme the Studio is in. In the dark, a tertiary's tonal-spot container is light, so the
+// containers there take the fixed-variant tone that primary's dark container has.
+const labelVars = (mode: 'light' | 'dark') =>
+  Object.fromEntries(
+    LABELS.flatMap((l) => {
+      const { seed, role, ink } = LABEL_SOURCE[l];
+      const fixed = mode === 'dark' && role !== 'error';
+      return [
+        [`label-${l}`, pick(role, mode, ink?.seed ?? seed, ink?.variant ?? 'vibrant')],
+        [`label-${l}-container`, pick(fixed ? `on-${role}-fixed-variant` : `${role}-container`, mode, seed)],
+        [`on-label-${l}-container`, pick(fixed ? `${role}-fixed` : `on-${role}-container`, mode, seed)],
+      ];
+    }),
+  );
 const vars = (mode: 'light' | 'dark', seed = 'classic-blue', variant = 'tonal-spot') => ({
+  ...labelVars(mode),
   ...Object.fromEntries(Object.entries(ROLES).map(([k, r]) => [k, pick(r, mode, seed, CALM.has(k) ? 'tonal-spot' : variant)])),
   // good stays the calm green whatever the scheme and variant
   ...Object.fromEntries(Object.entries(GOOD).map(([k, r]) => [k, pick(r, mode, 'forest-green')])),

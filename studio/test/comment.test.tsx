@@ -18,6 +18,8 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
+    // a pick no longer opens the 反馈与历史 panel: the card is in it
+    if (!app.shows('id:history')) await app.press('id:rail-history');
     // a clean header: no 好 / 不好, no time text
     expect(app.shows('id:mark-good')).toBe(false);
     expect(app.shows('id:timeline-selection')).toBe(false);
@@ -34,7 +36,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.shows('id:level-composition')).toBe(true);
     expect(app.shows('id:feedback-draft')).toBe(true);
     await app.screenshot(out(`comment-frame-${colorScheme}`));
-    await app.press('label:取消选中');
+    await app.press('label:取消选中 >> nth=0');
     await app.wait(300);
     expect(app.shows('id:feedback-card')).toBe(false);
   }, 90000);

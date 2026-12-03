@@ -19,6 +19,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     // across tracks: from kicker down over the rows below it
     await app.drag('id:part-intro-kicker', { x: 120, y: 110 });
+    // a pick no longer opens the 反馈与历史 panel: the card is in it
+    if (!app.shows('id:history')) await app.press('id:rail-history');
     await app.waitFor('id:card-path', { timeout: 5000 });
     expect(app.shows('id:card-path-open')).toBe(false);
     await app.wait(400);
@@ -30,7 +32,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.texts().some((t) => t.includes('kicker'))).toBe(true);
     await app.wait(400);
     await app.screenshot(out(`levels-elements-${colorScheme}`));
-    await app.press('label:取消选中');
+    await app.press('id:card-close');
     // a bare stretch: a moment, its end pulled out on the card
     await app.clear('id:clock');
     await app.type('id:clock', '2');

@@ -6,6 +6,7 @@
 //
 // Each project open is a window of its own (windows.ts), all drawn here from one engine: each window's components work
 // in its scope (scope.ts), so its project, tabs, conversation and layout are its own.
+import { SelectionToolbar } from './features/selection-toolbar';
 import { cleanup, colorScheme, computed, createMotion, effect, Image, mount, signal, Storage, Text, token, untracked, View, type ViewRef } from 'nsh';
 import { Button as Press, ResizablePanel, ResizablePanelGroup, type ResizeHandleContext } from 'nsh/base';
 import { ClosingHint, handleState } from './ui/collapse';
@@ -53,7 +54,9 @@ import {
   type Stack,
   type Target,
 } from './panels';
+import { failures, overall, railNote } from './features/imports';
 import { error, info, launching, loadChats, loadProject, mode, notice, type Notice, uiLangTag } from './store';
+import './launch';
 import { op, projectId, WEB, type ProjectEntry } from './api';
 import { bindShortcuts } from './shortcuts';
 import { FormatDialog } from './features/format';
@@ -95,6 +98,10 @@ onScope(() => {
     place: 'side',
     order: 20,
     render: () => <AssetsPane />,
+    // files coming in: the switch is a ring of how far all of them have got, and marks one that did not come in
+    progress: overall,
+    alert: () => failures() > 0,
+    note: railNote,
     // the control bar: this project's cloud sync, what is done with the whole project, and how the library lists
     actions: () => (
       <View class="flex-row items-center gap-(--space-1)">
@@ -437,8 +444,11 @@ function App() {
         <PublishProjectDialog />
       </If>
       <GuideLayer />
+      {/* what is picked, said about right there: over where the snack bar shows */}
+      <SelectionToolbar />
       {/* what a shortcut just did (撤回了…), for a moment, over the bottom of the window */}
       <Snackbar />
+      {/* everything coming in (files, Hub downloads), each with how far it has got, until the last one is in */}
       {/* the launch, over everything: the mark, then a zoom through it into the app */}
       <If when={first()}>
         <Splash />
@@ -449,6 +459,8 @@ function App() {
 
 /** What just happened, for a moment over the bottom of the window, with one step on from it: a tertiary-container pill
  * (like the videos' step chip) that grows in on the spatial spring and fades out on the fast effects spring. */
+/** The snack bar's widest, so a long message wraps rather than running off the window. */
+const SNACK_MAX = 720;
 function Snackbar() {
   const kept = signal<Notice | null>(null);
   const m = createMotion({ initial: { opacity: 0, scale: 0.9, translateY: 12 } });
@@ -470,11 +482,15 @@ function Snackbar() {
       <View class="absolute inset-x-0 bottom-(--space-6) items-center" style={{ pointerEvents: 'box-none' }}>
         <View
           class={`min-h-12 flex-row items-center gap-(--space-3) rounded-(--radius-full) bg-tertiary-container py-(--space-2) pl-(--space-4) shadow-lg ${n()!.action ? 'pr-(--space-2)' : 'pr-(--space-5)'}`}
-          style={m.style}
+          // a long message (an import's why) wraps to two lines inside the window, never under its action
+          style={{ ...m.style, maxWidth: SNACK_MAX }}
           testID="notice"
         >
           <Image src={mark} style={{ width: 20, height: 20, tintColor: token('on-tertiary-container') }} />
-          <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-on-tertiary-container" testID="notice-text">
+          <Text
+            class="line-clamp-2 shrink text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-on-tertiary-container"
+            testID="notice-text"
+          >
             {n()!.text}
           </Text>
           <If when={n()!.action}>

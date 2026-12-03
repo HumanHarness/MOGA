@@ -5,6 +5,17 @@ import path from 'node:path';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 export const ICONS = [
+  // composition icons (core/labels.ts)
+  'rocket',
+  'party-popper',
+  'megaphone',
+  'presentation',
+  'smartphone',
+  'heart',
+  'zap',
+  'gift',
+  'trophy',
+  'lightbulb',
   'message-square',
   'hash',
   'folder',
@@ -145,6 +156,7 @@ export const ICONS = [
   'calendar-clock',
   'arrow-up-narrow-wide',
   'arrow-down-wide-narrow',
+  'grip-vertical',
 ];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });

@@ -129,7 +129,8 @@ export type Timeline = {
   fps: number;
   width: number;
   height: number;
-  scenes: { id: string; start: number; end: number; transition: string }[];
+  /** The compositions nested inline, with the label and icon each was given (ui/labels.ts). */
+  scenes: { id: string; start: number; end: number; transition: string; label?: string; icon?: string }[];
   /** composition: the composition a nested layer shows (null for any other track). */
   tracks: {
     track: string;
@@ -146,7 +147,7 @@ export type Timeline = {
 };
 /** What the timeline operation answers: the compositions nested in this one, and each track's parts by element. */
 export type TimelineAnswer = Omit<Timeline, 'scenes' | 'tracks'> & {
-  compositions: { id: string; parent: string | null; start: number; end: number; transition: string }[];
+  compositions: { id: string; parent: string | null; start: number; end: number; transition: string; label?: string; icon?: string }[];
   tracks: (Omit<Timeline['tracks'][number], 'parts'> & { parts: { in: string; element: string; name?: string; start: number; end: number }[] })[];
 };
 /**
@@ -164,7 +165,7 @@ export function timelineOf(t: TimelineAnswer): Timeline {
   return {
     ...rest,
     scenes: rows.length
-      ? rows.map(({ id, start, end, transition }) => ({ id, start, end, transition }))
+      ? rows.map(({ id, start, end, transition, label, icon }) => ({ id, start, end, transition, label, icon }))
       : [{ id: '', start: 0, end: t.duration, transition: 'cut' }],
     tracks: tracks.map((x) => ({
       ...x,
@@ -182,7 +183,8 @@ export type Info = {
   id: string;
   dir: string;
   name: string;
-  compositions: { name: string; title: string; duration: number }[];
+  /** label and icon: what the composition was given (ui/labels.ts reads them, with the defaults). */
+  compositions: { name: string; title: string; duration: number; label?: string; icon?: string }[];
   assets: string[];
   langs: string[];
 };

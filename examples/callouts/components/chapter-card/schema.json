@@ -1,0 +1,35 @@
+{
+  "title": "Chapter card",
+  "description": "A section break: the chapter number hits hard and huge in the primary colour, a rule draws out from it, and the kicker and title rise out of their masks beside it (or under it, centred); it holds with a slow push and leaves to the left. Place it over the whole frame.",
+  "properties": {
+    "number": { "type": "string", "description": "The chapter's number or mark (\"02\", \"II\", \"B\")", "default": "02", "x-m3e-text": true },
+    "title": { "type": "string", "description": "The chapter's name, a few words", "default": "Render in the cloud", "x-m3e-text": true },
+    "kicker": { "type": "string", "description": "A small line above the title (empty: none)", "default": "Chapter", "x-m3e-text": true },
+    "align": {
+      "type": "string",
+      "description": "left: number then title in a row, inside the title-safe margin; center: number over the title",
+      "enum": ["left", "center"],
+      "default": "left"
+    },
+    "start": { "type": "number", "description": "Seconds into the element the number hits", "default": 0.2, "minimum": 0 },
+    "hold": {
+      "type": "number",
+      "description": "Seconds it stays settled before it leaves (0: it leaves so it is gone at the element's end)",
+      "default": 0,
+      "minimum": 0
+    },
+    "exit": { "type": "boolean", "description": "Leave at the end of the hold (false: stay to the element's end)", "default": true },
+    "focus": {
+      "type": "number",
+      "description": "1: the card is what the eye is on; keyframe toward 0.3 to push it back (dimmer, softer, smaller)",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    }
+  },
+  "x-moga-preview": {
+    "attrs": { "number": "02", "title": "Render in the cloud", "kicker": "Chapter" },
+    "dur": 3.5
+  }
+}
