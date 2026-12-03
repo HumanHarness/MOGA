@@ -265,7 +265,11 @@ test('the questions an assignment waits on the person for show in the list, so i
   chats.save(saved);
   const row = chats.list().find((x: any) => x.id === c.id);
   assert.deepEqual(row.asking, [{ id: 'q1', tool: 'ask_person', questions: [{ question: 'Which music?', options: ['calm', 'upbeat'] }] }]);
+  // the agent went on without an answer: the question stays open until it is answered
   saved.messages[1].status = 'done';
   chats.save(saved);
-  assert.equal(chats.list().find((x: any) => x.id === c.id).asking, undefined, 'none once the turn ended');
+  assert.equal(chats.list().find((x: any) => x.id === c.id).asking.length, 1);
+  saved.messages[1].asks[0].allow = true;
+  chats.save(saved);
+  assert.equal(chats.list().find((x: any) => x.id === c.id).asking, undefined, 'none once answered');
 });
