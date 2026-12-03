@@ -54,6 +54,14 @@ _Avoid_: kit, widget, custom element
 A component packed into one file at one version, which another project imports as its own copy, pinned by its content hash.
 _Avoid_: plugin, library, dependency (an imported package is a copy, not a reference)
 
+**Bundle**:
+A package that holds a library folder's worth of items (components, skills, rules, colour looks, tokens), imported whole or item by item.
+_Avoid_: pack (in code; 素材包 in Chinese copy), kit, collection
+
+**Item**:
+One thing a bundle holds, listed on the Hub on its own and imported alone; it carries its bundle's license, and the bundle's tokens it uses come with it.
+_Avoid_: asset (an element template), entry, piece
+
 **Cloud save**:
 A snapshot of a whole project kept on MOGA Hub that only its owner sees and opens, on any computer they sign in on; each account keeps up to its quota.
 _Avoid_: backup, upload (saving is never publishing)
