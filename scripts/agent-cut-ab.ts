@@ -437,7 +437,9 @@ for (let run = 1; run <= runs; run++)
         const issues = (await registry.run('lint', { composition: 'main' }, ctx)) as { severity: string }[] | { issues: { severity: string }[] };
         const list = Array.isArray(issues) ? issues : (issues.issues ?? []);
         lintErrors = list.filter((x) => x.severity === 'error').length;
-        if (run === 1) {
+        // a failed run keeps its document, to see what went wrong
+        if (fails.length) fs.copyFileSync(path.join(dir, 'compositions/main.json'), path.join(outDir, `${task.id}-${arm}-${run}.fail.json`));
+        if (run === 1 && process.env.BENCH_RENDER !== '0') {
           sheet = path.join(outDir, `${task.id}-${arm}.mp4`);
           await registry.run('render', { composition: 'main', scale: 0.5, quality: 'draft', out: sheet }, ctx);
           fs.copyFileSync(path.join(dir, 'compositions/main.json'), sheet.replace(/\.mp4$/, '.json'));

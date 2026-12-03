@@ -2191,7 +2191,20 @@ export const OPERATIONS: Operation[] = [
             }
           if (x.start !== undefined) l.start = x.start;
           if (x.end !== undefined) l.end = x.end;
-          if (x.dur !== undefined) l.dur = x.dur;
+          if (x.dur !== undefined) {
+            // dur is a part's length in a sequence, or how long an attached element lasts; anywhere else nothing reads it
+            const inSequence = (els: Layer[] | undefined, seq: boolean | undefined): boolean | undefined => {
+              for (const e of els ?? []) {
+                if (e.id === x.element) return !!seq || !!e.attach;
+                const r = inSequence(e.elements, e.sequence);
+                if (r !== undefined) return r;
+              }
+              return undefined;
+            };
+            if (!inSequence(d.elements, d.sequence))
+              throw new Error(`"${x.element}" is not in a sequence, so dur would change nothing: set its start and end (and move the shots after it)`);
+            l.dur = x.dur;
+          }
           if (x.motion === null) delete l.motion;
           else if (x.motion !== undefined) l.motion = x.motion;
           if (x.keyframes)
