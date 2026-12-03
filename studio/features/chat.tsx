@@ -1,7 +1,7 @@
 // The conversation: messages with what they quote and the tools the agent used, and a composer that takes quotes,
 // @-mentions and /skills the way Tobs' composer does (the query after @ or / opens a list; picking one makes a chip).
 import { batch, cleanup, computed, effect, Image, keymap, Scroll, signal, Text, untracked, Video, View, type ScrollRef, type Signal, type ViewRef } from 'nsh';
-import { Button as Press, command, RichEditor, setSuggestionOpen, TextView } from 'nsh/base';
+import { Button as Press, command, RichEditor, setSuggestionOpen, TextView, type RichNodeJSON } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { spot } from '../ui/spot';
 import { Chip } from '../ui/chip';
@@ -52,6 +52,9 @@ import {
   listedAsNote,
   sendKey,
   replySteps,
+  keepTyped,
+  typedKey,
+  typedOf,
 } from '../store';
 
 // replies taken back with 回到这条之前: the version to return to if that is undone
@@ -60,7 +63,7 @@ import { quoteLabel } from './describe';
 import { aboutOf, Calls, iconOf, toolName, type Call } from './calls';
 import { ApprovalPicker, TurnChanges } from './review';
 import { ModelMenu } from './model-menu';
-import { chipOf, chipsIn, clock, draftEditor, sends, wordsOf, keyOf, lookOf, REF_ICON, span, syncChips, type Draft } from './draft';
+import { chipOf, chipsIn, clock, draftEditor, recallKeys, sends, wordsOf, keyOf, lookOf, REF_ICON, span, syncChips, type Draft } from './draft';
 import { importBytes, importFiles, importPaths, importPicked, localDetail, refOfImport, type Imported } from './assets';
 import { quoteSelection } from './feedback';
 import { Starters } from './starters';
@@ -936,11 +939,14 @@ function Composer() {
     confirming = true;
     if (!composing) confirmed = setTimeout(() => (confirming = false), COMPOSED_MS);
   };
+  // ↑ with nothing typed brings back what was sent before in this conversation, the newest first; ↓ goes back toward
+  // the newest and then to what was there (as Tobs' composer does)
+  const recall = recallKeys((older) => back(older));
   const ed = draftEditor((key) => {
     if (ed.composing || confirming) return;
     if (sends(key, sendKey())) void submit();
     else ed.run(command('splitBlock'));
-  });
+  }, recall);
   cleanup(() => {
     clearTimeout(confirmed);
     ed.dispose();
@@ -982,6 +988,55 @@ function Composer() {
         draftRefs.update((all) => all.filter((r) => !gone.includes(keyOf({ ref: r }))));
       });
     follow();
+    keepTyped(key(), now.words || now.chips.length ? ed.getJSON() : null);
+    recallable();
+  };
+  // the words typed so far come back with the composer, and go with the conversation they were typed in
+  const key = computed(typedKey);
+  const put = (doc: RichNodeJSON | string) => {
+    ed.setContent(doc);
+    untracked(() => syncChips(ed, drafts(), look));
+    ed.run({ command: 'setTextSelection', pos: chipsIn(ed.getJSON()).end });
+    changed();
+  };
+  // what was sent here, the newest first, each once
+  const sent = computed(() => {
+    const out: string[] = [];
+    for (const m of [...(chat()?.messages ?? [])].reverse())
+      if (m.role === 'user' && m.text.trim() && !m.text.startsWith('/') && out.at(-1) !== m.text.trim()) out.push(m.text.trim());
+    return out;
+  });
+  let cursor: { index: number; text: string; saved: RichNodeJSON } | undefined;
+  const recallable = () => {
+    const w = wordsOf(ed.getJSON());
+    const on = !untracked(options).length && (cursor ? w === cursor.text : !w && untracked(sent).length > 0);
+    if (!on && cursor && w !== cursor.text) cursor = undefined;
+    recall.capturing = on;
+  };
+  const back = (older: boolean) => {
+    const active = cursor && wordsOf(ed.getJSON()) === cursor.text ? cursor : undefined;
+    if (!active && (!older || words())) return;
+    const index = (active?.index ?? -1) + (older ? 1 : -1);
+    if (index < 0) {
+      const saved = active!.saved;
+      cursor = undefined;
+      return put(saved);
+    }
+    const entry = sent()[index];
+    if (entry === undefined) return;
+    const saved = active?.saved ?? ed.getJSON();
+    const chips = (ed.getJSON().content ?? []).flatMap((b) => (b.content ?? []).filter((n) => n.type === 'chip'));
+    const lines = entry.split('\n');
+    ed.setContent({
+      type: 'doc',
+      content: lines.map((l, i) => ({
+        type: 'paragraph',
+        content: [...(i === 0 ? chips : []), ...(l ? [{ type: 'text', text: (i === 0 && chips.length ? ' ' : '') + l }] : [])],
+      })),
+    });
+    cursor = { index, text: wordsOf(ed.getJSON()), saved };
+    ed.run({ command: 'setTextSelection', pos: chipsIn(ed.getJSON()).end });
+    changed();
   };
   // the @ or / being typed just before the caret (Tobs: activeMentionQuery, activeSkillQuery)
   const active = signal<{ sign: string; query: string; from: number; to: number } | null>(null);
@@ -1075,6 +1130,20 @@ function Composer() {
   effect(() => {
     options();
     hi.set(0);
+  });
+  // the arrows are the list's while it shows, and bring back what was sent only when it does not
+  effect(() => {
+    options();
+    sent();
+    untracked(recallable);
+  });
+  let typedIn = '';
+  effect(() => {
+    const k = key();
+    if (k === typedIn) return;
+    typedIn = k;
+    cursor = undefined;
+    untracked(() => put(typedOf(k) ?? ''));
   });
   // picking takes the typed @query out and puts the chip where it was
   const pick = (o: Option) => {
@@ -1170,6 +1239,8 @@ function Composer() {
     asking.set(null);
     ed.setContent('');
     words.set(false);
+    cursor = undefined;
+    keepTyped(key(), null);
     skill.set('');
     await send(t || (s ? `/${s}` : ''), s || undefined);
   };

@@ -141,7 +141,7 @@ function paletteKeys() {
 }
 
 /** The composer's editor: paragraphs of text and chips, undo, and the @ and / lists' triggers; `onEnter` hears its Enter keys. */
-export function draftEditor(onEnter: (key: EnterKey) => void): RichEditorSession {
+export function draftEditor(onEnter: (key: EnterKey) => void, recall?: RichEditorPlugin): RichEditorSession {
   // the editor takes these keys natively and says which one was pressed
   const enter = new RichEditorPlugin('moga.send').captureKeys([...SEND_KEYS], (key) => {
     const k = SEND_KEYS.find((x) => x === key);
@@ -165,11 +165,20 @@ export function draftEditor(onEnter: (key: EnterKey) => void): RichEditorSession
           suggestion({ key: 'slash', char: '/', captureKeys: KEYS }),
           // after the lists, which take Enter first while they show
           enter,
+          ...(recall ? [recall] : []),
         ],
       }),
     ],
     plugins: [history(), paletteKeys()],
   });
+}
+
+/** ↑ and ↓, for bringing back what was sent before: taken from the caret only while `capturing` is on (nothing typed, or
+ * what they brought back unchanged), so they move through the lines as ever otherwise. */
+export function recallKeys(handler: (older: boolean) => void) {
+  const p = new RichEditorPlugin('moga.recall').captureKeys(['ArrowUp', 'ArrowDown'], (key) => handler(key === 'ArrowUp'));
+  p.capturing = false;
+  return p;
 }
 
 /** The chip node for a draft. */
