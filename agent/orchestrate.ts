@@ -32,6 +32,8 @@ export async function dispatch(request: string, api: { url: string; key: string;
     headers: { 'content-type': 'application/json', authorization: `Bearer ${api.key}`, 'x-opencode-session': 'moga-dispatch' },
     body: JSON.stringify({
       model: api.model,
+      // a routing choice needs no reasoning: with it, the answer can run out of tokens before it starts
+      thinking: { type: 'disabled' },
       messages: [
         { role: 'system', content: GUIDE },
         { role: 'user', content: context ? `${context}\n\nRequest: ${request}` : request },
