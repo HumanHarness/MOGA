@@ -28,7 +28,6 @@ import type { Doc, Layer, Time } from '../core/types.ts';
 /** How often a silent turn's stream says it is still alive (a test may shorten it). */
 export const HEARTBEAT = { ms: 15_000 };
 import { ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
-import { CORE } from './toolset.ts';
 import type { Transcript } from './turn.ts';
 
 export type Region = { x: number; y: number; w: number; h: number };

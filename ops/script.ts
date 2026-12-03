@@ -1,4 +1,4 @@
-// run_script: change many elements of a composition with a few lines of JavaScript (DSH's Code Mode, for elements).
+// edit_elements { script }: change many elements of a composition with a few lines of JavaScript (DSH's Code Mode, for elements).
 // An agent that aligns, distributes, staggers or retimes a dozen elements otherwise writes a dozen entries of literal
 // numbers it computed in its head; here it writes the rule once (`cards.forEach((e, k) => e.x = 300 + k * 240)`) and
 // the numbers come out exact. The script sees each element with its geometry and its times on the composition's own
@@ -162,7 +162,7 @@ export function runScript(doc: Doc, c: Compiled, assets: Record<string, { motion
   try {
     result = vm.runInNewContext(`(() => {\n${code}\n})()`, sandbox, {
       timeout: 1000,
-      filename: 'run_script',
+      filename: 'script',
     });
   } catch (e) {
     throw new Error(`the script threw: ${e instanceof Error ? e.message : String(e)}`);

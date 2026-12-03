@@ -5,7 +5,7 @@
 const rec = (v: unknown): Record<string, any> => (v && typeof v === 'object' ? (v as Record<string, any>) : {});
 
 /** Operations that change a composition: a turn that ran one is linted at its end. */
-export const EDITS = /^(set_|patch_|put_composition|add_|new_composition|move_|stagger_|nest_|use_template|run_script|restore|undo|redo|remove)/;
+export const EDITS = /^(set_|patch_|put_composition|add_|new_composition|move_|stagger_|nest_|use_template|restore|undo|redo|remove)/;
 /** How many times a turn's end lint sends errors back before the turn ends anyway. */
 export const LINT_ROUNDS = 2;
 /** What a turn changed since its last lint: composition → the layers its edits named (null: any). */

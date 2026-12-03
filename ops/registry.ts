@@ -2150,30 +2150,6 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
-    name: 'run_script',
-    fr: 'FR1',
-    description:
-      'Change many elements at once with a short JavaScript body (no imports, 1 s), instead of listing each one\'s values: align, distribute, grid, stagger, retime or restyle a set by a rule. In scope: els (every element, nested compositions too, in document order), el(id), $(glob or RegExp) (e.g. $("card*")), W, H, fps, duration, console.log. Each element e: id, use, type, in (the nested composition it is in), text; read and assign e.x, e.y (its centre, as props are), e.w, e.h, e.left, e.right, e.top, e.bottom (edges), e.opacity, e.scale, e.rotate, e.fontSize; e.set({ prop: value }) for any other prop (token refs too); e.start, e.end in seconds on this composition\'s clock (assigning start moves it and keeps its length; end trims), e.shift(dt); e.motion, its preset list [{ use, at }] (at counts from its own start; edit in place or assign). Example: $("card*").sort((a, b) => a.x - b.x).forEach((e, k) => { e.left = 120 + k * 300; e.motion[0].at = 0.2 + k * 0.08 }). Answers with every changed element\'s new values (and what it returns or logs); the change is saved as one edit.',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['composition', 'code'],
-      properties: {
-        composition: S.composition,
-        code: { type: 'string', minLength: 1, description: 'A JavaScript function body' },
-      },
-    },
-    run: (ctx, i) => {
-      const c = ctx.project.compiled(target(i));
-      const assets = ctx.project.assets() as Record<string, { motion?: unknown[] }>;
-      let out!: ReturnType<typeof runScript>;
-      mutateComposition(ctx, i.composition, (d) => {
-        out = runScript(d, c, assets, i.code);
-      });
-      return out;
-    },
-  },
-  {
     name: 'pick_variant',
     fr: 'FR1',
     description:

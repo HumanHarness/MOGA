@@ -351,55 +351,6 @@ test('stagger like Anime.js: from the centre, the edges or at random, on a split
   }
 });
 
-test('run_script computes and assigns many elements in one edit', async () => {
-  const cards = Array.from({ length: 4 }, (_, k) => ({
-    id: 'c' + k,
-    type: 'rect',
-    props: {
-      x: 200 + k * 97,
-      y: 300 + k * 13,
-      w: 200,
-      h: 100,
-      fill: '{md.sys.color.primary}',
-    },
-    motion: [{ use: 'rise', at: 0.5 }],
-  }));
-  const comp = {
-    version: 2,
-    meta: { width: 1920, height: 1080, fps: 30, duration: 4 },
-    elements: [{ id: 'g', type: 'composition', start: 1, end: 3, elements: cards }],
-  };
-  await run('put_composition', { name: 'script-grid', composition: comp });
-  try {
-    const out = await run('run_script', {
-      composition: 'script-grid',
-      code: '$("c*").forEach((e, k) => { e.left = 100 + k * 240; e.top = 200; e.motion[0].at = 0.1 * k }); el("c3").shift(0.5); return el("c0").start',
-    });
-    assert.equal(out.result, 1, 'start reads on the top clock');
-    assert.deepEqual(out.changed.c1, { motion: [{ use: 'rise', at: 0.1 }], x: 440, y: 250 }, 'edges set the centre');
-    assert.equal(out.changed.c3.start, 0.5, 'shift moves it on its own clock (its composition starts at 1)');
-    assert.ok(!('g' in out.changed), 'a nested composition whose children changed is not itself changed');
-    const doc = await run('get_composition', { name: 'script-grid' });
-    assert.equal(doc.elements[0].elements[2].props.x, 680);
-    await assert.rejects(
-      run('run_script', {
-        composition: 'script-grid',
-        code: 'el("nope").x = 1',
-      }),
-      /not found/,
-    );
-    await assert.rejects(
-      run('run_script', {
-        composition: 'script-grid',
-        code: 'while (true) {}',
-      }),
-      /timed out/,
-    );
-  } finally {
-    await run('delete_composition', { name: 'script-grid' });
-  }
-});
-
 test('a shape layer draws its stroke on with draw-on, measured like any entrance', async () => {
   const doc = {
     meta: { width: 1920, height: 1080, fps: 30 },
