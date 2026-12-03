@@ -84,6 +84,7 @@ import { matching } from './search-index.ts';
 import { textScore } from './search-text.ts';
 import * as refs from './refs.ts';
 import { relPath } from './rel.ts';
+import { runScript } from './script.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { describedLine, describedRef, describedWords, descriptionOf, readDescriptions, writeDescription } from './descriptions.ts';
 
@@ -1616,7 +1617,7 @@ export const OPERATIONS: Operation[] = [
     name: 'add_code',
     fr: 'FR1',
     description:
-      'Add a code element: a page you write (HTML, CSS, JavaScript) drawn into a box, for what keyframes cannot say: three.js and WebGL 3D, shaders, canvas, particles and physics, GSAP, Lottie, CSS animations. It runs in a sandboxed frame (no network to the project, no operations) and gets `window.MOGA_CODE` = { fps, width, height, seed, theme, colors: { "md.sys.color.primary": "#…", … }, t }. How it is driven (`drive`, default auto, picked from what the page offers): seek — set `window.seek = (t) => { … }` and draw time t (seconds from the element\'s start); any frame in any order, the fastest and the one to prefer, e.g. three.js: pose the scene for t and call renderer.render. adapter — no seek and no clock of its own: GSAP timelines, Lottie and CSS / Web Animations are seeked to t for you. clock — anything else (requestAnimationFrame loops, timers, Date, performance.now, stateful simulations): its clocks are virtual and step exactly one frame at a time, so frames are the same every run, but reaching a time means stepping there from the start (scrubbing back reloads the page). Math.random is seeded by `seed` in every mode. Load libraries from the project (import_file, then "/media/three.module.min.js" in an import or a script src) rather than the network. The element is type "code" with props.html; change it later with edit_elements (props html, drive, seed; start; motion; keyframes) like any element.',
+      'Add a code element: a page you write (HTML, CSS, JavaScript) drawn into a box, for what keyframes cannot say: three.js and WebGL 3D, shaders, canvas, particles and physics, GSAP, Lottie, CSS animations. It runs in a sandboxed frame (no network to the project, no operations) and gets `window.MOGA_CODE` = { fps, width, height, seed, theme, colors: { "md.sys.color.primary": "#…", … }, t }. How it is driven (`drive`, default auto, picked from what the page offers): seek — set `window.seek = (t) => { … }` and draw time t (seconds from the element\'s start); any frame in any order, the fastest and the one to prefer, e.g. three.js: pose the scene for t and call renderer.render. adapter — no seek and no clock of its own: GSAP timelines, Lottie and CSS / Web Animations are seeked to t for you. clock — anything else (requestAnimationFrame loops, timers, Date, performance.now, stateful simulations): its clocks are virtual and step exactly one frame at a time, so frames are the same every run, but reaching a time means stepping there from the start (scrubbing back reloads the page). Math.random is seeded by `seed` in every mode. three.js is there already: `import * as THREE from "three"` and its addons from "three/addons/…" in a module script (the skill:three-d guide). Load other libraries from the project (import_file, then "/media/<file>" in an import or a script src) rather than the network. The element is type "code" with props.html; change it later with edit_elements (props html, drive, seed; start; motion; keyframes) like any element.',
     mutates: true,
     input: {
       type: 'object',
@@ -1818,7 +1819,7 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Change elements of a composition in one change, sending only what changes. To line elements up, centre them or space them evenly, give align or distribute and let them measure the boxes on screen: do not work out x or y yourself. Per element: props (where it sits: x, y (its centre, not its corner), w, h, scale, rotate, opacity, or any prop of its type such as text, fontSize, fill; tokens like "{md.sys.color.primary}"; null removes one), start and end (when it is on its composition\'s clock: seconds, "12f" or "4b"), motion (presets: [{ use, at, by? }], search kind preset lists them; null goes back to the asset\'s), keyframes (per prop a list of stops { t, v, ease? }: t from the element\'s start, ease shapes the move into that stop, a spring token such as "{md.sys.motion.spring.standard.spatial.default}"; null clears that prop\'s keyframes), order (front, forward, backward, back) and into (a nested composition id, "" the top). To start several one after another, give each its own start or motion at. align: { elements, edge: left | center | right | top | middle | bottom, to: frame | safe | selection | an element id }, e.g. the top edges of three cards to the top of the frame. distribute: { elements, axis: horizontal | vertical, gap? }: with gap, the first (left- or top-most) stays where it is and the rest follow it gap pixels apart, their widths measured for you; without gap, three or more spread evenly between the outer two. Moving to a corner or an edge of the frame is align too (two aligns, edge right and edge top; to safe keeps it inside the title-safe area lint checks). In either, an entry can be a list of ids that move as one, such as a card and its label: [["card1", "label1"], ["card2", "label2"]]. Give a list of aligns or distributes for several. Both measure at t (default: half-way through the first element\'s time). For anything else (transitions, settings) use patch_composition.',
+      'Change elements of a composition in one change, sending only what changes. To line elements up, centre them or space them evenly, give align or distribute and let them measure the boxes on screen: do not work out x or y yourself. Per element: props (where it sits: x, y (its centre, not its corner), w, h, scale, rotate, opacity, or any prop of its type such as text, fontSize, fill; tokens like "{md.sys.color.primary}"; null removes one), start and end (when it is on its composition\'s clock: seconds, "12f" or "4b"), motion (presets: [{ use, at, by? }], search kind preset lists them; null goes back to the asset\'s), keyframes (per prop a list of stops { t, v, ease? }: t from the element\'s start, ease shapes the move into that stop, a spring token such as "{md.sys.motion.spring.standard.spatial.default}"; null clears that prop\'s keyframes), order (front, forward, backward, back) and into (a nested composition id, "" the top). To start several one after another, give each its own start or motion at. align: { elements, edge: left | center | right | top | middle | bottom, to: frame | safe | selection | an element id }, e.g. the top edges of three cards to the top of the frame. distribute: { elements, axis: horizontal | vertical, gap? }: with gap, the first (left- or top-most) stays where it is and the rest follow it gap pixels apart, their widths measured for you; without gap, three or more spread evenly between the outer two. Moving to a corner or an edge of the frame is align too (two aligns, edge right and edge top; to safe keeps it inside the title-safe area lint checks). In either, an entry can be a list of ids that move as one, such as a card and its label: [["card1", "label1"], ["card2", "label2"]]. Give a list of aligns or distributes for several. Both measure at t (default: half-way through the first element\'s time). Many elements by one rule (a grid, a stagger, a wave, the same change to a set): script, a JavaScript body that computes and assigns them, instead of listing each one: in scope inside(id) (the elements in that nested composition: narrow to the set asked for), els (every element of every nested composition), el(id), $(glob) (elements: $("card*")), comps (the nested compositions: start, end, shift), W, H, fps; per element e: e.x, e.y (centre), e.w, e.h, e.left, e.right, e.top, e.bottom, e.opacity, e.scale, e.rotate, e.fontSize to read and assign, e.set({ prop: v }), e.start, e.end (seconds on this composition\'s clock; assigning start moves it), e.shift(dt), e.motion ([{ use, at }], at from its own start; edit in place); e.g. inside("team").forEach((e, k) => { e.left = 120 + k * 300; e.motion[0].at = 0.2 + k * 0.08 }). The script reads every value itself, so it needs no read of the composition first. It runs first, and align and distribute measure where it put things; elements apply last.',
     mutates: true,
     input: {
       type: 'object',
@@ -1868,12 +1869,23 @@ export const OPERATIONS: Operation[] = [
           },
         }),
         t: { ...S.time, description: 'When align and distribute measure the boxes' },
+        script: { type: 'string', minLength: 1, description: 'A JavaScript body that changes many elements by a rule (see above)' },
       },
     },
     run: async (ctx, i) => {
       const each: In[] = i.elements ?? [];
-      if (!each.length && !i.align && !i.distribute)
+      if (!each.length && !i.align && !i.distribute && !i.script)
         throw new Error('give elements, align or distribute: elements: [{ element: "headline", props: { fontSize: 140 } }]');
+      // a script with align or distribute runs first, on its own, so they measure where it put things
+      let ran: ReturnType<typeof runScript> | undefined;
+      let script: string | undefined = i.script;
+      if (script && (i.align || i.distribute)) {
+        const now = ctx.project.compiled({ composition: i.composition });
+        mutateComposition(ctx, i.composition, (d) => {
+          ran = runScript(d, now, ctx.project.assets() as Record<string, { motion?: unknown[] }>, script!);
+        });
+        script = undefined;
+      }
       // align and distribute: moves worked out from the boxes on screen, applied as x / y deltas
       const moves = new Map<string, { x?: number; y?: number }>();
       const aligns: { elements: Unit[]; edge: string; to?: string }[] = [i.align ?? []].flat();
@@ -1952,7 +1964,10 @@ export const OPERATIONS: Operation[] = [
           else each.push({ element: id, props });
         }
       }
+      // a script runs on the document as it is now, before the edits listed beside it
+      const before = script ? ctx.project.compiled({ composition: i.composition }) : undefined;
       const doc = mutateComposition(ctx, i.composition, (d) => {
+        if (before && script) ran = runScript(d, before, ctx.project.assets() as Record<string, { motion?: unknown[] }>, script);
         for (const x of each) {
           const l = elementOf(d, x.element);
           if (x.props)
@@ -2009,6 +2024,7 @@ export const OPERATIONS: Operation[] = [
           const f = MG.findElement(doc, x.element);
           return { element: x.element, path: f?.path, props: f?.el.props, start: f?.el.start, end: f?.el.end, motion: f?.el.motion, anim: f?.el.anim };
         }),
+        ...(ran ? { script: ran } : {}),
       };
     },
   },
@@ -2631,6 +2647,42 @@ export const OPERATIONS: Operation[] = [
       }),
   },
   {
+    name: 'note',
+    fr: 'FR7',
+    description:
+      "Write on a review note. Without id: leave a new note at a moment t of a composition, or on a stretch t to `to`, optionally about an element, several elements or a track, with a verdict (good: keep doing this; bad: never again). With id: add text to that note's thread (a follow-up, a question, why something was done); with resolve, mark it fixed, text saying what was changed (it joins the thread with the change that made the fix, commit; default the latest), and the note waits for the person's review. search kind note lists notes; trail reads their threads.",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['composition'],
+      properties: {
+        composition: S.composition,
+        id: { type: 'string', description: 'A note to answer or resolve; leave out to leave a new one' },
+        text: { type: 'string', minLength: 1, description: 'What the note or the reply says; with resolve, what was changed' },
+        resolve: { type: 'boolean', description: 'With id: mark the note fixed' },
+        commit: { type: 'string', description: 'With resolve: the change that made the fix (default the latest)' },
+        t: S.t,
+        to: { type: 'number', minimum: 0, description: 'End of the stretch a new note is about (seconds)' },
+        element: { type: 'string', description: 'The element (or nested composition) a new note is about' },
+        elements: { type: 'array', items: { type: 'string' }, description: 'The elements it is about, when several were picked together' },
+        track: { type: 'string', description: 'The track it is about: an asset name or an inline element id' },
+        verdict: { enum: ['good', 'bad'] },
+        tags: { type: 'array', items: { type: 'string' } },
+        refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise' },
+      },
+    },
+    run: (ctx, i) => {
+      if (i.id && i.resolve) return OPS.resolve_note!.run(ctx, { composition: i.composition, id: i.id, resolution: i.text, commit: i.commit });
+      if (i.id) {
+        if (!i.text) throw new Error('give text: the reply');
+        return OPS.reply_note!.run(ctx, { composition: i.composition, id: i.id, text: i.text });
+      }
+      if (i.t === undefined || !i.text) throw new Error('a new note takes t and text (or give id to answer one)');
+      const { id: _id, resolve: _r, commit: _c, ...add } = i;
+      return OPS.add_note!.run(ctx, add);
+    },
+  },
+  {
     name: 'reply_note',
     fr: 'FR7',
     description: "Add to a note's thread: a follow-up, a question, or why something was done.",
@@ -2979,7 +3031,7 @@ export const OPERATIONS: Operation[] = [
     name: 'list_phrases',
     fr: 'FR1',
     description:
-      'Reusable feedback phrases (e.g. 画面太简陋), most used first: every word of q must be in the text, tags or dimension; tag lists the phrases that go with a tag. Use one by passing its id (or text) in phrases on mark_example or add_note.',
+      'Reusable feedback phrases (e.g. 画面太简陋), most used first: every word of q must be in the text, tags or dimension; tag lists the phrases that go with a tag. Use one by passing its id (or text) in phrases on mark_example.',
     input: {
       type: 'object',
       properties: {
@@ -3429,9 +3481,13 @@ export const OPERATIONS: Operation[] = [
       const ext = path.extname(base).toLowerCase();
       const media = mediaKind(base);
       // a file is named by its id from now on: a layer's src is "media:<id>", which holds wherever the file goes
+      // a picture or clip just brought in also says when nothing describes it yet: whoever first looks at it says
+      // what it shows (describe), for every later search and every moment picked on it
       const named = (p: string) => {
         const id = idOf(ctx.project.dir, p)!;
-        return { kind: media, name: base, path: p, id, src: `media:${id}` };
+        const r = { kind: media, name: base, path: p, id, src: `media:${id}` };
+        const fresh = (media === 'image' || media === 'video') && !descriptionOf(ctx.project, r.src);
+        return fresh ? { ...r, describe: `not described yet: when you first look at it, say what it shows with describe ${r.src}` } : r;
       };
       // a video on this computer is used where it is, as an editor references its footage: nothing is copied (an
       // hour of video is several GB), it plays at once, and an element names it by its id. If it moves,
@@ -4117,6 +4173,32 @@ export const OPERATIONS: Operation[] = [
         items,
         counts: Object.fromEntries(KINDS.map((k) => [k, rows.filter((r) => r.kind === k && under(r.folder)).length])),
       };
+    },
+  },
+  {
+    name: 'folder',
+    fr: 'FR1',
+    description:
+      'File the project library in folders, as an editor files a project panel. folder is a path, levels split by / ("片头/卡片"). With items ({ kind, name }: kind composition, asset, reference by its path, template or example by its id), file them there ("" takes them back to the top; a new folder is made). With to, rename or move the folder with everything under it. With neither, make it. search with folder shows what is in one.',
+    mutates: true,
+    idempotent: true,
+    input: {
+      type: 'object',
+      required: ['folder'],
+      properties: {
+        folder: { type: 'string', description: 'Folder path, levels split by /' },
+        items: {
+          type: 'array',
+          minItems: 1,
+          items: { type: 'object', required: ['kind', 'name'], properties: { kind: { enum: [...KINDS] }, name: { type: 'string' } } },
+        },
+        to: { type: 'string', description: 'Its new path' },
+      },
+    },
+    run: (ctx, i) => {
+      if (i.items) return moveTo(ctx.project, i.items as Item[], i.folder);
+      if (i.to !== undefined) return { folder: renameFolder(ctx.project, i.folder, i.to) };
+      return { folder: makeFolder(ctx.project, i.folder) };
     },
   },
   {
@@ -5461,10 +5543,16 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'jobs',
+    writes: true,
     fr: 'FR4',
-    description: 'Background render jobs with status and progress (done/total frames). With job, that one job; wait=true waits for it to finish.',
-    input: { type: 'object', properties: { job: { type: 'string' }, wait: { type: 'boolean', default: false } } },
-    run: async (ctx, i) => (i.job ? (i.wait ? ctx.renderer.wait(i.job) : ctx.renderer.describe(i.job)) : ctx.renderer.list()),
+    description:
+      'Background render jobs (render with background: true) with status and progress (done/total frames). With job, that one job; wait=true waits for it to finish; cancel=true stops it (frames already rendered stay cached, so rendering again reuses them).',
+    input: {
+      type: 'object',
+      properties: { job: { type: 'string' }, wait: { type: 'boolean', default: false }, cancel: { type: 'boolean', description: 'With job: stop it' } },
+    },
+    run: async (ctx, i) =>
+      i.job ? (i.cancel ? ctx.renderer.cancel(i.job) : i.wait ? ctx.renderer.wait(i.job) : ctx.renderer.describe(i.job)) : ctx.renderer.list(),
   },
   {
     name: 'cancel',

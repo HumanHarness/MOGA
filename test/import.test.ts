@@ -17,7 +17,14 @@ const b64 = (s: string | Buffer) => Buffer.from(s).toString('base64');
 
 test('a file comes in as what it is, and shows in the library', async () => {
   const png = await run('import_file', { name: 'logo.png', data: b64(Buffer.from([0x89, 0x50, 0x4e, 0x47])) });
-  assert.deepEqual(png, { kind: 'image', name: 'logo.png', path: 'media/logo.png', id: 'logo', src: 'media:logo' });
+  assert.deepEqual(png, {
+    kind: 'image',
+    name: 'logo.png',
+    path: 'media/logo.png',
+    id: 'logo',
+    src: 'media:logo',
+    describe: 'not described yet: when you first look at it, say what it shows with describe media:logo',
+  });
   const srt = await run('import_file', { name: '字幕.srt', data: b64('1\n00:00:00,000 --> 00:00:01,000\n你好\n') });
   assert.equal(srt.kind, 'subtitle');
   await assert.rejects(run('import_file', { name: 'logo.png', data: b64('x') }), /exists already/);

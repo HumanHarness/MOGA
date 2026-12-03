@@ -163,7 +163,7 @@ Claude Code、Codex 或 DeepSeek 通过 CLI 或 MCP server 驱动 MOGA：找到�
 
 ## Studio
 
-Studio 是人看片和评判的地方。播放视频，在画面上圈一块或在时间线上选一段，说「好」或「不好」并写一句为什么。和 Agent 聊你正在看的东西：`@` 场景、轨道、图层，`/review`、`/mark`、`/fix-notes`。桌面版用 [NSH](https://nsh.dev) 原生实现，只有预览是 WebView，而它就是渲染用的舞台页，所以看到的就是渲染出来的。
+Studio 是人看片和评判的地方。播放视频，在画面上圈一块或在时间线上选一段，说「好」或「不好」并写一句为什么。和 Agent 聊你正在看的东西：`@` 场景、轨道、图层，`/mark`、`/fix-notes`。桌面版用 [NSH](https://nsh.dev) 原生实现，只有预览是 WebView，而它就是渲染用的舞台页，所以看到的就是渲染出来的。
 
 ### 工作区
 
@@ -455,6 +455,8 @@ claude mcp add moga -s user -- npx -y moga mcp
 ```
 
 Codex 或其他 MCP 客户端，命令同样是 `npx -y moga mcp`。渲染需要 Playwright 的 Chromium（运行一次 `npx -y playwright@1.63.0 install chromium`）和 `PATH` 里的 ffmpeg；缺哪个，第一次渲染时会提示。详见 [npm 包页面](https://www.npmjs.com/package/moga)。
+
+服务器默认只列出 agent 几乎每一步都要用的 8 个工具（`get_composition`、`timeline`、`trail`、`edit_elements`、`patch_composition`、`look`、`search`、`describe`），另加两个：`load_tools` 按类别列出其余工具的名字，`run` 按名字调用其中任意一个。这样 agent 上下文里的工具定义只占几千 token，而不是几万。如需把每个操作都列成单独的工具，设置 `MOGA_MCP_TOOLS=all`。
 
 在本仓库里开发时，仓库根的 `.mcp.json` 已配置 `moga mcp`，Claude Code 打开仓库即可用。要在任何文件夹里用你的这份代码：`claude mcp add moga -s user -- node <仓库路径>/cli/moga.ts mcp`。
 

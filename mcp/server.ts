@@ -1,5 +1,5 @@
-// MOGA MCP server: one tool per registry operation, same names, same JSON Schemas, plus use_project.
-// Renders come back as images so a model can look at the frame it just changed.
+// MOGA MCP server: the core operations, with load_tools and run for the rest (MOGA_MCP_TOOLS=all lists one tool per operation),
+// same names, same JSON Schemas, plus use_project. Renders come back as images so a model can look at the frame it changed.
 // One server can work on any of the person's projects: it starts on the one it was given (--project, or the folder it
 // runs in), else the one opened last, and use_project (or open_project / new_project) moves it to another. So an
 // agent set up once, anywhere, can pick a project, make one, and import into it.
@@ -13,8 +13,9 @@ import { createContext, type Context } from '../ops/context.ts';
 import { findProject } from '../ops/project.ts';
 import * as projects from '../ops/projects.ts';
 import { logError, type LoggedError } from '../core/log.ts';
-import { APP_ONLY, REPLACED, STUDIO_ONLY } from '../agent/toolset.ts';
+import { APP_ONLY, CORE, LOAD, REPLACED, RUN, STUDIO_ONLY, catalog } from '../agent/toolset.ts';
 import type { Operation } from '../ops/registry.ts';
+import { compositionNow, pickLists } from '../agent/chat.ts';
 
 type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string };
 
@@ -39,7 +40,11 @@ export function annotations(o: Operation) {
   return { readOnlyHint: readOnly, destructiveHint: !!o.destructive, idempotentHint: readOnly || !!o.idempotent, openWorldHint: !!o.openWorld };
 }
 
-export function createMcpServer(start: Context | null, by?: Context['by'], lintAtEnd = false) {
+/** Every tool at once (MOGA_MCP_TOOLS=all), for a client that wants them listed up front or a directory that grades
+ * them; otherwise the core ones, with load_tools and run for the rest, as MOGA's own agent gets them. */
+const ALL_TOOLS = process.env.MOGA_MCP_TOOLS === 'all';
+
+export function createMcpServer(start: Context | null, by?: Context['by'], lintAtEnd = false, all = ALL_TOOLS) {
   let ctx = start;
   // this connection: its commits form one batch to review, named after the program that connected
   const session = 's' + Math.random().toString(36).slice(2, 10);
@@ -50,20 +55,58 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
     ctx = next;
     return ctx;
   };
-  const server = new Server({ name: 'moga', version: '0.1.0' }, { capabilities: { tools: {} } });
+  const server = new Server({ name: 'moga', version: '0.1.0' }, { capabilities: { tools: {} }, ...(start && !by ? { instructions: overview(start) } : {}) });
+  // an agent answering in a MOGA conversation (by) works on its project: the app's own operations stay out of its tools;
+  // what another tool covers (REPLACED) still runs when named, but is not listed: one tool per job
+  const offered = registry.operations.filter((o) => !STUDIO_ONLY.has(o.name) && !(o.name in REPLACED) && (!by || !APP_ONLY.has(o.name)));
+  const tool = (o: Operation) => ({ name: o.name, description: o.description, inputSchema: o.input, annotations: annotations(o) });
+  // MOGA's own agents (by) choose their tools from the whole list themselves
+  if (by) all = true;
+  const rest = all ? [] : offered.filter((o) => !CORE.includes(o.name)).map((o) => o.name);
+  const LOADER = {
+    name: LOAD,
+    description: `Read the input schemas of more of MOGA's operations, then call one with ${RUN}. The others, by area: ${catalog(rest)}.`,
+    inputSchema: {
+      type: 'object',
+      required: ['names'],
+      properties: { names: { type: 'array', items: { type: 'string' }, description: 'Operation names from the list' } },
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  };
+  const RUNNER = {
+    name: RUN,
+    description: `Call any operation in ${LOAD}'s list by name with its input. When you know its input (e.g. remove { kind, id }, undo {}) call it directly; otherwise read its schema with ${LOAD} first (a wrong input answers with the schema).`,
+    inputSchema: {
+      type: 'object',
+      required: ['name', 'input'],
+      properties: { name: { type: 'string' }, input: { type: 'object' } },
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+  };
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    // an agent answering in a MOGA conversation (by) works on its project: the app's own operations stay out of its tools
-    tools: [
-      ...(by ? [] : [USE_PROJECT]),
-      ...registry.operations
-        // what another tool covers (REPLACED) still runs when named, but is not listed: one tool per job
-        .filter((o) => !STUDIO_ONLY.has(o.name) && !(o.name in REPLACED) && (!by || !APP_ONLY.has(o.name)))
-        .map((o) => ({ name: o.name, description: o.description, inputSchema: o.input, annotations: annotations(o) })),
-    ],
+    tools: [...(by ? [] : [USE_PROJECT]), ...offered.filter((o) => all || CORE.includes(o.name)).map(tool), ...(rest.length ? [LOADER, RUNNER] : [])],
   }));
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
-    const { name, arguments: args } = req.params;
+    let { name, arguments: args } = req.params;
+    let via = false;
     try {
+      if (name === LOAD) {
+        const names = ((args as { names?: unknown })?.names as string[] | undefined) ?? [];
+        const text = names
+          .map((n) => {
+            const o = offered.find((x) => x.name === n) ?? (n in REPLACED ? offered.find((x) => x.name === REPLACED[n]) : undefined);
+            return o ? `${o.name}: ${o.description}\ninput: ${JSON.stringify(o.input)}` : `no such operation: ${n}`;
+          })
+          .join('\n\n');
+        return { content: [{ type: 'text', text }] };
+      }
+      if (name === RUN) {
+        const r = (args ?? {}) as { name?: string; input?: Record<string, unknown> };
+        if (!r.name || r.name === RUN || r.name === LOAD) throw new Error(`${RUN} takes { name, input }: the name of an operation from ${LOAD}'s list`);
+        name = r.name;
+        args = r.input ?? {};
+        via = true;
+      }
       if (name === 'use_project') {
         const p = String((args as { project?: string })?.project ?? '');
         // the project this connection works on, named by its name: nothing to switch
@@ -89,7 +132,13 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
             : projects.projectById(p);
         const c = await use(entry.dir);
         projects.openProject(entry.dir);
-        return { content: [{ type: 'text', text: JSON.stringify({ ...entry, compositions: c.project.list('compositions') }) }] };
+        // the project as JSON, then what an agent reads before working on it (as the instructions give the first one)
+        return {
+          content: [
+            { type: 'text', text: JSON.stringify({ ...entry, compositions: c.project.list('compositions') }) },
+            { type: 'text', text: overview(c) },
+          ],
+        };
       }
       if (STUDIO_ONLY.has(name)) throw new Error(`${name} is for the person, in the Studio or with the moga command line, not for an agent`);
       if (!ctx && !ANY_PROJECT.has(name)) throw new Error('no project picked yet: search kind project then use_project, or new_project to make one');
@@ -118,10 +167,40 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
       }
       return { content };
     } catch (e) {
-      return { isError: true, content: [{ type: 'text', text: `${(e as Error).message} [${(e as LoggedError).ref ?? logError(`op.${name}`, e)}]` }] };
+      // through run, a wrong input answers with the schema, so the next call can be right without load_tools
+      const o = via && /invalid input/.test((e as Error).message) ? OPS[name] : undefined;
+      const schema = o ? `\ninput: ${JSON.stringify(o.input)}` : '';
+      return { isError: true, content: [{ type: 'text', text: `${(e as Error).message} [${(e as LoggedError).ref ?? logError(`op.${name}`, e)}]${schema}` }] };
     }
   });
   return { server, current: () => ctx };
+}
+
+/** Index budget, in characters, for the compositions an agent sees before it reads anything. */
+const OVERVIEW_MAX = 6_000;
+
+/** What an agent knows before its first call, as MOGA's own agent does: the project, each composition as an index
+ * (a tree as an editor's timeline shows it, with the assets and token values it uses) while they fit, the rest by
+ * name, then the motion presets to pick from. A client puts it in its system prompt. */
+export function overview(ctx: Context): string {
+  const names = ctx.project.list('compositions');
+  const parts = [
+    `MOGA project "${ctx.project.name}" is open. Read the index below instead of get_composition; read a part in full with get_composition { name, element }, and where things are on screen with timeline { composition, t }.`,
+  ];
+  let used = 0;
+  const left: string[] = [];
+  for (const n of names) {
+    const ix = compositionNow(ctx.project, n);
+    if (ix && used + ix.length <= OVERVIEW_MAX) {
+      parts.push(ix);
+      used += ix.length;
+    } else left.push(n);
+  }
+  if (left.length) parts.push(`Other compositions (get_composition { name } reads one): ${left.join(', ')}`);
+  // the motion presets to pick from; colour roles are a search away (search kind token)
+  const picks = pickLists(ctx.project).replace(/\n<color-roles[\s\S]*<\/color-roles>/, '');
+  if (picks) parts.push(picks);
+  return parts.join('\n\n');
 }
 
 /** The project a server starts on: the one named, the one it runs in, else the one opened last (or none yet). */
