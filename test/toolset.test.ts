@@ -29,7 +29,7 @@ test('a turn starts with the core operations, read and load_tools; the app-only 
   const loader = s.functions().at(-2)!.function.description!;
   for (const o of registry.operations)
     if (!sent.includes(o.name) && !APP_ONLY.has(o.name) && !(o.name in REPLACED)) assert.match(loader, new RegExp(`\\b${o.name}\\b`));
-  assert.match(loader, /Versions: history, diff/);
+  assert.match(loader, /Versions: history, snapshot/);
   assert.doesNotMatch(loader, /Other:/);
   for (const n of ['chat_send', 'beta_redeem']) assert.doesNotMatch(loader, new RegExp(`\\b${n}\\b`));
 });

@@ -5791,22 +5791,31 @@ export const OPERATIONS: Operation[] = [
     name: 'history',
     fr: 'FR1',
     description:
-      'The version history, newest first: every change to compositions, assets, templates, TASTE.md, translations and moga.json is a commit with its author (person, or agent with the conversation turn), the operation, a message and the files it changed. path= only commits that changed that file; snapshots=true only named snapshots. Use it to see what you changed, then diff, show or restore.',
+      'The version history, read-only. Alone: every commit, newest first (a change to a composition, asset, template, TASTE.md or moga.json, with its author: the person, or an agent with its conversation turn; the operation, a message and the files it changed); path= only those that changed that file, snapshots=true only named versions. commit (or from..to, to defaulting to now): what that change did, element by element, with each field before and after, where it is on the timeline and what the person decided. commit with path: that file as it was then. pending=true: what agents changed that no one has looked at yet, one batch per agent run (all=true: decided ones too). restore goes back to a version, undo takes back the last change.',
     input: {
       type: 'object',
       properties: {
+        commit: { type: 'string', description: 'A commit id: what it changed, or with path that file as it was then' },
+        from: { type: 'string', description: 'With to: what changed over that stretch of commits' },
+        to: { type: 'string', description: 'Default: now' },
         path: { type: 'string', description: 'A file, e.g. compositions/teaser.json or assets/botCard.json' },
         snapshots: { type: 'boolean', default: false },
+        pending: { type: 'boolean', description: 'What agents changed that no one has looked at yet' },
+        all: { type: 'boolean', description: 'With pending: batches already decided too' },
         limit: { type: 'integer', minimum: 1, default: 50 },
       },
     },
-    run: (ctx, i) =>
-      history
+    run: (ctx, i) => {
+      if (i.pending) return OPS.pending_changes!.run(ctx, { limit: i.limit ?? 20, all: i.all });
+      if (i.commit && i.path) return OPS.show!.run(ctx, { commit: i.commit, path: i.path });
+      if (i.commit || i.from) return OPS.changes!.run(ctx, { commit: i.commit, from: i.from, to: i.to });
+      return history
         .commits(ctx.project)
         .reverse()
         .filter((c) => (!i.path || c.changes.some((x) => x.path === i.path)) && (!i.snapshots || c.snapshot))
-        .slice(0, i.limit)
-        .map(({ tree: _t, ...c }) => c),
+        .slice(0, i.limit ?? 50)
+        .map(({ tree: _t, ...c }) => c);
+    },
   },
   {
     name: 'diff',
@@ -5915,7 +5924,7 @@ export const OPERATIONS: Operation[] = [
     name: 'review_change',
     fr: 'FR1',
     description:
-      "Keep or take back elements of a change (units from changes; default all of them). accept: kept as they are; the feedback a change answered (a unit's feedback) gets this change on its record once every element answering it is kept (attempts: the elements before and after, and a short clip), and stays open: a kept change can be only part of a fix, so the person marks the feedback resolved (review_note accepted), and the last kept change is then its fix. rollback: each goes back to what it was before the change, in the files as they are now, so everything else the change did stays; recorded as one commit, so undo puts it back; the feedback it answered opens again. feedback (with rollback): why, made before it is taken back so it is about what the agent did: added to the thread of the feedback the element answered, or else a bad note on the element; the agent reads it and tries again. Do not take back a person's accepted element on your own.",
+      "Keep or take back elements of a change (units from history with commit or from..to; default all of them). accept: kept as they are; the feedback a change answered (a unit's feedback) gets this change on its record once every element answering it is kept (attempts: the elements before and after, and a short clip), and stays open: a kept change can be only part of a fix, so the person marks the feedback resolved (review_note accepted), and the last kept change is then its fix. rollback: each goes back to what it was before the change, in the files as they are now, so everything else the change did stays; recorded as one commit, so undo puts it back; the feedback it answered opens again. feedback (with rollback): why, made before it is taken back so it is about what the agent did: added to the thread of the feedback the element answered, or else a bad note on the element; the agent reads it and tries again. Do not take back a person's accepted element on your own.",
     mutates: true,
     keepsHistory: true,
     input: {
@@ -5925,7 +5934,7 @@ export const OPERATIONS: Operation[] = [
         from: { type: 'string' },
         to: { type: 'string' },
         commit: { type: 'string' },
-        units: { type: 'array', items: { type: 'string' }, description: 'Unit ids from changes (c:teaser/endcard/logo); default every unit' },
+        units: { type: 'array', items: { type: 'string' }, description: 'Unit ids from history (c:teaser/endcard/logo); default every unit' },
         decision: { enum: ['accept', 'rollback'] },
         feedback: { type: 'string', description: 'Why it is taken back, for the agent (rollback only)' },
         tune: {
@@ -5947,7 +5956,7 @@ export const OPERATIONS: Operation[] = [
       const ids: string[] = i.units ?? all.units.map((u) => u.id);
       const units = ids.map((id) => {
         const u = all.units.find((x) => x.id === id);
-        if (!u) throw new Error(`no change to "${id}" in ${all.from}..${all.to} (changes lists them)`);
+        if (!u) throw new Error(`no change to "${id}" in ${all.from}..${all.to} (history { from, to } lists them)`);
         return u;
       });
       if (i.decision === 'accept') {
