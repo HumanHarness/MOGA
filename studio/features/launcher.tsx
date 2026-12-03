@@ -31,6 +31,7 @@ import { windowSize } from '../ui/panel';
 import { HOME_TILE, homeLogo, homeScroll, MARK_SHARE, splashDone, TILE_RADIUS } from './splash';
 import { loadShelves, ProjectShelves } from './cloud';
 import { account, loadAccount } from './account';
+import { byOpened, filterProjects, groupByOpened } from './recent-groups';
 import { HomeCard, loadActivity } from './home';
 
 const leave = () => launching.set(false);
@@ -114,6 +115,8 @@ const picking = scoped(false);
 const text = scoped('');
 const problem = scoped('');
 const everything = scoped(false);
+/** Words typed in the search over the projects: the sections go and only the projects they match show. */
+const query = scoped('');
 const firstTime = signal(false);
 void Storage.getItem('moga.onboarded')
   .catch(() => '1')
@@ -284,9 +287,26 @@ function Page() {
       w.run(() => startGuide());
     }
   };
-  const shown = () => (everything() ? all() : all().slice(0, 5));
+  // the project this window is on was opened last of all, whatever the list says: it leads, under 今天
+  const listed = () => {
+    const id = info()?.id;
+    return byOpened(all().map((p) => (p.id === id ? { ...p, openedAt: new Date().toISOString() } : p)));
+  };
+  const shown = () => (everything() ? listed() : listed().slice(0, 6));
+  // the first screen is centred until the list changes length (a search, 全部): from then on its parts stay where they
+  // are and the list grows or shrinks downwards, so the search field never moves under the person's eyes
+  const at = { top: 0, left: 0, right: 0 };
+  const pinned = signal<typeof at | null>(null);
+  const searching = () => query().trim() !== '';
+  const found = () => filterProjects(listed(), query());
   // two columns once the window has room for both; one under the other when it is narrow
   const wide = () => windowSize().width >= 960;
+  effect(() => {
+    if ((searching() || everything()) && !untracked(pinned)) pinned.set({ ...at });
+  });
+  effect(() => {
+    if (!launching()) pinned.set(null);
+  });
   return (
     <Scroll
       class="flex-1"
@@ -299,19 +319,28 @@ function Page() {
       <View class="w-full max-w-5xl">
         {/* the first screen: the window's height, its columns in the middle of it, so the page opens calm and away
             from the top edge; a little less than the window, so MOGA Hub's heading shows there is more below */}
-        <View class="justify-center gap-(--space-8) py-(--space-12)" style={{ minHeight: Math.max(560, windowSize().height - 72) }} testID="launch-first">
+        <View
+          class={`gap-(--space-8) pb-(--space-12) ${pinned() ? '' : 'justify-center pt-(--space-12)'}`}
+          style={{ minHeight: Math.max(560, windowSize().height - 72), ...(pinned() ? { paddingTop: pinned()!.top } : {}) }}
+          testID="launch-first"
+        >
           {/* left from a project: the way back to it, where the eye starts; the language, where anyone who cannot read
               this one looks for it */}
-          <View class="flex-row items-center">
+          <View class="flex-row items-center" onLayout={(e) => !pinned() && (at.top = e.bounds.origin.y)}>
             <If when={leftProject() && info()}>
               <Button variant="outlined" icon="chevron-left" label={tr('launcher.back', { name: info()!.name })} onPress={leave} testID="launch-back" />
             </If>
             <View class="flex-1" />
             <LanguagePick testID="launch-lang" />
           </View>
-          <View class={wide() ? 'flex-row items-center gap-(--space-12)' : 'gap-(--space-10)'}>
+          <View class={wide() ? `flex-row gap-(--space-12) ${pinned() ? 'items-start' : 'items-center'}` : 'gap-(--space-10)'}>
             {/* left: who we are, then the ways in */}
-            <View class={`gap-(--space-8) ${wide() ? 'w-96' : 'w-full'}`} testID="launch-start">
+            <View
+              class={`gap-(--space-8) ${wide() ? 'w-96' : 'w-full'}`}
+              style={pinned() && wide() ? { marginTop: pinned()!.left } : undefined}
+              onLayout={(e) => !pinned() && (at.left = e.bounds.origin.y)}
+              testID="launch-start"
+            >
               <View class="gap-(--space-5)">
                 {/* the launch's tile, the same proportions and colours, so a glide lands on it (splash.tsx); hidden until
                     the launch is over, so the one gliding in is the only one */}
@@ -385,7 +414,12 @@ function Page() {
             </View>
 
             {/* right: the projects to go back to */}
-            <View class={`gap-(--space-8) ${wide() ? 'flex-1 min-w-0' : 'w-full'}`} testID="launch-side">
+            <View
+              class={`gap-(--space-8) ${wide() ? 'flex-1 min-w-0' : 'w-full'}`}
+              style={pinned() && wide() ? { marginTop: pinned()!.right } : undefined}
+              onLayout={(e) => !pinned() && (at.right = e.bounds.origin.y)}
+              testID="launch-side"
+            >
               <>
                 <HomeCard />
                 <Section title={tr('launcher.recent')}>
@@ -403,11 +437,44 @@ function Page() {
                       </View>
                     }
                   >
-                    <View class="gap-(--space-1) rounded-(--radius-xl) bg-surface-container p-(--space-2)" testID="launch-recent">
-                      {shown().map((p) => (
-                        <Recent p={p} />
-                      ))}
-                      <If when={all().length > 5}>
+                    {/* concentric corners, as the palette's: the card's --radius-xl (28) is the field's and the rows' --radius-lg (16)
+                        plus its --space-4 (12) padding */}
+                    <View class="gap-(--space-1) rounded-(--radius-xl) bg-surface-container p-(--space-4)" testID="launch-recent">
+                      <TextField
+                        value={query()}
+                        onChange={query.set}
+                        onEscape={() => query.set('')}
+                        label={tr('launcher.search')}
+                        placeholder={tr('launcher.search')}
+                        icon="search"
+                        large
+                        testID="launch-search"
+                      />
+                      {/* typed: only what matches, no sections; else the last opened first, by when it was opened */}
+                      {searching() ? (
+                        found().length ? (
+                          found().map((p) => <Recent p={p} />)
+                        ) : (
+                          <Text
+                            class="px-(--space-3) py-(--space-4) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground"
+                            testID="launch-no-match"
+                          >
+                            {tr('launcher.no_match', { q: query().trim() })}
+                          </Text>
+                        )
+                      ) : (
+                        groupByOpened(shown(), new Date()).map((g) => (
+                          <View class="gap-(--space-1)" testID={`launch-when-${g.when}`}>
+                            <Text class="px-(--space-3) pt-(--space-2) text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">
+                              {tr(`launcher.when.${g.when}`)}
+                            </Text>
+                            {g.projects.map((p) => (
+                              <Recent p={p} />
+                            ))}
+                          </View>
+                        ))
+                      )}
+                      <If when={!searching() && all().length > 6}>
                         <View class="flex-row px-(--space-1)">
                           <Button
                             variant="text"
@@ -436,10 +503,11 @@ function Page() {
   );
 }
 
-/** The name of a new project, or the folder of one to open where no folder picker can be asked; under its way in. */
+/** The name of a new project, or the folder of one to open where no folder picker can be asked; under its way in. Its
+ * corners are the field's (--radius, 12) plus its --space-3 (8) padding. */
 function Ask(props: { go: () => void }) {
   return (
-    <View class="gap-(--space-1) rounded-(--radius-xl) bg-surface-container p-(--space-3)">
+    <View class="gap-(--space-1) rounded-(--radius-lg-increased) bg-surface-container p-(--space-3)">
       <View class="flex-row items-center gap-(--space-2)">
         <View class="flex-1">
           <TextField
