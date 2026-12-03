@@ -1,0 +1,110 @@
+// A picked element's outline frames what is drawn, not only where the element is: a bar that grows by its clip, and a
+// change of shape between frames (a transition of its own), are followed too (runtime/host.ts `follow`). Needs
+// Chromium, so it runs in local `pnpm check`, not on GitHub.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { chromium } from 'playwright';
+import { createContext } from '../ops/context.ts';
+import { createStageHandler, listen } from '../ops/stage-server.ts';
+import { tmpProject } from './helpers.ts';
+
+const ctx = createContext(tmpProject());
+fs.writeFileSync(
+  path.join(ctx.project.dir, 'compositions', 'bars.json'),
+  JSON.stringify({
+    version: 1,
+    meta: { width: 400, height: 300, fps: 30, theme: 'light' },
+    scenes: [
+      {
+        id: 'one',
+        start: 0,
+        end: 2,
+        layers: [
+          // a 200 px bar whose clip opens from its foot: 40 px of it shows at 0 s, all of it from 1 s
+          {
+            id: 'bar',
+            type: 'shape',
+            props: { x: 100, y: 150, w: 40, h: 200, fill: '#88f', clipX: 100, clipY: 230, clipW: 40, clipH: 40 },
+            anim: [
+              { prop: 'clipY', at: 0, dur: 1, to: 150, ease: 'linear' },
+              { prop: 'clipH', at: 0, dur: 1, to: 200, ease: 'linear' },
+            ],
+          },
+          { id: 'plain', type: 'shape', props: { x: 300, y: 150, w: 60, h: 60, fill: '#f88' } },
+        ],
+      },
+    ],
+  }),
+);
+const server = await listen(createStageHandler(ctx.project), 0);
+const browser = await chromium.launch();
+after(async () => {
+  await browser.close();
+  server.close();
+});
+
+type Boxes = { layer: string; box: { x: number; y: number; w: number; h: number } }[];
+
+test('a picked element is outlined as drawn, and followed as it changes shape', async () => {
+  const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+  // the host answers through window.nsh in the app: keep every answer
+  await page.addInitScript(() => {
+    const got: any[] = ((window as any).__got = []);
+    (window as any).nsh = { postMessage: (s: string) => got.push(JSON.parse(s)) };
+  });
+  await page.goto(`http://127.0.0.1:${(server.address() as { port: number }).port}/runtime/stage.html`);
+  const send = (m: unknown) => page.evaluate((s) => postMessage(s, '*'), JSON.stringify(m));
+  await send({ type: 'load', composition: 'bars' });
+  await page.waitForFunction(() => (window as any).__got.some((m: any) => m.type === 'loaded'));
+  const last = async () => {
+    const all = await page.evaluate(() => (window as any).__got.filter((m: any) => m.type === 'boxes'));
+    return all.at(-1).boxes as Boxes;
+  };
+  const near = (a: number, b: number, what: string) => assert.ok(Math.abs(a - b) < 1.5, `${what}: ${a} ≈ ${b}`);
+
+  await send({ type: 'frame', t: 0 });
+  await send({
+    type: 'follow',
+    picks: [
+      { scene: 'one', layer: 'bar' },
+      { scene: 'one', layer: 'plain' },
+    ],
+  });
+  await page.waitForTimeout(200);
+  let [bar, plain] = await last();
+  // at 0 s only the foot of the bar shows: 40 px of its 200
+  near(bar!.box.y, 210, 'clipped top');
+  near(bar!.box.h, 40, 'clipped height');
+  near(plain!.box.w, 60, 'a plain shape keeps its box');
+
+  // scrubbed to 1 s, the whole bar
+  await send({ type: 'frame', t: 1 });
+  await page.waitForFunction(() => (window as any).__got.filter((m: any) => m.type === 'boxes').at(-1).boxes[0].box.h > 190);
+  [bar] = await last();
+  near(bar!.box.y, 50, 'whole bar top');
+  near(bar!.box.h, 200, 'whole bar height');
+
+  // the frame held, the element changes shape on its own (a hover state, a transition): the outline follows it
+  await page.evaluate(() => {
+    const e = document.querySelector<HTMLElement>('[data-layer="plain"]')!;
+    e.style.transform += ' scale(2)';
+  });
+  await page.waitForFunction(() => (window as any).__got.filter((m: any) => m.type === 'boxes').at(-1).boxes[1].box.w > 100, null, {
+    timeout: 2000,
+  });
+  [, plain] = await last();
+  near(plain!.box.w, 120, 'scaled width');
+  near(plain!.box.x, 240, 'scaled from its centre');
+
+  // a pick at a point answers with the drawn box too
+  await send({ type: 'frame', t: 0 });
+  await page.waitForTimeout(100);
+  await send({ type: 'pick', x: 100, y: 230 });
+  await page.waitForFunction(() => (window as any).__got.some((m: any) => m.type === 'pick'));
+  const pick = await page.evaluate(() => (window as any).__got.find((m: any) => m.type === 'pick'));
+  assert.equal(pick.layers[0].layer, 'bar');
+  near(pick.layers[0].box.h, 40, 'picked as drawn');
+  await page.close();
+});

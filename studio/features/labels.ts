@@ -13,9 +13,23 @@ export const compositionIcon = (name: string | null | undefined): CompositionIco
 /** A timeline track's colour: its element kind's, or the label of the composition a nested element shows. */
 export const trackLabel = (t: { type: string; composition?: string | null }): Label | undefined =>
   t.composition ? compositionLabel(t.composition) : kindLabel(t.type);
+const TYPE_ICON: Record<string, IconName> = {
+  text: 'type',
+  image: 'image',
+  rect: 'rectangle-horizontal',
+  shape: 'shapes',
+  component: 'component',
+  video: 'video',
+  audio: 'mic',
+};
+/** A timeline track's icon: its element kind's, or the icon of the composition a nested element shows. */
+export const iconOfTrack = (t: { type: string; composition?: string | null }): IconName =>
+  t.composition ? compositionIcon(t.composition) : (TYPE_ICON[t.type] ?? 'box');
+const trackOf = (layer: string) => timeline()?.tracks.find((t) => t.parts.some((p) => p.layer === layer));
 /** An element's colour, by its id in the composition shown: its track's (blue for one the timeline does not list). */
-export const elementLabel = (layer: string): Label =>
-  ((t) => (t ? trackLabel(t) : undefined))(timeline()?.tracks.find((t) => t.parts.some((p) => p.layer === layer))) ?? labelOf(undefined);
+export const elementLabel = (layer: string): Label => ((t) => (t ? trackLabel(t) : undefined))(trackOf(layer)) ?? labelOf(undefined);
+/** An element's icon, by its id in the composition shown: its track's (a box for one the timeline does not list). */
+export const elementIcon = (layer: string): IconName => ((t) => (t ? iconOfTrack(t) : 'box'))(trackOf(layer));
 const SOUND = /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i;
 /** What a reference (a chip in the composer or a message) names, in its colour: a composition with its own icon, an
  * element, a nested composition, a video, a picture or a sound in its kind's colour. Nothing for the rest. */

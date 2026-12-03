@@ -88,6 +88,98 @@ const visible = (l: HTMLElement) => {
   const b = l.getBoundingClientRect();
   return b.width > 0 && b.height > 0 && getComputedStyle(l).opacity !== '0' && getComputedStyle(l).visibility !== 'hidden';
 };
+type Box = { x: number; y: number; w: number; h: number };
+/** Past this many parts, a component's drawing is not walked: its box stands for it. */
+const INK_PARTS = 400;
+const SHAPES = new Set(['path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'text', 'image', 'use']);
+/** What a component or a nested composition draws inside its box (screen pixels): the union of its parts that paint
+ * (a fill, a border, a shadow, a picture, a shape, words), into its shadow root too. A chart's bar that grows inside a
+ * box that stays put, or a card that scales inside it, is framed as drawn. Null when nothing shows or it is too big
+ * to walk. */
+function ink(root: HTMLElement) {
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity,
+    seen = 0;
+  const add = (r: DOMRect) => {
+    if (r.width < 0.5 && r.height < 0.5) return;
+    x0 = Math.min(x0, r.left);
+    y0 = Math.min(y0, r.top);
+    x1 = Math.max(x1, r.right);
+    y1 = Math.max(y1, r.bottom);
+  };
+  const walk = (n: Element): boolean => {
+    if (++seen > INK_PARTS) return false;
+    const tag = n.tagName.toLowerCase();
+    if (tag === 'style' || tag === 'script' || tag === 'template') return true;
+    const cs = getComputedStyle(n);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) < 0.05) return true;
+    if (n instanceof SVGElement) {
+      if (SHAPES.has(tag)) return (add(n.getBoundingClientRect()), true);
+    } else if (
+      tag === 'img' ||
+      tag === 'video' ||
+      tag === 'canvas' ||
+      tag === 'iframe' ||
+      !/^(transparent|rgba\(.*,\s*0\))$/.test(cs.backgroundColor) ||
+      cs.backgroundImage !== 'none' ||
+      cs.boxShadow !== 'none' ||
+      parseFloat(cs.borderTopWidth) + parseFloat(cs.borderRightWidth) + parseFloat(cs.borderBottomWidth) + parseFloat(cs.borderLeftWidth) > 0
+    )
+      add(n.getBoundingClientRect());
+    for (const c of n.childNodes)
+      if (c.nodeType === Node.TEXT_NODE && c.textContent?.trim()) {
+        const range = document.createRange();
+        range.selectNodeContents(c);
+        add(range.getBoundingClientRect());
+      }
+    for (const c of [...n.children, ...(n.shadowRoot ? n.shadowRoot.children : [])]) if (!walk(c)) return false;
+    return true;
+  };
+  for (const c of [...root.children, ...(root.shadowRoot ? root.shadowRoot.children : [])]) if (!walk(c)) return null;
+  return x1 > x0 && y1 > y0 ? { L: x0, T: y0, R: x1, B: y1 } : null;
+}
+/**
+ * Where a layer is drawn on the frame shown, in composition pixels: its box as moved, scaled and turned, narrowed to
+ * what shows of it (its own clip, as a bar grows by its clip; a clipping box around it), and for a component or a
+ * nested composition what it draws in that box. So an outline frames the element itself as it changes, not only as
+ * it moves. Null when nothing of it shows.
+ */
+function drawnBox(l: HTMLElement, k: number): Box | null {
+  const r = l.getBoundingClientRect();
+  let L = r.left,
+    T = r.top,
+    R = r.right,
+    B = r.bottom;
+  if (l.classList.contains('component') || l.classList.contains('composition')) {
+    const d = ink(l);
+    if (d) ({ L, T, R, B } = d);
+  }
+  // its clip: inset(top right bottom left) in its own pixels, scaled as the layer is
+  const clip = /^inset\(([^)]*?)(?:\s+round[^)]*)?\)$/.exec(l.style.clipPath || '');
+  if (clip && l.offsetWidth && l.offsetHeight) {
+    const v = clip[1]!.trim().split(/\s+/).map(parseFloat);
+    const [ct, cr, cb, cl] = [v[0] ?? 0, v[1] ?? v[0] ?? 0, v[2] ?? v[0] ?? 0, v[3] ?? v[1] ?? v[0] ?? 0];
+    const sx = r.width / l.offsetWidth,
+      sy = r.height / l.offsetHeight;
+    L = Math.max(L, r.left + cl * sx);
+    T = Math.max(T, r.top + ct * sy);
+    R = Math.min(R, r.right - cr * sx);
+    B = Math.min(B, r.bottom - cb * sy);
+  }
+  // a clipping box around it (a nested composition's frame, a group's) cuts away what it does not show
+  for (let n = l.parentElement; n && n.id !== 'stage'; n = n.parentElement) {
+    if (getComputedStyle(n).overflow === 'visible') continue;
+    const c = n.getBoundingClientRect();
+    L = Math.max(L, c.left);
+    T = Math.max(T, c.top);
+    R = Math.min(R, c.right);
+    B = Math.min(B, c.bottom);
+  }
+  if (R - L < 0.5 || B - T < 0.5) return null;
+  return { x: L / k, y: T / k, w: (R - L) / k, h: (B - T) / k };
+}
 function applySolo() {
   for (const l of document.querySelectorAll<HTMLElement>('[data-layer]')) {
     const name = l.dataset.layer ?? '';
@@ -131,8 +223,27 @@ function draw() {
   drawing = false;
   window.MOGA.scrub(t);
   applySolo();
-  if (follow.length) reply({ type: 'boxes', t, boxes: followed() });
+  if (follow.length) sendBoxes();
 }
+function sendBoxes() {
+  const boxes = followed();
+  sent = JSON.stringify(boxes);
+  reply({ type: 'boxes', t, boxes });
+}
+/** The boxes last sent, and whether the stage is playing (each "time" carries them then). */
+let sent = '';
+let running = false;
+// A followed element can change shape with no new frame asked for: a transition or an animation of its own, a
+// picture or a font that lands, a component that settles. While the stage holds a frame, the boxes are looked at
+// again every few animation frames and sent when they changed, so the outline keeps framing the element.
+const WATCH_EVERY = 4;
+let tick = 0;
+function watch() {
+  requestAnimationFrame(watch);
+  if (!follow.length || running || drawing || video || !window.MOGA?.compiled || ++tick % WATCH_EVERY) return;
+  if (JSON.stringify(followed()) !== sent) sendBoxes();
+}
+requestAnimationFrame(watch);
 
 // the layers picked in the app: where each is drawn on the frame shown, so its outline follows it through time
 let follow: { scene: string; layer: string }[] = [];
@@ -165,14 +276,14 @@ function setPath(doc: any, path: string, value: unknown) {
 function followed() {
   if (video) return [];
   const k = scale();
-  const out: { scene: string; layer: string; box: { x: number; y: number; w: number; h: number } }[] = [];
+  const out: { scene: string; layer: string; box: Box }[] = [];
   for (const p of follow) {
     // element ids are unique in a composition; p.scene (its group) is kept for the caller
     const l = document.querySelector<HTMLElement>(`[data-layer="${CSS.escape(p.layer)}"]`);
     if (l?.closest<HTMLElement>('.scene')?.style.display === 'none') continue;
     if (!l || !visible(l)) continue;
-    const b = l.getBoundingClientRect();
-    out.push({ ...p, box: { x: b.left / k, y: b.top / k, w: b.width / k, h: b.height / k } });
+    const box = drawnBox(l, k);
+    if (box) out.push({ ...p, box });
   }
   return out;
 }
@@ -237,17 +348,23 @@ async function handle(m: Msg) {
     drawSoon();
   } else if (m.type === 'frame' && typeof m.t === 'number') {
     t = m.t;
+    running = false;
     window.MOGA.pause();
     drawSoon();
   } else if (m.type === 'play' && typeof m.t === 'number') {
     t = m.t;
+    running = true;
     window.MOGA.play(t, (at) => {
-      if (at === null) return reply({ type: 'ended' });
+      if (at === null) {
+        running = false;
+        return reply({ type: 'ended' });
+      }
       t = at;
       applySolo();
       diag.span('host.time', () => reply(follow.length ? { type: 'time', t: at, boxes: followed() } : { type: 'time', t: at }));
     });
   } else if (m.type === 'pause') {
+    running = false;
     t = window.MOGA.pause();
     reply({ type: 'paused', t });
   } else if (m.type === 'theme' && m.theme) {
@@ -255,7 +372,7 @@ async function handle(m: Msg) {
     window.MOGA.setTheme(m.theme);
   } else if (m.type === 'follow') {
     follow = Array.isArray(m.picks) ? m.picks.filter((p) => typeof p?.scene === 'string' && typeof p?.layer === 'string') : [];
-    reply({ type: 'boxes', t, boxes: followed() });
+    sendBoxes();
   } else if (m.type === 'solo') {
     solo = Array.isArray(m.layers) ? (m.layers as string[]) : m.layer ? [m.layer] : [];
     hidden = Array.isArray(m.hidden) ? (m.hidden as string[]) : [];
@@ -263,20 +380,19 @@ async function handle(m: Msg) {
   } else if (m.type === 'pick' && typeof m.x === 'number' && typeof m.y === 'number') {
     // the layers under a point, topmost first, each with its box in composition pixels
     const k = scale();
-    const layers: { layer: string; box: { x: number; y: number; w: number; h: number } }[] = [];
+    const layers: { layer: string; box: Box }[] = [];
     let scene = '';
     for (const el of document.elementsFromPoint(m.x * k, m.y * k)) {
       const l = (el as HTMLElement).closest<HTMLElement>('[data-layer]');
       if (!l?.dataset.layer || layers.some((x) => x.layer === l.dataset.layer) || !visible(l)) continue;
       scene ||= l.closest<HTMLElement>('[data-group]')?.dataset.group ?? '';
-      const b = l.getBoundingClientRect();
-      layers.push({ layer: l.dataset.layer, box: { x: b.left / k, y: b.top / k, w: b.width / k, h: b.height / k } });
+      const box = drawnBox(l, k);
+      if (box) layers.push({ layer: l.dataset.layer, box });
     }
     reply({ type: 'pick', hover: !!m.hover, scene, layers });
   } else if (m.type === 'hit' && m.region) {
     const r = m.region;
     const k = innerWidth / window.MOGA.compiled.meta.width;
-    type Box = { x: number; y: number; w: number; h: number };
     /** The layers drawn in the region on the frame shown now, each with its box. */
     const inRegion = () => {
       const boxes: Record<string, Box> = {};
@@ -286,12 +402,10 @@ async function handle(m: Msg) {
         scene = el.dataset.group || scene;
         // the elements of this group itself, not of a group inside it (that one is visited on its own)
         for (const l of [...el.querySelectorAll<HTMLElement>('[data-layer]')].filter((x) => x.closest('.scene') === el)) {
-          const b = l.getBoundingClientRect();
-          if (!b.width || !b.height || getComputedStyle(l).opacity === '0') continue;
-          const x = b.left / k,
-            y = b.top / k,
-            w = b.width / k,
-            h = b.height / k;
+          if (getComputedStyle(l).opacity === '0') continue;
+          const b = drawnBox(l, k);
+          if (!b) continue;
+          const { x, y, w, h } = b;
           if (x < r.x + r.w && x + w > r.x && y < r.y + r.h && y + h > r.y && l.dataset.layer) boxes[l.dataset.layer] ??= { x, y, w, h };
         }
       }
