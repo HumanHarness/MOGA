@@ -49,6 +49,15 @@ export const PACKS: Record<string, Pack> = {
     description:
       "Show a product the way launch films do: a screenshot on a realistic phone, laptop or browser window, or on a phone or laptop in real 3D that turns and floats (three.js), plus a pointer that clicks, a notification, a callout and a spotlight. Devices modelled from scratch, in the scheme's colours, each arriving on its own, with the guide that teaches an agent to frame a screenshot and time the gestures on it.",
   },
+  'data-motion': {
+    dir: 'examples/data-motion',
+    shared: 'data.ts',
+    folder: 'data-motion',
+    name: '@moga/data-motion',
+    title: 'Data motion',
+    description:
+      "Numbers and charts that move: bars growing one after another, a line drawing itself with a marker reading its tip, a ring filling to a share, a number whose digits spin like slot reels, a before-and-after dumbbell, and a waffle of cells filling in. Each counts to its value as the mark that carries it lands, in the scheme's own colours, with the guide that teaches an agent to pick the chart and time it.",
+  },
 };
 
 const REPO = path.resolve(import.meta.dirname, '..');

@@ -1,0 +1,12 @@
+{
+  "folders": ["data-motion"],
+  "items": {
+    "component:bar-chart": "data-motion",
+    "component:count-up": "data-motion",
+    "component:dumbbell-chart": "data-motion",
+    "component:line-chart": "data-motion",
+    "component:ring-stat": "data-motion",
+    "component:unit-grid": "data-motion",
+    "skill:data-motion": "data-motion"
+  }
+}

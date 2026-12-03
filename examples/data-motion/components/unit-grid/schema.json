@@ -1,0 +1,45 @@
+{
+  "title": "Unit grid",
+  "description": "A share shown as cells (a waffle chart): the empty grid ripples in, then the filled cells pop in one after another in reading order while the big number beside it counts with them. Reads as \"73 in every 100\". Give it its own box (about 1400 × 640, or 700 × 900 to stack the number under the grid).",
+  "properties": {
+    "value": {
+      "type": "number",
+      "description": "How many cells are filled; keyframe it to fill more or fewer after it lands",
+      "default": 73,
+      "minimum": 0,
+      "x-m3e-animatable": true
+    },
+    "total": { "type": "number", "description": "How many cells there are (up to 400)", "default": 100, "minimum": 1, "maximum": 400 },
+    "columns": { "type": "number", "description": "Cells in a row", "default": 10, "minimum": 1, "maximum": 40 },
+    "shape": { "type": "string", "description": "The cells' shape", "enum": ["square", "circle"], "default": "square" },
+    "suffix": { "type": "string", "description": "After the number (%, /100, people…)", "default": "%" },
+    "label": {
+      "type": "string",
+      "description": "What the share is, beside the number (empty: none)",
+      "default": "of renders finish under a minute",
+      "x-m3e-text": true
+    },
+    "start": { "type": "number", "description": "Seconds into the element the grid starts", "default": 0.2, "minimum": 0 },
+    "hold": {
+      "type": "number",
+      "description": "Seconds it stays settled before it leaves (0: it leaves so it is gone at the element's end)",
+      "default": 0,
+      "minimum": 0
+    },
+    "exit": { "type": "boolean", "description": "Leave at the end of the hold (false: stay to the element's end)", "default": true },
+    "focus": {
+      "type": "number",
+      "description": "1: the grid is what the eye is on; keyframe toward 0.3 to push it back (dimmer, softer, smaller)",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    }
+  },
+  "x-moga-preview": {
+    "w": 1400,
+    "h": 640,
+    "attrs": { "value": 73, "label": "of renders finish under a minute" },
+    "dur": 4
+  }
+}
