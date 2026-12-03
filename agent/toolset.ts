@@ -126,19 +126,19 @@ export const AREAS: [string, string[]][] = [
       'show_in_studio',
     ],
   ],
-  ['Output', ['render', 'pin']],
+  ['Output', ['render', 'pin', 'doctor']],
   ['Files on disk', ['write', 'edit', 'ls', 'find', 'grep', 'bash']],
   ['Packages and MOGA Hub', ['pack_component', 'pack_folder', 'folder_bundle', 'import_package', 'downloads']],
 ];
 
-/** The names, by area; hub_ operations go with the packages. */
+/** The names, by area; hub_ and cloud_ operations go with the packages. */
 export function catalog(names: string[]): string {
   const left = new Set(names);
   const lines = AREAS.map(([area, ns]) => {
     const here = ns.filter((n) => left.delete(n));
     if (area.includes('Hub'))
       for (const n of left)
-        if (n.startsWith('hub_')) {
+        if (n.startsWith('hub_') || n.startsWith('cloud_')) {
           here.push(n);
           left.delete(n);
         }

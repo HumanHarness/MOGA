@@ -1,20 +1,20 @@
 // The start screen, on every launch (as WeftCut opens on its own): before the whole Studio with all its buttons, a calm
-// page. The first time, it asks only for the language and how the window looks (light, dark or the system's, the colour it is tinted with) and
-// which panels it starts with; once confirmed that is left to Settings. Then the ways in, as cards: the sample project
+// page, with the language to pick at its top (how the window looks and which panels it starts with are asked once the
+// first project opens: setup.tsx). The ways in, as cards: the sample project
 // (where the onboarding runs), a new project, a new project the AI makes (say what film to make and pick who makes it:
 // Claude Code or Codex on the desktop, a model service on the person's own key on the web; a project is made for it and
 // the Studio opens on the agent at work; files dropped, pasted or picked there come into the new project's library and
 // go along with the first message, so a film can start from what the person already has), and on the desktop a
 // project folder. A card's form opens under the cards, so
-// the API key is asked for only when the AI is the way in. Then the projects opened lately. The web build opens on the
-// same page.
+// the API key is asked for only when the AI is the way in. Opened from `moga serve` (the npm package), what MOGA still
+// needs on this computer (./doctor). Then the projects opened lately. The web build opens on the same page.
 import { effect, Notifications, Scroll, signal, Storage, Text, untracked, View, type JSX } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button } from '../ui/button';
 import { TextField } from '../ui/field';
 import { Icon, type IconName } from '../ui/icon';
 import { LogoMark } from '../ui/logo';
-import { op, WEB, type ChatSummary, type EngineId, type ProjectEntry } from '../api';
+import { op, SERVED, WEB, type ChatSummary, type EngineId, type ProjectEntry } from '../api';
 import {
   chat,
   chats,
@@ -39,10 +39,13 @@ import { goTo, openPackFile } from './projects';
 import { reachable } from './beta';
 import { isSample, openSample, startGuide } from './guide';
 import { chooseFiles, importFiles, importPaths, refOfImport, type Imported } from './assets';
-import { AppearancePick, LanguagePick, PresetPick, SeedPick } from './setup';
+import { askLayout, LanguagePick } from './setup';
+import { DoctorNotice } from './doctor';
 import { t as tr } from 'nsh/i18n';
 import { here, onScope, scopeEffect, scoped, scopedComputed, type Win } from '../scope';
 import { openProject } from '../windows';
+import { loadShelves, ProjectShelves } from './cloud';
+import { account, loadAccount } from './account';
 
 const leave = () => launching.set(false);
 /** Goes into a project from the start screen. Left from a project on the desktop, the project this window works on
@@ -54,6 +57,7 @@ async function enter(id: string): Promise<Win> {
   leave();
   if (stay) return openProject(id);
   if (info()?.id !== id) await goTo(id);
+  await w.run(askLayout);
   return w;
 }
 
@@ -108,16 +112,6 @@ const firstTime = signal(false);
 void Storage.getItem('moga.onboarded')
   .catch(() => '1')
   .then((v) => firstTime.set(!v));
-
-/** The look and the layout were confirmed once: the start screen leaves them to Settings from then on. */
-const setUp = signal(true);
-void Storage.getItem('moga.setup')
-  .catch(() => 'done')
-  .then((v) => setUp.set(v === 'done'));
-const confirmSetup = () => {
-  setUp.set(true);
-  void Storage.setItem('moga.setup', 'done');
-};
 
 const ago = (iso: string) => {
   const s = (Date.now() - Date.parse(iso)) / 1000;
@@ -406,6 +400,13 @@ function Page() {
     // asked again once MOGA answers, when it was started only after the app (the beta lock asked for `moga serve`)
     if (launching() && reachable() !== false) void op<ProjectEntry[]>('list_projects').then(set, () => set([]));
   });
+  // the person's cloud projects and public ones to explore, asked again each time the screen shows (and on signing in)
+  effect(() => {
+    const who = account();
+    if (!launching() || reachable() === false) return;
+    if (who === undefined) void loadAccount();
+    loadShelves();
+  });
   const go = async () => {
     const v = text().trim();
     if (!v) return;
@@ -430,7 +431,10 @@ function Page() {
   const sample = async () => {
     leave();
     const w = here();
-    if (isSample(info()?.name) || (await openSample())) w.run(() => startGuide());
+    if (isSample(info()?.name) || (await openSample())) {
+      await w.run(askLayout);
+      w.run(() => startGuide());
+    }
   };
   const shown = () => (everything() ? all() : all().slice(0, 4));
   return (
@@ -450,40 +454,11 @@ function Page() {
             <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) font-semibold text-foreground">MOGA</Text>
             <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('launcher.tagline')}</Text>
           </View>
+          {/* the language, where anyone who cannot read this one looks for it: the look and the layout are asked once a project opens */}
+          <LanguagePick testID="launch-lang" />
         </View>
 
-        {/* asked until confirmed once, before anything else; after that the look and the panels are in Settings */}
-        <If when={!setUp()}>
-          <Section title={tr('launcher.look')} body={tr('launcher.look_body')}>
-            <View class="gap-(--space-4) rounded-(--radius-xl) bg-surface-container p-(--space-4)" testID="launch-look">
-              <View class="flex-row items-center gap-(--space-3)">
-                <Text class="flex-1 text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">
-                  {tr('settings.ui_lang')}
-                </Text>
-                <LanguagePick testID="launch-lang" />
-              </View>
-              <View class="flex-row items-center gap-(--space-3)">
-                <Text class="flex-1 text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">{tr('settings.mode')}</Text>
-                <AppearancePick />
-              </View>
-              <View class="gap-(--space-2)">
-                <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">{tr('settings.seed')}</Text>
-                <SeedPick />
-              </View>
-              <View class="gap-(--space-2)">
-                <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">
-                  {tr('settings.section.panels')}
-                </Text>
-                <PresetPick />
-              </View>
-              <View class="flex-row justify-end">
-                <Button label={tr('launcher.look_done')} icon="check" onPress={confirmSetup} testID="launch-look-done" />
-              </View>
-            </View>
-          </Section>
-        </If>
-
-        <If when={setUp()}>
+        <View class="gap-(--space-8)">
           <View class="gap-(--space-3)">
             <View class="flex-row gap-(--space-3)">
               <Way
@@ -567,6 +542,11 @@ function Page() {
             </If>
           </View>
 
+          {/* from the npm package nothing came installed: what is still missing, and how to get it */}
+          <If when={SERVED}>
+            <DoctorNotice />
+          </If>
+
           <If when={all().length > 0}>
             <Section title={tr('launcher.recent')}>
               <View class="gap-(--space-1)" testID="launch-recent">
@@ -587,7 +567,8 @@ function Page() {
               </View>
             </Section>
           </If>
-        </If>
+          <ProjectShelves enter={enter} />
+        </View>
       </View>
     </Scroll>
   );
