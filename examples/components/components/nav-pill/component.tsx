@@ -6,6 +6,8 @@ type Ctx = {
   ease: (ease: string, s: number) => number;
   tween: (a: unknown, b: unknown, ease: string, s: number) => string;
   token: (name: string) => string;
+  width?: number;
+  height?: number;
 };
 const FAST = '{md.sys.motion.spring.expressive.spatial.fast}';
 const SLOW = '{md.sys.motion.spring.expressive.spatial.slow}';
@@ -23,9 +25,9 @@ export default class NavPill extends HTMLElement {
     this.labels = [];
     this.replaceChildren(
       <style>{`
-        nav-pill { display: block; }
+        nav-pill { display: block; position: relative; }
         nav-pill .bar { position: relative; display: flex; padding: 16px; border-radius: var(--md-sys-shape-corner-full);
-          background: var(--md-sys-color-surface-container); width: max-content; transform-origin: 50% 50%; }
+          background: var(--md-sys-color-surface-container); width: max-content; transform-origin: 50% 50%; position: absolute; left: 50%; top: 50%; }
         nav-pill .pill { position: absolute; top: 16px; bottom: 16px; border-radius: var(--md-sys-shape-corner-full); background: var(--md-sys-color-primary); }
         nav-pill .tab { position: relative; width: ${TAB}px; height: 112px; display: grid; place-items: center;
           font: 600 40px/1 var(--md-sys-typescale-label-large-font); }
@@ -46,7 +48,12 @@ export default class NavPill extends HTMLElement {
     if (this.shown !== JSON.stringify(p.tabs)) this.build(p.tabs);
     // the bar springs in
     const k = ctx.ease(SPATIAL, t - p.start);
-    this.bar!.style.transform = `translateY(${(1 - k) * 60}px) scale(${0.9 + 0.1 * k})`;
+    // the bar is drawn at its own size and scaled to fit the element's box, centred in it
+    const natural = { w: 32 + p.tabs.length * TAB, h: 144 };
+    const W = ctx.width || this.clientWidth || natural.w;
+    const H = ctx.height || this.clientHeight || natural.h;
+    const fit = Math.min(W / natural.w, H / natural.h);
+    this.bar!.style.transform = `translate(-50%, -50%) translateY(${(1 - k) * 60 * fit}px) scale(${fit * (0.9 + 0.1 * k)})`;
     this.bar!.style.opacity = String(Math.max(0, Math.min(1, ctx.ease(EFFECTS, t - p.start))));
     // where the indicator was and is going: each step moves it from the last tab to `to`
     let left = 0,

@@ -1,0 +1,60 @@
+{
+  "title": "Phone frame",
+  "description": "A realistic phone, drawn (a metal band with light along its edges, black glass bezel, side buttons, a camera island or hole), showing a screenshot on its screen or letting the layers under it show through. Size the element to the phone (about 9 : 19.5, e.g. 420 × 910); its screen is inset 4.6 % of its width on every side. Rises into place on its own; key scroll to scroll the screenshot and tiltX / tiltY to lean it.",
+  "properties": {
+    "src": {
+      "type": "string",
+      "description": "A screenshot for the screen, a project file such as /media/app.png (as wide as you like; it fills the screen's width)",
+      "default": ""
+    },
+    "scroll": {
+      "type": "number",
+      "description": "How far the screenshot is scrolled up, in its own pixels",
+      "default": 0,
+      "minimum": 0,
+      "x-m3e-animatable": true
+    },
+    "screen": {
+      "type": "string",
+      "description": "The screen's colour where the screenshot does not reach: a colour or token, or transparent to show the layers placed under the phone",
+      "default": "",
+      "x-m3e-token": "color"
+    },
+    "model": {
+      "type": "string",
+      "description": "Camera: island (a pill at the top) or punch (a small hole)",
+      "enum": ["island", "punch"],
+      "default": "island"
+    },
+    "finish": {
+      "type": "string",
+      "description": "Colour of the metal band",
+      "enum": ["graphite", "silver", "titanium", "midnight", "blue"],
+      "default": "graphite"
+    },
+    "tiltX": {
+      "type": "number",
+      "description": "Lean back (+) or forward (−), degrees",
+      "default": 0,
+      "minimum": -40,
+      "maximum": 40,
+      "x-m3e-animatable": true
+    },
+    "tiltY": { "type": "number", "description": "Turn right (+) or left (−), degrees", "default": 0, "minimum": -60, "maximum": 60, "x-m3e-animatable": true },
+    "glare": {
+      "type": "number",
+      "description": "Strength of the sheen on the glass, 0 to 1",
+      "default": 0.6,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    },
+    "shadow": { "type": "boolean", "description": "A soft shadow under the phone", "default": true },
+    "enter": {
+      "type": "string",
+      "description": "How it arrives: rise (up from below, fading in), scale (grows from 86 %) or none",
+      "enum": ["rise", "scale", "none"],
+      "default": "rise"
+    }
+  }
+}
