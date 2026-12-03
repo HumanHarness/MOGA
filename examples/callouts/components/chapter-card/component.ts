@@ -67,29 +67,55 @@ export default class ChapterCard extends HTMLElement {
     const gap = 56 * u;
     const textW = Math.min(W * 0.48, Math.max(widest([p.title], P.title, titlePx), widest([p.kicker], P.kicker, kickerPx)));
     // left: inside the 10 % title-safe margin; centre: the number over the text
-    const x0 = center ? (W - Math.max(numW, textW)) / 2 : W * 0.1;
+    // the text group: kicker, rule, title, stacked; its height from the type sizes (never from the moving layout)
+    const kickH = p.kicker ? kickerPx * 1.2 + 14 * u : 0;
+    const ruleH = 6 * u;
+    const titleGap = 26 * u;
+    const titleH = titlePx * 1.05;
+    const groupH = kickH + ruleH + titleGap + titleH;
+    // the title box carries room for descenders below its baseline: centre on the ink, not the box
+    // and the kicker's capitals sit a little below the top of its line
+    const inkTop = p.kicker ? kickerPx * 0.25 : 0;
+    const inkH = groupH - titlePx * 0.22 - inkTop;
+    // the number's ink: its digits are about 0.72 em tall, set 0.04 em below the top of its 0.8 em line
+    const capTop = numPx * 0.04,
+      capH = numPx * 0.72;
     const cy = H / 2;
+    let groupTop: number, tx: number, textBox: number;
     if (center) {
+      // number over the group, the whole stack centred on the frame both ways
+      const gap1 = 44 * u;
+      const total = capH + gap1 + inkH;
+      const top = (H - total) / 2;
       set(P.num, 'left', `${(W - numW) / 2}px`);
-      set(P.num, 'top', `${cy - numPx * 0.95}px`);
+      set(P.num, 'top', `${top - capTop}px`);
+      groupTop = top + capH + gap1 - inkTop;
+      textBox = Math.min(W * 0.8, Math.max(textW, numW));
+      tx = (W - textBox) / 2;
     } else {
+      // number then group in a row, inside the 10 % title-safe margin, both centred on the frame's middle
+      const x0 = W * 0.1;
       set(P.num, 'left', `${x0}px`);
-      set(P.num, 'top', `${cy - numPx * 0.42}px`);
+      set(P.num, 'top', `${cy - capH / 2 - capTop}px`);
+      groupTop = cy - inkH / 2 - inkTop;
+      tx = x0 + numW + gap;
+      textBox = Math.min(W * 0.9 - tx, Math.max(textW, W * 0.3));
     }
-    const tx = center ? (W - textW) / 2 : x0 + numW + gap;
-    const ruleY = center ? cy + 8 * u : cy - 4 * u;
-    set(P.rule, 'left', `${tx}px`);
+    const ruleY = groupTop + kickH;
+    set(P.rule, 'left', `${center ? (W - textW) / 2 : tx}px`);
     set(P.rule, 'top', `${ruleY}px`);
-    set(P.rule, 'height', `${6 * u}px`);
-    set(P.rule, 'width', `${center ? textW : Math.min(W - tx - W * 0.1, textW)}px`);
+    set(P.rule, 'height', `${ruleH}px`);
+    set(P.rule, 'width', `${Math.min(textW, textBox)}px`);
     set(P.kmask, 'left', `${tx}px`);
-    set(P.kmask, 'top', `${ruleY - kickerPx * 1.6}px`);
+    set(P.kmask, 'width', `${textBox}px`);
+    set(P.kmask, 'top', `${groupTop}px`);
     set(P.tmask, 'left', `${tx}px`);
-    set(P.tmask, 'top', `${ruleY + 26 * u}px`);
-    set(P.tmask, 'width', `${Math.min(W * 0.5, W - tx - W * 0.08)}px`);
+    set(P.tmask, 'width', `${textBox}px`);
+    set(P.tmask, 'top', `${ruleY + ruleH + titleGap}px`);
     set(P.kmask, 'textAlign', center ? 'center' : 'left');
     set(P.tmask, 'textAlign', center ? 'center' : 'left');
-    set(P.kmask, 'width', center ? `${textW}px` : '');
+    set(P.kicker, 'lineHeight', '1.2');
+    set(P.title, 'whiteSpace', 'nowrap');
 
     const s0 = p.start;
     const landed = s0 + 1.3;
