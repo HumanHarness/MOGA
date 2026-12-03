@@ -135,6 +135,9 @@ const homes = scoped<Record<string, Target>>({});
 export const floating = scoped<string[]>([]);
 
 const KEY = 'moga.layout.v2';
+/** Panels that are gone, which a saved layout may still name: the sample project's 参考 plugin (its reference videos
+ * and their marks), removed. */
+const RETIRED = ['marks'];
 /** Where a window keeps its layout: the first window as it always has, a project's own window under its project. */
 const keyOf = (w = here()) => (w.win === 'main' ? KEY : `${KEY}@${projectId.of(w)()}`);
 /** Reads the window's layout: its own, else the one last saved in the first window (a project's window starts as the
@@ -159,12 +162,14 @@ function restore(v: string | null, borrowed = false) {
       homes?: Record<string, Target>;
       floating?: string[];
     };
-    if (l.layout !== undefined) layout.set(l.layout);
-    if (l.fronts) fronts.set(l.fronts);
+    // a panel MOGA no longer has leaves the layout, and its place goes with it, so no empty place is left behind
+    const gone = (id: string) => RETIRED.includes(id);
+    if (l.layout !== undefined) layout.set(tidy(RETIRED.reduce(without, l.layout)));
+    if (l.fronts) fronts.set(Object.fromEntries(Object.entries(l.fronts).filter(([, id]) => !gone(id))));
     if (l.sizes) sizes.set(l.sizes);
-    if (l.homes) homes.set(l.homes);
+    if (l.homes) homes.set(Object.fromEntries(Object.entries(l.homes).filter(([id, to]) => !gone(id) && !('near' in to && gone(to.near)))));
     // the panels another window popped out stay with it
-    if (l.floating && !WEB && !borrowed) floating.set(l.floating.filter((id) => id !== PREVIEW));
+    if (l.floating && !WEB && !borrowed) floating.set(l.floating.filter((id) => id !== PREVIEW && !gone(id)));
   } catch {
     /* an older layout: the default */
   }
