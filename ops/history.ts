@@ -33,6 +33,8 @@ export type Commit = {
   /** An undo names the commit it took back; a redo, the commit it put back. */
   undoes?: string;
   redoes?: string;
+  /** A revert names the commit it took back (ops/revert.ts), which may be any commit, not only the last. */
+  reverts?: string;
   /** The feedback (library example or note ids) this change answers, as the agent named it. */
   feedback?: string[];
   /** What the agent read and followed to make it (ops/refs.ts: rule:…, feedback:…, commit:…), as it named them. */
@@ -150,6 +152,7 @@ export function record(
     snapshot?: string;
     undoes?: string;
     redoes?: string;
+    reverts?: string;
     feedback?: string[];
     basis?: string[];
     confidence?: Confidence;

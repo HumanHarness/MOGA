@@ -2,6 +2,7 @@
 // for its input and a run function. The CLI, the MCP server and the HTTP API (which the Studio uses)
 // are all generated from this list, so nothing exists in the UI that an agent cannot do.
 // Every operation names the functional requirement it serves (`fr`, see design/axioms.json).
+import { revert as revertCommit } from './revert.ts';
 import { filePath, forget as forgetMedia, idOf, mediaTable, moved, MEDIA_REF, pathOf, resolveMedia } from './media-ids.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -6254,6 +6255,20 @@ export const OPERATIONS: Operation[] = [
     run: (ctx) => {
       const c = history.undo(ctx.project, commitOf(ctx, 'undo', {}).author);
       return { id: c.id, message: c.message, undoes: c.undoes };
+    },
+  },
+  {
+    name: 'revert',
+    fr: 'FR1',
+    description:
+      'Take back one change from history, any one, keeping every change after it (as git revert): its inverse is applied to the project as it is now, field by field, with elements found by id, so later changes to other elements or other fields stay. If a field it touched has changed again since, nothing is written and each conflict is named. Recorded as a commit, so it can be reverted in turn. history lists the commits.',
+    mutates: true,
+    keepsHistory: true,
+    input: { type: 'object', required: ['commit'], properties: { commit: { type: 'string', description: 'The commit to take back (history lists them)' } } },
+    positional: ['commit'],
+    run: (ctx, i) => {
+      const r = revertCommit(ctx.project, i.commit, commitOf(ctx, 'revert', {}).author);
+      return { id: r.commit?.id ?? null, message: r.commit?.message ?? 'nothing to take back: it is already undone', reverts: i.commit, files: r.files };
     },
   },
   {

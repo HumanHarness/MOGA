@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveSequences } from '../core/sequence.ts';
 import { layersOf } from '../core/core.ts';
+import * as history from '../ops/history.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
@@ -52,4 +53,44 @@ test('in a project: insert by patch and trim by edit_elements, and the compiled 
   const c = ctx.project.compiled({ composition: 'seq' });
   const at = Object.fromEntries(layersOf(c).map((l) => [l.id, [l.start, l.end]]));
   assert.deepEqual(at, { a: [0, 1], mid: [1, 2], b: [2, 5] });
+});
+
+test('revert takes back one change from the middle of history and keeps the ones after it', async () => {
+  const ctx = createContext(tmpProject());
+  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+  const rect = (id: string, dur: number) => ({ id, type: 'shape', dur, props: { shape: 'rect', x: 960, y: 540, w: 400, h: 300, fill: '#336699' } });
+  const last = () => history.head(ctx.project)!.id;
+  const times = () => Object.fromEntries(layersOf(ctx.project.compiled({ composition: 'seq' })).map((l) => [l.id, [l.start, l.end]]));
+  await run('put_composition', {
+    name: 'seq',
+    composition: { meta: { fps: 30, width: 1920, height: 1080 }, sequence: true, elements: [rect('a', 2), rect('b', 3)] },
+  });
+  await run('patch_composition', { name: 'seq', patch: [{ op: 'add', path: '/elements/1', value: rect('mid', 1) }], confidence: 'high' });
+  const insert = last();
+  await run('edit_elements', { composition: 'seq', elements: [{ element: 'a', dur: 1 }], confidence: 'high' });
+  const trim = last();
+  await run('edit_elements', { composition: 'seq', elements: [{ element: 'b', props: { fill: '#ff0000' } }], confidence: 'high' });
+  assert.deepEqual(times(), { a: [0, 1], mid: [1, 2], b: [2, 5] });
+
+  // the insert goes; the trim and the recolour made after it stay, and b closes the gap
+  await run('revert', { commit: insert });
+  assert.deepEqual(times(), { a: [0, 1], b: [1, 4] });
+  assert.equal((ctx.project.get('compositions', 'seq') as any).elements[1].props.fill, '#ff0000');
+  assert.match(history.head(ctx.project)!.message, /撤销/);
+
+  // taking back the revert puts mid back between a and b
+  await run('revert', { commit: last() });
+  assert.deepEqual(times(), { a: [0, 1], mid: [1, 2], b: [2, 5] });
+
+  // a field changed again since: nothing is written, and the conflict is named
+  await run('edit_elements', { composition: 'seq', elements: [{ element: 'a', dur: 1.5 }], confidence: 'high' });
+  await assert.rejects(run('revert', { commit: trim }), /elements\/a\/dur: changed again since/);
+  assert.deepEqual(times(), { a: [0, 1.5], mid: [1.5, 2.5], b: [2.5, 5.5] });
+
+  // a removed element comes back next to its neighbours, even after the one after it changed
+  await run('patch_composition', { name: 'seq', patch: [{ op: 'remove', path: '/elements/mid' }], confidence: 'high' });
+  const removal = last();
+  await run('edit_elements', { composition: 'seq', elements: [{ element: 'b', dur: 2 }], confidence: 'high' });
+  await run('revert', { commit: removal });
+  assert.deepEqual(times(), { a: [0, 1.5], mid: [1.5, 2.5], b: [2.5, 4.5] });
 });
