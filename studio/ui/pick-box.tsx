@@ -1,4 +1,4 @@
-// A picked component's outline on a frame: a tinted box where the stage draws it, its name on a tab above. The preview
+// A picked component's box on a frame: a tinted box where the stage draws it, its name on a tab above. The preview
 // draws the hovered and picked ones; a compare tab draws the changed ones on both sides.
 import { Text, View } from 'nsh';
 import type { Region } from '../api';

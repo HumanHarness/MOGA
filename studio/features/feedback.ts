@@ -216,15 +216,6 @@ export const life = scopedComputed<{ start: number; end: number } | null>(() => 
   const sc = s.scene ? tl.scenes.find((x) => x.id === s.scene) : undefined;
   return sc ? { start: sc.start, end: sc.end } : null;
 });
-/** The stretch in film seconds; on part of an element, its own seconds first ("headline 0.40 – 1.00 s · 片中 2.90 – 3.50 s"). */
-export const spanText = scopedComputed(() => {
-  const { from, to } = span();
-  const s = selection();
-  const tl = timeline();
-  const p = s?.scope === 'layer' && s.scene && s.layer && tl ? partOf(tl, s.scene, s.layer) : undefined;
-  if (!p || (from <= p.start + 1e-3 && to >= p.end - 1e-3)) return secs(from, to);
-  return `${s!.layer} ${secs(from - p.start, to - p.start)} · ${tr('pick.in_film')} ${secs(from, to)}`;
-});
 
 // ---- saying something about it
 export const writing = scoped<'note' | 'good' | 'bad' | null>(null);

@@ -8,7 +8,7 @@ import { Button, IconButton } from '../ui/button';
 import { spot, type Point } from '../ui/spot';
 import { wheelScrub } from './wheel-scrub';
 import type { Region } from '../api';
-import { Box } from '../ui/outline';
+import { Box } from '../ui/pick-box';
 import { base, fileUrl, op, WEB } from '../api';
 import {
   asset,

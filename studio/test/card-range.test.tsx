@@ -24,7 +24,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.submit('id:clock');
     await app.keyboard.press('m');
     await app.waitFor('id:card-range', { timeout: 5000 });
-    const span = () => app.texts().find((t) => /^\d+\.\d\d( – \d+\.\d\d)? s$/.test(t)) ?? '';
+    // the card's one-line chip: 画面 6.20 s, then 一段 6.20 – 6.53 s
+    const span = () => app.texts().find((t) => /^(画面|一段) \d+\.\d\d( – \d+\.\d\d)? s$/.test(t)) ?? '';
     const before = spanOf(span());
     expect(before?.[2]).toBe(undefined);
     // from a moment, dragging right pulls the end out; the preview follows the handle

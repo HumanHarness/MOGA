@@ -8,7 +8,7 @@
 import { computed, effect, keymap, signal, Storage, Text, View, WebView, type JSX, type WebViewRef } from 'nsh';
 import { Popover } from 'nsh/base';
 import { base, WEB, type Region, type Unit } from '../api';
-import { Box } from '../ui/outline';
+import { Box } from '../ui/pick-box';
 import { activeTab, compareLength, duration, lang, mode, playhead, playing, revision, stamp, timeline } from '../store';
 import { Slider } from '../ui/scrub';
 import { Chip, ChipGroup } from '../ui/chip';

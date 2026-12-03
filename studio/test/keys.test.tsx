@@ -46,7 +46,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('label:播放', { timeout: 3000 });
     // M comments on the frame
     await app.keyboard.press('m');
-    await app.waitFor('id:level-frame', { timeout: 3000 });
+    await app.waitFor('id:card-path', { timeout: 3000 });
     await app.keyboard.press('escape');
     await app.wait(300);
     expect(app.shows('id:feedback-card')).toBe(false);
