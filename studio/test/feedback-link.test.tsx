@@ -21,7 +21,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage', { timeout: 15000 });
-    // the reply's card: the press was kept and its comment marked resolved, the logo waits and says which comment it is for
+    // the reply's card: the press was kept and its comment marked resolved, the logo is kept too and says which comment it is for
     await app.waitFor('id:messages', { timeout: 15000 });
     await app.press('id:sessions');
     await app.press('label:打开对话 这里按钮按下的时候形状来回变形，看着很晃');
@@ -30,19 +30,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.wait(1500);
     await app.screenshot(out(`feedback-link-card-${colorScheme}`));
     // the review panel beside the preview: Claude Code's change to the title names the comment it answers
-    // what waits is counted in the 反馈与历史 panel's header
+    // every agent's change is kept by itself: nothing waits for a look
     if (!app.shows('id:history')) await app.press('id:rail-history');
-    await app.waitFor('id:review-chip', { timeout: 15000 });
-    await app.press('id:review-chip');
     await app.waitFor('id:history', { timeout: 5000 });
-    await app.waitFor('id:unit-chips-c:teaser/intro/headline', { timeout: 5000 });
     await app.wait(800);
     await app.screenshot(out(`feedback-link-panel-${colorScheme}`));
-    // the logo's step, opened in the list, offers to keep it once pending changes have loaded
+    // the logo's step, opened in the list, is already kept
     await app.waitFor('id:history >> text:结尾 logo 放大到 260，看得清', { timeout: 10000 });
     await app.press('id:history >> text:结尾 logo 放大到 260，看得清');
-    await app.waitFor('id:history >> id:accept-c:teaser/endcard/logo', { timeout: 10000 });
-    await app.press('id:history >> id:accept-c:teaser/endcard/logo >> nth=0');
     // kept, the logo's comment is not done until the person says so: the row offers 标记已解决
     await app.wait(2500);
     await app.screenshot(out(`feedback-link-accepted-${colorScheme}`));

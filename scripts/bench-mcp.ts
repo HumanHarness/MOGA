@@ -24,7 +24,7 @@ type Call = { name: string; arguments: Record<string, unknown> };
 type Task = { text: string; reply?: string; doc?: Check | Check[]; before?: Call[]; after?: Call & { match: string } };
 const EDIT_HEADLINE = {
   name: 'edit_elements',
-  arguments: { composition: 'teaser', elements: [{ element: 'headline', props: { fontSize: 140 } }], message: '标题字号改成 140', confidence: 'high' },
+  arguments: { composition: 'teaser', elements: [{ element: 'headline', props: { fontSize: 140 } }], message: '标题字号改成 140' },
 };
 const EDIT_CARD2 = {
   name: 'edit_elements',
@@ -32,7 +32,6 @@ const EDIT_CARD2 = {
     composition: 'teaser',
     elements: [{ element: 'card2', props: { fill: '{md.sys.color.primary}' } }],
     message: 'card2 换成主色',
-    confidence: 'high',
   },
 };
 const TASKS: Task[] = [

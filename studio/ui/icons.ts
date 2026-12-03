@@ -56,8 +56,6 @@ import rectangleHorizontal from '../icons/rectangle-horizontal.svg';
 import component from '../icons/component.svg';
 import checkCheck from '../icons/check-check.svg';
 import signalLow from '../icons/signal-low.svg';
-import signalMedium from '../icons/signal-medium.svg';
-import signalHigh from '../icons/signal-high.svg';
 import skipForward from '../icons/skip-forward.svg';
 import chevronLeft from '../icons/chevron-left.svg';
 import search from '../icons/search.svg';
@@ -210,8 +208,6 @@ export const ICONS = {
   component: component,
   'check-check': checkCheck,
   'signal-low': signalLow,
-  'signal-medium': signalMedium,
-  'signal-high': signalHigh,
   'skip-forward': skipForward,
   'chevron-left': chevronLeft,
   search: search,

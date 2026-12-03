@@ -15,7 +15,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       height: 1000,
       colorScheme,
       network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.review': JSON.stringify({ auto: true }) },
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage', { timeout: 15000 });
     // in a headless browser the page's first click only wakes it: spend it on the conversation's switch (it shows, so a
