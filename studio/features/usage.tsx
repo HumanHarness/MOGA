@@ -1,6 +1,6 @@
 // 用量 in Settings: what the agents' model calls used and cost (the `usage` and `list_prices` operations). A period, its
 // cost split by kind of token (what the cache cost and saved), a stacked bar per hour, day or week split by model; each
-// service and model with its tokens and cost by kind; each project, picked from a list that filters or a combo box, with
+// service and model with its tokens and cost by kind; each project, picked from a list that filters, with
 // its cost and its models' share of its tokens; the official prices that cost calls whose service reports no cost;
 // and the latest calls. Laid out like Tobs' usage page, in MOGA's own tokens.
 import { signal, Text, View, type JSX } from 'nsh';
@@ -8,7 +8,6 @@ import { Button as Press } from 'nsh/base';
 import { Segmented } from '../ui/tabs';
 import { Chip } from '../ui/chip';
 import { Button, IconButton } from '../ui/button';
-import { Combo } from '../ui/combo';
 import { TextField } from '../ui/field';
 import { BrandIcon, brandOf } from '../ui/brand';
 import { Icon } from '../ui/icon';
@@ -294,7 +293,7 @@ function ProjectDetail(props: { r: UsageReport; p: ProjectRow }) {
 }
 
 /** The projects, most recently used first: a list that filters as one types (the latest few, or all of them), and the
- * chosen one's cost and models beside it. The combo box in the card's corner picks any project by name. */
+ * chosen one's cost and models beside it. */
 function Projects(props: { r: UsageReport }) {
   const chosen = () => props.r.projects.find((p) => keyOf(p) === picked()) ?? props.r.projects[0]!;
   const matching = () => {
@@ -350,26 +349,6 @@ function Projects(props: { r: UsageReport }) {
         ) : null}
       </View>
       <ProjectDetail r={props.r} p={chosen()} />
-    </View>
-  );
-}
-
-/** The combo box in the By project card's corner: any project by name, most recently used first. */
-function ProjectPicker(props: { r: UsageReport }) {
-  return (
-    <View class="w-64">
-      <Combo
-        items={props.r.projects.map((p) => ({ value: keyOf(p), title: nameOf(p), detail: tr('usage.project_last', { day: day(p.last), calls: p.calls }) }))}
-        value={picked() ?? (props.r.projects[0] ? keyOf(props.r.projects[0]) : null)}
-        onChange={(v) => {
-          picked.set(v);
-          projectQuery.set('');
-        }}
-        label={tr('usage.project_pick')}
-        placeholder={tr('usage.project_pick')}
-        empty={tr('usage.project_none')}
-        testID="usage-project-pick"
-      />
     </View>
   );
 }
@@ -507,7 +486,7 @@ export function UsagePage() {
         </Card>
       ) : null}
       {r()?.projects?.length ? (
-        <Card title={tr('usage.by_project')} body={tr('usage.by_project_body')} action={<ProjectPicker r={r()!} />} testID="usage-by-project">
+        <Card title={tr('usage.by_project')} body={tr('usage.by_project_body')} testID="usage-by-project">
           <Projects r={r()!} />
         </Card>
       ) : null}

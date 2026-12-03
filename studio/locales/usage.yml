@@ -371,16 +371,6 @@ usage.project_none:
   de: 'Kein Projekt passt.'
   fr: 'Aucun projet ne correspond.'
   pt: 'Nenhum projeto corresponde.'
-usage.project_pick:
-  en: 'Pick a project'
-  zh: '选择项目'
-  zh-Hant: '選擇專案'
-  ja: 'プロジェクトを選ぶ'
-  ko: '프로젝트 선택'
-  es: 'Elegir proyecto'
-  de: 'Projekt wählen'
-  fr: 'Choisir un projet'
-  pt: 'Escolher projeto'
 usage.project_recent:
   en: 'Recently used'
   zh: '最近使用'
