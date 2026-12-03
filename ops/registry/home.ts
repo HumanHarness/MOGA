@@ -8,7 +8,8 @@ import type { Operation } from '../operation.ts';
 import * as projects from '../projects.ts';
 import { PERIODS, usageReport } from '../usage.ts';
 import { PRICES_AS_OF, prices, setPrice } from '../pricing.ts';
-import { logBundle, queryLog } from '../log-store.ts';
+import { logBundle, queryLog, scrubHome } from '../log-store.ts';
+import { tracesOf } from '../log-traces.ts';
 import { analyticsStatus, EVENTS, setAnalytics, track } from '../analytics.ts';
 import {
   apply as betaApply,
@@ -25,17 +26,18 @@ export const HOME_OPERATIONS: Operation[] = [
     name: 'usage',
     fr: 'FR10',
     description:
-      "What the agents' model calls used and cost over a period (today by hour, 7d and 4w by day, 12w by week, in local time): totals; one bar per hour, day or week split by model (or by service with by: provider); each service and model with its calls, input, cache read, cache write and output tokens, its price and its cost in US dollars; and the latest calls. Covers conversations on every engine, in every project. Each call's cost is what its service reported (OpenRouter, OpenCode Go at list price, Claude Code), else its model's official price from list_prices, else nothing (unpriced); costs are split by kind (spend: input, cacheRead, cacheWrite, output) in the price's proportions, with cacheSaved, what the cache saved against full input price. A plan (Claude Code, Codex, OpenCode Go) shows what the same tokens cost at list price.",
+      "What the agents' model calls used and cost over a period (today by hour, 7d and 4w by day, 12w by week, in local time): totals; one bar per hour, day or week split by model (or by service with by: provider); each service and model with its calls, input, cache read, cache write and output tokens, its price and its cost in US dollars; each project (null: outside any project), the most recently used first, with its last call, calls, tokens and cost, and the models it used with each one's calls, tokens, cost and share of the project's tokens; and the latest calls. Covers conversations on every engine, in every project, or in one with project. Each call's cost is what its service reported (OpenRouter, OpenCode Go at list price, Claude Code), else its model's official price from list_prices, else nothing (unpriced); costs are split by kind (spend: input, cacheRead, cacheWrite, output) in the price's proportions, with cacheSaved, what the cache saved against full input price. A plan (Claude Code, Codex, OpenCode Go) shows what the same tokens cost at list price.",
     input: {
       type: 'object',
       properties: {
         period: { enum: PERIODS, default: '7d' },
         by: { enum: ['model', 'provider'], default: 'model' },
         recent: { type: 'integer', minimum: 0, maximum: 200, default: 20, description: 'How many of the latest calls to list' },
+        project: { type: 'string', description: "Only this project's calls (its name, as projects lists it)" },
       },
     },
     positional: ['period'],
-    run: (_ctx, i) => usageReport({ period: i.period, by: i.by, recent: i.recent }),
+    run: (_ctx, i) => usageReport({ period: i.period, by: i.by, recent: i.recent, project: i.project }),
   },
   {
     name: 'logs',
@@ -59,7 +61,7 @@ export const HOME_OPERATIONS: Operation[] = [
     writes: true,
     fr: 'FR11',
     description:
-      "Pack the log into one file to attach to a bug report: the steps of the last hours (or of one error's call or turn, with ref), the system and MOGA's version, with secrets and the home folder taken out. entries adds the app's own steps (the Studio and the stage send theirs). Returns the file's path, in a project its URL under /files/, and with inline its contents.",
+      "Pack the log into one file to attach to a bug report: the steps of the last hours (or of one error's call or turn, with ref), the system and MOGA's version, with secrets and the home folder taken out. entries adds the app's own steps (the Studio and the stage send theirs). In a project it also carries the agent conversations those steps belong to (the latest five; chat names one to put first): each message with the tools it called, and for the conversations MOGA runs itself what the model was sent, request by request (system prompt, messages, tool answers), so a report shows why the agent did what it did; conversations: false leaves them out. Returns the file's path, in a project its URL under /files/, and with inline its contents.",
     input: {
       type: 'object',
       properties: {
@@ -68,12 +70,23 @@ export const HOME_OPERATIONS: Operation[] = [
         hours: { type: 'number', minimum: 0, maximum: 168, default: 24 },
         version: { type: 'string', description: "The app's version, as the app knows it" },
         entries: { type: 'array', items: { type: 'object' }, maxItems: 5000, description: "The app's own log entries" },
+        chat: { type: 'string', pattern: '^c[a-z0-9]{4,24}$', description: 'A conversation to carry first, whether or not its steps are in the log' },
+        conversations: { type: 'boolean', default: true, description: 'Carry the agent conversations (default true)' },
         inline: { type: 'boolean', default: false, description: "Also return the file's contents (the web app saves them as a download)" },
       },
     },
     positional: ['ref'],
     run: (ctx, i) => {
-      const bundle = logBundle({ hours: i.hours, level: i.level, ref: i.ref, version: i.version, extra: i.entries as Entry[] | undefined });
+      const base = logBundle({ hours: i.hours, level: i.level, ref: i.ref, version: i.version, extra: i.entries as Entry[] | undefined });
+      // the conversations its steps belong to, from the project the export is made in
+      let at: string | undefined;
+      try {
+        at = ctx.project?.dir;
+      } catch {
+        // made outside a project: the log alone
+      }
+      const traces = at && i.conversations !== false ? scrubHome(tracesOf(at, base.entries, i.chat)) : [];
+      const bundle = traces.length ? { ...base, conversations: traces, counts: { ...base.counts, conversations: traces.length } } : base;
       const name = `moga-log-${bundle.exportedAt.replace(/[:.]/g, '-')}${i.ref ? '-' + String(i.ref).toUpperCase() : ''}.json`;
       const dir = ctx.outDir ? path.join(ctx.outDir, 'logs') : path.join(projects.home(), 'logs', 'exports');
       fs.mkdirSync(dir, { recursive: true });

@@ -19,7 +19,18 @@ const KINDS: Kind[] = [
   { engine: 'api', provider: 'opencode-go', model: 'qwen-4-max', billing: 'key', purpose: 'chat', share: 0.05, size: 0.7 },
 ];
 const now = Date.now();
-const projects = ['Tobs 宣传片', 'MOGA launch'];
+// many projects, a few busy and the rest touched now and then, so the usage page's project list has something to filter
+const projects = [
+  'Tobs 宣传片',
+  'MOGA launch',
+  '产品发布会开场',
+  'Onboarding tour',
+  '周报动画',
+  'App Store preview',
+  '品牌片 2027',
+  'Conference talk',
+  '教程：时间线',
+];
 for (let day = 27; day >= 0; day--) {
   // busier on weekdays, and lately
   const calls = between(6, 18) + (28 - day) / 2;
@@ -40,7 +51,13 @@ for (let day = 27; day >= 0; day--) {
         : price && kind.provider === 'openrouter'
           ? costOf(tokens, price) * 1.05
           : undefined;
-    recordUsage({ ...rest, at: at.toISOString(), project: projects[k % 2], ...tokens, ...(reported !== undefined ? { reported } : {}) });
+    recordUsage({
+      ...rest,
+      at: at.toISOString(),
+      project: projects[Math.min(projects.length - 1, Math.floor(rand() ** 2 * projects.length))],
+      ...tokens,
+      ...(reported !== undefined ? { reported } : {}),
+    });
   }
 }
 console.log('wrote sample usage to the MOGA home');
