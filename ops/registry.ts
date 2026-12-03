@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Ajv, type ErrorObject, type ValidateFunction } from 'ajv';
 import { MG, applyPatch, Project, type Target } from './project.ts';
+import { motionPresets } from './motion-presets.ts';
 import { contactSheet, lookSheet, PRESETS, type Progress, type Still } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, overStretch, proveGuard } from './verify.ts';
 import { codeRules, describeRules, fileOf as ruleFile, loadRule, runCodeRules } from './code-rules.ts';
@@ -26,7 +27,7 @@ import {
   summarize,
   type Codebase,
 } from './codebases.ts';
-import { asNote, notesOf, onFeedback } from './feedback.ts';
+import { asNote, notesOf, onFeedback, trackElements } from './feedback.ts';
 import {
   componentFiles,
   readProjectComponents,
@@ -1439,32 +1440,7 @@ export const OPERATIONS: Operation[] = [
       properties: { role: { type: 'string', enum: ['enter', 'exit', 'emphasis', 'hold', 'progress'] } },
     },
     positional: ['role'],
-    run: (ctx, i) => {
-      const t = ctx.project.taste();
-      const tokens = MG.flattenTokens(ctx.project.tokens());
-      return Object.entries(t.motion)
-        .filter(([, p]) => !i.role || p.role === i.role)
-        .map(([name, p]) => ({
-          name,
-          role: p.role,
-          description: p.description,
-          steps: p.steps.map((st) => {
-            const e = MG.easeSpec(st, tokens);
-            const k = e && MG.curveStats(e);
-            return {
-              ...st,
-              ...(e?.kind === 'spring'
-                ? { stiffness: e.k, damping: e.z, feel: MG.springFeel(e.k, e.z) }
-                : e?.kind === 'bezier'
-                  ? { bezier: e.p, dur: e.d }
-                  : e?.kind === 'curve'
-                    ? { curve: e.name, dur: e.d }
-                    : {}),
-              ...(k ? { overshoot: k.overshoot, settle: k.settle, peak: k.peak } : { unresolved: true }),
-            };
-          }),
-        }));
-    },
+    run: (ctx, i) => motionPresets(ctx.project, i.role),
   },
   {
     name: 'put_asset',
@@ -2009,7 +1985,7 @@ export const OPERATIONS: Operation[] = [
     name: 'add_note',
     fr: 'FR7',
     description:
-      'Leave a review note at a moment, or on a stretch from t to `to` (and optionally an element). People write here; agents read open notes and fix them. Returns the note with its id: reply_note adds to its thread, resolve_note closes it. verdict "good" or "bad" makes the note a case of the person\'s taste: distill turns good and bad cases into rules.',
+      'Leave a review note at a moment, or on a stretch from t to `to` (and optionally an element, several elements, or a track). People write here; agents read open notes and fix them. Returns the note with its id: reply_note adds to its thread, resolve_note closes it. verdict "good" or "bad" makes the note a case of the person\'s taste: distill turns good and bad cases into rules.',
     mutates: true,
     input: {
       type: 'object',
@@ -2020,6 +1996,8 @@ export const OPERATIONS: Operation[] = [
         to: { type: 'number', minimum: 0, description: 'End of the stretch the note is about (seconds); leave out for one moment.' },
         text: { type: 'string', minLength: 1, description: 'What the note says' },
         element: { type: 'string', description: 'The element (or nested composition) the note is about' },
+        elements: { type: 'array', items: { type: 'string' }, description: 'The elements it is about, when several were picked together' },
+        track: { type: 'string', description: 'The track it is about: an asset name (every element showing it) or an inline element id' },
         author: { type: 'string', default: 'human', description: 'Who wrote it' },
         refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise (an agent naming the asset a person meant)' },
         about: { type: 'string', description: 'The id of the change (commit) this feedback is about: a person writing on a step of the history' },
@@ -2038,6 +2016,9 @@ export const OPERATIONS: Operation[] = [
       // its clock: the element's it is about, else the nested composition on screen at t
       const on = i.element ? (MG.layerOf(c, i.element) ?? MG.groupOf(c, i.element)) : MG.groupAtTime(c, i.t);
       if (!on) throw new Error(`element "${i.element}" is not in ${i.composition}`);
+      const elements: string[] = [...new Set((i.elements ?? []) as string[])];
+      for (const l of elements) if (!MG.layerOf(c, l) && !MG.groupOf(c, l)) throw new Error(`element "${l}" is not in ${i.composition}`);
+      if (i.track && !trackElements(ctx.project, i.composition, i.track).length) throw new Error(`no element in ${i.composition} is on track "${i.track}"`);
       const t = +i.t.toFixed(3);
       const to = i.to !== undefined && i.to > i.t ? +i.to.toFixed(3) : undefined;
       // where it sits is the composition's it is in, not the film's: it follows that composition when it moves, and
@@ -2047,6 +2028,8 @@ export const OPERATIONS: Operation[] = [
         scope: to !== undefined ? 'range' : 'frame',
         composition: i.composition,
         ...(i.element ? { layer: i.element } : {}),
+        ...(elements.length ? { layers: elements } : {}),
+        ...(i.track ? { track: i.track } : {}),
         t,
         ...(to !== undefined ? { from: t, to } : {}),
         note: i.text,

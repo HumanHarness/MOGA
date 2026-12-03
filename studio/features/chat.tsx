@@ -670,7 +670,7 @@ function mentionOptions(query: string): Option[] {
   for (const n of (tl?.notes ?? []).filter((x) => x.status === 'open' && listedAsNote(x)))
     out.push({
       key: 'note:' + n.id,
-      label: whereOf(n.scene, n.layer),
+      label: whereOf(n.scene, n.layers?.length ? n.layers.join(' ') : (n.layer ?? n.track)),
       detail: n.text,
       file: { name: tl?.composition ?? '', icon: 'clapperboard', time: span(n.t, n.to) },
       search: `${tl?.composition ?? ''}@${+n.t.toFixed(2)}s ${n.layer ?? ''} 批注`,

@@ -1,8 +1,10 @@
 // What an agent turn reads (DP8), measured live: a few conversation turns on a fresh copy of examples/tobs with the
 // newest DeepSeek on OpenCode Go (OPENCODE_GO_API_KEY), each model request's input tokens and each tool answer's size.
-//   pnpm bench:agent [turns.json]     prints a table, writes out/bench/agent-tokens.json (behind a proxy: NODE_USE_ENV_PROXY=1)
-// turns.json is a list of messages ({ text, quotes? }); without it, three everyday requests on the teaser. A turn's
-// input is what the chat shows under the reply: every request of the turn summed, cached tokens included.
+//   pnpm bench:agent [turns.json]     prints a table, writes out/bench/agent-tokens.json or BENCH_OUT (behind a proxy: NODE_USE_ENV_PROXY=1)
+// turns.json is a list of messages ({ text, quotes?, note?, fresh? }); without it, three everyday requests on the teaser.
+// A turn with note leaves that add_note input on the teaser first and quotes it, as a comment sent from the Studio's
+// feedback card does; fresh starts it in a new conversation (the card's "fix" does). A turn's input is what the chat
+// shows under the reply: every request of the turn summed, cached tokens included.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,6 +12,9 @@ import { Chats } from '../agent/chat.ts';
 import { ENGINES, desktopTools, DEEPSEEK } from '../agent/engines.ts';
 import { apiTurn, type Tools } from '../agent/api-chat.ts';
 import { Project } from '../ops/project.ts';
+import { registry } from '../ops/registry.ts';
+import { createContext } from '../ops/context.ts';
+import { migrate } from '../core/core.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 type El = { id: string; props?: Record<string, unknown>; motion?: unknown[]; elements?: El[] };
@@ -22,8 +27,15 @@ const find = (ls: El[], id: string): El | undefined => {
   }
 };
 const layer = (d: Doc, id: string) => find(d.elements, id);
+/** Each element (not a nested composition) by id, as its JSON: what a turn changed is what differs. */
+const elements = (d: Doc): Record<string, string> => {
+  const out: Record<string, string> = {};
+  const walk = (ls: El[]) => ls.forEach((l) => (l.elements ? walk(l.elements) : (out[l.id] = JSON.stringify(l))));
+  walk(d.elements);
+  return out;
+};
 /** Each turn, and (for the default ones) whether the composition afterwards does what was asked. */
-const TURNS: { text: string; quotes?: any[]; done?: (d: Doc) => boolean }[] = process.argv[2]
+const TURNS: { text: string; quotes?: any[]; note?: Record<string, unknown>; fresh?: boolean; done?: (d: Doc) => boolean }[] = process.argv[2]
   ? JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))
   : [
       // the headline's size comes from its asset (112): it now has a bigger one of its own
@@ -67,7 +79,7 @@ globalThis.fetch = (async (url: Parameters<typeof fetch>[0], init?: RequestInit)
   }
 }) as typeof fetch;
 
-let requests: { input: number; cached: number }[] = [];
+let requests: { input: number; cached: number; output: number }[] = [];
 let answers: { tool: string; chars: number; ok: boolean; ms: number }[] = [];
 ENGINES.deepseek.turn = (i, on) => {
   const tools = desktopTools(i);
@@ -81,20 +93,31 @@ ENGINES.deepseek.turn = (i, on) => {
     },
   };
   return apiTurn({ url: DEEPSEEK.url, key, model: i.model ?? DEEPSEEK.model, provider: 'opencode-go' }, measured, i, (e) => {
-    if (e.kind === 'usage') requests.push({ input: e.usage.input + e.usage.cacheRead + e.usage.cacheWrite, cached: e.usage.cacheRead });
+    if (e.kind === 'usage')
+      requests.push({ input: e.usage.input + e.usage.cacheRead + e.usage.cacheWrite, cached: e.usage.cacheRead, output: e.usage.output ?? 0 });
     on(e);
   });
 };
 
 const project = new Project(dir);
+const ctx = createContext(dir);
 const chats = new Chats(project, REPO);
-const chat = chats.create('deepseek', 'teaser');
+let chat = chats.create('deepseek', 'teaser');
 const report = [];
 for (const m of TURNS.slice(0, Number(process.env.BENCH_TURNS) || undefined)) {
   requests = [];
   answers = [];
+  if (m.fresh) chat = chats.create('deepseek', 'teaser');
+  const quotes = [...(m.quotes ?? [])];
+  if (m.note) {
+    const n = (await registry.run('add_note', { composition: 'teaser', text: m.text, ...m.note }, ctx)) as { id: string };
+    quotes.push({ kind: 'note', composition: 'teaser', id: n.id });
+  }
+  const before = elements(migrate(project.get('compositions', 'teaser')) as unknown as Doc);
   const t0 = Date.now();
-  const { reply } = await chats.send({ chat: chat.id, text: m.text, quotes: m.quotes });
+  const { reply } = await chats.send({ chat: chat.id, text: m.text, quotes });
+  const after = elements(migrate(project.get('compositions', 'teaser')) as unknown as Doc);
+  const changed = Object.keys(after).filter((id) => after[id] !== before[id]);
   const input = requests.reduce((a, r) => a + r.input, 0);
   const done = m.done ? m.done(project.get('compositions', 'teaser') as unknown as Doc) : undefined;
   report.push({
@@ -103,6 +126,7 @@ for (const m of TURNS.slice(0, Number(process.env.BENCH_TURNS) || undefined)) {
     error: reply.error,
     done,
     s: Math.round((Date.now() - t0) / 1000),
+    changed,
     input,
     requests,
     answers,
@@ -110,10 +134,10 @@ for (const m of TURNS.slice(0, Number(process.env.BENCH_TURNS) || undefined)) {
   });
   console.log(
     `${m.text.slice(0, 24).padEnd(26)} ${String(requests.length).padStart(2)} requests  ${String(input).padStart(7)} input  ` +
-      `${String(requests.reduce((a, r) => a + r.cached, 0)).padStart(7)} cached  ${answers.length} tools (${answers.map((a) => `${a.tool} ${a.ms}ms`).join(' ')})  ${report.at(-1)!.s}s  ${reply.status}${done === undefined ? '' : done ? '  done' : '  NOT DONE'}`,
+      `${String(requests.reduce((a, r) => a + r.cached, 0)).padStart(7)} cached  ${answers.length} tools (${answers.map((a) => `${a.tool} ${a.ms}ms`).join(' ')})  ${report.at(-1)!.s}s  changed ${changed.join(',') || '-'}  ${reply.status}${done === undefined ? '' : done ? '  done' : '  NOT DONE'}`,
   );
 }
-const out = path.join(REPO, 'out/bench/agent-tokens.json');
+const out = path.resolve(process.env.BENCH_OUT || path.join(REPO, 'out/bench/agent-tokens.json'));
 fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, JSON.stringify({ model: DEEPSEEK.model, turns: report }, null, 2));
 if (!process.env.BENCH_KEEP) fs.rmSync(dir, { recursive: true, force: true });
