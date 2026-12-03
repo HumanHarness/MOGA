@@ -37,7 +37,7 @@ const MIME: Record<string, string> = {
   '.mkv': 'video/x-matroska',
   '.woff': 'font/woff',
 };
-const STATIC = ['/runtime/', '/core/', '/node_modules/@fontsource/'];
+const STATIC = ['/runtime/', '/core/', '/node_modules/@fontsource/', '/node_modules/three/'];
 
 // The stage page loads core/ and runtime/ TypeScript as ES modules; types are stripped on the way out
 // (no build step). Cached by mtime.
@@ -160,7 +160,8 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
   }
   if (STATIC.some((p) => u.pathname.startsWith(p))) {
     const f = path.join(REPO, path.normalize(u.pathname));
-    return f.startsWith(REPO) && sendFile(res, fromModules(f) || f);
+    // three.js is imported by code layers, whose sandboxed pages load it across origins
+    return f.startsWith(REPO) && sendFile(res, fromModules(f) || f, undefined, u.pathname.startsWith('/node_modules/three/'));
   }
   return false;
 }

@@ -63,7 +63,26 @@ after(() => srv?.close());
 
 test('skills are listed from skills/', async () => {
   const names = (await run('list_skills', {})).map((s: any) => s.name);
-  for (const n of ['review', 'mark', 'fix-notes', 'reuse', 'lesson']) assert.ok(names.includes(n), n);
+  for (const n of ['mark', 'fix-notes', 'reuse', 'lesson']) assert.ok(names.includes(n), n);
+});
+
+test('every project has the guides: the agent is told them on every turn and reads one whole with lookup', async () => {
+  const chats = ctxRef.chats;
+  const guides = chats
+    .skills()
+    .filter((s: any) => s.kind === 'guide')
+    .map((s: any) => s.name);
+  for (const n of ['brief', 'three-d', 'explainer', 'promo']) assert.ok(guides.includes(n), n);
+  // a skill that is not a guide is still only /name
+  assert.equal(chats.skills().find((s: any) => s.name === 'mark').kind, undefined);
+  const system = chats.system(chats.create('deepseek'));
+  assert.match(system, /run lookup \{ ref: \["skill:<name>"/);
+  assert.match(system, /^- three-d: Any 3D in a film/m);
+  assert.doesNotMatch(system, /^- mark:/m);
+  const r = await run('lookup', { ref: 'skill:three-d' });
+  const body = (Array.isArray(r) ? r[0] : r).detail.body as string;
+  assert.ok(body.length > 4000 && !body.includes('more characters)'), 'a guide is read whole');
+  assert.match(body, /import \* as THREE from 'three'/);
 });
 
 test('a message with a circled moment, a mention and /mark reaches the model as data, and the agent records the example through MOGA', async () => {

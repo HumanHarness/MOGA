@@ -1,6 +1,8 @@
 // The web version's Worker (DP9) relays only the providers it lists, only for its own pages, and passes the key through.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import worker, { relay } from '../web/worker.ts';
 
 const assets = { fetch: async () => new Response('asset') };
@@ -84,4 +86,20 @@ test('without esbuild (the tab), a component in TypeScript draws from the build 
   } finally {
     proc.getBuiltinModule = real;
   }
+});
+
+test('a code layer imports three.js by name: from MOGA beside the stage on the desktop, the same version from a CDN on the web', async () => {
+  const { codePage, THREE_VERSION } = await import('../runtime/code.ts');
+  const pkg = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../package.json'), 'utf8'));
+  assert.equal(THREE_VERSION, pkg.dependencies.three);
+  const cfg = { fps: 30, width: 100, height: 100, seed: 1, drive: 'auto' as const, theme: 'light' as const, colors: {} };
+  const map = (page: string) => JSON.parse(/<script type="importmap">(.*?)<\/script>/.exec(page)![1]).imports;
+  assert.deepEqual(map(codePage('', cfg, 'http://127.0.0.1:9/p/x/')), {
+    three: 'http://127.0.0.1:9/p/x/node_modules/three/build/three.module.js',
+    'three/addons/': 'http://127.0.0.1:9/p/x/node_modules/three/examples/jsm/',
+  });
+  assert.equal(map(codePage('', cfg, '')).three, `https://cdn.jsdelivr.net/npm/three@${THREE_VERSION}/build/three.module.js`);
+  // a page with its own import map keeps it (a page may have only one)
+  const own = codePage('<script type="importmap">{"imports":{}}</script>', cfg, '');
+  assert.equal(own.match(/type="importmap"/g)!.length, 1);
 });

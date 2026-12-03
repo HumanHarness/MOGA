@@ -182,13 +182,25 @@ function shim(cfg: CodeConfig) {
   });
 }
 
+/** The three.js MOGA ships (package.json): a code layer imports "three" and "three/addons/…" with nothing to bring in. */
+export const THREE_VERSION = '0.187.0';
+/** Where a page finds three.js: beside the stage on the desktop (ops/stage-server.ts serves MOGA's copy); the web's
+ * stage frame has no address of its own, so it loads the same version from a CDN. */
+export function threeRoot(base: string): string {
+  return /^https?:/.test(base) ? `${base}node_modules/three/` : `https://cdn.jsdelivr.net/npm/three@${THREE_VERSION}/`;
+}
+
 /** The page a code layer shows: the shim, then the author's markup. `base` is where its relative URLs resolve. */
 export function codePage(html: string, cfg: CodeConfig, base: string): string {
+  const three = threeRoot(base);
+  const imports = { three: `${three}build/three.module.js`, 'three/addons/': `${three}examples/jsm/` };
   // a project file is "/media/x": served beside the stage page (a project the Studio switched to lives under /p/<id>/)
   const body = html.replace(/(["'(=]\s*)\/media\//g, `$1${base}media/`);
   return (
     '<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="light dark">' +
     `<base href="${base}">` +
+    // a page that brings its own map (an older project pointing "three" at /media/) keeps it: a page has only one
+    (/<script[^>]+type=["']importmap["']/.test(body) ? '' : `<script type="importmap">${JSON.stringify({ imports })}</script>`) +
     `<script>(${shim.toString()})(${JSON.stringify(cfg)});</script>` +
     '<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}</style>' +
     `</head><body>${body}</body></html>`
