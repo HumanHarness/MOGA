@@ -61,8 +61,12 @@ if (import.meta.main) {
     exec(['r2', 'object', 'get', `moga-hub/blobs/${r.hash}.mogapkg`, '--remote', '--file', file]);
     const warnings: string[] = [];
     for (const c of await coversOf(new Uint8Array(fs.readFileSync(file)), want, warnings)) {
-      await hub.setItemCover(r.hash, c.kind, c.name, c.theme, c.png);
-      sent++;
+      try {
+        await hub.setItemCover(r.hash, c.kind, c.name, c.theme, c.png);
+        sent++;
+      } catch (e) {
+        warnings.push(`${c.name} (${c.theme}) was not sent: ${(e as Error).message}`);
+      }
     }
     for (const w of warnings) console.log(`  ${w}`);
   }
