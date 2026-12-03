@@ -74,7 +74,7 @@ export const EVENTS = {
   /** What a person's feedback says, only when they turned on sending it too (`set_feedback_text`): see feedbackText. */
   feedback_text: ['feedback_id', 'source', 'verdict', 'scope', 'framed'],
   /** A piece of feedback shared with the MOGA team, with what the person chose to add (shareFeedback): no words here. */
-  feedback_shared: ['feedback_id', 'kind', 'verdict', 'session', 'messages', 'screenshot', 'framed', 'bytes', 'stored'],
+  feedback_shared: ['feedback_id', 'kind', 'verdict', 'session', 'messages', 'screenshot', 'framed', 'bytes', 'stored', 'report_key', 'tries'],
   preview_load_failed: [],
   logs_exported: ['scope'],
 } as const;
@@ -213,6 +213,21 @@ export function feedbackText(
   const p = clean('feedback_text', f);
   if (!p) return false;
   enqueue(id, 'feedback_text', { ...p, text: words, ...(phrases.length ? { phrase_names: phrases.slice(0, 20).map((x) => String(x).slice(0, 64)) } : {}) });
+  return true;
+}
+
+/**
+ * A piece of feedback the person shared (feedback-share.ts), counted with where it was kept: the counts and names
+ * clean() allows, and, once uploaded, the link to its frame on MOGA Hub (`screenshot_url`, a key only the app knows), so
+ * PostHog shows the picture beside the event. Only with the person's yes to sharing.
+ */
+export function feedbackShared(p: Record<string, unknown>, screenshotUrl?: string): boolean {
+  const id = consented();
+  if (!id || read().text !== true) return false;
+  const c = clean('feedback_shared', p);
+  if (!c) return false;
+  const url = screenshotUrl && /^https?:\/\/[^\s]+\/v1\/feedback\/[a-f0-9]{32}\/screenshot\.png$/.test(screenshotUrl) ? screenshotUrl : undefined;
+  enqueue(id, 'feedback_shared', { ...c, ...(url ? { screenshot_url: url } : {}) });
   return true;
 }
 
