@@ -52,6 +52,7 @@ import { spot } from '../ui/spot';
 import { popMenu, RightMenu, type MenuEntry } from '../ui/menu';
 import { openExport } from './export';
 import { exportProject, packProject } from './projects';
+import { saveToCloud, startPublishProject } from './cloud';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, onScope, perScope, scoped, scopeEffect } from '../scope';
 import { openFormat } from './format';
@@ -1259,6 +1260,8 @@ function exportVia(v: string) {
     );
   if (v === 'pack') return void packProject();
   if (v === 'folder') return void exportProject();
+  if (v === 'cloud') return saveToCloud();
+  if (v === 'public') return startPublishProject();
 }
 
 /** How many of a kind the listing holds: 素材 counts the videos, media, codebases and sites under it too. */
@@ -1457,6 +1460,8 @@ export function AssetsPane() {
               { value: 'video', title: tr('library.export_video'), icon: 'film' },
               { value: 'pack', title: tr('library.export_pack'), icon: 'box' },
               { value: 'folder', title: tr('library.export_folder'), icon: 'arrow-up' },
+              { value: 'cloud', title: tr('cloud.save'), icon: 'cloud-upload' },
+              { value: 'public', title: tr('cloud.publish'), icon: 'globe' },
             ]}
             onChange={exportVia}
             testID="library-export"

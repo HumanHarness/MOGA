@@ -39,6 +39,8 @@ let attempt = 0;
 /** Runs next once someone is signed in: at once, or after the sign-in dialog. */
 export function requireSignIn(next: () => void) {
   if (account()) return next();
+  // not asked yet this run: ask MOGA once before showing the sign-in dialog
+  if (account() === undefined) return void loadAccount().then(() => (account() ? next() : requireSignIn(next)));
   then = next;
   code.set(null);
   signInError.set('');

@@ -1767,9 +1767,13 @@ export const OPERATIONS: Operation[] = [
         license: { type: 'string', enum: [...cloud.LICENSES] },
         rights: { type: 'boolean' },
         chats: { type: 'boolean', default: false },
+        cover_data: { type: 'string', description: "The card's cover: a PNG, JPEG or WebP picture in base64, up to 2 MB" },
       },
     },
-    run: (ctx, i) => cloud.publishProject(ctx.project.dir, ctx.project.name, i as unknown as cloud.PublishInput, { ...reportTo(ctx), progress: ctx.progress }),
+    run: async (ctx, i) => {
+      const card = await cloud.publishProject(ctx.project.dir, ctx.project.name, i as unknown as cloud.PublishInput, { ...reportTo(ctx), progress: ctx.progress });
+      return i.cover_data ? { ...card, cover: (await cloud.setProjectCover(card.id, new Uint8Array(Buffer.from(i.cover_data, 'base64')))).cover } : card;
+    },
   },
   {
     name: 'hub_unpublish_project',
