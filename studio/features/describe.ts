@@ -19,7 +19,8 @@ export function where(e: Example): string {
     case 'track':
       return e.track ?? '';
     case 'layer':
-      return `${e.scene}/${e.layer}`;
+      // a layer kept from the composition's own layers has no scene
+      return [e.scene, e.layer].filter(Boolean).join('/');
     case 'asset':
       return e.asset ?? '';
     case 'reference':

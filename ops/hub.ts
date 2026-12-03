@@ -54,6 +54,10 @@ export type HubCard = {
   imports: number;
   /** how many projects imported it */
   projects?: number;
+  /** how many people keep it as a favorite */
+  favorites?: number;
+  /** downloads in the last 7 days (on the hot and rising rankings) */
+  recent?: number;
   /** true when the publisher chose the cover (previews then show it in both themes) */
   cover?: boolean;
   /** a bundle's library folder, where it was packed from */
@@ -102,18 +106,27 @@ const bytesOf = async (url: string, headers: Record<string, string> = {}): Promi
 };
 const enc = (name: string) => name.split('/').map(encodeURIComponent).join('/');
 
-/** Listed packages matching words in their name, title, description or tag; with none, the newest. */
-export async function search(query = '', limit = 30): Promise<{ packages: (HubCard & { imported?: { tag: string; version: string } })[] }> {
-  return call(`/v1/packages?q=${encodeURIComponent(query)}&limit=${limit}`);
+/** How the Hub can order a search (hub/worker.ts RANKINGS): updated (the default), new, hot (downloads in the last 7
+ * days), rising (the gain over the week before), downloads (all time) or favorites. */
+export const HUB_SORTS = ['updated', 'new', 'hot', 'rising', 'downloads', 'favorites'] as const;
+export type HubSort = (typeof HUB_SORTS)[number];
+
+/** Listed packages matching words in their name, title, description or tag; with none, every one, in `sort` order. */
+export async function search(
+  query = '',
+  limit = 30,
+  sort: HubSort = 'updated',
+): Promise<{ packages: (HubCard & { imported?: { tag: string; version: string } })[] }> {
+  return call(`/v1/packages?q=${encodeURIComponent(query)}&limit=${limit}${sort === 'updated' ? '' : `&sort=${sort}`}`);
 }
 
 /** Search, marking what this project already imported (and under which tag, at which version). */
-export async function searchFor(p: Project, query = '', limit = 30) {
+export async function searchFor(p: Project, query = '', limit = 30, sort: HubSort = 'updated') {
   const mine = new Map([
     ...Object.entries(records(p)).map(([tag, r]) => [r.name, { tag, version: r.version }] as const),
     ...Object.values(bundleRecords(p)).map((r) => [r.name, { tag: r.folder, version: r.version }] as const),
   ]);
-  const r = await search(query, limit);
+  const r = await search(query, limit, sort);
   return { packages: r.packages.map((c) => (mine.has(c.name) ? { ...c, imported: mine.get(c.name) } : c)) };
 }
 
@@ -272,6 +285,29 @@ export async function setProfile(o: { name?: string; avatar?: Uint8Array | null 
 
 /** What the signed-in person published, with imports and the projects that imported each. */
 export const myPackages = () => call<{ packages: HubCard[] }>('/v1/me/packages', { headers: authed() });
+
+export type HubFavorite = {
+  name: string;
+  title: string;
+  favorited: string;
+  /** false once the package was taken off the Hub; it stays on the list until removed */
+  available: boolean;
+  unavailable?: 'deleted' | 'unlisted' | 'taken-down';
+  /** the package as search shows it, while the Hub still has it */
+  package?: HubCard;
+};
+
+/** The packages the signed-in person keeps as favorites, newest first, the ones no longer on the Hub included. */
+export function favorites(): Promise<{ favorites: HubFavorite[] }> {
+  if (!token()) throw new Error('favorites need an account: sign in first (hub_sign_in)');
+  return call('/v1/me/favorites', { headers: authed() });
+}
+
+/** Keeps a package as a favorite (it must be on the Hub), or stops keeping it (whatever became of it). */
+export function setFavorite(name: string, keep: boolean): Promise<{ name: string; favorited: boolean; favorites: number }> {
+  if (!token()) throw new Error('favorites need an account: sign in first (hub_sign_in)');
+  return call(`/v1/me/favorites/${enc(name)}`, { method: keep ? 'PUT' : 'DELETE', headers: authed() });
+}
 
 const owner = (what: string) => {
   if (!token()) throw new Error(`${what} needs an account: sign in first (hub_sign_in)`);

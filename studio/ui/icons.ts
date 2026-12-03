@@ -91,6 +91,7 @@ import palette from '../icons/palette.svg';
 import keyboard from '../icons/keyboard.svg';
 import chartColumnStacked from '../icons/chart-column-stacked.svg';
 import refreshCw from '../icons/refresh-cw.svg';
+import repeat from '../icons/repeat.svg';
 import copy from '../icons/copy.svg';
 import star from '../icons/star.svg';
 import server from '../icons/server.svg';
@@ -218,6 +219,7 @@ export const ICONS = {
   keyboard: keyboard,
   'chart-column-stacked': chartColumnStacked,
   'refresh-cw': refreshCw,
+  repeat,
   copy: copy,
   star: star,
   server: server,

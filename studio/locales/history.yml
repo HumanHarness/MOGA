@@ -21,16 +21,6 @@ history.undo_step:
   de: 'Diesen Schritt zurücknehmen'
   fr: 'Annuler cette étape'
   pt: 'Desfazer este passo'
-history.undo_unit:
-  en: 'Take back this one'
-  zh: '撤回这一处'
-  zh-Hant: '撤回這一處'
-  ja: 'これを取り消す'
-  ko: '이것 되돌리기'
-  es: 'Deshacer este'
-  de: 'Das zurücknehmen'
-  fr: 'Annuler celle-ci'
-  pt: 'Desfazer esta'
 history.before:
   en: 'Go back to before this'
   zh: '回到这次之前'

@@ -5,14 +5,15 @@
 // the frames, the change on the timeline: a bar for each element it touched (new, removed, changed), and for the one
 // looked at, what it did field by field and the buttons to keep it or take it back. With no preview on screen (the
 // chat-only layout), 反馈与历史 draws the same frames itself, with a play button and a bar of their own.
-import { computed, effect, signal, Storage, Text, View, WebView, type WebViewRef } from 'nsh';
+import { computed, effect, keymap, signal, Storage, Text, View, WebView, type WebViewRef } from 'nsh';
 import { base, WEB, type Unit } from '../api';
 import { activeTab, compareLength, duration, lang, mode, playhead, playing, revision, stamp, timeline } from '../store';
 import { Slider } from '../ui/scrub';
 import { Chip, ChipGroup } from '../ui/chip';
 import { Icon } from '../ui/icon';
 import { IconButton } from '../ui/button';
-import { changedSpan, changes, focused, leaf, openCompare, tuning, unitName, unitWhat, whole } from './review';
+import { changedSpan, changes, focused, leaf, loopOf, looping, openCompare, setLooping, tuning, unitName, unitWhat, whole } from './review';
+import { wheelScrub, type Wheel } from './wheel-scrub';
 import { t as tr } from 'nsh/i18n';
 import { drawn } from './choices';
 import { bind, onScope, perScope, scoped, scopeEffect } from '../scope';
@@ -38,8 +39,42 @@ export const spans = () => ({ before: changedSpan(stepUnits(), 'before'), after:
 /** The compositions the step changed: a step that reached several is looked at one composition at a time. */
 const touched = () => [...new Set(units().flatMap((u) => (u.composition ? [u.composition] : [])))];
 
+/** The elements of the step in order, gone through one at a time: ↑ ↓, or the arrows beside its title. */
+export function stepBy(by: 1 | -1) {
+  const list = stepUnits();
+  const t = target();
+  if (!t || !list.length) return;
+  const k = list.findIndex((u) => u.id === focused());
+  const next = list[k < 0 ? (by > 0 ? 0 : list.length - 1) : k + by];
+  if (next) openCompare({ from: t.from, to: t.to, title: t.title, unit: next, instead: true });
+}
+/** Where the element looked at is among the step's (from 0, -1 for the whole step), and how many there are. */
+export const stepPlace = () => {
+  const list = stepUnits();
+  return { k: list.findIndex((u) => u.id === focused()), n: list.length };
+};
+// ↑ ↓ go through the step's elements while a step is compared (a text field keeps its own arrows)
+scopeEffect(() => {
+  if (!comparing() || stepUnits().length < 2) return;
+  return keymap.bind({ up: () => stepBy(-1), down: () => stepBy(1) });
+});
+
 type Look = 'side' | 'wipe' | 'onion';
 const look = scoped<Look>('side');
+/** The look the person picked themselves: kept from element to element and step to step (and remembered), where it
+ * would otherwise follow the kind of change. */
+const picked = scoped<Look | null>(null);
+onScope(
+  (w) =>
+    void Storage.getItem('moga.compare-look').then((v) => {
+      if (v === 'side' || v === 'wipe' || v === 'onion') picked.of(w).set(v);
+    }),
+);
+function pickLook(l: Look) {
+  look.set(l);
+  picked.set(l);
+  void Storage.setItem('moga.compare-look', l);
+}
 /** Where the wipe is (0–1 of the frame from the left), or how much of the old one shows over the new. */
 const split = scoped(0.5);
 /** The whole frame, only the element looked at, or an asset alone. */
@@ -65,7 +100,7 @@ scopeEffect(() => {
     const key = t ? `${t.from}..${t.to}:${t.composition ?? t.asset ?? ''}` : '';
     if (key === applied().key) return;
     applied().key = key;
-    look.set('side');
+    look.set(picked() ?? 'side');
     align.set('clock');
     if (scope() === 'solo') scope.set('frame');
     return;
@@ -73,11 +108,28 @@ scopeEffect(() => {
   // once per element looked at: a reload of the changes keeps what the person chose since
   if (!u || u.id === applied().key) return;
   applied().key = u.id;
-  look.set(u.change === 'restyled' ? 'onion' : 'side');
-  split.set(0.5);
+  look.set(picked() ?? (u.change === 'restyled' ? 'onion' : 'side'));
+  if (!picked()) split.set(0.5);
   // a move in time is seen at one moment where one side has it and the other not yet (or no more)
   align.set('clock');
 });
+/** The stretch that plays over and over: the element looked at in 反馈与历史, while looping is on (review.tsx loopOf). */
+export const loopSpan = () => {
+  const u = unit();
+  return inline() && looping() && u ? loopOf(u) : null;
+};
+/** A wheel over the frames moves the playhead as it does over the preview (wheel-scrub.ts): two fingers sideways on a
+ * touchpad, Shift or a mouse wheel scrub, Alt steps a frame. */
+const scrub = (e: Wheel, width: number) => {
+  const t = wheelScrub(e, playhead(), duration(), width, timeline()?.fps ?? 30);
+  if (t === null) return;
+  playing.set(false);
+  playhead.set(t);
+};
+/** Over a frame: hears the wheel (a stage's page would keep it). */
+function WheelLayer(props: { width: number }) {
+  return <View class="absolute inset-0" onWheel={bind((e) => scrub(e, props.width))} testID="compare-wheel" />;
+}
 /** How much earlier or later the before side plays than the after side. */
 const delta = () => {
   const u = unit();
@@ -116,6 +168,8 @@ const sideLabel = (side: 'before' | 'after') => {
   const at = t >= end ? `${name} · ${clock(end)} · ${tr('compare.ended')}` : `${name} · ${clock(t)}`;
   if (u?.change === 'added' && side === 'before') return `${at} · ${tr('compare.not_yet', { name: unitName(u) })}`;
   if (u?.change === 'removed' && side === 'after') return `${at} · ${tr('compare.deleted', { name: unitName(u) })}`;
+  // taken back: what the agent made is still shown, as what was taken back
+  if (u && side === 'after' && (u.decision === 'rolled_back' || u.now === 'before')) return `${at} · ${tr('compare.taken_back')}`;
   return at;
 };
 
@@ -288,10 +342,12 @@ function Frames(props: { width: number; height: number; stacked?: boolean }) {
         <View class={`${props.stacked ? 'flex-col' : 'flex-row'} gap-(--space-4)`} testID="compare-side">
           <View style={{ width: w(), height: h() }}>
             <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
+            <WheelLayer width={w()} />
             <Side label={sideLabel('before')} />
           </View>
           <View style={{ width: w(), height: h() }}>
             <Stage version={target()!.to} side="after" testID="stage-after" />
+            <WheelLayer width={w()} />
             <Side label={sideLabel('after')} />
           </View>
         </View>
@@ -302,9 +358,12 @@ function Frames(props: { width: number; height: number; stacked?: boolean }) {
         <If
           when={look() === 'wipe'}
           else={
-            <View class="absolute inset-0" style={{ opacity: split(), pointerEvents: 'none' }}>
-              <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
-            </View>
+            <>
+              <View class="absolute inset-0" style={{ opacity: split(), pointerEvents: 'none' }}>
+                <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
+              </View>
+              <WheelLayer width={w()} />
+            </>
           }
         >
           <View class="absolute left-0 top-0 overflow-hidden" style={{ width: Math.round(w() * split()), height: h(), pointerEvents: 'none' }}>
@@ -330,6 +389,7 @@ function Frames(props: { width: number; height: number; stacked?: boolean }) {
               drag(e.locationX);
             }}
             onResponderMove={(e) => drag(e.locationX)}
+            onWheel={bind((e) => scrub(e, w()))}
             accessibilityLabel={tr('compare.drag')}
             testID="wipe"
           />
@@ -387,14 +447,14 @@ export function CompareControls() {
       icon={l === 'wipe' ? 'git-compare' : 'layers'}
       selected={look() === l}
       count={look() === l ? `${Math.round(split() * 100)}%` : undefined}
-      onPress={() => (look() === l ? undefined : (look.set(l), split.set(0.5)))}
+      onPress={() => (look() === l ? undefined : (pickLook(l), split.set(0.5)))}
       scrub={{
         value: look() === l ? split() : 0.5,
         min: 0,
         max: 1,
         step: 0.01,
         onChange: (v) => {
-          if (look() !== l) look.set(l);
+          if (look() !== l) pickLook(l);
           playing.set(false);
           split.set(v);
         },
@@ -407,7 +467,7 @@ export function CompareControls() {
     <View class="gap-(--space-2) self-stretch" testID="compare-controls">
       <View class="flex-row flex-wrap items-center gap-(--space-2)">
         <ChipGroup testID="group-look">
-          <Chip label={tr('compare.side')} icon="panels-top-left" selected={look() === 'side'} onPress={() => look.set('side')} testID="look-side" />
+          <Chip label={tr('compare.side')} icon="panels-top-left" selected={look() === 'side'} onPress={() => pickLook('side')} testID="look-side" />
           {lookChip('wipe')}
           {lookChip('onion')}
         </ChipGroup>
@@ -572,7 +632,32 @@ export function InlineCompare() {
             testID="compare-inline-bar"
           />
         </View>
+        {/* the element's own stretch, over and over: on, it starts again from where the element comes in */}
+        <If when={unit() && loopOf(unit()!)}>
+          <IconButton
+            icon="repeat"
+            label={tr('compare.loop')}
+            size="sm"
+            selected={looping()}
+            onPress={() => {
+              setLooping(!looping());
+              const l = loopSpan();
+              if (!l) return;
+              playhead.set(l.from);
+              playing.set(true);
+            }}
+            testID="compare-inline-loop"
+          />
+        </If>
       </View>
+      <If when={loopSpan()}>
+        <Text
+          class="px-(--space-1) tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground"
+          testID="compare-inline-span"
+        >
+          {tr('compare.loop_span', { from: stamp(loopSpan()!.from), to: stamp(loopSpan()!.to) })}
+        </Text>
+      </If>
     </View>
   );
 }
