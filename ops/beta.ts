@@ -59,7 +59,7 @@ export async function readPass(key: string, token: string): Promise<Pass | null>
   }
 }
 
-/** A refusal from trymoga.app, by its code (need_profile, used_code, invalid_code, expired_code, revoked, captcha, …). */
+/** A refusal from trymoga.app, by its code (used_code, invalid_code, expired_code, revoked, captcha, …). */
 export class BetaError extends Error {
   code: string;
   constructor(code: string) {
@@ -105,8 +105,8 @@ export async function betaStatus(): Promise<BetaStatus> {
   return { unlocked: true, member: { email: pass.email, name: pass.name }, server: betaServer() };
 }
 
-/** Unlocks with an invite code and an email. A new member without a waitlist profile is asked for one (need_profile). */
-export async function redeem(i: { code: string; email: string; name?: string; about?: string; useCase?: string; appVersion?: string }) {
+/** Unlocks with an invite code and an email, at once: nothing else is asked. */
+export async function redeem(i: { code: string; email: string; appVersion?: string }) {
   return keep(await call<Answer>('POST', '/api/beta/redeem', i));
 }
 

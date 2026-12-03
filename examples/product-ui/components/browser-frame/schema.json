@@ -1,0 +1,76 @@
+{
+  "title": "Browser frame",
+  "description": "A desktop browser window in the scheme's own surfaces: window dots, a tab, an address bar the address can be typed into, and a page showing a screenshot or the layers under it. The bar is 64 px tall at 1440 px wide (scales with the element), the page fills the rest. Rises into place on its own; set typeAt (or key typed) to type the address and scroll to scroll the page.",
+  "properties": {
+    "src": {
+      "type": "string",
+      "description": "A screenshot of the page, a project file such as /media/site.png (it fills the window's width)",
+      "default": ""
+    },
+    "scroll": {
+      "type": "number",
+      "description": "How far the page is scrolled up, in the screenshot's own pixels",
+      "default": 0,
+      "minimum": 0,
+      "x-m3e-animatable": true
+    },
+    "screen": {
+      "type": "string",
+      "description": "The page's colour where the screenshot does not reach: a colour or token, or transparent to show the layers under the window",
+      "default": "",
+      "x-m3e-token": "color"
+    },
+    "url": {
+      "type": "string",
+      "description": "The address shown",
+      "default": "example.com"
+    },
+    "title": {
+      "type": "string",
+      "description": "The tab's title",
+      "default": "Home",
+      "x-m3e-text": true
+    },
+    "typed": {
+      "type": "number",
+      "description": "How much of the address is typed, 0 to 1 (a caret shows while typing). Key it with a progress preset",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    },
+    "typeAt": {
+      "type": "number",
+      "description": "Seconds from the element's start when the address starts typing itself, about 14 characters a second with a person's rhythm (-1: off, use typed)",
+      "default": -1,
+      "minimum": -1
+    },
+    "tiltX": {
+      "type": "number",
+      "description": "Lean back (+) or forward (−), degrees",
+      "default": 0,
+      "minimum": -30,
+      "maximum": 30,
+      "x-m3e-animatable": true
+    },
+    "tiltY": {
+      "type": "number",
+      "description": "Turn right (+) or left (−), degrees",
+      "default": 0,
+      "minimum": -45,
+      "maximum": 45,
+      "x-m3e-animatable": true
+    },
+    "shadow": {
+      "type": "boolean",
+      "description": "A soft shadow under the window",
+      "default": true
+    },
+    "enter": {
+      "type": "string",
+      "description": "How it arrives: rise, scale or none",
+      "enum": ["rise", "scale", "none"],
+      "default": "rise"
+    }
+  }
+}
