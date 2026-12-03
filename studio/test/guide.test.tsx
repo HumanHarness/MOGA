@@ -73,7 +73,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`onboarding-3-demo-${colorScheme}`));
     await turn(app, 'range');
     // the person's own drag on another track ends the task
-    await app.press('label:取消选中').catch(() => undefined);
+    await app.press('label:取消选中 >> nth=0').catch(() => undefined);
     await app.drag('id:track-tile', { x: 200 });
     // 做到了 shows for 1.4 s, about as long as the web target's drag takes: by the time it returns the guide may be
     // on the next task already, which also says the task was done (only the person's change ends their turn)

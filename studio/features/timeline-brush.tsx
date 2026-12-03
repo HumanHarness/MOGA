@@ -46,6 +46,8 @@ export const drawn = perScope(() => ({
 // ---- the tracks scroll under a brush: by the wheel while the pointer holds, or by themselves when it nears an edge
 /** How far the tracks are scrolled down (px). */
 export const scrollY = scoped(0);
+/** A press is down on the tracks (a brush or a tap): what floats over the window keeps out of its way meanwhile. */
+export const brushing = scoped(false);
 export const EDGE = 32; // px from the top or bottom of the tracks where a brush starts scrolling them
 export const EDGE_SPEED = 14; // px a frame at the very edge (and past it)
 export const nextFrame = (f: () => void) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(f) : setTimeout(f, 16));
@@ -108,6 +110,7 @@ export function brushStart(
   const adding = true;
   // a press on an element's block is measured from its row's top, as one on the row itself
   const dy0 = e.locationY + (part ? PART_TOP : 0);
+  brushing.set(true);
   drawn().brush = {
     x0: e.pageX,
     y0: e.pageY,
@@ -171,6 +174,7 @@ export function brushMove(e: At, fromEdge = false) {
 export function brushEnd() {
   const b = drawn().brush;
   drawn().brush = null;
+  brushing.set(false);
   const raf = drawn().edgeRaf;
   if (raf !== undefined) stopFrame(raf);
   drawn().edgeRaf = undefined;

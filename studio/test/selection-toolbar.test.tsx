@@ -1,0 +1,71 @@
+// What is picked is talked about on a toolbar over the window, not in the 反馈与历史 panel, which a pick no longer opens:
+// folded one row, the grip moves it (inside the window, kept where it was left), Enter gives its words the focus, H
+// hides the picked element and F shows it alone. nsh test --target web test/selection-toolbar.test.tsx, against a freshly seeded demo
+// (node scripts/studio-seed.ts).
+import { expect, open, test } from 'nsh/test';
+
+const ZH = JSON.stringify({ ui: 'zh-CN' });
+const out = (name: string) => `../out/studio-nsh/${name}.png`;
+
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`a pick is talked about on the toolbar (${colorScheme})`, async () => {
+    const app = await open('../App.tsx', {
+      locale: 'zh-CN',
+      width: 1440,
+      height: 900,
+      colorScheme,
+      network: 'live',
+      storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    });
+    await app.waitFor('id:stage-ready', { timeout: 20000 });
+    // a stretch of kicker alone, along its own row
+    await app.drag('id:part-intro-kicker', { x: 60, y: 0 });
+    await app.waitFor('id:selection-toolbar', { timeout: 5000 });
+    // the panel stays shut: the toolbar is where it is said
+    expect(app.shows('id:card-path')).toBe(false);
+    expect(app.shows('id:toolbar-range')).toBe(true);
+    expect(app.shows('id:selection-toolbar-more')).toBe(false);
+    await app.wait(400);
+    await app.screenshot(out(`toolbar-folded-${colorScheme}`));
+
+    // F: the element alone, and back
+    await app.keyboard.press('f');
+    expect(app.accessibility('id:toolbar-focus')?.selected).toBe(true);
+    await app.keyboard.press('f');
+    expect(app.accessibility('id:toolbar-focus')?.selected).toBe(false);
+
+    // H: hidden on the preview, and back
+    await app.keyboard.press('h');
+    expect(app.accessibility('id:toolbar-hide')?.selected).toBe(true);
+    await app.keyboard.press('h');
+    expect(app.accessibility('id:toolbar-hide')?.selected).toBe(false);
+
+    // Enter: the words take the focus, so the next keys are words, not shortcuts
+    await app.keyboard.press('enter');
+    await app.keyboard.press('f');
+    expect(app.value('id:toolbar-draft')).toBe('f');
+    expect(app.accessibility('id:toolbar-focus')?.selected).toBe(false);
+    await app.clear('id:toolbar-draft');
+
+    // opened: the path and the tags
+    await app.press('id:toolbar-more');
+    await app.waitFor('id:selection-toolbar-more', { timeout: 3000 });
+    await app.wait(400);
+    await app.screenshot(out(`toolbar-open-${colorScheme}`));
+    await app.press('id:toolbar-more');
+
+    // the grip moves it, never out of the window, and it is kept there
+    const before = app.layout('id:selection-toolbar')!;
+    await app.drag('id:toolbar-grip', { x: -2000, y: -2000 });
+    const moved = app.layout('id:selection-toolbar')!;
+    expect(moved.x).toBe(0);
+    expect(moved.y).toBe(0);
+    expect(before.y > 0).toBe(true);
+    await app.waitUntil(() => !!app.storage()['moga.toolbar-at'], { timeout: 3000 });
+    await app.drag('id:toolbar-grip', { x: 300, y: 200 });
+    const again = app.layout('id:selection-toolbar')!;
+    expect(again.x).toBe(300);
+    expect(again.y).toBe(200);
+    await app.wait(400);
+    await app.screenshot(out(`toolbar-moved-${colorScheme}`));
+  }, 60000);

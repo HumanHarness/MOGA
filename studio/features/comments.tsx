@@ -2,7 +2,7 @@
 // and good / bad marks, each a row that takes the timeline to where it was said and opens it
 // there; a person's open comment can be settled from its row. The card at the panel's head says something new about
 // what is picked.
-import { Text, untracked, View } from 'nsh';
+import { Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button, FloatingToolbar, IconButton, VerdictSplit } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -10,14 +10,13 @@ import { cornersOf } from '../ui/list';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import type { Example, Note } from '../api';
 import { dimensions, fmt, listedAsNote, playhead, quote, selection, send, settleNote, tell, timeline } from '../store';
-import { openSide } from '../panels';
 import { ExampleMedia } from './assets';
 import { SCOPE, where } from './describe';
 import { pickFrame, quoteSelection, seek, writing } from './feedback';
 import { FeedbackCard } from './preview';
 import { focused, NoteDetail, waiting } from './timeline';
 import { t as tr } from 'nsh/i18n';
-import { here, scoped, scopeEffect } from '../scope';
+import { here, scoped } from '../scope';
 import { spot } from '../ui/spot';
 
 type Kind = 'comment' | 'good' | 'bad';
@@ -84,11 +83,6 @@ export function items(): Item[] {
   }));
   return [...notes, ...marks];
 }
-
-// something picked is something to say about: the panel comes up (shown again if hidden, in front of its tabs)
-scopeEffect(() => {
-  if (selection()) untracked(() => openSide('history'));
-});
 
 /** The head of the panel: the card to say something about what is picked, or a line saying how to pick something. */
 export function Compose() {

@@ -8,7 +8,7 @@ import { op } from './api';
 import { here } from './scope';
 import { newWindow } from './windows';
 import { opName } from './features/history';
-import { pickFrame, seek, setEnd, writing } from './features/feedback';
+import { focusSay, pickFrame, sayAboutIt, quoteSelection, seek, setEnd, toggleFocus, toggleHide, writing } from './features/feedback';
 import { zoom, zoomTo } from './features/timeline';
 import { t as tr } from 'nsh/i18n';
 
@@ -172,8 +172,40 @@ export const ACTIONS: Action[] = [
     run: () => {
       if (!composition()) return;
       if (!selection()) pickFrame();
-      writing.set('note');
+      sayAboutIt();
     },
+  },
+  {
+    id: 'say',
+    get label() {
+      return tr('shortcut.say');
+    },
+    keys: 'enter',
+    run: () => void focusSay(),
+  },
+  {
+    id: 'focus',
+    get label() {
+      return tr('shortcut.focus');
+    },
+    keys: 'f',
+    run: toggleFocus,
+  },
+  {
+    id: 'hide',
+    get label() {
+      return tr('shortcut.hide');
+    },
+    keys: 'h',
+    run: toggleHide,
+  },
+  {
+    id: 'cite',
+    get label() {
+      return tr('shortcut.cite');
+    },
+    keys: 'c',
+    run: () => composition() && selection() && quoteSelection(selection()),
   },
   {
     id: 'clear',

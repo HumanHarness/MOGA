@@ -147,6 +147,7 @@ export const ICONS = [
   'calendar-clock',
   'arrow-up-narrow-wide',
   'arrow-down-wide-narrow',
+  'grip-vertical',
 ];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });
