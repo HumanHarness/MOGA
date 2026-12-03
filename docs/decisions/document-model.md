@@ -35,4 +35,4 @@ Answers and names follow (PR 4): `layers_at` is `elements_at` (the old name stil
 
 Why: with scenes gone, `scene` named nothing, and `layer` beside `element` (`get_composition`, `move_element`, `render`) gave one thing two names, so a model had to learn which tool wanted which. One name, everywhere, also lets the chat show any tool call's target the same way.
 
-Enforced by: `test/library.test.ts` (every scope, old and new names), `test/ops.test.ts` (set_props, set_motion, stagger, notes), `test/render.test.ts` (`elements_at`), the lint tests (`issues[].element`), and `renamedArgs` in `ops/registry.ts`, which every call goes through.
+Enforced by: `test/library.test.ts` (every scope, old and new names), `test/ops.test.ts` (set_props, set_motion, notes), `test/ops-motion.test.ts` (stagger), `test/render.test.ts` (`elements_at`), the lint tests (`issues[].element`), and `renamedArgs` in `ops/registry.ts`, which every call goes through.
