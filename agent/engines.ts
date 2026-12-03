@@ -237,7 +237,17 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
   let closed = false;
   let finishing: ReturnType<typeof setTimeout> | undefined;
   let wake = () => {};
-  const said = (text: string) => ({ type: 'user' as const, message: { role: 'user' as const, content: text }, parent_tool_use_id: null, session_id: '' });
+  // a steer goes in at Claude Code's next step ("next"; "now" would cancel the tools in flight), as T3 Code sends it
+  const said = (text: string, steer = false) => ({
+    type: 'user' as const,
+    message: { role: 'user' as const, content: text },
+    parent_tool_use_id: null,
+    session_id: '',
+    ...(steer ? { priority: 'next' as const, uuid: crypto.randomUUID() } : {}),
+  });
+  // steers Claude has not taken yet: an assistant message names the ones its turn has consumed (user_message_uuids);
+  // a result that comes before Claude takes one keeps the stream open for the turn that answers it
+  const held = new Set<string>();
   async function* input() {
     yield said(i.prompt);
     while (!closed) {
@@ -248,7 +258,9 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
       const more = i.steer?.();
       if (more) {
         clearTimeout(finishing);
-        yield said(more);
+        const m = said(more, true);
+        held.add(m.uuid!);
+        yield m;
       }
     }
   }
@@ -304,6 +316,7 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
       session = msg.session_id;
       model = msg.model;
     }
+    if (msg.type === 'assistant') for (const u of [msg.user_message_uuid, ...(msg.user_message_uuids ?? [])]) held.delete(u);
     if (msg.type === 'assistant')
       for (const b of rec(msg.message).content ?? []) {
         if (b.type === 'thinking' && b.thinking) on({ kind: 'thinking', text: b.thinking });
@@ -327,7 +340,7 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
       }
       if (!text && msg.result) text = msg.result;
       // a message sent as it ended starts another turn; otherwise the conversation's turn is over
-      finishing = setTimeout(close, 1500);
+      finishing = setTimeout(close, held.size ? 15_000 : 1500);
     }
   }
   return { text, session, tools, model };
@@ -371,7 +384,19 @@ function codexTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult
     let thread = i.session;
     let model = i.model;
     const tools: ToolCall[] = [];
+    // what the person sends while the turn runs goes into it (turn/steer, as T3 Code does); one the turn could not take
+    // any more (it was ending) starts the next turn in the same thread before this one answers
+    let turnId: string | undefined;
+    const late: string[] = [];
+    const steering = setInterval(() => {
+      const more = turnId && i.steer?.();
+      if (!more) return;
+      request('turn/steer', { threadId: thread, expectedTurnId: turnId, input: [{ type: 'text', text: more, text_elements: [] }] }).catch(() =>
+        late.push(more),
+      );
+    }, 300);
     const done = (err?: Error) => {
+      clearInterval(steering);
       child.kill('SIGTERM');
       if (err) reject(err);
       else resolve({ text, session: thread, tools, ...(model ? { model } : {}) });
@@ -440,6 +465,14 @@ function codexTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult
       }
       if (m.method === 'turn/completed') {
         const turn = rec(params.turn);
+        const more = turn.status !== 'failed' ? [...late.splice(0), i.steer?.() ?? ''].filter(Boolean).join('\n\n') : '';
+        if (more) {
+          turnId = undefined;
+          void request('turn/start', { threadId: thread, input: [{ type: 'text', text: more, text_elements: [] }], ...(i.model ? { model: i.model } : {}) })
+            .then((r) => (turnId = rec(rec(r).turn).id))
+            .catch(done);
+          return;
+        }
         done(turn.status === 'failed' ? new Error(`Codex: ${rec(turn.error).message ?? 'turn failed'}`) : undefined);
       }
     });
@@ -451,7 +484,12 @@ function codexTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult
       const r = thread ? await request('thread/resume', { ...common, threadId: thread }) : await request('thread/start', { ...common, ephemeral: false });
       thread = rec(r.thread).id ?? thread;
       model ??= typeof r.model === 'string' ? r.model : undefined;
-      await request('turn/start', { threadId: thread, input: [{ type: 'text', text: i.prompt, text_elements: [] }], ...(i.model ? { model: i.model } : {}) });
+      const t = await request('turn/start', {
+        threadId: thread,
+        input: [{ type: 'text', text: i.prompt, text_elements: [] }],
+        ...(i.model ? { model: i.model } : {}),
+      });
+      turnId = rec(rec(t).turn).id;
     })().catch(done);
   });
 }
