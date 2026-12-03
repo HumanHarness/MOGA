@@ -6,7 +6,8 @@ import path from 'node:path';
 import type { Entry } from '../../core/log.ts';
 import type { Operation } from '../operation.ts';
 import * as projects from '../projects.ts';
-import { PERIODS, usageReport } from '../usage.ts';
+import { PERIODS, recordActivity, usageReport } from '../usage.ts';
+import { activityReport } from '../activity.ts';
 import { PRICES_AS_OF, prices, setPrice } from '../pricing.ts';
 import { logBundle, queryLog, scrubHome } from '../log-store.ts';
 import { tracesOf } from '../log-traces.ts';
@@ -38,6 +39,34 @@ export const HOME_OPERATIONS: Operation[] = [
     },
     positional: ['period'],
     run: (_ctx, i) => usageReport({ period: i.period, by: i.by, recent: i.recent, project: i.project }),
+  },
+  {
+    name: 'activity',
+    fr: 'FR10',
+    description:
+      'How the person has been spending their time making films, for the start screen: a day per square over the last weeks (starting on a Monday, ending today, local time) with the seconds spent editing (a project open in front of them, in use), the seconds spent conversing with an agent (each turn, sent to done) and the tokens its model calls used; the last 7 days against the 7 before; the days in a row with something done; the project most time went into this week; and a greeting (key, n) picked from those numbers: first, away (n days since), late, tokens, busy, streak (n days), quiet, or the time of day (morning, afternoon, evening).',
+    input: {
+      type: 'object',
+      properties: { weeks: { type: 'integer', minimum: 1, maximum: 53, default: 26, description: 'How many weeks of squares' } },
+    },
+    positional: ['weeks'],
+    run: (_ctx, i) => activityReport({ weeks: i.weeks }),
+  },
+  {
+    name: 'record_activity',
+    writes: true,
+    fr: 'FR10',
+    description:
+      'Record time the person spent editing in a project (the app sends it every few minutes while a project window is in front and in use). Time conversing with an agent is recorded by the conversation itself. Kept in the MOGA home (activity.jsonl); a stretch is at most four hours.',
+    input: {
+      type: 'object',
+      required: ['seconds'],
+      properties: {
+        seconds: { type: 'number', exclusiveMinimum: 0, maximum: 14400 },
+        project: { type: 'string', description: "The project's name" },
+      },
+    },
+    run: (_ctx, i) => recordActivity({ kind: 'edit', seconds: i.seconds, project: i.project }),
   },
   {
     name: 'logs',

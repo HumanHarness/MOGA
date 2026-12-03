@@ -21,7 +21,7 @@ import { documentRef, siteRef } from './ref-material.ts';
 import { at, pathOf, readOwn, usesOf } from '../ops/tokens.ts';
 import { boundOf, describeRules } from '../ops/taste.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
-import { addToReply, recordUsage } from '../ops/usage.ts';
+import { addToReply, recordUsage, timeTurn } from '../ops/usage.ts';
 import { log, logError, withScope } from '../core/log.ts';
 import { docLayers, findElement, flattenTokens, groupAtTime, isGroup, layersOf, migrate, toFrames } from '../core/core.ts';
 import type { Doc, Layer, Time } from '../core/types.ts';
@@ -815,7 +815,7 @@ export class Chats {
           // where each call fell in the text, as it streamed (the engine's list is the same calls, in the same order)
           reply.tools = r.tools.map((t, k) => ({ ...t, at: t.at ?? reply.tools?.[k]?.at }));
           reply.status = 'done';
-          reply.usage = { ...reply.usage, ms: Date.now() - Date.parse(reply.at) };
+          reply.usage = timeTurn(reply.usage, reply.at, this.project.name);
           if (r.model) reply.model = r.model;
           if (r.session) c.session = r.session;
           if (api && r.transcript)

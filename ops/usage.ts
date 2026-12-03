@@ -131,6 +131,56 @@ export function fromCodex(model: string, last: unknown): Usage | null {
   };
 }
 
+// ---------------------------------------------------------------- the person's own time
+
+// Beside the model calls, a line per stretch of the person's time (activity.jsonl), read back by ops/activity.ts for
+// the start screen: editing (a project window in front and in use; the Studio sends it every few minutes) and
+// conversing with an agent (a turn, from the message sent to the reply done).
+export type ActivityKind = 'edit' | 'chat';
+export type ActivityRecord = { at: string; kind: ActivityKind; seconds: number; project?: string };
+
+const activityFile = () => path.join(home(), 'activity.jsonl');
+/** A stretch longer than this is not one sitting (a turn left waiting overnight on a question). */
+const MAX_SECONDS = 4 * 3600;
+
+export function recordActivity(r: { kind: ActivityKind; seconds: number; project?: string; at?: string }) {
+  const seconds = Math.min(MAX_SECONDS, Math.round(r.seconds));
+  if (!(seconds > 0)) return { recorded: false };
+  try {
+    fs.mkdirSync(home(), { recursive: true });
+    const line: ActivityRecord = { at: r.at ?? new Date().toISOString(), kind: r.kind, seconds, ...(r.project ? { project: r.project } : {}) };
+    fs.appendFileSync(activityFile(), JSON.stringify(line) + '\n');
+    return { recorded: true };
+  } catch {
+    // a full disk must not fail what was being timed
+    return { recorded: false };
+  }
+}
+
+export function readActivity(): ActivityRecord[] {
+  let raw = '';
+  try {
+    raw = fs.readFileSync(activityFile(), 'utf8');
+  } catch {
+    return [];
+  }
+  return raw.split('\n').flatMap((line) => {
+    try {
+      const r = line ? (JSON.parse(line) as ActivityRecord) : null;
+      return r && (r.kind === 'edit' || r.kind === 'chat') && r.seconds > 0 ? [r] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** A reply's totals with how long its turn took, which also goes to the activity log as time conversing. */
+export function timeTurn(u: ReplyUsage = {}, at: string, project?: string): ReplyUsage {
+  const ms = Date.now() - Date.parse(at);
+  recordActivity({ kind: 'chat', seconds: ms / 1000, project });
+  return { ...u, ms };
+}
+
 // ---------------------------------------------------------------- reading it back
 
 export type Period = 'today' | '7d' | '4w' | '12w';
