@@ -100,6 +100,7 @@ export const LOAD = 'load_tools';
  * says what it is about (an operation in none is listed under Other). */
 export const AREAS: [string, string[]][] = [
   ['Make and change', ['new_composition', 'put_composition', 'put_asset', 'set_format', 'nest_composition', 'add_code', 'add_sound', 'use_template']],
+  ['Design tokens', ['put_token', 'delete_token']],
   ['Components', ['new_component', 'put_component', 'preview_component']],
   ['Notes and examples', ['note', 'mark_example', 'promote_example', 'guard_example', 'check_examples']],
   ['Taste and checks', ['taste', 'pick_variant', 'features', 'cases', 'distill', 'accept_rule', 'lint', 'check_lint_rule', 'motion', 'compare']],

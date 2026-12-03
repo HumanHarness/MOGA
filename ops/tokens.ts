@@ -1,0 +1,131 @@
+// A project's own design tokens: a DTCG tree in its tokens file (moga.json "tokens", tokens.json when it has none yet),
+// merged over M3 Expressive's and MOGA's, so a token made here is used like any other ({brand.red}) and one of the kit's
+// set here (md.sys.color.primary) wins over the kit's value. The person and the agent make, change and delete them
+// through operations; the file is tracked, so every change is a step of the history.
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Project } from './project.ts';
+import { tracked } from './history.ts';
+
+export type TokenType = 'color' | 'dimension' | 'number' | 'fontFamily' | 'duration' | 'spring' | 'cubicBezier';
+export const TOKEN_TYPES: TokenType[] = ['color', 'dimension', 'number', 'fontFamily', 'duration', 'spring', 'cubicBezier'];
+type Node = { [k: string]: unknown };
+
+const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+/** A token's path from its reference ({brand.red} → brand, red); a name of letters, digits, - and _ only. */
+export function pathOf(ref: string): string[] {
+  const parts = ref.replace(/^\{|\}$/g, '').split('.');
+  if (!parts.length || !parts.every((p) => SEGMENT.test(p)))
+    throw new Error(`a token's name is words of letters, digits, - and _ joined by dots, like {brand.red}: "${ref}" is not`);
+  return parts;
+}
+const refOf = (parts: string[]) => `{${parts.join('.')}}`;
+
+/** The project's tokens file, relative to it: the one moga.json names, else tokens.json. */
+export function ownFile(p: Project): string {
+  return (p.config.tokens as string | undefined) ?? 'tokens.json';
+}
+export function readOwn(p: Project): Node {
+  const f = path.resolve(p.dir, ownFile(p));
+  return fs.existsSync(f) ? (JSON.parse(fs.readFileSync(f, 'utf8')) as Node) : {};
+}
+function writeOwn(p: Project, tree: Node) {
+  const rel = ownFile(p);
+  fs.writeFileSync(path.resolve(p.dir, rel), JSON.stringify(tree, null, 2) + '\n');
+  if (!p.config.tokens) {
+    // named in moga.json, so the project reads it and the history keeps it
+    const file = path.join(p.dir, 'moga.json');
+    const json = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+    json.tokens = rel;
+    fs.writeFileSync(file, JSON.stringify(json, null, 2) + '\n');
+    p.config.tokens = rel;
+  }
+}
+const own = (n: unknown): n is Node => !!n && typeof n === 'object' && !Array.isArray(n);
+/** The token at a path of a tree, if it is one ($value). */
+export function at(tree: Node, parts: string[]): Node | undefined {
+  let n: unknown = tree;
+  for (const k of parts) n = own(n) && Object.hasOwn(n, k) ? n[k] : undefined;
+  return own(n) && '$value' in n ? n : undefined;
+}
+/** Whether the project's own file holds this token. */
+export const isOwn = (p: Project, ref: string) => !!at(readOwn(p), pathOf(ref));
+
+/** The documents a token can be used in: compositions, assets, templates (the history's own list of them). */
+const docs = (p: Project) => tracked(p).filter((f) => /^(compositions|assets|library\/templates)\/[^/]+\.json$/.test(f));
+/** Where a token is used: each document with how many times. */
+export function usesOf(p: Project, ref: string): { file: string; count: number }[] {
+  const needle = JSON.stringify(ref);
+  return docs(p)
+    .map((file) => ({ file, count: fs.readFileSync(path.join(p.dir, file), 'utf8').split(needle).length - 1 }))
+    .filter((u) => u.count > 0);
+}
+/** How many times every token is used, in one pass over the documents. */
+export function useCounts(p: Project): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const file of docs(p))
+    for (const m of fs.readFileSync(path.join(p.dir, file), 'utf8').matchAll(/"(\{[A-Za-z0-9_.-]+\})"/g)) out.set(m[1]!, (out.get(m[1]!) ?? 0) + 1);
+  return out;
+}
+
+/** Make a token or change one: its value (and its dark one), its type for a new one, a line saying what it is for. A
+ * kit token set here is the project's from then on. `known` is the token as the project has it now, if it has it. */
+export function putToken(
+  p: Project,
+  i: { ref: string; type?: TokenType; value: unknown; dark?: unknown; description?: string },
+  known?: { type: string },
+): string {
+  const parts = pathOf(i.ref);
+  const type = i.type ?? known?.type;
+  if (!type) throw new Error(`a new token needs its type: ${TOKEN_TYPES.join(', ')}`);
+  if (i.value === undefined || i.value === null) throw new Error('give the token a value');
+  const tree = readOwn(p);
+  let n: Node = tree;
+  for (const k of parts.slice(0, -1)) {
+    if (!own(n[k]) || '$value' in (n[k] as Node)) n[k] = {};
+    n = n[k] as Node;
+  }
+  const last = parts.at(-1)!;
+  const was = own(n[last]) && '$value' in (n[last] as Node) ? (n[last] as Node) : {};
+  const ext = { ...(own(was.$extensions) ? was.$extensions : {}) } as Node;
+  if (i.dark !== undefined) ext.dark = i.dark;
+  const description = i.description ?? was.$description;
+  n[last] = {
+    $type: type,
+    $value: i.value,
+    ...(description ? { $description: description } : {}),
+    ...(Object.keys(ext).length ? { $extensions: ext } : {}),
+  };
+  writeOwn(p, tree);
+  return refOf(parts);
+}
+
+/** Delete one of the project's own tokens. One still used needs `replace`: every use of it then becomes that token. The
+ * project's value of a kit token goes back to the kit's (`inKit`), and its uses keep it. */
+export function deleteToken(p: Project, ref: string, replace: string | undefined, exists: (ref: string) => boolean, inKit = false) {
+  const parts = pathOf(ref);
+  const tree = readOwn(p);
+  if (!at(tree, parts)) throw new Error(`${ref} is not one of the project's own tokens (a kit token cannot be deleted; put_token sets the project's value)`);
+  const uses = inKit && replace === undefined ? [] : usesOf(p, ref);
+  if (replace !== undefined) {
+    pathOf(replace);
+    if (!exists(replace)) throw new Error(`no token ${replace}`);
+  }
+  if (uses.length && replace === undefined) {
+    const n = uses.reduce((s, u) => s + u.count, 0);
+    throw new Error(
+      `${ref} is used in ${n} place${n === 1 ? '' : 's'} (${uses.map((u) => path.basename(u.file, '.json')).join(', ')}): give replace, the token to put there instead`,
+    );
+  }
+  for (const u of uses) {
+    const f = path.join(p.dir, u.file);
+    fs.writeFileSync(f, fs.readFileSync(f, 'utf8').split(JSON.stringify(ref)).join(JSON.stringify(replace)));
+  }
+  // the token, then every group it leaves empty
+  const chain: Node[] = [tree];
+  for (const k of parts.slice(0, -1)) chain.push(chain.at(-1)![k] as Node);
+  delete chain.at(-1)![parts.at(-1)!];
+  for (let d = parts.length - 2; d >= 0; d--) if (!Object.keys(chain[d + 1]!).some((k) => !k.startsWith('$'))) delete chain[d]![parts[d]!];
+  writeOwn(p, tree);
+  return { deleted: ref, replaced: uses.reduce((s, u) => s + u.count, 0), ...(replace ? { with: replace } : {}) };
+}

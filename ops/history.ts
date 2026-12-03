@@ -266,6 +266,7 @@ export function restore(p: Project, id: string, o: { before?: boolean; paths?: s
     } else fs.rmSync(abs, { force: true });
     done.push(f);
   }
+  if (done.includes('moga.json')) reread(p);
   return { to: o.before ? c.parent : c.id, files: done };
 }
 
@@ -300,6 +301,12 @@ function apply(p: Project, c: Commit, side: 'before' | 'after') {
       fs.copyFileSync(objFile(p, h), abs);
     } else fs.rmSync(abs, { force: true });
   }
+  if (c.changes.some((ch) => ch.path === 'moga.json')) reread(p);
+}
+/** moga.json went back or forward: the project reads it again (its tokens file among what it names). */
+function reread(p: Project) {
+  const f = path.join(p.dir, 'moga.json');
+  p.config = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {};
 }
 /** Takes back the last change, recorded as a commit of its own (so it can be redone). */
 export function undo(p: Project, author: Author): Commit {

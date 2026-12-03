@@ -3,9 +3,27 @@
 // field, yes or no on a switch; each keyframe and preset used is a group of its own. Under an element waiting for a
 // decision it tunes the change before it is kept; under an element of the history it goes on changing it (edit), each
 // detail can go back to what it was before the change, and confirming appends a step of the person's own.
-import { computed, Text, View } from 'nsh';
+import { computed, signal, Text, View } from 'nsh';
 import { Picker } from '../ui/select';
-import { attrOf, choicesOf, choosable, colorName, colorOf, colorPresets, fontItems, isColor, schemaOf, word } from './choices';
+import {
+  attrOf,
+  choicesOf,
+  choosable,
+  colorName,
+  colorOf,
+  colorPresets,
+  fontItems,
+  isColor,
+  isNumberToken,
+  isToken,
+  numberTokens,
+  schemaOf,
+  tokenNumber,
+  tokenTitle,
+  word,
+} from './choices';
+import { NewToken, tokenTab, type TokenKind } from './tokens';
+import { openSide } from '../panels';
 import { ColorValue } from '../ui/color';
 import { Combo } from '../ui/combo';
 import { NumberField, Slider, TextValue } from '../ui/scrub';
@@ -35,6 +53,8 @@ type Group = { path: string; title?: string; knobs: Knob[] };
 const PLACE = new Set(['x', 'y', 'cx', 'cy', 'left', 'top', 'right', 'bottom', 'x1', 'y1', 'x2', 'y2', 'by']);
 const TIME = new Set(['at', 'dur', 'start', 'end', 'delay', 'stagger']);
 // what names a keyframe or a preset, never a value to tune
+/** The token menu's first item: the value kept as a new token. */
+const NEW = '+new';
 const NAMES = new Set(['id', 'prop', 'use', 'type', 'tag']);
 /** Every value a change set inside its fields, down to the leaves (a field can be a whole props object, a camera, the
  * keyframes): what changed, and inside a keyframe or a preset used every value of it, so one is tuned whole. */
@@ -211,15 +231,36 @@ export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone
       </View>
     </View>
   );
+  // a value kept as a new token of the project's: the form under its row, the value following the token once made
+  const saving = signal<string | null>(null);
+  const saveForm = (k: Knob, kind: TokenKind, start: () => unknown) => (
+    <If when={saving() === k.path}>
+      <NewToken
+        kind={kind}
+        value={start()}
+        onDone={(ref) => {
+          saving.set(null);
+          if (ref) set(k, ref);
+        }}
+        testID={`tune-new-token-${k.path}`}
+      />
+    </If>
+  );
+  const manage = () => {
+    tokenTab.set('color');
+    openSide('tokens');
+  };
   // a value as its row reads it: a choice by its name, a number to its step
   const say = (k: Knob, v: unknown) =>
     k.kind === 'color'
       ? colorName(String(v))
       : k.kind === 'font'
         ? (fontItems(String(v)).find((i) => i.value === v)?.title ?? String(v))
-        : k.kind === 'choice'
-          ? (choicesOf(k.path, k.key, v, schema())?.find((i) => i.value === v)?.title ?? String(v))
-          : shown(v, stepOf(k));
+        : isNumberToken(v)
+          ? tokenTitle(String(v))
+          : k.kind === 'choice'
+            ? (choicesOf(k.path, k.key, v, schema())?.find((i) => i.value === v)?.title ?? String(v))
+            : shown(v, stepOf(k));
   const label = (text: string, ks: Knob[]) => (
     <View class="w-20 min-w-0">
       <Text class="truncate text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-foreground">{text}</Text>
@@ -257,26 +298,62 @@ export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone
     const pair = k.key === 'x' ? g.knobs.find((o) => o.key === 'y' && o.kind === 'place') : undefined;
     if (k.key === 'y' && g.knobs.some((o, j) => j < i && o.key === 'x' && o.kind === 'place')) return null;
     const ks = pair ? [k, pair] : [k];
-    if (k.kind === 'number') {
-      const r = reach(k.after as number, typeof k.before === 'number' ? k.before : undefined);
-      return (
+    // a number, or a size token: a slider and a field, or the token it follows, and either to the other
+    const numberRow = () => {
+      const num = (v: unknown) => tokenNumber(v, props.u.composition) ?? 0;
+      const r = reach(num(k.after), k.before === undefined ? undefined : num(k.before));
+      const name = () => nameOf(k, schema());
+      const free = (
         <View class="flex-row items-center gap-(--space-2)">
-          {label(nameOf(k, schema()), ks)}
+          {label(name(), ks)}
           <Slider
-            value={value(k) as number}
+            value={num(value(k))}
             min={r.min}
             max={r.max}
             step={r.step}
             onChange={(v) => set(k, v)}
-            label={tr('review.tune_label', { name: nameOf(k, schema()) })}
+            label={tr('review.tune_label', { name: name() })}
             size="sm"
             testID={`tune-slider-${k.path}`}
           />
           {field(k)}
+          <Picker
+            icon="braces"
+            items={[{ value: NEW, title: tr('tokens.save_as') }, ...numberTokens(k.key)]}
+            value={null}
+            onChange={(v) => (v === NEW ? saving.set(k.path) : set(k, v))}
+            label={tr('tokens.use')}
+            align="end"
+            testID={`tune-token-${k.path}`}
+          />
           {reset(ks)}
         </View>
       );
-    }
+      return (
+        <View class="gap-(--space-2)">
+          <If when={isToken(value(k))} else={free}>
+            <View class="flex-row items-center gap-(--space-2)">
+              {label(name(), ks)}
+              <View class="min-w-0 flex-1 flex-row">
+                <Picker
+                  items={numberTokens(k.key)}
+                  value={value(k) as string}
+                  onChange={(v) => set(k, v)}
+                  label={tr('review.tune_label', { name: name() })}
+                  outlined
+                  grow
+                  testID={`tune-choice-${k.path}`}
+                />
+              </View>
+              <IconButton icon="unlink" label={tr('tokens.detach')} size="sm" onPress={() => set(k, num(value(k)))} testID={`tune-detach-${k.path}`} />
+              {reset(ks)}
+            </View>
+          </If>
+          {saveForm(k, 'size', () => num(value(k)))}
+        </View>
+      );
+    };
+    if (k.kind === 'number') return numberRow();
     if (k.kind === 'place' || k.kind === 'time')
       return (
         <View class="flex-row items-center gap-(--space-2)">
@@ -312,8 +389,8 @@ export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone
         {reset(ks)}
       </View>
     );
-    if (k.kind === 'color')
-      return (
+    const colorRow =
+      k.kind === 'color' ? (
         <View class="flex-row items-center gap-(--space-2)">
           {label(nameOf(k, schema()), ks)}
           <ColorValue
@@ -323,29 +400,48 @@ export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone
             presets={colorPresets(value(k) as string, props.u.composition)}
             onChange={(v) => set(k, v)}
             label={tr('review.tune_label', { name: nameOf(k, schema()) })}
+            onSave={() => saving.set(k.path)}
+            onManage={manage}
+            words={{ save: tr('tokens.save_as'), manage: tr('tokens.manage') }}
             testID={`tune-color-${k.path}`}
           />
           {reset(ks)}
         </View>
+      ) : null;
+    if (k.kind === 'color')
+      return (
+        <View class="gap-(--space-2)">
+          {colorRow}
+          {saveForm(k, 'color', () => colorOf(value(k) as string, props.u.composition))}
+        </View>
       );
     if (k.kind === 'font')
       return (
-        <View class="flex-row items-center gap-(--space-2)">
-          {label(nameOf(k, schema()), ks)}
-          <Combo
-            size="sm"
-            items={fontItems(value(k) as string)}
-            value={value(k) as string}
-            onChange={(v) => set(k, v)}
-            label={tr('review.tune_label', { name: nameOf(k, schema()) })}
-            placeholder={tr('review.font_search')}
-            empty={tr('review.font_none')}
-            testID={`tune-font-${k.path}`}
-          />
-          {reset(ks)}
+        <View class="gap-(--space-2)">
+          {saveForm(k, 'font', () => {
+            const v = String(value(k));
+            return isToken(v) ? (fontItems(v).find((i) => i.value === v)?.font ?? 'sans') : v;
+          })}
+          <View class="flex-row items-center gap-(--space-2)">
+            {label(nameOf(k, schema()), ks)}
+            <Combo
+              size="sm"
+              items={fontItems(value(k) as string)}
+              value={value(k) as string}
+              onChange={(v) => set(k, v)}
+              label={tr('review.tune_label', { name: nameOf(k, schema()) })}
+              placeholder={tr('review.font_search')}
+              empty={tr('review.font_none')}
+              testID={`tune-font-${k.path}`}
+            />
+            <IconButton icon="braces" label={tr('tokens.save_as')} size="sm" onPress={() => saving.set(k.path)} testID={`tune-token-${k.path}`} />
+            {reset(ks)}
+          </View>
         </View>
       );
     if (k.kind !== 'choice') return text;
+    // a size or number token the agent set: the same row as a number, the token kept or let go
+    if (isNumberToken(k.after)) return numberRow();
     // one of a few: a menu of them by name (a colour token with its swatch), never the token as written
     const items = () => choicesOf(k.path, k.key, value(k), schema());
     return (
