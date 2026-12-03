@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { registry } from '../ops/registry.ts';
 import { FILE_TOOLS } from '../agent/files.ts';
 import { APP_ONLY, CORE, LOAD, REPLACED, RUN, STUDIO_ONLY, lean, toolset } from '../agent/toolset.ts';
+import { modeOf } from '../agent/modes.ts';
 import { compactResult } from '../agent/results.ts';
 import { apiTurn } from '../agent/api-chat.ts';
 import { lintedTurn } from '../agent/engines.ts';
@@ -342,7 +343,7 @@ test('edit_elements is an edit: the end lint names its elements and keeps errors
 });
 
 test('a lite conversation sends three operations with cut schemas, nothing to load the rest, and fills in confidence', () => {
-  const s = toolset(all, '', undefined, 'lite');
+  const s = toolset(all, '', undefined, 'compose');
   assert.deepEqual(names(s).sort(), ['edit_elements', 'get_composition', 'patch_composition']);
   assert.ok(!s.has('look') && !s.has(LOAD) && s.has('edit_elements'));
   const edit = s.functions().find((f) => f.function.name === 'edit_elements')!.function.parameters as { properties: Record<string, unknown> };
@@ -350,5 +351,12 @@ test('a lite conversation sends three operations with cut schemas, nothing to lo
   assert.deepEqual(s.input('edit_elements', { composition: 'a', elements: [] }), { confidence: 'high', composition: 'a', elements: [] });
   assert.deepEqual(s.input('get_composition', { name: 'a' }), { name: 'a' });
   // a later turn keeps lite whatever it was sent before
-  assert.deepEqual(names(toolset(all, '', ['look', 'edit_elements'], 'lite')).sort(), ['edit_elements', 'get_composition', 'patch_composition']);
+  assert.deepEqual(names(toolset(all, '', ['look', 'edit_elements'], 'compose')).sort(), ['edit_elements', 'get_composition', 'patch_composition']);
+});
+
+test('a conversation saved as lite or cut reads as compose or edit', () => {
+  assert.equal(modeOf('lite'), 'compose');
+  assert.equal(modeOf('cut'), 'edit');
+  assert.equal(modeOf('edit'), 'edit');
+  assert.equal(modeOf(undefined), undefined);
 });
