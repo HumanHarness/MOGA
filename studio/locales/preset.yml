@@ -32,14 +32,14 @@ preset.simple:
   fr: 'Chat + aperçu'
   pt: 'Chat + prévia'
 preset.simple_body:
-  en: 'Chat beside the film''s preview; the timeline waits in the side bar until you open it'
+  en: "Chat beside the film's preview; the timeline waits in the side bar until you open it"
   zh: '对话旁边是成片预览，时间线收在侧边栏，要用时一点就开'
   zh-Hant: '對話旁邊是成片預覽，時間線收在側邊欄，要用時一點就開'
   ja: 'チャットの横に完成映像のプレビュー。タイムラインはサイドバーにあり、必要なときに開けます'
   ko: '채팅 옆에 완성본 미리보기, 타임라인은 사이드바에 있어 필요할 때 열기'
   es: 'Chat junto a la vista previa; la línea de tiempo espera en la barra lateral hasta que la abras'
   de: 'Chat neben der Vorschau; die Timeline wartet in der Seitenleiste, bis du sie öffnest'
-  fr: 'Le chat à côté de l''aperçu ; la timeline attend dans la barre latérale jusqu''à ce que vous l''ouvriez'
+  fr: "Le chat à côté de l'aperçu ; la timeline attend dans la barre latérale jusqu'à ce que vous l'ouvriez"
   pt: 'Chat ao lado da prévia; a timeline fica na barra lateral até você abrir'
 preset.chat:
   en: 'Chat only'
@@ -59,7 +59,7 @@ preset.chat_body:
   ko: 'AI와 대화만으로 영상을 만듭니다. 변경은 전후 비교(before / after)로 보고, 전통적인 타임라인은 없습니다'
   es: 'Haz el vídeo solo hablando con la IA. Ves cada cambio como antes y después, sin línea de tiempo tradicional'
   de: 'Den Film ganz im Gespräch mit der KI machen. Jede Änderung siehst du als Vorher/Nachher, ohne klassische Timeline'
-  fr: 'Faites le film uniquement en parlant à l''IA. Chaque changement se voit en avant / après, sans timeline classique'
+  fr: "Faites le film uniquement en parlant à l'IA. Chaque changement se voit en avant / après, sans timeline classique"
   pt: 'Faça o vídeo só conversando com a IA. Cada mudança aparece como antes e depois, sem timeline tradicional'
 preset.ask_title:
   en: 'How do you want to work?'
@@ -88,6 +88,6 @@ preset.ask_go:
   ja: '始める'
   ko: '시작'
   es: 'Empezar'
-  de: 'Los geht''s'
+  de: "Los geht's"
   fr: 'Commencer'
   pt: 'Começar'
