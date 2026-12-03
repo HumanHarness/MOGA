@@ -3073,100 +3073,105 @@ export const OPERATIONS: Operation[] = [
       },
     },
     run: async (ctx, i) => {
-      if (!i.data && !i.path) throw new Error('give the bytes (data) or where the file is (path)');
-      if (i.path && !path.isAbsolute(i.path)) throw new Error('path must be absolute');
-      // a folder dropped on the library is a codebase: linked where it is, never copied
-      if (i.path && !i.data && fs.statSync(i.path, { throwIfNoEntry: false })?.isDirectory()) {
-        const c = (await registry.run('link_codebase', { path: i.path }, ctx)) as { name: string; path: string };
-        return { kind: 'codebase', name: c.name, path: c.path };
-      }
-      const base = path.basename(i.name ?? i.path);
-      if (!/^[^/\\\0]{1,128}$/.test(base) || base.startsWith('.')) throw new Error(`not a file name: ${i.name}`);
-      const stem = base.replace(/\.[^.]+$/, '');
-      const ext = path.extname(base).toLowerCase();
-      const media = mediaKind(base);
-      // a video on this computer is used where it is, as an editor references its footage: nothing is copied (an
-      // hour of video is several GB), it plays at once, and a layer names it by its absolute path. If it moves,
-      // search kind reference with filter {missing: true} says so and relink_reference points the project at it again.
-      if (media === 'video' && i.path && !i.data && !i.copy) {
-        const r = (await registry.run('link_reference', { path: path.resolve(i.path) }, ctx)) as { path: string };
-        return { kind: media, name: base, path: r.path };
-      }
-      // anything else on disk (or a video asked to be copied) is copied as it is, never read whole into memory (a
-      // Buffer holds at most 2 GiB); on a disk that clones files (APFS, Btrfs, ReFS) the copy is instant and takes no space
-      if (media && i.path && !i.data) {
-        const f = path.join(ctx.project.dir, 'media', base);
-        const rel = relPath(ctx.project.dir, f);
-        if (fs.existsSync(f) && !i.replace) {
-          if (sameBytes(f, i.path)) return { kind: media, name: base, path: rel };
-          throw new Error(`${rel} exists already (replace=true to replace it)`);
+      const r: { kind: string; name: string; path: string } = await (async () => {
+        if (!i.data && !i.path) throw new Error('give the bytes (data) or where the file is (path)');
+        if (i.path && !path.isAbsolute(i.path)) throw new Error('path must be absolute');
+        // a folder dropped on the library is a codebase: linked where it is, never copied
+        if (i.path && !i.data && fs.statSync(i.path, { throwIfNoEntry: false })?.isDirectory()) {
+          const c = (await registry.run('link_codebase', { path: i.path }, ctx)) as { name: string; path: string };
+          return { kind: 'codebase', name: c.name, path: c.path };
         }
-        fs.mkdirSync(path.dirname(f), { recursive: true });
-        const tmp = `${f}.part-${process.pid}`;
-        // beside the server, which keeps answering while a disk without clones copies gigabytes
-        await fs.promises.copyFile(i.path, tmp, fs.constants.COPYFILE_FICLONE);
-        fs.renameSync(tmp, f);
-        return { kind: media, name: base, path: rel };
-      }
-      const bytes = i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path);
-      const write = (f: string) => {
-        // the same file again is the one already there (dropped twice, or onto the composer to talk about it)
-        if (fs.existsSync(f) && !i.replace && fs.readFileSync(f).equals(bytes)) return relPath(ctx.project.dir, f);
-        if (fs.existsSync(f) && !i.replace) throw new Error(`${relPath(ctx.project.dir, f)} exists already (replace=true to replace it)`);
-        fs.mkdirSync(path.dirname(f), { recursive: true });
-        fs.writeFileSync(f, bytes);
-        return relPath(ctx.project.dir, f);
-      };
-      if (media) return { kind: media, name: base, path: write(path.join(ctx.project.dir, 'media', base)) };
-      if (ext === '.json') {
-        const name = stem.replace(/[^A-Za-z0-9_-]/g, '');
-        if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) throw new Error(`an asset is named by its file: letters, digits, - and _ (${base})`);
-        if (ctx.project.list('assets').includes(name) && !i.replace) throw new Error(`asset ${name} exists already (replace=true to replace it)`);
-        const asset = JSON.parse(bytes.toString('utf8'));
-        MG.compile({ meta: { duration: 1 }, elements: [{ id: 'a', use: name }], assets: { [name]: asset } } as Doc, ctx.project.tokens());
-        ctx.project.put('assets', name, asset);
-        return { kind: 'asset', name, path: `assets/${name}.json` };
-      }
-      if (ext === '.md') {
-        const text = bytes.toString('utf8');
-        const head = /^---\n([\s\S]*?)\n---/.exec(text);
-        const named =
-          head &&
-          /^name:\s*(.+)$/m
-            .exec(head[1])?.[1]
-            ?.trim()
-            .replace(/^['"]|['"]$/g, '');
-        const name = (named || (stem.toUpperCase() === 'SKILL' ? '' : stem)).replace(/^\//, '');
-        if (!/^[a-z0-9][a-z0-9-]*$/.test(name))
-          throw new Error('a skill needs a name (front matter "name: my-skill", or the file named my-skill.md): lowercase letters, digits and -');
-        return { kind: 'skill', name, path: write(path.join(ctx.project.dir, 'skills', name, 'SKILL.md')) };
-      }
-      // a component package (pack_component) comes in as import_package brings it, under its own tag
-      if (ext === '.mogapkg') {
-        const r = packages.importPackage(ctx.project, bytes, { replace: i.replace });
-        return { kind: 'component', name: r.tag, path: `components/${r.tag}` };
-      }
-      // a composition or an asset exported as one file (export_item zip) comes in as import_item brings a bundle
-      if (base.toLowerCase().endsWith('.moga.zip')) {
-        let file = i.path as string | undefined;
-        let tmp: string | null = null;
-        if (i.data) {
-          fs.mkdirSync(os.tmpdir(), { recursive: true });
-          tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-import-'));
-          file = path.join(tmp, base);
-          fs.writeFileSync(file, bytes);
+        const base = path.basename(i.name ?? i.path);
+        if (!/^[^/\\\0]{1,128}$/.test(base) || base.startsWith('.')) throw new Error(`not a file name: ${i.name}`);
+        const stem = base.replace(/\.[^.]+$/, '');
+        const ext = path.extname(base).toLowerCase();
+        const media = mediaKind(base);
+        // a video on this computer is used where it is, as an editor references its footage: nothing is copied (an
+        // hour of video is several GB), it plays at once, and a layer names it by its absolute path. If it moves,
+        // search kind reference with filter {missing: true} says so and relink_reference points the project at it again.
+        if (media === 'video' && i.path && !i.data && !i.copy) {
+          const r = (await registry.run('link_reference', { path: path.resolve(i.path) }, ctx)) as { path: string };
+          return { kind: media, name: base, path: r.path };
         }
-        try {
-          const r = (await registry.run('import_item', { bundle: file }, ctx)) as { kind: string; name: string };
-          const kind = r.kind === 'compositions' ? 'composition' : 'asset';
-          return { kind, name: r.name, path: `${r.kind}/${r.name}.json` };
-        } finally {
-          if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
+        // anything else on disk (or a video asked to be copied) is copied as it is, never read whole into memory (a
+        // Buffer holds at most 2 GiB); on a disk that clones files (APFS, Btrfs, ReFS) the copy is instant and takes no space
+        if (media && i.path && !i.data) {
+          const f = path.join(ctx.project.dir, 'media', base);
+          const rel = relPath(ctx.project.dir, f);
+          if (fs.existsSync(f) && !i.replace) {
+            if (sameBytes(f, i.path)) return { kind: media, name: base, path: rel };
+            throw new Error(`${rel} exists already (replace=true to replace it)`);
+          }
+          fs.mkdirSync(path.dirname(f), { recursive: true });
+          const tmp = `${f}.part-${process.pid}`;
+          // beside the server, which keeps answering while a disk without clones copies gigabytes
+          await fs.promises.copyFile(i.path, tmp, fs.constants.COPYFILE_FICLONE);
+          fs.renameSync(tmp, f);
+          return { kind: media, name: base, path: rel };
         }
-      }
-      throw new Error(
-        `MOGA does not know ${ext || 'this kind of file'}: a video, image, sound, subtitle, asset (.json), skill (.md), an exported composition or asset (.moga.zip) or a component package (.mogapkg)`,
-      );
+        const bytes = i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path);
+        const write = (f: string) => {
+          // the same file again is the one already there (dropped twice, or onto the composer to talk about it)
+          if (fs.existsSync(f) && !i.replace && fs.readFileSync(f).equals(bytes)) return relPath(ctx.project.dir, f);
+          if (fs.existsSync(f) && !i.replace) throw new Error(`${relPath(ctx.project.dir, f)} exists already (replace=true to replace it)`);
+          fs.mkdirSync(path.dirname(f), { recursive: true });
+          fs.writeFileSync(f, bytes);
+          return relPath(ctx.project.dir, f);
+        };
+        if (media) return { kind: media, name: base, path: write(path.join(ctx.project.dir, 'media', base)) };
+        if (ext === '.json') {
+          const name = stem.replace(/[^A-Za-z0-9_-]/g, '');
+          if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) throw new Error(`an asset is named by its file: letters, digits, - and _ (${base})`);
+          if (ctx.project.list('assets').includes(name) && !i.replace) throw new Error(`asset ${name} exists already (replace=true to replace it)`);
+          const asset = JSON.parse(bytes.toString('utf8'));
+          MG.compile({ meta: { duration: 1 }, elements: [{ id: 'a', use: name }], assets: { [name]: asset } } as Doc, ctx.project.tokens());
+          ctx.project.put('assets', name, asset);
+          return { kind: 'asset', name, path: `assets/${name}.json` };
+        }
+        if (ext === '.md') {
+          const text = bytes.toString('utf8');
+          const head = /^---\n([\s\S]*?)\n---/.exec(text);
+          const named =
+            head &&
+            /^name:\s*(.+)$/m
+              .exec(head[1])?.[1]
+              ?.trim()
+              .replace(/^['"]|['"]$/g, '');
+          const name = (named || (stem.toUpperCase() === 'SKILL' ? '' : stem)).replace(/^\//, '');
+          if (!/^[a-z0-9][a-z0-9-]*$/.test(name))
+            throw new Error('a skill needs a name (front matter "name: my-skill", or the file named my-skill.md): lowercase letters, digits and -');
+          return { kind: 'skill', name, path: write(path.join(ctx.project.dir, 'skills', name, 'SKILL.md')) };
+        }
+        // a component package (pack_component) comes in as import_package brings it, under its own tag
+        if (ext === '.mogapkg') {
+          const r = packages.importPackage(ctx.project, bytes, { replace: i.replace });
+          return { kind: 'component', name: r.tag, path: `components/${r.tag}` };
+        }
+        // a composition or an asset exported as one file (export_item zip) comes in as import_item brings a bundle
+        if (base.toLowerCase().endsWith('.moga.zip')) {
+          let file = i.path as string | undefined;
+          let tmp: string | null = null;
+          if (i.data) {
+            fs.mkdirSync(os.tmpdir(), { recursive: true });
+            tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-import-'));
+            file = path.join(tmp, base);
+            fs.writeFileSync(file, bytes);
+          }
+          try {
+            const r = (await registry.run('import_item', { bundle: file }, ctx)) as { kind: string; name: string };
+            const kind = r.kind === 'compositions' ? 'composition' : 'asset';
+            return { kind, name: r.name, path: `${r.kind}/${r.name}.json` };
+          } finally {
+            if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
+          }
+        }
+        throw new Error(
+          `MOGA does not know ${ext || 'this kind of file'}: a video, image, sound, subtitle, asset (.json), skill (.md), an exported composition or asset (.moga.zip) or a component package (.mogapkg)`,
+        );
+      })();
+      // a picture or clip just brought in: whoever first looks at it says what it shows, for every later search
+      const fresh = (r.kind === 'image' || r.kind === 'video') && r.path.startsWith('media/') && !descriptionOf(ctx.project, r.path);
+      return fresh ? { ...r, describe: `not described yet: when you first look at it, say what it shows with describe media:${r.path}` } : r;
     },
   },
   {

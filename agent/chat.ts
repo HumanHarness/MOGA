@@ -12,7 +12,7 @@ import { Library, type Example } from '../ops/library.ts';
 import { notesOf } from '../ops/feedback.ts';
 import * as versions from '../ops/history.ts';
 import { mediaKind, probeReference } from '../ops/references.ts';
-import { describedLine, descriptionOf, readDescriptions } from '../ops/descriptions.ts';
+import { describedLine, descriptionOf, readDescriptions, shownIn } from '../ops/descriptions.ts';
 import { codebases, inside, roleOf, splitCodeId, summarize } from '../ops/codebases.ts';
 import { getSite, siteTokens } from '../ops/sites.ts';
 import { boundOf, describeRules } from '../ops/taste.ts';
@@ -310,14 +310,14 @@ export class Chats {
         parts.push(
           brief
             ? `<moment ${attrs}${q.layers?.length ? ` elements="${q.layers.join(', ')}"` : ''}/>`
-            : this.pointed('moment', attrs, q.composition, q.t, q.layers ?? []),
+            : this.pointed('moment', attrs, q.composition, q.t, q.layers ?? [], '', q.to),
         );
       } else if (q.kind === 'note') {
         const n = notesOf(this.project, q.composition).find((x) => x.id === q.id);
         if (!n) parts.push(`<note id="${q.id}" composition="${q.composition}"/>`);
         else {
           const attrs = `id="${n.id}" composition="${q.composition}" t="${n.t}"${n.to !== undefined ? ` to="${n.to}"` : ''}${n.layer ? ` element="${n.layer}"` : ''} author="${n.author}" status="${n.status}"${n.review ? ` review="${n.review}"` : ''}${n.attempts?.length ? ` attempts="${n.attempts.length}"` : ''}`;
-          parts.push(brief ? `<note ${attrs}>${n.text}</note>` : this.pointed('note', attrs, q.composition, n.t, n.layer ? [n.layer] : [], n.text));
+          parts.push(brief ? `<note ${attrs}>${n.text}</note>` : this.pointed('note', attrs, q.composition, n.t, n.layer ? [n.layer] : [], n.text, n.to));
         }
       } else {
         const e = new Library(this.project).examples().find((x) => x.id === q.id);
@@ -462,7 +462,7 @@ export class Chats {
   /** A moment or note with where it is in the document: the nested composition on screen then and, for each element
    * the person pointed at, the element as it is now and its JSON Patch path, so the agent can change it without
    * reading the whole composition. Without elements, the ids of the elements on screen there. */
-  private pointed(tag: string, attrs: string, composition: string, t: number, layers: string[], text = ''): string {
+  private pointed(tag: string, attrs: string, composition: string, t: number, layers: string[], text = '', to?: number): string {
     let where = '';
     let body = '';
     try {
@@ -474,6 +474,8 @@ export class Chats {
       body = found.map((b) => '\n  ' + b).join('');
       if (!layers.length) where += ` elements-here="${g.layers.map((l) => l.id).join(', ')}"`;
       else if (found.length < layers.length) where += ` elements="${layers.join(', ')}"`;
+      // what the pictures and clips picked (or on screen) show there, as described: no look needed to know
+      for (const line of shownIn(this.project, composition, layers.length ? layers : g.layers.map((l) => l.id), t, to)) body += '\n  ' + line;
     } catch {
       if (layers.length) where = ` elements="${layers.join(', ')}"`;
     }
@@ -528,7 +530,8 @@ export class Chats {
       if (r.kind === 'reference') {
         const v = probeReference(this.project.dir, r.id);
         const es = lib.examples({ reference: v.path });
-        return `<${tag} kind="reference" path="${esc(v.path)}" duration="${v.duration}" size="${v.width}x${v.height}" fps="${v.fps}">${es
+        const d = v.path.startsWith('media/') ? descriptionOf(this.project, v.path) : undefined;
+        return `<${tag} kind="reference" path="${esc(v.path)}" duration="${v.duration}" size="${v.width}x${v.height}" fps="${v.fps}">${d ? '\n  ' + describedLine(d) : ''}${es
           .map((e) => `\n  <example ${exampleAttrs(e)}>${e.note}</example>`)
           .join('')}\n</${tag}>`;
       }
@@ -606,7 +609,12 @@ export class Chats {
         const [block] = this.layerBlocks(this.project.get('compositions', of), [r.id]);
         if (block) return `<${tag} kind="element" composition="${of}">\n  ${block}\n</${tag}>`;
       }
-      if (r.kind === 'media') return `<${tag} kind="media" path="${esc(r.id)}" type="${mediaKind(r.id) ?? ''}"/>`;
+      if (r.kind === 'media') {
+        const d = descriptionOf(this.project, r.id);
+        return d
+          ? `<${tag} kind="media" path="${esc(r.id)}" type="${mediaKind(r.id) ?? ''}">${describedLine(d)}</${tag}>`
+          : `<${tag} kind="media" path="${esc(r.id)}" type="${mediaKind(r.id) ?? ''}" described="no"/>`;
+      }
       if (r.kind === 'note' && r.composition) {
         const n = notesOf(this.project, r.composition).find((x) => x.id === r.id);
         if (n)

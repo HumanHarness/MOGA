@@ -171,3 +171,31 @@ function save(p: Project, all: Record<string, Description>) {
   if (!Object.keys(sorted).length) fs.rmSync(file(p), { force: true });
   else fs.writeFileSync(file(p), JSON.stringify(sorted, null, 2) + '\n');
 }
+
+/**
+ * What the pictures and clips among some elements of a composition show, for a moment or a stretch the person picked:
+ * each one's description and, for a clip, the spans that play in that stretch (composition seconds turned into the
+ * clip's own: in + (t - start) × rate). One line per element that shows a media file; none for the rest.
+ */
+export function shownIn(p: Project, composition: string, ids: string[], from: number, to = from): string[] {
+  const all = readDescriptions(p);
+  const c = p.compiled({ composition });
+  const want = new Set(ids);
+  const s = (n: number) => +n.toFixed(2);
+  return c.groups
+    .flatMap((g) => g.layers)
+    .filter((l) => want.has(l.id) && typeof l.props.src === 'string' && /^\/?media\//.test(l.props.src as string))
+    .map((l) => {
+      const src = String(l.props.src).replace(/^\//, '');
+      const d = all[`media:${src}`] ? descriptionOf(p, src, all) : undefined;
+      if (!d) return `<shows element="${l.id}" src="${src}">not described yet</shows>`;
+      if (l.type !== 'video' || !d.spans?.length) return `<shows element="${l.id}" src="${src}">${describedLine(d)}</shows>`;
+      const rate = Number(l.props.rate ?? 1);
+      const at = (t: number) => Number(l.props.in ?? 0) + (Math.min(Math.max(t, l.start), l.end) - l.start) * rate;
+      const [a, b] = [at(from), at(to)];
+      const here = d.spans.filter((m) => m.to >= a && m.from <= b);
+      return `<shows element="${l.id}" src="${src}" clip="${s(a)}–${s(b)}s">${d.stale ? '(changed since described) ' : ''}${d.text}${
+        here.length ? ` | here: ${here.map((m) => `${s(m.from)}–${s(m.to)}s ${m.text}`).join('; ')}` : ''
+      }</shows>`;
+    });
+}

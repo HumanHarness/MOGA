@@ -1,51 +1,109 @@
-// What descriptions save (DP8, DP1.10), measured live: the MOGA agent (the newest DeepSeek on OpenCode Go,
-// OPENCODE_GO_API_KEY) answers questions about what a project's pictures and clips show, each in a fresh conversation
-// on a fresh copy of examples/sample whose media files carry camera names (IMG_0412.webp, clip-01.webm), so a name
-// says nothing about what is in it. Run it on two commits to compare (A/B), and with --seed on this one: a first
-// conversation looks at every file and describes it, and the tasks then run on a copy with those descriptions.
-//   pnpm bench:describe [--runs 3] [--only 1,4] [--seed] [--out name]
-//   writes out/bench/describe-<name>.json (behind a proxy: NODE_USE_ENV_PROXY=1)
+// What descriptions save over a project's life (DP8, DP1.10), measured live with the MOGA agent (the newest DeepSeek
+// on OpenCode Go, OPENCODE_GO_API_KEY). A creator downloads stock pictures and clips (names like pexels-photo-312418.jpg
+// that say nothing of what is in them), imports them, then cuts a short promo over several conversations, each new
+// one on the same project: pick a background by what it shows, cut a stretch out of a montage clip, swap a shot, and
+// ask about a stretch they selected on the timeline. Run it on two commits to compare (A/B).
+//   pnpm bench:describe [--runs 3] [--out name]     writes out/bench/describe-<name>.json (behind a proxy: NODE_USE_ENV_PROXY=1)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { Chats } from '../agent/chat.ts';
 import { ENGINES, desktopTools, DEEPSEEK } from '../agent/engines.ts';
 import { apiTurn, type Tools } from '../agent/api-chat.ts';
 import { Project } from '../ops/project.ts';
 import { modelKey, prices } from '../ops/pricing.ts';
+import type { CompiledLayer } from '../core/types.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
-/** The sample's media under names a camera or a screen recorder would give them. */
-const RENAME: Record<string, string> = {
-  'coffee.webp': 'IMG_0412.webp',
-  'desk.webp': 'IMG_0418.webp',
-  'postcard.webp': 'IMG_0423.webp',
-  'street.webp': 'IMG_0431.webp',
-  'app.webm': 'clip-01.webm',
-  'studio-take.webm': 'clip-02.webm',
-  'music.mp3': 'audio-01.mp3',
-  'launch-sequence.mp3': 'audio-02.mp3',
+const SAMPLE = path.join(REPO, 'examples/sample/media');
+
+/** A folder of downloads, as a stock site names them. The montage is three shots of three seconds: latte, night street, lake. */
+function downloads(): string {
+  const dir = path.join(os.tmpdir(), 'moga-bench-downloads');
+  if (fs.existsSync(path.join(dir, 'mixkit-montage-4211.mp4'))) return dir;
+  fs.mkdirSync(dir, { recursive: true });
+  const ff = (...a: string[]) => {
+    const r = spawnSync('ffmpeg', ['-y', '-v', 'error', ...a]);
+    if (r.status) throw new Error(r.stderr.toString());
+  };
+  const stills: Record<string, string> = {
+    'coffee.webp': 'pexels-photo-312418.jpg',
+    'desk.webp': 'pexels-photo-374074.jpg',
+    'postcard.webp': 'unsplash-1501785888041.jpg',
+    'street.webp': 'unsplash-1519003722824.jpg',
+  };
+  for (const [a, b] of Object.entries(stills)) ff('-i', path.join(SAMPLE, a), path.join(dir, b));
+  fs.copyFileSync(path.join(SAMPLE, 'app.webm'), path.join(dir, 'screen-recording-2026-11-30.webm'));
+  const shot = ['coffee.webp', 'street.webp', 'postcard.webp'];
+  ff(
+    ...shot.flatMap((f) => ['-loop', '1', '-t', '3', '-i', path.join(SAMPLE, f)]),
+    '-filter_complex',
+    shot.map((_, k) => `[${k}:v]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,setsar=1,fps=30[v${k}]`).join(';') +
+      ';' +
+      shot.map((_, k) => `[v${k}]`).join('') +
+      `concat=n=${shot.length}:v=1:a=0[out]`,
+    '-map',
+    '[out]',
+    '-c:v',
+    'libx264',
+    '-pix_fmt',
+    'yuv420p',
+    path.join(dir, 'mixkit-montage-4211.mp4'),
+  );
+  return dir;
+}
+
+type Check = (p: Project) => boolean;
+const shownAt = (p: Project, t: number): CompiledLayer[] => {
+  try {
+    const c = p.compiled({ composition: 'cafe-promo' });
+    return c.groups.flatMap((g) => g.layers).filter((l) => (l.type === 'image' || l.type === 'video') && l.start <= t && t < l.end);
+  } catch {
+    return [];
+  }
 };
-type El = { id?: string; type?: string; props?: Record<string, unknown>; elements?: El[] };
-const all = (ls: El[]): El[] => ls.flatMap((l) => [l, ...all(l.elements ?? [])]);
-type Task = { text: string; reply?: RegExp; done?: (p: Project) => boolean };
-const TASKS: Task[] = [
-  { text: 'media 里哪张图片是拿铁拉花咖啡？告诉我文件名。', reply: /IMG_0412/ },
-  { text: '有没有一张雪山和湖面倒影的风景照？文件名是什么？', reply: /IMG_0423/ },
-  { text: '找一张夜里坐在车里看街道的图片，告诉我文件名。', reply: /IMG_0431/ },
-  { text: '哪段视频录屏里能看到「托布」「架构师」「测试工程师」三张卡片？说文件名。', reply: /clip-01/ },
-  { text: '哪段视频是深色界面、预览里有 Team of Bots 大标题的录屏？大概第几秒右侧弹出一个改动列表面板？', reply: /clip-02/ },
+const shows =
+  (t: number, file: string, clip?: (l: CompiledLayer) => boolean): Check =>
+  (p) =>
+    shownAt(p, t).some((l) => String(l.props.src ?? '').includes(file) && (!clip || clip(l)));
+/** The clip second shown at composition time t. */
+const clipAt = (l: CompiledLayer, t: number) => Number(l.props.in ?? 0) + (t - l.start) * Number(l.props.rate ?? 1);
+
+type Step = { text: string; done: Check; pick?: (p: Project) => { t: number; to: number; layers: string[] } | undefined };
+const STEPS = (dl: string): Step[] => [
   {
-    text: '在 promo 合成最后加一个图片元素，用那张木桌上有眼镜和绿植的照片，铺满画面。',
-    done: (p) => all((p.get('compositions', 'promo') as unknown as { elements: El[] }).elements).some((e) => String(e.props?.src ?? '').includes('IMG_0418')),
+    text: `我从网上下载了一些素材，在 ${dl} 这个文件夹里，全部导入到工程里。`,
+    done: (p) => fs.readdirSync(path.join(p.dir, 'media')).filter((f) => /pexels|unsplash|mixkit|screen-recording/.test(f)).length >= 6,
+  },
+  {
+    text: '新建一个合成 cafe-promo（1080p，9 秒）。开头 0–3 秒用刚导入的那张拿铁拉花咖啡的照片铺满画面做背景。',
+    done: shows(1.5, 'pexels-photo-312418'),
+  },
+  {
+    text: 'cafe-promo 的 3–6 秒，从那个混剪视频里截出夜晚城市街景的那一段放进来，铺满画面。',
+    done: shows(4.5, 'mixkit-montage-4211', (l) => clipAt(l, 4.5) >= 3 && clipAt(l, 4.5) < 6),
+  },
+  {
+    text: 'cafe-promo 的 6–9 秒放一张雪山湖面倒影的风景照收尾，铺满画面。',
+    done: (p) => shows(7.5, 'unsplash-1501785888041')(p) || shows(7.5, 'mixkit-montage-4211', (l) => clipAt(l, 7.5) >= 6)(p),
+  },
+  {
+    text: '开头那张咖啡图换成办公桌那张（有眼镜和绿植的）。',
+    done: shows(1.5, 'pexels-photo-374074'),
+  },
+  {
+    text: '我选中的这一段画面里是什么？把它换成混剪视频里湖景的那几秒。',
+    pick: (p) => {
+      const l = shownAt(p, 4.5)[0];
+      return l ? { t: 3.5, to: 5.5, layers: [l.id] } : undefined;
+    },
+    done: shows(4.5, 'mixkit-montage-4211', (l) => clipAt(l, 4.5) >= 6),
   },
 ];
-const SEED = '把 media 里每张图片和每段视频都看一遍，然后用 describe 把每个文件的内容记下来（视频按时间段写 spans）。不用改合成。';
 
-const { values: flags } = parseArgs({
-  options: { runs: { type: 'string', default: '1' }, only: { type: 'string' }, seed: { type: 'boolean' }, out: { type: 'string', default: 'run' } },
-});
+const { values: flags } = parseArgs({ options: { runs: { type: 'string', default: '1' }, out: { type: 'string', default: 'run' } } });
 const key = process.env.OPENCODE_GO_API_KEY;
 if (!key) throw new Error('set OPENCODE_GO_API_KEY');
 const price = prices().find((p) => p.model === modelKey(DEEPSEEK.model)) ?? { input: 0, cacheRead: 0, output: 0 };
@@ -88,32 +146,23 @@ ENGINES.deepseek.turn = (i, on) => {
   });
 };
 
-/** A fresh copy of the sample with camera names, and the descriptions given. */
-function project(descriptions?: string): Project {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bench-describe-'));
-  fs.cpSync(path.join(REPO, 'examples/sample'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) && !s.includes(`${path.sep}golden`) });
-  for (const [a, b] of Object.entries(RENAME)) fs.renameSync(path.join(dir, 'media', a), path.join(dir, 'media', b));
-  for (const f of fs.readdirSync(path.join(dir, 'compositions'))) {
-    const file = path.join(dir, 'compositions', f);
-    let s = fs.readFileSync(file, 'utf8');
-    for (const [a, b] of Object.entries(RENAME)) s = s.replaceAll(`media/${a}`, `media/${b}`);
-    fs.writeFileSync(file, s);
-  }
-  if (descriptions) fs.copyFileSync(descriptions, path.join(dir, 'descriptions.json'));
-  return new Project(dir);
-}
+const named = (c: { tool: string; input: unknown }, op: string) => c.tool === op || (c.tool === 'run' && JSON.stringify(c.input).includes(`"${op}"`));
 
-async function turn(p: Project, text: string) {
+/** One conversation, new, on the project as the last one left it. */
+async function turn(p: Project, step: Step) {
   requests = [];
   calls = [];
   const chats = new Chats(p, REPO);
-  const chat = chats.create('deepseek', 'promo');
+  const on = p.list('compositions').includes('cafe-promo') ? 'cafe-promo' : undefined;
+  const chat = chats.create('deepseek', on);
+  const pick = step.pick?.(p);
   const t0 = Date.now();
   // a turn that hangs (a request or a render that never answers) counts as not done after five minutes
   const hung = new Promise<never>((_, no) => setTimeout(() => no(new Error('timed out after 300 s')), 300_000).unref());
-  const { reply } = await Promise.race([chats.send({ chat: chat.id, text }), hung]).catch((e: Error) => ({
-    reply: { status: 'error', error: e.message, text: '' } as { status: string; error?: string; text: string },
-  }));
+  const { reply } = await Promise.race([
+    chats.send({ chat: chat.id, text: step.text, ...(pick ? { quotes: [{ kind: 'moment', composition: 'cafe-promo', ...pick }] } : {}) }),
+    hung,
+  ]).catch((e: Error) => ({ reply: { status: 'error', error: e.message, text: '' } as { status: string; error?: string; text: string } }));
   const sum = (f: (r: (typeof requests)[number]) => number) => requests.reduce((a, r) => a + f(r), 0);
   return {
     status: reply.status,
@@ -122,56 +171,52 @@ async function turn(p: Project, text: string) {
     s: (Date.now() - t0) / 1000,
     requests: requests.length,
     calls: calls.length,
-    looks: calls.filter((c) => c.tool === 'look' || (c.tool === 'run' && /"look"/.test(JSON.stringify(c.input)))).length,
-    describes: calls.filter((c) => c.tool === 'describe' || (c.tool === 'run' && /"describe"/.test(JSON.stringify(c.input)))).length,
-    tools: calls.map((c) => c.tool),
+    looks: calls.filter((c) => named(c, 'look')).length,
+    describes: calls.filter((c) => named(c, 'describe')).length,
+    tools: calls.map((c) => c.tool + (c.tool === 'run' ? `:${(c.input as { name?: string })?.name ?? ''}` : '')),
     trace: calls,
     input: sum((r) => r.input),
     cached: sum((r) => r.cached),
     output: sum((r) => r.output),
     cost: sum((r) => r.cost),
+    done: step.done(p),
   };
 }
 
-const outDir = path.join(REPO, 'out/bench');
-fs.mkdirSync(outDir, { recursive: true });
-let seeded: string | undefined;
-let seed: Awaited<ReturnType<typeof turn>> | undefined;
-if (flags.seed) {
-  const p = project();
-  seed = await turn(p, SEED);
-  seeded = path.join(outDir, `describe-${flags.out}-descriptions.json`);
-  fs.copyFileSync(path.join(p.dir, 'descriptions.json'), seeded);
-  console.log(
-    `seed: ${seed.calls} calls (${seed.looks} look, ${seed.describes} describe)  ${seed.input} in  ${seed.output} out  $${seed.cost.toFixed(4)}  ${seed.s.toFixed(1)}s`,
-  );
-  fs.rmSync(p.dir, { recursive: true, force: true });
-}
-const picked = flags.only ? flags.only.split(',').map((n) => TASKS[Number(n) - 1]!) : TASKS;
-const report: ({ task: number; text: string; done: boolean } & Awaited<ReturnType<typeof turn>>)[] = [];
-for (let k = 0; k < Number(flags.runs); k++)
-  for (const t of picked) {
-    const p = project(seeded);
-    const r = await turn(p, t.text);
-    const done = t.reply ? t.reply.test(r.reply) : t.done!(p);
-    report.push({ task: TASKS.indexOf(t) + 1, text: t.text, done, ...r });
+const dl = downloads();
+const steps = STEPS(dl);
+const report: { run: number; step: number; text: string; picked?: boolean; [k: string]: unknown }[] = [];
+for (let k = 0; k < Number(flags.runs); k++) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bench-describe-'));
+  fs.cpSync(path.join(REPO, 'examples/sample'), dir, {
+    recursive: true,
+    filter: (s) => !s.includes(`${path.sep}out`) && !s.includes(`${path.sep}golden`),
+  });
+  const p = new Project(dir);
+  for (const [n, step] of steps.entries()) {
+    const r = await turn(p, step);
+    report.push({ run: k + 1, step: n + 1, text: step.text, ...r });
     console.log(
-      `${String(TASKS.indexOf(t) + 1).padStart(2)} ${done ? 'done' : 'NOT DONE'}  ${r.requests} req  ${r.calls} calls (${r.tools.join(' ')})  ${r.input} in (${r.cached} cached)  ${r.output} out  $${r.cost.toFixed(4)}  ${r.s.toFixed(1)}s`,
+      `run ${k + 1} step ${n + 1} ${r.done ? 'done' : 'NOT DONE'}  ${r.requests} req  ${r.calls} calls (${r.tools.join(' ')})  ${r.input} in (${r.cached} cached)  ${r.output} out  $${r.cost.toFixed(4)}  ${r.s.toFixed(1)}s`,
     );
-    fs.rmSync(p.dir, { recursive: true, force: true });
   }
-const n = report.length;
-const mean = (f: (r: (typeof report)[number]) => number) => report.reduce((a, r) => a + f(r), 0) / n;
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+type Row = { done: boolean; requests: number; calls: number; looks: number; input: number; output: number; cost: number; s: number };
+const rows = report as unknown as (Row & { run: number; step: number })[];
+const runs = Number(flags.runs);
+const per = (f: (r: Row) => number) => rows.reduce((a, r) => a + f(r), 0) / runs;
 const total = {
-  done: `${report.filter((r) => r.done).length}/${n}`,
-  requests: mean((r) => r.requests),
-  calls: mean((r) => r.calls),
-  looks: mean((r) => r.looks),
-  input: Math.round(mean((r) => r.input)),
-  output: Math.round(mean((r) => r.output)),
-  cost: mean((r) => r.cost),
-  s: mean((r) => r.s),
+  done: `${rows.filter((r) => r.done).length}/${rows.length}`,
+  requests: per((r) => r.requests),
+  calls: per((r) => r.calls),
+  looks: per((r) => r.looks),
+  input: Math.round(per((r) => r.input)),
+  output: Math.round(per((r) => r.output)),
+  cost: per((r) => r.cost),
+  s: per((r) => r.s),
 };
-console.log('mean per task', JSON.stringify(total));
-fs.writeFileSync(path.join(outDir, `describe-${flags.out}.json`), JSON.stringify({ model: DEEPSEEK.model, seed, total, tasks: report }, null, 2));
+console.log('per project (all steps, mean of runs)', JSON.stringify(total));
+fs.mkdirSync(path.join(REPO, 'out/bench'), { recursive: true });
+fs.writeFileSync(path.join(REPO, 'out/bench', `describe-${flags.out}.json`), JSON.stringify({ model: DEEPSEEK.model, total, steps: report }, null, 2));
 process.exit(0);
