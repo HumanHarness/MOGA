@@ -220,7 +220,7 @@ export function aboutOf(c: ToolCall): string {
     case 'nest_composition':
       return join(`${str(i.nested)} → ${comp}`, i.start !== undefined ? times(i.start) : '');
     case 'add_sound':
-      return join(`${str(i.src).replace(/^(.*\/|media:)/, '')} → ${comp}`, i.at !== undefined ? times(i.at) : '');
+      return join(`${str(i.src).replace(/^.*\//, '')} → ${comp}`, i.at !== undefined ? times(i.at) : '');
     case 'add_code':
       return where(comp, i.id ?? 'code');
     case 'list_motion':
