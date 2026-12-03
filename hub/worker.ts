@@ -35,7 +35,7 @@
 //   DELETE /v1/me/favorites/<name>           stop keeping it, whatever became of it              (signed in)
 //   GET  /v1/avatars/<user id>               a picture someone chose
 // Whole projects (cloud saves, and the ones made public) are projects.ts's: /v1/projects…, /v1/chunks…, /v1/me/projects.
-import { NAME, readAny, VERSION } from '../ops/package-format.ts';
+import { MAX_PACKAGE_BYTES, NAME, readAny, VERSION } from '../ops/package-format.ts';
 import { avatarUrl, cors, fail, hex, hexBytes, imageType, json, MAX_COVER, now, OWNER, whoIs, type Ctx, type Env, type Row, type Who } from './base.ts';
 import { projectRoute } from './projects.ts';
 import { STAGE_FORMAT, stageOf } from './stage.ts';
@@ -302,7 +302,7 @@ const placeholdersJson = (req: Request, previews: Record<string, unknown>) => {
 
 async function publish(env: Env, req: Request, who: Who): Promise<Response> {
   const bytes = new Uint8Array(await req.arrayBuffer());
-  if (bytes.length > 16 * 1024 * 1024) return fail(413, 'the package is too large');
+  if (bytes.length > MAX_PACKAGE_BYTES) return fail(413, 'the package is too large');
   let pkg;
   try {
     pkg = readAny(bytes);
