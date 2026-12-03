@@ -311,6 +311,16 @@ timeline.select_all:
   de: 'Ganzen Film auswählen'
   fr: 'Sélectionner tout le film'
   pt: 'Selecionar o filme inteiro'
+timeline.select_element:
+  en: 'Select all of %{name}'
+  zh: '选中 %{name} 整段'
+  zh-Hant: '選中 %{name} 整段'
+  ja: '%{name} 全体を選択'
+  ko: '%{name} 전체 선택'
+  es: 'Seleccionar todo %{name}'
+  de: '%{name} ganz auswählen'
+  fr: 'Sélectionner tout %{name}'
+  pt: 'Selecionar todo %{name}'
 timeline.show:
   en: 'Show %{name}'
   zh: '显示 %{name}'
