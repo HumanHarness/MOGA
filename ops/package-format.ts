@@ -9,10 +9,11 @@
 // A bundle is a library folder's worth of things in one package: { format: 1, kind: "bundle", name, version, title,
 // description, license, folder, items: [{ kind: component | skill | rule, name }], files: { "<path in the project>":
 // "<sha256 hex>" }, hash }, its files under bundle/ at the paths they take in a project (components/<tag>/…,
-// skills/<name>/…, a code rule as lint/<id>.ts, a TASTE.md rule as taste/<id>.json). Either kind holds only code, text, data, fonts and pictures (FILE_TYPES): never video
+// skills/<name>/…, a code rule as lint/<id>.ts, a TASTE.md rule as taste/<id>.json, a colour look as media/luts/<name>.cube). Either kind holds only code, text, data, fonts and pictures (FILE_TYPES): never video
 // or sound.
 import crypto from 'node:crypto';
 import { unzipSync } from 'fflate';
+import { parseCube } from '../core/grade.ts';
 
 export const EXT = '.mogapkg';
 export const MANIFEST = 'moga-package.json';
@@ -20,7 +21,7 @@ export const PREFIX = 'component/';
 export const BUNDLE_PREFIX = 'bundle/';
 /** What a package may hold, by extension: code, text, data, fonts and pictures. Video and sound never. */
 // code and text, pictures, fonts
-export const FILE_TYPES = ['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'json', 'css', 'html', 'md', 'txt', 'yml', 'yaml', 'glsl', 'vert', 'frag', 'wgsl']
+export const FILE_TYPES = ['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'json', 'css', 'html', 'md', 'txt', 'yml', 'yaml', 'glsl', 'vert', 'frag', 'wgsl', 'cube']
   .concat(['svg', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'avif'])
   .concat(['woff', 'woff2', 'ttf', 'otf']);
 /** Refuses a file a package may not hold, naming it. */
@@ -34,16 +35,20 @@ export function checkFileType(rel: string): void {
     );
 }
 /** The kinds of thing a bundle carries, and where each lives in a project. */
-export const BUNDLE_KINDS = ['component', 'skill', 'rule'] as const;
+export const BUNDLE_KINDS = ['component', 'skill', 'rule', 'lut'] as const;
 export type BundleKind = (typeof BUNDLE_KINDS)[number];
 export const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const RULE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
+/** A colour look's name: its file is media/luts/<name>.cube. */
+export const LUT_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 /** Which item a file of a bundle belongs to, from its path, or null when it belongs to none. */
 export function itemOfPath(rel: string): { kind: BundleKind; name: string } | null {
   const s = rel.split('/');
   if (s[0] === 'components' && s.length >= 3 && TAG.test(s[1])) return { kind: 'component', name: s[1] };
   if (s[0] === 'skills' && s.length >= 3 && SKILL_NAME.test(s[1])) return { kind: 'skill', name: s[1] };
   if (s[0] === 'taste' && s.length === 2 && s[1].endsWith('.json') && RULE_ID.test(s[1].slice(0, -5))) return { kind: 'rule', name: s[1].slice(0, -5) };
+  if (s[0] === 'media' && s[1] === 'luts' && s.length === 3 && s[2].endsWith('.cube') && LUT_NAME.test(s[2].slice(0, -5)))
+    return { kind: 'lut', name: s[2].slice(0, -5) };
   if (s[0] === 'lint' && s.length === 2 && s[1].endsWith('.ts') && RULE_ID.test(s[1].slice(0, -3))) return { kind: 'rule', name: s[1].slice(0, -3) };
   return null;
 }
@@ -199,6 +204,13 @@ function checkBundle(m: BundleManifest, files: Record<string, Uint8Array>): void
       if (!has(`components/${i.name}/schema.json`)) throw new Error(`${i.name}: the bundle has no schema.json for it`);
     } else if (i.kind === 'skill') {
       if (!has(`skills/${i.name}/SKILL.md`)) throw new Error(`skill ${i.name}: the bundle has no SKILL.md for it`);
+    } else if (i.kind === 'lut') {
+      if (!has(`media/luts/${i.name}.cube`)) throw new Error(`look ${i.name}: the bundle has no media/luts/${i.name}.cube for it`);
+      try {
+        parseCube(new TextDecoder().decode(files[`media/luts/${i.name}.cube`]));
+      } catch (e) {
+        throw new Error(`look ${i.name}: ${(e as Error).message}`);
+      }
     } else if (has(`lint/${i.name}.ts`) === has(`taste/${i.name}.json`))
       throw new Error(`rule ${i.name}: the bundle holds it as neither or both of lint/${i.name}.ts (code) and taste/${i.name}.json (TASTE.md)`);
   }

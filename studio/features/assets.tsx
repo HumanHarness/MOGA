@@ -178,7 +178,7 @@ type Listing = {
 
 // what a person sees: 合成, 素材, 技能 and 规则 (the project's lint rules; projects have their own panel). A video brought in to learn from is a video
 // 素材, and the product's own source folder (a codebase, linked where it is) is a 代码 素材; templates and judged examples stay underneath (the agent reads them), out of the browser
-type Media = 'motion' | 'video' | 'image' | 'audio' | 'subtitle' | 'code' | 'web';
+type Media = 'motion' | 'video' | 'image' | 'audio' | 'subtitle' | 'lut' | 'code' | 'web';
 const SHOWN: Kind[] = ['composition', 'asset', 'token', 'skill', 'rule'];
 const MEDIA: { id: Media; label: string; icon: IconName }[] = [
   {
@@ -381,7 +381,7 @@ scopeEffect(() => {
 });
 /** Bytes as base64, a chunk at a time (a long argument list would overflow the stack). */
 /** What a file became in the project (import_file's answer): media of a kind, an asset, a skill. */
-export type Imported = { kind: 'video' | 'image' | 'audio' | 'subtitle' | 'asset' | 'composition' | 'component' | 'skill'; name: string; path: string };
+export type Imported = { kind: 'video' | 'image' | 'audio' | 'subtitle' | 'lut' | 'asset' | 'composition' | 'component' | 'skill'; name: string; path: string };
 /** What an imported file is, as a reference a message can take along (a skill goes as /name instead). */
 export const refOfImport = (x: Imported): Ref | null =>
   x.kind === 'component' || x.kind === 'skill'
