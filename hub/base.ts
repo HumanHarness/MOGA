@@ -50,11 +50,6 @@ export const json = (v: unknown, status = 200, cache = 'public, max-age=30') =>
   new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': cache, ...cors } });
 export const fail = (status: number, error: string) => json({ error }, status, 'no-store');
 export const now = () => new Date().toISOString();
-const DAY = 86_400_000;
-/** The UTC day `back` days before now, as YYYY-MM-DD (the downloads and project_opens tables' day). */
-export const dayOf = (back = 0, at = Date.now()) => new Date(at - back * DAY).toISOString().slice(0, 10);
-/** Rising needs at least this many downloads or opens this week, and more than the week before. */
-export const RISING_FLOOR = 3;
 
 export const hexBytes = async (b: Uint8Array) =>
   [...new Uint8Array(await crypto.subtle.digest('SHA-256', b as Uint8Array<ArrayBuffer>))].map((x) => x.toString(16).padStart(2, '0')).join('');

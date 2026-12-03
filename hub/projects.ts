@@ -25,7 +25,8 @@
 //   POST   /v1/projects/<id>/cover              its cover: a PNG, JPEG or WebP as the body, up to 2 MB  (owner)
 //   DELETE /v1/projects/<id>/cover
 //   GET    /v1/me/projects                      your cloud projects, with what you use and may keep    (signed in)
-import { dayOf, fail, imageType, json, MAX_COVER, now, OWNER, publisherOf, RISING_FLOOR, serveImmutable, whoIs, type Ctx, type Env, type Row, type Who } from './base.ts';
+import { dayOf, RISING_FLOOR } from './listing.ts';
+import { fail, imageType, json, MAX_COVER, now, OWNER, publisherOf, serveImmutable, whoIs, type Ctx, type Env, type Row, type Who } from './base.ts';
 
 export const CHUNK = 32 * 1024 * 1024;
 export const MAX_FILE = 2 * 1024 ** 3;
@@ -424,7 +425,10 @@ async function remove(env: Env, ctx: Ctx, p: Row): Promise<Response> {
     env,
     results.map((r) => r.id),
   );
-  await env.DB.batch([env.DB.prepare(`DELETE FROM projects WHERE id = ?`).bind(p.id), env.DB.prepare(`DELETE FROM project_opens WHERE project = ?`).bind(p.id)]);
+  await env.DB.batch([
+    env.DB.prepare(`DELETE FROM projects WHERE id = ?`).bind(p.id),
+    env.DB.prepare(`DELETE FROM project_opens WHERE project = ?`).bind(p.id),
+  ]);
   if (p.cover) await env.BLOBS.delete(String(p.cover));
   ctx.waitUntil(sweep(env));
   return json({ id: p.id, deleted: true, snapshots: results.length }, 200, 'no-store');

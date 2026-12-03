@@ -37,22 +37,16 @@
 //   DELETE /v1/me/favorites/<name>           stop keeping it, whatever became of it              (signed in)
 //   GET  /v1/avatars/<user id>               a picture someone chose
 // Whole projects (cloud saves, and the ones made public) are projects.ts's: /v1/projects…, /v1/chunks…, /v1/me/projects.
-<<<<<<< HEAD
-import { MAX_PACKAGE_BYTES, NAME, readAny, VERSION } from '../ops/package-format.ts';
-import { avatarUrl, cors, dayOf, fail, hex, hexBytes, imageType, json, MAX_COVER, now, OWNER, RISING_FLOOR, whoIs, type Ctx, type Env, type Row, type Who } from './base.ts';
-=======
 import { itemsOf, MAX_PACKAGE_BYTES, NAME, readAny, VERSION, type PackageItem } from '../ops/package-format.ts';
 import { avatarUrl, cors, fail, hex, hexBytes, imageType, json, MAX_COVER, now, OWNER, whoIs, type Ctx, type Env, type Row, type Who } from './base.ts';
 import { itemOut, itemPreview, itemPreviewKeys, itemPreviewPath, items, setItemPreview } from './items.ts';
 import { card, dayOf, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
->>>>>>> origin/main
 import { projectRoute } from './projects.ts';
 
 export { dayOf, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { STAGE_FORMAT, stageOf } from './stage.ts';
 
 export type { D1, Env, R2 } from './base.ts';
-export { dayOf, RISING_FLOOR } from './base.ts';
 
 /** -1, 0 or 1: semver order, a pre-release before its release. */
 export function compareVersions(a: string, b: string): number {
@@ -93,30 +87,6 @@ const sentPlaceholders = (req: Request): Record<string, string> => {
     return {};
   }
 };
-<<<<<<< HEAD
-/** The card's placeholders: a chosen cover's for both themes (none when it has none), else the packed covers'. */
-const placeholdersOf = (r: Row): { placeholders?: Record<string, string> } => {
-  if (r.cover) return r.cover_placeholder ? { placeholders: { light: String(r.cover_placeholder), dark: String(r.cover_placeholder) } } : {};
-  const p = r.placeholders ? (JSON.parse(String(r.placeholders)) as Record<string, string>) : {};
-  return Object.keys(p).length ? { placeholders: p } : {};
-};
-
-
-/** How search may order packages. Hot and rising read the per-day downloads, as the Tobs Marketplace does with its
- * install receipts: hot is downloads in the last 7 days (ties: favorites, then all downloads); rising is the gain over
- * the 7 days before, for packages with at least RISING_FLOOR downloads this week and more than the week before. */
-export const RANKINGS = ['updated', 'new', 'hot', 'rising', 'downloads', 'favorites'] as const;
-export type Ranking = (typeof RANKINGS)[number];
-const ORDER: Record<Ranking, string> = {
-  updated: 'p.updated_at DESC',
-  new: 'p.created_at DESC',
-  hot: 'recent DESC, p.favorites DESC, p.imports DESC, p.name',
-  rising: 'recent - earlier DESC, recent DESC, p.name',
-  downloads: 'p.imports DESC, p.favorites DESC, p.name',
-  favorites: 'p.favorites DESC, p.imports DESC, p.name',
-};
-=======
->>>>>>> origin/main
 
 async function search(env: Env, u: URL): Promise<Response> {
   const q = (u.searchParams.get('q') ?? '').trim().toLowerCase();
