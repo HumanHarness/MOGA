@@ -187,6 +187,42 @@ export function costOfRecord(r: Usage): RecordCost {
   if (p && byKind) return { cost: atPrice, source: 'price', spend: byKind, cacheSaved: (r.cacheRead * (p.input - (p.cacheRead ?? p.input))) / 1e6 };
   return { cost: 0, source: 'none', spend: null, cacheSaved: 0 };
 }
+/** A reply's totals with one more model call: its tokens in (the cache's too) and out, and its cost as the usage page
+ * counts it (`price` once any call was worked out at the official price); once a call has no price, no cost. */
+export type ReplyUsage = { input?: number; output?: number; ms?: number; cost?: number; costSource?: 'reported' | 'price' };
+export function addToReply(u: ReplyUsage = {}, r: Usage): ReplyUsage {
+  const paid = costOfRecord(r);
+  const first = u.input === undefined && u.output === undefined;
+  const known = paid.source !== 'none' && (first || u.cost !== undefined);
+  const { cost: _cost, costSource: _source, ...rest } = u;
+  return {
+    ...rest,
+    input: (u.input ?? 0) + r.input + r.cacheRead + r.cacheWrite,
+    output: (u.output ?? 0) + r.output,
+    ...(known
+      ? { cost: (u.cost ?? 0) + paid.cost, costSource: paid.source === 'price' || u.costSource === 'price' ? ('price' as const) : ('reported' as const) }
+      : {}),
+  };
+}
+/** What some conversations cost so far, from the usage ledger: in US dollars, as the usage page counts it (what the
+ * service reported, else at the official price), with how many calls had no price (left out of it) and whether any
+ * ran on a subscription (its cost is what the same tokens would cost on a key). */
+export type ChatCost = { cost: number; calls: number; unpriced: number; atPrice: boolean; subscription: boolean };
+export function chatCost(chats: Iterable<string>, project?: string, records: UsageRecord[] = readUsage()): Record<string, ChatCost> {
+  const out: Record<string, ChatCost> = {};
+  for (const id of chats) out[id] = { cost: 0, calls: 0, unpriced: 0, atPrice: false, subscription: false };
+  for (const r of records) {
+    const t = r.chat ? out[r.chat] : undefined;
+    if (!t || (project && r.project && r.project !== project)) continue;
+    const c = costOfRecord(r);
+    t.calls++;
+    if (c.source === 'none') t.unpriced++;
+    else t.cost += c.cost;
+    if (c.source === 'price') t.atPrice = true;
+    if (r.billing === 'subscription') t.subscription = true;
+  }
+  return out;
+}
 const add = (t: Totals, r: Usage) => {
   const c = costOfRecord(r);
   t.input += r.input;

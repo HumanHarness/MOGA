@@ -71,6 +71,31 @@ export function newPropsCheck(ctx: Context, was: Doc, next: Doc): void {
   if (bad.length) throw new Error(bad.join('\n'));
 }
 
+// The lists of a document are lists: a single object where a list goes (motion: { use } for [{ use }], elements as a
+// map by id) would otherwise fail deep in migrate or compile as "x.some is not a function", which says nothing to fix.
+const LISTS = ['elements', 'motion', 'anim', 'path'] as const;
+export function shapeCheck(d: unknown): void {
+  const walk = (ls: unknown, at: string) => {
+    if (!Array.isArray(ls)) throw new Error(`${at} is a list of elements ([{ "id": … }, …]), not ${ls === null ? 'null' : typeof ls}`);
+    ls.forEach((l, k) => {
+      const here = `${at}/${k}`;
+      if (!l || typeof l !== 'object' || Array.isArray(l)) throw new Error(`${here} is an element: an object with an id`);
+      const el = l as Record<string, unknown>;
+      for (const key of LISTS) {
+        const v = el[key];
+        if (v === undefined || Array.isArray(v)) continue;
+        const id = typeof el.id === 'string' ? ` (${el.id})` : '';
+        throw new Error(
+          `${here}/${key}${id} is a list, not ${v === null ? 'null' : typeof v}: e.g. "${key}": [${key === 'motion' ? '{ "use": "pop", "at": 0.5 }' : '…'}]`,
+        );
+      }
+      if (el.elements !== undefined) walk(el.elements, `${here}/elements`);
+    });
+  };
+  const doc = d as { elements?: unknown };
+  if (doc && doc.elements !== undefined) walk(doc.elements, '/elements');
+}
+
 // A name stands for its element wherever an id goes, so it names one element: no other has it as its name or its id.
 export function namesCheck(d: Doc, ids: string[]): void {
   const taken = new Map<string, string>();
@@ -107,7 +132,9 @@ export function mutateComposition(ctx: Context, name: string, fn: (d: Doc) => Do
   }
   const draft: Doc = have.includes(name) ? structuredClone(ctx.project.get('compositions', name)) : { version: MG.DOC_VERSION, elements: [] };
   const was = MG.migrate(structuredClone(draft));
-  const next = MG.migrate(fn(draft) || draft);
+  const edited = fn(draft) || draft;
+  shapeCheck(edited);
+  const next = MG.migrate(edited);
   next.version = MG.DOC_VERSION;
   newPropsCheck(ctx, was, next);
   // element ids name an element anywhere in the composition, so two may not share one

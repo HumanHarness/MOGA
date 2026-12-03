@@ -38,6 +38,8 @@ import {
 
 import { ModelMenu } from './model-menu';
 import { noteSent, sendWait } from './send-throttle';
+import { sayLimit } from './model-limit';
+import { ContextRing } from './context-ring';
 import { chipOf, chipsIn, draftEditor, recallKeys, wordsOf, keyOf, lookOf, syncChips, type Draft } from './draft';
 import { importBytes, importFiles, importPaths, importPicked, refOfImport, type Imported } from './imports';
 import { imeGuard, sends } from '../ui/send-keys';
@@ -409,6 +411,7 @@ function Composer() {
     keepTyped(key(), null);
     skill.set('');
     await send(t || (s ? `/${s}` : ''), s || undefined);
+    sayLimit();
   };
   const hasChips = () => !!(focusRef() || skill());
   // @ or / from the buttons: the sign goes in at the caret (after a space), which opens its list as typing it would
@@ -575,6 +578,8 @@ function Composer() {
           <IconButton icon="at-sign" label={tr('chat.mention')} size="sm" onPress={() => insert('@')} testID="composer-at" />
           <IconButton icon="slash" label={tr('chat.use_skill')} size="sm" onPress={() => insert('/')} testID="composer-slash" />
           <View class="flex-1" />
+          {/* how full the conversation's context is (and what it cost so far): pressed, what fills it */}
+          <ContextRing testID="context-ring" />
           {/* a long model name gives way (truncated) before the send button does; with no room, its mark alone */}
           <View class="min-w-0 shrink">
             <ModelMenu compact={boxWidth() < MODEL_ICON_BELOW} label={tr('chat.model')} testID="engine-pick" />

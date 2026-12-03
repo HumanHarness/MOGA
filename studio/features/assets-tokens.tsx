@@ -4,7 +4,7 @@ import { Scroll, Text, View } from 'nsh';
 import { Button } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { op } from '../api';
-import { tell } from '../store';
+import { tell, tellError } from '../store';
 import { Dialog } from 'nsh/base';
 import { dialogBox } from '../ui/dialog';
 import { cornersOf } from '../ui/list';
@@ -37,7 +37,7 @@ export async function importTokens(rows: Row[], conflicts?: 'replace' | 'copy') 
       tell(tr('library.tokens_copied', { n: got.imported.length + got.shared.length }));
     });
   } catch (e) {
-    w.run(() => tell((e as Error).message));
+    w.run(() => tellError((e as Error).message, e));
   } finally {
     w.run(() => importing.set(''));
   }

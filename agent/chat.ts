@@ -21,17 +21,18 @@ import { documentRef, siteRef } from './ref-material.ts';
 import { at, pathOf, readOwn, usesOf } from '../ops/tokens.ts';
 import { boundOf, describeRules } from '../ops/taste.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
-import { recordUsage } from '../ops/usage.ts';
+import { addToReply, recordUsage } from '../ops/usage.ts';
 import { log, logError, withScope } from '../core/log.ts';
 import { docLayers, findElement, flattenTokens, groupAtTime, isGroup, layersOf, migrate, toFrames } from '../core/core.ts';
 import type { Doc, Layer, Time } from '../core/types.ts';
-
 /** How often a silent turn's stream says it is still alive (a test may shorten it). */
 export const HEARTBEAT = { ms: 15_000 };
 import { ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
 import type { Answers, Question, Transcript } from './turn.ts';
 import { modeSystem, type ChatMode, modeOf } from './modes.ts';
 import { failure, type Failure } from './limits.ts';
+import { projectNow } from './project-now.ts';
+import { startWorking, stopWorking } from './working.ts';
 export type Region = { x: number; y: number; w: number; h: number };
 /** Where a judged example sits: what, when and where on screen, so an agent can go straight to it. */
 const exampleAttrs = (e: Example) =>
@@ -104,8 +105,11 @@ export type Message = Failure & {
   tools?: ToolCall[];
   /** What the model thought, each at the length of the text and the number of tools that came before it. */
   thinking?: { text: string; at: number; tools: number }[];
-  /** Once done: tokens in and out, and how long the reply took (ms). */
-  usage?: { input?: number; output?: number; ms?: number };
+  /** Once done: tokens in and out, how long the reply took (ms), and what it cost in US dollars (`costSource`: what the
+   * service reported, else at the models' official prices; none when a call had no price). */
+  usage?: { input?: number; output?: number; ms?: number; cost?: number; costSource?: 'reported' | 'price' };
+  /** What the model read on the reply's latest request, and its window when the engine says (chat_context). */
+  context?: { tokens: number; window?: number };
   /** What the agent asked the person before doing something their settings do not allow by themselves; `allow` once answered. */
   asks?: { id: string; tool: string; title?: string; allow?: boolean; questions?: Question[]; answers?: Answers }[];
   status?: 'running' | 'done' | 'error';
@@ -138,9 +142,9 @@ export type Skill = { name: string; description: string; body: string; source: '
 
 const ID = /^c[a-z0-9]{4,24}$/;
 /** The engines that run the API loop (api-chat.ts): their conversation is kept here, message for message. */
-const APPEND_ONLY = new Set<EngineId>(['deepseek', 'api']);
+export const APPEND_ONLY = new Set<EngineId>(['deepseek', 'api']);
 /** A conversation the model reads more than this many tokens of is compacted before the next turn. */
-const COMPACT_AT = Number(process.env.MOGA_COMPACT_AT) || 48_000;
+export const COMPACT_AT = Number(process.env.MOGA_COMPACT_AT) || 48_000;
 /** How many elements a pointed moment or note brings in full; the rest are named. */
 const POINTED_MAX = 10;
 /** An api conversation as the model last read it, how big it was, and the composition's index the agent last had. */
@@ -155,20 +159,8 @@ const GUIDE = {
   rule: `A <mention kind="rule"> is one of the project's lint rules (taste/<id>): to change it, accept_rule with the same id (it must still agree with its cases). One from lint/<id>.ts is code: edit it at its path, then check_lint_rule.`,
 };
 
-// turns in flight in this process, by project folder: the start screen marks the projects the AI is still working in
-const working = new Map<string, number>();
-const folderKey = (dir: string) => path.resolve(dir);
-/** True while a chat turn runs in this project in this process (a window left for the start screen goes on with it). */
-export function workingIn(dir: string): boolean {
-  return (working.get(folderKey(dir)) ?? 0) > 0;
-}
-/** The folders of the projects a chat turn runs in, in this process. */
-export function workingFolders(): string[] {
-  return [...working.keys()];
-}
-
 export class Chats {
-  private project: Project;
+  readonly project: Project;
   private repo: string;
   // turns in flight, so a person can stop one
   private running = new Map<string, AbortController>();
@@ -185,7 +177,7 @@ export class Chats {
     return path.join(this.project.dir, 'chats', id + '.json');
   }
   /** An api conversation's context (chats/<id>.context), if it has one. */
-  private context(id: string): Context | undefined {
+  context(id: string): Context | undefined {
     try {
       return JSON.parse(fs.readFileSync(this.file(id).replace(/\.json$/, '.context'), 'utf8'));
     } catch {
@@ -367,9 +359,9 @@ export class Chats {
     }
     for (const r of m.refs ?? [])
       parts.push(brief ? `<mention kind="${r.kind}" id="${r.scene ? r.scene + '/' : ''}${r.id}"/>` : this.describeRef(r, c.composition));
-    // the composition the person is on, as it is now, so a turn starts editing instead of reading it
+    // the composition the person is on, as it is now, so a turn starts editing instead of reading it; on none, the project
     const on = m.refs?.find((r) => r.kind === 'composition' && r.focus)?.id ?? c.composition;
-    if (!brief && on) parts.push(now ?? this.current(on) + (APPEND_ONLY.has(c.engine) && !c.mode ? '\n' + this.catalog() : ''));
+    if (!brief) parts.push(on ? (now ?? this.current(on) + (APPEND_ONLY.has(c.engine) && !c.mode ? '\n' + this.catalog() : '')) : projectNow(this.project));
     parts.push(m.text);
     return parts.join('\n\n');
   }
@@ -740,8 +732,7 @@ export class Chats {
     this.save(c);
     const abort = new AbortController();
     this.running.set(c.id, abort);
-    const here = folderKey(this.project.dir);
-    working.set(here, (working.get(here) ?? 0) + 1);
+    const here = startWorking(this.project.dir);
     const live = { reply: reply.id, events: [] as TurnEvent[], end: undefined as Message | undefined, listeners: new Set<() => void>() };
     this.live.set(c.id, live);
     const tell = () => live.listeners.forEach((f) => f());
@@ -801,9 +792,13 @@ export class Chats {
             // what a model call used goes to the usage ledger; the reply keeps only its totals, to show under it once done
             if (e.kind === 'usage') {
               read = e.usage.input + e.usage.cacheRead + e.usage.cacheWrite;
-              const u = reply.usage ?? {};
-              reply.usage = { input: (u.input ?? 0) + e.usage.input + e.usage.cacheRead + e.usage.cacheWrite, output: (u.output ?? 0) + e.usage.output };
+              if (api) reply.context = { ...reply.context, tokens: read }; // the api loop's size: what its latest request read
+              reply.usage = addToReply(reply.usage, e.usage);
               return recordUsage({ ...e.usage, engine: c.engine, purpose: 'chat', billing: e.billing, project: this.project.name, chat: c.id });
+            }
+            if (e.kind === 'context') {
+              reply.context = { ...reply.context, tokens: e.tokens || reply.context?.tokens || 0, ...(e.window ? { window: e.window } : {}) };
+              return;
             }
             if (e.kind === 'tool')
               log(e.call.ok === false ? 'warn' : 'info', 'agent.tool', { ...scope, ok: e.call.ok !== false, data: { tool: e.call.name, input: e.call.input } });
@@ -844,8 +839,7 @@ export class Chats {
             // history that cannot be written does not end the turn badly; the next change records it
           }
           this.running.delete(c.id);
-          if ((working.get(here) ?? 0) > 1) working.set(here, working.get(here)! - 1);
-          else working.delete(here);
+          stopWorking(here);
           flush(true);
           live.end = reply;
           tell();

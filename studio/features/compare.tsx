@@ -6,7 +6,7 @@
 // looked at, what it did field by field and the buttons to keep it or take it back. With no preview on screen (the
 // chat-only layout), 反馈与历史 draws the same frames itself, with a play button and a bar of their own.
 import { LOOK } from '../ui/labels';
-import { compositionIcon, compositionLabel, elementLabel } from './labels';
+import { compositionIcon, compositionLabel, elementIcon, elementLabel } from './labels';
 import { computed, effect, keymap, signal, Storage, Text, View, WebView, type JSX, type WebViewRef } from 'nsh';
 import { Popover } from 'nsh/base';
 import { base, WEB, type Region, type Unit } from '../api';
@@ -371,7 +371,16 @@ function Marks(props: { side: 'before' | 'after'; width: number }) {
     <If when={marks()}>
       <View class="absolute inset-0 overflow-hidden" style={{ pointerEvents: 'none' }}>
         {shown().map((b) => (
-          <Box box={b.box} name={b.layer} strong k={k()} label={elementLabel(b.layer)} testID={`compare-mark-${props.side}`} />
+          <Box
+            box={b.box}
+            name={b.layer}
+            icon={elementIcon(b.layer)}
+            strong
+            k={k()}
+            frame={{ w: W(), h: H() }}
+            label={elementLabel(b.layer)}
+            testID={`compare-mark-${props.side}`}
+          />
         ))}
       </View>
     </If>

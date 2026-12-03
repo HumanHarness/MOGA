@@ -253,8 +253,11 @@ export type Message = {
   tools?: ToolCall[];
   /** What the model thought, each at the length of the text and the number of tools that came before it. */
   thinking?: { text: string; at: number; tools: number }[];
-  /** Once done: tokens in and out, and how long the reply took (ms). */
-  usage?: { input?: number; output?: number; ms?: number };
+  /** Once done: tokens in and out, how long the reply took (ms), and what it cost in US dollars (`price`: at the
+   * official prices, as the usage page estimates it). */
+  usage?: { input?: number; output?: number; ms?: number; cost?: number; costSource?: 'reported' | 'price' };
+  /** How much of the conversation the model read on the reply's latest request, and its window when the engine says. */
+  context?: { tokens: number; window?: number };
   /** What the agent asked before doing something the person's settings do not allow by themselves; `allow` once answered.
    * With questions, what it asked the person before going on, and their answers (question → picks or their words). */
   asks?: { id: string; tool: string; title?: string; allow?: boolean; questions?: Question[]; answers?: Record<string, string> }[];
@@ -266,6 +269,39 @@ export type Message = {
   ref?: string;
   /** The version the project was at when this reply started. */
   checkpoint?: string;
+};
+/** What fills a conversation's context (chat_context, agent/context-usage.ts). */
+export type ContextSource =
+  | 'system'
+  | 'tools'
+  | 'input'
+  | 'skills'
+  | 'quotes'
+  | 'references'
+  | 'composition'
+  | 'summary'
+  | 'replies'
+  | 'thinking'
+  | 'tool-calls';
+export type ContextUsage = {
+  engine: string;
+  model?: string;
+  used: number;
+  window: number;
+  windowFrom: 'engine' | 'model' | 'guess';
+  measured: boolean;
+  compactAt?: number;
+  parts: { source: ContextSource; tokens: number; tools?: { name: string; calls: number; tokens: number }[] }[];
+  /** What the conversation cost so far in US dollars: its own calls, and an orchestrator's assignments'. */
+  cost?: {
+    total: number;
+    own: number;
+    assignments: { count: number; cost: number };
+    calls: number;
+    unpriced: number;
+    atPrice: boolean;
+    subscription: boolean;
+  };
 };
 /** One change in the version history (op history). */
 export type Commit = {

@@ -1,9 +1,9 @@
 // How a model its service refuses for now is said: in the reply that stopped (chat-message.tsx) and beside the model in
 // the picker (model-menu.tsx). A rate limit says when it can be tried again when the service said; a used-up quota says
-// where to top up. The time is the person's clock, with the day when it is not today, in the Studio's language (the
-// caller passes uiLocale(): the store says these words too, so this cannot read it from there).
+// where to top up. The time is the person's clock, with the day when it is not today, in the Studio's language.
 import { t as tr } from 'nsh/i18n';
 import type { ModelLimit, ModelGroup } from '../api';
+import { agentModels, chat, error, loadAgentModels, uiLocale } from '../store';
 import { bareModel, bareName } from './model-picker';
 
 /** The time a limit ends, as the person's clock says it: "21:45", or "Dec 4 09:00" on another day. */
@@ -37,4 +37,14 @@ export function limitText(l: ModelLimit & { provider: string; model: string }, g
       ? tr('chat.limit_quota_wait', { service })
       : tr('chat.limit_rate_wait');
   return { title, hint, service };
+}
+
+/** After a send: a reply its service refused says so plainly in the error notification too (instead of the service's
+ * raw words), and the picker's list is read again so the model shows its limit at once. */
+export function sayLimit() {
+  const l = chat()?.messages.at(-1)?.limit;
+  if (!l) return;
+  const said = limitText(l, agentModels(), uiLocale());
+  error.set(`${said.title}. ${said.hint}${l.detail ? `\n${said.service}: ${l.detail}` : ''}`);
+  void loadAgentModels(true);
 }
