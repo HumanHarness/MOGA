@@ -18,10 +18,10 @@ export const CORE = ['get_composition', 'timeline', 'trail', 'edit_elements', 'p
 /** The app's own operations: a conversation inside MOGA has no use for them. */
 export const APP_ONLY = new Set(
   (
-    'info list_engines list_agent_models list_providers set_provider list_models usage activity record_activity logs export_logs analytics set_analytics set_cloud_sync track ' +
+    'info list_engines list_agent_models list_providers set_provider list_models usage activity record_activity logs export_logs analytics set_analytics set_feedback_text share_feedback set_cloud_sync track ' +
     'beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out list_prices set_price ' +
     'list_skills list_chats get_chat chat_context new_chat chat_send stop_chat answer_agent rename_chat delete_chat ' +
-    'list_projects working_projects open_project indexed_folders index_folder export_project pack_project reveal open_pack new_project use_project ' +
+    'list_projects working_projects open_project indexed_folders index_folder export_project pack_project export_feedback reveal open_pack new_project use_project ' +
     'jobs cancel ci undo_state pending_changes review_change edit_change list_fonts list_plugins clip_height upload_part ' +
     // what the person does in the Studio: settling and scoring feedback, the library's dimensions and phrases
     'set_note_status review_note rate_example list_dimensions set_dimension remove_dimension list_phrases set_phrase'
@@ -32,7 +32,7 @@ export const APP_ONLY = new Set(
  * even one connected from outside over MCP: an agent does not judge its own work or sign the person in. */
 export const STUDIO_ONLY = new Set(
   (
-    'beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out analytics set_analytics set_cloud_sync track ' +
+    'beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out analytics set_analytics set_feedback_text export_feedback share_feedback set_cloud_sync track ' +
     'list_prices set_price list_engines list_agent_models list_providers set_provider list_models usage activity record_activity ' +
     'list_chats get_chat new_chat chat_send stop_chat answer_agent rename_chat delete_chat ' +
     'review_change edit_change review_note set_note_status rate_example set_dimension remove_dimension set_phrase reveal undo_state clip_height ' +
