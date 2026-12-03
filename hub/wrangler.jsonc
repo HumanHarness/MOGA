@@ -9,10 +9,10 @@
   "main": "edge.ts",
   "d1_databases": [{ "binding": "DB", "database_name": "moga-hub", "database_id": "a5731dc9-7f89-473d-8128-cfefaea18faf", "migrations_dir": "migrations" }],
   "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "moga-hub" }],
-  // READS: chunks and blobs, read by hash (opening a project reads one per file); RATE: everything else
+  // READS: chunks and blobs, read or sent by hash (opening, pulling or saving a project: one per file); RATE: everything else
   "ratelimits": [
     { "name": "RATE", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } },
-    { "name": "READS", "namespace_id": "1003", "simple": { "limit": 1500, "period": 60 } },
+    { "name": "READS", "namespace_id": "1003", "simple": { "limit": 6000, "period": 60 } },
   ],
   "routes": [{ "pattern": "hub.trymoga.app", "custom_domain": true }],
   // secrets: HUB_ADMIN_TOKEN (publish and take down as MOGA itself). WORKOS_CLIENT_ID is the AuthKit client people sign
