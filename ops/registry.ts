@@ -1331,10 +1331,17 @@ export const OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "Search MOGA Hub, the online library of component packages (no sign-in): words match a package's name, title, description or tag; with none, the newest. Each result: name, tag, title, description, version, size, imports, preview pictures (light, dark) and, when this project has it, imported { tag, version }. Bring one in with hub_import. Fails when offline; nothing local depends on it.",
-    input: { type: 'object', properties: { query: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 100, default: 30 } } },
+      "Search MOGA Hub, the online library of component packages (no sign-in): words match a package's name, title, description or tag; with none, every package. sort orders them: updated (default, the newest first), new (first published), hot (most downloads in the last 7 days), rising (the biggest gain over the 7 days before, at least 3 downloads this week), downloads (all time) or favorites. Each result: name, tag, title, description, version, size, imports (every download), favorites, recent (downloads this week, for hot and rising), preview pictures (light, dark) and, when this project has it, imported { tag, version }. Bring one in with hub_import. Fails when offline; nothing local depends on it.",
+    input: {
+      type: 'object',
+      properties: {
+        query: { type: 'string' },
+        sort: { type: 'string', enum: [...hub.HUB_SORTS], default: 'updated' },
+        limit: { type: 'integer', minimum: 1, maximum: 100, default: 30 },
+      },
+    },
     positional: ['query'],
-    run: (ctx, i) => hub.searchFor(ctx.project, i.query ?? '', i.limit ?? 30),
+    run: (ctx, i) => hub.searchFor(ctx.project, i.query ?? '', i.limit ?? 30, i.sort ?? 'updated'),
   },
   {
     name: 'hub_info',
@@ -1508,6 +1515,36 @@ export const OPERATIONS: Operation[] = [
         })),
       };
     },
+  },
+  {
+    name: 'hub_favorites',
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      'The MOGA Hub packages you keep as favorites, newest first: each { name, title, favorited, available, package }. A package taken off the Hub stays on the list with available: false and unavailable (deleted, unlisted or taken-down) until you remove it with hub_unfavorite. Needs hub_sign_in.',
+    input: { type: 'object', properties: {} },
+    run: () => hub.favorites(),
+  },
+  {
+    name: 'hub_favorite',
+    openWorld: true,
+    idempotent: true,
+    fr: 'FR1',
+    description:
+      'Keep a MOGA Hub package as a favorite (it must be on the Hub); its favorites count goes up by one. Answers { name, favorited, favorites }. Needs hub_sign_in.',
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string', description: 'e.g. @moga/motion' } } },
+    positional: ['name'],
+    run: (_ctx, i) => hub.setFavorite(i.name, true),
+  },
+  {
+    name: 'hub_unfavorite',
+    openWorld: true,
+    idempotent: true,
+    fr: 'FR1',
+    description: 'Stop keeping a MOGA Hub package as a favorite, also one no longer on the Hub. Needs hub_sign_in.',
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+    positional: ['name'],
+    run: (_ctx, i) => hub.setFavorite(i.name, false),
   },
   {
     name: 'hub_update',
