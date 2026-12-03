@@ -4,15 +4,22 @@ import type { Usage } from '../ops/usage.ts';
 /** A tool the agent called; `at` is how much of the reply's text came before it, so a chat shows text and tools in
  * the order they happened. */
 export type ToolCall = { name: string; input?: unknown; ok?: boolean; at?: number };
-/** Something the agent wants to do that the person's settings do not allow by themselves: a command, an edit. */
-export type Ask = { id: string; tool: string; input?: unknown; title?: string };
+/** Something the agent wants to do that the person's settings do not allow by themselves: a command, an edit; or, with
+ * questions, what it asks the person before it goes on (a request of one sentence leaves the film's length, look or
+ * voice open), each answered by picking options or in their own words. */
+export type Ask = { id: string; tool: string; input?: unknown; title?: string; questions?: Question[] };
+/** One thing the agent asks, as Claude Code's AskUserQuestion asks it: 2 to 4 options, one picked or (multiSelect)
+ * several; the person may also answer in their own words. header: a short tag for it ("Length", "Look"). */
+export type Question = { question: string; header?: string; options: { label: string; description?: string }[]; multiSelect?: boolean };
+/** What the person answered: each question's text → the labels they picked (comma-separated) or what they wrote. */
+export type Answers = Record<string, string>;
 export type TurnEvent =
   | { kind: 'text'; text: string }
   /** What the model thought before it answered or called a tool, where the engine shows it. */
   | { kind: 'thinking'; text: string }
   | { kind: 'tool'; call: ToolCall }
   | { kind: 'ask'; ask: Ask }
-  | { kind: 'answered'; id: string; allow: boolean }
+  | { kind: 'answered'; id: string; allow: boolean; answers?: Answers }
   /** What one model call used, as soon as it is known (a turn stopped half-way has still spent it). */
   | { kind: 'usage'; usage: Usage; billing: 'key' | 'subscription' };
 /** An API conversation as the model last read it (DP8): every message so far (the system prompt first, then each
@@ -38,5 +45,8 @@ export type TurnInput = {
   provider?: string;
   /** Asks the person whether the agent may do this; resolves with their answer. Without it, the answer is no. */
   ask?: (a: Omit<Ask, 'id'>) => Promise<boolean>;
+  /** Asks the person these questions; resolves with their answers (none for a question they skipped, all none when the
+   * turn was stopped). Without it, the agent cannot ask and decides for itself. */
+  question?: (qs: Question[]) => Promise<Answers>;
 };
 export type TurnResult = { text: string; session?: string; tools: ToolCall[]; model?: string; transcript?: Transcript };

@@ -475,7 +475,7 @@ const SEEN = 0.2,
           ...(a.name ? { layer: a.name } : {}),
           t: +t.toFixed(3),
           box: a.box,
-          over: { layer: b.name, box: b.box },
+          over: { element: b.name, box: b.box },
           message: `${what(a)} comes in over ${what(b)}, which has not left yet`,
           fix: 'Let the old one leave before the new one arrives over it (start it later, or end the old one sooner and quicker), or bring the new one in where nothing is leaving.',
         });

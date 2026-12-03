@@ -9,9 +9,11 @@
 import { EDITS } from './endlint.ts';
 
 type Tool = { name: string; description?: string; inputSchema: unknown };
+/** Asking the person (ask.ts): sent from the start where the turn can ask. */
+const ASK_TOOL = 'ask_person';
 
 /** What the agent reaches for on almost every turn: read, edit, check, look, find feedback. */
-export const CORE = ['get_composition', 'elements_at', 'trail', 'set_props', 'set_motion', 'patch_composition', 'look', 'search', 'describe'];
+export const CORE = ['get_composition', 'timeline', 'trail', 'edit_elements', 'patch_composition', 'look', 'search', 'describe'];
 /** The app's own operations: a conversation inside MOGA has no use for them. */
 export const APP_ONLY = new Set(
   (
@@ -43,6 +45,12 @@ export const STUDIO_ONLY = new Set(
  * deletes any kind. They stay operations (the Studio, the CLI and a person's own agent use them) and still run when an
  * agent names one, but neither MCP's tool list nor load_tools offers them. */
 export const REPLACED: Record<string, string> = {
+  elements_at: 'timeline',
+  set_props: 'edit_elements',
+  set_motion: 'edit_elements',
+  set_keyframe: 'edit_elements',
+  move_element: 'edit_elements',
+  stagger_layers: 'edit_elements',
   still: 'look',
   preview: 'look',
   sheet: 'look',
@@ -77,25 +85,10 @@ export const LOAD = 'load_tools';
 /** load_tools lists the operations it does not send by area, as names alone: a name says what it does, and the area
  * says what it is about (an operation in none is listed under Other). */
 export const AREAS: [string, string[]][] = [
-  [
-    'Make and change',
-    [
-      'new_composition',
-      'put_composition',
-      'put_asset',
-      'set_format',
-      'nest_composition',
-      'add_code',
-      'add_sound',
-      'move_element',
-      'set_keyframe',
-      'stagger_layers',
-      'use_template',
-    ],
-  ],
+  ['Make and change', ['new_composition', 'put_composition', 'put_asset', 'set_format', 'nest_composition', 'add_code', 'add_sound', 'use_template']],
   ['Components', ['new_component', 'put_component', 'preview_component']],
   ['Notes and examples', ['add_note', 'reply_note', 'resolve_note', 'mark_example', 'promote_example', 'guard_example', 'check_examples']],
-  ['Taste and checks', ['taste', 'pick_variant', 'features', 'cases', 'distill', 'accept_rule', 'lint', 'check_lint_rule', 'motion', 'timeline', 'compare']],
+  ['Taste and checks', ['taste', 'pick_variant', 'features', 'cases', 'distill', 'accept_rule', 'lint', 'check_lint_rule', 'motion', 'compare']],
   ['Versions', ['history', 'diff', 'changes', 'show', 'snapshot', 'restore', 'undo', 'redo']],
   [
     'Files, references, library',
@@ -212,7 +205,7 @@ export function toolset(all: Tool[], prompt = '', sent?: string[]): Toolset {
     for (const n of sent) if (byName.has(n)) on.add(n);
   } else {
     const code = CODE.test(prompt);
-    for (const t of byName.values()) if (CORE.includes(t.name) || t.name === 'read' || (code && FILE.has(t.name))) on.add(t.name);
+    for (const t of byName.values()) if (CORE.includes(t.name) || t.name === 'read' || t.name === ASK_TOOL || (code && FILE.has(t.name))) on.add(t.name);
     // a skill or a message that names an operation will use it: send it from the start
     for (const name of byName.keys()) if (!on.has(name) && !(name in REPLACED) && name.includes('_') && new RegExp(`\\b${name}\\b`).test(prompt)) on.add(name);
   }
