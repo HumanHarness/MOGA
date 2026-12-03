@@ -145,6 +145,12 @@ export function waitsFor(c: Commit) {
   }
   return own.units.some((u) => b.pending.some((p) => p.id === u.id));
 }
+/** How many of a commit's elements wait for a decision (0 while its changes load). */
+export function waitingIn(c: Commit) {
+  const b = batches().find((x) => x.pending.length && x.commits.includes(c.id));
+  const own = c.parent ? changes()[`${c.parent}..${c.id}`] : undefined;
+  return b && own ? own.units.filter((u) => b.pending.some((p) => p.id === u.id)).length : 0;
+}
 /** An element no one has decided on yet and still as the agent left it. */
 const waiting = (u: { decision?: string; now: string }) => !u.decision && u.now === 'after';
 /** Takes back what a step did, all of it or some elements, keeping everything after it. */
@@ -295,7 +301,9 @@ export function Row(props: { c: Commit; latest: boolean; index: number; count: n
             </View>
             <If when={waits() || c.confidence || (c.changes.length && c.op !== 'start')}>
               <View class="flex-row flex-wrap gap-(--space-1)">
-                {waits() ? <Chip label={tr('history.waiting')} icon="eye" tone="primary" size="sm" /> : null}
+                {waits() ? (
+                  <Chip label={tr('history.waiting')} count={waitingIn(c) ? String(waitingIn(c)) : undefined} icon="eye" tone="primary" size="sm" />
+                ) : null}
                 <ConfidenceChip c={c.confidence} />
                 {c.op !== 'start'
                   ? c.changes.slice(0, 3).map((x) => <Chip size="sm" label={fileName(x.path)} icon={FILE_ICON(x.path)} ink={fileInk(x.path)} />)

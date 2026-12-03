@@ -11,6 +11,7 @@ import { server, type Unit } from '../api';
 import { composition, lint } from '../store';
 import { openSide } from '../panels';
 import {
+  acceptAll,
   badgeOf,
   focused,
   unitIcon,
@@ -69,6 +70,7 @@ export function HistoryCounts() {
           hint={tr('inbox.waiting', { n: queue().length })}
           testID="review-chip"
         />
+        <IconButton icon="check-check" label={tr('inbox.keep_all')} size="sm" onPress={() => void acceptAll()} testID="keep-all" />
       </If>
       <If when={composition() && checks()}>
         <Chip label={String(checks()!.n)} icon={checks()!.icon} tone={checks()!.tone} hint={checks()!.hint} testID="lint-status" />

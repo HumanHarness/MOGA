@@ -32,6 +32,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
     // nothing picked, the panel is the history alone: no buttons or frame line at its head
     expect(app.shows('id:feedback-comment')).toBe(false);
     expect(app.shows('id:feedback-hint')).toBe(false);
+    // what waits is 待处理, with how many on each step, and all of it can be kept in one press
+    expect(app.shows('id:keep-all')).toBe(true);
+    expect(app.texts().includes('待处理')).toBe(true);
+    expect(app.texts().includes('待看')).toBe(false);
     await app.screenshot(out(`fh-waiting-${colorScheme}`));
     // a step opens before and after; how to look at the two is at the head of the panel, not beside the picture
     await app.press('id:history >> text:结尾 logo 放大到 260，看得清');
