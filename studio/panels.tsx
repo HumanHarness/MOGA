@@ -431,8 +431,11 @@ export const subs = scopedComputed(() => Object.fromEntries(panels().map((p) => 
 /** A panel being dragged by its handle, where the pointer is, and where it would land (drawn, with what happens). */
 export const draggingPanel = scoped<string | null>(null);
 export const dragAt = scoped<{ x: number; y: number } | null>(null);
+/** A preview tab being dragged along its strip to another spot: its icon and title, for the chip under the pointer. */
+export const draggingTab = scoped<{ icon: IconName; title: string } | null>(null);
+/** Where a drag lands: a panel's target, or (with no `to`) a spot in the preview's tab strip. */
 export type Drop = {
-  to: Target;
+  to?: Target;
   x: number;
   y: number;
   w: number;
