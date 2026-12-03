@@ -1,0 +1,20 @@
+{
+  "title": "Callout",
+  "description": "An annotation pointing at something: a dot pops on the target, a line draws out from it, and a label lands at the line's end (on the side away from the target). The target pulses softly; it all folds away over the element's last 0.35 s. Place it over the whole frame; tx, ty and lx, ly are in its pixels and can be keyed to follow a moving target.",
+  "properties": {
+    "text": { "type": "string", "description": "The label", "default": "Live preview", "x-m3e-text": true },
+    "tx": { "type": "number", "description": "Target x, px", "default": 900, "x-m3e-animatable": true },
+    "ty": { "type": "number", "description": "Target y, px", "default": 560, "x-m3e-animatable": true },
+    "lx": { "type": "number", "description": "Where the line ends and the label starts, x px", "default": 1180, "x-m3e-animatable": true },
+    "ly": { "type": "number", "description": "Where the line ends and the label starts, y px", "default": 420, "x-m3e-animatable": true },
+    "look": {
+      "type": "string",
+      "description": "pill (filled with the accent), card (a raised surface) or tag (just the words)",
+      "enum": ["pill", "card", "tag"],
+      "default": "pill"
+    },
+    "accent": { "type": "string", "description": "Colour of the dot, line and pill (primary when empty)", "default": "", "x-m3e-token": "color" },
+    "size": { "type": "number", "description": "Size, 1 reads well at 1080p", "default": 1, "minimum": 0.4, "maximum": 4 },
+    "pulse": { "type": "boolean", "description": "The target pulses while shown", "default": true }
+  }
+}

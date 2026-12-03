@@ -2,7 +2,7 @@
 // This packs it into out/packages/, imports it into each project named, and with --publish sends it to MOGA Hub
 // (MOGA_HUB_TOKEN, or a hub_sign_in session).
 //   node scripts/official-package.ts <pack> [--version 1.0.0] [--publish] [project…]
-// Each component builds alone with its own copy of the pack's shared file (motion.ts, kinetic.ts), so the copies must
+// Each component builds alone with its own copy of the pack's shared file (motion.ts, kinetic.ts, cover.ts, ui.ts), so the copies must
 // stay the same: this refuses to pack when they differ.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -39,6 +39,15 @@ export const PACKS: Record<string, Pack> = {
     title: 'Transitions',
     description:
       "Designed transitions placed across a cut as one element: a panel wipe, an M3 Expressive shape reveal (or iris), a tile dissolve, ink blooming, a light sweep and a whip-pan blur. Each covers on the way in, the shots change underneath, and it uncovers on the way out, in the scheme's own colours and motion-blurred by its own speed, with the guide that teaches an agent to place and time them and to use the slide-show transitions (slide, cover, uncover, cube, flip, split, clock, wipe, zoom-through).",
+  },
+  'product-ui': {
+    dir: 'examples/product-ui',
+    shared: 'ui.ts',
+    folder: 'product-ui',
+    name: '@moga/product-ui',
+    title: 'Product UI',
+    description:
+      "Show a product the way launch films do: a screenshot on a realistic phone, laptop or browser window, or on a phone or laptop in real 3D that turns and floats (three.js), plus a pointer that clicks, a notification, a callout and a spotlight. Devices modelled from scratch, in the scheme's colours, each arriving on its own, with the guide that teaches an agent to frame a screenshot and time the gestures on it.",
   },
 };
 

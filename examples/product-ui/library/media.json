@@ -1,0 +1,12 @@
+{
+  "app-trails": {
+    "path": "media/app-trails.png",
+    "bytes": 1176183,
+    "hash": "abfefd41806f4459"
+  },
+  "web-dashboard": {
+    "path": "media/web-dashboard.png",
+    "bytes": 102099,
+    "hash": "9b5f2a9c5c5b5e3d"
+  }
+}

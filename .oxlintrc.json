@@ -13,6 +13,7 @@
     ".agents/**",
     ".claude/**",
     "examples/**/media/**",
+    "examples/**/*.min.js",
     "web/dist/**",
     "out/**",
     "node_modules/**",
