@@ -55,6 +55,7 @@
         "ops/organize.ts",
         "ops/media-ids.ts",
         "ops/placeholder.ts",
+        "ops/library-sort.ts",
         "ops/history.ts",
         "ops/revert.ts",
         "core/sequence.ts",

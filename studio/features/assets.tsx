@@ -12,7 +12,7 @@ import { Picker, SplitButton } from '../ui/select';
 import { op, fileUrl, outUrl, type Example } from '../api';
 import { draftSkill, examples, mention, openTab, playing, refresh, tell, unmention } from '../store';
 import type { Ref } from '../api';
-import { isOpen, openSide } from '../panels';
+import { isOpen, openSide, PREVIEW } from '../panels';
 import { sounding, toggleSound } from './listen';
 import { concentric } from '../ui/shape';
 import { kindOf, openTokens } from './tokens';
@@ -45,6 +45,7 @@ import {
   kinds,
   listing,
   localDetail,
+  sortedDetail,
   media,
   newName,
   parentOf,
@@ -86,19 +87,25 @@ const opens = (r: Row) =>
   r.kind !== 'site' &&
   r.kind !== 'component' &&
   (r.kind !== 'media' || r.media === 'image' || r.media === 'audio');
+/** Opens a tab in the preview, and shows the preview if it was hidden or behind another panel's tab, so the press
+ * always lands on what it opened. */
+function openPreview(t: Parameters<typeof openTab>[0]) {
+  openTab(t);
+  openSide(PREVIEW);
+}
 function open(r: Row) {
   if (r.project) return void importRow(r);
   if (!opens(r)) return cite(r);
-  if (r.kind === 'composition' || r.kind === 'asset' || r.kind === 'reference' || r.kind === 'media') openTab({ kind: r.kind, name: r.name });
+  if (r.kind === 'composition' || r.kind === 'asset' || r.kind === 'reference' || r.kind === 'media') openPreview({ kind: r.kind, name: r.name });
   // a rule, a skill or a code file is text: it opens to be read
-  else if (r.kind === 'rule' || r.kind === 'skill' || r.kind === 'code') openTab({ kind: 'doc', name: `${r.kind}:${r.name}` });
+  else if (r.kind === 'rule' || r.kind === 'skill' || r.kind === 'code') openPreview({ kind: 'doc', name: `${r.kind}:${r.name}` });
   // a token opens in the project's tokens, to be set
   else if (r.kind === 'token') openTokens(kindOf(r.type ?? ''), { token: `{${r.name}}` });
   else if (r.kind === 'example') {
     const e = examples().find((x) => x.id === r.name);
-    if (e?.reference) openTab({ kind: 'reference', name: e.reference });
-    else if (e?.composition) openTab({ kind: 'composition', name: e.composition });
-    else if (e?.asset) openTab({ kind: 'asset', name: e.asset });
+    if (e?.reference) openPreview({ kind: 'reference', name: e.reference });
+    else if (e?.composition) openPreview({ kind: 'composition', name: e.composition });
+    else if (e?.asset) openPreview({ kind: 'asset', name: e.asset });
     if (e && (e.t !== undefined || e.from !== undefined)) seek(e.t ?? e.from ?? 0);
   }
 }
@@ -220,7 +227,7 @@ function ItemRow(props: { r: Row }) {
           <View class="flex-1 gap-(--space-1)">
             <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{r.title}</Text>
             <Text class="tabular-nums truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-              {query() || kinds().length ? `${r.folder ? r.folder + ' · ' : ''}${localDetail(r.detail)}` : localDetail(r.detail)}
+              {sortedDetail(r, query() || kinds().length ? `${r.folder ? r.folder + ' · ' : ''}${localDetail(r.detail)}` : localDetail(r.detail))}
             </Text>
           </View>
         </View>
@@ -393,7 +400,7 @@ function ItemCard(props: { r: Row; width: number }) {
           )}
         </View>
         <Text class="tabular-nums truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-          {localDetail(r.detail).replace(/^[^·]+ · /, '')}
+          {sortedDetail(r, localDetail(r.detail).replace(/^[^·]+ · /, ''))}
         </Text>
         <If when={r.good || r.bad || r.project}>
           <View class="flex-row flex-wrap gap-(--space-2)">

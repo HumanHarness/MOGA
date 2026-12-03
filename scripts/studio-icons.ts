@@ -141,6 +141,12 @@ export const ICONS = [
   'braces',
   'unlink',
   'clipboard-paste',
+  'arrow-down-a-z',
+  'timer',
+  'calendar-plus',
+  'calendar-clock',
+  'arrow-up-narrow-wide',
+  'arrow-down-wide-narrow',
 ];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });
