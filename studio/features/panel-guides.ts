@@ -477,8 +477,8 @@ const HISTORY: Guide = {
         return tr('guide.history.read.title');
       },
       demo: [
-        { do: 'press', target: 'history-all', say: () => tr('guide.history.read.say1') },
-        { do: 'press', target: 'history-here', say: () => tr('guide.history.read.say2') },
+        { do: 'press', target: 'history-scope', say: () => tr('guide.history.read.say1') },
+        { do: 'press', target: 'history-scope', say: () => tr('guide.history.read.say2') },
       ],
       reset: () => resetHistory(historyWasHere),
     },
