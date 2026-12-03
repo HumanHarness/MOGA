@@ -1,0 +1,111 @@
+{
+  "title": "Wordmark",
+  "description": "A wordmark: a heavy, very wide first line whose letters rise into place one after another, a hollow second line wiping in behind it, and a Chinese title on the accent with a small note beside it. frame closes a hairline frame with two corners cut round it, with a hatched shadow and meta lines at its top right (a title card); url and credits add an end card's lines. Anchored at the top left of its box.",
+  "properties": {
+    "line1": {
+      "type": "string",
+      "description": "The solid first line, upper case",
+      "default": "INDUSTRIAL",
+      "x-m3e-text": true
+    },
+    "line2": {
+      "type": "string",
+      "description": "The hollow second line",
+      "default": "-UI-KIT",
+      "x-m3e-text": true
+    },
+    "sub": {
+      "type": "string",
+      "description": "The Chinese title under it",
+      "default": "工业风格界面",
+      "x-m3e-text": true
+    },
+    "mark": {
+      "type": "string",
+      "description": "The words of the Chinese title on the accent (empty: all of it)",
+      "default": "",
+      "x-m3e-text": true
+    },
+    "noteEyebrow": {
+      "type": "string",
+      "description": "The note's small label",
+      "default": "// A MOTION KIT FOR MOGA",
+      "x-m3e-text": true
+    },
+    "note": {
+      "type": "string",
+      "description": "One or two short lines beside the Chinese title (\\n breaks a line)",
+      "default": "纸与墨、一种强调色、切角和细线\n给 MOGA 视频用的一套部件",
+      "x-m3e-text": true
+    },
+    "frame": {
+      "type": "boolean",
+      "description": "Close a cut-corner hairline frame with a hatched shadow round it",
+      "default": false
+    },
+    "frameAt": {
+      "type": "number",
+      "description": "Seconds after its start when the frame closes",
+      "default": 1.2,
+      "minimum": 0,
+      "maximum": 10
+    },
+    "meta": {
+      "type": "string",
+      "description": "Lines label|value printed at the frame's top right, one per line",
+      "default": "No|001\nDATE|2026.12.04\nBUILD|1.0.0"
+    },
+    "url": {
+      "type": "string",
+      "description": "An address line under it (an end card)",
+      "default": ""
+    },
+    "credits": {
+      "type": "string",
+      "description": "Small print under that (\\n breaks a line)",
+      "default": "",
+      "x-m3e-text": true
+    },
+    "scale": {
+      "type": "number",
+      "description": "Scales every size (1 is drawn for a 1920×1080 frame)",
+      "default": 1,
+      "minimum": 0.3,
+      "maximum": 3
+    },
+    "theme": {
+      "type": "string",
+      "description": "Draw in this theme instead of the film's (auto: the film's)",
+      "enum": ["auto", "light", "dark"],
+      "default": "auto"
+    },
+    "accent": {
+      "type": "string",
+      "description": "The one accent colour: yellow, lime, ice, amber, or any hex",
+      "default": "yellow"
+    },
+    "paper": {
+      "type": "string",
+      "description": "The paper's tint",
+      "enum": ["neutral", "warm", "cool"],
+      "default": "neutral"
+    },
+    "exit": {
+      "type": "string",
+      "description": "How it leaves over its last 0.45 s: wipe (clipped away to the left), fade, or none (stays whole until the shot ends, under a transition or at a cut)",
+      "enum": ["wipe", "fade", "none"],
+      "default": "none"
+    }
+  },
+  "x-moga-preview": {
+    "w": 1300,
+    "h": 560,
+    "x": 810,
+    "y": 520,
+    "attrs": {
+      "frame": true,
+      "frameAt": 0.9
+    },
+    "dur": 3
+  }
+}

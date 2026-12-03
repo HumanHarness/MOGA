@@ -1,0 +1,91 @@
+{
+  "title": "Terminal card",
+  "description": "A command typed and answered: a dark block with a cut corner, a label, the command typed at a person's pace with a solid caret, then the answer (a leading ✓ in the accent). With quote, a large bold line is typed under it afterwards with an accent caret. Anchored at the top left; fills the box's width.",
+  "properties": {
+    "label": {
+      "type": "string",
+      "description": "The block's small label",
+      "default": "TERMINAL  ·  在终端里运行",
+      "x-m3e-text": true
+    },
+    "prompt": {
+      "type": "string",
+      "description": "The prompt",
+      "default": "$"
+    },
+    "command": {
+      "type": "string",
+      "description": "The command typed",
+      "default": "moga hub_import @moga/industrial-ui"
+    },
+    "output": {
+      "type": "string",
+      "description": "Answer lines, one per line",
+      "default": "✓ industrial-ui  已导入 16 个部件",
+      "x-m3e-text": true
+    },
+    "typeAt": {
+      "type": "number",
+      "description": "Seconds after its start when typing begins",
+      "default": 0.5,
+      "minimum": 0,
+      "maximum": 20
+    },
+    "cps": {
+      "type": "number",
+      "description": "Characters a second, 10–25 reads as a person",
+      "default": 16,
+      "minimum": 4,
+      "maximum": 40
+    },
+    "quoteLabel": {
+      "type": "string",
+      "description": "The quote's label",
+      "default": "// THEN TELL YOUR AGENT  然后对 AI 说",
+      "x-m3e-text": true
+    },
+    "quote": {
+      "type": "string",
+      "description": "A line typed large under it afterwards",
+      "default": "",
+      "x-m3e-text": true
+    },
+    "scale": {
+      "type": "number",
+      "description": "Scales every size (1 is drawn for a 1920×1080 frame)",
+      "default": 1,
+      "minimum": 0.3,
+      "maximum": 3
+    },
+    "theme": {
+      "type": "string",
+      "description": "Draw in this theme instead of the film's (auto: the film's)",
+      "enum": ["auto", "light", "dark"],
+      "default": "auto"
+    },
+    "accent": {
+      "type": "string",
+      "description": "The one accent colour: yellow, lime, ice, amber, or any hex",
+      "default": "yellow"
+    },
+    "paper": {
+      "type": "string",
+      "description": "The paper's tint",
+      "enum": ["neutral", "warm", "cool"],
+      "default": "neutral"
+    },
+    "exit": {
+      "type": "string",
+      "description": "How it leaves over its last 0.45 s: wipe (clipped away to the left), fade, or none (stays whole until the shot ends, under a transition or at a cut)",
+      "enum": ["wipe", "fade", "none"],
+      "default": "none"
+    }
+  },
+  "x-moga-preview": {
+    "w": 1300,
+    "h": 420,
+    "x": 960,
+    "y": 470,
+    "dur": 4
+  }
+}

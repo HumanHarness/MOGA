@@ -10,7 +10,8 @@ import path from 'node:path';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
 
-export type Pack = { dir: string; shared: string; folder: string; name: string; title: string; description: string };
+/** cover: a picture in dir for the Hub card (hub_cover), in place of the first component's packed covers */
+export type Pack = { dir: string; shared: string; folder: string; name: string; title: string; description: string; cover?: string };
 
 export const PACKS: Record<string, Pack> = {
   motion: {
@@ -48,6 +49,16 @@ export const PACKS: Record<string, Pack> = {
     title: 'Product UI',
     description:
       "Show a product the way launch films do: a screenshot on a realistic phone, laptop or browser window, or on a phone or laptop in real 3D that turns and floats (three.js), plus a pointer that clicks, a notification, a callout and a spotlight. Devices modelled from scratch, in the scheme's colours, each arriving on its own, with the guide that teaches an agent to frame a screenshot and time the gestures on it.",
+  },
+  'industrial-ui': {
+    dir: 'examples/industrial-ui',
+    shared: 'kit.ts',
+    folder: 'industrial-ui',
+    cover: 'cover.jpg',
+    name: '@moga/industrial-ui',
+    title: 'Industrial UI',
+    description:
+      'A clean industrial sci-fi look for whole films: the screen frame with a running timecode and bar counter, section heads with wide English over bold Chinese, a wordmark, decoding readouts, numbered records and specification rows, hairline tables, cut-corner tiles and buttons, a typed terminal, screenshots as figures, one word as large as the frame, and shutter transitions. Paper and ink with one acid accent in four looks, short mechanical motion, with the guide that teaches an agent to lay out and time a film in it.',
   },
   'data-motion': {
     dir: 'examples/data-motion',
@@ -90,11 +101,14 @@ export async function officialPackage(id: string, argv: string[]) {
   const OUT = path.join(REPO, 'out/packages');
   // pack from a copy, so the covers it renders land outside the example
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), `moga-${id}-`));
-  fs.cpSync(SRC, scratch, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+  // (only the example's own out folder: a component named out-… or outline-… still goes)
+  const skip = path.join(SRC, 'out');
+  fs.cpSync(SRC, scratch, { recursive: true, filter: (s) => s !== skip && !s.startsWith(skip + path.sep) });
   const packer = createContext(scratch);
   let file: string;
   if (publish) {
-    const r = (await registry.run('hub_publish', meta, packer)) as { name: string; version: string; file: string };
+    const cover = pack.cover ? { cover: path.join(SRC, pack.cover) } : {};
+    const r = (await registry.run('hub_publish', { ...meta, ...cover }, packer)) as { name: string; version: string; file: string };
     file = path.resolve(scratch, r.file);
     console.log(`published ${r.name}@${r.version}`);
   } else file = path.resolve(scratch, ((await registry.run('pack_folder', meta, packer)) as { file: string }).file);
