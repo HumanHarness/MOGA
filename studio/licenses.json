@@ -98,6 +98,12 @@
       "url": "https://github.com/fontsource/font-files/tree/HEAD/fonts/google/roboto"
     },
     {
+      "name": "lucide-react",
+      "version": "1.87.0",
+      "license": "ISC",
+      "url": "https://github.com/lucide-icons/lucide/tree/HEAD/packages/lucide-react"
+    },
+    {
       "name": "mediabunny",
       "version": "1.66.5",
       "license": "MPL-2.0",
