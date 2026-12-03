@@ -12,10 +12,13 @@ import { Ajv, type ErrorObject } from 'ajv';
 import { setRunner, type In, type Operation } from './operation.ts';
 import { PACKAGE_OPERATIONS } from './registry/packages.ts';
 import { HOME_OPERATIONS } from './registry/home.ts';
+import { COMPOSITION_OPERATIONS } from './registry/compositions.ts';
+import { ELEMENT_OPERATIONS } from './registry/elements.ts';
+import { mediaRef, mutateComposition } from './registry/editing.ts';
 import { ENGINE_OPERATIONS } from './registry/engines.ts';
 import { CHAT_OPERATIONS } from './registry/chats.ts';
-import { MOTION_LIST, S, UNIT, type Unit, background, langSuffix, needTarget, oneOrMany, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
-import { MG, applyPatch, Project, type PatchOp, type Target } from './project.ts';
+import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
+import { MG, Project, type Target } from './project.ts';
 import { motionPresets } from './motion-presets.ts';
 import { contactSheet, lookSheet, PRESETS, type Progress, type Still } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, overStretch, proveGuard } from './verify.ts';
@@ -68,15 +71,13 @@ import * as tokens from './tokens.ts';
 import { Project as ProjectDir } from './project.ts';
 import { workingFolders, workingIn } from '../agent/chat.ts';
 import { logError, log, newCallId, scope as currentScope, withScope } from '../core/log.ts';
-import type { Compiled, Doc, Layer, LayerType, Note } from '../core/types.ts';
-import { propType, propsGuide, unknownProp } from '../core/props.ts';
+import type { Compiled, Doc, Note } from '../core/types.ts';
 import { TRANSITIONS } from '../core/types.ts';
 import { collectText, type Where } from '../core/i18n.ts';
 import { matching } from './search-index.ts';
 import { textScore } from './search-text.ts';
 import * as refs from './refs.ts';
 import { relPath } from './rel.ts';
-import { runScript } from './script.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { describedLine, describedRef, describedWords, descriptionOf, readDescriptions, writeDescription } from './descriptions.ts';
 import { CODE_PARAMS, codeProps } from './registry/code-params.ts';
@@ -122,11 +123,6 @@ const clipsOf = (dir: string, d: Doc) =>
     .map((x) => x.layer)
     .filter((l) => l.type === 'video' && path.isAbsolute(String(l.props?.src)))
     .map((l) => path.resolve(String(l.props!.src)));
-/** How a layer names a file: "media:<id>", or its path while it is not on disk. */
-const mediaRef = (dir: string, p: string) => {
-  const id = idOf(dir, p);
-  return id ? `media:${id}` : p;
-};
 /** Whether two files hold the same bytes, read a megabyte at a time. */
 /** One kind of search, listed by the operation that lists it: words go to its own query when it has one, else every
  * word must match somewhere in an item; filter is checked against that operation's input. */
@@ -217,20 +213,6 @@ function sameBytes(a: string, b: string) {
 function allCases(ctx: Context): Case[] {
   // the cases are what was said at an element with a verdict: comments, findings and good/bad marks alike
   return ctx.project.list('compositions').flatMap((n) => casesOf(ctx.project.compiled({ composition: n }), n, notesOf(ctx.project, n)));
-}
-
-/** Video encoders want even sides. */
-function evenSides(i: { width?: number; height?: number }) {
-  for (const v of [i.width, i.height]) if (v !== undefined && v % 2) throw new Error(`a side of ${v} px: sizes must be even (1920, 1080)`);
-}
-/** A size from a named format (and an orientation that turns it), else width × height as given, else the fallback. */
-function formatSize(i: { format?: string; orientation?: string; width?: number; height?: number }, fallback: { width: number; height: number }) {
-  const f = i.format ? MG.FORMATS[i.format] : undefined;
-  if (i.format && !f) throw new Error(`unknown format "${i.format}" (${Object.keys(MG.FORMATS).join(', ')})`);
-  let width = i.width ?? f?.width ?? fallback.width,
-    height = i.height ?? f?.height ?? fallback.height;
-  if ((i.orientation === 'portrait' && width > height) || (i.orientation === 'landscape' && height > width)) [width, height] = [height, width];
-  return { width, height };
 }
 
 const GRIDS = ['1x1', '2x1', '2x2', '3x2', '3x3'];
@@ -485,100 +467,6 @@ function keepClip(ctx: Context, e: Example) {
   void job.finally(() => clipping.delete(job));
 }
 
-// Each element by id, with the props and keyframed props it has.
-function propsById(d: Doc): Map<string, { l: Layer; group: boolean; keys: Set<string> }> {
-  const out = new Map<string, { l: Layer; group: boolean; keys: Set<string> }>();
-  const walk = (ls: Layer[]) => {
-    for (const l of ls) {
-      const group = MG.isGroup(l);
-      out.set(l.id, { l, group, keys: new Set([...Object.keys(l.props ?? {}), ...(l.anim ?? []).flatMap((g) => (g.prop ? [g.prop] : []))]) });
-      if (group) walk(l.elements!);
-    }
-  };
-  walk(d.elements ?? []);
-  return out;
-}
-
-// A prop an element's type does not have is ignored when it paints, so an edit that adds one fails instead, naming the
-// prop the type has for it. Props an element had before the edit are left alone.
-function newPropsCheck(ctx: Context, was: Doc, next: Doc): void {
-  const before = propsById(was);
-  const assets = ctx.project.assets() as Record<string, { type?: LayerType }>;
-  let schemas: ReturnType<Project['components']> | undefined;
-  const bad: string[] = [];
-  for (const [id, { l, group, keys }] of propsById(next)) {
-    const old = before.get(id)?.keys;
-    const added = [...keys].filter((k) => !old?.has(k));
-    const oldAttrs = Object.keys((before.get(id)?.l.props?.attrs as object) ?? {});
-    const addedAttrs = Object.keys((l.props?.attrs as object) ?? {}).filter((k) => !oldAttrs.includes(k));
-    const audio = (l.type ?? (l.use ? assets[l.use]?.type : undefined)) === 'audio';
-    // a sound's level is keyframed (its volume curve); its other props are read once, so a keyframe there would not be heard
-    if (audio)
-      for (const g of l.anim ?? [])
-        if (g.prop && g.prop !== 'volume' && !before.get(id)?.l.anim?.some((h) => h.prop === g.prop))
-          bad.push(`${id}: of a sound's props only volume is keyframed (not ${g.prop}): key volume for its curve, or fadeIn and fadeOut (seconds)`);
-    if (!added.length && !addedAttrs.length) continue;
-    const t = propType(l.type ?? (l.use ? assets[l.use]?.type : undefined), group);
-    const tag = t === 'component' ? String(l.props?.tag ?? '') : '';
-    const attrs = tag ? Object.keys(((schemas ??= ctx.project.components())[tag]?.properties as object) ?? {}) : undefined;
-    const known = attrs?.length ? attrs : undefined;
-    for (const k of added) {
-      const why = unknownProp(t, k, known);
-      if (why) bad.push(`${id}: ${why}`);
-    }
-    if (known) for (const k of addedAttrs) if (!known.includes(k)) bad.push(`${id}: component ${tag} has no attr "${k}": its attrs are ${known.join(', ')}`);
-  }
-  if (bad.length) throw new Error(bad.join('\n'));
-}
-
-// A name stands for its element wherever an id goes, so it names one element: no other has it as its name or its id.
-function namesCheck(d: Doc, ids: string[]): void {
-  const taken = new Map<string, string>();
-  const walk = (ls: Layer[]) => {
-    for (const l of ls) {
-      if (l.name !== undefined) {
-        const n = l.name;
-        if (typeof n !== 'string' || !n.trim()) throw new Error(`${l.id}: a name is a non-empty string`);
-        const other = taken.get(n) ?? (ids.includes(n) && n !== l.id ? n : undefined);
-        if (other !== undefined) {
-          let k = 2;
-          while (taken.has(`${n} ${k}`) || ids.includes(`${n} ${k}`)) k++;
-          throw new Error(`${l.id}: the name "${n}" is taken by ${other}: names are unique in a composition, e.g. "${n} ${k}"`);
-        }
-        taken.set(n, l.id);
-      }
-      if (MG.isGroup(l)) walk(l.elements!);
-    }
-  };
-  walk(d.elements ?? []);
-}
-
-function mutateComposition(ctx: Context, name: string, fn: (d: Doc) => Doc | void, create = false): Doc {
-  const have = ctx.project.list('compositions');
-  // only put_composition makes a new one: an edit to a name that is not a composition would write into a new, empty
-  // document nobody sees (a nested composition is an element of its composition, not a composition of its own)
-  if (!have.includes(name) && !create) {
-    const inside = have.find((n) => MG.elementIds(ctx.project.get('compositions', n) as Doc).includes(name));
-    throw new Error(
-      inside
-        ? `"${name}" is an element of composition "${inside}", not a composition: change it there (its elements are reached by id, or by its JSON Patch path from get_composition ${inside} --element ${name})`
-        : `no composition "${name}": there are ${have.join(', ')} (put_composition makes a new one)`,
-    );
-  }
-  const draft: Doc = have.includes(name) ? structuredClone(ctx.project.get('compositions', name)) : { version: MG.DOC_VERSION, elements: [] };
-  const was = MG.migrate(structuredClone(draft));
-  const next = MG.migrate(fn(draft) || draft);
-  next.version = MG.DOC_VERSION;
-  newPropsCheck(ctx, was, next);
-  // element ids name an element anywhere in the composition, so two may not share one
-  const ids = MG.elementIds(next);
-  const twice = ids.find((x, k) => ids.indexOf(x) !== k);
-  if (twice !== undefined) throw new Error(`two elements have the id "${twice}": element ids are unique in a composition`);
-  namesCheck(next, ids);
-  // throws on a broken doc, or one that nests itself (through the compositions it nests)
-  MG.compile(ctx.project.withPrecomps({ ...next, assets: ctx.project.assets() }, ctx.project.assets(), undefined, name), ctx.project.tokens());
-  return ctx.project.put('compositions', name, next);
-}
 /**
  * Where each note sits now: an anchored note follows its element (its offset into it), is lost when the element is gone,
  * and is stale when what it is about changed after it was said (changed: how many fields).
@@ -634,19 +522,6 @@ const REMOVE = {
   example: ['remove_example', 'id'],
   rule: ['delete_lint_rule', 'id'],
 } as const;
-/** An element of a document by its id (unique in a composition), to edit in place. */
-const elementOf = (doc: Doc, id: string): Layer => {
-  const f = MG.findElement(doc, id);
-  if (!f) throw new Error(`element "${id}" not found (elements: ${MG.elementIds(doc).slice(0, 30).join(', ')})`);
-  return f.el;
-};
-/** The list a new element goes into: a nested composition's (into), or the composition's own. */
-const listOf = (doc: Doc, into?: string): Layer[] => {
-  if (!into) return (doc.elements ??= []);
-  const g = elementOf(doc, into);
-  if (!MG.isGroup(g)) throw new Error(`"${into}" is not a composition nested in this one`);
-  return g.elements!;
-};
 
 /** Features of the elements of a compiled composition: one element, every element of a nested composition, or all. */
 function measuredOf(c: Compiled, element?: string): { in: string; element: string; features: Record<string, number | string> }[] {
@@ -1080,6 +955,7 @@ export const OPERATIONS: Operation[] = [
     positional: ['role'],
     run: (ctx, i) => motionPresets(ctx.project, i.role),
   },
+<<<<<<< HEAD
   {
     name: 'put_asset',
     idempotent: true,
@@ -1876,6 +1752,10 @@ export const OPERATIONS: Operation[] = [
       return out;
     },
   },
+=======
+  ...COMPOSITION_OPERATIONS,
+  ...ELEMENT_OPERATIONS,
+>>>>>>> origin/main
   {
     name: 'list_notes',
     fr: 'FR7',
@@ -5808,4 +5688,4 @@ export const registry = {
 };
 
 // operations in ops/registry/ call each other through runOperation, which goes through here
-setRunner((name, input, ctx) => registry.run(name, input, ctx));
+setRunner((name, input, ctx) => registry.run(name, input, ctx), OPS);

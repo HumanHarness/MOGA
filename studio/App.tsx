@@ -58,6 +58,7 @@ import { ChangelogDialog, showWhatsNew } from './features/changelog';
 import { AnalyticsDialog, askAnalytics } from './features/consent';
 import { LayoutDialog } from './features/setup';
 import { AccountDialogs } from './features/account';
+import { PublishProjectDialog } from './features/cloud';
 import { BetaLock, untilUnlocked } from './features/beta';
 import { followProject } from './features/live';
 import { GuideLayer } from './features/guide';
@@ -413,6 +414,7 @@ function App() {
         <AnalyticsDialog />
         <LayoutDialog />
         <AccountDialogs />
+        <PublishProjectDialog />
       </If>
       <GuideLayer />
       {/* what a shortcut just did (撤回了…), for a moment, over the bottom of the window */}

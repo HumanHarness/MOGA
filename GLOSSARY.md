@@ -50,6 +50,14 @@ _Avoid_: kit, widget, custom element
 A component packed into one file at one version, which another project imports as its own copy, pinned by its content hash.
 _Avoid_: plugin, library, dependency (an imported package is a copy, not a reference)
 
+**Cloud save**:
+A snapshot of a whole project kept on MOGA Hub that only its owner sees and opens, on any computer they sign in on; each account keeps up to its quota.
+_Avoid_: sync, backup, upload (saving is never publishing)
+
+**Public project**:
+One cloud save its owner published, under a license, for anyone to find and open a copy of; later saves stay private until published again.
+_Avoid_: template, shared project, fork (an opened copy is the opener's own)
+
 **Asset**:
 A reusable element template that elements in any composition start from.
 _Avoid_: preset (for this), symbol, prefab
