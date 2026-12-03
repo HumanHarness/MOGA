@@ -20,6 +20,8 @@ import {
   kinds,
   media,
   order,
+  orderIcon,
+  pressSort,
   scope,
   setSort,
   setView,
@@ -103,28 +105,18 @@ export function FilterMenu(props: { counts: Partial<Record<Kind, number>> | unde
         {/* the order: online, MOGA Hub ranks its own packages */}
         <If when={scope() !== 'online'}>
           <FilterSection title={tr('library.filter.sort')} testID="sorts">
+            {/* the sort that is on shows which way it runs; pressed again, it runs the other way */}
             {SORTS.map((x) => (
-              <Chip label={SORT_LABEL(x.id)} icon={x.icon} selected={sort() === x.id} onPress={() => setSort(x.id)} testID={`sort-${x.id}`} />
+              <Chip
+                label={SORT_LABEL(x.id)}
+                icon={sort() === x.id && x.id !== 'default' ? orderIcon() : x.icon}
+                selected={sort() === x.id}
+                onPress={() => pressSort(x.id)}
+                hint={sort() === x.id && x.id !== 'default' ? orderHint() : undefined}
+                testID={`sort-${x.id}`}
+              />
             ))}
           </FilterSection>
-          <If when={sort() !== 'default'}>
-            <View class="flex-row flex-wrap gap-(--space-2)" testID="orders">
-              <Chip
-                label={tr('library.sort.asc')}
-                icon="arrow-up-narrow-wide"
-                selected={order() === 'asc'}
-                onPress={() => setSort(sort(), 'asc')}
-                testID="order-asc"
-              />
-              <Chip
-                label={tr('library.sort.desc')}
-                icon="arrow-down-wide-narrow"
-                selected={order() === 'desc'}
-                onPress={() => setSort(sort(), 'desc')}
-                testID="order-desc"
-              />
-            </View>
-          </If>
         </If>
         <If when={on()}>
           <View class="flex-row justify-end">
@@ -140,6 +132,9 @@ export function clearFilters() {
   kinds.set([]);
   media.set([]);
 }
+
+/** What pressing the sort on does, with the way it runs now: 降序 · 再按一次改为升序. */
+const orderHint = () => tr(order() === 'asc' ? 'library.sort.flip_to_desc' : 'library.sort.flip_to_asc');
 
 /** What the menu has on, under the search while the menu is shut: each a chip whose × takes it off. Nothing on, no row. */
 export function ActiveFilters(props: { toggle: (k: Kind) => void }) {
@@ -159,13 +154,15 @@ export function ActiveFilters(props: { toggle: (k: Kind) => void }) {
               <Chip label={m.label} icon={m.icon} selected onRemove={() => toggleMedia(m.id)} testID={`active-media-${m.id}`} />
             ))
           : null}
-        {/* an order other than the project's own, said with its direction; × goes back to it */}
+        {/* an order other than the project's own, said with its direction: pressed, it runs the other way; × goes back */}
         {sorted() ? (
           <Chip
             label={SORT_LABEL(sort())}
-            icon={order() === 'asc' ? 'arrow-up-narrow-wide' : 'arrow-down-wide-narrow'}
+            icon={orderIcon()}
             selected
-            onRemove={() => setSort('default', 'asc')}
+            hint={orderHint()}
+            onPress={() => pressSort(sort())}
+            onRemove={() => setSort('default')}
             testID="active-sort"
           />
         ) : null}
