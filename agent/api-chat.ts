@@ -83,7 +83,7 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
   try {
     // the operations editing needs, the rest one line each until the model loads them (toolset.ts); a conversation
     // goes on with the same functions and every message it had, byte for byte, so the provider's cache covers them
-    const set = toolset(await tools.list(), i.prompt, i.transcript?.tools);
+    const set = toolset(await tools.list(), i.prompt, i.transcript?.tools, i.mode);
     // the lint of the last turn's changes that finished after it ended: its errors come before this message
     const earlier = deferred.get(i.conversation);
     deferred.delete(i.conversation);
@@ -186,7 +186,7 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
           input = rec(input).input ?? {};
         }
         const r: { ok: boolean; text: string; images?: Image[] } = set.has(name)
-          ? await tools.call(name, input).catch((e: Error) => ({ ok: false, text: e.message }))
+          ? await tools.call(name, set.input(name, input)).catch((e: Error) => ({ ok: false, text: e.message }))
           : { ok: false, text: `no operation "${name}": ${LOAD} lists them` };
         // a call through run with the wrong input learns the input from its answer, instead of a load_tools step
         if (viaRun && !r.ok && set.has(name)) r.text += `\n\n${set.load([name])}`;

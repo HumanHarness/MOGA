@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { checkSchema } from '../ops/components.ts';
 import { folderContents } from '../ops/bundles.ts';
@@ -49,4 +50,17 @@ test('the library folder packs as one bundle: six components and their guide', (
   const { items, skipped } = folderContents(createContext(DIR).project, 'motion');
   assert.deepEqual(items.map((i) => `${i.kind}:${i.name}`).sort(), [...TAGS.map((t) => `component:${t}`), 'skill:motion-cards']);
   assert.deepEqual(skipped, []);
+});
+
+test('"attr:<prop>": null removes the attr however it was set, so the default shows', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-attr-null-'));
+  fs.cpSync(DIR, dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+  const ctx = createContext(dir);
+  const { registry } = await import('../ops/registry.ts');
+  await registry.run('edit_elements', { composition: 'showcase', confidence: 'high', elements: [{ element: 'title', props: { 'attr:kicker': null } }] }, ctx);
+  const doc = JSON.parse(fs.readFileSync(path.join(dir, 'compositions/showcase.json'), 'utf8'));
+  const title = doc.elements[0].elements[0];
+  assert.equal(title.props.attrs.kicker, undefined);
+  assert.equal(title.props.attrs.title, 'Make it move');
+  fs.rmSync(dir, { recursive: true, force: true });
 });

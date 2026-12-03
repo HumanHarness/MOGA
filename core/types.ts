@@ -131,6 +131,14 @@ export type Layer = {
   camera?: Camera;
   /** How a group replaces the group before it among its siblings (the one before keeps playing under it for dur). */
   transition?: Transition;
+  /** A group whose parts play one after another (core/sequence.ts): their start and end follow from their order and
+   * dur, as a line's number follows from the lines above it, so a part inserted or trimmed moves the rest. */
+  sequence?: boolean;
+  /** In a sequence: how long a part lasts (a group that is a sequence itself lasts as long as its parts). */
+  dur?: Time;
+  /** In a sequence: what this element sits over instead of taking a turn (a subtitle, a name strap, a cutaway, music):
+   * a part's id and when it starts into that part (default 0); it lasts dur, or to the part's end. */
+  attach?: { to: string; at?: Time };
 };
 
 /**
@@ -292,6 +300,8 @@ export function gainAt(s: Pick<Sound, 'gain' | 'volume'>, t: number): number {
 export type Doc = {
   version?: number;
   meta?: Partial<Meta>;
+  /** Its elements play one after another (Layer.sequence). */
+  sequence?: boolean;
   /** The composition's camera: moves everything not fixed, groups included. */
   camera?: Camera;
   /** What it shows, drawn in order (the last on top): elements, and groups of elements. */

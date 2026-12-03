@@ -2,6 +2,7 @@
 // for its input and a run function. The CLI, the MCP server and the HTTP API (which the Studio uses)
 // are all generated from this list, so nothing exists in the UI that an agent cannot do.
 // Every operation names the functional requirement it serves (`fr`, see design/axioms.json).
+import { revert as revertCommit } from './revert.ts';
 import { filePath, forget as forgetMedia, idOf, mediaTable, moved, MEDIA_REF, pathOf, resolveMedia } from './media-ids.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -134,6 +135,9 @@ export type Operation = {
   positional?: string[];
   image?: boolean;
   mutates?: boolean;
+  /** A change that runs long and changes the project through other operations (an agent's turn): it does not hold the
+   * project's lock (history.exclusive), or those operations would wait for it. */
+  unlocked?: boolean;
   /** Changes something outside the project's history: files it writes (out/, another folder), the MOGA home, the Studio, a
    * job, or a service. With mutates, it decides whether MCP calls the operation read-only. */
   writes?: boolean;
@@ -2029,6 +2033,7 @@ export const OPERATIONS: Operation[] = [
               props: { type: 'object', description: 'Props to set, e.g. { x: 120, opacity: 0.8, text: "Hi" }' },
               start: S.time,
               end: S.time,
+              dur: { ...S.time, description: 'In a sequence: how long this part lasts; later parts move with it' },
               motion: MOTION_LIST,
               keyframes: {
                 type: 'object',
@@ -2167,11 +2172,32 @@ export const OPERATIONS: Operation[] = [
           else if (x.name !== undefined) l.name = x.name;
           if (x.props)
             for (const [k, v] of Object.entries(x.props as Record<string, unknown>)) {
-              if (v === null) delete (l.props ??= {})[k];
-              else (l.props ??= {})[k] = v as never;
+              // an attr is a component's: on a text or a picture it would be kept and never drawn
+              if (k.startsWith('attr:') && ['text', 'image', 'video', 'audio', 'shape'].includes(l.type ?? ''))
+                throw new Error(`"${x.element}" is a ${l.type} element, which has no attrs: set "${k.slice(5)}" itself, not "${k}"`);
+              if (v === null) {
+                delete (l.props ??= {})[k];
+                // "attr:<prop>": null removes the attr however it was set, so the component's default shows
+                const attrs = (l.props as { attrs?: Record<string, unknown> }).attrs;
+                if (k.startsWith('attr:') && attrs) delete attrs[k.slice(5)];
+              } else (l.props ??= {})[k] = v as never;
             }
           if (x.start !== undefined) l.start = x.start;
           if (x.end !== undefined) l.end = x.end;
+          if (x.dur !== undefined) {
+            // dur is a part's length in a sequence, or how long an attached element lasts; anywhere else nothing reads it
+            const inSequence = (els: Layer[] | undefined, seq: boolean | undefined): boolean | undefined => {
+              for (const e of els ?? []) {
+                if (e.id === x.element) return !!seq || !!e.attach;
+                const r = inSequence(e.elements, e.sequence);
+                if (r !== undefined) return r;
+              }
+              return undefined;
+            };
+            if (!inSequence(d.elements, d.sequence))
+              throw new Error(`"${x.element}" is not in a sequence, so dur would change nothing: set its start and end (and move the shots after it)`);
+            l.dur = x.dur;
+          }
           if (x.motion === null) delete l.motion;
           else if (x.motion !== undefined) l.motion = x.motion;
           if (x.keyframes)
@@ -5119,10 +5145,29 @@ export const OPERATIONS: Operation[] = [
     fr: 'FR8',
     description: 'Start a conversation with an agent, optionally about one composition.',
     mutates: true,
-    input: { type: 'object', properties: { engine: ENGINE, model: MODEL, provider: PROVIDER, composition: S.composition, title: { type: 'string' } } },
+    input: {
+      type: 'object',
+      properties: {
+        engine: ENGINE,
+        model: MODEL,
+        provider: PROVIDER,
+        composition: S.composition,
+        title: { type: 'string' },
+        mode: {
+          enum: ['lite', 'cut'],
+          description:
+            'Experiment, for a small model (DeepSeek or a provider key): only get_composition, patch_composition and a cut edit_elements, with a short system prompt. lite lists the motion components (place them, key what they expose, time them); cut lists the media (a rough cut: shots, trims, cutaways, music, subtitles)',
+        },
+      },
+    },
     run: (ctx, i) =>
       ctx.chats.create(
-        { engine: i.engine || (i.provider ? 'api' : ENGINES.api.available().ok ? 'api' : 'deepseek'), model: i.model, provider: i.provider },
+        {
+          engine: i.engine || (i.provider ? 'api' : ENGINES.api.available().ok ? 'api' : 'deepseek'),
+          model: i.model,
+          provider: i.provider,
+          ...(i.mode ? { mode: i.mode } : {}),
+        },
         i.composition,
         i.title,
       ),
@@ -5130,6 +5175,7 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'chat_send',
     fr: 'FR8',
+    unlocked: true,
     description:
       'Send a message in a conversation and let the agent answer. quotes point at an earlier message, a moment of a composition (t, optionally a circled region in composition pixels and the layers in it) or an example; refs are @-mentions (composition, asset, scene, track, layer, example, note, template, reference, media; a linked codebase by name, or a file in one as code "<codebase>/<path>"), and a ref with focus is the tab the person has open; skill invokes a /skill. With background the reply is returned at once and fills in as the agent works (follow it with get_chat).',
     mutates: true,
@@ -6461,6 +6507,20 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
+    name: 'revert',
+    fr: 'FR1',
+    description:
+      'Take back one change from history, any one, keeping every change after it (as git revert): its inverse is applied to the project as it is now, field by field, with elements found by id, so later changes to other elements or other fields stay. If a field it touched has changed again since, nothing is written and each conflict is named. Recorded as a commit, so it can be reverted in turn. history lists the commits.',
+    mutates: true,
+    keepsHistory: true,
+    input: { type: 'object', required: ['commit'], properties: { commit: { type: 'string', description: 'The commit to take back (history lists them)' } } },
+    positional: ['commit'],
+    run: (ctx, i) => {
+      const r = revertCommit(ctx.project, i.commit, commitOf(ctx, 'revert', {}).author);
+      return { id: r.commit?.id ?? null, message: r.commit?.message ?? 'nothing to take back: it is already undone', reverts: i.commit, files: r.files };
+    },
+  },
+  {
     name: 'redo',
     fr: 'FR1',
     description: 'Put back the change the last undo took back. A new change after an undo means there is nothing to redo.',
@@ -6841,7 +6901,9 @@ export const registry = {
     // an agent that sets back a value the person moved away from is reminded of that decision (not stopped)
     const comp = op.mutates && who.author.kind === 'agent' ? (i.composition ?? (name.endsWith('_composition') ? i.name : undefined)) : undefined;
     const before = comp && ctx.project.list('compositions').includes(comp) ? ctx.project.get('compositions', comp) : null;
-    let result = op.mutates && !op.keepsHistory ? await history.around(ctx.project, who, () => op.run(ctx, i)) : await op.run(ctx, i);
+    // one change at a time across processes: each conversation's operations run in its own
+    const change = () => (op.keepsHistory ? op.run(ctx, i) : history.around(ctx.project, who, () => op.run(ctx, i)));
+    let result = op.mutates && !op.unlocked ? await history.exclusive(ctx.project, change) : op.mutates ? await change() : await op.run(ctx, i);
     if (comp && ctx.project.list('compositions').includes(comp)) {
       const r = reminder(before, ctx.project.get('compositions', comp), notesOf(ctx.project, comp));
       if (r && result && typeof result === 'object' && !Array.isArray(result)) result = { ...result, reminder: r };

@@ -7,6 +7,7 @@
 // Operations that belong to the app rather than to the work (chats, engines, beta, analytics, projects) are left out.
 /** A tool as a source lists it (the same shape as api-chat.ts's Tool). */
 import { EDITS } from './endlint.ts';
+import { LITE, liteFunction, liteInput, type ChatMode } from './lite.ts';
 
 type Tool = { name: string; description?: string; inputSchema: unknown };
 /** Asking the person (ask.ts): sent from the start where the turn can ask. */
@@ -104,7 +105,7 @@ export const AREAS: [string, string[]][] = [
   ['Components', ['new_component', 'put_component', 'preview_component']],
   ['Notes and examples', ['note', 'mark_example', 'promote_example', 'guard_example', 'check_examples']],
   ['Taste and checks', ['taste', 'pick_variant', 'features', 'cases', 'distill', 'accept_rule', 'lint', 'check_lint_rule', 'motion', 'compare']],
-  ['Versions', ['history', 'snapshot', 'restore', 'undo', 'redo']],
+  ['Versions', ['history', 'snapshot', 'restore', 'undo', 'redo', 'revert']],
   [
     'Files, references, library',
     [
@@ -210,12 +211,15 @@ export type Toolset = {
   load(names: string[]): string;
   /** The names sent, to send the same ones on the conversation's next turn. */
   loaded(): string[];
+  /** A call's input as its operation takes it (lite mode fills in what its schemas leave out). */
+  input(name: string, input: unknown): unknown;
 };
 
 /** The toolset of a conversation: CORE, the file tools and any operation its first message names, the rest through
  * load_tools (which answers with their schemas) and run. Given the names an earlier turn sent, exactly those. */
-export function toolset(all: Tool[], prompt = '', sent?: string[]): Toolset {
+export function toolset(all: Tool[], prompt = '', sent?: string[], mode?: ChatMode): Toolset {
   const byName = new Map(all.filter((t) => !APP_ONLY.has(t.name) && !STUDIO_ONLY.has(t.name)).map((t) => [t.name, t]));
+  if (mode) return liteToolset(byName, mode);
   const on = new Set<string>();
   if (sent) {
     for (const n of sent) if (byName.has(n)) on.add(n);
@@ -275,5 +279,25 @@ export function toolset(all: Tool[], prompt = '', sent?: string[]): Toolset {
       ].join('\n\n');
     },
     loaded: () => [...on],
+    input: (_, input) => input,
+  };
+}
+
+/** A lite conversation's toolset (lite.ts): its few operations with their cut schemas, and no way to the rest. */
+function liteToolset(byName: Map<string, Tool>, mode: ChatMode): Toolset {
+  const on = LITE.filter((n) => byName.has(n));
+  return {
+    functions: () =>
+      on.map((name) => {
+        const f = liteFunction(name, mode)!;
+        return {
+          type: 'function' as const,
+          function: { name, description: f.description, parameters: EDITS.test(name) ? withReply(f.parameters) : f.parameters },
+        };
+      }),
+    has: (name) => on.includes(name),
+    load: (names) => `lite mode has only ${on.join(', ')}${names.length ? `: no ${names.join(', ')}` : ''}`,
+    loaded: () => on,
+    input: liteInput,
   };
 }
