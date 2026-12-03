@@ -89,8 +89,9 @@ export async function itemCovers(ctx: Context, items: { kind: string; name: stri
   const out: ItemCover[] = [];
   for (const it of items) {
     if (it.kind === 'component') {
-      const c = await coverOf(ctx, it.name, []);
-      if (!c) warnings.push(`${it.name} has no cover of its own on the Hub: it did not draw`);
+      const why: string[] = [];
+      const c = await coverOf(ctx, it.name, why);
+      if (!c) warnings.push(`${it.name} has no cover of its own on the Hub: ${why.join('; ').replace(/^packed without a preview: /, '') || 'it did not draw'}`);
       for (const [file, png] of Object.entries(c ?? {})) out.push({ ...it, theme: file.replace('.png', '') as 'light' | 'dark', png });
     } else if (it.kind === 'lut') {
       try {

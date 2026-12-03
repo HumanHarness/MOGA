@@ -16,6 +16,8 @@ import { importBundle } from '../ops/bundles.ts';
 import { createContext } from '../ops/context.ts';
 import { itemCovers, type ItemCover } from '../ops/item-covers.ts';
 import type { PackageItem } from '../ops/package-format.ts';
+// the operations, which a component's cover runs (preview_component)
+import '../ops/registry.ts';
 
 export type CoverRow = { name: string; version: string; hash: string; items: string | null };
 export const BUNDLES = `SELECT v.name, v.version, v.hash, v.items FROM versions v JOIN packages p ON p.name = v.name AND p.latest = v.version WHERE p.kind = 'bundle'`;
