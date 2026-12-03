@@ -44,8 +44,9 @@ import { bind, here, scoped } from '../scope';
  * keys do the same to the playhead (arrows a frame, Shift a second) and I / O set an end there. */
 /** From a handle's centre to the track: half its 4 px width and M3E's 6 px gap. */
 export const GAP = 8;
-/** `compact`: a short bar for the selection toolbar, its ends' times shown above it only while one is dragged. */
-export function RangeBar(props: { compact?: boolean; id?: string } = {}) {
+/** `compact`: a short bar for the selection toolbar, its ends' times shown above it only while one is dragged; `fill`
+ * lets it take the width its row leaves. */
+export function RangeBar(props: { compact?: boolean; fill?: boolean; id?: string } = {}) {
   const id = props.id ?? 'card-range';
   const width = signal(0);
   const fps = () => timeline()?.fps || 30;
@@ -139,7 +140,7 @@ export function RangeBar(props: { compact?: boolean; id?: string } = {}) {
   };
   return (
     // how to drag it, on a pause over the bar rather than always in sight
-    <View class={props.compact ? 'relative w-40' : 'gap-(--space-1)'} tooltip={<Hint>{tr('range.hint')}</Hint>}>
+    <View class={props.compact ? (props.fill ? 'relative w-full' : 'relative w-40') : 'gap-(--space-1)'} tooltip={<Hint>{tr('range.hint')}</Hint>}>
       <If when={!props.compact || dragging()}>
         <View class={props.compact ? 'absolute inset-x-0 -top-(--space-8) h-6' : 'h-6'}>
           {label('from')}
