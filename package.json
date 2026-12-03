@@ -17,6 +17,7 @@
     "bench:code": "node scripts/bench-code.ts",
     "bench:components": "node scripts/bench-components.ts",
     "bench:agent": "node scripts/agent-tokens.ts",
+    "bench:select": "node scripts/agent-select.ts",
     "bench:mcp": "node scripts/bench-mcp.ts",
     "evidence:publish": "node scripts/pr-evidence.ts",
     "studio:release": "node scripts/studio-release.ts",
