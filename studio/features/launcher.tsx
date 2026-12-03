@@ -2,21 +2,23 @@
 // page, with the language to pick at its top (how the window looks and which panels it starts with are asked once the
 // first project opens: setup.tsx). The ways in, as cards: the sample project
 // (where the onboarding runs), a new project, a project folder (the system's folder picker opens at once: folder.ts),
-// and a .moga file. Asking the AI for a film happens in the project, where the conversation is, not here. Then the
-// projects opened lately. The web build opens on the same page.
+// and a .moga file. Asking the AI for a film happens in the project, where the conversation is, not here. Opened from
+// `moga serve` (the npm package), what MOGA still needs on this computer (./doctor). Then the projects opened lately.
+// The web build opens on the same page.
 import { effect, Notifications, Scroll, signal, Storage, Text, untracked, View, type JSX } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button } from '../ui/button';
 import { TextField } from '../ui/field';
 import { Icon, type IconName } from '../ui/icon';
 import { LogoMark } from '../ui/logo';
-import { op, WEB, type ChatSummary, type ProjectEntry } from '../api';
+import { op, SERVED, WEB, type ChatSummary, type ProjectEntry } from '../api';
 import { chat, chats, info, launching, leftProject, openChat } from '../store';
 import { goTo, openPackFile } from './projects';
 import { pickProjectFolder } from './folder';
 import { reachable } from './beta';
 import { isSample, openSample, startGuide } from './guide';
 import { askLayout, LanguagePick } from './setup';
+import { DoctorNotice } from './doctor';
 import { t as tr } from 'nsh/i18n';
 import { here, onScope, scopeEffect, scoped, scopedComputed, type Win } from '../scope';
 import { openProject } from '../windows';
@@ -329,6 +331,11 @@ function Page() {
               </View>
             </If>
           </View>
+
+          {/* from the npm package nothing came installed: what is still missing, and how to get it */}
+          <If when={SERVED}>
+            <DoctorNotice />
+          </If>
 
           <If when={all().length > 0}>
             <Section title={tr('launcher.recent')}>
