@@ -2,6 +2,7 @@
 // for its input and a run function. The CLI, the MCP server and the HTTP API (which the Studio uses)
 // are all generated from this list, so nothing exists in the UI that an agent cannot do.
 // Every operation names the functional requirement it serves (`fr`, see design/axioms.json).
+import { filePath, forget as forgetMedia, idOf, mediaTable, moved, MEDIA_REF, pathOf, resolveMedia } from './media-ids.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -30,6 +31,8 @@ import {
 import { asNote, notesOf, onFeedback, trackElements } from './feedback.ts';
 import {
   componentFiles,
+  componentsDir,
+  checkTag,
   readProjectComponents,
   scaffold as scaffoldComponent,
   componentPaths,
@@ -39,7 +42,7 @@ import {
 import { checkSiteUrl, listSites, removeSite, saveSite, siteName, sitesDir } from './sites.ts';
 import { findMedia, listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame, type Reference } from './references.ts';
 import { spawn, spawnSync } from 'node:child_process';
-import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renameFolder, type Item } from './organize.ts';
+import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renamed, renameFolder, type Item } from './organize.ts';
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
 import { layerMoves, lintDoc, RULES } from '../core/lint.ts';
 import { boundOf, listStyles, checkRule, writeRule, CODE_RULE_ID } from './taste.ts';
@@ -81,7 +84,7 @@ import { textScore } from './search-text.ts';
 import * as refs from './refs.ts';
 import { relPath } from './rel.ts';
 import { ffmpeg } from './ffmpeg.ts';
-import { describedLine, describedWords, descriptionOf, readDescriptions, writeDescription } from './descriptions.ts';
+import { describedLine, describedRef, describedWords, descriptionOf, readDescriptions, writeDescription } from './descriptions.ts';
 
 /** What search finds. */
 const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'example', 'template', 'phrase', 'rule', 'commit'] as const;
@@ -146,11 +149,16 @@ export type Operation = {
 // Every judged case: review notes with a verdict, and the library's marks on a composition (one store for judgements).
 // A mark becomes a note-shaped case: its element, or its only circled element; with none it is judged on what is on screen.
 /** The linked videos (absolute paths) a composition's video layers use. */
-const clipsOf = (d: Doc) =>
-  MG.docLayers(d)
+const clipsOf = (dir: string, d: Doc) =>
+  MG.docLayers(resolveMedia(dir, d))
     .map((x) => x.layer)
     .filter((l) => l.type === 'video' && path.isAbsolute(String(l.props?.src)))
     .map((l) => path.resolve(String(l.props!.src)));
+/** How a layer names a file: "media:<id>", or its path while it is not on disk. */
+const mediaRef = (dir: string, p: string) => {
+  const id = idOf(dir, p);
+  return id ? `media:${id}` : p;
+};
 /** Whether two files hold the same bytes, read a megabyte at a time. */
 /** One kind of search, listed by the operation that lists it: words go to its own query when it has one, else every
  * word must match somewhere in an item; filter is checked against that operation's input. */
@@ -359,9 +367,10 @@ async function look(ctx: Context, i: In): Promise<{ file: string; frames: { t: n
   const one = i.t !== undefined;
   const e = i.example ? new Library(ctx.project).example(i.example) : undefined;
   // a file under media/: a video is looked at as a reference is, a picture as it is
-  const media = i.media === undefined ? undefined : String(i.media).replace(/^\//, '');
+  const media = i.media === undefined ? undefined : filePath(ctx.project.dir, String(i.media));
   if (media && !fs.existsSync(path.join(ctx.project.dir, media))) throw new Error(`no media file "${media}" (search kind media)`);
-  const ref: string | undefined = i.reference ?? (media && mediaKind(media) === 'video' ? media : undefined) ?? e?.reference;
+  const ref: string | undefined =
+    (i.reference && filePath(ctx.project.dir, String(i.reference))) ?? (media && mediaKind(media) === 'video' ? media : undefined) ?? e?.reference;
   let files: Still[];
   let name: string;
   if (media && !ref) {
@@ -1652,7 +1661,9 @@ export const OPERATIONS: Operation[] = [
     positional: ['composition', 'src'],
     run: (ctx, i) => {
       const { composition, id: wanted, at, dur, ...sound } = i;
-      const src = String(sound.src).replace(/^\//, '');
+      const ref = MEDIA_REF.exec(String(sound.src));
+      const src = ref ? pathOf(ctx.project.dir, ref[1]) : String(sound.src).replace(/^\//, '');
+      if (src === undefined) throw new Error(`${sound.src} is not a file of this project (search kind media lists them)`);
       if (!ctx.project.list('compositions').includes(composition)) throw new Error(`composition "${composition}" not found`);
       if (!path.isAbsolute(src) && !fs.existsSync(path.join(ctx.project.dir, src))) throw new Error(`no file at ${src}: import it with import_file first`);
       let element: Layer | undefined;
@@ -1671,7 +1682,13 @@ export const OPERATIONS: Operation[] = [
           'sound';
         let id = base;
         for (let k = 2; ids.has(id); k++) id = `${base}-${k}`;
-        element = { id, type: 'audio', ...(at ? { start: at } : {}), ...(dur !== undefined ? { end: (at ?? 0) + dur } : {}), props: { ...sound, src } };
+        element = {
+          id,
+          type: 'audio',
+          ...(at ? { start: at } : {}),
+          ...(dur !== undefined ? { end: (at ?? 0) + dur } : {}),
+          props: { ...sound, src: mediaRef(ctx.project.dir, src) },
+        };
         (d.elements ??= []).push(element);
       });
       return { composition, element };
@@ -3067,7 +3084,7 @@ export const OPERATIONS: Operation[] = [
             kind: 'reference',
             id: r.path,
             title: r.name,
-            address: r.path,
+            address: mediaRef(ctx.project.dir, r.path),
             detail: `${r.duration} s · ${r.width}×${r.height}${ds.line ? ' · ' + ds.line : ' · not described yet'}`,
             words: ds.words,
           };
@@ -3078,7 +3095,7 @@ export const OPERATIONS: Operation[] = [
             kind: 'media',
             id: m.path,
             title: m.name,
-            address: m.path,
+            address: mediaRef(ctx.project.dir, m.path),
             detail: `${m.kind}${ds.line ? ' · ' + ds.line : m.kind === 'subtitle' ? '' : ' · not described yet'}`,
             words: ds.words,
           };
@@ -3187,7 +3204,7 @@ export const OPERATIONS: Operation[] = [
     name: 'link_reference',
     fr: 'FR1',
     description:
-      'Use a video where it already is on disk as a reference, without copying it (kept in moga.json "references"). Returns it as search kind reference does.',
+      'Use a video where it already is on disk as a reference, without copying it (kept in moga.json "references"). Returns it as search kind reference does, with its id and src ("media:<id>", what a video layer names it by).',
     mutates: true,
     input: { type: 'object', required: ['path'], properties: { path: { type: 'string', description: 'Absolute path of the video' } } },
     positional: ['path'],
@@ -3199,7 +3216,8 @@ export const OPERATIONS: Operation[] = [
       cfg.references = [...new Set([...(cfg.references ?? []), r.path])];
       fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
       ctx.project.config.references = cfg.references;
-      return r;
+      const id = idOf(ctx.project.dir, r.path)!;
+      return { ...r, id, src: `media:${id}` };
     },
   },
   {
@@ -3215,7 +3233,7 @@ export const OPERATIONS: Operation[] = [
         .map((f) => ({
           path: f,
           name: path.basename(f),
-          compositions: ctx.project.list('compositions').filter((n) => clipsOf(ctx.project.get('compositions', n) as Doc).includes(f)),
+          compositions: ctx.project.list('compositions').filter((n) => clipsOf(ctx.project.dir, ctx.project.get('compositions', n) as Doc).includes(f)),
         })),
   },
   {
@@ -3235,19 +3253,75 @@ export const OPERATIONS: Operation[] = [
       if (!path.isAbsolute(i.to)) throw new Error('to must be an absolute path');
       const from = path.resolve(i.from);
       if (!(ctx.project.config.references ?? []).some((r) => path.resolve(ctx.project.dir, r) === from)) throw new Error(`${i.from} is not a linked video`);
-      const r = (await registry.run('link_reference', { path: path.resolve(i.to) }, ctx)) as Reference;
+      // the id of the old path now names the new one, so layers that name it by id follow; link_reference gave to an id
+      // of its own, which goes
+      const known = Object.entries(mediaTable(ctx.project.dir)).find(([, e]) => path.resolve(ctx.project.dir, e.path) === from)?.[0];
+      const r = (await registry.run('link_reference', { path: path.resolve(i.to) }, ctx)) as Reference & { id: string; src: string };
+      if (known && known !== r.id) {
+        forgetMedia(ctx.project.dir, r.id);
+        moved(ctx.project.dir, known, r.path);
+        Object.assign(r, { id: known, src: `media:${known}` });
+      }
       const f = path.join(ctx.project.dir, 'moga.json');
       const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
       cfg.references = (cfg.references as string[]).filter((x) => path.resolve(ctx.project.dir, x) !== from);
       fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
       ctx.project.config.references = cfg.references;
       for (const n of ctx.project.list('compositions'))
-        if (clipsOf(ctx.project.get('compositions', n) as Doc).includes(from))
+        if (clipsOf(ctx.project.dir, ctx.project.get('compositions', n) as Doc).includes(from))
           mutateComposition(ctx, n, (d) => {
             for (const { layer: l } of MG.docLayers(d, false))
               if (l.type === 'video' && path.isAbsolute(String(l.props?.src)) && path.resolve(String(l.props!.src)) === from) l.props!.src = r.path;
           });
       return r;
+    },
+  },
+  {
+    name: 'move_media',
+    fr: 'FR1',
+    description:
+      'Rename a file under media/ or move it to another folder there, as an editor files its footage: every element names it by its id ("media:<id>"), so nothing that uses it changes. to is its new path in the project (media/brand/logo.png), or a folder ending in / (media/brand/) to keep its name. A file moved on disk outside MOGA is found again by itself; a linked video that moved is relink_reference. Returns { id, src, from, to }.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['media', 'to'],
+      properties: {
+        media: { type: 'string', description: 'The file: "media:<id>" (search kind media, its address) or its path' },
+        to: { type: 'string', description: 'Its new path under media/, or a folder ending in /' },
+      },
+    },
+    positional: ['media', 'to'],
+    run: (ctx, i) => {
+      const dir = ctx.project.dir;
+      const ref = MEDIA_REF.exec(i.media);
+      const id = ref ? ref[1] : idOf(dir, i.media);
+      const from = id === undefined ? undefined : pathOf(dir, id);
+      if (id === undefined || from === undefined) throw new Error(`${i.media} is not a file of this project (search kind media lists them)`);
+      if (path.isAbsolute(from)) throw new Error(`media:${id} is a linked video at ${from}: move it on disk, then relink_reference`);
+      const want = String(i.to).replace(/^\//, '');
+      const to = path
+        .normalize(want.endsWith('/') ? path.join(want, path.basename(from)) : want)
+        .split(path.sep)
+        .join('/');
+      if (!to.startsWith('media/') || to.includes('..')) throw new Error(`to is a path under media/ (${i.to})`);
+      if (to === from) return { id, src: `media:${id}`, from, to };
+      if (path.extname(to).toLowerCase() !== path.extname(from).toLowerCase()) throw new Error(`keep the extension: ${path.extname(from)}`);
+      const f = path.join(dir, to);
+      if (fs.existsSync(f)) throw new Error(`${to} exists already`);
+      // a document that still names it by its path names it by its id first (reading it writes that)
+      for (const kind of ['compositions', 'assets'] as const) for (const n of ctx.project.list(kind)) ctx.project.get(kind as 'assets', n);
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.renameSync(path.join(dir, from), f);
+      moved(dir, id, to);
+      // it stays in its library folder, and the marks on a reference video stay on it
+      for (const kind of ['media', 'reference'] as const) renamed(ctx.project, { kind, name: from }, { kind, name: to });
+      const lib = new Library(ctx.project);
+      for (const e of lib.examples({ all: true }))
+        if (e.reference === from) {
+          const { address: _a, gone: _g, ...own } = e as Example & { address?: string; gone?: boolean };
+          lib.save({ ...own, reference: to });
+        }
+      return { id, src: `media:${id}`, from, to };
     },
   },
   {
@@ -3298,7 +3372,7 @@ export const OPERATIONS: Operation[] = [
     name: 'import_file',
     fr: 'FR1',
     description:
-      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference, and a video element names it by its absolute path); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it. data is the file\'s bytes in base64, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path }.',
+      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it. data is the file\'s bytes in base64, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path, id, src } for a media file: an element names it by src ("media:<id>"), which still holds after the file is renamed or moved (move_media, or by hand on disk).',
     mutates: true,
     input: {
       type: 'object',
@@ -3326,12 +3400,17 @@ export const OPERATIONS: Operation[] = [
       const stem = base.replace(/\.[^.]+$/, '');
       const ext = path.extname(base).toLowerCase();
       const media = mediaKind(base);
+      // a file is named by its id from now on: a layer's src is "media:<id>", which holds wherever the file goes
+      const named = (p: string) => {
+        const id = idOf(ctx.project.dir, p)!;
+        return { kind: media, name: base, path: p, id, src: `media:${id}` };
+      };
       // a video on this computer is used where it is, as an editor references its footage: nothing is copied (an
-      // hour of video is several GB), it plays at once, and a layer names it by its absolute path. If it moves,
+      // hour of video is several GB), it plays at once, and an element names it by its id. If it moves,
       // search kind reference with filter {missing: true} says so and relink_reference points the project at it again.
       if (media === 'video' && i.path && !i.data && !i.copy) {
         const r = (await registry.run('link_reference', { path: path.resolve(i.path) }, ctx)) as { path: string };
-        return { kind: media, name: base, path: r.path };
+        return named(r.path);
       }
       // anything else on disk (or a video asked to be copied) is copied as it is, never read whole into memory (a
       // Buffer holds at most 2 GiB); on a disk that clones files (APFS, Btrfs, ReFS) the copy is instant and takes no space
@@ -3339,7 +3418,7 @@ export const OPERATIONS: Operation[] = [
         const f = path.join(ctx.project.dir, 'media', base);
         const rel = relPath(ctx.project.dir, f);
         if (fs.existsSync(f) && !i.replace) {
-          if (sameBytes(f, i.path)) return { kind: media, name: base, path: rel };
+          if (sameBytes(f, i.path)) return named(rel);
           throw new Error(`${rel} exists already (replace=true to replace it)`);
         }
         fs.mkdirSync(path.dirname(f), { recursive: true });
@@ -3347,7 +3426,7 @@ export const OPERATIONS: Operation[] = [
         // beside the server, which keeps answering while a disk without clones copies gigabytes
         await fs.promises.copyFile(i.path, tmp, fs.constants.COPYFILE_FICLONE);
         fs.renameSync(tmp, f);
-        return { kind: media, name: base, path: rel };
+        return named(rel);
       }
       const bytes = i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path);
       const write = (f: string) => {
@@ -3358,7 +3437,7 @@ export const OPERATIONS: Operation[] = [
         fs.writeFileSync(f, bytes);
         return relPath(ctx.project.dir, f);
       };
-      if (media) return { kind: media, name: base, path: write(path.join(ctx.project.dir, 'media', base)) };
+      if (media) return named(write(path.join(ctx.project.dir, 'media', base)));
       if (ext === '.json') {
         const name = stem.replace(/[^A-Za-z0-9_-]/g, '');
         if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) throw new Error(`an asset is named by its file: letters, digits, - and _ (${base})`);
@@ -3431,6 +3510,94 @@ export const OPERATIONS: Operation[] = [
       const [op, key] = REMOVE[i.kind as keyof typeof REMOVE];
       const withExamples = ['composition', 'asset', 'reference'].includes(i.kind);
       return OPS[op].run(ctx, { [key]: i.id, ...(withExamples ? { examples: i.examples ?? 'keep' } : {}) });
+    },
+  },
+  {
+    name: 'rename',
+    fr: 'FR1',
+    description:
+      'Rename a composition, an asset or a project component, as an editor renames a comp: everything that uses it follows (the compositions and assets that nest it, show it or draw it, its library folder, the feedback judged on it, a component package record), so nothing breaks. Returns { kind, from, to, updated: what was rewritten }.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['kind', 'from', 'to'],
+      properties: {
+        kind: { enum: ['composition', 'asset', 'component'] },
+        from: { type: 'string', minLength: 1, description: 'Its name now (a component by its tag)' },
+        to: { type: 'string', minLength: 1, description: 'Its new name' },
+      },
+    },
+    positional: ['kind', 'from', 'to'],
+    run: (ctx, i) => {
+      const { kind, from, to } = i as { kind: 'composition' | 'asset' | 'component'; from: string; to: string };
+      if (from === to) return { kind, from, to, updated: [] };
+      const p = ctx.project;
+      if (kind === 'component') {
+        checkTag(to);
+        const dir = path.join(componentsDir(p.dir), from);
+        if (!fs.existsSync(dir)) throw new Error(`component "${from}" not found (list_components lists them)`);
+        if (fs.existsSync(path.join(componentsDir(p.dir), to))) throw new Error(`there is already a component "${to}"`);
+        fs.renameSync(dir, path.join(componentsDir(p.dir), to));
+        const f = path.join(p.dir, 'moga.json');
+        const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
+        if (cfg.packages?.[from]) {
+          cfg.packages = Object.fromEntries(Object.entries(cfg.packages).map(([k, v]) => [k === from ? to : k, v]));
+          fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
+          (p.config as Record<string, unknown>).packages = cfg.packages;
+        }
+      } else {
+        const plural = kind === 'composition' ? 'compositions' : 'assets';
+        p.get(plural as 'assets', from); // throws, naming what there is, when there is none
+        if (p.list(plural).includes(to)) throw new Error(`there is already ${kind === 'asset' ? 'an' : 'a'} ${kind} "${to}"`);
+        p.put(plural, to, p.get(plural as 'assets', from));
+        p.remove(plural, from);
+      }
+      // every use of it, at any depth: a composition layer's props.composition, an element's use (and a document's own
+      // copy of the asset, by the same name), a component layer's props.tag
+      const rewrite = (x: unknown): boolean => {
+        if (Array.isArray(x)) return x.map(rewrite).some(Boolean);
+        if (!x || typeof x !== 'object') return false;
+        const o = x as Record<string, any>;
+        let hit = false;
+        if (kind === 'composition' && o.props?.composition === from) {
+          o.props.composition = to;
+          hit = true;
+        }
+        if (kind === 'asset' && o.use === from) {
+          o.use = to;
+          hit = true;
+        }
+        if (kind === 'asset' && o.assets && typeof o.assets === 'object' && !Array.isArray(o.assets) && from in o.assets) {
+          o.assets = Object.fromEntries(Object.entries(o.assets).map(([k, v]) => [k === from ? to : k, v]));
+          hit = true;
+        }
+        if (kind === 'component' && o.props?.tag === from && (o.type === 'component' || o.use !== undefined)) {
+          o.props.tag = to;
+          hit = true;
+        }
+        for (const v of Object.values(o)) if (rewrite(v)) hit = true;
+        return hit;
+      };
+      const updated: string[] = [];
+      for (const plural of ['compositions', 'assets'] as const)
+        for (const n of p.list(plural)) {
+          const v = structuredClone(p.get(plural as 'assets', n));
+          if (!rewrite(v)) continue;
+          p.put(plural, n, v);
+          updated.push(`${plural.slice(0, -1)}:${n}`);
+        }
+      renamed(p, { kind, name: from }, { kind, name: to });
+      // feedback judged on it stays on it
+      if (kind !== 'component') {
+        const lib = new Library(p);
+        for (const e of lib.examples({ all: true }))
+          if (e[kind] === from) {
+            const { address: _a, gone: _g, ...own } = e as Example & { address?: string; gone?: boolean };
+            lib.save({ ...own, [kind]: to });
+            updated.push(`example:${e.id}`);
+          }
+      }
+      return { kind, from, to, updated };
     },
   },
   {
@@ -5053,8 +5220,8 @@ export const OPERATIONS: Operation[] = [
       const seen = await look(ctx, i);
       // what was written about it before, or a reminder to write it now: the next turn then reads instead of looking
       const media = i.media ?? i.reference;
-      const ref = media
-        ? `media:${String(media).replace(/^\//, '')}`
+      let ref = media
+        ? `media:${filePath(ctx.project.dir, String(media))}`
         : i.component
           ? `component:${i.component}`
           : i.asset
@@ -5063,6 +5230,8 @@ export const OPERATIONS: Operation[] = [
               ? `composition:${i.composition}`
               : undefined;
       if (!ref) return seen;
+      // a file by its id, as describe keeps it
+      if (ref.startsWith('media:')) ref = describedRef(ref, ctx.project.dir).ref;
       const d = descriptionOf(ctx.project, ref);
       if (d) return { ...seen, described: { text: d.text, ...(d.spans ? { spans: d.spans } : {}), ...(d.stale ? { stale: true } : {}) } };
       // a composition changes as it is edited: only the files and parts it is made from are worth describing on sight
@@ -5669,7 +5838,7 @@ export const OPERATIONS: Operation[] = [
         ref: {
           anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 10 }],
           description:
-            'rule:layout/collision, rule:taste/<id>, rule:project/<id>, taste, feedback:<id>, commit:<id>, asset:<name>, composition:<name>, template:<name>, phrase:<id>, reference:<path>, media:<path>, skill:<name>',
+            'rule:layout/collision, rule:taste/<id>, rule:project/<id>, taste, feedback:<id>, commit:<id>, asset:<name>, composition:<name>, template:<name>, phrase:<id>, reference:<path>, media:<id or path>, skill:<name>',
         },
       },
     },
@@ -5693,7 +5862,7 @@ export const OPERATIONS: Operation[] = [
       properties: {
         ref: {
           type: 'string',
-          description: 'media:<path> (a picture, video or sound under media/), component:<tag>, preset:<name>, asset:<name>, composition:<name>',
+          description: 'media:<id> (or its path: a picture, video or sound under media/), component:<tag>, preset:<name>, asset:<name>, composition:<name>',
         },
         text: { type: 'string', description: "What it shows, in a sentence or two, in the project's language" },
         spans: {

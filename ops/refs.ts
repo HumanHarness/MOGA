@@ -8,6 +8,7 @@
 //   composition:<name>  asset:<name>  template:<name>  phrase:<id>  reference:<path>  media:<path>  skill:<name>
 // Finding them is two steps, as a web search is followed by opening a page: search returns refs with a title and a
 // line of summary; lookup returns one in full.
+import { filePath } from './media-ids.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Context } from './context.ts';
@@ -143,14 +144,16 @@ export function describe(ctx: Context, ref: string): RefBrief {
       return one({ title: f.text, summary: [f.verdict, f.dimension].filter(Boolean).join(' · '), ...(f.tags.length ? { tags: f.tags } : {}) });
     }
     case 'reference': {
-      const r = listReferences(p.dir, p.config.references).find((x) => x.path === id);
+      const r = listReferences(p.dir, p.config.references).find((x) => x.path === filePath(p.dir, id));
       if (!r) throw new Error(`no reference "${id}"`);
       return one({ title: r.name, summary: `${r.duration} s · ${r.width}×${r.height}` });
     }
     case 'media': {
-      const m = listMedia(p.dir).find((x) => x.path === id);
+      // a file by its id (media:<id>, as an element names it) or its path
+      const at = filePath(p.dir, id);
+      const m = listMedia(p.dir).find((x) => x.path === at);
       // a video under media/ is listed as a reference
-      if (!m && listReferences(p.dir, p.config.references).some((x) => x.path === id)) return describe(ctx, `reference:${id}`);
+      if (!m && listReferences(p.dir, p.config.references).some((x) => x.path === at)) return describe(ctx, `reference:${at}`);
       if (!m) throw new Error(`no media "${id}"`);
       return one({ title: m.name, summary: m.kind });
     }
@@ -253,9 +256,9 @@ export function open(ctx: Context, ref: string, max = 4000): RefBrief & { detail
       case 'phrase':
         return phrases(p).find((x) => x.id === b.id);
       case 'reference':
-        return listReferences(p.dir, p.config.references).find((x) => x.path === b.id);
+        return listReferences(p.dir, p.config.references).find((x) => x.path === filePath(p.dir, b.id));
       case 'media': {
-        const m = listMedia(p.dir).find((x) => x.path === b.id)!;
+        const m = listMedia(p.dir).find((x) => x.path === filePath(p.dir, b.id))!;
         return { ...m, file: path.join(p.dir, m.path) };
       }
       case 'skill': {

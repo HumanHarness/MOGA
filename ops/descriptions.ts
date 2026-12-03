@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Project } from './project.ts';
 import { componentsDir } from './components.ts';
+import { idOf, MEDIA_ID, pathOf } from './media-ids.ts';
 
 /** A stretch of a video, a sound or a composition and what happens in it. Seconds on its own clock. */
 export type Span = { from: number; to: number; text: string };
@@ -25,28 +26,45 @@ export type DescribedKind = (typeof DESCRIBED_KINDS)[number];
 
 const file = (p: Project) => path.join(p.dir, 'descriptions.json');
 
-/** Every description in the project, by ref. */
+/** Every description in the project, by ref. A file described by its path (media:media/x.webp) is kept by its id
+ * (media:<id>, media-ids.ts) from then on, so its description follows it when it moves. */
 export function readDescriptions(p: Project): Record<string, Description> {
+  let all: Record<string, Description>;
   try {
-    return JSON.parse(fs.readFileSync(file(p), 'utf8')) as Record<string, Description>;
+    all = JSON.parse(fs.readFileSync(file(p), 'utf8')) as Record<string, Description>;
   } catch {
     return {};
   }
+  const byPath = Object.keys(all).filter((r) => r.startsWith('media:') && !MEDIA_ID.test(r.slice(6)));
+  let moved = false;
+  for (const r of byPath) {
+    const { ref } = describedRef(r, p.dir);
+    if (ref === r) continue;
+    all[ref] ??= all[r];
+    delete all[r];
+    moved = true;
+  }
+  if (moved) save(p, all);
+  return all;
 }
 
 /**
- * The ref a description is kept under: media:<path> for any file under media/ (a reference video included, and the
- * /media/<file> a layer's src names), component:<tag>, preset:<name>, asset:<name>, composition:<name>.
+ * The ref a description is kept under: media:<id> for a file of the project (named by its id, as an element's src
+ * names it; given its path, /media/<file> or media/<file>, a reference video included, it is found by that when dir
+ * is given), component:<tag>, preset:<name>, asset:<name>, composition:<name>.
  */
-export function describedRef(ref: string): { kind: DescribedKind; id: string; ref: string } {
+export function describedRef(ref: string, dir?: string): { kind: DescribedKind; id: string; ref: string } {
   let r = ref.trim();
   if (/^\/?media\//.test(r)) r = 'media:' + r.replace(/^\//, '');
   const k = r.indexOf(':');
   const kind = (k < 0 ? '' : r.slice(0, k)) === 'reference' ? 'media' : r.slice(0, k);
   let id = r.slice(k + 1);
-  if (kind === 'media') id = id.replace(/^\//, '');
+  if (kind === 'media') {
+    id = id.replace(/^\//, '');
+    if (dir && !MEDIA_ID.test(id)) id = idOf(dir, path.isAbsolute(id) ? id : '/' + id) ?? id;
+  }
   if (!(DESCRIBED_KINDS as readonly string[]).includes(kind) || !id)
-    throw new Error(`describe takes media:<path>, component:<tag>, preset:<name>, asset:<name> or composition:<name>, not "${ref}"`);
+    throw new Error(`describe takes media:<id or path>, component:<tag>, preset:<name>, asset:<name> or composition:<name>, not "${ref}"`);
   return { kind: kind as DescribedKind, id, ref: `${kind}:${id}` };
 }
 
@@ -79,10 +97,11 @@ const filesUnder = (d: string): string[] =>
 
 /** The fingerprint of what a ref names as it is now; throws when it names nothing. */
 export function fingerprint(p: Project, ref: string): string {
-  const { kind, id } = describedRef(ref);
+  const { kind, id } = describedRef(ref, p.dir);
   switch (kind) {
     case 'media': {
-      const f = path.isAbsolute(id) ? id : path.join(p.dir, id);
+      const at = MEDIA_ID.test(id) ? (pathOf(p.dir, id) ?? id) : id;
+      const f = path.isAbsolute(at) ? at : path.join(p.dir, at);
       if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) throw new Error(`no media file "${id}"`);
       return fileHash(f);
     }
@@ -112,7 +131,7 @@ export function fingerprint(p: Project, ref: string): string {
 
 /** A ref's description as it reads now: stale when what it describes changed since it was written. */
 export function descriptionOf(p: Project, ref: string, all = readDescriptions(p)): (Description & { stale?: true }) | undefined {
-  const r = describedRef(ref).ref;
+  const r = describedRef(ref, p.dir).ref;
   const d = all[r];
   if (!d) return undefined;
   let now: string | undefined;
@@ -141,7 +160,7 @@ export function writeDescription(
   ref: string,
   i: { text: string; spans?: Span[]; tags?: string[] },
 ): { ref: string; description?: Description; removed?: true } {
-  const { ref: r } = describedRef(ref);
+  const { ref: r } = describedRef(ref, p.dir);
   const of = fingerprint(p, r);
   const all = readDescriptions(p);
   if (!i.text.trim()) {
