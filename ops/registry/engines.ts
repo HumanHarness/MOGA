@@ -1,0 +1,163 @@
+// What answers in a conversation (FR8): the engines, the model services with their keys, and their models. Part of the
+// operation registry (DP6): ops/registry.ts lists these in OPERATIONS at their place, so the order every surface shows
+// stays the same.
+import { ENGINES } from '../../agent/engines.ts';
+import { PROVIDERS, hasKey, keyOf, listModelInfo, providerOf, readProviders, writeProviders } from '../../agent/providers.ts';
+import type { Operation } from '../operation.ts';
+
+export const ENGINE_OPERATIONS: Operation[] = [
+  {
+    name: 'list_engines',
+    fr: 'FR8',
+    description:
+      'Agents a conversation can run on, and whether each is ready here: api (the model service set up with set_provider), claude (Claude Code on your Claude subscription), codex (Codex on your ChatGPT subscription), deepseek (the newest DeepSeek on OpenCode Go).',
+    input: { type: 'object', properties: {} },
+    run: () => Object.values(ENGINES).map((e) => ({ id: e.id, label: e.label, ...e.available() })),
+  },
+  {
+    name: 'list_agent_models',
+    fr: 'FR8',
+    description:
+      "Every model a conversation can answer with, grouped by who serves it, as the composer's model menu lists them: Claude Code's and Codex's models as their logins list them, each group saying whether a subscription (its plan) or an API key pays for it; then each model service you have a key for (saved, or in its environment variable) with every model it offers, always on a key. A group that cannot answer here says why. Pick one with chat_send or new_chat: engine, model and (for a service) provider.",
+    input: {
+      type: 'object',
+      properties: {
+        q: { type: 'string', description: 'Only models whose id or name contains these words' },
+        engine: { enum: ['api', 'claude', 'codex'], description: 'Only this engine' },
+      },
+    },
+    positional: ['q'],
+    run: async (_ctx, i) => {
+      const words = String(i.q ?? '')
+        .toLowerCase()
+        .split(/\s+/)
+        .filter(Boolean);
+      const only = (ms: { id: string; name?: string }[]) =>
+        words.length ? ms.filter((m) => words.every((w) => `${m.id} ${m.name ?? ''}`.toLowerCase().includes(w))) : ms;
+      const agents = (['claude', 'codex'] as const)
+        .filter((id) => !i.engine || i.engine === id)
+        .map(async (id) => {
+          const e = ENGINES[id];
+          const ok = e.available();
+          const base = { engine: id, label: e.label };
+          if (!ok.ok) return { ...base, ok: false, detail: ok.detail, models: [] };
+          try {
+            const c = await e.catalog!();
+            return {
+              ...base,
+              ok: true,
+              detail: ok.detail,
+              ...(c.billing ? { billing: c.billing } : {}),
+              ...(c.plan ? { plan: c.plan } : {}),
+              models: only(c.models),
+            };
+          } catch (err) {
+            return { ...base, ok: false, detail: (err as Error).message, models: [] };
+          }
+        });
+      const s = readProviders();
+      const services = PROVIDERS.filter((p) => (!i.engine || i.engine === 'api') && hasKey(p, s) && (p.id !== 'custom' || s.url)).map(async (p) => {
+        const r = await listModelInfo(p, keyOf(p, s) ?? p.id, s).catch((err: Error) => ({ models: [], live: false, error: err.message }));
+        // a server on this computer that is not running has no models to offer
+        if (p.local && !r.live) return null;
+        const model = s.models[p.id] ?? p.models[0] ?? null;
+        const models = r.models.length ? r.models : model ? [{ id: model }] : [];
+        return {
+          engine: 'api' as const,
+          provider: p.id,
+          label: p.label,
+          ok: !('error' in r),
+          detail: 'error' in r ? r.error : p.label,
+          billing: 'key' as const,
+          // the service the api engine answers with when a conversation names none
+          ...(s.active === p.id ? { active: true } : {}),
+          live: r.live,
+          model,
+          models: only(models),
+        };
+      });
+      return { groups: (await Promise.all([...agents, ...services])).filter(Boolean) };
+    },
+  },
+  {
+    name: 'list_providers',
+    fr: 'FR8',
+    description:
+      'Model services the api engine can run on with your own key (DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini, xAI, Groq, Mistral, Kimi, GLM, Qwen, SiliconFlow, Volcengine Ark, Together, Fireworks, Ollama and LM Studio on this computer, any OpenAI-compatible URL): each with whether a key is set (saved, or in its environment variable; never the key), its model, its suggested models and where to get a key; and the active one. list_models gives every model a service offers.',
+    input: { type: 'object', properties: {} },
+    run: () => {
+      const s = readProviders();
+      return {
+        active: s.active ?? null,
+        providers: PROVIDERS.map((p) => ({
+          id: p.id,
+          label: p.label,
+          keyUrl: p.keyUrl ?? null,
+          hasKey: hasKey(p, s),
+          keyFrom: s.keys[p.id] ? 'saved' : keyOf(p, s) ? 'env' : null,
+          ...(p.local ? { local: true } : {}),
+          ...(p.env ? { env: p.env } : {}),
+          model: s.models[p.id] ?? p.models[0] ?? null,
+          models: p.models,
+          ...(p.id === 'custom' ? { url: s.url ?? '' } : {}),
+        })),
+      };
+    },
+  },
+  {
+    name: 'set_provider',
+    writes: true,
+    idempotent: true,
+    fr: 'FR8',
+    description:
+      'Make a model service the one the api engine runs on, with your key, a model and (for custom) its OpenAI-compatible URL; kept in the MOGA home, not the project. With a key it first asks the service for its models, so a key it refuses is an error and nothing is saved. Answers the models the key can use.',
+    input: {
+      type: 'object',
+      required: ['provider'],
+      properties: {
+        provider: { enum: PROVIDERS.map((p) => p.id) },
+        key: { type: 'string', description: 'The API key; leave out to keep the one saved' },
+        model: { type: 'string' },
+        url: { type: 'string', description: 'For custom: the base URL, …/v1' },
+      },
+    },
+    run: async (_ctx, i) => {
+      const s = readProviders();
+      const p = providerOf(i.provider)!;
+      if (i.url !== undefined && p.id === 'custom') s.url = i.url;
+      const key = i.key?.trim() || keyOf(p, s);
+      const models = key || p.local ? (await listModelInfo(p, key, s)).models.map((m) => m.id) : p.models;
+      if (i.key?.trim()) s.keys[p.id] = i.key.trim();
+      if (i.model) s.models[p.id] = i.model;
+      else if (!s.models[p.id] || !models.includes(s.models[p.id]!)) s.models[p.id] = p.models.find((m) => models.includes(m)) ?? models[0];
+      s.active = p.id;
+      writeProviders(s);
+      return { provider: p.id, model: s.models[p.id] ?? null, models, ready: ENGINES.api.available().ok };
+    },
+  },
+  {
+    name: 'list_models',
+    fr: 'FR8',
+    description:
+      "Every model a model service offers, read from the service itself (OpenRouter's whole catalogue, OpenCode Go's, your OpenAI or Anthropic account's …), with its display name where the service gives one; models that do not chat (embeddings, speech, images) are left out. Uses the key given, else the saved one or its environment variable; a key the service refuses is an error. Without a key (or when the service has no list) it answers the suggested models with live: false.",
+    input: {
+      type: 'object',
+      required: ['provider'],
+      properties: {
+        provider: { enum: PROVIDERS.map((p) => p.id) },
+        key: { type: 'string', description: 'A key to try instead of the saved one; it is not saved' },
+        url: { type: 'string', description: 'For custom: the base URL, …/v1, instead of the saved one' },
+        q: { type: 'string', description: 'Only models whose id or name contains these words' },
+      },
+    },
+    positional: ['provider', 'q'],
+    run: async (_ctx, i) => {
+      const s = readProviders();
+      const p = providerOf(i.provider)!;
+      const r = await listModelInfo(p, i.key?.trim() || keyOf(p, s), i.url !== undefined && p.id === 'custom' ? { ...s, url: i.url } : s);
+      const words = (i.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+      const models = words.length ? r.models.filter((m) => words.every((w: string) => `${m.id} ${m.name ?? ''}`.toLowerCase().includes(w))) : r.models;
+      return { provider: p.id, live: r.live, model: s.models[p.id] ?? p.models[0] ?? null, models };
+    },
+  },
+];

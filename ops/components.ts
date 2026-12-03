@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { stripTypeScriptTypes } from 'node:module';
 import { checkTag, SOURCE_NAMES } from './package-format.ts';
+import { BUILD, plain, stageComponent } from './component-build.ts';
 import type { ComponentSchema, Components, Doc, PropSchema, StageComponent } from '../core/types.ts';
 
 export { checkTag, TAG } from './package-format.ts';
@@ -61,9 +62,6 @@ export function checkSchema(tag: string, raw: unknown): ComponentSchema {
   } as ComponentSchema;
 }
 
-/** A plain module: a component.js that imports nothing, which the stage loads as it is (in the web version too). */
-const plain = (name: string, code: string) => name === 'component.js' && !/^\s*(import|export\s+\*|export\s+\{[^}]*\}\s+from)\b|\bimport\s*\(/m.test(code);
-
 /**
  * The source is checked before it is kept: it must say renderAt and export its element by default, and it must build
  * (a plain module parse; anything else bundle). What it draws is only known on a stage (preview_component; a script
@@ -85,26 +83,6 @@ export function checkSource(tag: string, name: SourceName, code: string): void {
     process.emitWarning = emit;
   }
 }
-
-// JSX in a component makes real DOM elements (SVG ones inside <svg>), unless the file asks for another runtime
-// (/** @jsxImportSource react */ with /** @jsxRuntime automatic */, from the project's node_modules).
-const JSX_DOM = `const __mogaSvg = new Set(['svg','g','path','circle','ellipse','line','polyline','polygon','rect','text','tspan','textPath','defs','use','symbol','marker','pattern','mask','clipPath','linearGradient','radialGradient','stop','filter','feGaussianBlur','feOffset','feBlend','feColorMatrix','feComposite','feMerge','feMergeNode','feFlood','feMorphology','feTurbulence','feDisplacementMap','image','foreignObject']);
-function __mogaAppend(e, c) { if (c == null || c === false || c === true) return; if (Array.isArray(c)) c.forEach((x) => __mogaAppend(e, x)); else e.append(c instanceof Node ? c : String(c)); }
-function __mogaFragment(p, ...children) { const f = document.createDocumentFragment(); __mogaAppend(f, children); return f; }
-function __mogaH(tag, props, ...children) {
-  if (typeof tag === 'function') return tag({ ...props, children });
-  const e = __mogaSvg.has(tag) ? document.createElementNS('http://www.w3.org/2000/svg', tag) : document.createElement(tag);
-  for (const [k, v] of Object.entries(props || {})) {
-    if (k === 'ref' && typeof v === 'function') v(e);
-    else if (k === 'style' && v && typeof v === 'object') for (const [sk, sv] of Object.entries(v)) sk.startsWith('--') ? e.style.setProperty(sk, String(sv)) : (e.style[sk] = sv);
-    else if (k === 'className') e.setAttribute('class', v);
-    else if (v === true) e.setAttribute(k, '');
-    else if (v != null && v !== false) e.setAttribute(k, String(v));
-  }
-  __mogaAppend(e, children);
-  return e;
-}
-`;
 
 // esbuild, loaded only when a component needs bundling (not in the web version, which has no native programs)
 type Esbuild = typeof import('esbuild');
@@ -183,20 +161,10 @@ export function moduleCode(projectDir: string, tag: string): string {
   let out;
   try {
     out = es.buildSync({
+      ...BUILD,
       entryPoints: [f.source],
       absWorkingDir: projectDir,
-      bundle: true,
-      write: false,
-      format: 'esm',
-      platform: 'browser',
-      target: 'es2022',
-      jsxFactory: '__mogaH',
-      jsxFragment: '__mogaFragment',
-      banner: { js: JSX_DOM },
       nodePaths: [path.join(projectDir, 'node_modules')],
-      legalComments: 'none',
-      charset: 'utf8',
-      logLevel: 'silent',
     });
   } catch (e) {
     const errors = (e as { errors?: { text: string; location?: { file: string; line: number; column: number } | null }[] }).errors;
@@ -263,13 +231,7 @@ export function stageComponents(projectDir: string, doc: Doc): Record<string, St
     } catch {
       continue;
     }
-    out[c.tag] = {
-      code,
-      v: crypto.createHash('sha256').update(code).digest('hex').slice(0, 10),
-      props: Object.fromEntries(
-        Object.entries(c.schema.properties).map(([k, p]) => [k, { type: p.type, ...(p.default !== undefined ? { default: p.default } : {}) }]),
-      ),
-    };
+    out[c.tag] = stageComponent(code, c.schema, crypto.createHash('sha256').update(code).digest('hex').slice(0, 10));
   }
   return Object.keys(out).length ? out : undefined;
 }

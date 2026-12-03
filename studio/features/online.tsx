@@ -5,11 +5,11 @@
 // often it was imported, and the way to Settings → 账号 to edit the profile or manage the packages; or, signed out, a line
 // saying signing in is for publishing (account.tsx). While a package downloads, its card shows how far it got (the
 // server's download events, live.ts), a dropped connection being retried, and a button that stops it (downloads cancel).
-import { computed, Image, signal, Text, View } from 'nsh';
+import { computed, signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
-import { Empty } from '../ui/surface';
+import { Empty, Picture } from '../ui/surface';
 import { Icon } from '../ui/icon';
 import { concentric } from '../ui/shape';
 import { op } from '../api';
@@ -34,6 +34,8 @@ export type HubCard = {
   contents?: Record<string, number>;
   publisher?: { name: string; avatar?: string };
   previews: Record<string, string>;
+  /** each cover's blurred stand-in by theme (a ThumbHash), shown until the cover has loaded */
+  placeholders?: Record<string, string>;
   imported?: { tag: string; version: string };
 };
 
@@ -149,7 +151,7 @@ function OnlineCard(props: { c: HubCard; width: number; q: () => string; mine?: 
     <View class="gap-(--space-2) rounded-(--radius-lg) bg-surface-container-high p-(--space-3)" style={{ width: props.width }} testID={`online-${c.name}`}>
       <View class="items-center justify-center overflow-hidden bg-surface-container-lowest" style={{ aspectRatio: 16 / 9, borderRadius: PICTURE_RADIUS }}>
         {picture() ? (
-          <Image src={picture()} class="absolute inset-0 h-full w-full object-cover" />
+          <Picture src={picture()} placeholder={c.placeholders?.[mode()] ?? c.placeholders?.light} class="absolute inset-0 h-full w-full object-cover" />
         ) : (
           <Icon name={c.kind === 'bundle' ? 'folder' : 'component'} size={24} tone="muted-foreground" />
         )}

@@ -430,7 +430,7 @@ Claude Code 和 Codex 用你自己的订阅，DeepSeek 用 OpenCode Go 的 API k
 
 ```bash
 pnpm install
-pnpm build && pnpm serve          # Studio → http://127.0.0.1:8790/
+pnpm studio:web && pnpm serve     # 浏览器里的 Studio → http://127.0.0.1:8790/（需要 NSH）
 pnpm studio                       # 原生桌面 Studio（先跑 pnpm serve）
 ```
 
@@ -497,13 +497,13 @@ golden/                   CI 的基准帧
 | 5   | 验证         | `ops/verify.ts`（lint 汇总、golden 帧、报告）                                                |
 | 5   | 对话         | `agent/`（Claude Code / Codex / DeepSeek 引擎），`skills/`                                   |
 | 6   | 操作入口     | `ops/registry.ts`, `ops/context.ts`, `cli/`, `mcp/`, `server/`                               |
-| 7   | 评审         | `studio/`（桌面 App：NSH），`app/`（浏览器版：React 19 + StyleX）                            |
+| 7   | 评审         | `studio/`（NSH：桌面 App，`pnpm studio:web` 打出浏览器版）                                   |
 
 工具：`scripts/design-lint.ts`（设计 lint），`test/`（快测、渲染测试、无头 Studio），`docs/decisions/`（选型记录）。
 
 ```bash
 pnpm check:fast   # GitHub CI 跑的：格式、lint（含设计 lint）、类型、快测
-pnpm check        # push 前：再加渲染测试、场景 CI、无头 Studio 测试
+pnpm check        # push 前：再加渲染测试、场景 CI
 ```
 
 ## 社区
