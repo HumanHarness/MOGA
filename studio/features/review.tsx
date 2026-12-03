@@ -126,11 +126,13 @@ export function momentOf(u: Unit) {
   const b = u.before,
     a = u.after;
   if ((u.change === 'retimed' || u.change === 'both') && a && b) {
-    if (a.enter > b.at) return (b.at + a.enter) / 2;
-    if (b.enter > a.at) return (a.at + b.enter) / 2;
+    // never inside the transition into the element's composition: there the frame is still the shot going out
+    const clear = (t: number) => Math.min(Math.max(t, a.clear ?? 0, b.clear ?? 0), Math.max(a.at, b.at));
+    if (a.enter > b.at) return clear((b.at + a.enter) / 2);
+    if (b.enter > a.at) return clear((a.at + b.enter) / 2);
     // the same entrance on both (a transition, a duration): where it has landed, past the start they share
     if (Math.abs(a.enter - b.enter) < 0.001) return u.at ?? a.at;
-    return (a.enter + b.enter) / 2;
+    return clear((a.enter + b.enter) / 2);
   }
   return u.at ?? 0;
 }
