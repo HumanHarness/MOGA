@@ -7,6 +7,6 @@ Review the composition the person is looking at (or the one they mention).
 
 1. Run `lint` (render rules on) and `check_examples` for it.
 2. Look at a contact sheet (`sheet`).
-3. Answer with a short list ordered by time: the moment (seconds and frame), the scene and layer, what is wrong, and the fix. Put anything that repeats a bad example first and name the example.
+3. Answer with a short list ordered by time: the moment (seconds and frame), the element (or nested composition), what is wrong, and the fix. Put anything that repeats a bad example first and name the example.
 
 Change nothing. Ask before fixing.

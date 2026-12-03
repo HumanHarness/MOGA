@@ -86,6 +86,6 @@ test('a composition nests in another as a layer, at its own size and time; never
     patch: [{ op: 'add', path: '/elements/-', value: { id: 'gone', type: 'composition', props: { composition: 'nowhere' } } }],
   });
   const lint = await run('lint', { composition: 'film', render: false });
-  assert.ok(lint.issues.some((x: any) => x.rule === 'composition/stretched' && x.layer === 'card'));
-  assert.ok(lint.issues.some((x: any) => x.rule === 'composition/missing' && x.layer === 'gone'));
+  assert.ok(lint.issues.some((x: any) => x.rule === 'composition/stretched' && x.element === 'card'));
+  assert.ok(lint.issues.some((x: any) => x.rule === 'composition/missing' && x.element === 'gone'));
 });

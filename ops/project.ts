@@ -323,13 +323,26 @@ export class Project {
 }
 
 // RFC 6902 subset (add, replace, remove, test) so agents can make surgical edits. In a list, a step may name an item by
-// its id instead of its index (/elements/team/elements/card1/props/x): what a person points at, and what layers_at answers.
+// its id instead of its index (/elements/team/elements/card1/props/x): what a person points at, and what elements_at answers.
+// An element's id alone finds it at any depth (/elements/card1/props/x), as every other tool finds it.
 export type PatchOp = { op: 'add' | 'replace' | 'remove' | 'test'; path: string; value?: unknown };
 const idOf = (v: unknown) => (v && typeof v === 'object' && typeof (v as { id?: unknown }).id === 'string' ? (v as { id: string }).id : undefined);
 /** A path step in a list: its index, or the index of the item with that id; -1 when there is none. */
 function step(list: unknown[], k: string): number {
   if (/^\d+$/.test(k)) return Number(k);
   return list.findIndex((v) => idOf(v) === k);
+}
+/** The list of elements, at any depth below this one, that holds the element with that id (ids are unique in a
+ * composition, so /elements/headline/props/y finds headline inside the composition nested around it). */
+function holding(list: unknown[], id: string): unknown[] | undefined {
+  for (const v of list) {
+    const inner = v && typeof v === 'object' ? (v as { elements?: unknown }).elements : undefined;
+    if (!Array.isArray(inner)) continue;
+    if (inner.some((x) => idOf(x) === id)) return inner;
+    const deeper = holding(inner, id);
+    if (deeper) return deeper;
+  }
+  return undefined;
 }
 /** Why a step of a patch path is not there, with what is. */
 function missing(path: string, at: string[], k: string, parent: unknown): Error {
@@ -351,11 +364,15 @@ export function applyPatch<T>(doc: T, ops: PatchOp[]): T {
     let parent: any = out;
     const at: string[] = [];
     for (const k of keys) {
+      // an element named by id where it is nested deeper than the path says
+      if (Array.isArray(parent) && at.at(-1) === 'elements' && step(parent, k) < 0 && !/^\d+$/.test(k)) parent = holding(parent, k) ?? parent;
       const key = Array.isArray(parent) ? step(parent, k) : k;
       if (parent?.[key] === undefined) throw missing(op.path, at, k, parent);
       parent = parent[key];
       at.push(k);
     }
+    if (Array.isArray(parent) && at.at(-1) === 'elements' && last !== '-' && !/^\d+$/.test(last) && step(parent, last) < 0)
+      parent = holding(parent, last) ?? parent;
     const idx: any = Array.isArray(parent) ? (last === '-' ? parent.length : step(parent, last)) : last;
     if (Array.isArray(parent) && idx < 0) throw missing(op.path, at, last, parent);
     if (op.op === 'add') {

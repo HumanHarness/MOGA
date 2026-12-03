@@ -16,7 +16,7 @@ test('a reply streams in: the operations the agent runs show before its answer',
   });
   await app.waitFor('id:stage', { timeout: 15000 });
   await app.press('id:new-chat');
-  await app.type('id:composer', '用 layers_at 看一下 6.2 秒画面上有哪些组件，一句话告诉我。不要改任何东西。');
+  await app.type('id:composer', '用 elements_at 看一下 6.2 秒画面上有哪些组件，一句话告诉我。不要改任何东西。');
   await app.press('id:send');
   await app.waitFor('id:message-agent', { timeout: 10000 });
   await app.wait(1500);
