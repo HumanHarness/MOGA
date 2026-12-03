@@ -3,7 +3,7 @@
 // are all generated from this list, so nothing exists in the UI that an agent cannot do.
 // Every operation names the functional requirement it serves (`fr`, see design/axioms.json).
 import { revert as revertCommit } from './revert.ts';
-import { filePath, forget as forgetMedia, idOf, mediaTable, moved, MEDIA_REF, pathOf, resolveMedia } from './media-ids.ts';
+import { filePath, forget as forgetMedia, idOf, mediaTable, moved, MEDIA_REF, pathOf, resolveMedia, withPlaceholders } from './media-ids.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -15,7 +15,7 @@ import { HOME_OPERATIONS } from './registry/home.ts';
 import { ENGINE_OPERATIONS } from './registry/engines.ts';
 import { CHAT_OPERATIONS } from './registry/chats.ts';
 import { MOTION_LIST, S, UNIT, type Unit, background, langSuffix, needTarget, oneOrMany, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
-import { MG, applyPatch, Project, type PatchOp, type Target } from './project.ts';
+import { MG, applyPatch, Project, Project as ProjectDir, type PatchOp, type Target } from './project.ts';
 import { motionPresets } from './motion-presets.ts';
 import { contactSheet, lookSheet, PRESETS, type Progress, type Still } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, overStretch, proveGuard } from './verify.ts';
@@ -65,12 +65,10 @@ import * as exchange from './exchange.ts';
 import * as packages from './packages.ts';
 import { systemFonts } from './fonts.ts';
 import * as tokens from './tokens.ts';
-import { Project as ProjectDir } from './project.ts';
 import { workingFolders, workingIn } from '../agent/chat.ts';
 import { logError, log, newCallId, scope as currentScope, withScope } from '../core/log.ts';
-import type { Compiled, Doc, Layer, LayerType, Note } from '../core/types.ts';
+import { TRANSITIONS, type Compiled, type Doc, type Layer, type LayerType, type Note } from '../core/types.ts';
 import { propType, propsGuide, unknownProp } from '../core/props.ts';
-import { TRANSITIONS } from '../core/types.ts';
 import { gradeOperations } from './registry/grade.ts';
 import { collectText, type Where } from '../core/i18n.ts';
 import { matching } from './search-index.ts';
@@ -3881,7 +3879,7 @@ export const OPERATIONS: Operation[] = [
         folders: searching
           ? []
           : sub.map((f) => ({ path: f, name: f.split('/').pop()!, items: rows.filter((r) => r.folder === f || r.folder.startsWith(f + '/')).length })),
-        items,
+        items: withPlaceholders(items, ctx.project.dir, ctx.outDir),
         counts: Object.fromEntries(KINDS.map((k) => [k, rows.filter((r) => r.kind === k && under(r.folder)).length])),
       };
     },
