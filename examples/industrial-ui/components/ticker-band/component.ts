@@ -1,6 +1,6 @@
 // <ticker-band>: a dark band (dark in both themes) running a line of `//`-separated items right to left at a steady
 // pace, as a machine's status ticker. It wipes in from the left. Items are `;` or line separated. Fills its box.
-import { baseCss, exitStyle, h, MECH, palette, rows, set, step, useFont, themeOf, type Ctx, type Look } from './kit.ts';
+import { baseCss, exitStyle, h, typeSize, MECH, palette, rows, set, step, useFont, themeOf, type Ctx, type Look } from './kit.ts';
 
 type Props = Look & { items: string; speed: number };
 
@@ -39,7 +39,7 @@ export default class TickerBand extends HTMLElement {
     }
     set(q.band, 'background', c.bar);
     set(q.band, 'color', c.barText);
-    set(q.run, 'fontSize', `${(H * 0.36).toFixed(2)}px`);
+    set(q.run, 'fontSize', `${Math.max(typeSize(ctx, 'micro'), H * 0.4).toFixed(2)}px`);
     const span = q.run.scrollWidth / Math.max(1, q.run.textContent!.length / Math.max(1, one.length));
     const x = -(((p.speed ?? 90) * t) % Math.max(1, span));
     set(q.run, 'transform', `translateX(${x.toFixed(2)}px)`);

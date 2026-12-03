@@ -24,6 +24,7 @@ import {
   themeOf,
   type Ctx,
   type Look,
+  typeSize,
 } from './kit.ts';
 
 type Props = Look & {
@@ -218,7 +219,7 @@ export default class HudChrome extends HTMLElement {
     const beat = Math.floor(beats + 1e-6);
     const bar = Math.floor(beat / meter) + 1;
 
-    const fs = 16 * u;
+    const fs = typeSize(ctx, 'micro') * u;
     for (const e of [q.tl, q.tr, q.tc, q.phase, q.bar]) {
       set(e, 'fontSize', `${fs.toFixed(2)}px`);
       set(e, 'color', c.ink);

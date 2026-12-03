@@ -1,7 +1,7 @@
 // <swatch-row>: a row of colour swatches filling up from the bottom one after another, each a square with a corner cut
 // and its name under it (names from the kit: yellow, lime, ice, amber, or any hex). The current one (keyframe `active`)
 // has an ink bar under it. Use one swatch beside a preset's name, or several to show a set. Fills its box.
-import { ACCENTS, baseCss, cut, decode, exitStyle, h, MECH, palette, rows, set, step, text, useFont, themeOf, type Ctx, type Look } from './kit.ts';
+import { ACCENTS, baseCss, cut, decode, exitStyle, h, MECH, palette, rows, set, step, text, useFont, themeOf, type Ctx, type Look, typeSize } from './kit.ts';
 
 type Props = Look & { swatches: string; active: number; names: boolean };
 
@@ -57,7 +57,7 @@ export default class SwatchRow extends HTMLElement {
       set(bar!, 'transform', `scaleX(${Math.round(p.active ?? -1) === i ? step(t, 0.5, 0.3, MECH).toFixed(4) : 0})`);
       set(label!, 'display', names ? 'block' : 'none');
       set(label!, 'top', `${side + 18}px`);
-      set(label!, 'fontSize', `${Math.max(10, side * 0.11).toFixed(1)}px`);
+      set(label!, 'fontSize', `${Math.max(typeSize(ctx, 'micro'), side * 0.11).toFixed(1)}px`);
       set(label!, 'color', c.ink2);
       text(
         label!,

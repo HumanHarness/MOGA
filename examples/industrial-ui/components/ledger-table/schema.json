@@ -1,6 +1,6 @@
 {
   "title": "Ledger table",
-  "description": "A table divided by hairlines and nothing else: a figure label and a // title over a heavy rule, then the rules draw out and the cells decode into place, the first row a small bold header, figures in the wide face, words in bold Chinese. Anchored at the top left; fills the box's width.",
+  "description": "A table divided by hairlines and nothing else: a figure label and a // title over a heavy rule, then the rules draw out and the cells decode into place, each set inside its own cell. The first row names the columns (small), the first column names the rows (bold Chinese); figures in the wide face, words in bold Chinese. Anchored at the top left; fills the box's width.",
   "properties": {
     "fig": {
       "type": "string",
@@ -53,9 +53,9 @@
     },
     "exit": {
       "type": "string",
-      "description": "How it leaves over its last 0.3 s",
+      "description": "How it leaves over its last 0.45 s: wipe (clipped away to the left), fade, or none (stays whole until the shot ends, under a transition or at a cut)",
       "enum": ["wipe", "fade", "none"],
-      "default": "wipe"
+      "default": "none"
     }
   },
   "x-moga-preview": {

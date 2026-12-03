@@ -2,7 +2,28 @@
 // state; on the right a card with two corners cut off, an action. A pointer glides in and presses it at `pressAt`: the
 // accent wipes across it from the left, the card dips, and its result line decodes in. A caption under both.
 // Fills its box (about 640 × 300 reads well).
-import { baseCss, CJK, clamp, cut, decode, exitStyle, h, MECH, mix, palette, s, set, SNAP, step, text, useFont, themeOf, type Ctx, type Look } from './kit.ts';
+import {
+  baseCss,
+  CJK,
+  clamp,
+  cut,
+  decode,
+  exitStyle,
+  h,
+  MECH,
+  mix,
+  palette,
+  s,
+  set,
+  SNAP,
+  step,
+  text,
+  useFont,
+  themeOf,
+  type Ctx,
+  type Look,
+  font,
+} from './kit.ts';
 
 type Props = Look & {
   stateLabel: string;
@@ -77,12 +98,12 @@ export default class CutButton extends HTMLElement {
       set(e, 'opacity', clamp(kin * 1.6).toFixed(3));
       const [, lab, title, note] = [...e.children] as HTMLElement[];
       set(lab!, 'top', px(22));
-      set(lab!, 'fontSize', px(11));
+      set(lab!, 'fontSize', font(ctx, 'micro', u));
       set(title!, 'top', px(56));
-      set(title!, 'fontSize', px(40));
+      set(title!, 'fontSize', font(ctx, 'lead', u));
       set(title!, 'fontFamily', CJK);
       set(note!, 'top', px(146));
-      set(note!, 'fontSize', px(15));
+      set(note!, 'fontSize', font(ctx, 'label', u));
     };
     // the state card: square, a hairline round it
     const ks = step(t, 0, 0.32, SNAP);
@@ -147,7 +168,7 @@ export default class CutButton extends HTMLElement {
     // the caption
     text(q.caption!, p.caption ?? '');
     set(q.caption!, 'top', `${ch + 34 * u}px`);
-    set(q.caption!, 'fontSize', px(17));
+    set(q.caption!, 'fontSize', font(ctx, 'label', u));
     set(q.caption!, 'fontFamily', CJK);
     set(q.caption!, 'color', c.ink);
     set(q.caption!, 'opacity', step(t, 0.3, 0.4).toFixed(3));

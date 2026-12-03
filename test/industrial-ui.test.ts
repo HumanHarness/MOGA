@@ -74,6 +74,16 @@ test('the look: rows split on lines or semicolons, curves start and end where th
   assert.match(kit.cut(100, 50, { tr: 10 }), /^polygon\(/);
 });
 
+test("one type scale: the film's tokens name every step, a token retunes it, small steps keep to the floor", () => {
+  const tree = JSON.parse(fs.readFileSync(path.join(DIR, 'tokens.json'), 'utf8')) as { iu: { type: Record<string, { $value: string }> } };
+  assert.deepEqual(Object.fromEntries(Object.entries(tree.iu.type).map(([k, v]) => [k, parseFloat(v.$value)])), { ...kit.TYPE });
+  const ctx = { width: 1920, height: 1080, duration: 5, fps: 60, frame: 0, theme: 'light' as const };
+  assert.equal(kit.typeSize(ctx, 'body'), 32);
+  assert.equal(kit.typeSize({ ...ctx, token: (n: string) => (n === 'iu.type.body' ? '40px' : undefined) }, 'body'), 40);
+  assert.equal(kit.font(ctx, 'label', 0.3), '20.00px');
+  assert.equal(kit.font(ctx, 'title', 0.5), '38.00px');
+});
+
 test('the library folder packs as one bundle: seventeen components and their guide', () => {
   const { items, skipped } = folderContents(createContext(DIR).project, 'industrial-ui');
   assert.deepEqual(items.map((i) => `${i.kind}:${i.name}`).sort(), [...TAGS.map((t) => `component:${t}`), 'skill:industrial-ui'].sort());

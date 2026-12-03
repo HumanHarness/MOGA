@@ -15,6 +15,33 @@ export type Ctx = {
   theme: 'light' | 'dark';
   src?: (path: string) => string;
   wait?: (p: Promise<unknown>) => void;
+  /** A token's value in the theme shown: token('iu.type.title') */
+  token?: (name: string) => unknown;
+};
+
+/**
+ * The look's type scale, in px at 1080p: every size a component writes is one of these steps (times its `scale`). A
+ * film retunes a step for every component at once with a dimension token `iu.type.<step>` in its tokens file (MOGA
+ * tokens, e.g. { "iu": { "type": { "label": { "$type": "dimension", "$value": "26px" } } } }). The small steps sit on
+ * MOGA's text floor at 1080p (20 px is an error, 24 px a warning): label at 24, and only the screen frame's counters at
+ * micro, 20.
+ */
+export const TYPE = { micro: 20, label: 24, caption: 28, body: 32, lead: 44, title: 76, headline: 120, display: 190, hero: 340 } as const;
+export type TypeStep = keyof typeof TYPE;
+/** A step of the type scale, from the film's `iu.type.<step>` token when it sets one. */
+export function typeSize(ctx: Ctx, step: TypeStep): number {
+  const v = ctx.token?.(`iu.type.${step}`);
+  const n = typeof v === 'number' ? v : parseFloat(String(v ?? ''));
+  return Number.isFinite(n) && n > 0 ? n : TYPE[step];
+}
+/**
+ * A px string for a step at a scale: font(ctx, 'label', k). A small step (micro, label, caption) never goes under
+ * micro however far the component is scaled down, so labels stay legible on a small card.
+ */
+export const font = (ctx: Ctx, step: TypeStep, k = 1) => {
+  const v = typeSize(ctx, step) * k;
+  const floor = step === 'micro' || step === 'label' || step === 'caption' ? typeSize(ctx, 'micro') : 0;
+  return `${Math.max(v, floor).toFixed(2)}px`;
 };
 
 export const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -238,14 +265,19 @@ export function splitMark(str: string, mark: string): [string, string, string] {
 export type Look = { accent?: string; paper?: string; theme?: 'auto' | 'light' | 'dark'; exit?: 'wipe' | 'fade' | 'none' };
 /** The theme a component draws in: its own `theme` prop when set, else the film's. */
 export const themeOf = (p: Look, ctx: Ctx): 'light' | 'dark' => (p.theme === 'light' || p.theme === 'dark' ? p.theme : ctx.theme);
-/** How a component leaves over its last 0.3 s: a mechanical wipe to the left (clip), a fade, or nothing (a cut). */
+/**
+ * How a component leaves over its last 0.45 s: wipe (a mechanical clip from the left while it slides a little after
+ * it), fade, or none (it stays whole until the shot ends: under a transition or at a cut, which is the default).
+ */
 export function exitStyle(root: HTMLElement, t: number, ctx: Ctx, exit: string | undefined) {
-  const k = exit === 'none' ? 0 : leaving(t, ctx, 0.3);
+  const k = exit === 'wipe' || exit === 'fade' ? leaving(t, ctx, 0.45) : 0;
   if (exit === 'fade') {
     set(root, 'opacity', (1 - k).toFixed(3));
     set(root, 'clipPath', 'none');
+    set(root, 'translate', '0px 0px');
   } else {
     set(root, 'opacity', '1');
     set(root, 'clipPath', k > 0 ? `inset(-10% -10% -10% ${(k * 110 - 10).toFixed(2)}%)` : 'none');
+    set(root, 'translate', k > 0 ? `${(-k * 24).toFixed(2)}px 0px` : '0px 0px');
   }
 }

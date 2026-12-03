@@ -1,7 +1,27 @@
 // <boot-readout>: a start-up readout. A `//` heading, then numbered rows printing one after another: an ink index tag,
 // a wide English label over its Chinese name, and a large value that decodes from scrambled glyphs into place, a
 // hairline drawing out under each row. Rows are `NAME|名称|value` lines. Anchored at the top left.
-import { baseCss, CJK, clamp, cut, decode, exitStyle, h, MECH, palette, rows, set, SNAP, step, text, useFont, themeOf, type Ctx, type Look } from './kit.ts';
+import {
+  baseCss,
+  CJK,
+  clamp,
+  cut,
+  decode,
+  exitStyle,
+  h,
+  MECH,
+  palette,
+  rows,
+  set,
+  SNAP,
+  step,
+  text,
+  useFont,
+  themeOf,
+  type Ctx,
+  type Look,
+  font,
+} from './kit.ts';
 
 type Props = Look & { heading: string; rows: string; step: number; scale: number };
 
@@ -48,7 +68,7 @@ export default class BootReadout extends HTMLElement {
         3,
       ),
     );
-    set(q.head, 'fontSize', px(17));
+    set(q.head, 'fontSize', font(ctx, 'label', k));
     set(q.head, 'marginBottom', px(26));
     const rs = rows(p.rows ?? '');
     if (q.list.childElementCount !== rs.length)
@@ -67,7 +87,7 @@ export default class BootReadout extends HTMLElement {
       set(tag!, 'width', px(32));
       set(tag!, 'height', px(20));
       set(tag!, 'marginTop', px(4));
-      set(tag!, 'fontSize', px(12));
+      set(tag!, 'fontSize', font(ctx, 'micro', k));
       set(tag!, 'background', c.tagBg);
       set(tag!, 'color', c.tagFg);
       set(tag!, 'clipPath', cut(32 * k, 20 * k, { br: 6 * k }));
@@ -79,7 +99,7 @@ export default class BootReadout extends HTMLElement {
         11 + i,
       );
       text(l!.lastChild as HTMLElement, cn ?? '');
-      set(l!, 'fontSize', px(13));
+      set(l!, 'fontSize', font(ctx, 'label', k));
       set(l!, 'color', c.ink2);
       // the value: scrambled glyphs settling left to right
       const isCjk = /[一-鿿]/.test(val ?? '');
@@ -96,7 +116,7 @@ export default class BootReadout extends HTMLElement {
       );
       set(v!, 'fontFamily', isCjk ? CJK : '');
       set(v!, 'fontWeight', isCjk ? '900' : '700');
-      set(v!, 'fontSize', px(58));
+      set(v!, 'fontSize', font(ctx, 'title', k * 0.8));
       set(v!, 'marginTop', px(4));
       if (isCjk) set(v!, 'clipPath', `inset(-10% ${((1 - step(t, at + 0.1, 0.4, MECH)) * 100).toFixed(2)}% -10% 0)`);
       set(line!, 'background', c.rule);

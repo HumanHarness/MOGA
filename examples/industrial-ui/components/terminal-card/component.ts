@@ -2,7 +2,7 @@
 // label, a prompt and the command typed at a person's pace with a solid caret, then the answer lines (a leading ✓ in the
 // accent). With `quote`, a line in large bold type is typed under it afterwards, its caret in the accent: what you then
 // tell your agent. Anchored at the top left; the block fills the box's width.
-import { baseCss, CJK, clamp, cut, exitStyle, h, MECH, palette, rows, set, step, text, useFont, themeOf, type Ctx, type Look } from './kit.ts';
+import { baseCss, CJK, clamp, cut, exitStyle, h, MECH, palette, rows, set, step, text, useFont, themeOf, type Ctx, type Look, font } from './kit.ts';
 
 type Props = Look & {
   label: string;
@@ -79,9 +79,9 @@ export default class TerminalCard extends HTMLElement {
     set(q.block, 'height', `${bh}px`);
     set(q.block, 'clipPath', ko < 1 ? `inset(0 ${((1 - ko) * 100).toFixed(2)}% 0 0)` : cut(W, bh, { tr: 26 * k }));
     text(q.label, p.label ?? '');
-    set(q.label, 'fontSize', px(11));
+    set(q.label, 'fontSize', font(ctx, 'micro', k));
     set(q.label, 'opacity', '0.6');
-    set(q.line, 'fontSize', px(28));
+    set(q.line, 'fontSize', font(ctx, 'body', k));
     set(q.line, 'marginTop', px(22));
     text(q.line.firstChild!.parentElement!.children[0]!, `${p.prompt ?? '$'} `);
 
@@ -99,7 +99,7 @@ export default class TerminalCard extends HTMLElement {
 
     const outs = rows(p.output ?? '').map((r) => r.join(' | '));
     if (q.out.childElementCount !== outs.length) q.out.replaceChildren(...outs.map(() => h('div')));
-    set(q.out, 'fontSize', px(17));
+    set(q.out, 'fontSize', font(ctx, 'caption', k));
     set(q.out, 'marginTop', px(12));
     outs.forEach((l, i) => {
       const e = q.out.children[i] as HTMLElement;
@@ -119,13 +119,13 @@ export default class TerminalCard extends HTMLElement {
     set(q.qlab, 'display', qs.length ? 'block' : 'none');
     set(q.quote, 'display', qs.length ? 'block' : 'none');
     text(q.qlab, p.quoteLabel ?? '');
-    set(q.qlab, 'fontSize', px(12));
+    set(q.qlab, 'fontSize', font(ctx, 'label', k));
     set(q.qlab, 'marginTop', px(46));
     set(q.qlab, 'color', c.ink2);
     set(q.qlab, 'opacity', step(t, qAt - 0.3, 0.3).toFixed(3));
     const qn = Math.max(0, Math.min(qs.length, Math.floor((t - qAt) * Math.min(cps, 12))));
     text(q.qtext, qs.slice(0, qn).join(''));
-    set(q.quote, 'fontSize', px(62));
+    set(q.quote, 'fontSize', font(ctx, 'title', k));
     set(q.quote, 'marginTop', px(10));
     set(q.quote, 'color', c.ink);
     set(q.qcaret, 'width', px(12));

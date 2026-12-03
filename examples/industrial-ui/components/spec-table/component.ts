@@ -2,7 +2,27 @@
 // row's columns (a wide English label, a bold Chinese name, values or a note). Rows step in one after another; the
 // current row's tag is filled with the accent (keyframe `active` to move it). Rows are `WEB|网页|直接引用样式表` lines;
 // a first row starting with `#` is a header. Anchored at the top left; the table fills the box's width.
-import { baseCss, CJK, clamp, cut, decode, exitStyle, h, MECH, palette, rows, set, SNAP, step, text, useFont, themeOf, type Ctx, type Look } from './kit.ts';
+import {
+  baseCss,
+  CJK,
+  clamp,
+  cut,
+  decode,
+  exitStyle,
+  h,
+  MECH,
+  palette,
+  rows,
+  set,
+  SNAP,
+  step,
+  text,
+  useFont,
+  themeOf,
+  type Ctx,
+  type Look,
+  font,
+} from './kit.ts';
 
 type Props = Look & { rows: string; columns: string; active: number; step: number; rowHeight: number; scale: number; numbered: boolean };
 
@@ -73,7 +93,7 @@ export default class SpecTable extends HTMLElement {
         text(tag!, isHead ? '' : String(ri + 1).padStart(2, '0'));
         set(tag!, 'width', px(40));
         set(tag!, 'height', px(24));
-        set(tag!, 'fontSize', px(13));
+        set(tag!, 'fontSize', font(ctx, 'micro', k));
         set(tag!, 'background', isHead ? 'transparent' : on ? c.signal : c.tagBg);
         set(tag!, 'color', on ? c.onSignal : c.tagFg);
         set(tag!, 'clipPath', cut(40 * k, 24 * k, { br: 7 * k }));
@@ -83,7 +103,7 @@ export default class SpecTable extends HTMLElement {
         const kind = isHead ? 'v' : /[一-鿿]/.test(v) && v.length <= 8 ? 'cn' : /^[A-Z][A-Z0-9 /&.+-]*$/.test(v) ? 'en' : 'v';
         const cls = `c ${kind}`;
         if (e.className !== cls) e.className = cls;
-        set(e, 'fontSize', px(isHead ? 12 : kind === 'cn' ? 26 : kind === 'en' ? 17 : 17));
+        set(e, 'fontSize', font(ctx, isHead ? 'label' : kind === 'cn' ? 'body' : 'label', k));
         set(e, 'color', isHead || kind === 'v' ? c.ink2 : c.ink);
         text(
           e,

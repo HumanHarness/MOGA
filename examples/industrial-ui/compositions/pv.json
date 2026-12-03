@@ -4,7 +4,7 @@
     "title": "Industrial UI — PV",
     "width": 1920,
     "height": 1080,
-    "fps": 30,
+    "fps": 60,
     "theme": "light",
     "background": "#F4F4F2",
     "duration": 207.3
@@ -59,7 +59,8 @@
               "word": "BOOT",
               "size": 330,
               "align": "right",
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -130,7 +131,7 @@
         {
           "id": "title-mark",
           "type": "component",
-          "start": 0.133,
+          "start": 0.15,
           "props": {
             "tag": "wide-title",
             "x": 860,
@@ -163,13 +164,14 @@
           "props": {
             "tag": "ticker-band",
             "x": 960,
-            "y": 1006,
+            "y": 1002,
             "w": 1824,
-            "h": 40,
+            "h": 56,
             "attrs": {
               "speed": 120,
               "items": "ONE ACCENT COLOUR\nCUT CORNER = CLICKABLE\nWIDE ENGLISH, BOLD CHINESE\nDECORATE WITH NUMBERS\nTHIN LINES\nSHORT, CRISP MOTION",
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -228,7 +230,8 @@
               "word": "00",
               "size": 520,
               "align": "right",
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -254,7 +257,8 @@
               "cn": "",
               "body": "",
               "mark": "",
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -281,8 +285,8 @@
               "body": "像一本项目的开发手册",
               "bodyStyle": "bold",
               "mark": "开发手册",
-              "scale": 1.35,
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -309,8 +313,8 @@
               "body": "像一台机器的操作台",
               "bodyStyle": "bold",
               "mark": "操作台",
-              "scale": 1.35,
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -373,9 +377,9 @@
               "cn": "为画面立下\n6 条规则",
               "body": "这些规则在每一个镜头里一脉相承。",
               "mark": "",
-              "exit": "none",
-              "scale": 1.25,
-              "theme": "light"
+              "entrance": "fill",
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -423,7 +427,7 @@
         {
           "id": "r1-head",
           "type": "component",
-          "start": 0.133,
+          "start": 0.15,
           "props": {
             "tag": "section-head",
             "x": 560,
@@ -438,9 +442,8 @@
               "cn": "使用唯一强调色",
               "body": "一种强调色，只表示当前位置、可点击内容和醒目提醒。",
               "mark": "唯一",
-              "scale": 0.92,
-              "exit": "none",
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -462,7 +465,8 @@
               "active": 0,
               "activeAt": 1,
               "tiles": "No.021|仓储\nNo.022|布线\nNo.023|巡检\nNo.024|清单\nNo.025|夜班\nNo.026|草案",
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -523,7 +527,7 @@
         {
           "id": "r2-head",
           "type": "component",
-          "start": 0.133,
+          "start": 0.15,
           "props": {
             "tag": "section-head",
             "x": 560,
@@ -538,9 +542,8 @@
               "cn": "切角 = 可点击",
               "body": "可以按的块切掉一个角；不能按的保持方角。",
               "mark": "可点击",
-              "scale": 0.92,
-              "exit": "none",
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -560,7 +563,8 @@
             "h": 340,
             "attrs": {
               "pressAt": 2,
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -608,7 +612,7 @@
         {
           "id": "r3-head",
           "type": "component",
-          "start": 0.133,
+          "start": 0.15,
           "props": {
             "tag": "section-head",
             "x": 560,
@@ -623,9 +627,8 @@
               "cn": "拉宽字母，加粗汉字",
               "body": "英文大写拉宽放在上面，汉字加粗放在下面。",
               "mark": "",
-              "scale": 0.92,
-              "exit": "none",
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -651,8 +654,9 @@
               "cn": "记录",
               "body": "WDTH 125%   /   WGHT 900",
               "mark": "",
-              "scale": 2.1,
-              "theme": "light"
+              "scale": 1.45,
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -700,7 +704,7 @@
         {
           "id": "r4-head",
           "type": "component",
-          "start": 0.133,
+          "start": 0.15,
           "props": {
             "tag": "section-head",
             "x": 560,
@@ -715,9 +719,8 @@
               "cn": "使用数字装饰",
               "body": "编号、日期、计数都是真实数据，就是画面的装饰。",
               "mark": "数字",
-              "scale": 0.92,
-              "exit": "none",
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -740,7 +743,8 @@
               "step": 0.45,
               "from": 2600,
               "to": 2780,
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -754,7 +758,7 @@
       "id": "r5",
       "type": "composition",
       "start": 46.9,
-      "end": 51.067,
+      "end": 51.0667,
       "background": "#F4F4F2",
       "elements": [
         {
@@ -783,12 +787,12 @@
           "allow": {
             "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
           },
-          "end": 4.167
+          "end": 4.1667
         },
         {
           "id": "r5-head",
           "type": "component",
-          "start": 0.133,
+          "start": 0.15,
           "props": {
             "tag": "section-head",
             "x": 560,
@@ -803,15 +807,14 @@
               "cn": "简约细线分割空间",
               "body": "不用阴影、发光和渐变，用 1 像素的细线分区。",
               "mark": "细线",
-              "scale": 0.92,
-              "exit": "none",
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
             "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
           },
-          "end": 4.167
+          "end": 4.1667
         },
         {
           "id": "r5-fig",
@@ -827,21 +830,22 @@
               "fig": "FIG. 01-5   ·   示意",
               "title": "// LEDGER",
               "cells": "项目|读数|状态\n数据库|2.6 MB|1.5 GB\n磁盘|15.7 GB|正常",
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
             "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
           },
-          "end": 4.167
+          "end": 4.1667
         }
       ]
     },
     {
       "id": "r6",
       "type": "composition",
-      "start": 51.067,
-      "end": 53.6,
+      "start": 51.0667,
+      "end": 55.3333,
       "background": "#F4F4F2",
       "elements": [
         {
@@ -870,12 +874,12 @@
           "allow": {
             "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
           },
-          "end": 2.533
+          "end": 4.2667
         },
         {
           "id": "r6-head",
           "type": "component",
-          "start": 0.133,
+          "start": 0.15,
           "props": {
             "tag": "section-head",
             "x": 560,
@@ -890,15 +894,14 @@
               "cn": "干脆利落的动画",
               "body": "短、硬、机械：每个动效都对应一次操作。",
               "mark": "干脆利落",
-              "scale": 0.92,
-              "exit": "none",
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
             "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
           },
-          "end": 2.533
+          "end": 4.2667
         },
         {
           "id": "r6-fig",
@@ -912,56 +915,21 @@
             "h": 480,
             "attrs": {
               "step": 0.15,
-              "theme": "light"
-            }
-          },
-          "allow": {
-            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
-          },
-          "end": 2.533
-        }
-      ]
-    },
-    {
-      "id": "sum-dark",
-      "type": "composition",
-      "start": 53.6,
-      "end": 55.333,
-      "background": "#191919",
-      "elements": [
-        {
-          "id": "sum-dark-label",
-          "type": "component",
-          "start": 0.1,
-          "props": {
-            "tag": "section-head",
-            "x": 1010,
-            "y": 545,
-            "w": 300,
-            "h": 60,
-            "attrs": {
-              "layout": "text",
-              "number": "",
-              "eyebrow": "SUMMARY   小结",
-              "title": "",
-              "cn": "",
-              "body": "",
-              "mark": "",
-              "theme": "dark",
+              "theme": "light",
               "exit": "none"
             }
           },
           "allow": {
             "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
           },
-          "end": 1.733
+          "end": 4.2667
         }
       ]
     },
     {
       "id": "summary",
       "type": "composition",
-      "start": 55.333,
+      "start": 55.3333,
       "end": 59.8,
       "background": "#F4F4F2",
       "elements": [
@@ -991,12 +959,12 @@
           "allow": {
             "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
           },
-          "end": 4.467
+          "end": 4.4667
         },
         {
           "id": "sum-r1",
           "type": "component",
-          "start": 0.067,
+          "start": 0.05,
           "props": {
             "tag": "section-head",
             "x": 310,
@@ -1006,26 +974,26 @@
             "attrs": {
               "layout": "stack",
               "number": "01",
-              "eyebrow": "ONE ACCENT COLOUR",
+              "eyebrow": "ACCENT",
               "title": "",
               "cn": "",
               "body": "使用唯一强调色",
               "bodyStyle": "bold",
               "mark": "",
-              "scale": 0.5,
-              "exit": "none",
-              "theme": "light"
+              "scale": 0.55,
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
             "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
           },
-          "end": 4.467
+          "end": 4.4667
         },
         {
           "id": "sum-r2",
           "type": "component",
-          "start": 0.167,
+          "start": 0.15,
           "props": {
             "tag": "section-head",
             "x": 572,
@@ -1035,26 +1003,26 @@
             "attrs": {
               "layout": "stack",
               "number": "02",
-              "eyebrow": "CUT CORNER = CLICKABLE",
+              "eyebrow": "CUT CORNER",
               "title": "",
               "cn": "",
               "body": "切角 = 可点击",
               "bodyStyle": "bold",
               "mark": "",
-              "scale": 0.5,
-              "exit": "none",
-              "theme": "light"
+              "scale": 0.55,
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
             "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
           },
-          "end": 4.467
+          "end": 4.4667
         },
         {
           "id": "sum-r3",
           "type": "component",
-          "start": 0.267,
+          "start": 0.25,
           "props": {
             "tag": "section-head",
             "x": 834,
@@ -1064,26 +1032,26 @@
             "attrs": {
               "layout": "stack",
               "number": "03",
-              "eyebrow": "WIDE ENGLISH, BOLD CHINESE",
+              "eyebrow": "TYPE",
               "title": "",
               "cn": "",
               "body": "拉宽字母，加粗汉字",
               "bodyStyle": "bold",
               "mark": "",
-              "scale": 0.5,
-              "exit": "none",
-              "theme": "light"
+              "scale": 0.55,
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
             "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
           },
-          "end": 4.467
+          "end": 4.4667
         },
         {
           "id": "sum-r4",
           "type": "component",
-          "start": 0.367,
+          "start": 0.35,
           "props": {
             "tag": "section-head",
             "x": 1096,
@@ -1093,26 +1061,26 @@
             "attrs": {
               "layout": "stack",
               "number": "04",
-              "eyebrow": "DECORATE WITH NUMBERS",
+              "eyebrow": "NUMBERS",
               "title": "",
               "cn": "",
               "body": "使用数字装饰",
               "bodyStyle": "bold",
               "mark": "",
-              "scale": 0.5,
-              "exit": "none",
-              "theme": "light"
+              "scale": 0.55,
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
             "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
           },
-          "end": 4.467
+          "end": 4.4667
         },
         {
           "id": "sum-r5",
           "type": "component",
-          "start": 0.467,
+          "start": 0.45,
           "props": {
             "tag": "section-head",
             "x": 1358,
@@ -1122,26 +1090,26 @@
             "attrs": {
               "layout": "stack",
               "number": "05",
-              "eyebrow": "THIN LINES",
+              "eyebrow": "LINES",
               "title": "",
               "cn": "",
               "body": "简约细线分割空间",
               "bodyStyle": "bold",
               "mark": "",
-              "scale": 0.5,
-              "exit": "none",
-              "theme": "light"
+              "scale": 0.55,
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
             "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
           },
-          "end": 4.467
+          "end": 4.4667
         },
         {
           "id": "sum-r6",
           "type": "component",
-          "start": 0.533,
+          "start": 0.55,
           "props": {
             "tag": "section-head",
             "x": 1620,
@@ -1151,21 +1119,21 @@
             "attrs": {
               "layout": "stack",
               "number": "06",
-              "eyebrow": "SHORT, CRISP MOTION",
+              "eyebrow": "MOTION",
               "title": "",
               "cn": "",
               "body": "干脆利落的动画",
               "bodyStyle": "bold",
               "mark": "",
-              "scale": 0.5,
-              "exit": "none",
-              "theme": "light"
+              "scale": 0.55,
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
             "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
           },
-          "end": 4.467
+          "end": 4.4667
         },
         {
           "id": "sum-line",
@@ -1193,7 +1161,7 @@
           "allow": {
             "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
           },
-          "end": 4.467
+          "end": 4.4667
         }
       ]
     },
@@ -1250,9 +1218,9 @@
               "cn": "三种页面类型",
               "body": "读的、看的、用的：同一套部件，三种胆量。",
               "mark": "",
-              "exit": "none",
-              "scale": 1.25,
-              "theme": "light"
+              "entrance": "fill",
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -1303,15 +1271,16 @@
           "start": 0.2,
           "props": {
             "tag": "screen-card",
-            "x": 760,
+            "x": 700,
             "y": 560,
-            "w": 1260,
-            "h": 760,
+            "w": 1120,
+            "h": 676,
             "attrs": {
               "src": "media:web-reading-light",
               "label": "FIG. 02-1  /  TEMPLATES / READING",
               "shadow": true,
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -1338,8 +1307,8 @@
           "start": 0.5,
           "props": {
             "tag": "outline-word",
-            "x": 1610,
-            "y": 250,
+            "x": 1440,
+            "y": 300,
             "w": 200,
             "h": 200,
             "attrs": {
@@ -1347,7 +1316,8 @@
               "size": 200,
               "strength": 0.9,
               "stroke": 3,
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -1361,10 +1331,10 @@
           "start": 0.9,
           "props": {
             "tag": "section-head",
-            "x": 1680,
-            "y": 600,
-            "w": 380,
-            "h": 420,
+            "x": 1590,
+            "y": 640,
+            "w": 520,
+            "h": 440,
             "attrs": {
               "layout": "text",
               "number": "",
@@ -1373,8 +1343,8 @@
               "cn": "阅读页",
               "body": "正文一栏，每行约 38 个字；\n行距宽，读着不费力；\n强调色只标当前位置和链接。",
               "mark": "",
-              "scale": 0.82,
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -1388,7 +1358,7 @@
       "id": "showcase",
       "type": "composition",
       "start": 72,
-      "end": 80.733,
+      "end": 80.7333,
       "background": "#F4F4F2",
       "elements": [
         {
@@ -1417,7 +1387,7 @@
           "allow": {
             "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
           },
-          "end": 8.733
+          "end": 8.7333
         },
         {
           "id": "showcase-screen",
@@ -1425,21 +1395,22 @@
           "start": 0.2,
           "props": {
             "tag": "screen-card",
-            "x": 760,
+            "x": 700,
             "y": 560,
-            "w": 1260,
-            "h": 760,
+            "w": 1120,
+            "h": 676,
             "attrs": {
               "src": "media:web-showcase-light",
               "label": "FIG. 02-2  /  TEMPLATES / SHOWCASE",
               "shadow": true,
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
             "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
           },
-          "end": 8.733,
+          "end": 8.7333,
           "anim": [
             {
               "prop": "attr:scroll",
@@ -1460,8 +1431,8 @@
           "start": 0.5,
           "props": {
             "tag": "outline-word",
-            "x": 1610,
-            "y": 250,
+            "x": 1440,
+            "y": 300,
             "w": 200,
             "h": 200,
             "attrs": {
@@ -1469,13 +1440,14 @@
               "size": 200,
               "strength": 0.9,
               "stroke": 3,
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
             "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
           },
-          "end": 8.733
+          "end": 8.7333
         },
         {
           "id": "showcase-head",
@@ -1483,10 +1455,10 @@
           "start": 0.9,
           "props": {
             "tag": "section-head",
-            "x": 1680,
-            "y": 600,
-            "w": 380,
-            "h": 420,
+            "x": 1590,
+            "y": 640,
+            "w": 520,
+            "h": 440,
             "attrs": {
               "layout": "text",
               "number": "",
@@ -1495,21 +1467,21 @@
               "cn": "展示页",
               "body": "超大标题字，实心一行、空心一行；\n切角画框配斜线纹阴影；\n打开时有入场动画。",
               "mark": "",
-              "scale": 0.82,
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
             "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
           },
-          "end": 8.733
+          "end": 8.7333
         }
       ]
     },
     {
       "id": "console",
       "type": "composition",
-      "start": 80.733,
+      "start": 80.7333,
       "end": 89.8,
       "background": "#191919",
       "elements": [
@@ -1539,7 +1511,7 @@
           "allow": {
             "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
           },
-          "end": 9.067
+          "end": 9.0667
         },
         {
           "id": "console-screen",
@@ -1547,21 +1519,22 @@
           "start": 0.2,
           "props": {
             "tag": "screen-card",
-            "x": 760,
+            "x": 700,
             "y": 560,
-            "w": 1260,
-            "h": 760,
+            "w": 1120,
+            "h": 676,
             "attrs": {
               "src": "media:web-console-dark",
               "label": "FIG. 02-3  /  TEMPLATES / CONSOLE",
               "shadow": true,
-              "theme": "dark"
+              "theme": "dark",
+              "exit": "none"
             }
           },
           "allow": {
             "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
           },
-          "end": 9.067,
+          "end": 9.0667,
           "anim": [
             {
               "prop": "attr:scroll",
@@ -1582,8 +1555,8 @@
           "start": 0.5,
           "props": {
             "tag": "outline-word",
-            "x": 1610,
-            "y": 250,
+            "x": 1440,
+            "y": 300,
             "w": 200,
             "h": 200,
             "attrs": {
@@ -1591,13 +1564,14 @@
               "size": 200,
               "strength": 0.9,
               "stroke": 3,
-              "theme": "dark"
+              "theme": "dark",
+              "exit": "none"
             }
           },
           "allow": {
             "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
           },
-          "end": 9.067
+          "end": 9.0667
         },
         {
           "id": "console-head",
@@ -1605,10 +1579,10 @@
           "start": 0.9,
           "props": {
             "tag": "section-head",
-            "x": 1680,
-            "y": 600,
-            "w": 380,
-            "h": 420,
+            "x": 1590,
+            "y": 640,
+            "w": 520,
+            "h": 440,
             "attrs": {
               "layout": "text",
               "number": "",
@@ -1617,14 +1591,14 @@
               "cn": "控制台",
               "body": "深色顶栏，关键数字放大；\n中间一个分段圆盘；\n下面是日常用的列表和表单。",
               "mark": "",
-              "scale": 0.82,
-              "theme": "dark"
+              "theme": "dark",
+              "exit": "none"
             }
           },
           "allow": {
             "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
           },
-          "end": 9.067
+          "end": 9.0667
         }
       ]
     },
@@ -1680,7 +1654,8 @@
               "index": "T-03",
               "segments": 8,
               "theme": "dark",
-              "size": 280
+              "size": 280,
+              "exit": "none"
             }
           },
           "allow": {
@@ -1751,7 +1726,7 @@
         {
           "id": "gridA-c0-demo",
           "type": "component",
-          "start": 0.433,
+          "start": 0.45,
           "props": {
             "tag": "ticker-band",
             "x": 340,
@@ -1824,7 +1799,7 @@
         {
           "id": "gridA-c1-demo",
           "type": "component",
-          "start": 0.533,
+          "start": 0.55,
           "props": {
             "tag": "wide-title",
             "x": 960,
@@ -1900,7 +1875,7 @@
         {
           "id": "gridA-c2-demo",
           "type": "component",
-          "start": 0.667,
+          "start": 0.65,
           "props": {
             "tag": "section-head",
             "x": 1580,
@@ -1981,7 +1956,7 @@
         {
           "id": "gridA-c3-demo",
           "type": "component",
-          "start": 0.733,
+          "start": 0.75,
           "props": {
             "tag": "boot-readout",
             "x": 340,
@@ -2057,7 +2032,7 @@
         {
           "id": "gridA-c4-demo",
           "type": "component",
-          "start": 0.867,
+          "start": 0.85,
           "props": {
             "tag": "chip-grid",
             "x": 960,
@@ -2132,7 +2107,7 @@
         {
           "id": "gridA-c5-demo",
           "type": "component",
-          "start": 0.933,
+          "start": 0.95,
           "props": {
             "tag": "record-list",
             "x": 1580,
@@ -2245,7 +2220,7 @@
         {
           "id": "gridB-c0-demo",
           "type": "component",
-          "start": 0.433,
+          "start": 0.45,
           "props": {
             "tag": "cut-button",
             "x": 340,
@@ -2318,7 +2293,7 @@
         {
           "id": "gridB-c1-demo",
           "type": "component",
-          "start": 0.533,
+          "start": 0.55,
           "props": {
             "tag": "curve-plot",
             "x": 960,
@@ -2392,7 +2367,7 @@
         {
           "id": "gridB-c2-demo",
           "type": "component",
-          "start": 0.667,
+          "start": 0.65,
           "props": {
             "tag": "shutter-wipe",
             "x": 1580,
@@ -2467,7 +2442,7 @@
         {
           "id": "gridB-c3-demo",
           "type": "component",
-          "start": 0.733,
+          "start": 0.75,
           "props": {
             "tag": "swatch-row",
             "x": 340,
@@ -2539,7 +2514,7 @@
         {
           "id": "gridB-c4-demo",
           "type": "component",
-          "start": 0.867,
+          "start": 0.85,
           "props": {
             "tag": "terminal-card",
             "x": 960,
@@ -2615,7 +2590,7 @@
         {
           "id": "gridB-c5-demo",
           "type": "component",
-          "start": 0.933,
+          "start": 0.95,
           "props": {
             "tag": "section-head",
             "x": 1580,
@@ -2743,7 +2718,8 @@
               "src": "media:web-showcase-dark",
               "label": "FIG. 03-19  /  DARK",
               "theme": "dark",
-              "shadow": false
+              "shadow": false,
+              "exit": "none"
             }
           },
           "allow": {
@@ -2769,8 +2745,9 @@
               "cn": "深浅色切换",
               "body": "两套完整的主题，\n不是简单的反色。",
               "mark": "",
-              "scale": 0.72,
-              "theme": "dark"
+              "scale": 0.8,
+              "theme": "dark",
+              "exit": "none"
             }
           },
           "allow": {
@@ -2833,8 +2810,8 @@
               "cn": "擦入",
               "body": "回应一次按下：0.28 秒",
               "mark": "",
-              "scale": 0.95,
-              "theme": "dark"
+              "theme": "dark",
+              "exit": "none"
             }
           },
           "allow": {
@@ -2856,7 +2833,8 @@
               "src": "",
               "label": "FIG. 03  /  WIPE",
               "rec": true,
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -2940,8 +2918,8 @@
               "cn": "当前块滑动",
               "body": "当前位置换到下一块：0.45 秒",
               "mark": "",
-              "scale": 0.95,
-              "theme": "dark"
+              "theme": "dark",
+              "exit": "none"
             }
           },
           "allow": {
@@ -2963,7 +2941,8 @@
               "src": "",
               "label": "FIG. 03  /  SLIDE",
               "rec": true,
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -3061,8 +3040,8 @@
               "cn": "快门",
               "body": "进入 0.36 秒，退出约 2/3",
               "mark": "",
-              "scale": 0.95,
-              "theme": "dark"
+              "theme": "dark",
+              "exit": "none"
             }
           },
           "allow": {
@@ -3084,7 +3063,8 @@
               "src": "",
               "label": "FIG. 03  /  SHUTTER",
               "rec": true,
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -3170,8 +3150,9 @@
               "cn": "手机网页",
               "body": "按钮足够大，手指好点；\n底部标签栏，当前项亮起。",
               "mark": "",
-              "scale": 0.85,
-              "theme": "light"
+              "scale": 0.9,
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -3192,7 +3173,8 @@
             "attrs": {
               "src": "media:app-list-light",
               "look": "phone",
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -3226,7 +3208,8 @@
             "attrs": {
               "src": "media:app-settings-light",
               "look": "phone",
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -3247,7 +3230,8 @@
             "attrs": {
               "src": "media:app-states-light",
               "look": "phone",
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -3268,7 +3252,8 @@
             "attrs": {
               "src": "media:app-states-dialog-light",
               "look": "phone",
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -3344,7 +3329,7 @@
             {
               "id": "applight-p1",
               "type": "component",
-              "start": 0.267,
+              "start": 0.25,
               "props": {
                 "tag": "screen-card",
                 "x": 560,
@@ -3388,7 +3373,7 @@
             {
               "id": "applight-p3",
               "type": "component",
-              "start": 0.367,
+              "start": 0.35,
               "props": {
                 "tag": "screen-card",
                 "x": 1240,
@@ -3432,7 +3417,7 @@
             {
               "id": "applight-p5",
               "type": "component",
-              "start": 0.467,
+              "start": 0.45,
               "props": {
                 "tag": "screen-card",
                 "x": 1920,
@@ -3476,7 +3461,7 @@
             {
               "id": "applight-p7",
               "type": "component",
-              "start": 0.533,
+              "start": 0.55,
               "props": {
                 "tag": "screen-card",
                 "x": 2600,
@@ -3520,7 +3505,7 @@
             {
               "id": "applight-p9",
               "type": "component",
-              "start": 0.667,
+              "start": 0.65,
               "props": {
                 "tag": "screen-card",
                 "x": 3280,
@@ -3578,8 +3563,9 @@
               "cn": "手机 App 版的界面",
               "body": "",
               "mark": "",
-              "scale": 0.85,
-              "theme": "light"
+              "scale": 0.7,
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -3655,7 +3641,7 @@
             {
               "id": "appdark-p1",
               "type": "component",
-              "start": 0.267,
+              "start": 0.25,
               "props": {
                 "tag": "screen-card",
                 "x": 560,
@@ -3699,7 +3685,7 @@
             {
               "id": "appdark-p3",
               "type": "component",
-              "start": 0.367,
+              "start": 0.35,
               "props": {
                 "tag": "screen-card",
                 "x": 1240,
@@ -3743,7 +3729,7 @@
             {
               "id": "appdark-p5",
               "type": "component",
-              "start": 0.467,
+              "start": 0.45,
               "props": {
                 "tag": "screen-card",
                 "x": 1920,
@@ -3787,7 +3773,7 @@
             {
               "id": "appdark-p7",
               "type": "component",
-              "start": 0.533,
+              "start": 0.55,
               "props": {
                 "tag": "screen-card",
                 "x": 2600,
@@ -3831,7 +3817,7 @@
             {
               "id": "appdark-p9",
               "type": "component",
-              "start": 0.667,
+              "start": 0.65,
               "props": {
                 "tag": "screen-card",
                 "x": 3280,
@@ -3889,8 +3875,9 @@
               "cn": "手机 App 版的界面",
               "body": "",
               "mark": "",
-              "scale": 0.85,
-              "theme": "dark"
+              "scale": 0.7,
+              "theme": "dark",
+              "exit": "none"
             }
           },
           "allow": {
@@ -3953,8 +3940,9 @@
               "cn": "同一套规则\n四组预设外观",
               "body": "",
               "mark": "",
-              "scale": 1.15,
-              "theme": "light"
+              "scale": 0.8,
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -3974,7 +3962,8 @@
             "h": 180,
             "attrs": {
               "swatches": "yellow, ice, amber, lime",
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -3998,7 +3987,8 @@
               "scale": 1.1,
               "columns": "220px 160px 1fr 1fr 1fr 1fr",
               "rows": "#|||||\nACCENT|强调色|yellow|ice|amber|lime\nPAPER|纸色|neutral|cool|warm|neutral\nCORNER|切角|standard|tight|wide|standard\nGROUND|底纹|contours|grid|hatch|plain\nMOTION|动效|full|calm|full|calm",
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -4018,7 +4008,7 @@
         {
           "id": "ch05-num",
           "type": "component",
-          "start": 0.067,
+          "start": 0.05,
           "props": {
             "tag": "section-head",
             "x": 1000,
@@ -4083,7 +4073,7 @@
         {
           "id": "standard-head",
           "type": "component",
-          "start": 0.133,
+          "start": 0.15,
           "props": {
             "tag": "section-head",
             "x": 520,
@@ -4098,10 +4088,11 @@
               "cn": "标准",
               "body": "适合个人网站和内容站",
               "mark": "",
-              "scale": 1.3,
+              "scale": 0.9,
               "theme": "light",
               "accent": "yellow",
-              "paper": "neutral"
+              "paper": "neutral",
+              "exit": "none"
             }
           },
           "allow": {
@@ -4124,7 +4115,8 @@
               "names": false,
               "theme": "light",
               "accent": "yellow",
-              "paper": "neutral"
+              "paper": "neutral",
+              "exit": "none"
             }
           },
           "allow": {
@@ -4151,7 +4143,8 @@
               "theme": "light",
               "accent": "yellow",
               "paper": "neutral",
-              "rows": "ACCENT|强调色|yellow\nPAPER|纸色|neutral\nCORNER|切角|standard\nGROUND|底纹|contours"
+              "rows": "ACCENT|强调色|yellow\nPAPER|纸色|neutral\nCORNER|切角|standard\nGROUND|底纹|contours",
+              "exit": "none"
             }
           },
           "allow": {
@@ -4180,7 +4173,8 @@
               "meta": "No|001\nACCENT|YELLOW",
               "theme": "light",
               "accent": "yellow",
-              "paper": "neutral"
+              "paper": "neutral",
+              "exit": "none"
             }
           },
           "allow": {
@@ -4206,7 +4200,8 @@
               "theme": "light",
               "accent": "yellow",
               "paper": "neutral",
-              "rows": "No.024|2026.10.17|仓储节点的布线记录|6,380 字\nNo.023|2026.10.10|第二阶段的设备清单|9,102 字\nNo.022|2026.10.08|夜班巡检路线的调整|4,577 字"
+              "rows": "No.024|2026.10.17|仓储节点的布线记录|6,380 字\nNo.023|2026.10.10|第二阶段的设备清单|9,102 字\nNo.022|2026.10.08|夜班巡检路线的调整|4,577 字",
+              "exit": "none"
             }
           },
           "allow": {
@@ -4254,7 +4249,7 @@
         {
           "id": "coldstore-head",
           "type": "component",
-          "start": 0.133,
+          "start": 0.15,
           "props": {
             "tag": "section-head",
             "x": 520,
@@ -4269,10 +4264,11 @@
               "cn": "冷库",
               "body": "适合数据监控、医疗和实验室",
               "mark": "",
-              "scale": 1.3,
+              "scale": 0.9,
               "theme": "light",
               "accent": "ice",
-              "paper": "cool"
+              "paper": "cool",
+              "exit": "none"
             }
           },
           "allow": {
@@ -4295,7 +4291,8 @@
               "names": false,
               "theme": "light",
               "accent": "ice",
-              "paper": "cool"
+              "paper": "cool",
+              "exit": "none"
             }
           },
           "allow": {
@@ -4322,7 +4319,8 @@
               "theme": "light",
               "accent": "ice",
               "paper": "cool",
-              "rows": "ACCENT|强调色|ice\nPAPER|纸色|cool\nCORNER|切角|tight\nGROUND|底纹|grid"
+              "rows": "ACCENT|强调色|ice\nPAPER|纸色|cool\nCORNER|切角|tight\nGROUND|底纹|grid",
+              "exit": "none"
             }
           },
           "allow": {
@@ -4351,7 +4349,8 @@
               "meta": "No|002\nACCENT|ICE",
               "theme": "light",
               "accent": "ice",
-              "paper": "cool"
+              "paper": "cool",
+              "exit": "none"
             }
           },
           "allow": {
@@ -4377,7 +4376,8 @@
               "theme": "light",
               "accent": "ice",
               "paper": "cool",
-              "rows": "No.024|2026.10.17|仓储节点的布线记录|6,380 字\nNo.023|2026.10.10|第二阶段的设备清单|9,102 字\nNo.022|2026.10.08|夜班巡检路线的调整|4,577 字"
+              "rows": "No.024|2026.10.17|仓储节点的布线记录|6,380 字\nNo.023|2026.10.10|第二阶段的设备清单|9,102 字\nNo.022|2026.10.08|夜班巡检路线的调整|4,577 字",
+              "exit": "none"
             }
           },
           "allow": {
@@ -4425,7 +4425,7 @@
         {
           "id": "site-head",
           "type": "component",
-          "start": 0.133,
+          "start": 0.15,
           "props": {
             "tag": "section-head",
             "x": 520,
@@ -4440,10 +4440,11 @@
               "cn": "工地",
               "body": "适合工程、制造和物流",
               "mark": "",
-              "scale": 1.3,
+              "scale": 0.9,
               "theme": "light",
               "accent": "amber",
-              "paper": "warm"
+              "paper": "warm",
+              "exit": "none"
             }
           },
           "allow": {
@@ -4466,7 +4467,8 @@
               "names": false,
               "theme": "light",
               "accent": "amber",
-              "paper": "warm"
+              "paper": "warm",
+              "exit": "none"
             }
           },
           "allow": {
@@ -4493,7 +4495,8 @@
               "theme": "light",
               "accent": "amber",
               "paper": "warm",
-              "rows": "ACCENT|强调色|amber\nPAPER|纸色|warm\nCORNER|切角|wide\nGROUND|底纹|hatch"
+              "rows": "ACCENT|强调色|amber\nPAPER|纸色|warm\nCORNER|切角|wide\nGROUND|底纹|hatch",
+              "exit": "none"
             }
           },
           "allow": {
@@ -4522,7 +4525,8 @@
               "meta": "No|003\nACCENT|AMBER",
               "theme": "light",
               "accent": "amber",
-              "paper": "warm"
+              "paper": "warm",
+              "exit": "none"
             }
           },
           "allow": {
@@ -4548,7 +4552,8 @@
               "theme": "light",
               "accent": "amber",
               "paper": "warm",
-              "rows": "No.024|2026.10.17|仓储节点的布线记录|6,380 字\nNo.023|2026.10.10|第二阶段的设备清单|9,102 字\nNo.022|2026.10.08|夜班巡检路线的调整|4,577 字"
+              "rows": "No.024|2026.10.17|仓储节点的布线记录|6,380 字\nNo.023|2026.10.10|第二阶段的设备清单|9,102 字\nNo.022|2026.10.08|夜班巡检路线的调整|4,577 字",
+              "exit": "none"
             }
           },
           "allow": {
@@ -4596,7 +4601,7 @@
         {
           "id": "nightshift-head",
           "type": "component",
-          "start": 0.133,
+          "start": 0.15,
           "props": {
             "tag": "section-head",
             "x": 520,
@@ -4611,10 +4616,11 @@
               "cn": "夜班",
               "body": "适合长时间盯着的运维和交易，默认深色",
               "mark": "",
-              "scale": 1.3,
+              "scale": 0.9,
               "theme": "dark",
               "accent": "lime",
-              "paper": "neutral"
+              "paper": "neutral",
+              "exit": "none"
             }
           },
           "allow": {
@@ -4637,7 +4643,8 @@
               "names": false,
               "theme": "dark",
               "accent": "lime",
-              "paper": "neutral"
+              "paper": "neutral",
+              "exit": "none"
             }
           },
           "allow": {
@@ -4664,7 +4671,8 @@
               "theme": "dark",
               "accent": "lime",
               "paper": "neutral",
-              "rows": "ACCENT|强调色|lime\nPAPER|纸色|neutral\nCORNER|切角|standard\nGROUND|底纹|plain"
+              "rows": "ACCENT|强调色|lime\nPAPER|纸色|neutral\nCORNER|切角|standard\nGROUND|底纹|plain",
+              "exit": "none"
             }
           },
           "allow": {
@@ -4693,7 +4701,8 @@
               "meta": "No|004\nACCENT|LIME",
               "theme": "dark",
               "accent": "lime",
-              "paper": "neutral"
+              "paper": "neutral",
+              "exit": "none"
             }
           },
           "allow": {
@@ -4719,7 +4728,8 @@
               "theme": "dark",
               "accent": "lime",
               "paper": "neutral",
-              "rows": "No.024|2026.10.17|仓储节点的布线记录|6,380 字\nNo.023|2026.10.10|第二阶段的设备清单|9,102 字\nNo.022|2026.10.08|夜班巡检路线的调整|4,577 字"
+              "rows": "No.024|2026.10.17|仓储节点的布线记录|6,380 字\nNo.023|2026.10.10|第二阶段的设备清单|9,102 字\nNo.022|2026.10.08|夜班巡检路线的调整|4,577 字",
+              "exit": "none"
             }
           },
           "allow": {
@@ -4780,7 +4790,8 @@
               "rec": false,
               "theme": "light",
               "accent": "yellow",
-              "paper": "neutral"
+              "paper": "neutral",
+              "exit": "none"
             }
           },
           "allow": {
@@ -4806,10 +4817,11 @@
               "cn": "标准",
               "body": "",
               "mark": "",
-              "scale": 0.7,
+              "scale": 0.5,
               "theme": "light",
               "accent": "yellow",
-              "paper": "neutral"
+              "paper": "neutral",
+              "exit": "none"
             }
           },
           "allow": {
@@ -4832,7 +4844,8 @@
               "names": false,
               "theme": "light",
               "accent": "yellow",
-              "paper": "neutral"
+              "paper": "neutral",
+              "exit": "none"
             }
           },
           "allow": {
@@ -4851,14 +4864,15 @@
             "w": 380,
             "h": 300,
             "attrs": {
-              "scale": 0.42,
+              "scale": 0.5,
               "step": 0.1,
               "totals": "",
               "label": "// RECORDS",
               "theme": "light",
               "accent": "yellow",
               "paper": "neutral",
-              "rows": "No.024|10.17|布线记录|6,380\nNo.023|10.10|设备清单|9,102\nNo.022|10.08|巡检路线|4,577"
+              "rows": "No.024|10.17|布线记录|6,380\nNo.023|10.10|设备清单|9,102\nNo.022|10.08|巡检路线|4,577",
+              "exit": "none"
             }
           },
           "allow": {
@@ -4882,7 +4896,8 @@
               "rec": false,
               "theme": "light",
               "accent": "ice",
-              "paper": "cool"
+              "paper": "cool",
+              "exit": "none"
             }
           },
           "allow": {
@@ -4908,10 +4923,11 @@
               "cn": "冷库",
               "body": "",
               "mark": "",
-              "scale": 0.7,
+              "scale": 0.5,
               "theme": "light",
               "accent": "ice",
-              "paper": "cool"
+              "paper": "cool",
+              "exit": "none"
             }
           },
           "allow": {
@@ -4934,7 +4950,8 @@
               "names": false,
               "theme": "light",
               "accent": "ice",
-              "paper": "cool"
+              "paper": "cool",
+              "exit": "none"
             }
           },
           "allow": {
@@ -4953,14 +4970,15 @@
             "w": 380,
             "h": 300,
             "attrs": {
-              "scale": 0.42,
+              "scale": 0.5,
               "step": 0.1,
               "totals": "",
               "label": "// RECORDS",
               "theme": "light",
               "accent": "ice",
               "paper": "cool",
-              "rows": "No.024|10.17|布线记录|6,380\nNo.023|10.10|设备清单|9,102\nNo.022|10.08|巡检路线|4,577"
+              "rows": "No.024|10.17|布线记录|6,380\nNo.023|10.10|设备清单|9,102\nNo.022|10.08|巡检路线|4,577",
+              "exit": "none"
             }
           },
           "allow": {
@@ -4984,7 +5002,8 @@
               "rec": false,
               "theme": "light",
               "accent": "amber",
-              "paper": "warm"
+              "paper": "warm",
+              "exit": "none"
             }
           },
           "allow": {
@@ -5010,10 +5029,11 @@
               "cn": "工地",
               "body": "",
               "mark": "",
-              "scale": 0.7,
+              "scale": 0.5,
               "theme": "light",
               "accent": "amber",
-              "paper": "warm"
+              "paper": "warm",
+              "exit": "none"
             }
           },
           "allow": {
@@ -5036,7 +5056,8 @@
               "names": false,
               "theme": "light",
               "accent": "amber",
-              "paper": "warm"
+              "paper": "warm",
+              "exit": "none"
             }
           },
           "allow": {
@@ -5055,14 +5076,15 @@
             "w": 380,
             "h": 300,
             "attrs": {
-              "scale": 0.42,
+              "scale": 0.5,
               "step": 0.1,
               "totals": "",
               "label": "// RECORDS",
               "theme": "light",
               "accent": "amber",
               "paper": "warm",
-              "rows": "No.024|10.17|布线记录|6,380\nNo.023|10.10|设备清单|9,102\nNo.022|10.08|巡检路线|4,577"
+              "rows": "No.024|10.17|布线记录|6,380\nNo.023|10.10|设备清单|9,102\nNo.022|10.08|巡检路线|4,577",
+              "exit": "none"
             }
           },
           "allow": {
@@ -5086,7 +5108,8 @@
               "rec": false,
               "theme": "dark",
               "accent": "lime",
-              "paper": "neutral"
+              "paper": "neutral",
+              "exit": "none"
             }
           },
           "allow": {
@@ -5112,10 +5135,11 @@
               "cn": "夜班",
               "body": "",
               "mark": "",
-              "scale": 0.7,
+              "scale": 0.5,
               "theme": "dark",
               "accent": "lime",
-              "paper": "neutral"
+              "paper": "neutral",
+              "exit": "none"
             }
           },
           "allow": {
@@ -5138,7 +5162,8 @@
               "names": false,
               "theme": "dark",
               "accent": "lime",
-              "paper": "neutral"
+              "paper": "neutral",
+              "exit": "none"
             }
           },
           "allow": {
@@ -5157,14 +5182,15 @@
             "w": 380,
             "h": 300,
             "attrs": {
-              "scale": 0.42,
+              "scale": 0.5,
               "step": 0.1,
               "totals": "",
               "label": "// RECORDS",
               "theme": "dark",
               "accent": "lime",
               "paper": "neutral",
-              "rows": "No.024|10.17|布线记录|6,380\nNo.023|10.10|设备清单|9,102\nNo.022|10.08|巡检路线|4,577"
+              "rows": "No.024|10.17|布线记录|6,380\nNo.023|10.10|设备清单|9,102\nNo.022|10.08|巡检路线|4,577",
+              "exit": "none"
             }
           },
           "allow": {
@@ -5227,8 +5253,9 @@
               "cn": "一套设计规则，十七个部件",
               "body": "",
               "mark": "",
-              "scale": 0.8,
-              "theme": "light"
+              "scale": 0.6,
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -5252,7 +5279,8 @@
               "columns": "300px 1fr",
               "scale": 1.1,
               "rows": "HUD-CHROME|画面框\nSECTION-HEAD|段落标题\nWIDE-TITLE|字标\nBOOT-READOUT|启动读数\nOUTLINE-WORD|空心大字\nTICKER-BAND|滚动条带\nCHIP-GRID|筛选块\nCUT-BUTTON|切角按钮\nRECORD-LIST|记录列表",
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -5289,7 +5317,8 @@
               "columns": "300px 1fr",
               "scale": 1.1,
               "rows": "LEDGER-TABLE|细线表格\nCURVE-PLOT|动效曲线\nBIG-WORD|巨字\nSCREEN-CARD|截图画框\nSPEC-TABLE|规格表\nSWATCH-ROW|色块\nTERMINAL-CARD|终端\nSHUTTER-WIPE|快门转场",
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -5365,8 +5394,9 @@
               "cn": "一条命令装好",
               "body": "",
               "mark": "",
-              "scale": 0.9,
-              "theme": "light"
+              "scale": 0.7,
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -5392,7 +5422,8 @@
               "output": "✓ industrial-ui   已导入 17 个部件和一份指南",
               "quoteLabel": "// THEN TELL YOUR AGENT   然后对 AI 说",
               "quote": "“做成工业风格。”",
-              "theme": "light"
+              "theme": "light",
+              "exit": "none"
             }
           },
           "allow": {
@@ -5440,7 +5471,7 @@
         {
           "id": "end-mark",
           "type": "component",
-          "start": 0.133,
+          "start": 0.15,
           "props": {
             "tag": "wide-title",
             "x": 860,
@@ -5468,9 +5499,9 @@
       ]
     },
     {
-      "id": "cut-title",
+      "id": "cut-boot",
       "type": "component",
-      "start": 17.3,
+      "start": 8.55,
       "props": {
         "tag": "shutter-wipe",
         "x": 960,
@@ -5478,22 +5509,57 @@
         "w": 1920,
         "h": 1080,
         "attrs": {
+          "style": "sweep",
+          "palette": "accent",
+          "seed": 2,
+          "direction": "left",
+          "bars": 11,
+          "label": "",
+          "hold": 0,
+          "accent": "yellow",
+          "paper": "neutral",
+          "theme": "light",
+          "exit": "none"
+        }
+      },
+      "allow": {
+        "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+      },
+      "end": 9.45
+    },
+    {
+      "id": "cut-title",
+      "type": "component",
+      "start": 17.2,
+      "props": {
+        "tag": "shutter-wipe",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "attrs": {
+          "style": "blinds",
           "palette": "ink",
           "seed": 3,
           "direction": "left",
           "bars": 11,
-          "theme": "light"
+          "label": "00   //   DESIGN PRINCIPLES   设计原则",
+          "hold": 0.18,
+          "accent": "yellow",
+          "paper": "neutral",
+          "theme": "light",
+          "exit": "none"
         }
       },
       "allow": {
         "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
       },
-      "end": 18.1
+      "end": 18.2
     },
     {
-      "id": "cut-r1",
+      "id": "cut-ch01",
       "type": "component",
-      "start": 33.433,
+      "start": 26.15,
       "props": {
         "tag": "shutter-wipe",
         "x": 960,
@@ -5501,22 +5567,173 @@
         "w": 1920,
         "h": 1080,
         "attrs": {
+          "style": "panel",
+          "palette": "accent",
+          "seed": 4,
+          "direction": "left",
+          "bars": 11,
+          "label": "01",
+          "hold": 0.18,
+          "accent": "yellow",
+          "paper": "neutral",
+          "theme": "light",
+          "exit": "none"
+        }
+      },
+      "allow": {
+        "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+      },
+      "end": 27.05
+    },
+    {
+      "id": "cut-r2",
+      "type": "component",
+      "start": 33.45,
+      "props": {
+        "tag": "shutter-wipe",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "attrs": {
+          "style": "bars",
           "palette": "ink",
           "seed": 5,
           "direction": "left",
           "bars": 11,
-          "theme": "light"
+          "label": "RULE 02   //   CUT CORNER = CLICKABLE",
+          "hold": 0.18,
+          "accent": "yellow",
+          "paper": "neutral",
+          "theme": "light",
+          "exit": "none"
         }
       },
       "allow": {
         "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
       },
-      "end": 34.333
+      "end": 34.35
+    },
+    {
+      "id": "cut-r3",
+      "type": "component",
+      "start": 38.15,
+      "props": {
+        "tag": "shutter-wipe",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "attrs": {
+          "style": "bars",
+          "palette": "ink",
+          "seed": 6,
+          "direction": "right",
+          "bars": 11,
+          "label": "RULE 03   //   WIDE ENGLISH, BOLD CHINESE",
+          "hold": 0.18,
+          "accent": "yellow",
+          "paper": "neutral",
+          "theme": "light",
+          "exit": "none"
+        }
+      },
+      "allow": {
+        "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+      },
+      "end": 39.05
+    },
+    {
+      "id": "cut-r4",
+      "type": "component",
+      "start": 42.35,
+      "props": {
+        "tag": "shutter-wipe",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "attrs": {
+          "style": "bars",
+          "palette": "ink",
+          "seed": 7,
+          "direction": "left",
+          "bars": 11,
+          "label": "RULE 04   //   DECORATE WITH NUMBERS",
+          "hold": 0.18,
+          "accent": "yellow",
+          "paper": "neutral",
+          "theme": "light",
+          "exit": "none"
+        }
+      },
+      "allow": {
+        "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+      },
+      "end": 43.25
+    },
+    {
+      "id": "cut-r5",
+      "type": "component",
+      "start": 46.45,
+      "props": {
+        "tag": "shutter-wipe",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "attrs": {
+          "style": "bars",
+          "palette": "ink",
+          "seed": 8,
+          "direction": "right",
+          "bars": 11,
+          "label": "RULE 05   //   THIN LINES",
+          "hold": 0.18,
+          "accent": "yellow",
+          "paper": "neutral",
+          "theme": "light",
+          "exit": "none"
+        }
+      },
+      "allow": {
+        "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+      },
+      "end": 47.35
+    },
+    {
+      "id": "cut-r6",
+      "type": "component",
+      "start": 50.6167,
+      "props": {
+        "tag": "shutter-wipe",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "attrs": {
+          "style": "bars",
+          "palette": "ink",
+          "seed": 9,
+          "direction": "left",
+          "bars": 11,
+          "label": "RULE 06   //   SHORT, CRISP MOTION",
+          "hold": 0.18,
+          "accent": "yellow",
+          "paper": "neutral",
+          "theme": "light",
+          "exit": "none"
+        }
+      },
+      "allow": {
+        "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+      },
+      "end": 51.5167
     },
     {
       "id": "cut-sum",
       "type": "component",
-      "start": 54.967,
+      "start": 54.8833,
       "props": {
         "tag": "shutter-wipe",
         "x": 960,
@@ -5524,22 +5741,28 @@
         "w": 1920,
         "h": 1080,
         "attrs": {
+          "style": "bars",
           "palette": "ink",
           "seed": 9,
           "direction": "right",
           "bars": 11,
-          "theme": "light"
+          "label": "SUMMARY   //   小结",
+          "hold": 0.18,
+          "accent": "yellow",
+          "paper": "neutral",
+          "theme": "light",
+          "exit": "none"
         }
       },
       "allow": {
         "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
       },
-      "end": 55.667
+      "end": 55.7833
     },
     {
       "id": "cut-ch02",
       "type": "component",
-      "start": 59.4,
+      "start": 59.3,
       "props": {
         "tag": "shutter-wipe",
         "x": 960,
@@ -5547,22 +5770,57 @@
         "w": 1920,
         "h": 1080,
         "attrs": {
-          "palette": "mix",
+          "style": "blinds",
+          "palette": "ink",
           "seed": 13,
           "direction": "left",
           "bars": 11,
-          "theme": "light"
+          "label": "02   //   PAGE TYPES   三种页面类型",
+          "hold": 0.18,
+          "accent": "yellow",
+          "paper": "neutral",
+          "theme": "light",
+          "exit": "none"
         }
       },
       "allow": {
         "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
       },
-      "end": 60.2
+      "end": 60.3
+    },
+    {
+      "id": "cut-showcase",
+      "type": "component",
+      "start": 71.55,
+      "props": {
+        "tag": "shutter-wipe",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "attrs": {
+          "style": "bars",
+          "palette": "ink",
+          "seed": 15,
+          "direction": "left",
+          "bars": 11,
+          "label": "02-2   //   SHOWCASE   展示页",
+          "hold": 0.18,
+          "accent": "yellow",
+          "paper": "neutral",
+          "theme": "light",
+          "exit": "none"
+        }
+      },
+      "allow": {
+        "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+      },
+      "end": 72.45
     },
     {
       "id": "cut-console",
       "type": "component",
-      "start": 80.333,
+      "start": 80.2333,
       "props": {
         "tag": "shutter-wipe",
         "x": 960,
@@ -5570,22 +5828,28 @@
         "w": 1920,
         "h": 1080,
         "attrs": {
+          "style": "iris",
           "palette": "ink",
           "seed": 17,
           "direction": "left",
           "bars": 11,
-          "theme": "light"
+          "label": "",
+          "hold": 0.18,
+          "accent": "yellow",
+          "paper": "neutral",
+          "theme": "light",
+          "exit": "none"
         }
       },
       "allow": {
         "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
       },
-      "end": 81.133
+      "end": 81.2333
     },
     {
-      "id": "cut-grid",
+      "id": "cut-motion",
       "type": "component",
-      "start": 98.3,
+      "start": 92.75,
       "props": {
         "tag": "shutter-wipe",
         "x": 960,
@@ -5593,22 +5857,28 @@
         "w": 1920,
         "h": 1080,
         "attrs": {
+          "style": "panel",
           "palette": "accent",
-          "seed": 21,
+          "seed": 19,
           "direction": "left",
           "bars": 11,
-          "theme": "light"
+          "label": "03",
+          "hold": 0.18,
+          "accent": "yellow",
+          "paper": "neutral",
+          "theme": "light",
+          "exit": "none"
         }
       },
       "allow": {
         "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
       },
-      "end": 99.1
+      "end": 93.65
     },
     {
       "id": "cut-mobile",
       "type": "component",
-      "start": 117.9,
+      "start": 117.8,
       "props": {
         "tag": "shutter-wipe",
         "x": 960,
@@ -5616,22 +5886,28 @@
         "w": 1920,
         "h": 1080,
         "attrs": {
+          "style": "iris",
           "palette": "ink",
           "seed": 23,
           "direction": "left",
           "bars": 11,
-          "theme": "light"
+          "label": "",
+          "hold": 0.18,
+          "accent": "yellow",
+          "paper": "neutral",
+          "theme": "light",
+          "exit": "none"
         }
       },
       "allow": {
         "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
       },
-      "end": 118.7
+      "end": 118.8
     },
     {
-      "id": "cut-app",
+      "id": "cut-appdark",
       "type": "component",
-      "start": 129.1,
+      "start": 136.6,
       "props": {
         "tag": "shutter-wipe",
         "x": 960,
@@ -5639,22 +5915,86 @@
         "w": 1920,
         "h": 1080,
         "attrs": {
+          "style": "iris",
           "palette": "ink",
-          "seed": 27,
+          "seed": 29,
           "direction": "left",
           "bars": 11,
-          "theme": "light"
+          "label": "",
+          "hold": 0.18,
+          "accent": "yellow",
+          "paper": "neutral",
+          "theme": "light",
+          "exit": "none"
         }
       },
       "allow": {
         "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
       },
-      "end": 129.9
+      "end": 137.6
+    },
+    {
+      "id": "cut-presets",
+      "type": "component",
+      "start": 142.55,
+      "props": {
+        "tag": "shutter-wipe",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "attrs": {
+          "style": "bars",
+          "palette": "ink",
+          "seed": 30,
+          "direction": "left",
+          "bars": 11,
+          "label": "05   //   APPEARANCE   外观",
+          "hold": 0.18,
+          "accent": "yellow",
+          "paper": "neutral",
+          "theme": "light",
+          "exit": "none"
+        }
+      },
+      "allow": {
+        "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+      },
+      "end": 143.45
+    },
+    {
+      "id": "cut-ch05",
+      "type": "component",
+      "start": 150.75,
+      "props": {
+        "tag": "shutter-wipe",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "attrs": {
+          "style": "bars",
+          "palette": "ink",
+          "seed": 31,
+          "direction": "right",
+          "bars": 11,
+          "label": "",
+          "hold": 0.18,
+          "accent": "yellow",
+          "paper": "neutral",
+          "theme": "light",
+          "exit": "none"
+        }
+      },
+      "allow": {
+        "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+      },
+      "end": 151.65
     },
     {
       "id": "cut-coldstore",
       "type": "component",
-      "start": 157.6,
+      "start": 157.55,
       "props": {
         "tag": "shutter-wipe",
         "x": 960,
@@ -5662,22 +6002,28 @@
         "w": 1920,
         "h": 1080,
         "attrs": {
+          "style": "bars",
           "palette": "accent",
           "seed": 40,
           "direction": "left",
           "bars": 11,
-          "theme": "light"
+          "label": "PRESET 02   //   COLDSTORE",
+          "hold": 0.18,
+          "accent": "ice",
+          "paper": "cool",
+          "theme": "light",
+          "exit": "none"
         }
       },
       "allow": {
         "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
       },
-      "end": 158.4
+      "end": 158.45
     },
     {
       "id": "cut-site",
       "type": "component",
-      "start": 163.6,
+      "start": 163.55,
       "props": {
         "tag": "shutter-wipe",
         "x": 960,
@@ -5685,22 +6031,28 @@
         "w": 1920,
         "h": 1080,
         "attrs": {
+          "style": "bars",
           "palette": "accent",
           "seed": 35,
           "direction": "left",
           "bars": 11,
-          "theme": "light"
+          "label": "PRESET 03   //   SITE",
+          "hold": 0.18,
+          "accent": "amber",
+          "paper": "warm",
+          "theme": "light",
+          "exit": "none"
         }
       },
       "allow": {
         "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
       },
-      "end": 164.4
+      "end": 164.45
     },
     {
       "id": "cut-nightshift",
       "type": "component",
-      "start": 169.8,
+      "start": 169.75,
       "props": {
         "tag": "shutter-wipe",
         "x": 960,
@@ -5708,22 +6060,28 @@
         "w": 1920,
         "h": 1080,
         "attrs": {
-          "palette": "ink",
+          "style": "bars",
+          "palette": "accent",
           "seed": 41,
           "direction": "left",
           "bars": 11,
-          "theme": "light"
+          "label": "PRESET 04   //   NIGHTSHIFT",
+          "hold": 0.18,
+          "accent": "lime",
+          "paper": "neutral",
+          "theme": "light",
+          "exit": "none"
         }
       },
       "allow": {
         "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
       },
-      "end": 170.6
+      "end": 170.65
     },
     {
       "id": "cut-four",
       "type": "component",
-      "start": 175.9,
+      "start": 175.85,
       "props": {
         "tag": "shutter-wipe",
         "x": 960,
@@ -5731,22 +6089,57 @@
         "w": 1920,
         "h": 1080,
         "attrs": {
-          "palette": "mix",
+          "style": "bars",
+          "palette": "ink",
           "seed": 41,
           "direction": "left",
           "bars": 11,
-          "theme": "light"
+          "label": "4 LOOKS   //   四组外观",
+          "hold": 0.18,
+          "accent": "yellow",
+          "paper": "neutral",
+          "theme": "light",
+          "exit": "none"
         }
       },
       "allow": {
         "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
       },
-      "end": 176.7
+      "end": 176.75
+    },
+    {
+      "id": "cut-partsin",
+      "type": "component",
+      "start": 184.25,
+      "props": {
+        "tag": "shutter-wipe",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "attrs": {
+          "style": "bars",
+          "palette": "ink",
+          "seed": 42,
+          "direction": "right",
+          "bars": 11,
+          "label": "06   //   PARTS   部件",
+          "hold": 0.18,
+          "accent": "yellow",
+          "paper": "neutral",
+          "theme": "light",
+          "exit": "none"
+        }
+      },
+      "allow": {
+        "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+      },
+      "end": 185.15
     },
     {
       "id": "cut-parts",
       "type": "component",
-      "start": 192.6,
+      "start": 192.55,
       "props": {
         "tag": "shutter-wipe",
         "x": 960,
@@ -5754,17 +6147,52 @@
         "w": 1920,
         "h": 1080,
         "attrs": {
+          "style": "bars",
           "palette": "ink",
           "seed": 43,
           "direction": "left",
           "bars": 11,
-          "theme": "light"
+          "label": "INSTALL   //   安装",
+          "hold": 0.18,
+          "accent": "yellow",
+          "paper": "neutral",
+          "theme": "light",
+          "exit": "none"
         }
       },
       "allow": {
         "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
       },
-      "end": 193.4
+      "end": 193.45
+    },
+    {
+      "id": "cut-end",
+      "type": "component",
+      "start": 201.05,
+      "props": {
+        "tag": "shutter-wipe",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "attrs": {
+          "style": "sweep",
+          "palette": "accent",
+          "seed": 44,
+          "direction": "left",
+          "bars": 11,
+          "label": "",
+          "hold": 0,
+          "accent": "yellow",
+          "paper": "neutral",
+          "theme": "light",
+          "exit": "none"
+        }
+      },
+      "allow": {
+        "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+      },
+      "end": 201.95
     }
   ]
 }

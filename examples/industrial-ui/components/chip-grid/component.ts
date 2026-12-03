@@ -2,7 +2,7 @@
 // after another; the current one is filled with the accent and has a bar at its left. Keyframe `active` to move the
 // current tile: between two whole numbers the accent slides from one tile to the next. Tiles are `No.021|label` lines.
 // Fills its box.
-import { baseCss, CJK, clamp, cut, exitStyle, h, MECH, palette, rows, set, SNAP, step, text, useFont, themeOf, type Ctx, type Look } from './kit.ts';
+import { baseCss, CJK, clamp, cut, exitStyle, h, MECH, palette, rows, set, SNAP, step, text, useFont, themeOf, type Ctx, type Look, font } from './kit.ts';
 
 type Props = Look & { tiles: string; columns: number; active: number; activeAt: number; gap: number };
 
@@ -66,14 +66,14 @@ export default class ChipGrid extends HTMLElement {
       text(n!, no ?? '');
       set(n!, 'left', `${(14 * u).toFixed(2)}px`);
       set(n!, 'top', `${(14 * u).toFixed(2)}px`);
-      set(n!, 'fontSize', `${(13 * u).toFixed(2)}px`);
+      set(n!, 'fontSize', font(ctx, 'label', th / 160));
       set(n!, 'padding', `${(2 * u).toFixed(2)}px ${(8 * u).toFixed(2)}px ${(2 * u).toFixed(2)}px ${(6 * u).toFixed(2)}px`);
       set(n!, 'background', c.tagBg);
       set(n!, 'color', c.tagFg);
       text(l!, label ?? '');
       set(l!, 'left', `${(14 * u).toFixed(2)}px`);
       set(l!, 'bottom', `${(16 * u).toFixed(2)}px`);
-      set(l!, 'fontSize', `${(30 * u).toFixed(2)}px`);
+      set(l!, 'fontSize', font(ctx, 'body', th / 160));
       set(l!, 'color', k > 0.5 ? c.onSignal : c.ink);
     });
     const root = this.root;

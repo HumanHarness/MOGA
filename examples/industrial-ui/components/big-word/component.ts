@@ -2,7 +2,7 @@
 // one after another and stop hard, the last ones drawn hollow. A short Chinese line under it, an index at its top right
 // and a row of segments filling one by one under everything (keyframe `progress`, or leave it at -1 to fill over the
 // element's time). Fills its box; put it on a dark film for the strongest look.
-import { baseCss, CJK, clamp, decode, exitStyle, h, MECH, palette, set, step, text, useFont, themeOf, type Ctx, type Look } from './kit.ts';
+import { baseCss, CJK, clamp, decode, exitStyle, h, MECH, palette, set, step, text, useFont, themeOf, type Ctx, type Look, font } from './kit.ts';
 
 type Props = Look & { word: string; hollow: number; cn: string; index: string; segments: number; progress: number; size: number };
 
@@ -63,7 +63,7 @@ export default class BigWord extends HTMLElement {
     });
     text(q.cn, p.cn ?? '');
     set(q.cn, 'top', `${H * 0.18 + size * 0.98}px`);
-    set(q.cn, 'fontSize', `${(44 * u).toFixed(2)}px`);
+    set(q.cn, 'fontSize', font(ctx, 'lead', u));
     const kc = step(t, 0.35, 0.34, MECH);
     set(q.cn, 'clipPath', `inset(-5% ${((1 - kc) * 100).toFixed(2)}% -5% 0)`);
     text(
@@ -75,7 +75,7 @@ export default class BigWord extends HTMLElement {
         3,
       ),
     );
-    set(q.index, 'fontSize', `${(26 * u).toFixed(2)}px`);
+    set(q.index, 'fontSize', font(ctx, 'caption', u));
 
     const n = Math.max(1, Math.round(p.segments ?? 8));
     if (q.segs.childElementCount !== n) q.segs.replaceChildren(...Array.from({ length: n }, () => h('i', '', h('b'))));

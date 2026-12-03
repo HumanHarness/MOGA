@@ -80,9 +80,15 @@
     },
     "exit": {
       "type": "string",
-      "description": "How it leaves over its last 0.3 s",
+      "description": "How it leaves over its last 0.45 s: wipe (clipped away to the left), fade, or none (stays whole until the shot ends, under a transition or at a cut)",
       "enum": ["wipe", "fade", "none"],
-      "default": "wipe"
+      "default": "none"
+    },
+    "entrance": {
+      "type": "string",
+      "description": "How the number arrives: roll (each digit rolls up out of a slot) or fill (drawn hollow, then filled from the bottom: a chapter's opening)",
+      "enum": ["roll", "fill"],
+      "default": "roll"
     }
   },
   "x-moga-preview": {

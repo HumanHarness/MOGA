@@ -2,7 +2,27 @@
 // top right counts from `from` to `to`, then each record steps in on its own row (an ink number tag cut at one corner,
 // a date, a name, a count), the current one's tag in the accent with a bar dropping in at its left; under them, a row of
 // totals counting up. Rows are `No.024|2026.10.17|name|6,380 字`; totals `value|unit|LABEL`. Anchored at the top left.
-import { baseCss, CJK, clamp, cut, decode, exitStyle, h, MECH, palette, rows, set, SNAP, step, text, useFont, themeOf, type Ctx, type Look } from './kit.ts';
+import {
+  baseCss,
+  CJK,
+  clamp,
+  cut,
+  decode,
+  exitStyle,
+  h,
+  MECH,
+  palette,
+  rows,
+  set,
+  SNAP,
+  step,
+  text,
+  useFont,
+  themeOf,
+  type Ctx,
+  type Look,
+  font,
+} from './kit.ts';
 
 type Props = Look & {
   label: string;
@@ -87,12 +107,12 @@ export default class RecordList extends HTMLElement {
         3,
       ),
     );
-    set(q.label, 'fontSize', px(13));
+    set(q.label, 'fontSize', font(ctx, 'label', k));
     set(q.label, 'color', c.ink2);
     const kc = step(t, 0.1, 1.4, SNAP);
     const val = Math.round((p.from ?? 0) + ((p.to ?? 0) - (p.from ?? 0)) * kc);
     text(q.counter, String(val).padStart(Math.round(p.digits ?? 6), '0'));
-    set(q.counter, 'fontSize', px(40));
+    set(q.counter, 'fontSize', font(ctx, 'lead', k));
     set(q.rule, 'height', px(2));
     set(q.rule, 'marginTop', px(14));
     set(q.rule, 'background', c.ink);
@@ -118,7 +138,7 @@ export default class RecordList extends HTMLElement {
       set(row, 'transform', `translateX(${((1 - kr) * -14 * k).toFixed(2)}px)`);
       const isCur = i === cur;
       text(tag!, r[0] ?? '');
-      set(tag!, 'fontSize', px(14));
+      set(tag!, 'fontSize', font(ctx, 'micro', k));
       set(tag!, 'padding', `${px(4)} ${px(12)} ${px(4)} ${px(8)}`);
       set(tag!, 'background', isCur ? c.signal : c.tagBg);
       set(tag!, 'color', isCur ? c.onSignal : c.tagFg);
@@ -134,12 +154,12 @@ export default class RecordList extends HTMLElement {
           40 + i,
         ),
       );
-      set(date!, 'fontSize', px(15));
+      set(date!, 'fontSize', font(ctx, 'label', k));
       set(date!, 'color', c.ink2);
       text(name!, r[2] ?? '');
-      set(name!, 'fontSize', px(20));
+      set(name!, 'fontSize', font(ctx, 'caption', k));
       text(count!, r[3] ?? '');
-      set(count!, 'fontSize', px(15));
+      set(count!, 'fontSize', font(ctx, 'label', k));
       set(count!, 'color', c.ink2);
       set(bar!, 'width', px(4));
       set(bar!, 'background', c.trace);
@@ -161,13 +181,13 @@ export default class RecordList extends HTMLElement {
       const kk = step(t, tAt + i * 0.1, 0.6, SNAP);
       set(e, 'opacity', clamp(kk * 2).toFixed(3));
       text(lab!, r[2] ?? '');
-      set(lab!, 'fontSize', px(11));
+      set(lab!, 'fontSize', font(ctx, 'micro', k));
       set(lab!, 'color', c.ink2);
       text(num!, countTo(r[0] ?? '', kk));
-      set(num!, 'fontSize', px(34));
+      set(num!, 'fontSize', font(ctx, 'lead', k));
       set(num!, 'marginTop', px(6));
       text(unit!, r[1] ?? '');
-      set(unit!, 'fontSize', px(14));
+      set(unit!, 'fontSize', font(ctx, 'label', k));
       set(unit!, 'color', c.ink2);
     });
     exitStyle(q.root, t, ctx, p.exit);

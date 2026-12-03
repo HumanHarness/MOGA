@@ -2,7 +2,7 @@
 // out with a dot riding its end, labelled under it (a wide English label over a short Chinese one); then, if `bars` is
 // on, three heavy bars slam in from the right one after another, the middle one in the accent, the way a mechanical
 // motion stops hard. Curves are `LABEL|中文|snap` (snap, mech or ease, or four numbers x1,y1,x2,y2). Fills its box.
-import { baseCss, bezier, CJK, decode, exitStyle, h, MECH, palette, rows, s, set, step, text, useFont, themeOf, type Ctx, type Look } from './kit.ts';
+import { baseCss, bezier, CJK, decode, exitStyle, h, MECH, palette, rows, s, set, step, text, useFont, themeOf, type Ctx, type Look, font } from './kit.ts';
 
 type Props = Look & { curves: string; bars: boolean; step: number };
 
@@ -119,10 +119,10 @@ export default class CurvePlot extends HTMLElement {
           9 + i,
         ),
       );
-      set(lab!, 'fontSize', `${(15 * u).toFixed(2)}px`);
+      set(lab!, 'fontSize', font(ctx, 'label', u));
       set(lab!, 'marginTop', `${(18 * u).toFixed(2)}px`);
       text(cnE!, cn ?? '');
-      set(cnE!, 'fontSize', `${(13 * u).toFixed(2)}px`);
+      set(cnE!, 'fontSize', font(ctx, 'label', u));
       set(cnE!, 'color', c.ink2);
       set(cnE!, 'opacity', step(t, at + 0.4, 0.3).toFixed(3));
     });

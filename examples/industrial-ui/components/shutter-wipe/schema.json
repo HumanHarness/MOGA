@@ -1,7 +1,19 @@
 {
   "title": "Shutter wipe",
-  "description": "A transition as a machine's shutter: bars of uneven height slam across the frame one after another, each starting slow and stopping hard, until it is covered; the shots change underneath; then the bars carry on off the other side. Ink, the accent, or ink with an accent bar or two; seeded. Place it over the whole frame (1920×1080), on top, centred on the cut between two shots (about 0.9 s: the cut at its middle), with allow.overlap.",
+  "description": "A transition placed over the whole frame (1920×1080), on top of both shots and centred on the cut (about 0.9 s, the cut at its middle, with allow.overlap). It covers the outgoing shot, the shots change underneath, and it uncovers the incoming one, mechanically, never by fading. bars: uneven bars slam across and on off the other side; blinds: slats close from the top and bottom and open again; panel: one flat panel slides in from the left, holds and slides off to the right; sweep: a slanted accent band with a magenta and a green edge wipes the outgoing shot away to bare paper; iris: the paper closes to a small cut-corner window outlined in the accent, which opens out on the incoming shot. bars, blinds and panel can show a short label while they cover. Seeded.",
   "properties": {
+    "style": {
+      "type": "string",
+      "description": "bars, blinds, panel, sweep or iris (see the description)",
+      "enum": ["bars", "blinds", "panel", "sweep", "iris"],
+      "default": "bars"
+    },
+    "label": {
+      "type": "string",
+      "description": "A short line shown while it covers (bars, blinds, panel): the next section's name, or a chapter's number on a panel",
+      "default": "",
+      "x-m3e-text": true
+    },
     "bars": {
       "type": "number",
       "description": "How many bars, 2 to 24",
@@ -11,7 +23,7 @@
     },
     "palette": {
       "type": "string",
-      "description": "ink: near-black bars in both themes; accent; mix: ink with an accent bar or two; paper: the paper's colour",
+      "description": "ink: near-black in both themes; accent; mix: ink with an accent bar or two (bars); paper: the paper's colour",
       "default": "ink",
       "enum": ["ink", "accent", "mix", "paper"]
     },
@@ -38,7 +50,7 @@
     "hold": {
       "type": "number",
       "description": "Seconds it stays fully covering at the middle, where the cut goes",
-      "default": 0.05,
+      "default": 0.12,
       "minimum": 0,
       "maximum": 0.5
     },
@@ -76,7 +88,9 @@
   },
   "x-moga-preview": {
     "attrs": {
-      "palette": "mix"
+      "style": "bars",
+      "palette": "ink",
+      "label": "RULE 02"
     },
     "dur": 1.2,
     "under": "cut"

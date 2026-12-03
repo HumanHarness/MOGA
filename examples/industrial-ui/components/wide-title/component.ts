@@ -23,6 +23,7 @@ import {
   themeOf,
   type Ctx,
   type Look,
+  font,
 } from './kit.ts';
 
 type Props = Look & {
@@ -120,7 +121,7 @@ export default class WideTitle extends HTMLElement {
     // line one: letters rise out of a slot, 38 ms apart
     const l1 = [...String(p.line1 ?? '')];
     if (q.l1.childElementCount !== l1.length) q.l1.replaceChildren(...l1.map(() => h('span')));
-    set(q.l1, 'fontSize', px(150));
+    set(q.l1, 'fontSize', font(ctx, 'display', k * 0.8));
     [...q.l1.children].forEach((e, i) => {
       text(e, l1[i]!);
       const y = 1 - step(t, i * 0.038, 0.36, MECH);
@@ -129,7 +130,7 @@ export default class WideTitle extends HTMLElement {
     // line two: hollow, wiping in behind
     text(q.l2, p.line2 ?? '');
     set(q.l2, 'display', p.line2 ? 'flex' : 'none');
-    set(q.l2, 'fontSize', px(118));
+    set(q.l2, 'fontSize', font(ctx, 'display', k * 0.62));
     set(q.l2, 'webkitTextStroke', `${(2.4 * k).toFixed(2)}px ${c.ink}`);
     set(q.l2, 'marginTop', px(4));
     const k2 = step(t, 0.22, 0.46, MECH);
@@ -145,7 +146,7 @@ export default class WideTitle extends HTMLElement {
     set(q.subRow, 'marginTop', px(34));
     set(q.subRow, 'gap', px(28));
     set(q.sub, 'fontFamily', CJK);
-    set(q.sub, 'fontSize', px(50));
+    set(q.sub, 'fontSize', font(ctx, 'title', k * 0.66));
     const ks = step(t, 0.5, 0.45, MECH);
     set(q.sM, 'backgroundImage', `linear-gradient(${c.signal}, ${c.signal})`);
     set(q.sM, 'backgroundSize', `${(ks * 100).toFixed(2)}% 100%`);
@@ -162,10 +163,10 @@ export default class WideTitle extends HTMLElement {
         17,
       ),
     );
-    set(q.noteE, 'fontSize', px(12));
+    set(q.noteE, 'fontSize', font(ctx, 'label', k));
     set(q.noteE, 'color', c.ink2);
     text(q.noteT, p.note ?? '');
-    set(q.noteT, 'fontSize', px(16));
+    set(q.noteT, 'fontSize', font(ctx, 'caption', k));
     set(q.noteT, 'color', c.ink2);
     set(q.note, 'opacity', step(t, 0.72, 0.4).toFixed(3));
 
@@ -179,11 +180,11 @@ export default class WideTitle extends HTMLElement {
         19,
       ),
     );
-    set(q.url, 'fontSize', px(30));
+    set(q.url, 'fontSize', font(ctx, 'body', k));
     set(q.url, 'marginTop', px(30));
     set(q.credits, 'display', p.credits ? 'block' : 'none');
     text(q.credits, p.credits ?? '');
-    set(q.credits, 'fontSize', px(16));
+    set(q.credits, 'fontSize', font(ctx, 'label', k));
     set(q.credits, 'color', c.ink2);
     set(q.credits, 'marginTop', px(18));
     set(q.credits, 'opacity', step(t, 1, 0.4).toFixed(3));
@@ -227,7 +228,7 @@ export default class WideTitle extends HTMLElement {
       set(q.meta, 'left', `${W - 36 * k - 240 * k}px`);
       set(q.meta, 'top', px(36));
       set(q.meta, 'width', px(240));
-      set(q.meta, 'fontSize', px(13));
+      set(q.meta, 'fontSize', font(ctx, 'label', k));
       set(q.meta, 'color', c.ink2);
     }
     exitStyle(q.root, t, ctx, p.exit);

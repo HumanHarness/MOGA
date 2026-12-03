@@ -1,1 +1,5 @@
-{ "name": "Industrial UI", "lang": "zh" }
+{
+  "name": "Industrial UI",
+  "lang": "zh",
+  "tokens": "tokens.json"
+}
