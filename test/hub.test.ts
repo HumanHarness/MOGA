@@ -526,6 +526,8 @@ test('a package has a live preview: the Hub builds each component as MOGA does a
     JSON.stringify({
       title: 'Beat dot',
       description: 'A dot on the beat',
+      'x-moga-label': 'green',
+      'x-moga-icon': 'rocket',
       properties: { size: { type: 'number', default: 4, minimum: 1, maximum: 9, 'x-m3e-animatable': true } },
     }),
   );
@@ -538,6 +540,7 @@ test('a package has a live preview: the Hub builds each component as MOGA does a
   assert.equal(s.name, 'beat-dot');
   const [item] = s.items;
   assert.equal(item.title, 'Beat dot');
+  assert.deepEqual([item.label, item.icon], ['green', 'rocket'], 'its chip takes the label and icon its schema gives');
   const c = item.doc.components['beat-dot'];
   assert.match(c.code, /t \* t/, 'its own file is bundled in');
   assert.match(c.code, /__mogaH\("div"/, 'JSX makes DOM elements, as on the desktop');
@@ -548,7 +551,7 @@ test('a package has a live preview: the Hub builds each component as MOGA does a
   assert.deepEqual([item.doc.elements[0].props.w, item.doc.elements[0].props.h], [1920, 1080], 'unframed, it covers the frame');
   assert.deepEqual(item.doc.elements[0].anim, [], 'on its own clock: no prop is swept');
   assert.ok(s.tokens.md, 'the tokens a stage needs come with it');
-  assert.ok(bucket.keys().includes(`stage/2/${r.hash}.json`), 'built once, then kept');
+  assert.ok(bucket.keys().includes(`stage/3/${r.hash}.json`), 'built once, then kept');
   assert.equal((await run(user, 'hub_search', { query: 'beat-dot' })).packages[0].imports, before, 'looking is not importing');
   assert.equal((await fetch(`${base}/v1/stage/sha256-${'0'.repeat(64)}`)).status, 404);
 });

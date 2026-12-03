@@ -555,6 +555,10 @@ export type ComponentSchema = {
   'x-moga-source'?: 'project';
   /** How it is shown on its own (preview_component, the Hub's live preview, its cover), in a 1920×1080 frame. */
   'x-moga-preview'?: PreviewHint;
+  /** Its colour label (core/labels.ts LABELS): how the library and the Hub's chips colour it. Default teal. */
+  'x-moga-label'?: Label;
+  /** Its icon (core/labels.ts COMPONENT_ICONS). Default the component mark. */
+  'x-moga-icon'?: string;
 };
 /**
  * A component's preview, as its publisher shows it: its box (w, h; centred, or at x, y), the props it is shown with,
