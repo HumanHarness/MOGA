@@ -1,7 +1,7 @@
 // The beta lock (FR13): the released desktop app opens only for invited people (the web version at app.trymoga.app is
 // open to anyone, unless built with VITE_MOGA_BETA=1). Until
 // this computer holds a beta pass (`beta`), a screen over the whole window takes an invite code and an email
-// (`beta_redeem`), asks a new member who they are when the code needs it, and lets anyone without a code join the
+// (`beta_redeem`, nothing more: the waitlist asked who they are), and lets anyone without a code join the
 // waitlist from here (`beta_apply`). Settings › Beta shows the pass and the member's own invite codes to give on
 // (`beta_invites`). A build from source (`nsh run`, `pnpm web`) never asks; its operations still work. The desktop
 // app is the Studio only: while nothing answers at the server's address the lock shows how to start MOGA instead, and
@@ -93,21 +93,18 @@ const form = {
   useCase: signal(''),
   links: signal(''),
 };
-const needProfile = signal(false);
 const problem = signal('');
 const busy = signal(false);
 
+/** The code and the email unlock at once: whoever joined the waitlist told trymoga.app who they are there. */
 async function unlock() {
-  const profile = needProfile() ? { name: form.name().trim(), about: form.about().trim(), useCase: form.useCase().trim() } : {};
   if (!form.code().trim() || !form.email().trim()) return problem.set(tr('beta.error.missing'));
-  if (needProfile() && (!profile.name || !profile.about || !profile.useCase)) return problem.set(tr('beta.error.missing'));
   busy.set(true);
   problem.set('');
   try {
-    beta.set(await op<BetaStatus>('beta_redeem', { code: form.code().trim(), email: form.email().trim(), ...profile, appVersion: VERSION }));
+    beta.set(await op<BetaStatus>('beta_redeem', { code: form.code().trim(), email: form.email().trim(), appVersion: VERSION }));
   } catch (e) {
-    if ((e as Error).message === 'need_profile') needProfile.set(true);
-    else problem.set(problemOf(e));
+    problem.set(problemOf(e));
   } finally {
     busy.set(false);
   }
@@ -300,21 +297,6 @@ function CodeForm() {
     <View class="gap-(--space-5)" testID="beta-code-form">
       <Field label={tr('beta.code')} value={form.code} onChange={form.code.set} hint="MOGA-XXXX-XXXX" testID="beta-code" />
       <Field label={tr('beta.email')} value={form.email} onChange={form.email.set} hint={tr('beta.email_hint')} testID="beta-email" />
-      <If when={needProfile()}>
-        <View class="gap-(--space-5) rounded-(--radius-xl) bg-surface-container p-(--space-5)" testID="beta-profile">
-          <Text class={`${BODY} text-foreground`}>{tr('beta.need_profile')}</Text>
-          <Field label={tr('beta.name')} value={form.name} onChange={form.name.set} testID="beta-name" />
-          <Field label={tr('beta.about')} value={form.about} onChange={form.about.set} hint={tr('beta.about_hint')} multiline testID="beta-about" />
-          <Field
-            label={tr('beta.use_case')}
-            value={form.useCase}
-            onChange={form.useCase.set}
-            hint={tr('beta.use_case_hint')}
-            multiline
-            testID="beta-use-case"
-          />
-        </View>
-      </If>
       <Problem />
       <View class="flex-row flex-wrap items-center gap-(--space-3)">
         <Button label={busy() ? tr('beta.unlocking') : tr('beta.unlock')} icon="ticket" disabled={busy()} onPress={() => void unlock()} testID="beta-unlock" />

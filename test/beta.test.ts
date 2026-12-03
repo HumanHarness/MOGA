@@ -33,7 +33,7 @@ globalThis.fetch = (async (url: string, init?: RequestInit) => {
   site.calls.push({ route, ...(body ? { body } : {}) });
   const json = (status: number, v: unknown) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
   if (route === '/api/beta/key') return json(200, { publicKey });
-  if (route === '/api/beta/redeem') return body!.name ? json(200, await sign(String(body!.email))) : json(400, { error: 'need_profile' });
+  if (route === '/api/beta/redeem') return json(200, await sign(String(body!.email)));
   if (route === '/api/beta/refresh') return site.revoked ? json(403, { error: 'revoked' }) : json(200, await sign('ada@example.com'));
   if (route === '/api/beta/invites') return json(200, { quota: 3, codes: [] });
   if (route === '/api/beta/challenge')
@@ -42,10 +42,10 @@ globalThis.fetch = (async (url: string, init?: RequestInit) => {
   return json(404, { error: 'not_found' });
 }) as typeof fetch;
 
-test('locked until redeemed; a new member is asked who they are first', async () => {
+test('locked until redeemed; the code and the email unlock at once', async () => {
   assert.deepEqual(await betaStatus(), { unlocked: false, reason: 'none', server: 'https://beta.test' });
-  await assert.rejects(redeem({ code: 'MOGA-AAAA-BBBB', email: 'ada@example.com' }), { message: 'need_profile' });
-  const s = await redeem({ code: 'MOGA-AAAA-BBBB', email: 'ada@example.com', name: 'Ada', about: 'x', useCase: 'y' });
+  const s = await redeem({ code: 'MOGA-AAAA-BBBB', email: 'ada@example.com' });
+  assert.deepEqual(site.calls.find((c) => c.route === '/api/beta/redeem')?.body, { code: 'MOGA-AAAA-BBBB', email: 'ada@example.com' });
   assert.equal(s.unlocked, true);
   assert.equal((await betaStatus()).member?.email, 'ada@example.com');
   assert.deepEqual((await invites()).quota, 3);

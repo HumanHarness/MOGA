@@ -89,6 +89,53 @@ function Swatch(props: { seed: string; title: string }) {
   );
 }
 
+/** A window drawn small in one appearance, in the colours of the scheme picked: its side, a title in the primary
+ * colour and two lines of text. */
+function Mini(props: { m: 'light' | 'dark'; half?: 'left' | 'right' }) {
+  const c = () => SCHEMES[scheme()]?.[props.m] ?? SCHEMES['classic-blue/tonal-spot']![props.m];
+  return (
+    <View class="flex-1 flex-row gap-(--space-1) p-(--space-1)" style={{ backgroundColor: c()['background'] }}>
+      {props.half === 'right' ? null : <View class="w-3 rounded-(--radius-xs)" style={{ backgroundColor: c()['surface-container-high'] }} />}
+      <View class="flex-1 gap-(--space-1) rounded-(--radius-xs) p-(--space-1)" style={{ backgroundColor: c()['surface-container'] }}>
+        <View class="h-2 w-3/4 rounded-(--radius-full)" style={{ backgroundColor: c()['primary'] }} />
+        <View class="h-1 w-full rounded-(--radius-full)" style={{ backgroundColor: c()['muted-foreground'] }} />
+        <View class="h-1 w-2/3 rounded-(--radius-full)" style={{ backgroundColor: c()['muted-foreground'] }} />
+      </View>
+    </View>
+  );
+}
+
+/** Light, dark or the system's, as cards that show each (the system's half one, half the other), like the colours. */
+export function AppearanceCards() {
+  return (
+    <View class="flex-row gap-(--space-2)">
+      {APPEARANCES.map((a) => (
+        <Press
+          onPress={() => setMode(a.value)}
+          selected={appearance() === a.value}
+          accessibilityLabel={a.label}
+          class="group flex-1 items-center gap-(--space-2) rounded-(--radius-lg) p-(--space-2) hover:bg-accent selected:bg-secondary-container"
+          testID={`appearance-${a.value}`}
+        >
+          <View class="h-20 w-full flex-row overflow-hidden rounded-(--radius-sm) border border-outline/30">
+            {a.value === 'system' ? (
+              <>
+                <Mini m="light" />
+                <Mini m="dark" half="right" />
+              </>
+            ) : (
+              <Mini m={a.value} />
+            )}
+          </View>
+          <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-foreground group-selected:text-on-secondary-container">
+            {a.label}
+          </Text>
+        </Press>
+      ))}
+    </View>
+  );
+}
+
 export function SeedPick() {
   return (
     <View class="flex-row flex-wrap gap-(--space-2)">
@@ -160,6 +207,8 @@ function doneSetup() {
   answered = null;
 }
 const LABEL = 'text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground';
+/** Each choice of the first step on a ground of its own, so the three read apart. */
+const CARD = 'rounded-(--radius-lg) bg-surface-container p-(--space-4)';
 
 export function LayoutDialog() {
   const look = () => step() === 'look';
@@ -184,16 +233,16 @@ export function LayoutDialog() {
         </Text>
       </View>
       <If when={look()}>
-        <View class="gap-(--space-4)" testID="setup-look">
-          <View class="flex-row items-center gap-(--space-3)">
+        <View class="gap-(--space-3)" testID="setup-look">
+          <View class={`flex-row items-center gap-(--space-3) ${CARD}`}>
             <Text class={`flex-1 ${LABEL}`}>{tr('settings.ui_lang')}</Text>
             <LanguagePick testID="setup-lang" />
           </View>
-          <View class="flex-row items-center gap-(--space-3)">
-            <Text class={`flex-1 ${LABEL}`}>{tr('settings.mode')}</Text>
-            <AppearancePick />
+          <View class={`gap-(--space-3) ${CARD}`}>
+            <Text class={LABEL}>{tr('settings.mode')}</Text>
+            <AppearanceCards />
           </View>
-          <View class="gap-(--space-2)">
+          <View class={`gap-(--space-3) ${CARD}`}>
             <Text class={LABEL}>{tr('settings.seed')}</Text>
             <SeedPick />
           </View>
