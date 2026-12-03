@@ -15,7 +15,7 @@ const OPFS_DIR = 'moga';
 
 // What the operations read from the MOGA repo: the M3 Expressive and video tokens, the style packages,
 // the agent's skills, put where ops/project.ts looks for them (REPO, from the module's own URL).
-const repoText = import.meta.glob(['../../tokens/**/*.json', '../../styles/**/*', '../../skills/**/*.md', '../../judge/*.md'], {
+const repoText = import.meta.glob(['../../tokens/**/*.json', '../../styles/**/*', '../../skills/**/*.md'], {
   query: '?raw',
   import: 'default',
   eager: true,

@@ -1,5 +1,5 @@
-// Feedback on the open composition, the parts the 反馈与历史 panel (feedback-history.tsx) is made of: people's comments,
-// the model's findings and good / bad marks, each a row that takes the timeline to where it was said and opens it
+// Feedback on the open composition, the parts the 反馈与历史 panel (feedback-history.tsx) is made of: people's comments
+// and good / bad marks, each a row that takes the timeline to where it was said and opens it
 // there; a person's open comment can be settled from its row. The card at the panel's head says something new about
 // what is picked.
 import { Text, untracked, View } from 'nsh';
@@ -20,12 +20,11 @@ import { t as tr } from 'nsh/i18n';
 import { here, scoped, scopeEffect } from '../scope';
 import { spot } from '../ui/spot';
 
-type Kind = 'judge' | 'comment' | 'good' | 'bad';
+type Kind = 'comment' | 'good' | 'bad';
 export type Item = { key: string; kind: Kind; t: number; to?: number; text: string; where: string; open: boolean; at: string; note?: Note; example?: Example };
 const KINDS: { kind: Kind; label: string; icon: IconName; tone: Tone }[] = (
   [
     ['comment', 'message-square', 'on-primary-container'],
-    ['judge', 'sparkles', 'muted-foreground'],
     ['good', 'thumbs-up', 'good-strong'],
     ['bad', 'thumbs-down', 'destructive'],
   ] as const
@@ -37,10 +36,9 @@ const KINDS: { kind: Kind; label: string; icon: IconName; tone: Tone }[] = (
     return tr(`comments.kind.${kind}`);
   },
 }));
-/** The round badge each row leads with, as History's rows lead with who made them: a person's note, the AI's, a good or a bad. */
+/** The round badge each row leads with, as History's rows lead with who made them: a person's note, a good or a bad. */
 const BADGE: Record<Kind, { box: string; ink: Tone }> = {
   comment: { box: 'bg-secondary-container', ink: 'on-secondary-container' },
-  judge: { box: 'bg-primary-container', ink: 'on-primary-container' },
   good: { box: 'bg-good', ink: 'good-foreground' },
   bad: { box: 'bg-bad', ink: 'bad-foreground' },
 };
@@ -62,7 +60,7 @@ export function items(): Item[] {
     .filter((n) => !n.lost && listedAsNote(n))
     .map((n) => ({
       key: `note-${n.id}`,
-      kind: n.author === 'judge' ? 'judge' : 'comment',
+      kind: 'comment' as const,
       t: n.t,
       to: n.to,
       text: n.text,
@@ -70,22 +68,18 @@ export function items(): Item[] {
       open: waiting(n) || n.review === 'waiting',
       at: n.thread?.[n.thread.length - 1]?.at ?? n.id,
       note: n,
-      ...(n.mark ? { example: tl.examples.find((e) => e.id === n.id) } : {}),
     }));
-  const said = new Set(notes.map((n) => n.note!.id));
-  const marks: Item[] = tl.examples
-    .filter((e) => !said.has(e.id))
-    .map((e) => ({
-      key: `example-${e.id}`,
-      kind: e.verdict === 'good' ? 'good' : 'bad',
-      t: e.from ?? e.t ?? tl.scenes.find((s) => s.id === e.scene)?.start ?? 0,
-      to: e.to,
-      text: e.note,
-      where: e.scope === 'composition' ? tr('scope.composition') : whereOf(e),
-      open: !e.gone && e.status !== 'resolved',
-      at: e.createdAt,
-      example: e,
-    }));
+  const marks: Item[] = tl.examples.map((e) => ({
+    key: `example-${e.id}`,
+    kind: e.verdict === 'good' ? 'good' : 'bad',
+    t: e.from ?? e.t ?? tl.scenes.find((s) => s.id === e.scene)?.start ?? 0,
+    to: e.to,
+    text: e.note,
+    where: e.scope === 'composition' ? tr('scope.composition') : whereOf(e),
+    open: !e.gone && e.status !== 'resolved',
+    at: e.createdAt,
+    example: e,
+  }));
   return [...notes, ...marks];
 }
 
@@ -143,7 +137,7 @@ export function Compose() {
 const hovered = scoped<string | null>(null);
 
 /**
- * One piece of feedback, whatever made it (a comment, a finding, a good or bad mark), a row of a list card. The first
+ * One piece of feedback, whatever made it (a comment, a good or bad mark), a row of a list card. The first
  * column is always its round badge, so every row's words start at the same edge; a mark's frame or clip sits in a
  * fixed column at the end. What was said leads, where and when under it, then its tags. What one does with it (make
  * it a rule, quote it, mark it resolved) is a floating toolbar over the row's top right while the pointer is on it (or
@@ -159,7 +153,7 @@ export function FeedbackRow(props: { it: Item; fps: number; index: number; count
     seek(it.t);
     if (it.note) focused.set(it.note.id);
   };
-  // a good or a bad shows in the badge already; a note's or a finding's verdict shows as a chip
+  // a good or a bad shows in the badge already; a note's verdict shows as a chip
   const v = e?.verdict ?? it.note?.verdict;
   const verdict = v === it.kind ? undefined : v;
   const when = (e ? [SCOPE(e.scope), where(e)] : [`${fmt(it.t, props.fps)}${it.to !== undefined ? ` – ${fmt(it.to, props.fps)}` : ''}`, it.where]).filter(
@@ -174,7 +168,7 @@ export function FeedbackRow(props: { it: Item; fps: number; index: number; count
   const scores = () => Object.entries(e?.scores ?? {}).map(([d, n]) => ({ d, name: dimensions().find((x) => x.id === d)?.name ?? d, n }));
   const picked = () => !!it.note && focused() === it.note.id;
   const tools = () => hovered() === it.key || picked();
-  const mine = it.kind !== 'judge' && !e?.gone && !!id;
+  const mine = !e?.gone && !!id;
   const media = !!e && !!(e.still || e.clip);
   const rule = e?.verdict === 'bad' && !e.guard;
   const tagged = () => !!(verdict || scores().length || e?.guard || kept || back);
@@ -228,7 +222,7 @@ export function FeedbackRow(props: { it: Item; fps: number; index: number; count
           },
         ]
       : []),
-    // every row can be quoted into the message being written: a mark as itself, a comment or a finding as its note
+    // every row can be quoted into the message being written: a mark as itself, a comment as its note
     ...(e || (it.note && timeline()?.composition)
       ? [
           {

@@ -1,6 +1,6 @@
-// Feedback, one record for all of it (library/examples/<id>.json, library.ts Example): a person's comment, a model's
-// finding, a good or bad mark. Read as review notes (core/types.ts Note) by what works on notes: the trail, the
-// judge, verification, the conversation. A note's text is the record's `note`; its time is `t` (or from..to).
+// Feedback, one record for all of it (library/examples/<id>.json, library.ts Example): a person's comment or a good
+// or bad mark. Read as review notes (core/types.ts Note) by what works on notes: the trail, verification, the
+// conversation. A note's text is the record's `note`; its time is `t` (or from..to).
 import { isMark, Library, type Example } from './library.ts';
 import type { Project } from './project.ts';
 import type { Note } from '../core/types.ts';
@@ -25,8 +25,6 @@ export function asNote(e: Example): Note & { mark?: boolean } {
     ...(e.tags?.length ? { tags: e.tags } : {}),
     ...(e.refines ? { refines: e.refines } : {}),
     ...(e.about ? { about: e.about } : {}),
-    ...(e.answer ? { answer: e.answer } : {}),
-    ...(e.why ? { why: e.why } : {}),
     ...(e.thread ? { thread: e.thread } : {}),
     ...(e.review ? { review: e.review } : {}),
     ...(e.keep ? { keep: e.keep } : {}),

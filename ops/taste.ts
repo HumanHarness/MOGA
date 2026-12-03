@@ -46,7 +46,7 @@ export type Taste = {
   rules: TasteRule[];
   /** Where each rule (by id) is written: the style package it extends, or the project's TASTE.md. */
   ruleFrom: Record<string, 'style' | 'project'>;
-  /** What the style and the project are going for, in words. The judge reads these. */
+  /** What the style and the project are going for, in words. */
   prose: { style: string; project: string };
   diagnostics: string[];
 };

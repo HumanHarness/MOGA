@@ -81,11 +81,8 @@ export const compareLength = scoped(0);
 /** How long the playhead may run: the composition, or in a compare tab whichever of its two versions is longer. */
 export const duration = scopedComputed(() => Math.max(timeline()?.duration ?? 0, compareLength()));
 export const examples = scoped<Example[]>([]);
-/**
- * One feedback record, listed once: a good or bad mark is listed as an example (its snapshot, scores, clip), except a
- * model's finding a person agreed with, which stays a finding (its answer and why), with the example's data beside it.
- */
-export const listedAsNote = (n: Note) => !n.mark || n.author === 'judge';
+/** One feedback record, listed once: a good or bad mark is listed as an example (its snapshot, scores, clip). */
+export const listedAsNote = (n: Note) => !n.mark;
 export const templates = scoped<Template[]>([]);
 export const references = scoped<Reference[]>([]);
 /** The pictures, sounds and subtitles under media/, for @ by name. */
@@ -518,12 +515,6 @@ export async function followUp(text: string, how: AfterSaying = afterSaying()) {
     openSide('chat');
     return send(text || tr('feedback.fix_this'));
   });
-}
-/** Agree with a model's finding (it becomes an example with its verdict) or disagree (its view was wrong); both teach the judge. */
-export async function answerFinding(id: string, answer: 'agree' | 'disagree', why: string) {
-  const w = here();
-  await op('answer_finding', { composition: composition(), id, answer, ...(why.trim() ? { why: why.trim() } : {}) });
-  await w.run(refresh);
 }
 export async function resolveNote(id: string) {
   const w = here();
