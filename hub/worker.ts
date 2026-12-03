@@ -37,8 +37,10 @@
 //   DELETE /v1/me/favorites/<name>           stop keeping it, whatever became of it              (signed in)
 //   GET  /v1/avatars/<user id>               a picture someone chose
 // Whole projects (cloud saves, and the ones made public) are projects.ts's: /v1/projects…, /v1/chunks…, /v1/me/projects.
+// Feedback people chose to share with the MOGA team is feedback.ts's: /v1/feedback/<key>/….
 import { itemsOf, MAX_PACKAGE_BYTES, NAME, readAny, VERSION, type PackageItem } from '../ops/package-format.ts';
 import { avatarUrl, cors, fail, hex, hexBytes, imageType, json, MAX_COVER, now, OWNER, whoIs, type Ctx, type Env, type Row, type Who } from './base.ts';
+import { feedbackRoute } from './feedback.ts';
 import { itemOut, itemPreview, itemPreviewKeys, itemPreviewPath, items, setItemPreview } from './items.ts';
 import { card, dayOf, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { projectRoute } from './projects.ts';
@@ -612,7 +614,7 @@ export default {
       }
     }
     try {
-      const pr = await projectRoute(req, env, ctx, u);
+      const pr = (await feedbackRoute(req, env, u)) ?? (await projectRoute(req, env, ctx, u));
       if (pr) return pr;
       if (req.method === 'GET') {
         if (u.pathname === '/v1/packages') return await search(env, u);

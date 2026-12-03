@@ -2,12 +2,14 @@
 // brings (Settings › Diagnostics changes it): a good or bad mark, or a comment, with what they chose to add. The
 // conversation before it (the agent's last turns in that composition, up to the moment the feedback was given) and the
 // frame it was given on, with what they framed boxed. Kept as one zip per piece of feedback under out/feedback/shared/,
-// and counted as a `feedback_shared` event under the feedback's id (sizes and yes/no only, never the words).
+// then put on MOGA Hub's R2 in the background (hub/feedback.ts: the frame first, then the report), and counted as a
+// `feedback_shared` event under the feedback's id with the link to its frame (sizes and yes/no only, never the words).
 import fs from 'node:fs';
 import path from 'node:path';
 import { zipSync } from 'fflate';
 import { PNG } from 'pngjs';
-import { sharing, track, type Share } from '../analytics.ts';
+import { feedbackShared, sharing, type Share } from '../analytics.ts';
+import { hubUrl } from '../hub.ts';
 import type { Context } from '../context.ts';
 import { Library, type Example, type Region } from '../library.ts';
 import type { Chat, Message } from '../../agent/chat.ts';
@@ -108,7 +110,7 @@ export async function shareFeedback(ctx: Context, id: string, opts: Partial<Shar
   const file = path.join(ctx.outDir, 'feedback', 'shared', `${id}.zip`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, bytes);
-  track('feedback_shared', {
+  const counted = {
     feedback_id: id,
     kind: e.verdict ? 'mark' : 'comment',
     verdict: e.verdict ?? 'none',
@@ -117,7 +119,47 @@ export async function shareFeedback(ctx: Context, id: string, opts: Partial<Shar
     screenshot: !!frame,
     framed: !!e.region,
     bytes: bytes.length,
-    stored: 'local',
-  });
+  };
+  // to MOGA Hub in the background: the person is never kept waiting, and a failed upload is tried again a few times
+  // before the piece stays only on this computer
+  void upload(files).then((u) =>
+    feedbackShared({ ...counted, stored: u ? 'hub' : 'local', ...(u ? { report_key: u.key, tries: u.tries } : {}) }, u?.screenshot),
+  );
   return { path: file, bytes: bytes.length, session: session?.messages.length ?? 0, screenshot: !!frame };
+}
+
+/** How long to wait before each try of an upload: at once, then after 2, 10 and 30 seconds. */
+export const TRIES = [0, 2_000, 10_000, 30_000];
+
+/**
+ * Puts a shared piece's files on MOGA Hub under a new random key (hub/feedback.ts): the frame first, so the report
+ * that names it never points at nothing. Each file is tried TRIES times; null when one never got there.
+ */
+export async function upload(files: Record<string, Uint8Array>, o: { hub?: string; wait?: (ms: number) => Promise<void> } = {}) {
+  const hub = o.hub ?? hubUrl();
+  const wait = o.wait ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => x.toString(16).padStart(2, '0')).join('');
+  let tries = 0;
+  for (const name of ['screenshot.png', 'report.json'].filter((n) => files[n])) {
+    let done = false;
+    for (const ms of TRIES) {
+      if (ms) await wait(ms);
+      tries++;
+      try {
+        const r = await fetch(`${hub}/v1/feedback/${key}/${name}`, {
+          method: 'PUT',
+          headers: { 'user-agent': 'moga' },
+          body: files[name] as Uint8Array<ArrayBuffer>,
+        });
+        // a refusal (not a PNG, too big) is not tried again
+        if (r.ok) done = true;
+        else if (r.status < 500 && r.status !== 429) return null;
+      } catch {
+        /* offline or the hub failed: tried again */
+      }
+      if (done) break;
+    }
+    if (!done) return null;
+  }
+  return { key, tries, ...(files['screenshot.png'] ? { screenshot: `${hub}/v1/feedback/${key}/screenshot.png` } : {}) };
 }

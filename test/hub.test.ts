@@ -19,6 +19,7 @@ import { backfill, MISSING, type CoverRow, type VersionRow } from '../scripts/hu
 import { backfillItems, MISSING_ITEMS, type ItemsRow } from '../scripts/hub-items.ts';
 import { coversOf, uncovered, type CoverRow as ItemCoverRow } from '../scripts/hub-item-covers.ts';
 import { setItemCover } from '../ops/hub.ts';
+import { fit } from '../ops/item-covers.ts';
 import { tmpProject } from './helpers.ts';
 
 // WorkOS, as far as signing in goes: a code that is confirmed on the second ask, for whoever's code it is
@@ -463,6 +464,14 @@ test("a bundle's colour looks and components get covers of their own on the Hub,
     ['lut:dim:light'],
   );
   assert.deepEqual(warnings, []);
+
+  // a noisy frame over the Hub's 2 MB is halved until it fits
+  const noisy = new PNG({ width: 64, height: 36 });
+  for (let k = 0; k < noisy.data.length; k++) noisy.data[k] = (k * 7919) % 251;
+  const big = new Uint8Array(PNG.sync.write(noisy));
+  const small = PNG.sync.read(Buffer.from(fit(big, big.length - 1)));
+  assert.deepEqual([small.width, small.height], [32, 18]);
+  assert.equal(fit(big), big);
 });
 
 test('a publisher chooses the cover on a card, keeps it across versions, and can go back to the packed ones', async () => {
@@ -691,4 +700,27 @@ test('a package has a live preview: the Hub builds each component as MOGA does a
   assert.ok(bucket.keys().includes(`stage/3/${r.hash}.json`), 'built once, then kept');
   assert.equal((await run(user, 'hub_search', { query: 'beat-dot' })).packages[0].imports, before, 'looking is not importing');
   assert.equal((await fetch(`${base}/v1/stage/sha256-${'0'.repeat(64)}`)).status, 404);
+});
+
+test('shared feedback goes to the hub under a random key: the frame anyone with the link may see, the report only MOGA', async () => {
+  const { upload } = await import('../ops/registry/feedback-share.ts');
+  const img = new PNG({ width: 4, height: 4 });
+  const png = new Uint8Array(PNG.sync.write(img));
+  const report = new TextEncoder().encode(JSON.stringify({ kind: 'moga-feedback-share', feedback: { id: 'x', note: 'too busy' } }));
+  const u = (await upload({ 'screenshot.png': png, 'report.json': report }, { wait: async () => {} }))!;
+  assert.match(u.key, /^[a-f0-9]{32}$/);
+  assert.equal(u.tries, 2);
+  assert.equal(u.screenshot, `${base}/v1/feedback/${u.key}/screenshot.png`);
+  assert.deepEqual(new Uint8Array(await (await fetch(u.screenshot!)).arrayBuffer()), png);
+  const at = `${base}/v1/feedback/${u.key}/report.json`;
+  assert.equal((await fetch(at)).status, 404);
+  assert.equal((await (await fetch(at, { headers: { authorization: 'Bearer secret' } })).json()).feedback.note, 'too busy');
+  // a retry of the same upload is fine; something that is not what it says is refused, and not tried again
+  assert.equal((await fetch(u.screenshot!, { method: 'PUT', body: png })).status, 200);
+  assert.equal((await fetch(`${base}/v1/feedback/${'a'.repeat(32)}/screenshot.png`, { method: 'PUT', body: report })).status, 400);
+  assert.equal(await upload({ 'screenshot.png': report }, { wait: async () => {} }), null);
+  // a hub that cannot be reached is tried TRIES times, then the piece stays on this computer
+  let waits = 0;
+  assert.equal(await upload({ 'screenshot.png': png }, { hub: 'http://127.0.0.1:9', wait: async () => void waits++ }), null);
+  assert.equal(waits, 3);
 });
