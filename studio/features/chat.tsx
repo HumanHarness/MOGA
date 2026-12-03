@@ -35,7 +35,6 @@ import {
   typedOf,
 } from '../store';
 
-import { ApprovalPicker } from './review';
 import { ModelMenu } from './model-menu';
 import { chipOf, chipsIn, draftEditor, recallKeys, wordsOf, keyOf, lookOf, syncChips, type Draft } from './draft';
 import { importBytes, importFiles, importPaths, importPicked, refOfImport, type Imported } from './imports';
@@ -565,7 +564,6 @@ function Composer() {
           <IconButton icon="at-sign" label={tr('chat.mention')} size="sm" onPress={() => insert('@')} testID="composer-at" />
           <IconButton icon="slash" label={tr('chat.use_skill')} size="sm" onPress={() => insert('/')} testID="composer-slash" />
           <View class="flex-1" />
-          <ApprovalPicker />
           {/* a long model name gives way (truncated) before the send button does; with no room, its mark alone */}
           <View class="min-w-0 shrink">
             <ModelMenu compact={boxWidth() < MODEL_ICON_BELOW} label={tr('chat.model')} testID="engine-pick" />

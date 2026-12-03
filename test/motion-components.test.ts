@@ -57,7 +57,7 @@ test('"attr:<prop>": null removes the attr however it was set, so the default sh
   fs.cpSync(DIR, dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
   const ctx = createContext(dir);
   const { registry } = await import('../ops/registry.ts');
-  await registry.run('edit_elements', { composition: 'showcase', confidence: 'high', elements: [{ element: 'title', props: { 'attr:kicker': null } }] }, ctx);
+  await registry.run('edit_elements', { composition: 'showcase', elements: [{ element: 'title', props: { 'attr:kicker': null } }] }, ctx);
   const doc = JSON.parse(fs.readFileSync(path.join(dir, 'compositions/showcase.json'), 'utf8'));
   const title = doc.elements[0].elements[0];
   assert.equal(title.props.attrs.kicker, undefined);
