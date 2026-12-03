@@ -227,7 +227,9 @@ export function Reply(props: { m: Message }) {
 
 /** What the agent asks the person before it goes on (a request of one sentence leaves the film's length or look open):
  * each question with its options as chips to tap (one, or several where it says so) and a field for their own words;
- * 发送 hands the answers back and the turn goes on, 跳过 leaves them to the agent. Once answered, what was said. */
+ * 发送 hands the answers back and the turn goes on, 跳过 leaves them to the agent. Once answered, what was said. The agent
+ * does not wait: with no answer it goes on with the first option, which it recommends, and an answer given later still
+ * reaches it, so the card stays open after its turn. */
 export function Questions(props: { a: NonNullable<Message['asks']>[number]; questions: Question[]; running: boolean }) {
   const a = props.a;
   const qs = props.questions;
@@ -235,7 +237,7 @@ export function Questions(props: { a: NonNullable<Message['asks']>[number]; ques
   const picked = signal<Record<string, string[]>>({});
   const own = signal<Record<string, string>>({});
   const sent = signal(false);
-  const open = () => a.allow === undefined && props.running && !sent();
+  const open = () => a.allow === undefined && !sent();
   const pick = (q: Question, label: string) => {
     const now = picked()[q.question] ?? [];
     const next = q.multiSelect ? (now.includes(label) ? now.filter((x) => x !== label) : [...now, label]) : now.includes(label) ? [] : [label];
@@ -265,6 +267,11 @@ export function Questions(props: { a: NonNullable<Message['asks']>[number]; ques
           {open() ? tr('chat.questions') : a.answers ? tr('chat.answered') : tr('chat.skipped')}
         </Text>
       </View>
+      <If when={open()}>
+        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-on-secondary-container" testID="ask-goes-on">
+          {tr('chat.questions_go_on')}
+        </Text>
+      </If>
       {qs.map((q, n) => (
         <View class="gap-(--space-2)" testID={`question-${n}`}>
           <View class="flex-row flex-wrap items-center gap-(--space-2)">
@@ -298,7 +305,10 @@ export function Questions(props: { a: NonNullable<Message['asks']>[number]; ques
                     />
                   </View>
                   <View class="min-w-0 flex-1 gap-(--space-1)">
-                    <Text class={`${ANSWER} font-medium ${on(q, o.label) ? 'text-on-primary-container' : 'text-foreground'}`}>{o.label}</Text>
+                    <View class="flex-row flex-wrap items-center gap-(--space-2)">
+                      <Text class={`${ANSWER} font-medium ${on(q, o.label) ? 'text-on-primary-container' : 'text-foreground'}`}>{o.label}</Text>
+                      {k === 0 ? <Chip label={tr('chat.recommended')} size="sm" tone="raised" /> : null}
+                    </View>
                     {o.description ? (
                       <Text
                         class={`text-(length:--type-body-small) leading-(--type-body-small-line) ${on(q, o.label) ? 'text-on-primary-container' : 'text-muted-foreground'}`}

@@ -33,6 +33,7 @@ import { modeSystem, type ChatMode, modeOf } from './modes.ts';
 import { orchestratorSystem } from './orchestrate.ts';
 import { Assignments } from './assignments.ts';
 import { Held, type Later } from './held.ts';
+import { lateAnswer, questionMs, recommended } from './ask.ts';
 export { checkClaims } from './claims.ts';
 import { compositionNow, pickLists } from './composition-index.ts';
 
@@ -311,11 +312,8 @@ export class Chats {
         .map((f) => JSON.parse(fs.readFileSync(path.join(d, f), 'utf8')) as Chat)
         .map(({ messages, ...c }) => {
           const m = messages.at(-1);
-          // the questions its turn waits on the person for, so an orchestrator showing it can send them there
-          const asking =
-            m?.status === 'running'
-              ? (m.asks ?? []).filter((a) => a.questions && a.allow === undefined).map(({ id, tool, questions }) => ({ id, tool, questions }))
-              : [];
+          // the questions it asked the person still open, so an orchestrator showing it can send them there
+          const asking = (m?.asks ?? []).filter((a) => a.questions && a.allow === undefined).map(({ id, tool, questions }) => ({ id, tool, questions }));
           return {
             ...c,
             ...(asking.length ? { asking } : {}),
@@ -893,11 +891,18 @@ export class Chats {
               if (ms.length) flush(true);
               return ms.map((m) => this.compose(c, m)).join('\n\n') || undefined;
             },
-            // what the agent asks the person before it goes on: the turn waits on their picks (none once it is stopped)
+            // what the agent asks the person: their picks, or after a few seconds what it recommends (ask.ts); an answer
+            // after that goes to it as their message (steered in, or a turn of its own)
             question: (questions) =>
               new Promise<Answers>((resolve) => {
                 const id = newId('q');
-                this.asks.set(id, { chat: c.id, reply, answer: (_, answers) => resolve(answers ?? {}) });
+                const t = setTimeout(() => {
+                  const q = this.asks.get(id);
+                  if (q)
+                    q.answer = (allow, a) => void (allow && a && this.send({ chat: c.id, text: lateAnswer(questions, a), background: true }).catch(() => {}));
+                  resolve(recommended(questions));
+                }, questionMs());
+                this.asks.set(id, { chat: c.id, reply, answer: (_, answers) => (clearTimeout(t), resolve(answers ?? {})) });
                 reply.asks = [...(reply.asks ?? []), { id, tool: 'ask_person', questions }];
                 abort.signal.addEventListener('abort', () => this.asks.has(id) && this.answer(c.id, id, false), { once: true });
                 log('info', 'agent.ask', { ...scope, data: { ask: id, tool: 'ask_person', questions: questions.length } });
@@ -1060,7 +1065,10 @@ export class Chats {
     if (!q || q.chat !== chat) throw new Error(`nothing asked as "${id}" in this conversation`);
     this.asks.delete(id);
     const said = answers && Object.keys(answers).length ? answers : undefined;
-    q.reply.asks = q.reply.asks?.map((x) => (x.id === id ? { ...x, allow, ...(said ? { answers: said } : {}) } : x));
+    const marked = (m: Message) => (m.asks = m.asks?.map((x) => (x.id === id ? { ...x, allow, ...(said ? { answers: said } : {}) } : x)));
+    marked(q.reply);
+    // answered after its turn ended (it went on with what it recommended): kept on the message as it is saved
+    if (!this.running.has(chat)) this.save({ ...this.get(chat), messages: this.get(chat).messages.map((m) => (m.id === q.reply.id ? (marked(m), m) : m)) });
     q.answer(allow, said);
     log('info', 'agent.answered', { chat, turn: q.reply.id, data: { ask: id, allow, answers: said ? Object.keys(said).length : 0 } });
     const live = this.live.get(chat);
