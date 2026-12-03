@@ -132,6 +132,20 @@ const footageStamp = (dir: string | undefined, s: CompiledGroup) =>
       return st ? `${st.size}-${Math.round(st.mtimeMs)}` : '';
     });
 
+/** A keyframed volume (gain points, seconds from the sound's start) as an ffmpeg expression of t, the time since
+ * the trimmed sound begins (off seconds into it): straight lines between the points, flat before and after. */
+export function gainExpr(g: [number, number][], off = 0): string {
+  const p = g.map(([t, v]) => [+(t - off).toFixed(4), v] as const);
+  const terms = [`lt(t,${p[0]![0]})*${p[0]![1]}`, `gte(t,${p.at(-1)![0]})*${p.at(-1)![1]}`];
+  for (let k = 1; k < p.length; k++) {
+    const [a, va] = p[k - 1]!,
+      [b, vb] = p[k]!;
+    if (b <= a) continue;
+    terms.push(`gte(t,${a})*lt(t,${b})*(${va}+${+(vb - va).toFixed(5)}*(t-${a})/${+(b - a).toFixed(4)})`);
+  }
+  return terms.join('+');
+}
+
 // The composition's sounds, mixed under a rendered stretch [from, from + len) seconds of the video, as AAC.
 function mixSounds(dir: string, video: string, sounds: Sound[], from: number, len: number, kbps = 192) {
   const inputs: string[] = [];
@@ -148,7 +162,10 @@ function mixSounds(dir: string, video: string, sounds: Sound[], from: number, le
     const f2: string[] = [`atrim=start=${skip.toFixed(3)}${Number.isFinite(dur) ? ':duration=' + dur.toFixed(3) : ''}`, 'asetpts=PTS-STARTPTS'];
     if (s.fadeIn) f2.push(`afade=t=in:d=${s.fadeIn}`);
     if (s.fadeOut && Number.isFinite(dur)) f2.push(`afade=t=out:st=${Math.max(0, dur - s.fadeOut).toFixed(3)}:d=${s.fadeOut}`);
-    f2.push(`volume=${s.volume ?? 1}`, `adelay=${Math.round(Math.max(0, at) * 1000)}:all=1`);
+    f2.push(
+      s.gain ? `volume='${gainExpr(s.gain, Math.max(0, -at))}':eval=frame` : `volume=${s.volume ?? 1}`,
+      `adelay=${Math.round(Math.max(0, at) * 1000)}:all=1`,
+    );
     chains.push(`[${k + 1}:a]${f2.join(',')}[a${i}]`);
   });
   if (!chains.length) return;

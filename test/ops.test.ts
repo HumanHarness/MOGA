@@ -894,6 +894,68 @@ test('edit_elements: props, times, presets, keyframes and order of several eleme
   await assert.rejects(registry.run('edit_elements', { composition: 'teaser' }, c), /give elements/);
 });
 
+test('every keyframe segment takes its own curve: a bezier [x1, y1, x2, y2] spans the time to its stop, linear too', async () => {
+  const c = createContext(tmpProject());
+  const out = [0.42, 0, 1, 1] as [number, number, number, number];
+  const r = (await registry.run(
+    'edit_elements',
+    {
+      composition: 'teaser',
+      elements: [
+        {
+          element: 'card1',
+          keyframes: {
+            x: [
+              { t: 0, v: 0 },
+              { t: 1, v: 100, ease: out },
+              { t: 3, v: 300, ease: 'linear' },
+              { t: 4, v: 0, ease: [0, 0, 0.58, 1] },
+            ],
+          },
+        },
+      ],
+    },
+    c,
+  )) as any;
+  assert.deepEqual(
+    r.elements[0].anim.map((g: any) => g.ease),
+    [{ bezier: out }, 'linear', { bezier: [0, 0, 0.58, 1] }],
+  );
+  const comp = c.project.compiled({ composition: 'teaser' });
+  const l = MG.layerOf(comp, 'card1')!;
+  const x = (t: number) => Number(MG.layerProps(l, t, comp).x);
+  // ease-in over the first second: slow out of the start, exactly where the curve says at each point
+  for (const u of [0.25, 0.5, 0.75]) assert.ok(Math.abs(x(u) - 100 * MG.bezier(u, out)) < 0.5, `x(${u}) = ${x(u)}`);
+  assert.ok(x(0.5) < 40);
+  assert.ok(Math.abs(x(2) - 200) < 0.5, 'linear between 1 s and 3 s');
+  assert.ok(x(3.5) < 150 && x(3.5) > 0, 'ease-out on the last');
+  assert.ok(Math.abs(x(4) - 0) < 0.5);
+  // a code element's numbers for its page are param:<name>, keyframed like any prop
+  await registry.run('add_code', { composition: 'teaser', id: 'orbit', html: '<canvas></canvas>' }, c);
+  await registry.run(
+    'edit_elements',
+    {
+      composition: 'teaser',
+      elements: [
+        {
+          element: 'orbit',
+          keyframes: {
+            'param:angle': [
+              { t: 0, v: 0 },
+              { t: 2, v: 360, ease: out },
+            ],
+          },
+        },
+      ],
+    },
+    c,
+  );
+  const c2 = c.project.compiled({ composition: 'teaser' });
+  const o = MG.layerOf(c2, 'orbit')!;
+  assert.ok(Math.abs(Number(MG.layerProps(o, 1, c2)['param:angle']) - 360 * MG.bezier(0.5, out)) < 0.5);
+  await assert.rejects(registry.run('edit_elements', { composition: 'teaser', elements: [{ element: 'orbit', props: { angle: 1 } }] }, c), /code has no angle/);
+});
+
 test('edit_elements script computes and assigns many elements in one edit', async () => {
   const cards = Array.from({ length: 4 }, (_, k) => ({
     id: 'c' + k,
@@ -1014,13 +1076,39 @@ test('an element has a name, unique in its composition, that stands for its id',
   }
 });
 
-test('a sound is not keyframed, and allow is a field of the element, not a prop', async () => {
+test("a sound's volume is keyframed into a curve, its other props are not; allow is a field of the element, not a prop", async () => {
   const keep = await run('get_composition', { name: 'teaser' });
   try {
     await run('patch_composition', {
       name: 'teaser',
       patch: [{ op: 'add', path: '/elements/-', value: { id: 'bed', type: 'audio', props: { src: 'media/x.mp3', volume: 1 } } }],
     });
+    // a duck: down to 0.2 from 1 s to 2 s on a bezier, back up from 4 s
+    const ease = [0.4, 0, 0.2, 1];
+    await run('edit_elements', {
+      composition: 'teaser',
+      elements: [
+        {
+          element: 'bed',
+          keyframes: {
+            volume: [
+              { t: 1, v: 1 },
+              { t: 2, v: 0.2, ease },
+              { t: 4, v: 0.2 },
+              { t: 5, v: 1, ease },
+            ],
+          },
+        },
+      ],
+    });
+    const c = ctx.project.compiled({ composition: 'teaser' });
+    const bed = c.meta.sounds!.find((x: any) => x.src.includes('x.mp3'))!;
+    assert.equal(bed.volume, undefined);
+    const at = (t: number) => MG.gainAt(bed, t);
+    assert.equal(at(0.5), 1);
+    assert.ok(Math.abs(at(3) - 0.2) < 1e-3);
+    assert.ok(at(1.5) < 0.6 && at(1.5) > 0.2, `eased, not linear: ${at(1.5)}`);
+    assert.ok(Math.abs(at(6) - 1) < 1e-3);
     await assert.rejects(
       run('edit_elements', {
         composition: 'teaser',
@@ -1028,15 +1116,15 @@ test('a sound is not keyframed, and allow is a field of the element, not a prop'
           {
             element: 'bed',
             keyframes: {
-              volume: [
-                { t: 4, v: 1 },
-                { t: 6, v: 0 },
+              fadeOut: [
+                { t: 0, v: 0 },
+                { t: 1, v: 2 },
               ],
             },
           },
         ],
       }),
-      /bed: a sound's props are not keyframed \(volume\): fade it with fadeIn and fadeOut/,
+      /bed: of a sound's props only volume is keyframed \(not fadeOut\)/,
     );
     await run('edit_elements', { composition: 'teaser', elements: [{ element: 'bed', props: { fadeOut: 2 } }] });
     await assert.rejects(

@@ -8,8 +8,9 @@ export type Props = Record<string, Value | Record<string, Value>>;
 export type Spring = { stiffness: number; damping: number };
 /** A spring by feel: bounce (-1 to 1; above 0 it swings past, below 0 it creeps in) and perceived duration in seconds. */
 export type FeltSpring = { bounce: number; dur: number };
-/** A cubic-bezier ease over a fixed duration (seconds), like CSS cubic-bezier(x1, y1, x2, y2). */
-export type Bezier = { bezier: [number, number, number, number]; dur: number };
+/** A cubic-bezier ease, like CSS cubic-bezier(x1, y1, x2, y2) and an editor's speed curve, over dur seconds (on a
+ * keyframe, by default the time to its stop). */
+export type Bezier = { bezier: [number, number, number, number]; dur?: number };
 /** A named curve from Anime.js over a duration (seconds): "out(3)", "inOutQuad", "outBack(1.4)", "steps(8)", "irregular(12, 1, 7)", "linear(0, 0.6 30%, 1)". */
 export type Curve = { curve: string; dur: number };
 export type Ease = string | Spring | FeltSpring | { linear: number } | Bezier | Curve;
@@ -265,7 +266,29 @@ export type Meta = {
  * in = seconds into the file, dur = how long it plays (default: to its end), volume (1 = as recorded), fadeIn and
  * fadeOut in seconds. A video layer's own sound is not used; add its file here to hear it.
  */
-export type Sound = { src: string; at?: number; in?: number; dur?: number; volume?: number; fadeIn?: number; fadeOut?: number };
+export type Sound = {
+  src: string;
+  at?: number;
+  in?: number;
+  dur?: number;
+  volume?: number;
+  fadeIn?: number;
+  fadeOut?: number;
+  /** A keyframed volume, in place of volume: [seconds from its start, level] points, joined by straight lines. */
+  gain?: [number, number][];
+};
+/** A sound's level t seconds from its start, along its gain points (or its volume). */
+export function gainAt(s: Pick<Sound, 'gain' | 'volume'>, t: number): number {
+  const g = s.gain;
+  if (!g?.length) return s.volume ?? 1;
+  if (t <= g[0]![0]) return g[0]![1];
+  for (let k = 1; k < g.length; k++) {
+    const [b, vb] = g[k]!,
+      [a, va] = g[k - 1]!;
+    if (t <= b) return b > a ? va + ((vb - va) * (t - a)) / (b - a) : vb;
+  }
+  return g.at(-1)![1];
+}
 export type Doc = {
   version?: number;
   meta?: Partial<Meta>;

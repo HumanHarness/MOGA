@@ -17,7 +17,7 @@ import {
 } from 'mediabunny';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Sound } from '../../core/types.ts';
+import { gainAt, type Sound } from '../../core/types.ts';
 import { ENCODE_DEFAULTS, type Encode } from '../../ops/render.ts';
 import type { Project, Target } from '../../ops/project.ts';
 import { StagePage, type Theme } from './stage.ts';
@@ -131,14 +131,19 @@ async function mixSounds(dir: string, sounds: Sound[], from: number, len: number
     src.buffer = buf;
     const gain = ctx.createGain();
     const t0 = Math.max(0, at);
-    const v = s.volume ?? 1;
+    const v = s.gain ? 1 : (s.volume ?? 1);
     gain.gain.setValueAtTime(s.fadeIn ? 0 : v, t0);
     if (s.fadeIn) gain.gain.linearRampToValueAtTime(v, t0 + s.fadeIn);
     if (s.fadeOut && Number.isFinite(dur)) {
       gain.gain.setValueAtTime(v, t0 + Math.max(0, dur - s.fadeOut));
       gain.gain.linearRampToValueAtTime(0, t0 + dur);
     }
-    src.connect(gain).connect(ctx.destination);
+    // a keyframed volume: a second gain that follows its points
+    const env = ctx.createGain();
+    const off = Math.max(0, -at);
+    env.gain.setValueAtTime(s.gain ? gainAt(s, off) : 1, t0);
+    for (const [t, g] of s.gain ?? []) if (t > off) env.gain.linearRampToValueAtTime(g, t0 + t - off);
+    src.connect(env).connect(gain).connect(ctx.destination);
     src.start(t0, skip, play);
     any = true;
   }
