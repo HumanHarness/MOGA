@@ -97,4 +97,4 @@ fix DPs in order DP1 → DP14 and each FR can be adjusted without breaking the o
 | **FR6** | X | X | X | X | X | X | X | X | X | X | **X** |  |  |  |
 | **FR7** | X | X |  |  |  |  |  |  |  |  | X | **X** |  |  |
 | **FR14** | X |  |  |  |  |  |  |  |  |  |  |  | **X** |  |
-| **FR9** | X | X | X |  |  | X |  | X | X | X | X | X |  | **X** |
+| **FR9** | X | X | X | X |  | X |  | X | X | X | X | X |  | **X** |
