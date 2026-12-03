@@ -120,6 +120,7 @@ test('edit_elements edits the camera as "@camera", keys a focus pull on an eleme
   await assert.rejects(edit({ element: '@camera', props: { blur: 3 } }), /camera has no blur/);
   await assert.rejects(edit({ element: '@camera', start: 1 }), /camera has no start/);
   await assert.rejects(edit({ element: 'hero', space: 'shared' }), /not a composition/);
+  await assert.rejects(edit({ element: 'shot', props: { space: 'shared' } }), /beside props/);
   await assert.rejects(edit({ element: 'shot@camera', props: { zoom: 2 } }), /shares the space/);
   await edit({ element: 'shot', space: 'flat' });
   assert.equal((ctx.project.get('compositions', 'deep') as Doc).elements![0].space, undefined);

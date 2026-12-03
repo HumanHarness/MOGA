@@ -81,6 +81,7 @@ const FIELDS: Record<string, string> = {
   keyframes: 'edit_elements keyframes',
   name: 'edit_elements name',
   end: 'edit_elements end',
+  space: 'edit_elements { element: "<nested composition id>", space: "shared" } (beside props, not in them)',
 };
 /** A colour prop, by the type that has it. */
 const COLOUR: Partial<Record<PropType, string>> = { text: 'color', shape: 'fill' };
@@ -133,6 +134,6 @@ export function propsGuide(): string {
     `component: ${own('component')}; its attrs in attrs{} (list_components tag), keyframed as "attr:<name>"`,
     `adjustment (grades everything under it; no box): opacity (how much of the grade), ${own('adjustment')}`,
     'a group (a composition with elements): none of its own; space "shared" puts its elements into the depth space it is in',
-    'the camera ("@camera", "<group>@camera"): x, y (the point at the frame centre), zoom, z (lower pushes in), lens (px; above 0 every element is drawn in perspective at its z, nearer over farther), focus (a z, or "@<element>" to follow that element: keyframe it from one element to another for a focus pull), aperture (depth-of-field blur)',
+    'the camera ("@camera", "<group>@camera"): x, y (the point at the frame centre), zoom, z (lower pushes in), lens (px; above 0 every element is drawn in perspective at its z, nearer over farther), focus (a z, or "@<element>" to follow that element: keyframe it from one element to another for a focus pull), aperture (depth-of-field blur); lens and aperture change every element, so keep them unless asked',
   ].join('; ');
 }
