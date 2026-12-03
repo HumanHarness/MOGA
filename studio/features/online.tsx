@@ -17,6 +17,7 @@ import { mode, refresh, tell } from '../store';
 import { bind, here, scoped, scopeEffect } from '../scope';
 import { account, Avatar, contentsLine, loadAccount, requireSignIn } from './account';
 import { IconButton } from '../ui/button';
+import { FADE_MS, placeholderUrl } from '../ui/placeholder';
 import { section, settingsOpen } from './settings';
 import { LinearProgress } from '../ui/progress';
 
@@ -34,6 +35,8 @@ export type HubCard = {
   contents?: Record<string, number>;
   publisher?: { name: string; avatar?: string };
   previews: Record<string, string>;
+  /** each cover's blurred stand-in by theme (a ThumbHash), shown until the cover has loaded */
+  placeholders?: Record<string, string>;
   imported?: { tag: string; version: string };
 };
 
@@ -149,7 +152,12 @@ function OnlineCard(props: { c: HubCard; width: number; q: () => string; mine?: 
     <View class="gap-(--space-2) rounded-(--radius-lg) bg-surface-container-high p-(--space-3)" style={{ width: props.width }} testID={`online-${c.name}`}>
       <View class="items-center justify-center overflow-hidden bg-surface-container-lowest" style={{ aspectRatio: 16 / 9, borderRadius: PICTURE_RADIUS }}>
         {picture() ? (
-          <Image src={picture()} class="absolute inset-0 h-full w-full object-cover" />
+          <Image
+            src={picture()}
+            placeholder={placeholderUrl(c.placeholders?.[mode()] ?? c.placeholders?.light)}
+            fadeDuration={FADE_MS}
+            class="absolute inset-0 h-full w-full object-cover"
+          />
         ) : (
           <Icon name={c.kind === 'bundle' ? 'folder' : 'component'} size={24} tone="muted-foreground" />
         )}

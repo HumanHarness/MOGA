@@ -51,6 +51,7 @@
         "ops/ratings.ts",
         "ops/organize.ts",
         "ops/media-ids.ts",
+        "ops/placeholder.ts",
         "ops/history.ts",
         "ops/revert.ts",
         "core/sequence.ts",

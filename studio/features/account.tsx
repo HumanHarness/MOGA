@@ -18,6 +18,7 @@ import { Icon } from '../ui/icon';
 import { dialogBox } from '../ui/dialog';
 import { op } from '../api';
 import { mode, refresh, tell } from '../store';
+import { FADE_MS, placeholderUrl } from '../ui/placeholder';
 
 export type HubUser = { id: string; name: string; email?: string; avatar?: string };
 type SignIn = { device_code: string; user_code: string; verification_uri_complete: string; interval: number; expires_in: number };
@@ -199,7 +200,15 @@ function toCover(bytes: Uint8Array): ChosenCover | string {
 
 /** The 16:9 cover area: the picture as the card will show it, and three ways to give one (drop it here, paste it,
  * choose a file). `current` is what the card shows now (a chosen or packed cover), `auto` says what it is when none is. */
-export function CoverPicker(props: { chosen: ChosenCover | null; current?: string; auto: string; onChoose: (c: ChosenCover) => void; testID: string }) {
+export function CoverPicker(props: {
+  chosen: ChosenCover | null;
+  current?: string;
+  /** the current cover's blurred stand-in (a ThumbHash), shown until it has loaded */
+  placeholder?: string;
+  auto: string;
+  onChoose: (c: ChosenCover) => void;
+  testID: string;
+}) {
   const over = signal(false);
   const problem = signal('');
   const take = (bytes: Uint8Array | null) => {
@@ -249,7 +258,13 @@ export function CoverPicker(props: { chosen: ChosenCover | null; current?: strin
         testID={`${props.testID}-drop`}
       >
         {shown() && !over() ? (
-          <Image src={shown()} class="absolute inset-0 h-full w-full object-cover" testID={`${props.testID}-image`} />
+          <Image
+            src={shown()}
+            placeholder={props.chosen ? undefined : placeholderUrl(props.placeholder)}
+            fadeDuration={FADE_MS}
+            class="absolute inset-0 h-full w-full object-cover"
+            testID={`${props.testID}-image`}
+          />
         ) : (
           <View class="items-center gap-(--space-2) px-(--space-4)">
             <Icon name="image" size={24} tone={over() ? 'on-primary-container' : 'muted-foreground'} />
@@ -468,6 +483,7 @@ export type MyPackage = {
   listed?: boolean;
   local?: boolean;
   previews: Record<string, string>;
+  placeholders?: Record<string, string>;
   kind?: string;
   contents?: Record<string, number>;
   folder?: string;
@@ -726,6 +742,7 @@ function CoverDialog() {
       <CoverPicker
         chosen={newCover()}
         current={c()?.previews[mode()] ?? c()?.previews.light}
+        placeholder={c()?.placeholders?.[mode()] ?? c()?.placeholders?.light}
         auto={tr('account.cover_auto')}
         onChoose={newCover.set}
         testID="cover"

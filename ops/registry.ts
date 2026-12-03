@@ -90,6 +90,7 @@ import * as refs from './refs.ts';
 import { relPath } from './rel.ts';
 import { runScript } from './script.ts';
 import { ffmpeg } from './ffmpeg.ts';
+import { placeholders } from './placeholder.ts';
 import { describedLine, describedRef, describedWords, descriptionOf, readDescriptions, writeDescription } from './descriptions.ts';
 
 /** What search finds. */
@@ -3766,6 +3767,12 @@ export const OPERATIONS: Operation[] = [
       const named = (p: string) => {
         const id = idOf(ctx.project.dir, p)!;
         const r = { kind: media, name: base, path: p, id, src: `media:${id}` };
+        // a picture's blurred placeholder is worked out now, so the library shows it before the picture loads
+        if (media === 'image') {
+          const ph = placeholders(ctx.outDir);
+          ph.get(path.resolve(ctx.project.dir, p));
+          ph.save();
+        }
         const fresh = (media === 'image' || media === 'video') && !descriptionOf(ctx.project, r.src);
         return fresh ? { ...r, describe: `not described yet: when you first look at it, say what it shows with describe ${r.src}` } : r;
       };
@@ -4252,6 +4259,8 @@ export const OPERATIONS: Operation[] = [
         verdict?: 'good' | 'bad';
         /** A composition's or a video's length in seconds (its thumbnail is a frame from it). */
         duration?: number;
+        /** A picture's or video's blurred stand-in (a ThumbHash in base64), shown until its picture has loaded. */
+        placeholder?: string;
         /** What kind of 素材 it is: code that moves (motion), or imported media. */
         media?: 'motion' | 'video' | 'image' | 'audio' | 'subtitle' | 'code' | 'web';
         /** A file or folder in a codebase (kind code): what it is for, and whether it is a folder. */
@@ -4316,8 +4325,18 @@ export const OPERATIONS: Operation[] = [
             tags: [],
             ...(pkgs[tag] ? { from: { project: 'hub', name: pkgs[tag].name, version: pkgs[tag].version } } : {}),
           });
+      // placeholders not worked out yet are, for a second and a half each browse; the rest come on a later one
+      const ph = placeholders(ctx.outDir);
+      const until = Date.now() + 1500;
+      const placeholderAt = (file: string, at = 0) => {
+        const f = path.resolve(ctx.project.dir, file);
+        const p = Date.now() < until ? ph.get(f, at) : ph.peek(f);
+        return p ? { placeholder: p } : {};
+      };
       for (const r of (await registry.run('list_references', {}, ctx)) as { path: string; name: string; duration: number; good: string[]; bad: string[] }[])
         rows.push({
+          // its card shows the frame 40% in, so its placeholder is of that frame
+          ...placeholderAt(r.path, +(r.duration * 0.4).toFixed(2)),
           kind: 'reference',
           name: r.path,
           title: r.name,
@@ -4339,7 +4358,9 @@ export const OPERATIONS: Operation[] = [
           media: m.kind,
           folder: folderOf('media', m.path),
           tags: [],
+          ...(m.kind === 'image' ? placeholderAt(m.path) : {}),
         });
+      ph.save();
       // the product's own source, linked where it is: @ reaches its files, the agent builds from its components and tokens
       for (const c of codebases(ctx.project.config).map(summarize))
         rows.push({
