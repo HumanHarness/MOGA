@@ -164,6 +164,10 @@ export type Note = {
   resolution?: string;
   /** The element it is about (a nested composition: all of it); none: the moment, or the stretch t..to. */
   layer?: string;
+  /** The elements it is about when it is about several (picked together, or inside a circled region). */
+  layers?: string[];
+  /** A track: every element showing the same asset (or the same inline element id). */
+  track?: string;
   verdict?: 'good' | 'bad';
   tags?: string[];
   /** The vaguer note or example this one makes precise. */

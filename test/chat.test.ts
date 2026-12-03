@@ -105,8 +105,11 @@ test('a message with a circled moment, a mention and /mark reaches the model as 
   assert.match(prompt, /<assets-used>\n[\s\S]*ctaButton \(component\): /);
   assert.match(prompt, /<tokens-used>\n[\s\S]*\{video\.type\.display-large\} 112\n/);
   // a pointed moment says where it is and brings each pointed layer as it is now, with its patch path and asset
-  assert.match(prompt, /<moment composition="teaser" t="6.200" region="x 760, y 620, w 400, h 160 \(composition pixels\)" in="action" time-in-it="0.867">/);
-  assert.match(prompt, /<element id="cta" path="\/elements\/2\/elements\/1">\{"use":"ctaButton","props":\{"y":620\}/);
+  assert.match(
+    prompt,
+    /<moment composition="teaser" t="6.200" region="x 760, y 620, w 400, h 160 \(composition pixels\)" in="action" time-in-it="0.867" trail="none">/,
+  );
+  assert.match(prompt, /<element id="cta" path="\/elements\/2\/elements\/1" time="5\.333–8s">\{"use":"ctaButton","props":\{"y":620\}/);
   assert.match(prompt, /<asset name="ctaButton" type="component">\{"props":\{"tag":"m3e-button"/);
   // the open tab and each mention arrive with what is known about them
   assert.match(prompt, /<looking-at kind="composition" name="teaser" title="[^"]+" open-notes="\d+"\/>/);
@@ -359,4 +362,45 @@ test('a reply keeps its thoughts and tool calls where they came in the text, str
     server.close();
     ENGINES.claude = real;
   }
+});
+
+test('a note brings everything it is about as it is now: several picked elements, a track, or what is on screen over its stretch, and their trail', async () => {
+  const c = ctxRef.chats.create('deepseek', 'teaser');
+  const prompt = async (note: Record<string, unknown>) => {
+    const n = await run('add_note', { composition: 'teaser', text: '再调一下', ...note });
+    return ctxRef.chats.compose(c, {
+      id: 'm',
+      role: 'user',
+      text: '再调一下',
+      at: new Date().toISOString(),
+      quotes: [{ kind: 'note', composition: 'teaser', id: n.id }],
+    });
+  };
+  const block = (id: string) => new RegExp(`<element id="${id}" path="/elements/\\d+/elements/\\d+" time="[\\d.]+–[\\d.]+s">`);
+  // several elements picked together: each in full, not only the first
+  const many = await prompt({ t: 2.667, to: 5.333, element: 'card1', elements: ['card1', 'card2', 'card3'] });
+  assert.match(many, /<note [^>]*elements="card1, card2, card3"[^>]*trail="none">/);
+  for (const id of ['card1', 'card2', 'card3']) assert.match(many, block(id));
+  assert.doesNotMatch(many.split('<composition-now')[0], /<element id="label1"/);
+  // with the motion they use measured, so a change to their timing needs no list_motion first
+  assert.match(many, /<motion-used>\n    grow \(enter\): \[\{"prop":"scale","from":0\.6,[^\n]*"settle":/);
+  // a track: every element showing its asset
+  const track = await prompt({ t: 2.667, to: 5.333, track: 'cardLabel' });
+  for (const id of ['label1', 'label2', 'label3']) assert.match(track, block(id));
+  assert.doesNotMatch(track.split('<composition-now')[0], /<element id="card1"/);
+  // a stretch with nothing picked: what is on screen in it, on whole frames (5.333 is where action starts)
+  const range = await prompt({ t: 5.333, to: 8 });
+  assert.match(range, /<note [^>]*in="action" time-in-it="0.000" elements-here="ask, cta" trail="none">/);
+  assert.match(range, block('ask'));
+  assert.match(range, block('cta'));
+  // earlier feedback on what it points at comes with it, so the agent need not read the trail
+  const first = (await run('list_notes', { composition: 'teaser' })).find((n: any) => n.layers?.includes('card1'));
+  await run('reply_note', { composition: 'teaser', id: first.id, text: '还是慢' });
+  const again = await prompt({ t: 2.667, to: 5.333, elements: ['card2'] });
+  assert.match(
+    again,
+    /<trail>\[\{"id":"[^"]+","text":"再调一下","status":"open","layer":"card1","thread":\[\{"author":"[^"]+","text":"还是慢"\}\]\}\]<\/trail>/,
+  );
+  await assert.rejects(run('add_note', { composition: 'teaser', t: 1, text: 'x', elements: ['nope'] }), /element "nope" is not in teaser/);
+  await assert.rejects(run('add_note', { composition: 'teaser', t: 1, text: 'x', track: 'nope' }), /no element in teaser is on track "nope"/);
 });
