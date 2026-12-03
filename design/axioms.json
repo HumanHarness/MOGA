@@ -35,6 +35,7 @@
         "core/i18n.ts",
         "ops/project.ts",
         "ops/components.ts",
+        "ops/component-build.ts",
         "ops/rel.ts",
         "ops/taste.ts",
         "ops/motion-presets.ts",
