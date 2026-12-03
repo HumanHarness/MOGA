@@ -23,6 +23,9 @@ import {
   type Ctx,
   type Look,
   font,
+  weightVars,
+  W,
+  weight,
 } from './kit.ts';
 
 type Props = Look & {
@@ -65,9 +68,9 @@ export default class CutButton extends HTMLElement {
         cut-button .card { position: absolute; overflow: hidden; }
         cut-button .card .fill { position: absolute; inset: 0; transform-origin: 0 0; }
         cut-button .card .lab, cut-button .card .title, cut-button .card .note { position: absolute; left: 7%; }
-        cut-button .card .title { font-weight: 900; white-space: nowrap; }
+        cut-button .card .title { font-weight: ${W('black')}; white-space: nowrap; }
         cut-button .card .note { white-space: nowrap; }
-        cut-button .caption { position: absolute; left: 0; white-space: nowrap; font-weight: 700; }
+        cut-button .caption { position: absolute; left: 0; white-space: nowrap; font-weight: ${W('bold')}; }
         cut-button .ptr { position: absolute; }
       `,
       ),
@@ -77,6 +80,7 @@ export default class CutButton extends HTMLElement {
   }
 
   renderAt(t: number, p: Props, ctx: Ctx) {
+    weightVars(this, ctx);
     if (!this.p) this.build();
     useFont(ctx);
     const q = this.p!;
@@ -163,7 +167,7 @@ export default class CutButton extends HTMLElement {
           ),
     );
     set(an!, 'color', c.onSignal);
-    set(an!, 'fontWeight', '700');
+    set(an!, 'fontWeight', String(weight(ctx, 'bold')));
 
     // the caption
     text(q.caption!, p.caption ?? '');

@@ -2,7 +2,26 @@
 // one after another and stop hard, the last ones drawn hollow. A short Chinese line under it, an index at its top right
 // and a row of segments filling one by one under everything (keyframe `progress`, or leave it at -1 to fill over the
 // element's time). Fills its box; put it on a dark film for the strongest look.
-import { baseCss, CJK, clamp, decode, exitStyle, h, MECH, palette, set, step, text, useFont, themeOf, type Ctx, type Look, font } from './kit.ts';
+import {
+  baseCss,
+  CJK,
+  clamp,
+  decode,
+  exitStyle,
+  h,
+  MECH,
+  palette,
+  set,
+  step,
+  text,
+  useFont,
+  themeOf,
+  type Ctx,
+  type Look,
+  font,
+  weightVars,
+  W,
+} from './kit.ts';
 
 type Props = Look & { word: string; hollow: number; cn: string; index: string; segments: number; progress: number; size: number };
 
@@ -22,10 +41,10 @@ export default class BigWord extends HTMLElement {
         baseCss('big-word') +
           `
         big-word .root { position: absolute; inset: 0; }
-        big-word .word { position: absolute; left: 0; display: flex; font-weight: 900; font-stretch: 125%; line-height: 0.8; white-space: nowrap; }
+        big-word .word { position: absolute; left: 0; display: flex; font-weight: ${W('black')}; font-stretch: 125%; line-height: 0.8; white-space: nowrap; }
         big-word .word span { display: inline-block; white-space: pre; }
-        big-word .cn { position: absolute; left: 0; font-family: ${CJK}; font-weight: 900; white-space: nowrap; }
-        big-word .index { position: absolute; right: 0; top: 0; font-weight: 800; }
+        big-word .cn { position: absolute; left: 0; font-family: ${CJK}; font-weight: ${W('black')}; white-space: nowrap; }
+        big-word .index { position: absolute; right: 0; top: 0; font-weight: ${W('heavy')}; }
         big-word .segs { position: absolute; left: 0; right: 0; bottom: 0; display: flex; }
         big-word .segs i { display: block; flex: 1; position: relative; }
         big-word .segs i b { position: absolute; inset: 0; transform-origin: 0 0; display: block; }
@@ -37,6 +56,7 @@ export default class BigWord extends HTMLElement {
   }
 
   renderAt(t: number, p: Props, ctx: Ctx) {
+    weightVars(this, ctx);
     if (!this.p) this.build();
     useFont(ctx);
     const q = this.p!;

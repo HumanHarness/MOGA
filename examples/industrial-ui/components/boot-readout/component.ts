@@ -21,6 +21,9 @@ import {
   type Ctx,
   type Look,
   font,
+  weightVars,
+  W,
+  weight,
 } from './kit.ts';
 
 type Props = Look & { heading: string; rows: string; step: number; scale: number };
@@ -29,6 +32,7 @@ export default class BootReadout extends HTMLElement {
   private p?: { root: HTMLElement; head: HTMLElement; list: HTMLElement };
 
   renderAt(t: number, p: Props, ctx: Ctx) {
+    weightVars(this, ctx);
     if (!this.p) {
       const head = h('div', 'eyebrow head');
       const list = h('div', 'list');
@@ -41,10 +45,10 @@ export default class BootReadout extends HTMLElement {
             `
           boot-readout .root { position: absolute; left: 0; top: 0; right: 0; }
           boot-readout .row { display: grid; position: relative; align-items: start; }
-          boot-readout .row .tag { font-weight: 700; font-stretch: 112%; display: grid; place-items: center; }
-          boot-readout .row .lab { font-weight: 600; font-stretch: 125%; letter-spacing: 0.14em; white-space: nowrap; }
-          boot-readout .row .lab span { font-family: ${CJK}; letter-spacing: 0; margin-left: 0.9em; font-weight: 500; }
-          boot-readout .row .val { font-weight: 700; font-stretch: 112%; white-space: nowrap; line-height: 1.15; }
+          boot-readout .row .tag { font-weight: ${W('bold')}; font-stretch: 112%; display: grid; place-items: center; }
+          boot-readout .row .lab { font-weight: ${W('semibold')}; font-stretch: 125%; letter-spacing: 0.14em; white-space: nowrap; }
+          boot-readout .row .lab span { font-family: ${CJK}; letter-spacing: 0; margin-left: 0.9em; font-weight: ${W('medium')}; }
+          boot-readout .row .val { font-weight: ${W('bold')}; font-stretch: 112%; white-space: nowrap; line-height: 1.15; }
           boot-readout .row .line { position: absolute; left: 0; right: 0; bottom: 0; height: 1px; transform-origin: 0 0; }
         `,
         ),
@@ -115,7 +119,7 @@ export default class BootReadout extends HTMLElement {
             ),
       );
       set(v!, 'fontFamily', isCjk ? CJK : '');
-      set(v!, 'fontWeight', isCjk ? '900' : '700');
+      set(v!, 'fontWeight', String(weight(ctx, isCjk ? 'black' : 'bold')));
       set(v!, 'fontSize', font(ctx, 'title', k * 0.8));
       set(v!, 'marginTop', px(4));
       if (isCjk) set(v!, 'clipPath', `inset(-10% ${((1 - step(t, at + 0.1, 0.4, MECH)) * 100).toFixed(2)}% -10% 0)`);

@@ -22,6 +22,8 @@ import {
   type Ctx,
   type Look,
   font,
+  weightVars,
+  W,
 } from './kit.ts';
 
 type Props = Look & {
@@ -67,18 +69,18 @@ export default class RecordList extends HTMLElement {
           `
         record-list .root { position: absolute; left: 0; top: 0; right: 0; }
         record-list .head { display: flex; justify-content: space-between; align-items: flex-end; }
-        record-list .counter { font-weight: 800; line-height: 1; letter-spacing: 0.04em; }
+        record-list .counter { font-weight: ${W('heavy')}; line-height: 1; letter-spacing: 0.04em; }
         record-list .rule { transform-origin: 0 0; }
         record-list .row { display: grid; align-items: center; position: relative; }
-        record-list .row .tag { font-weight: 700; font-stretch: 112%; justify-self: start; position: relative; }
-        record-list .row .date { font-variant-numeric: tabular-nums; font-stretch: 112%; font-weight: 500; }
-        record-list .row .name { font-family: ${CJK}; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        record-list .row .count { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        record-list .row .tag { font-weight: ${W('bold')}; font-stretch: 112%; justify-self: start; position: relative; }
+        record-list .row .date { font-variant-numeric: tabular-nums; font-stretch: 112%; font-weight: ${W('medium')}; }
+        record-list .row .name { font-family: ${CJK}; font-weight: ${W('bold')}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        record-list .row .count { text-align: right; font-weight: ${W('semibold')}; font-variant-numeric: tabular-nums; white-space: nowrap; }
         record-list .row .bar { position: absolute; left: 0; top: 12%; bottom: 12%; }
         record-list .row .line { position: absolute; left: 0; right: 0; bottom: 0; transform-origin: 0 0; }
         record-list .totals { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
         record-list .total .eyebrow { display: block; }
-        record-list .total b { display: block; font-weight: 800; font-stretch: 112%; font-variant-numeric: tabular-nums; line-height: 1.1; }
+        record-list .total b { display: block; font-weight: ${W('heavy')}; font-stretch: 112%; font-variant-numeric: tabular-nums; line-height: 1.1; }
         record-list .total span { font-family: ${CJK}; }
       `,
       ),
@@ -88,6 +90,7 @@ export default class RecordList extends HTMLElement {
   }
 
   renderAt(t: number, p: Props, ctx: Ctx) {
+    weightVars(this, ctx);
     if (!this.p) this.build();
     useFont(ctx);
     const q = this.p!;

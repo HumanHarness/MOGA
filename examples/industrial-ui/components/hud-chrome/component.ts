@@ -25,6 +25,8 @@ import {
   type Ctx,
   type Look,
   typeSize,
+  weightVars,
+  W,
 } from './kit.ts';
 
 type Props = Look & {
@@ -148,7 +150,7 @@ export default class HudChrome extends HTMLElement {
           `
         hud-chrome .root, hud-chrome .ground, hud-chrome svg.lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
         hud-chrome .tl, hud-chrome .tr, hud-chrome .bl, hud-chrome .ph, hud-chrome .br { position: absolute; transform: translateY(-50%); }
-        hud-chrome .tl b { font-weight: 700; margin-right: 1.6em; }
+        hud-chrome .tl b { font-weight: ${W('bold')}; margin-right: 1.6em; }
         hud-chrome .tl .sec { opacity: 0.62; }
         hud-chrome .lights { position: absolute; display: flex; transform: translateY(-50%); }
         hud-chrome .lights i { display: block; box-sizing: border-box; }
@@ -160,6 +162,7 @@ export default class HudChrome extends HTMLElement {
   }
 
   renderAt(t: number, p: Props, ctx: Ctx) {
+    weightVars(this, ctx);
     if (!this.p) this.build();
     useFont(ctx);
     const q = this.p!;

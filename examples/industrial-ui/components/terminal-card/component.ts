@@ -2,7 +2,27 @@
 // label, a prompt and the command typed at a person's pace with a solid caret, then the answer lines (a leading ✓ in the
 // accent). With `quote`, a line in large bold type is typed under it afterwards, its caret in the accent: what you then
 // tell your agent. Anchored at the top left; the block fills the box's width.
-import { baseCss, CJK, clamp, cut, exitStyle, h, MECH, palette, rows, set, step, text, useFont, themeOf, type Ctx, type Look, font } from './kit.ts';
+import {
+  baseCss,
+  CJK,
+  clamp,
+  cut,
+  exitStyle,
+  h,
+  MECH,
+  palette,
+  rows,
+  set,
+  step,
+  text,
+  useFont,
+  themeOf,
+  type Ctx,
+  type Look,
+  font,
+  weightVars,
+  W,
+} from './kit.ts';
 
 type Props = Look & {
   label: string;
@@ -53,7 +73,7 @@ export default class TerminalCard extends HTMLElement {
         terminal-card .line, terminal-card .out { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace; white-space: pre; }
         terminal-card .caret { display: inline-block; vertical-align: -0.12em; }
         terminal-card .out div { white-space: pre; }
-        terminal-card .quote { font-family: ${CJK}; font-weight: 900; white-space: nowrap; }
+        terminal-card .quote { font-family: ${CJK}; font-weight: ${W('black')}; white-space: nowrap; }
       `,
       ),
       root,
@@ -62,6 +82,7 @@ export default class TerminalCard extends HTMLElement {
   }
 
   renderAt(t: number, p: Props, ctx: Ctx) {
+    weightVars(this, ctx);
     if (!this.p) this.build();
     useFont(ctx);
     const q = this.p!;

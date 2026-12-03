@@ -22,6 +22,8 @@ import {
   type Ctx,
   type Look,
   font,
+  weightVars,
+  W,
 } from './kit.ts';
 
 type Props = Look & { rows: string; columns: string; active: number; step: number; rowHeight: number; scale: number; numbered: boolean };
@@ -30,6 +32,7 @@ export default class SpecTable extends HTMLElement {
   private root?: HTMLElement;
 
   renderAt(t: number, p: Props, ctx: Ctx) {
+    weightVars(this, ctx);
     if (!this.root) {
       this.root = h('div', 'root');
       this.replaceChildren(
@@ -40,13 +43,13 @@ export default class SpecTable extends HTMLElement {
             `
           spec-table .root { position: absolute; left: 0; top: 0; right: 0; }
           spec-table .row { display: grid; align-items: center; position: relative; }
-          spec-table .row .tag { font-weight: 700; font-stretch: 112%; display: grid; place-items: center; }
+          spec-table .row .tag { font-weight: ${W('bold')}; font-stretch: 112%; display: grid; place-items: center; }
           spec-table .row .c { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-          spec-table .row .c.en { font-weight: 700; font-stretch: 125%; letter-spacing: 0.1em; text-transform: uppercase; }
-          spec-table .row .c.cn { font-family: ${CJK}; font-weight: 800; }
-          spec-table .row .c.v { font-weight: 500; }
+          spec-table .row .c.en { font-weight: ${W('bold')}; font-stretch: 125%; letter-spacing: 0.1em; text-transform: uppercase; }
+          spec-table .row .c.cn { font-family: ${CJK}; font-weight: ${W('heavy')}; }
+          spec-table .row .c.v { font-weight: ${W('medium')}; }
           spec-table .row .line { position: absolute; left: 0; right: 0; bottom: 0; height: 1px; transform-origin: 0 0; }
-          spec-table .row.head .c { font-weight: 600; font-stretch: 125%; letter-spacing: 0.14em; }
+          spec-table .row.head .c { font-weight: ${W('semibold')}; font-stretch: 125%; letter-spacing: 0.14em; }
         `,
         ),
         this.root,

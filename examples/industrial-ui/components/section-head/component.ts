@@ -3,7 +3,27 @@
 // and a line of body text; any part can be left empty. `mark` lays the accent behind a few words of the Chinese title
 // or the body, wiping in once the words have landed. Three layouts: stack (number above the words, for a rule), side
 // (number to the left, words beside it, for a chapter) and text (no number). Anchored at the top left of its box.
-import { baseCss, CJK, decode, exitStyle, font, h, MECH, palette, set, splitMark, step, text, useFont, themeOf, type Ctx, type Look } from './kit.ts';
+import {
+  baseCss,
+  CJK,
+  decode,
+  exitStyle,
+  font,
+  h,
+  MECH,
+  palette,
+  set,
+  splitMark,
+  step,
+  text,
+  useFont,
+  themeOf,
+  type Ctx,
+  type Look,
+  weightVars,
+  W,
+  weight,
+} from './kit.ts';
 
 type Props = Look & {
   number: string;
@@ -61,13 +81,13 @@ export default class SectionHead extends HTMLElement {
         baseCss('section-head') +
           `
         section-head .root { position: absolute; left: 0; top: 0; display: flex; }
-        section-head .number { font-weight: 800; font-stretch: 125%; line-height: 0.8; display: flex; overflow: hidden; padding: 0.04em 0; }
+        section-head .number { font-weight: ${W('heavy')}; font-stretch: 125%; line-height: 0.8; display: flex; overflow: hidden; padding: 0.04em 0; }
         section-head .number span { display: inline-block; will-change: transform; }
         section-head .numbox { position: relative; }
         section-head .fill { position: absolute; left: 0; top: 0; }
         section-head .words { display: flex; flex-direction: column; }
-        section-head .title { font-weight: 700; font-stretch: 125%; letter-spacing: 0.02em; white-space: nowrap; line-height: 1.1; }
-        section-head .cn { font-weight: 900; white-space: pre; line-height: 1.18; }
+        section-head .title { font-weight: ${W('bold')}; font-stretch: 125%; letter-spacing: 0.02em; white-space: nowrap; line-height: 1.1; }
+        section-head .cn { font-weight: ${W('black')}; white-space: pre; line-height: 1.18; }
         section-head .body { white-space: pre-line; line-height: 1.6; }
         section-head .mark { background-repeat: no-repeat; background-position: 0 0; padding: 0 0.06em; margin: 0 -0.06em; }
       `,
@@ -78,6 +98,7 @@ export default class SectionHead extends HTMLElement {
   }
 
   renderAt(t: number, p: Props, ctx: Ctx) {
+    weightVars(this, ctx);
     if (!this.p) this.build();
     useFont(ctx);
     const q = this.p!;
@@ -166,7 +187,7 @@ export default class SectionHead extends HTMLElement {
     const bold = p.bodyStyle === 'bold';
     set(q.body, 'display', body ? 'block' : 'none');
     set(q.body, 'fontSize', font(ctx, bold ? 'lead' : 'body', k));
-    set(q.body, 'fontWeight', bold ? '800' : '400');
+    set(q.body, 'fontWeight', String(weight(ctx, bold ? 'heavy' : 'regular')));
     set(q.body, 'color', bold ? c.ink : c.ink2);
     set(q.body, 'marginTop', px(bold ? 4 : layout === 'side' ? 22 : 30));
     const kb = step(t, 0.34, 0.4);

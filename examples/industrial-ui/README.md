@@ -22,7 +22,7 @@ Seventeen components for films with a clean industrial sci-fi look: paper and in
 | `ticker-band`   | a dark status ticker                                                                                                  | –          |
 | `shutter-wipe`  | a transition across a cut: bars, blinds, an accent panel, a slanted sweep or a cut-corner iris                        | `progress` |
 
-Every component takes `accent` (yellow, lime, ice, amber or a hex), `paper` (neutral, warm, cool), `theme` (auto, light, dark) and `exit` (none, wipe, fade). Every type size is a step of one scale that a film can retune with `iu.type.<step>` tokens (see the guide). `compositions/pv.json` is a 3 min 27 s promo film at 60 fps for the pack made from them alone, section by section: boot, title, principles, six rules, three page types, motion, mobile, four looks, the parts, install, end.
+Every component takes `accent` (yellow, lime, ice, amber or a hex), `paper` (neutral, warm, cool), `theme` (auto, light, dark) and `exit` (none, wipe, fade). Every type size and every font weight is a step of one scale that a film can retune with `iu.type.<step>` and `iu.weight.<step>` tokens (see the guide and `tokens.json`). `compositions/pv.json` is a 3 min 27 s promo film at 60 fps for the pack made from them alone, section by section: boot, title, principles, six rules, three page types, motion, mobile, four looks, the parts, install, end.
 
 ```
 node scripts/official-package.ts industrial-ui [project…]     # pack out/packages/moga-industrial-ui-<v>.mogapkg, import it into each project

@@ -84,6 +84,19 @@ test("one type scale: the film's tokens name every step, a token retunes it, sma
   assert.equal(kit.font(ctx, 'title', 0.5), '38.00px');
 });
 
+test("one weight scale: the film's tokens name every weight, a token retunes it, CSS follows the token", () => {
+  const tree = JSON.parse(fs.readFileSync(path.join(DIR, 'tokens.json'), 'utf8')) as { iu: { weight: Record<string, { $value: number }> } };
+  assert.deepEqual(Object.fromEntries(Object.entries(tree.iu.weight).map(([k, v]) => [k, v.$value])), { ...kit.WEIGHT });
+  const ctx = { width: 1920, height: 1080, duration: 5, fps: 60, frame: 0, theme: 'light' as const };
+  assert.equal(kit.weight(ctx, 'heavy'), 800);
+  assert.equal(kit.weight({ ...ctx, token: (n: string) => (n === 'iu.weight.heavy' ? 900 : undefined) }, 'heavy'), 900);
+  assert.equal(kit.weight({ ...ctx, token: () => 'bold' }, 'bold'), 700);
+  assert.equal(kit.W('semibold'), 'var(--iu-w-semibold, 600)');
+  // no component writes a weight of its own
+  for (const tag of TAGS)
+    assert.doesNotMatch(fs.readFileSync(path.join(DIR, 'components', tag, 'component.ts'), 'utf8'), /font-weight:\s*\d|fontWeight', '\d/, tag);
+});
+
 test('the library folder packs as one bundle: seventeen components and their guide', () => {
   const { items, skipped } = folderContents(createContext(DIR).project, 'industrial-ui');
   assert.deepEqual(items.map((i) => `${i.kind}:${i.name}`).sort(), [...TAGS.map((t) => `component:${t}`), 'skill:industrial-ui'].sort());

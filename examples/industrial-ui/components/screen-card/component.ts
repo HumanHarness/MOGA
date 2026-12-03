@@ -2,7 +2,26 @@
 // recording light whose clock counts the seconds it has been on, the three-colour strip under it, the picture below;
 // phone: the same picture in a slim ink body with its corner cut. It opens like a shutter, top to bottom, and can carry a
 // hatched shadow. Keyframe `scroll` (px of the picture at its own width) to move down a long page. Fills its box.
-import { baseCss, clamp, cut, decode, exitStyle, h, hatch, MECH, palette, set, step, text, useFont, themeOf, type Ctx, type Look, font } from './kit.ts';
+import {
+  baseCss,
+  clamp,
+  cut,
+  decode,
+  exitStyle,
+  h,
+  hatch,
+  MECH,
+  palette,
+  set,
+  step,
+  text,
+  useFont,
+  themeOf,
+  type Ctx,
+  type Look,
+  font,
+  weightVars,
+} from './kit.ts';
 
 type Props = Look & { src: string; look: 'window' | 'phone'; label: string; rec: boolean; scroll: number; shadow: boolean; fit: 'width' | 'cover' };
 
@@ -51,6 +70,7 @@ export default class ScreenCard extends HTMLElement {
   }
 
   renderAt(t: number, p: Props, ctx: Ctx) {
+    weightVars(this, ctx);
     if (!this.p) this.build();
     useFont(ctx);
     const q = this.p!;

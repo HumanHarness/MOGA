@@ -1,7 +1,7 @@
 // <outline-word>: a huge hollow word or number lying faintly behind a shot (BOOT, 01, R), as a plate stamped on a
 // machine. It rises a little into place as it fades in. Anchored at the bottom left of its box (`align` right: the
 // bottom right). Put it under the shot's other layers.
-import { alpha, baseCss, exitStyle, h, palette, set, SNAP, step, text, useFont, themeOf, type Ctx, type Look } from './kit.ts';
+import { alpha, baseCss, exitStyle, h, palette, set, SNAP, step, text, useFont, themeOf, type Ctx, type Look, weightVars, W } from './kit.ts';
 
 type Props = Look & { word: string; size: number; strength: number; align: 'left' | 'right'; stroke: number };
 
@@ -9,6 +9,7 @@ export default class OutlineWord extends HTMLElement {
   private w?: HTMLElement;
 
   renderAt(t: number, p: Props, ctx: Ctx) {
+    weightVars(this, ctx);
     if (!this.w) {
       this.w = h('div', 'w');
       this.replaceChildren(
@@ -16,7 +17,7 @@ export default class OutlineWord extends HTMLElement {
           'style',
           '',
           baseCss('outline-word') +
-            ` outline-word .w { position: absolute; bottom: 0; font-weight: 800; font-stretch: 125%; line-height: 0.78; white-space: nowrap; color: transparent; }`,
+            ` outline-word .w { position: absolute; bottom: 0; font-weight: ${W('heavy')}; font-stretch: 125%; line-height: 0.78; white-space: nowrap; color: transparent; }`,
         ),
         this.w,
       );

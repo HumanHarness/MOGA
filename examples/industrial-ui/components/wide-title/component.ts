@@ -24,6 +24,8 @@ import {
   type Ctx,
   type Look,
   font,
+  weightVars,
+  W,
 } from './kit.ts';
 
 type Props = Look & {
@@ -88,19 +90,19 @@ export default class WideTitle extends HTMLElement {
           `
         wide-title .root { position: absolute; left: 0; top: 0; }
         wide-title .stack { position: relative; display: flex; flex-direction: column; align-items: flex-start; }
-        wide-title .l1, wide-title .l2 { font-weight: 800; font-stretch: 125%; line-height: 0.92; white-space: nowrap; letter-spacing: 0.01em; display: flex; overflow: hidden; padding-bottom: 0.02em; }
+        wide-title .l1, wide-title .l2 { font-weight: ${W('heavy')}; font-stretch: 125%; line-height: 0.92; white-space: nowrap; letter-spacing: 0.01em; display: flex; overflow: hidden; padding-bottom: 0.02em; }
         wide-title .l1 span { display: inline-block; white-space: pre; }
-        wide-title .l2 { color: transparent; font-weight: 700; }
+        wide-title .l2 { color: transparent; font-weight: ${W('bold')}; }
         wide-title .subrow { display: flex; align-items: center; }
-        wide-title .sub { font-weight: 900; white-space: nowrap; }
+        wide-title .sub { font-weight: ${W('black')}; white-space: nowrap; }
         wide-title .mark { background-repeat: no-repeat; padding: 0 0.08em; margin: 0 -0.08em; }
         wide-title .note { line-height: 1.5; }
         wide-title .note .cjk { white-space: pre-line; }
-        wide-title .url { font-weight: 700; font-stretch: 100%; white-space: nowrap; }
+        wide-title .url { font-weight: ${W('bold')}; font-stretch: 100%; white-space: nowrap; }
         wide-title .credits { white-space: pre-line; line-height: 1.6; }
         wide-title svg.frame { position: absolute; left: 0; top: 0; overflow: visible; }
         wide-title .shadow, wide-title .meta { position: absolute; }
-        wide-title .meta { display: grid; grid-template-columns: auto auto; column-gap: 2.6em; row-gap: 0.4em; text-align: right; font-weight: 600; letter-spacing: 0.1em; }
+        wide-title .meta { display: grid; grid-template-columns: auto auto; column-gap: 2.6em; row-gap: 0.4em; text-align: right; font-weight: ${W('semibold')}; letter-spacing: 0.1em; }
       `,
       ),
       root,
@@ -109,6 +111,7 @@ export default class WideTitle extends HTMLElement {
   }
 
   renderAt(t: number, p: Props, ctx: Ctx) {
+    weightVars(this, ctx);
     if (!this.p) this.build();
     useFont(ctx);
     const q = this.p!;

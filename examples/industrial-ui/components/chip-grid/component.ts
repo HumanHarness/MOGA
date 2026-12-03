@@ -2,7 +2,28 @@
 // after another; the current one is filled with the accent and has a bar at its left. Keyframe `active` to move the
 // current tile: between two whole numbers the accent slides from one tile to the next. Tiles are `No.021|label` lines.
 // Fills its box.
-import { baseCss, CJK, clamp, cut, exitStyle, h, MECH, palette, rows, set, SNAP, step, text, useFont, themeOf, type Ctx, type Look, font } from './kit.ts';
+import {
+  baseCss,
+  CJK,
+  clamp,
+  cut,
+  exitStyle,
+  h,
+  MECH,
+  palette,
+  rows,
+  set,
+  SNAP,
+  step,
+  text,
+  useFont,
+  themeOf,
+  type Ctx,
+  type Look,
+  font,
+  weightVars,
+  W,
+} from './kit.ts';
 
 type Props = Look & { tiles: string; columns: number; active: number; activeAt: number; gap: number };
 
@@ -10,6 +31,7 @@ export default class ChipGrid extends HTMLElement {
   private root?: HTMLElement;
 
   renderAt(t: number, p: Props, ctx: Ctx) {
+    weightVars(this, ctx);
     if (!this.root) {
       this.root = h('div', 'root');
       this.replaceChildren(
@@ -22,8 +44,8 @@ export default class ChipGrid extends HTMLElement {
           chip-grid .tile { position: relative; overflow: hidden; }
           chip-grid .tile .fill { position: absolute; inset: 0; transform-origin: 0 0; }
           chip-grid .tile .bar { position: absolute; left: 0; top: 0; bottom: 0; transform-origin: 0 0; }
-          chip-grid .tile .no { position: absolute; font-weight: 700; font-stretch: 112%; }
-          chip-grid .tile .label { position: absolute; font-family: ${CJK}; font-weight: 800; white-space: nowrap; }
+          chip-grid .tile .no { position: absolute; font-weight: ${W('bold')}; font-stretch: 112%; }
+          chip-grid .tile .label { position: absolute; font-family: ${CJK}; font-weight: ${W('heavy')}; white-space: nowrap; }
         `,
         ),
         this.root,
