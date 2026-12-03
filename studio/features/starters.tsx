@@ -11,7 +11,6 @@ import { Chip } from '../ui/chip';
 import { asking, engines, info, playing, prefill } from '../store';
 import { Button } from '../ui/button';
 import { WEB } from '../api';
-import { ProviderSettings } from './providers';
 import { isSample, openSample, startGuide } from './guide';
 import { t as tr } from 'nsh/i18n';
 
@@ -131,37 +130,31 @@ const SITES = [
 ];
 
 /**
- * The web version's first steps, over the starters: a model service on the person's own key while none is set up
- * (the same panel as Settings > Agent), then a site to turn into a video, one of these or their own link.
+ * The web version's first steps, over the starters: while no model service is set up (the composer asks for one), the
+ * sample project to look at meanwhile; then a site to turn into a video, one of these or their own link.
  */
 function WebStart() {
   const ready = () => engines().some((e) => e.ok);
   return (
     <View class="gap-(--space-3)" testID="web-start">
+      {/* no key yet: the composer below asks for one; until then the sample project shows what MOGA makes */}
       <If when={!ready()}>
-        <View class="gap-(--space-3) rounded-(--radius-lg) bg-surface-container p-(--space-4)" testID="web-start-model">
-          <Text class="text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">{tr('web.step1')}</Text>
-          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('web.step1_body')}</Text>
-          <ProviderSettings />
-          <View class="flex-row items-center gap-(--space-2) rounded-(--radius) bg-surface-container-high p-(--space-3)" testID="web-start-sample">
-            <Text class="flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-              {isSample(info()?.name) ? tr('web.no_key_sample') : tr('web.no_key')}
-            </Text>
-            <Button
-              label={isSample(info()?.name) ? tr('web.play_sample') : tr('web.open_sample')}
-              icon={isSample(info()?.name) ? 'play' : 'clapperboard'}
-              variant="tonal"
-              size="sm"
-              onPress={() => (isSample(info()?.name) ? playing.set(true) : void openSample())}
-              testID="web-start-sample-play"
-            />
-          </View>
+        <View class="flex-row items-center gap-(--space-2) rounded-(--radius-lg) bg-surface-container p-(--space-3)" testID="web-start-sample">
+          <Text class="flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+            {isSample(info()?.name) ? tr('web.no_key_sample') : tr('web.no_key')}
+          </Text>
+          <Button
+            label={isSample(info()?.name) ? tr('web.play_sample') : tr('web.open_sample')}
+            icon={isSample(info()?.name) ? 'play' : 'clapperboard'}
+            variant="tonal"
+            size="sm"
+            onPress={() => (isSample(info()?.name) ? playing.set(true) : void openSample())}
+            testID="web-start-sample-play"
+          />
         </View>
       </If>
       <View class="gap-(--space-2) rounded-(--radius-lg) bg-surface-container p-(--space-4)" testID="web-start-site">
-        <Text class="text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">
-          {ready() ? tr('starter.site.title') : tr('web.step2')}
-        </Text>
+        <Text class="text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">{tr('starter.site.title')}</Text>
         <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('web.step2_body')}</Text>
         <View class="flex-row flex-wrap gap-(--space-2)">
           {SITES.map((x) => (
