@@ -30,6 +30,7 @@ import { windowSize } from '../ui/panel';
 import { HOME_TILE, homeLogo, homeScroll, MARK_SHARE, splashDone, TILE_RADIUS } from './splash';
 import { loadShelves, ProjectShelves } from './cloud';
 import { account, loadAccount } from './account';
+import { byOpened, filterProjects, groupByOpened } from './recent-groups';
 
 const leave = () => launching.set(false);
 /** Goes into a project from the start screen. Left from a project on the desktop, the project this window works on
@@ -112,6 +113,8 @@ const picking = scoped(false);
 const text = scoped('');
 const problem = scoped('');
 const everything = scoped(false);
+/** Words typed in the search over the projects: the sections go and only the projects they match show. */
+const query = scoped('');
 const firstTime = signal(false);
 void Storage.getItem('moga.onboarded')
   .catch(() => '1')
@@ -278,7 +281,16 @@ function Page() {
       w.run(() => startGuide());
     }
   };
-  const shown = () => (everything() ? all() : all().slice(0, 5));
+  // the project this window is on was opened last of all, whatever the list says: it leads, under 今天
+  const listed = () => {
+    const id = info()?.id;
+    return byOpened(all().map((p) => (p.id === id ? { ...p, openedAt: new Date().toISOString() } : p)));
+  };
+  const shown = () => (everything() ? listed() : listed().slice(0, 6));
+  // while searching, the list keeps the height it had, so the page does not jump as matches come and go
+  const listHeight = signal(0);
+  const searching = () => query().trim() !== '';
+  const found = () => filterProjects(listed(), query());
   // two columns once the window has room for both; one under the other when it is narrow
   const wide = () => windowSize().width >= 960;
   return (
@@ -396,11 +408,46 @@ function Page() {
                       </View>
                     }
                   >
-                    <View class="gap-(--space-1) rounded-(--radius-xl) bg-surface-container p-(--space-2)" testID="launch-recent">
-                      {shown().map((p) => (
-                        <Recent p={p} />
-                      ))}
-                      <If when={all().length > 5}>
+                    <View
+                      class="gap-(--space-1) rounded-(--radius-xl) bg-surface-container p-(--space-2)"
+                      style={searching() ? { minHeight: listHeight() } : undefined}
+                      onLayout={(e) => !searching() && listHeight.set(e.bounds.size.height)}
+                      testID="launch-recent"
+                    >
+                      <TextField
+                        value={query()}
+                        onChange={query.set}
+                        onEscape={() => query.set('')}
+                        label={tr('launcher.search')}
+                        placeholder={tr('launcher.search')}
+                        icon="search"
+                        testID="launch-search"
+                      />
+                      {/* typed: only what matches, no sections; else the last opened first, by when it was opened */}
+                      {searching() ? (
+                        found().length ? (
+                          found().map((p) => <Recent p={p} />)
+                        ) : (
+                          <Text
+                            class="px-(--space-3) py-(--space-4) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground"
+                            testID="launch-no-match"
+                          >
+                            {tr('launcher.no_match', { q: query().trim() })}
+                          </Text>
+                        )
+                      ) : (
+                        groupByOpened(shown(), new Date()).map((g) => (
+                          <View class="gap-(--space-1)" testID={`launch-when-${g.when}`}>
+                            <Text class="px-(--space-3) pt-(--space-2) text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">
+                              {tr(`launcher.when.${g.when}`)}
+                            </Text>
+                            {g.projects.map((p) => (
+                              <Recent p={p} />
+                            ))}
+                          </View>
+                        ))
+                      )}
+                      <If when={!searching() && all().length > 6}>
                         <View class="flex-row px-(--space-1)">
                           <Button
                             variant="text"
