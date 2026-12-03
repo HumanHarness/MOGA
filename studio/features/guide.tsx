@@ -378,7 +378,10 @@ async function beat(b: Beat, t: number) {
       if (!vr || !h) return;
       // across: fractions of what the handlers cover (a lane's body is the whole film); down: of the place pointed at
       const a = { x: at(vr, b.from).x, y: at(r!, b.from).y };
-      const z = { x: at(vr, b.to).x, y: at(r!, b.to).y };
+      const onto = b.onto ? inG(() => resolve(b.onto)) : null;
+      const or = onto ? await measure(onto) : null;
+      if (b.onto && !or) return;
+      const z = or ? at(or, b.to) : { x: at(vr, b.to).x, y: at(r!, b.to).y };
       // the same point twice: a click, through the same handlers
       const tapOnly = b.from[0] === b.to[0] && b.from[1] === b.to[1];
       action.set(tapOnly ? tr('guide.act.click') : tr('guide.act.hold'));

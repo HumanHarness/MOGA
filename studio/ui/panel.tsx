@@ -1,7 +1,7 @@
 // A panel: a rounded tonal block on the window's background, a header of one fixed height (an icon and a label that
 // say what it is for, then its tabs or actions) and a body that takes the rest. Every panel in the window is one of
 // these, so gaps, header heights and colors stay the same everywhere and follow the theme.
-import { platform, reduceMotion, Text, View, type JSX, type ViewRef } from 'nsh';
+import { createMotion, effect, platform, reduceMotion, Text, untracked, View, type JSX, type ViewRef } from 'nsh';
 import { ContextMenu, MenuItem as DrawnItem, Button as Press, Tooltip } from 'nsh/base';
 import { Menu, type MenuItem } from 'nsh/desktop';
 import { IconButton } from './button';
@@ -13,6 +13,7 @@ import {
   dragAt,
   draggingPanel,
   dropAt,
+  flashing,
   hide,
   isFloating,
   open,
@@ -28,14 +29,31 @@ import {
 } from '../panels';
 import { Icon, type IconName } from './icon';
 import { bind, here, perScope, scoped } from '../scope';
+import { InPanel, spot } from './spot';
 import { t as tr } from 'nsh/i18n';
 
-export function Panel(props: { children?: JSX.Element; testID?: string }) {
+/** A panel's block. `id` (else the panel it is drawn in) lets it flash when its rail switch is pressed while it shows. */
+export function Panel(props: { children?: JSX.Element; testID?: string; id?: string }) {
+  const id = props.id ?? InPanel();
   return (
     <View class="flex-1 overflow-hidden rounded-(--radius-lg) bg-surface-container-low" testID={props.testID}>
       {props.children}
+      {id ? <Flash id={id} /> : null}
     </View>
   );
+}
+
+/** Over the whole panel, letting the pointer through: a primary tint that blinks twice when the panel is asked for while
+ * it already shows, so the eye finds it; once, more softly, with reduced motion. */
+function Flash(props: { id: string }) {
+  const m = createMotion({ initial: { opacity: 0 } });
+  const seen = untracked(flashing)?.n ?? 0;
+  effect(() => {
+    const f = flashing();
+    if (!f || f.id !== props.id || f.n === seen) return;
+    void m.play(reduceMotion() ? { keyframes: { opacity: [0, 0.6, 0] }, duration: 600 } : { keyframes: { opacity: [0, 1, 0.15, 1, 0] }, duration: 900 });
+  });
+  return <View class="absolute inset-0 bg-primary/25" style={{ ...m.style, pointerEvents: 'none' }} testID={`flash-${props.id}`} />;
 }
 
 /** The fixed-height top of a panel: icon + label, then whatever follows (tabs, actions), and a close button when the
@@ -114,10 +132,15 @@ function Handle(props: { id: string; icon?: IconName; title?: string; front?: bo
     </Text>
   );
   const hint = () => (props.front ? tr('layout.handle_front') : tr('layout.handle_back'));
+  // the guide points at a panel's handle (where its right-click menu closes it)
+  const mine = spot(`handle-${props.id}`);
   const handle = (
     <DragSource id={props.id}>
       <Press
-        ref={bind((r: ViewRef) => refs().handles.set(props.id, r))}
+        ref={bind((r: ViewRef) => {
+          refs().handles.set(props.id, r);
+          mine?.(r);
+        })}
         onPress={props.onPress}
         onContextMenu={WEB ? undefined : (e) => void Menu.popup(placeMenu(props.id), e.pagePosition)}
         class={`h-8 flex-row items-center overflow-hidden ${
@@ -180,25 +203,35 @@ const DRAG_SIDEWAYS = platform.desktop ? undefined : { activeOffsetX: 10, failOf
 /** What moves a panel when dragged: its header's handle (or a tab), or its switch on the rail. A move past a few
  * points claims the pointer from the press inside; from then on it is a drag, and the window shows where it lands. */
 export function DragSource(props: { id: string; movable?: boolean; children?: JSX.Element }) {
+  const d = panelDrag(props.id);
   return (
     <View
       // a finger starts a drag only by moving sideways, so a swipe up or down on the rail (or a header) scrolls it
       panActivation={DRAG_SIDEWAYS}
       // a popped-out panel's window has no layout to drop into: it docks back from its menu
       onMoveShouldSetResponderCapture={(_, g) => props.movable !== false && !isFloating(props.id) && Math.hypot(g.dx, g.dy) > 4}
-      onResponderGrant={(e) => {
-        draggingPanel.set(props.id);
-        const w = here();
-        void measure().then(() => w.run(() => follow({ x: e.pageX, y: e.pageY })));
-        follow({ x: e.pageX, y: e.pageY });
-      }}
-      onResponderMove={(e) => follow({ x: e.pageX, y: e.pageY })}
-      onResponderRelease={(e) => drop(props.id, { x: e.pageX, y: e.pageY }, false)}
+      onResponderGrant={d.grant}
+      onResponderMove={d.move}
+      onResponderRelease={d.release}
       onResponderTerminate={(e) => drop(props.id, { x: e.pageX, y: e.pageY }, true)}
     >
       {props.children}
     </View>
   );
+}
+
+/** Dragging panel `id` by its handle, from the pointer's points in the window: the same code for a hand and the guide. */
+export function panelDrag(id: string) {
+  return {
+    grant: (e: { pageX: number; pageY: number }) => {
+      draggingPanel.set(id);
+      const w = here();
+      void measure().then(() => w.run(() => follow({ x: e.pageX, y: e.pageY })));
+      follow({ x: e.pageX, y: e.pageY });
+    },
+    move: (e: { pageX: number; pageY: number }) => follow({ x: e.pageX, y: e.pageY }),
+    release: (e: { pageX: number; pageY: number }) => drop(id, { x: e.pageX, y: e.pageY }, false),
+  };
 }
 
 const SIDE = (e: Edge) => tr(`layout.side.${e}`);

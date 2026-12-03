@@ -41,16 +41,6 @@ rail.settings:
   de: 'Optionen'
   fr: 'Réglages'
   pt: 'Ajustes'
-rail.home:
-  en: 'Home'
-  zh: '全部工程'
-  zh-Hant: '全部專案'
-  ja: 'ホーム'
-  ko: '홈'
-  es: 'Inicio'
-  de: 'Start'
-  fr: 'Accueil'
-  pt: 'Início'
 rail.home_hint:
   en: 'All projects: leave this one for the start screen'
   zh: '全部工程：回到启动页，换一个工程或新建'

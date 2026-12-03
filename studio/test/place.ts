@@ -6,6 +6,15 @@ const mid = (app: App, sel: string) => {
   const r = app.layout(sel)!;
   return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
 };
+/** Closes a panel the one way there is: its handle's right-click menu (its rail switch never hides it). */
+export async function closePanel(app: App, id: string) {
+  await app.rightClick(`id:handle-${id}`);
+  // the web draws its own menu; the desktop's is the system's
+  await app.wait(200);
+  if (app.shows(`id:close-${id}`)) await app.press(`id:close-${id}`);
+  else await app.chooseMenuItem('关闭');
+  await app.wait(300);
+}
 /** Drags `sel` so the pointer ends at `to` (a point in the window). */
 export async function dragTo(app: App, sel: string, to: { x: number; y: number }) {
   const from = mid(app, sel);
