@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
-const UI_PATH = /^(?:studio\/.+\.(?:tsx|ts)|studio\/theme\.json|app\/src\/.+\.(?:tsx|ts|css))$/u;
+const UI_PATH = /^(?:studio\/.+\.(?:tsx|ts)|studio\/theme\.json)$/u;
 const TEST_PATH = /(?:^|\/)(?:test|tests|__tests__)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 const EXEMPT_LABEL = 'no-visual-change';
 const EXEMPT_TITLE = /^(?:chore\(release\)|Revert ")/u;

@@ -70,7 +70,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - **FR6.1** Let an agent find what bears on a change, read only what matters, and show a person what each change was based on.
     DP6.1 References: one address for each thing an agent can read (a rule, the taste, a piece of feedback, an earlier change, an asset…), found in brief (a title and one line) by search and opened in full by lookup; the ones a change followed are named on it, kept with its commit and shown beside its review.
 - **FR7** Let a person watch, scrub, judge and talk about a video.
-  DP7 Studio: a conversation and the asset library with a timeline on one side, the live stage on the other, where a person circles a region to quote or judge it. It calls only operations. (`app/src/`, `studio/`, `runtime/camera.html`)
+  DP7 Studio: a conversation and the asset library with a timeline on one side, the live stage on the other, where a person circles a region to quote or judge it. It calls only operations. (`studio/`, `runtime/camera.html`)
 - **FR14** Let people find, take and share pieces others made, beyond one computer.
   DP14 Shared library: an edge service that lists packages, serves each by its content hash, and accepts new versions from writers it trusts; it reads a package exactly as a project does. (`hub/`)
 - **FR9** Let someone try the whole loop (ask for a video, watch it change, take it home) with nothing to install.
