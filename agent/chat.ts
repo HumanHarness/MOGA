@@ -30,7 +30,7 @@ import type { Doc, Layer, Time } from '../core/types.ts';
 export const HEARTBEAT = { ms: 15_000 };
 import { ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
 import type { Answers, Question, Transcript } from './turn.ts';
-import { modeSystem, type ChatMode } from './lite.ts';
+import { modeSystem, type ChatMode, modeOf } from './modes.ts';
 
 export type Region = { x: number; y: number; w: number; h: number };
 /** Where a judged example sits: what, when and where on screen, so an agent can go straight to it. */
@@ -123,7 +123,7 @@ export type Chat = {
   model?: string;
   provider?: string;
   composition?: string;
-  /** lite: a small model's conversation, with a few tools and a short system prompt (lite.ts). */
+  /** compose or edit: a small model's conversation, with a few tools and a short system prompt (modes.ts). */
   mode?: ChatMode;
   session?: string;
   createdAt: string;
@@ -153,6 +153,18 @@ const GUIDE = {
   site: `A <mention kind="site"> is a website to make a promo of (the site-promo skill), rebuilt from its own elements (an html element takes a <part> or <element> html) and words, its fonts usable by name when <fonts loaded="true">; only when the message names another product does the site just lend its look. Its colours are already project tokens ({site.<name>.*}, light and dark): colour with those refs (a colour is one string; there is no {light, dark} object).`,
   rule: `A <mention kind="rule"> is one of the project's lint rules (taste/<id>): to change it, accept_rule with the same id (it must still agree with its cases). One from lint/<id>.ts is code: edit it at its path, then check_lint_rule.`,
 };
+
+// turns in flight in this process, by project folder: the start screen marks the projects the AI is still working in
+const working = new Map<string, number>();
+const folderKey = (dir: string) => path.resolve(dir);
+/** True while a chat turn runs in this project in this process (a window left for the start screen goes on with it). */
+export function workingIn(dir: string): boolean {
+  return (working.get(folderKey(dir)) ?? 0) > 0;
+}
+/** The folders of the projects a chat turn runs in, in this process. */
+export function workingFolders(): string[] {
+  return [...working.keys()];
+}
 
 export class Chats {
   private project: Project;
@@ -667,7 +679,9 @@ export class Chats {
    * request, so a change would void the provider's cache of all that follows). What depends on the turn goes in
    * the message: the composition the person is on, and how to treat a kind of thing once they point at it. */
   system(c?: Chat): string {
-    if (c?.mode) return modeSystem(c.mode, this.project.name, { components: () => this.project.components(), media: () => this.mediaLines() });
+    // a conversation saved before the rename names its mode lite or cut
+    const mode = modeOf(c?.mode);
+    if (mode) return modeSystem(mode, this.project.name, { components: () => this.project.components(), media: () => this.mediaLines() });
     const parts = [
       `You are the agent inside MOGA, working on the motion-graphics project "${this.project.name}". Read and change the project only through MOGA's tools (they keep its history, its checks and the app in step): search finds or lists anything it holds by kind (compositions, assets, templates, media, references, feedback, rules, tokens, presets, components…), lookup opens one, remove deletes one. Your file tools are for code: the product's codebase and lint/<id>.ts. To change a text file in the project (TASTE.md, a skill, a note), use edit or write, never a shell command: they go ahead without asking, a command that writes waits for the person. Not every MOGA operation is loaded: load_tools lists the others.`,
       `Work quickly, in few steps. Most requests are one or two edits:
@@ -763,6 +777,8 @@ export class Chats {
     this.save(c);
     const abort = new AbortController();
     this.running.set(c.id, abort);
+    const here = folderKey(this.project.dir);
+    working.set(here, (working.get(here) ?? 0) + 1);
     const live = { reply: reply.id, events: [] as TurnEvent[], end: undefined as Message | undefined, listeners: new Set<() => void>() };
     this.live.set(c.id, live);
     const tell = () => live.listeners.forEach((f) => f());
@@ -782,7 +798,7 @@ export class Chats {
         .turn(
           {
             system: this.system(c),
-            ...(c.mode ? { mode: c.mode } : {}),
+            ...(modeOf(c.mode) ? { mode: modeOf(c.mode) } : {}),
             prompt: history ? `${history}\n\n${prompt}` : prompt,
             session: c.session,
             ...(context ? { transcript: context.transcript } : {}),
@@ -865,6 +881,8 @@ export class Chats {
             // history that cannot be written does not end the turn badly; the next change records it
           }
           this.running.delete(c.id);
+          if ((working.get(here) ?? 0) > 1) working.set(here, working.get(here)! - 1);
+          else working.delete(here);
           flush(true);
           live.end = reply;
           tell();

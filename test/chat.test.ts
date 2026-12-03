@@ -538,3 +538,34 @@ test('a note brings everything it is about as it is now: several picked elements
   await assert.rejects(run('add_note', { composition: 'teaser', t: 1, text: 'x', elements: ['nope'] }), /element "nope" is not in teaser/);
   await assert.rejects(run('add_note', { composition: 'teaser', t: 1, text: 'x', track: 'nope' }), /no element in teaser is on track "nope"/);
 });
+
+test('while a turn runs, list_projects and working_projects mark its project; once it ends, no longer', async () => {
+  const { ENGINES } = await import('../agent/engines.ts');
+  const real = ENGINES.claude;
+  let finish = () => {};
+  ENGINES.claude = {
+    ...real,
+    available: () => ({ ok: true, detail: 'stub' }),
+    async turn() {
+      await new Promise<void>((r) => (finish = r));
+      return { text: '好了', tools: [] };
+    },
+  };
+  try {
+    await run('open_project', { dir: ctxRef.project.dir });
+    const mine = async () => ((await run('list_projects', {})) as any[]).find((p) => p.dir === ctxRef.project.dir);
+    assert.equal((await mine()).working, undefined);
+    const chat = await run('new_chat', { engine: 'claude' });
+    const sent = run('chat_send', { chat: chat.id, text: '做个片子' });
+    for (let k = 0; k < 50 && !(await mine()).working; k++) await new Promise((r) => setTimeout(r, 20));
+    assert.equal((await mine()).working, true);
+    // the Studio asks this one every few seconds: from memory, with the project's id
+    assert.deepEqual(await run('working_projects', {}), [{ id: (await mine()).id, dir: ctxRef.project.dir }]);
+    finish();
+    await sent;
+    assert.equal((await mine()).working, undefined);
+    assert.deepEqual(await run('working_projects', {}), []);
+  } finally {
+    ENGINES.claude = real;
+  }
+});
