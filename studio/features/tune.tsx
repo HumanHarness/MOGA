@@ -3,7 +3,9 @@
 // field, yes or no on a switch; each keyframe and preset used is a group of its own. Under an element waiting for a
 // decision it tunes the change before it is kept; under an element of the history it goes on changing it (edit), each
 // detail can go back to what it was before the change, and confirming appends a step of the person's own.
-import { Text, View } from 'nsh';
+import { computed, Text, View } from 'nsh';
+import { Picker } from '../ui/select';
+import { attrOf, choicesOf, choosable, schemaOf, word } from './choices';
 import { NumberField, Slider, TextValue } from '../ui/scrub';
 import { Switch } from '../ui/switch';
 import { Button, IconButton } from '../ui/button';
@@ -24,14 +26,14 @@ export function fieldName(path: string) {
 /** A value the change set, as a path to it, with what it was before and what the agent set. kind says how it is set:
  * a number on a slider and a field; a place or a time (x, y, at, dur) in a field only, a slider says nothing about
  * where; a text or a token in a text field; a switch for yes and no. */
-type Kind = 'number' | 'place' | 'time' | 'text' | 'bool';
+type Kind = 'number' | 'place' | 'time' | 'text' | 'bool' | 'choice';
 type Knob = { path: string; key: string; kind: Kind; before?: unknown; after: unknown };
 /** Several values that belong together: the element's props, a keyframe, a motion preset used, a camera. */
 type Group = { path: string; title?: string; knobs: Knob[] };
 const PLACE = new Set(['x', 'y', 'cx', 'cy', 'left', 'top', 'right', 'bottom', 'x1', 'y1', 'x2', 'y2', 'by']);
 const TIME = new Set(['at', 'dur', 'start', 'end', 'delay', 'stagger']);
 // what names a keyframe or a preset, never a value to tune
-const NAMES = new Set(['id', 'prop', 'use', 'type']);
+const NAMES = new Set(['id', 'prop', 'use', 'type', 'tag']);
 /** Every value a change set inside its fields, down to the leaves (a field can be a whole props object, a camera, the
  * keyframes): what changed, and inside a keyframe or a preset used every value of it, so one is tuned whole. */
 function knobsOf(u: Unit): Knob[] {
@@ -59,7 +61,9 @@ function knobsOf(u: Unit): Knob[] {
             ? 'place'
             : 'number'
         : typeof after === 'string'
-          ? 'text'
+          ? choosable(path, key, after)
+            ? 'choice'
+            : 'text'
           : typeof after === 'boolean'
             ? 'bool'
             : null;
@@ -81,7 +85,7 @@ function groupsOf(u: Unit, knobs: Knob[]): Group[] {
       const n = m ? Number(at.split('/').at(-1)) + 1 : 0;
       const title = m
         ? m[2] === 'anim'
-          ? tr('review.tune_keyframe', { n: String(Number.isFinite(n) ? n : 1), prop: item?.prop ?? '' })
+          ? tr('review.tune_keyframe', { n: String(Number.isFinite(n) ? n : 1), prop: item?.prop ? word(`call.prop.${item.prop}`, item.prop) : '' })
           : tr('review.tune_motion', { n: String(Number.isFinite(n) ? n : 1), use: item?.use ?? '' })
         : at.endsWith('/props')
           ? undefined
@@ -106,11 +110,15 @@ function valueIn(v: unknown, rest: string): unknown {
 function reach(after: number, before?: number) {
   const lo = Math.min(after, before ?? after);
   const hi = Math.max(after, before ?? after);
-  if (lo >= 0 && hi <= 1) return { min: 0, max: 1, step: 0.01 };
-  const span = Math.max(hi - lo, Math.abs(after) * 0.5, 10);
+  if (lo >= 0 && hi <= 1 && hi > 0.05) return { min: 0, max: 1, step: 0.01 };
+  // a small value (a letter spacing in em) reaches a little, a big one (a size in px) at least 10
+  const small = [after, before].some((x) => x !== undefined && x !== 0 && Math.abs(x) < 1);
+  const span = Math.max(hi - lo, Math.abs(after) * 0.5, small ? 0.1 : 10);
   const whole = Number.isInteger(after) && (before === undefined || Number.isInteger(before));
-  const min = lo - span < 0 && lo >= 0 ? 0 : Math.floor(lo - span);
-  return { min, max: Math.ceil(hi + span), step: whole ? 1 : 0.1 };
+  const step = whole ? 1 : 10 ** Math.floor(Math.log10(span / 50));
+  const min = lo - span < 0 && lo >= 0 ? 0 : lo - span;
+  const round = (v: number) => Math.round(v / step) * step;
+  return { min: round(min), max: round(hi + span), step };
 }
 /** A field's step from the value it holds: whole numbers by one, others by a tenth or a hundredth. */
 const stepOf = (k: Knob) => {
@@ -133,7 +141,13 @@ const KEY_WORDS: Record<string, 'review.tune_at' | 'review.tune_dur' | 'review.t
   to: 'review.tune_to',
 };
 /** What a value is called in its row: a keyframe's own words for when and how far, else the prop's name. */
-const nameOf = (k: Knob) => (KEY_WORDS[k.key] && /\/(anim|motion)\//.test(k.path) ? tr(KEY_WORDS[k.key]!) : short(k.path));
+const nameOf = (k: Knob, schema?: Record<string, { description?: string }> | null) => {
+  if (KEY_WORDS[k.key] && /\/(anim|motion)\//.test(k.path)) return tr(KEY_WORDS[k.key]!);
+  const attr = attrOf(k.path, k.key);
+  if (attr) return schema?.[attr]?.description?.split(/[,(—]/)[0]!.trim() || attr;
+  // the Studio's word for a prop (fontSize → 字号), its name in the file when it has none
+  return word(`call.prop.${k.key}`, short(k.path));
+};
 
 /**
  * Under the element looked at, while it waits: every value the agent set, to tune it a little before keeping it (a
@@ -145,7 +159,19 @@ const nameOf = (k: Knob) => (KEY_WORDS[k.key] && /\/(anim|motion)\//.test(k.path
 export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone: () => void } }) {
   const knobs = knobsOf(props.u);
   const groups = groupsOf(props.u, knobs);
-  const value = (k: Knob) => (tuning()?.unit === props.u.id && k.path in tuning()!.values ? tuning()!.values[k.path] : k.after);
+  // each value its own memo: dragging one repaints its row only, not every row reading the tuned values
+  const memos = new Map(
+    knobs.map((k) => [
+      k.path,
+      computed(() => {
+        const t = tuning();
+        return t?.unit === props.u.id && k.path in t.values ? t.values[k.path] : k.after;
+      }),
+    ]),
+  );
+  const value = (k: Knob) => memos.get(k.path)!();
+  // a component's props: their names and enums from its schema
+  const schema = () => (props.u.composition && props.u.layer && knobs.some((k) => attrOf(k.path, k.key)) ? schemaOf(props.u.composition, props.u.layer) : null);
   const tuned = (k: Knob) => value(k) !== k.after;
   const set = (k: Knob, v: unknown) => {
     const values = { ...(tuning()?.unit === props.u.id ? tuning()!.values : {}) };
@@ -179,6 +205,9 @@ export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone
       </View>
     </View>
   );
+  // a value as its row reads it: a choice by its name, a number to its step
+  const say = (k: Knob, v: unknown) =>
+    k.kind === 'choice' ? (choicesOf(k.path, k.key, v, schema())?.find((i) => i.value === v)?.title ?? String(v)) : shown(v, stepOf(k));
   const label = (text: string, ks: Knob[]) => (
     <View class="w-20 min-w-0">
       <Text class="truncate text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-foreground">{text}</Text>
@@ -187,7 +216,7 @@ export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone
           class="truncate tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground"
           testID={`tune-value-${ks[0]!.path}`}
         >
-          {ks.map((k) => tr('review.tuned_from', { agent: shown(k.after, stepOf(k)), mine: shown(value(k), stepOf(k)) })).join(' · ')}
+          {ks.map((k) => tr('review.tuned_from', { agent: say(k, k.after), mine: say(k, value(k)) })).join(' · ')}
         </Text>
       </If>
     </View>
@@ -204,7 +233,7 @@ export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone
           step={step}
           px={step >= 1 ? 1 : 4}
           onChange={(v) => set(k, v)}
-          label={tr('review.tune_label', { name: prefix ?? nameOf(k) })}
+          label={tr('review.tune_label', { name: prefix ?? nameOf(k, schema()) })}
           changed={tuned(k)}
           testID={`tune-field-${k.path}`}
         />
@@ -220,14 +249,14 @@ export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone
       const r = reach(k.after as number, typeof k.before === 'number' ? k.before : undefined);
       return (
         <View class="flex-row items-center gap-(--space-2)">
-          {label(nameOf(k), ks)}
+          {label(nameOf(k, schema()), ks)}
           <Slider
             value={value(k) as number}
             min={r.min}
             max={r.max}
             step={r.step}
             onChange={(v) => set(k, v)}
-            label={tr('review.tune_label', { name: nameOf(k) })}
+            label={tr('review.tune_label', { name: nameOf(k, schema()) })}
             size="sm"
             testID={`tune-slider-${k.path}`}
           />
@@ -239,7 +268,7 @@ export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone
     if (k.kind === 'place' || k.kind === 'time')
       return (
         <View class="flex-row items-center gap-(--space-2)">
-          {label(pair ? tr('review.tune_place') : nameOf(k), ks)}
+          {label(pair ? tr('review.tune_place') : nameOf(k, schema()), ks)}
           <View class="flex-1 flex-row flex-wrap items-center justify-end gap-(--space-3)">{pair ? [field(k, 'X'), field(pair, 'Y')] : field(k)}</View>
           {reset(ks)}
         </View>
@@ -247,24 +276,51 @@ export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone
     if (k.kind === 'bool')
       return (
         <View class="flex-row items-center gap-(--space-2)">
-          {label(nameOf(k), ks)}
+          {label(nameOf(k, schema()), ks)}
           <View class="flex-1 flex-row justify-end">
             <Switch
               checked={value(k) as boolean}
               onChange={(on) => set(k, on)}
-              label={tr('review.tune_label', { name: nameOf(k) })}
+              label={tr('review.tune_label', { name: nameOf(k, schema()) })}
               testID={`tune-switch-${k.path}`}
             />
           </View>
           {reset(ks)}
         </View>
       );
-    return (
+    const text = (
       <View class="flex-row items-center gap-(--space-2)">
-        {label(nameOf(k), ks)}
-        <TextValue value={value(k) as string} onChange={(v) => set(k, v)} label={tr('review.tune_label', { name: nameOf(k) })} testID={`tune-text-${k.path}`} />
+        {label(nameOf(k, schema()), ks)}
+        <TextValue
+          value={value(k) as string}
+          onChange={(v) => set(k, v)}
+          label={tr('review.tune_label', { name: nameOf(k, schema()) })}
+          testID={`tune-text-${k.path}`}
+        />
         {reset(ks)}
       </View>
+    );
+    if (k.kind !== 'choice') return text;
+    // one of a few: a menu of them by name (a colour token with its swatch), never the token as written
+    const items = () => choicesOf(k.path, k.key, value(k), schema());
+    return (
+      <If when={items()} else={text}>
+        <View class="flex-row items-center gap-(--space-2)">
+          {label(nameOf(k, schema()), ks)}
+          <View class="min-w-0 flex-1 flex-row">
+            <Picker
+              items={items() ?? []}
+              value={value(k) as string}
+              onChange={(v) => set(k, v)}
+              label={tr('review.tune_label', { name: nameOf(k, schema()) })}
+              outlined
+              grow
+              testID={`tune-choice-${k.path}`}
+            />
+          </View>
+          {reset(ks)}
+        </View>
+      </If>
     );
   };
   const confirm = async () => {
