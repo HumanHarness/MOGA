@@ -104,6 +104,7 @@ export const CHAT_OPERATIONS: Operation[] = [
                   'codebase',
                   'code',
                   'site',
+                  'document',
                   'token',
                   'rule',
                 ],

@@ -218,9 +218,10 @@ export type Ref = {
     | 'codebase'
     | 'code'
     | 'site'
+    | 'document'
     | 'token'
     | 'rule';
-  /** A codebase by its name; a code file as "<codebase>/<path>"; a site by its name. */
+  /** A codebase by its name; a code file as "<codebase>/<path>"; a site or a document by its name. */
   id: string;
   scene?: string;
   composition?: string;
@@ -252,8 +253,9 @@ export type Message = {
   tools?: ToolCall[];
   /** What the model thought, each at the length of the text and the number of tools that came before it. */
   thinking?: { text: string; at: number; tools: number }[];
-  /** Once done: tokens in and out, and how long the reply took (ms). */
-  usage?: { input?: number; output?: number; ms?: number };
+  /** Once done: tokens in and out, how long the reply took (ms), and what it cost in US dollars (`price`: at the
+   * official prices, as the usage page estimates it). */
+  usage?: { input?: number; output?: number; ms?: number; cost?: number; costSource?: 'reported' | 'price' };
   /** How much of the conversation the model read on the reply's latest request, and its window when the engine says. */
   context?: { tokens: number; window?: number };
   /** What the agent asked before doing something the person's settings do not allow by themselves; `allow` once answered.

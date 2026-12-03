@@ -4,7 +4,22 @@
 import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
 import type { Region } from '../api';
 import { base, WEB } from '../api';
-import { asset, composition, lang, reference, mode, playhead, playing, selection, timeline, duration, revision, tell, type ElementPick } from '../store';
+import {
+  asset,
+  composition,
+  lang,
+  reference,
+  mode,
+  playhead,
+  playing,
+  selection,
+  timeline,
+  duration,
+  revision,
+  tell,
+  type ElementPick,
+  tellError,
+} from '../store';
 import { looking, picksOf } from './feedback';
 import { comparing, loopSpan } from './compare';
 import { t as tr } from 'nsh/i18n';
@@ -76,7 +91,11 @@ export function fail(seq: number, step: 'document' | 'stage', message: string) {
     ms: Date.now() - st().loadAt,
   });
   trace.set({ ...t, error: { step, message, ref } });
-  tell(tr('preview.failed_toast', { why: tr(`preview.step.${step}`) }), { label: tr('preview.copy_details'), run: copyDiagnosis });
+  tellError(
+    tr('preview.failed_toast', { why: tr(`preview.step.${step}`) }),
+    Object.assign(new Error(message || 'the stage could not load'), { ref }),
+    diagnosis,
+  );
 }
 /** Everything a person can paste into a report: what was shown, the build, the stage, each step with its time. */
 export function diagnosis(): string {

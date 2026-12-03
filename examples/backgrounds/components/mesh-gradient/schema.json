@@ -1,0 +1,59 @@
+{
+  "title": "Mesh gradient",
+  "description": "A soft field of colour that flows slowly: four pools of the scheme's colours drift on their own orbits over the surface and fold into each other. A ground for titles, quotes and end cards. Place it over the whole frame, under everything else.",
+  "properties": {
+    "colors": {
+      "type": "string",
+      "description": "The pools' colours, as scheme roles or hex, comma separated (\"primary, tertiary, #ffb000\"); empty: from the scheme, by tone",
+      "default": ""
+    },
+    "tone": {
+      "type": "string",
+      "description": "soft: the scheme's container colours, calm under text; vivid: its accents, for a title alone",
+      "enum": ["soft", "vivid"],
+      "default": "soft"
+    },
+    "speed": {
+      "type": "number",
+      "description": "How fast it flows (1: a slow drift; 0: still)",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 4
+    },
+    "warp": {
+      "type": "number",
+      "description": "How much the pools fold into each other (0: plain round pools)",
+      "default": 0.8,
+      "minimum": 0,
+      "maximum": 2
+    },
+    "energy": {
+      "type": "number",
+      "description": "0: calm; keyframe toward 1 to make the pools swell and brighten under a beat",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    },
+    "fade": {
+      "type": "number",
+      "description": "Seconds it fades in from its start and out before its end (0: none, it cuts)",
+      "default": 0,
+      "minimum": 0
+    }
+  },
+  "x-moga-preview": {
+    "attrs": { "tone": "vivid", "speed": 2 },
+    "dur": 6,
+    "anim": [
+      {
+        "prop": "attr:energy",
+        "from": 0,
+        "to": 1,
+        "at": 2.5,
+        "dur": 1.2,
+        "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
+      }
+    ]
+  }
+}

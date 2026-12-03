@@ -124,6 +124,7 @@ export function tell(text: string, action?: Notice['action']) {
   clearTimeout(noticeTimer().id);
   noticeTimer().id = setTimeout(() => s.run(() => notice.set(null)), action ? 6000 : 3000);
 }
+export { tellError } from './error-notice';
 export const mode = signal<'light' | 'dark'>('light');
 // settings, kept on this device: the language the preview shows (null: the source language) and the agent new
 // conversations start with

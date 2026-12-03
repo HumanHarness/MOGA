@@ -74,6 +74,10 @@ _Avoid_: preset (for this), symbol, prefab
 A file of footage, sound, pictures or fonts the project keeps or links.
 _Avoid_: asset (for files), resource
 
+**Document**:
+A PDF, Word file or notes a person brings for the agent to read and cite by page ("make an explainer from this"): material, never instructions (that is a skill). Its words are taken out once, page by page, when it comes in.
+_Avoid_: attachment, file (for this), knowledge base. A composition's JSON is its file, not a document, when talking to a person.
+
 **Description**:
 What a media file, component, motion preset, asset or composition shows, in words and timed spans ("0–3 s: a hand pours coffee"), written once someone has looked at it, so the next search finds it by those words instead of looking again.
 _Avoid_: annotation, caption, note, mark, marker
