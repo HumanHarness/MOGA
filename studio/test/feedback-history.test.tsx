@@ -29,9 +29,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.waitFor('id:history', { timeout: 5000 });
     await app.wait(1200);
     expect(app.shows('id:history >> text:结尾 logo 放大到 260，看得清')).toBe(true);
-    // the head of the panel: comment, quote, good or bad on the frame at the playhead, one press each
-    expect(app.shows('id:feedback-comment')).toBe(true);
-    expect(app.shows('id:feedback-quote')).toBe(true);
+    // nothing picked, the panel is the history alone: no buttons or frame line at its head
+    expect(app.shows('id:feedback-comment')).toBe(false);
+    expect(app.shows('id:feedback-hint')).toBe(false);
     await app.screenshot(out(`fh-waiting-${colorScheme}`));
     // a step opens before and after; how to look at the two is at the head of the panel, not beside the picture
     await app.press('id:history >> text:结尾 logo 放大到 260，看得清');
@@ -64,10 +64,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage', { timeout: 15000 });
-    // 好 at the head of the panel opens the card on the frame at the playhead, judged good
+    // M comments on the frame at the playhead: with the panel open, its card is there to write in
     if (!app.shows('id:history')) await app.press('id:rail-history');
-    await app.waitFor('id:feedback-good', { timeout: 10000 });
-    await app.press('id:feedback-good');
+    await app.keyboard.press('m');
     await app.waitFor('id:feedback-draft', { timeout: 5000 });
     // apart from the ones offered, a tag picked is in the primary colour
     await app.press('id:create-open');
