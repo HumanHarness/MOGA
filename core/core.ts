@@ -566,17 +566,31 @@ export function docLayers(doc: DocV1, migrated = true): { layer: Layer; group: s
  * pointer by ids (as history diffs name fields), and the list it is in; null when there is none.
  */
 export function findElement(doc: Doc, id: string): { el: Layer; path: string; key: string; list: Layer[]; index: number } | null {
-  const walk = (ls: Layer[], base: string, keyBase: string): ReturnType<typeof findElement> => {
+  const walk = (ls: Layer[], base: string, keyBase: string, by: 'id' | 'name'): ReturnType<typeof findElement> => {
     for (const [i, l] of ls.entries()) {
-      if (l.id === id) return { el: l, path: `${base}/${i}`, key: `${keyBase}/${l.id}`, list: ls, index: i };
+      if (l[by] === id) return { el: l, path: `${base}/${i}`, key: `${keyBase}/${l.id}`, list: ls, index: i };
       if (isGroup(l)) {
-        const f = walk(l.elements!, `${base}/${i}/elements`, `${keyBase}/${l.id}/elements`);
+        const f = walk(l.elements!, `${base}/${i}/elements`, `${keyBase}/${l.id}/elements`, by);
         if (f) return f;
       }
     }
     return null;
   };
-  return walk(doc.elements || [], '/elements', '/elements');
+  // an element is found by its id, or else by its name
+  return walk(doc.elements || [], '/elements', '/elements', 'id') ?? walk(doc.elements || [], '/elements', '/elements', 'name');
+}
+
+/** Each element's name and its id, groups included (only the elements that have a name). */
+export function elementNames(doc: Doc): Map<string, string> {
+  const out = new Map<string, string>();
+  const walk = (ls: Layer[]) => {
+    for (const l of ls) {
+      if (typeof l.name === 'string') out.set(l.name, l.id);
+      if (isGroup(l)) walk(l.elements!);
+    }
+  };
+  walk(doc.elements || []);
+  return out;
 }
 
 /** Every element id in a document, groups included. */
