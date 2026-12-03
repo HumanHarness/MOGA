@@ -1,0 +1,48 @@
+{
+  "title": "Bar chart",
+  "description": "Bars that grow one after another, each value counting up as it rides the end of its bar; rows for rankings and long labels, columns for a few periods. One bar can be highlighted while the rest step back. Give it the chart's own box (about 1400 × 760).",
+  "properties": {
+    "data": {
+      "type": "string",
+      "description": "The bars, \"label: value\" separated by commas or new lines (\"Q1: 12, Q2: 18, Q3: 27\")",
+      "default": "Search: 42, Social: 31, Email: 18, Direct: 9",
+      "x-m3e-text": true
+    },
+    "title": { "type": "string", "description": "A title above the chart (empty: none)", "default": "", "x-m3e-text": true },
+    "unit": { "type": "string", "description": "After each value (%, k, h…)", "default": "%" },
+    "orient": {
+      "type": "string",
+      "description": "rows: labels left, bars growing right; columns: bars growing up, labels under",
+      "enum": ["rows", "columns"],
+      "default": "rows"
+    },
+    "highlight": {
+      "type": "string",
+      "description": "The label of one bar to draw in the primary colour, the rest stepping back (empty: all primary)",
+      "default": "",
+      "x-m3e-text": true
+    },
+    "start": { "type": "number", "description": "Seconds into the element the chart starts", "default": 0.2, "minimum": 0 },
+    "hold": {
+      "type": "number",
+      "description": "Seconds it stays settled before it leaves (0: it leaves so it is gone at the element's end)",
+      "default": 0,
+      "minimum": 0
+    },
+    "exit": { "type": "boolean", "description": "Leave at the end of the hold (false: stay to the element's end)", "default": true },
+    "focus": {
+      "type": "number",
+      "description": "1: the chart is what the eye is on; keyframe toward 0.3 to push it back (dimmer, softer, smaller)",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    }
+  },
+  "x-moga-preview": {
+    "w": 1400,
+    "h": 760,
+    "attrs": { "data": "Search: 42, Social: 31, Email: 18, Direct: 9", "title": "Where visits come from", "highlight": "Search" },
+    "dur": 4
+  }
+}

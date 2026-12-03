@@ -1,0 +1,38 @@
+{
+  "title": "Ring stat",
+  "description": "A ring that fills to a share while the number in its middle counts with it, its label under it. Give it a square-ish box (about 640 × 760 with a label).",
+  "properties": {
+    "value": {
+      "type": "number",
+      "description": "The share, out of total; keyframe it to move the ring and number after it lands",
+      "default": 72,
+      "minimum": 0,
+      "x-m3e-animatable": true
+    },
+    "total": { "type": "number", "description": "What a full ring is (100 for a percentage)", "default": 100, "minimum": 0 },
+    "suffix": { "type": "string", "description": "After the number (%, /5…)", "default": "%" },
+    "label": { "type": "string", "description": "What the share is, under the ring (empty: none)", "default": "of teams ship weekly", "x-m3e-text": true },
+    "start": { "type": "number", "description": "Seconds into the element the ring opens", "default": 0.2, "minimum": 0 },
+    "hold": {
+      "type": "number",
+      "description": "Seconds it stays settled before it leaves (0: it leaves so it is gone at the element's end)",
+      "default": 0,
+      "minimum": 0
+    },
+    "exit": { "type": "boolean", "description": "Leave at the end of the hold (false: stay to the element's end)", "default": true },
+    "focus": {
+      "type": "number",
+      "description": "1: the ring is what the eye is on; keyframe toward 0.3 to push it back (dimmer, softer, smaller)",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    }
+  },
+  "x-moga-preview": {
+    "w": 640,
+    "h": 760,
+    "attrs": { "value": 72, "label": "of teams ship weekly" },
+    "dur": 3.5
+  }
+}

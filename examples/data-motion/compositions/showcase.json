@@ -1,0 +1,312 @@
+{
+  "version": 2,
+  "meta": {
+    "title": "Data motion",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "theme": "light",
+    "background": "{md.sys.color.surface}"
+  },
+  "elements": [
+    {
+      "id": "bars",
+      "type": "composition",
+      "start": 0.0,
+      "end": 5.0,
+      "elements": [
+        {
+          "id": "bars-el",
+          "type": "component",
+          "props": {
+            "tag": "bar-chart",
+            "x": 960,
+            "y": 540,
+            "w": 1440,
+            "h": 780,
+            "attrs": {
+              "data": "Search: 42, Social: 31, Email: 18, Direct: 9",
+              "title": "Where visits come from",
+              "unit": "%",
+              "highlight": "Search"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "line",
+      "type": "composition",
+      "start": 5.0,
+      "end": 10.5,
+      "elements": [
+        {
+          "id": "line-el",
+          "type": "component",
+          "props": {
+            "tag": "line-chart",
+            "x": 960,
+            "y": 540,
+            "w": 1440,
+            "h": 780,
+            "attrs": {
+              "data": "Jan: 12, Feb: 15, Mar: 14, Apr: 21, May: 26, Jun: 34",
+              "title": "Weekly active teams",
+              "unit": "k"
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "rings",
+      "type": "composition",
+      "start": 10.5,
+      "end": 15.0,
+      "elements": [
+        {
+          "id": "ring-0",
+          "type": "component",
+          "props": {
+            "tag": "ring-stat",
+            "x": 400,
+            "y": 560,
+            "w": 480,
+            "h": 640,
+            "attrs": {
+              "value": 72,
+              "label": "ship weekly",
+              "start": 0.2
+            }
+          }
+        },
+        {
+          "id": "ring-1",
+          "type": "component",
+          "props": {
+            "tag": "ring-stat",
+            "x": 960,
+            "y": 560,
+            "w": 480,
+            "h": 640,
+            "attrs": {
+              "value": 48,
+              "label": "use templates",
+              "start": 0.38
+            }
+          }
+        },
+        {
+          "id": "ring-2",
+          "type": "component",
+          "props": {
+            "tag": "ring-stat",
+            "x": 1520,
+            "y": 560,
+            "w": 480,
+            "h": 640,
+            "attrs": {
+              "value": 91,
+              "label": "would recommend",
+              "start": 0.56
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "count",
+      "type": "composition",
+      "start": 15.0,
+      "end": 19.2,
+      "elements": [
+        {
+          "id": "count-el",
+          "type": "component",
+          "props": {
+            "tag": "count-up",
+            "x": 960,
+            "y": 540,
+            "w": 1400,
+            "h": 640,
+            "attrs": {
+              "target": 12480,
+              "suffix": "+",
+              "label": "videos rendered this week"
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "tiles",
+      "type": "composition",
+      "start": 19.2,
+      "end": 23.7,
+      "elements": [
+        {
+          "id": "tile-0",
+          "type": "component",
+          "props": {
+            "tag": "count-up",
+            "x": 400,
+            "y": 540,
+            "w": 500,
+            "h": 440,
+            "attrs": {
+              "target": 98.6,
+              "prefix": "",
+              "suffix": "%",
+              "label": "uptime this year",
+              "look": "tile",
+              "roll": true,
+              "start": 0.2
+            }
+          }
+        },
+        {
+          "id": "tile-1",
+          "type": "component",
+          "props": {
+            "tag": "count-up",
+            "x": 960,
+            "y": 540,
+            "w": 500,
+            "h": 440,
+            "attrs": {
+              "target": 4.8,
+              "prefix": "",
+              "suffix": "/5",
+              "label": "average rating",
+              "look": "tile",
+              "roll": false,
+              "start": 0.35
+            }
+          }
+        },
+        {
+          "id": "tile-2",
+          "type": "component",
+          "props": {
+            "tag": "count-up",
+            "x": 1520,
+            "y": 540,
+            "w": 500,
+            "h": 440,
+            "attrs": {
+              "target": 2.4,
+              "prefix": "$",
+              "suffix": "M",
+              "label": "saved on edits",
+              "look": "tile",
+              "roll": true,
+              "start": 0.5
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "dumbbell",
+      "type": "composition",
+      "start": 23.7,
+      "end": 29.2,
+      "elements": [
+        {
+          "id": "dumbbell-el",
+          "type": "component",
+          "props": {
+            "tag": "dumbbell-chart",
+            "x": 960,
+            "y": 540,
+            "w": 1440,
+            "h": 780,
+            "attrs": {
+              "data": "Render: 12 > 41, Export: 9 > 28, Review: 22 > 35",
+              "title": "Videos a week, per team",
+              "before": "2024",
+              "after": "2025"
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "grid",
+      "type": "composition",
+      "start": 29.2,
+      "end": 33.7,
+      "elements": [
+        {
+          "id": "grid-el",
+          "type": "component",
+          "props": {
+            "tag": "unit-grid",
+            "x": 960,
+            "y": 540,
+            "w": 1440,
+            "h": 680,
+            "attrs": {
+              "value": 73,
+              "label": "of renders finish under a minute"
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "columns",
+      "type": "composition",
+      "start": 33.7,
+      "end": 38.7,
+      "elements": [
+        {
+          "id": "columns-el",
+          "type": "component",
+          "props": {
+            "tag": "bar-chart",
+            "x": 960,
+            "y": 540,
+            "w": 1440,
+            "h": 780,
+            "attrs": {
+              "data": "2022: 18, 2023: 26, 2024: 41, 2025: 63",
+              "title": "Monthly users",
+              "unit": "k",
+              "orient": "columns",
+              "highlight": "2025"
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.3
+      }
+    }
+  ]
+}

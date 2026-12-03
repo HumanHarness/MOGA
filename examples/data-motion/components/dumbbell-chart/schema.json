@@ -1,0 +1,43 @@
+{
+  "title": "Dumbbell chart",
+  "description": "Before and after, row by row: the earlier value lands as a hollow dot, a bar stretches to the later one with a filled dot riding its head and the value counting beside it, and the change lands in a chip at the row's end; a legend names the two moments. Give it the chart's own box (about 1400 × 760).",
+  "properties": {
+    "data": {
+      "type": "string",
+      "description": "The rows, \"label: before > after\" separated by commas or new lines (\"Render: 42 > 12, Export: 18 > 6\")",
+      "default": "Render: 12 > 41, Export: 9 > 28, Review: 22 > 35",
+      "x-m3e-text": true
+    },
+    "title": { "type": "string", "description": "A title above the chart (empty: none)", "default": "", "x-m3e-text": true },
+    "unit": { "type": "string", "description": "After each value (%, s, k…)", "default": "" },
+    "before": {
+      "type": "string",
+      "description": "What the earlier value is, in the legend (empty with after: no legend)",
+      "default": "Before",
+      "x-m3e-text": true
+    },
+    "after": { "type": "string", "description": "What the later value is, in the legend", "default": "After", "x-m3e-text": true },
+    "start": { "type": "number", "description": "Seconds into the element the chart starts", "default": 0.2, "minimum": 0 },
+    "hold": {
+      "type": "number",
+      "description": "Seconds it stays settled before it leaves (0: it leaves so it is gone at the element's end)",
+      "default": 0,
+      "minimum": 0
+    },
+    "exit": { "type": "boolean", "description": "Leave at the end of the hold (false: stay to the element's end)", "default": true },
+    "focus": {
+      "type": "number",
+      "description": "1: the chart is what the eye is on; keyframe toward 0.3 to push it back (dimmer, softer, smaller)",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    }
+  },
+  "x-moga-preview": {
+    "w": 1400,
+    "h": 760,
+    "attrs": { "data": "Render: 12 > 41, Export: 9 > 28, Review: 22 > 35", "title": "Videos a week, per team", "before": "2024", "after": "2025" },
+    "dur": 4.5
+  }
+}
