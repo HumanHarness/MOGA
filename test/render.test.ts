@@ -86,7 +86,7 @@ test('something new may not come in over something that has not left yet', async
   await run('put_composition', { name: 'handoff', composition: doc(1.2, 980) });
   const hit = await handoff();
   assert.equal(hit.length, 1);
-  assert.equal(hit[0].layer, 'new');
+  assert.equal(hit[0].element, 'new');
   assert.match(hit[0].message, /over "old"/);
   // once the old one has gone, the same place is free
   await run('put_composition', { name: 'handoff', composition: doc(1.5, 980) });

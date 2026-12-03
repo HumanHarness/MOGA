@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registry } from '../ops/registry.ts';
 import { FILE_TOOLS } from '../agent/files.ts';
-import { APP_ONLY, CORE, LOAD, REPLACED, RUN, gist, toolset } from '../agent/toolset.ts';
+import { APP_ONLY, CORE, LOAD, REPLACED, RUN, toolset } from '../agent/toolset.ts';
 import { compactResult } from '../agent/results.ts';
 import { apiTurn } from '../agent/api-chat.ts';
 import { lintedTurn } from '../agent/engines.ts';
@@ -25,10 +25,12 @@ test('a turn starts with the core operations, read and load_tools; the app-only 
   for (const n of APP_ONLY) assert.ok(!sent.includes(n), n);
   // a fraction of every schema
   assert.ok(JSON.stringify(s.functions()).length < JSON.stringify(all).length / 4);
-  // every operation that is not sent is listed in load_tools, with what it does
+  // every operation that is not sent is listed in load_tools by name, under its area
   const loader = s.functions().at(-2)!.function.description!;
   for (const o of registry.operations)
-    if (!sent.includes(o.name) && !APP_ONLY.has(o.name) && !(o.name in REPLACED)) assert.match(loader, new RegExp(`\\b${o.name} \\(`));
+    if (!sent.includes(o.name) && !APP_ONLY.has(o.name) && !(o.name in REPLACED)) assert.match(loader, new RegExp(`\\b${o.name}\\b`));
+  assert.match(loader, /Versions: history, diff/);
+  assert.doesNotMatch(loader, /Other:/);
   for (const n of ['chat_send', 'beta_redeem']) assert.doesNotMatch(loader, new RegExp(`\\b${n}\\b`));
 });
 
@@ -50,11 +52,6 @@ test('an operation the prompt names is sent from the start; the others are read 
   // the next turn of the conversation sends exactly what the first one did, whatever its message names
   const next = toolset(all, 'now distill', s.loaded());
   assert.equal(JSON.stringify(next.functions()), before);
-});
-
-test('gist keeps the first sentence, cut short', () => {
-  assert.equal(gist('Read one asset definition. More text.'), 'Read one asset definition');
-  assert.ok(gist('word '.repeat(40)).length <= 80);
 });
 
 test('tool answers go in as compact JSON, and a long one is cut with how to ask for less', () => {
@@ -81,7 +78,7 @@ test('operations another covers are not listed, and still run when named', () =>
   const s = toolset(all);
   const loader = s.functions().at(-2)!.function.description!;
   for (const [old, by] of Object.entries(REPLACED)) {
-    assert.doesNotMatch(loader, new RegExp(`\\b${old} \\(`), old);
+    assert.doesNotMatch(loader, new RegExp(`\\b${old}\\b`), old);
     assert.ok(
       registry.operations.some((o) => o.name === by),
       by,
@@ -89,7 +86,7 @@ test('operations another covers are not listed, and still run when named', () =>
     // the app's own (APP_ONLY) are not the conversation's to call by name at all
     assert.ok(s.has(old) || APP_ONLY.has(old), old);
   }
-  assert.match(loader, /\bremove \(/);
+  assert.match(loader, /\bremove\b/);
 });
 
 test('the agent reads lean schemas: no patterns, shared words said once, a batch names the fields it repeats', () => {

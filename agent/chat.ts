@@ -3,6 +3,7 @@
 //   skills/<name>/SKILL.md (MOGA's and the project's)   what a "/name" in a message asks the agent to do
 // A message carries what the person pointed at as data (quotes and references), not only as words, so the agent gets
 // the exact time, region and ids, and the conversation shows them as chips.
+import { MEDIA_REF } from '../ops/media-ids.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -415,11 +416,11 @@ export class Chats {
         ...new Set(
           docLayers(doc)
             .map(({ layer: l }) => (l.props as { src?: unknown } | undefined)?.src)
-            .filter((x): x is string => typeof x === 'string' && /^\/?media\//.test(x)),
+            .filter((x): x is string => typeof x === 'string' && (/^\/?media\//.test(x) || MEDIA_REF.test(x))),
         ),
       ];
       const media = srcs.map((src) => {
-        const d = described[`media:${src.replace(/^\//, '')}`] ? descriptionOf(this.project, src, described) : undefined;
+        const d = descriptionOf(this.project, src, described);
         return `${src}: ${d ? describedLine(d) : 'not described yet'}`;
       });
       if (media.length) lines.push('<media-used>', ...media.slice(0, 30), '</media-used>');

@@ -19,6 +19,7 @@ import { translate, type Messages } from '../core/i18n.ts';
 import { listSites, sitesTokens } from './sites.ts';
 import { readTaste, type Taste } from './taste.ts';
 import { projectSchemas, stageComponents } from './components.ts';
+import { mediaIds, resolveMedia } from './media-ids.ts';
 import type { Asset, Compiled, Components, Doc, Note, TokenTree } from '../core/types.ts';
 
 export { MG };
@@ -147,6 +148,10 @@ export class Project {
     const components = stageComponents(this.dir, doc);
     return components ? { ...doc, components } : doc;
   }
+  /** A doc as the stage takes it: the project components it uses carried in it, its files by their current paths. */
+  withStage(doc: Doc): Doc {
+    return resolveMedia(this.dir, this.withStageComponents(doc));
+  }
   file(kind: Kind, name: string): string {
     checkName(name, kind === 'assets' ? 'asset' : 'composition');
     return path.join(this.dir, kind, name + '.json');
@@ -169,6 +174,10 @@ export class Project {
     let v = readJSON(f);
     // a version 1 composition (scenes) is read as elements and groups; it is written as version 2 by the next edit
     if (kind === 'compositions') v = MG.migrate(v);
+    // a file named by its path is named by its id (media-ids.ts), written so at once: the path stops holding when the
+    // file moves
+    const named = mediaIds(this.dir, v, this.config.references ?? []);
+    if (named !== v) writeJSON(f, (v = named));
     if (kind === 'compositions' && 'notes' in v) {
       const doc = this.absorbNotes(name, v);
       // the file is rewritten only when it held notes to move (an empty list is left for the next save to drop)
@@ -258,7 +267,8 @@ export class Project {
   }
   /** The stage doc of a composition and the assets as given (an older version of them, from the history). */
   stageDocOf(doc: Doc, assets: Record<string, Asset>, lang?: string, self?: string): Doc {
-    return this.withStageComponents(
+    // the stage loads files by their paths now: media ids resolved
+    return this.withStage(
       this.withPrecomps(
         this.localize(this.withTaste({ ...doc, meta: this.withFonts(doc.meta), assets: { ...assets, ...doc.assets } }), lang),
         assets,
@@ -274,7 +284,7 @@ export class Project {
   }
   // An asset previewed alone: one scene, centred, long enough for its entrance to settle.
   assetDoc(name: string, lang?: string, a?: Asset): Doc {
-    return this.withStageComponents(this.withPrecomps(this.localize(this.assetDocSource(name, a), lang), this.assets(), lang));
+    return this.withStage(this.withPrecomps(this.localize(this.assetDocSource(name, a), lang), this.assets(), lang));
   }
   /**
    * The compositions a stage doc nests (composition layers, at any depth), each as its own stage doc in the same

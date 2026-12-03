@@ -104,3 +104,13 @@ export function itemsIn(p: Project, f: string): Item[] {
     .filter(([, v]) => v === a || v.startsWith(a + '/'))
     .map(([k]) => ({ kind: k.slice(0, k.indexOf(':')) as Kind, name: k.slice(k.indexOf(':') + 1) }));
 }
+
+/** An item that got a new name (a media file moved on disk) stays in its folder. */
+export function renamed(p: Project, from: Item, to: Item) {
+  const s = load(p);
+  const at = s.items[keyOf(from)];
+  if (at === undefined) return;
+  delete s.items[keyOf(from)];
+  s.items[keyOf(to)] = at;
+  save(p, s);
+}

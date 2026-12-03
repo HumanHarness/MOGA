@@ -48,6 +48,7 @@
         "ops/site-style.ts",
         "ops/ratings.ts",
         "ops/organize.ts",
+        "ops/media-ids.ts",
         "ops/history.ts",
         "ops/trail.ts",
         "ops/projects.ts",
