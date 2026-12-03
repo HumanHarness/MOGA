@@ -8,7 +8,8 @@
 //
 //   GET  /v1/packages?q=&sort=&limit=&offset=  search the listed packages: sort updated (default), new, hot, rising,
 //                                            downloads or favorites (see RANKINGS)
-//   GET  /v1/packages/<name>                 a package and its versions
+//   GET  /v1/items?q=&kind=&sort=            what the listed packages hold, one by one, a bundle's items too (items.ts)
+//   GET  /v1/packages/<name>                 a package and its versions and what its newest version holds
 //   GET  /v1/packages/<name>/<version>       one version's manifest
 //   GET  /v1/blobs/<hash>                    the .mogapkg (counts an import; a version taken down is gone)
 //   GET  /v1/previews/<hash>/<light|dark>.png
@@ -35,9 +36,13 @@
 //   DELETE /v1/me/favorites/<name>           stop keeping it, whatever became of it              (signed in)
 //   GET  /v1/avatars/<user id>               a picture someone chose
 // Whole projects (cloud saves, and the ones made public) are projects.ts's: /v1/projects…, /v1/chunks…, /v1/me/projects.
-import { MAX_PACKAGE_BYTES, NAME, readAny, VERSION } from '../ops/package-format.ts';
+import { itemsOf, MAX_PACKAGE_BYTES, NAME, readAny, VERSION } from '../ops/package-format.ts';
 import { avatarUrl, cors, fail, hex, hexBytes, imageType, json, MAX_COVER, now, OWNER, whoIs, type Ctx, type Env, type Row, type Who } from './base.ts';
+import { items } from './items.ts';
+import { card, dayOf, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { projectRoute } from './projects.ts';
+
+export { dayOf, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { STAGE_FORMAT, stageOf } from './stage.ts';
 
 export type { D1, Env, R2 } from './base.ts';
@@ -67,46 +72,6 @@ async function refreshLatest(env: Env, name: string): Promise<string | null> {
   return latest;
 }
 
-/** A bundle's items counted by kind, and the folder it was packed from. */
-const bundleOf = (r: Row) => {
-  if (r.kind !== 'bundle' || !r.manifest) return {};
-  const m = JSON.parse(String(r.manifest)) as { folder?: string; items?: { kind: string }[] };
-  const contents: Record<string, number> = {};
-  for (const i of m.items ?? []) contents[i.kind] = (contents[i.kind] ?? 0) + 1;
-  return { contents, folder: m.folder };
-};
-
-const card = (r: Row, base: string) => {
-  const previews = JSON.parse(String(r.previews ?? '[]')) as string[];
-  return {
-    ...bundleOf(r),
-    name: r.name,
-    tag: r.tag,
-    kind: r.kind,
-    title: r.title,
-    description: r.description,
-    license: r.license,
-    version: r.latest,
-    hash: r.hash,
-    size: r.size,
-    imports: r.imports,
-    projects: r.projects ?? 0,
-    favorites: r.favorites ?? 0,
-    // downloads in the last 7 days, on the hot and rising rankings
-    ...(r.recent !== undefined ? { recent: Number(r.recent ?? 0) } : {}),
-    listed: r.listed === undefined ? true : !!r.listed,
-    publisher: r.owner === 'moga' ? { name: 'MOGA' } : r.owner ? { name: r.owner_name || 'someone', avatar: avatarUrl(r, base) } : undefined,
-    updated: r.updated_at,
-    // a cover the publisher chose stands for both themes; otherwise the ones packed with the version
-    previews: r.cover
-      ? { light: `${base}/v1/${String(r.cover)}`, dark: `${base}/v1/${String(r.cover)}` }
-      : Object.fromEntries(previews.map((p) => [p.replace('.png', ''), `${base}/v1/previews/${r.hash}/${p}`])),
-    ...(r.cover ? { cover: true } : {}),
-    // each picture's blurred stand-in (a ThumbHash in base64), shown until the picture has loaded
-    ...placeholdersOf(r),
-  };
-};
-
 /** A ThumbHash in base64 (about 25 bytes; ops/placeholder.ts): the publisher's MOGA works it out from the picture. */
 const PLACEHOLDER = /^[A-Za-z0-9+/]{7,64}={0,2}$/;
 /** The placeholders a publish sends in its header, `{ "light": "…", "dark": "…" }`: only well-formed ones are kept. */
@@ -121,31 +86,6 @@ const sentPlaceholders = (req: Request): Record<string, string> => {
     return {};
   }
 };
-/** The card's placeholders: a chosen cover's for both themes (none when it has none), else the packed covers'. */
-const placeholdersOf = (r: Row): { placeholders?: Record<string, string> } => {
-  if (r.cover) return r.cover_placeholder ? { placeholders: { light: String(r.cover_placeholder), dark: String(r.cover_placeholder) } } : {};
-  const p = r.placeholders ? (JSON.parse(String(r.placeholders)) as Record<string, string>) : {};
-  return Object.keys(p).length ? { placeholders: p } : {};
-};
-
-const DAY = 86_400_000;
-/** The UTC day `back` days before now, as YYYY-MM-DD (the downloads table's day). */
-export const dayOf = (back = 0, at = Date.now()) => new Date(at - back * DAY).toISOString().slice(0, 10);
-
-/** How search may order packages. Hot and rising read the per-day downloads, as the Tobs Marketplace does with its
- * install receipts: hot is downloads in the last 7 days (ties: favorites, then all downloads); rising is the gain over
- * the 7 days before, for packages with at least RISING_FLOOR downloads this week and more than the week before. */
-export const RANKINGS = ['updated', 'new', 'hot', 'rising', 'downloads', 'favorites'] as const;
-export type Ranking = (typeof RANKINGS)[number];
-export const RISING_FLOOR = 3;
-const ORDER: Record<Ranking, string> = {
-  updated: 'p.updated_at DESC',
-  new: 'p.created_at DESC',
-  hot: 'recent DESC, p.favorites DESC, p.imports DESC, p.name',
-  rising: 'recent - earlier DESC, recent DESC, p.name',
-  downloads: 'p.imports DESC, p.favorites DESC, p.name',
-  favorites: 'p.favorites DESC, p.imports DESC, p.name',
-};
 
 async function search(env: Env, u: URL): Promise<Response> {
   const q = (u.searchParams.get('q') ?? '').trim().toLowerCase();
@@ -154,25 +94,18 @@ async function search(env: Env, u: URL): Promise<Response> {
   const limit = Math.min(100, Math.max(1, Number(u.searchParams.get('limit')) || 50));
   const offset = Math.max(0, Number(u.searchParams.get('offset')) || 0);
   const like = `%${q.replace(/[%_\\]/g, (c) => '\\' + c)}%`;
-  const ranked = sort === 'hot' || sort === 'rising';
-  const week = dayOf(6),
-    fortnight = dayOf(13);
+  const r = rankedJoin(sort);
   const { results } = await env.DB.prepare(
-    `SELECT p.*, v.hash, v.size, v.previews, v.placeholders, v.manifest, ${OWNER}${ranked ? ', coalesce(d.recent, 0) AS recent, coalesce(d.earlier, 0) AS earlier' : ''}
+    `SELECT p.*, v.hash, v.size, v.previews, v.placeholders, v.manifest, ${OWNER}${r.cols}
      FROM packages p JOIN versions v ON v.name = p.name AND v.version = p.latest
      LEFT JOIN users u ON u.id = p.owner
-     ${
-       ranked
-         ? `LEFT JOIN (SELECT name, sum(CASE WHEN day >= ? THEN count ELSE 0 END) AS recent, sum(CASE WHEN day < ? THEN count ELSE 0 END) AS earlier
-              FROM downloads WHERE day >= ? GROUP BY name) d ON d.name = p.name`
-         : ''
-     }
+     ${r.join}
      WHERE p.latest IS NOT NULL AND p.listed = 1 AND (? = '' OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\'
        OR lower(p.description) LIKE ? ESCAPE '\\' OR lower(p.tag) LIKE ? ESCAPE '\\')
        ${sort === 'rising' ? 'AND coalesce(d.recent, 0) >= ? AND coalesce(d.recent, 0) > coalesce(d.earlier, 0)' : ''}
      ORDER BY ${ORDER[sort]} LIMIT ? OFFSET ?`,
   )
-    .bind(...(ranked ? [week, week, fortnight] : []), q, like, like, like, like, ...(sort === 'rising' ? [RISING_FLOOR] : []), limit, offset)
+    .bind(...r.binds, q, like, like, like, like, ...(sort === 'rising' ? [RISING_FLOOR] : []), limit, offset)
     .all();
   return json({ sort, packages: results.map((r) => card(r, u.origin)) });
 }
@@ -181,7 +114,7 @@ async function info(env: Env, u: URL, name: string): Promise<Response> {
   const p = await env.DB.prepare(`SELECT p.*, ${OWNER} FROM packages p LEFT JOIN users u ON u.id = p.owner WHERE p.name = ?`).bind(name).first();
   if (!p) return fail(404, `no package ${name}`);
   const { results } = await env.DB.prepare(
-    `SELECT version, hash, size, previews, placeholders, manifest, state, reason, created_at FROM versions WHERE name = ?`,
+    `SELECT version, hash, size, previews, placeholders, manifest, items, state, reason, created_at FROM versions WHERE name = ?`,
   )
     .bind(name)
     .all();
@@ -199,6 +132,8 @@ async function info(env: Env, u: URL, name: string): Promise<Response> {
   const head = results.find((v) => v.version === p.latest);
   return json({
     ...card({ ...p, hash: head?.hash, size: head?.size, previews: head?.previews, placeholders: head?.placeholders, manifest: head?.manifest }, u.origin),
+    // what the newest version holds, one by one (none for a version published before items were)
+    ...(head?.items ? { items: JSON.parse(String(head.items)) } : {}),
     versions,
   });
 }
@@ -318,6 +253,10 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
   const had = await env.DB.prepare(`SELECT hash FROM versions WHERE name = ? AND version = ?`).bind(m.name, m.version).first<{ hash: string }>();
   if (had && had.hash !== m.hash) return fail(409, `${m.name}@${m.version} is already published with other content; publish a new version`);
   if (had) {
+    // the same content again: what it holds is listed now if it was published before items were
+    await env.DB.prepare(`UPDATE versions SET items = ? WHERE name = ? AND version = ? AND items IS NULL`)
+      .bind(JSON.stringify(itemsOf(m, pkg.files)), m.name, m.version)
+      .run();
     // the same content again: its covers (outside the hash) may be new, so they replace the old ones
     for (const [file, b] of Object.entries(pkg.previews)) await env.BLOBS.put(`previews/${m.hash}/${file}`, b, { httpMetadata: { contentType: 'image/png' } });
     if (Object.keys(pkg.previews).length)
@@ -344,7 +283,7 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
           `INSERT INTO packages (name, scope, kind, tag, title, description, license, owner, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).bind(m.name, scope, m.kind, tag, m.title, m.description, m.license, who.id, t, t),
     env.DB.prepare(
-      `INSERT INTO versions (name, version, hash, size, manifest, previews, placeholders, publisher, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO versions (name, version, hash, size, manifest, previews, placeholders, items, publisher, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(
       m.name,
       m.version,
@@ -353,6 +292,7 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
       JSON.stringify(m),
       JSON.stringify(Object.keys(pkg.previews)),
       placeholdersJson(req, pkg.previews),
+      JSON.stringify(itemsOf(m, pkg.files)),
       who.id,
       t,
     ),
@@ -670,6 +610,7 @@ export default {
       if (pr) return pr;
       if (req.method === 'GET') {
         if (u.pathname === '/v1/packages') return await search(env, u);
+        if (u.pathname === '/v1/items') return await items(env, u);
         const b = /^\/v1\/blobs\/([^/]+)$/.exec(u.pathname);
         if (b) return await blob(env, ctx, req, b[1]);
         const st = /^\/v1\/stage\/([^/]+)$/.exec(u.pathname);

@@ -165,6 +165,12 @@ export const PACKAGE_OPERATIONS: Operation[] = [
           default: false,
           description: 'Overwrite what is under the tag, changes made here included',
         },
+        items: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            "A bundle only: import just these of its items, each <kind>:<name> (component:price-ticker, skill:score-kit, lut:dim, token:kit.type.body, rule:score-max) or a name only one item has. The tokens they use come too (required); the bundle's other items they name are listed (related), not imported. Importing more items later adds to the same record.",
+        },
       },
     },
     positional: ['path'],
@@ -187,7 +193,9 @@ export const PACKAGE_OPERATIONS: Operation[] = [
           replace: i.replace,
           url: fromUrl ? i.url : undefined,
           folder: i.as,
+          items: i.items,
         });
+      if (i.items?.length) throw new Error('items picks from a bundle; this package is one component, import it whole');
       return packages.importPackage(ctx.project, bytes, {
         as: i.as,
         replace: i.replace,
@@ -221,6 +229,24 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     run: (ctx, i) => hub.searchFor(ctx.project, i.query ?? '', i.limit ?? 30, i.sort ?? 'updated'),
   },
   {
+    name: 'hub_items',
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      "What MOGA Hub's packages hold, one by one (no sign-in): each component, skill, rule, colour look (lut) and token, the ones inside bundles too, so one can be brought in without the rest. kind narrows it to one kind; words match the item's name, title or description or its package's; sort as hub_search (by its package's ranking). Each: kind, name, title, description, whole (it is the whole package: a component package), package (its card: name, version, license, publisher…), import (what hub_import takes: the package name, with items=<kind>:<name> for a bundle's item) and imported when this project has it. An item carries its package's license.",
+    input: {
+      type: 'object',
+      properties: {
+        query: { type: 'string' },
+        kind: { type: 'string', enum: ['component', 'skill', 'rule', 'lut', 'token'] },
+        sort: { type: 'string', enum: [...hub.HUB_SORTS], default: 'updated' },
+        limit: { type: 'integer', minimum: 1, maximum: 100, default: 30 },
+      },
+    },
+    positional: ['query'],
+    run: (ctx, i) => hub.itemsFor(ctx.project, { query: i.query, kind: i.kind, sort: i.sort, limit: i.limit }),
+  },
+  {
     name: 'hub_info',
     openWorld: true,
     fr: 'FR1',
@@ -240,7 +266,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "Import a package from MOGA Hub: <name> (its newest version) or <name>@<version>. It is downloaded, checked whole and copied into components/<tag>/ like import_package (as: another tag; replace: overwrite changes made here), pinned by its hash in moga.json packages. The copy is the project's own from then on.",
+      "Import a package from MOGA Hub: <name> (its newest version) or <name>@<version>. It is downloaded, checked whole and copied into components/<tag>/ like import_package (as: another tag; replace: overwrite changes made here), pinned by its hash in moga.json packages; a bundle puts each item in its place, or only the items asked for (items, as hub_items lists them). The copy is the project's own from then on.",
     mutates: true,
     input: {
       type: 'object',
@@ -249,11 +275,17 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         name: { type: 'string', description: '<name> or <name>@<version>' },
         as: { type: 'string' },
         replace: { type: 'boolean', default: false },
+        items: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            "A bundle only: import just these of its items, each <kind>:<name> (component:price-ticker, skill:score-kit, lut:dim, token:kit.type.body, rule:score-max) or a name only one item has. The tokens they use come too (required); the bundle's other items they name are listed (related), not imported. Importing more items later adds to the same record.",
+        },
       },
     },
     positional: ['name'],
     prepare: (ctx, i) => hub.fetchFromHub(ctx.project, i.name, reportTo(ctx)),
-    run: (ctx, i, fetched: hub.HubFetch) => hub.importFetched(ctx.project, fetched, { as: i.as, replace: i.replace }),
+    run: (ctx, i, fetched: hub.HubFetch) => hub.importFetched(ctx.project, fetched, { as: i.as, replace: i.replace, items: i.items }),
   },
   {
     name: 'downloads',

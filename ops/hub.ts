@@ -78,8 +78,10 @@ export type HubCard = {
   /** each cover's blurred stand-in by theme (a ThumbHash in base64, ops/placeholder.ts), shown until it loads */
   placeholders?: Record<string, string>;
 };
+/** One thing a package holds (hub_items): a bundle's item, or a component package's one component (whole). */
+export type HubItem = { kind: string; name: string; title: string; description: string; whole: boolean; package: HubCard };
 export type HubVersion = { version: string; hash: string; size: number; state: 'listed' | 'yanked'; reason?: string; published: string; url?: string };
-export type HubInfo = HubCard & { versions: HubVersion[] };
+export type HubInfo = HubCard & { versions: HubVersion[]; items?: Omit<HubItem, 'whole' | 'package'>[] };
 
 export async function call<T>(p: string, init?: RequestInit): Promise<T> {
   let res: Response;
@@ -124,6 +126,25 @@ export async function searchFor(p: Project, query = '', limit = 30, sort: HubSor
   return { packages: r.packages.map((c) => (mine.has(c.name) ? { ...c, imported: mine.get(c.name) } : c)) };
 }
 
+/** What the listed packages hold, one by one (each component, skill, rule, colour look and token, a bundle's too), in
+ * their packages' `sort` order, narrowed to one kind; each marked imported when this project has it. */
+export async function itemsFor(p: Project, o: { query?: string; kind?: string; limit?: number; sort?: HubSort } = {}) {
+  const qs = new URLSearchParams({ q: o.query ?? '', limit: String(o.limit ?? 30) });
+  if (o.kind) qs.set('kind', o.kind);
+  if (o.sort && o.sort !== 'updated') qs.set('sort', o.sort);
+  const r = await call<{ items: HubItem[] }>(`/v1/items?${qs}`);
+  const bundles = bundleRecords(p);
+  const tags = new Set(Object.values(records(p)).map((rec) => rec.name));
+  return {
+    items: r.items.map((i) => {
+      const here = i.whole ? tags.has(i.package.name) : !!bundles[i.package.name]?.items[`${i.kind}:${i.name}`];
+      // what hub_import takes to bring just this one in
+      const ref = i.whole ? i.package.name : `${i.package.name} items=${i.kind}:${i.name}`;
+      return { ...i, import: ref, ...(here ? { imported: true } : {}) };
+    }),
+  };
+}
+
 export const info = (name: string) => call<HubInfo>(`/v1/packages/${enc(name)}`);
 
 /** name or name@version (the newest listed one when none is given). */
@@ -164,11 +185,16 @@ export async function fetchFromHub(p: Project, ref: string, o: { onProgress?: (d
   });
   return { bytes, url };
 }
-export function importFetched(p: Project, { bytes, url }: HubFetch, o: { as?: string; replace?: boolean } = {}): ImportResult | BundleImport {
-  if (readAny(bytes).manifest.kind === 'bundle') return importBundle(p, bytes, { replace: o.replace, url, folder: o.as });
-  return importPackage(p, bytes, { ...o, url });
+export function importFetched(p: Project, { bytes, url }: HubFetch, o: { as?: string; replace?: boolean; items?: string[] } = {}): ImportResult | BundleImport {
+  if (readAny(bytes).manifest.kind === 'bundle') return importBundle(p, bytes, { replace: o.replace, url, folder: o.as, items: o.items });
+  if (o.items?.length) throw new Error('items picks from a bundle; this package is one component, import it whole');
+  return importPackage(p, bytes, { as: o.as, replace: o.replace, url });
 }
-export async function importFromHub(p: Project, ref: string, o: { as?: string; replace?: boolean } = {}): Promise<ImportResult | BundleImport> {
+export async function importFromHub(
+  p: Project,
+  ref: string,
+  o: { as?: string; replace?: boolean; items?: string[] } = {},
+): Promise<ImportResult | BundleImport> {
   return importFetched(p, await fetchFromHub(p, ref), o);
 }
 
