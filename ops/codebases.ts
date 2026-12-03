@@ -1,7 +1,7 @@
 // Codebases (DP1.3): the product's own source, linked where it is on disk (moga.json "codebases", never copied), so a
 // video can be built from the product's real components and design tokens instead of a look-alike. A person links a
 // folder once; then @ reaches any file or folder in it, and the agent reads what it needs with its own file tools.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { home } from './projects.ts';
@@ -67,21 +67,27 @@ export function roleOf(rel: string): CodeRole {
 export const isGitUrl = (u: string) => /^(https?:\/\/|ssh:\/\/|git@)[^\s]+$/.test(u) && !u.startsWith('-');
 /** Where a cloned codebase lives: in the MOGA home, beside the projects list, so a project's folder stays its own. */
 export const cloneDir = (name: string) => path.join(home(), 'codebases', name);
-/** Clones a remote (shallow), or brings an earlier clone of it up to date. */
-export function cloneRepo(url: string, dir: string) {
+/** Clones a remote (shallow), or brings an earlier clone of it up to date. Git runs beside MOGA, not in its way: the
+ * server goes on answering every window while a large clone comes in. */
+export async function cloneRepo(url: string, dir: string): Promise<void> {
   if (!isGitUrl(url)) throw new Error(`not a Git remote: "${url}" (https://…, ssh://… or git@host:path)`);
-  const git = (args: string[]) => {
-    const r = spawnSync('git', args, { encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, timeout: 300_000 });
-    if (r.status !== 0) throw new Error(`git ${args[0] === '-C' ? args[2] : args[0]}: ${(r.stderr || r.error?.message || '').trim().split('\n').pop()}`);
-    return r.stdout.trim();
-  };
+  const git = (args: string[]) =>
+    new Promise<string>((ok, fail) => {
+      const c = spawn('git', args, { env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, timeout: 300_000 });
+      let out = '';
+      let err = '';
+      c.stdout.on('data', (d) => (out += d));
+      c.stderr.on('data', (d) => (err += d));
+      c.on('error', (e) => fail(new Error(`git ${args[0] === '-C' ? args[2] : args[0]}: ${e.message}`)));
+      c.on('close', (code) => (code === 0 ? ok(out.trim()) : fail(new Error(`git ${args[0] === '-C' ? args[2] : args[0]}: ${err.trim().split('\n').pop()}`))));
+    });
   if (fs.existsSync(path.join(dir, '.git'))) {
-    if (git(['-C', dir, 'remote', 'get-url', 'origin']) !== url) throw new Error(`${dir} holds a clone of another remote`);
-    git(['-C', dir, 'pull', '--ff-only', '--depth', '1']);
+    if ((await git(['-C', dir, 'remote', 'get-url', 'origin'])) !== url) throw new Error(`${dir} holds a clone of another remote`);
+    await git(['-C', dir, 'pull', '--ff-only', '--depth', '1']);
   } else {
     if (fs.existsSync(dir)) throw new Error(`${dir} exists and is not a clone`);
     fs.mkdirSync(path.dirname(dir), { recursive: true });
-    git(['clone', '--depth', '1', '--', url, dir]);
+    await git(['clone', '--depth', '1', '--', url, dir]);
   }
 }
 /** A name for a remote: its repository's name. */

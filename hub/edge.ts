@@ -1,0 +1,20 @@
+// The Hub as Cloudflare runs it: worker.ts with esbuild-wasm, which builds the components of a live preview
+// (hub/stage.ts) the way MOGA's own esbuild does. worker.ts itself stays free of it, so Node serves it as it is (local.ts).
+import * as esbuild from 'esbuild-wasm/esm/browser.js';
+// @ts-expect-error wrangler hands a .wasm import over compiled, as a WebAssembly.Module
+import wasm from 'esbuild-wasm/esbuild.wasm';
+import worker, { type Env } from './worker.ts';
+
+let ready: Promise<void> | undefined;
+const BUILD = {
+  async build(o: Parameters<typeof esbuild.build>[0]) {
+    // a Worker cannot compile WebAssembly from bytes: the module comes compiled with the script, and no web worker
+    ready ??= esbuild.initialize({ wasmModule: wasm as WebAssembly.Module, worker: false });
+    await ready;
+    return esbuild.build(o);
+  },
+};
+
+export default {
+  fetch: (req: Request, env: Env, ctx: Parameters<typeof worker.fetch>[2]) => worker.fetch(req, { ...env, BUILD }, ctx),
+};

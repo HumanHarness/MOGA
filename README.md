@@ -430,7 +430,7 @@ Six small tasks: the pointer does each one in the real Studio first, then it is 
 
 ```bash
 pnpm install
-pnpm build && pnpm serve          # Studio at http://127.0.0.1:8790/
+pnpm studio:web && pnpm serve     # the Studio in a browser at http://127.0.0.1:8790/ (needs NSH)
 pnpm studio                       # the native desktop Studio (run pnpm serve first)
 ```
 
@@ -454,7 +454,7 @@ Add it once from npm, no clone needed:
 claude mcp add moga -s user -- npx -y moga mcp
 ```
 
-For Codex, or any other MCP client, the command is `npx -y moga mcp`. Rendering needs Playwright's Chromium (`npx -y playwright@1.63.0 install chromium`, once) and ffmpeg on your `PATH`; the first render says so if either is missing. The [package page](https://www.npmjs.com/package/moga) has the details.
+For Codex, or any other MCP client, the command is `npx -y moga mcp`. Rendering needs Playwright's Chromium (`npx -y playwright@1.63.0 install chromium`, once) and ffmpeg on your `PATH`; `npx -y moga doctor` checks both and prints the command for what is missing (`--fix` downloads Chromium). The [package page](https://www.npmjs.com/package/moga) has the details.
 
 The server lists the eight tools an agent uses on almost every step (`get_composition`, `timeline`, `trail`, `edit_elements`, `patch_composition`, `look`, `search`, `describe`), plus `load_tools`, which names the rest by area, and `run`, which calls any of them. An agent's context then holds a few thousand tokens of tools instead of tens of thousands. To list every operation as its own tool, set `MOGA_MCP_TOOLS=all`.
 
@@ -497,11 +497,11 @@ MOGA is built with [axiomatic design](https://github.com/HumanHarness/MOGA/blob/
 | 5     | Verification         | `ops/verify.ts` (lint summary, golden frames, reports)                                               |
 | 5     | Conversation         | `agent/` (Claude Code, Codex and DeepSeek engines), `skills/`                                        |
 | 6     | Operation surfaces   | `ops/registry.ts`, `ops/context.ts`, `cli/`, `mcp/`, `server/`                                       |
-| 7     | Review               | `studio/` (desktop app, NSH), `app/` (browser, React 19 + StyleX)                                    |
+| 7     | Review               | `studio/` (desktop app and, through `pnpm studio:web`, the browser, NSH)                             |
 
 ```bash
 pnpm check:fast   # what CI runs: format, lint (including design lint), types, fast tests
-pnpm check        # before pushing: also render tests, scene CI and the headless Studio tests
+pnpm check        # before pushing: also render tests and scene CI
 ```
 
 ## Community

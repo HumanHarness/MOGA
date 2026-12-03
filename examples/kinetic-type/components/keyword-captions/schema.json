@@ -1,0 +1,40 @@
+{
+  "title": "Keyword captions",
+  "description": "Spoken captions as short-video editors set them: one caption at a time, each word (each character in Chinese) popping in as it is said, and the words in [brackets] landing bigger in the primary colour on a highlighter. A caption starts at its cue and cuts to the next; the last leaves at the element's end. Keyframe lift to clear something at their edge. Place it over the whole frame, on top.",
+  "properties": {
+    "lines": {
+      "type": "array",
+      "description": "The captions in order, a short phrase each; put a keyword in [brackets]",
+      "default": ["One element per [caption]", "Words land as they are [said]", "Keywords [pop]"],
+      "items": { "type": "string", "x-m3e-text": true }
+    },
+    "cues": {
+      "type": "array",
+      "description": "When each caption starts, in seconds from the element's start (the same order as lines; a missing one follows the caption before)",
+      "default": [],
+      "items": { "type": "number" }
+    },
+    "pace": {
+      "type": "number",
+      "description": "Words said a second (a Chinese character counts as half a word): 2.6 is an easy voice-over",
+      "default": 2.6,
+      "minimum": 1,
+      "maximum": 6
+    },
+    "size": { "type": "number", "description": "Type size in px at 1080p", "default": 72, "minimum": 32, "maximum": 160 },
+    "position": {
+      "type": "string",
+      "description": "At the foot of the frame, or in its middle (a vertical short)",
+      "enum": ["bottom", "center"],
+      "default": "bottom"
+    },
+    "lift": {
+      "type": "number",
+      "description": "Px at 1080p the captions move up; keyframe it on a spring while something sits at their edge, and back after",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 500,
+      "x-m3e-animatable": true
+    }
+  }
+}

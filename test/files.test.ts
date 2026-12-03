@@ -73,7 +73,7 @@ test('the tools read, edit and write project files', async () => {
   const twice = await tools.call('edit', { path: 'notes/a.md', edits: [{ oldText: 'nope', newText: 'x' }] });
   assert.equal(twice.ok, false);
   assert.match(twice.text, /not found/);
-  assert.equal((await tools.call('ls', {})).text, 'moga.json\nnotes/');
+  assert.equal((await tools.call('ls', {})).text, 'history/\nmoga.json\nnotes/');
   assert.equal((await tools.call('find', { pattern: '**/*.md' })).text, 'notes/a.md');
   assert.equal((await tools.call('grep', { pattern: 'RENAMED', ignoreCase: true })).text, 'moga.json:1: { "name": "renamed" }');
   const long = Array.from({ length: 3000 }, (_, n) => `line ${n + 1}`).join('\n');
@@ -140,4 +140,53 @@ test('grep takes the PCRE spellings models write', () => {
   assert.ok(grepRegex('(?i)TODO', false, false).test('a todo'));
   assert.ok(grepRegex('a.b', true, false).test('xa.b') && !grepRegex('a.b', true, false).test('axb'));
   assert.throws(() => grepRegex('(', false, false));
+});
+
+test("a write in the project waits for the project's lock, as MOGA's own changes do", async () => {
+  const { exclusiveDir } = await import('../ops/history.ts');
+  const dir = project();
+  const tools = fileTools(input(dir));
+  const order: string[] = [];
+  const held = exclusiveDir(dir, async () => {
+    await new Promise((ok) => setTimeout(ok, 200));
+    order.push('change');
+  });
+  await new Promise((ok) => setTimeout(ok, 20));
+  const r = await tools.call('write', { path: 'notes.md', content: 'hi' });
+  order.push('write');
+  await held;
+  assert.equal(r.ok, true);
+  assert.deepEqual(order, ['change', 'write']);
+  assert.equal(fs.readFileSync(path.join(dir, 'notes.md'), 'utf8'), 'hi');
+});
+
+test('a MOGA home file is replaced whole, never left half written', async () => {
+  const { writeFileAtomic } = await import('../ops/write-atomic.ts');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-atomic-'));
+  const f = path.join(dir, 'settings.json');
+  writeFileAtomic(f, '{"a":1}');
+  writeFileAtomic(f, '{"a":2}', { mode: 0o600 });
+  assert.equal(fs.readFileSync(f, 'utf8'), '{"a":2}');
+  assert.deepEqual(fs.readdirSync(dir), ['settings.json']);
+});
+
+test('a command that may write waits for the project lock; one that only reads does not', async () => {
+  const { exclusiveDir } = await import('../ops/history.ts');
+  const dir = project();
+  // the person allows the command that writes (it asks first)
+  const tools = fileTools(input(dir, { ask: async () => true }), { shell: true });
+  const order: string[] = [];
+  const held = exclusiveDir(dir, async () => {
+    await new Promise((ok) => setTimeout(ok, 300));
+    order.push('change');
+  });
+  await new Promise((ok) => setTimeout(ok, 20));
+  const [read, write] = await Promise.all([
+    tools.call('bash', { command: 'ls' }).then((r) => (order.push('read'), r)),
+    tools.call('bash', { command: 'echo hi > note.txt' }).then((r) => (order.push('write'), r)),
+  ]);
+  await held;
+  assert.equal(read.ok, true, read.text);
+  assert.equal(write.ok, true, write.text);
+  assert.deepEqual(order, ['read', 'change', 'write']);
 });

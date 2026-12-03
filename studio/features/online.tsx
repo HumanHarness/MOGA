@@ -3,12 +3,13 @@
 // any other. Offline, the section says so and nothing else changes: the project never reads the Hub to work. Above the
 // cards, the account: who is signed in (their name and picture) and 我的, what they published with how
 // often it was imported, and the way to Settings → 账号 to edit the profile or manage the packages; or, signed out, a line
-// saying signing in is for publishing (account.tsx).
-import { computed, Image, signal, Text, View } from 'nsh';
+// saying signing in is for publishing (account.tsx). While a package downloads, its card shows how far it got (the
+// server's download events, live.ts), a dropped connection being retried, and a button that stops it (downloads cancel).
+import { computed, signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
-import { Empty } from '../ui/surface';
+import { Empty, Picture } from '../ui/surface';
 import { Icon } from '../ui/icon';
 import { concentric } from '../ui/shape';
 import { op } from '../api';
@@ -17,6 +18,7 @@ import { bind, here, scoped, scopeEffect } from '../scope';
 import { account, Avatar, contentsLine, loadAccount, requireSignIn } from './account';
 import { IconButton } from '../ui/button';
 import { section, settingsOpen } from './settings';
+import { LinearProgress } from '../ui/progress';
 
 export type HubCard = {
   name: string;
@@ -32,6 +34,8 @@ export type HubCard = {
   contents?: Record<string, number>;
   publisher?: { name: string; avatar?: string };
   previews: Record<string, string>;
+  /** each cover's blurred stand-in by theme (a ThumbHash), shown until the cover has loaded */
+  placeholders?: Record<string, string>;
   imported?: { tag: string; version: string };
 };
 
@@ -58,19 +62,81 @@ export async function searchOnline(q: string) {
   }
 }
 
+/** A download as the server tells it (ops/download.ts). */
+export type DownloadState = {
+  id: string;
+  label: string;
+  status: 'downloading' | 'retrying' | 'checking' | 'done' | 'failed' | 'cancelled';
+  received: number;
+  total: number | null;
+  attempt: number;
+};
+/** The download of the package being imported here. */
+const downloading = scoped<DownloadState | null>(null);
+/** From the event stream: a download of this project's; the card of the package being imported follows it. */
+export function downloadHeard(d: DownloadState) {
+  if (importing() && d.label.startsWith(`${importing()}@`)) downloading.set(d);
+}
+
 async function importCard(c: HubCard, q: string) {
   const w = here();
   importing.set(c.name);
+  downloading.set(null);
   try {
     await op('hub_import', { name: c.name });
     await w.run(refresh);
     w.run(() => tell(tr('library.online.imported_now', { title: c.title })));
     await searchOnline(q);
   } catch (e) {
-    w.run(() => tell((e as Error).message));
+    w.run(() => tell(w.run(downloading)?.status === 'cancelled' ? tr('library.online.download_stopped', { title: c.title }) : (e as Error).message));
   } finally {
-    w.run(() => importing.set(''));
+    w.run(() => {
+      importing.set('');
+      downloading.set(null);
+    });
   }
+}
+
+/** 24 KB, 1.4 MB, 23 MB */
+const size = (n: number) => (n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(n < 10 * 1048576 ? 1 : 0)} MB`);
+/** How far the download got, in a few words. */
+function progressLine(d: DownloadState | null): string {
+  if (!d) return tr('library.online.download_starting');
+  if (d.status === 'retrying') return tr('library.online.download_retrying', { n: d.attempt });
+  if (d.status === 'checking' || d.status === 'done') return tr('library.online.download_checking');
+  if (!d.total) return tr('library.online.download_received', { done: size(d.received) });
+  return tr('library.online.download_progress', { done: size(d.received), total: size(d.total), pct: Math.floor((d.received / d.total) * 100) });
+}
+
+/** The card's download: a determinate bar once the size is known, what is happening, and stop. */
+function DownloadRow(props: { name: string }) {
+  const value = () => {
+    const d = downloading();
+    // kept while it reconnects: what arrived stays, and the next try continues from there
+    return d?.total ? Math.min(1, d.received / d.total) : null;
+  };
+  const stop = () => {
+    const d = downloading();
+    if (d) void op('downloads', { cancel: d.id }).catch(() => {});
+  };
+  return (
+    <View class="gap-(--space-1)" testID={`online-download-${props.name}`}>
+      <LinearProgress value={value} testID={`online-progress-${props.name}`} />
+      <View class="flex-row items-center gap-(--space-2)">
+        <Text class="flex-1 truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+          {progressLine(downloading())}
+        </Text>
+        <IconButton
+          icon="x"
+          label={tr('library.online.download_stop')}
+          size="sm"
+          disabled={!downloading()}
+          onPress={stop}
+          testID={`online-stop-${props.name}`}
+        />
+      </View>
+    </View>
+  );
 }
 
 const CARD_PAD = 'space-3';
@@ -85,7 +151,7 @@ function OnlineCard(props: { c: HubCard; width: number; q: () => string; mine?: 
     <View class="gap-(--space-2) rounded-(--radius-lg) bg-surface-container-high p-(--space-3)" style={{ width: props.width }} testID={`online-${c.name}`}>
       <View class="items-center justify-center overflow-hidden bg-surface-container-lowest" style={{ aspectRatio: 16 / 9, borderRadius: PICTURE_RADIUS }}>
         {picture() ? (
-          <Image src={picture()} class="absolute inset-0 h-full w-full object-cover" />
+          <Picture src={picture()} placeholder={c.placeholders?.[mode()] ?? c.placeholders?.light} class="absolute inset-0 h-full w-full object-cover" />
         ) : (
           <Icon name={c.kind === 'bundle' ? 'folder' : 'component'} size={24} tone="muted-foreground" />
         )}
@@ -112,26 +178,30 @@ function OnlineCard(props: { c: HubCard; width: number; q: () => string; mine?: 
           <Text class="flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`${c.publisher?.name ?? c.name} · ${c.version}`}</Text>
         </View>
       )}
-      <View class="flex-row flex-wrap items-center gap-(--space-2)">
-        {props.mine ? (
-          <>
-            {c.listed === false ? <Chip label={tr('account.unlisted')} icon="eye-off" testID={`online-unlisted-${c.name}`} /> : null}
-            <Button label={tr('account.manage')} icon="settings" variant="text" size="sm" onPress={openAccount} testID={`online-manage-${c.name}`} />
-          </>
-        ) : c.imported && !newer() ? (
-          <Chip label={tr('library.online.imported', { version: c.imported.version })} icon="check" testID={`online-imported-${c.name}`} />
-        ) : (
-          <Button
-            label={importing() === c.name ? tr('library.importing') : newer() ? tr('library.online.update', { version: c.version }) : tr('library.import')}
-            icon={newer() ? 'refresh-cw' : 'download'}
-            variant="tonal"
-            size="sm"
-            disabled={!!importing()}
-            onPress={() => void importCard(c, props.q())}
-            testID={`online-import-${c.name}`}
-          />
-        )}
-      </View>
+      {importing() === c.name ? (
+        <DownloadRow name={c.name} />
+      ) : (
+        <View class="flex-row flex-wrap items-center gap-(--space-2)">
+          {props.mine ? (
+            <>
+              {c.listed === false ? <Chip label={tr('account.unlisted')} icon="eye-off" testID={`online-unlisted-${c.name}`} /> : null}
+              <Button label={tr('account.manage')} icon="settings" variant="text" size="sm" onPress={openAccount} testID={`online-manage-${c.name}`} />
+            </>
+          ) : c.imported && !newer() ? (
+            <Chip label={tr('library.online.imported', { version: c.imported.version })} icon="check" testID={`online-imported-${c.name}`} />
+          ) : (
+            <Button
+              label={newer() ? tr('library.online.update', { version: c.version }) : tr('library.import')}
+              icon={newer() ? 'refresh-cw' : 'download'}
+              variant="tonal"
+              size="sm"
+              disabled={!!importing()}
+              onPress={() => void importCard(c, props.q())}
+              testID={`online-import-${c.name}`}
+            />
+          )}
+        </View>
+      )}
     </View>
   );
 }

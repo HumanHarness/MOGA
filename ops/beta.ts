@@ -11,6 +11,7 @@ import path from 'node:path';
 import { solveChallenge } from 'altcha-lib';
 import { deriveKey } from 'altcha-lib/algorithms/web/pbkdf2';
 import { home } from './projects.ts';
+import { writeFileAtomic } from './write-atomic.ts';
 
 const env = () => (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
 /** Where the beta answers: trymoga.app, or MOGA_BETA_URL (a local copy of the site while testing). */
@@ -38,7 +39,7 @@ function load(): Saved | null {
 function save(s: Saved | null) {
   if (!s) return fs.rmSync(file(), { force: true });
   fs.mkdirSync(path.dirname(file()), { recursive: true });
-  fs.writeFileSync(file(), JSON.stringify(s, null, 2));
+  writeFileAtomic(file(), JSON.stringify(s, null, 2));
 }
 
 const bytes = (b64: string) =>
@@ -58,7 +59,7 @@ export async function readPass(key: string, token: string): Promise<Pass | null>
   }
 }
 
-/** A refusal from trymoga.app, by its code (need_profile, used_code, invalid_code, expired_code, revoked, captcha, …). */
+/** A refusal from trymoga.app, by its code (used_code, invalid_code, expired_code, revoked, captcha, …). */
 export class BetaError extends Error {
   code: string;
   constructor(code: string) {
@@ -104,8 +105,8 @@ export async function betaStatus(): Promise<BetaStatus> {
   return { unlocked: true, member: { email: pass.email, name: pass.name }, server: betaServer() };
 }
 
-/** Unlocks with an invite code and an email. A new member without a waitlist profile is asked for one (need_profile). */
-export async function redeem(i: { code: string; email: string; name?: string; about?: string; useCase?: string; appVersion?: string }) {
+/** Unlocks with an invite code and an email, at once: nothing else is asked. */
+export async function redeem(i: { code: string; email: string; appVersion?: string }) {
   return keep(await call<Answer>('POST', '/api/beta/redeem', i));
 }
 

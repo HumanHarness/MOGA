@@ -4,7 +4,7 @@
 // and says why (退回并说明): the reason becomes a bad note on the element and goes to the agent, which tries again.
 // Pressing an element opens it before and after in the preview (features/compare.tsx). Nothing here edits: the agent
 // edits, a person judges.
-import { computed, effect, signal, Text, View } from 'nsh';
+import { computed, effect, signal, Storage, Text, View } from 'nsh';
 import { Picker } from '../ui/select';
 import { Button as Press } from 'nsh/base';
 import { Button, IconButton, SplitButton } from '../ui/button';
@@ -37,9 +37,9 @@ import {
   versions,
 } from '../store';
 import { noteFocused, seek } from './feedback';
-import { openSide } from '../panels';
+import { isOpen, openSide, PREVIEW } from '../panels';
 import { t as tr } from 'nsh/i18n';
-import { bind, here, scoped, scopedComputed, scopeEffect } from '../scope';
+import { bind, here, onScope, scoped, scopedComputed, scopeEffect } from '../scope';
 
 // ---- what a change did, loaded once per from..to and again after every decision
 export const changes = scoped<Record<string, Changes>>({});
@@ -59,11 +59,17 @@ export function unitName(u: Unit) {
   if (u.kind === 'asset') return u.asset!;
   return u.file.replace(/^.*\//, '');
 }
-/** A field by its own name: /scenes/a/layers/b/props/fontSize → props.fontSize. */
+/** A field by its own name: /scenes/a/layers/b/props/fontSize → props.fontSize; a code layer's value by the name its
+ * page reads it by (props/param:speed → speed). */
 export function leaf(path: string) {
   const parts = path.split('/').filter(Boolean);
   const i = parts.findIndex((x) => ['props', 'anim', 'meta', 'motion', 'preview', 'camera'].includes(x));
-  return i < 0 ? (parts.at(-1) ?? '/') : parts.slice(i).join('.');
+  return i < 0
+    ? (parts.at(-1) ?? '/')
+    : parts
+        .slice(i)
+        .join('.')
+        .replace(/^props\.param:/, '');
 }
 /** What it did, in a few words: 新增 / 删除 / 改了 3 处 (props.fontSize). */
 export function unitWhat(u: Unit) {
@@ -136,6 +142,37 @@ export function momentOf(u: Unit) {
   }
   return u.at ?? 0;
 }
+/** Whether an element looked at in 反馈与历史 (no preview on screen) plays its own stretch over and over, from where it
+ * starts coming in to a moment after it has landed: on by default, remembered. */
+export const looping = scoped(true);
+onScope((w) => void Storage.getItem('moga.compare-loop').then((v) => v === 'off' && looping.of(w).set(false)));
+export function setLooping(on: boolean) {
+  looping.set(on);
+  void Storage.setItem('moga.compare-loop', on ? 'on' : 'off');
+}
+/** A moment held after the element has landed, so the settled frame is seen before the loop starts again. */
+const HOLD = 0.6;
+const LOOP_MIN = 1.2;
+const LOOP_MAX = 4;
+/** The stretch an element loops over: from the earlier entrance of the two sides (a keyframe change from its first key)
+ * to a moment past the later landing, at least LOOP_MIN and at most LOOP_MAX long. */
+export function loopOf(u: Unit): { from: number; to: number } | null {
+  const ps = [u.before, u.after].filter((p): p is NonNullable<Unit['before']> => !!p);
+  if (!ps.length) return null;
+  const from = Math.max(0, Math.min(...ps.map((p) => p.enter)));
+  const to = Math.min(Math.max(Math.max(...ps.map((p) => p.at)) + HOLD, from + LOOP_MIN), from + LOOP_MAX);
+  return { from, to };
+}
+/** The frames are drawn in 反馈与历史 itself (no preview on screen): there an element looked at plays its stretch. */
+const inPanel = () => !isOpen(PREVIEW);
+/** Goes to an element: playing its stretch over and over when it is looked at in 反馈与历史, else stopped at the moment it
+ * has come in. */
+function land(u: Unit) {
+  const l = inPanel() && looping() ? loopOf(u) : null;
+  playing.set(false);
+  playhead.set(l ? l.from : momentOf(u));
+  if (l) playing.set(true);
+}
 /** Opens a change before and after in the preview, on one element when given: at the moment it has come in. */
 export function openCompare(c: CompareTarget) {
   const u = c.unit;
@@ -153,10 +190,7 @@ export function openCompare(c: CompareTarget) {
   // an element given: that one, before and after; a whole step (from the history, or a batch): all of it at once
   focused.set(u?.id ?? null);
   rejecting.set(false);
-  if (u?.at !== undefined) {
-    playing.set(false);
-    playhead.set(momentOf(u));
-  }
+  if (u?.at !== undefined) land(u);
   if (u) return;
   const ready = changes()[keyOf(c.from, c.to)];
   const load = ready ? Promise.resolve(ready) : loadChanges(c.from, c.to);
@@ -166,6 +200,11 @@ export function openCompare(c: CompareTarget) {
     w.run(() => {
       if (!whole() || focused()) return;
       const landed = (all?.units ?? []).filter((x) => !composition || x.composition === composition);
+      // a step that changed one element is that element: looked at (and tuned) straight away
+      if (landed.length === 1 && landed[0]!.at !== undefined) {
+        focused.set(landed[0]!.id);
+        return land(landed[0]!);
+      }
       playing.set(false);
       playhead.set(stepMoment(landed));
     }),
@@ -219,26 +258,6 @@ const batchOf = (from: string, to: string) => batches().find((b) => (b.from === 
 const outside = (from: string, to: string) => !!batchOf(from, to) && !batchOf(from, to)!.by;
 /** Every element still waiting, in the order to look at them: newest batch first, each batch's elements in order. */
 export const queue = scopedComputed(() => batches().flatMap((b) => b.pending.map((u) => ({ b, u }))));
-/** After a verdict in the compare tab: on to the next element waiting, in this change first, then the next batch. */
-export async function advance(from: string, to: string) {
-  const w = here();
-  await loadPending();
-  w.run(() => advanced(from, to));
-}
-function advanced(from: string, to: string) {
-  const left = (changes()[keyOf(from, to)]?.units ?? []).filter(pending);
-  if (left.length) {
-    const u = left[0]!;
-    focused.set(u.id);
-    rejecting.set(false);
-    playing.set(false);
-    playhead.set(momentOf(u));
-    return;
-  }
-  const next = queue()[0];
-  if (!next) return tell(tr('review.all_done'));
-  openCompare({ from: next.b.from, to: next.b.to, title: sourceOf(next.b), unit: next.u, instead: true });
-}
 /** Leaves the element looked at undecided and goes to the next one waiting (round to the first after the last). */
 export function skip(from: string, to: string, id: string | null) {
   const q = queue();
@@ -410,11 +429,8 @@ export const rejecting = scoped(false);
 export function Verdict(props: { from: string; to: string; u: Unit; title: string; where?: 'card' | 'focus'; labelled?: boolean }) {
   // the same element has buttons in the reply's card and in the compare tab: each place its own ids
   const id = (what: string) => `${props.where === 'focus' ? 'focus-' : ''}${what}-${props.u.id}`;
-  // in the compare tab a verdict moves on to the next element waiting
-  const agree = () => {
-    const w = here();
-    void accept(props.from, props.to, [props.u]).then(() => (props.where === 'focus' ? w.run(() => advance(props.from, props.to)) : undefined));
-  };
+  // a verdict stays on the element, which shows it kept: going on is the person's own press (next, ↓)
+  const agree = () => void accept(props.from, props.to, [props.u]);
   const disagree = () => {
     if (props.where !== 'focus') openCompare({ from: props.from, to: props.to, title: props.title, unit: props.u });
     rejecting.set(true);
@@ -467,7 +483,7 @@ export function Verdict(props: { from: string; to: string; u: Unit; title: strin
 }
 
 /** Not agreeing: take it back alone, or take it back and tell the agent why (it tries again). */
-export function RejectCard(props: { from: string; to: string; u: Unit }) {
+export function RejectCard(props: { from: string; to: string; u: Unit; shape?: string }) {
   const text = signal('');
   const done = () => {
     rejecting.set(false);
@@ -476,12 +492,13 @@ export function RejectCard(props: { from: string; to: string; u: Unit }) {
   const back = async () => {
     const t = text().trim();
     done();
-    const w = here();
     await rollback(props.from, props.to, [props.u], t || undefined);
-    await w.run(() => advance(props.from, props.to));
   };
   return (
-    <View class="gap-(--space-3) self-stretch rounded-(--radius-lg) bg-surface-container-high px-(--space-4) py-(--space-3)" testID="reject-card">
+    <View
+      class={`gap-(--space-3) self-stretch ${props.shape ?? 'rounded-(--radius-lg)'} bg-surface-container-high px-(--space-4) py-(--space-3)`}
+      testID="reject-card"
+    >
       <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">
         {tr('review.reject_title', { name: unitName(props.u) })}
       </Text>

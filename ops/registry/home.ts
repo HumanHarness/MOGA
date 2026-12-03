@@ -1,0 +1,248 @@
+// What MOGA keeps for the person outside any project: model usage and prices (FR10), the log (FR11), usage analytics
+// (FR12) and the beta pass (FR13). Part of the operation registry (DP6): ops/registry.ts lists these in OPERATIONS at
+// their place, so the order every surface shows stays the same.
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Entry } from '../../core/log.ts';
+import type { Operation } from '../operation.ts';
+import * as projects from '../projects.ts';
+import { PERIODS, usageReport } from '../usage.ts';
+import { PRICES_AS_OF, prices, setPrice } from '../pricing.ts';
+import { logBundle, queryLog } from '../log-store.ts';
+import { analyticsStatus, EVENTS, setAnalytics, track } from '../analytics.ts';
+import {
+  apply as betaApply,
+  betaStatus,
+  invites as betaInvites,
+  redeem as betaRedeem,
+  signOut as betaSignOut,
+  relatedTags as betaRelatedTags,
+  tags as betaTags,
+} from '../beta.ts';
+
+export const HOME_OPERATIONS: Operation[] = [
+  {
+    name: 'usage',
+    fr: 'FR10',
+    description:
+      "What the agents' model calls used and cost over a period (today by hour, 7d and 4w by day, 12w by week, in local time): totals; one bar per hour, day or week split by model (or by service with by: provider); each service and model with its calls, input, cache read, cache write and output tokens, its price and its cost in US dollars; and the latest calls. Covers conversations on every engine, in every project. Each call's cost is what its service reported (OpenRouter, OpenCode Go at list price, Claude Code), else its model's official price from list_prices, else nothing (unpriced); costs are split by kind (spend: input, cacheRead, cacheWrite, output) in the price's proportions, with cacheSaved, what the cache saved against full input price. A plan (Claude Code, Codex, OpenCode Go) shows what the same tokens cost at list price.",
+    input: {
+      type: 'object',
+      properties: {
+        period: { enum: PERIODS, default: '7d' },
+        by: { enum: ['model', 'provider'], default: 'model' },
+        recent: { type: 'integer', minimum: 0, maximum: 200, default: 20, description: 'How many of the latest calls to list' },
+      },
+    },
+    positional: ['period'],
+    run: (_ctx, i) => usageReport({ period: i.period, by: i.by, recent: i.recent }),
+  },
+  {
+    name: 'logs',
+    fr: 'FR11',
+    description:
+      "What MOGA did, step by step: every change an operation made, each agent turn and tool call, and every error with its reference (E-7F3A, the one shown beside an error message). Entries come from every MOGA process on this computer (the app's server, the command line, each agent's tool server), newest last, with the call and turn they belong to and how long they took. ref finds an error and every entry of the same call or agent turn; level keeps that level and above (debug adds every read). Kept 7 days in the MOGA home.",
+    input: {
+      type: 'object',
+      properties: {
+        ref: { type: 'string', pattern: '^[Ee]-[0-9A-Fa-f]{4}$', description: 'An error reference: that error and the steps of its call or turn' },
+        level: { enum: ['debug', 'info', 'warn', 'error'], default: 'info' },
+        hours: { type: 'number', minimum: 0, maximum: 168, default: 24 },
+        limit: { type: 'integer', minimum: 1, maximum: 2000, default: 100 },
+      },
+    },
+    positional: ['ref'],
+    run: (_ctx, i) => queryLog({ hours: i.hours, level: i.level, ref: i.ref, limit: i.limit }),
+  },
+  {
+    name: 'export_logs',
+    writes: true,
+    fr: 'FR11',
+    description:
+      "Pack the log into one file to attach to a bug report: the steps of the last hours (or of one error's call or turn, with ref), the system and MOGA's version, with secrets and the home folder taken out. entries adds the app's own steps (the Studio and the stage send theirs). Returns the file's path and, in a project, its URL under /files/.",
+    input: {
+      type: 'object',
+      properties: {
+        ref: { type: 'string', pattern: '^[Ee]-[0-9A-Fa-f]{4}$' },
+        level: { enum: ['debug', 'info', 'warn', 'error'], default: 'debug' },
+        hours: { type: 'number', minimum: 0, maximum: 168, default: 24 },
+        version: { type: 'string', description: "The app's version, as the app knows it" },
+        entries: { type: 'array', items: { type: 'object' }, maxItems: 5000, description: "The app's own log entries" },
+      },
+    },
+    positional: ['ref'],
+    run: (ctx, i) => {
+      const bundle = logBundle({ hours: i.hours, level: i.level, ref: i.ref, version: i.version, extra: i.entries as Entry[] | undefined });
+      const name = `moga-log-${bundle.exportedAt.replace(/[:.]/g, '-')}${i.ref ? '-' + String(i.ref).toUpperCase() : ''}.json`;
+      const dir = ctx.outDir ? path.join(ctx.outDir, 'logs') : path.join(projects.home(), 'logs', 'exports');
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, name);
+      fs.writeFileSync(file, JSON.stringify(bundle, null, 2));
+      return { path: file, ...(ctx.outDir ? { url: `/files/logs/${name}` } : {}), counts: bundle.counts };
+    },
+  },
+  {
+    name: 'analytics',
+    fr: 'FR12',
+    description:
+      'Whether anonymous usage analytics is on: available (false in tests, CI, with MOGA_ANALYTICS=0 or a build without a key), enabled (true, false, or null when the person was not asked yet) and the events that can be sent. Nothing is sent unless enabled is true. Events carry names and numbers only (an operation, a tool, how long it took), never text, file or project names.',
+    input: { type: 'object', properties: {} },
+    run: () => analyticsStatus(),
+  },
+  {
+    name: 'set_analytics',
+    writes: true,
+    idempotent: true,
+    fr: 'FR12',
+    description:
+      "Turn anonymous usage analytics on or off for this computer (kept in the MOGA home; the app, the command line and agents follow it). Only a person's own answer sets it: an agent never turns it on.",
+    input: { type: 'object', required: ['enabled'], properties: { enabled: { type: 'boolean' } } },
+    positional: ['enabled'],
+    run: (_ctx, i) => setAnalytics(i.enabled),
+  },
+  {
+    name: 'track',
+    writes: true,
+    fr: 'FR12',
+    description:
+      "Record one usage event from the app (app_opened, settings_opened, logs_exported, …), when the person turned analytics on. Properties outside the event's list, and any value that is not a short name, a number or a boolean, are dropped. Returns whether it was taken.",
+    input: {
+      type: 'object',
+      required: ['event'],
+      properties: { event: { enum: Object.keys(EVENTS) }, props: { type: 'object' } },
+    },
+    run: (_ctx, i) => ({ taken: track(i.event, i.props ?? {}) }),
+  },
+  {
+    name: 'beta',
+    fr: 'FR13',
+    description:
+      'Whether this computer may use the MOGA beta: unlocked, the member (email, name) and, when locked, why (none). Unlocking is once: the pass is kept in the MOGA home, checked on this computer only (never with the network) and never runs out; only signing out forgets it. The released app and app.trymoga.app ask for a code while this is locked; a build from source does not.',
+    input: { type: 'object', properties: {} },
+    run: () => betaStatus(),
+  },
+  {
+    name: 'beta_redeem',
+    writes: true,
+    fr: 'FR13',
+    description:
+      "Unlock the beta with an invite code (MOGA-XXXX-XXXX; case, dashes and look-alike letters do not matter) and the person's email. The same email and code sign in again on any computer. Nothing else is asked: whoever joined the waitlist told the site who they are there. Refusals: invalid_code, used_code (someone else's), expired_code, revoked, offline.",
+    input: {
+      type: 'object',
+      required: ['code', 'email'],
+      properties: {
+        code: { type: 'string' },
+        email: { type: 'string' },
+        appVersion: { type: 'string' },
+      },
+    },
+    positional: ['code', 'email'],
+    run: (_ctx, i) => betaRedeem({ ...i, code: i.code, email: i.email }),
+  },
+  {
+    name: 'beta_apply',
+    writes: true,
+    fr: 'FR13',
+    description:
+      "Join the MOGA beta waitlist for someone without an invite code: who they are (tags), where they publish, how to reach them and what they want to make. MOGA solves the website's robot check on this computer, then sends it; the code arrives by email once the application is approved. Refusals: invalid_email (or another invalid_<field>), captcha, slow_down, offline.",
+    input: {
+      type: 'object',
+      required: ['email', 'name', 'useCase'],
+      properties: {
+        email: { type: 'string' },
+        name: { type: 'string' },
+        tags: { type: 'array', items: { type: 'string' }, description: 'Who they are: tag ids from beta_tags (vtuber, editor, …) or new labels, at most 8.' },
+        platforms: {
+          type: 'array',
+          items: {
+            type: 'string',
+            enum: ['youtube', 'bilibili', 'douyin', 'tiktok', 'xiaohongshu', 'kuaishou', 'weibo', 'x', 'instagram', 'twitch', 'niconico', 'other'],
+          },
+          description: 'Where they publish.',
+        },
+        contactType: { type: 'string', enum: ['x', 'discord', 'wechat', 'telegram', 'xiaohongshu', 'line', 'qq', 'other'], description: 'Where contact is.' },
+        contact: { type: 'string', description: 'Their handle there (an @handle, a WeChat ID, …).' },
+        about: { type: 'string', description: 'Anything else: videos they made, their channel.' },
+        useCase: { type: 'string', description: 'What they want to make with MOGA.' },
+        links: { type: 'string', description: 'Their work: a site, GitHub, videos.' },
+        lang: { type: 'string', description: 'The language the invite email is written in (zh, en, …).' },
+      },
+    },
+    run: (_ctx, i) => betaApply({ ...i, email: i.email, name: i.name, useCase: i.useCase }),
+  },
+  {
+    name: 'beta_tags',
+    fr: 'FR13',
+    description:
+      'The tags people chose for who they are on the beta waitlist, most chosen first, each with how many chose it (count). A seeded tag (seed: true) is named by its id (vtuber, editor, …); a new tag shows once three people chose it.',
+    input: { type: 'object', properties: {} },
+    run: () => betaTags(),
+  },
+  {
+    name: 'beta_related_tags',
+    fr: 'FR13',
+    description:
+      'The tags people most often chose together with one tag on the beta waitlist (in the same application), most first, each with how many applications carry both (together) and its own count: what the waitlist form suggests once that tag is chosen. Only tags that show.',
+    input: {
+      type: 'object',
+      required: ['id'],
+      properties: {
+        id: { type: 'string', description: 'The tag: its id from beta_tags (vtuber) or its words.' },
+        limit: { type: 'number', description: 'How many, 1 to 20 (6).' },
+      },
+    },
+    positional: ['id'],
+    run: (_ctx, i) => betaRelatedTags({ id: i.id, limit: i.limit }),
+  },
+  {
+    name: 'beta_invites',
+    writes: true,
+    fr: 'FR13',
+    description:
+      "The member's own invite codes to give to friends (made up to their quota the first time they look), each with its link, whether it was used and by whom. Needs the beta unlocked on this computer.",
+    input: { type: 'object', properties: {} },
+    run: () => betaInvites(),
+  },
+  {
+    name: 'beta_sign_out',
+    writes: true,
+    idempotent: true,
+    fr: 'FR13',
+    description: "Forget this computer's beta pass: the released app asks for the invite code and email again.",
+    input: { type: 'object', properties: {} },
+    run: () => betaSignOut(),
+  },
+  {
+    name: 'list_prices',
+    fr: 'FR10',
+    description: `What each model costs, in US dollars per million tokens: input (not from the cache), cacheRead, cacheWrite and output. Built-in prices are as the makers listed them in ${PRICES_AS_OF}; source "mine" is one set with set_price. A model id matches its entry without a provider prefix ("deepseek/deepseek-v4.1-flash" is "deepseek-v4.1-flash") or by the longest entry it starts with.`,
+    input: { type: 'object', properties: {} },
+    run: () => ({ asOf: PRICES_AS_OF, prices: prices() }),
+  },
+  {
+    name: 'set_price',
+    writes: true,
+    idempotent: true,
+    fr: 'FR10',
+    description:
+      "Override a model's official price, in US dollars per million tokens (a negotiated rate, a model MOGA has no price for), kept in the MOGA home, not the project. Prices cost calls whose service reports no cost, and split every cost by kind. Cache prices left out cost as input. With remove, go back to the built-in price (or none). Past calls are costed again at the new price.",
+    input: {
+      type: 'object',
+      required: ['model'],
+      properties: {
+        model: { type: 'string' },
+        input: { type: 'number', minimum: 0 },
+        output: { type: 'number', minimum: 0 },
+        cacheRead: { type: 'number', minimum: 0 },
+        cacheWrite: { type: 'number', minimum: 0 },
+        remove: { type: 'boolean' },
+      },
+    },
+    positional: ['model'],
+    run: (_ctx, i) => {
+      if (i.remove) return { price: setPrice(i.model, null) };
+      if (i.input === undefined || i.output === undefined) throw new Error('give input and output prices (US dollars per million tokens), or remove');
+      return { price: setPrice(i.model, { input: i.input, output: i.output, cacheRead: i.cacheRead, cacheWrite: i.cacheWrite }) };
+    },
+  },
+];

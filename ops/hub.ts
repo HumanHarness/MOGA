@@ -12,6 +12,9 @@ import { home } from './projects.ts';
 import { importPackage, records, packageStatus, type ImportResult } from './packages.ts';
 import { bundleRecords, bundleStatus, importBundle, type BundleImport } from './bundles.ts';
 import { readAny } from './package-format.ts';
+import { placeholderOf } from './placeholder.ts';
+import { writeFileAtomic } from './write-atomic.ts';
+import { download, type Download } from './download.ts';
 
 const env = () => (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
 export const hubUrl = () => (env().MOGA_HUB_URL ?? 'https://hub.trymoga.app').replace(/\/$/, '');
@@ -31,11 +34,11 @@ export function session(): Session | null {
 }
 function saveSession(s: Session | null) {
   fs.mkdirSync(home(), { recursive: true });
-  if (s) fs.writeFileSync(sessionFile(), JSON.stringify(s, null, 2), { mode: 0o600 });
+  if (s) writeFileAtomic(sessionFile(), JSON.stringify(s, null, 2), { mode: 0o600 });
   else fs.rmSync(sessionFile(), { force: true });
 }
-const token = () => env().MOGA_HUB_TOKEN || session()?.token;
-const authed = (): Record<string, string> => {
+export const token = () => env().MOGA_HUB_TOKEN || session()?.token;
+export const authed = (): Record<string, string> => {
   const t = token();
   return t ? { authorization: `Bearer ${t}` } : {};
 };
@@ -53,6 +56,10 @@ export type HubCard = {
   imports: number;
   /** how many projects imported it */
   projects?: number;
+  /** how many people keep it as a favorite */
+  favorites?: number;
+  /** downloads in the last 7 days (on the hot and rising rankings) */
+  recent?: number;
   /** true when the publisher chose the cover (previews then show it in both themes) */
   cover?: boolean;
   /** a bundle's library folder, where it was packed from */
@@ -65,11 +72,13 @@ export type HubCard = {
   updated: string;
   /** light and dark covers (the settled last frame), when the package has them */
   previews: Record<string, string>;
+  /** each cover's blurred stand-in by theme (a ThumbHash in base64, ops/placeholder.ts), shown until it loads */
+  placeholders?: Record<string, string>;
 };
 export type HubVersion = { version: string; hash: string; size: number; state: 'listed' | 'yanked'; reason?: string; published: string; url?: string };
 export type HubInfo = HubCard & { versions: HubVersion[] };
 
-async function call<T>(p: string, init?: RequestInit): Promise<T> {
+export async function call<T>(p: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
     res = await fetch(hubUrl() + p, { ...init, headers: { 'user-agent': 'moga', ...init?.headers } });
@@ -86,33 +95,29 @@ async function call<T>(p: string, init?: RequestInit): Promise<T> {
   if (!res.ok) throw new Error((body as { error?: string })?.error ?? `the online library answered ${res.status}`);
   return body as T;
 }
-const bytesOf = async (url: string, headers: Record<string, string> = {}): Promise<Uint8Array> => {
-  let res: Response;
-  try {
-    res = await fetch(url, { headers: { 'user-agent': 'moga', ...headers } });
-  } catch (e) {
-    throw new Error(`the online library is unreachable (offline?): ${(e as Error).message}`);
-  }
-  if (!res.ok) {
-    const e = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(e.error ?? `could not download the package: ${res.status}`);
-  }
-  return new Uint8Array(await res.arrayBuffer());
-};
 const enc = (name: string) => name.split('/').map(encodeURIComponent).join('/');
 
-/** Listed packages matching words in their name, title, description or tag; with none, the newest. */
-export async function search(query = '', limit = 30): Promise<{ packages: (HubCard & { imported?: { tag: string; version: string } })[] }> {
-  return call(`/v1/packages?q=${encodeURIComponent(query)}&limit=${limit}`);
+/** How the Hub can order a search (hub/worker.ts RANKINGS): updated (the default), new, hot (downloads in the last 7
+ * days), rising (the gain over the week before), downloads (all time) or favorites. */
+export const HUB_SORTS = ['updated', 'new', 'hot', 'rising', 'downloads', 'favorites'] as const;
+export type HubSort = (typeof HUB_SORTS)[number];
+
+/** Listed packages matching words in their name, title, description or tag; with none, every one, in `sort` order. */
+export async function search(
+  query = '',
+  limit = 30,
+  sort: HubSort = 'updated',
+): Promise<{ packages: (HubCard & { imported?: { tag: string; version: string } })[] }> {
+  return call(`/v1/packages?q=${encodeURIComponent(query)}&limit=${limit}${sort === 'updated' ? '' : `&sort=${sort}`}`);
 }
 
 /** Search, marking what this project already imported (and under which tag, at which version). */
-export async function searchFor(p: Project, query = '', limit = 30) {
+export async function searchFor(p: Project, query = '', limit = 30, sort: HubSort = 'updated') {
   const mine = new Map([
     ...Object.entries(records(p)).map(([tag, r]) => [r.name, { tag, version: r.version }] as const),
     ...Object.values(bundleRecords(p)).map((r) => [r.name, { tag: r.folder, version: r.version }] as const),
   ]);
-  const r = await search(query, limit);
+  const r = await search(query, limit, sort);
   return { packages: r.packages.map((c) => (mine.has(c.name) ? { ...c, imported: mine.get(c.name) } : c)) };
 }
 
@@ -124,8 +129,12 @@ export function parseRef(ref: string): { name: string; version?: string } {
   return at > 0 ? { name: ref.slice(0, at), version: ref.slice(at + 1) } : { name: ref };
 }
 
-/** Downloads a version from the Hub and imports it (importPackage: checked whole, copied in, pinned by hash). */
-export async function importFromHub(p: Project, ref: string, o: { as?: string; replace?: boolean } = {}): Promise<ImportResult | BundleImport> {
+/** A package downloaded from MOGA Hub, checked and imported by importFetched: apart, so the download is made before the
+ * project's lock is taken. */
+export type HubFetch = { bytes: Uint8Array; url: string };
+/** Downloads a version from the Hub (download.ts: progress, resumed after a dropped connection, retried, cancellable)
+ * and checks it is that version: every file's hash and the package hash it is listed under. */
+export async function fetchFromHub(p: Project, ref: string, o: { onProgress?: (d: Download) => void; signal?: AbortSignal } = {}): Promise<HubFetch> {
   const { name, version } = parseRef(ref);
   const pkg = await info(name);
   const v = version ? pkg.versions.find((x) => x.version === version) : pkg.versions.find((x) => x.version === pkg.version);
@@ -138,9 +147,26 @@ export async function importFromHub(p: Project, ref: string, o: { as?: string; r
     .update(`moga-project:${path.resolve(p.dir)}`)
     .digest('base64url')
     .slice(0, 22);
-  const bytes = await bytesOf(url, { 'x-moga-project': project });
+  const bytes = await download(url, {
+    label: `${name}@${v.version}`,
+    project: path.resolve(p.dir),
+    headers: { 'x-moga-project': project },
+    key: `hub-${v.hash.replace(/^sha256-/, '').slice(0, 32)}`,
+    ...(typeof v.size === 'number' && v.size > 0 ? { size: v.size } : {}),
+    check: (b) => {
+      const m = readAny(b).manifest;
+      if (m.hash !== v.hash) throw new Error(`it is ${m.hash}, not ${v.hash}`);
+    },
+    ...o,
+  });
+  return { bytes, url };
+}
+export function importFetched(p: Project, { bytes, url }: HubFetch, o: { as?: string; replace?: boolean } = {}): ImportResult | BundleImport {
   if (readAny(bytes).manifest.kind === 'bundle') return importBundle(p, bytes, { replace: o.replace, url, folder: o.as });
   return importPackage(p, bytes, { ...o, url });
+}
+export async function importFromHub(p: Project, ref: string, o: { as?: string; replace?: boolean } = {}): Promise<ImportResult | BundleImport> {
+  return importFetched(p, await fetchFromHub(p, ref), o);
 }
 
 export type Outdated = {
@@ -180,10 +206,21 @@ export async function outdated(p: Project): Promise<Outdated[]> {
 /** Sends a packed package to the Hub; it is listed at once. */
 export async function publish(bytes: Uint8Array): Promise<{ name: string; version: string; hash: string; latest?: string; already?: boolean }> {
   if (!token()) throw new Error('publishing needs an account: sign in first (hub_sign_in)');
+  // the covers' placeholders go with them, so a card shows a blurred one at once
+  const previews = readAny(bytes).previews;
+  const placeholders = Object.fromEntries(
+    Object.entries(previews)
+      .map(([file, b]) => [file.replace(/\.png$/, ''), placeholderOf(b)] as const)
+      .filter(([, p]) => p),
+  );
   return call('/v1/packages', {
     method: 'POST',
     body: bytes as unknown as BodyInit,
-    headers: { ...authed(), 'content-type': 'application/zip' },
+    headers: {
+      ...authed(),
+      'content-type': 'application/zip',
+      ...(Object.keys(placeholders).length ? { 'x-moga-placeholders': JSON.stringify(placeholders) } : {}),
+    },
   });
 }
 
@@ -264,6 +301,29 @@ export async function setProfile(o: { name?: string; avatar?: Uint8Array | null 
 /** What the signed-in person published, with imports and the projects that imported each. */
 export const myPackages = () => call<{ packages: HubCard[] }>('/v1/me/packages', { headers: authed() });
 
+export type HubFavorite = {
+  name: string;
+  title: string;
+  favorited: string;
+  /** false once the package was taken off the Hub; it stays on the list until removed */
+  available: boolean;
+  unavailable?: 'deleted' | 'unlisted' | 'taken-down';
+  /** the package as search shows it, while the Hub still has it */
+  package?: HubCard;
+};
+
+/** The packages the signed-in person keeps as favorites, newest first, the ones no longer on the Hub included. */
+export function favorites(): Promise<{ favorites: HubFavorite[] }> {
+  if (!token()) throw new Error('favorites need an account: sign in first (hub_sign_in)');
+  return call('/v1/me/favorites', { headers: authed() });
+}
+
+/** Keeps a package as a favorite (it must be on the Hub), or stops keeping it (whatever became of it). */
+export function setFavorite(name: string, keep: boolean): Promise<{ name: string; favorited: boolean; favorites: number }> {
+  if (!token()) throw new Error('favorites need an account: sign in first (hub_sign_in)');
+  return call(`/v1/me/favorites/${enc(name)}`, { method: keep ? 'PUT' : 'DELETE', headers: authed() });
+}
+
 const owner = (what: string) => {
   if (!token()) throw new Error(`${what} needs an account: sign in first (hub_sign_in)`);
   return authed();
@@ -292,6 +352,11 @@ export function nextVersion(versions: string[]): string {
 /** The manifest of one version (its files' hashes). */
 export const manifestOf = (name: string, version: string) => call<{ files: Record<string, string>; hash: string }>(`/v1/packages/${enc(name)}/${version}`);
 
+const placeholderHeader = (image: Uint8Array): Record<string, string> => {
+  const p = placeholderOf(image);
+  return p ? { 'x-moga-placeholder': p } : {};
+};
+
 /** Sets the cover shown on one of your packages' cards (a PNG, JPEG or WebP, 16:9 looks best, up to 2 MB), or null to
  * go back to the covers packed with each version. */
 export async function setCover(name: string, image: Uint8Array | null): Promise<{ name: string; cover: string | null }> {
@@ -300,7 +365,7 @@ export async function setCover(name: string, image: Uint8Array | null): Promise<
     ? call(`/v1/packages/${enc(name)}/cover`, {
         method: 'POST',
         body: image as unknown as BodyInit,
-        headers: { ...headers, 'content-type': 'application/octet-stream' },
+        headers: { ...headers, 'content-type': 'application/octet-stream', ...placeholderHeader(image) },
       })
     : call(`/v1/packages/${enc(name)}/cover`, { method: 'DELETE', headers });
 }

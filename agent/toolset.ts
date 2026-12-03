@@ -7,6 +7,7 @@
 // Operations that belong to the app rather than to the work (chats, engines, beta, analytics, projects) are left out.
 /** A tool as a source lists it (the same shape as api-chat.ts's Tool). */
 import { EDITS } from './endlint.ts';
+import { MODE_TOOLS, modeFunction, modeInput, type ChatMode } from './modes.ts';
 
 type Tool = { name: string; description?: string; inputSchema: unknown };
 /** Asking the person (ask.ts): sent from the start where the turn can ask. */
@@ -20,7 +21,7 @@ export const APP_ONLY = new Set(
     'info list_engines list_agent_models list_providers set_provider list_models usage logs export_logs analytics set_analytics track ' +
     'beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out list_prices set_price ' +
     'list_skills list_chats get_chat new_chat chat_send stop_chat answer_agent rename_chat delete_chat ' +
-    'list_projects open_project indexed_folders index_folder export_project pack_project reveal open_pack new_project use_project ' +
+    'list_projects working_projects open_project indexed_folders index_folder export_project pack_project reveal open_pack new_project use_project ' +
     'jobs cancel ci undo_state pending_changes review_change edit_change list_fonts list_plugins clip_height ' +
     // what the person does in the Studio: settling and scoring feedback, the library's dimensions and phrases
     'set_note_status review_note rate_example list_dimensions set_dimension remove_dimension list_phrases set_phrase'
@@ -38,7 +39,7 @@ export const STUDIO_ONLY = new Set(
     // their MOGA Hub account: signing in, publishing under their name, their profile; and freeing disk space
     // translations: another language is its own composition, laid out for it
     'list_strings put_strings ' +
-    'hub_sign_in hub_sign_in_check hub_sign_out hub_me hub_profile hub_mine hub_publish hub_update hub_yank hub_unlist hub_relist hub_delete clean ' +
+    'hub_sign_in hub_sign_in_check hub_sign_out hub_me hub_profile hub_mine hub_favorites hub_favorite hub_unfavorite hub_publish hub_update hub_yank hub_unlist hub_relist hub_delete clean ' +
     // what the person does with their own files and machine: a picture dropped on the Studio, a Hub card's cover, the
     // folders they keep projects in, a .moga file they open, a bug report they send
     'read_picture hub_cover indexed_folders index_folder open_pack export_logs'
@@ -104,7 +105,7 @@ export const AREAS: [string, string[]][] = [
   ['Components', ['new_component', 'put_component', 'preview_component']],
   ['Notes and examples', ['note', 'mark_example', 'promote_example', 'guard_example', 'check_examples']],
   ['Taste and checks', ['taste', 'pick_variant', 'features', 'cases', 'distill', 'accept_rule', 'lint', 'check_lint_rule', 'motion', 'compare']],
-  ['Versions', ['history', 'snapshot', 'restore', 'undo', 'redo']],
+  ['Versions', ['history', 'snapshot', 'restore', 'undo', 'redo', 'revert']],
   [
     'Files, references, library',
     [
@@ -125,19 +126,19 @@ export const AREAS: [string, string[]][] = [
       'show_in_studio',
     ],
   ],
-  ['Output', ['render', 'pin']],
+  ['Output', ['render', 'pin', 'doctor']],
   ['Files on disk', ['write', 'edit', 'ls', 'find', 'grep', 'bash']],
-  ['Packages and MOGA Hub', ['pack_component', 'pack_folder', 'folder_bundle', 'import_package']],
+  ['Packages and MOGA Hub', ['pack_component', 'pack_folder', 'folder_bundle', 'import_package', 'downloads']],
 ];
 
-/** The names, by area; hub_ operations go with the packages. */
+/** The names, by area; hub_ and cloud_ operations go with the packages. */
 export function catalog(names: string[]): string {
   const left = new Set(names);
   const lines = AREAS.map(([area, ns]) => {
     const here = ns.filter((n) => left.delete(n));
     if (area.includes('Hub'))
       for (const n of left)
-        if (n.startsWith('hub_')) {
+        if (n.startsWith('hub_') || n.startsWith('cloud_')) {
           here.push(n);
           left.delete(n);
         }
@@ -210,12 +211,15 @@ export type Toolset = {
   load(names: string[]): string;
   /** The names sent, to send the same ones on the conversation's next turn. */
   loaded(): string[];
+  /** A call's input as its operation takes it (a mode fills in what its schemas leave out). */
+  input(name: string, input: unknown): unknown;
 };
 
 /** The toolset of a conversation: CORE, the file tools and any operation its first message names, the rest through
  * load_tools (which answers with their schemas) and run. Given the names an earlier turn sent, exactly those. */
-export function toolset(all: Tool[], prompt = '', sent?: string[]): Toolset {
+export function toolset(all: Tool[], prompt = '', sent?: string[], mode?: ChatMode): Toolset {
   const byName = new Map(all.filter((t) => !APP_ONLY.has(t.name) && !STUDIO_ONLY.has(t.name)).map((t) => [t.name, t]));
+  if (mode) return modeToolset(byName, mode);
   const on = new Set<string>();
   if (sent) {
     for (const n of sent) if (byName.has(n)) on.add(n);
@@ -275,5 +279,25 @@ export function toolset(all: Tool[], prompt = '', sent?: string[]): Toolset {
       ].join('\n\n');
     },
     loaded: () => [...on],
+    input: (_, input) => input,
+  };
+}
+
+/** A mode's toolset (modes.ts): its few operations with their cut schemas, and no way to the rest. */
+function modeToolset(byName: Map<string, Tool>, mode: ChatMode): Toolset {
+  const on = MODE_TOOLS.filter((n) => byName.has(n));
+  return {
+    functions: () =>
+      on.map((name) => {
+        const f = modeFunction(name, mode)!;
+        return {
+          type: 'function' as const,
+          function: { name, description: f.description, parameters: EDITS.test(name) ? withReply(f.parameters) : f.parameters },
+        };
+      }),
+    has: (name) => on.includes(name),
+    load: (names) => `this mode has only ${on.join(', ')}${names.length ? `: no ${names.join(', ')}` : ''}`,
+    loaded: () => on,
+    input: modeInput,
   };
 }

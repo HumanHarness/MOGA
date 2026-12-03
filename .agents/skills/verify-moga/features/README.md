@@ -11,4 +11,6 @@ One file per user-facing feature. Each has four sections: `Sub-features`, `How t
 | Agent conversation in the Studio | HTTP, Studio | yes | [agent-conversation.md](agent-conversation.md) |
 | Descriptions: find media by what it shows | CLI, HTTP, MCP | no | [descriptions.md](descriptions.md) |
 | Motion components: title, strap, list, quote, end card, subtitles (@moga/motion) | CLI, HTTP, MCP | no | [motion-components.md](motion-components.md) |
+| Kinetic type: headline effects, typewriter, decode, word swap, keyword captions (@moga/kinetic-type) | CLI, HTTP, MCP | no | [kinetic-type.md](kinetic-type.md) |
 | Eases between keyframes: speed curves, volume curves, code params | CLI, HTTP, MCP, Studio | no | [keyframe-curves.md](keyframe-curves.md) |
+| Downloads from MOGA Hub: progress, resume, retries, integrity, cancel | CLI, HTTP, MCP, Studio | no | [hub-downloads.md](hub-downloads.md) |

@@ -44,6 +44,30 @@ export function annotations(o: Operation) {
  * them; otherwise the core ones, with load_tools and run for the rest, as MOGA's own agent gets them. */
 const ALL_TOOLS = process.env.MOGA_MCP_TOOLS === 'all';
 
+/** MCP progress notifications for a call that asked for them (a progress token), at most a few a second. */
+function progressOf(
+  token: string | number | undefined,
+  extra: {
+    sendNotification: (n: {
+      method: 'notifications/progress';
+      params: { progressToken: string | number; progress: number; total?: number; message?: string };
+    }) => Promise<void>;
+  },
+): Pick<Context, 'progress'> | undefined {
+  if (token === undefined) return undefined;
+  let last = 0;
+  return {
+    progress: ({ done, total, message }) => {
+      const now = Date.now();
+      if (now - last < 250 && (total === null || done < total)) return;
+      last = now;
+      void extra
+        .sendNotification({ method: 'notifications/progress', params: { progressToken: token, progress: done, ...(total ? { total } : {}), message } })
+        .catch(() => {});
+    },
+  };
+}
+
 export function createMcpServer(start: Context | null, by?: Context['by'], lintAtEnd = false, all = ALL_TOOLS) {
   let ctx = start;
   // this connection: its commits form one batch to review, named after the program that connected
@@ -86,7 +110,7 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [...(by ? [] : [USE_PROJECT]), ...offered.filter((o) => all || CORE.includes(o.name)).map(tool), ...(rest.length ? [LOADER, RUNNER] : [])],
   }));
-  server.setRequestHandler(CallToolRequestSchema, async (req) => {
+  server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
     let { name, arguments: args } = req.params;
     let via = false;
     try {
@@ -147,6 +171,8 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
         ...(ctx ?? ({} as Context)),
         surface: 'mcp',
         session,
+        signal: extra.signal,
+        ...progressOf(req.params._meta?.progressToken, extra),
         ...(server.getClientVersion()?.name ? { client: server.getClientVersion()!.name } : {}),
       });
       if (SWITCHES.has(name)) await use((result as { dir: string }).dir);

@@ -14,11 +14,16 @@ import list from '../icons/list.svg';
 import listFilter from '../icons/list-filter.svg';
 import fileCode from '../icons/file-code.svg';
 import globe from '../icons/globe.svg';
+import cloud from '../icons/cloud.svg';
+import cloudUpload from '../icons/cloud-upload.svg';
+import badgeCheck from '../icons/badge-check.svg';
 import ruler from '../icons/ruler.svg';
 import arrowUp from '../icons/arrow-up.svg';
 import bot from '../icons/bot.svg';
 import user from '../icons/user.svg';
 import logIn from '../icons/log-in.svg';
+import keyRound from '../icons/key-round.svg';
+import plug from '../icons/plug.svg';
 import upload from '../icons/upload.svg';
 import clipboardPaste from '../icons/clipboard-paste.svg';
 import users from '../icons/users.svg';
@@ -91,6 +96,7 @@ import palette from '../icons/palette.svg';
 import keyboard from '../icons/keyboard.svg';
 import chartColumnStacked from '../icons/chart-column-stacked.svg';
 import refreshCw from '../icons/refresh-cw.svg';
+import repeat from '../icons/repeat.svg';
 import copy from '../icons/copy.svg';
 import star from '../icons/star.svg';
 import server from '../icons/server.svg';
@@ -141,11 +147,16 @@ export const ICONS = {
   'list-filter': listFilter,
   'file-code': fileCode,
   globe: globe,
+  cloud: cloud,
+  'cloud-upload': cloudUpload,
+  'badge-check': badgeCheck,
   ruler: ruler,
   'arrow-up': arrowUp,
   bot: bot,
   user: user,
   'log-in': logIn,
+  'key-round': keyRound,
+  plug: plug,
   upload: upload,
   'clipboard-paste': clipboardPaste,
   users: users,
@@ -218,6 +229,7 @@ export const ICONS = {
   keyboard: keyboard,
   'chart-column-stacked': chartColumnStacked,
   'refresh-cw': refreshCw,
+  repeat,
   copy: copy,
   star: star,
   server: server,

@@ -5,14 +5,16 @@
 // the frames, the change on the timeline: a bar for each element it touched (new, removed, changed), and for the one
 // looked at, what it did field by field and the buttons to keep it or take it back. With no preview on screen (the
 // chat-only layout), 反馈与历史 draws the same frames itself, with a play button and a bar of their own.
-import { computed, effect, signal, Storage, Text, View, WebView, type WebViewRef } from 'nsh';
+import { computed, effect, keymap, signal, Storage, Text, View, WebView, type JSX, type WebViewRef } from 'nsh';
+import { Popover } from 'nsh/base';
 import { base, WEB, type Unit } from '../api';
 import { activeTab, compareLength, duration, lang, mode, playhead, playing, revision, stamp, timeline } from '../store';
 import { Slider } from '../ui/scrub';
 import { Chip, ChipGroup } from '../ui/chip';
 import { Icon } from '../ui/icon';
-import { IconButton } from '../ui/button';
-import { changedSpan, changes, focused, leaf, openCompare, tuning, unitName, unitWhat, whole } from './review';
+import { Hint, IconButton } from '../ui/button';
+import { changedSpan, changes, focused, leaf, loopOf, looping, openCompare, setLooping, tuning, unitName, unitWhat, whole } from './review';
+import { wheelScrub, type Wheel } from './wheel-scrub';
 import { t as tr } from 'nsh/i18n';
 import { drawn } from './choices';
 import { bind, onScope, perScope, scoped, scopeEffect } from '../scope';
@@ -38,8 +40,42 @@ export const spans = () => ({ before: changedSpan(stepUnits(), 'before'), after:
 /** The compositions the step changed: a step that reached several is looked at one composition at a time. */
 const touched = () => [...new Set(units().flatMap((u) => (u.composition ? [u.composition] : [])))];
 
+/** The elements of the step in order, gone through one at a time: ↑ ↓, or the arrows beside its title. */
+export function stepBy(by: 1 | -1) {
+  const list = stepUnits();
+  const t = target();
+  if (!t || !list.length) return;
+  const k = list.findIndex((u) => u.id === focused());
+  const next = list[k < 0 ? (by > 0 ? 0 : list.length - 1) : k + by];
+  if (next) openCompare({ from: t.from, to: t.to, title: t.title, unit: next, instead: true });
+}
+/** Where the element looked at is among the step's (from 0, -1 for the whole step), and how many there are. */
+export const stepPlace = () => {
+  const list = stepUnits();
+  return { k: list.findIndex((u) => u.id === focused()), n: list.length };
+};
+// ↑ ↓ go through the step's elements while a step is compared (a text field keeps its own arrows)
+scopeEffect(() => {
+  if (!comparing() || stepUnits().length < 2) return;
+  return keymap.bind({ up: () => stepBy(-1), down: () => stepBy(1) });
+});
+
 type Look = 'side' | 'wipe' | 'onion';
 const look = scoped<Look>('side');
+/** The look the person picked themselves: kept from element to element and step to step (and remembered), where it
+ * would otherwise follow the kind of change. */
+const picked = scoped<Look | null>(null);
+onScope(
+  (w) =>
+    void Storage.getItem('moga.compare-look').then((v) => {
+      if (v === 'side' || v === 'wipe' || v === 'onion') picked.of(w).set(v);
+    }),
+);
+function pickLook(l: Look) {
+  look.set(l);
+  picked.set(l);
+  void Storage.setItem('moga.compare-look', l);
+}
 /** Where the wipe is (0–1 of the frame from the left), or how much of the old one shows over the new. */
 const split = scoped(0.5);
 /** The whole frame, only the element looked at, or an asset alone. */
@@ -65,7 +101,7 @@ scopeEffect(() => {
     const key = t ? `${t.from}..${t.to}:${t.composition ?? t.asset ?? ''}` : '';
     if (key === applied().key) return;
     applied().key = key;
-    look.set('side');
+    look.set(picked() ?? 'side');
     align.set('clock');
     if (scope() === 'solo') scope.set('frame');
     return;
@@ -73,11 +109,51 @@ scopeEffect(() => {
   // once per element looked at: a reload of the changes keeps what the person chose since
   if (!u || u.id === applied().key) return;
   applied().key = u.id;
-  look.set(u.change === 'restyled' ? 'onion' : 'side');
-  split.set(0.5);
+  look.set(picked() ?? (u.change === 'restyled' ? 'onion' : 'side'));
+  if (!picked()) split.set(0.5);
   // a move in time is seen at one moment where one side has it and the other not yet (or no more)
   align.set('clock');
 });
+/** The stretch that plays over and over: the element looked at in 反馈与历史, while looping is on (review.tsx loopOf). */
+export const loopSpan = () => {
+  const u = unit();
+  return inline() && looping() && u ? loopOf(u) : null;
+};
+/** A wheel over the frames moves the playhead as it does over the preview (wheel-scrub.ts): two fingers sideways on a
+ * touchpad, Shift or a mouse wheel scrub, Alt steps a frame. */
+const scrub = (e: Wheel, width: number) => {
+  const t = wheelScrub(e, playhead(), duration(), width, timeline()?.fps ?? 30);
+  if (t === null) return;
+  playing.set(false);
+  playhead.set(t);
+};
+/** Over a frame: hears the wheel (a stage's page would keep it), and a drag sideways. Side by side, a drag turns the two
+ * into one frame wiped where the pointer is; laid over each other, it sets how much of the old one shows. No setting is
+ * needed to look at a change either way: the frame itself is dragged. */
+function DragLayer(props: { width: number; left?: number }) {
+  const clamp = (v: number) => Math.max(0, Math.min(1, v));
+  // where the drag started, on the page: side by side turns into one frame as it starts, so the frame under the
+  // pointer changes; the drag goes on from the point pressed, by how far the pointer went
+  let from = { x: 0, split: 0.5 };
+  const grant = (e: { locationX: number; pageX: number }) => {
+    playing.set(false);
+    from = { x: e.pageX, split: clamp(((props.left ?? 0) + e.locationX) / props.width) };
+    if (look() === 'side') look.set('wipe');
+    split.set(from.split);
+  };
+  const move = (e: { pageX: number }) => split.set(clamp(from.split + (e.pageX - from.x) / props.width));
+  return (
+    <View
+      class="absolute inset-0"
+      onWheel={bind((e) => scrub(e, props.width))}
+      onStartShouldSetResponder={() => true}
+      onResponderGrant={grant}
+      onResponderMove={move}
+      accessibilityLabel={tr('compare.drag')}
+      testID="compare-drag"
+    />
+  );
+}
 /** How much earlier or later the before side plays than the after side. */
 const delta = () => {
   const u = unit();
@@ -116,6 +192,8 @@ const sideLabel = (side: 'before' | 'after') => {
   const at = t >= end ? `${name} · ${clock(end)} · ${tr('compare.ended')}` : `${name} · ${clock(t)}`;
   if (u?.change === 'added' && side === 'before') return `${at} · ${tr('compare.not_yet', { name: unitName(u) })}`;
   if (u?.change === 'removed' && side === 'after') return `${at} · ${tr('compare.deleted', { name: unitName(u) })}`;
+  // taken back: what the agent made is still shown, as what was taken back
+  if (u && side === 'after' && (u.decision === 'rolled_back' || u.now === 'before')) return `${at} · ${tr('compare.taken_back')}`;
   return at;
 };
 
@@ -288,10 +366,12 @@ function Frames(props: { width: number; height: number; stacked?: boolean }) {
         <View class={`${props.stacked ? 'flex-col' : 'flex-row'} gap-(--space-4)`} testID="compare-side">
           <View style={{ width: w(), height: h() }}>
             <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
+            <DragLayer width={w()} />
             <Side label={sideLabel('before')} />
           </View>
           <View style={{ width: w(), height: h() }}>
             <Stage version={target()!.to} side="after" testID="stage-after" />
+            <DragLayer width={w()} />
             <Side label={sideLabel('after')} />
           </View>
         </View>
@@ -302,9 +382,12 @@ function Frames(props: { width: number; height: number; stacked?: boolean }) {
         <If
           when={look() === 'wipe'}
           else={
-            <View class="absolute inset-0" style={{ opacity: split(), pointerEvents: 'none' }}>
-              <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
-            </View>
+            <>
+              <View class="absolute inset-0" style={{ opacity: split(), pointerEvents: 'none' }}>
+                <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
+              </View>
+              <DragLayer width={w()} />
+            </>
           }
         >
           <View class="absolute left-0 top-0 overflow-hidden" style={{ width: Math.round(w() * split()), height: h(), pointerEvents: 'none' }}>
@@ -330,6 +413,7 @@ function Frames(props: { width: number; height: number; stacked?: boolean }) {
               drag(e.locationX);
             }}
             onResponderMove={(e) => drag(e.locationX)}
+            onWheel={bind((e) => scrub(e, w()))}
             accessibilityLabel={tr('compare.drag')}
             testID="wipe"
           />
@@ -366,35 +450,42 @@ export function chipText(u: Unit) {
     : `${unitName(u)} · ${u.change === 'restyled' ? tr('compare.restyled') : u.change === 'both' ? tr('compare.restyled_retimed') : unitWhat(u)}`;
 }
 
-/** How the two versions are looked at: in the review side panel beside the preview, so the frames keep the height. One
- * row: side by side, a wipe or the old one over the new (held and dragged sideways, the wipe's chip moves the wipe and
- * the onion's sets how much of the old one shows); what the frames show, as one icon that goes round the scopes; and
- * how the two line up in time, when a change moved. No element pressed in the list, the whole step is looked at. */
-export function CompareControls() {
+/** How the two versions are looked at, set once and rarely: behind a gear in the 反馈与历史 panel's header, so the panel
+ * keeps its room for the frames and the change. The frames themselves are dragged to wipe between the two (or to set
+ * how much of the old one shows), so the look is a default rather than a control used each time. In sections: the
+ * look (side by side, a wipe, the old one over the new; the last two scrubbed for where or how much), what the frames
+ * show (the whole frame, the element alone, an asset alone), how the two line up in time when a change moved, and the
+ * frames' corner tags. */
+const setting = scoped(false);
+function Section(props: { title: string; children: JSX.Element | JSX.Element[]; testID?: string }) {
+  return (
+    <View class="gap-(--space-2)" testID={props.testID}>
+      <Text class="px-(--space-1) text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">{props.title}</Text>
+      <View class="flex-row flex-wrap gap-(--space-2)">{props.children}</View>
+    </View>
+  );
+}
+export function CompareSettings() {
   const SCOPE_ICON = { frame: 'scan', solo: 'focus', alone: 'shapes' } as const;
   const SCOPE_WORDS = { frame: 'chat.whole_frame', solo: 'compare.solo', alone: 'compare.alone' } as const;
   const scopes = () =>
     (['frame', 'solo', 'alone'] as const).filter(
       (s) => s === 'frame' || (s === 'solo' ? unit()?.kind === 'layer' || unit()?.kind === 'asset' : !!target()?.asset),
     );
-  const nextScope = () => {
-    const all = scopes();
-    scope.set(all[(all.indexOf(scope()) + 1) % all.length]!);
-  };
   const lookChip = (l: 'wipe' | 'onion') => (
     <Chip
       label={tr(`compare.${l}`)}
       icon={l === 'wipe' ? 'git-compare' : 'layers'}
       selected={look() === l}
       count={look() === l ? `${Math.round(split() * 100)}%` : undefined}
-      onPress={() => (look() === l ? undefined : (look.set(l), split.set(0.5)))}
+      onPress={() => (look() === l ? undefined : (pickLook(l), split.set(0.5)))}
       scrub={{
         value: look() === l ? split() : 0.5,
         min: 0,
         max: 1,
         step: 0.01,
         onChange: (v) => {
-          if (look() !== l) look.set(l);
+          if (look() !== l) pickLook(l);
           playing.set(false);
           split.set(v);
         },
@@ -403,64 +494,98 @@ export function CompareControls() {
       testID={`look-${l}`}
     />
   );
+  const aligns = () => moved(unit()) || (whole() && shifted());
   return (
-    <View class="gap-(--space-2) self-stretch" testID="compare-controls">
-      <View class="flex-row flex-wrap items-center gap-(--space-2)">
-        <ChipGroup testID="group-look">
-          <Chip label={tr('compare.side')} icon="panels-top-left" selected={look() === 'side'} onPress={() => look.set('side')} testID="look-side" />
-          {lookChip('wipe')}
-          {lookChip('onion')}
-        </ChipGroup>
-        <If when={scopes().length > 1}>
-          <IconButton
-            icon={SCOPE_ICON[scope()]}
-            label={tr(SCOPE_WORDS[scope()])}
-            size="sm"
-            selected={scope() !== 'frame'}
-            onPress={nextScope}
-            testID="compare-scope"
-          />
-        </If>
-        <If when={moved(unit()) || (whole() && shifted())}>
-          <ChipGroup testID="group-align">
-            <Chip label={tr('compare.align_clock')} icon="clock" selected={align() === 'clock'} onPress={() => align.set('clock')} testID="align-clock" />
-            <If when={moved(unit())}>
-              <Chip
-                label={tr('compare.align_enter')}
-                icon="clock"
-                selected={align() === 'element'}
-                onPress={() => {
-                  align.set('element');
-                  // lined up by entrance: early in it, where the two ways of coming in still differ
-                  const a = unit()?.after;
-                  if (!a) return;
-                  playing.set(false);
-                  playhead.set(a.enter + Math.max(0, a.at - a.enter) * 0.15);
-                }}
-                testID="align-element"
-              />
-            </If>
-            <If when={whole() && shifted()}>
-              <Chip
-                label={tr('compare.align_span')}
-                icon="clock"
-                selected={align() === 'span'}
-                onPress={() => {
-                  align.set('span');
-                  // lined up by the changes: from where they start
-                  const a = spans().after;
-                  if (!a) return;
-                  playing.set(false);
-                  playhead.set(a.from);
-                }}
-                testID="align-span"
-              />
-            </If>
-          </ChipGroup>
-        </If>
-      </View>
-      {/* a step that changed several compositions is seen one composition at a time, each whole */}
-      <If when={whole() && touched().length > 1}>
+    <If when={comparing() && target()}>
+      <Popover
+        open={setting()}
+        onOpenChange={({ open }) => setting.set(open)}
+        placement="bottom"
+        align="end"
+        offset={6}
+        popupClass="w-80 gap-(--space-4) rounded-(--radius) bg-surface-container-highest p-(--space-4) shadow-lg"
+        trigger={
+          <View
+            testID="compare-settings"
+            accessibilityLabel={tr('compare.settings')}
+            tooltip={<Hint>{tr('compare.settings')}</Hint>}
+            class={`h-8 w-8 items-center justify-center rounded-(--radius-full) ${setting() ? 'bg-secondary-container' : 'hover:bg-accent'}`}
+          >
+            <Icon name="settings" size={16} tone={setting() ? 'on-secondary-container' : 'muted-foreground'} />
+          </View>
+        }
+      >
+        <View class="gap-(--space-4)" testID="compare-settings-menu">
+          <Section title={tr('compare.look_title')} testID="group-look">
+            <Chip label={tr('compare.side')} icon="panels-top-left" selected={look() === 'side'} onPress={() => pickLook('side')} testID="look-side" />
+            {lookChip('wipe')}
+            {lookChip('onion')}
+          </Section>
+          <If when={scopes().length > 1}>
+            <Section title={tr('compare.shows')} testID="group-scope">
+              {scopes().map((x) => (
+                <Chip label={tr(SCOPE_WORDS[x])} icon={SCOPE_ICON[x]} selected={scope() === x} onPress={() => scope.set(x)} testID={`compare-scope-${x}`} />
+              ))}
+            </Section>
+          </If>
+          <If when={aligns()}>
+            <Section title={tr('compare.timing')} testID="group-align">
+              <Chip label={tr('compare.align_clock')} icon="clock" selected={align() === 'clock'} onPress={() => align.set('clock')} testID="align-clock" />
+              <If when={moved(unit())}>
+                <Chip
+                  label={tr('compare.align_enter')}
+                  icon="clock"
+                  selected={align() === 'element'}
+                  onPress={() => {
+                    align.set('element');
+                    // lined up by entrance: early in it, where the two ways of coming in still differ
+                    const a = unit()?.after;
+                    if (!a) return;
+                    playing.set(false);
+                    playhead.set(a.enter + Math.max(0, a.at - a.enter) * 0.15);
+                  }}
+                  testID="align-element"
+                />
+              </If>
+              <If when={whole() && shifted()}>
+                <Chip
+                  label={tr('compare.align_span')}
+                  icon="clock"
+                  selected={align() === 'span'}
+                  onPress={() => {
+                    align.set('span');
+                    // lined up by the changes: from where they start
+                    const a = spans().after;
+                    if (!a) return;
+                    playing.set(false);
+                    playhead.set(a.from);
+                  }}
+                  testID="align-span"
+                />
+              </If>
+            </Section>
+          </If>
+          <Section title={tr('compare.tags')}>
+            <Chip
+              label={tr('compare.labels')}
+              icon={labels() ? 'captions' : 'captions-off'}
+              selected={labels()}
+              onPress={toggleLabels}
+              testID="compare-labels-chip"
+            />
+          </Section>
+        </View>
+      </Popover>
+    </If>
+  );
+}
+
+/** What stays in the panel over the change: a step that changed several compositions is seen one composition at a time,
+ * each whole. */
+export function CompareControls() {
+  return (
+    <If when={whole() && touched().length > 1}>
+      <View class="px-(--space-2)">
         <ChipGroup testID="group-composition">
           {touched().map((c) => (
             <Chip
@@ -472,8 +597,8 @@ export function CompareControls() {
             />
           ))}
         </ChipGroup>
-      </If>
-    </View>
+      </View>
+    </If>
   );
 }
 
@@ -572,7 +697,32 @@ export function InlineCompare() {
             testID="compare-inline-bar"
           />
         </View>
+        {/* the element's own stretch, over and over: on, it starts again from where the element comes in */}
+        <If when={unit() && loopOf(unit()!)}>
+          <IconButton
+            icon="repeat"
+            label={tr('compare.loop')}
+            size="sm"
+            selected={looping()}
+            onPress={() => {
+              setLooping(!looping());
+              const l = loopSpan();
+              if (!l) return;
+              playhead.set(l.from);
+              playing.set(true);
+            }}
+            testID="compare-inline-loop"
+          />
+        </If>
       </View>
+      <If when={loopSpan()}>
+        <Text
+          class="px-(--space-1) tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground"
+          testID="compare-inline-span"
+        >
+          {tr('compare.loop_span', { from: stamp(loopSpan()!.from), to: stamp(loopSpan()!.to) })}
+        </Text>
+      </If>
     </View>
   );
 }

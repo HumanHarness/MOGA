@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { checkDesign, checkImports, checkStudioStyle, checkStyle, REPO } from '../scripts/design-lint.ts';
+import { checkDesign, checkImports, checkSize, checkStudioStyle, REPO, tightenSize } from '../scripts/design-lint.ts';
 
 const design = JSON.parse(fs.readFileSync(path.join(REPO, 'design/axioms.json'), 'utf8'));
 const rules = (xs: { rule: string }[]) => xs.map((x) => x.rule).sort();
@@ -47,27 +47,25 @@ test('import cycles are found', () => {
   assert.deepEqual(rules(checkImports(design, files)), ['axiom/cycle']);
 });
 
-test('Studio styles go through StyleX and tokens only', () => {
-  const bad = `
-import './extra.css';
-const styles = stylex.create({ a: { padding: 12, borderRadius: '8px', color: '#ff0000', gap: spacingVars['--spacing-2'], margin: 0 } });
-export const X = () => <div className="x" style={{ top: 0 }}><span>hi</span><iframe /></div>;
-const n = useState<number>(0);
-`;
-  assert.deepEqual(rules(checkStyle('app/src/X.tsx', bad)), [
-    'style/escape-hatch',
-    'style/escape-hatch',
-    'style/local-css',
-    'style/raw-color',
-    'style/raw-element',
-    'style/raw-element',
-    'style/raw-length',
-    'style/raw-length',
-    'style/raw-length',
+test('a file over the line limit fails, and a giant one may only shrink', () => {
+  const lines = (n: number) => 'x\n'.repeat(n);
+  const limits = { max: 10, over: { 'ops/big.ts': 30, 'ops/gone.ts': 20 } };
+  const files = [
+    { rel: 'ops/small.ts', text: lines(10) },
+    { rel: 'ops/new.ts', text: lines(11) },
+    { rel: 'ops/big.ts', text: lines(31) },
+    { rel: 'runtime/m3e.css', text: lines(99) },
+  ];
+  assert.deepEqual(rules(checkSize(limits, files)), ['size/max-lines', 'size/max-lines', 'size/stale-limit']);
+  assert.deepEqual(checkSize({ max: 10, over: { 'ops/big.ts': 30 } }, [{ rel: 'ops/big.ts', text: lines(25) }]), []);
+  assert.deepEqual(rules(checkSize({ max: 10, over: { 'ops/big.ts': 30 } }, [{ rel: 'ops/big.ts', text: lines(8) }])), ['size/stale-limit']);
+  // the ratchet only ever lowers: a shrunk file is recorded smaller, one back within the limit is dropped, none is added
+  const tight = tightenSize({ max: 10, over: { 'ops/big.ts': 30, 'ops/fixed.ts': 20 } }, [
+    { rel: 'ops/big.ts', text: lines(25) },
+    { rel: 'ops/fixed.ts', text: lines(9) },
+    { rel: 'ops/new.ts', text: lines(50) },
   ]);
-  const good = `const styles = stylex.create({ a: { padding: spacingVars['--spacing-4'], borderRadius: radiusVars['--radius-container'] } });
-export const X = () => <VStack xstyle={styles.a}><Text>hi</Text></VStack>;`;
-  assert.deepEqual(checkStyle('app/src/X.tsx', good), []);
+  assert.deepEqual(tight.over, { 'ops/big.ts': 25 });
 });
 
 test('scoped packages: effect only in the render pipeline', () => {

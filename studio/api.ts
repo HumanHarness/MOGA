@@ -5,15 +5,18 @@ import { here, scoped, scopedComputed, type Win } from './scope';
 import { outPath, urlPath } from './file-url';
 
 // On trymoga.app MOGA runs in the page itself (web/src/boot.ts sets mogaInPage on the page; NSH runs the app in a frame
-// of it) and answers on the page's own origin.
-type Page = { mogaInPage?: boolean; location?: { origin: string }; top?: Page | null };
+// of it) and answers on the page's own origin. Opened from `moga serve` in a browser (the page it sends sets
+// mogaServed), the MOGA that served the page answers there too, on whatever port it listens.
+type Page = { mogaInPage?: boolean; mogaServed?: boolean; location?: { origin: string }; top?: Page | null };
 const page = ((globalThis as Page).top ?? globalThis) as Page;
 export const WEB = !!page.mogaInPage;
-export const DEFAULT_SERVER = WEB ? page.location!.origin : 'http://127.0.0.1:8790';
+/** Opened from `moga serve` (the npm package, no desktop app around it). */
+export const SERVED = !!page.mogaServed;
+export const DEFAULT_SERVER = WEB || page.mogaServed ? page.location!.origin : 'http://127.0.0.1:8790';
 // the app's frame is not one the page's service worker answers for, so its requests go out through the page
 if (WEB) (globalThis as { fetch: typeof fetch }).fetch = (input, init) => (page as unknown as { fetch: typeof fetch }).fetch(input, init);
 export const server = signal(DEFAULT_SERVER);
-if (!WEB) Storage.getItem('moga.server').then((v) => v && server.set(v));
+if (!WEB && !page.mogaServed) Storage.getItem('moga.server').then((v) => v && server.set(v));
 /** The project this window works on: the server serves each at /p/<id>; empty is the one it started with. */
 export const projectId = scoped('');
 /** Where this window's project is served: every call, page and media file of the project goes here. */
@@ -388,4 +391,4 @@ export type ModelGroup = {
 };
 export type Skill = { name: string; description: string };
 
-export type ProjectEntry = { id: string; dir: string; name: string; openedAt: string; missing?: boolean; found?: string };
+export type ProjectEntry = { id: string; dir: string; name: string; openedAt: string; missing?: boolean; found?: string; working?: boolean };

@@ -20,6 +20,11 @@ export type Context = {
   client?: string;
   session?: string;
   onChange?: (e: { op: string; input: unknown }) => void;
+  /** Hears how far a slow step got (a download: bytes so far and in all): the CLI draws a line, MCP sends progress
+   * notifications. */
+  progress?: (p: { done: number; total: number | null; message: string }) => void;
+  /** Stops the operation's slow step when the caller goes away (an MCP request cancelled). */
+  signal?: AbortSignal;
 };
 
 export function createContext(dir?: string, { baseUrl }: { baseUrl?: string } = {}): Context {

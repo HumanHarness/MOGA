@@ -430,7 +430,7 @@ Claude Code 和 Codex 用你自己的订阅，DeepSeek 用 OpenCode Go 的 API k
 
 ```bash
 pnpm install
-pnpm build && pnpm serve          # Studio → http://127.0.0.1:8790/
+pnpm studio:web && pnpm serve     # 浏览器里的 Studio → http://127.0.0.1:8790/（需要 NSH）
 pnpm studio                       # 原生桌面 Studio（先跑 pnpm serve）
 ```
 
@@ -454,7 +454,7 @@ moga ci                            # 每个 composition：lint + golden 帧比�
 claude mcp add moga -s user -- npx -y moga mcp
 ```
 
-Codex 或其他 MCP 客户端，命令同样是 `npx -y moga mcp`。渲染需要 Playwright 的 Chromium（运行一次 `npx -y playwright@1.63.0 install chromium`）和 `PATH` 里的 ffmpeg；缺哪个，第一次渲染时会提示。详见 [npm 包页面](https://www.npmjs.com/package/moga)。
+Codex 或其他 MCP 客户端，命令同样是 `npx -y moga mcp`。渲染需要 Playwright 的 Chromium（运行一次 `npx -y playwright@1.63.0 install chromium`）和 `PATH` 里的 ffmpeg；`npx -y moga doctor` 会检查这两样，并给出缺的那个的安装命令（`--fix` 会自动下载 Chromium）。详见 [npm 包页面](https://www.npmjs.com/package/moga)。
 
 服务器默认只列出 agent 几乎每一步都要用的 8 个工具（`get_composition`、`timeline`、`trail`、`edit_elements`、`patch_composition`、`look`、`search`、`describe`），另加两个：`load_tools` 按类别列出其余工具的名字，`run` 按名字调用其中任意一个。这样 agent 上下文里的工具定义只占几千 token，而不是几万。如需把每个操作都列成单独的工具，设置 `MOGA_MCP_TOOLS=all`。
 
@@ -497,13 +497,13 @@ golden/                   CI 的基准帧
 | 5   | 验证         | `ops/verify.ts`（lint 汇总、golden 帧、报告）                                                |
 | 5   | 对话         | `agent/`（Claude Code / Codex / DeepSeek 引擎），`skills/`                                   |
 | 6   | 操作入口     | `ops/registry.ts`, `ops/context.ts`, `cli/`, `mcp/`, `server/`                               |
-| 7   | 评审         | `studio/`（桌面 App：NSH），`app/`（浏览器版：React 19 + StyleX）                            |
+| 7   | 评审         | `studio/`（NSH：桌面 App，`pnpm studio:web` 打出浏览器版）                                   |
 
 工具：`scripts/design-lint.ts`（设计 lint），`test/`（快测、渲染测试、无头 Studio），`docs/decisions/`（选型记录）。
 
 ```bash
 pnpm check:fast   # GitHub CI 跑的：格式、lint（含设计 lint）、类型、快测
-pnpm check        # push 前：再加渲染测试、场景 CI、无头 Studio 测试
+pnpm check        # push 前：再加渲染测试、场景 CI
 ```
 
 ## 社区

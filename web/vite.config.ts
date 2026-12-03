@@ -8,10 +8,13 @@ import { nodePolyfills } from 'vite-plugin-node-polyfills';
 import { parse as parseYaml } from 'yaml';
 
 // The web version (DP9): MOGA's operations run in the tab. The Node modules they use are swapped for browser ones
-// (src/node/), and the two modules that start processes (ops/render.ts, agent/engines.ts) for their tab versions.
+// (src/node/), and the modules that start processes (ops/render.ts, ops/chromium.ts, agent/engines.ts) for their tab versions.
 const web = import.meta.dirname;
 const repo = path.resolve(web, '..');
 const node = (f: string) => path.join(web, 'src/node', f);
+// every file is compiled with the site's settings: studio/tsconfig.json extends one nsh generates (studio/.nsh/), which a
+// checkout without nsh (CI) does not have
+const TSCONFIG = path.join(web, 'tsconfig.json');
 
 // The stage page is runtime/stage.html with paths from web/, plus inspect (render-level checks) and the frame capture.
 function stagePage(): Plugin {
@@ -57,11 +60,13 @@ function prebuiltComponents(): Plugin {
   };
 }
 
-// ops/render.ts and agent/engines.ts start Chromium, ffmpeg and agent processes; the tab has its own versions
+// ops/render.ts, ops/chromium.ts and agent/engines.ts start Chromium, ffmpeg and agent processes; the tab has its own
+// versions
 function tabModules(): Plugin {
   const swap: Record<string, string> = {
     [path.join(repo, 'ops/render.ts')]: path.join(web, 'src/render.ts'),
     [path.join(repo, 'agent/engines.ts')]: path.join(web, 'src/engines.ts'),
+    [path.join(repo, 'ops/chromium.ts')]: path.join(web, 'src/chromium.ts'),
   };
   return {
     name: 'moga-tab-modules',
@@ -76,7 +81,9 @@ function tabModules(): Plugin {
 
 // The page is the Studio itself: studio/ packaged for the web by NSH (`pnpm web:studio` writes it to web/.studio/),
 // with boot.ts started first so MOGA answers before the Studio asks.
-const STUDIO = path.join(web, '.studio');
+// MOGA_WEB_STUDIO names another packaged Studio: the boot test (test/web-boot.test.ts) builds with a stand-in where nsh
+// is not installed (CI)
+const STUDIO = process.env.MOGA_WEB_STUDIO ? path.resolve(process.env.MOGA_WEB_STUDIO) : path.join(web, '.studio');
 /**
  * What the page shows before the Studio starts (the browser fetching its wasm): the launch's first frame, the MOGA mark
  * on its tile in the middle, so the launch animation (studio/features/splash.tsx) takes over from it without a blank.
@@ -94,6 +101,7 @@ async function tileScript(): Promise<string> {
   const built = (await build({
     configFile: false,
     logLevel: 'warn',
+    tsconfig: TSCONFIG,
     build: { write: false, target: 'es2022', minify: true, rollupOptions: { input: path.join(web, 'src/boot-tile.ts') } },
   })) as { output: { type: string; code?: string }[] } | { output: { type: string; code?: string }[] }[];
   const chunks = [built]
@@ -338,11 +346,13 @@ function relayDev(): Plugin {
 
 export default defineConfig({
   root: web,
+  tsconfig: TSCONFIG,
   base: '/',
   resolve: {
     alias: [
       { find: /^(node:)?fs$/, replacement: node('fs.ts') },
       { find: /^(node:)?crypto$/, replacement: node('crypto.ts') },
+      { find: /^(node:)?async_hooks$/, replacement: node('async_hooks.ts') },
       {
         find: /^(node:)?(child_process|http|os|module|readline)$/,
         replacement: node('unavailable.ts'),

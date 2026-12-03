@@ -67,6 +67,20 @@ function printLint(r: CheckResult) {
     );
 }
 
+type Doctor = {
+  ok: boolean;
+  summary: string;
+  checks: { id: string; ok: boolean; detail: string; need: string; fix?: string; fixable?: boolean; fixed?: boolean }[];
+};
+function printDoctor(r: Doctor) {
+  for (const c of r.checks) {
+    console.log(`${c.ok ? '✓' : '✗'} ${c.id.padEnd(9)} ${c.detail}${c.fixed ? ' (downloaded now)' : ''}`);
+    if (!c.ok) console.log(`  ${''.padEnd(9)} ${c.need}\n  ${''.padEnd(9)} fix: ${c.fix}`);
+  }
+  const auto = r.checks.some((c) => !c.ok && c.fixable);
+  console.log(`\n${r.summary}${auto ? ' `moga doctor --fix` downloads Chromium for you.' : ''}`);
+}
+
 /** Where `moga serve` starts when it is not run in a project: the project opened last, else the sample project in the
  * language of this computer (LANG), copied into the MOGA home once. */
 function serveStart(): string {
@@ -141,11 +155,24 @@ function serveStart(): string {
   const props = op.input.properties as Record<string, Schema>;
   (op.positional || []).forEach((k, j) => pos[j] !== undefined && (input[k] = coerce(pos[j], props[k])));
   for (const [k, v] of Object.entries(flags)) if (!['input', 'project', 'json'].includes(k)) input[camel(k)] = coerce(v, props[camel(k)]);
+  // a slow step (a download) draws one line that updates in place, on a terminal only
+  let drawn = false;
+  if (process.stderr.isTTY)
+    ctx.progress = ({ done, total, message }) => {
+      const pct = total ? ` ${Math.min(100, Math.floor((done / total) * 100))}%` : '';
+      process.stderr.write(`\r\x1b[2K${message}${pct}`);
+      drawn = true;
+    };
+  const stop = () => {
+    if (drawn) process.stderr.write('\r\x1b[2K');
+    drawn = false;
+  };
   try {
-    const r = (await registry.run(cmd, input, ctx)) as CheckResult & { verdict?: string };
+    const r = (await registry.run(cmd, input, ctx).finally(stop)) as CheckResult & { verdict?: string; ok?: boolean };
     if (cmd === 'lint' && !flags.json) printLint(r);
+    else if (cmd === 'doctor' && !flags.json) printDoctor(r as unknown as Doctor);
     else console.log(JSON.stringify(r, null, 2));
-    if ((cmd === 'lint' && r.errors) || (cmd === 'ci' && r.verdict === 'fail')) process.exitCode = 1;
+    if ((cmd === 'lint' && r.errors) || (cmd === 'ci' && r.verdict === 'fail') || (cmd === 'doctor' && !r.ok)) process.exitCode = 1;
   } catch (e) {
     const ref = (e as LoggedError).ref;
     console.error('error: ' + (e as Error).message + (ref ? ` (${ref}: moga logs ${ref})` : ''));

@@ -6,7 +6,7 @@ Every stretch between two keyframes moves on its own ease (`GLOSSARY.md`: Ease, 
 
 - `edit_elements` keyframes: a stop's `ease` is a spring token, a named curve, `"linear"`, or a speed curve `[x1, y1, x2, y2]` (stored as `{ bezier }`, spanning the time from the stop before).
 - An audio element's `volume` takes keyframes; the mix (Studio preview, browser export, ffmpeg render) follows the curve. Its other props refuse keyframes.
-- A code element's `param:<name>` props are keyframed like any prop; the page reads them at each time as `MOGA_CODE.params` and `seek(t, params)`. `MOGA_CODE.bezier(u, [x1, y1, x2, y2])` is the same speed curve for moves inside the code.
+- A code element's `param:<name>` props are keyframed like any prop; the page reads them at each time as `MOGA_CODE.params` and `seek(t, params)`. `add_code`'s `params` declares each (type number, color, boolean, text or choice; label, min, max, step, unit, options, default): defaults become `param:` props, and the Studio's tune panel names, ranges and offers choices from it (`test/ops.test.ts`, `studio/test/compare-settings.test.tsx`). `MOGA_CODE.bezier(u, [x1, y1, x2, y2])` is the same speed curve for moves inside the code.
 - Feedback and history: a keyframe on a speed curve shows it drawn, with two handles to drag, its four numbers and four curves to start from (linear, ease in, ease out, ease in-out); keeping it keeps the person's curve.
 
 ## How to get to it (user POV)

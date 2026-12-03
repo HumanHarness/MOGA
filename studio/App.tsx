@@ -53,17 +53,19 @@ import { error, info, launching, loadChats, loadProject, mode, notice, type Noti
 import { op, projectId, WEB, type ProjectEntry } from './api';
 import { bindShortcuts } from './shortcuts';
 import { FormatDialog } from './features/format';
-import { ExportDialog, ExportsPane, EXPORTS } from './features/export';
+import { ExportDialog, ExportsPane, EXPORTS, running as exporting } from './features/export';
 import { ChangelogDialog, showWhatsNew } from './features/changelog';
 import { AnalyticsDialog, askAnalytics } from './features/consent';
+import { LayoutDialog } from './features/setup';
 import { AccountDialogs } from './features/account';
+import { PublishProjectDialog } from './features/cloud';
 import { BetaLock, untilUnlocked } from './features/beta';
 import { followProject } from './features/live';
 import { GuideLayer } from './features/guide';
 // every panel's own guide, offered by the right-click menu of its tab
 import './features/panel-guides';
 import { Palette } from './features/palette';
-import { Launcher } from './features/launcher';
+import { aiWorking, Launcher } from './features/launcher';
 import { openLinked } from './features/projects';
 import { Splash, splashReady } from './features/splash';
 import { ensureEngine } from './features/engine';
@@ -410,7 +412,9 @@ function App() {
       <If when={first()}>
         <ChangelogDialog />
         <AnalyticsDialog />
+        <LayoutDialog />
         <AccountDialogs />
+        <PublishProjectDialog />
       </If>
       <GuideLayer />
       {/* what a shortcut just did (撤回了…), for a moment, over the bottom of the window */}
@@ -473,10 +477,18 @@ function Snackbar() {
   );
 }
 
-/** The window's title (the browser tab's, on the web): the open project's name, or MOGA on the start screen. */
+/** The window's title (the browser tab's, on the web): the open project's name, or MOGA on the start screen; led by
+ * a mark while the AI is at work, so the taskbar, the window switcher and the tab show it. */
+/** While this window's project exports, its share done on the window's taskbar button or the Dock's icon, as a download
+ * shows; with no frame count yet, progress with no end. */
+const windowProgress = () => {
+  const r = exporting();
+  return r ? (r.total ? { value: r.done / r.total } : { state: 'indeterminate' as const }) : null;
+};
 const windowTitle = () => {
   const name = launching() ? '' : info()?.name;
-  return name ? `${name} · MOGA` : WEB ? tr('web.title') : 'MOGA';
+  const title = name ? `${name} · MOGA` : WEB ? tr('web.title') : 'MOGA';
+  return aiWorking() ? `● ${tr('launcher.working')} · ${title}` : title;
 };
 
 /** A panel popped out of the layout: a window of its own that the project's window owns (above it, closed with it),
@@ -529,6 +541,7 @@ function ProjectWindow(props: { s: Win }) {
       <Window
         id={s.win}
         title={s.run(windowTitle)}
+        progress={s.run(windowProgress)}
         defaultSize={{ width: 1440, height: 900 }}
         // the first window opens where the system puts it; a project's own where it was last
         restoreBounds={s.win !== 'main'}

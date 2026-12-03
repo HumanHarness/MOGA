@@ -2,13 +2,24 @@
 // for its input and a run function. The CLI, the MCP server and the HTTP API (which the Studio uses)
 // are all generated from this list, so nothing exists in the UI that an agent cannot do.
 // Every operation names the functional requirement it serves (`fr`, see design/axioms.json).
-import { filePath, forget as forgetMedia, idOf, mediaTable, moved, MEDIA_REF, pathOf, resolveMedia } from './media-ids.ts';
+import { revert as revertCommit } from './revert.ts';
+import { filePath, forget as forgetMedia, idOf, mediaTable, moved, MEDIA_REF, pathOf, resolveMedia, withPlaceholders } from './media-ids.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Ajv, type ErrorObject, type ValidateFunction } from 'ajv';
-import { MG, applyPatch, Project, type PatchOp, type Target } from './project.ts';
+import { Ajv, type ErrorObject } from 'ajv';
+import { setRunner, type In, type Operation } from './operation.ts';
+import { PACKAGE_OPERATIONS } from './registry/packages.ts';
+import { HOME_OPERATIONS } from './registry/home.ts';
+import { COMPOSITION_OPERATIONS } from './registry/compositions.ts';
+import { ELEMENT_OPERATIONS } from './registry/elements.ts';
+import { mediaRef, mutateComposition } from './registry/editing.ts';
+import { ENGINE_OPERATIONS } from './registry/engines.ts';
+import { CHAT_OPERATIONS } from './registry/chats.ts';
+import { SETUP_OPERATIONS } from './registry/setup.ts';
+import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
+import { MG, Project, type Target } from './project.ts';
 import { motionPresets } from './motion-presets.ts';
 import { contactSheet, lookSheet, PRESETS, type Progress, type Still } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, overStretch, proveGuard } from './verify.ts';
@@ -39,7 +50,8 @@ import {
   writeComponent,
   SOURCES as COMPONENT_SOURCES,
 } from './components.ts';
-import { checkSiteUrl, listSites, removeSite, saveSite, siteName, sitesDir } from './sites.ts';
+import { previewDoc } from './component-build.ts';
+import { checkSiteUrl, listSites, removeSite, saveSite, siteName, sitesDir, type SiteCapture } from './sites.ts';
 import { findMedia, listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame, type Reference } from './references.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renamed, renameFolder, type Item } from './organize.ts';
@@ -55,41 +67,24 @@ import * as review from './review.ts';
 import * as projects from './projects.ts';
 import * as exchange from './exchange.ts';
 import * as packages from './packages.ts';
-import * as bundles from './bundles.ts';
-import { readAny } from './package-format.ts';
-import * as hub from './hub.ts';
 import { systemFonts } from './fonts.ts';
 import * as tokens from './tokens.ts';
 import { Project as ProjectDir } from './project.ts';
-import { ENGINES } from '../agent/engines.ts';
-import { PROVIDERS, hasKey, keyOf, listModelInfo, providerOf, readProviders, writeProviders } from '../agent/providers.ts';
-import { PERIODS, usageReport } from './usage.ts';
-import { PRICES_AS_OF, prices, setPrice } from './pricing.ts';
-import { logBundle, queryLog } from './log-store.ts';
-import { analyticsStatus, EVENTS, setAnalytics, track } from './analytics.ts';
-import {
-  apply as betaApply,
-  betaStatus,
-  invites as betaInvites,
-  redeem as betaRedeem,
-  signOut as betaSignOut,
-  relatedTags as betaRelatedTags,
-  tags as betaTags,
-} from './beta.ts';
-import { logError, log, newCallId, scope as currentScope, withScope, type Entry } from '../core/log.ts';
-import type { Compiled, Doc, Layer, LayerType, Note } from '../core/types.ts';
-import { propType, propsGuide, unknownProp } from '../core/props.ts';
+import { workingFolders, workingIn } from '../agent/chat.ts';
+import { logError, log, newCallId, scope as currentScope, withScope } from '../core/log.ts';
+import type { Compiled, Doc, Note } from '../core/types.ts';
 import { TRANSITIONS } from '../core/types.ts';
-import type { UIMessageChunk } from 'ai';
 import { collectText, type Where } from '../core/i18n.ts';
-import { matching, partly } from './search-index.ts';
-import { alternatives, colourWords, joinPhrases, pieces } from './search-words.ts';
+import { joinPhrases } from './search-words.ts';
+import { libraryHits, rank, type Hit } from './search-rank.ts';
 import { textScore } from './search-text.ts';
 import * as refs from './refs.ts';
 import { relPath } from './rel.ts';
-import { runScript } from './script.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { describedLine, describedRef, describedWords, descriptionOf, readDescriptions, writeDescription } from './descriptions.ts';
+
+export type { In, Operation } from './operation.ts';
+export { UIStream } from './registry/inputs.ts';
 
 /** What search finds. */
 const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'example', 'template', 'phrase', 'rule', 'commit'] as const;
@@ -120,36 +115,6 @@ const LISTS: Record<string, { op: (i: In) => string; fixed?: In; rows?: (r: any)
 /** Every kind search takes: what its index holds and what it lists through LISTS. */
 const ALL_SEARCH_KINDS = [...new Set([...SEARCH_KINDS, 'feedback', ...Object.keys(LISTS)])];
 
-// Inputs are checked against each operation's JSON Schema before run() sees them.
-export type In = Record<string, any>;
-/** An element id, or a list of ids that move as one (a card and its label). */
-type Unit = string | string[];
-const UNIT = { anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1 }] };
-/** One object, or a list of them. */
-const oneOrMany = (o: Record<string, unknown>) => ({ anyOf: [o, { type: 'array', items: o }] });
-export type Operation = {
-  name: string;
-  fr: string;
-  description: string;
-  input: { type: 'object'; required?: string[]; properties: Record<string, unknown> };
-  positional?: string[];
-  image?: boolean;
-  mutates?: boolean;
-  /** Changes something outside the project's history: files it writes (out/, another folder), the MOGA home, the Studio, a
-   * job, or a service. With mutates, it decides whether MCP calls the operation read-only. */
-  writes?: boolean;
-  /** Deletes or takes down something (MCP destructiveHint). */
-  destructive?: boolean;
-  /** Calling it again with the same input changes nothing more (MCP idempotentHint; read-only operations always are). */
-  idempotent?: boolean;
-  /** Reaches a service on the internet (MCP openWorldHint): MOGA Hub, a website, a Git remote. */
-  openWorld?: boolean;
-  /** Writes the history itself (restore and snapshot are not wrapped in a commit of their own). */
-  keepsHistory?: boolean;
-  run: (ctx: Context, i: In) => unknown;
-  validate?: ValidateFunction;
-};
-
 // every good and bad case in the project, measured
 // Every judged case: review notes with a verdict, and the library's marks on a composition (one store for judgements).
 // A mark becomes a note-shaped case: its element, or its only circled element; with none it is judged on what is on screen.
@@ -159,11 +124,6 @@ const clipsOf = (dir: string, d: Doc) =>
     .map((x) => x.layer)
     .filter((l) => l.type === 'video' && path.isAbsolute(String(l.props?.src)))
     .map((l) => path.resolve(String(l.props!.src)));
-/** How a layer names a file: "media:<id>", or its path while it is not on disk. */
-const mediaRef = (dir: string, p: string) => {
-  const id = idOf(dir, p);
-  return id ? `media:${id}` : p;
-};
 /** Whether two files hold the same bytes, read a megabyte at a time. */
 /** One kind of search, listed by the operation that lists it: words go to its own query when it has one, else every
  * word must match somewhere in an item; filter is checked against that operation's input. */
@@ -255,109 +215,6 @@ function allCases(ctx: Context): Case[] {
   // the cases are what was said at an element with a verdict: comments, findings and good/bad marks alike
   return ctx.project.list('compositions').flatMap((n) => casesOf(ctx.project.compiled({ composition: n }), n, notesOf(ctx.project, n)));
 }
-
-/** Video encoders want even sides. */
-function evenSides(i: { width?: number; height?: number }) {
-  for (const v of [i.width, i.height]) if (v !== undefined && v % 2) throw new Error(`a side of ${v} px: sizes must be even (1920, 1080)`);
-}
-/** A size from a named format (and an orientation that turns it), else width × height as given, else the fallback. */
-function formatSize(i: { format?: string; orientation?: string; width?: number; height?: number }, fallback: { width: number; height: number }) {
-  const f = i.format ? MG.FORMATS[i.format] : undefined;
-  if (i.format && !f) throw new Error(`unknown format "${i.format}" (${Object.keys(MG.FORMATS).join(', ')})`);
-  let width = i.width ?? f?.width ?? fallback.width,
-    height = i.height ?? f?.height ?? fallback.height;
-  if ((i.orientation === 'portrait' && width > height) || (i.orientation === 'landscape' && height > width)) [width, height] = [height, width];
-  return { width, height };
-}
-const S = {
-  side: { type: 'integer', minimum: 16, maximum: 7680, description: 'Pixels; even' },
-  format: {
-    type: 'string',
-    enum: Object.keys(MG.FORMATS),
-    description:
-      'A named size: ' +
-      Object.entries(MG.FORMATS)
-        .map(([k, f]) => `${k} = ${f.label}`)
-        .join('; ') +
-      '. width / height given too win.',
-  },
-  orientation: { type: 'string', enum: ['landscape', 'portrait'], description: 'Turn the size so it is wider (landscape) or taller (portrait)' },
-  fps: { type: 'number', minimum: 1, maximum: 120, description: 'Frames per second, any from 1 to 120 (24, 25, 30, 50, 60 are common; 23.976 and 29.97 too)' },
-  name: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' },
-  composition: { type: 'string', description: 'Composition name (file in compositions/ without .json)' },
-  asset: { type: 'string', description: 'Asset name (file in assets/ without .json)' },
-  reference: { type: 'string', description: 'A reference video: its path in the project, e.g. media/ref.mov (search kind reference)' },
-  scores: {
-    type: 'object',
-    additionalProperties: { type: 'integer', minimum: 1, maximum: 5 },
-    description: 'Scores from 1 to 5 on the dimensions the library defines (search kind dimension), e.g. { "可读性": 2, "节奏": 4 }',
-  },
-  phrases: {
-    type: 'array',
-    items: { type: 'string' },
-    description:
-      'Reusable feedback: phrase ids or texts (search kind phrase). An existing text is linked, not copied; a new one becomes a phrase. Their tags are added.',
-  },
-  theme: { type: 'string', enum: ['light', 'dark'] },
-  t: { type: 'number', minimum: 0, description: 'Time in seconds' },
-  time: {
-    type: ['number', 'string'],
-    minimum: 0,
-    pattern: '^\\s*\\d+(\\.\\d+)?\\s*[fbs]?\\s*$',
-    description: 'Seconds (2.5), frames ("75f") or beats ("4b", needs meta.bpm). Snapped to a whole frame.',
-  },
-  element: { type: 'string', description: 'An element or nested composition id: limit to its time' },
-  lang: {
-    type: 'string',
-    pattern: '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$',
-    description: 'Language to show (e.g. en). Default: the source language the documents are written in; others come from locales/<lang>.json',
-  },
-  background: {
-    type: 'boolean',
-    default: false,
-    description: 'Return a job at once and render in the background (MCP and HTTP only); follow it with jobs, stop it with cancel',
-  },
-};
-const ENGINE = {
-  enum: ['api', 'claude', 'codex', 'deepseek'],
-  description:
-    'api: a model service on your own key (provider; the one set up with set_provider without it); claude: Claude Code on its login (a Claude subscription, or an API key); codex: Codex on its login (ChatGPT, or an API key); deepseek: DeepSeek on OpenCode Go',
-};
-const MODEL = { type: 'string', description: "The model to answer with from here on, an id list_agent_models gives (the engine's default without it)" };
-const PROVIDER = {
-  type: 'string',
-  description: 'The api engine: the model service to answer with (one with a key; list_agent_models); the one set_provider made active without it',
-};
-// The command line waits for every render: its process ends with the command.
-const background = (ctx: Context, i: In) => !!i.background && ctx.surface !== undefined && ctx.surface !== 'cli';
-/** An operation result the HTTP surface sends as an AI SDK UI message stream instead of JSON. */
-export class UIStream {
-  readonly stream: ReadableStream<UIMessageChunk>;
-  constructor(stream: ReadableStream<UIMessageChunk>) {
-    this.stream = stream;
-  }
-}
-const target = (i: In): Target => ({ ...(i.asset ? { asset: i.asset } : { composition: i.composition }), ...(i.lang ? { lang: i.lang } : {}) });
-const langSuffix = (i: In) => (i.lang ? '-' + i.lang : '');
-const needTarget = (i: In) => {
-  if (!i.asset === !i.composition) throw new Error('give exactly one of composition or asset');
-};
-const rel = (ctx: Context, f: string) => relPath(ctx.project.dir, f);
-/** A stretch of the history: from..to, or one commit (from its parent to it). */
-const stretch = (ctx: Context, i: In): { from: string; to: string } => {
-  if (i.commit && !i.from) {
-    const c = history.get(ctx.project, i.commit);
-    if (!c.parent) throw new Error(`commit ${c.id} is where the history starts: nothing before it to compare`);
-    return { from: c.parent, to: c.id };
-  }
-  if (!i.from) throw new Error('give from (and to), or commit');
-  return { from: i.from, to: i.to ?? 'now' };
-};
-const range = (ctx: Context, i: In) => MG.frameRange(ctx.project.compiled(target(i)), { element: i.element, from: i.from, to: i.to });
-const toFrame = (ctx: Context, i: In, t: number | string) => {
-  const c = ctx.project.compiled(target(i));
-  return Math.min(c.frames - 1, Math.round(MG.toFrames(t, c.meta.fps, c.meta.bpm)));
-};
 
 const GRIDS = ['1x1', '2x1', '2x2', '3x2', '3x3'];
 /** n frames spread over from..to (both ends in), or its middle for one. */
@@ -611,100 +468,6 @@ function keepClip(ctx: Context, e: Example) {
   void job.finally(() => clipping.delete(job));
 }
 
-// Each element by id, with the props and keyframed props it has.
-function propsById(d: Doc): Map<string, { l: Layer; group: boolean; keys: Set<string> }> {
-  const out = new Map<string, { l: Layer; group: boolean; keys: Set<string> }>();
-  const walk = (ls: Layer[]) => {
-    for (const l of ls) {
-      const group = MG.isGroup(l);
-      out.set(l.id, { l, group, keys: new Set([...Object.keys(l.props ?? {}), ...(l.anim ?? []).flatMap((g) => (g.prop ? [g.prop] : []))]) });
-      if (group) walk(l.elements!);
-    }
-  };
-  walk(d.elements ?? []);
-  return out;
-}
-
-// A prop an element's type does not have is ignored when it paints, so an edit that adds one fails instead, naming the
-// prop the type has for it. Props an element had before the edit are left alone.
-function newPropsCheck(ctx: Context, was: Doc, next: Doc): void {
-  const before = propsById(was);
-  const assets = ctx.project.assets() as Record<string, { type?: LayerType }>;
-  let schemas: ReturnType<Project['components']> | undefined;
-  const bad: string[] = [];
-  for (const [id, { l, group, keys }] of propsById(next)) {
-    const old = before.get(id)?.keys;
-    const added = [...keys].filter((k) => !old?.has(k));
-    const oldAttrs = Object.keys((before.get(id)?.l.props?.attrs as object) ?? {});
-    const addedAttrs = Object.keys((l.props?.attrs as object) ?? {}).filter((k) => !oldAttrs.includes(k));
-    const audio = (l.type ?? (l.use ? assets[l.use]?.type : undefined)) === 'audio';
-    // a sound's level is keyframed (its volume curve); its other props are read once, so a keyframe there would not be heard
-    if (audio)
-      for (const g of l.anim ?? [])
-        if (g.prop && g.prop !== 'volume' && !before.get(id)?.l.anim?.some((h) => h.prop === g.prop))
-          bad.push(`${id}: of a sound's props only volume is keyframed (not ${g.prop}): key volume for its curve, or fadeIn and fadeOut (seconds)`);
-    if (!added.length && !addedAttrs.length) continue;
-    const t = propType(l.type ?? (l.use ? assets[l.use]?.type : undefined), group);
-    const tag = t === 'component' ? String(l.props?.tag ?? '') : '';
-    const attrs = tag ? Object.keys(((schemas ??= ctx.project.components())[tag]?.properties as object) ?? {}) : undefined;
-    const known = attrs?.length ? attrs : undefined;
-    for (const k of added) {
-      const why = unknownProp(t, k, known);
-      if (why) bad.push(`${id}: ${why}`);
-    }
-    if (known) for (const k of addedAttrs) if (!known.includes(k)) bad.push(`${id}: component ${tag} has no attr "${k}": its attrs are ${known.join(', ')}`);
-  }
-  if (bad.length) throw new Error(bad.join('\n'));
-}
-
-// A name stands for its element wherever an id goes, so it names one element: no other has it as its name or its id.
-function namesCheck(d: Doc, ids: string[]): void {
-  const taken = new Map<string, string>();
-  const walk = (ls: Layer[]) => {
-    for (const l of ls) {
-      if (l.name !== undefined) {
-        const n = l.name;
-        if (typeof n !== 'string' || !n.trim()) throw new Error(`${l.id}: a name is a non-empty string`);
-        const other = taken.get(n) ?? (ids.includes(n) && n !== l.id ? n : undefined);
-        if (other !== undefined) {
-          let k = 2;
-          while (taken.has(`${n} ${k}`) || ids.includes(`${n} ${k}`)) k++;
-          throw new Error(`${l.id}: the name "${n}" is taken by ${other}: names are unique in a composition, e.g. "${n} ${k}"`);
-        }
-        taken.set(n, l.id);
-      }
-      if (MG.isGroup(l)) walk(l.elements!);
-    }
-  };
-  walk(d.elements ?? []);
-}
-
-function mutateComposition(ctx: Context, name: string, fn: (d: Doc) => Doc | void, create = false): Doc {
-  const have = ctx.project.list('compositions');
-  // only put_composition makes a new one: an edit to a name that is not a composition would write into a new, empty
-  // document nobody sees (a nested composition is an element of its composition, not a composition of its own)
-  if (!have.includes(name) && !create) {
-    const inside = have.find((n) => MG.elementIds(ctx.project.get('compositions', n) as Doc).includes(name));
-    throw new Error(
-      inside
-        ? `"${name}" is an element of composition "${inside}", not a composition: change it there (its elements are reached by id, or by its JSON Patch path from get_composition ${inside} --element ${name})`
-        : `no composition "${name}": there are ${have.join(', ')} (put_composition makes a new one)`,
-    );
-  }
-  const draft: Doc = have.includes(name) ? structuredClone(ctx.project.get('compositions', name)) : { version: MG.DOC_VERSION, elements: [] };
-  const was = MG.migrate(structuredClone(draft));
-  const next = MG.migrate(fn(draft) || draft);
-  next.version = MG.DOC_VERSION;
-  newPropsCheck(ctx, was, next);
-  // element ids name an element anywhere in the composition, so two may not share one
-  const ids = MG.elementIds(next);
-  const twice = ids.find((x, k) => ids.indexOf(x) !== k);
-  if (twice !== undefined) throw new Error(`two elements have the id "${twice}": element ids are unique in a composition`);
-  namesCheck(next, ids);
-  // throws on a broken doc, or one that nests itself (through the compositions it nests)
-  MG.compile(ctx.project.withPrecomps({ ...next, assets: ctx.project.assets() }, ctx.project.assets(), undefined, name), ctx.project.tokens());
-  return ctx.project.put('compositions', name, next);
-}
 /**
  * Where each note sits now: an anchored note follows its element (its offset into it), is lost when the element is gone,
  * and is stale when what it is about changed after it was said (changed: how many fields).
@@ -760,29 +523,6 @@ const REMOVE = {
   example: ['remove_example', 'id'],
   rule: ['delete_lint_rule', 'id'],
 } as const;
-/** A layer's motion presets as set_motion takes them: a list, or null for its asset's. */
-const MOTION_LIST = {
-  type: ['array', 'null'],
-  items: {
-    type: 'object',
-    required: ['use'],
-    properties: { use: { type: 'string' }, at: S.time, by: { type: 'number' } },
-    additionalProperties: false,
-  },
-};
-/** An element of a document by its id (unique in a composition), to edit in place. */
-const elementOf = (doc: Doc, id: string): Layer => {
-  const f = MG.findElement(doc, id);
-  if (!f) throw new Error(`element "${id}" not found (elements: ${MG.elementIds(doc).slice(0, 30).join(', ')})`);
-  return f.el;
-};
-/** The list a new element goes into: a nested composition's (into), or the composition's own. */
-const listOf = (doc: Doc, into?: string): Layer[] => {
-  if (!into) return (doc.elements ??= []);
-  const g = elementOf(doc, into);
-  if (!MG.isGroup(g)) throw new Error(`"${into}" is not a composition nested in this one`);
-  return g.elements!;
-};
 
 /** Features of the elements of a compiled composition: one element, every element of a nested composition, or all. */
 function measuredOf(c: Compiled, element?: string): { in: string; element: string; features: Record<string, number | string> }[] {
@@ -1157,25 +897,7 @@ export const OPERATIONS: Operation[] = [
         throw new Error(broken?.error ?? `unknown component "${i.tag}" (search kind component)`);
       }
       const dur = i.dur ?? 2;
-      const anim =
-        i.anim ??
-        (schema['x-moga-source'] === 'project'
-          ? Object.entries(schema.properties)
-              .filter(([k, p]) => p['x-m3e-animatable'] && i.attrs?.[k] === undefined)
-              .map(([k, p]) => ({
-                prop: `attr:${k}`,
-                at: 0,
-                dur: dur * 0.8,
-                from: p.minimum ?? 0,
-                to: p.maximum ?? (typeof p.default === 'number' && p.default !== (p.minimum ?? 0) ? p.default : 1),
-                ease: { curve: 'outCubic', dur: dur * 0.8 },
-              }))
-          : []);
-      const doc = {
-        version: 2,
-        meta: { title: i.tag, width: 1280, height: 720, fps: 30, background: '{md.sys.color.surface}', duration: dur },
-        elements: [{ id: i.tag, type: 'component', props: { tag: i.tag, x: 640, y: 360, w: i.w ?? 480, h: i.h ?? 480, attrs: i.attrs ?? {} }, anim }],
-      } as Doc;
+      const doc = previewDoc(i.tag, schema, { dur, w: i.w, h: i.h, attrs: i.attrs, anim: i.anim, animate: schema['x-moga-source'] === 'project' });
       const lint = lintDoc(MG.compile(doc, ctx.project.tokens()), { components: ctx.project.components() }).filter((x) => x.rule.startsWith('component/'));
       if (lint.length) throw new Error(lint.map((x) => x.message).join('; '));
       const n = i.frames ?? 6;
@@ -1196,418 +918,7 @@ export const OPERATIONS: Operation[] = [
     },
   },
   // ------------------------------------------------------------------ write
-  {
-    name: 'pack_folder',
-    fr: 'FR1',
-    description:
-      "Pack a library folder into one bundle anyone can import with import_package: what is filed in it and every folder below that is this project's own, its components (components/<tag>/), skills (skills/<name>/), code rules (lint/<id>.ts) and the rules written in TASTE.md, at out/packages/<name>-<version>.mogapkg (or in `to`). A package holds code, text, data, fonts and pictures only (no video or sound), up to 8 MB and 200 files, and each component must build on its own. name defaults to the folder's name (give one when that is not lowercase letters, digits and -), title to the folder's name, license to MIT; the cover is the first component's (preview_component's last frame). Returns the file, the manifest (items) and skipped: what the folder holds that a bundle leaves out, with why.",
-    input: {
-      type: 'object',
-      required: ['folder', 'version'],
-      properties: {
-        folder: { type: 'string', description: 'A library folder, e.g. 片头/卡片' },
-        version: { type: 'string', description: 'e.g. 1.0.0' },
-        name: { type: 'string', description: 'Package name, e.g. @acme/motion-kit' },
-        title: { type: 'string' },
-        description: { type: 'string' },
-        license: { type: 'string', default: 'MIT' },
-        to: { type: 'string', description: 'The folder to write it in (default out/packages)' },
-        preview: { type: 'boolean', default: true, description: "Put the first component's light and dark covers in it" },
-      },
-    },
-    positional: ['folder', 'version'],
-    run: async (ctx, i) => {
-      const warnings: string[] = [];
-      const { items } = bundles.folderContents(ctx.project, i.folder);
-      const first = items.find((x) => x.kind === 'component');
-      const previews = first && i.preview !== false ? await coverOf(ctx, first.name, warnings) : undefined;
-      const { bytes, manifest, skipped } = bundles.packFolder(ctx.project, i.folder, { ...(i as bundles.BundleOptions), previews });
-      const dir = i.to ? path.resolve(ctx.project.dir, i.to) : path.join(ctx.outDir, 'packages');
-      fs.mkdirSync(dir, { recursive: true });
-      const file = path.join(dir, packages.fileName(manifest));
-      fs.writeFileSync(file, bytes);
-      const { files, ...m } = manifest;
-      return {
-        file,
-        bytes: bytes.length,
-        ...m,
-        files: Object.keys(files),
-        previews: Object.keys(previews ?? {}),
-        ...(skipped.length ? { skipped } : {}),
-        ...(warnings.length ? { warnings } : {}),
-      };
-    },
-  },
-  {
-    name: 'folder_bundle',
-    fr: 'FR1',
-    description:
-      "What pack_folder would put in a bundle of a library folder (items: its components, skills and rules of this project's own, from that folder and every folder below) and what it leaves out (skipped, with why). Reads only.",
-    input: { type: 'object', required: ['folder'], properties: { folder: { type: 'string' } } },
-    positional: ['folder'],
-    run: (ctx, i) => bundles.folderContents(ctx.project, i.folder),
-  },
-  {
-    name: 'pack_component',
-    writes: true,
-    fr: 'FR1',
-    description:
-      "Pack a project component (components/<tag>/) into one package file anyone can import into another project with import_package: out/packages/<name>-<version>.mogapkg, or in the folder `to`. It must build on its own (its own files only, nothing from this project's node_modules). name defaults to the tag (an optional @scope/: @acme/price-ticker), version is major.minor.patch, title and description default to the schema's, license to MIT. The same folder always packs to the same bytes and hash. Returns the file and the manifest (name, version, hash, files).",
-    input: {
-      type: 'object',
-      required: ['tag', 'version'],
-      properties: {
-        tag: { type: 'string' },
-        version: { type: 'string', description: 'e.g. 1.0.0' },
-        name: { type: 'string', description: 'Package name, default the tag; e.g. @acme/price-ticker' },
-        title: { type: 'string' },
-        description: { type: 'string' },
-        license: { type: 'string', default: 'MIT' },
-        to: { type: 'string', description: 'The folder to write it in (default out/packages)' },
-        preview: {
-          type: 'boolean',
-          default: true,
-          description: 'Put light and dark covers in it (the settled last frame, from preview_component), shown on its card',
-        },
-      },
-    },
-    positional: ['tag', 'version'],
-    run: async (ctx, i) => {
-      const warnings: string[] = [];
-      const previews = i.preview !== false ? await coverOf(ctx, i.tag, warnings) : undefined;
-      const { bytes, manifest } = packages.packComponent(ctx.project.dir, i.tag, { ...(i as packages.PackOptions), previews });
-      const dir = i.to ? path.resolve(ctx.project.dir, i.to) : path.join(ctx.outDir, 'packages');
-      fs.mkdirSync(dir, { recursive: true });
-      const file = path.join(dir, packages.fileName(manifest));
-      fs.writeFileSync(file, bytes);
-      const { files, ...m } = manifest;
-      return { file, bytes: bytes.length, ...m, files: Object.keys(files), previews: Object.keys(previews ?? {}), ...(warnings.length ? { warnings } : {}) };
-    },
-  },
-  {
-    name: 'import_package',
-    openWorld: true,
-    fr: 'FR1',
-    description:
-      "Import a component package (a .mogapkg from pack_component) into this project, from a file (path), a web address (url, https) or its bytes (data, base64). It is checked whole first (every file's hash and the package hash), copied into components/<tag>/ (as: another tag) and recorded in moga.json packages { name, version, hash }: the copy is the project's own, renders never read the package again, and nothing changes when the package is updated or taken down. The same content already here is left as it is (already); another version of the same package replaces one not changed here (replaced); a component changed here, or another one under that tag, needs as or replace. Use it like any project component afterwards (search kind component, preview_component).",
-    mutates: true,
-    input: {
-      type: 'object',
-      properties: {
-        path: { type: 'string', description: 'A .mogapkg file' },
-        url: { type: 'string', description: 'https://…/<name>-<version>.mogapkg' },
-        data: { type: 'string', description: 'The file, base64' },
-        as: { type: 'string', description: 'Import under this tag instead of the one it was packed as' },
-        replace: { type: 'boolean', default: false, description: 'Overwrite what is under the tag, changes made here included' },
-      },
-    },
-    positional: ['path'],
-    run: async (ctx, i) => {
-      if ([i.path, i.url, i.data].filter(Boolean).length !== 1) throw new Error('give one of path (a .mogapkg file), url or data (base64)');
-      const fromUrl = !i.path && !i.data && /^[a-z]+:\/\//i.test(i.url ?? '');
-      const bytes = i.data
-        ? Buffer.from(i.data, 'base64')
-        : fromUrl
-          ? await packages.fetchPackage(i.url)
-          : fs.readFileSync(path.resolve(ctx.project.dir, i.path ?? i.url));
-      if (readAny(bytes).manifest.kind === 'bundle')
-        return bundles.importBundle(ctx.project, bytes, { replace: i.replace, url: fromUrl ? i.url : undefined, folder: i.as });
-      return packages.importPackage(ctx.project, bytes, { as: i.as, replace: i.replace, url: fromUrl ? i.url : undefined });
-    },
-  },
-  {
-    name: 'list_packages',
-    fr: 'FR1',
-    description:
-      "The component packages imported into this project (moga.json packages), by tag: name, version, hash, the address it came from, and whether its folder was changed here since (modified: it is the project's own from then on) or is gone (missing).",
-    input: { type: 'object', properties: {} },
-    run: (ctx) => packages.packageStatus(ctx.project),
-  },
-  {
-    name: 'hub_search',
-    openWorld: true,
-    fr: 'FR1',
-    description:
-      "Search MOGA Hub, the online library of component packages (no sign-in): words match a package's name, title, description or tag; with none, the newest. Each result: name, tag, title, description, version, size, imports, preview pictures (light, dark) and, when this project has it, imported { tag, version }. Bring one in with hub_import. Fails when offline; nothing local depends on it.",
-    input: { type: 'object', properties: { query: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 100, default: 30 } } },
-    positional: ['query'],
-    run: (ctx, i) => hub.searchFor(ctx.project, i.query ?? '', i.limit ?? 30),
-  },
-  {
-    name: 'hub_info',
-    openWorld: true,
-    fr: 'FR1',
-    description: 'One package on MOGA Hub: what search shows, and every version (listed, or taken down with the reason).',
-    input: { type: 'object', required: ['name'], properties: { name: { type: 'string', description: 'e.g. @moga/stat-tile' } } },
-    positional: ['name'],
-    run: (_ctx, i) => hub.info(i.name),
-  },
-  {
-    name: 'hub_import',
-    openWorld: true,
-    fr: 'FR1',
-    description:
-      "Import a package from MOGA Hub: <name> (its newest version) or <name>@<version>. It is downloaded, checked whole and copied into components/<tag>/ like import_package (as: another tag; replace: overwrite changes made here), pinned by its hash in moga.json packages. The copy is the project's own from then on.",
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['name'],
-      properties: { name: { type: 'string', description: '<name> or <name>@<version>' }, as: { type: 'string' }, replace: { type: 'boolean', default: false } },
-    },
-    positional: ['name'],
-    run: (ctx, i) => hub.importFromHub(ctx.project, i.name, { as: i.as, replace: i.replace }),
-  },
-  {
-    name: 'hub_outdated',
-    openWorld: true,
-    fr: 'FR1',
-    description:
-      'The imported packages MOGA Hub has a newer version of (latest), or took down (takenDown: why), with whether the copy here was changed (modified). Update one with hub_import <name> (replace: true if modified and the changes may go).',
-    input: { type: 'object', properties: {} },
-    run: (ctx) => hub.outdated(ctx.project),
-  },
-  {
-    name: 'hub_publish',
-    writes: true,
-    openWorld: true,
-    fr: 'FR1',
-    description:
-      'Publish a project component (tag) or a library folder as a bundle (folder: its components, skills and rules) to MOGA Hub: packs it (pack_component or pack_folder: version, name, title, description, license, with light and dark previews) and sends it; it is listed at once for anyone to import, under the name of whoever signed in. A name belongs to whoever published it first; a version once published never changes: publish a new version instead. Needs an account (hub_sign_in), or MOGA_HUB_TOKEN.',
-    input: {
-      type: 'object',
-      required: ['version'],
-      properties: {
-        tag: { type: 'string' },
-        folder: { type: 'string', description: 'A library folder to publish as a bundle, instead of tag' },
-        cover: { type: 'string', description: 'A picture file for its card, in place of the packed covers (as hub_cover)' },
-        cover_data: { type: 'string', description: 'The cover itself, base64' },
-        version: { type: 'string' },
-        name: { type: 'string', description: 'e.g. @acme/price-ticker (default the tag)' },
-        title: { type: 'string' },
-        description: { type: 'string' },
-        license: { type: 'string', default: 'MIT' },
-        preview: { type: 'boolean', default: true },
-      },
-    },
-    positional: ['tag', 'version'],
-    run: async (ctx, i) => {
-      if (!i.tag === !i.folder) throw new Error('give tag (a component) or folder (a bundle), one of them');
-      const packed = (await registry.run(i.folder ? 'pack_folder' : 'pack_component', i, ctx)) as { file: string; warnings?: string[]; skipped?: unknown[] };
-      const r = await hub.publish(new Uint8Array(fs.readFileSync(packed.file)));
-      const cover = i.cover || i.cover_data ? (await hub.setCover(r.name, coverBytes(ctx, { image: i.cover, image_data: i.cover_data }))).cover : undefined;
-      return {
-        ...r,
-        file: packed.file,
-        ...(cover ? { cover } : {}),
-        ...(packed.warnings ? { warnings: packed.warnings } : {}),
-        ...(packed.skipped ? { skipped: packed.skipped } : {}),
-      };
-    },
-  },
-  {
-    name: 'hub_yank',
-    writes: true,
-    destructive: true,
-    openWorld: true,
-    fr: 'FR1',
-    description:
-      'Take a version down from MOGA Hub (<name>@<version>, with a reason): it leaves search and can no longer be downloaded; projects that imported it keep their copy and see why in search kind package with filter {outdated: true}. Only its publisher can (hub_sign_in).',
-    input: { type: 'object', required: ['name', 'reason'], properties: { name: { type: 'string' }, reason: { type: 'string', minLength: 1 } } },
-    positional: ['name', 'reason'],
-    run: (_ctx, i) => hub.yank(i.name, i.reason),
-  },
-  {
-    name: 'hub_sign_in',
-    fr: 'FR1',
-    description:
-      'Sign in to MOGA Hub to publish (searching and importing need no account). Returns a code and the page to confirm it on (verification_uri_complete: open it; the person signs in with Google or GitHub there). With wait (the CLI default when run in a terminal), it waits for the confirmation and keeps the session in the MOGA home; otherwise finish with hub_sign_in_check.',
-    input: {
-      type: 'object',
-      properties: { wait: { type: 'boolean', default: false, description: 'Wait here until the code is confirmed (up to its expiry)' } },
-    },
-    run: async (_ctx, i) => {
-      const s = await hub.signIn();
-      if (!i.wait) return s;
-      process.stderr.write(`Open ${s.verification_uri_complete} and confirm ${s.user_code}\n`);
-      let every = (s.interval || 5) * 1000;
-      const until = Date.now() + (s.expires_in || 300) * 1000;
-      while (Date.now() < until) {
-        await new Promise((r) => setTimeout(r, every));
-        const r = await hub.signInCheck(s.device_code);
-        if ('user' in r) return r;
-        if (r.slow) every += 5000;
-      }
-      throw new Error('the code expired before it was confirmed; sign in again');
-    },
-  },
-  {
-    name: 'hub_sign_in_check',
-    fr: 'FR1',
-    description:
-      'Whether the code from hub_sign_in was confirmed: { pending: true } (ask again after its interval; slow: wait longer), or { user } once it was, the session then kept on this computer for every Hub call.',
-    input: { type: 'object', required: ['device_code'], properties: { device_code: { type: 'string' } } },
-    positional: ['device_code'],
-    run: (_ctx, i) => hub.signInCheck(i.device_code),
-  },
-  {
-    name: 'hub_sign_out',
-    fr: 'FR1',
-    description: 'Sign out of MOGA Hub on this computer (the session ends on the Hub too).',
-    input: { type: 'object', properties: {} },
-    run: () => hub.signOut(),
-  },
-  {
-    name: 'hub_me',
-    fr: 'FR1',
-    description: 'Who is signed in to MOGA Hub on this computer: { user: { id, name, email, avatar } }, or { user: null }.',
-    input: { type: 'object', properties: {} },
-    run: async () => ({ user: await hub.me() }),
-  },
-  {
-    name: 'hub_profile',
-    fr: 'FR1',
-    description:
-      'Change what MOGA Hub shows on your packages: name (1 to 40 characters) and/or avatar (a PNG or JPEG file up to 512 KB; "" removes it). Starts from what the Google or GitHub sign-in brought.',
-    input: {
-      type: 'object',
-      properties: {
-        name: { type: 'string' },
-        avatar: { type: 'string', description: 'A picture file, or "" for none' },
-        avatar_data: { type: 'string', description: 'The picture itself, base64 (instead of avatar)' },
-      },
-    },
-    run: (ctx, i) =>
-      hub.setProfile({
-        name: i.name,
-        avatar: i.avatar_data
-          ? new Uint8Array(Buffer.from(i.avatar_data, 'base64'))
-          : i.avatar === undefined
-            ? undefined
-            : i.avatar === ''
-              ? null
-              : new Uint8Array(fs.readFileSync(path.resolve(ctx.project.dir, i.avatar))),
-      }),
-  },
-  {
-    name: 'hub_mine',
-    fr: 'FR1',
-    description:
-      'What you published on MOGA Hub, newest first, each with imports (every download) and projects (how many different projects imported it). Needs hub_sign_in.',
-    input: { type: 'object', properties: {} },
-    run: async (ctx) => {
-      const r = await hub.myPackages();
-      // local: this project has the component under its tag, so hub_update can publish its next version from here
-      const here = new Set(folders(ctx.project));
-      return {
-        packages: r.packages.map((c) => ({
-          ...c,
-          local: c.kind === 'bundle' ? !!c.folder && here.has(c.folder) : fs.existsSync(path.join(ctx.project.dir, 'components', c.tag)),
-        })),
-      };
-    },
-  },
-  {
-    name: 'hub_update',
-    fr: 'FR1',
-    description:
-      "Publish this project's copy of one of your MOGA Hub packages as its next version: the component under the package's tag (or tag), or for a bundle the library folder it was packed from (or folder), is packed with the same name, title, description and license, as the patch after the newest version ever published (or version). Fails when nothing changed since the newest version. Projects that imported an earlier version keep their copy; search kind package with filter {outdated: true} shows them the new one. Needs hub_sign_in.",
-    input: {
-      type: 'object',
-      required: ['name'],
-      properties: {
-        name: { type: 'string', description: 'The package, e.g. @acme/price-ticker' },
-        tag: { type: 'string', description: "The project component to publish (default the package's tag)" },
-        folder: { type: 'string', description: "A bundle's library folder (default the one it was packed from)" },
-        version: { type: 'string', description: 'Default: the patch after the newest' },
-        preview: { type: 'boolean', default: true, description: 'New light and dark covers' },
-      },
-    },
-    positional: ['name'],
-    run: async (ctx, i) => {
-      const pkg = await hub.info(i.name);
-      const bundle = pkg.kind === 'bundle';
-      const tag = i.tag ?? pkg.tag;
-      const folder = i.folder ?? pkg.folder ?? '';
-      const what = bundle ? `folder ${folder}` : tag;
-      if (pkg.version) {
-        const now = bundle
-          ? bundles.packFolder(ctx.project, folder, { version: pkg.version, name: i.name }).manifest.files
-          : packages.packComponent(ctx.project.dir, tag, { version: pkg.version, name: i.name }).manifest.files;
-        const was = (await hub.manifestOf(i.name, pkg.version)).files;
-        const same = Object.keys(now).length === Object.keys(was).length && Object.entries(now).every(([f, h]) => was[f] === h);
-        if (same && !i.version) throw new Error(`${what} has not changed since ${i.name}@${pkg.version}`);
-      }
-      const version = i.version ?? hub.nextVersion(pkg.versions.map((v) => v.version));
-      const r = (await registry.run(
-        'hub_publish',
-        { ...(bundle ? { folder } : { tag }), version, name: i.name, title: pkg.title, description: pkg.description, license: pkg.license, preview: i.preview },
-        ctx,
-      )) as Record<string, unknown>;
-      return { ...r, previous: pkg.version };
-    },
-  },
-  {
-    name: 'hub_cover',
-    fr: 'FR1',
-    description:
-      "Choose the cover on one of your MOGA Hub packages' cards, in place of the light and dark covers packed with each version: image (a PNG, JPEG or WebP file) or image_data (its bytes, base64), up to 2 MB; 16:9 fills the card (1600×900 is a good size), anything else is cropped to the middle. reset: true goes back to the packed covers. Kept across new versions. Needs hub_sign_in.",
-    input: {
-      type: 'object',
-      required: ['name'],
-      properties: {
-        name: { type: 'string' },
-        image: { type: 'string', description: 'A picture file' },
-        image_data: { type: 'string', description: 'The picture itself, base64' },
-        reset: { type: 'boolean', default: false },
-      },
-    },
-    positional: ['name', 'image'],
-    run: (ctx, i) => {
-      if ([i.image, i.image_data, i.reset].filter(Boolean).length !== 1) throw new Error('give image, image_data or reset: true, one of them');
-      return hub.setCover(i.name, i.reset ? null : coverBytes(ctx, i));
-    },
-  },
-  {
-    name: 'read_picture',
-    fr: 'FR1',
-    description:
-      'A PNG, JPEG or WebP file on this computer as { type, size, data } (data: its bytes, base64), up to 2 MB: what a picture dropped on the desktop Studio becomes, as a cover to show and send to hub_cover.',
-    input: { type: 'object', required: ['path'], properties: { path: { type: 'string', description: 'The picture file' } } },
-    positional: ['path'],
-    run: (ctx, i) => {
-      const bytes = fs.readFileSync(path.resolve(ctx.project.dir, i.path));
-      const type = pictureType(bytes);
-      if (!type) throw new Error(`${path.basename(i.path)} is not a PNG, JPEG or WebP picture`);
-      if (bytes.length > 2 * 1024 * 1024) throw new Error(`${path.basename(i.path)} is over 2 MB`);
-      return { type, size: bytes.length, data: bytes.toString('base64') };
-    },
-  },
-  {
-    name: 'hub_unlist',
-    fr: 'FR1',
-    description:
-      'Take one of your packages off MOGA Hub, every version at once: it leaves search and can no longer be downloaded, until hub_relist puts it back. Projects that imported it keep their copy. Needs hub_sign_in.',
-    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
-    positional: ['name'],
-    run: (_ctx, i) => hub.setListed(i.name, false),
-  },
-  {
-    name: 'hub_relist',
-    fr: 'FR1',
-    description: 'Put a package you took off MOGA Hub (hub_unlist) back: it is in search and can be imported again. Needs hub_sign_in.',
-    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
-    positional: ['name'],
-    run: (_ctx, i) => hub.setListed(i.name, true),
-  },
-  {
-    name: 'hub_delete',
-    fr: 'FR1',
-    description:
-      'Delete one of your packages from MOGA Hub for good: every version, its covers and its import counts. Projects that imported it keep their copy (it is theirs); the name becomes free for anyone. To hide it for a while instead, hub_unlist. Needs hub_sign_in.',
-    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
-    positional: ['name'],
-    run: (_ctx, i) => hub.remove(i.name),
-  },
+  ...PACKAGE_OPERATIONS,
   {
     name: 'taste',
     fr: 'FR1',
@@ -1645,781 +956,8 @@ export const OPERATIONS: Operation[] = [
     positional: ['role'],
     run: (ctx, i) => motionPresets(ctx.project, i.role),
   },
-  {
-    name: 'put_asset',
-    idempotent: true,
-    fr: 'FR1',
-    description:
-      'Create or replace a whole asset: { description, type: text|shape|image|component, props, anim[], preview? }. To change a few props where the asset is used, edit_elements on the element leaves the asset alone.',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['name', 'asset'],
-      properties: { name: { ...S.name, description: 'Asset name' }, asset: { type: 'object', description: 'The whole asset' } },
-    },
-    positional: ['name'],
-    run: (ctx, i) => {
-      MG.compile({ meta: { duration: 1 }, elements: [{ id: 'a', use: i.name }], assets: { [i.name]: i.asset } } as Doc, ctx.project.tokens());
-      return ctx.project.put('assets', i.name, i.asset);
-    },
-  },
-  {
-    name: 'put_composition',
-    idempotent: true,
-    fr: 'FR1',
-    description:
-      'Create or replace a whole composition document: { version: 2, meta, elements } (a version 1 document is turned into this on the way in). Footage is an element of type "video" (props src: a path under media/, or the absolute path of a linked video, as search kind reference gives it; in, start, rate, fit); music, voice-over and effects are elements of type "audio" (props src, in, volume, fadeIn, fadeOut; start and end place them; see add_sound).',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['name', 'composition'],
-      properties: { name: S.name, composition: { type: 'object', anyOf: [{ required: ['elements'] }, { required: ['scenes'] }] } },
-    },
-    positional: ['name'],
-    run: (ctx, i) => mutateComposition(ctx, i.name, () => i.composition, true),
-  },
-  {
-    name: 'new_composition',
-    fr: 'FR1',
-    description:
-      'Start an empty composition with its format: a named size (`format`: 1080p, 2k, 4k, 720p, vertical = 9:16 1080×1920 for short video, vertical-2k, vertical-4k, square, portrait = 4:5, 4:3) or any width × height in pixels (even, 16 to 7680), and a frame rate (any from 1 to 120: 24, 25, 30, 50, 60…). `orientation` turns a named size: vertical 2k with "portrait", a vertical one on its side with "landscape". The format sets how the preview steps and what render writes; change it later with set_format. It lasts `duration` seconds (meta.duration) and holds no element yet. Nest it in another composition with nest_composition.',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['name'],
-      properties: {
-        name: S.name,
-        title: { type: 'string' },
-        format: S.format,
-        orientation: S.orientation,
-        width: S.side,
-        height: S.side,
-        fps: { ...S.fps, default: 30 },
-        duration: { type: 'number', exclusiveMinimum: 0, maximum: 3600, default: 5 },
-        theme: { enum: ['light', 'dark'], default: 'light' },
-      },
-    },
-    positional: ['name'],
-    run: (ctx, i) => {
-      if (ctx.project.list('compositions').includes(i.name)) throw new Error(`composition "${i.name}" exists already`);
-      const size = formatSize(i, { width: 1920, height: 1080 });
-      evenSides(size);
-      const doc = mutateComposition(
-        ctx,
-        i.name,
-        () => ({
-          version: MG.DOC_VERSION,
-          meta: { ...(i.title ? { title: i.title } : {}), ...size, fps: i.fps ?? 30, duration: i.duration ?? 5, theme: i.theme ?? 'light' },
-          elements: [],
-        }),
-        true,
-      );
-      return { name: i.name, meta: doc.meta };
-    },
-  },
-  {
-    name: 'set_format',
-    idempotent: true,
-    fr: 'FR1',
-    description:
-      "Change a composition's size (a named `format`, or width and height in pixels; `orientation` turns it) or frame rate (1 to 120). Times stay in seconds, so elements keep their length; frames are counted at the new rate. Elements keep their pixel positions: move them for the new frame.",
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['composition'],
-      properties: { composition: S.composition, format: S.format, orientation: S.orientation, width: S.side, height: S.side, fps: S.fps },
-    },
-    positional: ['composition'],
-    run: (ctx, i) => {
-      const cur = ctx.project.compiled({ composition: i.composition }).meta;
-      const size = formatSize(i, { width: cur.width, height: cur.height });
-      evenSides(size);
-      const doc = mutateComposition(ctx, i.composition, (d) => {
-        d.meta = { ...d.meta, ...size, ...(i.fps ? { fps: i.fps } : {}) };
-      });
-      return { composition: i.composition, meta: doc.meta };
-    },
-  },
-  {
-    name: 'nest_composition',
-    fr: 'FR1',
-    description:
-      'Place one composition inside another as an element (as a precomp in After Effects): a 9:16 card in a 16:9 video, a 4K shot shrunk into a frame. The nested one keeps its own size, frame rate, nested compositions and camera and plays from the element\'s `start` (seconds into the element) at `rate`, beginning `in` seconds into it; past its end it is gone unless `loop`. Its box is w × h (default: its own size, so scale 1 is pixel for pixel; `scale` and keyframes move it like any element), filled by `fit`: contain (whole picture, default), cover (fills, cropped) or fill (stretched). It paints its own background unless its meta.background is "transparent". A composition cannot nest itself, directly or through others. The element is type "composition" with props.composition; change it later with edit_elements.',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['composition', 'nested'],
-      properties: {
-        composition: S.composition,
-        nested: { type: 'string', description: 'The composition to place inside (search kind composition)' },
-        into: { type: 'string', description: 'A composition nested inline in this one to put it in (default: this composition itself)' },
-        id: { type: 'string', description: "Element id (default: the nested composition's name)" },
-        x: { type: 'number', description: 'Centre x in px (default: the frame centre)' },
-        y: { type: 'number', description: 'Centre y in px (default: the frame centre)' },
-        w: { type: 'number', exclusiveMinimum: 0, description: "Box width in px (default: the nested composition's width)" },
-        h: { type: 'number', exclusiveMinimum: 0, description: "Box height in px (default: the nested composition's height)" },
-        scale: { type: 'number', exclusiveMinimum: 0 },
-        fit: { enum: ['contain', 'cover', 'fill'], default: 'contain' },
-        in: { type: 'number', minimum: 0, description: "Seconds into the nested composition at the element's start" },
-        start: { type: 'number', minimum: 0, description: 'Seconds into the element it starts playing (held on its first frame before)' },
-        rate: { type: 'number', exclusiveMinimum: 0, maximum: 16, description: 'Playback speed (1 = as made)' },
-        loop: { type: 'boolean', description: 'Start over at its end instead of disappearing' },
-        radius: { type: 'number', minimum: 0, description: 'Corner radius of the box in px' },
-      },
-    },
-    positional: ['composition', 'nested'],
-    run: (ctx, i) => {
-      if (!ctx.project.list('compositions').includes(i.nested)) throw new Error(`composition "${i.nested}" does not exist (search kind composition)`);
-      const outer = ctx.project.compiled({ composition: i.composition }).meta;
-      const id = i.id ?? i.nested;
-      const props: Record<string, unknown> = { composition: i.nested, x: i.x ?? outer.width / 2, y: i.y ?? outer.height / 2 };
-      for (const k of ['w', 'h', 'scale', 'fit', 'in', 'start', 'rate', 'loop', 'radius']) if (i[k] !== undefined) props[k] = i[k];
-      mutateComposition(ctx, i.composition, (d) => {
-        if (MG.findElement(d, id)) throw new Error(`${i.composition} has an element "${id}" already: pass another id`);
-        listOf(d, i.into).push({ id, type: 'composition', props: props as Layer['props'] });
-      });
-      const c = ctx.project.compiled({ composition: i.composition });
-      const l = MG.layerOf(c, id)!;
-      const n = c.nested![i.nested].meta;
-      return {
-        composition: i.composition,
-        element: id,
-        nested: { name: i.nested, width: n.width, height: n.height, fps: n.fps },
-        box: { x: l.props.x, y: l.props.y, w: l.props.w, h: l.props.h },
-      };
-    },
-  },
-  {
-    name: 'add_code',
-    fr: 'FR1',
-    description:
-      'Add a code element: a page you write (HTML, CSS, JavaScript) drawn into a box, for what keyframes cannot say: three.js and WebGL 3D, shaders, canvas, particles and physics, GSAP, Lottie, CSS animations. It runs in a sandboxed frame (no network to the project, no operations) and gets `window.MOGA_CODE` = { fps, width, height, seed, theme, colors: { "md.sys.color.primary": "#…", … }, t }. How it is driven (`drive`, default auto, picked from what the page offers): seek — set `window.seek = (t) => { … }` and draw time t (seconds from the element\'s start); any frame in any order, the fastest and the one to prefer, e.g. three.js: pose the scene for t and call renderer.render. adapter — no seek and no clock of its own: GSAP timelines, Lottie and CSS / Web Animations are seeked to t for you. clock — anything else (requestAnimationFrame loops, timers, Date, performance.now, stateful simulations): its clocks are virtual and step exactly one frame at a time, so frames are the same every run, but reaching a time means stepping there from the start (scrubbing back reloads the page). Math.random is seeded by `seed` in every mode. three.js is there already: `import * as THREE from "three"` and its addons from "three/addons/…" in a module script (the skill:three-d guide). Load other libraries from the project (import_file, then "/media/<file>" in an import or a script src) rather than the network. Values the page moves by (a camera angle, a progress, a speed) can be MOGA keyframes instead of numbers in the code, so each segment has its own curve like any keyframe (a bezier [x1, y1, x2, y2], a spring, a named curve): set props "param:<name>" and keyframe "param:<name>" with edit_elements, and the page reads them at t as `MOGA_CODE.params.<name>` and as seek\'s second argument, `window.seek = (t, params) => { … }`. To shape a move inside the code instead, `MOGA_CODE.bezier(u, [x1, y1, x2, y2])` is the same speed curve a keyframe takes (u from 0 to 1). The element is type "code" with props.html; change it later with edit_elements (props html, drive, seed; start; motion; keyframes) like any element.',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['composition'],
-      properties: {
-        composition: S.composition,
-        html: { type: 'string', description: 'The page: markup, <style> and <script> (module scripts work)' },
-        file: { type: 'string', description: 'Or an .html file on disk (absolute, or relative to the project) whose text becomes html' },
-        into: { type: 'string', description: 'A composition nested inline in this one to put it in (default: this composition itself)' },
-        id: { type: 'string', description: 'Element id (default: "code")' },
-        x: { type: 'number', description: 'Centre x in px (default: the frame centre)' },
-        y: { type: 'number', description: 'Centre y in px (default: the frame centre)' },
-        w: { type: 'number', exclusiveMinimum: 0, description: 'Box width in px (default: the frame width)' },
-        h: { type: 'number', exclusiveMinimum: 0, description: 'Box height in px (default: the frame height)' },
-        start: { type: 'number', minimum: 0, description: "Seconds into the element where the page's time 0 falls (held on its first frame before)" },
-        drive: { enum: ['auto', 'seek', 'adapter', 'clock'], default: 'auto' },
-        seed: { type: 'integer', minimum: 1, description: 'Seed for Math.random (default 1)' },
-        radius: { type: 'number', minimum: 0, description: 'Corner radius of the box in px' },
-      },
-    },
-    positional: ['composition'],
-    run: (ctx, i) => {
-      if ((i.html === undefined) === (i.file === undefined)) throw new Error('give the page as html or as file, one of the two');
-      const html = i.html ?? fs.readFileSync(path.resolve(ctx.project.dir, i.file), 'utf8');
-      const meta = ctx.project.compiled({ composition: i.composition }).meta;
-      const id = i.id ?? 'code';
-      const props: Record<string, unknown> = { html, x: i.x ?? meta.width / 2, y: i.y ?? meta.height / 2, w: i.w ?? meta.width, h: i.h ?? meta.height };
-      for (const k of ['start', 'seed', 'radius']) if (i[k] !== undefined) props[k] = i[k];
-      if (i.drive && i.drive !== 'auto') props.drive = i.drive;
-      mutateComposition(ctx, i.composition, (d) => {
-        if (MG.findElement(d, id)) throw new Error(`${i.composition} has an element "${id}" already: pass another id`);
-        listOf(d, i.into).push({ id, type: 'code', props: props as Layer['props'] });
-      });
-      const l = MG.layerOf(ctx.project.compiled({ composition: i.composition }), id)!;
-      return { composition: i.composition, element: id, box: { x: l.props.x, y: l.props.y, w: l.props.w, h: l.props.h }, bytes: html.length };
-    },
-  },
-  {
-    name: 'add_sound',
-    fr: 'FR1',
-    description:
-      "Put music, a voice-over or an effect under a composition: an audio element, mixed in when a video renders and heard while the Studio plays. src is a sound file under media/ (bring one in with import_file first); at = seconds into the composition it starts (its start); in = seconds into the file; dur = how long it plays (default: to the end of the composition); volume (1 = as recorded); fadeIn and fadeOut in seconds (for a level that moves, a duck under a voice or a swell, keyframe volume with edit_elements, each stop eased like any keyframe); id names the element (default: from the file name). A video element's own sound is not played: add its file here to hear it.",
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['composition', 'src'],
-      properties: {
-        composition: S.composition,
-        src: { type: 'string', minLength: 1 },
-        at: { type: 'number', minimum: 0, default: 0 },
-        in: { type: 'number', minimum: 0 },
-        dur: { type: 'number', exclusiveMinimum: 0 },
-        volume: { type: 'number', minimum: 0, maximum: 4 },
-        fadeIn: { type: 'number', minimum: 0 },
-        fadeOut: { type: 'number', minimum: 0 },
-        id: { type: 'string', minLength: 1 },
-      },
-    },
-    positional: ['composition', 'src'],
-    run: (ctx, i) => {
-      const { composition, id: wanted, at, dur, ...sound } = i;
-      const ref = MEDIA_REF.exec(String(sound.src));
-      const src = ref ? pathOf(ctx.project.dir, ref[1]) : String(sound.src).replace(/^\//, '');
-      if (src === undefined) throw new Error(`${sound.src} is not a file of this project (search kind media lists them)`);
-      if (!ctx.project.list('compositions').includes(composition)) throw new Error(`composition "${composition}" not found`);
-      if (!path.isAbsolute(src) && !fs.existsSync(path.join(ctx.project.dir, src))) throw new Error(`no file at ${src}: import it with import_file first`);
-      let element: Layer | undefined;
-      mutateComposition(ctx, composition, (d) => {
-        const ids = new Set(MG.elementIds(d));
-        if (wanted && ids.has(wanted)) throw new Error(`there is already an element "${wanted}"`);
-        const base =
-          wanted ||
-          src
-            .split('/')
-            .pop()!
-            .replace(/\.[^.]*$/, '')
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, '-')
-            .replace(/^-+|-+$/g, '') ||
-          'sound';
-        let id = base;
-        for (let k = 2; ids.has(id); k++) id = `${base}-${k}`;
-        element = {
-          id,
-          type: 'audio',
-          ...(at ? { start: at } : {}),
-          ...(dur !== undefined ? { end: (at ?? 0) + dur } : {}),
-          props: { ...sound, src: mediaRef(ctx.project.dir, src) },
-        };
-        (d.elements ??= []).push(element);
-      });
-      return { composition, element };
-    },
-  },
-  {
-    name: 'patch_composition',
-    fr: 'FR1',
-    description:
-      'Apply an RFC 6902 JSON Patch (add, replace, remove, test) to a composition. In a list, a path step may be an item\'s id instead of its index, and an element\'s id or name finds it however deep it is nested: /elements/card1/props/x (the element ids get_composition and timeline show). Give each element you add a short name people would call it ("name": "标题"), unique in the composition: tools take it wherever they take an id. A nested composition\'s transition in is { type, dur } on it: type cut, fade, push, zoom, blur, iris or ink (taste says what each does on the frame).',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['name', 'patch'],
-      properties: {
-        name: { ...S.name, description: 'Composition name' },
-        patch: {
-          type: 'array',
-          items: {
-            type: 'object',
-            required: ['op', 'path'],
-            properties: { op: { enum: ['add', 'replace', 'remove', 'test'] }, path: { type: 'string' }, value: {} },
-          },
-        },
-      },
-    },
-    positional: ['name'],
-    run: (ctx, i) =>
-      mutateComposition(ctx, i.name, (d) => {
-        // a path step may be an element's name too
-        const names = MG.elementNames(d),
-          ids = new Set(MG.elementIds(d));
-        const plain = (k: string) => k.replace(/~1/g, '/').replace(/~0/g, '~');
-        const path = (p: string) =>
-          p
-            .split('/')
-            .map((k) => (!ids.has(plain(k)) && names.has(plain(k)) ? names.get(plain(k))! : k))
-            .join('/');
-        return applyPatch(
-          d,
-          (i.patch as PatchOp[]).map((o) => ({ ...o, path: path(o.path) })),
-        );
-      }),
-  },
-  {
-    name: 'move_element',
-    fr: 'FR1',
-    description:
-      'Change where an element is drawn among the elements of the composition it is in (drawn in order, the last on top): front (top of all), forward (above the next one), backward (below the one under it), back (under all). elements moves several in one change, each among its own. With into, move it into a composition nested inline in this one (or "" for this composition itself), on top; its start and end stay counted from its new parent\'s start.',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['composition'],
-      properties: {
-        composition: S.composition,
-        element: { type: 'string' },
-        elements: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'Several elements in one change, instead of element' },
-        to: { enum: ['front', 'forward', 'backward', 'back'] },
-        into: { type: 'string', description: 'A nested composition id, or "" for this composition itself' },
-      },
-    },
-    run: (ctx, i) => {
-      if (!i.to && i.into === undefined) throw new Error('give to (front, forward, backward, back) or into');
-      const ids: string[] = i.elements ?? (i.element !== undefined ? [i.element] : []);
-      if (!ids.length) throw new Error('give element or elements');
-      mutateComposition(ctx, i.composition, (d) => {
-        for (const id of ids) {
-          const f = MG.findElement(d, id);
-          if (!f) throw new Error(`element "${id}" is not in ${i.composition}`);
-          if (i.into !== undefined) {
-            if (i.into === id || (i.into && MG.isGroup(f.el) && MG.findElement({ elements: f.el.elements }, i.into)))
-              throw new Error(`"${id}" cannot go into itself`);
-            f.list.splice(f.index, 1);
-            listOf(d, i.into).push(f.el);
-            continue;
-          }
-          const ls = f.list,
-            k = f.index;
-          const to = i.to === 'front' ? ls.length - 1 : i.to === 'back' ? 0 : Math.max(0, Math.min(ls.length - 1, k + (i.to === 'forward' ? 1 : -1)));
-          const [l] = ls.splice(k, 1);
-          ls.splice(to, 0, l);
-        }
-      });
-      return { elements: ids, ...(i.to ? { to: i.to } : {}), ...(i.into !== undefined ? { into: i.into } : {}) };
-    },
-  },
-  {
-    name: 'set_props',
-    idempotent: true,
-    fr: 'FR1',
-    description:
-      'Set static props on an element, or on several at once with elements (each merged over what the element has and its asset, so a prop it takes from its asset is set too). Values may be token refs like "{md.sys.color.primary}".',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['composition'],
-      properties: {
-        composition: S.composition,
-        element: { type: 'string', description: 'The element id' },
-        props: { type: 'object' },
-        elements: {
-          type: 'array',
-          description: 'Several elements in one change, instead of element and props',
-          items: {
-            type: 'object',
-            required: ['element', 'props'],
-            properties: { element: { type: 'string' }, props: { type: 'object' } },
-          },
-        },
-      },
-    },
-    run: (ctx, i) => {
-      const each: { element: string; props: Layer['props'] }[] = i.elements ?? (i.element && i.props ? [{ element: i.element, props: i.props }] : []);
-      if (!each.length) throw new Error('set_props takes element and props, or elements: [{ element, props }]');
-      return mutateComposition(ctx, i.composition, (d) => {
-        for (const x of each) {
-          const l = elementOf(d, x.element);
-          l.props = { ...l.props, ...x.props };
-        }
-      });
-    },
-  },
-  {
-    name: 'edit_elements',
-    idempotent: true,
-    fr: 'FR1',
-    description:
-      'Change elements of a composition in one change, sending only what changes. An element is named by its id or its name. Per element, name renames it (unique in the composition). To line elements up, centre them or space them evenly, give align or distribute and let them measure the boxes on screen: do not work out x or y yourself. Per element: props (where it sits: x, y (its centre, not its corner), w, h, scale, rotate, opacity, or any prop of its type, listed at the end; tokens like "{md.sys.color.primary}"; null removes one), start and end (when it is on its composition\'s clock: seconds, "12f" or "4b"), motion (presets: [{ use, at, by? }], search kind preset lists them; null goes back to the asset\'s), keyframes (per prop a list of stops { t, v, ease? }: t from the element\'s start, ease shapes the move into that stop: a spring token such as "{md.sys.motion.spring.standard.spatial.default}", a cubic bezier [x1, y1, x2, y2] as in an editor\'s speed curve, or "linear"; null clears that prop\'s keyframes), order (front, forward, backward, back) and into (a nested composition id, "" the top). To start several one after another, give each its own start or motion at. align: { elements, edge: left | center | right | top | middle | bottom, to: frame | safe | selection | an element id }, e.g. the top edges of three cards to the top of the frame. distribute: { elements, axis: horizontal | vertical, gap? }: with gap, the first (left- or top-most) stays where it is and the rest follow it gap pixels apart, their widths measured for you; without gap, three or more spread evenly between the outer two. Moving to a corner or an edge of the frame is align too (two aligns, edge right and edge top; to safe keeps it inside the title-safe area lint checks). In either, an entry can be a list of ids that move as one, such as a card and its label: [["card1", "label1"], ["card2", "label2"]]. Give a list of aligns or distributes for several. Both measure at t (default: half-way through the first element\'s time). Many elements by one rule (a grid, a stagger, a wave, the same change to a set): script, a JavaScript body that computes and assigns them, instead of listing each one: in scope inside(id) (the elements in that nested composition: narrow to the set asked for), els (every element of every nested composition), el(id), $(glob) (elements: $("card*")), comps (the nested compositions: start, end, shift), W, H, fps; per element e: e.x, e.y (centre), e.w, e.h, e.left, e.right, e.top, e.bottom, e.opacity, e.scale, e.rotate, e.fontSize to read and assign, e.set({ prop: v }), e.start, e.end (seconds on this composition\'s clock; assigning start moves it), e.shift(dt), e.motion ([{ use, at }], at from its own start; edit in place); e.g. inside("team").forEach((e, k) => { e.left = 120 + k * 300; e.motion[0].at = 0.2 + k * 0.08 }). The script reads every value itself, so it needs no read of the composition first. It runs first, and align and distribute measure where it put things; elements apply last. Props by type (a prop its type lacks is refused): ' +
-      propsGuide() +
-      '.',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['composition'],
-      properties: {
-        composition: S.composition,
-        elements: {
-          type: 'array',
-          items: {
-            type: 'object',
-            required: ['element'],
-            properties: {
-              element: { type: 'string', description: 'Element id or name (timeline lists them)' },
-              name: { type: ['string', 'null'], description: 'A new name for it, unique in the composition; null removes it' },
-              props: { type: 'object', description: 'Props to set, e.g. { x: 120, opacity: 0.8, text: "Hi" }' },
-              start: S.time,
-              end: S.time,
-              motion: MOTION_LIST,
-              keyframes: {
-                type: 'object',
-                description:
-                  'Per prop, its stops: { "opacity": [{ "t": 0, "v": 0 }, { "t": 0.4, "v": 1, "ease": "{md.sys.motion.spring.standard.effects.default}" }] }; ease may also be a bezier [0.4, 0, 0.2, 1] or "linear"; null clears',
-              },
-              order: { enum: ['front', 'forward', 'backward', 'back'] },
-              into: { type: 'string', description: 'Nested composition id to move it into ("" the top)' },
-            },
-          },
-        },
-        align: oneOrMany({
-          type: 'object',
-          required: ['elements', 'edge'],
-          properties: {
-            elements: { type: 'array', items: UNIT, minItems: 1 },
-            edge: { enum: ['left', 'center', 'right', 'top', 'middle', 'bottom'] },
-            to: {
-              type: 'string',
-              description: 'frame (default), safe (the title-safe area lint checks, 5 % in from each edge), selection (their joint box) or an element id',
-            },
-          },
-        }),
-        distribute: oneOrMany({
-          type: 'object',
-          required: ['elements', 'axis'],
-          properties: {
-            elements: { type: 'array', items: UNIT, minItems: 2 },
-            axis: { enum: ['horizontal', 'vertical'] },
-            gap: { type: 'number', description: 'Pixels between neighbours' },
-          },
-        }),
-        t: { ...S.time, description: 'When align and distribute measure the boxes' },
-        script: { type: 'string', minLength: 1, description: 'A JavaScript body that changes many elements by a rule (see above)' },
-      },
-    },
-    run: async (ctx, i) => {
-      const each: In[] = i.elements ?? [];
-      if (!each.length && !i.align && !i.distribute && !i.script)
-        throw new Error('give elements, align or distribute: elements: [{ element: "headline", props: { fontSize: 140 } }]');
-      // a script with align or distribute runs first, on its own, so they measure where it put things
-      let ran: ReturnType<typeof runScript> | undefined;
-      let script: string | undefined = i.script;
-      if (script && (i.align || i.distribute)) {
-        const now = ctx.project.compiled({ composition: i.composition });
-        mutateComposition(ctx, i.composition, (d) => {
-          ran = runScript(d, now, ctx.project.assets() as Record<string, { motion?: unknown[] }>, script!);
-        });
-        script = undefined;
-      }
-      // align and distribute: moves worked out from the boxes on screen, applied as x / y deltas
-      const moves = new Map<string, { x?: number; y?: number }>();
-      const aligns: { elements: Unit[]; edge: string; to?: string }[] = [i.align ?? []].flat();
-      const distributes: { elements: Unit[]; axis: string; gap?: number }[] = [i.distribute ?? []].flat();
-      if (aligns.length || distributes.length) {
-        const ids = [...aligns, ...distributes].flatMap((x) => x.elements.flat());
-        const c = ctx.project.compiled({ composition: i.composition });
-        const first = c.groups.flatMap((g) => g.layers).find((l) => l.id === ids[0]);
-        const t = i.t ?? (first ? +((first.start + first.end) / 2).toFixed(3) : 0);
-        const seen = (await OPS.elements_at!.run(ctx, { composition: i.composition, t })) as {
-          elements: { element: string; box: { x: number; y: number; w: number; h: number } }[];
-        };
-        // an entry is an element or a list that moves as one (a card and its label): its box is their joint box
-        const boxOf = (u: Unit) => {
-          const bs = [u].flat().map((id) => {
-            const b = seen.elements.find((e) => e.element === id)?.box;
-            if (!b) throw new Error(`"${id}" is not on screen at ${t} s: give t when it shows`);
-            return b;
-          });
-          const x = Math.min(...bs.map((b) => b.x)),
-            y = Math.min(...bs.map((b) => b.y));
-          return { x, y, w: Math.max(...bs.map((b) => b.x + b.w)) - x, h: Math.max(...bs.map((b) => b.y + b.h)) - y };
-        };
-        const W = c.meta.width,
-          H = c.meta.height;
-        const shift = (u: Unit, d: { x?: number; y?: number }) => {
-          for (const id of [u].flat()) {
-            const m = moves.get(id) ?? {};
-            moves.set(id, { x: (m.x ?? 0) + (d.x ?? 0), y: (m.y ?? 0) + (d.y ?? 0) });
-          }
-        };
-        for (const al of aligns) {
-          const bs = al.elements.map(boxOf);
-          const to = al.to ?? 'frame';
-          const ref =
-            to === 'frame'
-              ? { x: 0, y: 0, w: W, h: H }
-              : to === 'safe'
-                ? { x: W * 0.05, y: H * 0.05, w: W * 0.9, h: H * 0.9 }
-                : to === 'selection'
-                  ? boxOf(al.elements.flat())
-                  : boxOf(to);
-          const e = al.edge;
-          al.elements.forEach((u, k) => {
-            const b = bs[k]!;
-            if (e === 'left') shift(u, { x: ref.x - b.x });
-            if (e === 'right') shift(u, { x: ref.x + ref.w - (b.x + b.w) });
-            if (e === 'center') shift(u, { x: ref.x + ref.w / 2 - (b.x + b.w / 2) });
-            if (e === 'top') shift(u, { y: ref.y - b.y });
-            if (e === 'bottom') shift(u, { y: ref.y + ref.h - (b.y + b.h) });
-            if (e === 'middle') shift(u, { y: ref.y + ref.h / 2 - (b.y + b.h / 2) });
-          });
-        }
-        for (const di of distributes) {
-          if (di.elements.length < 3 && di.gap === undefined) throw new Error('distribute needs three or more, or a gap');
-          const h = di.axis === 'horizontal';
-          const pos = (b: { x: number; y: number }) => (h ? b.x : b.y);
-          const size = (b: { w: number; h: number }) => (h ? b.w : b.h);
-          const row = di.elements.map((u) => ({ u, b: boxOf(u) })).sort((a, b) => pos(a.b) - pos(b.b));
-          const span = pos(row.at(-1)!.b) + size(row.at(-1)!.b) - pos(row[0]!.b);
-          const gap = di.gap ?? (span - row.reduce((a, r) => a + size(r.b), 0)) / (row.length - 1);
-          let at = pos(row[0]!.b);
-          for (const r of row) {
-            shift(r.u, h ? { x: at - r.b.x } : { y: at - r.b.y });
-            at += size(r.b) + gap;
-          }
-        }
-        // a move is on the prop the element has, or its asset gives it
-        for (const [id, d] of moves) {
-          const now = MG.layerOf(c, id)?.props ?? {};
-          const props: Record<string, number> = {};
-          if (d.x) props.x = Math.round(Number(now.x ?? 0) + d.x);
-          if (d.y) props.y = Math.round(Number(now.y ?? 0) + d.y);
-          const was = each.find((x) => x.element === id);
-          if (was) was.props = { ...props, ...was.props };
-          else each.push({ element: id, props });
-        }
-      }
-      // a script runs on the document as it is now, before the edits listed beside it
-      const before = script ? ctx.project.compiled({ composition: i.composition }) : undefined;
-      const doc = mutateComposition(ctx, i.composition, (d) => {
-        if (before && script) ran = runScript(d, before, ctx.project.assets() as Record<string, { motion?: unknown[] }>, script);
-        for (const x of each) {
-          const l = elementOf(d, x.element);
-          if (x.name === null) delete l.name;
-          else if (x.name !== undefined) l.name = x.name;
-          if (x.props)
-            for (const [k, v] of Object.entries(x.props as Record<string, unknown>)) {
-              if (v === null) delete (l.props ??= {})[k];
-              else (l.props ??= {})[k] = v as never;
-            }
-          if (x.start !== undefined) l.start = x.start;
-          if (x.end !== undefined) l.end = x.end;
-          if (x.motion === null) delete l.motion;
-          else if (x.motion !== undefined) l.motion = x.motion;
-          if (x.keyframes)
-            for (const [prop, stops] of Object.entries(x.keyframes as Record<string, { t: number | string; v: unknown; ease?: unknown }[] | null>)) {
-              l.anim = (l.anim ?? []).filter((g) => g.prop !== prop);
-              if (!stops?.length) continue;
-              const at = (s: { t: number | string }) =>
-                typeof s.t === 'number' ? s.t : Number(toFrame(ctx, i, s.t)) / ctx.project.compiled({ composition: i.composition }).meta.fps;
-              if (stops.length === 1) l.anim.push({ prop, to: stops[0]!.v as never, at: at(stops[0]!) });
-              for (let k = 1; k < stops.length; k++) {
-                const a = stops[k - 1]!,
-                  b = stops[k]!;
-                const e = b.ease ?? '{md.sys.motion.spring.standard.spatial.default}';
-                // a bezier [x1, y1, x2, y2], as an editor's speed curve, spans the time to its stop (the segment's dur)
-                const ease = Array.isArray(e) ? { bezier: e } : e;
-                l.anim.push({ prop, from: a.v as never, to: b.v as never, at: at(a), dur: +(at(b) - at(a)).toFixed(3), ease: ease as never });
-              }
-            }
-          if (!l.anim?.length) delete l.anim;
-        }
-        // order and into last, so the edits above find each element where it was
-        for (const x of each) {
-          if (x.order === undefined && x.into === undefined) continue;
-          const f = MG.findElement(d, x.element)!;
-          if (x.into !== undefined) {
-            if (x.into === x.element || (x.into && MG.isGroup(f.el) && MG.findElement({ elements: f.el.elements }, x.into)))
-              throw new Error(`"${x.element}" cannot go into itself`);
-            f.list.splice(f.index, 1);
-            listOf(d, x.into).push(f.el);
-            continue;
-          }
-          const ls = f.list,
-            k = f.index;
-          const to = x.order === 'front' ? ls.length - 1 : x.order === 'back' ? 0 : Math.max(0, Math.min(ls.length - 1, k + (x.order === 'forward' ? 1 : -1)));
-          const [el] = ls.splice(k, 1);
-          ls.splice(to, 0, el!);
-        }
-      });
-      return {
-        elements: each.map((x) => {
-          const f = MG.findElement(doc, x.element);
-          return {
-            element: x.element,
-            ...(f?.el.name !== undefined ? { name: f.el.name } : {}),
-            path: f?.path,
-            props: f?.el.props,
-            start: f?.el.start,
-            end: f?.el.end,
-            motion: f?.el.motion,
-            anim: f?.el.anim,
-          };
-        }),
-        ...(ran ? { script: ran } : {}),
-      };
-    },
-  },
-  {
-    name: 'set_keyframe',
-    fr: 'FR1',
-    description:
-      'Add a keyframe segment to an element, or update the one with the same prop and index. "at" is the time from the element\'s start: seconds, "12f" or "1b"; it snaps to a whole frame. ease must be a {md.sys.motion.spring.*} token. Prefer set_motion with a named preset: a hand-keyed move is a review finding.',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['composition', 'element', 'prop', 'to', 'at'],
-      properties: {
-        composition: S.composition,
-        element: { type: 'string', description: 'The element id' },
-        prop: { type: 'string', description: 'The prop to move, e.g. x, opacity, scale' },
-        from: { description: 'Value at the start of the segment' },
-        to: { description: 'Value at its end' },
-        at: S.time,
-        ease: { type: 'string', default: '{md.sys.motion.spring.standard.spatial.default}', description: 'A spring token' },
-        index: { type: 'integer', minimum: 0, description: "Update this segment (index in the element's anim) instead of adding one" },
-      },
-    },
-    run: (ctx, i) =>
-      mutateComposition(ctx, i.composition, (d) => {
-        const l = elementOf(d, i.element);
-        l.anim = l.anim || [];
-        const seg = {
-          prop: i.prop,
-          ...(i.from !== undefined ? { from: i.from } : {}),
-          to: i.to,
-          at: i.at,
-          ease: i.ease || '{md.sys.motion.spring.standard.spatial.default}',
-        };
-        if (i.index !== undefined) {
-          if (!l.anim[i.index]) throw new Error(`no segment ${i.index} on ${i.element}`);
-          l.anim[i.index] = seg;
-        } else l.anim.push(seg);
-      }),
-  },
-  // ------------------------------------------------------------------ review (HITL)
-  {
-    name: 'set_motion',
-    idempotent: true,
-    fr: 'FR1',
-    description:
-      "Set an element's motion presets, or several elements' at once with elements: motion: [{ use, at, by? }] (use: a preset from search kind preset; at: from the element's start, seconds, \"12f\" or \"1b\"; by: how far, replacing the preset's relative distance). It replaces the element's list, and the asset's; [] means no preset motion, null goes back to the asset's.",
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['composition'],
-      properties: {
-        composition: S.composition,
-        element: { type: 'string', description: 'The element id' },
-        motion: MOTION_LIST,
-        elements: {
-          type: 'array',
-          description: 'Several elements in one change, instead of element and motion',
-          items: { type: 'object', required: ['element', 'motion'], properties: { element: { type: 'string' }, motion: MOTION_LIST } },
-        },
-      },
-    },
-    run: (ctx, i) => {
-      const each: { element: string; motion: Layer['motion'] | null }[] =
-        i.elements ?? (i.element && i.motion !== undefined ? [{ element: i.element, motion: i.motion }] : []);
-      if (!each.length) throw new Error('set_motion takes element and motion, or elements: [{ element, motion }]');
-      return mutateComposition(ctx, i.composition, (d) => {
-        for (const x of each) {
-          const l = elementOf(d, x.element);
-          if (x.motion === null) delete l.motion;
-          else l.motion = x.motion;
-        }
-      });
-    },
-  },
-  {
-    name: 'stagger_layers',
-    fr: 'FR1',
-    description:
-      'Start several elements one after another, the way Anime.js stagger() does: each element\'s first motion preset starts at `at` plus `each` seconds per step of distance from where the wave starts (from: first, last, center, edges, random, an index in elements, or [x, y] as fractions of the box they fill). Distance is measured on the frame, so a grid of cards waves out in rings from the centre; ease (a named curve, "in(2)", "out(3)") bends the spread, seed fixes random. Returns each element\'s new start (whole frames). Elements the wave starts together (mirrored cards) get allow.together, so motion/stagger knows it is meant.',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['composition', 'elements', 'each'],
-      properties: {
-        composition: S.composition,
-        elements: { type: 'array', items: { type: 'string' }, minItems: 2, description: 'Element ids, in order (first and last follow it)' },
-        at: {
-          type: 'number',
-          minimum: 0,
-          description: 'Seconds from the start of the composition the first element is in that the wave starts (default: the earliest start now)',
-        },
-        each: { type: 'number', exclusiveMinimum: 0, maximum: 1, description: 'Seconds per step' },
-        from: {
-          oneOf: [
-            { enum: ['first', 'last', 'center', 'edges', 'random'] },
-            { type: 'integer', minimum: 0 },
-            { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
-          ],
-        },
-        ease: { type: 'string', description: 'A named curve that bends the spread' },
-        seed: { type: 'integer', minimum: 1 },
-      },
-    },
-    run: (ctx, i) => {
-      const c = ctx.project.compiled(target(i));
-      const compiled = (i.elements as string[]).map((id) => {
-        const k = MG.layerOf(c, id);
-        if (!k) throw new Error(`element "${id}" not found`);
-        return k;
-      });
-      // one clock for the wave: the composition the first element is in; each element's own times count from its start
-      const zero = MG.groupOf(c, compiled[0].group)!.start;
-      const assets = ctx.project.assets();
-      const out: { element: string; at: number; frame: number }[] = [];
-      mutateComposition(ctx, i.composition, (d) => {
-        const ls = (i.elements as string[]).map((id) => elementOf(d, id));
-        const motions = ls.map((l) => structuredClone(l.motion ?? (l.use ? assets[l.use]?.motion : undefined) ?? []));
-        const bare = ls.filter((_, j) => !motions[j].length).map((l) => l.id);
-        if (bare.length) throw new Error(`no motion preset on ${bare.join(', ')}: give each element an entrance with edit_elements (motion) first`);
-        const points = ls.map((_l, j): [number, number] => {
-          const p = compiled[j].props;
-          const n = (k: string) => Number(MG.resolve(p[k] as any, c.tokens)) || 0;
-          return [n('x') + n('w') / 2, n('y') + n('h') / 2];
-        });
-        // starts land on whole frames ("12f"), as everything that renders does
-        const fps = c.meta.fps;
-        const secs = (t: unknown) => (typeof t === 'string' && /^\d+f$/.test(t) ? parseInt(t) / fps : Number(t) || 0);
-        const off = compiled.map((k) => k.start - zero);
-        const base = i.at ?? Math.min(...motions.map((m, j) => off[j] + secs(m[0].at)));
-        const delays = MG.staggerDelays(points, { each: i.each, from: i.from, ease: i.ease, seed: i.seed });
-        ls.forEach((l, j) => {
-          const f = Math.round((base + delays[j]) * fps);
-          motions[j][0].at = `${f - Math.round(off[j] * fps)}f`;
-          l.motion = motions[j];
-          out.push({ element: l.id, at: +(f / fps).toFixed(3), frame: f });
-        });
-        // mirrored layers of one wave start together on purpose: say so where motion/stagger reads it
-        ls.forEach((l, j) => {
-          const twin = out.some((o, k) => k !== j && o.frame === out[j].frame);
-          if (twin) l.allow = { ...l.allow, together: `one stagger wave from ${JSON.stringify(i.from ?? 'first')}` };
-          else if (l.allow?.together) {
-            const { together: _, ...rest } = l.allow;
-            l.allow = Object.keys(rest).length ? rest : undefined;
-          }
-        });
-      });
-      return out;
-    },
-  },
-  {
-    name: 'pick_variant',
-    fr: 'FR1',
-    description:
-      'A person compared variants and picked one (Anime.js keeps versions to switch between; here the choice is taste): the picked composition is marked good and every other one bad, on the same element (or nested composition) when given (else the whole composition), each mark naming what it was compared with. They become cases like any mark, so after a few picks distill can say what the person keeps choosing. Make the variants first as separate compositions (copies with one thing changed: a curve, a stagger, a timing).',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['variants', 'pick'],
-      properties: {
-        variants: { type: 'array', items: S.composition, minItems: 2, description: 'The compositions compared' },
-        pick: { ...S.composition, description: 'The one the person chose (one of variants)' },
-        element: { type: 'string', description: 'The element or nested composition compared (same id in every variant)' },
-        note: { type: 'string', minLength: 1, description: "Why, in the person's words" },
-        still: { type: 'boolean', default: false, description: 'Render the judged frame next to each mark' },
-      },
-    },
-    run: async (ctx, i) => {
-      const variants = [...new Set(i.variants as string[])];
-      if (!variants.includes(i.pick)) throw new Error(`pick "${i.pick}" is not one of the variants`);
-      for (const v of variants) ctx.project.get('compositions', v);
-      const mark = OPERATIONS.find((o) => o.name === 'mark_example')!;
-      const scope = i.element ? 'element' : 'composition';
-      const others = variants.filter((v) => v !== i.pick);
-      const out = [];
-      for (const v of variants) {
-        const good = v === i.pick;
-        const said = good ? `picked over ${others.join(', ')}` : `${i.pick} was picked over this`;
-        out.push(
-          await mark.run(ctx, {
-            verdict: good ? 'good' : 'bad',
-            scope,
-            composition: v,
-            ...(i.element ? { element: i.element } : {}),
-            note: i.note ? `${i.note} (${said})` : said,
-            tags: ['variant'],
-            still: i.still ?? false,
-            clip: false,
-          }),
-        );
-      }
-      return out;
-    },
-  },
+  ...COMPOSITION_OPERATIONS,
+  ...ELEMENT_OPERATIONS,
   {
     name: 'list_notes',
     fr: 'FR7',
@@ -3325,19 +1863,6 @@ export const OPERATIONS: Operation[] = [
           return op === '<=' ? v <= +n : op === '>=' ? v >= +n : op === '<' ? v < +n : op === '>' ? v > +n : v === +n;
         });
       const said = new Map(phrases(ctx.project).map((f) => [f.id, f.text]));
-      type Hit = {
-        kind: string;
-        id: string;
-        title: string;
-        address: string;
-        detail?: string;
-        verdict?: string;
-        tags?: string[];
-        scores?: Record<string, number>;
-        ref?: string;
-        /** More words it is found by, not shown. */
-        words?: string[];
-      };
       // feedback is what refs call an example (feedback:<id>)
       const kinds = i.kind === undefined ? null : new Set<string>([i.kind].flat().map((k: string) => (k === 'feedback' ? 'example' : k)));
       const want = (k: string) => !kinds || kinds.has(k);
@@ -3405,56 +1930,8 @@ export const OPERATIONS: Operation[] = [
           ...(f.verdict ? { verdict: f.verdict } : {}),
         })),
         ...lib.templates().map((t) => ({ kind: 'template', id: t.name, title: t.name, address: `template:${t.name}`, detail: `${t.kind} · ${t.description}` })),
-        // the rest of the library, for a search without kind: tokens by id, name and value, components, skills, websites
-        // and codebases (asked for by kind, each comes from its own list, in full)
-        ...(want('token') ? tokens.leaves(tokens.readOwn(ctx.project)) : []).map(([k, n]) => {
-          const { name } = (n.$extensions ?? {}) as { name?: unknown };
-          const v = typeof n.$value === 'string' || typeof n.$value === 'number' ? String(n.$value) : JSON.stringify(n.$value);
-          const label = typeof name === 'string' && name ? name : undefined;
-          return {
-            kind: 'token',
-            id: k,
-            title: label ?? k,
-            address: `token:${k}`,
-            detail: [String(n.$type ?? ''), v, ...(label ? [k] : []), ...(typeof n.$description === 'string' ? [n.$description] : [])]
-              .filter(Boolean)
-              .join(' · '),
-            // a colour is also found by its hue: 红, red
-            words: n.$type === 'color' && typeof n.$value === 'string' ? colourWords(n.$value) : [],
-          };
-        }),
-        ...(want('component') ? Object.entries(ctx.project.components()) : []).map(([tag, c]) => {
-          const ds = said_(`component:${tag}`);
-          return {
-            kind: 'component',
-            id: tag,
-            title: c.title || tag,
-            address: `component:${tag}`,
-            detail: ds.line || (c.description ?? ''),
-            words: ds.words,
-          };
-        }),
-        ...(want('skill') ? ctx.chats.skills() : []).map((k) => ({
-          kind: 'skill',
-          id: k.name,
-          title: '/' + k.name,
-          address: `skill:${k.name}`,
-          detail: k.description ?? '',
-        })),
-        ...(want('site') ? listSites(ctx.project.dir) : []).map((w) => ({
-          kind: 'site',
-          id: w.name,
-          title: w.title || w.name,
-          address: `site:${w.name}`,
-          detail: w.url,
-        })),
-        ...(want('codebase') ? codebases(ctx.project.config) : []).map((c) => ({
-          kind: 'codebase',
-          id: c.name,
-          title: c.name,
-          address: `codebase:${c.name}`,
-          detail: c.path,
-        })),
+        // the rest of the library, for a search without kind (asked for by kind, each comes from its own list, in full)
+        ...libraryHits(ctx, want, said_),
         // rules and the history only when asked for, or for words: a bare palette query is about the project's things
         ...(want('rule') && (kinds || terms.length || tagged.length)
           ? refs.rules(ctx).map((r) => ({ kind: 'rule', id: r.id, title: r.title, address: r.ref, detail: r.summary, tags: r.tags }))
@@ -3486,49 +1963,15 @@ export const OPERATIONS: Operation[] = [
       const where = filed(ctx.project);
       const folderOf = (h: Hit) => where[`${h.kind}:${h.id}`] ?? '';
       const fieldsOf = (h: Hit) => [h.id, h.title, h.address, h.detail ?? '', ...(h.tags ?? []), ...(h.words ?? []), folderOf(h)];
-      // each word as itself or a word asking for the same thing (片头 for 开场, music for 配乐)
-      const alts = terms.map(alternatives);
-      // a word in the name, title or address counts for more than one in the detail, and that more than one in a tag,
-      // the words inside (a composition's element ids and text) or the folder; a word of its group a little less than
-      // the word itself
-      const weight = (k: number) => (k < 3 ? 1 : k === 3 ? 0.6 : 0.4);
-      const wordScore = (h: Hit, ws: string[]) =>
-        Math.max(
-          ...ws.map((w, a) =>
-            Math.max(
-              ...fieldsOf(h).map((f, k) => {
-                const v = textScore(f, w);
-                // in a name or title, the more of it the word is, the closer: 转场 in 形状转场 before a long note
-                const close = v && k < 3 ? (2 * [...w].length) / Math.max([...f].length, 1) : 0;
-                return (v + close) * weight(k) * (a ? 0.75 : 1);
-              }),
-            ),
-          ),
-        );
-      // the library's things before what was said or done about them: a note, a rule, a step of the history
-      const prior: Record<string, number> = { example: 0.8, rule: 0.7, commit: 0.5 };
-      const score = (h: Hit) => (alts.reduce((s, ws) => s + wordScore(h, ws), 0) || 1) * (prior[h.kind] ?? 1);
       const keyOf = (h: Hit) => `${h.kind}:${h.id}`;
       const hasTags = (h: Hit) => tagged.every((t) => (h.tags ?? []).some((x) => x.toLowerCase() === t || x.toLowerCase() === '@' + t));
-      const docs = all.map((h) => ({ key: keyOf(h), fields: fieldsOf(h) }));
-      const found = await matching(ctx.project.dir, docs, alts);
-      // nothing holds every word whole: what holds most of them, a run of Chinese read as the words in it ("片头的标志"
-      // finds 片头标志（蓄力）)
-      const part =
-        terms.length && !found.size
-          ? partly(
-              ctx.project.dir,
-              docs,
-              terms.map((t) => pieces(t).map(alternatives)),
-            )
-          : new Map<string, number>();
-      const share = (h: Hit) => (found.has(keyOf(h)) ? 2 : (part.get(keyOf(h)) ?? 0));
+      const { found, score, share } = await rank(ctx.project.dir, all, terms, fieldsOf, keyOf);
       const inComposition = (h: Hit) =>
         !i.composition || h.address === i.composition || h.address.startsWith(i.composition + '/') || h.address.startsWith(i.composition + '@');
       return [
         ...out,
         ...all
-          .filter((h) => (found.has(keyOf(h)) || part.has(keyOf(h))) && inComposition(h))
+          .filter((h) => found(h) && inComposition(h))
           .filter((h) => want(h.kind) && hasTags(h) && (!verdict || h.verdict === verdict) && (!cmp.length || (h.kind === 'example' && okScore(h.scores))))
           // in brief: a title and one line, so a page of hits stays small; lookup has the rest
           .map((full) => {
@@ -4060,7 +2503,25 @@ export const OPERATIONS: Operation[] = [
       },
     },
     positional: ['path'],
-    run: (ctx, i) => {
+    // a clone or a pull comes in before the project's lock is taken; under it the codebase is only listed
+    prepare: async (ctx, i) => {
+      const url: string | undefined = i.url ?? (i.path && isGitUrl(i.path) ? i.path : undefined);
+      if (!url) return undefined;
+      const all: Codebase[] = ctx.project.config.codebases ?? [];
+      const same = all.find((c) => c.url === url);
+      const name =
+        same?.name ??
+        i.name ??
+        nameFor(
+          repoName(url),
+          all.map((c) => c.name),
+        );
+      checkCodebaseName(name);
+      const dir = same?.path ?? cloneDir(name);
+      await cloneRepo(url, dir);
+      return { name, dir };
+    },
+    run: (ctx, i, cloned?: { name: string; dir: string }) => {
       // a remote given where a path goes (moga link_codebase https://…) is a remote
       const url: string | undefined = i.url ?? (i.path && isGitUrl(i.path) ? i.path : undefined);
       if (!url && !i.path) throw new Error('give the folder (path) or a Git remote (url)');
@@ -4069,19 +2530,10 @@ export const OPERATIONS: Operation[] = [
       const all: Codebase[] = cfg.codebases ?? [];
       let dir: string;
       let name: string | undefined = i.name;
-      if (url) {
+      if (url && cloned) {
         const same = all.find((c) => c.url === url);
-        name =
-          same?.name ??
-          name ??
-          nameFor(
-            repoName(url),
-            all.map((c) => c.name),
-          );
-        checkCodebaseName(name);
-        dir = same?.path ?? cloneDir(name);
-        cloneRepo(url, dir);
         if (same) return summarize(same);
+        ({ name, dir } = cloned);
       } else {
         if (!path.isAbsolute(i.path)) throw new Error('link a codebase by its absolute path');
         dir = path.resolve(i.path);
@@ -4147,7 +2599,8 @@ export const OPERATIONS: Operation[] = [
       },
     },
     positional: ['url'],
-    run: async (ctx, i) => {
+    // the page is opened and kept into a folder of its own beside the sites, then moved into place under the lock
+    prepare: async (ctx, i) => {
       const url = checkSiteUrl(i.url);
       const kept = listSites(ctx.project.dir);
       const name =
@@ -4157,8 +2610,24 @@ export const OPERATIONS: Operation[] = [
           url,
           kept.map((x) => x.name),
         );
-      const c = await ctx.renderer.site(url, path.join(sitesDir(ctx.project.dir), name));
-      return saveSite(ctx.project.dir, name, c);
+      // under its own name (the parts it keeps point at /sites/<name>/…), in a folder listSites does not read
+      const box = path.join(sitesDir(ctx.project.dir), `.capturing-${process.pid}-${Date.now()}`);
+      try {
+        return { name, box, capture: await ctx.renderer.site(url, path.join(box, name)) };
+      } catch (e) {
+        fs.rmSync(box, { recursive: true, force: true });
+        throw e;
+      }
+    },
+    run: (ctx, _i, { name, box, capture }: { name: string; box: string; capture: SiteCapture }) => {
+      const from = path.join(box, name);
+      const dest = path.join(sitesDir(ctx.project.dir), name);
+      fs.rmSync(dest, { recursive: true, force: true });
+      fs.renameSync(from, dest);
+      fs.rmSync(box, { recursive: true, force: true });
+      // the pictures it names by path, where they are now
+      const moved = JSON.parse(JSON.stringify(capture).split(JSON.stringify(from).slice(1, -1)).join(JSON.stringify(dest).slice(1, -1)));
+      return saveSite(ctx.project.dir, name, moved);
     },
   },
   {
@@ -4479,7 +2948,7 @@ export const OPERATIONS: Operation[] = [
         folders: searching
           ? []
           : sub.map((f) => ({ path: f, name: f.split('/').pop()!, items: rows.filter((r) => r.folder === f || r.folder.startsWith(f + '/')).length })),
-        items,
+        items: withPlaceholders(items, ctx.project.dir, ctx.outDir),
         counts: Object.fromEntries(KINDS.map((k) => [k, rows.filter((r) => r.kind === k && under(r.folder)).length])),
       };
     },
@@ -4664,7 +3133,8 @@ export const OPERATIONS: Operation[] = [
       },
     },
     positional: ['id', 'rule'],
-    run: async (ctx, i) => {
+    // the proof (the example run as its own document, render rules too) reads only: it runs before the lock is taken
+    prepare: async (ctx, i) => {
       const lib = new Library(ctx.project);
       const e = lib.example(i.id);
       if (e.verdict !== 'bad') throw new Error(`example ${e.id} is good; only bad examples are guarded`);
@@ -4680,8 +3150,11 @@ export const OPERATIONS: Operation[] = [
             `unknown rule "${i.rule}". A lesson needs a rule first: add it (accept_rule for a taste rule, lint/<id>.ts and check_lint_rule for a code rule), then guard the example with it.`,
           );
       }
-      const proof = await proveGuard(ctx, e, i.rule);
-      if (proof.caught) lib.save({ ...e, guard: { rule: i.rule, ...(i.how ? { how: i.how } : {}) } });
+      return { rule: i.rule as string, proof: await proveGuard(ctx, e, i.rule) };
+    },
+    run: (ctx, i, { rule, proof }: { rule: string; proof: Awaited<ReturnType<typeof proveGuard>> }) => {
+      const lib = new Library(ctx.project);
+      if (proof.caught) lib.save({ ...lib.example(i.id), guard: { rule, ...(i.how ? { how: i.how } : {}) } });
       return proof;
     },
   },
@@ -4792,560 +3265,10 @@ export const OPERATIONS: Operation[] = [
         });
     },
   },
-  {
-    name: 'list_engines',
-    fr: 'FR8',
-    description:
-      'Agents a conversation can run on, and whether each is ready here: api (the model service set up with set_provider), claude (Claude Code on your Claude subscription), codex (Codex on your ChatGPT subscription), deepseek (the newest DeepSeek on OpenCode Go).',
-    input: { type: 'object', properties: {} },
-    run: () => Object.values(ENGINES).map((e) => ({ id: e.id, label: e.label, ...e.available() })),
-  },
-  {
-    name: 'list_agent_models',
-    fr: 'FR8',
-    description:
-      "Every model a conversation can answer with, grouped by who serves it, as the composer's model menu lists them: Claude Code's and Codex's models as their logins list them, each group saying whether a subscription (its plan) or an API key pays for it; then each model service you have a key for (saved, or in its environment variable) with every model it offers, always on a key. A group that cannot answer here says why. Pick one with chat_send or new_chat: engine, model and (for a service) provider.",
-    input: {
-      type: 'object',
-      properties: {
-        q: { type: 'string', description: 'Only models whose id or name contains these words' },
-        engine: { enum: ['api', 'claude', 'codex'], description: 'Only this engine' },
-      },
-    },
-    positional: ['q'],
-    run: async (_ctx, i) => {
-      const words = String(i.q ?? '')
-        .toLowerCase()
-        .split(/\s+/)
-        .filter(Boolean);
-      const only = (ms: { id: string; name?: string }[]) =>
-        words.length ? ms.filter((m) => words.every((w) => `${m.id} ${m.name ?? ''}`.toLowerCase().includes(w))) : ms;
-      const agents = (['claude', 'codex'] as const)
-        .filter((id) => !i.engine || i.engine === id)
-        .map(async (id) => {
-          const e = ENGINES[id];
-          const ok = e.available();
-          const base = { engine: id, label: e.label };
-          if (!ok.ok) return { ...base, ok: false, detail: ok.detail, models: [] };
-          try {
-            const c = await e.catalog!();
-            return {
-              ...base,
-              ok: true,
-              detail: ok.detail,
-              ...(c.billing ? { billing: c.billing } : {}),
-              ...(c.plan ? { plan: c.plan } : {}),
-              models: only(c.models),
-            };
-          } catch (err) {
-            return { ...base, ok: false, detail: (err as Error).message, models: [] };
-          }
-        });
-      const s = readProviders();
-      const services = PROVIDERS.filter((p) => (!i.engine || i.engine === 'api') && hasKey(p, s) && (p.id !== 'custom' || s.url)).map(async (p) => {
-        const r = await listModelInfo(p, keyOf(p, s) ?? p.id, s).catch((err: Error) => ({ models: [], live: false, error: err.message }));
-        // a server on this computer that is not running has no models to offer
-        if (p.local && !r.live) return null;
-        const model = s.models[p.id] ?? p.models[0] ?? null;
-        const models = r.models.length ? r.models : model ? [{ id: model }] : [];
-        return {
-          engine: 'api' as const,
-          provider: p.id,
-          label: p.label,
-          ok: !('error' in r),
-          detail: 'error' in r ? r.error : p.label,
-          billing: 'key' as const,
-          // the service the api engine answers with when a conversation names none
-          ...(s.active === p.id ? { active: true } : {}),
-          live: r.live,
-          model,
-          models: only(models),
-        };
-      });
-      return { groups: (await Promise.all([...agents, ...services])).filter(Boolean) };
-    },
-  },
-  {
-    name: 'list_providers',
-    fr: 'FR8',
-    description:
-      'Model services the api engine can run on with your own key (DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini, xAI, Groq, Mistral, Kimi, GLM, Qwen, SiliconFlow, Volcengine Ark, Together, Fireworks, Ollama and LM Studio on this computer, any OpenAI-compatible URL): each with whether a key is set (saved, or in its environment variable; never the key), its model, its suggested models and where to get a key; and the active one. list_models gives every model a service offers.',
-    input: { type: 'object', properties: {} },
-    run: () => {
-      const s = readProviders();
-      return {
-        active: s.active ?? null,
-        providers: PROVIDERS.map((p) => ({
-          id: p.id,
-          label: p.label,
-          keyUrl: p.keyUrl ?? null,
-          hasKey: hasKey(p, s),
-          keyFrom: s.keys[p.id] ? 'saved' : keyOf(p, s) ? 'env' : null,
-          ...(p.local ? { local: true } : {}),
-          ...(p.env ? { env: p.env } : {}),
-          model: s.models[p.id] ?? p.models[0] ?? null,
-          models: p.models,
-          ...(p.id === 'custom' ? { url: s.url ?? '' } : {}),
-        })),
-      };
-    },
-  },
-  {
-    name: 'set_provider',
-    writes: true,
-    idempotent: true,
-    fr: 'FR8',
-    description:
-      'Make a model service the one the api engine runs on, with your key, a model and (for custom) its OpenAI-compatible URL; kept in the MOGA home, not the project. With a key it first asks the service for its models, so a key it refuses is an error and nothing is saved. Answers the models the key can use.',
-    input: {
-      type: 'object',
-      required: ['provider'],
-      properties: {
-        provider: { enum: PROVIDERS.map((p) => p.id) },
-        key: { type: 'string', description: 'The API key; leave out to keep the one saved' },
-        model: { type: 'string' },
-        url: { type: 'string', description: 'For custom: the base URL, …/v1' },
-      },
-    },
-    run: async (_ctx, i) => {
-      const s = readProviders();
-      const p = providerOf(i.provider)!;
-      if (i.url !== undefined && p.id === 'custom') s.url = i.url;
-      const key = i.key?.trim() || keyOf(p, s);
-      const models = key || p.local ? (await listModelInfo(p, key, s)).models.map((m) => m.id) : p.models;
-      if (i.key?.trim()) s.keys[p.id] = i.key.trim();
-      if (i.model) s.models[p.id] = i.model;
-      else if (!s.models[p.id] || !models.includes(s.models[p.id]!)) s.models[p.id] = p.models.find((m) => models.includes(m)) ?? models[0];
-      s.active = p.id;
-      writeProviders(s);
-      return { provider: p.id, model: s.models[p.id] ?? null, models, ready: ENGINES.api.available().ok };
-    },
-  },
-  {
-    name: 'list_models',
-    fr: 'FR8',
-    description:
-      "Every model a model service offers, read from the service itself (OpenRouter's whole catalogue, OpenCode Go's, your OpenAI or Anthropic account's …), with its display name where the service gives one; models that do not chat (embeddings, speech, images) are left out. Uses the key given, else the saved one or its environment variable; a key the service refuses is an error. Without a key (or when the service has no list) it answers the suggested models with live: false.",
-    input: {
-      type: 'object',
-      required: ['provider'],
-      properties: {
-        provider: { enum: PROVIDERS.map((p) => p.id) },
-        key: { type: 'string', description: 'A key to try instead of the saved one; it is not saved' },
-        url: { type: 'string', description: 'For custom: the base URL, …/v1, instead of the saved one' },
-        q: { type: 'string', description: 'Only models whose id or name contains these words' },
-      },
-    },
-    positional: ['provider', 'q'],
-    run: async (_ctx, i) => {
-      const s = readProviders();
-      const p = providerOf(i.provider)!;
-      const r = await listModelInfo(p, i.key?.trim() || keyOf(p, s), i.url !== undefined && p.id === 'custom' ? { ...s, url: i.url } : s);
-      const words = (i.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
-      const models = words.length ? r.models.filter((m) => words.every((w: string) => `${m.id} ${m.name ?? ''}`.toLowerCase().includes(w))) : r.models;
-      return { provider: p.id, live: r.live, model: s.models[p.id] ?? p.models[0] ?? null, models };
-    },
-  },
-  {
-    name: 'usage',
-    fr: 'FR10',
-    description:
-      "What the agents' model calls used and cost over a period (today by hour, 7d and 4w by day, 12w by week, in local time): totals; one bar per hour, day or week split by model (or by service with by: provider); each service and model with its calls, input, cache read, cache write and output tokens, its price and its cost in US dollars; and the latest calls. Covers conversations on every engine, in every project. Each call's cost is what its service reported (OpenRouter, OpenCode Go at list price, Claude Code), else its model's official price from list_prices, else nothing (unpriced); costs are split by kind (spend: input, cacheRead, cacheWrite, output) in the price's proportions, with cacheSaved, what the cache saved against full input price. A plan (Claude Code, Codex, OpenCode Go) shows what the same tokens cost at list price.",
-    input: {
-      type: 'object',
-      properties: {
-        period: { enum: PERIODS, default: '7d' },
-        by: { enum: ['model', 'provider'], default: 'model' },
-        recent: { type: 'integer', minimum: 0, maximum: 200, default: 20, description: 'How many of the latest calls to list' },
-      },
-    },
-    positional: ['period'],
-    run: (_ctx, i) => usageReport({ period: i.period, by: i.by, recent: i.recent }),
-  },
-  {
-    name: 'logs',
-    fr: 'FR11',
-    description:
-      "What MOGA did, step by step: every change an operation made, each agent turn and tool call, and every error with its reference (E-7F3A, the one shown beside an error message). Entries come from every MOGA process on this computer (the app's server, the command line, each agent's tool server), newest last, with the call and turn they belong to and how long they took. ref finds an error and every entry of the same call or agent turn; level keeps that level and above (debug adds every read). Kept 7 days in the MOGA home.",
-    input: {
-      type: 'object',
-      properties: {
-        ref: { type: 'string', pattern: '^[Ee]-[0-9A-Fa-f]{4}$', description: 'An error reference: that error and the steps of its call or turn' },
-        level: { enum: ['debug', 'info', 'warn', 'error'], default: 'info' },
-        hours: { type: 'number', minimum: 0, maximum: 168, default: 24 },
-        limit: { type: 'integer', minimum: 1, maximum: 2000, default: 100 },
-      },
-    },
-    positional: ['ref'],
-    run: (_ctx, i) => queryLog({ hours: i.hours, level: i.level, ref: i.ref, limit: i.limit }),
-  },
-  {
-    name: 'export_logs',
-    writes: true,
-    fr: 'FR11',
-    description:
-      "Pack the log into one file to attach to a bug report: the steps of the last hours (or of one error's call or turn, with ref), the system and MOGA's version, with secrets and the home folder taken out. entries adds the app's own steps (the Studio and the stage send theirs). Returns the file's path and, in a project, its URL under /files/.",
-    input: {
-      type: 'object',
-      properties: {
-        ref: { type: 'string', pattern: '^[Ee]-[0-9A-Fa-f]{4}$' },
-        level: { enum: ['debug', 'info', 'warn', 'error'], default: 'debug' },
-        hours: { type: 'number', minimum: 0, maximum: 168, default: 24 },
-        version: { type: 'string', description: "The app's version, as the app knows it" },
-        entries: { type: 'array', items: { type: 'object' }, maxItems: 5000, description: "The app's own log entries" },
-      },
-    },
-    positional: ['ref'],
-    run: (ctx, i) => {
-      const bundle = logBundle({ hours: i.hours, level: i.level, ref: i.ref, version: i.version, extra: i.entries as Entry[] | undefined });
-      const name = `moga-log-${bundle.exportedAt.replace(/[:.]/g, '-')}${i.ref ? '-' + String(i.ref).toUpperCase() : ''}.json`;
-      const dir = ctx.outDir ? path.join(ctx.outDir, 'logs') : path.join(projects.home(), 'logs', 'exports');
-      fs.mkdirSync(dir, { recursive: true });
-      const file = path.join(dir, name);
-      fs.writeFileSync(file, JSON.stringify(bundle, null, 2));
-      return { path: file, ...(ctx.outDir ? { url: `/files/logs/${name}` } : {}), counts: bundle.counts };
-    },
-  },
-  {
-    name: 'analytics',
-    fr: 'FR12',
-    description:
-      'Whether anonymous usage analytics is on: available (false in tests, CI, with MOGA_ANALYTICS=0 or a build without a key), enabled (true, false, or null when the person was not asked yet) and the events that can be sent. Nothing is sent unless enabled is true. Events carry names and numbers only (an operation, a tool, how long it took), never text, file or project names.',
-    input: { type: 'object', properties: {} },
-    run: () => analyticsStatus(),
-  },
-  {
-    name: 'set_analytics',
-    writes: true,
-    idempotent: true,
-    fr: 'FR12',
-    description:
-      "Turn anonymous usage analytics on or off for this computer (kept in the MOGA home; the app, the command line and agents follow it). Only a person's own answer sets it: an agent never turns it on.",
-    input: { type: 'object', required: ['enabled'], properties: { enabled: { type: 'boolean' } } },
-    positional: ['enabled'],
-    run: (_ctx, i) => setAnalytics(i.enabled),
-  },
-  {
-    name: 'track',
-    writes: true,
-    fr: 'FR12',
-    description:
-      "Record one usage event from the app (app_opened, settings_opened, logs_exported, …), when the person turned analytics on. Properties outside the event's list, and any value that is not a short name, a number or a boolean, are dropped. Returns whether it was taken.",
-    input: {
-      type: 'object',
-      required: ['event'],
-      properties: { event: { enum: Object.keys(EVENTS) }, props: { type: 'object' } },
-    },
-    run: (_ctx, i) => ({ taken: track(i.event, i.props ?? {}) }),
-  },
-  {
-    name: 'beta',
-    fr: 'FR13',
-    description:
-      'Whether this computer may use the MOGA beta: unlocked, the member (email, name) and, when locked, why (none). Unlocking is once: the pass is kept in the MOGA home, checked on this computer only (never with the network) and never runs out; only signing out forgets it. The released app and app.trymoga.app ask for a code while this is locked; a build from source does not.',
-    input: { type: 'object', properties: {} },
-    run: () => betaStatus(),
-  },
-  {
-    name: 'beta_redeem',
-    writes: true,
-    fr: 'FR13',
-    description:
-      "Unlock the beta with an invite code (MOGA-XXXX-XXXX; case, dashes and look-alike letters do not matter) and the person's email. The same email and code sign in again on any computer. A new member who did not join the waitlist with that email is refused with need_profile until name, about and useCase are given. Other refusals: invalid_code, used_code (someone else's), expired_code, revoked, offline.",
-    input: {
-      type: 'object',
-      required: ['code', 'email'],
-      properties: {
-        code: { type: 'string' },
-        email: { type: 'string' },
-        name: { type: 'string' },
-        about: { type: 'string', description: 'Who they are.' },
-        useCase: { type: 'string', description: 'What they want to make with MOGA.' },
-        appVersion: { type: 'string' },
-      },
-    },
-    positional: ['code', 'email'],
-    run: (_ctx, i) => betaRedeem({ ...i, code: i.code, email: i.email }),
-  },
-  {
-    name: 'beta_apply',
-    writes: true,
-    fr: 'FR13',
-    description:
-      "Join the MOGA beta waitlist for someone without an invite code: who they are (tags), where they publish, how to reach them and what they want to make. MOGA solves the website's robot check on this computer, then sends it; the code arrives by email once the application is approved. Refusals: invalid_email (or another invalid_<field>), captcha, slow_down, offline.",
-    input: {
-      type: 'object',
-      required: ['email', 'name', 'useCase'],
-      properties: {
-        email: { type: 'string' },
-        name: { type: 'string' },
-        tags: { type: 'array', items: { type: 'string' }, description: 'Who they are: tag ids from beta_tags (vtuber, editor, …) or new labels, at most 8.' },
-        platforms: {
-          type: 'array',
-          items: {
-            type: 'string',
-            enum: ['youtube', 'bilibili', 'douyin', 'tiktok', 'xiaohongshu', 'kuaishou', 'weibo', 'x', 'instagram', 'twitch', 'niconico', 'other'],
-          },
-          description: 'Where they publish.',
-        },
-        contactType: { type: 'string', enum: ['x', 'discord', 'wechat', 'telegram', 'xiaohongshu', 'line', 'qq', 'other'], description: 'Where contact is.' },
-        contact: { type: 'string', description: 'Their handle there (an @handle, a WeChat ID, …).' },
-        about: { type: 'string', description: 'Anything else: videos they made, their channel.' },
-        useCase: { type: 'string', description: 'What they want to make with MOGA.' },
-        links: { type: 'string', description: 'Their work: a site, GitHub, videos.' },
-        lang: { type: 'string', description: 'The language the invite email is written in (zh, en, …).' },
-      },
-    },
-    run: (_ctx, i) => betaApply({ ...i, email: i.email, name: i.name, useCase: i.useCase }),
-  },
-  {
-    name: 'beta_tags',
-    fr: 'FR13',
-    description:
-      'The tags people chose for who they are on the beta waitlist, most chosen first, each with how many chose it (count). A seeded tag (seed: true) is named by its id (vtuber, editor, …); a new tag shows once three people chose it.',
-    input: { type: 'object', properties: {} },
-    run: () => betaTags(),
-  },
-  {
-    name: 'beta_related_tags',
-    fr: 'FR13',
-    description:
-      'The tags people most often chose together with one tag on the beta waitlist (in the same application), most first, each with how many applications carry both (together) and its own count: what the waitlist form suggests once that tag is chosen. Only tags that show.',
-    input: {
-      type: 'object',
-      required: ['id'],
-      properties: {
-        id: { type: 'string', description: 'The tag: its id from beta_tags (vtuber) or its words.' },
-        limit: { type: 'number', description: 'How many, 1 to 20 (6).' },
-      },
-    },
-    positional: ['id'],
-    run: (_ctx, i) => betaRelatedTags({ id: i.id, limit: i.limit }),
-  },
-  {
-    name: 'beta_invites',
-    writes: true,
-    fr: 'FR13',
-    description:
-      "The member's own invite codes to give to friends (made up to their quota the first time they look), each with its link, whether it was used and by whom. Needs the beta unlocked on this computer.",
-    input: { type: 'object', properties: {} },
-    run: () => betaInvites(),
-  },
-  {
-    name: 'beta_sign_out',
-    writes: true,
-    idempotent: true,
-    fr: 'FR13',
-    description: "Forget this computer's beta pass: the released app asks for the invite code and email again.",
-    input: { type: 'object', properties: {} },
-    run: () => betaSignOut(),
-  },
-  {
-    name: 'list_prices',
-    fr: 'FR10',
-    description: `What each model costs, in US dollars per million tokens: input (not from the cache), cacheRead, cacheWrite and output. Built-in prices are as the makers listed them in ${PRICES_AS_OF}; source "mine" is one set with set_price. A model id matches its entry without a provider prefix ("deepseek/deepseek-v4.1-flash" is "deepseek-v4.1-flash") or by the longest entry it starts with.`,
-    input: { type: 'object', properties: {} },
-    run: () => ({ asOf: PRICES_AS_OF, prices: prices() }),
-  },
-  {
-    name: 'set_price',
-    writes: true,
-    idempotent: true,
-    fr: 'FR10',
-    description:
-      "Override a model's official price, in US dollars per million tokens (a negotiated rate, a model MOGA has no price for), kept in the MOGA home, not the project. Prices cost calls whose service reports no cost, and split every cost by kind. Cache prices left out cost as input. With remove, go back to the built-in price (or none). Past calls are costed again at the new price.",
-    input: {
-      type: 'object',
-      required: ['model'],
-      properties: {
-        model: { type: 'string' },
-        input: { type: 'number', minimum: 0 },
-        output: { type: 'number', minimum: 0 },
-        cacheRead: { type: 'number', minimum: 0 },
-        cacheWrite: { type: 'number', minimum: 0 },
-        remove: { type: 'boolean' },
-      },
-    },
-    positional: ['model'],
-    run: (_ctx, i) => {
-      if (i.remove) return { price: setPrice(i.model, null) };
-      if (i.input === undefined || i.output === undefined) throw new Error('give input and output prices (US dollars per million tokens), or remove');
-      return { price: setPrice(i.model, { input: i.input, output: i.output, cacheRead: i.cacheRead, cacheWrite: i.cacheWrite }) };
-    },
-  },
-  {
-    name: 'list_skills',
-    fr: 'FR8',
-    description:
-      'What "/name" in a chat message asks the agent to do: MOGA\'s skills (skills/) and the project\'s own (<project>/skills/), each with its name and description. A message names one as /name at its start.',
-    input: { type: 'object', properties: {} },
-    run: (ctx) => ctx.chats.skills().map(({ body: _b, ...s }) => s),
-  },
-  {
-    name: 'list_chats',
-    fr: 'FR8',
-    description:
-      'Conversations in this project, most recently active first, each with its message count, last activity, status (running while the agent answers) and the start of its last message.',
-    input: { type: 'object', properties: {} },
-    run: (ctx) => ctx.chats.list(),
-  },
-  {
-    name: 'get_chat',
-    fr: 'FR8',
-    description: 'One conversation with its messages: quotes, mentions, the skill used, and the tools the agent called.',
-    input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
-    positional: ['id'],
-    run: (ctx, i) => ctx.chats.get(i.id),
-  },
-  {
-    name: 'new_chat',
-    fr: 'FR8',
-    description: 'Start a conversation with an agent, optionally about one composition.',
-    mutates: true,
-    input: { type: 'object', properties: { engine: ENGINE, model: MODEL, provider: PROVIDER, composition: S.composition, title: { type: 'string' } } },
-    run: (ctx, i) =>
-      ctx.chats.create(
-        { engine: i.engine || (i.provider ? 'api' : ENGINES.api.available().ok ? 'api' : 'deepseek'), model: i.model, provider: i.provider },
-        i.composition,
-        i.title,
-      ),
-  },
-  {
-    name: 'chat_send',
-    fr: 'FR8',
-    description:
-      'Send a message in a conversation and let the agent answer. quotes point at an earlier message, a moment of a composition (t, optionally a circled region in composition pixels and the layers in it) or an example; refs are @-mentions (composition, asset, scene, track, layer, example, note, template, reference, media; a linked codebase by name, or a file in one as code "<codebase>/<path>"), and a ref with focus is the tab the person has open; skill invokes a /skill. With background the reply is returned at once and fills in as the agent works (follow it with get_chat).',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['chat', 'text'],
-      properties: {
-        chat: { type: 'string' },
-        text: { type: 'string' },
-        skill: { type: 'string', pattern: '^[a-z0-9-]{1,64}$' },
-        engine: ENGINE,
-        model: MODEL,
-        provider: PROVIDER,
-        refs: {
-          type: 'array',
-          items: {
-            type: 'object',
-            required: ['kind', 'id'],
-            properties: {
-              kind: {
-                enum: [
-                  'composition',
-                  'scene',
-                  'track',
-                  'layer',
-                  'asset',
-                  'example',
-                  'template',
-                  'note',
-                  'reference',
-                  'media',
-                  'codebase',
-                  'code',
-                  'site',
-                  'token',
-                  'rule',
-                ],
-              },
-              id: { type: 'string' },
-              scene: { type: 'string' },
-              composition: { type: 'string', description: 'For a note: the composition it is on' },
-              label: { type: 'string' },
-              focus: { type: 'boolean', description: 'The tab the person had open when writing' },
-            },
-          },
-        },
-        quotes: {
-          type: 'array',
-          items: {
-            type: 'object',
-            required: ['kind'],
-            properties: {
-              kind: { enum: ['message', 'moment', 'example', 'note'] },
-              message: { type: 'string' },
-              excerpt: { type: 'string' },
-              composition: { type: 'string' },
-              t: S.t,
-              to: S.t,
-              region: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } } },
-              layers: { type: 'array', items: { type: 'string' } },
-              id: { type: 'string' },
-            },
-          },
-        },
-        background: S.background,
-        stream: {
-          type: 'boolean',
-          description:
-            'Over HTTP: answer with the reply as it is made, as an AI SDK UI message stream (server-sent events: text parts, and a tool part per MOGA operation the agent runs). Elsewhere it is ignored.',
-        },
-      },
-    },
-    run: async (ctx, i) => {
-      const streaming = i.stream && ctx.surface === 'http';
-      const r = await ctx.chats.send({ ...i, background: streaming || background(ctx, i) } as Parameters<Context['chats']['send']>[0]);
-      if (streaming) return new UIStream(ctx.chats.stream(r.chat.id));
-      return { chat: r.chat.id, reply: r.reply };
-    },
-  },
-  {
-    name: 'stop_chat',
-    writes: true,
-    fr: 'FR8',
-    description: "Stop the agent's answer in a conversation.",
-    input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
-    positional: ['id'],
-    run: (ctx, i) => ctx.chats.stop(i.id),
-  },
-  {
-    name: 'answer_agent',
-    writes: true,
-    fr: 'FR8',
-    description:
-      'Answer what the agent asked in a conversation: before doing something your Claude Code or Codex settings do not allow by themselves (a command, an edit), allow or not; or, when it asked questions (the ask has questions), answers. The turn goes on once answered.',
-    input: {
-      type: 'object',
-      required: ['chat', 'ask', 'allow'],
-      properties: {
-        chat: { type: 'string' },
-        ask: { type: 'string', description: 'The id of the question (an ask event of chat_send).' },
-        allow: { type: 'boolean', description: 'For questions: true when answered, false to skip them all (the agent then decides for itself).' },
-        answers: {
-          type: 'object',
-          additionalProperties: { type: 'string' },
-          description:
-            "For questions: each question's text → the labels picked (several comma-separated) or the person's own words. A question left out was skipped.",
-        },
-      },
-    },
-    run: (ctx, i) => ctx.chats.answer(i.chat, i.ask, i.allow, i.allow ? i.answers : undefined),
-  },
-  {
-    name: 'rename_chat',
-    fr: 'FR8',
-    description: 'Give a conversation a new title.',
-    mutates: true,
-    input: { type: 'object', required: ['id', 'title'], properties: { id: { type: 'string' }, title: { type: 'string', minLength: 1 } } },
-    positional: ['id', 'title'],
-    run: (ctx, i) => ctx.chats.rename(i.id, i.title),
-  },
-  {
-    name: 'delete_chat',
-    destructive: true,
-    fr: 'FR8',
-    description: 'Delete a conversation.',
-    mutates: true,
-    input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
-    positional: ['id'],
-    run: (ctx, i) => {
-      ctx.chats.remove(i.id);
-      return { removed: i.id };
-    },
-  },
+  ...ENGINE_OPERATIONS,
+  ...HOME_OPERATIONS,
+  ...CHAT_OPERATIONS,
+  ...SETUP_OPERATIONS,
   // ------------------------------------------------------------------ languages
   {
     name: 'list_strings',
@@ -5956,9 +3879,17 @@ export const OPERATIONS: Operation[] = [
     name: 'list_projects',
     fr: 'FR1',
     description:
-      'Every project this person works on (kept in the MOGA home, MOGA_HOME or ~/.moga), the one opened last first: id, folder, name; a project whose folder is gone is marked missing. The Studio opens each in its own window, and the HTTP API serves one at /p/<id>/.',
+      'Every project this person works on (kept in the MOGA home, MOGA_HOME or ~/.moga), the one opened last first: id, folder, name; a project whose folder is gone is marked missing, and one the AI is still answering in (on this server, after its window went back to the start screen) is marked working. The Studio opens each in its own window, and the HTTP API serves one at /p/<id>/.',
     input: { type: 'object', properties: {} },
-    run: () => projects.listProjects(),
+    run: () => projects.listProjects().map((p) => (workingIn(p.dir) ? { ...p, working: true } : p)),
+  },
+  {
+    name: 'working_projects',
+    fr: 'FR1',
+    description:
+      'The projects the AI is answering in on this server right now, however the turn was started (a window, another window, MCP, the HTTP API): id and folder each. Read from memory, so cheap to ask often; the Studio asks every few seconds to mark them on its windows.',
+    input: { type: 'object', properties: {} },
+    run: () => workingFolders().map((dir) => ({ id: projects.idOf(dir), dir })),
   },
   {
     name: 'open_project',
@@ -6469,7 +4400,7 @@ export const OPERATIONS: Operation[] = [
       if (i.feedback && !units.length) throw new Error('nothing to give feedback on');
       const who = commitOf(ctx, 'review_change', i);
       const names = units.map(review.label).join('、');
-      const message = i.message || (i.feedback ? `回滚 ${names}：${i.feedback}` : `回滚 ${names}`);
+      const message = i.message || (i.feedback ? `撤回 ${names}：${i.feedback}` : `撤回 ${names}`);
       return history.around(ctx.project, { ...who, message }, async () => {
         // the note first, while the element is still what the agent made: it is a case of what the person did not want.
         // An element made for a piece of feedback takes the reason back to that feedback (it opens again) instead
@@ -6544,6 +4475,20 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
+    name: 'revert',
+    fr: 'FR1',
+    description:
+      'Take back one change from history, any one, keeping every change after it (as git revert): its inverse is applied to the project as it is now, field by field, with elements found by id, so later changes to other elements or other fields stay. If a field it touched has changed again since, nothing is written and each conflict is named. Recorded as a commit, so it can be reverted in turn. history lists the commits.',
+    mutates: true,
+    keepsHistory: true,
+    input: { type: 'object', required: ['commit'], properties: { commit: { type: 'string', description: 'The commit to take back (history lists them)' } } },
+    positional: ['commit'],
+    run: (ctx, i) => {
+      const r = revertCommit(ctx.project, i.commit, commitOf(ctx, 'revert', {}).author);
+      return { id: r.commit?.id ?? null, message: r.commit?.message ?? 'nothing to take back: it is already undone', reverts: i.commit, files: r.files };
+    },
+  },
+  {
     name: 'redo',
     fr: 'FR1',
     description: 'Put back the change the last undo took back. A new change after an undo means there is nothing to redo.',
@@ -6586,22 +4531,13 @@ export const OPERATIONS: Operation[] = [
 /** Operations about the person's projects rather than one of them: they run before any project is picked. */
 export const ANY_PROJECT = new Set([
   'list_projects',
+  'working_projects',
   'open_project',
   'new_project',
   'indexed_folders',
   'index_folder',
-  'logs',
-  'export_logs',
-  'analytics',
-  'set_analytics',
-  'track',
-  'beta',
-  'beta_redeem',
-  'beta_apply',
-  'beta_tags',
-  'beta_related_tags',
-  'beta_invites',
-  'beta_sign_out',
+  // what MOGA keeps for the person (usage, the log, analytics, the beta) and what it needs on the computer (doctor)
+  ...[...HOME_OPERATIONS, ...SETUP_OPERATIONS].map((o) => o.name),
 ]);
 
 /** An issue as a caller reads it: the rules say layer, the tools say element. */
@@ -6819,30 +4755,6 @@ const LINT_AFTER = new Set([
   'edit_elements',
 ]);
 
-/** A chosen cover's bytes, from a file or base64. */
-/** png, jpeg or webp, from a picture's first bytes; '' for anything else. */
-const pictureType = (b: Uint8Array) =>
-  b[0] === 0x89 && b[1] === 0x50 ? 'png' : b[0] === 0xff && b[1] === 0xd8 ? 'jpeg' : String.fromCharCode(...b.subarray(8, 12)) === 'WEBP' ? 'webp' : '';
-const coverBytes = (ctx: Context, i: { image?: string; image_data?: string }) =>
-  new Uint8Array(i.image_data ? Buffer.from(i.image_data, 'base64') : fs.readFileSync(path.resolve(ctx.project.dir, i.image!)));
-
-/** A component's light and dark covers: the last frame of preview_component, where its animation has settled, so it
- * shows the component whole. A failure is a warning: the package goes without a cover. */
-async function coverOf(ctx: Context, tag: string, warnings: string[]): Promise<Record<string, Uint8Array> | undefined> {
-  try {
-    const pv = (await registry.run('preview_component', { tag, theme: 'both', frames: 2 }, ctx)) as {
-      frames: { file: string; theme: string }[];
-      errors: string[];
-    };
-    if (pv.errors.length) throw new Error(`it threw while drawing: ${pv.errors[0]}`);
-    const last = new Map(pv.frames.map((f) => [f.theme, f.file]));
-    return Object.fromEntries([...last].map(([theme, f]) => [`${theme}.png`, new Uint8Array(fs.readFileSync(path.resolve(ctx.project.dir, f)))]));
-  } catch (e) {
-    warnings.push(`packed without a preview: ${(e as Error).message}`);
-    return undefined;
-  }
-}
-
 export const registry = {
   operations: OPERATIONS,
   describe: () => OPERATIONS.map((o) => ({ name: o.name, fr: o.fr, description: o.description, mutates: !!o.mutates, input: o.input })),
@@ -6924,7 +4836,10 @@ export const registry = {
     // an agent that sets back a value the person moved away from is reminded of that decision (not stopped)
     const comp = op.mutates && who.author.kind === 'agent' ? (i.composition ?? (name.endsWith('_composition') ? i.name : undefined)) : undefined;
     const before = comp && ctx.project.list('compositions').includes(comp) ? ctx.project.get('compositions', comp) : null;
-    let result = op.mutates && !op.keepsHistory ? await history.around(ctx.project, who, () => op.run(ctx, i)) : await op.run(ctx, i);
+    // one change at a time across processes: each conversation's operations run in its own
+    const prepared = op.prepare ? await op.prepare(ctx, i) : undefined;
+    const change = () => (op.keepsHistory ? op.run(ctx, i, prepared) : history.around(ctx.project, who, () => op.run(ctx, i, prepared)));
+    let result = op.mutates && !op.unlocked ? await history.exclusive(ctx.project, change) : op.mutates ? await change() : await op.run(ctx, i, prepared);
     if (comp && ctx.project.list('compositions').includes(comp)) {
       const r = reminder(before, ctx.project.get('compositions', comp), notesOf(ctx.project, comp));
       if (r && result && typeof result === 'object' && !Array.isArray(result)) result = { ...result, reminder: r };
@@ -6951,3 +4866,6 @@ export const registry = {
     return result;
   },
 };
+
+// operations in ops/registry/ call each other through runOperation, which goes through here
+setRunner((name, input, ctx) => registry.run(name, input, ctx), OPS);

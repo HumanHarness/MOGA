@@ -22,6 +22,10 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm, registry-url: 'https://registry.npmjs.org' }
       - run: pnpm install --frozen-lockfile
+      - name: Install NSH (packages the Studio for the browser)
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: pnpm npm:package --check
       - run: npm publish ./out/npm --access public --provenance # ./: a bare out/npm reads as a GitHub repository
         env:

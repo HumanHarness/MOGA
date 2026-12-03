@@ -1,20 +1,35 @@
 // Assets: one browser over the library (compositions, 素材 of every kind, skills) with folders, kind chips and a search
 // across every folder; + brings files in. Pointing and judging happen on the timeline under the preview.
-import { computed, untracked, Image, Picker as Files, platform, Scroll, signal, Storage, Text, Video, View, type JSX, type PanEvent, type ViewRef } from 'nsh';
+import {
+  batch,
+  computed,
+  untracked,
+  Image,
+  Picker as Files,
+  platform,
+  Scroll,
+  signal,
+  Storage,
+  Text,
+  Video,
+  View,
+  type JSX,
+  type PanEvent,
+  type ViewRef,
+} from 'nsh';
 import { Button as Press } from 'nsh/base';
-import { Button } from '../ui/button';
+import { Button, Hint, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
-import { Empty } from '../ui/surface';
+import { Empty, Picture } from '../ui/surface';
 import { Enter } from '../ui/motion';
 import { Icon, type IconName } from '../ui/icon';
-import { IconButton } from '../ui/button';
 import { Picker, SplitButton } from '../ui/select';
 import { op, fileUrl, outUrl, type Example } from '../api';
 import { base64 } from '../file-url';
 import { draftSkill, examples, info, loadProject, mention, openTab, playhead, playing, quote, refresh, send, tell, templates, unmention } from '../store';
 import type { Ref } from '../api';
-import { isOpen, openSide } from '../panels';
+import { isOpen, isShown, openSide, reveal } from '../panels';
 import { sounding, toggleSound } from './listen';
 import { concentric } from '../ui/shape';
 import { Segmented } from '../ui/tabs';
@@ -23,7 +38,6 @@ import { dialogBox } from '../ui/dialog';
 import { cornersOf } from '../ui/list';
 import { reloadTokens, tokenList } from './choices';
 import { kindOf, openTokens } from './tokens';
-import { Hint } from '../ui/button';
 import { OnlinePane } from './online';
 import { startPublish, startPublishFolder } from './account';
 
@@ -35,7 +49,7 @@ import { SCOPE, where } from './describe';
 import { spot } from '../ui/spot';
 import { popMenu, RightMenu, type MenuEntry } from '../ui/menu';
 import { openExport } from './export';
-import { exportProject, packProject } from './projects';
+import { exportProjectVia, projectExports } from './cloud';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, onScope, perScope, scoped, scopeEffect } from '../scope';
 import { openFormat } from './format';
@@ -140,8 +154,9 @@ type Row = {
   bad?: number;
   verdict?: 'good' | 'bad';
   media?: Media;
-  /** A composition's or a video's length (s). */
+  /** A composition's or a video's length (s); placeholder: its picture's blurred stand-in (a ThumbHash). */
   duration?: number;
+  placeholder?: string;
   /** In another project (the 所有工程 view): 导入 copies it here. */
   project?: { id: string; name: string };
   /** A copy taken from another project. */
@@ -297,7 +312,16 @@ const demoShown = () => {
   return scope() !== 'here' || folder() ? [] : demo().filter((r) => (!q || r.title.toLowerCase().includes(q)) && (!ks.length || ks.includes(r.kind)));
 };
 /** Everything listed: the guide's demo rows first, then the project's. */
-const items = () => [...demoShown(), ...(listing()?.items ?? [])];
+/** What was brought in lately in this window, newest first: the library lists it ahead of the rest, marked new, so a
+ * file dropped into the conversation is found at the top rather than somewhere in the alphabet. */
+const fresh = scoped<Imported[]>([]);
+const isFresh = (r: Row) => !r.project && fresh().some((x) => r.name === x.name || r.name === x.path || x.path.endsWith('/' + r.name));
+const items = () => {
+  const all = [...demoShown(), ...(listing()?.items ?? [])];
+  const rank = (r: Row) => fresh().findIndex((x) => r.name === x.name || r.name === x.path || x.path.endsWith('/' + r.name));
+  const now = all.filter(isFresh).sort((a, b) => rank(a) - rank(b));
+  return now.length ? [...now, ...all.filter((r) => !isFresh(r))] : all;
+};
 // the rows picked: a click picks one, Shift or ⌘ click adds or takes one away
 const picked = scoped<string[]>([]);
 /** What the library shows and what is picked in it, for the guide to see a person pick or bring in a file. */
@@ -409,11 +433,27 @@ export async function importPaths(uris: string[]): Promise<Imported[]> {
 }
 async function afterImport(done: string[], got: Imported[]) {
   const w = here();
-  if (done.length) tell(tr('library.imported', { names: done.join(tr('common.list_sep')) }));
+  if (got.length) fresh.set([...got, ...fresh().filter((x) => !got.some((g) => g.path === x.path))].slice(0, 20));
+  // the library may not be on screen (a drop on the conversation): the toast takes the person there, to the top
+  if (done.length)
+    tell(
+      tr('library.imported', { names: done.join(tr('common.list_sep')) }),
+      isShown('library') ? undefined : { label: tr('library.see_in_library'), run: seeFresh },
+    );
   // the project's summary too: an imported composition's tab is named by its title, as its row is
   await loadProject();
   await w.run(browse);
   return got;
+}
+/** The library, at the top of where everything is listed, with what was just brought in first. */
+function seeFresh() {
+  batch(() => {
+    folder.set('');
+    query.set('');
+    kinds.set([]);
+    scope.set('here');
+  });
+  reveal('library');
 }
 /** Files picked from the computer come into the project; what each became. */
 export async function importPicked(): Promise<Imported[]> {
@@ -834,7 +874,7 @@ function RowMedia(props: { r: Row }) {
         class="h-10 w-14 overflow-hidden rounded-(--radius-sm) bg-muted"
         testID={`thumb-${r.name}`}
       >
-        <Image src={fileUrl(r.name)} class="h-full w-full object-cover" />
+        <Picture src={fileUrl(r.name)} placeholder={r.placeholder} class="h-full w-full object-cover" />
       </Press>
     );
   const sound = r.kind === 'media' && r.media === 'audio';
@@ -910,6 +950,9 @@ function ItemRow(props: { r: Row }) {
             </Text>
           </View>
         </View>
+        <If when={isFresh(r)}>
+          <Chip label={tr('library.new')} tone="primary" size="sm" testID={`new-${r.kind}-${r.name}`} />
+        </If>
         <If when={r.from}>
           <Chip label={tr('library.from', { project: r.from?.projectName ?? tr('common.another_project') })} icon="folder-input" />
         </If>
@@ -1054,8 +1097,9 @@ function ItemCard(props: { r: Row; width: number }) {
             >
               {r.type === 'fontFamily' ? 'Aa' : (r.value ?? '')}
             </Text>
-          ) : frameOf(r) ? (
-            <Image src={frameOf(r)} class="absolute inset-0 h-full w-full object-cover" />
+          ) : frameOf(r) || r.placeholder ? (
+            // a video's frame still being made: its blurred placeholder stands in meanwhile
+            <Picture src={frameOf(r)} placeholder={r.placeholder} class="absolute inset-0 h-full w-full object-cover" />
           ) : (
             <Icon name={iconOf(r)} size={24} tone="muted-foreground" />
           )}
@@ -1068,6 +1112,9 @@ function ItemCard(props: { r: Row; width: number }) {
         <View class="flex-row items-center gap-(--space-2)">
           <Icon name={iconOf(r)} size={16} tone={here() ? 'on-secondary-container' : 'primary'} />
           <Text class="flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{r.title}</Text>
+          <If when={isFresh(r)}>
+            <Chip label={tr('library.new')} tone="primary" size="sm" testID={`new-${r.kind}-${r.name}`} />
+          </If>
           {r.project ? null : (
             <IconButton
               icon="at-sign"
@@ -1210,8 +1257,7 @@ function exportVia(v: string) {
         .filter((r) => r.kind === 'composition' && !r.project)
         .map((r) => r.name),
     );
-  if (v === 'pack') return void packProject();
-  if (v === 'folder') return void exportProject();
+  exportProjectVia(v);
 }
 
 /** How many of a kind the listing holds: 素材 counts the videos, media, codebases and sites under it too. */
@@ -1406,11 +1452,7 @@ export function AssetsPane() {
             label={tr('library.export')}
             placeholder={tr('library.export')}
             value={null}
-            items={[
-              { value: 'video', title: tr('library.export_video'), icon: 'film' },
-              { value: 'pack', title: tr('library.export_pack'), icon: 'box' },
-              { value: 'folder', title: tr('library.export_folder'), icon: 'arrow-up' },
-            ]}
+            items={[{ value: 'video', title: tr('library.export_video'), icon: 'film' }, ...projectExports()]}
             onChange={exportVia}
             testID="library-export"
           />

@@ -24,11 +24,10 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     if (!app.shows('id:history')) await app.press('id:rail-history');
     await app.waitFor('id:history >> text:结尾 logo 放大到 260，看得清', { timeout: 15000 });
-    // the logo's step, then the logo itself: its numbers on sliders under it
+    // the logo's step: its numbers on sliders under it
     await app.press('id:history >> text:结尾 logo 放大到 260，看得清');
-    await app.waitFor(`id:review-unit-${LOGO}`, { timeout: 10000 });
-    await app.press(`id:review-unit-${LOGO}`);
-    await app.waitFor(`id:tune-${LOGO}`, { timeout: 5000 });
+    // a step of the logo alone opens on the logo
+    await app.waitFor(`id:tune-${LOGO}`, { timeout: 10000 });
     expect(app.shows(`id:tune-reset-${SIZE}`)).toBe(false);
     // a little smaller: the value says the agent's and the person's, and the after side paints it
     await app.drag(`id:tune-slider-${SIZE}`, { x: -40 });

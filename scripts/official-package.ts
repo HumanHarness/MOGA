@@ -1,0 +1,110 @@
+// MOGA's official packs (MOGA Hub, `@moga/`): each is an example project whose library folder packs as one bundle.
+// This packs it into out/packages/, imports it into each project named, and with --publish sends it to MOGA Hub
+// (MOGA_HUB_TOKEN, or a hub_sign_in session).
+//   node scripts/official-package.ts <pack> [--version 1.0.0] [--publish] [project…]
+// Each component builds alone with its own copy of the pack's shared file (motion.ts, kinetic.ts, cover.ts, ui.ts), so the copies must
+// stay the same: this refuses to pack when they differ.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createContext } from '../ops/context.ts';
+import { registry } from '../ops/registry.ts';
+
+export type Pack = { dir: string; shared: string; folder: string; name: string; title: string; description: string };
+
+export const PACKS: Record<string, Pack> = {
+  motion: {
+    dir: 'examples/motion',
+    shared: 'motion.ts',
+    folder: 'motion',
+    name: '@moga/motion',
+    title: 'Motion components',
+    description:
+      'Title card, lower third, list reveal, quote, end card and subtitles: each one element with its craft built in (reading-time holds, staggered entrances, fast exits) and a few props to keyframe, with the guide that teaches an agent to use them.',
+  },
+  'kinetic-type': {
+    dir: 'examples/kinetic-type',
+    shared: 'kinetic.ts',
+    folder: 'kinetic-type',
+    name: '@moga/kinetic-type',
+    title: 'Kinetic type',
+    description:
+      'Headlines that move: one line with six entrances (pop, slam, rise, blur-in, tracking, flip), a typewriter (plain, search field or terminal), a decode readout, a word that swaps in place, and short-video captions whose keywords pop. Each one element, in Latin or Chinese, with the guide that teaches an agent to use them.',
+  },
+  transitions: {
+    dir: 'examples/transitions',
+    shared: 'cover.ts',
+    folder: 'transitions',
+    name: '@moga/transitions',
+    title: 'Transitions',
+    description:
+      "Designed transitions placed across a cut as one element: a panel wipe, an M3 Expressive shape reveal (or iris), a tile dissolve, ink blooming, a light sweep and a whip-pan blur. Each covers on the way in, the shots change underneath, and it uncovers on the way out, in the scheme's own colours and motion-blurred by its own speed, with the guide that teaches an agent to place and time them and to use the slide-show transitions (slide, cover, uncover, cube, flip, split, clock, wipe, zoom-through).",
+  },
+  'product-ui': {
+    dir: 'examples/product-ui',
+    shared: 'ui.ts',
+    folder: 'product-ui',
+    name: '@moga/product-ui',
+    title: 'Product UI',
+    description:
+      "Show a product the way launch films do: a screenshot on a realistic phone, laptop or browser window, or on a phone or laptop in real 3D that turns and floats (three.js), plus a pointer that clicks, a notification, a callout and a spotlight. Devices modelled from scratch, in the scheme's colours, each arriving on its own, with the guide that teaches an agent to frame a screenshot and time the gestures on it.",
+  },
+};
+
+const REPO = path.resolve(import.meta.dirname, '..');
+
+/** The component folders whose copy of the shared file differs from the first one's (empty: all the same). */
+export function differingCopies(pack: Pack): string[] {
+  const comps = path.join(REPO, pack.dir, 'components');
+  const copies = fs.readdirSync(comps).map((t) => [t, fs.readFileSync(path.join(comps, t, pack.shared), 'utf8')] as const);
+  return copies.filter(([, text]) => text !== copies[0]![1]).map(([t]) => t);
+}
+
+export async function officialPackage(id: string, argv: string[]) {
+  const pack = PACKS[id];
+  if (!pack) throw new Error(`unknown pack ${id}: ${Object.keys(PACKS).join(', ')}`);
+  const args = [...argv];
+  const flag = (name: string) => {
+    const i = args.indexOf(name);
+    if (i < 0) return undefined;
+    const v = args[i + 1];
+    args.splice(i, v && !v.startsWith('--') ? 2 : 1);
+    return v && !v.startsWith('--') ? v : 'true';
+  };
+  const version = flag('--version') ?? '1.0.0';
+  const publish = flag('--publish') === 'true';
+  const differ = differingCopies(pack);
+  if (differ.length) throw new Error(`${pack.shared} differs in ${differ.join(', ')}: copy one over the others`);
+
+  const meta = { folder: pack.folder, version, name: pack.name, title: pack.title, description: pack.description };
+  const SRC = path.join(REPO, pack.dir);
+  const OUT = path.join(REPO, 'out/packages');
+  // pack from a copy, so the covers it renders land outside the example
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), `moga-${id}-`));
+  fs.cpSync(SRC, scratch, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+  const packer = createContext(scratch);
+  let file: string;
+  if (publish) {
+    const r = (await registry.run('hub_publish', meta, packer)) as { name: string; version: string; file: string };
+    file = path.resolve(scratch, r.file);
+    console.log(`published ${r.name}@${r.version}`);
+  } else file = path.resolve(scratch, ((await registry.run('pack_folder', meta, packer)) as { file: string }).file);
+  await packer.renderer.close();
+  fs.mkdirSync(OUT, { recursive: true });
+  const kept = path.join(OUT, path.basename(file));
+  fs.copyFileSync(file, kept);
+  fs.rmSync(scratch, { recursive: true, force: true });
+  console.log(`packed ${path.relative(REPO, kept)}`);
+
+  for (const dir of args) {
+    const ctx = createContext(path.resolve(dir));
+    const r = (await registry.run('import_package', { path: kept, replace: true }, ctx)) as Record<string, unknown>;
+    console.log(`${dir}: ${JSON.stringify(r.items ?? r.status ?? 'imported')}`);
+    await ctx.renderer.close();
+  }
+}
+
+if (import.meta.filename === process.argv[1]) {
+  const [id, ...rest] = process.argv.slice(2);
+  await officialPackage(id ?? '', rest);
+}

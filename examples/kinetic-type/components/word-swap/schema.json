@@ -1,0 +1,59 @@
+{
+  "title": "Word swap",
+  "description": "A line that stays put while one word in it keeps changing: the lead and trail enter once, each new word rolls up into the slot as the old one leaves through the top, and the slot's width follows the word on a spring (on a pill, the pill stretches with it). Swaps every few seconds, or keyframe index to land each word on a beat. Place it over the whole frame.",
+  "properties": {
+    "lead": { "type": "string", "description": "The words before the slot (empty: none)", "default": "Make it", "x-m3e-text": true },
+    "words": {
+      "type": "array",
+      "description": "The words that take turns in the slot, in order; the last one stays",
+      "default": ["faster", "clearer", "yours"],
+      "items": { "type": "string", "x-m3e-text": true }
+    },
+    "trail": { "type": "string", "description": "The words after the slot (empty: none)", "default": "", "x-m3e-text": true },
+    "look": {
+      "type": "string",
+      "description": "plain: the word in the primary colour; pill: the word on a primary-container pill that stretches with it",
+      "enum": ["plain", "pill"],
+      "default": "plain"
+    },
+    "every": {
+      "type": "number",
+      "description": "Seconds each word stays before the next rolls in (ignored while index is keyed)",
+      "default": 1.4,
+      "minimum": 0.6,
+      "maximum": 6
+    },
+    "index": {
+      "type": "number",
+      "description": "-1: swap every `every` seconds. Keyframe 0 → 1 → 2 … (on a spring, about 0.5 s each) to land each word on a beat; a fraction is a swap under way",
+      "default": -1,
+      "minimum": -1,
+      "maximum": 20,
+      "x-m3e-animatable": true
+    },
+    "size": {
+      "type": "number",
+      "description": "Type size in px at 1080p (0: from the length of the longest version of the line)",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 320
+    },
+    "align": { "type": "string", "description": "Centred, or set on the left of the title-safe area", "enum": ["center", "left"], "default": "center" },
+    "start": { "type": "number", "description": "Seconds into the element the lead starts rising", "default": 0.2, "minimum": 0 },
+    "hold": {
+      "type": "number",
+      "description": "Seconds it stays on the last word before it leaves (0: it leaves so it is gone at the element's end)",
+      "default": 0,
+      "minimum": 0
+    },
+    "exit": { "type": "boolean", "description": "Leave at the end of the hold (false: stay to the element's end)", "default": true },
+    "focus": {
+      "type": "number",
+      "description": "1: fully present; keyframe toward 0.3 to push it back (dimmer, softer, smaller)",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    }
+  }
+}
