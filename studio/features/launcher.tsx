@@ -44,6 +44,8 @@ import { DoctorNotice } from './doctor';
 import { t as tr } from 'nsh/i18n';
 import { here, onScope, scopeEffect, scoped, scopedComputed, type Win } from '../scope';
 import { openProject } from '../windows';
+import { loadShelves, ProjectShelves } from './cloud';
+import { account, loadAccount } from './account';
 
 const leave = () => launching.set(false);
 /** Goes into a project from the start screen. Left from a project on the desktop, the project this window works on
@@ -407,6 +409,13 @@ function Page() {
     // asked again once MOGA answers, when it was started only after the app (the beta lock asked for `moga serve`)
     if (launching() && reachable() !== false) void op<ProjectEntry[]>('list_projects').then(set, () => set([]));
   });
+  // the person's cloud projects and public ones to explore, asked again each time the screen shows (and on signing in)
+  effect(() => {
+    const who = account();
+    if (!launching() || reachable() === false) return;
+    if (who === undefined) void loadAccount();
+    loadShelves();
+  });
   const go = async () => {
     const v = text().trim();
     if (!v) return;
@@ -593,6 +602,7 @@ function Page() {
               </View>
             </Section>
           </If>
+          <ProjectShelves enter={enter} />
         </If>
       </View>
     </Scroll>

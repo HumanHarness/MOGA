@@ -11,6 +11,7 @@ import { readAny } from '../package-format.ts';
 import * as hub from '../hub.ts';
 import { cancelDownload, listDownloads, reportTo } from '../download.ts';
 import { folders } from '../organize.ts';
+import { CLOUD_OPERATIONS } from './cloud.ts';
 
 export const PACKAGE_OPERATIONS: Operation[] = [
   {
@@ -473,6 +474,8 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     positional: ['name'],
     run: (_ctx, i) => hub.remove(i.name),
   },
+  // whole projects on the Hub: cloud saves and public projects
+  ...CLOUD_OPERATIONS,
 ];
 
 /** png, jpeg or webp, from a picture's first bytes; '' for anything else. */
