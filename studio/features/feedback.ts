@@ -339,7 +339,21 @@ export async function submit(how: AfterSaying = afterSaying()) {
   const s = selection() ?? { scope: 'frame' as const, t: +playhead().toFixed(3), label: '' };
   const rating = { scores: scores(), phrases: picked(), tags: tagged() };
   const at = here();
-  if (w === 'note') await addNote({ t: span().from, ...(span().to > span().from ? { to: span().to } : {}), scene: s.scene, layer: s.layer }, text, rating);
+  // every element picked, or the track, goes with the note: the agent gets each of them as it is now
+  const layers = [...new Set(picksOf(s).map((k) => k.layer))];
+  if (w === 'note')
+    await addNote(
+      {
+        t: span().from,
+        ...(span().to > span().from ? { to: span().to } : {}),
+        scene: s.scene,
+        layer: s.layer,
+        ...(layers.length > 1 || (layers.length && !s.layer) ? { layers } : {}),
+        ...(s.scope === 'track' && s.track ? { track: s.track } : {}),
+      },
+      text,
+      rating,
+    );
   else await markExample(s, w, text, rating);
   await at.run(() => {
     reset();
