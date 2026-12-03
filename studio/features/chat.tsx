@@ -67,6 +67,7 @@ import { chipOf, chipsIn, clock, draftEditor, recallKeys, sends, wordsOf, keyOf,
 import { importBytes, importFiles, importPaths, importPicked, localDetail, refOfImport, type Imported } from './assets';
 import { quoteSelection } from './feedback';
 import { Starters } from './starters';
+import { KeySetup } from './providers';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, perScope, scoped } from '../scope';
 
@@ -75,6 +76,9 @@ const ENGINE_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Cod
 const MODEL_ICON_BELOW = 300;
 /** A chat's name; a new one is named on the server in Chinese (or not at all), so it shows in the language of the Studio. */
 const titleOf = (t?: string) => (!t || t === '新对话' ? tr('chat.new') : t);
+
+/** Nothing can answer yet (the engines are known, and none is ready): the composer asks for a model service first. */
+const needsModel = () => engines().length > 0 && !engines().some((e) => e.ok);
 
 const fallbackEngine = () => defaultEngine() ?? chat()?.engine ?? engines().find((e) => e.ok)?.id ?? 'deepseek';
 
@@ -1231,7 +1235,8 @@ function Composer() {
   });
   const sendable = () => words() || !!skill() || drafts().length > 0;
   const submit = async () => {
-    if (!sendable() || busy()) return;
+    // what is typed stays while a model is set up above, and goes once one is
+    if (!sendable() || busy() || needsModel()) return;
     // the words; the chips go along as the message's quotes and references (chips alone send no words of their own)
     const t = wordsOf(ed.getJSON());
     const s = skill();
@@ -1283,6 +1288,10 @@ function Composer() {
             <Button label={tr('chat.drop_zone_at')} icon="at-sign" variant="text" size="sm" onPress={() => insert('@')} testID="drop-zone-at" />
           </View>
         </View>
+      </If>
+      {/* nothing can answer yet: a model service and its key, set up right here rather than in Settings */}
+      <If when={needsModel()}>
+        <KeySetup />
       </If>
       <If when={options().length}>
         <Scroll class="max-h-96 rounded-(--radius-lg) bg-surface-container-high" contentClass="gap-(--space-1) p-(--space-2)" testID="suggestions">
@@ -1410,7 +1419,10 @@ function Composer() {
           <View class="min-w-0 shrink">
             <ModelMenu compact={boxWidth() < MODEL_ICON_BELOW} label={tr('chat.model')} testID="engine-pick" />
           </View>
-          <If when={busy()} else={<IconButton icon="send" label={tr('chat.send')} variant="filled" onPress={submit} disabled={!sendable()} testID="send" />}>
+          <If
+            when={busy()}
+            else={<IconButton icon="send" label={tr('chat.send')} variant="filled" onPress={submit} disabled={!sendable() || needsModel()} testID="send" />}
+          >
             <IconButton icon="square" label={tr('chat.stop')} variant="tonal" onPress={stop} />
           </If>
         </View>
