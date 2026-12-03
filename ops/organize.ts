@@ -15,7 +15,7 @@ export const KINDS = [
   'codebase',
   'code',
   'site',
-  'tokens',
+  'token',
   'template',
   'skill',
   'rule',

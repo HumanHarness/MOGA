@@ -13,7 +13,6 @@
 // and tokens already here win; what is missing is added.
 // An asset of the same name that is already here and the same is shared; one that differs is copied under a new
 // name (<name>-2, …) and the copied layers point at it, so nothing of this project changes by importing.
-import { readSet, setOf, writeSet } from './tokens.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -190,11 +189,19 @@ function presetsToBring(whole: Doc, theirs: Record<string, MotionPreset>, mine: 
 }
 const flatRefs = (tree: TokenTree): string[] => Object.keys(MG.flattenTokens(tree));
 
-/** Adds token nodes to the project's own token set (the last moga.json "tokens" names; tokens.json when it has none). */
+/** Adds token nodes to the project's own tokens file (moga.json "tokens"; tokens.json when it has none). */
 function addTokens(p: Project, add: TokenTree): void {
   if (!flatRefs(add).length) return;
-  const own = setOf(p);
-  writeSet(p, own, MG.mergeTokens(readSet(p, own), add) as Record<string, unknown>);
+  if (!p.config.tokens) {
+    p.config.tokens = 'tokens.json';
+    const f = path.join(p.dir, 'moga.json');
+    const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
+    fs.writeFileSync(f, JSON.stringify({ ...cfg, tokens: p.config.tokens }, null, 2) + '\n');
+  }
+  const f = path.resolve(p.dir, p.config.tokens);
+  const own = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {};
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, JSON.stringify(MG.mergeTokens(own, add), null, 2) + '\n');
 }
 
 /** Copies one composition or asset from `src` (a project, or an unpacked bundle laid out like one) into `dst`. */

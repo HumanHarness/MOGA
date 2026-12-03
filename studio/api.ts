@@ -213,7 +213,7 @@ export type Ref = {
     | 'codebase'
     | 'code'
     | 'site'
-    | 'tokens'
+    | 'token'
     | 'rule';
   /** A codebase by its name; a code file as "<codebase>/<path>"; a site by its name. */
   id: string;

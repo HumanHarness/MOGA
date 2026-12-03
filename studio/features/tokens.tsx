@@ -6,7 +6,7 @@
 import { computed, Scroll, signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { op } from '../api';
-import { closeTab, composition, tabs } from '../store';
+import { composition, openTab } from '../store';
 import { here, scoped } from '../scope';
 import { Button } from '../ui/button';
 import { Button as Press } from 'nsh/base';
@@ -18,7 +18,7 @@ import { cornersOf } from '../ui/list';
 import { NumberField } from '../ui/scrub';
 import { Picker } from '../ui/select';
 import { Segmented } from '../ui/tabs';
-import { colorOf, fontItems, ownSet, reloadTokens, tokenList, tokenSets, tokenTitle, type Token } from './choices';
+import { colorOf, fontItems, reloadTokens, tokenList, tokenTitle, type Token } from './choices';
 
 export type TokenKind = 'color' | 'size' | 'font' | 'motion';
 /** The token types each tab holds, the first the one a new token takes. */
@@ -65,7 +65,7 @@ function put(t: Token, change: Partial<Pick<Token, 'value' | 'dark'>>) {
     setTimeout(() => {
       const d = drafts.of(w)()[t.ref] ?? {};
       // a colour is sent light and dark together, so setting a kit colour keeps its dark one
-      const input: Record<string, unknown> = { ref: t.ref, value: d.value ?? t.light ?? t.value, ...(t.set ? { set: t.set } : {}) };
+      const input: Record<string, unknown> = { ref: t.ref, value: d.value ?? t.light ?? t.value };
       if (t.type === 'color' && (d.dark ?? t.dark) !== undefined) input.dark = d.dark ?? t.dark;
       void op('put_token', input)
         .then(() => reloadTokens())
@@ -93,53 +93,39 @@ function useTokens() {
   );
 }
 
-/** One of the project's token sets, open in a tab: its tokens by kind, and in the project's own set the design
- * system's too (set one and it becomes the project's). A set copied in from another project can be deleted whole. */
-export function TokensPane(props: { set: string }) {
+/** The open editor makes a new token (the library's 新建 token). */
+const creating = scoped(false);
+/** Opens the project's tokens in their tab: on a kind, with one token open or a new one being made. */
+export function openTokens(kind: TokenKind, o: { token?: string; create?: boolean } = {}) {
+  tokenTab.set(kind);
+  opened.set(o.token ?? null);
+  creating.set(!!o.create);
+  openTab({ kind: 'doc', name: 'tokens:project' });
+}
+/** The kind of token a type is. */
+export const kindOf = (type: string) => (Object.keys(KIND_TYPES) as TokenKind[]).find((k) => KIND_TYPES[k].includes(type)) ?? 'color';
+
+/** The project's tokens, open in a tab: its own by kind, then the design system's (set one and it becomes the
+ * project's). Each is a 素材 of the library too, filed in folders there. */
+export function TokensPane() {
   const all = useTokens();
-  const creating = signal(false);
-  const info = () => tokenSets()?.find((s) => s.name === props.set);
-  const own = () => info()?.own ?? props.set === ownSet();
-  const ofKind = (t: Token) => KIND_TYPES[tokenTab()].includes(t.type);
-  const mine = () => all().filter((t) => ofKind(t) && t.set === props.set && !t.kit);
+  const mine = () => all().filter((t) => KIND_TYPES[tokenTab()].includes(t.type) && t.own && !t.kit);
   // a design system token set here stays among them (marked), so a row being set does not jump away
-  const kit = () => all().filter((t) => ofKind(t) && (!t.own || (t.kit && t.set === props.set)) && offered(t));
-  const error = signal('');
-  const removeSet = () => {
-    const w = here();
-    error.set('');
-    void op('delete_token_set', { name: props.set })
-      .then(() => {
-        reloadTokens();
-        w.run(() => {
-          const i = tabs().findIndex((t) => t.kind === 'doc' && t.name === `tokens:${props.set}`);
-          if (i >= 0) closeTab(i);
-        });
-      })
-      .catch((e: Error) => w.run(() => error.set(e.message)));
-  };
+  const kit = () => all().filter((t) => KIND_TYPES[tokenTab()].includes(t.type) && (!t.own || t.kit) && offered(t));
   return (
-    <View class="flex-1 gap-(--space-2) pl-(--space-3)" testID={`tokens-${props.set}`}>
+    <View class="flex-1 gap-(--space-2) pl-(--space-3)" testID="tokens">
       <View class="flex-row items-center gap-(--space-2) px-(--space-4)">
         <Segmented value={tokenTab()} items={KINDS.map((k) => ({ value: k, label: kindTitle(k) }))} onChange={(k) => tokenTab.set(k)} testID="tokens-kind" />
         <View class="flex-1" />
-        <If when={!own()}>
-          <Button label={tr('tokens.delete_set')} icon="trash" variant="text" size="sm" onPress={removeSet} testID="tokens-delete-set" />
-        </If>
         <Button label={tr('tokens.new')} icon="plus" variant="tonal" size="sm" onPress={() => creating.set(true)} testID="tokens-new" />
       </View>
-      <If when={error()}>
-        <Text class="px-(--space-4) text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive" testID="tokens-set-error">
-          {error()}
-        </Text>
-      </If>
       <Scroll class="flex-1">
         <View class="gap-(--space-4) px-(--space-2) pb-(--space-4)">
           <If when={creating()}>
-            <NewToken kind={tokenTab()} set={props.set} onDone={() => creating.set(false)} />
+            <NewToken kind={tokenTab()} onDone={() => creating.set(false)} />
           </If>
-          <Section title={own() ? tr('tokens.mine') : props.set} empty={tr('tokens.mine_empty')} items={mine()} all={all()} testID="tokens-mine" />
-          <If when={own() && kit().length}>
+          <Section title={tr('tokens.mine')} empty={tr('tokens.mine_empty')} items={mine()} all={all()} testID="tokens-mine" />
+          <If when={kit().length}>
             <Section title={tr('tokens.kit')} items={kit()} all={all()} testID="tokens-kit" />
           </If>
         </View>
@@ -347,7 +333,7 @@ function Removal(props: { t: Token; all: Token[] }) {
   const remove = () => {
     const w = here();
     error.set('');
-    void op('delete_token', { ref: props.t.ref, ...(props.t.set ? { set: props.t.set } : {}), ...(instead() ? { replace: instead() } : {}) })
+    void op('delete_token', { ref: props.t.ref, ...(instead() ? { replace: instead() } : {}) })
       .then(() => {
         w.run(() => opened.set(null));
         return reloadTokens();
@@ -391,7 +377,7 @@ function Removal(props: { t: Token; all: Token[] }) {
 }
 
 /** A new token of the tab's kind: a name, its type when the tab holds several, a value. */
-export function NewToken(props: { kind: TokenKind; set?: string; value?: unknown; type?: string; onDone: (ref?: string) => void; testID?: string }) {
+export function NewToken(props: { kind: TokenKind; value?: unknown; type?: string; onDone: (ref?: string) => void; testID?: string }) {
   const types = KIND_TYPES[props.kind];
   const type = signal(props.type ?? types[0]!);
   const start = (ty: string): unknown =>
@@ -422,7 +408,7 @@ export function NewToken(props: { kind: TokenKind; set?: string; value?: unknown
     const v = value();
     const s = v as { stiffness?: number; damping?: number };
     const sent = type() === 'spring' && s && typeof s === 'object' ? { stiffness: s.stiffness, dampingRatio: s.damping } : v;
-    void op('put_token', { ref, type: type(), value: sent, ...(props.set ? { set: props.set } : {}), ...(dark() !== undefined ? { dark: dark() } : {}) })
+    void op('put_token', { ref, type: type(), value: sent, ...(dark() !== undefined ? { dark: dark() } : {}) })
       .then(() => reloadTokens())
       .then(() => w.run(() => props.onDone(ref)))
       .catch((e: Error) => w.run(() => error.set(e.message)));

@@ -31,7 +31,7 @@ export const REF_ICON: Record<Ref['kind'], IconName> = {
   codebase: 'folder-code',
   code: 'file-code',
   site: 'globe',
-  tokens: 'swatch-book',
+  token: 'swatch-book',
   rule: 'ruler',
 };
 

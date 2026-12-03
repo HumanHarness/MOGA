@@ -4,7 +4,6 @@ import { computed, effect, platform, Scroll, signal, Text, untracked, View, type
 import { Button as Press, ContextMenu, MenuItem as MenuRow } from 'nsh/base';
 import { Menu } from 'nsh/desktop';
 import { t as tr } from 'nsh/i18n';
-import { ownSet } from './choices';
 import { Picker } from '../ui/select';
 import { Hint, IconButton } from '../ui/button';
 import { Icon, type IconName } from '../ui/icon';
@@ -220,6 +219,6 @@ export const docTitle = (item: string) => {
   const [kind, ...rest] = item.split(':');
   const name = rest.join(':');
   if (kind === 'layer') return name.slice(name.lastIndexOf('#') + 1);
-  if (kind === 'tokens') return name === ownSet() ? tr('tokens.own_set') : name;
+  if (kind === 'tokens') return tr('tokens.own_set');
   return kind === 'skill' ? '/' + name : kind === 'code' ? name.slice(name.lastIndexOf('/') + 1) : name;
 };

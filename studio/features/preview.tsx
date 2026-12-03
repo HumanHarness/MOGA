@@ -1409,15 +1409,7 @@ export function PreviewPane() {
         {/* a picture or a sound has no stage or timeline: it is looked at, or listened to */}
         <If
           when={!still()}
-          else={
-            docItem().startsWith('tokens:') ? (
-              <TokensPane set={docItem().slice('tokens:'.length)} />
-            ) : docItem() ? (
-              <DocStage item={docItem()} />
-            ) : (
-              <MediaStage path={mediaFile()} />
-            )
-          }
+          else={docItem().startsWith('tokens:') ? <TokensPane /> : docItem() ? <DocStage item={docItem()} /> : <MediaStage path={mediaFile()} />}
         >
           <View class="flex-1">
             <View

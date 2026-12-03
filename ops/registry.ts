@@ -931,7 +931,7 @@ export const OPERATIONS: Operation[] = [
       const scheme = { seed: i.seed ?? meta?.seed, variant: i.variant ?? meta?.variant };
       const dark = meta?.theme === 'dark';
       const tree = ctx.project.tokens();
-      const owned = tokens.sets(ctx.project).map((x) => ({ name: x.name, tree: tokens.readSet(ctx.project, x) }));
+      const ownTree = tokens.readOwn(ctx.project);
       const uses = tokens.useCounts(ctx.project);
       const kit = MG.flattenTokens(ctx.project.kitTokens(), scheme);
       return Object.entries(MG.flattenTokens(tree, scheme))
@@ -939,18 +939,15 @@ export const OPERATIONS: Operation[] = [
         .map(([k, v]) => {
           const parts = k.split('.');
           const description = tokens.at(tree, parts)?.$description;
-          const holder = owned.findLast((o) => !!tokens.at(o.tree, parts));
           return {
             ref: `{${k}}`,
             type: v.type,
             value: dark && v.dark !== undefined ? v.dark : v.value,
             dark: v.dark,
             ...(dark && v.dark !== undefined ? { light: v.value } : {}),
-            own: !!holder,
-            // the set of the project's that gives its value
-            ...(holder ? { set: holder.name } : {}),
+            own: !!tokens.at(ownTree, parts),
             // the project's value of one of the kit's: deleting it goes back to the kit's
-            ...(holder && k in kit ? { kit: true } : {}),
+            ...(tokens.at(ownTree, parts) && k in kit ? { kit: true } : {}),
             uses: uses.get(`{${k}}`) ?? 0,
             ...(typeof description === 'string' ? { description } : {}),
             ...(v.type === 'spring'
@@ -978,7 +975,6 @@ export const OPERATIONS: Operation[] = [
         value: { description: 'The value: #d93025, 96, "Inter", 300, { stiffness, damping }, [x1, y1, x2, y2]; another token\'s ref to follow it' },
         dark: { description: "A colour's value in the dark theme" },
         description: { type: 'string', description: 'A line on what it is for' },
-        set: { type: 'string', description: "The token set to keep it in (list_token_sets); default: the set it is in already, else the project's own" },
       },
     },
     positional: ['ref', 'value'],
@@ -1001,51 +997,14 @@ export const OPERATIONS: Operation[] = [
       properties: {
         ref: { type: 'string', description: 'The token, {brand.red}' },
         replace: { type: 'string', description: 'The token to use in its place, {brand.blue}' },
-        set: { type: 'string', description: 'The set to delete it from (default: the one that gives its value)' },
       },
     },
     positional: ['ref', 'replace'],
     run: (ctx, i) => {
       const before = MG.flattenTokens(ctx.project.tokens());
       const inKit = tokens.pathOf(i.ref).join('.') in MG.flattenTokens(ctx.project.kitTokens());
-      return tokens.deleteToken(ctx.project, i.ref, i.replace, (r) => tokens.pathOf(r).join('.') in before && r !== i.ref, inKit, i.set);
-    },
-  },
-  {
-    name: 'list_token_sets',
-    fr: 'FR1',
-    description:
-      "The project's token sets, in the order they merge (a later one wins): each with its name, file, how many tokens and a few of its colours. The last is the project's own, where a token is made unless another set is named; a set copied from another project (import_tokens) sits before it.",
-    input: { type: 'object', properties: {} },
-    run: (ctx) => tokens.listSets(ctx.project),
-  },
-  {
-    name: 'new_token_set',
-    fr: 'FR1',
-    description: "Make an empty token set (tokens/<name>.json), merged before the project's own: a brand, a type scale. put_token { set } fills it.",
-    mutates: true,
-    input: { type: 'object', required: ['name'], properties: { name: { type: 'string', description: 'e.g. brand' } } },
-    positional: ['name'],
-    run: (ctx, i) => tokens.newSet(ctx.project, i.name),
-  },
-  {
-    name: 'delete_token_set',
-    destructive: true,
-    fr: 'FR1',
-    description:
-      "Delete a token set that is not the project's own. One whose tokens are still used (and no other set or the kit defines) is refused, naming them.",
-    mutates: true,
-    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
-    positional: ['name'],
-    run: (ctx, i) => {
-      const kit = MG.flattenTokens(ctx.project.kitTokens());
-      const name = i.name as string;
-      const others = tokens.sets(ctx.project).filter((x) => x.name !== name);
-      const out = tokens.deleteSet(ctx.project, name, (ref) => {
-        const parts = tokens.pathOf(ref);
-        return parts.join('.') in kit || others.some((x) => !!tokens.at(tokens.readSet(ctx.project, x), parts));
-      });
-      forget(ctx.project, { kind: 'tokens', name });
+      const out = tokens.deleteToken(ctx.project, i.ref, i.replace, (r) => tokens.pathOf(r).join('.') in before && r !== i.ref, inKit);
+      if (!inKit) forget(ctx.project, { kind: 'token', name: tokens.pathOf(i.ref).join('.') });
       return out;
     },
   },
@@ -1053,20 +1012,19 @@ export const OPERATIONS: Operation[] = [
     name: 'import_tokens',
     fr: 'FR1',
     description:
-      "Copy a token set from another project (project: its id, from search kind project; set: its name there, default its own) into this one as a set of its own, so its tokens can be used here ({brand.red}). The copy is this project's: changing it never changes the other. A token this project already defines with another value is a conflict: without conflicts nothing is copied and they are listed (ref, mine, theirs); conflicts replace takes theirs, skip keeps this project's.",
+      "Copy tokens of another project's own into this project's own, as files are copied (project: its id, from search kind project; refs: which, default all of them). The copies are this project's: changing one never changes the other. One here already with the same value is shared. One here with another value is a conflict: without conflicts nothing is copied and they are listed (ref, mine, theirs); conflicts replace puts theirs in place of this project's, copy keeps both, theirs under a free name ({brand.red-2}).",
     mutates: true,
     input: {
       type: 'object',
       required: ['project'],
       properties: {
         project: { type: 'string', pattern: '^p[0-9a-f]{10}$' },
-        set: { type: 'string', description: "The set's name in that project (list_token_sets there); default: that project's own" },
-        as: { type: 'string', description: 'Its name here (default: its name there, or the project name for its own set)' },
-        conflicts: { enum: ['replace', 'skip'] },
+        refs: { type: 'array', items: { type: 'string' }, description: 'The tokens to copy, {brand.red}; default: all of its own' },
+        conflicts: { enum: ['replace', 'copy'] },
       },
     },
-    positional: ['project', 'set'],
-    run: (ctx, i) => tokens.importSet(ctx.project, new ProjectDir(projects.projectById(i.project).dir), { set: i.set, as: i.as, conflicts: i.conflicts }),
+    positional: ['project'],
+    run: (ctx, i) => tokens.importTokens(ctx.project, new ProjectDir(projects.projectById(i.project).dir), { refs: i.refs, conflicts: i.conflicts }),
   },
   {
     name: 'list_components',
@@ -4196,10 +4154,11 @@ export const OPERATIONS: Operation[] = [
         from?: { project: string; projectName?: string; name: string; version?: string };
         /** Other projects that copied it. */
         usedBy?: { project: string; projectName: string; as: string }[];
-        /** A token set's colours (light), the first few. */
+        /** A colour token's light and dark. */
         swatches?: string[];
-        /** The project's own token set, where new tokens go. */
-        own?: boolean;
+        /** A token's type and its value as written. */
+        type?: string;
+        value?: string;
       };
       const rows: Row[] = [];
       const lib = new Library(ctx.project);
@@ -4351,18 +4310,25 @@ export const OPERATIONS: Operation[] = [
           folder: folderOf('site', w.name),
           tags: [],
         });
-      // the project's design token sets: the own one (last, where new tokens go) and any copied in from elsewhere
-      const setRow = (s: ReturnType<typeof tokens.listSets>[number]) => ({
-        kind: 'tokens' as const,
-        name: s.name,
-        title: s.own ? '这个工程的 tokens' : s.name,
-        detail: `Tokens · ${s.count} 个`,
-        swatches: s.colors,
-        ...(s.own ? { own: true } : {}),
-        tags: [],
-      });
-      // the own set first: it is where new tokens go
-      for (const s of tokens.listSets(ctx.project).reverse()) rows.push({ ...setRow(s), folder: folderOf('tokens', s.name) });
+      // the project's own design tokens, each a 素材 to file in folders, @ and copy into another project
+      const tokenRows = (tree: ReturnType<typeof tokens.readOwn>) =>
+        tokens.leaves(tree).map(([k, n]) => {
+          const dark = (n.$extensions as { dark?: unknown } | undefined)?.dark;
+          const v = typeof n.$value === 'string' || typeof n.$value === 'number' ? String(n.$value) : JSON.stringify(n.$value);
+          return {
+            kind: 'token' as const,
+            name: k,
+            title: k,
+            detail: `Token · ${String(n.$type ?? '')} · ${v}`,
+            type: String(n.$type ?? ''),
+            value: v,
+            ...(n.$type === 'color' && typeof n.$value === 'string'
+              ? { swatches: [n.$value, ...(typeof dark === 'string' && dark !== n.$value ? [dark] : [])] }
+              : {}),
+            tags: [],
+          };
+        });
+      for (const t of tokenRows(tokens.readOwn(ctx.project))) rows.push({ ...t, folder: folderOf('token', t.name) });
       // files and folders of the codebases, only when asked for by kind and searched for: what @ lists as it narrows
       if (i.kind?.includes('code') && (i.q ?? '').trim())
         for (const f of findCode(codebases(ctx.project.config), { q: i.q, limit: 12 }))
@@ -4401,16 +4367,7 @@ export const OPERATIONS: Operation[] = [
             const a = o.get('assets', n);
             rows.push({ kind: 'asset', name: n, title: n, detail: `素材 · ${a.type} · ${o.name}`, folder: '', tags: [], project });
           }
-          for (const s of tokens.listSets(o))
-            if (s.count)
-              rows.push({
-                ...setRow(s),
-                own: undefined,
-                title: s.name === 'tokens' ? o.name : s.name,
-                detail: `Tokens · ${s.count} 个 · ${o.name}`,
-                folder: '',
-                project,
-              });
+          for (const t of tokenRows(tokens.readOwn(o))) rows.push({ ...t, detail: `${t.detail} · ${o.name}`, folder: '', project });
         }
       if (scope === 'shared') for (let k = rows.length - 1; k >= 0; k--) if (!rows[k].usedBy) rows.splice(k, 1);
       const words = (i.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
@@ -5200,7 +5157,7 @@ export const OPERATIONS: Operation[] = [
                   'codebase',
                   'code',
                   'site',
-                  'tokens',
+                  'token',
                   'rule',
                 ],
               },

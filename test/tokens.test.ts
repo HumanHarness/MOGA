@@ -26,7 +26,6 @@ test('a token is made, used, changed, listed with its uses, and taken back by un
     value: '#d93025',
     dark: '#f28b82',
     own: true,
-    set: 'tokens',
     uses: 0,
     description: 'The brand red',
   });
@@ -112,52 +111,53 @@ test('lint names the token a raw size already is, the project’s own first', as
   assert.deepEqual(raw, ['fontSize: 48 is {video.type.headline}', 'fontSize: 96 is {size.title}']);
 });
 
-test('importSet copies a set, refusing until conflicts are settled', async () => {
-  const { importSet, putToken, newSet, listSets } = await import('../ops/tokens.ts');
+test("tokens of another project's are copied in like files: the same one shared, a different one replaced or kept as a copy", async () => {
+  const { openProject } = await import('../ops/projects.ts');
+  const from = createContext(tmpProject());
+  await registry.run('put_token', { ref: '{brand.red}', type: 'color', value: '#d93025' }, from);
+  await registry.run('put_token', { ref: '{brand.ink}', type: 'color', value: '#1f1f1f' }, from);
+  await registry.run('put_token', { ref: '{size.display}', type: 'dimension', value: 160 }, from);
+  const id = openProject(from.project.dir).id;
   const ctx = createContext(tmpProject());
-  const a = ctx.project;
-  const b = createContext(tmpProject()).project;
-  newSet(b, 'brand');
-  putToken(b, { ref: '{brand.red}', type: 'color', value: '#d93025', set: 'brand' });
-  putToken(b, { ref: '{brand.ink}', type: 'color', value: '#202124', set: 'brand' });
-  putToken(a, { ref: '{brand.red}', type: 'color', value: '#ff0000' });
+  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+  const value = async (ref: string) => ((await run('list_tokens', {})) as Tok[]).find((t) => t.ref === ref)?.value;
+  await run('put_token', { ref: '{brand.red}', type: 'color', value: '#ff0000' });
+  await run('put_token', { ref: '{brand.ink}', type: 'color', value: '#1f1f1f' });
 
-  const first = importSet(a, b, { set: 'brand' });
-  assert.equal(first.imported, '');
-  assert.deepEqual(first.conflicts, [{ ref: '{brand.red}', mine: '#ff0000', theirs: '#d93025' }]);
+  // brand.red differs here: asked about first, nothing copied
+  const asked = await run('import_tokens', { project: id });
+  assert.deepEqual(asked, { imported: [], shared: [], conflicts: [{ ref: '{brand.red}', mine: '#ff0000', theirs: '#d93025' }] });
+  assert.equal(await value('{size.display}'), undefined);
 
-  const kept = importSet(a, b, { set: 'brand', conflicts: 'skip' });
-  assert.equal(kept.imported, 'brand');
+  // kept both: theirs as brand.red-2; brand.ink is the same, so shared
+  const both = await run('import_tokens', { project: id, conflicts: 'copy' });
+  assert.deepEqual(both.imported, [{ ref: '{brand.red}', as: '{brand.red-2}' }, { ref: '{size.display}' }]);
+  assert.deepEqual(both.shared, ['{brand.ink}']);
+  assert.equal(await value('{brand.red}'), '#ff0000');
+  assert.equal(await value('{brand.red-2}'), '#d93025');
+  assert.equal(await value('{size.display}'), 160);
+
+  // copied in again: the copy taken before is shared
+  const again = await run('import_tokens', { project: id, refs: ['{brand.red}'], conflicts: 'copy' });
+  assert.deepEqual([again.imported, again.shared], [[], ['{brand.red-2}']]);
+
+  // one picked, theirs in place of this project's
+  await run('import_tokens', { project: id, refs: ['{brand.red}'], conflicts: 'replace' });
+  assert.equal(await value('{brand.red}'), '#d93025');
+
+  // each is a row of the library, filed in folders like any 素材
+  await run('move_to_folder', { folder: '品牌', items: [{ kind: 'token', name: 'brand.red' }] });
+  const top = await run('browse', { kind: ['token'] });
   assert.deepEqual(
-    listSets(a).map((x) => [x.name, x.count, x.own]),
-    [
-      ['brand', 1, false],
-      ['tokens', 1, true],
-    ],
+    top.items.map((r: { name: string }) => r.name),
+    ['brand.ink', 'brand.red-2', 'size.display'],
   );
-  const list = (await registry.run('list_tokens', { type: 'color' }, ctx)) as Tok[];
-  assert.equal(list.find((t) => t.ref === '{brand.red}')!.value, '#ff0000');
-  assert.equal(list.find((t) => t.ref === '{brand.ink}')!.value, '#202124');
-
-  // again, theirs taking over: the copy gets its own name and this project's red leaves its own set
-  const taken = importSet(a, b, { set: 'brand', conflicts: 'replace' });
-  assert.equal(taken.imported, 'brand-2');
-  const after = (await registry.run('list_tokens', { type: 'color' }, ctx)) as (Tok & { set?: string })[];
-  assert.deepEqual([after.find((t) => t.ref === '{brand.red}')!.value, after.find((t) => t.ref === '{brand.red}')!.set], ['#d93025', 'brand-2']);
-  // a set whose token is used is kept until it is replaced; an unused one goes
-  await registry.run('new_composition', { name: 'promo' }, ctx);
-  await registry.run(
-    'patch_composition',
-    { name: 'promo', patch: [{ op: 'add', path: '/elements/-', value: { id: 't', type: 'text', props: { text: 'Hi', color: '{brand.red}' } } }] },
-    ctx,
-  );
-  await assert.rejects(registry.run('delete_token_set', { name: 'brand-2' }, ctx), /\{brand\.red\} from "brand-2" is still used/);
-  await registry.run('delete_token_set', { name: 'brand' }, ctx);
-  await assert.rejects(registry.run('delete_token_set', { name: 'tokens' }, ctx), /project's own/);
-  // undo brings the set back
-  await registry.run('undo', {}, ctx);
+  const inside = await run('browse', { folder: '品牌', kind: ['token'] });
   assert.deepEqual(
-    listSets(a).map((x) => x.name),
-    ['brand', 'brand-2', 'tokens'],
+    inside.items.map((r: { name: string; swatches?: string[] }) => [r.name, r.swatches]),
+    [['brand.red', ['#d93025']]],
   );
+  // a copy in is a step of the history: undo puts this project's back
+  await run('undo', {});
+  assert.equal(await value('{brand.red}'), '#ff0000');
 });

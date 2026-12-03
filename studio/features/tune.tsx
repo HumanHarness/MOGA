@@ -17,13 +17,12 @@ import {
   isNumberToken,
   isToken,
   numberTokens,
-  ownSet,
   schemaOf,
   tokenNumber,
   tokenTitle,
   word,
 } from './choices';
-import { NewToken, tokenTab, type TokenKind } from './tokens';
+import { NewToken, openTokens, type TokenKind } from './tokens';
 import { ColorValue } from '../ui/color';
 import { Combo } from '../ui/combo';
 import { NumberField, Slider, TextValue } from '../ui/scrub';
@@ -31,7 +30,7 @@ import { CurveEditor, type Bezier } from '../ui/curve';
 import { Switch } from '../ui/switch';
 import { Button, IconButton } from '../ui/button';
 import { op, type Unit } from '../api';
-import { openTab, refresh } from '../store';
+import { refresh } from '../store';
 import { loadChanges, loadPending, pending, tuning } from './review';
 import { loadVersions } from '../store';
 import { t as tr } from 'nsh/i18n';
@@ -248,10 +247,7 @@ export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone
     </If>
   );
   // the project's own token set, opened in a tab on its colours
-  const manage = () => {
-    tokenTab.set('color');
-    openTab({ kind: 'doc', name: `tokens:${ownSet()}` });
-  };
+  const manage = () => openTokens('color');
   // a value as its row reads it: a choice by its name, a number to its step
   const say = (k: Knob, v: unknown) =>
     k.kind === 'color'

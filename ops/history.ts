@@ -86,13 +86,11 @@ export function tracked(p: Project): string[] {
   ].sort();
 }
 
-/** The project's token sets (moga.json "tokens"), those that lie inside the project. */
+/** The project's own tokens file (moga.json "tokens"), when it lies inside the project. */
 function ownTokens(p: Project): string[] {
-  return p
-    .tokenSetFiles()
-    .map((f) => path.relative(p.dir, f))
-    .filter((rel) => !rel.startsWith('..') && !path.isAbsolute(rel) && fs.existsSync(path.join(p.dir, rel)))
-    .map((rel) => rel.split(path.sep).join('/'));
+  if (!p.config.tokens) return [];
+  const rel = path.relative(p.dir, path.resolve(p.dir, p.config.tokens));
+  return rel.startsWith('..') || path.isAbsolute(rel) || !fs.existsSync(path.join(p.dir, rel)) ? [] : [rel.split(path.sep).join('/')];
 }
 
 const hash = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex');

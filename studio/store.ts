@@ -575,7 +575,7 @@ export const focusRef = (): Ref | null => {
   // a doc tab is about the rule or code file it shows (a skill is asked for with /name, not pointed at)
   if (t.kind === 'doc') {
     const [kind, ...rest] = t.name.split(':');
-    return kind === 'rule' || kind === 'code' || kind === 'tokens' ? { kind, id: rest.join(':'), focus: true } : null;
+    return kind === 'rule' || kind === 'code' ? { kind, id: rest.join(':'), focus: true } : null;
   }
   return { kind: t.kind, id: t.name, focus: true };
 };
