@@ -36,6 +36,7 @@
         "ops/components.ts",
         "ops/rel.ts",
         "ops/taste.ts",
+        "ops/motion-presets.ts",
         "tokens/",
         "styles/",
         "ops/library.ts",

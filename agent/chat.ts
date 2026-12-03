@@ -489,15 +489,14 @@ export class Chats {
     return body || text ? `<${tag} ${attrs}${where}>${text}${body}${body ? '\n' : ''}</${tag}>` : `<${tag} ${attrs}${where}/>`;
   }
 
-  /** The motion presets the pointed elements use, each step measured (what list_motion says of them), and every
-   * preset of the same roles by how long it takes to settle, so "faster" or "softer" picks one without listing. '' when
-   * they use none. */
+  /** The motion presets the pointed elements use, each step measured (what list_motion says of them), so a change to
+   * their timing needs no listing first. Only those: every preset of their role by settle time made the model weigh
+   * them all and think longer than the read it saved (live A/B). '' when they use none. */
   private motionOf(text: string): string {
     const all = motionPresets(this.project);
     const named = new Set([...text.matchAll(/"use":"([\w-]+)"/g)].map((m) => m[1]));
     const used = all.filter((m) => named.has(m.name));
     if (!used.length) return '';
-    const settle = (m: (typeof all)[number]) => Math.max(0, ...m.steps.map((s) => ('settle' in s && typeof s.settle === 'number' ? s.settle : 0)));
     const round = (x: unknown) => (typeof x === 'number' ? +x.toFixed(3) : x);
     const lines = used.map((m) =>
       `${m.name} (${m.role}): ${JSON.stringify(
@@ -509,16 +508,7 @@ export class Chats {
         }),
       )}`,
     );
-    const roles = [...new Set(used.map((m) => m.role))];
-    const by = roles.map(
-      (r) =>
-        `${r} by settle: ${all
-          .filter((m) => m.role === r)
-          .sort((a, b) => settle(a) - settle(b))
-          .map((m) => `${m.name} ${+settle(m).toFixed(2)}s`)
-          .join(', ')}`,
-    );
-    return `<motion-used>\n    ${[...lines, ...by].join('\n    ')}\n  </motion-used>`;
+    return `<motion-used>\n    ${lines.join('\n    ')}\n  </motion-used>`;
   }
 
   /** The trail of the feedback on some elements (and the note pointed at), what trail answers for them: each note

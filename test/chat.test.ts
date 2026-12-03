@@ -371,6 +371,8 @@ test('a note brings everything it is about as it is now: several picked elements
   assert.match(many, /<note [^>]*layers="card1, card2, card3"[^>]*trail="none">/);
   for (const id of ['card1', 'card2', 'card3']) assert.match(many, block(id));
   assert.doesNotMatch(many.split('<composition-now')[0], /<layer id="label1"/);
+  // with the motion they use measured, so a change to their timing needs no list_motion first
+  assert.match(many, /<motion-used>\n    grow \(enter\): \[\{"prop":"scale","from":0\.6,[^\n]*"settle":/);
   // a track: every element showing its asset
   const track = await prompt({ t: 2.667, to: 5.333, track: 'cardLabel' });
   for (const id of ['label1', 'label2', 'label3']) assert.match(track, block(id));
