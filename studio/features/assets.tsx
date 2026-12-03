@@ -39,6 +39,7 @@ import {
   demo,
   folder,
   iconOf,
+  inkOf,
   isFresh,
   items,
   keyOf,
@@ -229,7 +230,7 @@ function ItemRow(props: { r: Row }) {
           accessibilityLabel={tr('library.row', { title: r.title, kind: KIND_NAME(r.kind) })}
           testID={`item-${r.kind}-${r.name}`}
         >
-          <Icon name={iconOf(r)} size={20} tone={here() ? 'on-secondary-container' : 'primary'} />
+          <Icon name={iconOf(r)} size={20} tone={here() ? 'on-secondary-container' : inkOf(r)} />
           <View class="flex-1 gap-(--space-1)">
             <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{r.title}</Text>
             <Text class="tabular-nums truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
@@ -381,7 +382,7 @@ function ItemCard(props: { r: Row; width: number }) {
             // a video's frame still being made: its blurred placeholder stands in meanwhile
             <Picture src={frameOf(r)} placeholder={r.placeholder} class="absolute inset-0 h-full w-full object-cover" />
           ) : (
-            <Icon name={iconOf(r)} size={24} tone="muted-foreground" />
+            <Icon name={iconOf(r)} size={24} tone={inkOf(r)} />
           )}
           {plays ? (
             <View class="absolute right-(--space-3) bottom-(--space-3) h-10 w-10 items-center justify-center rounded-(--radius-full) bg-primary">
@@ -390,7 +391,7 @@ function ItemCard(props: { r: Row; width: number }) {
           ) : null}
         </View>
         <View class="flex-row items-center gap-(--space-2)">
-          <Icon name={iconOf(r)} size={16} tone={here() ? 'on-secondary-container' : 'primary'} />
+          <Icon name={iconOf(r)} size={16} tone={here() ? 'on-secondary-container' : inkOf(r)} />
           <Text class="flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{r.title}</Text>
           <If when={isFresh(r)}>
             <Chip label={tr('library.new')} tone="primary" size="sm" testID={`new-${r.kind}-${r.name}`} />

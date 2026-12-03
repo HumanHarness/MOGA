@@ -7,7 +7,9 @@ import { t as tr } from 'nsh/i18n';
 import { Picker } from '../ui/select';
 import { spot } from '../ui/spot';
 import { Hint, IconButton } from '../ui/button';
-import { Icon, type IconName } from '../ui/icon';
+import { Icon, type IconName, type Tone } from '../ui/icon';
+import { LOOK, kindLabel, type Label } from '../ui/labels';
+import { compositionIcon, compositionLabel } from './labels';
 import { active, closeOtherTabs, closeTab, closeTabsRight, info, openTab, references, switchTab, tabs, type Tab } from '../store';
 import { dragAt, draggingTab, dropAt, isShown } from '../panels';
 import { DragHandle, slotAmong, type DragMoves } from '../ui/panel';
@@ -31,7 +33,29 @@ const DOC_ICON: Record<string, IconName> = { rule: 'ruler', skill: 'slash', code
 /** A picture or a sound under media/, by its file's extension. */
 export const isSound = (path: string) => /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.test(path);
 const tabIcon = (t: Tab): IconName =>
-  t.kind === 'media' ? (isSound(t.name) ? 'mic' : 'image') : t.kind === 'doc' ? (DOC_ICON[t.name.split(':')[0]] ?? 'file-code') : KIND_ICON[t.kind];
+  t.kind === 'composition'
+    ? compositionIcon(t.name)
+    : t.kind === 'media'
+      ? isSound(t.name)
+        ? 'mic'
+        : 'image'
+      : t.kind === 'doc'
+        ? (DOC_ICON[t.name.split(':')[0]] ?? 'file-code')
+        : KIND_ICON[t.kind];
+
+/** A tab's icon colour: a composition's label, a video, picture or sound's kind (ui/labels.ts). */
+const tabLabel = (t: Tab): Label | undefined =>
+  t.kind === 'composition'
+    ? compositionLabel(t.name)
+    : t.kind === 'reference'
+      ? kindLabel('video')
+      : t.kind === 'media'
+        ? kindLabel(isSound(t.name) ? 'audio' : 'image')
+        : undefined;
+const tabTone = (t: Tab, active: boolean): Tone => {
+  const l = tabLabel(t);
+  return l ? LOOK[l].ink : active ? 'primary' : 'muted-foreground';
+};
 
 // a tab's right-click menu, as in a browser: close it, the others, or the ones to its right
 type TabMenuItem = { label: string; disabled?: boolean; onSelect: () => void };
@@ -263,7 +287,7 @@ export function OpenTabs(props: { add?: boolean } = {}) {
                       tooltip={<Hint off={tabMenuOpen()}>{title(t)}</Hint>}
                       testID={`tab-handle-${t.kind}-${t.name}`}
                     >
-                      <Icon name={tabIcon(t)} size={16} tone={i === active() ? 'primary' : 'muted-foreground'} />
+                      <Icon name={tabIcon(t)} size={16} tone={tabTone(t, i === active())} />
                       <Text
                         class={`min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) ${i === active() ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
                       >

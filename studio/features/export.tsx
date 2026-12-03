@@ -6,8 +6,11 @@
 // panel: waiting, exporting with progress, done, failed or stopped. Because every entry renders its pin, the
 // composition stays editable the whole time. When the queue is done, the desktop shows the file in the system's file
 // manager; the web version downloads each video as it is done.
+import { LOOK } from '../ui/labels';
+import { compositionIcon, compositionLabel } from './labels';
+import { Offer } from './export-offer';
 import { Image, Scroll, Text, View } from 'nsh';
-import { Button as Press, Dialog } from 'nsh/base';
+import { Dialog } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
@@ -712,7 +715,7 @@ export function ExportDialog() {
             <Text class={label}>{tr('export.compositions')}</Text>
             <View class="flex-row flex-wrap gap-(--space-2)">
               {targets().map((n) => (
-                <Chip label={titleOf(n)} icon="clapperboard" testID={`export-target-${n}`} />
+                <Chip label={titleOf(n)} icon={compositionIcon(n)} ink={LOOK[compositionLabel(n)].ink} testID={`export-target-${n}`} />
               ))}
             </View>
             <Text class={note}>{tr('export.files_many')}</Text>
@@ -962,24 +965,6 @@ function Offers() {
   );
 }
 
-/** One small offer: an icon, what it makes, and what goes in it. */
-function Offer(props: { icon: 'file-code' | 'shapes'; title: string; body: string; onPress: () => void; testID: string }) {
-  return (
-    <Press
-      class="min-w-40 flex-1 gap-(--space-2) rounded-(--radius-lg) bg-surface-container-high p-(--space-4) hover:bg-surface-container-highest"
-      onPress={props.onPress}
-      ref={spot(props.testID, () => props.onPress)}
-      testID={props.testID}
-    >
-      <View class="h-9 w-9 items-center justify-center rounded-(--radius) bg-surface-container-lowest">
-        <Icon name={props.icon} size={20} tone="primary" />
-      </View>
-      <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{props.title}</Text>
-      <Text class={small}>{props.body}</Text>
-    </Press>
-  );
-}
-
 /** The offers once the list has something in it: a chip each, above the list. */
 function Shortcuts() {
   const p = () => picked();
@@ -1078,7 +1063,11 @@ function Row(props: { e: Entry }) {
         }
       />
       <View class="flex-1 gap-(--space-1)">
-        <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{e().file}</Text>
+        {/* which composition it renders: its icon in its colour label, so a queue of several is told apart */}
+        <View class="flex-row items-center gap-(--space-2)">
+          <Icon name={compositionIcon(e().composition)} size={16} tone={LOOK[compositionLabel(e().composition)].ink} />
+          <Text class="flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{e().file}</Text>
+        </View>
         <Text class={`truncate ${small}`}>{e().error ? `${state()} · ${e().error}` : what()}</Text>
         <If when={e().status === 'running'}>
           {/* the same progress line as an import or a download shows */}

@@ -3,10 +3,13 @@
 // that changed an element says where that change stands (waiting for a look, accepted, rolled back), as the change
 // list under the reply does. Settings picks every call on its own row ('list') or runs of looking and changing folded
 // into a group each ('groups').
+import { LOOK } from '../ui/labels';
+import { compositionIcon, compositionLabel } from './labels';
+import { info } from '../store';
 import { signal, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { Icon, type IconName } from '../ui/icon';
+import { Icon, type IconName, type Tone } from '../ui/icon';
 import { Dot } from '../ui/surface';
 import type { Message, ToolCall, Unit } from '../api';
 import { openCompare, pending, unitName, unitState, unitsOf, lastOf } from './review';
@@ -30,6 +33,23 @@ export const toolName = (name: string) => {
   return said.endsWith(key) ? name : said;
 };
 
+/** The composition a call works on (its input's composition, or the name of one it makes, reads or labels). */
+const NAMED = new Set(['get_composition', 'new_composition', 'put_composition', 'delete_composition']);
+const callComposition = (c: ToolCall): string | undefined => {
+  const i = (c.input ?? {}) as { composition?: unknown; name?: unknown };
+  const n = typeof i.composition === 'string' ? i.composition : NAMED.has(c.name) && typeof i.name === 'string' ? i.name : undefined;
+  return n && info()?.compositions.some((x) => x.name === n) ? n : undefined;
+};
+/** A call on a composition is in its colour label; one that makes, reads or labels it shows its icon too. */
+const callInk = (c: ToolCall): Tone | undefined => {
+  const n = callComposition(c);
+  return n ? LOOK[compositionLabel(n)].ink : undefined;
+};
+const callIcon = (c: ToolCall): IconName => {
+  const n = callComposition(c);
+  return n && (NAMED.has(c.name) || c.name === 'set_label') ? compositionIcon(n) : iconOf(c.name);
+};
+
 const ICON: Record<string, IconName> = {
   // looking
   look: 'scan-eye',
@@ -39,6 +59,7 @@ const ICON: Record<string, IconName> = {
   elements_at: 'layers',
   layers_at: 'layers',
   get_composition: 'clapperboard',
+  set_label: 'palette',
   list_compositions: 'clapperboard',
   get_asset: 'shapes',
   list_assets: 'shapes',
@@ -360,7 +381,7 @@ export function CallRow(props: { c: Call; m: Message; small?: boolean }) {
             {c.running ? (
               <Dot tone="primary" />
             ) : (
-              <Icon name={failed ? 'x' : iconOf(c.name)} size={props.small ? 14 : 16} tone={failed ? 'destructive' : 'muted-foreground'} />
+              <Icon name={failed ? 'x' : callIcon(c)} size={props.small ? 14 : 16} tone={failed ? 'destructive' : (callInk(c) ?? 'muted-foreground')} />
             )}
           </View>
           <Text class={`${type} shrink-0 font-medium ${failed ? 'text-destructive' : 'text-foreground'}`}>{toolName(c.name)}</Text>

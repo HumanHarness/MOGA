@@ -1,4 +1,5 @@
 // The MOGA document model (DP1). These types describe the JSON files in a project and what compile() makes of them.
+import type { CompositionIcon, Label } from './labels.ts';
 
 /** Seconds (2.5), frames ("75f") or beats ("4b", needs meta.bpm). */
 export type Time = number | string;
@@ -184,6 +185,9 @@ export type Layer = {
   background?: string;
   /** A group's camera. */
   camera?: Camera;
+  /** An inline composition's colour label and icon, as a named one's meta.label and meta.icon. */
+  label?: Label;
+  icon?: CompositionIcon;
   /** How a group replaces the group before it among its siblings (the one before keeps playing under it for dur). */
   transition?: Transition;
   /** A group whose parts play one after another (core/sequence.ts): their start and end follow from their order and
@@ -339,6 +343,10 @@ export type Meta = {
   background?: string;
   seed?: string;
   variant?: string;
+  /** Its colour label (core/labels.ts): how the Studio tells it apart from other compositions. Default blue. */
+  label?: Label;
+  /** Its icon in the Studio (core/labels.ts COMPOSITION_ICONS). Default clapperboard. */
+  icon?: CompositionIcon;
   /** Set on a copy taken from another project (ops/exchange.ts). */
   from?: Origin;
   /**

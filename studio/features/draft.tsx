@@ -3,6 +3,7 @@
 // text editor with one inline node of its own (the chip); the draft's quotes and references (store.ts) stay the truth
 // of what is sent, and the chips follow them both ways: one added anywhere (a quote from the timeline, a drop) appears
 // in the text, one deleted from the text leaves the draft.
+import { refLook } from './labels';
 import { effect, Text, View } from 'nsh';
 import { createRichEditor, defineExtension, history, RichEditorPlugin, suggestion, type RichEditorSession, type RichNodeJSON } from 'nsh/base';
 import { Icon, type IconName, type Tone } from '../ui/icon';
@@ -52,14 +53,20 @@ export const span = (from?: number, to?: number) => {
 const named = (name: string, time?: string) => (time ? `${name} · ${time}` : name);
 
 type ChipTone = 'neutral' | 'good' | 'bad';
-export type ChipLook = { label: string; icon: IconName; tone: ChipTone };
+export type ChipLook = { label: string; icon: IconName; tone: ChipTone; ink?: Tone };
 
 /** A chip's words: what it is about (the element, else the asset or the composition) and when, if it is a part of it. */
 export function lookOf(d: Draft, examples: Example[], notes: Note[]): ChipLook {
   if ('ref' in d) {
     // a sound in media/ shows as one
     const sound = d.ref.kind === 'media' && /\.(mp3|wav|m4a|aac|ogg|flac)$/i.test(d.ref.id);
-    return { label: d.ref.label ?? d.ref.id, icon: sound ? 'mic' : REF_ICON[d.ref.kind], tone: 'neutral' };
+    const look = refLook(d.ref);
+    return {
+      label: d.ref.label ?? d.ref.id,
+      icon: sound ? 'mic' : (look.icon ?? REF_ICON[d.ref.kind]),
+      tone: 'neutral',
+      ...(look.ink ? { ink: look.ink } : {}),
+    };
   }
   const q = d.quote;
   if (q.kind === 'moment') return { label: named(q.layers?.length === 1 ? q.layers[0]! : q.composition, span(q.t, q.to)), icon: 'scan', tone: 'neutral' };
@@ -94,7 +101,7 @@ const ChipNode = defineExtension({
     inline: true,
     atom: true,
     selectable: true,
-    attrs: { key: { default: '' }, label: { default: '' }, icon: { default: 'quote' }, tone: { default: 'neutral' } },
+    attrs: { key: { default: '' }, label: { default: '' }, icon: { default: 'quote' }, tone: { default: 'neutral' }, ink: { default: '' } },
     renderText: '@{label}',
   },
   addNodeView: () => (p) => {
@@ -106,7 +113,7 @@ const ChipNode = defineExtension({
         accessibilityLabel={tr('draft.quote', { label: a.label })}
         testID="draft-chip"
       >
-        <Icon name={a.icon} size={16} tone={p.selected ? 'on-primary-container' : ICON_TONE[a.tone]} />
+        <Icon name={a.icon} size={16} tone={p.selected ? 'on-primary-container' : a.tone === 'neutral' && a.ink ? a.ink : ICON_TONE[a.tone]} />
         <Text
           class={`text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium ${p.selected ? 'text-on-primary-container' : INK[a.tone]}`}
         >
