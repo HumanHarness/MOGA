@@ -4,6 +4,7 @@ import { computed, effect, platform, Scroll, signal, Text, untracked, View, type
 import { Button as Press, ContextMenu, MenuItem as MenuRow } from 'nsh/base';
 import { Menu } from 'nsh/desktop';
 import { t as tr } from 'nsh/i18n';
+import { ownSet } from './choices';
 import { Picker } from '../ui/select';
 import { Hint, IconButton } from '../ui/button';
 import { Icon, type IconName } from '../ui/icon';
@@ -25,7 +26,7 @@ const KIND_ICON: Record<Tab['kind'], IconName> = {
   doc: 'file-code',
 };
 /** A doc tab's icon, by what it shows: a rule, a skill, a code file, a layer's source. */
-const DOC_ICON: Record<string, IconName> = { rule: 'ruler', skill: 'slash', code: 'file-code', layer: 'component' };
+const DOC_ICON: Record<string, IconName> = { rule: 'ruler', skill: 'slash', code: 'file-code', layer: 'component', tokens: 'swatch-book' };
 /** A picture or a sound under media/, by its file's extension. */
 export const isSound = (path: string) => /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.test(path);
 const tabIcon = (t: Tab): IconName =>
@@ -219,5 +220,6 @@ export const docTitle = (item: string) => {
   const [kind, ...rest] = item.split(':');
   const name = rest.join(':');
   if (kind === 'layer') return name.slice(name.lastIndexOf('#') + 1);
+  if (kind === 'tokens') return name === ownSet() ? tr('tokens.own_set') : name;
   return kind === 'skill' ? '/' + name : kind === 'code' ? name.slice(name.lastIndexOf('/') + 1) : name;
 };

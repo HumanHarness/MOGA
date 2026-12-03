@@ -461,3 +461,23 @@ tokens.group_type:
   de: 'Schriftgröße'
   fr: 'Taille du texte'
   pt: 'Tamanho do texto'
+tokens.own_set:
+  en: "This project's tokens"
+  zh: '这个工程的 tokens'
+  zh-Hant: '這個專案的 tokens'
+  ja: 'このプロジェクトの tokens'
+  ko: '이 프로젝트의 tokens'
+  es: 'Tokens de este proyecto'
+  de: 'Tokens dieses Projekts'
+  fr: 'Tokens de ce projet'
+  pt: 'Tokens deste projeto'
+tokens.delete_set:
+  en: 'Delete set'
+  zh: '删除这组'
+  zh-Hant: '刪除這組'
+  ja: 'このセットを削除'
+  ko: '이 세트 삭제'
+  es: 'Eliminar conjunto'
+  de: 'Satz löschen'
+  fr: "Supprimer l'ensemble"
+  pt: 'Excluir conjunto'

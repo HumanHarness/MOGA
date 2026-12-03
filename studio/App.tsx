@@ -21,7 +21,6 @@ import mark from './art/moga-mark.svg';
 import { ChatPane } from './features/chat';
 import { AssetsPane, LibraryViewSwitch } from './features/assets';
 import { FeedbackHistoryPane } from './features/feedback-history';
-import { TokensPane } from './features/tokens';
 import { HistoryCounts } from './features/inbox';
 import { queue } from './features/review';
 import { PreviewPane } from './features/preview';
@@ -104,16 +103,6 @@ onScope(() => {
     render: () => <FeedbackHistoryPane />,
     actions: () => <HistoryCounts />,
     badge: () => queue().length,
-  });
-  registerPanel({
-    id: 'tokens',
-    get title() {
-      return tr('panel.tokens');
-    },
-    icon: 'swatch-book',
-    place: 'side',
-    order: 30,
-    render: () => <TokensPane />,
   });
   registerPanel({
     id: EXPORTS,

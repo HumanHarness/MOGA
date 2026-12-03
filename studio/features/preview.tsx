@@ -97,6 +97,7 @@ import { ExportButton } from './export';
 import { CompareLabels, CompareStage, comparing } from './compare';
 import { Slider } from '../ui/scrub';
 import { t as tr } from 'nsh/i18n';
+import { TokensPane } from './tokens';
 import { note, noteError } from '../log';
 import { bind, here, perScope, scoped, scopedComputed, scopeEffect } from '../scope';
 
@@ -1406,7 +1407,18 @@ export function PreviewPane() {
       <CopyNote />
       <View class="flex-1 flex-row pr-(--space-3) pb-(--space-3)">
         {/* a picture or a sound has no stage or timeline: it is looked at, or listened to */}
-        <If when={!still()} else={docItem() ? <DocStage item={docItem()} /> : <MediaStage path={mediaFile()} />}>
+        <If
+          when={!still()}
+          else={
+            docItem().startsWith('tokens:') ? (
+              <TokensPane set={docItem().slice('tokens:'.length)} />
+            ) : docItem() ? (
+              <DocStage item={docItem()} />
+            ) : (
+              <MediaStage path={mediaFile()} />
+            )
+          }
+        >
           <View class="flex-1">
             <View
               class="flex-1 items-center justify-center px-(--space-7)"

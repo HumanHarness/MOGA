@@ -18,7 +18,10 @@ import { isOpen, openSide } from '../panels';
 import { sounding, toggleSound } from './listen';
 import { concentric } from '../ui/shape';
 import { Segmented } from '../ui/tabs';
-import { Popover } from 'nsh/base';
+import { Dialog, Popover } from 'nsh/base';
+import { dialogBox } from '../ui/dialog';
+import { cornersOf } from '../ui/list';
+import { reloadTokens, tokenSets } from './choices';
 import { Hint } from '../ui/button';
 import { OnlinePane } from './online';
 import { startPublish, startPublishFolder } from './account';
@@ -124,7 +127,7 @@ export function ExampleCard(props: { e: Example }) {
 
 // ---- the library as one browser, like After Effects' Project panel: folders, then everything filed in them, of every
 // kind. A click selects, a double click opens it in a tab; search and the kind chips look in every folder below.
-type Kind = 'composition' | 'asset' | 'component' | 'reference' | 'media' | 'codebase' | 'code' | 'site' | 'template' | 'skill' | 'rule' | 'example';
+type Kind = 'composition' | 'asset' | 'component' | 'reference' | 'media' | 'codebase' | 'code' | 'site' | 'tokens' | 'template' | 'skill' | 'rule' | 'example';
 type Row = {
   kind: Kind;
   name: string;
@@ -144,6 +147,10 @@ type Row = {
   from?: { project: string; projectName?: string; name: string };
   /** Other projects that copied it. */
   usedBy?: { project: string; projectName: string; as: string }[];
+  /** A token set's colours, the first few. */
+  swatches?: string[];
+  /** The project's own token set. */
+  own?: boolean;
 };
 type Listing = {
   folder: string;
@@ -155,7 +162,7 @@ type Listing = {
 // what a person sees: 合成, 素材, 技能 and 规则 (the project's lint rules; projects have their own panel). A video brought in to learn from is a video
 // 素材, and the product's own source folder (a codebase, linked where it is) is a 代码 素材; templates and judged examples stay underneath (the agent reads them), out of the browser
 type Media = 'motion' | 'video' | 'image' | 'audio' | 'subtitle' | 'code' | 'web';
-const SHOWN: Kind[] = ['composition', 'asset', 'skill', 'rule'];
+const SHOWN: Kind[] = ['composition', 'asset', 'tokens', 'skill', 'rule'];
 const MEDIA: { id: Media; label: string; icon: IconName }[] = [
   {
     id: 'motion',
@@ -225,6 +232,7 @@ const KIND_ICON: Record<Kind, IconName> = {
   codebase: 'folder-code',
   code: 'file-code',
   site: 'globe',
+  tokens: 'swatch-book',
   template: 'layout-template',
   skill: 'slash',
   rule: 'ruler',
@@ -310,6 +318,7 @@ const DETAIL_WORDS: [RegExp, (...m: string[]) => string][] = [
   [/^素材/, () => tr('chat.asset')],
   [/^模板/, () => tr('library.detail.template')],
   [/^网站/, () => tr('library.detail.site')],
+  [/^Tokens · (\d+) 个/, (_, n) => tr('library.detail.tokens', { n })],
 ];
 export function localDetail(detail: string) {
   for (const [re, say] of DETAIL_WORDS) {
@@ -325,15 +334,15 @@ const newName = scoped('');
 export async function browse() {
   if (scope() === 'online') return;
   const set = listing.set;
-  set(
-    await op<Listing>('browse', {
-      folder: folder(),
-      scope: scope(),
-      // 素材 covers the videos brought in to learn from, and the product's codebases, too
-      kind: (kinds().length ? kinds() : SHOWN).flatMap((k) => (k === 'asset' ? ['asset', 'component', 'reference', 'media', 'codebase', 'site'] : [k])),
-      ...(query().trim() ? { q: query().trim() } : {}),
-    }),
-  );
+  const got = await op<Listing>('browse', {
+    folder: folder(),
+    scope: scope(),
+    // 素材 covers the videos brought in to learn from, and the product's codebases, too
+    kind: (kinds().length ? kinds() : SHOWN).flatMap((k) => (k === 'asset' ? ['asset', 'component', 'reference', 'media', 'codebase', 'site'] : [k])),
+    ...(query().trim() ? { q: query().trim() } : {}),
+  });
+  // the project's own token set is named in the Studio's language
+  set({ ...got, items: got.items.map((r) => (r.own ? { ...r, title: tr('tokens.own_set') } : r)) });
 }
 scopeEffect(() => {
   folder();
@@ -342,6 +351,7 @@ scopeEffect(() => {
   query();
   examples(); // re-read when anything is judged or changed
   templates();
+  tokenSets(); // a token set made, changed or copied in
   void browse();
 });
 /** Bytes as base64, a chunk at a time (a long argument list would overflow the stack). */
@@ -477,7 +487,8 @@ async function linkCodebase() {
   }
   await at.run(browse);
 }
-const keyOf = (r: Row) => `${r.kind}:${r.name}`;
+// another project's rows are keyed by it too: its token set "tokens" is not this project's
+const keyOf = (r: Row) => `${r.project ? r.project.id + '/' : ''}${r.kind}:${r.name}`;
 const enter = (f: string) => {
   folder.set(f);
   picked.set([]);
@@ -511,6 +522,8 @@ function open(r: Row) {
   if (r.kind === 'composition' || r.kind === 'asset' || r.kind === 'reference' || r.kind === 'media') openTab({ kind: r.kind, name: r.name });
   // a rule, a skill or a code file is text: it opens to be read
   else if (r.kind === 'rule' || r.kind === 'skill' || r.kind === 'code') openTab({ kind: 'doc', name: `${r.kind}:${r.name}` });
+  // a token set opens to be edited, a token at a time
+  else if (r.kind === 'tokens') openTab({ kind: 'doc', name: `tokens:${r.name}` });
   else if (r.kind === 'example') {
     const e = examples().find((x) => x.id === r.name);
     if (e?.reference) openTab({ kind: 'reference', name: e.reference });
@@ -523,6 +536,7 @@ function open(r: Row) {
 const importing = scoped('');
 async function importRow(r: Row) {
   if (!r.project) return;
+  if (r.kind === 'tokens') return importSet(r);
   importing.set(keyOf(r));
   const w = here();
   try {
@@ -536,6 +550,79 @@ async function importRow(r: Row) {
   } finally {
     w.run(() => importing.set(''));
   }
+}
+/** Copies another project's token set in as a set of this one's. Tokens this project defines with another value are
+ * asked about first: theirs in place of this project's, or this project's kept. */
+type Clash = { ref: string; mine: unknown; theirs: unknown };
+const clashes = scoped<{ r: Row; list: Clash[] } | null>(null);
+async function importSet(r: Row, conflicts?: 'replace' | 'skip') {
+  if (!r.project) return;
+  importing.set(keyOf(r));
+  const w = here();
+  try {
+    const got = await op<{ imported: string; tokens: number; conflicts: Clash[] }>('import_tokens', {
+      project: r.project.id,
+      set: r.name,
+      ...(conflicts ? { conflicts } : {}),
+    });
+    if (!got.imported) return w.run(() => clashes.set({ r, list: got.conflicts }));
+    reloadTokens();
+    await w.run(browse);
+    w.run(() => {
+      clashes.set(null);
+      openTab({ kind: 'doc', name: `tokens:${got.imported}` });
+      tell(tr('library.copied_in', { title: r.title }));
+    });
+  } catch (e) {
+    w.run(() => tell((e as Error).message));
+  } finally {
+    w.run(() => importing.set(''));
+  }
+}
+const say = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v));
+/** The tokens a set being copied in would change: replace them with its values, or keep this project's. */
+function ClashDialog() {
+  const c = () => clashes();
+  return (
+    <Dialog
+      open={!!c()}
+      onOpenChange={({ open }) => !open && clashes.set(null)}
+      accessibilityLabel={tr('library.token_clash_title')}
+      style={dialogBox(480)}
+      class="m-auto gap-(--space-4) rounded-(--radius-xl) bg-surface-container-high p-(--space-6) shadow-lg"
+      backdropClass="absolute inset-0 bg-scrim/40"
+      testID="token-clash"
+    >
+      <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) text-foreground">{tr('library.token_clash_title')}</Text>
+      <Text class="tabular-nums text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">
+        {tr('library.token_clash_body', { n: c()?.list.length ?? 0, title: c()?.r.title ?? '' })}
+      </Text>
+      <Scroll class="shrink" contentClass="gap-(--space-1)">
+        {(c()?.list ?? []).map((x, k, all) => (
+          <View class={`flex-row items-center gap-(--space-3) bg-surface-container-highest px-(--space-3) py-(--space-2) ${cornersOf(k, all.length)}`}>
+            <Text class="flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{x.ref}</Text>
+            <ClashValue v={x.mine} />
+            <Icon name="chevron-right" size={16} tone="muted-foreground" />
+            <ClashValue v={x.theirs} />
+          </View>
+        ))}
+      </Scroll>
+      <View class="flex-row justify-end gap-(--space-2)">
+        <Button label={tr('common.cancel')} variant="text" onPress={() => clashes.set(null)} testID="token-clash-cancel" />
+        <Button label={tr('library.token_clash_skip')} variant="tonal" onPress={() => void importSet(c()!.r, 'skip')} testID="token-clash-skip" />
+        <Button label={tr('library.token_clash_replace')} onPress={() => void importSet(c()!.r, 'replace')} testID="token-clash-replace" />
+      </View>
+    </Dialog>
+  );
+}
+/** A value in the clash list: a colour as its swatch, anything else as written. */
+function ClashValue(props: { v: unknown }) {
+  const v = say(props.v);
+  return /^#[0-9a-f]{3,8}$/i.test(v) ? (
+    <View class="h-6 w-6 rounded-(--radius-xs)" style={{ backgroundColor: v }} />
+  ) : (
+    <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{v}</Text>
+  );
 }
 async function moveRows(rows: Row[], to: string) {
   const w = here();
@@ -723,6 +810,14 @@ const refOf = (r: Row): Ref | null =>
  * play button, which plays a sound in place and opens a video in its tab, playing. */
 function RowMedia(props: { r: Row }) {
   const r = props.r;
+  if (r.swatches?.length)
+    return (
+      <View class="h-10 w-14 flex-row overflow-hidden rounded-(--radius-sm)" testID={`swatches-${r.name}`}>
+        {r.swatches.map((c) => (
+          <View class="h-full flex-1" style={{ backgroundColor: c }} />
+        ))}
+      </View>
+    );
   if (r.project) return null;
   if (r.kind === 'media' && r.media === 'image')
     return (
@@ -943,7 +1038,9 @@ function ItemCard(props: { r: Row; width: number }) {
           style={{ aspectRatio: 16 / 9, borderRadius: PICTURE_RADIUS }}
           testID={`card-open-${r.kind}-${r.name}`}
         >
-          {frameOf(r) ? (
+          {r.swatches?.length ? (
+            <SwatchStrip colors={r.swatches} />
+          ) : frameOf(r) ? (
             <Image src={frameOf(r)} class="absolute inset-0 h-full w-full object-cover" />
           ) : (
             <Icon name={iconOf(r)} size={24} tone="muted-foreground" />
@@ -993,6 +1090,17 @@ function ItemCard(props: { r: Row; width: number }) {
         </If>
       </View>
     </WithMenu>
+  );
+}
+
+/** A token set's picture: its colours side by side, filling the card's picture. */
+function SwatchStrip(props: { colors: string[] }) {
+  return (
+    <View class="absolute inset-0 flex-row" testID="swatch-strip">
+      {props.colors.map((c) => (
+        <View class="h-full flex-1" style={{ backgroundColor: c }} />
+      ))}
+    </View>
   );
 }
 
@@ -1289,6 +1397,7 @@ export function AssetsPane() {
         </View>
       </If>
       <Picked />
+      <ClashDialog />
       <Scroll class="flex-1" contentClass="gap-(--space-1) px-(--space-2) pb-(--space-4)" testID="browser">
         <If when={folder() && !query() && !kinds().length}>
           <Press

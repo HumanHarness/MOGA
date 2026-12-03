@@ -19,6 +19,8 @@ export type Token = {
   kit?: boolean;
   uses?: number;
   description?: string;
+  /** The project's token set it is defined in. */
+  set?: string;
 };
 type PropSchema = { type?: string; description?: string; enum?: string[] };
 
@@ -52,12 +54,32 @@ export function tokenList(composition = '') {
   return s();
 }
 
+/** A token set of the project's, as list_token_sets gives it: the last is its own, where new tokens go. */
+export type TokenSet = { name: string; file: string; own: boolean; count: number; colors: string[] };
+const setList = signal<TokenSet[] | null>(null);
+let setsAsked = false;
+const askSets = () =>
+  void op<TokenSet[]>('list_token_sets')
+    .then((all) => setList.set(all))
+    .catch(() => undefined);
+/** The project's token sets, asked for once (and again whenever the tokens change). */
+export function tokenSets() {
+  if (!setsAsked) {
+    setsAsked = true;
+    askSets();
+  }
+  return setList();
+}
+/** The name of the project's own set. */
+export const ownSet = () => tokenSets()?.find((s) => s.own)?.name ?? 'tokens';
+
 /** The tokens changed (made, set or deleted, here or by an agent): every list is asked for again. */
 export function reloadTokens() {
   for (const [composition, s] of lists)
     void op<Token[]>('list_tokens', composition ? { composition } : {})
       .then((all) => s.set(all))
       .catch(() => undefined);
+  if (setsAsked) askSets();
 }
 
 const schemas = new Map<string, ReturnType<typeof signal<Record<string, PropSchema> | null>>>();

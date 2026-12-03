@@ -1041,10 +1041,12 @@ export const OPERATIONS: Operation[] = [
       const kit = MG.flattenTokens(ctx.project.kitTokens());
       const name = i.name as string;
       const others = tokens.sets(ctx.project).filter((x) => x.name !== name);
-      return tokens.deleteSet(ctx.project, name, (ref) => {
+      const out = tokens.deleteSet(ctx.project, name, (ref) => {
         const parts = tokens.pathOf(ref);
         return parts.join('.') in kit || others.some((x) => !!tokens.at(tokens.readSet(ctx.project, x), parts));
       });
+      forget(ctx.project, { kind: 'tokens', name });
+      return out;
     },
   },
   {
@@ -4198,6 +4200,10 @@ export const OPERATIONS: Operation[] = [
         from?: { project: string; projectName?: string; name: string; version?: string };
         /** Other projects that copied it. */
         usedBy?: { project: string; projectName: string; as: string }[];
+        /** A token set's colours (light), the first few. */
+        swatches?: string[];
+        /** The project's own token set, where new tokens go. */
+        own?: boolean;
       };
       const rows: Row[] = [];
       const lib = new Library(ctx.project);
@@ -4349,6 +4355,18 @@ export const OPERATIONS: Operation[] = [
           folder: folderOf('site', w.name),
           tags: [],
         });
+      // the project's design token sets: the own one (last, where new tokens go) and any copied in from elsewhere
+      const setRow = (s: ReturnType<typeof tokens.listSets>[number]) => ({
+        kind: 'tokens' as const,
+        name: s.name,
+        title: s.own ? '这个工程的 tokens' : s.name,
+        detail: `Tokens · ${s.count} 个`,
+        swatches: s.colors,
+        ...(s.own ? { own: true } : {}),
+        tags: [],
+      });
+      // the own set first: it is where new tokens go
+      for (const s of tokens.listSets(ctx.project).reverse()) rows.push({ ...setRow(s), folder: folderOf('tokens', s.name) });
       // files and folders of the codebases, only when asked for by kind and searched for: what @ lists as it narrows
       if (i.kind?.includes('code') && (i.q ?? '').trim())
         for (const f of findCode(codebases(ctx.project.config), { q: i.q, limit: 12 }))
@@ -4387,6 +4405,16 @@ export const OPERATIONS: Operation[] = [
             const a = o.get('assets', n);
             rows.push({ kind: 'asset', name: n, title: n, detail: `素材 · ${a.type} · ${o.name}`, folder: '', tags: [], project });
           }
+          for (const s of tokens.listSets(o))
+            if (s.count)
+              rows.push({
+                ...setRow(s),
+                own: undefined,
+                title: s.name === 'tokens' ? o.name : s.name,
+                detail: `Tokens · ${s.count} 个 · ${o.name}`,
+                folder: '',
+                project,
+              });
         }
       if (scope === 'shared') for (let k = rows.length - 1; k >= 0; k--) if (!rows[k].usedBy) rows.splice(k, 1);
       const words = (i.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
@@ -5176,6 +5204,7 @@ export const OPERATIONS: Operation[] = [
                   'codebase',
                   'code',
                   'site',
+                  'tokens',
                   'rule',
                 ],
               },

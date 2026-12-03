@@ -138,7 +138,8 @@ export class Project {
   /** The project's token sets (moga.json "tokens": a file, or files in the order they merge), as absolute paths. */
   tokenSetFiles(): string[] {
     const t = this.config.tokens as string | string[] | undefined;
-    return (t === undefined ? [] : Array.isArray(t) ? t : [t]).map((f) => path.resolve(this.dir, f));
+    // a project that names none has tokens.json (read once it is there), as tokens.sets() says
+    return (t === undefined ? ['tokens.json'] : Array.isArray(t) ? t : [t]).map((f) => path.resolve(this.dir, f));
   }
   // The files the design values come from.
   private tokenFiles(): string[] {
