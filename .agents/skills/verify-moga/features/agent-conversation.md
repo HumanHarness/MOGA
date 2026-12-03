@@ -3,7 +3,7 @@
 ## Sub-features
 
 - `new-chat`, `chat-send`, `stop-chat`, `get-chat`, `list-chats`: a conversation about a composition, with quotes, @ mentions and `/skill`.
-- Guides: every skill with `kind: guide` in its front matter (MOGA's `skills/brief`, `three-d`, `explainer`, `promo`, `generative`, `styles`, `characters`, `sound`, and a project's own) is listed in the system prompt; the agent reads the ones that fit with `lookup skill:<name>` (whole, not cut at 4,000 characters) before building a new film. Proof: on an empty project, 「做一个 10 秒的 3D 片头」 calls `run lookup` with `skill:three-d` before `add_code`, and the code layer imports `three` by name.
+- Guides: every skill with `kind: guide` in its front matter (MOGA's `skills/brief`, `elements`, `three-d`, `explainer`, `promo`, `generative`, `styles`, `characters`, `sound`, and a project's own) is listed in the system prompt; the agent reads the ones that fit with `lookup skill:<name>` (whole, not cut at 4,000 characters) before building a new film. Proof: on an empty project, 「做一个 10 秒的 3D 片头」 calls `run lookup` with `skill:three-d` before `add_code`, and the code layer imports `three` by name.
 - Engines (`list-engines`): `api` (a model service set with `set-provider`), `claude` (Claude Code), `codex`.
 - `answer-agent`: allow or refuse what the agent asked to do.
 - `usage`: what the model calls used and cost.
