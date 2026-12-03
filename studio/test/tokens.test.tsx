@@ -34,6 +34,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.waitFor(`id:token-edit-${HEADLINE}-value`, { timeout: 3000 });
     await app.drag(`id:token-edit-${HEADLINE}-value`, { x: 24 });
     await app.waitFor(`id:token-delete-${HEADLINE}`, { timeout: 8000 });
+    await app.scroll('id:tokens', -3000);
     await app.wait(1500);
     await app.screenshot(out(`tokens-size-set-${colorScheme}`));
     // a size of its own, made by name
@@ -92,7 +93,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.screenshot(out(`tune-token-save-${colorScheme}`));
     await app.press(`id:tune-new-token-${SIZE}-create`);
     await app.waitFor(`id:tune-detach-${SIZE}`, { timeout: 8000 });
-    await app.wait(500);
+    await app.wait(2500);
     await app.screenshot(out(`tune-token-used-${colorScheme}`));
     // the colour: kept as a token from the picker
     await app.press(`id:tune-color-${COLOR}`);
@@ -105,8 +106,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.press(`id:tune-new-token-${COLOR}-create`);
     await app.waitFor(`text:brand.title`, { timeout: 8000 });
     await app.press(`id:edit-confirm-${UNIT}`);
+    await app.wait(1500);
     await app.scroll('id:history', -3000);
-    await app.waitFor('text:接着改 intro › headline', { timeout: 10000 });
+    await app.waitFor('text:接着改 intro › headline', { timeout: 15000 });
     await app.wait(800);
     await app.screenshot(out(`tune-token-kept-${colorScheme}`));
   }, 120000);

@@ -96,8 +96,9 @@ function useTokens() {
 export function TokensPane() {
   const all = useTokens();
   const creating = signal(false);
-  const mine = () => all().filter((t) => KIND_TYPES[tokenTab()].includes(t.type) && t.own);
-  const kit = () => all().filter((t) => KIND_TYPES[tokenTab()].includes(t.type) && !t.own && offered(t));
+  const mine = () => all().filter((t) => KIND_TYPES[tokenTab()].includes(t.type) && t.own && !t.kit);
+  // a design system token set here stays among them (marked), so a row being set does not jump away
+  const kit = () => all().filter((t) => KIND_TYPES[tokenTab()].includes(t.type) && (!t.own || t.kit) && offered(t));
   return (
     <View class="flex-1 gap-(--space-2)" testID="tokens">
       <View class="flex-row items-center gap-(--space-2) px-(--space-4)">
@@ -129,9 +130,9 @@ function Section(props: { title: string; empty?: string; items: Token[]; all: To
         else={<Text class="px-(--space-3) text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{props.empty ?? ''}</Text>}
       >
         <View class="gap-(--space-1)">
-          {props.items.map((t, i) => (
-            <TokenRow t={t} index={i} count={props.items.length} all={props.all} />
-          ))}
+          <Each of={props.items} key={(t) => t.ref}>
+            {(t, i) => <TokenRow t={t} index={i} count={() => props.items.length} all={() => props.all} />}
+          </Each>
         </View>
       </If>
     </View>
@@ -148,14 +149,18 @@ function Swatches(props: { light: string; dark: string }) {
   );
 }
 
-function TokenRow(props: { t: Token; index: number; count: number; all: Token[] }) {
-  const t = () => props.t;
+function TokenRow(props: { t: () => Token; index: () => number; count: () => number; all: () => Token[] }) {
+  // kept while the list changes (a value set, a use counted), so an open picker stays open
+  const t = props.t;
   const open = () => opened() === t().ref;
   const light = () => colorOf(String(t().light ?? t().value));
   const dark = () => colorOf(String(t().dark ?? t().light ?? t().value));
   const uses = () => (t().uses ? tr('tokens.uses', { n: String(t().uses) }) : tr('tokens.unused'));
   return (
-    <View class={`${cornersOf(props.index, props.count)} ${open() ? 'bg-surface-container-highest' : 'bg-surface-container-high'}`} testID={`token-${t().ref}`}>
+    <View
+      class={`${cornersOf(props.index(), props.count())} ${open() ? 'bg-surface-container-highest' : 'bg-surface-container-high'}`}
+      testID={`token-${t().ref}`}
+    >
       <Press
         class="min-h-12 flex-row items-center gap-(--space-3) px-(--space-3) py-(--space-2)"
         onPress={() => opened.set(open() ? null : t().ref)}
@@ -190,7 +195,7 @@ function TokenRow(props: { t: Token; index: number; count: number; all: Token[] 
           <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{t().ref}</Text>
           <ValueEditor t={t()} onChange={(c) => put(t(), c)} testID={`token-edit-${t().ref}`} />
           <If when={t().own}>
-            <Removal t={t()} all={props.all} />
+            <Removal t={t()} all={props.all()} />
           </If>
         </View>
       </If>
