@@ -843,11 +843,12 @@ function askedNow(c: Chat, asks: Message['asks']) {
   for (const a of asks ?? []) {
     if (a.allow !== undefined || asked.has(a.id)) continue;
     asked.add(a.id);
-    if (autoAccept() === 'all') {
+    // questions are the person's to answer: agreeing by default says yes to commands and edits, not to what they want
+    if (autoAccept() === 'all' && !a.questions) {
       allowNow(c.id, a.id);
       continue;
     }
-    void notify('agentAsks', { id: `ask:${a.id}`, title: tr('notify.agent_asks'), body: a.title ?? a.tool ?? c.title });
+    void notify('agentAsks', { id: `ask:${a.id}`, title: tr('notify.agent_asks'), body: a.questions?.[0]?.question ?? a.title ?? a.tool ?? c.title });
   }
 }
 // the questions agreeing by default answered, by id: each once (again if the answer did not go through)
@@ -863,7 +864,7 @@ scopeEffect(() => {
   const c = chat();
   const last = c?.messages.at(-1);
   if (!c || last?.role !== 'agent' || last.status !== 'running') return;
-  for (const a of last.asks ?? []) if (a.allow === undefined) allowNow(c.id, a.id);
+  for (const a of last.asks ?? []) if (a.allow === undefined && !a.questions) allowNow(c.id, a.id);
 });
 /** A reply that took a while and ended while MOGA was not in front: the system says it is done (or failed), with its
  * first line. */

@@ -308,6 +308,121 @@ test('the agent asks before what the person has not allowed, and goes on with th
   }
 });
 
+test('the agent asks the person questions with options before it goes on, and reads back their picks', async () => {
+  const { ENGINES } = await import('../agent/engines.ts');
+  const { askTools, answersText } = await import('../agent/ask.ts');
+  const real = ENGINES.claude;
+  let read = '';
+  ENGINES.claude = {
+    ...real,
+    available: () => ({ ok: true, detail: 'stub' }),
+    async turn(i, on) {
+      // as an API engine asks: the ask_person tool beside MOGA's operations
+      const tools = askTools(i);
+      assert.deepEqual(
+        (await tools.list()).map((t) => t.name),
+        ['ask_person'],
+      );
+      const bad = await tools.call('ask_person', { questions: [{ question: '多长？', options: [{ label: '30 秒' }] }] });
+      assert.equal(bad.ok, false, 'one option is not a choice');
+      const r = await tools.call('ask_person', {
+        questions: [
+          { question: '片子多长？', header: '时长', options: [{ label: '30 秒', description: '推荐' }, { label: '60 秒' }] },
+          { question: '要哪些元素？', options: [{ label: '配音' }, { label: '音乐' }, { label: '字幕' }], multiSelect: true },
+          { question: '什么风格？', options: [{ label: '极简' }, { label: '胶片' }] },
+        ],
+      });
+      read = r.text;
+      on({ kind: 'text', text: 'ok' });
+      return { text: 'ok', tools: [] };
+    },
+  };
+  try {
+    const chat = await run('new_chat', { engine: 'claude' });
+    const sent = run('chat_send', { chat: chat.id, text: '做个咖啡店的宣传片' });
+    let asked: any;
+    for (let k = 0; k < 50 && !asked; k++) {
+      await new Promise((r) => setTimeout(r, 20));
+      asked = ctxRef.chats.get(chat.id).messages.at(-1).asks?.[0];
+    }
+    assert.equal(asked.tool, 'ask_person');
+    assert.equal(asked.questions.length, 3);
+    assert.equal(asked.questions[1].multiSelect, true);
+    await run('answer_agent', { chat: chat.id, ask: asked.id, allow: true, answers: { '片子多长？': '30 秒', '要哪些元素？': '配音, 音乐' } });
+    await sent;
+    assert.match(read, /片子多长？\n→ 30 秒/);
+    assert.match(read, /要哪些元素？\n→ 配音, 音乐/);
+    assert.match(read, /什么风格？\n→ \(skipped: decide yourself\)/, "a question left out is the agent's to decide");
+    const after = await run('get_chat', { id: chat.id });
+    assert.deepEqual(after.messages.at(-1).asks[0].answers, { '片子多长？': '30 秒', '要哪些元素？': '配音, 音乐' });
+    assert.match(answersText([], {}), /skipped the questions/);
+  } finally {
+    ENGINES.claude = real;
+  }
+});
+
+test('stopping a turn after its question was answered stops it, and nothing throws', async () => {
+  const { ENGINES } = await import('../agent/engines.ts');
+  const real = ENGINES.claude;
+  ENGINES.claude = {
+    ...real,
+    available: () => ({ ok: true, detail: 'stub' }),
+    async turn(i) {
+      await i.question!([{ question: 'Which look?', options: [{ label: 'Paper' }, { label: 'Film' }] }]);
+      // building, until it is stopped
+      await new Promise((_, fail) => i.signal!.addEventListener('abort', () => fail(new Error('stopped')), { once: true }));
+      return { text: '', tools: [] };
+    },
+  };
+  try {
+    const chat = await run('new_chat', { engine: 'claude' });
+    const sent = run('chat_send', { chat: chat.id, text: 'make a promo' }).catch(() => {});
+    let asked: any;
+    for (let k = 0; k < 50 && !asked; k++) {
+      await new Promise((r) => setTimeout(r, 20));
+      asked = ctxRef.chats.get(chat.id).messages.at(-1).asks?.[0];
+    }
+    await run('answer_agent', { chat: chat.id, ask: asked.id, allow: true, answers: { 'Which look?': 'Film' } });
+    assert.deepEqual(await run('stop_chat', { id: chat.id }), { stopped: true });
+    await sent;
+    assert.equal(ctxRef.chats.get(chat.id).messages.at(-1).asks[0].answers['Which look?'], 'Film');
+  } finally {
+    ENGINES.claude = real;
+  }
+});
+
+test('the person can leave every question to the agent', async () => {
+  const { ENGINES } = await import('../agent/engines.ts');
+  const real = ENGINES.claude;
+  let got: unknown;
+  ENGINES.claude = {
+    ...real,
+    available: () => ({ ok: true, detail: 'stub' }),
+    async turn(i, on) {
+      got = await i.question!([{ question: 'Which look?', options: [{ label: 'Paper' }, { label: 'Film' }] }]);
+      on({ kind: 'text', text: 'ok' });
+      return { text: 'ok', tools: [] };
+    },
+  };
+  try {
+    const chat = await run('new_chat', { engine: 'claude' });
+    const sent = run('chat_send', { chat: chat.id, text: 'make a promo' });
+    let asked: any;
+    for (let k = 0; k < 50 && !asked; k++) {
+      await new Promise((r) => setTimeout(r, 20));
+      asked = ctxRef.chats.get(chat.id).messages.at(-1).asks?.[0];
+    }
+    await run('answer_agent', { chat: chat.id, ask: asked.id, allow: false, answers: { 'Which look?': 'Paper' } });
+    await sent;
+    assert.deepEqual(got, {}, 'skipping drops any picks');
+    const after = await run('get_chat', { id: chat.id });
+    assert.equal(after.messages.at(-1).asks[0].allow, false);
+    assert.equal(after.messages.at(-1).asks[0].answers, undefined);
+  } finally {
+    ENGINES.claude = real;
+  }
+});
+
 test('a reply keeps its thoughts and tool calls where they came in the text, streams them in order, and says what it took', async () => {
   const { createHandler } = await import('../server/http.ts');
   const { registry } = await import('../ops/registry.ts');
