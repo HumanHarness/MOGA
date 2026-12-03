@@ -222,18 +222,19 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       properties: {
         query: { type: 'string' },
         sort: { type: 'string', enum: [...hub.HUB_SORTS], default: 'updated' },
+        kind: { type: 'string', enum: ['component', 'bundle'], description: 'Only component packages, or only bundles' },
         limit: { type: 'integer', minimum: 1, maximum: 100, default: 30 },
       },
     },
     positional: ['query'],
-    run: (ctx, i) => hub.searchFor(ctx.project, i.query ?? '', i.limit ?? 30, i.sort ?? 'updated'),
+    run: (ctx, i) => hub.searchFor(ctx.project, i.query ?? '', i.limit ?? 30, i.sort ?? 'updated', i.kind),
   },
   {
     name: 'hub_items',
     openWorld: true,
     fr: 'FR1',
     description:
-      "What MOGA Hub's packages hold, one by one (no sign-in): each component, skill, rule, colour look (lut) and token, the ones inside bundles too, so one can be brought in without the rest. kind narrows it to one kind; words match the item's name, title or description or its package's; sort as hub_search (by its package's ranking). Each: kind, name, title, description, whole (it is the whole package: a component package), package (its card: name, version, license, publisher…), import (what hub_import takes: the package name, with items=<kind>:<name> for a bundle's item) and imported when this project has it. An item carries its package's license.",
+      "What MOGA Hub's packages hold, one by one (no sign-in): each component, skill, rule, colour look (lut) and token, the ones inside bundles too, so one can be brought in without the rest. kind narrows it to one kind; words match the item's name, title or description or its package's; sort as hub_search (by its package's ranking). Each: kind, name, title, description, whole (it is the whole package: a component package), package (its card: name, version, license, publisher…), import (the hub-import arguments for just this one: the package name, with --items <kind>:<name> for a bundle's item) and imported when this project has it. An item carries its package's license.",
     input: {
       type: 'object',
       properties: {

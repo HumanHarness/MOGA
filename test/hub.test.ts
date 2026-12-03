@@ -360,7 +360,7 @@ test("hub_items lists what packages hold one by one, a bundle's items too; hub_i
   assert.equal(tile.whole, false);
   assert.equal(tile.package.name, 'shop-kit');
   assert.equal(tile.package.license, 'CC-BY-4.0');
-  assert.equal(tile.import, 'shop-kit items=component:price-tag');
+  assert.equal(tile.import, 'shop-kit --items component:price-tag');
   // narrowed to a kind, words matching the item itself
   const skills = (await run(user, 'hub_items', { kind: 'skill', query: 'prices on a card' })).items;
   assert.deepEqual(
@@ -371,6 +371,9 @@ test("hub_items lists what packages hold one by one, a bundle's items too; hub_i
   const whole = (await run(user, 'hub_items', { kind: 'component' })).items.filter((i: any) => i.whole);
   assert.ok(whole.length && whole.every((i: any) => i.package.kind === 'component' && i.name === i.package.tag));
   await assert.rejects(run(user, 'hub_items', { kind: 'video' }), /kind|enum|one of/);
+  // packages alone, narrowed to bundles
+  const bundles = (await run(user, 'hub_search', { kind: 'bundle' })).packages;
+  assert.ok(bundles.some((c: any) => c.name === 'shop-kit') && bundles.every((c: any) => c.kind === 'bundle'));
   // the package's details list them too
   assert.deepEqual(
     (await run(user, 'hub_info', { name: 'shop-kit' })).items.map((i: any) => i.name),

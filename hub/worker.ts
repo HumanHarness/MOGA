@@ -6,8 +6,8 @@
 // version is the newest and how often each was imported live in D1. A package is checked here exactly as MOGA checks
 // it before importing (ops/package-format.ts) and listed at once (no review: publishers are vetted instead).
 //
-//   GET  /v1/packages?q=&sort=&limit=&offset=  search the listed packages: sort updated (default), new, hot, rising,
-//                                            downloads or favorites (see RANKINGS)
+//   GET  /v1/packages?q=&sort=&kind=&limit=&offset=  search the listed packages: sort updated (default), new, hot,
+//                                            rising, downloads or favorites (see RANKINGS); kind component or bundle
 //   GET  /v1/items?q=&kind=&sort=            what the listed packages hold, one by one, a bundle's items too (items.ts)
 //   GET  /v1/packages/<name>                 a package and its versions and what its newest version holds
 //   GET  /v1/packages/<name>/<version>       one version's manifest
@@ -91,6 +91,8 @@ async function search(env: Env, u: URL): Promise<Response> {
   const q = (u.searchParams.get('q') ?? '').trim().toLowerCase();
   const sort = (u.searchParams.get('sort') ?? 'updated') as Ranking;
   if (!RANKINGS.includes(sort)) return fail(400, `sort is one of ${RANKINGS.join(', ')}`);
+  const kind = u.searchParams.get('kind') ?? '';
+  if (kind && kind !== 'component' && kind !== 'bundle') return fail(400, 'kind is component or bundle');
   const limit = Math.min(100, Math.max(1, Number(u.searchParams.get('limit')) || 50));
   const offset = Math.max(0, Number(u.searchParams.get('offset')) || 0);
   const like = `%${q.replace(/[%_\\]/g, (c) => '\\' + c)}%`;
@@ -100,12 +102,12 @@ async function search(env: Env, u: URL): Promise<Response> {
      FROM packages p JOIN versions v ON v.name = p.name AND v.version = p.latest
      LEFT JOIN users u ON u.id = p.owner
      ${r.join}
-     WHERE p.latest IS NOT NULL AND p.listed = 1 AND (? = '' OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\'
+     WHERE p.latest IS NOT NULL AND p.listed = 1 AND (? = '' OR p.kind = ?) AND (? = '' OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\'
        OR lower(p.description) LIKE ? ESCAPE '\\' OR lower(p.tag) LIKE ? ESCAPE '\\')
        ${sort === 'rising' ? 'AND coalesce(d.recent, 0) >= ? AND coalesce(d.recent, 0) > coalesce(d.earlier, 0)' : ''}
      ORDER BY ${ORDER[sort]} LIMIT ? OFFSET ?`,
   )
-    .bind(...r.binds, q, like, like, like, like, ...(sort === 'rising' ? [RISING_FLOOR] : []), limit, offset)
+    .bind(...r.binds, kind, kind, q, like, like, like, like, ...(sort === 'rising' ? [RISING_FLOOR] : []), limit, offset)
     .all();
   return json({ sort, packages: results.map((r) => card(r, u.origin)) });
 }

@@ -112,17 +112,18 @@ export async function search(
   query = '',
   limit = 30,
   sort: HubSort = 'updated',
+  kind?: 'component' | 'bundle',
 ): Promise<{ packages: (HubCard & { imported?: { tag: string; version: string } })[] }> {
-  return call(`/v1/packages?q=${encodeURIComponent(query)}&limit=${limit}${sort === 'updated' ? '' : `&sort=${sort}`}`);
+  return call(`/v1/packages?q=${encodeURIComponent(query)}&limit=${limit}${sort === 'updated' ? '' : `&sort=${sort}`}${kind ? `&kind=${kind}` : ''}`);
 }
 
 /** Search, marking what this project already imported (and under which tag, at which version). */
-export async function searchFor(p: Project, query = '', limit = 30, sort: HubSort = 'updated') {
+export async function searchFor(p: Project, query = '', limit = 30, sort: HubSort = 'updated', kind?: 'component' | 'bundle') {
   const mine = new Map([
     ...Object.entries(records(p)).map(([tag, r]) => [r.name, { tag, version: r.version }] as const),
     ...Object.values(bundleRecords(p)).map((r) => [r.name, { tag: r.folder, version: r.version }] as const),
   ]);
-  const r = await search(query, limit, sort);
+  const r = await search(query, limit, sort, kind);
   return { packages: r.packages.map((c) => (mine.has(c.name) ? { ...c, imported: mine.get(c.name) } : c)) };
 }
 
@@ -139,7 +140,7 @@ export async function itemsFor(p: Project, o: { query?: string; kind?: string; l
     items: r.items.map((i) => {
       const here = i.whole ? tags.has(i.package.name) : !!bundles[i.package.name]?.items[`${i.kind}:${i.name}`];
       // what hub_import takes to bring just this one in
-      const ref = i.whole ? i.package.name : `${i.package.name} items=${i.kind}:${i.name}`;
+      const ref = i.whole ? i.package.name : `${i.package.name} --items ${i.kind}:${i.name}`;
       return { ...i, import: ref, ...(here ? { imported: true } : {}) };
     }),
   };
