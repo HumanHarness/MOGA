@@ -85,6 +85,7 @@
     "@vitejs/plugin-react": "^6.3.0",
     "@zumer/snapdom": "3.8.3",
     "buffer": "^6.0.3",
+    "esbuild-wasm": "0.28.2",
     "lucide-react": "^1.84.0",
     "mediabunny": "1.66.5",
     "memfs": "4.80.1",
