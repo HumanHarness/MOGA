@@ -29,6 +29,7 @@ import {
   duration,
   refresh,
 } from '../store';
+import { layerFocus, layerSource, layerSpan } from './layer-focus';
 import { regionText } from './describe';
 import { Icon } from '../ui/icon';
 import { Panel, PanelHeader } from '../ui/panel';
@@ -309,8 +310,9 @@ function Outlines(props: { width: number }) {
 }
 
 const showing = scopedComputed(() => !!(composition() || asset() || reference() || mediaFile() || docItem()));
-/** A tab with nothing to play or check: a picture or sound, or a text. */
-const still = () => !!(mediaFile() || docItem());
+/** A tab with nothing to play or check: a picture or sound, or a text. A layer's tab plays its element unless its
+ * source is asked for. */
+const still = () => !!(mediaFile() || (docItem() && (!layerFocus() || layerSource())));
 
 /**
  * A copy taken from another project says so, and that changing it changes only this project's copy (the default).
@@ -370,7 +372,21 @@ function Toolbar() {
         <OpenTabs />
       </If>
       <CompareLabels />
-      <If when={composition() && !reference() && !still()}>
+      {/* a layer's tab plays its element; its source (a code layer's page, any other element's JSON) is one press away */}
+      <If when={layerFocus()}>
+        <IconButton
+          icon={layerSource() ? 'clapperboard' : 'file-code'}
+          label={layerSource() ? tr('preview.layer_preview') : tr('preview.layer_source')}
+          size="sm"
+          variant={layerSource() ? 'tonal' : 'standard'}
+          onPress={() => {
+            playing.set(false);
+            layerSource.set(!layerSource());
+          }}
+          testID="layer-source"
+        />
+      </If>
+      <If when={composition() && !reference() && !still() && !layerFocus()}>
         <ExportButton />
       </If>
     </PanelHeader>
@@ -543,12 +559,14 @@ function MediaStage(props: { path: string }) {
  * line handle, played time on the primary colour before it. A press anywhere on its row jumps there; held and dragged,
  * wherever it went down, it moves the playhead by the pointer's travel (a swipe across the bar is the whole film). */
 function PlayBar(props: { d: number }) {
-  const end = () => Math.max(props.d - 1 / 30, 0.01);
+  // a layer's tab: the bar runs over its element's stretch only
+  const from = () => layerSpan()?.from ?? 0;
+  const end = () => Math.max((layerSpan()?.to ?? props.d) - 1 / 30, from() + 0.01);
   const frame = (t: number) => Math.round(t * 30) / 30;
   return (
     <Slider
-      value={Math.min(playhead(), end())}
-      min={0}
+      value={Math.max(from(), Math.min(playhead(), end()))}
+      min={from()}
       max={end()}
       step={1 / 30}
       onStart={() => playing.set(false)}
