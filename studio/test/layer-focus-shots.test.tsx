@@ -44,6 +44,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.drag('id:part-particles-burst', { x: 160 });
     await app.wait(600);
     await app.screenshot(out(`range-${colorScheme}`));
+    // the element's own tab is already it: its block offers no 打开
+    if (app.shows('id:part-open-particles-burst')) throw new Error('the element’s own tab offers to open it again');
     // the header's button shows the code, and again the element
     await app.press('id:layer-source');
     await app.waitFor('id:doc-stage', { timeout: 10000 });
