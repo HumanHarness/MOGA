@@ -1,6 +1,6 @@
 // MOGA core (DP1): pure, deterministic evaluation of a motion document. No wall clock anywhere.
 // Runs unchanged in Node and in the stage page (the stage server strips the types on the way out).
-import { resolveSequences } from './sequence.ts';
+import { readDoc } from './collapse.ts';
 import type {
   Compiled,
   CompiledGroup,
@@ -280,9 +280,8 @@ export function contrast(a: string, b: string): number {
 const LAYER_DEFAULTS = { x: 960, y: 540, w: 0, h: 0, opacity: 1, scale: 1, rotate: 0, z: 0, blur: 0 };
 /** Resting values of the props a preset may move without the layer setting them: a split text's per-unit props and tracking. */
 export const MOTION_DEFAULTS: Record<string, number> = { 'char:opacity': 1, 'char:y': 0, 'char:blur': 0, 'char:scale': 1, letterSpacing: 0 };
-/** Camera at rest: centred on the frame, no zoom, everything in focus. */
 export const CAMERA_ID = '@camera';
-const cameraDefaults = (w: number, h: number) => ({ x: w / 2, y: h / 2, zoom: 1, focus: 0, aperture: 0 });
+const cameraDefaults = (w: number, h: number) => ({ x: w / 2, y: h / 2, zoom: 1, focus: 0, aperture: 0, z: 0, lens: 0 }); // at rest: centred, flat, all sharp
 
 // ---------------------------------------------------------------- typing
 // Typing that reads as a person: a steady rate, each character landing up to a frame early or late (the same
@@ -388,7 +387,7 @@ function expandMotion(
 // the composition and each of its groups, with the elements each holds placed on the composition's own clock.
 export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<string, Compiled>): Compiled {
   // a sequence's times follow from its order: written out before anything reads them
-  const doc = resolveSequences(migrate(input));
+  const doc = readDoc(input);
   // nested compositions first (one shared map, so a composition nested twice compiles once and every depth sees it)
   if (!nested && doc.precomps) {
     nested = {};
@@ -484,7 +483,7 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
     elements: Layer[],
     startFrame: number,
     endFrame: number,
-    extra: Pick<CompiledGroup, 'transition' | 'background' | 'camera'>,
+    extra: Pick<CompiledGroup, 'transition' | 'background' | 'camera' | 'shared'>,
   ): void {
     const g: CompiledGroup = {
       id,
@@ -512,6 +511,7 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
           ...(transition ? { transition } : {}),
           ...(l.background !== undefined ? { background: l.background } : {}),
           ...(l.camera ? { camera: camera(l.camera, l.id, s, e) } : {}),
+          ...(l.space === 'shared' ? { shared: true } : {}),
         });
       } else if ((l.type || (l.use && assets[l.use]?.type)) === 'audio') {
         const p = { ...(l.use ? assets[l.use]?.props : {}), ...l.props };

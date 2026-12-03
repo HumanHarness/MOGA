@@ -146,8 +146,31 @@ export function mutateComposition(ctx: Context, name: string, fn: (d: Doc) => Do
   MG.compile(ctx.project.withPrecomps({ ...next, assets: ctx.project.assets() }, ctx.project.assets(), undefined, name), ctx.project.tokens());
   return ctx.project.put('compositions', name, next);
 }
+/** A camera edited as an element ("@camera", "<nested composition>@camera"): only its props and keyframes. */
+export const CAMERA = /@camera$/;
+const CAMERA_PROPS = ['x', 'y', 'zoom', 'z', 'lens', 'focus', 'aperture'];
+export function cameraEdit(x: { [k: string]: any }, d: Doc): void {
+  for (const k of ['name', 'start', 'end', 'dur', 'order', 'into', 'space'] as const)
+    if (x[k] !== undefined) throw new Error(`${x.element}: a camera has no ${k}; it has props and keyframes (${CAMERA_PROPS.join(', ')})`);
+  for (const k of [...Object.keys(x.props ?? {}), ...Object.keys(x.keyframes ?? {})])
+    if (!CAMERA_PROPS.includes(k)) throw new Error(`${x.element}: a camera has no ${k}; its props are ${CAMERA_PROPS.join(', ')}`);
+  // a focus that follows an element ("@hero") must name one
+  const focus = [x.props?.focus, ...((x.keyframes?.focus as { v: unknown }[] | null) ?? []).map((s) => s.v)];
+  for (const v of focus)
+    if (typeof v === 'string' && v.startsWith('@') && !MG.findElement(d, v.slice(1)))
+      throw new Error(`${x.element}: focus "${v}" names no element (elements: ${MG.elementIds(d).slice(0, 30).join(', ')}); give a z or "@<element id>"`);
+}
+
 /** An element of a document by its id (unique in a composition), to edit in place. */
 export const elementOf = (doc: Doc, id: string): Layer => {
+  // a camera is edited as an element: "@camera" is the composition's, "<nested composition>@camera" that one's
+  const cam = /^(.*)@camera$/.exec(id);
+  if (cam) {
+    const owner = cam[1] ? elementOf(doc, cam[1]) : doc;
+    if (cam[1] && !MG.isGroup(owner as Layer)) throw new Error(`"${cam[1]}" is not a composition nested inline in this one: only a composition has a camera`);
+    if ((owner as Layer).space === 'shared') throw new Error(`"${cam[1]}" shares the space it is in and is seen through that camera: edit that one`);
+    return (owner.camera ??= {}) as Layer;
+  }
   const f = MG.findElement(doc, id);
   if (!f) throw new Error(`element "${id}" not found (elements: ${MG.elementIds(doc).slice(0, 30).join(', ')})`);
   return f.el;
