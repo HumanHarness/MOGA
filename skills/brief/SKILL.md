@@ -21,6 +21,7 @@ Write the one idea as one sentence: what the viewer should feel, understand or r
 | teach or explain something (science, a process, data, history)       | explainer  | explainer  |
 | a product, app, brand, launch, event, kinetic type, logo             | promo      | promo      |
 | a 3D object, scene or camera move                                    | 3D         | three-d    |
+| cards, a line or a camera travelling through depth (motion graphics) | depth      | depth      |
 | particles, physics, flocks, fields, shaders, generative patterns     | generative | generative |
 | a named style or medium (ink wash, pixel art, paper cut, vaporwave…) | styled     | styles     |
 | people or animals that act                                           | character  | characters |
