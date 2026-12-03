@@ -1,0 +1,50 @@
+// What an operation is, shared by ops/registry.ts and the modules under ops/registry/ that hold groups of operations.
+import type { ValidateFunction } from 'ajv';
+import type { Context } from './context.ts';
+
+// Inputs are checked against each operation's JSON Schema before run() sees them.
+export type In = Record<string, any>;
+export type Operation = {
+  name: string;
+  fr: string;
+  description: string;
+  input: { type: 'object'; required?: string[]; properties: Record<string, unknown> };
+  positional?: string[];
+  image?: boolean;
+  mutates?: boolean;
+  /** A change that runs long and changes the project through other operations (an agent's turn): it does not hold the
+   * project's lock (history.exclusive), or those operations would wait for it. */
+  unlocked?: boolean;
+  /** Changes something outside the project's history: files it writes (out/, another folder), the MOGA home, the Studio, a
+   * job, or a service. With mutates, it decides whether MCP calls the operation read-only. */
+  writes?: boolean;
+  /** Deletes or takes down something (MCP destructiveHint). */
+  destructive?: boolean;
+  /** Calling it again with the same input changes nothing more (MCP idempotentHint; read-only operations always are). */
+  idempotent?: boolean;
+  /** Reaches a service on the internet (MCP openWorldHint): MOGA Hub, a website, a Git remote. */
+  openWorld?: boolean;
+  /** Writes the history itself (restore and snapshot are not wrapped in a commit of their own). */
+  keepsHistory?: boolean;
+  /** The slow part of a change that needs nothing of the project's but to read it (a download, a page opened, a clone, a
+   * proof run): done before the change takes the project's lock, so other changes (a person's drag in the Studio, the
+   * agent of another conversation) do not wait for it. What it returns is `run`'s third argument; `run` then only
+   * writes, under the lock. */
+  prepare?: (ctx: Context, i: In) => Promise<unknown>;
+  run: (ctx: Context, i: In, prepared?: any) => unknown;
+  validate?: ValidateFunction;
+};
+
+type Runner = (name: string, input: unknown, ctx: Context) => Promise<unknown>;
+let runner: Runner | undefined;
+
+/** Runs another operation through the registry (validated, logged, committed), from a module the registry imports:
+ * ops/registry.ts sets the runner once its list is built, so no module imports the registry back. */
+export const runOperation: Runner = (name, input, ctx) => {
+  if (!runner) throw new Error(`the operation registry is not loaded (running ${name})`);
+  return runner(name, input, ctx);
+};
+
+export function setRunner(run: Runner) {
+  runner = run;
+}
