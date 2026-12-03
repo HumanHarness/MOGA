@@ -37,6 +37,7 @@ import {
   sendKey,
   replySteps,
   setAfterSaying,
+  settingsOpen,
   type AfterSaying,
 } from '../store';
 import { launchStyle, setLaunchStyle, type LaunchStyle } from './splash';
@@ -260,8 +261,6 @@ function NotificationsPage() {
   );
 }
 
-/** Whether Settings is showing, over the panels. */
-export const settingsOpen = scoped(false);
 export type Section =
   | 'appearance'
   | 'general'

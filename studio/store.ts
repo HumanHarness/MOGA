@@ -114,6 +114,8 @@ export type Notice = { text: string; action?: { label: string; run: () => void }
 export const notice = scoped<Notice | null>(null);
 /** The palette (Ctrl/⌘+K) is open: one field to find and open an asset, a composition, a panel or a Settings page. */
 export const paletteOpen = scoped(false);
+/** Whether Settings is showing, over the panels. */
+export const settingsOpen = scoped(false);
 /** A reference the palette's Shift+Enter puts into the message: the composer takes it at its caret when it had the
  * focus as the palette opened, else at the end, and keeps the focus for typing on. */
 export const citing = scoped<Ref | null>(null);

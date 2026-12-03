@@ -53,6 +53,12 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(300);
     expect(app.shows('id:feedback-card')).toBe(false);
 
+    // ⌘, (Ctrl+, off a Mac) opens Settings, and again goes back to the panels
+    await app.keyboard.press('mod+,');
+    await app.waitFor('id:settings-nav-keys', { timeout: 3000 });
+    await app.keyboard.press('mod+,');
+    await app.waitUntil(() => !app.shows('id:settings-nav-keys'), { timeout: 3000 });
+
     // a key of one's own, in Settings
     await app.press('id:rail-settings');
     await app.press('id:settings-nav-keys');
