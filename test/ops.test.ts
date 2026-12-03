@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MG } from '../ops/project.ts';
-import { registry } from '../ops/registry.ts';
+import { geometry, registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
 import { arrival, compareSeries, type FrameStats } from '../ops/compare.ts';
@@ -893,4 +893,101 @@ test('a nested composition named as a composition goes to the composition that h
   assert.equal(r.elements.find((e: any) => e.id === 'team').elements.find((e: any) => e.id === 'card1').props.fill, '{md.sys.color.secondary}');
   assert.equal((await run('get_composition', { name: 'team' })).path, '/elements/1');
   await assert.rejects(run('get_composition', { name: 'nope' }), /composition "nope" not found/);
+});
+
+test('geometry: a box in the frame as center, corners, the ninth it sits in and its margins', () => {
+  const g = geometry({ x: 1500, y: 800, w: 300, h: 200 }, 1920, 1080);
+  assert.deepEqual(g.center, [1650, 900]);
+  assert.deepEqual(g.corners, { tl: [1500, 800], tr: [1800, 800], bl: [1500, 1000], br: [1800, 1000] });
+  assert.equal(g.place, 'bottom-right');
+  assert.deepEqual(g.margin, { left: 1500, right: 120, top: 800, bottom: 80 });
+  assert.equal(geometry({ x: 860, y: 490, w: 200, h: 100 }, 1920, 1080).place, 'center');
+  assert.equal(geometry({ x: 860, y: 10, w: 200, h: 100 }, 1920, 1080).place, 'top');
+});
+
+test('edit_elements: props, times, presets, keyframes and order of several elements in one change', async () => {
+  const c = createContext(tmpProject());
+  const r = (await registry.run(
+    'edit_elements',
+    {
+      composition: 'teaser',
+      elements: [
+        {
+          element: 'card1',
+          props: { x: 500, fill: null },
+          start: 0.2,
+          keyframes: {
+            opacity: [
+              { t: 0, v: 0 },
+              { t: 0.4, v: 1, ease: 'outCubic' },
+            ],
+          },
+        },
+        { element: 'card2', motion: [{ use: 'fade', at: 0.3 }], order: 'front' },
+      ],
+      message: 'cards',
+    },
+    c,
+  )) as any;
+  const [one, two] = r.elements;
+  assert.equal(one.props.x, 500);
+  assert.equal(one.props.fill, undefined);
+  assert.equal(one.start, 0.2);
+  assert.deepEqual(one.anim, [{ prop: 'opacity', from: 0, to: 1, at: 0, dur: 0.4, ease: 'outCubic' }]);
+  assert.deepEqual(two.motion, [{ use: 'fade', at: 0.3 }]);
+  const team = MG.findElement(c.project.get('compositions', 'teaser'), 'card2')!;
+  assert.equal(team.index, team.list.length - 1);
+  // null clears a prop's keyframes; one change is one commit
+  const cleared = (await registry.run('edit_elements', { composition: 'teaser', elements: [{ element: 'card1', keyframes: { opacity: null } }] }, c)) as any;
+  assert.equal(cleared.elements[0].anim, undefined);
+  await assert.rejects(registry.run('edit_elements', { composition: 'teaser' }, c), /give elements/);
+});
+
+test('edit_elements script computes and assigns many elements in one edit', async () => {
+  const cards = Array.from({ length: 4 }, (_, k) => ({
+    id: 'c' + k,
+    type: 'rect',
+    props: {
+      x: 200 + k * 97,
+      y: 300 + k * 13,
+      w: 200,
+      h: 100,
+      fill: '{md.sys.color.primary}',
+    },
+    motion: [{ use: 'rise', at: 0.5 }],
+  }));
+  const comp = {
+    version: 2,
+    meta: { width: 1920, height: 1080, fps: 30, duration: 4 },
+    elements: [{ id: 'g', type: 'composition', start: 1, end: 3, elements: cards }],
+  };
+  await run('put_composition', { name: 'script-grid', composition: comp });
+  try {
+    const { script: out } = await run('edit_elements', {
+      composition: 'script-grid',
+      script: '$("c*").forEach((e, k) => { e.left = 100 + k * 240; e.top = 200; e.motion[0].at = 0.1 * k }); el("c3").shift(0.5); return el("c0").start',
+    });
+    assert.equal(out.result, 1, 'start reads on the top clock');
+    assert.deepEqual(out.changed.c1, { motion: [{ use: 'rise', at: 0.1 }], x: 440, y: 250 }, 'edges set the centre');
+    assert.equal(out.changed.c3.start, 0.5, 'shift moves it on its own clock (its composition starts at 1)');
+    assert.ok(!('g' in out.changed), 'a nested composition whose children changed is not itself changed');
+    const doc = await run('get_composition', { name: 'script-grid' });
+    assert.equal(doc.elements[0].elements[2].props.x, 680);
+    await assert.rejects(
+      run('edit_elements', {
+        composition: 'script-grid',
+        script: 'el("nope").x = 1',
+      }),
+      /not found/,
+    );
+    await assert.rejects(
+      run('edit_elements', {
+        composition: 'script-grid',
+        script: 'while (true) {}',
+      }),
+      /timed out/,
+    );
+  } finally {
+    await run('delete_composition', { name: 'script-grid' });
+  }
 });

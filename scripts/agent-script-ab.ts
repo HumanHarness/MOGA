@@ -9,9 +9,8 @@ import path from 'node:path';
 import { Chats } from '../agent/chat.ts';
 import { ENGINES, desktopTools, DEEPSEEK } from '../agent/engines.ts';
 import { apiTurn, type Tools } from '../agent/api-chat.ts';
-import { APP_ONLY } from '../agent/toolset.ts';
 import { Project } from '../ops/project.ts';
-import { registry } from '../ops/registry.ts';
+import { OPS, registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { compile, findElement, layerOf, migrate } from '../core/core.ts';
 import { priceOf } from '../ops/pricing.ts';
@@ -20,7 +19,45 @@ const REPO = path.resolve(import.meta.dirname, '..');
 const key = process.env.OPENCODE_GO_API_KEY;
 if (!key) throw new Error('set OPENCODE_GO_API_KEY');
 const REPS = Number(process.argv[2]) || 3;
-const ARMS = (process.argv[3] || 'tools,script').split(',');
+const ARMS = (process.argv[3] || 'edit,script-only,both').split(',');
+const edit = OPS.edit_elements!;
+const full = { input: edit.input, description: edit.description };
+const withoutScript = {
+  input: { ...full.input, properties: Object.fromEntries(Object.entries((full.input as { properties: object }).properties).filter(([k]) => k !== 'script')) },
+  description: full.description.replace(/ Many elements by one rule.*It runs first; elements, align and distribute apply after it\./, ''),
+};
+if (withoutScript.description === full.description) throw new Error('edit_elements describes no script to take out');
+// arm script-only: edit_elements takes nothing but a script, so every change is code
+const SCRIPT_PART = full.description.match(/ Many elements by one rule.*It runs first; elements, align and distribute apply after it\./)![0];
+const scriptOnly = {
+  input: {
+    type: 'object',
+    required: ['composition', 'script'],
+    properties: { composition: (full.input as any).properties.composition, script: (full.input as any).properties.script },
+  },
+  description:
+    'Change elements of a composition in one change with script, a JavaScript body that reads and assigns them (one element or many).' +
+    SCRIPT_PART.replace(
+      ' Many elements by one rule (a grid, a stagger, a wave, the same change to a set): script, a JavaScript body that computes and assigns them, instead of listing each one:',
+      '',
+    ).replace(' It runs first; elements, align and distribute apply after it.', '') +
+    ' Props of any kind: e.set({ text, fill, fontSize… }), tokens like "{md.sys.color.primary}". For anything else (adding, removing, transitions) use patch_composition.',
+};
+const ONE_EDIT = /2\. Change it\. One edit_elements call[^\n]*?Anything else/;
+{
+  const system = Chats.prototype.system;
+  Chats.prototype.system = function (this: Chats, c) {
+    const s = system.call(this, c);
+    if (!ONE_EDIT.test(s)) throw new Error('the system prompt no longer says how to change elements');
+    return ARM === 'script-only'
+      ? s.replace(
+          ONE_EDIT,
+          '2. Change it. One edit_elements call with a script that changes every element you change (it sets props an element takes from its asset too), start and end, motion presets. Anything else',
+        )
+      : s;
+  };
+}
+let ARM = '';
 
 // ---------------------------------------------------------------- the composition the tasks edit
 const messy = (k: number, a: number, b: number) => Math.round(a + ((((Math.sin(k * 12.9898) * 43758.5453) % 1) + 1) % 1) * b);
@@ -76,6 +113,27 @@ const BOARD = {
         motion: [{ use: 'rise-soft', at: 0.1 + k * 0.05 }],
       })),
     },
+    {
+      id: 'chips',
+      type: 'composition',
+      start: 6,
+      end: 9,
+      transition: { type: 'fade', dur: 0.3 },
+      // 48 small chips in a loose 8 × 6, shuffled (29 is prime to 48), for a set where listing each one gets long
+      elements: Array.from({ length: 48 }, (_, k) => ({
+        id: `chip${k + 1}`,
+        type: 'rect',
+        props: {
+          x: 300 + (((k * 29) % 48) % 8) * 190 + messy(k + 200, -20, 40),
+          y: 200 + Math.floor(((k * 29) % 48) / 8) * 130 + messy(k + 300, -15, 30),
+          w: 120,
+          h: 60,
+          fill: '{md.sys.color.tertiary-container}',
+          radius: 30,
+        },
+        motion: [{ use: 'grow', at: 0.1 }],
+      })),
+    },
   ],
 };
 
@@ -93,6 +151,7 @@ const entrance = (c: C, id: string) => {
   const s = typeof at === 'string' && at.endsWith('f') ? parseInt(at) / 30 : Number(at ?? 0);
   return l.start + s;
 };
+const chips = Array.from({ length: 48 }, (_, k) => `chip${k + 1}`);
 const tiles = Array.from({ length: 12 }, (_, k) => `tile${k + 1}`);
 const rows = Array.from({ length: 8 }, (_, k) => `row${k + 1}`);
 const spearman = (a: number[], b: number[]) => {
@@ -115,6 +174,32 @@ type Task = {
   /** a run_script body that does it (BENCH_DRY checks the check) */ ref?: string;
 };
 const TASKS: Task[] = [
+  {
+    id: 'move1',
+    ref: "el('tile3').x += 100",
+    text: '把 tile3 往右移 100px。',
+    done: (c, was) =>
+      num(L(c, 'tile3').props.x) === num(L(was, 'tile3').props.x) + 100 && L(c, 'tile3').props.y === L(was, 'tile3').props.y
+        ? true
+        : `tile3 at ${L(c, 'tile3').props.x}`,
+  },
+  {
+    id: 'fade2',
+    ref: "el('row2').opacity = 0.5; el('row5').opacity = 0.5",
+    text: 'row2 和 row5 的透明度改成 0.5。',
+    done: (c) =>
+      num(L(c, 'row2').props.opacity) === 0.5 && num(L(c, 'row5').props.opacity) === 0.5 && num(L(c, 'row3').props.opacity ?? 1) !== 0.5 ? true : 'opacity',
+  },
+  {
+    id: 'color3',
+    ref: "['tile1','tile2','tile3'].forEach(id => el(id).set({ fill: '{md.sys.color.primary}' }))",
+    text: 'tile1、tile2、tile3 的颜色改成主色 primary。',
+    done: (c) =>
+      ['tile1', 'tile2', 'tile3'].every((id) => String(L(c, id).props.fill).includes('primary') && !String(L(c, id).props.fill).includes('container')) &&
+      String(L(c, 'tile4').props.fill).includes('container')
+        ? true
+        : 'fill',
+  },
   {
     id: 'grid',
     ref: "$('tile*').sort((a,b)=>+a.id.slice(4)-+b.id.slice(4)).forEach((e,k)=>{e.x=510+(k%4)*300;e.y=320+Math.floor(k/4)*220})",
@@ -192,6 +277,34 @@ const TASKS: Task[] = [
       if (moved) return 'tiles moved';
       if (r < 0.9) return `rank correlation ${r.toFixed(2)}`;
       if (Math.max(...t) - Math.min(...t) < 0.3) return `spread ${(Math.max(...t) - Math.min(...t)).toFixed(2)}s`;
+      return true;
+    },
+  },
+  {
+    id: 'chipgrid',
+    ref: "for(let k=0;k<48;k++){const e=el('chip'+(k+1));e.x=456+(k%8)*144;e.y=330+Math.floor(k/8)*84}",
+    text: 'chips 里的 48 个小块按编号 chip1 到 chip48 排成 8 列 6 行的整齐网格：横竖间距都是 24px，整个网格在画面正中，从左到右、从上到下排。',
+    done: (c) => {
+      for (let k = 0; k < 48; k++) {
+        const p = L(c, chips[k]).props;
+        const x = 456 + (k % 8) * 144,
+          y = 330 + Math.floor(k / 8) * 84;
+        if (!near(num(p.x), x) || !near(num(p.y), y)) return `${chips[k]} at ${p.x},${p.y}, want ${x},${y}`;
+      }
+      return true;
+    },
+  },
+  {
+    id: 'chipwave',
+    ref: "const cs=$('chip*').sort((a,b)=>Math.hypot(a.left,a.top)-Math.hypot(b.left,b.top));cs.forEach((e,k)=>e.motion[0].at=0.1+k*0.02)",
+    text: 'chips 里的 48 个小块改成从画面左上角往右下角依次出现：离画面左上角越近越早入场，最近的在 chips 开始后 0.1 秒，往后每一个晚 0.02 秒。位置不变。',
+    done: (c, was) => {
+      const d = chips.map((id) => Math.hypot(num(L(was, id).props.x), num(L(was, id).props.y)));
+      const t = chips.map((id) => entrance(c, id));
+      const r = spearman(d, t);
+      if (chips.some((id) => L(c, id).props.x !== L(was, id).props.x)) return 'chips moved';
+      if (r < 0.95) return `rank correlation ${r.toFixed(2)}`;
+      if (Math.max(...t) - Math.min(...t) < 0.6) return `spread ${(Math.max(...t) - Math.min(...t)).toFixed(2)}s`;
       return true;
     },
   },
@@ -288,9 +401,11 @@ fs.mkdirSync(path.dirname(out), { recursive: true });
 for (let rep = 0; rep < REPS; rep++)
   for (const task of TASKS.filter((t) => !process.env.BENCH_TASKS || process.env.BENCH_TASKS.split(',').includes(t.id)))
     for (const arm of ARMS) {
-      // arm tools is main: run_script is neither sent nor offered by load_tools
-      if (arm === 'tools') APP_ONLY.add('run_script');
-      else APP_ONLY.delete('run_script');
+      // arm edit is edit_elements without its script field; arm script has it
+      ARM = arm;
+      const shape = arm === 'edit' ? withoutScript : arm === 'script-only' ? scriptOnly : full;
+      edit.input = shape.input as typeof edit.input;
+      edit.description = shape.description;
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-script-ab-'));
       fs.cpSync(path.join(REPO, 'examples/tobs'), dir, {
         recursive: true,
@@ -321,7 +436,7 @@ for (let rep = 0; rep < REPS; rep++)
       let reply: { status?: string; error?: string; text?: string };
       if (process.env.BENCH_DRY) {
         reply = { status: 'dry' };
-        await registry.run('run_script', { composition: 'board', code: task.ref }, ctx);
+        await registry.run('edit_elements', { composition: 'board', script: task.ref }, ctx);
       } else
         try {
           ({ reply } = await chats.send({ chat: chat.id, text: task.text }));

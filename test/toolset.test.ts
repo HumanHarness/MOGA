@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registry } from '../ops/registry.ts';
 import { FILE_TOOLS } from '../agent/files.ts';
-import { APP_ONLY, CORE, LOAD, REPLACED, RUN, toolset } from '../agent/toolset.ts';
+import { APP_ONLY, CORE, LOAD, REPLACED, RUN, lean, toolset } from '../agent/toolset.ts';
 import { compactResult } from '../agent/results.ts';
 import { apiTurn } from '../agent/api-chat.ts';
 import { lintedTurn } from '../agent/engines.ts';
@@ -41,10 +41,10 @@ test('an operation the prompt names is sent from the start; the others are read 
   assert.ok(!names(s).includes('list_features') && names(s).includes('search'));
   assert.ok(!names(s).includes('distill'));
   const before = JSON.stringify(s.functions());
-  const said = s.load(['distill', 'nope', 'set_props']);
+  const said = s.load(['distill', 'nope', 'edit_elements']);
   assert.match(said, /^distill: /);
   assert.match(said, /input: \{"type":"object"/);
-  assert.match(said, /set_props \(one of your functions: call it directly\)/);
+  assert.match(said, /edit_elements \(one of your functions: call it directly\)/);
   assert.match(said, /no such operation: nope/);
   // loading sends nothing new: the request's prefix, tools first, stays the same and the provider's cache holds
   assert.equal(JSON.stringify(s.functions()), before);
@@ -91,10 +91,12 @@ test('operations another covers are not listed, and still run when named', () =>
 
 test('the agent reads lean schemas: no patterns, shared words said once, a batch names the fields it repeats', () => {
   const sent = toolset(all).functions();
-  const motion = sent.find((f) => f.function.name === 'set_motion')!.function.parameters as any;
+  const edit = sent.find((f) => f.function.name === 'edit_elements')!.function.parameters as any;
   assert.doesNotMatch(JSON.stringify(sent), /"pattern"/);
-  assert.equal(motion.properties.feedback.description, 'Ids of the feedback this change answers');
-  assert.deepEqual(motion.properties.elements.items.properties.motion, { description: 'as motion above' });
+  assert.equal(edit.properties.feedback.description, 'Ids of the feedback this change answers');
+  // a batch still names the fields the single form describes, instead of repeating them
+  const motion = registry.operations.find((o) => o.name === 'set_motion')!;
+  assert.deepEqual((lean(motion.input) as any).properties.elements.items.properties.motion, { description: 'as motion above' });
   // the operation itself still checks the full schema
   assert.ok((registry.operations.find((o) => o.name === 'set_motion')!.input as any).properties.elements.items.properties.motion.items);
 });

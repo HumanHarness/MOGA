@@ -138,7 +138,7 @@ export function runScript(doc: Doc, c: Compiled, assets: Record<string, { motion
               .replace(/\*/g, '.*')
               .replace(/\?/g, '.')}$`,
           );
-    return views.filter((e) => re.test(e.id as string));
+    return views.filter((e) => !e.isComposition && re.test(e.id as string));
   };
   const sandbox = {
     els: views,
