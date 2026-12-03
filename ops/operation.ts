@@ -45,6 +45,9 @@ export function operation(name: string): Operation {
   return op;
 }
 
+/** Every operation, once ops/registry.ts has handed its list over (none before). */
+export const operations = (): Operation[] => Object.values(byName);
+
 type Runner = (name: string, input: unknown, ctx: Context) => Promise<unknown>;
 let runner: Runner | undefined;
 

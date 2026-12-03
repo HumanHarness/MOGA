@@ -28,7 +28,7 @@ import { here, scopeEffect, scoped, scopedComputed, scopes, type Win } from '../
 import { openProject, windowOf } from '../windows';
 import { notify } from '../notify';
 import { windowSize } from '../ui/panel';
-import { HOME_TILE, homeLogo, MARK_SHARE, splashDone, TILE_RADIUS } from './splash';
+import { HOME_TILE, homeLogo, homeScroll, MARK_SHARE, splashDone, TILE_RADIUS } from './splash';
 import { loadShelves, ProjectShelves } from './cloud';
 import { account, loadAccount } from './account';
 import { HomeCard, loadActivity } from './home';
@@ -288,7 +288,14 @@ function Page() {
   // two columns once the window has room for both; one under the other when it is narrow
   const wide = () => windowSize().width >= 960;
   return (
-    <Scroll class="flex-1" contentClass="items-center px-(--space-8)" testID="launcher-scroll">
+    <Scroll
+      class="flex-1"
+      contentClass="items-center px-(--space-8)"
+      testID="launcher-scroll"
+      // a launch gliding onto the tile up top follows the page while it is scrolled (splash.tsx)
+      scrollEventThrottle={16}
+      onScroll={(e) => homeScroll.set(e.offset.y)}
+    >
       <View class="w-full max-w-5xl">
         {/* the first screen: the window's height, its columns in the middle of it, so the page opens calm and away
             from the top edge; a little less than the window, so MOGA Hub's heading shows there is more below */}

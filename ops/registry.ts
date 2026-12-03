@@ -24,6 +24,7 @@ import { MATERIAL_OPERATIONS } from './registry/material.ts';
 import { DOCUMENT_EXTS, importDocument, listDocuments } from './documents.ts';
 import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
 import { MG, Project, type Target } from './project.ts';
+import { searchElements } from './element-search.ts';
 import { motionPresets } from './motion-presets.ts';
 import { contactSheet, lookSheet, PRESETS, type Progress, type Still } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, overStretch, proveGuard } from './verify.ts';
@@ -76,7 +77,7 @@ import * as packages from './packages.ts';
 import { systemFonts } from './fonts.ts';
 import * as tokens from './tokens.ts';
 import { Project as ProjectDir } from './project.ts';
-import { workingFolders, workingIn } from '../agent/chat.ts';
+import { workingFolders, workingIn } from '../agent/working.ts';
 import { logError, log, newCallId, scope as currentScope, withScope } from '../core/log.ts';
 import type { Compiled, Doc, Note } from '../core/types.ts';
 import { TRANSITIONS } from '../core/types.ts';
@@ -119,7 +120,7 @@ const LISTS: Record<string, { op: (i: In) => string; fixed?: In; rows?: (r: any)
   phrase: { op: () => 'list_phrases' },
 };
 /** Every kind search takes: what its index holds and what it lists through LISTS. */
-const ALL_SEARCH_KINDS = [...new Set([...SEARCH_KINDS, 'feedback', ...Object.keys(LISTS)])];
+const ALL_SEARCH_KINDS = [...new Set([...SEARCH_KINDS, 'feedback', 'element', ...Object.keys(LISTS)])];
 
 // every good and bad case in the project, measured
 // Every judged case: review notes with a verdict, and the library's marks on a composition (one store for judgements).
@@ -1811,7 +1812,7 @@ export const OPERATIONS: Operation[] = [
     name: 'search',
     fr: 'FR1',
     description:
-      'Find or list anything in brief, each hit with a ref to open with lookup. Without kind, q looks through everything in the library: compositions (title, description, element ids, names and text), assets, reference videos and media (with what describe said of them), feedback, phrases, templates, tokens (id, name, type and value), components, skills, websites, documents (by every word in them) and codebases, each also by the library folder it is filed in; rules and commits only for words. q: words in any language, all must match (full-text; Chinese also by pinyin, 卡片 as "kapian"; ids like brand.primary too); without q, every item of kind. kind narrows, and token, component, skill, site and codebase asked for by kind come in full from their own list (token with resolved values). kind: composition, asset, reference (videos), media, document (PDF, Word, notes: read_document), feedback (comments, findings, good/bad marks), note (a composition\'s review notes), template, phrase, rule, commit (history), token (resolved values), preset (motion presets), component, package, skill, style, feature, dimension, plugin, codebase, code (files in linked codebases), site, project, computer_file (on this computer, to import), hub_package (MOGA Hub). filter: that kind\'s options, e.g. {verdict: "bad", open: true} for feedback, {status: "open"} for note, {role: "enter"} for preset, {type: "color"} for token, {missing: true} for reference, {outdated: true} for package. folder: what is filed in a library folder. #tag in q keeps tagged hits; 可读性<=2 keeps marks scored so.',
+      'Find or list anything in brief, each hit with a ref to open with lookup. Without kind, q looks through everything in the library: compositions (title, description, element ids, names and text), assets, reference videos and media (with what describe said of them), feedback, phrases, templates, tokens (id, name, type and value), components, skills, websites, documents (by every word in them) and codebases, each also by the library folder it is filed in; rules and commits only for words. Where something is used: kind element finds every element (and composition meta) with q in any field, its own or its asset\'s, as grep does (q is the text, any case, or /pattern/flags), each with its composition, JSON Patch path, the nested composition it is in, when it shows, its text and the fields that matched (no read needed after): a token (q primary), a preset (q pop), an asset, a word. q: words in any language, all must match (full-text; Chinese also by pinyin, 卡片 as "kapian"; ids like brand.primary too); without q, every item of kind. kind narrows, and token, component, skill, site and codebase asked for by kind come in full from their own list (token with resolved values). kind: composition, asset, reference (videos), media, document (PDF, Word, notes: read_document), feedback (comments, findings, good/bad marks), note (a composition\'s review notes), template, phrase, rule, commit (history), token (resolved values), preset (motion presets), component, package, skill, style, feature, dimension, plugin, codebase, code (files in linked codebases), site, project, computer_file (on this computer, to import), hub_package (MOGA Hub). filter: that kind\'s options, e.g. {verdict: "bad", open: true} for feedback, {status: "open"} for note, {role: "enter"} for preset, {type: "color"} for token, {missing: true} for reference, {outdated: true} for package. folder: what is filed in a library folder. #tag in q keeps tagged hits; 可读性<=2 keeps marks scored so.',
     input: {
       type: 'object',
       properties: {
@@ -1844,13 +1845,13 @@ export const OPERATIONS: Operation[] = [
       const listed = asked.filter((k) => LISTS[k] && (!indexed.has(k) || (i.filter && Object.keys(i.filter).length)));
       const out: unknown[] = [];
       for (const k of listed) out.push(...(await listKind(ctx, k, i)));
-      const rest = asked.filter((k) => !listed.includes(k));
+      if (asked.includes('element')) out.push(...searchElements(ctx.project, String(i.q ?? ''), { composition: i.composition, limit: i.limit }));
+      const rest = asked.filter((k) => !listed.includes(k) && k !== 'element');
       if (asked.length && !rest.length) return out;
       if (asked.length) i.kind = rest;
       i.q = i.q ?? '';
       const lib = new Library(ctx.project);
-      // #tag in the words, or tag: hits with that tag
-      // (a colour, #d93025, is a word)
+      // #tag in the words, or tag: hits with that tag (a colour, #d93025, is a word)
       const TAG = /(?:^|\s)#(?![0-9a-f]{3}(?:[0-9a-f]{3}(?:[0-9a-f]{2})?)?(?:\s|$))(\S+)/giu;
       const tagged = [...String(i.q).matchAll(TAG)].map((m) => m[1]!.toLowerCase());
       if (i.tag) tagged.push(String(i.tag).toLowerCase());
@@ -2065,8 +2066,7 @@ export const OPERATIONS: Operation[] = [
       if (!path.isAbsolute(i.to)) throw new Error('to must be an absolute path');
       const from = path.resolve(i.from);
       if (!(ctx.project.config.references ?? []).some((r) => path.resolve(ctx.project.dir, r) === from)) throw new Error(`${i.from} is not a linked video`);
-      // the id of the old path now names the new one, so layers that name it by id follow; link_reference gave to an id
-      // of its own, which goes
+      // the id of the old path now names the new one, so layers that name it by id follow; to's own id goes
       const known = Object.entries(mediaTable(ctx.project.dir)).find(([, e]) => path.resolve(ctx.project.dir, e.path) === from)?.[0];
       const r = (await registry.run('link_reference', { path: path.resolve(i.to) }, ctx)) as Reference & { id: string; src: string };
       if (known && known !== r.id) {

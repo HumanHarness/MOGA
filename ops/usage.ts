@@ -254,6 +254,25 @@ export function addToReply(u: ReplyUsage = {}, r: Usage): ReplyUsage {
       : {}),
   };
 }
+/** What some conversations cost so far, from the usage ledger: in US dollars, as the usage page counts it (what the
+ * service reported, else at the official price), with how many calls had no price (left out of it) and whether any
+ * ran on a subscription (its cost is what the same tokens would cost on a key). */
+export type ChatCost = { cost: number; calls: number; unpriced: number; atPrice: boolean; subscription: boolean };
+export function chatCost(chats: Iterable<string>, project?: string, records: UsageRecord[] = readUsage()): Record<string, ChatCost> {
+  const out: Record<string, ChatCost> = {};
+  for (const id of chats) out[id] = { cost: 0, calls: 0, unpriced: 0, atPrice: false, subscription: false };
+  for (const r of records) {
+    const t = r.chat ? out[r.chat] : undefined;
+    if (!t || (project && r.project && r.project !== project)) continue;
+    const c = costOfRecord(r);
+    t.calls++;
+    if (c.source === 'none') t.unpriced++;
+    else t.cost += c.cost;
+    if (c.source === 'price') t.atPrice = true;
+    if (r.billing === 'subscription') t.subscription = true;
+  }
+  return out;
+}
 const add = (t: Totals, r: Usage) => {
   const c = costOfRecord(r);
   t.input += r.input;
