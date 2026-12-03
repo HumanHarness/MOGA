@@ -256,6 +256,14 @@ ENGINES.deepseek.turn = (i, on) => {
 };
 
 const price = priceOf(DEEPSEEK.model);
+// BENCH_CENTRE: say in the system prompt that x and y are the centre (what #202 adds to the index), so the arms differ
+// only in run_script and not in knowing where x points
+if (process.env.BENCH_CENTRE) {
+  const system = Chats.prototype.system;
+  Chats.prototype.system = function (this: Chats, c) {
+    return `${system.call(this, c)}\nAn element's props x and y are its centre, not its top-left corner.`;
+  };
+}
 const report: Record<string, unknown>[] = [];
 // the first render starts Chromium: do it before any turn is timed
 {
