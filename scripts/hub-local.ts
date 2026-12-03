@@ -33,7 +33,10 @@ if (process.argv.includes('--projects'))
     const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-hub-project-'));
     fs.cpSync(path.join(REPO, 'examples', name), copy, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
     const c = createContext(copy);
-    const first = fs.readdirSync(path.join(copy, 'compositions')).sort()[0].replace(/\.json$/, '');
+    const first = fs
+      .readdirSync(path.join(copy, 'compositions'))
+      .sort()[0]
+      .replace(/\.json$/, '');
     const [still] = (await registry.run('still', { composition: first, t: [2] }, c)) as { file: string }[];
     const cover = fs.readFileSync(path.resolve(copy, still.file)).toString('base64');
     fs.rmSync(path.join(copy, 'out'), { recursive: true, force: true });

@@ -64,7 +64,7 @@ import { GuideLayer } from './features/guide';
 // every panel's own guide, offered by the right-click menu of its tab
 import './features/panel-guides';
 import { Palette } from './features/palette';
-import { Launcher } from './features/launcher';
+import { aiWorking, Launcher } from './features/launcher';
 import { openLinked } from './features/projects';
 import { Splash, splashReady } from './features/splash';
 import { ensureEngine } from './features/engine';
@@ -475,10 +475,12 @@ function Snackbar() {
   );
 }
 
-/** The window's title (the browser tab's, on the web): the open project's name, or MOGA on the start screen. */
+/** The window's title (the browser tab's, on the web): the open project's name, or MOGA on the start screen; led by
+ * a mark while the AI is at work, so the taskbar, the window switcher and the tab show it. */
 const windowTitle = () => {
   const name = launching() ? '' : info()?.name;
-  return name ? `${name} · MOGA` : WEB ? tr('web.title') : 'MOGA';
+  const title = name ? `${name} · MOGA` : WEB ? tr('web.title') : 'MOGA';
+  return aiWorking() ? `● ${tr('launcher.working')} · ${title}` : title;
 };
 
 /** A panel popped out of the layout: a window of its own that the project's window owns (above it, closed with it),

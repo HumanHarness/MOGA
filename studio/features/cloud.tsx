@@ -20,6 +20,7 @@ import { op, type ProjectEntry } from '../api';
 import { info, tell } from '../store';
 import { here } from '../scope';
 import { account, Avatar, CoverPicker, requireSignIn, type ChosenCover } from './account';
+import { exportProject, packProject } from './projects';
 
 type License = 'CC-BY-4.0' | 'CC-BY-NC-4.0' | 'CC0-1.0' | 'view-only';
 export type ProjectCard = {
@@ -40,7 +41,11 @@ type OwnCard = ProjectCard & { public: boolean; latest: string | null; latestSiz
 
 /** 840 KB, 1.4 MB, 2.1 GB */
 export const bytes = (n: number) =>
-  n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : n < 1024 ** 3 ? `${(n / 1048576).toFixed(n < 10 * 1048576 ? 1 : 0)} MB` : `${(n / 1024 ** 3).toFixed(1)} GB`;
+  n < 1048576
+    ? `${Math.max(1, Math.round(n / 1024))} KB`
+    : n < 1024 ** 3
+      ? `${(n / 1048576).toFixed(n < 10 * 1048576 ? 1 : 0)} MB`
+      : `${(n / 1024 ** 3).toFixed(1)} GB`;
 
 // ---- saving
 
@@ -53,11 +58,7 @@ async function save(force = false) {
     w.run(() => tell(tr('cloud.saved', { used: bytes(r.used), quota: r.quota ? bytes(r.quota) : '∞' })));
   } catch (e) {
     const m = (e as Error).message;
-    w.run(() =>
-      /newer save of this project/.test(m)
-        ? tell(tr('cloud.conflict'), { label: tr('cloud.save_anyway'), run: () => void save(true) })
-        : tell(m),
-    );
+    w.run(() => (/newer save of this project/.test(m) ? tell(tr('cloud.conflict'), { label: tr('cloud.save_anyway'), run: () => void save(true) }) : tell(m)));
   } finally {
     w.run(() => saving.set(false));
   }
@@ -78,6 +79,21 @@ const busy = signal(false);
 const problem = signal('');
 
 /** From the library's 导出: the dialog that makes this project public. */
+/** The ways the whole project goes out, after 导出视频 in the library's 导出 menu: a .moga file, a folder, a cloud save
+ * or a public project. */
+export const projectExports = () => [
+  { value: 'pack', title: tr('library.export_pack'), icon: 'box' as const },
+  { value: 'folder', title: tr('library.export_folder'), icon: 'arrow-up' as const },
+  { value: 'cloud', title: tr('cloud.save'), icon: 'cloud-upload' as const },
+  { value: 'public', title: tr('cloud.publish'), icon: 'globe' as const },
+];
+export function exportProjectVia(v: string) {
+  if (v === 'pack') return void packProject();
+  if (v === 'folder') return void exportProject();
+  if (v === 'cloud') return void saveToCloud();
+  if (v === 'public') return startPublishProject();
+}
+
 export function startPublishProject() {
   requireSignIn(() => {
     title.set(info()?.name ?? '');
@@ -202,7 +218,10 @@ const opening = signal('');
 /** The card's picture: the chosen cover, or the title on a tinted ground. */
 function Cover(props: { c: ProjectCard }) {
   return (
-    <View class="items-center justify-center overflow-hidden bg-secondary-container px-(--space-4)" style={{ aspectRatio: 16 / 9, borderRadius: PICTURE_RADIUS }}>
+    <View
+      class="items-center justify-center overflow-hidden bg-secondary-container px-(--space-4)"
+      style={{ aspectRatio: 16 / 9, borderRadius: PICTURE_RADIUS }}
+    >
       {props.c.cover ? (
         <Image src={props.c.cover} class="absolute inset-0 h-full w-full object-cover" />
       ) : (
@@ -232,7 +251,9 @@ function PublicCard(props: { c: ProjectCard; onOpen: (c: ProjectCard) => void })
       {opening() === c.id ? (
         <View class="gap-(--space-1)">
           <LinearProgress testID={`explore-progress-${c.id}`} />
-          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('cloud.opening', { size: bytes(c.size) })}</Text>
+          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+            {tr('cloud.opening', { size: bytes(c.size) })}
+          </Text>
         </View>
       ) : (
         <View class="flex-row">
@@ -292,7 +313,10 @@ export function ProjectShelves(props: { enter: (id: string) => unknown }) {
   };
   const openMine = (p: OwnCard) => {
     if (!p.dir) return void open(p.id);
-    void op<ProjectEntry>('open_project', { dir: p.dir }).then((e) => props.enter(e.id), (e: Error) => tell(e.message));
+    void op<ProjectEntry>('open_project', { dir: p.dir }).then(
+      (e) => props.enter(e.id),
+      (e: Error) => tell(e.message),
+    );
   };
   const mineShown = computed(() => mine()?.projects ?? []);
   return (

@@ -25,7 +25,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.scroll('id:launcher-scroll', 2000);
     await app.wait(1500);
     await app.screenshot(out(`cloud-launcher-${colorScheme}`));
-
   }, 90000);
 
 for (const colorScheme of ['light', 'dark'] as const)

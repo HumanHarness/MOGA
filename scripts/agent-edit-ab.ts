@@ -1,9 +1,9 @@
-// Rough-cut mode A/B, measured live: footage edits (a beat montage, an interview with a cutaway, a ripple trim,
+// Edit mode A/B, measured live: footage edits (a beat montage, an interview with a cutaway, a ripple trim,
 // subtitles, a 30-second cut from everything), each in a fresh project and a fresh conversation, with the newest DeepSeek
-// on OpenCode Go (OPENCODE_GO_API_KEY). Arm "full" is main's conversation; arm "cut" is new_chat { mode: "cut" } (lite.ts).
+// on OpenCode Go (OPENCODE_GO_API_KEY). Arm "design" is main's conversation; arm "edit" is new_chat { mode: "edit" } (modes.ts).
 // The tasks and checks are the editing bench's (scripts/agent-editing.ts on the props-description branch).
-//   node scripts/agent-cut-ab.ts [runs=3] [arms=full,cut] [task ids,…]     (behind a proxy: NODE_USE_ENV_PROXY=1)
-// Writes out/bench/agent-cut-ab.json and, for run 1, out/bench/cut-ab/<task>-<arm>.mp4 (960×540, draft, with sound).
+//   node scripts/agent-edit-ab.ts [runs=3] [arms=design,edit] [task ids,…]     (behind a proxy: NODE_USE_ENV_PROXY=1)
+// Writes out/bench/agent-edit-ab.json and, for run 1, out/bench/edit-ab/<task>-<arm>.mp4 (960×540, draft, with sound).
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -18,7 +18,7 @@ import { layerProps } from '../core/core.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const runs = Number(process.argv[2] || 3);
-const ARMS = (process.argv[3] || 'full,cut').split(',');
+const ARMS = (process.argv[3] || 'design,edit').split(',');
 const only = process.argv[4]?.split(',');
 const TIMEOUT = Number(process.env.BENCH_TIMEOUT || 600) * 1000;
 const key = process.env.OPENCODE_GO_API_KEY;
@@ -33,7 +33,7 @@ type Task = { id: string; turns: string[]; setup?: (dir: string) => void; done: 
 
 // ---------------------------------------------------------------- the project every run starts from
 const SAMPLE = path.join(REPO, 'examples/sample/media');
-const fixture = path.join(os.tmpdir(), 'moga-cut-ab-fixture');
+const fixture = path.join(os.tmpdir(), 'moga-edit-ab-fixture');
 function makeFixture() {
   if (fs.existsSync(path.join(fixture, 'done'))) return;
   fs.rmSync(fixture, { recursive: true, force: true });
@@ -400,7 +400,7 @@ function view(p: Project): View {
 }
 
 makeFixture();
-const outDir = path.join(REPO, 'out/bench', 'cut-ab');
+const outDir = path.join(REPO, 'out/bench', 'edit-ab');
 fs.mkdirSync(outDir, { recursive: true });
 const report: unknown[] = [];
 for (let run = 1; run <= runs; run++)
@@ -412,7 +412,7 @@ for (let run = 1; run <= runs; run++)
       await describeMedia(dir);
       const project = new Project(dir);
       const chats = new Chats(project, REPO);
-      const chat = chats.create({ engine: 'deepseek', ...(arm === 'cut' ? { mode: 'cut' as const } : {}) }, 'main');
+      const chat = chats.create({ engine: 'deepseek', ...(arm === 'edit' ? { mode: 'edit' as const } : {}) }, 'main');
       const timer = setTimeout(() => chats.stop(chat.id), TIMEOUT);
       requests = [];
       calls = [];
@@ -477,7 +477,7 @@ for (let run = 1; run <= runs; run++)
         `${task.id.padEnd(12)} ${arm.padEnd(4)} #${run} ${row.done ? 'DONE' : 'FAIL'} ${String(s).padStart(4)}s ${String(row.requests).padStart(2)} req ${String(row.tools).padStart(2)} tools ` +
           `${String(input).padStart(7)} in ${String(output).padStart(6)} out $${cost.toFixed(4)} lint ${lintErrors}  ${calls.map((c) => c.tool + (c.ok ? '' : '!')).join(' ')}${fails.length ? '  ✗ ' + fails.join('; ') : ''}${error ? '  ERR ' + error.slice(0, 120) : ''}`,
       );
-      fs.writeFileSync(process.env.BENCH_OUT || path.join(REPO, 'out/bench/agent-cut-ab.json'), JSON.stringify({ model: DEEPSEEK.model, report }, null, 2));
+      fs.writeFileSync(process.env.BENCH_OUT || path.join(REPO, 'out/bench/agent-edit-ab.json'), JSON.stringify({ model: DEEPSEEK.model, report }, null, 2));
       if (process.env.BENCH_KEEP) console.log(`kept ${task.id} #${run} ${dir}`);
       else fs.rmSync(dir, { recursive: true, force: true });
     }
