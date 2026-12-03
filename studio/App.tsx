@@ -27,7 +27,7 @@ import { HistoryCounts } from './features/inbox';
 import { queue } from './features/review';
 import { PreviewPane } from './features/preview';
 import { TimelinePanel } from './features/timeline';
-import { SettingsScreen, settingsOpen } from './features/settings';
+import { SettingsScreen } from './features/settings';
 import { watchForUpdates } from './features/update';
 import { Rail } from './features/rail';
 import { loadPlugins } from './features/plugins';
@@ -54,6 +54,7 @@ import {
 } from './panels';
 import { failures, overall, railNote } from './features/imports';
 import { error, info, launching, loadChats, loadProject, mode, uiLangTag } from './store';
+import { settingsOpen } from './features/settings-open';
 import './launch';
 import { op, projectId, WEB, type ProjectEntry } from './api';
 import { bindShortcuts } from './shortcuts';

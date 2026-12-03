@@ -16,6 +16,8 @@ import { importBundle } from '../ops/bundles.ts';
 import { createContext } from '../ops/context.ts';
 import { itemCovers, type ItemCover } from '../ops/item-covers.ts';
 import type { PackageItem } from '../ops/package-format.ts';
+// the operations, which a component's cover runs (preview_component)
+import '../ops/registry.ts';
 
 export type CoverRow = { name: string; version: string; hash: string; items: string | null };
 export const BUNDLES = `SELECT v.name, v.version, v.hash, v.items FROM versions v JOIN packages p ON p.name = v.name AND p.latest = v.version WHERE p.kind = 'bundle'`;
@@ -59,8 +61,12 @@ if (import.meta.main) {
     exec(['r2', 'object', 'get', `moga-hub/blobs/${r.hash}.mogapkg`, '--remote', '--file', file]);
     const warnings: string[] = [];
     for (const c of await coversOf(new Uint8Array(fs.readFileSync(file)), want, warnings)) {
-      await hub.setItemCover(r.hash, c.kind, c.name, c.theme, c.png);
-      sent++;
+      try {
+        await hub.setItemCover(r.hash, c.kind, c.name, c.theme, c.png);
+        sent++;
+      } catch (e) {
+        warnings.push(`${c.name} (${c.theme}) was not sent: ${(e as Error).message}`);
+      }
     }
     for (const w of warnings) console.log(`  ${w}`);
   }

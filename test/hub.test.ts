@@ -19,6 +19,7 @@ import { backfill, MISSING, type CoverRow, type VersionRow } from '../scripts/hu
 import { backfillItems, MISSING_ITEMS, type ItemsRow } from '../scripts/hub-items.ts';
 import { coversOf, uncovered, type CoverRow as ItemCoverRow } from '../scripts/hub-item-covers.ts';
 import { setItemCover } from '../ops/hub.ts';
+import { fit } from '../ops/item-covers.ts';
 import { tmpProject } from './helpers.ts';
 
 // WorkOS, as far as signing in goes: a code that is confirmed on the second ask, for whoever's code it is
@@ -463,6 +464,14 @@ test("a bundle's colour looks and components get covers of their own on the Hub,
     ['lut:dim:light'],
   );
   assert.deepEqual(warnings, []);
+
+  // a noisy frame over the Hub's 2 MB is halved until it fits
+  const noisy = new PNG({ width: 64, height: 36 });
+  for (let k = 0; k < noisy.data.length; k++) noisy.data[k] = (k * 7919) % 251;
+  const big = new Uint8Array(PNG.sync.write(noisy));
+  const small = PNG.sync.read(Buffer.from(fit(big, big.length - 1)));
+  assert.deepEqual([small.width, small.height], [32, 18]);
+  assert.equal(fit(big), big);
 });
 
 test('a publisher chooses the cover on a card, keeps it across versions, and can go back to the packed ones', async () => {
