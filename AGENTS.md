@@ -100,17 +100,17 @@ Adding a feature: edit `design/axioms.json` (FR, DP, modules, dependsOn) → `pn
 
 `pnpm lint` runs Oxlint and `scripts/design-lint.ts`, which fails on:
 
-| Rule                                                         | Catches                                                   |
-| ------------------------------------------------------------ | --------------------------------------------------------- |
-| `axiom/fr-names-technology`                                  | an FR that names a technology                             |
-| `axiom/coupled`                                              | a DP depending on a same or higher level DP               |
-| `axiom/upward-import`, `axiom/undeclared-import`             | code importing across DPs against the matrix              |
-| `axiom/cycle`                                                | an import cycle                                           |
-| `axiom/orphan`                                               | a source file no DP owns                                  |
-| `axiom/op-without-fr`                                        | an operation with no or an unknown FR                     |
-| `axiom/stale-doc`                                            | `docs/design.md` out of date (`pnpm design`)              |
-| `size/max-lines`                                             | a source file over 800 lines, or a listed giant that grew |
-| `size/stale-limit`                                           | `design/max-lines.json` out of date (`pnpm design`)       |
+| Rule                                             | Catches                                                   |
+| ------------------------------------------------ | --------------------------------------------------------- |
+| `axiom/fr-names-technology`                      | an FR that names a technology                             |
+| `axiom/coupled`                                  | a DP depending on a same or higher level DP               |
+| `axiom/upward-import`, `axiom/undeclared-import` | code importing across DPs against the matrix              |
+| `axiom/cycle`                                    | an import cycle                                           |
+| `axiom/orphan`                                   | a source file no DP owns                                  |
+| `axiom/op-without-fr`                            | an operation with no or an unknown FR                     |
+| `axiom/stale-doc`                                | `docs/design.md` out of date (`pnpm design`)              |
+| `size/max-lines`                                 | a source file over 800 lines, or a listed giant that grew |
+| `size/stale-limit`                               | `design/max-lines.json` out of date (`pnpm design`)       |
 
 Keep CI light and do the heavy work locally:
 
