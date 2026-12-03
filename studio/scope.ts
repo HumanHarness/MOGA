@@ -78,8 +78,9 @@ export function newScope(win: string): Win {
     fill(own);
     for (const f of setups) f(s);
   });
-  // listed (and so drawn) only once its state and setups are made: its window renders as this sets
-  scopes.set([...untracked(scopes), s]);
+  // listed (and so drawn) only once its state and setups are made: its window renders as this sets, in its own scope
+  // (a window opened from another's s.run would otherwise draw the opener's state: its tabs, its stage)
+  s.run(() => scopes.set([...untracked(scopes), s]));
   return s;
 }
 function fill(own: Slots) {
