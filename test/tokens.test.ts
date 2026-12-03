@@ -110,3 +110,54 @@ test('lint names the token a raw size already is, the project’s own first', as
     .map((x) => x.message);
   assert.deepEqual(raw, ['fontSize: 48 is {video.type.headline}', 'fontSize: 96 is {size.title}']);
 });
+
+test("tokens of another project's are copied in like files: the same one shared, a different one replaced or kept as a copy", async () => {
+  const { openProject } = await import('../ops/projects.ts');
+  const from = createContext(tmpProject());
+  await registry.run('put_token', { ref: '{brand.red}', type: 'color', value: '#d93025' }, from);
+  await registry.run('put_token', { ref: '{brand.ink}', type: 'color', value: '#1f1f1f' }, from);
+  await registry.run('put_token', { ref: '{size.display}', type: 'dimension', value: 160 }, from);
+  const id = openProject(from.project.dir).id;
+  const ctx = createContext(tmpProject());
+  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+  const value = async (ref: string) => ((await run('list_tokens', {})) as Tok[]).find((t) => t.ref === ref)?.value;
+  await run('put_token', { ref: '{brand.red}', type: 'color', value: '#ff0000' });
+  await run('put_token', { ref: '{brand.ink}', type: 'color', value: '#1f1f1f' });
+
+  // brand.red differs here: asked about first, nothing copied
+  const asked = await run('import_tokens', { project: id });
+  assert.deepEqual(asked, { imported: [], shared: [], conflicts: [{ ref: '{brand.red}', mine: '#ff0000', theirs: '#d93025' }] });
+  assert.equal(await value('{size.display}'), undefined);
+
+  // kept both: theirs as brand.red-2; brand.ink is the same, so shared
+  const both = await run('import_tokens', { project: id, conflicts: 'copy' });
+  assert.deepEqual(both.imported, [{ ref: '{brand.red}', as: '{brand.red-2}' }, { ref: '{size.display}' }]);
+  assert.deepEqual(both.shared, ['{brand.ink}']);
+  assert.equal(await value('{brand.red}'), '#ff0000');
+  assert.equal(await value('{brand.red-2}'), '#d93025');
+  assert.equal(await value('{size.display}'), 160);
+
+  // copied in again: the copy taken before is shared
+  const again = await run('import_tokens', { project: id, refs: ['{brand.red}'], conflicts: 'copy' });
+  assert.deepEqual([again.imported, again.shared], [[], ['{brand.red-2}']]);
+
+  // one picked, theirs in place of this project's
+  await run('import_tokens', { project: id, refs: ['{brand.red}'], conflicts: 'replace' });
+  assert.equal(await value('{brand.red}'), '#d93025');
+
+  // each is a row of the library, filed in folders like any 素材
+  await run('move_to_folder', { folder: '品牌', items: [{ kind: 'token', name: 'brand.red' }] });
+  const top = await run('browse', { kind: ['token'] });
+  assert.deepEqual(
+    top.items.map((r: { name: string }) => r.name),
+    ['brand.ink', 'brand.red-2', 'size.display'],
+  );
+  const inside = await run('browse', { folder: '品牌', kind: ['token'] });
+  assert.deepEqual(
+    inside.items.map((r: { name: string; swatches?: string[] }) => [r.name, r.swatches]),
+    [['brand.red', ['#d93025']]],
+  );
+  // a copy in is a step of the history: undo puts this project's back
+  await run('undo', {});
+  assert.equal(await value('{brand.red}'), '#ff0000');
+});

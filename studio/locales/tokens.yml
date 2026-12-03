@@ -461,3 +461,13 @@ tokens.group_type:
   de: 'Schriftgröße'
   fr: 'Taille du texte'
   pt: 'Tamanho do texto'
+tokens.own_set:
+  en: "This project's tokens"
+  zh: '这个工程的 tokens'
+  zh-Hant: '這個專案的 tokens'
+  ja: 'このプロジェクトの tokens'
+  ko: '이 프로젝트의 tokens'
+  es: 'Tokens de este proyecto'
+  de: 'Tokens dieses Projekts'
+  fr: 'Tokens de ce projet'
+  pt: 'Tokens deste projeto'

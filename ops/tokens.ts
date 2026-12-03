@@ -129,3 +129,69 @@ export function deleteToken(p: Project, ref: string, replace: string | undefined
   writeOwn(p, tree);
   return { deleted: ref, replaced: uses.reduce((s, u) => s + u.count, 0), ...(replace ? { with: replace } : {}) };
 }
+
+/** Every token of a tree, by its path (brand.red) to its node. */
+export function leaves(tree: Node, at: string[] = []): [string, Node][] {
+  const out: [string, Node][] = [];
+  for (const [k, v] of Object.entries(tree)) {
+    if (k.startsWith('$') || !own(v)) continue;
+    if ('$value' in v) out.push([[...at, k].join('.'), v]);
+    else out.push(...leaves(v, [...at, k]));
+  }
+  return out;
+}
+
+/** A token's value, light and dark, to tell whether two say the same. */
+const said = (n: Node) => JSON.stringify([n.$type, n.$value, own(n.$extensions) ? n.$extensions.dark : undefined]);
+
+/** Copies tokens of another project's into this one's own, as files are copied: `refs` (all of its own by default). One
+ * already here with the same value is shared; one here with another value is a conflict. Without `conflicts` nothing is
+ * copied while there are any, and they are listed; `replace` puts theirs in place of this project's, `copy` keeps both,
+ * theirs under a free name (brand.red-2), as a copied file gets one. */
+export function importTokens(p: Project, from: Project, o: { refs?: string[]; conflicts?: 'replace' | 'copy' } = {}) {
+  if (path.resolve(p.dir) === path.resolve(from.dir)) throw new Error('that is this project');
+  const theirs = leaves(readOwn(from));
+  const wanted = o.refs?.map((r) => pathOf(r).join('.'));
+  for (const w of wanted ?? []) if (!theirs.some(([k]) => k === w)) throw new Error(`${from.name} has no token {${w}} of its own`);
+  const picked = theirs.filter(([k]) => !wanted || wanted.includes(k));
+  if (!picked.length) throw new Error(`${from.name} has no tokens of its own`);
+  const tree = readOwn(p);
+  const conflicts = picked
+    .filter(([k, n]) => {
+      const mine = at(tree, k.split('.'));
+      return mine && said(mine) !== said(n);
+    })
+    .map(([k, n]) => ({ ref: `{${k}}`, mine: at(tree, k.split('.'))!.$value, theirs: n.$value }));
+  if (conflicts.length && !o.conflicts) return { imported: [], shared: [], conflicts };
+  const imported: { ref: string; as?: string }[] = [];
+  const shared: string[] = [];
+  for (const [k, n] of picked) {
+    let parts = k.split('.');
+    const mine = at(tree, parts);
+    if (mine && said(mine) === said(n)) {
+      shared.push(`{${k}}`);
+      continue;
+    }
+    if (mine && o.conflicts === 'copy') {
+      // the copy taken before is shared, as a file copied in twice is
+      const last = parts.at(-1)!;
+      const copyAt = (i: number) => [...parts.slice(0, -1), `${last}-${i}`];
+      let i = 2;
+      while (at(tree, copyAt(i)) && said(at(tree, copyAt(i))!) !== said(n)) i++;
+      parts = copyAt(i);
+      if (at(tree, parts)) {
+        shared.push(refOf(parts));
+        continue;
+      }
+    }
+    let g: Node = tree;
+    for (const s of parts.slice(0, -1)) {
+      if (!own(g[s]) || '$value' in (g[s] as Node)) g[s] = {};
+      g = g[s] as Node;
+    }
+    g[parts.at(-1)!] = structuredClone(n);
+    imported.push({ ref: `{${k}}`, ...(parts.join('.') !== k ? { as: refOf(parts) } : {}) });
+  }
+  if (imported.length) writeOwn(p, tree);
+  return { imported, shared, conflicts };
+}

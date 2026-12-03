@@ -18,7 +18,11 @@ import { isOpen, openSide } from '../panels';
 import { sounding, toggleSound } from './listen';
 import { concentric } from '../ui/shape';
 import { Segmented } from '../ui/tabs';
-import { Popover } from 'nsh/base';
+import { Dialog, Popover } from 'nsh/base';
+import { dialogBox } from '../ui/dialog';
+import { cornersOf } from '../ui/list';
+import { reloadTokens, tokenList } from './choices';
+import { kindOf, openTokens } from './tokens';
 import { Hint } from '../ui/button';
 import { OnlinePane } from './online';
 import { startPublish, startPublishFolder } from './account';
@@ -124,7 +128,7 @@ export function ExampleCard(props: { e: Example }) {
 
 // ---- the library as one browser, like After Effects' Project panel: folders, then everything filed in them, of every
 // kind. A click selects, a double click opens it in a tab; search and the kind chips look in every folder below.
-type Kind = 'composition' | 'asset' | 'component' | 'reference' | 'media' | 'codebase' | 'code' | 'site' | 'template' | 'skill' | 'rule' | 'example';
+type Kind = 'composition' | 'asset' | 'component' | 'reference' | 'media' | 'codebase' | 'code' | 'site' | 'token' | 'template' | 'skill' | 'rule' | 'example';
 type Row = {
   kind: Kind;
   name: string;
@@ -144,6 +148,11 @@ type Row = {
   from?: { project: string; projectName?: string; name: string };
   /** Other projects that copied it. */
   usedBy?: { project: string; projectName: string; as: string }[];
+  /** A colour token's light and dark. */
+  swatches?: string[];
+  /** A token's type and its value as written. */
+  type?: string;
+  value?: string;
 };
 type Listing = {
   folder: string;
@@ -155,7 +164,7 @@ type Listing = {
 // what a person sees: 合成, 素材, 技能 and 规则 (the project's lint rules; projects have their own panel). A video brought in to learn from is a video
 // 素材, and the product's own source folder (a codebase, linked where it is) is a 代码 素材; templates and judged examples stay underneath (the agent reads them), out of the browser
 type Media = 'motion' | 'video' | 'image' | 'audio' | 'subtitle' | 'code' | 'web';
-const SHOWN: Kind[] = ['composition', 'asset', 'skill', 'rule'];
+const SHOWN: Kind[] = ['composition', 'asset', 'token', 'skill', 'rule'];
 const MEDIA: { id: Media; label: string; icon: IconName }[] = [
   {
     id: 'motion',
@@ -225,6 +234,7 @@ const KIND_ICON: Record<Kind, IconName> = {
   codebase: 'folder-code',
   code: 'file-code',
   site: 'globe',
+  token: 'swatch-book',
   template: 'layout-template',
   skill: 'slash',
   rule: 'ruler',
@@ -310,6 +320,7 @@ const DETAIL_WORDS: [RegExp, (...m: string[]) => string][] = [
   [/^素材/, () => tr('chat.asset')],
   [/^模板/, () => tr('library.detail.template')],
   [/^网站/, () => tr('library.detail.site')],
+  [/^Token · (\w+)/, (_, t) => `Token · ${tr(`tokens.type_${t}` as 'tokens.type_color')}`],
 ];
 export function localDetail(detail: string) {
   for (const [re, say] of DETAIL_WORDS) {
@@ -325,15 +336,14 @@ const newName = scoped('');
 export async function browse() {
   if (scope() === 'online') return;
   const set = listing.set;
-  set(
-    await op<Listing>('browse', {
-      folder: folder(),
-      scope: scope(),
-      // 素材 covers the videos brought in to learn from, and the product's codebases, too
-      kind: (kinds().length ? kinds() : SHOWN).flatMap((k) => (k === 'asset' ? ['asset', 'component', 'reference', 'media', 'codebase', 'site'] : [k])),
-      ...(query().trim() ? { q: query().trim() } : {}),
-    }),
-  );
+  const got = await op<Listing>('browse', {
+    folder: folder(),
+    scope: scope(),
+    // 素材 covers the videos brought in to learn from, and the product's codebases, too
+    kind: (kinds().length ? kinds() : SHOWN).flatMap((k) => (k === 'asset' ? ['asset', 'component', 'reference', 'media', 'codebase', 'site'] : [k])),
+    ...(query().trim() ? { q: query().trim() } : {}),
+  });
+  set(got);
 }
 scopeEffect(() => {
   folder();
@@ -342,6 +352,7 @@ scopeEffect(() => {
   query();
   examples(); // re-read when anything is judged or changed
   templates();
+  tokenList(); // a token made, changed or copied in
   void browse();
 });
 /** Bytes as base64, a chunk at a time (a long argument list would overflow the stack). */
@@ -477,7 +488,8 @@ async function linkCodebase() {
   }
   await at.run(browse);
 }
-const keyOf = (r: Row) => `${r.kind}:${r.name}`;
+// another project's rows are keyed by it too: its token set "tokens" is not this project's
+const keyOf = (r: Row) => `${r.project ? r.project.id + '/' : ''}${r.kind}:${r.name}`;
 const enter = (f: string) => {
   folder.set(f);
   picked.set([]);
@@ -511,6 +523,8 @@ function open(r: Row) {
   if (r.kind === 'composition' || r.kind === 'asset' || r.kind === 'reference' || r.kind === 'media') openTab({ kind: r.kind, name: r.name });
   // a rule, a skill or a code file is text: it opens to be read
   else if (r.kind === 'rule' || r.kind === 'skill' || r.kind === 'code') openTab({ kind: 'doc', name: `${r.kind}:${r.name}` });
+  // a token opens in the project's tokens, to be set
+  else if (r.kind === 'token') openTokens(kindOf(r.type ?? ''), { token: `{${r.name}}` });
   else if (r.kind === 'example') {
     const e = examples().find((x) => x.id === r.name);
     if (e?.reference) openTab({ kind: 'reference', name: e.reference });
@@ -523,6 +537,7 @@ function open(r: Row) {
 const importing = scoped('');
 async function importRow(r: Row) {
   if (!r.project) return;
+  if (r.kind === 'token') return importTokens([r]);
   importing.set(keyOf(r));
   const w = here();
   try {
@@ -536,6 +551,80 @@ async function importRow(r: Row) {
   } finally {
     w.run(() => importing.set(''));
   }
+}
+/** Copies tokens of another project's into this one's own, as files are copied. Ones this project has with another
+ * value are asked about first: theirs in place of this project's, or both kept (theirs as brand.red-2). */
+type Clash = { ref: string; mine: unknown; theirs: unknown };
+const clashes = scoped<{ rows: Row[]; list: Clash[] } | null>(null);
+async function importTokens(rows: Row[], conflicts?: 'replace' | 'copy') {
+  const project = rows[0]?.project;
+  if (!project) return;
+  importing.set(keyOf(rows[0]!));
+  const w = here();
+  try {
+    const got = await op<{ imported: { ref: string; as?: string }[]; shared: string[]; conflicts: Clash[] }>('import_tokens', {
+      project: project.id,
+      refs: rows.map((r) => `{${r.name}}`),
+      ...(conflicts ? { conflicts } : {}),
+    });
+    if (got.conflicts.length && !conflicts) return w.run(() => clashes.set({ rows, list: got.conflicts }));
+    reloadTokens();
+    await w.run(browse);
+    w.run(() => {
+      clashes.set(null);
+      picked.set([]);
+      tell(tr('library.tokens_copied', { n: got.imported.length + got.shared.length }));
+    });
+  } catch (e) {
+    w.run(() => tell((e as Error).message));
+  } finally {
+    w.run(() => importing.set(''));
+  }
+}
+const say = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v));
+/** The tokens a set being copied in would change: replace them with its values, or keep this project's. */
+function ClashDialog() {
+  const c = () => clashes();
+  return (
+    <Dialog
+      open={!!c()}
+      onOpenChange={({ open }) => !open && clashes.set(null)}
+      accessibilityLabel={tr('library.token_clash_title')}
+      style={dialogBox(480)}
+      class="m-auto gap-(--space-4) rounded-(--radius-xl) bg-surface-container-high p-(--space-6) shadow-lg"
+      backdropClass="absolute inset-0 bg-scrim/40"
+      testID="token-clash"
+    >
+      <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) text-foreground">{tr('library.token_clash_title')}</Text>
+      <Text class="tabular-nums text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">
+        {tr('library.token_clash_body', { n: c()?.list.length ?? 0 })}
+      </Text>
+      <Scroll class="shrink" contentClass="gap-(--space-1)">
+        {(c()?.list ?? []).map((x, k, all) => (
+          <View class={`flex-row items-center gap-(--space-3) bg-surface-container-highest px-(--space-3) py-(--space-2) ${cornersOf(k, all.length)}`}>
+            <Text class="flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{x.ref}</Text>
+            <ClashValue v={x.mine} />
+            <Icon name="chevron-right" size={16} tone="muted-foreground" />
+            <ClashValue v={x.theirs} />
+          </View>
+        ))}
+      </Scroll>
+      <View class="flex-row justify-end gap-(--space-2)">
+        <Button label={tr('common.cancel')} variant="text" onPress={() => clashes.set(null)} testID="token-clash-cancel" />
+        <Button label={tr('library.token_clash_copy')} variant="tonal" onPress={() => void importTokens(c()!.rows, 'copy')} testID="token-clash-copy" />
+        <Button label={tr('library.token_clash_replace')} onPress={() => void importTokens(c()!.rows, 'replace')} testID="token-clash-replace" />
+      </View>
+    </Dialog>
+  );
+}
+/** A value in the clash list: a colour as its swatch, anything else as written. */
+function ClashValue(props: { v: unknown }) {
+  const v = say(props.v);
+  return /^#[0-9a-f]{3,8}$/i.test(v) ? (
+    <View class="h-6 w-6 rounded-(--radius-xs)" style={{ backgroundColor: v }} />
+  ) : (
+    <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{v}</Text>
+  );
 }
 async function moveRows(rows: Row[], to: string) {
   const w = here();
@@ -723,6 +812,14 @@ const refOf = (r: Row): Ref | null =>
  * play button, which plays a sound in place and opens a video in its tab, playing. */
 function RowMedia(props: { r: Row }) {
   const r = props.r;
+  if (r.swatches?.length)
+    return (
+      <View class="h-10 w-14 flex-row overflow-hidden rounded-(--radius-sm)" testID={`swatches-${r.name}`}>
+        {r.swatches.map((c) => (
+          <View class="h-full flex-1" style={{ backgroundColor: c }} />
+        ))}
+      </View>
+    );
   if (r.project) return null;
   if (r.kind === 'media' && r.media === 'image')
     return (
@@ -943,7 +1040,16 @@ function ItemCard(props: { r: Row; width: number }) {
           style={{ aspectRatio: 16 / 9, borderRadius: PICTURE_RADIUS }}
           testID={`card-open-${r.kind}-${r.name}`}
         >
-          {frameOf(r) ? (
+          {r.swatches?.length ? (
+            <SwatchStrip colors={r.swatches} />
+          ) : r.kind === 'token' ? (
+            <Text
+              class="tabular-nums truncate px-(--space-3) text-(length:--type-title-medium) leading-(--type-title-medium-line) text-foreground"
+              style={r.type === 'fontFamily' ? { fontFamily: r.value } : undefined}
+            >
+              {r.type === 'fontFamily' ? 'Aa' : (r.value ?? '')}
+            </Text>
+          ) : frameOf(r) ? (
             <Image src={frameOf(r)} class="absolute inset-0 h-full w-full object-cover" />
           ) : (
             <Icon name={iconOf(r)} size={24} tone="muted-foreground" />
@@ -996,6 +1102,17 @@ function ItemCard(props: { r: Row; width: number }) {
   );
 }
 
+/** A token set's picture: its colours side by side, filling the card's picture. */
+function SwatchStrip(props: { colors: string[] }) {
+  return (
+    <View class="absolute inset-0 flex-row" testID="swatch-strip">
+      {props.colors.map((c) => (
+        <View class="h-full flex-1" style={{ backgroundColor: c }} />
+      ))}
+    </View>
+  );
+}
+
 /** The cards in as many columns as fit, each the same width. */
 function Grid(props: { rows: Row[] }) {
   const width = signal(0);
@@ -1020,27 +1137,54 @@ function citeAll(rows: Row[]) {
 /** Several rows picked: cite them all in the conversation, or move them into a folder together. */
 function Picked() {
   const rows = () => pickedRows().filter((r) => !r.project);
+  // another project's tokens picked together come in together, asked once about the ones that clash
+  const theirs = () => {
+    const ts = pickedRows().filter((r) => r.project && r.kind === 'token');
+    return ts.filter((r) => r.project!.id === ts[0]?.project!.id);
+  };
   return (
-    <If when={rows().length > 1}>
-      <View
-        class="mx-(--space-2) mb-(--space-2) flex-row items-center gap-(--space-2) rounded-(--radius-lg) bg-secondary-container py-(--space-1) pr-(--space-1) pl-(--space-4)"
-        testID="picked-bar"
-      >
-        <Text class="flex-1 tabular-nums text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-on-secondary-container">
-          {tr('library.picked', { n: rows().length })}
-        </Text>
-        <IconButton icon="at-sign" label={tr('library.cite_n', { n: rows().length })} size="sm" onPress={() => citeAll(rows())} testID="picked-cite" />
-        <Picker
-          icon="folder-input"
-          label={tr('library.move_n', { n: rows().length })}
-          value={null}
-          items={[{ value: '', title: tr('library.top') }, ...allFolders().map((f) => ({ value: f, title: f }))]}
-          onChange={(to) => void moveRows(rows(), to)}
-          testID="picked-move"
-        />
-        <IconButton icon="x" label={tr('library.unpick')} size="sm" onPress={() => picked.set([])} testID="picked-clear" />
-      </View>
-    </If>
+    <>
+      <If when={theirs().length > 1}>
+        <View
+          class="mx-(--space-2) mb-(--space-2) flex-row items-center gap-(--space-2) rounded-(--radius-lg) bg-secondary-container py-(--space-1) pr-(--space-1) pl-(--space-4)"
+          testID="picked-theirs"
+        >
+          <Text class="flex-1 tabular-nums text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-on-secondary-container">
+            {tr('library.picked', { n: theirs().length })}
+          </Text>
+          <Button
+            label={tr('library.import_n', { n: theirs().length })}
+            icon="folder-input"
+            variant="tonal"
+            size="sm"
+            disabled={!!importing()}
+            onPress={() => void importTokens(theirs())}
+            testID="picked-import"
+          />
+          <IconButton icon="x" label={tr('library.unpick')} size="sm" onPress={() => picked.set([])} testID="picked-clear-theirs" />
+        </View>
+      </If>
+      <If when={rows().length > 1}>
+        <View
+          class="mx-(--space-2) mb-(--space-2) flex-row items-center gap-(--space-2) rounded-(--radius-lg) bg-secondary-container py-(--space-1) pr-(--space-1) pl-(--space-4)"
+          testID="picked-bar"
+        >
+          <Text class="flex-1 tabular-nums text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-on-secondary-container">
+            {tr('library.picked', { n: rows().length })}
+          </Text>
+          <IconButton icon="at-sign" label={tr('library.cite_n', { n: rows().length })} size="sm" onPress={() => citeAll(rows())} testID="picked-cite" />
+          <Picker
+            icon="folder-input"
+            label={tr('library.move_n', { n: rows().length })}
+            value={null}
+            items={[{ value: '', title: tr('library.top') }, ...allFolders().map((f) => ({ value: f, title: f }))]}
+            onChange={(to) => void moveRows(rows(), to)}
+            testID="picked-move"
+          />
+          <IconButton icon="x" label={tr('library.unpick')} size="sm" onPress={() => picked.set([])} testID="picked-clear" />
+        </View>
+      </If>
+    </>
   );
 }
 
@@ -1051,6 +1195,7 @@ function addVia(v: string) {
   if (v === 'files') return pickFiles();
   if (v === 'folder') return linking.set(true);
   if (v === 'project') scope.set('all');
+  if (v === 'token') openTokens('color', { create: true });
 }
 /** What goes out: the picked compositions (or the one in the preview) as video, or the whole project. */
 function exportVia(v: string) {
@@ -1241,6 +1386,7 @@ export function AssetsPane() {
               { value: 'files', title: tr('library.add_files'), icon: 'plus' },
               { value: 'folder', title: tr('library.add_folder_ref'), icon: 'folder-code' },
               { value: 'project', title: tr('library.add_from_project'), icon: 'folder-input' },
+              { value: 'token', title: tr('library.add_token'), icon: 'swatch-book' },
             ]}
             value=""
             onChange={addVia}
@@ -1289,6 +1435,7 @@ export function AssetsPane() {
         </View>
       </If>
       <Picked />
+      <ClashDialog />
       <Scroll class="flex-1" contentClass="gap-(--space-1) px-(--space-2) pb-(--space-4)" testID="browser">
         <If when={folder() && !query() && !kinds().length}>
           <Press

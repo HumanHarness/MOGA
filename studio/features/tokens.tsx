@@ -6,7 +6,7 @@
 import { computed, Scroll, signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { op } from '../api';
-import { composition } from '../store';
+import { composition, openTab } from '../store';
 import { here, scoped } from '../scope';
 import { Button } from '../ui/button';
 import { Button as Press } from 'nsh/base';
@@ -93,14 +93,27 @@ function useTokens() {
   );
 }
 
+/** The open editor makes a new token (the library's 新建 token). */
+const creating = scoped(false);
+/** Opens the project's tokens in their tab: on a kind, with one token open or a new one being made. */
+export function openTokens(kind: TokenKind, o: { token?: string; create?: boolean } = {}) {
+  tokenTab.set(kind);
+  opened.set(o.token ?? null);
+  creating.set(!!o.create);
+  openTab({ kind: 'doc', name: 'tokens:project' });
+}
+/** The kind of token a type is. */
+export const kindOf = (type: string) => (Object.keys(KIND_TYPES) as TokenKind[]).find((k) => KIND_TYPES[k].includes(type)) ?? 'color';
+
+/** The project's tokens, open in a tab: its own by kind, then the design system's (set one and it becomes the
+ * project's). Each is a 素材 of the library too, filed in folders there. */
 export function TokensPane() {
   const all = useTokens();
-  const creating = signal(false);
   const mine = () => all().filter((t) => KIND_TYPES[tokenTab()].includes(t.type) && t.own && !t.kit);
   // a design system token set here stays among them (marked), so a row being set does not jump away
   const kit = () => all().filter((t) => KIND_TYPES[tokenTab()].includes(t.type) && (!t.own || t.kit) && offered(t));
   return (
-    <View class="flex-1 gap-(--space-2)" testID="tokens">
+    <View class="flex-1 gap-(--space-2) pl-(--space-3)" testID="tokens">
       <View class="flex-row items-center gap-(--space-2) px-(--space-4)">
         <Segmented value={tokenTab()} items={KINDS.map((k) => ({ value: k, label: kindTitle(k) }))} onChange={(k) => tokenTab.set(k)} testID="tokens-kind" />
         <View class="flex-1" />

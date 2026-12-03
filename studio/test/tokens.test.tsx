@@ -1,7 +1,11 @@
-// The project's design tokens in their panel: colours light and dark with how many places use them, a size of the design
-// system set for this project by a drag (it becomes the project's), and a token of its own made by name.
-// nsh test --target web test/tokens.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
+// The project's design tokens, each a 素材 of the library (filed in folders) opened in the project's tokens tab: colours
+// light and dark with how many places use them, a size of the design system set for this project by a drag (it becomes
+// the project's), a token of its own made by name, and another project's tokens copied in as files are (one with the
+// same name asked about first: replace, or keep both).
+// nsh test --target web test/tokens.test.tsx, against a freshly seeded demo whose brand.primary is filed in 品牌, with a
+// second project 品牌规范 that has tokens of its own (node scripts/studio-seed.ts, then that project).
 import { open, test } from 'nsh/test';
+import { pickFilter } from './place';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -19,8 +23,16 @@ for (const colorScheme of ['light', 'dark'] as const) {
     });
     await app.waitFor('id:stage', { timeout: 15000 });
     await app.wait(2000);
-    await app.press('id:rail-tokens');
-    await app.waitFor('id:tokens', { timeout: 10000 });
+    await app.press('id:rail-library');
+    await app.waitFor('id:folder-品牌', { timeout: 10000 });
+    await app.press('id:folder-品牌');
+    await app.waitFor('id:card-open-token-brand.primary', { timeout: 10000 });
+    await app.wait(1000);
+    await app.screenshot(out(`tokens-library-${colorScheme}`));
+    // a double click opens it among the project's tokens, in their tab
+    await app.press('id:card-open-token-brand.primary');
+    await app.press('id:card-open-token-brand.primary');
+    await app.waitFor('id:token-edit-{brand.primary}-light', { timeout: 10000 });
     await app.wait(1500);
     await app.screenshot(out(`tokens-colors-${colorScheme}`));
     // a colour of the design system opened: its light and dark value
@@ -111,5 +123,43 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.waitFor('text:接着改 intro › headline', { timeout: 15000 });
     await app.wait(800);
     await app.screenshot(out(`tune-token-kept-${colorScheme}`));
+  }, 120000);
+}
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`another project's tokens copied in, like files (${colorScheme})`, async () => {
+    const app = await open('../App.tsx', {
+      locale: 'zh-CN',
+      width: 1440,
+      height: 900,
+      colorScheme,
+      network: 'live',
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    });
+    await app.waitFor('id:stage', { timeout: 15000 });
+    await app.wait(2000);
+    await app.press('id:rail-library');
+    await app.waitFor('id:folder-品牌', { timeout: 10000 });
+    // every project's tokens: 品牌规范's, each to copy in
+    await pickFilter(app, 'kind-token');
+    await pickFilter(app, 'scope-all');
+    await app.waitFor('id:import-token-brand.primary', { timeout: 10000 });
+    await app.wait(800);
+    await app.screenshot(out(`tokens-all-${colorScheme}`));
+    // brand.primary is another colour here: replace it, or keep both
+    await app.press('id:import-token-brand.primary');
+    await app.waitFor('id:token-clash', { timeout: 8000 });
+    await app.wait(600);
+    await app.screenshot(out(`tokens-clash-${colorScheme}`));
+    await app.press('id:token-clash-copy');
+    await app.waitFor('id:card-open-token-brand.primary-2', { timeout: 10000 });
+    // a colour of theirs this project lacks comes straight in
+    await app.press('id:import-token-brand.sky');
+    await app.wait(1500);
+    // back in this project's library: the copies beside the folder 品牌
+    await pickFilter(app, 'scope-here');
+    await app.waitFor('id:card-open-token-brand.sky', { timeout: 10000 });
+    await app.wait(800);
+    await app.screenshot(out(`tokens-copied-${colorScheme}`));
   }, 120000);
 }

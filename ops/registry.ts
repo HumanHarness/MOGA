@@ -1003,8 +1003,28 @@ export const OPERATIONS: Operation[] = [
     run: (ctx, i) => {
       const before = MG.flattenTokens(ctx.project.tokens());
       const inKit = tokens.pathOf(i.ref).join('.') in MG.flattenTokens(ctx.project.kitTokens());
-      return tokens.deleteToken(ctx.project, i.ref, i.replace, (r) => tokens.pathOf(r).join('.') in before && r !== i.ref, inKit);
+      const out = tokens.deleteToken(ctx.project, i.ref, i.replace, (r) => tokens.pathOf(r).join('.') in before && r !== i.ref, inKit);
+      if (!inKit) forget(ctx.project, { kind: 'token', name: tokens.pathOf(i.ref).join('.') });
+      return out;
     },
+  },
+  {
+    name: 'import_tokens',
+    fr: 'FR1',
+    description:
+      "Copy tokens of another project's own into this project's own, as files are copied (project: its id, from search kind project; refs: which, default all of them). The copies are this project's: changing one never changes the other. One here already with the same value is shared. One here with another value is a conflict: without conflicts nothing is copied and they are listed (ref, mine, theirs); conflicts replace puts theirs in place of this project's, copy keeps both, theirs under a free name ({brand.red-2}).",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['project'],
+      properties: {
+        project: { type: 'string', pattern: '^p[0-9a-f]{10}$' },
+        refs: { type: 'array', items: { type: 'string' }, description: 'The tokens to copy, {brand.red}; default: all of its own' },
+        conflicts: { enum: ['replace', 'copy'] },
+      },
+    },
+    positional: ['project'],
+    run: (ctx, i) => tokens.importTokens(ctx.project, new ProjectDir(projects.projectById(i.project).dir), { refs: i.refs, conflicts: i.conflicts }),
   },
   {
     name: 'list_components',
@@ -4134,6 +4154,11 @@ export const OPERATIONS: Operation[] = [
         from?: { project: string; projectName?: string; name: string; version?: string };
         /** Other projects that copied it. */
         usedBy?: { project: string; projectName: string; as: string }[];
+        /** A colour token's light and dark. */
+        swatches?: string[];
+        /** A token's type and its value as written. */
+        type?: string;
+        value?: string;
       };
       const rows: Row[] = [];
       const lib = new Library(ctx.project);
@@ -4285,6 +4310,25 @@ export const OPERATIONS: Operation[] = [
           folder: folderOf('site', w.name),
           tags: [],
         });
+      // the project's own design tokens, each a 素材 to file in folders, @ and copy into another project
+      const tokenRows = (tree: ReturnType<typeof tokens.readOwn>) =>
+        tokens.leaves(tree).map(([k, n]) => {
+          const dark = (n.$extensions as { dark?: unknown } | undefined)?.dark;
+          const v = typeof n.$value === 'string' || typeof n.$value === 'number' ? String(n.$value) : JSON.stringify(n.$value);
+          return {
+            kind: 'token' as const,
+            name: k,
+            title: k,
+            detail: `Token · ${String(n.$type ?? '')} · ${v}`,
+            type: String(n.$type ?? ''),
+            value: v,
+            ...(n.$type === 'color' && typeof n.$value === 'string'
+              ? { swatches: [n.$value, ...(typeof dark === 'string' && dark !== n.$value ? [dark] : [])] }
+              : {}),
+            tags: [],
+          };
+        });
+      for (const t of tokenRows(tokens.readOwn(ctx.project))) rows.push({ ...t, folder: folderOf('token', t.name) });
       // files and folders of the codebases, only when asked for by kind and searched for: what @ lists as it narrows
       if (i.kind?.includes('code') && (i.q ?? '').trim())
         for (const f of findCode(codebases(ctx.project.config), { q: i.q, limit: 12 }))
@@ -4323,6 +4367,7 @@ export const OPERATIONS: Operation[] = [
             const a = o.get('assets', n);
             rows.push({ kind: 'asset', name: n, title: n, detail: `素材 · ${a.type} · ${o.name}`, folder: '', tags: [], project });
           }
+          for (const t of tokenRows(tokens.readOwn(o))) rows.push({ ...t, detail: `${t.detail} · ${o.name}`, folder: '', project });
         }
       if (scope === 'shared') for (let k = rows.length - 1; k >= 0; k--) if (!rows[k].usedBy) rows.splice(k, 1);
       const words = (i.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
@@ -5112,6 +5157,7 @@ export const OPERATIONS: Operation[] = [
                   'codebase',
                   'code',
                   'site',
+                  'token',
                   'rule',
                 ],
               },

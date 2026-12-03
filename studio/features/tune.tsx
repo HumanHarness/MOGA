@@ -22,8 +22,7 @@ import {
   tokenTitle,
   word,
 } from './choices';
-import { NewToken, tokenTab, type TokenKind } from './tokens';
-import { openSide } from '../panels';
+import { NewToken, openTokens, type TokenKind } from './tokens';
 import { ColorValue } from '../ui/color';
 import { Combo } from '../ui/combo';
 import { NumberField, Slider, TextValue } from '../ui/scrub';
@@ -247,10 +246,8 @@ export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone
       />
     </If>
   );
-  const manage = () => {
-    tokenTab.set('color');
-    openSide('tokens');
-  };
+  // the project's own token set, opened in a tab on its colours
+  const manage = () => openTokens('color');
   // a value as its row reads it: a choice by its name, a number to its step
   const say = (k: Knob, v: unknown) =>
     k.kind === 'color'
