@@ -30,7 +30,7 @@ import type { Doc, Layer, Time } from '../core/types.ts';
 export const HEARTBEAT = { ms: 15_000 };
 import { ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
 import type { Answers, Question, Transcript } from './turn.ts';
-import { modeSystem, type ChatMode } from './lite.ts';
+import { modeSystem, type ChatMode, modeOf } from './modes.ts';
 
 export type Region = { x: number; y: number; w: number; h: number };
 /** Where a judged example sits: what, when and where on screen, so an agent can go straight to it. */
@@ -123,7 +123,7 @@ export type Chat = {
   model?: string;
   provider?: string;
   composition?: string;
-  /** lite: a small model's conversation, with a few tools and a short system prompt (lite.ts). */
+  /** compose or edit: a small model's conversation, with a few tools and a short system prompt (modes.ts). */
   mode?: ChatMode;
   session?: string;
   createdAt: string;
@@ -667,7 +667,9 @@ export class Chats {
    * request, so a change would void the provider's cache of all that follows). What depends on the turn goes in
    * the message: the composition the person is on, and how to treat a kind of thing once they point at it. */
   system(c?: Chat): string {
-    if (c?.mode) return modeSystem(c.mode, this.project.name, { components: () => this.project.components(), media: () => this.mediaLines() });
+    // a conversation saved before the rename names its mode lite or cut
+    const mode = modeOf(c?.mode);
+    if (mode) return modeSystem(mode, this.project.name, { components: () => this.project.components(), media: () => this.mediaLines() });
     const parts = [
       `You are the agent inside MOGA, working on the motion-graphics project "${this.project.name}". Read and change the project only through MOGA's tools (they keep its history, its checks and the app in step): search finds or lists anything it holds by kind (compositions, assets, templates, media, references, feedback, rules, tokens, presets, components…), lookup opens one, remove deletes one. Your file tools are for code: the product's codebase and lint/<id>.ts. To change a text file in the project (TASTE.md, a skill, a note), use edit or write, never a shell command: they go ahead without asking, a command that writes waits for the person. Not every MOGA operation is loaded: load_tools lists the others.`,
       `Work quickly, in few steps. Most requests are one or two edits:
@@ -782,7 +784,7 @@ export class Chats {
         .turn(
           {
             system: this.system(c),
-            ...(c.mode ? { mode: c.mode } : {}),
+            ...(modeOf(c.mode) ? { mode: modeOf(c.mode) } : {}),
             prompt: history ? `${history}\n\n${prompt}` : prompt,
             session: c.session,
             ...(context ? { transcript: context.transcript } : {}),
