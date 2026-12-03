@@ -1,0 +1,31 @@
+{
+  "title": "Lower third",
+  "description": "A name strap: name and role on a plate at the bottom left or right of the title-safe area, legible over footage. The accent bar grows, the plate wipes open from it, the name and role rise in; it holds long enough to read twice, then leaves in reverse, faster. Place it over the whole frame, above the footage.",
+  "properties": {
+    "name": { "type": "string", "description": "The person or thing named", "default": "Ada Lovelace", "x-m3e-text": true },
+    "role": {
+      "type": "string",
+      "description": "Their title, or a short line under the name (empty: none)",
+      "default": "Analyst, Analytical Engine",
+      "x-m3e-text": true
+    },
+    "side": { "type": "string", "description": "Which corner of the title-safe area it sits in", "enum": ["left", "right"], "default": "left" },
+    "accent": { "type": "string", "description": "The colour role of the bar", "enum": ["primary", "secondary", "tertiary"], "default": "primary" },
+    "start": { "type": "number", "description": "Seconds into the element the bar starts growing", "default": 0.2, "minimum": 0 },
+    "hold": {
+      "type": "number",
+      "description": "Seconds it stays settled before it leaves (0: it leaves so it is gone at the element's end; give the element long enough to read the strap twice, at least 3 s of hold)",
+      "default": 0,
+      "minimum": 0
+    },
+    "exit": { "type": "boolean", "description": "Leave at the end of the hold (false: stay to the element's end)", "default": true },
+    "focus": {
+      "type": "number",
+      "description": "1: fully present; keyframe toward 0.3 to let it step back while something else takes the eye",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    }
+  }
+}

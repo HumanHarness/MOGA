@@ -1,0 +1,38 @@
+{
+  "title": "List reveal",
+  "description": "A list that builds point by point: an optional heading, then each item (a marker and a line) one after another, paced by how long each takes to read; it holds, then leaves top first. Keyframe active to walk through the items as a voice talks about each. For features, steps or takeaways (2-6 items). Place it over the whole frame.",
+  "properties": {
+    "items": {
+      "type": "array",
+      "description": "The lines, in order (2-6, a few words each)",
+      "default": ["Place one element", "Key what it exposes", "Tweak it from feedback"],
+      "items": { "type": "string", "x-m3e-text": true }
+    },
+    "title": { "type": "string", "description": "A heading above the list (empty: none)", "default": "", "x-m3e-text": true },
+    "marker": { "type": "string", "description": "What leads each line: a dot, its number, or a check", "enum": ["dot", "number", "check"], "default": "dot" },
+    "start": { "type": "number", "description": "Seconds into the element the heading (or first item) starts", "default": 0.2, "minimum": 0 },
+    "pace": { "type": "number", "description": "Seconds between one item and the next (0: each item's reading time, 0.5-1.2 s)", "default": 0, "minimum": 0 },
+    "hold": {
+      "type": "number",
+      "description": "Seconds it stays once the last item is in (0: it leaves so it is gone at the element's end; give the element time to read the list again, at least 2 s)",
+      "default": 0,
+      "minimum": 0
+    },
+    "exit": { "type": "boolean", "description": "Leave at the end of the hold (false: stay to the element's end)", "default": true },
+    "active": {
+      "type": "number",
+      "description": "The item the voice is on (0 is the first; -1 none). Keyframe it on a spring from item to item: a tonal pill slides under it and the other items step back",
+      "default": -1,
+      "minimum": -1,
+      "x-m3e-animatable": true
+    },
+    "focus": {
+      "type": "number",
+      "description": "1: the list is what the eye is on; keyframe toward 0.3 to push it back while something else takes over",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    }
+  }
+}
