@@ -15,8 +15,6 @@ import mark from '../art/moga-mark.svg';
 
 /** The snack bar's widest, so a long message wraps rather than running off the window. */
 const SNACK_MAX = 720;
-/** An error's card: wide enough for a sentence and its three buttons, narrower than a notice can grow. */
-const ERROR_MAX = 560;
 /** How long a button says it is done (已复制) before it reads as itself again. */
 const DONE_MS = 2000;
 const LABEL = 'text-(length:--type-label-large) leading-(--type-label-large-line)';
@@ -86,7 +84,7 @@ function NoticeSnack() {
 
 type Step = 'idle' | 'busy' | 'done' | 'failed';
 
-/** An error on the error container until it is closed: what went wrong and its reference, then 复制报错 and 下载诊断. */
+/** The notice's pill in the error's colours, until it is closed: what went wrong and its reference, then 复制报错, 下载诊断 and ✕. */
 function ErrorSnack() {
   const { kept, style } = useSnack(errorNotice);
   const copy = signal<Step>('idle');
@@ -122,36 +120,19 @@ function ErrorSnack() {
   return (
     <If when={n()}>
       <View
-        class="w-full gap-(--space-2) rounded-(--radius-lg) bg-bad py-(--space-3) pr-(--space-3) pl-(--space-5) shadow-lg"
-        style={{ ...style, maxWidth: ERROR_MAX }}
+        class="min-h-12 flex-row items-center gap-(--space-3) rounded-(--radius-full) bg-bad py-(--space-2) pr-(--space-2) pl-(--space-4) shadow-lg"
+        // the notice's pill in the error's colours: a long error wraps to two lines, never under its buttons
+        style={{ ...style, maxWidth: SNACK_MAX }}
         testID="error-notice"
       >
-        <View class="flex-row items-start gap-(--space-3)">
-          <View class="pt-(--space-3)">
-            <Icon name="circle-exclamation-point" size={20} tone="bad-foreground" />
-          </View>
-          <View class="flex-1 gap-(--space-1) py-(--space-3)">
-            <Text class={`line-clamp-4 ${LABEL} font-medium text-bad-foreground`} testID="error-notice-text">
-              {n()!.text}
-            </Text>
-            <Text
-              class="text-(length:--type-body-small) leading-(--type-body-small-line) text-bad-foreground opacity-80 tabular-nums"
-              testID="error-notice-ref"
-            >
-              {n()!.ref}
-            </Text>
-          </View>
-          <Press
-            onPress={() => errorNotice.set(null)}
-            class="h-10 w-10 items-center justify-center rounded-(--radius-full) hover:bg-bad-foreground/10 active:bg-bad-foreground/20"
-            accessibilityLabel={tr('diagnostics.notice_close')}
-            tooltip={<Hint>{tr('diagnostics.notice_close')}</Hint>}
-            testID="error-notice-close"
-          >
-            <Icon name="x" size={20} tone="bad-foreground" />
-          </Press>
-        </View>
-        <View class="flex-row flex-wrap justify-end gap-(--space-2)">
+        <Icon name="circle-exclamation-point" size={20} tone="bad-foreground" />
+        <Text class={`line-clamp-2 shrink ${LABEL} font-medium text-bad-foreground`} testID="error-notice-text">
+          {n()!.text}
+        </Text>
+        <Text class={`${LABEL} text-bad-foreground opacity-70 tabular-nums`} testID="error-notice-ref">
+          {n()!.ref}
+        </Text>
+        <View class="flex-row items-center gap-(--space-1)">
           <Action
             icon={copy() === 'done' ? 'check' : 'copy'}
             label={tr(copy() === 'done' ? 'diagnostics.notice_copied' : copy() === 'failed' ? 'diagnostics.notice_copy_failed' : 'diagnostics.notice_copy')}
@@ -173,24 +154,33 @@ function ErrorSnack() {
             onPress={() => void doSave(n()!)}
             testID="error-notice-download"
           />
+          <Press
+            onPress={() => errorNotice.set(null)}
+            class="h-10 w-10 items-center justify-center rounded-(--radius-full) hover:bg-bad-foreground/10 active:bg-bad-foreground/20"
+            accessibilityLabel={tr('diagnostics.notice_close')}
+            tooltip={<Hint>{tr('diagnostics.notice_close')}</Hint>}
+            testID="error-notice-close"
+          >
+            <Icon name="x" size={20} tone="bad-foreground" />
+          </Press>
         </View>
       </View>
     </If>
   );
 }
 
-/** A text button on the error container, its icon and label in the container's ink. */
+/** A filled button on the error pill, as the notice's action (去看看): the pill's ink as its fill. */
 function Action(props: { icon: IconName; label: string; disabled?: boolean; onPress: () => void; testID: string }) {
   return (
     <Press
       onPress={props.onPress}
       disabled={props.disabled}
-      class="h-10 flex-row items-center gap-(--space-3) rounded-(--radius-full) px-(--space-4) hover:bg-bad-foreground/10 active:bg-bad-foreground/20 disabled:opacity-60"
+      class="h-10 flex-row items-center gap-(--space-2) rounded-(--radius-full) bg-bad-foreground px-(--space-4) hover:bg-bad-foreground/90 active:bg-bad-foreground/80 disabled:opacity-60"
       accessibilityLabel={props.label}
       testID={props.testID}
     >
-      <Icon name={props.icon} size={18} tone="bad-foreground" />
-      <Text class={`${LABEL} font-semibold text-bad-foreground`}>{props.label}</Text>
+      <Icon name={props.icon} size={16} tone="bad" />
+      <Text class={`${LABEL} font-semibold text-bad`}>{props.label}</Text>
     </Press>
   );
 }
