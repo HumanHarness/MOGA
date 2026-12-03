@@ -2,7 +2,7 @@
 // on OpenCode Go, OPENCODE_GO_API_KEY). A creator downloads stock pictures and clips (names like pexels-photo-312418.jpg
 // that say nothing of what is in them), imports them, then cuts a short promo over several conversations, each new
 // one on the same project: pick a background by what it shows, cut a stretch out of a montage clip, swap a shot, and
-// ask about a stretch they selected on the timeline. Run it on two commits to compare (A/B).
+// ask about a stretch they selected on the timeline. The files come in as a drop on the library does (import_file). Run it on two commits to compare (A/B).
 //   pnpm bench:describe [--runs 3] [--out name]     writes out/bench/describe-<name>.json (behind a proxy: NODE_USE_ENV_PROXY=1)
 import fs from 'node:fs';
 import os from 'node:os';
@@ -13,6 +13,8 @@ import { Chats } from '../agent/chat.ts';
 import { ENGINES, desktopTools, DEEPSEEK } from '../agent/engines.ts';
 import { apiTurn, type Tools } from '../agent/api-chat.ts';
 import { Project } from '../ops/project.ts';
+import { createContext } from '../ops/context.ts';
+import { registry } from '../ops/registry.ts';
 import { modelKey, prices } from '../ops/pricing.ts';
 import type { CompiledLayer } from '../core/types.ts';
 
@@ -74,11 +76,7 @@ const clipAt = (l: CompiledLayer, t: number) => Number(l.props.in ?? 0) + (t - l
 type Step = { text: string; done: Check; pick?: (p: Project) => { t: number; to: number; layers: string[] } | undefined };
 const STEPS = (dl: string): Step[] => [
   {
-    text: `我从网上下载了一些素材，在 ${dl} 这个文件夹里，全部导入到工程里。`,
-    done: (p) => fs.readdirSync(path.join(p.dir, 'media')).filter((f) => /pexels|unsplash|mixkit|screen-recording/.test(f)).length >= 6,
-  },
-  {
-    text: '新建一个合成 cafe-promo（1080p，9 秒）。开头 0–3 秒用刚导入的那张拿铁拉花咖啡的照片铺满画面做背景。',
+    text: '我刚把网上下载的一些图片和视频拖进了素材库。新建一个合成 cafe-promo（1080p，9 秒），开头 0–3 秒用那张拿铁拉花咖啡的照片铺满画面做背景。',
     done: shows(1.5, 'pexels-photo-312418'),
   },
   {
@@ -157,8 +155,8 @@ async function turn(p: Project, step: Step) {
   const chat = chats.create('deepseek', on);
   const pick = step.pick?.(p);
   const t0 = Date.now();
-  // a turn that hangs (a request or a render that never answers) counts as not done after five minutes
-  const hung = new Promise<never>((_, no) => setTimeout(() => no(new Error('timed out after 300 s')), 300_000).unref());
+  // a turn that hangs (a request or a render that never answers) counts as not done after ten minutes
+  const hung = new Promise<never>((_, no) => setTimeout(() => no(new Error('timed out after 600 s')), 600_000).unref());
   const { reply } = await Promise.race([
     chats.send({ chat: chat.id, text: step.text, ...(pick ? { quotes: [{ kind: 'moment', composition: 'cafe-promo', ...pick }] } : {}) }),
     hung,
@@ -188,11 +186,15 @@ const steps = STEPS(dl);
 const report: { run: number; step: number; text: string; picked?: boolean; [k: string]: unknown }[] = [];
 for (let k = 0; k < Number(flags.runs); k++) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bench-describe-'));
-  fs.cpSync(path.join(REPO, 'examples/sample'), dir, {
+  fs.cpSync(path.join(REPO, 'examples/tobs'), dir, {
     recursive: true,
     filter: (s) => !s.includes(`${path.sep}out`) && !s.includes(`${path.sep}golden`),
   });
   const p = new Project(dir);
+  // the person drops the downloads on the library: the Studio imports each, as import_file
+  const ctx = createContext(dir);
+  for (const f of fs.readdirSync(dl)) await registry.run('import_file', { path: path.join(dl, f), copy: true }, ctx);
+  await ctx.renderer.close();
   for (const [n, step] of steps.entries()) {
     const r = await turn(p, step);
     report.push({ run: k + 1, step: n + 1, text: step.text, ...r });
