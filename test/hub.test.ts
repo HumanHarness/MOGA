@@ -511,3 +511,42 @@ test('signed-in people keep favorites; a package taken off the Hub stays on the 
     process.env.MOGA_HUB_TOKEN = 'secret';
   }
 });
+
+test('a package has a live preview: the Hub builds each component as MOGA does and sets it alone in a document', async () => {
+  const kit = createContext(tmpProject());
+  const d = path.join(kit.project.dir, 'components', 'beat-dot');
+  fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(d, 'ease.ts'), 'export const ease = (t: number): number => t * t;\n');
+  fs.writeFileSync(
+    path.join(d, 'component.tsx'),
+    "import { ease } from './ease.ts';\nexport default class extends HTMLElement {\n  renderAt(t: number, p: { size: number }) {\n    this.replaceChildren(<div style={`scale:${ease(t)}`}>{p.size}</div>);\n  }\n}\n",
+  );
+  fs.writeFileSync(
+    path.join(d, 'schema.json'),
+    JSON.stringify({
+      title: 'Beat dot',
+      description: 'A dot on the beat',
+      properties: { size: { type: 'number', default: 4, minimum: 1, maximum: 9, 'x-m3e-animatable': true } },
+    }),
+  );
+  const r = await run(kit, 'hub_publish', { tag: 'beat-dot', version: '1.0.0', preview: false });
+  const before = (await run(user, 'hub_search', { query: 'beat-dot' })).packages[0].imports;
+  const res = await fetch(`${base}/v1/stage/${r.hash}`);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('access-control-allow-origin'), '*');
+  const s = await res.json();
+  assert.equal(s.name, 'beat-dot');
+  const [item] = s.items;
+  assert.equal(item.title, 'Beat dot');
+  const c = item.doc.components['beat-dot'];
+  assert.match(c.code, /t \* t/, 'its own file is bundled in');
+  assert.match(c.code, /__mogaH\("div"/, 'JSX makes DOM elements, as on the desktop');
+  assert.doesNotMatch(c.code, /^import /m);
+  assert.deepEqual(c.props.size, { type: 'number', default: 4 });
+  assert.equal(item.doc.elements[0].props.tag, 'beat-dot');
+  assert.deepEqual([item.doc.elements[0].anim[0].from, item.doc.elements[0].anim[0].to], [1, 9], 'an animatable prop runs across its range');
+  assert.ok(s.tokens.md, 'the tokens a stage needs come with it');
+  assert.ok(bucket.keys().includes(`stage/1/${r.hash}.json`), 'built once, then kept');
+  assert.equal((await run(user, 'hub_search', { query: 'beat-dot' })).packages[0].imports, before, 'looking is not importing');
+  assert.equal((await fetch(`${base}/v1/stage/sha256-${'0'.repeat(64)}`)).status, 404);
+});

@@ -1,0 +1,342 @@
+{
+  "version": 2,
+  "meta": {
+    "title": "Kinetic type",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "theme": "light",
+    "background": "{md.sys.color.surface}"
+  },
+  "elements": [
+    {
+      "id": "pop",
+      "type": "composition",
+      "start": 0,
+      "end": 3.2,
+      "elements": [
+        {
+          "id": "pop-el",
+          "type": "component",
+          "props": {
+            "tag": "kinetic-line",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "text": "Make it pop",
+              "effect": "pop",
+              "accent": "pop"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "slam",
+      "type": "composition",
+      "start": 3.2,
+      "end": 6.4,
+      "elements": [
+        {
+          "id": "slam-el",
+          "type": "component",
+          "props": {
+            "tag": "kinetic-line",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "text": "Ship it today",
+              "effect": "slam"
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "rise",
+      "type": "composition",
+      "start": 6.4,
+      "end": 9.8,
+      "elements": [
+        {
+          "id": "rise-el",
+          "type": "component",
+          "props": {
+            "tag": "kinetic-line",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "text": "一个元素，一种动效",
+              "effect": "rise",
+              "accent": "动效"
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "blur-in",
+      "type": "composition",
+      "start": 9.8,
+      "end": 13.0,
+      "elements": [
+        {
+          "id": "blur-in-el",
+          "type": "component",
+          "props": {
+            "tag": "kinetic-line",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "text": "Into focus",
+              "effect": "blur-in"
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "tracking",
+      "type": "composition",
+      "start": 13.0,
+      "end": 16.6,
+      "elements": [
+        {
+          "id": "tracking-el",
+          "type": "component",
+          "props": {
+            "tag": "kinetic-line",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "text": "CINEMATIC",
+              "effect": "tracking"
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "flip",
+      "type": "composition",
+      "start": 16.6,
+      "end": 19.8,
+      "elements": [
+        {
+          "id": "flip-el",
+          "type": "component",
+          "props": {
+            "tag": "kinetic-line",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "text": "Flip the board",
+              "effect": "flip"
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "field",
+      "type": "composition",
+      "start": 19.8,
+      "end": 24.0,
+      "elements": [
+        {
+          "id": "field-el",
+          "type": "component",
+          "props": {
+            "tag": "type-writer",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "text": "how to make a launch video",
+              "look": "field"
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "terminal",
+      "type": "composition",
+      "start": 24.0,
+      "end": 28.2,
+      "elements": [
+        {
+          "id": "terminal-el",
+          "type": "component",
+          "props": {
+            "tag": "type-writer",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "text": "npx -y moga serve",
+              "look": "terminal",
+              "exit": "erase",
+              "cps": 16
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "decode",
+      "type": "composition",
+      "start": 28.2,
+      "end": 31.8,
+      "elements": [
+        {
+          "id": "decode-el",
+          "type": "component",
+          "props": {
+            "tag": "decode-text",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "text": "ACCESS GRANTED"
+            }
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "swap",
+      "type": "composition",
+      "start": 31.8,
+      "end": 37.8,
+      "elements": [
+        {
+          "id": "swap-el",
+          "type": "component",
+          "props": {
+            "tag": "word-swap",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "lead": "Make it",
+              "words": ["faster", "clearer", "yours"],
+              "look": "pill"
+            }
+          },
+          "anim": [
+            {
+              "prop": "attr:index",
+              "from": 0,
+              "to": 1,
+              "at": 1.6,
+              "dur": 0.5,
+              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+            },
+            {
+              "prop": "attr:index",
+              "to": 2,
+              "at": 3.0,
+              "dur": 0.5,
+              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+            }
+          ]
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.3
+      }
+    },
+    {
+      "id": "captions",
+      "type": "composition",
+      "start": 37.8,
+      "end": 43.8,
+      "transition": {
+        "type": "fade",
+        "dur": 0.3
+      },
+      "elements": [
+        {
+          "id": "picture",
+          "type": "shape",
+          "props": {
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "fill": "{md.sys.color.surface-container}"
+          },
+          "bleed": true,
+          "allow": {
+            "overlap": "stands in for footage under the captions"
+          }
+        },
+        {
+          "id": "captions-el",
+          "type": "component",
+          "props": {
+            "tag": "keyword-captions",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "lines": ["One element per [caption]", "每个词说到时[弹出]", "Keywords [pop]"],
+              "cues": [0.3, 2.2, 4.0]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
