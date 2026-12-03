@@ -12,6 +12,16 @@ tool.Agent:
   de: 'Aufgabe abgeben'
   fr: 'Déléguer une tâche'
   pt: 'Delegar tarefa'
+tool.ask_person:
+  en: 'Ask you'
+  zh: '问你'
+  zh-Hant: '問你'
+  ja: 'あなたに質問'
+  ko: '질문하기'
+  es: 'Te pregunta'
+  de: 'Fragt dich'
+  fr: 'Vous demande'
+  pt: 'Pergunta a você'
 tool.Bash:
   en: 'Run command'
   zh: '运行命令'

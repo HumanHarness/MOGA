@@ -4478,17 +4478,23 @@ export const OPERATIONS: Operation[] = [
     writes: true,
     fr: 'FR8',
     description:
-      'Answer what the agent asked in a conversation before doing something your Claude Code or Codex settings do not allow by themselves (a command, an edit): allow or not. The turn goes on once answered.',
+      'Answer what the agent asked in a conversation: before doing something your Claude Code or Codex settings do not allow by themselves (a command, an edit), allow or not; or, when it asked questions (the ask has questions), answers. The turn goes on once answered.',
     input: {
       type: 'object',
       required: ['chat', 'ask', 'allow'],
       properties: {
         chat: { type: 'string' },
         ask: { type: 'string', description: 'The id of the question (an ask event of chat_send).' },
-        allow: { type: 'boolean' },
+        allow: { type: 'boolean', description: 'For questions: true when answered, false to skip them all (the agent then decides for itself).' },
+        answers: {
+          type: 'object',
+          additionalProperties: { type: 'string' },
+          description:
+            "For questions: each question's text → the labels picked (several comma-separated) or the person's own words. A question left out was skipped.",
+        },
       },
     },
-    run: (ctx, i) => ctx.chats.answer(i.chat, i.ask, i.allow),
+    run: (ctx, i) => ctx.chats.answer(i.chat, i.ask, i.allow, i.allow ? i.answers : undefined),
   },
   {
     name: 'rename_chat',
