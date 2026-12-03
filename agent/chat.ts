@@ -22,6 +22,7 @@ import { at, pathOf, readOwn, usesOf } from '../ops/tokens.ts';
 import { boundOf, describeRules } from '../ops/taste.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
 import { addToReply, recordUsage } from '../ops/usage.ts';
+import { turnUsage } from './turn-usage.ts';
 import { log, logError, withScope } from '../core/log.ts';
 import { docLayers, findElement, flattenTokens, groupAtTime, isGroup, layersOf, migrate, toFrames } from '../core/core.ts';
 import type { Doc, Layer, Time } from '../core/types.ts';
@@ -746,6 +747,7 @@ export class Chats {
     };
     // every step of the turn, and every operation it runs in this process, carries the turn in the log (FR11)
     const scope = { chat: c.id, turn: reply.id };
+    const used = turnUsage(c.engine, scope);
     log('info', 'agent.turn', { ...scope, data: { engine: c.engine, skill: i.skill ?? null, chars: i.text.length } });
     const run = withScope(scope, () =>
       engine
@@ -794,6 +796,7 @@ export class Chats {
               read = e.usage.input + e.usage.cacheRead + e.usage.cacheWrite;
               if (api) reply.context = { ...reply.context, tokens: read }; // the api loop's size: what its latest request read
               reply.usage = addToReply(reply.usage, e.usage);
+              used.call(e.usage, e.billing);
               return recordUsage({ ...e.usage, engine: c.engine, purpose: 'chat', billing: e.billing, project: this.project.name, chat: c.id });
             }
             if (e.kind === 'context') {
@@ -820,7 +823,7 @@ export class Chats {
           if (r.session) c.session = r.session;
           if (api && r.transcript)
             this.keep(c.id, { transcript: r.transcript, tokens: read, ...(on ? { seen: { composition: on, index: this.current(on) } } : {}) });
-          log('info', 'agent.turn_end', { ...scope, ok: true, ms: reply.usage.ms, data: { model: r.model, tools: r.tools.length, ...reply.usage } });
+          log('info', 'agent.turn_end', { ...scope, ok: true, ms: reply.usage.ms, data: { ...used.totals(r.model), tools: r.tools.length, ...reply.usage } });
         })
         .catch((e: Error) => {
           reply.status = 'error';
@@ -828,7 +831,7 @@ export class Chats {
           reply.ref = logError('agent.turn_end', e, {
             ...scope,
             ms: Date.now() - Date.parse(reply.at),
-            data: { engine: c.engine, tools: reply.tools?.length ?? 0 },
+            data: { ...used.totals(), tools: reply.tools?.length ?? 0 },
           });
         })
         .finally(() => {

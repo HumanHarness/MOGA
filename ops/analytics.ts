@@ -27,8 +27,40 @@ export const EVENTS = {
   app_opened: ['platform', 'version', 'web', 'ui_lang'],
   settings_opened: ['section'],
   operation_ran: ['op', 'surface', 'ok', 'ms'],
-  error_hit: ['where', 'surface'],
-  agent_turn_finished: ['engine', 'ok', 'ms', 'tools'],
+  /** An error, wherever it happened: the step (op.search, studio.op.look), the process, the error's type and the
+   * reference the person sees beside it (E-7F3A), so a report and its event can be matched. Each also goes out as a
+   * `$exception` for PostHog's error tracking (see exceptionOf). */
+  error_hit: ['where', 'surface', 'src', 'kind', 'ref', 'version'],
+  /** One model call, from the usage ledger's line (ops/usage.ts): which service and model, its tokens by kind, its cost. */
+  model_called: [
+    'engine',
+    'provider_kind',
+    'model_id',
+    'billing',
+    'input_tokens',
+    'output_tokens',
+    'cache_read_tokens',
+    'cache_write_tokens',
+    'reasoning_tokens',
+    'cost_usd',
+    'cost_source',
+  ],
+  /** An agent turn ended: its engine, the last model it used, and the tokens and cost of all its model calls. */
+  agent_turn_finished: [
+    'engine',
+    'provider_kind',
+    'model_id',
+    'ok',
+    'ms',
+    'tools',
+    'calls',
+    'input_tokens',
+    'output_tokens',
+    'cache_read_tokens',
+    'cache_write_tokens',
+    'cost_usd',
+    'cost_source',
+  ],
   agent_tool_used: ['tool', 'ok'],
   agent_asked: ['tool'],
   preview_load_failed: [],
@@ -38,6 +70,35 @@ export type EventName = keyof typeof EVENTS;
 
 /** A short name, never free text: letters, digits and a few separators, at most 64 characters. */
 const NAME = /^[\w.:@-]{1,64}$/;
+
+/** The services whose models are named as they are; any other (a custom endpoint, a local server) is `other`, and its
+ * model, which the person typed, is never sent. */
+const PROVIDERS = new Set([
+  'deepseek',
+  'opencode-go',
+  'openrouter',
+  'anthropic',
+  'openai',
+  'gemini',
+  'google',
+  'xai',
+  'groq',
+  'mistral',
+  'moonshot',
+  'zhipu',
+  'qwen',
+  'siliconflow',
+  'volcengine',
+  'together',
+  'fireworks',
+]);
+/** The kind of service a model call went to, and the model's id when it is one of a known service's. */
+export function modelOf(provider: unknown, model: unknown): { provider_kind: string; model_id?: string } {
+  const p = typeof provider === 'string' ? provider.toLowerCase() : '';
+  if (!PROVIDERS.has(p)) return { provider_kind: p ? 'other' : 'unknown', ...(model ? { model_id: 'other' } : {}) };
+  const m = typeof model === 'string' ? model.toLowerCase() : '';
+  return { provider_kind: p.replace(/-/g, '_'), ...(m ? { model_id: NAME.test(m) ? m : 'other' } : {}) };
+}
 /** Keeps only the properties an event may carry, and only values that cannot hold a person's words. */
 export function clean(event: string, props: Record<string, unknown> = {}): Record<string, string | number | boolean> | null {
   const allowed = (EVENTS as Record<string, readonly string[]>)[event];
@@ -90,17 +151,18 @@ const queue: { event: string; properties: Record<string, unknown>; timestamp: st
 let timer: ReturnType<typeof setTimeout> | undefined;
 const platform = () => (globalThis as { process?: { platform?: string } }).process?.platform ?? 'web';
 
-/** Sends one event, when the person said yes. Returns whether it was taken. */
-export function track(event: string, props: Record<string, unknown> = {}): boolean {
-  if (blocked()) return false;
+/** Whether events may go out now: analytics can run here and the person said yes. The anonymous id, when they may. */
+function consented(): string | null {
+  if (blocked()) return null;
   const c = read();
-  if (c.enabled !== true) return false;
-  const p = clean(event, props);
-  if (!p) return false;
+  return c.enabled === true ? c.id : null;
+}
+
+function enqueue(id: string, event: string, p: Record<string, unknown>) {
   queue.push({
     event,
     // anonymous: no person profile, no IP kept with the event
-    properties: { ...p, distinct_id: c.id, $process_person_profile: false, $ip: null, $lib: 'moga', os: platform() },
+    properties: { ...p, distinct_id: id, $process_person_profile: false, $ip: null, $lib: 'moga', os: platform() },
     timestamp: new Date().toISOString(),
   });
   if (queue.length >= 20) void flush();
@@ -109,7 +171,72 @@ export function track(event: string, props: Record<string, unknown> = {}): boole
     // a command that is done does not wait for it: what is left goes out before the process exits
     (timer as { unref?: () => void }).unref?.();
   }
+}
+
+/** Sends one event, when the person said yes. Returns whether it was taken. An `error_hit` also goes out as a
+ * `$exception` (its `stack` prop, the error's stack as text, gives the frames). */
+export function track(event: string, props: Record<string, unknown> = {}): boolean {
+  const id = consented();
+  if (!id) return false;
+  const p = clean(event, props);
+  if (!p) return false;
+  enqueue(id, event, p);
+  if (event === 'error_hit') enqueue(id, '$exception', exceptionOf(p, props.stack));
   return true;
+}
+
+/** The folders MOGA's own code sits in: a path is kept from the last of them on, nothing before it (a home folder, a
+ * person's name). */
+const OWN = new Set(['ops', 'core', 'agent', 'runtime', 'server', 'cli', 'mcp', 'studio', 'web', 'hub', 'packages', 'node_modules']);
+function ownPath(file: string): string | null {
+  const parts = file.split(/[\\/]/);
+  for (let k = parts.length - 2; k >= 0; k--) if (OWN.has(parts[k])) return parts.slice(k).join('/');
+  return null;
+}
+/** One line of a stack, as a frame without the folders it sits in; null for a line that is not a frame. */
+export function frameOf(line: string) {
+  // V8 ("    at fn (file:1:2)"), or JavaScriptCore and SpiderMonkey ("fn@file:1:2"), as a desktop webview writes it
+  const m = /^\s*at (?:(.+?) \()?(.+?):(\d+):(\d+)\)?\s*$/.exec(line) ?? /^\s*([^@\s]*)@(.+?):(\d+):(\d+)\s*$/.exec(line);
+  if (!m) return null;
+  const file = m[2].replace(/^file:\/\//, '').replace(/\?.*$/, '');
+  const own = ownPath(file);
+  const name = own ?? file.split(/[\\/]/).pop() ?? '';
+  const fn = m[1] && NAME.test(m[1].replace(/^async /, '')) ? m[1].replace(/^async /, '') : '?';
+  return {
+    platform: 'custom',
+    lang: 'javascript',
+    function: fn,
+    filename: name.slice(-120),
+    lineno: +m[3],
+    colno: +m[4],
+    in_app: !!own && !own.startsWith('node_modules'),
+    resolved: true,
+  };
+}
+
+/** An error as PostHog's error tracking takes it: its type, where it happened and its stack's frames (functions, MOGA's
+ * own file paths, lines), never its message, which may carry a person's words or a path. Grouped by type, place and
+ * the first frame of MOGA's own code. */
+export function exceptionOf(p: Record<string, string | number | boolean>, stack?: unknown): Record<string, unknown> {
+  const type = typeof p.kind === 'string' ? p.kind : 'Error';
+  const where = typeof p.where === 'string' ? p.where : 'unknown';
+  const frames = (typeof stack === 'string' ? stack.split('\n') : []).flatMap((l) => frameOf(l) ?? []).slice(0, 20);
+  const top = frames.find((f) => f.in_app);
+  return {
+    ...p,
+    $exception_list: [
+      {
+        type,
+        value: where,
+        mechanism: { handled: true, synthetic: false },
+        // PostHog wants the innermost call last
+        ...(frames.length ? { stacktrace: { type: 'resolved', frames: frames.reverse() } } : {}),
+      },
+    ],
+    $exception_level: 'error',
+    $exception_fingerprint: [type, where, top ? `${top.filename}:${top.function}` : ''].join('|'),
+    $issue_name: `${type} in ${where}`.slice(0, 255),
+  };
 }
 
 /** Sends what is waiting. A failure drops it: analytics never retries into a person's bandwidth. */
@@ -130,13 +257,52 @@ export async function flush() {
   }
 }
 
-/** The events a log entry stands for: only steps that changed something, agent steps and errors. */
+const count = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v) : 0);
+
+/** The events a log entry stands for: only steps that changed something, agent steps, model calls and errors. */
 export function eventOf(e: Entry): [EventName, Record<string, unknown>] | null {
-  if (e.lvl === 'error') return [e.ev === 'stage.load' ? 'preview_load_failed' : 'error_hit', { where: e.ev, surface: e.surface }];
+  const d = e.data ?? {};
+  if (e.lvl === 'error') {
+    if (e.ev === 'stage.load') return ['preview_load_failed', {}];
+    return ['error_hit', { where: e.ev, surface: e.surface, src: e.src, kind: d.kind, ref: e.ref, stack: d.stack }];
+  }
   if (e.ev.startsWith('op.')) return ['operation_ran', { op: e.ev.slice(3), surface: e.surface, ok: e.ok !== false, ms: e.ms }];
-  if (e.ev === 'agent.turn_end') return ['agent_turn_finished', { ok: e.ok !== false, ms: e.ms, tools: e.data?.tools }];
-  if (e.ev === 'agent.tool') return ['agent_tool_used', { tool: e.data?.tool, ok: e.ok !== false }];
-  if (e.ev === 'agent.ask') return ['agent_asked', { tool: e.data?.tool }];
+  if (e.ev === 'agent.model_call')
+    return [
+      'model_called',
+      {
+        engine: d.engine,
+        ...modelOf(d.provider, d.model),
+        billing: d.billing,
+        input_tokens: count(d.input),
+        output_tokens: count(d.output),
+        cache_read_tokens: count(d.cacheRead),
+        cache_write_tokens: count(d.cacheWrite),
+        reasoning_tokens: count(d.reasoning),
+        ...(typeof d.cost === 'number' ? { cost_usd: d.cost } : {}),
+        cost_source: d.costSource ?? 'unknown',
+      },
+    ];
+  if (e.ev === 'agent.turn_end')
+    return [
+      'agent_turn_finished',
+      {
+        engine: d.engine,
+        ...(d.provider || d.model ? modelOf(d.provider, d.model) : {}),
+        ok: e.ok !== false,
+        ms: e.ms,
+        tools: d.tools,
+        calls: d.calls,
+        input_tokens: d.inputTokens,
+        output_tokens: d.outputTokens,
+        cache_read_tokens: d.cacheRead,
+        cache_write_tokens: d.cacheWrite,
+        ...(typeof d.cost === 'number' ? { cost_usd: d.cost } : {}),
+        cost_source: d.costSource,
+      },
+    ];
+  if (e.ev === 'agent.tool') return ['agent_tool_used', { tool: d.tool, ok: e.ok !== false }];
+  if (e.ev === 'agent.ask') return ['agent_asked', { tool: d.tool }];
   return null;
 }
 

@@ -27,9 +27,14 @@ export function note(lvl: Level, ev: string, fields: Omit<ClientEntry, 't' | 'lv
 /** An error a person can quote: its message and the reference that finds it in the log. */
 export type RefError = Error & { ref?: string };
 
+/** Where the Studio's own errors are reported (usage analytics, features/consent.tsx); MOGA reports its own. */
+let report: ((e: RefError, ev: string) => void) | undefined;
+export const onStudioError = (fn: typeof report) => void (report = fn);
+
 /** Notes an error the Studio met (one MOGA already logged keeps the server's reference) and returns its reference. */
 export function noteError(ev: string, err: unknown, data?: Record<string, unknown>): string {
   const e = (err instanceof Error ? err : new Error(String(err))) as RefError;
+  const fresh = !e.ref;
   if (!e.ref) {
     const b = new Uint8Array(2);
     crypto.getRandomValues(b);
@@ -41,6 +46,13 @@ export function noteError(ev: string, err: unknown, data?: Record<string, unknow
         .toUpperCase();
   }
   note('error', ev, { ok: false, ref: e.ref, msg: e.message, ...(data ? { data } : {}) });
+  // an error that reached MOGA was counted there; one only the Studio met is counted here
+  if (fresh)
+    try {
+      report?.(e, ev);
+    } catch {
+      /* reporting never adds an error of its own */
+    }
   return e.ref;
 }
 

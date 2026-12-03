@@ -10,6 +10,7 @@ import { Button } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { dialogBox } from '../ui/dialog';
 import { op, WEB } from '../api';
+import { noteError, onStudioError } from '../log';
 import { VERSION, whatsNewOpen } from './changelog';
 import { splashDone } from './splash';
 import { GuideLayer } from './guide';
@@ -34,6 +35,14 @@ export async function setAnalytics(enabled: boolean) {
 export function track(event: string, props: Record<string, unknown> = {}) {
   void op('track', { event, props }).catch(() => {});
 }
+
+// errors only the Studio met (a request that never reached MOGA, a failure in the Studio's own code) are counted like
+// MOGA's: the step, the error's type, its reference and its stack's frames; never its message
+onStudioError((e, ev) => track('error_hit', { where: ev, surface: 'studio', src: 'studio', kind: e.name, ref: e.ref, version: VERSION, stack: e.stack }));
+// and what nothing caught, where the platform says so
+const g = globalThis as { addEventListener?: (type: string, fn: (e: { error?: unknown; reason?: unknown }) => void) => void };
+g.addEventListener?.('error', (e) => void (e.error && noteError('studio.uncaught', e.error)));
+g.addEventListener?.('unhandledrejection', (e) => void noteError('studio.unhandled', e.reason ?? 'unhandled rejection'));
 
 /** Called once the app is in: asks when this computer has not answered yet, else notes that the app opened. */
 export async function askAnalytics() {
