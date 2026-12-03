@@ -40,6 +40,7 @@ import {
   writeComponent,
   SOURCES as COMPONENT_SOURCES,
 } from './components.ts';
+import { previewDoc } from './component-build.ts';
 import { checkSiteUrl, listSites, removeSite, saveSite, siteName, sitesDir, type SiteCapture } from './sites.ts';
 import { findMedia, listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame, type Reference } from './references.ts';
 import { spawn, spawnSync } from 'node:child_process';
@@ -1166,25 +1167,7 @@ export const OPERATIONS: Operation[] = [
         throw new Error(broken?.error ?? `unknown component "${i.tag}" (search kind component)`);
       }
       const dur = i.dur ?? 2;
-      const anim =
-        i.anim ??
-        (schema['x-moga-source'] === 'project'
-          ? Object.entries(schema.properties)
-              .filter(([k, p]) => p['x-m3e-animatable'] && i.attrs?.[k] === undefined)
-              .map(([k, p]) => ({
-                prop: `attr:${k}`,
-                at: 0,
-                dur: dur * 0.8,
-                from: p.minimum ?? 0,
-                to: p.maximum ?? (typeof p.default === 'number' && p.default !== (p.minimum ?? 0) ? p.default : 1),
-                ease: { curve: 'outCubic', dur: dur * 0.8 },
-              }))
-          : []);
-      const doc = {
-        version: 2,
-        meta: { title: i.tag, width: 1280, height: 720, fps: 30, background: '{md.sys.color.surface}', duration: dur },
-        elements: [{ id: i.tag, type: 'component', props: { tag: i.tag, x: 640, y: 360, w: i.w ?? 480, h: i.h ?? 480, attrs: i.attrs ?? {} }, anim }],
-      } as Doc;
+      const doc = previewDoc(i.tag, schema, { dur, w: i.w, h: i.h, attrs: i.attrs, anim: i.anim, animate: schema['x-moga-source'] === 'project' });
       const lint = lintDoc(MG.compile(doc, ctx.project.tokens()), { components: ctx.project.components() }).filter((x) => x.rule.startsWith('component/'));
       if (lint.length) throw new Error(lint.map((x) => x.message).join('; '));
       const n = i.frames ?? 6;

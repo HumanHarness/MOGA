@@ -10,6 +10,7 @@ export const spawn = no('running a program');
 const run = no('running a program');
 export const spawnSync = (cmd: string, args: string[] = []) => (cmd === 'ffprobe' ? ffprobe(args) : run());
 export const execFileSync = no('running a program');
+export const execFile = no('running a program');
 export const createServer = no('a server');
 // the tab's home folder is kept with the project in browser storage (store.ts mirrors /moga), so the MOGA home is too
 export const homedir = () => '/moga/home';
@@ -17,4 +18,4 @@ export const tmpdir = () => '/tmp';
 export const platform = () => 'browser';
 export const createInterface = no('reading a process');
 export const stripTypeScriptTypes = (s: string) => s;
-export default { spawn, spawnSync, execFileSync, createServer, homedir, tmpdir, platform, createInterface, stripTypeScriptTypes };
+export default { spawn, spawnSync, execFileSync, execFile, createServer, homedir, tmpdir, platform, createInterface, stripTypeScriptTypes };
