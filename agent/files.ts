@@ -11,6 +11,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import type { Tool, Tools } from './api-chat.ts';
 import type { TurnInput } from './turn.ts';
+import { exclusiveDir } from '../ops/history.ts';
 
 const READS = new Set(['read', 'grep', 'find', 'ls']);
 const WRITES = new Set(['write', 'edit']);
@@ -308,9 +309,21 @@ export function fileTools(i: TurnInput, opts: { shell?: boolean } = {}): Tools {
         const yes = await (i.ask?.({ tool: name, input, title }) ?? Promise.resolve(false));
         if (!yes) return { ok: false, text: 'The person said no to this in MOGA.' };
       }
-      if (name === 'bash') return bash(String(args.command ?? ''), i.projectDir, Number(args.timeout) || 120, i.signal);
+      if (name === 'bash') {
+        const command = String(args.command ?? '');
+        const go = () => bash(command, i.projectDir, Number(args.timeout) || 120, i.signal);
+        // a command that may write (sed -i, a script, a move) runs under the project's lock, as a write does; one that
+        // only reads does not wait for it
+        return readsOnly(command) ? go() : exclusiveDir(i.projectDir, go);
+      }
       try {
-        return { ok: true, text: run(name, args, i.projectDir) };
+        // a write in the project waits for its lock, as MOGA's own changes do, so it never lands over one made meanwhile
+        const target = resolve(i.projectDir, args.path);
+        const text =
+          WRITES.has(name) && within(i.projectDir, target)
+            ? await exclusiveDir(i.projectDir, () => run(name, args, i.projectDir))
+            : run(name, args, i.projectDir);
+        return { ok: true, text };
       } catch (e) {
         return { ok: false, text: explain(e as NodeJS.ErrnoException, args, i.projectDir) };
       }

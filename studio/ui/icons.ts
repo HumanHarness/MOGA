@@ -19,6 +19,8 @@ import arrowUp from '../icons/arrow-up.svg';
 import bot from '../icons/bot.svg';
 import user from '../icons/user.svg';
 import logIn from '../icons/log-in.svg';
+import keyRound from '../icons/key-round.svg';
+import plug from '../icons/plug.svg';
 import upload from '../icons/upload.svg';
 import clipboardPaste from '../icons/clipboard-paste.svg';
 import users from '../icons/users.svg';
@@ -91,6 +93,7 @@ import palette from '../icons/palette.svg';
 import keyboard from '../icons/keyboard.svg';
 import chartColumnStacked from '../icons/chart-column-stacked.svg';
 import refreshCw from '../icons/refresh-cw.svg';
+import repeat from '../icons/repeat.svg';
 import copy from '../icons/copy.svg';
 import star from '../icons/star.svg';
 import server from '../icons/server.svg';
@@ -146,6 +149,8 @@ export const ICONS = {
   bot: bot,
   user: user,
   'log-in': logIn,
+  'key-round': keyRound,
+  plug: plug,
   upload: upload,
   'clipboard-paste': clipboardPaste,
   users: users,
@@ -218,6 +223,7 @@ export const ICONS = {
   keyboard: keyboard,
   'chart-column-stacked': chartColumnStacked,
   'refresh-cw': refreshCw,
+  repeat,
   copy: copy,
   star: star,
   server: server,

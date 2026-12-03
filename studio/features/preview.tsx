@@ -94,7 +94,7 @@ import {
 import { frameAll, frameStretch } from './timeline';
 import { docTitle, isSound, OpenTabs, tabsInTimeline } from './tabs';
 import { ExportButton } from './export';
-import { CompareLabels, CompareStage, comparing } from './compare';
+import { CompareLabels, CompareStage, comparing, loopSpan } from './compare';
 import { Slider } from '../ui/scrub';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
@@ -382,13 +382,21 @@ scopeEffect(() => {
     if (untracked(ready)) post({ type: 'play', t: untracked(playhead) });
     return;
   }
-  const start = Date.now() - untracked(playhead) * 1000;
+  let start = Date.now() - untracked(playhead) * 1000;
+  // an element looked at in 反馈与历史 plays its own stretch over and over, when it starts playing inside it (played
+  // from elsewhere, it plays on as ever)
+  const l0 = untracked(loopSpan);
+  const looped = !!l0 && untracked(playhead) >= l0.from - 0.05 && untracked(playhead) <= l0.to + 0.05;
   const w = here();
   st().timer = setInterval(() => w.run(step), 1000 / 30);
   function step() {
     const d = duration();
     const t = (Date.now() - start) / 1000;
-    if (t >= d) {
+    const l = looped ? loopSpan() : null;
+    if (l && t >= l.to) {
+      start = Date.now() - l.from * 1000;
+      playhead.set(l.from);
+    } else if (t >= d) {
       playhead.set(Math.max(0, d - 1 / 30));
       playing.set(false);
     } else playhead.set(t);

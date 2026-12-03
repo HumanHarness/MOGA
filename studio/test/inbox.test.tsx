@@ -1,5 +1,5 @@
 // What agents changed waits for a look in a side panel beside the preview, an agent outside MOGA (Claude Code over MCP)
-// too: a row per element opens it before and after, keeping one goes on to the next one waiting, and a step in the
+// too: a row per element opens it before and after, ⏭ goes on to the next one waiting, and a step in the
 // history opens the same way.
 // nsh test --target web test/inbox.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { open, test } from 'nsh/test';

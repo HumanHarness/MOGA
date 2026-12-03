@@ -23,7 +23,13 @@ export function d1(file = ':memory:'): D1 {
 export function r2(): R2 & { keys: () => string[] } {
   const m = new Map<string, Uint8Array>();
   return {
-    get: async (k) => (m.has(k) ? { arrayBuffer: async () => m.get(k)!.slice().buffer } : null),
+    get: async (k, o) => {
+      const b = m.get(k);
+      if (!b) return null;
+      const part = o?.range ? b.slice(o.range.offset, o.range.length === undefined ? undefined : o.range.offset + o.range.length) : b.slice();
+      return { arrayBuffer: async () => part.slice().buffer, size: b.length };
+    },
+    head: async (k) => (m.has(k) ? { size: m.get(k)!.length } : null),
     put: async (k, v) => void m.set(k, v),
     delete: async (k) => void (Array.isArray(k) ? k : [k]).forEach((x) => m.delete(x)),
     keys: () => [...m.keys()],

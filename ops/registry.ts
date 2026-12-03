@@ -40,7 +40,7 @@ import {
   writeComponent,
   SOURCES as COMPONENT_SOURCES,
 } from './components.ts';
-import { checkSiteUrl, listSites, removeSite, saveSite, siteName, sitesDir } from './sites.ts';
+import { checkSiteUrl, listSites, removeSite, saveSite, siteName, sitesDir, type SiteCapture } from './sites.ts';
 import { findMedia, listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame, type Reference } from './references.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renamed, renameFolder, type Item } from './organize.ts';
@@ -59,9 +59,11 @@ import * as packages from './packages.ts';
 import * as bundles from './bundles.ts';
 import { readAny } from './package-format.ts';
 import * as hub from './hub.ts';
+import { cancelDownload, listDownloads, reportTo } from './download.ts';
 import { systemFonts } from './fonts.ts';
 import * as tokens from './tokens.ts';
 import { Project as ProjectDir } from './project.ts';
+import { workingFolders, workingIn } from '../agent/chat.ts';
 import { ENGINES } from '../agent/engines.ts';
 import { PROVIDERS, hasKey, keyOf, listModelInfo, providerOf, readProviders, writeProviders } from '../agent/providers.ts';
 import { PERIODS, usageReport } from './usage.ts';
@@ -149,7 +151,12 @@ export type Operation = {
   openWorld?: boolean;
   /** Writes the history itself (restore and snapshot are not wrapped in a commit of their own). */
   keepsHistory?: boolean;
-  run: (ctx: Context, i: In) => unknown;
+  /** The slow part of a change that needs nothing of the project's but to read it (a download, a page opened, a clone, a
+   * proof run): done before the change takes the project's lock, so other changes (a person's drag in the Studio, the
+   * agent of another conversation) do not wait for it. What it returns is `run`'s third argument; `run` then only
+   * writes, under the lock. */
+  prepare?: (ctx: Context, i: In) => Promise<unknown>;
+  run: (ctx: Context, i: In, prepared?: any) => unknown;
   validate?: ValidateFunction;
 };
 
@@ -1305,14 +1312,15 @@ export const OPERATIONS: Operation[] = [
       },
     },
     positional: ['path'],
-    run: async (ctx, i) => {
+    // a download is made before the project's lock is taken
+    prepare: async (_ctx, i) => {
       if ([i.path, i.url, i.data].filter(Boolean).length !== 1) throw new Error('give one of path (a .mogapkg file), url or data (base64)');
       const fromUrl = !i.path && !i.data && /^[a-z]+:\/\//i.test(i.url ?? '');
-      const bytes = i.data
-        ? Buffer.from(i.data, 'base64')
-        : fromUrl
-          ? await packages.fetchPackage(i.url)
-          : fs.readFileSync(path.resolve(ctx.project.dir, i.path ?? i.url));
+      return fromUrl ? await packages.fetchPackage(i.url, { project: path.resolve(_ctx.project.dir), ...reportTo(_ctx) }) : undefined;
+    },
+    run: (ctx, i, fetched?: Uint8Array) => {
+      const fromUrl = !!fetched;
+      const bytes = i.data ? Buffer.from(i.data, 'base64') : fetched ? fetched : fs.readFileSync(path.resolve(ctx.project.dir, i.path ?? i.url));
       if (readAny(bytes).manifest.kind === 'bundle')
         return bundles.importBundle(ctx.project, bytes, { replace: i.replace, url: fromUrl ? i.url : undefined, folder: i.as });
       return packages.importPackage(ctx.project, bytes, { as: i.as, replace: i.replace, url: fromUrl ? i.url : undefined });
@@ -1331,10 +1339,17 @@ export const OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "Search MOGA Hub, the online library of component packages (no sign-in): words match a package's name, title, description or tag; with none, the newest. Each result: name, tag, title, description, version, size, imports, preview pictures (light, dark) and, when this project has it, imported { tag, version }. Bring one in with hub_import. Fails when offline; nothing local depends on it.",
-    input: { type: 'object', properties: { query: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 100, default: 30 } } },
+      "Search MOGA Hub, the online library of component packages (no sign-in): words match a package's name, title, description or tag; with none, every package. sort orders them: updated (default, the newest first), new (first published), hot (most downloads in the last 7 days), rising (the biggest gain over the 7 days before, at least 3 downloads this week), downloads (all time) or favorites. Each result: name, tag, title, description, version, size, imports (every download), favorites, recent (downloads this week, for hot and rising), preview pictures (light, dark) and, when this project has it, imported { tag, version }. Bring one in with hub_import. Fails when offline; nothing local depends on it.",
+    input: {
+      type: 'object',
+      properties: {
+        query: { type: 'string' },
+        sort: { type: 'string', enum: [...hub.HUB_SORTS], default: 'updated' },
+        limit: { type: 'integer', minimum: 1, maximum: 100, default: 30 },
+      },
+    },
     positional: ['query'],
-    run: (ctx, i) => hub.searchFor(ctx.project, i.query ?? '', i.limit ?? 30),
+    run: (ctx, i) => hub.searchFor(ctx.project, i.query ?? '', i.limit ?? 30, i.sort ?? 'updated'),
   },
   {
     name: 'hub_info',
@@ -1358,7 +1373,17 @@ export const OPERATIONS: Operation[] = [
       properties: { name: { type: 'string', description: '<name> or <name>@<version>' }, as: { type: 'string' }, replace: { type: 'boolean', default: false } },
     },
     positional: ['name'],
-    run: (ctx, i) => hub.importFromHub(ctx.project, i.name, { as: i.as, replace: i.replace }),
+    prepare: (ctx, i) => hub.fetchFromHub(ctx.project, i.name, reportTo(ctx)),
+    run: (ctx, i, fetched: hub.HubFetch) => hub.importFetched(ctx.project, fetched, { as: i.as, replace: i.replace }),
+  },
+  {
+    name: 'downloads',
+    writes: true,
+    fr: 'FR1',
+    description:
+      'Downloads under way for this project (hub_import, import_package url), then the last few that ended: id, label (the package), status (downloading, retrying, checking, done, failed, cancelled), received and total bytes, rate (bytes a second), attempt, resumedFrom (bytes kept from an earlier try) and error. cancel: <id> stops one; the operation that started it fails with "cancelled" and nothing is left behind. A dropped connection is retried by itself and continues where it stopped.',
+    input: { type: 'object', properties: { cancel: { type: 'string', description: 'The id of a download to stop' } } },
+    run: (ctx, i) => (i.cancel ? cancelDownload(i.cancel) : listDownloads(path.resolve(ctx.project.dir))),
   },
   {
     name: 'hub_outdated',
@@ -1508,6 +1533,36 @@ export const OPERATIONS: Operation[] = [
         })),
       };
     },
+  },
+  {
+    name: 'hub_favorites',
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      'The MOGA Hub packages you keep as favorites, newest first: each { name, title, favorited, available, package }. A package taken off the Hub stays on the list with available: false and unavailable (deleted, unlisted or taken-down) until you remove it with hub_unfavorite. Needs hub_sign_in.',
+    input: { type: 'object', properties: {} },
+    run: () => hub.favorites(),
+  },
+  {
+    name: 'hub_favorite',
+    openWorld: true,
+    idempotent: true,
+    fr: 'FR1',
+    description:
+      'Keep a MOGA Hub package as a favorite (it must be on the Hub); its favorites count goes up by one. Answers { name, favorited, favorites }. Needs hub_sign_in.',
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string', description: 'e.g. @moga/motion' } } },
+    positional: ['name'],
+    run: (_ctx, i) => hub.setFavorite(i.name, true),
+  },
+  {
+    name: 'hub_unfavorite',
+    openWorld: true,
+    idempotent: true,
+    fr: 'FR1',
+    description: 'Stop keeping a MOGA Hub package as a favorite, also one no longer on the Hub. Needs hub_sign_in.',
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+    positional: ['name'],
+    run: (_ctx, i) => hub.setFavorite(i.name, false),
   },
   {
     name: 'hub_update',
@@ -4003,7 +4058,25 @@ export const OPERATIONS: Operation[] = [
       },
     },
     positional: ['path'],
-    run: (ctx, i) => {
+    // a clone or a pull comes in before the project's lock is taken; under it the codebase is only listed
+    prepare: async (ctx, i) => {
+      const url: string | undefined = i.url ?? (i.path && isGitUrl(i.path) ? i.path : undefined);
+      if (!url) return undefined;
+      const all: Codebase[] = ctx.project.config.codebases ?? [];
+      const same = all.find((c) => c.url === url);
+      const name =
+        same?.name ??
+        i.name ??
+        nameFor(
+          repoName(url),
+          all.map((c) => c.name),
+        );
+      checkCodebaseName(name);
+      const dir = same?.path ?? cloneDir(name);
+      await cloneRepo(url, dir);
+      return { name, dir };
+    },
+    run: (ctx, i, cloned?: { name: string; dir: string }) => {
       // a remote given where a path goes (moga link_codebase https://…) is a remote
       const url: string | undefined = i.url ?? (i.path && isGitUrl(i.path) ? i.path : undefined);
       if (!url && !i.path) throw new Error('give the folder (path) or a Git remote (url)');
@@ -4012,19 +4085,10 @@ export const OPERATIONS: Operation[] = [
       const all: Codebase[] = cfg.codebases ?? [];
       let dir: string;
       let name: string | undefined = i.name;
-      if (url) {
+      if (url && cloned) {
         const same = all.find((c) => c.url === url);
-        name =
-          same?.name ??
-          name ??
-          nameFor(
-            repoName(url),
-            all.map((c) => c.name),
-          );
-        checkCodebaseName(name);
-        dir = same?.path ?? cloneDir(name);
-        cloneRepo(url, dir);
         if (same) return summarize(same);
+        ({ name, dir } = cloned);
       } else {
         if (!path.isAbsolute(i.path)) throw new Error('link a codebase by its absolute path');
         dir = path.resolve(i.path);
@@ -4090,7 +4154,8 @@ export const OPERATIONS: Operation[] = [
       },
     },
     positional: ['url'],
-    run: async (ctx, i) => {
+    // the page is opened and kept into a folder of its own beside the sites, then moved into place under the lock
+    prepare: async (ctx, i) => {
       const url = checkSiteUrl(i.url);
       const kept = listSites(ctx.project.dir);
       const name =
@@ -4100,8 +4165,24 @@ export const OPERATIONS: Operation[] = [
           url,
           kept.map((x) => x.name),
         );
-      const c = await ctx.renderer.site(url, path.join(sitesDir(ctx.project.dir), name));
-      return saveSite(ctx.project.dir, name, c);
+      // under its own name (the parts it keeps point at /sites/<name>/…), in a folder listSites does not read
+      const box = path.join(sitesDir(ctx.project.dir), `.capturing-${process.pid}-${Date.now()}`);
+      try {
+        return { name, box, capture: await ctx.renderer.site(url, path.join(box, name)) };
+      } catch (e) {
+        fs.rmSync(box, { recursive: true, force: true });
+        throw e;
+      }
+    },
+    run: (ctx, _i, { name, box, capture }: { name: string; box: string; capture: SiteCapture }) => {
+      const from = path.join(box, name);
+      const dest = path.join(sitesDir(ctx.project.dir), name);
+      fs.rmSync(dest, { recursive: true, force: true });
+      fs.renameSync(from, dest);
+      fs.rmSync(box, { recursive: true, force: true });
+      // the pictures it names by path, where they are now
+      const moved = JSON.parse(JSON.stringify(capture).split(JSON.stringify(from).slice(1, -1)).join(JSON.stringify(dest).slice(1, -1)));
+      return saveSite(ctx.project.dir, name, moved);
     },
   },
   {
@@ -4607,7 +4688,8 @@ export const OPERATIONS: Operation[] = [
       },
     },
     positional: ['id', 'rule'],
-    run: async (ctx, i) => {
+    // the proof (the example run as its own document, render rules too) reads only: it runs before the lock is taken
+    prepare: async (ctx, i) => {
       const lib = new Library(ctx.project);
       const e = lib.example(i.id);
       if (e.verdict !== 'bad') throw new Error(`example ${e.id} is good; only bad examples are guarded`);
@@ -4623,8 +4705,11 @@ export const OPERATIONS: Operation[] = [
             `unknown rule "${i.rule}". A lesson needs a rule first: add it (accept_rule for a taste rule, lint/<id>.ts and check_lint_rule for a code rule), then guard the example with it.`,
           );
       }
-      const proof = await proveGuard(ctx, e, i.rule);
-      if (proof.caught) lib.save({ ...e, guard: { rule: i.rule, ...(i.how ? { how: i.how } : {}) } });
+      return { rule: i.rule as string, proof: await proveGuard(ctx, e, i.rule) };
+    },
+    run: (ctx, i, { rule, proof }: { rule: string; proof: Awaited<ReturnType<typeof proveGuard>> }) => {
+      const lib = new Library(ctx.project);
+      if (proof.caught) lib.save({ ...lib.example(i.id), guard: { rule, ...(i.how ? { how: i.how } : {}) } });
       return proof;
     },
   },
@@ -5154,9 +5239,9 @@ export const OPERATIONS: Operation[] = [
         composition: S.composition,
         title: { type: 'string' },
         mode: {
-          enum: ['lite', 'cut'],
+          enum: ['compose', 'edit'],
           description:
-            'Experiment, for a small model (DeepSeek or a provider key): only get_composition, patch_composition and a cut edit_elements, with a short system prompt. lite lists the motion components (place them, key what they expose, time them); cut lists the media (a rough cut: shots, trims, cutaways, music, subtitles)',
+            'Experiment, for a small model (DeepSeek or a provider key): only get_composition, patch_composition and a cut edit_elements, with a short system prompt. compose lists the motion components (place them, key what they expose, time them); edit lists the media (shots, trims, cutaways, music, subtitles; no code, shapes or motion)',
         },
       },
     },
@@ -5919,9 +6004,17 @@ export const OPERATIONS: Operation[] = [
     name: 'list_projects',
     fr: 'FR1',
     description:
-      'Every project this person works on (kept in the MOGA home, MOGA_HOME or ~/.moga), the one opened last first: id, folder, name; a project whose folder is gone is marked missing. The Studio opens each in its own window, and the HTTP API serves one at /p/<id>/.',
+      'Every project this person works on (kept in the MOGA home, MOGA_HOME or ~/.moga), the one opened last first: id, folder, name; a project whose folder is gone is marked missing, and one the AI is still answering in (on this server, after its window went back to the start screen) is marked working. The Studio opens each in its own window, and the HTTP API serves one at /p/<id>/.',
     input: { type: 'object', properties: {} },
-    run: () => projects.listProjects(),
+    run: () => projects.listProjects().map((p) => (workingIn(p.dir) ? { ...p, working: true } : p)),
+  },
+  {
+    name: 'working_projects',
+    fr: 'FR1',
+    description:
+      'The projects the AI is answering in on this server right now, however the turn was started (a window, another window, MCP, the HTTP API): id and folder each. Read from memory, so cheap to ask often; the Studio asks every few seconds to mark them on its windows.',
+    input: { type: 'object', properties: {} },
+    run: () => workingFolders().map((dir) => ({ id: projects.idOf(dir), dir })),
   },
   {
     name: 'open_project',
@@ -6432,7 +6525,7 @@ export const OPERATIONS: Operation[] = [
       if (i.feedback && !units.length) throw new Error('nothing to give feedback on');
       const who = commitOf(ctx, 'review_change', i);
       const names = units.map(review.label).join('、');
-      const message = i.message || (i.feedback ? `回滚 ${names}：${i.feedback}` : `回滚 ${names}`);
+      const message = i.message || (i.feedback ? `撤回 ${names}：${i.feedback}` : `撤回 ${names}`);
       return history.around(ctx.project, { ...who, message }, async () => {
         // the note first, while the element is still what the agent made: it is a case of what the person did not want.
         // An element made for a piece of feedback takes the reason back to that feedback (it opens again) instead
@@ -6563,6 +6656,7 @@ export const OPERATIONS: Operation[] = [
 /** Operations about the person's projects rather than one of them: they run before any project is picked. */
 export const ANY_PROJECT = new Set([
   'list_projects',
+  'working_projects',
   'open_project',
   'new_project',
   'indexed_folders',
@@ -6902,8 +6996,9 @@ export const registry = {
     const comp = op.mutates && who.author.kind === 'agent' ? (i.composition ?? (name.endsWith('_composition') ? i.name : undefined)) : undefined;
     const before = comp && ctx.project.list('compositions').includes(comp) ? ctx.project.get('compositions', comp) : null;
     // one change at a time across processes: each conversation's operations run in its own
-    const change = () => (op.keepsHistory ? op.run(ctx, i) : history.around(ctx.project, who, () => op.run(ctx, i)));
-    let result = op.mutates && !op.unlocked ? await history.exclusive(ctx.project, change) : op.mutates ? await change() : await op.run(ctx, i);
+    const prepared = op.prepare ? await op.prepare(ctx, i) : undefined;
+    const change = () => (op.keepsHistory ? op.run(ctx, i, prepared) : history.around(ctx.project, who, () => op.run(ctx, i, prepared)));
+    let result = op.mutates && !op.unlocked ? await history.exclusive(ctx.project, change) : op.mutates ? await change() : await op.run(ctx, i, prepared);
     if (comp && ctx.project.list('compositions').includes(comp)) {
       const r = reminder(before, ctx.project.get('compositions', comp), notesOf(ctx.project, comp));
       if (r && result && typeof result === 'object' && !Array.isArray(result)) result = { ...result, reminder: r };

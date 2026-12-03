@@ -1,6 +1,6 @@
 // The full HTTP surface (DP6): the stage server, the operation API and the Studio app.
 //   GET  /api/stage, /runtime, /core, fonts       → ops/stage-server.ts
-//   GET  /api/events                              → server-sent events: project files changed, render job progress
+//   GET  /api/events                              → server-sent events: project files changed, render job and download progress
 //   GET  /api/ops                                 → every operation with its JSON schema
 //   POST /api/ops/<name>   body = input JSON      → { ok, result } | { ok: false, error }
 //                                                  (chat_send with stream: an AI SDK UI message stream instead)
@@ -17,6 +17,7 @@ import { UIStream, type registry as Registry } from '../ops/registry.ts';
 import { pipeUIMessageStreamToResponse } from 'ai';
 import { serveStage, sendFile, json, listen } from '../ops/stage-server.ts';
 import { logError } from '../core/log.ts';
+import { downloadEvents, type Download } from '../ops/download.ts';
 
 export { listen };
 
@@ -89,9 +90,16 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
         // render jobs report progress on the same stream
         const onJob = (job: unknown) => res.write(`data: ${JSON.stringify({ job })}\n\n`);
         ctx?.renderer.on('job', onJob);
+        // and downloads for this project (hub_import, import_package url) theirs
+        const mine = path.resolve(project.dir);
+        const onDownload = (download: Download) => {
+          if (download.project === mine) res.write(`data: ${JSON.stringify({ download })}\n\n`);
+        };
+        downloadEvents.on('download', onDownload);
         req.on('close', () => {
           w.close();
           ctx?.renderer.off('job', onJob);
+          downloadEvents.off('download', onDownload);
         });
         return;
       }

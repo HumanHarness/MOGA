@@ -54,7 +54,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.waitFor(`id:history >> text:${c.step}`, { timeout: 20000 });
       await app.press(`id:history >> text:${c.step}`);
       await app.waitFor('id:compare-inline', { timeout: 10000 });
-      await app.press(`id:review-unit-${c.unit}`);
+      // a step of one element opens on it, its knobs under the frames
       await app.waitFor(`id:${c.knob}`, { timeout: 5000 });
       await app.wait(3000);
       await app.screenshot(out(`tune-${c.name}-${colorScheme}`));

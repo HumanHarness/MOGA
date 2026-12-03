@@ -6,6 +6,8 @@
 //   axiom/*  FRs free of technology names, matrix lower-triangular, every source file owned by one DP,
 //            every import declared and pointing down the matrix, no import cycles, every operation has an FR,
 //            scoped packages (e.g. effect) imported only by the DPs allowed to use them
+//   size/*   no source file over the line limit in design/max-lines.json; files already over it are listed there
+//            with their length and may only shrink (`pnpm design` lowers the recorded lengths)
 //   style/*  the Studio (studio/) separates regions and shows states with tonal colour blocks, never lines:
 //            no borders, rings, outlines or dividers, and no colour literals; a value is dragged through studio/ui/scrub.tsx
 //            (a line handle, a number field a drag steps), never nsh/base's round-thumbed Slider
@@ -14,7 +16,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SOURCE_DIRS = ['core', 'runtime', 'ops', 'cli', 'mcp', 'server', 'agent', 'studio', 'tokens'];
+const SOURCE_DIRS = ['core', 'runtime', 'ops', 'cli', 'mcp', 'server', 'agent', 'studio', 'tokens', 'hub', 'web'];
+// the line limit also holds for the tooling that checks the design
+const SIZE_DIRS = [...SOURCE_DIRS, 'scripts', 'test'];
+const CODE_EXT = /\.(m?js|tsx?)$/;
 const SOURCE_EXT = /\.(m?js|tsx?|html|json)$/;
 
 export type FR = { id: string; fr: string; dp: string; level?: number; modules?: string[]; dependsOn?: string[]; children?: FR[] };
@@ -266,6 +271,56 @@ function openingTag(code: string, start: number): string {
 /** Expressions that put a changing number into text. */
 const NUMERIC = /\.toFixed\(|\bfmt\(|\bstamp\(|\bspanText\(|\bsecs\(|\.length\b|Math\.round\(|\bplayhead\(\)|\bcount\b|\bscored\b|\bmean\b|\bduration\b/;
 
+// ------------------------------------------------------------------ file size
+export type MaxLines = { max: number; over: Record<string, number> };
+export const lineCount = (text: string) => text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
+
+/** A file holds one cohesive part: past `max` lines it is split into modules. A file already over the limit is listed
+ * in `over` with its length and may only shrink, so giant files get smaller one change at a time. */
+export function checkSize(limits: MaxLines, files: SourceFile[]): Finding[] {
+  const out: Finding[] = [];
+  const seen = new Set<string>();
+  for (const { rel, text } of files) {
+    if (!CODE_EXT.test(rel)) continue;
+    const n = lineCount(text);
+    const was = limits.over[rel];
+    if (was !== undefined) seen.add(rel);
+    if (n > limits.max && (was === undefined || n > was))
+      out.push({
+        rule: 'size/max-lines',
+        file: rel,
+        message:
+          was === undefined
+            ? `${rel} has ${n} lines, over the limit of ${limits.max}`
+            : `${rel} grew to ${n} lines; it is over the limit of ${limits.max} and may only shrink (was ${was})`,
+        fix: 'Split it into cohesive modules (one concern each) inside the same DP; put new code in a new module, not this file.',
+      });
+    else if (was !== undefined && n <= limits.max)
+      out.push({
+        rule: 'size/stale-limit',
+        file: rel,
+        message: `${rel} is down to ${n} lines, within the limit; design/max-lines.json still lists it`,
+        fix: 'Run `pnpm design` to drop it from the list.',
+      });
+  }
+  for (const rel of Object.keys(limits.over))
+    if (!seen.has(rel))
+      out.push({ rule: 'size/stale-limit', file: rel, message: `${rel} is listed in design/max-lines.json but no longer exists`, fix: 'Run `pnpm design`.' });
+  return out;
+}
+
+/** The ratchet: lower every recorded length to the file's current one and drop files back within the limit. Never adds
+ * or raises an entry. */
+export function tightenSize(limits: MaxLines, files: SourceFile[]): MaxLines {
+  const now = new Map(files.map((f) => [f.rel, lineCount(f.text)]));
+  const over: Record<string, number> = {};
+  for (const [rel, was] of Object.entries(limits.over)) {
+    const n = now.get(rel);
+    if (n !== undefined && n > limits.max) over[rel] = Math.min(n, was);
+  }
+  return { ...limits, over };
+}
+
 // ------------------------------------------------------------------ matrix document
 export function matrixDoc(design: Design): string {
   const frs = design.frs;
@@ -305,7 +360,7 @@ ${head}${rows}
 }
 
 // ------------------------------------------------------------------ run
-function sourceFiles() {
+function sourceFiles(dirs = SOURCE_DIRS) {
   const out: SourceFile[] = [];
   const walk = (d: string) => {
     if (!fs.existsSync(path.join(REPO, d))) return;
@@ -313,20 +368,23 @@ function sourceFiles() {
       const rel = path.posix.join(d, e.name);
       // generated and built files (NSH's .nsh/ and target/) are nobody's source
       if (e.isDirectory()) {
-        if (!e.name.startsWith('.') && e.name !== 'target') walk(rel);
+        if (!e.name.startsWith('.') && !['target', 'node_modules', 'dist'].includes(e.name)) walk(rel);
       } else if (SOURCE_EXT.test(e.name) && e.name !== 'package.json') out.push({ rel, text: fs.readFileSync(path.join(REPO, rel), 'utf8') });
     }
   };
-  SOURCE_DIRS.forEach(walk);
+  dirs.forEach(walk);
   return out;
 }
 
 async function main() {
   const design: Design = JSON.parse(fs.readFileSync(path.join(REPO, 'design/axioms.json'), 'utf8'));
   const docPath = path.join(REPO, 'docs/design.md');
+  const sizePath = path.join(REPO, 'design/max-lines.json');
+  const limits: MaxLines = JSON.parse(fs.readFileSync(sizePath, 'utf8'));
   if (process.argv.includes('--write')) {
     fs.writeFileSync(docPath, matrixDoc(design));
-    console.log('wrote docs/design.md');
+    fs.writeFileSync(sizePath, JSON.stringify(tightenSize(limits, sourceFiles(SIZE_DIRS)), null, 2) + '\n');
+    console.log('wrote docs/design.md and design/max-lines.json');
     return;
   }
   const { OPERATIONS } = await import('../ops/registry.ts');
@@ -334,6 +392,7 @@ async function main() {
   const issues = [
     ...checkDesign(design, OPERATIONS),
     ...checkImports(design, files),
+    ...checkSize(limits, sourceFiles(SIZE_DIRS)),
     ...files.filter((f) => f.rel.startsWith('studio/') && /\.tsx?$/.test(f.rel)).flatMap((f) => checkStudioStyle(f.rel, f.text)),
   ];
   if (!fs.existsSync(docPath) || fs.readFileSync(docPath, 'utf8') !== matrixDoc(design))

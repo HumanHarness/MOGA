@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { home } from './projects.ts';
 import { addSink, type Entry } from '../core/log.ts';
+import { writeFileAtomic } from './write-atomic.ts';
 
 /** PostHog's public project key (HumanHarness org, project 783515, US): write-only, safe to ship. Empty: analytics is off
  * and the Studio does not ask. */
@@ -79,7 +80,7 @@ export function analyticsStatus() {
 export function setAnalytics(enabled: boolean) {
   const c = { ...read(), enabled, at: new Date().toISOString() };
   fs.mkdirSync(path.dirname(file()), { recursive: true });
-  fs.writeFileSync(file(), JSON.stringify(c, null, 2));
+  writeFileAtomic(file(), JSON.stringify(c, null, 2));
   cached = { c, read: Date.now() };
   if (!enabled) queue.length = 0;
   return analyticsStatus();

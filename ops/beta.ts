@@ -11,6 +11,7 @@ import path from 'node:path';
 import { solveChallenge } from 'altcha-lib';
 import { deriveKey } from 'altcha-lib/algorithms/web/pbkdf2';
 import { home } from './projects.ts';
+import { writeFileAtomic } from './write-atomic.ts';
 
 const env = () => (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
 /** Where the beta answers: trymoga.app, or MOGA_BETA_URL (a local copy of the site while testing). */
@@ -38,7 +39,7 @@ function load(): Saved | null {
 function save(s: Saved | null) {
   if (!s) return fs.rmSync(file(), { force: true });
   fs.mkdirSync(path.dirname(file()), { recursive: true });
-  fs.writeFileSync(file(), JSON.stringify(s, null, 2));
+  writeFileAtomic(file(), JSON.stringify(s, null, 2));
 }
 
 const bytes = (b64: string) =>

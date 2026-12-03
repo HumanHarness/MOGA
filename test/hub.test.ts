@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { compareVersions, type Env } from '../hub/worker.ts';
+import { compareVersions, dayOf, type Env } from '../hub/worker.ts';
 import { d1, r2, serve } from '../hub/local.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
@@ -18,6 +18,7 @@ const people: Record<string, { id: string; email: string; first_name: string; la
   'code-bo': { id: 'user_bo', email: 'bo@example.com', first_name: 'Bo', last_name: '', profile_picture_url: '' },
   'code-cy': { id: 'user_cy', email: 'cy@example.com', first_name: 'Cy', last_name: '', profile_picture_url: '' },
   'code-cy2': { id: 'user_cy', email: 'cy@example.com', first_name: 'Cy', last_name: '', profile_picture_url: '' },
+  'code-ana2': { id: 'user_ana', email: 'ana@example.com', first_name: 'Ana', last_name: 'Lima', profile_picture_url: '' },
   'code-bo2': { id: 'user_bo', email: 'bo@example.com', first_name: 'Bo', last_name: '', profile_picture_url: '' },
 };
 const asked = new Map<string, number>();
@@ -128,6 +129,36 @@ test('hub_import brings the newest version in; hub_outdated sees a newer one and
   assert.equal(o.takenDown, 'draws the wrong price');
   assert.match(fs.readFileSync(path.join(user.project.dir, 'components/price-tag/component.js'), 'utf8'), /Changed/, 'the copy here is untouched');
   await assert.rejects(run(createContext(tmpProject()), 'hub_import', { name: '@moga/price-tag@1.1.0' }), /taken down: draws the wrong price/);
+});
+
+test('a package downloads in ranges: the rest of a cut download, counted once; hub_import reports progress', async () => {
+  const info = await run(user, 'hub_info', { name: '@moga/price-tag' });
+  const v = info.versions.find((x: { version: string }) => x.version === '1.0.0');
+  await Promise.all(pending);
+  const before = (await run(user, 'hub_info', { name: '@moga/price-tag' })).imports;
+  const url = `${base}/v1/blobs/${v.hash}`;
+  const whole = await fetch(url);
+  assert.equal(whole.headers.get('accept-ranges'), 'bytes');
+  assert.equal(whole.headers.get('etag'), `"${v.hash}"`);
+  const all = new Uint8Array(await whole.arrayBuffer());
+  assert.equal(all.length, v.size);
+  const rest = await fetch(url, { headers: { range: 'bytes=100-', 'if-range': `"${v.hash}"` } });
+  assert.equal(rest.status, 206);
+  assert.equal(rest.headers.get('content-range'), `bytes 100-${v.size - 1}/${v.size}`);
+  assert.deepEqual(new Uint8Array(await rest.arrayBuffer()), all.subarray(100));
+  assert.equal((await fetch(url, { headers: { range: `bytes=${v.size}-` } })).status, 416);
+  await Promise.all(pending);
+  assert.equal((await run(user, 'hub_info', { name: '@moga/price-tag' })).imports, before + 1, 'the rest of a download is not another import');
+
+  const heard: { done: number; total: number | null; message: string }[] = [];
+  const fresh = createContext(tmpProject());
+  fresh.progress = (p) => heard.push(p);
+  await run(fresh, 'hub_import', { name: '@moga/price-tag@1.0.0' });
+  assert.deepEqual(heard.at(-1), { done: v.size, total: v.size, message: heard.at(-1)!.message });
+  const [d] = await run(fresh, 'downloads');
+  assert.equal(d.label, '@moga/price-tag@1.0.0');
+  assert.equal(d.status, 'done');
+  assert.ok(!(await run(user, 'downloads')).some((x: { id: string }) => x.id === d.id), 'another project does not see it');
 });
 
 test('a package that does not read whole is refused by the Hub too', async () => {
@@ -324,4 +355,82 @@ test('a publisher chooses the cover on a card, keeps it across versions, and can
   [card] = (await run(user, 'hub_search', { query: 'cover-tag' })).packages;
   assert.equal(card.cover, undefined);
   assert.deepEqual(card.previews, {});
+});
+
+const admin = { authorization: 'Bearer secret' };
+/** Downloads recorded `back` days ago, as if they had happened then. */
+const downloadedOn = (name: string, back: number, count: number) =>
+  env.DB.prepare(`INSERT INTO downloads (name, day, count) VALUES (?, ?, ?) ON CONFLICT (name, day) DO UPDATE SET count = count + excluded.count`)
+    .bind(name, dayOf(back), count)
+    .run();
+
+test('downloads count per day; hot, rising and new rank packages from them', async () => {
+  const ctx = createContext(tmpProject());
+  for (const name of ['rank-a', 'rank-b', 'rank-c']) {
+    writeTile(ctx.project.dir, name);
+    await run(ctx, 'hub_publish', { tag: 'price-tag', version: '1.0.0', name, preview: false });
+  }
+  await downloadedOn('rank-a', 10, 10); // popular the week before, quiet now
+  await downloadedOn('rank-a', 1, 2);
+  await downloadedOn('rank-b', 9, 1);
+  await downloadedOn('rank-b', 0, 5); // taking off
+  await run(createContext(tmpProject()), 'hub_import', { name: 'rank-c' });
+  await Promise.all(pending);
+  const today = await env.DB.prepare(`SELECT count FROM downloads WHERE name = 'rank-c' AND day = ?`).bind(dayOf()).first<{ count: number }>();
+  assert.equal(today?.count, 1, 'a download counts toward its day');
+
+  const order = async (sort: string) => (await run(user, 'hub_search', { query: 'rank-', sort })).packages.map((p: { name: string }) => p.name);
+  assert.deepEqual(await order('hot'), ['rank-b', 'rank-a', 'rank-c']);
+  assert.deepEqual(
+    (await run(user, 'hub_search', { query: 'rank-', sort: 'hot' })).packages.map((p: { recent: number }) => p.recent),
+    [5, 2, 1],
+  );
+  assert.deepEqual(await order('rising'), ['rank-b'], 'rising needs 3 downloads this week and more than the week before');
+  assert.deepEqual(await order('new'), ['rank-c', 'rank-b', 'rank-a']);
+  assert.equal((await fetch(`${base}/v1/packages?sort=loud`)).status, 400);
+});
+
+test('signed-in people keep favorites; a package taken off the Hub stays on the list, marked, until removed', async () => {
+  delete process.env.MOGA_HUB_TOKEN;
+  try {
+    await assert.rejects(run(user, 'hub_favorite', { name: 'rank-a' }), /sign in first/);
+    await signInAs('code-ana2');
+    assert.equal((await run(user, 'hub_favorite', { name: 'rank-a' })).favorites, 1);
+    assert.equal((await run(user, 'hub_favorite', { name: 'rank-a' })).favorites, 1, 'keeping it again counts once');
+    await run(user, 'hub_favorite', { name: 'rank-b' });
+    await assert.rejects(run(user, 'hub_favorite', { name: 'no-such-thing' }), /no package/);
+    assert.equal((await run(user, 'hub_info', { name: 'rank-a' })).favorites, 1);
+    assert.equal((await run(user, 'hub_search', { query: 'rank-', sort: 'favorites' })).packages[0].favorites, 1);
+
+    let list = (await run(user, 'hub_favorites')).favorites;
+    assert.deepEqual(
+      list.map((f: { name: string; available: boolean }) => [f.name, f.available]),
+      [
+        ['rank-b', true],
+        ['rank-a', true],
+      ],
+    );
+    assert.equal(list[0].package.title, 'Price tag');
+
+    // taken off: unlisted, and deleted (a new package may take the name later; it is not kept)
+    await fetch(`${base}/v1/packages/rank-a/unlist`, { method: 'POST', headers: admin });
+    await fetch(`${base}/v1/packages/rank-b`, { method: 'DELETE', headers: admin });
+    list = (await run(user, 'hub_favorites')).favorites;
+    assert.deepEqual(
+      list.map((f: { name: string; title: string; available: boolean; unavailable: string }) => [f.name, f.title, f.available, f.unavailable]),
+      [
+        ['rank-b', 'Price tag', false, 'deleted'],
+        ['rank-a', 'Price tag', false, 'unlisted'],
+      ],
+    );
+    await assert.rejects(run(user, 'hub_favorite', { name: 'rank-a' }), /no longer on the hub/);
+
+    // removed from the list, whatever became of it
+    assert.equal((await run(user, 'hub_unfavorite', { name: 'rank-a' })).favorites, 0);
+    await run(user, 'hub_unfavorite', { name: 'rank-b' });
+    assert.deepEqual((await run(user, 'hub_favorites')).favorites, []);
+    await run(user, 'hub_sign_out');
+  } finally {
+    process.env.MOGA_HUB_TOKEN = 'secret';
+  }
 });

@@ -1,6 +1,7 @@
 // The Studio follows what agents do outside it. The server's event stream says when a project file changes (an agent
 // editing through the CLI or MCP, or one in this window's conversation) and when an agent points the Studio at
-// something with the show_in_studio operation; the Studio redraws, or goes there.
+// something with the show_in_studio operation; the Studio redraws, or goes there. It also tells how a download for the
+// project is going (a package imported from the online library), which the card being imported shows.
 import { effect } from 'nsh';
 import { base } from '../api';
 import { here, perScope } from '../scope';
@@ -9,6 +10,7 @@ import { pickLayer, seek } from './feedback';
 import { startGuide } from './guide';
 import { loadPending } from './review';
 import { reloadTokens } from './choices';
+import { downloadHeard, type DownloadState } from './online';
 
 type Show = { composition?: string; asset?: string; t?: number; element?: string; guide?: string; task?: string; auto?: boolean; at: string };
 
@@ -78,8 +80,8 @@ export function followProject() {
                 .map((l) => l.slice(6))
                 .join('\n');
               if (!data) continue;
-              const e = JSON.parse(data) as { file?: string; show?: Show };
-              w.run(() => (e.show ? void show(e.show) : e.file ? changed(e.file) : undefined));
+              const e = JSON.parse(data) as { file?: string; show?: Show; download?: DownloadState };
+              w.run(() => (e.show ? void show(e.show) : e.file ? changed(e.file) : e.download ? downloadHeard(e.download) : undefined));
             }
           }
         } catch {
