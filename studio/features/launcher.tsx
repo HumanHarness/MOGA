@@ -8,54 +8,26 @@
 // project folder. A card's form opens under the cards, so
 // the API key is asked for only when the AI is the way in. Then the projects opened lately. The web build opens on the
 // same page.
-import {
-  cleanup,
-  effect,
-  Scroll,
-  signal,
-  Storage,
-  Text,
-  View,
-  type JSX,
-} from "nsh";
-import { Button as Press } from "nsh/base";
-import { Button } from "../ui/button";
-import { TextField } from "../ui/field";
-import { Icon, type IconName } from "../ui/icon";
-import { LogoMark } from "../ui/logo";
-import { op, WEB, type EngineId, type ProjectEntry } from "../api";
-import {
-  defaultEngine,
-  draftSkill,
-  engines,
-  info,
-  launching,
-  leftProject,
-  mention,
-  nextEngine,
-  saveSettings,
-  send,
-  sendingTo,
-  tell,
-} from "../store";
-import { openSide } from "../panels";
-import { Chip } from "../ui/chip";
-import { Dot } from "../ui/surface";
-import { ProviderSettings } from "./providers";
-import { goTo, openPackFile } from "./projects";
-import { reachable } from "./beta";
-import { isSample, openSample, startGuide } from "./guide";
-import {
-  chooseFiles,
-  importFiles,
-  importPaths,
-  refOfImport,
-  type Imported,
-} from "./assets";
-import { AppearancePick, LanguagePick, PresetPick, SeedPick } from "./setup";
-import { t as tr } from "nsh/i18n";
-import { here, scoped, type Win } from "../scope";
-import { openProject } from "../windows";
+import { cleanup, effect, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
+import { Button as Press } from 'nsh/base';
+import { Button } from '../ui/button';
+import { TextField } from '../ui/field';
+import { Icon, type IconName } from '../ui/icon';
+import { LogoMark } from '../ui/logo';
+import { op, WEB, type EngineId, type ProjectEntry } from '../api';
+import { defaultEngine, draftSkill, engines, info, launching, leftProject, mention, nextEngine, saveSettings, send, sendingTo, tell } from '../store';
+import { openSide } from '../panels';
+import { Chip } from '../ui/chip';
+import { Dot } from '../ui/surface';
+import { ProviderSettings } from './providers';
+import { goTo, openPackFile } from './projects';
+import { reachable } from './beta';
+import { isSample, openSample, startGuide } from './guide';
+import { chooseFiles, importFiles, importPaths, refOfImport, type Imported } from './assets';
+import { AppearancePick, LanguagePick, PresetPick, SeedPick } from './setup';
+import { t as tr } from 'nsh/i18n';
+import { here, scoped, type Win } from '../scope';
+import { openProject } from '../windows';
 
 const leave = () => launching.set(false);
 /** Goes into a project from the start screen. Left from a project on the desktop, the project this window works on
@@ -71,80 +43,61 @@ async function enter(id: string): Promise<Win> {
 }
 
 const all = scoped<ProjectEntry[]>([]);
-const asking = scoped<"new" | "open" | "ai" | null>(null);
-const text = scoped("");
-const problem = scoped("");
+const asking = scoped<'new' | 'open' | 'ai' | null>(null);
+const text = scoped('');
+const problem = scoped('');
 const everything = scoped(false);
 const firstTime = signal(false);
-void Storage.getItem("moga.onboarded")
-  .catch(() => "1")
+void Storage.getItem('moga.onboarded')
+  .catch(() => '1')
   .then((v) => firstTime.set(!v));
 
 /** The look and the layout were confirmed once: the start screen leaves them to Settings from then on. */
 const setUp = signal(true);
-void Storage.getItem("moga.setup")
-  .catch(() => "done")
-  .then((v) => setUp.set(v === "done"));
+void Storage.getItem('moga.setup')
+  .catch(() => 'done')
+  .then((v) => setUp.set(v === 'done'));
 const confirmSetup = () => {
   setUp.set(true);
-  void Storage.setItem("moga.setup", "done");
+  void Storage.setItem('moga.setup', 'done');
 };
 
 const ago = (iso: string) => {
   const s = (Date.now() - Date.parse(iso)) / 1000;
-  if (!Number.isFinite(s)) return "";
-  if (s < 60) return tr("time.just_now");
-  if (s < 3600) return tr("time.minutes_ago", { n: Math.floor(s / 60) });
-  if (s < 86400) return tr("time.hours_ago", { n: Math.floor(s / 3600) });
-  return tr("time.days_ago", { n: Math.floor(s / 86400) });
+  if (!Number.isFinite(s)) return '';
+  if (s < 60) return tr('time.just_now');
+  if (s < 3600) return tr('time.minutes_ago', { n: Math.floor(s / 60) });
+  if (s < 86400) return tr('time.hours_ago', { n: Math.floor(s / 3600) });
+  return tr('time.days_ago', { n: Math.floor(s / 86400) });
 };
 
-function Way(props: {
-  id: string;
-  icon: IconName;
-  title: string;
-  body: string;
-  strong?: boolean;
-  open?: boolean;
-  badge?: string;
-  onPress: () => void;
-}) {
+function Way(props: { id: string; icon: IconName; title: string; body: string; strong?: boolean; open?: boolean; badge?: string; onPress: () => void }) {
   return (
     <Press
       onPress={props.onPress}
       selected={props.open}
-      class={`flex-1 gap-(--space-3) rounded-(--radius-xl) p-(--space-4) ${props.strong ? "bg-primary-container hover:bg-primary-container/85" : "bg-surface-container hover:bg-surface-container-highest selected:bg-surface-container-highest"}`}
+      class={`flex-1 gap-(--space-3) rounded-(--radius-xl) p-(--space-4) ${props.strong ? 'bg-primary-container hover:bg-primary-container/85' : 'bg-surface-container hover:bg-surface-container-highest selected:bg-surface-container-highest'}`}
       accessibilityLabel={`${props.title}：${props.body}`}
       testID={`launch-${props.id}`}
     >
       <View class="flex-row items-center justify-between">
-        <View
-          class={`h-10 w-10 items-center justify-center rounded-(--radius-full) ${props.strong ? "bg-primary" : "bg-secondary-container"}`}
-        >
-          <Icon
-            name={props.icon}
-            size={20}
-            tone={
-              props.strong ? "primary-foreground" : "on-secondary-container"
-            }
-          />
+        <View class={`h-10 w-10 items-center justify-center rounded-(--radius-full) ${props.strong ? 'bg-primary' : 'bg-secondary-container'}`}>
+          <Icon name={props.icon} size={20} tone={props.strong ? 'primary-foreground' : 'on-secondary-container'} />
         </View>
         {props.badge ? (
           <View class="rounded-(--radius-full) bg-tertiary-container px-(--space-2) py-(--space-1)">
-            <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-on-tertiary-container">
-              {props.badge}
-            </Text>
+            <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-on-tertiary-container">{props.badge}</Text>
           </View>
         ) : null}
       </View>
       <View class="gap-(--space-1)">
         <Text
-          class={`text-(length:--type-title-medium) leading-(--type-title-medium-line) font-medium ${props.strong ? "text-on-primary-container" : "text-foreground"}`}
+          class={`text-(length:--type-title-medium) leading-(--type-title-medium-line) font-medium ${props.strong ? 'text-on-primary-container' : 'text-foreground'}`}
         >
           {props.title}
         </Text>
         <Text
-          class={`text-(length:--type-body-small) leading-(--type-body-small-line) ${props.strong ? "text-on-primary-container" : "text-muted-foreground"}`}
+          class={`text-(length:--type-body-small) leading-(--type-body-small-line) ${props.strong ? 'text-on-primary-container' : 'text-muted-foreground'}`}
         >
           {props.body}
         </Text>
@@ -164,59 +117,38 @@ function Recent(props: { p: ProjectEntry }) {
       }}
       disabled={p.missing}
       class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2) hover:bg-surface-container-highest"
-      accessibilityLabel={tr("launcher.open_project", { name: p.name })}
+      accessibilityLabel={tr('launcher.open_project', { name: p.name })}
       testID={`launch-project-${p.id}`}
     >
       <View class="h-8 w-8 items-center justify-center rounded-(--radius) bg-surface-container-high">
-        <Icon
-          name={isSample(p.name) ? "clapperboard" : "folder"}
-          size={16}
-          tone="muted-foreground"
-        />
+        <Icon name={isSample(p.name) ? 'clapperboard' : 'folder'} size={16} tone="muted-foreground" />
       </View>
       <View class="flex-1 gap-(--space-1)">
-        <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground line-clamp-1">
-          {p.name}
-        </Text>
+        <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground line-clamp-1">{p.name}</Text>
         <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground line-clamp-1">
-          {p.missing ? tr("launcher.missing", { dir: p.dir }) : p.dir}
+          {p.missing ? tr('launcher.missing', { dir: p.dir }) : p.dir}
         </Text>
       </View>
       {p.working ? (
-        <View
-          class="flex-row items-center gap-(--space-1)"
-          testID={`launch-working-${p.id}`}
-        >
+        <View class="flex-row items-center gap-(--space-1)" testID={`launch-working-${p.id}`}>
           <Dot tone="primary" />
-          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-primary">
-            {tr("launcher.working")}
-          </Text>
+          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-primary">{tr('launcher.working')}</Text>
         </View>
       ) : (
         <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-          {here() ? tr("launcher.last_opened") : ago(p.openedAt)}
+          {here() ? tr('launcher.last_opened') : ago(p.openedAt)}
         </Text>
       )}
     </Press>
   );
 }
 
-function Section(props: {
-  title: string;
-  body?: string;
-  children?: JSX.Element;
-}) {
+function Section(props: { title: string; body?: string; children?: JSX.Element }) {
   return (
     <View class="gap-(--space-2)">
       <View class="gap-(--space-1) px-(--space-1)">
-        <Text class="text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">
-          {props.title}
-        </Text>
-        {props.body ? (
-          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-            {props.body}
-          </Text>
-        ) : null}
+        <Text class="text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">{props.title}</Text>
+        {props.body ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{props.body}</Text> : null}
       </View>
       {props.children}
     </View>
@@ -226,13 +158,13 @@ function Section(props: {
 /** A name for a project from what it is about: its first words, without what a folder name cannot hold. */
 const nameFrom = (t: string) =>
   t
-    .replace(/[\\/:*?"<>|\n\r\t]+/g, " ")
-    .replace(/\s+/g, " ")
+    .replace(/[\\/:*?"<>|\n\r\t]+/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 18)
-    .trim() || tr("launcher.untitled");
+    .trim() || tr('launcher.untitled');
 
-const wish = scoped("");
+const wish = scoped('');
 const who = scoped<EngineId | null>(null);
 const starting = scoped(false);
 const keying = scoped(false);
@@ -244,30 +176,22 @@ type Held = { name: string; file?: File | null; uri?: string };
 const held = scoped<Held[]>([]);
 const holdOver = scoped(false);
 const nameOfUri = (u: string) =>
-  decodeURIComponent(u.replace(/^file:\/\//, ""))
-    .split("/")
+  decodeURIComponent(u.replace(/^file:\/\//, ''))
+    .split('/')
     .pop() ?? u;
 function hold(files: { name: string; file: File | null }[], uris: string[]) {
-  const more: Held[] = [
-    ...files.map((f) => ({ name: f.name, file: f.file })),
-    ...uris.map((u) => ({ name: nameOfUri(u), uri: u })),
-  ];
+  const more: Held[] = [...files.map((f) => ({ name: f.name, file: f.file })), ...uris.map((u) => ({ name: nameOfUri(u), uri: u }))];
   if (more.length) held.set([...held(), ...more]);
 }
 /** Brings the held files into the project open now, each going along with the first message. */
 async function bringHeld(list: Held[]) {
   const w = here();
-  const files = list.flatMap((h) =>
-    h.uri ? [] : [{ name: h.name, file: h.file ?? null }],
-  );
+  const files = list.flatMap((h) => (h.uri ? [] : [{ name: h.name, file: h.file ?? null }]));
   const uris = list.flatMap((h) => (h.uri ? [h.uri] : []));
-  const got: Imported[] = [
-    ...(files.length ? await importFiles(files) : []),
-    ...(uris.length ? await w.run(() => importPaths(uris)) : []),
-  ];
+  const got: Imported[] = [...(files.length ? await importFiles(files) : []), ...(uris.length ? await w.run(() => importPaths(uris)) : [])];
   w.run(() => {
     for (const x of got) {
-      if (x.kind === "skill") draftSkill.set(x.name);
+      if (x.kind === 'skill') draftSkill.set(x.name);
       else {
         const ref = refOfImport(x);
         if (ref) mention(ref);
@@ -280,21 +204,12 @@ async function bringHeld(list: Held[]) {
 /** The files held, each a chip that lets go of it, and the way to pick more. */
 function HeldFiles() {
   return (
-    <View
-      class="flex-row flex-wrap items-center gap-(--space-2)"
-      testID="launch-files"
-    >
+    <View class="flex-row flex-wrap items-center gap-(--space-2)" testID="launch-files">
       {held().map((h, i) => (
-        <Chip
-          label={h.name}
-          icon="folder-input"
-          size="sm"
-          onRemove={() => held.set(held().filter((_, j) => j !== i))}
-          testID={`launch-file-${i}`}
-        />
+        <Chip label={h.name} icon="folder-input" size="sm" onRemove={() => held.set(held().filter((_, j) => j !== i))} testID={`launch-file-${i}`} />
       ))}
       <Button
-        label={tr("launcher.add_files")}
+        label={tr('launcher.add_files')}
         icon="folder-open"
         variant="text"
         size="sm"
@@ -314,43 +229,34 @@ function Ask() {
   // on the web nothing answers before a key is in: the place for it is open from the start
   const keyNeeded = () => WEB && !ready().length;
   // an AI picked before that still answers: it is the one, and the choice folds away
-  const chosen = () =>
-    changing() ? null : (ready().find((e) => e.id === defaultEngine()) ?? null);
-  const to = () =>
-    ready().some((e) => e.id === who())
-      ? who()
-      : (sendingTo() ?? ready()[0]?.id ?? null);
+  const chosen = () => (changing() ? null : (ready().find((e) => e.id === defaultEngine()) ?? null));
+  const to = () => (ready().some((e) => e.id === who()) ? who() : (sendingTo() ?? ready()[0]?.id ?? null));
   const go = async () => {
     const files = held();
     // files alone are enough to start from: the agent is asked to make a film of them
-    const text =
-      wish().trim() || (files.length ? tr("launcher.files_wish") : "");
+    const text = wish().trim() || (files.length ? tr('launcher.files_wish') : '');
     const engine = to();
     if (!text || !engine || starting()) return;
     starting.set(true);
     const w = here();
     // named by what it is about, else by the first file
-    const name = wish().trim()
-      ? nameFrom(text)
-      : nameFrom(files[0]!.name.replace(/\.[^.]+$/, ""));
+    const name = wish().trim() ? nameFrom(text) : nameFrom(files[0]!.name.replace(/\.[^.]+$/, ''));
     try {
       let p: ProjectEntry | null = null;
       for (let k = 1; !p && k <= 5; k++)
-        p = await op<ProjectEntry>("new_project", {
-          name: k === 1 ? name : `${name} ${k}`,
-        }).catch((e) => {
+        p = await op<ProjectEntry>('new_project', { name: k === 1 ? name : `${name} ${k}` }).catch((e) => {
           if (k === 5) throw e;
           return null;
         });
       w.run(() => {
         saveSettings({ engine: engine });
         changing.set(false);
-        wish.set("");
+        wish.set('');
         held.set([]);
       });
       const to = await w.run(() => enter(p!.id));
       await to.run(async () => {
-        openSide("chat");
+        openSide('chat');
         // the project is made: the files go into its library first, and along with the message as references
         if (files.length) await bringHeld(files);
         nextEngine.set(engine);
@@ -364,7 +270,7 @@ function Ask() {
   };
   return (
     <View
-      class={`gap-(--space-3) rounded-(--radius-xl) p-(--space-4) ${holdOver() ? "bg-primary-container" : "bg-surface-container"}`}
+      class={`gap-(--space-3) rounded-(--radius-xl) p-(--space-4) ${holdOver() ? 'bg-primary-container' : 'bg-surface-container'}`}
       onFileDragEnter={() => holdOver.set(true)}
       onFileDragLeave={() => holdOver.set(false)}
       onFileDrop={(e) => {
@@ -377,8 +283,8 @@ function Ask() {
         value={wish()}
         onChange={wish.set}
         multiline
-        label={tr("launcher.wish")}
-        placeholder={tr("launcher.wish_placeholder")}
+        label={tr('launcher.wish')}
+        placeholder={tr('launcher.wish_placeholder')}
         onPaste={(e) =>
           hold(
             e.files.map((f) => ({ name: f.name, file: f })),
@@ -389,51 +295,29 @@ function Ask() {
       />
       <HeldFiles />
       <View class="flex-row flex-wrap items-center gap-(--space-2)">
-        <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) text-muted-foreground">
-          {tr("launcher.hand_to")}
-        </Text>
+        <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) text-muted-foreground">{tr('launcher.hand_to')}</Text>
         <If
           when={!chosen()}
           else={
             <>
-              <Text
-                class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground"
-                testID="launch-ai-chosen"
-              >
-                {chosen()?.label ?? ""}
+              <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground" testID="launch-ai-chosen">
+                {chosen()?.label ?? ''}
               </Text>
-              <Button
-                variant="text"
-                size="sm"
-                label={tr("launcher.change_ai")}
-                onPress={() => changing.set(true)}
-                testID="launch-ai-change"
-              />
+              <Button variant="text" size="sm" label={tr('launcher.change_ai')} onPress={() => changing.set(true)} testID="launch-ai-change" />
             </>
           }
         >
           {ready().map((e) => (
-            <Chip
-              label={e.label}
-              selected={to() === e.id}
-              onPress={() => who.set(e.id)}
-              testID={`launch-engine-${e.id}`}
-            />
+            <Chip label={e.label} selected={to() === e.id} onPress={() => who.set(e.id)} testID={`launch-engine-${e.id}`} />
           ))}
           <If when={!ready().length}>
             <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-              {WEB ? tr("launcher.need_key_web") : tr("launcher.need_agent")}
+              {WEB ? tr('launcher.need_key_web') : tr('launcher.need_agent')}
             </Text>
           </If>
           <If when={!keyNeeded()}>
             <Chip
-              label={
-                keying()
-                  ? tr("launcher.key_hide")
-                  : ready().length
-                    ? tr("launcher.key_use")
-                    : tr("launcher.key_fill")
-              }
+              label={keying() ? tr('launcher.key_hide') : ready().length ? tr('launcher.key_use') : tr('launcher.key_fill')}
               onPress={() => keying.set(!keying())}
               testID="launch-key"
             />
@@ -441,7 +325,7 @@ function Ask() {
         </If>
         <View class="flex-1" />
         <Button
-          label={starting() ? tr("launcher.starting") : tr("launcher.start")}
+          label={starting() ? tr('launcher.starting') : tr('launcher.start')}
           icon="sparkles"
           disabled={starting() || (!wish().trim() && !held().length) || !to()}
           onPress={() => void go()}
@@ -451,9 +335,7 @@ function Ask() {
       <If when={!chosen() && (keying() || keyNeeded())}>
         <ProviderSettings />
       </If>
-      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-        {tr("launcher.start_note")}
-      </Text>
+      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('launcher.start_note')}</Text>
     </View>
   );
 }
@@ -462,18 +344,14 @@ function Page() {
   effect(() => {
     const set = all.set;
     // asked again once MOGA answers, when it was started only after the app (the beta lock asked for `moga serve`)
-    if (launching() && reachable() !== false)
-      void op<ProjectEntry[]>("list_projects").then(set, () => set([]));
+    if (launching() && reachable() !== false) void op<ProjectEntry[]>('list_projects').then(set, () => set([]));
   });
   // while the AI still works in a project left for this screen, the list is asked again until it is done
   effect(() => {
     if (!launching() || !all().some((p) => p.working)) return;
     const w = here();
     const set = all.set;
-    const timer = setInterval(
-      () => void op<ProjectEntry[]>("list_projects", {}, w).then(set, () => {}),
-      3000,
-    );
+    const timer = setInterval(() => void op<ProjectEntry[]>('list_projects', {}, w).then(set, () => {}), 3000);
     cleanup(() => clearInterval(timer));
   });
   const go = async () => {
@@ -481,107 +359,73 @@ function Page() {
     if (!v) return;
     const w = here();
     try {
-      const p =
-        asking() === "new"
-          ? await op<ProjectEntry>("new_project", { name: v })
-          : await op<ProjectEntry>("open_project", { dir: v });
+      const p = asking() === 'new' ? await op<ProjectEntry>('new_project', { name: v }) : await op<ProjectEntry>('open_project', { dir: v });
       await w.run(() => {
         asking.set(null);
-        text.set("");
-        problem.set("");
+        text.set('');
+        problem.set('');
         return enter(p.id);
       });
     } catch (e) {
       w.run(() => problem.set((e as Error).message));
     }
   };
-  const ask = (a: "new" | "open" | "ai") => {
-    problem.set("");
-    text.set("");
+  const ask = (a: 'new' | 'open' | 'ai') => {
+    problem.set('');
+    text.set('');
     asking.set(asking() === a ? null : a);
   };
   const sample = async () => {
     leave();
     const w = here();
-    if (isSample(info()?.name) || (await openSample()))
-      w.run(() => startGuide());
+    if (isSample(info()?.name) || (await openSample())) w.run(() => startGuide());
   };
   const shown = () => (everything() ? all() : all().slice(0, 4));
   return (
-    <Scroll
-      class="flex-1"
-      contentClass="flex-grow items-center justify-center px-(--space-6) py-(--space-10)"
-      testID="launcher-scroll"
-    >
+    <Scroll class="flex-1" contentClass="flex-grow items-center justify-center px-(--space-6) py-(--space-10)" testID="launcher-scroll">
       <View class="w-full max-w-3xl gap-(--space-8)">
         {/* left from a project: the way back to it, where the eye starts */}
         <If when={leftProject() && info()}>
           <View class="flex-row">
-            <Button
-              variant="outlined"
-              icon="chevron-left"
-              label={tr("launcher.back", { name: info()!.name })}
-              onPress={leave}
-              testID="launch-back"
-            />
+            <Button variant="outlined" icon="chevron-left" label={tr('launcher.back', { name: info()!.name })} onPress={leave} testID="launch-back" />
           </View>
         </If>
         <View class="flex-row items-center gap-(--space-4)">
           <View class="h-16 w-16 items-center justify-center rounded-(--radius-xl) bg-primary-container">
-            <LogoMark
-              size={40}
-              playing={() => false}
-              tone="on-primary-container"
-            />
+            <LogoMark size={40} playing={() => false} tone="on-primary-container" />
           </View>
           <View class="flex-1 gap-(--space-1)">
-            <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) font-semibold text-foreground">
-              MOGA
-            </Text>
-            <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">
-              {tr("launcher.tagline")}
-            </Text>
+            <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) font-semibold text-foreground">MOGA</Text>
+            <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('launcher.tagline')}</Text>
           </View>
         </View>
 
         {/* asked until confirmed once, before anything else; after that the look and the panels are in Settings */}
         <If when={!setUp()}>
-          <Section title={tr("launcher.look")} body={tr("launcher.look_body")}>
-            <View
-              class="gap-(--space-4) rounded-(--radius-xl) bg-surface-container p-(--space-4)"
-              testID="launch-look"
-            >
+          <Section title={tr('launcher.look')} body={tr('launcher.look_body')}>
+            <View class="gap-(--space-4) rounded-(--radius-xl) bg-surface-container p-(--space-4)" testID="launch-look">
               <View class="flex-row items-center gap-(--space-3)">
                 <Text class="flex-1 text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">
-                  {tr("settings.ui_lang")}
+                  {tr('settings.ui_lang')}
                 </Text>
                 <LanguagePick testID="launch-lang" />
               </View>
               <View class="flex-row items-center gap-(--space-3)">
-                <Text class="flex-1 text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">
-                  {tr("settings.mode")}
-                </Text>
+                <Text class="flex-1 text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">{tr('settings.mode')}</Text>
                 <AppearancePick />
               </View>
               <View class="gap-(--space-2)">
-                <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">
-                  {tr("settings.seed")}
-                </Text>
+                <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">{tr('settings.seed')}</Text>
                 <SeedPick />
               </View>
               <View class="gap-(--space-2)">
                 <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">
-                  {tr("settings.section.panels")}
+                  {tr('settings.section.panels')}
                 </Text>
                 <PresetPick />
               </View>
               <View class="flex-row justify-end">
-                <Button
-                  label={tr("launcher.look_done")}
-                  icon="check"
-                  onPress={confirmSetup}
-                  testID="launch-look-done"
-                />
+                <Button label={tr('launcher.look_done')} icon="check" onPress={confirmSetup} testID="launch-look-done" />
               </View>
             </View>
           </Section>
@@ -593,35 +437,28 @@ function Page() {
               <Way
                 id="sample"
                 icon="clapperboard"
-                title={tr("guide.open_sample")}
-                body={tr("launcher.sample_body")}
+                title={tr('guide.open_sample')}
+                body={tr('launcher.sample_body')}
                 strong
-                badge={firstTime() ? tr("launcher.first_time") : undefined}
+                badge={firstTime() ? tr('launcher.first_time') : undefined}
                 onPress={() => void sample()}
               />
-              <Way
-                id="new"
-                icon="folder-plus"
-                title={tr("projects.new")}
-                body={tr("launcher.new_body")}
-                open={asking() === "new"}
-                onPress={() => ask("new")}
-              />
+              <Way id="new" icon="folder-plus" title={tr('projects.new')} body={tr('launcher.new_body')} open={asking() === 'new'} onPress={() => ask('new')} />
               <Way
                 id="ai"
                 icon="sparkles"
-                title={tr("launcher.ai_new")}
-                body={tr("launcher.ai_start_body")}
-                open={asking() === "ai"}
-                onPress={() => ask("ai")}
+                title={tr('launcher.ai_new')}
+                body={tr('launcher.ai_start_body')}
+                open={asking() === 'ai'}
+                onPress={() => ask('ai')}
               />
               {/* the web version has no folders of the person's to open: a project comes in as its .moga file */}
               {WEB ? (
                 <Way
                   id="pack"
                   icon="box"
-                  title={tr("launcher.pack")}
-                  body={tr("launcher.pack_body")}
+                  title={tr('launcher.pack')}
+                  body={tr('launcher.pack_body')}
                   onPress={() => {
                     const w = here();
                     void openPackFile().then((done) => done && w.run(leave));
@@ -631,17 +468,17 @@ function Page() {
                 <Way
                   id="open"
                   icon="folder-input"
-                  title={tr("launcher.open")}
-                  body={tr("launcher.open_body")}
-                  open={asking() === "open"}
-                  onPress={() => ask("open")}
+                  title={tr('launcher.open')}
+                  body={tr('launcher.open_body')}
+                  open={asking() === 'open'}
+                  onPress={() => ask('open')}
                 />
               )}
             </View>
-            <If when={asking() === "ai"}>
+            <If when={asking() === 'ai'}>
               <Ask />
             </If>
-            <If when={asking() === "new" || asking() === "open"}>
+            <If when={asking() === 'new' || asking() === 'open'}>
               <View class="gap-(--space-1) rounded-(--radius-xl) bg-surface-container p-(--space-3)">
                 <View class="flex-row items-center gap-(--space-2)">
                   <View class="flex-1">
@@ -650,37 +487,21 @@ function Page() {
                       onChange={text.set}
                       onSubmit={() => void go()}
                       autoFocus
-                      label={
-                        asking() === "new"
-                          ? tr("launcher.name")
-                          : tr("launcher.folder")
-                      }
-                      placeholder={
-                        asking() === "new"
-                          ? tr("launcher.name_hint")
-                          : tr("launcher.folder_hint")
-                      }
+                      label={asking() === 'new' ? tr('launcher.name') : tr('launcher.folder')}
+                      placeholder={asking() === 'new' ? tr('launcher.name_hint') : tr('launcher.folder_hint')}
                       testID="launch-field"
                     />
                   </View>
-                  <Button
-                    label={
-                      asking() === "new"
-                        ? tr("launcher.create")
-                        : tr("launcher.go_open")
-                    }
-                    onPress={() => void go()}
-                    testID="launch-go"
-                  />
+                  <Button label={asking() === 'new' ? tr('launcher.create') : tr('launcher.go_open')} onPress={() => void go()} testID="launch-go" />
                 </View>
                 {/* a project can also come as one .moga file */}
-                <If when={asking() === "open"}>
+                <If when={asking() === 'open'}>
                   <View class="flex-row">
                     <Button
                       variant="text"
                       size="sm"
                       icon="box"
-                      label={tr("launcher.pack")}
+                      label={tr('launcher.pack')}
                       // on the desktop it opens in a window of its own; this one stays on the start screen
                       onPress={() => void openPackFile()}
                       testID="launch-pack"
@@ -688,16 +509,14 @@ function Page() {
                   </View>
                 </If>
                 <If when={problem()}>
-                  <Text class="px-(--space-1) text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">
-                    {problem()}
-                  </Text>
+                  <Text class="px-(--space-1) text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{problem()}</Text>
                 </If>
               </View>
             </If>
           </View>
 
           <If when={all().length > 0}>
-            <Section title={tr("launcher.recent")}>
+            <Section title={tr('launcher.recent')}>
               <View class="gap-(--space-1)" testID="launch-recent">
                 {shown().map((p) => (
                   <Recent p={p} />
@@ -707,11 +526,7 @@ function Page() {
                     <Button
                       variant="text"
                       size="sm"
-                      label={
-                        everything()
-                          ? tr("launcher.less")
-                          : tr("launcher.all", { n: all().length })
-                      }
+                      label={everything() ? tr('launcher.less') : tr('launcher.all', { n: all().length })}
                       onPress={() => everything.set(!everything())}
                       testID="launch-all"
                     />

@@ -1,12 +1,12 @@
 // Conversations: quotes, mentions and skills reach the agent as data, and the agent works through MOGA's own tools.
 // The model is a stub server speaking the OpenAI chat API; the MCP server is the real one.
-import { test, before, after } from "node:test";
-import assert from "node:assert/strict";
-import fs from "node:fs";
-import http from "node:http";
-import path from "node:path";
-import type { AddressInfo } from "node:net";
-import { tmpProject } from "./helpers.ts";
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import type { AddressInfo } from 'node:net';
+import { tmpProject } from './helpers.ts';
 
 const seen: any[] = [];
 let srv: http.Server;
@@ -15,122 +15,101 @@ let ctxRef: any;
 
 before(async () => {
   srv = http.createServer(async (req, res) => {
-    let body = "";
+    let body = '';
     for await (const c of req) body += c;
     const b = JSON.parse(body);
     seen.push({ headers: req.headers, body: b });
     const last = b.messages.at(-1);
     // first call: record the judgement through the tool; second call: answer
     const message =
-      last.role === "user"
+      last.role === 'user'
         ? {
-            role: "assistant",
+            role: 'assistant',
             content: null,
             tool_calls: [
               {
-                id: "call1",
-                type: "function",
+                id: 'call1',
+                type: 'function',
                 function: {
-                  name: "mark_example",
+                  name: 'mark_example',
                   arguments: JSON.stringify({
-                    verdict: "bad",
-                    scope: "frame",
-                    composition: "teaser",
+                    verdict: 'bad',
+                    scope: 'frame',
+                    composition: 'teaser',
                     t: 6.2,
                     region: { x: 760, y: 620, w: 400, h: 160 },
-                    layers: ["cta"],
-                    note: "按下时形状来回变形",
+                    layers: ['cta'],
+                    note: '按下时形状来回变形',
                     still: false,
                   }),
                 },
               },
             ],
           }
-        : { role: "assistant", content: "已记录为反例。" };
-    res
-      .writeHead(200, { "content-type": "application/json" })
-      .end(JSON.stringify({ choices: [{ message }] }));
+        : { role: 'assistant', content: '已记录为反例。' };
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ choices: [{ message }] }));
   });
-  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
   process.env.MOGA_AGENT_URL = `http://127.0.0.1:${(srv.address() as AddressInfo).port}/v1`;
-  process.env.OPENCODE_GO_API_KEY ||= "test";
+  process.env.OPENCODE_GO_API_KEY ||= 'test';
   delete process.env.NODE_USE_ENV_PROXY;
-  const { registry } = await import("../ops/registry.ts");
-  const { createContext } = await import("../ops/context.ts");
+  const { registry } = await import('../ops/registry.ts');
+  const { createContext } = await import('../ops/context.ts');
   const ctx = createContext(tmpProject());
   run = (name, input) => registry.run(name, input, ctx);
   ctxRef = ctx;
 });
 after(() => srv?.close());
 
-test("skills are listed from skills/", async () => {
-  const names = (await run("list_skills", {})).map((s: any) => s.name);
-  for (const n of ["mark", "fix-notes", "reuse", "lesson"])
-    assert.ok(names.includes(n), n);
+test('skills are listed from skills/', async () => {
+  const names = (await run('list_skills', {})).map((s: any) => s.name);
+  for (const n of ['mark', 'fix-notes', 'reuse', 'lesson']) assert.ok(names.includes(n), n);
 });
 
-test("every project has the guides: the agent is told them on every turn and reads one whole with lookup", async () => {
+test('every project has the guides: the agent is told them on every turn and reads one whole with lookup', async () => {
   const chats = ctxRef.chats;
   const guides = chats
     .skills()
-    .filter((s: any) => s.kind === "guide")
+    .filter((s: any) => s.kind === 'guide')
     .map((s: any) => s.name);
-  for (const n of ["brief", "three-d", "explainer", "promo"])
-    assert.ok(guides.includes(n), n);
+  for (const n of ['brief', 'three-d', 'explainer', 'promo']) assert.ok(guides.includes(n), n);
   // a skill that is not a guide is still only /name
-  assert.equal(
-    chats.skills().find((s: any) => s.name === "mark").kind,
-    undefined,
-  );
-  const system = chats.system(chats.create("deepseek"));
+  assert.equal(chats.skills().find((s: any) => s.name === 'mark').kind, undefined);
+  const system = chats.system(chats.create('deepseek'));
   assert.match(system, /run lookup \{ ref: \["skill:<name>"/);
   assert.match(system, /^- three-d: Any 3D in a film/m);
   assert.doesNotMatch(system, /^- mark:/m);
-  const r = await run("lookup", { ref: "skill:three-d" });
+  const r = await run('lookup', { ref: 'skill:three-d' });
   const body = (Array.isArray(r) ? r[0] : r).detail.body as string;
-  assert.ok(
-    body.length > 4000 && !body.includes("more characters)"),
-    "a guide is read whole",
-  );
+  assert.ok(body.length > 4000 && !body.includes('more characters)'), 'a guide is read whole');
   assert.match(body, /import \* as THREE from 'three'/);
 });
 
-test("a message with a circled moment, a mention and /mark reaches the model as data, and the agent records the example through MOGA", async () => {
-  const chat = await run("new_chat", {
-    engine: "deepseek",
-    composition: "teaser",
-  });
-  const r = await run("chat_send", {
+test('a message with a circled moment, a mention and /mark reaches the model as data, and the agent records the example through MOGA', async () => {
+  const chat = await run('new_chat', { engine: 'deepseek', composition: 'teaser' });
+  const r = await run('chat_send', {
     chat: chat.id,
-    skill: "mark",
-    text: "这里按钮按下时形状来回变形",
-    quotes: [
-      {
-        kind: "moment",
-        composition: "teaser",
-        t: 6.2,
-        region: { x: 760, y: 620, w: 400, h: 160 },
-        layers: ["cta"],
-      },
-    ],
+    skill: 'mark',
+    text: '这里按钮按下时形状来回变形',
+    quotes: [{ kind: 'moment', composition: 'teaser', t: 6.2, region: { x: 760, y: 620, w: 400, h: 160 }, layers: ['cta'] }],
     refs: [
-      { kind: "composition", id: "teaser", focus: true },
-      { kind: "layer", id: "cta", scene: "action" },
-      { kind: "asset", id: "ctaButton" },
+      { kind: 'composition', id: 'teaser', focus: true },
+      { kind: 'layer', id: 'cta', scene: 'action' },
+      { kind: 'asset', id: 'ctaButton' },
     ],
   });
-  assert.equal(r.reply.status, "done", r.reply.error);
-  assert.equal(r.reply.text, "已记录为反例。");
+  assert.equal(r.reply.status, 'done', r.reply.error);
+  assert.equal(r.reply.text, '已记录为反例。');
   assert.deepEqual(
     r.reply.tools.map((t: any) => [t.name, t.ok]),
-    [["mark_example", true]],
+    [['mark_example', true]],
   );
   const first = seen[0];
-  assert.equal(first.headers["x-opencode-session"], `moga-chat-${chat.id}`);
-  assert.equal(first.body.model, "deepseek-v4.1-flash");
+  assert.equal(first.headers['x-opencode-session'], `moga-chat-${chat.id}`);
+  assert.equal(first.body.model, 'deepseek-v4.1-flash');
   assert.ok(
-    first.body.tools.some((t: any) => t.function.name === "mark_example"),
-    "MOGA operations are the tools",
+    first.body.tools.some((t: any) => t.function.name === 'mark_example'),
+    'MOGA operations are the tools',
   );
   const prompt = first.body.messages[1].content;
   assert.match(prompt, /<skill name="mark">/);
@@ -140,246 +119,170 @@ test("a message with a circled moment, a mention and /mark reaches the model as 
     prompt,
     /<composition-now name="teaser" size="1920x1080" fps="30"[^>]*>\n  \(front to back[^\n]*\n  endcard \(composition\) \/elements\/3 8–10\.667s[^\n]*\n    url \(subtitle\) \/elements\/3\/elements\/1 8–10\.667s /,
   );
-  assert.match(
-    prompt,
-    /\n    kicker \(shape\) \/elements\/0\/elements\/0 0–2\.667s [^\n]*\n<\/composition-now>/,
-  );
-  assert.match(
-    prompt,
-    /\n    cta \(ctaButton\) \/elements\/2\/elements\/1 5\.333–8s \{"y":620\} motion:pop@0\.5,press@1\.4\n/,
-  );
+  assert.match(prompt, /\n    kicker \(shape\) \/elements\/0\/elements\/0 0–2\.667s [^\n]*\n<\/composition-now>/);
+  assert.match(prompt, /\n    cta \(ctaButton\) \/elements\/2\/elements\/1 5\.333–8s \{"y":620\} motion:pop@0\.5,press@1\.4\n/);
   assert.match(prompt, /<assets-used>\n[\s\S]*ctaButton \(component\): /);
-  assert.match(
-    prompt,
-    /<tokens-used>\n[\s\S]*\{video\.type\.display-large\} 112\n/,
-  );
+  assert.match(prompt, /<tokens-used>\n[\s\S]*\{video\.type\.display-large\} 112\n/);
   // a pointed moment says where it is and brings each pointed layer as it is now, with its patch path and asset
   assert.match(
     prompt,
     /<moment composition="teaser" t="6.200" region="x 760, y 620, w 400, h 160 \(composition pixels\)" in="action" time-in-it="0.867" trail="none">/,
   );
-  assert.match(
-    prompt,
-    /<element id="cta" path="\/elements\/2\/elements\/1" time="5\.333–8s">\{"use":"ctaButton","props":\{"y":620\}/,
-  );
-  assert.match(
-    prompt,
-    /<asset name="ctaButton" type="component">\{"props":\{"tag":"m3e-button"/,
-  );
+  assert.match(prompt, /<element id="cta" path="\/elements\/2\/elements\/1" time="5\.333–8s">\{"use":"ctaButton","props":\{"y":620\}/);
+  assert.match(prompt, /<asset name="ctaButton" type="component">\{"props":\{"tag":"m3e-button"/);
   // the open tab and each mention arrive with what is known about them
-  assert.match(
-    prompt,
-    /<looking-at kind="composition" name="teaser" title="[^"]+" open-notes="\d+"\/>/,
-  );
-  assert.match(
-    prompt,
-    /<mention kind="element" composition="teaser">\n  <element id="cta" path="\/elements\/2\/elements\/1">/,
-  );
-  assert.match(
-    prompt,
-    /<mention kind="asset" name="ctaButton" type="component" description="[^"]*">/,
-  );
-  const bad = await run("list_examples", { verdict: "bad" });
+  assert.match(prompt, /<looking-at kind="composition" name="teaser" title="[^"]+" open-notes="\d+"\/>/);
+  assert.match(prompt, /<mention kind="element" composition="teaser">\n  <element id="cta" path="\/elements\/2\/elements\/1">/);
+  assert.match(prompt, /<mention kind="asset" name="ctaButton" type="component" description="[^"]*">/);
+  const bad = await run('list_examples', { verdict: 'bad' });
   assert.deepEqual(
     bad.map((e: any) => [e.scope, e.t, e.layers]),
-    [["frame", 6.2, ["cta"]]],
+    [['frame', 6.2, ['cta']]],
   );
-  const saved = await run("get_chat", { id: chat.id });
-  assert.equal(saved.title, "这里按钮按下时形状来回变形");
+  const saved = await run('get_chat', { id: chat.id });
+  assert.equal(saved.title, '这里按钮按下时形状来回变形');
   assert.deepEqual(
     saved.messages.map((m: any) => m.role),
-    ["user", "agent"],
+    ['user', 'agent'],
   );
 });
 
-test("a second message goes on from the conversation as the model read it: same prefix, the index only when it changed", async () => {
-  const [chat] = await run("list_chats", {});
-  const before = await run("get_chat", { id: chat.id });
+test('a second message goes on from the conversation as the model read it: same prefix, the index only when it changed', async () => {
+  const [chat] = await run('list_chats', {});
+  const before = await run('get_chat', { id: chat.id });
   const last = seen.at(-1)!.body;
   seen.length = 0;
-  await run("chat_send", {
-    chat: chat.id,
-    text: "对，就是这个",
-    quotes: [{ kind: "message", message: before.messages[1].id }],
-  });
+  await run('chat_send', { chat: chat.id, text: '对，就是这个', quotes: [{ kind: 'message', message: before.messages[1].id }] });
   const body = seen[0].body;
   // everything the model read before comes again byte for byte, with the same functions: the provider's cache holds
   assert.deepEqual(body.messages.slice(0, last.messages.length), last.messages);
   assert.deepEqual(body.tools, last.tools);
   // then its own answer, and the new message
-  assert.equal(body.messages[last.messages.length].content, "已记录为反例。");
+  assert.equal(body.messages[last.messages.length].content, '已记录为反例。');
   const prompt = body.messages.at(-1).content;
   assert.match(prompt, /<quote from="agent">已记录为反例。<\/quote>/);
   // the composition did not change but for what the agent did itself: no index again
   assert.doesNotMatch(prompt, /<composition-now |<composition-changed /);
-  assert.equal(body.messages.filter((m: any) => m.role === "system").length, 1);
+  assert.equal(body.messages.filter((m: any) => m.role === 'system').length, 1);
 });
 
-test("a change the person made between turns reaches the agent as the lines that changed", async () => {
-  const [chat] = await run("list_chats", {});
-  await run("set_props", {
-    composition: "teaser",
-    layer: "cta",
-    props: { y: 777 },
-  });
+test('a change the person made between turns reaches the agent as the lines that changed', async () => {
+  const [chat] = await run('list_chats', {});
+  await run('set_props', { composition: 'teaser', layer: 'cta', props: { y: 777 } });
   seen.length = 0;
-  await run("chat_send", { chat: chat.id, text: "再看看" });
+  await run('chat_send', { chat: chat.id, text: '再看看' });
   const prompt = seen[0].body.messages.at(-1).content;
-  assert.match(
-    prompt,
-    /<composition-changed name="teaser" since="your last turn">\n- cta [^\n]*\n\+ cta [^\n]*"y":777/,
-  );
+  assert.match(prompt, /<composition-changed name="teaser" since="your last turn">\n- cta [^\n]*\n\+ cta [^\n]*"y":777/);
   assert.doesNotMatch(prompt, /<composition-now /);
 });
 
-test("a conversation grown past the limit is compacted: earlier turns as a summary, the last one kept, the index again", async () => {
-  const [chat] = await run("list_chats", {});
-  const file = path.join(ctxRef.project.dir, "chats", chat.id + ".context");
-  const kept = JSON.parse(fs.readFileSync(file, "utf8"));
+test('a conversation grown past the limit is compacted: earlier turns as a summary, the last one kept, the index again', async () => {
+  const [chat] = await run('list_chats', {});
+  const file = path.join(ctxRef.project.dir, 'chats', chat.id + '.context');
+  const kept = JSON.parse(fs.readFileSync(file, 'utf8'));
   fs.writeFileSync(file, JSON.stringify({ ...kept, tokens: 1e9 }));
   seen.length = 0;
-  await run("chat_send", { chat: chat.id, text: "好了" });
+  await run('chat_send', { chat: chat.id, text: '好了' });
   const msgs = seen[0].body.messages;
-  assert.equal(msgs[0].role, "system");
-  assert.match(
-    msgs[1].content,
-    /^<earlier-in-this-chat compacted="true">\n- asked: 这里按钮按下时形状来回变形\n  you called: mark_example \{/,
-  );
+  assert.equal(msgs[0].role, 'system');
+  assert.match(msgs[1].content, /^<earlier-in-this-chat compacted="true">\n- asked: 这里按钮按下时形状来回变形\n  you called: mark_example \{/);
   // the last turn is kept as it was, after the summary
   assert.match(msgs[1].content, /<\/earlier-in-this-chat>\n\n[\s\S]*再看看/);
   assert.match(msgs.at(-1).content, /<composition-now name="teaser"/);
   assert.ok(msgs.length < kept.transcript.messages.length);
 });
 
-test("switching the model mid-conversation drops the old session and hands the new one the conversation so far", async () => {
-  const chat = await run("new_chat", { engine: "claude" });
+test('switching the model mid-conversation drops the old session and hands the new one the conversation so far', async () => {
+  const chat = await run('new_chat', { engine: 'claude' });
   // a conversation another engine held, with a session only it could resume
   const c = ctxRef.chats.get(chat.id);
-  c.session = "claude-session";
+  c.session = 'claude-session';
   c.messages.push(
-    {
-      id: "m1",
-      role: "user",
-      text: "标题出现太慢",
-      at: new Date().toISOString(),
-    },
-    {
-      id: "m2",
-      role: "agent",
-      text: "把淡入改成 0.3 秒了。",
-      at: new Date().toISOString(),
-      engine: "claude",
-    },
+    { id: 'm1', role: 'user', text: '标题出现太慢', at: new Date().toISOString() },
+    { id: 'm2', role: 'agent', text: '把淡入改成 0.3 秒了。', at: new Date().toISOString(), engine: 'claude' },
   );
   ctxRef.chats.save(c);
   seen.length = 0;
-  await run("chat_send", { chat: chat.id, text: "还是慢", engine: "deepseek" });
-  const after = await run("get_chat", { id: chat.id });
-  assert.equal(after.engine, "deepseek");
-  assert.notEqual(after.session, "claude-session");
+  await run('chat_send', { chat: chat.id, text: '还是慢', engine: 'deepseek' });
+  const after = await run('get_chat', { id: chat.id });
+  assert.equal(after.engine, 'deepseek');
+  assert.notEqual(after.session, 'claude-session');
   const prompt = seen[0].body.messages[1].content;
   assert.match(prompt, /<user>[\s\S]*标题出现太慢[\s\S]*<\/user>/);
   assert.match(prompt, /<agent>\n把淡入改成 0\.3 秒了。\n<\/agent>/);
 });
 
-test("an unknown skill or an engine that is not set up is refused before anything is saved", async () => {
-  const chat = await run("new_chat", { engine: "deepseek" });
-  await assert.rejects(
-    run("chat_send", { chat: chat.id, text: "x", skill: "no-such" }),
-    /unknown skill/,
-  );
-  assert.equal((await run("get_chat", { id: chat.id })).messages.length, 0);
+test('an unknown skill or an engine that is not set up is refused before anything is saved', async () => {
+  const chat = await run('new_chat', { engine: 'deepseek' });
+  await assert.rejects(run('chat_send', { chat: chat.id, text: 'x', skill: 'no-such' }), /unknown skill/);
+  assert.equal((await run('get_chat', { id: chat.id })).messages.length, 0);
 });
 
-test("over HTTP, chat_send with stream answers as an AI SDK UI message stream: the tool part, then the text", async () => {
-  const { createHandler } = await import("../server/http.ts");
-  const { registry } = await import("../ops/registry.ts");
-  const { readUIMessageStream, parseJsonEventStream, uiMessageChunkSchema } =
-    (await import("ai")) as any;
-  const server = http.createServer(
-    createHandler(ctxRef.project, { registry, ctx: ctxRef }),
-  );
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+test('over HTTP, chat_send with stream answers as an AI SDK UI message stream: the tool part, then the text', async () => {
+  const { createHandler } = await import('../server/http.ts');
+  const { registry } = await import('../ops/registry.ts');
+  const { readUIMessageStream, parseJsonEventStream, uiMessageChunkSchema } = (await import('ai')) as any;
+  const server = http.createServer(createHandler(ctxRef.project, { registry, ctx: ctxRef }));
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   try {
-    const chat = await run("new_chat", {
-      engine: "deepseek",
-      composition: "teaser",
+    const chat = await run('new_chat', { engine: 'deepseek', composition: 'teaser' });
+    const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/ops/chat_send`, {
+      method: 'POST',
+      body: JSON.stringify({ chat: chat.id, text: '这里按钮按下时形状来回变形', stream: true }),
     });
-    const res = await fetch(
-      `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/ops/chat_send`,
-      {
-        method: "POST",
-        body: JSON.stringify({
-          chat: chat.id,
-          text: "这里按钮按下时形状来回变形",
-          stream: true,
-        }),
-      },
-    );
-    assert.equal(res.headers.get("x-vercel-ai-ui-message-stream"), "v1");
-    const chunks = parseJsonEventStream({
-      stream: res.body,
-      schema: uiMessageChunkSchema,
-    }).pipeThrough(
-      new TransformStream({
-        transform: (c: any, ctl) =>
-          c.success ? ctl.enqueue(c.value) : ctl.error(c.error),
-      }),
+    assert.equal(res.headers.get('x-vercel-ai-ui-message-stream'), 'v1');
+    const chunks = parseJsonEventStream({ stream: res.body, schema: uiMessageChunkSchema }).pipeThrough(
+      new TransformStream({ transform: (c: any, ctl) => (c.success ? ctl.enqueue(c.value) : ctl.error(c.error)) }),
     );
     let last: any;
     for await (const m of readUIMessageStream({ stream: chunks })) last = m;
     assert.deepEqual(
       last.parts.map((p: any) => [p.type, p.toolName ?? p.text, p.state]),
       [
-        ["dynamic-tool", "mark_example", "output-available"],
-        ["text", "已记录为反例。", "done"],
+        ['dynamic-tool', 'mark_example', 'output-available'],
+        ['text', '已记录为反例。', 'done'],
       ],
     );
     // the reply is saved as it always was
-    const saved = await run("get_chat", { id: chat.id });
+    const saved = await run('get_chat', { id: chat.id });
     assert.equal(saved.messages.at(-1).id, last.id);
-    assert.equal(saved.messages.at(-1).status, "done");
+    assert.equal(saved.messages.at(-1).status, 'done');
   } finally {
     server.close();
   }
 });
 
-test("a turn that goes quiet (a long render) keeps its stream alive with transient heartbeats", async () => {
-  const { createHandler } = await import("../server/http.ts");
-  const { registry } = await import("../ops/registry.ts");
-  const { ENGINES } = await import("../agent/engines.ts");
-  const { HEARTBEAT } = await import("../agent/chat.ts");
+test('a turn that goes quiet (a long render) keeps its stream alive with transient heartbeats', async () => {
+  const { createHandler } = await import('../server/http.ts');
+  const { registry } = await import('../ops/registry.ts');
+  const { ENGINES } = await import('../agent/engines.ts');
+  const { HEARTBEAT } = await import('../agent/chat.ts');
   const real = ENGINES.claude;
   const was = HEARTBEAT.ms;
   HEARTBEAT.ms = 30;
   ENGINES.claude = {
     ...real,
-    available: () => ({ ok: true, detail: "stub" }),
+    available: () => ({ ok: true, detail: 'stub' }),
     async turn(_i, on) {
       await new Promise((r) => setTimeout(r, 200));
-      on({ kind: "text", text: "rendered" });
-      return { text: "rendered", tools: [] };
+      on({ kind: 'text', text: 'rendered' });
+      return { text: 'rendered', tools: [] };
     },
   };
-  const server = http.createServer(
-    createHandler(ctxRef.project, { registry, ctx: ctxRef }),
-  );
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const server = http.createServer(createHandler(ctxRef.project, { registry, ctx: ctxRef }));
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   try {
-    const chat = await run("new_chat", { engine: "claude" });
-    const res = await fetch(
-      `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/ops/chat_send`,
-      {
-        method: "POST",
-        body: JSON.stringify({ chat: chat.id, text: "渲染一下", stream: true }),
-      },
-    );
+    const chat = await run('new_chat', { engine: 'claude' });
+    const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/ops/chat_send`, {
+      method: 'POST',
+      body: JSON.stringify({ chat: chat.id, text: '渲染一下', stream: true }),
+    });
     const body = await res.text();
-    const alive = body.split("\n").filter((l) => l.includes('"data-alive"'));
-    assert.ok(alive.length >= 2, "heartbeats while the turn says nothing");
+    const alive = body.split('\n').filter((l) => l.includes('"data-alive"'));
+    assert.ok(alive.length >= 2, 'heartbeats while the turn says nothing');
     assert.ok(
       alive.every((l) => l.includes('"transient":true')),
-      "a heartbeat never becomes part of the message",
+      'a heartbeat never becomes part of the message',
     );
     assert.match(body, /"type":"finish"/);
   } finally {
@@ -389,222 +292,149 @@ test("a turn that goes quiet (a long render) keeps its stream alive with transie
   }
 });
 
-test("the agent asks before what the person has not allowed, and goes on with their answer", async () => {
-  const { ENGINES } = await import("../agent/engines.ts");
+test('the agent asks before what the person has not allowed, and goes on with their answer', async () => {
+  const { ENGINES } = await import('../agent/engines.ts');
   const real = ENGINES.claude;
   let got: boolean | undefined;
   ENGINES.claude = {
     ...real,
-    available: () => ({ ok: true, detail: "stub" }),
+    available: () => ({ ok: true, detail: 'stub' }),
     async turn(i, on) {
-      got = await i.ask!({
-        tool: "Bash",
-        input: { command: "ls" },
-        title: "Bash: ls",
-      });
-      on({ kind: "text", text: got ? "ran it" : "did not" });
-      return { text: got ? "ran it" : "did not", tools: [] };
+      got = await i.ask!({ tool: 'Bash', input: { command: 'ls' }, title: 'Bash: ls' });
+      on({ kind: 'text', text: got ? 'ran it' : 'did not' });
+      return { text: got ? 'ran it' : 'did not', tools: [] };
     },
   };
   try {
-    const chat = await run("new_chat", { engine: "claude" });
-    const sent = run("chat_send", {
-      chat: chat.id,
-      text: "看看文件夹里有什么",
-    });
+    const chat = await run('new_chat', { engine: 'claude' });
+    const sent = run('chat_send', { chat: chat.id, text: '看看文件夹里有什么' });
     let asked: any;
     for (let k = 0; k < 50 && !asked; k++) {
       await new Promise((r) => setTimeout(r, 20));
       asked = ctxRef.chats.get(chat.id).messages.at(-1).asks?.[0];
     }
-    assert.equal(asked.title, "Bash: ls");
+    assert.equal(asked.title, 'Bash: ls');
     assert.equal(asked.allow, undefined);
-    await assert.rejects(
-      run("answer_agent", { chat: chat.id, ask: "nope", allow: true }),
-      /nothing asked/,
-    );
-    await run("answer_agent", { chat: chat.id, ask: asked.id, allow: true });
+    await assert.rejects(run('answer_agent', { chat: chat.id, ask: 'nope', allow: true }), /nothing asked/);
+    await run('answer_agent', { chat: chat.id, ask: asked.id, allow: true });
     await sent;
     assert.equal(got, true);
-    const after = await run("get_chat", { id: chat.id });
-    assert.equal(after.messages.at(-1).text, "ran it");
+    const after = await run('get_chat', { id: chat.id });
+    assert.equal(after.messages.at(-1).text, 'ran it');
     assert.equal(after.messages.at(-1).asks[0].allow, true);
   } finally {
     ENGINES.claude = real;
   }
 });
 
-test("the agent asks the person questions with options before it goes on, and reads back their picks", async () => {
-  const { ENGINES } = await import("../agent/engines.ts");
-  const { askTools, answersText } = await import("../agent/ask.ts");
+test('the agent asks the person questions with options before it goes on, and reads back their picks', async () => {
+  const { ENGINES } = await import('../agent/engines.ts');
+  const { askTools, answersText } = await import('../agent/ask.ts');
   const real = ENGINES.claude;
-  let read = "";
+  let read = '';
   ENGINES.claude = {
     ...real,
-    available: () => ({ ok: true, detail: "stub" }),
+    available: () => ({ ok: true, detail: 'stub' }),
     async turn(i, on) {
       // as an API engine asks: the ask_person tool beside MOGA's operations
       const tools = askTools(i);
       assert.deepEqual(
         (await tools.list()).map((t) => t.name),
-        ["ask_person"],
+        ['ask_person'],
       );
-      const bad = await tools.call("ask_person", {
-        questions: [{ question: "多长？", options: [{ label: "30 秒" }] }],
-      });
-      assert.equal(bad.ok, false, "one option is not a choice");
-      const r = await tools.call("ask_person", {
+      const bad = await tools.call('ask_person', { questions: [{ question: '多长？', options: [{ label: '30 秒' }] }] });
+      assert.equal(bad.ok, false, 'one option is not a choice');
+      const r = await tools.call('ask_person', {
         questions: [
-          {
-            question: "片子多长？",
-            header: "时长",
-            options: [
-              { label: "30 秒", description: "推荐" },
-              { label: "60 秒" },
-            ],
-          },
-          {
-            question: "要哪些元素？",
-            options: [{ label: "配音" }, { label: "音乐" }, { label: "字幕" }],
-            multiSelect: true,
-          },
-          {
-            question: "什么风格？",
-            options: [{ label: "极简" }, { label: "胶片" }],
-          },
+          { question: '片子多长？', header: '时长', options: [{ label: '30 秒', description: '推荐' }, { label: '60 秒' }] },
+          { question: '要哪些元素？', options: [{ label: '配音' }, { label: '音乐' }, { label: '字幕' }], multiSelect: true },
+          { question: '什么风格？', options: [{ label: '极简' }, { label: '胶片' }] },
         ],
       });
       read = r.text;
-      on({ kind: "text", text: "ok" });
-      return { text: "ok", tools: [] };
+      on({ kind: 'text', text: 'ok' });
+      return { text: 'ok', tools: [] };
     },
   };
   try {
-    const chat = await run("new_chat", { engine: "claude" });
-    const sent = run("chat_send", {
-      chat: chat.id,
-      text: "做个咖啡店的宣传片",
-    });
+    const chat = await run('new_chat', { engine: 'claude' });
+    const sent = run('chat_send', { chat: chat.id, text: '做个咖啡店的宣传片' });
     let asked: any;
     for (let k = 0; k < 50 && !asked; k++) {
       await new Promise((r) => setTimeout(r, 20));
       asked = ctxRef.chats.get(chat.id).messages.at(-1).asks?.[0];
     }
-    assert.equal(asked.tool, "ask_person");
+    assert.equal(asked.tool, 'ask_person');
     assert.equal(asked.questions.length, 3);
     assert.equal(asked.questions[1].multiSelect, true);
-    await run("answer_agent", {
-      chat: chat.id,
-      ask: asked.id,
-      allow: true,
-      answers: { "片子多长？": "30 秒", "要哪些元素？": "配音, 音乐" },
-    });
+    await run('answer_agent', { chat: chat.id, ask: asked.id, allow: true, answers: { '片子多长？': '30 秒', '要哪些元素？': '配音, 音乐' } });
     await sent;
     assert.match(read, /片子多长？\n→ 30 秒/);
     assert.match(read, /要哪些元素？\n→ 配音, 音乐/);
-    assert.match(
-      read,
-      /什么风格？\n→ \(skipped: decide yourself\)/,
-      "a question left out is the agent's to decide",
-    );
-    const after = await run("get_chat", { id: chat.id });
-    assert.deepEqual(after.messages.at(-1).asks[0].answers, {
-      "片子多长？": "30 秒",
-      "要哪些元素？": "配音, 音乐",
-    });
+    assert.match(read, /什么风格？\n→ \(skipped: decide yourself\)/, "a question left out is the agent's to decide");
+    const after = await run('get_chat', { id: chat.id });
+    assert.deepEqual(after.messages.at(-1).asks[0].answers, { '片子多长？': '30 秒', '要哪些元素？': '配音, 音乐' });
     assert.match(answersText([], {}), /skipped the questions/);
   } finally {
     ENGINES.claude = real;
   }
 });
 
-test("stopping a turn after its question was answered stops it, and nothing throws", async () => {
-  const { ENGINES } = await import("../agent/engines.ts");
+test('stopping a turn after its question was answered stops it, and nothing throws', async () => {
+  const { ENGINES } = await import('../agent/engines.ts');
   const real = ENGINES.claude;
   ENGINES.claude = {
     ...real,
-    available: () => ({ ok: true, detail: "stub" }),
+    available: () => ({ ok: true, detail: 'stub' }),
     async turn(i) {
-      await i.question!([
-        {
-          question: "Which look?",
-          options: [{ label: "Paper" }, { label: "Film" }],
-        },
-      ]);
+      await i.question!([{ question: 'Which look?', options: [{ label: 'Paper' }, { label: 'Film' }] }]);
       // building, until it is stopped
-      await new Promise((_, fail) =>
-        i.signal!.addEventListener("abort", () => fail(new Error("stopped")), {
-          once: true,
-        }),
-      );
-      return { text: "", tools: [] };
+      await new Promise((_, fail) => i.signal!.addEventListener('abort', () => fail(new Error('stopped')), { once: true }));
+      return { text: '', tools: [] };
     },
   };
   try {
-    const chat = await run("new_chat", { engine: "claude" });
-    const sent = run("chat_send", {
-      chat: chat.id,
-      text: "make a promo",
-    }).catch(() => {});
+    const chat = await run('new_chat', { engine: 'claude' });
+    const sent = run('chat_send', { chat: chat.id, text: 'make a promo' }).catch(() => {});
     let asked: any;
     for (let k = 0; k < 50 && !asked; k++) {
       await new Promise((r) => setTimeout(r, 20));
       asked = ctxRef.chats.get(chat.id).messages.at(-1).asks?.[0];
     }
-    await run("answer_agent", {
-      chat: chat.id,
-      ask: asked.id,
-      allow: true,
-      answers: { "Which look?": "Film" },
-    });
-    assert.deepEqual(await run("stop_chat", { id: chat.id }), {
-      stopped: true,
-    });
+    await run('answer_agent', { chat: chat.id, ask: asked.id, allow: true, answers: { 'Which look?': 'Film' } });
+    assert.deepEqual(await run('stop_chat', { id: chat.id }), { stopped: true });
     await sent;
-    assert.equal(
-      ctxRef.chats.get(chat.id).messages.at(-1).asks[0].answers["Which look?"],
-      "Film",
-    );
+    assert.equal(ctxRef.chats.get(chat.id).messages.at(-1).asks[0].answers['Which look?'], 'Film');
   } finally {
     ENGINES.claude = real;
   }
 });
 
-test("the person can leave every question to the agent", async () => {
-  const { ENGINES } = await import("../agent/engines.ts");
+test('the person can leave every question to the agent', async () => {
+  const { ENGINES } = await import('../agent/engines.ts');
   const real = ENGINES.claude;
   let got: unknown;
   ENGINES.claude = {
     ...real,
-    available: () => ({ ok: true, detail: "stub" }),
+    available: () => ({ ok: true, detail: 'stub' }),
     async turn(i, on) {
-      got = await i.question!([
-        {
-          question: "Which look?",
-          options: [{ label: "Paper" }, { label: "Film" }],
-        },
-      ]);
-      on({ kind: "text", text: "ok" });
-      return { text: "ok", tools: [] };
+      got = await i.question!([{ question: 'Which look?', options: [{ label: 'Paper' }, { label: 'Film' }] }]);
+      on({ kind: 'text', text: 'ok' });
+      return { text: 'ok', tools: [] };
     },
   };
   try {
-    const chat = await run("new_chat", { engine: "claude" });
-    const sent = run("chat_send", { chat: chat.id, text: "make a promo" });
+    const chat = await run('new_chat', { engine: 'claude' });
+    const sent = run('chat_send', { chat: chat.id, text: 'make a promo' });
     let asked: any;
     for (let k = 0; k < 50 && !asked; k++) {
       await new Promise((r) => setTimeout(r, 20));
       asked = ctxRef.chats.get(chat.id).messages.at(-1).asks?.[0];
     }
-    await run("answer_agent", {
-      chat: chat.id,
-      ask: asked.id,
-      allow: false,
-      answers: { "Which look?": "Paper" },
-    });
+    await run('answer_agent', { chat: chat.id, ask: asked.id, allow: false, answers: { 'Which look?': 'Paper' } });
     await sent;
-    assert.deepEqual(got, {}, "skipping drops any picks");
-    const after = await run("get_chat", { id: chat.id });
+    assert.deepEqual(got, {}, 'skipping drops any picks');
+    const after = await run('get_chat', { id: chat.id });
     assert.equal(after.messages.at(-1).asks[0].allow, false);
     assert.equal(after.messages.at(-1).asks[0].answers, undefined);
   } finally {
@@ -612,194 +442,122 @@ test("the person can leave every question to the agent", async () => {
   }
 });
 
-test("a reply keeps its thoughts and tool calls where they came in the text, streams them in order, and says what it took", async () => {
-  const { createHandler } = await import("../server/http.ts");
-  const { registry } = await import("../ops/registry.ts");
-  const { ENGINES } = await import("../agent/engines.ts");
+test('a reply keeps its thoughts and tool calls where they came in the text, streams them in order, and says what it took', async () => {
+  const { createHandler } = await import('../server/http.ts');
+  const { registry } = await import('../ops/registry.ts');
+  const { ENGINES } = await import('../agent/engines.ts');
   const real = ENGINES.claude;
   ENGINES.claude = {
     ...real,
-    available: () => ({ ok: true, detail: "stub" }),
+    available: () => ({ ok: true, detail: 'stub' }),
     async turn(_i, on) {
-      on({ kind: "thinking", text: "look first" });
-      const a = { name: "still", input: { composition: "teaser" }, ok: true };
-      on({ kind: "tool", call: a });
-      on({ kind: "text", text: "found it" });
-      const b = { name: "set_props", ok: true };
-      on({ kind: "tool", call: b });
-      on({ kind: "text", text: "fixed" });
-      const used = {
-        provider: "anthropic",
-        model: "stub",
-        input: 20,
-        output: 30,
-        cacheRead: 100,
-        cacheWrite: 0,
-      };
-      on({ kind: "usage", usage: used, billing: "subscription" });
-      return { text: "found it\n\nfixed", tools: [a, b] };
+      on({ kind: 'thinking', text: 'look first' });
+      const a = { name: 'still', input: { composition: 'teaser' }, ok: true };
+      on({ kind: 'tool', call: a });
+      on({ kind: 'text', text: 'found it' });
+      const b = { name: 'set_props', ok: true };
+      on({ kind: 'tool', call: b });
+      on({ kind: 'text', text: 'fixed' });
+      const used = { provider: 'anthropic', model: 'stub', input: 20, output: 30, cacheRead: 100, cacheWrite: 0 };
+      on({ kind: 'usage', usage: used, billing: 'subscription' });
+      return { text: 'found it\n\nfixed', tools: [a, b] };
     },
   };
-  const server = http.createServer(
-    createHandler(ctxRef.project, { registry, ctx: ctxRef }),
-  );
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const server = http.createServer(createHandler(ctxRef.project, { registry, ctx: ctxRef }));
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   try {
-    const chat = await run("new_chat", { engine: "claude" });
-    const res = await fetch(
-      `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/ops/chat_send`,
-      {
-        method: "POST",
-        body: JSON.stringify({ chat: chat.id, text: "看看", stream: true }),
-      },
-    );
+    const chat = await run('new_chat', { engine: 'claude' });
+    const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/ops/chat_send`, {
+      method: 'POST',
+      body: JSON.stringify({ chat: chat.id, text: '看看', stream: true }),
+    });
     const kinds = (await res.text())
-      .split("\n")
-      .map(
-        (l) =>
-          /"type":"(reasoning-start|text-start|tool-input-available)"/.exec(
-            l,
-          )?.[1],
-      )
+      .split('\n')
+      .map((l) => /"type":"(reasoning-start|text-start|tool-input-available)"/.exec(l)?.[1])
       .filter(Boolean);
     assert.deepEqual(
       kinds,
-      [
-        "reasoning-start",
-        "tool-input-available",
-        "text-start",
-        "tool-input-available",
-        "text-start",
-      ],
-      "streamed in the order it happened",
+      ['reasoning-start', 'tool-input-available', 'text-start', 'tool-input-available', 'text-start'],
+      'streamed in the order it happened',
     );
-    const saved = (await run("get_chat", { id: chat.id })).messages.at(-1);
+    const saved = (await run('get_chat', { id: chat.id })).messages.at(-1);
     assert.deepEqual(
       saved.tools.map((t: any) => [t.name, t.at]),
       [
-        ["still", 0],
-        ["set_props", "found it".length],
+        ['still', 0],
+        ['set_props', 'found it'.length],
       ],
     );
-    assert.deepEqual(saved.thinking, [{ text: "look first", at: 0, tools: 0 }]);
+    assert.deepEqual(saved.thinking, [{ text: 'look first', at: 0, tools: 0 }]);
     assert.equal(saved.usage.input, 120);
     assert.equal(saved.usage.output, 30);
-    assert.ok(saved.usage.ms >= 0, "how long it took");
+    assert.ok(saved.usage.ms >= 0, 'how long it took');
   } finally {
     server.close();
     ENGINES.claude = real;
   }
 });
 
-test("a note brings everything it is about as it is now: several picked elements, a track, or what is on screen over its stretch, and their trail", async () => {
-  const c = ctxRef.chats.create("deepseek", "teaser");
+test('a note brings everything it is about as it is now: several picked elements, a track, or what is on screen over its stretch, and their trail', async () => {
+  const c = ctxRef.chats.create('deepseek', 'teaser');
   const prompt = async (note: Record<string, unknown>) => {
-    const n = await run("add_note", {
-      composition: "teaser",
-      text: "再调一下",
-      ...note,
-    });
+    const n = await run('add_note', { composition: 'teaser', text: '再调一下', ...note });
     return ctxRef.chats.compose(c, {
-      id: "m",
-      role: "user",
-      text: "再调一下",
+      id: 'm',
+      role: 'user',
+      text: '再调一下',
       at: new Date().toISOString(),
-      quotes: [{ kind: "note", composition: "teaser", id: n.id }],
+      quotes: [{ kind: 'note', composition: 'teaser', id: n.id }],
     });
   };
-  const block = (id: string) =>
-    new RegExp(
-      `<element id="${id}" path="/elements/\\d+/elements/\\d+" time="[\\d.]+–[\\d.]+s">`,
-    );
+  const block = (id: string) => new RegExp(`<element id="${id}" path="/elements/\\d+/elements/\\d+" time="[\\d.]+–[\\d.]+s">`);
   // several elements picked together: each in full, not only the first
-  const many = await prompt({
-    t: 2.667,
-    to: 5.333,
-    element: "card1",
-    elements: ["card1", "card2", "card3"],
-  });
-  assert.match(
-    many,
-    /<note [^>]*elements="card1, card2, card3"[^>]*trail="none">/,
-  );
-  for (const id of ["card1", "card2", "card3"]) assert.match(many, block(id));
-  assert.doesNotMatch(
-    many.split("<composition-now")[0],
-    /<element id="label1"/,
-  );
+  const many = await prompt({ t: 2.667, to: 5.333, element: 'card1', elements: ['card1', 'card2', 'card3'] });
+  assert.match(many, /<note [^>]*elements="card1, card2, card3"[^>]*trail="none">/);
+  for (const id of ['card1', 'card2', 'card3']) assert.match(many, block(id));
+  assert.doesNotMatch(many.split('<composition-now')[0], /<element id="label1"/);
   // with the motion they use measured, so a change to their timing needs no list_motion first
-  assert.match(
-    many,
-    /<motion-used>\n    grow \(enter\): \[\{"prop":"scale","from":0\.6,[^\n]*"settle":/,
-  );
+  assert.match(many, /<motion-used>\n    grow \(enter\): \[\{"prop":"scale","from":0\.6,[^\n]*"settle":/);
   // a track: every element showing its asset
-  const track = await prompt({ t: 2.667, to: 5.333, track: "cardLabel" });
-  for (const id of ["label1", "label2", "label3"])
-    assert.match(track, block(id));
-  assert.doesNotMatch(
-    track.split("<composition-now")[0],
-    /<element id="card1"/,
-  );
+  const track = await prompt({ t: 2.667, to: 5.333, track: 'cardLabel' });
+  for (const id of ['label1', 'label2', 'label3']) assert.match(track, block(id));
+  assert.doesNotMatch(track.split('<composition-now')[0], /<element id="card1"/);
   // a stretch with nothing picked: what is on screen in it, on whole frames (5.333 is where action starts)
   const range = await prompt({ t: 5.333, to: 8 });
-  assert.match(
-    range,
-    /<note [^>]*in="action" time-in-it="0.000" elements-here="cta, ask" trail="none">/,
-  );
-  assert.match(range, block("ask"));
-  assert.match(range, block("cta"));
+  assert.match(range, /<note [^>]*in="action" time-in-it="0.000" elements-here="cta, ask" trail="none">/);
+  assert.match(range, block('ask'));
+  assert.match(range, block('cta'));
   // earlier feedback on what it points at comes with it, so the agent need not read the trail
-  const first = (await run("list_notes", { composition: "teaser" })).find(
-    (n: any) => n.layers?.includes("card1"),
-  );
-  await run("reply_note", {
-    composition: "teaser",
-    id: first.id,
-    text: "还是慢",
-  });
-  const again = await prompt({ t: 2.667, to: 5.333, elements: ["card2"] });
+  const first = (await run('list_notes', { composition: 'teaser' })).find((n: any) => n.layers?.includes('card1'));
+  await run('reply_note', { composition: 'teaser', id: first.id, text: '还是慢' });
+  const again = await prompt({ t: 2.667, to: 5.333, elements: ['card2'] });
   assert.match(
     again,
     /<trail>\[\{"id":"[^"]+","text":"再调一下","status":"open","layer":"card1","thread":\[\{"author":"[^"]+","text":"还是慢"\}\]\}\]<\/trail>/,
   );
-  await assert.rejects(
-    run("add_note", {
-      composition: "teaser",
-      t: 1,
-      text: "x",
-      elements: ["nope"],
-    }),
-    /element "nope" is not in teaser/,
-  );
-  await assert.rejects(
-    run("add_note", { composition: "teaser", t: 1, text: "x", track: "nope" }),
-    /no element in teaser is on track "nope"/,
-  );
+  await assert.rejects(run('add_note', { composition: 'teaser', t: 1, text: 'x', elements: ['nope'] }), /element "nope" is not in teaser/);
+  await assert.rejects(run('add_note', { composition: 'teaser', t: 1, text: 'x', track: 'nope' }), /no element in teaser is on track "nope"/);
 });
 
-test("while a turn runs, list_projects marks its project working; once it ends, no longer", async () => {
-  const { ENGINES } = await import("../agent/engines.ts");
+test('while a turn runs, list_projects marks its project working; once it ends, no longer', async () => {
+  const { ENGINES } = await import('../agent/engines.ts');
   const real = ENGINES.claude;
   let finish = () => {};
   ENGINES.claude = {
     ...real,
-    available: () => ({ ok: true, detail: "stub" }),
+    available: () => ({ ok: true, detail: 'stub' }),
     async turn() {
       await new Promise<void>((r) => (finish = r));
-      return { text: "好了", tools: [] };
+      return { text: '好了', tools: [] };
     },
   };
   try {
-    await run("open_project", { dir: ctxRef.project.dir });
-    const mine = async () =>
-      ((await run("list_projects", {})) as any[]).find(
-        (p) => p.dir === ctxRef.project.dir,
-      );
+    await run('open_project', { dir: ctxRef.project.dir });
+    const mine = async () => ((await run('list_projects', {})) as any[]).find((p) => p.dir === ctxRef.project.dir);
     assert.equal((await mine()).working, undefined);
-    const chat = await run("new_chat", { engine: "claude" });
-    const sent = run("chat_send", { chat: chat.id, text: "做个片子" });
-    for (let k = 0; k < 50 && !(await mine()).working; k++)
-      await new Promise((r) => setTimeout(r, 20));
+    const chat = await run('new_chat', { engine: 'claude' });
+    const sent = run('chat_send', { chat: chat.id, text: '做个片子' });
+    for (let k = 0; k < 50 && !(await mine()).working; k++) await new Promise((r) => setTimeout(r, 20));
     assert.equal((await mine()).working, true);
     finish();
     await sent;

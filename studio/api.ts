@@ -1,66 +1,38 @@
 // The app has no private API: it calls MOGA's operations over HTTP (`moga serve`), the same ones the CLI and MCP run.
-import { signal, Storage } from "nsh";
-import { note, noteError } from "./log";
-import { here, scoped, scopedComputed, type Win } from "./scope";
-import { outPath, urlPath } from "./file-url";
+import { signal, Storage } from 'nsh';
+import { note, noteError } from './log';
+import { here, scoped, scopedComputed, type Win } from './scope';
+import { outPath, urlPath } from './file-url';
 
 // On trymoga.app MOGA runs in the page itself (web/src/boot.ts sets mogaInPage on the page; NSH runs the app in a frame
 // of it) and answers on the page's own origin.
-type Page = {
-  mogaInPage?: boolean;
-  location?: { origin: string };
-  top?: Page | null;
-};
+type Page = { mogaInPage?: boolean; location?: { origin: string }; top?: Page | null };
 const page = ((globalThis as Page).top ?? globalThis) as Page;
 export const WEB = !!page.mogaInPage;
-export const DEFAULT_SERVER = WEB
-  ? page.location!.origin
-  : "http://127.0.0.1:8790";
+export const DEFAULT_SERVER = WEB ? page.location!.origin : 'http://127.0.0.1:8790';
 // the app's frame is not one the page's service worker answers for, so its requests go out through the page
-if (WEB)
-  (globalThis as { fetch: typeof fetch }).fetch = (input, init) =>
-    (page as unknown as { fetch: typeof fetch }).fetch(input, init);
+if (WEB) (globalThis as { fetch: typeof fetch }).fetch = (input, init) => (page as unknown as { fetch: typeof fetch }).fetch(input, init);
 export const server = signal(DEFAULT_SERVER);
-if (!WEB) Storage.getItem("moga.server").then((v) => v && server.set(v));
+if (!WEB) Storage.getItem('moga.server').then((v) => v && server.set(v));
 /** The project this window works on: the server serves each at /p/<id>; empty is the one it started with. */
-export const projectId = scoped("");
+export const projectId = scoped('');
 /** Where this window's project is served: every call, page and media file of the project goes here. */
-export const base = scopedComputed(() =>
-  projectId() ? `${server()}/p/${projectId()}` : server(),
-);
+export const base = scopedComputed(() => (projectId() ? `${server()}/p/${projectId()}` : server()));
 /** A file of the project (media/…, library/…, a path an operation returned) at its URL. */
 export const fileUrl = (p: string) => `${base()}/${urlPath(p)}`;
 /** A rendered file (out/…) at its URL: the server hands out/ out at /files/. */
 export const outUrl = (p: string) => `${base()}/${outPath(p)}`;
 
 /** Runs an operation on the project of scope `s` (the window it is asked from: pass the scope taken before an await). */
-export async function op<T>(
-  name: string,
-  input: object = {},
-  s: Win = here(),
-): Promise<T> {
+export async function op<T>(name: string, input: object = {}, s: Win = here()): Promise<T> {
   const t0 = Date.now();
   const at = base.of(s)();
   try {
-    const r = await fetch(`${at}/api/ops/${name}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(input),
-    });
-    const body = (await r.json()) as {
-      ok: boolean;
-      result: T;
-      error?: string;
-      ref?: string;
-    };
-    if (!body.ok)
-      throw Object.assign(
-        new Error(body.error),
-        body.ref ? { ref: body.ref } : {},
-      );
+    const r = await fetch(`${at}/api/ops/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
+    const body = (await r.json()) as { ok: boolean; result: T; error?: string; ref?: string };
+    if (!body.ok) throw Object.assign(new Error(body.error), body.ref ? { ref: body.ref } : {});
     // the export carries the Studio's own log: it would only repeat itself
-    if (name !== "export_logs")
-      note("debug", `studio.op.${name}`, { ok: true, ms: Date.now() - t0 });
+    if (name !== 'export_logs') note('debug', `studio.op.${name}`, { ok: true, ms: Date.now() - t0 });
     return body.result;
   } catch (e) {
     // MOGA logged its own failure (the error has its reference); the Studio notes that it met it, and a request that
@@ -72,18 +44,10 @@ export async function op<T>(
 
 // ---- what the operations return (see ops/registry.ts)
 export type Region = { x: number; y: number; w: number; h: number };
-export type Scope =
-  | "composition"
-  | "range"
-  | "frame"
-  | "scene"
-  | "track"
-  | "layer"
-  | "asset"
-  | "reference";
+export type Scope = 'composition' | 'range' | 'frame' | 'scene' | 'track' | 'layer' | 'asset' | 'reference';
 export type Example = {
   id: string;
-  verdict: "good" | "bad";
+  verdict: 'good' | 'bad';
   scope: Scope;
   composition?: string;
   asset?: string;
@@ -103,7 +67,7 @@ export type Example = {
   address?: string;
   tags: string[];
   /** Marked handled (resolved) or open again by a person (set_note_status); unset: as its verdict says. */
-  status?: "open" | "resolved";
+  status?: 'open' | 'resolved';
   scores?: Record<string, number>;
   phrases?: string[];
   still?: string;
@@ -123,7 +87,7 @@ export type Note = {
   to?: number;
   text: string;
   author: string;
-  status: "open" | "resolved";
+  status: 'open' | 'resolved';
   resolution?: string;
   scene?: string;
   layer?: string;
@@ -132,18 +96,13 @@ export type Note = {
   /** A track picked: every element showing the same asset. */
   track?: string;
   /** What a note says of the moment: bad or good. */
-  verdict?: "good" | "bad";
+  verdict?: 'good' | 'bad';
   /** A good or bad mark (it is also in the examples, with its snapshot): the same record, listed once. */
   mark?: boolean;
   /** The conversation on the note: fixes (with the change each made) and follow-ups. */
-  thread?: {
-    author: "person" | "agent";
-    text: string;
-    at: string;
-    commit?: string;
-  }[];
+  thread?: { author: 'person' | 'agent'; text: string; at: string; commit?: string }[];
   /** The person's verdict on the last fix. */
-  review?: "waiting" | "accepted" | "rejected";
+  review?: 'waiting' | 'accepted' | 'rejected';
   /** What an accepted fix set: an agent may not set it back. */
   keep?: { path: string; rejected: unknown; accepted: unknown }[];
   /** Every change an agent made for it and what the person made of each: the accepted one fixed it. */
@@ -155,12 +114,7 @@ export type Note = {
   /** What it is about is gone: it has no place on the timeline. */
   lost?: boolean;
 };
-export type Origin = {
-  project: string;
-  projectName?: string;
-  name: string;
-  version?: string;
-};
+export type Origin = { project: string; projectName?: string; name: string; version?: string };
 export type Timeline = {
   /** Where this copy came from, when it was taken from another project. */
   from?: Origin | null;
@@ -182,35 +136,15 @@ export type Timeline = {
     /** A component layer drawing one of the project's own components: its tag (what pack_component packs). */
     component?: string;
     /** name: what the element is called (unique in its composition), when it has one. */
-    parts: {
-      scene: string;
-      layer: string;
-      name?: string;
-      start: number;
-      end: number;
-    }[];
+    parts: { scene: string; layer: string; name?: string; start: number; end: number }[];
   }[];
   examples: Example[];
   notes: Note[];
 };
 /** What the timeline operation answers: the compositions nested in this one, and each track's parts by element. */
-export type TimelineAnswer = Omit<Timeline, "scenes" | "tracks"> & {
-  compositions: {
-    id: string;
-    parent: string | null;
-    start: number;
-    end: number;
-    transition: string;
-  }[];
-  tracks: (Omit<Timeline["tracks"][number], "parts"> & {
-    parts: {
-      in: string;
-      element: string;
-      name?: string;
-      start: number;
-      end: number;
-    }[];
-  })[];
+export type TimelineAnswer = Omit<Timeline, 'scenes' | 'tracks'> & {
+  compositions: { id: string; parent: string | null; start: number; end: number; transition: string }[];
+  tracks: (Omit<Timeline['tracks'][number], 'parts'> & { parts: { in: string; element: string; name?: string; start: number; end: number }[] })[];
 };
 /**
  * The timeline as the panels read it: a row for each composition nested directly in this one (or one row for the
@@ -219,27 +153,20 @@ export type TimelineAnswer = Omit<Timeline, "scenes" | "tracks"> & {
  */
 export function timelineOf(t: TimelineAnswer): Timeline {
   const { compositions, tracks, ...rest } = t;
-  const rows = compositions.filter((g) => g.parent === "");
+  const rows = compositions.filter((g) => g.parent === '');
   const top = new Map<string, string>(rows.map((g) => [g.id, g.id]));
   // an element deeper down sits in the row of its outermost nested composition
   for (let k = 0; k < compositions.length; k++)
-    for (const g of compositions)
-      if (!top.has(g.id) && g.parent && top.has(g.parent))
-        top.set(g.id, top.get(g.parent)!);
+    for (const g of compositions) if (!top.has(g.id) && g.parent && top.has(g.parent)) top.set(g.id, top.get(g.parent)!);
   return {
     ...rest,
     scenes: rows.length
-      ? rows.map(({ id, start, end, transition }) => ({
-          id,
-          start,
-          end,
-          transition,
-        }))
-      : [{ id: "", start: 0, end: t.duration, transition: "cut" }],
+      ? rows.map(({ id, start, end, transition }) => ({ id, start, end, transition }))
+      : [{ id: '', start: 0, end: t.duration, transition: 'cut' }],
     tracks: tracks.map((x) => ({
       ...x,
       parts: x.parts.map((p) => ({
-        scene: top.get(p.in) ?? "",
+        scene: top.get(p.in) ?? '',
         layer: p.element,
         ...(p.name !== undefined ? { name: p.name } : {}),
         start: p.start,
@@ -256,87 +183,38 @@ export type Info = {
   assets: string[];
   langs: string[];
 };
-export type Media = {
-  path: string;
-  name: string;
-  kind: "image" | "audio" | "subtitle";
-  bytes: number;
-};
-export type Reference = {
-  path: string;
-  name: string;
-  duration: number;
-  fps: number;
-  width: number;
-  height: number;
-  good: string[];
-  bad: string[];
-};
+export type Media = { path: string; name: string; kind: 'image' | 'audio' | 'subtitle'; bytes: number };
+export type Reference = { path: string; name: string; duration: number; fps: number; width: number; height: number; good: string[]; bad: string[] };
 /** A dimension the library scores marks on, 1 to 5 (list_dimensions). */
-export type Dimension = {
-  id: string;
-  name: string;
-  description?: string;
-  scale?: Record<string, string>;
-  scored?: number;
-  mean?: number | null;
-};
+export type Dimension = { id: string; name: string; description?: string; scale?: Record<string, string>; scored?: number; mean?: number | null };
 /** Reusable feedback, linked by id rather than retyped (list_phrases). */
-export type Phrase = {
-  id: string;
-  text: string;
-  verdict?: "good" | "bad";
-  dimension?: string;
-  tags: string[];
-  uses: number;
-};
+export type Phrase = { id: string; text: string; verdict?: 'good' | 'bad'; dimension?: string; tags: string[]; uses: number };
 /** A product codebase linked to the project (list_codebases). */
-export type Codebase = {
-  name: string;
-  path: string;
-  missing?: boolean;
-  branch?: string;
-  files: number;
-  tokens: string[];
-  components: number;
-  styles: number;
-};
-export type Template = {
-  name: string;
-  kind: "clip" | "track" | "composition";
-  duration: number;
-  description: string;
-  from?: string;
-};
+export type Codebase = { name: string; path: string; missing?: boolean; branch?: string; files: number; tokens: string[]; components: number; styles: number };
+export type Template = { name: string; kind: 'clip' | 'track' | 'composition'; duration: number; description: string; from?: string };
 export type Lint = {
   errors: number;
   warnings: number;
   reviews?: number;
-  issues: {
-    rule: string;
-    severity: string;
-    message: string;
-    scene?: string;
-    layer?: string;
-  }[];
+  issues: { rule: string; severity: string; message: string; scene?: string; layer?: string }[];
 };
 export type Ref = {
   kind:
-    | "composition"
-    | "scene"
-    | "track"
-    | "layer"
-    | "asset"
-    | "example"
-    | "template"
-    | "note"
-    | "reference"
-    | "media"
-    | "codebase"
-    | "code"
-    | "site"
-    | "token"
-    | "rule";
+    | 'composition'
+    | 'scene'
+    | 'track'
+    | 'layer'
+    | 'asset'
+    | 'example'
+    | 'template'
+    | 'note'
+    | 'reference'
+    | 'media'
+    | 'codebase'
+    | 'code'
+    | 'site'
+    | 'token'
+    | 'rule';
   /** A codebase by its name; a code file as "<codebase>/<path>"; a site by its name. */
   id: string;
   scene?: string;
@@ -346,35 +224,18 @@ export type Ref = {
   focus?: boolean;
 };
 export type Quote =
-  | { kind: "message"; message: string; excerpt?: string }
-  | {
-      kind: "moment";
-      composition: string;
-      t: number;
-      to?: number;
-      region?: Region;
-      layers?: string[];
-    }
-  | { kind: "example"; id: string }
-  | { kind: "note"; composition: string; id: string };
+  | { kind: 'message'; message: string; excerpt?: string }
+  | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[] }
+  | { kind: 'example'; id: string }
+  | { kind: 'note'; composition: string; id: string };
 /** A tool the agent called; `at` is how much of the reply's text came before it, so a chat shows text and tools in
  * the order they happened. */
-export type ToolCall = {
-  name: string;
-  input?: unknown;
-  ok?: boolean;
-  at?: number;
-};
+export type ToolCall = { name: string; input?: unknown; ok?: boolean; at?: number };
 /** Something the agent asks the person (agent/turn.ts): 2 to 4 options, one picked or (multiSelect) several. */
-export type Question = {
-  question: string;
-  header?: string;
-  options: { label: string; description?: string }[];
-  multiSelect?: boolean;
-};
+export type Question = { question: string; header?: string; options: { label: string; description?: string }[]; multiSelect?: boolean };
 export type Message = {
   id: string;
-  role: "user" | "agent";
+  role: 'user' | 'agent';
   text: string;
   at: string;
   refs?: Ref[];
@@ -390,15 +251,8 @@ export type Message = {
   usage?: { input?: number; output?: number; ms?: number };
   /** What the agent asked before doing something the person's settings do not allow by themselves; `allow` once answered.
    * With questions, what it asked the person before going on, and their answers (question → picks or their words). */
-  asks?: {
-    id: string;
-    tool: string;
-    title?: string;
-    allow?: boolean;
-    questions?: Question[];
-    answers?: Record<string, string>;
-  }[];
-  status?: "running" | "done" | "error";
+  asks?: { id: string; tool: string; title?: string; allow?: boolean; questions?: Question[]; answers?: Record<string, string> }[];
+  status?: 'running' | 'done' | 'error';
   error?: string;
   /** The error's reference in the log (Settings › Diagnostics, `moga logs <ref>`). */
   ref?: string;
@@ -410,13 +264,7 @@ export type Commit = {
   id: string;
   parent: string | null;
   at: string;
-  author: {
-    kind: "agent" | "person";
-    surface?: string;
-    by?: { chat: string; message: string };
-    client?: string;
-    session?: string;
-  };
+  author: { kind: 'agent' | 'person'; surface?: string; by?: { chat: string; message: string }; client?: string; session?: string };
   op: string;
   message: string;
   changes: { path: string; before: string | null; after: string | null }[];
@@ -427,37 +275,31 @@ export type Commit = {
   confidence?: Confidence;
 };
 /** How sure an agent is of a change. */
-export type Confidence = "high" | "medium" | "low";
+export type Confidence = 'high' | 'medium' | 'low';
 export type FieldChange = { path: string; before?: unknown; after?: unknown };
 /** Where an element is in a version: its scene's span, when it comes in, a moment it has landed. */
 /** clear: when the composition it is in has finished its transition in (ops/review.ts). */
-export type Place = {
-  start: number;
-  end: number;
-  enter: number;
-  at: number;
-  clear?: number;
-};
+export type Place = { start: number; end: number; enter: number; at: number; clear?: number };
 /** One element a change touched (ops/review.ts): a layer, a scene, a composition's settings, an asset or a file. */
 export type Unit = {
   id: string;
   file: string;
-  kind: "layer" | "scene" | "composition" | "asset" | "file";
+  kind: 'layer' | 'scene' | 'composition' | 'asset' | 'file';
   composition?: string;
   asset?: string;
   scene?: string;
   layer?: string;
-  status: "added" | "removed" | "changed";
+  status: 'added' | 'removed' | 'changed';
   /** How to compare it: nothing before, nothing after, the same moment looks different, it moved in time, or both. */
-  change: "added" | "removed" | "restyled" | "retimed" | "both";
+  change: 'added' | 'removed' | 'restyled' | 'retimed' | 'both';
   before?: Place;
   after?: Place;
   fields: FieldChange[];
   start?: number;
   end?: number;
   at?: number;
-  now: "after" | "before" | "moved";
-  decision?: "accepted" | "rolled_back";
+  now: 'after' | 'before' | 'moved';
+  decision?: 'accepted' | 'rolled_back';
   note?: string;
   /** A layer moved here from another scene: the scene it was in. */
   was?: { scene: string };
@@ -466,18 +308,11 @@ export type Unit = {
   /** How sure the agent was of it, the least sure of its commits that said. */
   confidence?: Confidence;
 };
-export type FeedbackLink = {
-  id: string;
-  text: string;
-  status: "open" | "resolved";
-  verdict?: "good" | "bad";
-  author: string;
-  composition?: string;
-};
+export type FeedbackLink = { id: string; text: string; status: 'open' | 'resolved'; verdict?: 'good' | 'bad'; author: string; composition?: string };
 /** One change an agent made for a piece of feedback, and what the person made of it. */
 export type Attempt = {
   at: string;
-  outcome: "accepted" | "rolled_back";
+  outcome: 'accepted' | 'rolled_back';
   from: string;
   to: string;
   commits: string[];
@@ -488,30 +323,14 @@ export type Attempt = {
   /** The change that fixed it: the last kept one when the person marked the feedback resolved. */
   fixed?: boolean;
 };
-export type Changes = {
-  from: string;
-  to: string;
-  units: Unit[];
-  basis?: Basis[];
-};
+export type Changes = { from: string; to: string; units: Unit[]; basis?: Basis[] };
 /**
  * What a change was based on, as the agent named it (`basis` on its operations): a rule, the taste, a piece of
  * feedback, an earlier change… (ops/refs.ts), in brief, with the elements it shaped and the commits that named it.
  */
 export type Basis = {
   ref: string;
-  kind:
-    | "rule"
-    | "taste"
-    | "feedback"
-    | "commit"
-    | "composition"
-    | "asset"
-    | "template"
-    | "phrase"
-    | "reference"
-    | "media"
-    | "skill";
+  kind: 'rule' | 'taste' | 'feedback' | 'commit' | 'composition' | 'asset' | 'template' | 'phrase' | 'reference' | 'media' | 'skill';
   id: string;
   title: string;
   summary?: string;
@@ -522,9 +341,7 @@ export type Basis = {
   commits: string[];
 };
 /** A ref in full (lookup): its brief, and what it holds. */
-export type RefDetail = Omit<Basis, "units" | "commits"> & {
-  detail: Record<string, unknown> | undefined;
-};
+export type RefDetail = Omit<Basis, 'units' | 'commits'> & { detail: Record<string, unknown> | undefined };
 /** One agent's run of changes that waits for a look: a reply in a conversation here, or an agent outside (MCP, CLI). */
 export type Batch = {
   from: string;
@@ -538,40 +355,19 @@ export type Batch = {
   units: number;
   pending: Unit[];
 };
-export type Diff = {
-  from: string;
-  to: string;
-  files: {
-    path: string;
-    status: "added" | "removed" | "changed";
-    changes: FieldChange[];
-  }[];
-};
-export type Chat = {
-  id: string;
-  title: string;
-  engine: EngineId;
-  model?: string;
-  provider?: string;
-  composition?: string;
-  messages: Message[];
-};
+export type Diff = { from: string; to: string; files: { path: string; status: 'added' | 'removed' | 'changed'; changes: FieldChange[] }[] };
+export type Chat = { id: string; title: string; engine: EngineId; model?: string; provider?: string; composition?: string; messages: Message[] };
 export type ChatSummary = {
   id: string;
   title: string;
   engine: EngineId;
   count: number;
   last: string;
-  status: "running" | "done" | "error" | "empty";
+  status: 'running' | 'done' | 'error' | 'empty';
   preview: string;
 };
-export type EngineId = "api" | "claude" | "codex" | "deepseek";
-export type Engine = {
-  id: EngineId;
-  label: string;
-  ok: boolean;
-  detail: string;
-};
+export type EngineId = 'api' | 'claude' | 'codex' | 'deepseek';
+export type Engine = { id: EngineId; label: string; ok: boolean; detail: string };
 /** A model to answer with, picked in the composer: the engine's own (Claude Code's, Codex's) or a service's (api). */
 export type Pick = { model?: string; provider?: string };
 export type AgentModel = { id: string; name?: string; isDefault?: boolean };
@@ -583,7 +379,7 @@ export type ModelGroup = {
   label: string;
   ok: boolean;
   detail: string;
-  billing?: "subscription" | "key";
+  billing?: 'subscription' | 'key';
   plan?: string;
   model?: string | null;
   /** The service the api engine answers with when a conversation names none. */
@@ -592,12 +388,4 @@ export type ModelGroup = {
 };
 export type Skill = { name: string; description: string };
 
-export type ProjectEntry = {
-  id: string;
-  dir: string;
-  name: string;
-  openedAt: string;
-  missing?: boolean;
-  found?: string;
-  working?: boolean;
-};
+export type ProjectEntry = { id: string; dir: string; name: string; openedAt: string; missing?: boolean; found?: string; working?: boolean };
