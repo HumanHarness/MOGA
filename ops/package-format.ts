@@ -7,10 +7,12 @@
 //     preview/<theme>.png     how it looks, light and dark (optional; not part of the hash: a picture of the code, not
 //                             the code, so a new picture never makes a new version)
 // A bundle is a library folder's worth of things in one package: { format: 1, kind: "bundle", name, version, title,
-// description, license, folder, items: [{ kind: component | skill | rule, name }], files: { "<path in the project>":
-// "<sha256 hex>" }, hash }, its files under bundle/ at the paths they take in a project (components/<tag>/…,
-// skills/<name>/…, a code rule as lint/<id>.ts, a TASTE.md rule as taste/<id>.json, a colour look as media/luts/<name>.cube). Either kind holds only code, text, data, fonts and pictures (FILE_TYPES): never video
-// or sound.
+// description, license, folder, items: [{ kind: component | skill | rule | lut | token, name }], files: { "<path in
+// the project>": "<sha256 hex>" }, hash }, its files under bundle/ at the paths they take in a project
+// (components/<tag>/…, skills/<name>/…, a code rule as lint/<id>.ts, a TASTE.md rule as taste/<id>.json, a colour look
+// as media/luts/<name>.cube, a design token as tokens/<path>.json: its DTCG node, { $type, $value, … }, which an
+// import adds to the project's own tokens file). Either kind holds only code, text, data, fonts and pictures
+// (FILE_TYPES): never video or sound.
 import crypto from 'node:crypto';
 import { unzipSync } from 'fflate';
 import { parseCube } from '../core/grade.ts';
@@ -35,12 +37,31 @@ export function checkFileType(rel: string): void {
     );
 }
 /** The kinds of thing a bundle carries, and where each lives in a project. */
-export const BUNDLE_KINDS = ['component', 'skill', 'rule', 'lut'] as const;
+export const BUNDLE_KINDS = ['component', 'skill', 'rule', 'lut', 'token'] as const;
 export type BundleKind = (typeof BUNDLE_KINDS)[number];
 export const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const RULE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 /** A colour look's name: its file is media/luts/<name>.cube. */
 export const LUT_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
+/** A design token's name, its path in the tokens tree (iu.type.body): its file is tokens/<name>.json. */
+export const TOKEN_NAME = /^(?=.{1,160}$)[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9][A-Za-z0-9_-]*)*$/;
+/** The token types a bundle may carry: the ones a project's tokens file holds (ops/tokens.ts). */
+export const TOKEN_TYPES = ['color', 'dimension', 'number', 'fontFamily', 'duration', 'spring', 'cubicBezier'] as const;
+/** Refuses a token file that is not one DTCG token of a known type, naming it. */
+export function checkTokenNode(name: string, text: string): Record<string, unknown> {
+  let n: unknown;
+  try {
+    n = JSON.parse(text);
+  } catch {
+    throw new Error(`token ${name}: tokens/${name}.json is not JSON`);
+  }
+  if (!n || typeof n !== 'object' || Array.isArray(n) || !('$value' in n))
+    throw new Error(`token ${name}: tokens/${name}.json is not a token ({ $type, $value })`);
+  const t = (n as { $type?: unknown }).$type;
+  if (!(TOKEN_TYPES as readonly unknown[]).includes(t))
+    throw new Error(`token ${name}: its $type is ${JSON.stringify(t)}, not one of ${TOKEN_TYPES.join(', ')}`);
+  return n as Record<string, unknown>;
+}
 /** Which item a file of a bundle belongs to, from its path, or null when it belongs to none. */
 export function itemOfPath(rel: string): { kind: BundleKind; name: string } | null {
   const s = rel.split('/');
@@ -49,6 +70,7 @@ export function itemOfPath(rel: string): { kind: BundleKind; name: string } | nu
   if (s[0] === 'taste' && s.length === 2 && s[1].endsWith('.json') && RULE_ID.test(s[1].slice(0, -5))) return { kind: 'rule', name: s[1].slice(0, -5) };
   if (s[0] === 'media' && s[1] === 'luts' && s.length === 3 && s[2].endsWith('.cube') && LUT_NAME.test(s[2].slice(0, -5)))
     return { kind: 'lut', name: s[2].slice(0, -5) };
+  if (s[0] === 'tokens' && s.length === 2 && s[1].endsWith('.json') && TOKEN_NAME.test(s[1].slice(0, -5))) return { kind: 'token', name: s[1].slice(0, -5) };
   if (s[0] === 'lint' && s.length === 2 && s[1].endsWith('.ts') && RULE_ID.test(s[1].slice(0, -3))) return { kind: 'rule', name: s[1].slice(0, -3) };
   return null;
 }
@@ -211,6 +233,10 @@ function checkBundle(m: BundleManifest, files: Record<string, Uint8Array>): void
       } catch (e) {
         throw new Error(`look ${i.name}: ${(e as Error).message}`);
       }
+    } else if (i.kind === 'token') {
+      if (!TOKEN_NAME.test(i.name)) throw new Error(`invalid token name ${i.name}`);
+      if (!has(`tokens/${i.name}.json`)) throw new Error(`token ${i.name}: the bundle has no tokens/${i.name}.json for it`);
+      checkTokenNode(i.name, new TextDecoder().decode(files[`tokens/${i.name}.json`]));
     } else if (has(`lint/${i.name}.ts`) === has(`taste/${i.name}.json`))
       throw new Error(`rule ${i.name}: the bundle holds it as neither or both of lint/${i.name}.ts (code) and taste/${i.name}.json (TASTE.md)`);
   }

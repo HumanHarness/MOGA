@@ -53,6 +53,7 @@ import {
   type Stack,
   type Target,
 } from './panels';
+import { failures, overall, railNote } from './features/imports';
 import { error, info, launching, loadChats, loadProject, mode, notice, type Notice, uiLangTag } from './store';
 import { op, projectId, WEB, type ProjectEntry } from './api';
 import { bindShortcuts } from './shortcuts';
@@ -95,6 +96,10 @@ onScope(() => {
     place: 'side',
     order: 20,
     render: () => <AssetsPane />,
+    // files coming in: the switch is a ring of how far all of them have got, and marks one that did not come in
+    progress: overall,
+    alert: () => failures() > 0,
+    note: railNote,
     // the control bar: this project's cloud sync, what is done with the whole project, and how the library lists
     actions: () => (
       <View class="flex-row items-center gap-(--space-1)">
@@ -439,6 +444,7 @@ function App() {
       <GuideLayer />
       {/* what a shortcut just did (撤回了…), for a moment, over the bottom of the window */}
       <Snackbar />
+      {/* everything coming in (files, Hub downloads), each with how far it has got, until the last one is in */}
       {/* the launch, over everything: the mark, then a zoom through it into the app */}
       <If when={first()}>
         <Splash />

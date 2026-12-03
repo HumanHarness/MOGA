@@ -16,6 +16,7 @@ import { Segmented } from '../ui/tabs';
 import { dialogBox } from '../ui/dialog';
 import { Empty } from '../ui/surface';
 import { Icon } from '../ui/icon';
+import { LinearProgress } from '../ui/progress';
 import { fileUrl, op, outUrl, WEB, type Timeline } from '../api';
 import { composition, info, mode, playhead, selection, tabs, tell, timeline } from '../store';
 import { open as openPanel } from '../panels';
@@ -1080,10 +1081,8 @@ function Row(props: { e: Entry }) {
         <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{e().file}</Text>
         <Text class={`truncate ${small}`}>{e().error ? `${state()} · ${e().error}` : what()}</Text>
         <If when={e().status === 'running'}>
-          <View class="h-1 flex-row overflow-hidden rounded-(--radius-full) bg-surface-container-highest">
-            <View class="bg-primary" style={{ flexGrow: pct(e()) }} />
-            <View style={{ flexGrow: 100 - pct(e()) }} />
-          </View>
+          {/* the same progress line as an import or a download shows */}
+          <LinearProgress value={() => (e().total ? e().done / e().total : null)} testID={`export-progress-${props.e.key}`} />
         </If>
         {/* the settings wrap rather than cut off: the panel is narrow */}
         <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{settings()}</Text>

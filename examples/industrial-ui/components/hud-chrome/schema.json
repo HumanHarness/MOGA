@@ -1,0 +1,109 @@
+{
+  "title": "Screen frame",
+  "description": "The frame a whole film sits in, as a machine's operating screen: a hairline border, the film's name, chapter and section at the top left, date, tempo and metre at the top right, and along the bottom a running timecode, the phase, a ruler of beats with a playhead, the bar number and four beat lights, over faint contour lines. Every number counts from the film's clock. Place it over the whole frame (1920×1080), first, under everything; give each section its own copy with clock set to where that section starts and enter off after the first, so the counters run on across cuts.",
+  "properties": {
+    "title": {
+      "type": "string",
+      "description": "The film's name, top left, with its // prefix",
+      "default": "// INDUSTRIAL-UI",
+      "x-m3e-text": true
+    },
+    "code": {
+      "type": "string",
+      "description": "A short code after the name",
+      "default": "PV-001"
+    },
+    "chapter": {
+      "type": "string",
+      "description": "The chapter number, two digits",
+      "default": "00"
+    },
+    "section": {
+      "type": "string",
+      "description": "The section's name, upper case",
+      "default": "BOOT",
+      "x-m3e-text": true
+    },
+    "date": {
+      "type": "string",
+      "description": "The film's date, YYYY.MM.DD",
+      "default": "2026.12.04"
+    },
+    "bpm": {
+      "type": "number",
+      "description": "The music's tempo, for the bar counter, ruler and beat lights",
+      "default": 115,
+      "minimum": 40,
+      "maximum": 240
+    },
+    "meter": {
+      "type": "number",
+      "description": "Beats to a bar",
+      "default": 4,
+      "minimum": 2,
+      "maximum": 8
+    },
+    "phase": {
+      "type": "number",
+      "description": "The phase number shown at the bottom",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 99
+    },
+    "clock": {
+      "type": "number",
+      "description": "Seconds of film before this element starts, so the timecode and bars run on from the section before",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 36000
+    },
+    "ground": {
+      "type": "string",
+      "description": "What lies faintly under the frame",
+      "enum": ["contours", "grid", "hatch", "plain"],
+      "default": "contours"
+    },
+    "seed": {
+      "type": "number",
+      "description": "Another number draws other contour lines (keep it the same across a film)",
+      "default": 7,
+      "minimum": 0,
+      "maximum": 9999
+    },
+    "enter": {
+      "type": "boolean",
+      "description": "Draw the border and decode the labels in at the start (the first section only)",
+      "default": true
+    },
+    "theme": {
+      "type": "string",
+      "description": "Draw in this theme instead of the film's (auto: the film's)",
+      "enum": ["auto", "light", "dark"],
+      "default": "auto"
+    },
+    "accent": {
+      "type": "string",
+      "description": "The one accent colour: yellow, lime, ice, amber, or any hex",
+      "default": "yellow"
+    },
+    "paper": {
+      "type": "string",
+      "description": "The paper's tint",
+      "enum": ["neutral", "warm", "cool"],
+      "default": "neutral"
+    },
+    "exit": {
+      "type": "string",
+      "description": "How it leaves over its last 0.45 s: wipe (clipped away to the left), fade, or none (stays whole until the shot ends, under a transition or at a cut)",
+      "enum": ["none", "wipe", "fade"],
+      "default": "none"
+    }
+  },
+  "x-moga-preview": {
+    "attrs": {
+      "section": "BOOT",
+      "chapter": "00"
+    },
+    "dur": 3
+  }
+}
