@@ -30,6 +30,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(Math.abs(secs(app.value('id:clock')) - 0.5 * (d - 1 / 30))).toBeLessThan(0.3);
     await app.screenshot(out(`playbar-${colorScheme}`));
     // from 2 s, a drag from the middle a tenth of the bar to the right: from where the playhead was, not from the middle
+    await app.clear('id:clock');
     await app.type('id:clock', '2');
     await app.submit('id:clock');
     await app.wait(200);

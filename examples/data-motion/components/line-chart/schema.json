@@ -1,0 +1,38 @@
+{
+  "title": "Line chart",
+  "description": "A line that draws itself left to right with a soft area under it, a marker riding its tip that reads the value under it and settles on the last one; gridlines first, each period's label as the line reaches it. Give it the chart's own box (about 1400 × 760).",
+  "properties": {
+    "data": {
+      "type": "string",
+      "description": "The points in order, \"label: value\" separated by commas or new lines (\"Jan: 12, Feb: 18\"), or bare values",
+      "default": "Jan: 12, Feb: 15, Mar: 14, Apr: 21, May: 26, Jun: 34",
+      "x-m3e-text": true
+    },
+    "title": { "type": "string", "description": "A title above the chart (empty: none)", "default": "", "x-m3e-text": true },
+    "unit": { "type": "string", "description": "After the marker's value (%, k, $…)", "default": "" },
+    "draw": { "type": "number", "description": "Seconds the line takes to draw", "default": 1.8, "minimum": 0.4, "maximum": 8 },
+    "area": { "type": "boolean", "description": "Fill a soft area under the line", "default": true },
+    "start": { "type": "number", "description": "Seconds into the element the chart starts", "default": 0.2, "minimum": 0 },
+    "hold": {
+      "type": "number",
+      "description": "Seconds it stays settled before it leaves (0: it leaves so it is gone at the element's end)",
+      "default": 0,
+      "minimum": 0
+    },
+    "exit": { "type": "boolean", "description": "Leave at the end of the hold (false: stay to the element's end)", "default": true },
+    "focus": {
+      "type": "number",
+      "description": "1: the chart is what the eye is on; keyframe toward 0.3 to push it back (dimmer, softer, smaller)",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    }
+  },
+  "x-moga-preview": {
+    "w": 1400,
+    "h": 760,
+    "attrs": { "data": "Jan: 12, Feb: 15, Mar: 14, Apr: 21, May: 26, Jun: 34", "title": "Weekly active teams", "unit": "k" },
+    "dur": 4.5
+  }
+}

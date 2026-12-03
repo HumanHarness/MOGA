@@ -153,13 +153,15 @@ export const levels = scopedComputed(() => {
   if (s.scope === 'frame' && !s.region)
     out.push({ key: 'frame', label: `${(s.t ?? playhead()).toFixed(2)} s`, detail: tr('scope.frame'), active: true, go: () => pickFrame(s.t) });
   if (s.scope === 'range') out.push({ key: 'range', label: secs(s.from ?? 0, s.to ?? 0), detail: tr('pick.range'), active: true, go: () => {} });
-  // several components picked together: one level naming them all
-  if (s.scope === 'layer' && s.layers && s.layers.length > 1)
+  // several components picked together, or the ones a stretch brushed on the timeline takes: one level naming them
+  // all, so a bare stretch and a stretch with elements in it read apart
+  const many = s.scope === 'layer' && s.layers && s.layers.length > 1;
+  if ((many || s.scope === 'range') && s.layers?.length)
     out.push({
       key: 'layers',
       label: s.layers.join(tr('common.list_sep')),
-      detail: tr('pick.n_components', { n: s.layers.length }),
-      active: true,
+      detail: s.layers.length > 1 ? tr('pick.n_components', { n: s.layers.length }) : tr('pick.component'),
+      active: !!many,
       go: () => {},
     });
   const layer = s.scope === 'layer' && !(s.layers && s.layers.length > 1) ? s.layer : undefined;
@@ -213,15 +215,6 @@ export const life = scopedComputed<{ start: number; end: number } | null>(() => 
   if (parts.length) return { start: Math.min(...parts.map((p) => p.start)), end: Math.max(...parts.map((p) => p.end)) };
   const sc = s.scene ? tl.scenes.find((x) => x.id === s.scene) : undefined;
   return sc ? { start: sc.start, end: sc.end } : null;
-});
-/** The stretch in film seconds; on part of an element, its own seconds first ("headline 0.40 – 1.00 s · 片中 2.90 – 3.50 s"). */
-export const spanText = scopedComputed(() => {
-  const { from, to } = span();
-  const s = selection();
-  const tl = timeline();
-  const p = s?.scope === 'layer' && s.scene && s.layer && tl ? partOf(tl, s.scene, s.layer) : undefined;
-  if (!p || (from <= p.start + 1e-3 && to >= p.end - 1e-3)) return secs(from, to);
-  return `${s!.layer} ${secs(from - p.start, to - p.start)} · ${tr('pick.in_film')} ${secs(from, to)}`;
 });
 
 // ---- saying something about it

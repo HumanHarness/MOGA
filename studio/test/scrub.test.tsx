@@ -19,6 +19,7 @@ test('dragging the playhead follows the pointer while a stretch is selected', as
   await app.waitFor('id:range-from');
   const head = () => app.layout('id:playhead')!;
   // start from the middle of the action scene
+  await app.clear('id:clock');
   await app.type('id:clock', '6.5');
   await app.submit('id:clock');
   const x0 = head().x;

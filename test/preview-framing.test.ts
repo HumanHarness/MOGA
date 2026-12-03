@@ -12,7 +12,7 @@ import { lintDoc } from '../core/lint.ts';
 import { PREVIEW_FRAME, previewDoc, previewHint } from '../ops/component-build.ts';
 import type { ComponentSchema } from '../core/types.ts';
 
-const PROJECTS = ['examples/components', 'examples/kinetic-type', 'examples/motion', 'examples/product-ui', 'examples/transitions'];
+const PROJECTS = ['examples/components', 'examples/data-motion', 'examples/kinetic-type', 'examples/motion', 'examples/product-ui', 'examples/transitions'];
 const el = (doc: ReturnType<typeof previewDoc>) => (doc as unknown as { elements: { type: string; props: Record<string, number> }[] }).elements.at(-1)!;
 
 test('every official component is framed for its preview, and the framing is valid for it', () => {

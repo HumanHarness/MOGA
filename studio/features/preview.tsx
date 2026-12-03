@@ -8,6 +8,7 @@ import { Button, IconButton } from '../ui/button';
 import { spot, type Point } from '../ui/spot';
 import { wheelScrub } from './wheel-scrub';
 import type { Region } from '../api';
+import { Box } from '../ui/pick-box';
 import { base, fileUrl, op, WEB } from '../api';
 import {
   asset,
@@ -254,20 +255,6 @@ function Canvas(props: { width: number; height: number }) {
   );
 }
 
-function Box(p: { box: Region; name: string; strong: boolean; k: number; testID?: string }) {
-  return (
-    <View
-      class={`absolute rounded-(--radius-sm) ${p.strong ? 'bg-primary/25' : 'bg-primary/12'}`}
-      style={{ left: p.box.x * p.k, top: p.box.y * p.k, width: p.box.w * p.k, height: p.box.h * p.k, pointerEvents: 'none' }}
-      testID={p.testID}
-    >
-      <View class={`absolute -top-(--space-6) left-0 h-5 justify-center rounded-t-(--radius-sm) px-(--space-2) ${p.strong ? 'bg-primary' : 'bg-primary/70'}`}>
-        <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-primary-foreground">{p.name}</Text>
-      </View>
-    </View>
-  );
-}
-
 /** The component under the pointer (dashed) and the picked ones (solid), each with its name on a tab. A picked
  * element's outline is where the stage draws it on the frame shown, so it follows the element as the playhead moves
  * and is gone while the element is off screen; until the stage answers, it is where it was picked. */
@@ -404,7 +391,8 @@ function Clock(props: { jump: string; onJump: (v: string) => void }) {
         class="h-10 flex-row items-center gap-(--space-1) rounded-l-(--radius) pl-(--space-3) pr-(--space-2) hover:bg-accent"
         testID="clock-unit"
       >
-        <Icon name={frames() ? 'film' : 'clock'} size={16} tone="muted-foreground" />
+        {/* the mark at the size of the unit beside it, not over it */}
+        <Icon name={frames() ? 'film' : 'clock'} size={14} tone="muted-foreground" />
         <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-muted-foreground">
           {frames() ? tr('preview.frames_unit') : tr('preview.seconds_unit')}
         </Text>
@@ -416,9 +404,10 @@ function Clock(props: { jump: string; onJump: (v: string) => void }) {
           // the frame follows as it is typed
           go(value);
         }}
+        // the time it shows stays in to edit, the caret after it: frame 30, ⌫ and 8 go to 38
         onFocus={() => {
+          props.onJump(now());
           editing.set(true);
-          props.onJump('');
         }}
         onBlur={() => editing.set(false)}
         onSubmit={() => {

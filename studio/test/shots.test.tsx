@@ -103,6 +103,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.press('label:打开素材 reference');
     await app.press('label:打开素材 reference');
     await app.waitFor('label:视频 reference', { timeout: 10000 });
+    await app.clear('id:clock');
     await app.type('id:clock', '12');
     await app.wait(1500);
     await app.drag('id:inspector', { x: 300, y: 160 });

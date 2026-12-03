@@ -60,6 +60,15 @@ export const PACKS: Record<string, Pack> = {
     description:
       'A clean industrial sci-fi look for whole films: the screen frame with a running timecode and bar counter, section heads with wide English over bold Chinese, a wordmark, decoding readouts, numbered records and specification rows, hairline tables, cut-corner tiles and buttons, a typed terminal, screenshots as figures, one word as large as the frame, and shutter transitions. Paper and ink with one acid accent in four looks, short mechanical motion, with the guide that teaches an agent to lay out and time a film in it.',
   },
+  'data-motion': {
+    dir: 'examples/data-motion',
+    shared: 'data.ts',
+    folder: 'data-motion',
+    name: '@moga/data-motion',
+    title: 'Data motion',
+    description:
+      "Numbers and charts that move: bars growing one after another, a line drawing itself with a marker reading its tip, a ring filling to a share, a number whose digits spin like slot reels, a before-and-after dumbbell, and a waffle of cells filling in. Each counts to its value as the mark that carries it lands, in the scheme's own colours, with the guide that teaches an agent to pick the chart and time it.",
+  },
 };
 
 const REPO = path.resolve(import.meta.dirname, '..');

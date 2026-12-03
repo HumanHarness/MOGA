@@ -16,6 +16,7 @@ test('held with Shift, an end moves by whole seconds', async () => {
   });
   // headless draws no stage (it is a web view): the clock is enough to work the card
   await app.waitFor('id:clock', { timeout: 20000 });
+  await app.clear('id:clock');
   await app.type('id:clock', '6.2');
   await app.submit('id:clock');
   await app.keyboard.press('m');

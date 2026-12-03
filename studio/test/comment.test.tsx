@@ -21,12 +21,16 @@ for (const colorScheme of ['light', 'dark'] as const)
     // a clean header: no 好 / 不好, no time text
     expect(app.shows('id:mark-good')).toBe(false);
     expect(app.shows('id:timeline-selection')).toBe(false);
+    await app.clear('id:clock');
     await app.type('id:clock', '6.2');
     await app.submit('id:clock');
     await app.keyboard.press('m');
     // the scope is there at once: this frame, of this film
-    await app.waitFor('id:level-frame', { timeout: 5000 });
+    await app.waitFor('id:card-path', { timeout: 5000 });
     expect(app.shows('label:画面 6.20 s')).toBe(true);
+    // the whole path, opened from the chip
+    await app.press('id:card-path');
+    expect(app.shows('id:level-frame')).toBe(true);
     expect(app.shows('id:level-composition')).toBe(true);
     expect(app.shows('id:feedback-draft')).toBe(true);
     await app.screenshot(out(`comment-frame-${colorScheme}`));

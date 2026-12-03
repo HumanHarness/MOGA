@@ -37,8 +37,9 @@ import {
 
 import { ApprovalPicker } from './review';
 import { ModelMenu } from './model-menu';
-import { chipOf, chipsIn, draftEditor, recallKeys, sends, wordsOf, keyOf, lookOf, syncChips, type Draft } from './draft';
+import { chipOf, chipsIn, draftEditor, recallKeys, wordsOf, keyOf, lookOf, syncChips, type Draft } from './draft';
 import { importBytes, importFiles, importPaths, importPicked, refOfImport, type Imported } from './assets';
+import { imeGuard, sends } from '../ui/send-keys';
 import { Starters } from './starters';
 import { KeySetup } from './providers';
 import { t as tr } from 'nsh/i18n';
@@ -52,9 +53,6 @@ const MODEL_ICON_BELOW = 300;
 
 /** Nothing can answer yet (the engines are known, and none is ready): the composer asks for a model service first. */
 const needsModel = () => engines().length > 0 && !engines().some((e) => e.ok);
-
-/** How long (ms) after a composition ends an Enter is still taken as the one that ended it. */
-const COMPOSED_MS = 80;
 
 /** Files dropped anywhere on the conversation, or pasted into the composer, come into the project's library (the project
  * is there already: a drop on the start screen makes one first), and each goes along as a reference to what it
@@ -94,26 +92,18 @@ function DropCover() {
 }
 
 function Composer() {
-  // Enter sends or starts a new line, by the setting (Settings › Agent)
-  // an Enter that confirms what an input method composes is the method's: it neither sends nor splits. It is heard a turn
-  // after the press, when the composition it ended may be over already, so one that ended just now counts too
-  let confirming = false;
-  let confirmed: ReturnType<typeof setTimeout> | undefined;
-  const composition = (composing: boolean) => {
-    clearTimeout(confirmed);
-    confirming = true;
-    if (!composing) confirmed = setTimeout(() => (confirming = false), COMPOSED_MS);
-  };
+  // Enter sends or starts a new line, by the setting (Settings › Agent); an Enter an input method takes does neither
+  const ime = imeGuard();
   // ↑ with nothing typed brings back what was sent before in this conversation, the newest first; ↓ goes back toward
   // the newest and then to what was there (as Tobs' composer does)
   const recall = recallKeys((older) => back(older));
   const ed = draftEditor((key) => {
-    if (ed.composing || confirming) return;
+    if (ed.composing || ime.active) return;
     if (sends(key, sendKey())) void submit();
     else ed.run(command('splitBlock'));
   }, recall);
   cleanup(() => {
-    clearTimeout(confirmed);
+    ime.dispose();
     ed.dispose();
   });
   // the words typed, and whether any were (chips alone can be sent: what they point at is the message)
@@ -554,7 +544,7 @@ function Composer() {
             accessibilityLabel={tr('chat.message_agent')}
             onChange={changed}
             onSelectionChange={follow}
-            onCompositionChange={(e) => composition(e.composing)}
+            onCompositionChange={(e) => ime.change(e.composing)}
             onPasteFiles={(e) =>
               void bring(
                 (async () => [
