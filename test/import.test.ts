@@ -17,7 +17,7 @@ const b64 = (s: string | Buffer) => Buffer.from(s).toString('base64');
 
 test('a file comes in as what it is, and shows in the library', async () => {
   const png = await run('import_file', { name: 'logo.png', data: b64(Buffer.from([0x89, 0x50, 0x4e, 0x47])) });
-  assert.deepEqual(png, { kind: 'image', name: 'logo.png', path: 'media/logo.png' });
+  assert.deepEqual(png, { kind: 'image', name: 'logo.png', path: 'media/logo.png', id: 'logo', src: 'media:logo' });
   const srt = await run('import_file', { name: '字幕.srt', data: b64('1\n00:00:00,000 --> 00:00:01,000\n你好\n') });
   assert.equal(srt.kind, 'subtitle');
   await assert.rejects(run('import_file', { name: 'logo.png', data: b64('x') }), /exists already/);
@@ -42,7 +42,13 @@ test('a file comes in as what it is, and shows in the library', async () => {
   // or copied from where it is on this computer (a file dropped on the Studio)
   const dropped = path.join(os.tmpdir(), `drop-${process.pid}.wav`);
   fs.writeFileSync(dropped, 'RIFF');
-  assert.deepEqual(await run('import_file', { path: dropped }), { kind: 'audio', name: path.basename(dropped), path: `media/${path.basename(dropped)}` });
+  assert.deepEqual(await run('import_file', { path: dropped }), {
+    kind: 'audio',
+    name: path.basename(dropped),
+    path: `media/${path.basename(dropped)}`,
+    id: `drop-${process.pid}`,
+    src: `media:drop-${process.pid}`,
+  });
 
   const lib = await run('browse', { deep: true });
   const names = lib.items.map((r: { kind: string; name: string; media?: string }) => `${r.kind}:${r.name}:${r.media ?? ''}`);
@@ -56,7 +62,7 @@ test('a sound on disk is copied in as it is, not read into memory (a Buffer hold
   const src = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-drop-')), 'talk.wav');
   fs.writeFileSync(src, Buffer.alloc(3 << 20, 7));
   const v = await run('import_file', { path: src });
-  assert.deepEqual(v, { kind: 'audio', name: 'talk.wav', path: 'media/talk.wav' });
+  assert.deepEqual(v, { kind: 'audio', name: 'talk.wav', path: 'media/talk.wav', id: 'talk', src: 'media:talk' });
   assert.ok(fs.readFileSync(path.join(ctx.project.dir, v.path)).equals(fs.readFileSync(src)));
   // dropped again, the same file; another of that name is refused unless it replaces it
   assert.deepEqual(await run('import_file', { path: src }), v);
@@ -91,4 +97,46 @@ test('find_media lists media on this computer by kind and words, newest first, r
     ['voice.mp3'],
   );
   await assert.rejects(run('find_media', { dir: 'relative/dir' }), /absolute/);
+});
+
+test('a file is named by its id: moved or renamed, by MOGA or by hand, every layer still finds it', async () => {
+  const { id, src } = await run('import_file', { name: 'Coffee Cup.webp', data: b64('cup') });
+  assert.equal(src, `media:${id}`);
+  assert.equal(id, 'coffee-cup');
+  await run('put_composition', {
+    name: 'cup',
+    composition: { meta: { duration: 2 }, elements: [{ id: 'pic', type: 'image', props: { src: '/media/Coffee Cup.webp', w: 100, h: 100 } }] },
+  });
+  // a document that named it by its path names it by its id once read
+  const doc = await run('get_composition', { name: 'cup' });
+  assert.equal(doc.elements[0].props.src, src);
+  const stageSrc = () => (ctx.project.stageDoc('cup') as any).elements[0].props.src;
+  assert.equal(stageSrc(), '/media/Coffee Cup.webp');
+
+  // filed in a folder by MOGA: the layer follows, the doc does not change
+  const m = await run('move_media', { media: src, to: 'media/drinks/' });
+  assert.deepEqual(m, { id, src, from: 'media/Coffee Cup.webp', to: 'media/drinks/Coffee Cup.webp' });
+  assert.equal(stageSrc(), '/media/drinks/Coffee Cup.webp');
+  await assert.rejects(run('move_media', { media: src, to: 'media/drinks/cup.png' }), /extension/);
+  await assert.rejects(run('move_media', { media: src, to: '../out.webp' }), /under media/);
+
+  // renamed by hand in the file manager: found again by its size and bytes
+  fs.renameSync(path.join(ctx.project.dir, 'media/drinks/Coffee Cup.webp'), path.join(ctx.project.dir, 'media/latte.webp'));
+  assert.equal(stageSrc(), '/media/latte.webp');
+  const table = JSON.parse(fs.readFileSync(path.join(ctx.project.dir, 'library/media.json'), 'utf8'));
+  assert.equal(table[id].path, 'media/latte.webp');
+
+  // the library addresses it by id; an id the project does not have is a lint error
+  const found = await run('search', { kind: 'media', query: 'latte' });
+  assert.ok(
+    found.some((r: { address: string }) => r.address === src),
+    JSON.stringify(found),
+  );
+  await run('patch_composition', { name: 'cup', patch: [{ op: 'replace', path: '/elements/0/props/src', value: 'media:gone' }] });
+  const l = await run('lint', { composition: 'cup', render: false });
+  assert.ok(
+    l.issues.some((x: { rule: string }) => x.rule === 'media/unknown'),
+    JSON.stringify(l.issues),
+  );
+  await run('remove', { kind: 'composition', id: 'cup' });
 });

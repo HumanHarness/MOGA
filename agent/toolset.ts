@@ -101,6 +101,7 @@ export const AREAS: [string, string[]][] = [
       'import_file',
       'link_reference',
       'relink_reference',
+      'move_media',
       'add_site',
       'link_codebase',
       'lookup',
