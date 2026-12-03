@@ -409,7 +409,10 @@ type Theme = 'light' | 'dark';
       const bob = l.idle ? Math.sin(lt * Math.PI * 2 * 0.3 + l.id.length) * 6 : 0;
       const w = p.w || 0,
         h = p.h || 0;
-      e.style.transform = `translate(${p.x}px,${p.y + bob}px) translate(-50%,-50%) rotate(${p.rotate || 0}deg) scale(${p.scale})`;
+      const st = p.stretch as { angle: number; sx: number; sy: number } | undefined;
+      // stretch along the way it moves: turn to that direction, scale, turn back
+      const squash = st ? ` rotate(${st.angle}deg) scale(${st.sx},${st.sy}) rotate(${-st.angle}deg)` : '';
+      e.style.transform = `translate(${p.x}px,${p.y + bob}px) translate(-50%,-50%)${squash} rotate(${p.rotate || 0}deg) scale(${p.scale})`;
       e.style.opacity = String(clamp(p.opacity));
       // clip: the layer shows only inside a rounded box (clipX, clipY: its centre, clipW, clipH, clipR; world px), as a
       // ripple stays inside the button it spreads across. The box stays put while the layer itself moves or scales.
