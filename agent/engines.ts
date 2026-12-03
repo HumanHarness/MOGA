@@ -232,8 +232,33 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
   const sdk = await import('@anthropic-ai/claude-agent-sdk');
   const abort = new AbortController();
   i.signal?.addEventListener('abort', () => abort.abort(), { once: true });
+  // the prompt as a stream, so what the person sends while the turn runs goes in at once (steer): Claude Code reads it
+  // at its next step. The stream closes once a turn has ended and nothing more came for a moment.
+  let closed = false;
+  let finishing: ReturnType<typeof setTimeout> | undefined;
+  let wake = () => {};
+  const said = (text: string) => ({ type: 'user' as const, message: { role: 'user' as const, content: text }, parent_tool_use_id: null, session_id: '' });
+  async function* input() {
+    yield said(i.prompt);
+    while (!closed) {
+      await new Promise<void>((ok) => {
+        wake = ok;
+        setTimeout(ok, 300);
+      });
+      const more = i.steer?.();
+      if (more) {
+        clearTimeout(finishing);
+        yield said(more);
+      }
+    }
+  }
+  const close = () => {
+    closed = true;
+    wake();
+  };
+  abort.signal.addEventListener('abort', close, { once: true });
   const q = sdk.query({
-    prompt: i.prompt,
+    prompt: input(),
     options: {
       ...claudeExecutable(),
       cwd: i.projectDir,
@@ -245,6 +270,8 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
       settingSources: ['user', 'project', 'local'],
       ...(i.model ? { model: i.model } : {}),
       allowedTools: ['mcp__moga'],
+      // a conversation in a mode (compose, edit) has MOGA's few tools alone, none of Claude Code's own
+      ...(i.mode === 'compose' || i.mode === 'edit' ? { tools: [] } : {}),
       // the product's codebases are part of the workspace: reading its components and tokens needs no question
       ...(i.dirs?.length ? { additionalDirectories: i.dirs } : {}),
       permissionMode: 'default',
@@ -272,6 +299,7 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
   const tools: ToolCall[] = [];
   for await (const m of q) {
     const msg = rec(m);
+    clearTimeout(finishing);
     if (msg.type === 'system' && msg.subtype === 'init') {
       session = msg.session_id;
       model = msg.model;
@@ -293,8 +321,13 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
       session = msg.session_id ?? session;
       // what the turn used, per model (a subagent may run on another), with what Claude Code says it would cost on a key
       for (const usage of fromClaudeCode(msg.modelUsage)) on({ kind: 'usage', usage, billing: claudeBilling });
-      if (msg.subtype !== 'success') throw new Error(`Claude Code: ${msg.subtype}${msg.errors ? ': ' + msg.errors.join('; ') : ''}`);
+      if (msg.subtype !== 'success') {
+        close();
+        throw new Error(`Claude Code: ${msg.subtype}${msg.errors ? ': ' + msg.errors.join('; ') : ''}`);
+      }
       if (!text && msg.result) text = msg.result;
+      // a message sent as it ended starts another turn; otherwise the conversation's turn is over
+      finishing = setTimeout(close, 1500);
     }
   }
   return { text, session, tools, model };

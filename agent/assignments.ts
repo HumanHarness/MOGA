@@ -29,6 +29,7 @@ type AMessage = {
   from?: 'orchestrator' | 'report';
   relayed?: boolean;
   reported?: boolean;
+  later?: 'pending' | 'steered' | 'queued';
   quick?: boolean;
   tools?: { name: string; ok?: boolean }[];
 };
@@ -50,6 +51,8 @@ type AChat = {
   thinking?: Thinking;
   messages: AMessage[];
 };
+/** A chat's turns as they ran: a message steered into a turn (held.ts) sits after its reply but was part of it. */
+const turns = (c: AChat) => c.messages.filter((m) => m.later !== 'steered');
 type Reported = { chat: string; title: string; status: 'done' | 'error' };
 /** What assignments need of the conversations (Chats). */
 export type AssignmentHost = {
@@ -112,7 +115,7 @@ export class Assignments {
   private statusOf(c: AChat): AssignmentStatus {
     if (c.resolved) return 'resolved';
     if (this.host.busy(c.id)) return 'working';
-    return c.messages.at(-1)?.status === 'error' ? 'error' : 'idle';
+    return turns(c).at(-1)?.status === 'error' ? 'error' : 'idle';
   }
   /** An orchestrator's assignments, most recently active first (every one not resolved, unless a status is asked). */
   assignments(orchestrator: string, f: { status?: AssignmentStatus | 'open' | 'all'; mode?: string; composition?: string; q?: string } = {}) {
@@ -322,7 +325,7 @@ export class Assignments {
     const reports: Report[] = [];
     for (const id of ids) {
       const c = this.assignmentOf(orchestrator, id);
-      const m = c.messages.at(-1);
+      const m = turns(c).at(-1);
       if (this.host.busy(id) || m?.role !== 'agent' || m.reported) continue;
       m.reported = true;
       this.host.save(c);
@@ -347,9 +350,9 @@ export class Assignments {
       .list()
       .filter((x) => x.parent === o.id)
       .map((x) => this.host.get(x.id));
-    const asked = (c: AChat) => c.messages.at(-2)?.role === 'user' && c.messages.at(-2)?.from === 'orchestrator';
+    const asked = (c: AChat) => turns(c).at(-2)?.role === 'user' && turns(c).at(-2)?.from === 'orchestrator';
     if (kids.some((c) => this.host.busy(c.id) && asked(c))) return;
-    const due = kids.filter((c) => asked(c) && c.messages.at(-1)?.role === 'agent' && c.messages.at(-1)?.status !== 'running' && !c.messages.at(-1)?.reported);
+    const due = kids.filter((c) => asked(c) && turns(c).at(-1)?.role === 'agent' && turns(c).at(-1)?.status !== 'running' && !turns(c).at(-1)?.reported);
     if (!due.length) return;
     let inRow = 0;
     for (const m of [...o.messages].reverse()) {
@@ -357,7 +360,7 @@ export class Assignments {
       if (m.from === 'report') inRow++;
     }
     const reports: Report[] = due.map((c) => {
-      const m = c.messages.at(-1)!;
+      const m = turns(c).at(-1)!;
       m.reported = true;
       this.host.save(c);
       return { chat: c.id, title: c.title, status: m.status === 'error' ? 'error' : 'done', text: m.text, ...(m.error ? { error: m.error } : {}) };

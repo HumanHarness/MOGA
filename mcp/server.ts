@@ -14,6 +14,7 @@ import { findProject } from '../ops/project.ts';
 import * as projects from '../ops/projects.ts';
 import { logError, type LoggedError } from '../core/log.ts';
 import { APP_ONLY, CORE, LOAD, REPLACED, RUN, STUDIO_ONLY, catalog } from '../agent/toolset.ts';
+import { MODE_TOOLS, modeFunction, modeInput, modeOf } from '../agent/modes.ts';
 import type { Operation } from '../ops/registry.ts';
 import { compositionNow, pickLists } from '../agent/composition-index.ts';
 
@@ -86,6 +87,17 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
   const tool = (o: Operation) => ({ name: o.name, description: o.description, inputSchema: o.input, annotations: annotations(o) });
   // MOGA's own agents (by) choose their tools from the whole list themselves
   if (by) all = true;
+  // a conversation in a mode (compose, edit), answered by Claude Code or Codex: its few tools, as the api engines send them
+  const mode = (() => {
+    try {
+      return by && start ? modeOf(start.chats.get(by.chat).mode) : undefined;
+    } catch {
+      return undefined;
+    }
+  })();
+  const modeTools = mode
+    ? MODE_TOOLS.map((name) => ({ name, description: modeFunction(name, mode)!.description, inputSchema: modeFunction(name, mode)!.parameters }))
+    : undefined;
   const rest = all ? [] : offered.filter((o) => !CORE.includes(o.name)).map((o) => o.name);
   const LOADER = {
     name: LOAD,
@@ -108,7 +120,11 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   };
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: [...(by ? [] : [USE_PROJECT]), ...offered.filter((o) => all || CORE.includes(o.name)).map(tool), ...(rest.length ? [LOADER, RUNNER] : [])],
+    tools: modeTools ?? [
+      ...(by ? [] : [USE_PROJECT]),
+      ...offered.filter((o) => all || CORE.includes(o.name)).map(tool),
+      ...(rest.length ? [LOADER, RUNNER] : []),
+    ],
   }));
   server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
     let { name, arguments: args } = req.params;
@@ -164,6 +180,8 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
           ],
         };
       }
+      if (mode && !MODE_TOOLS.includes(name)) throw new Error(`this conversation (${mode}) has only ${MODE_TOOLS.join(', ')}`);
+      if (mode) args = modeInput(name, args) as typeof args;
       if (STUDIO_ONLY.has(name)) throw new Error(`${name} is for the person, in the Studio or with the moga command line, not for an agent`);
       if (!ctx && !ANY_PROJECT.has(name)) throw new Error('no project picked yet: search kind project then use_project, or new_project to make one');
       // the project operations read no project of their own

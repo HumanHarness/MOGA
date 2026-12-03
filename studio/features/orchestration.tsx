@@ -34,19 +34,20 @@ export function AssignmentModel() {
   const items = () => [
     { value: SAME, title: tr('settings.assign_same') },
     ...(agentModels() ?? [])
-      .filter((g) => g.engine === 'api' && g.ok)
+      // a model service with a key, Claude Code or Codex on the person's login
+      .filter((g) => (g.engine === 'api' || g.engine === 'claude' || g.engine === 'codex') && g.ok)
       .flatMap((g) =>
         g.models.map((m) => ({
-          value: [g.provider ?? '', m.id].join(SEP),
+          value: [g.engine, g.engine === 'api' ? (g.provider ?? '') : '', m.id].join(SEP),
           title: `${m.name ?? m.id} · ${g.label}`,
           short: shortModelName(m.name ?? m.id),
-          brand: brandOf({ model: m.name ?? m.id, provider: g.provider }),
+          brand: brandOf({ model: m.name ?? m.id, provider: g.engine === 'api' ? g.provider : g.engine }),
         })),
       ),
   ];
   const value = () => {
     const a = kept()?.assignments;
-    return a?.model ? [a.provider ?? '', a.model].join(SEP) : SAME;
+    return a?.model ? [a.engine ?? 'api', a.provider ?? '', a.model].join(SEP) : SAME;
   };
   return (
     <Picker
@@ -54,8 +55,8 @@ export function AssignmentModel() {
       value={value()}
       onChange={(v) => {
         if (v === SAME) return void save({ same: true });
-        const [provider, model] = v.split(SEP);
-        void save({ engine: 'api', provider, model });
+        const [engine, provider, model] = v.split(SEP);
+        void save({ engine, ...(provider ? { provider } : {}), model });
       }}
       label={tr('settings.assign_model')}
       outlined

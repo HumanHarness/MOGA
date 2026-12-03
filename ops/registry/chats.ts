@@ -245,12 +245,12 @@ export const CHAT_OPERATIONS: Operation[] = [
     writes: true,
     idempotent: true,
     description:
-      "Set the model new assignments answer with (engine deepseek or api, model, provider) and how much it thinks (off, low, medium, high); same: true goes back to the orchestrator's own model. Kept in the MOGA home, not the project.",
+      "Set the model new assignments answer with (engine deepseek, api, claude or codex; model; provider for api) and how much it thinks (off, low, medium, high); same: true goes back to the orchestrator's own model. Kept in the MOGA home, not the project.",
     input: {
       type: 'object',
       properties: {
         same: { type: 'boolean' },
-        engine: { enum: ['deepseek', 'api'] },
+        engine: { enum: ['deepseek', 'api', 'claude', 'codex'] },
         model: { type: 'string' },
         provider: { type: 'string' },
         thinking: { enum: ['default', 'off', 'low', 'medium', 'high'] },

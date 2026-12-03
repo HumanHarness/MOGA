@@ -31,7 +31,7 @@ export const ORCH_READS = ['get_composition', 'look', 'search', 'lookup'];
 export const orchestratorReads = () => process.env.MOGA_ORCHESTRATOR_READS === '1';
 
 /** The model assignments answer with, and how much it thinks: none is the orchestrator's own (Settings). */
-export type AssignModel = { engine?: 'deepseek' | 'api'; model?: string; provider?: string; thinking?: Thinking };
+export type AssignModel = { engine?: 'deepseek' | 'api' | 'claude' | 'codex'; model?: string; provider?: string; thinking?: Thinking };
 const settingsFile = () => path.join(home(), 'orchestration.json');
 export function readOrchestration(): { assignments?: AssignModel } {
   try {
