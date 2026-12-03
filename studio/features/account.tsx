@@ -309,7 +309,7 @@ export function CoverPicker(props: {
 
 /** What is being published: a component (tag) or a library folder as a bundle (folder). */
 const publishing = signal<{ tag?: string; folder?: string; title: string } | null>(null);
-type BundleItem = { kind: 'component' | 'skill' | 'rule'; name: string };
+type BundleItem = { kind: 'component' | 'skill' | 'rule' | 'lut'; name: string };
 /** A folder's bundle as it would be packed: what goes in and what is left out, with why. */
 const bundled = signal<{ items: BundleItem[]; skipped: { kind: string; name: string; why: string }[] } | null>(null);
 const pubName = signal('');
@@ -349,7 +349,7 @@ export function startPublishFolder(folder: string, title: string) {
 
 /** "3 组件 · 2 技能 · 1 规则": what a bundle holds, counted by kind. */
 export function contentsLine(c: Record<string, number> | undefined): string {
-  return (['component', 'skill', 'rule'] as const)
+  return (['component', 'skill', 'rule', 'lut'] as const)
     .filter((k) => c?.[k])
     .map((k) => tr(`account.count_${k}`, { n: c![k] }))
     .join(' · ');

@@ -23,7 +23,20 @@ Costs and limits:
 
 Enforced by: `test/grade.test.ts` (the TypeScript twin, `.cube` parsing, the element's props, the Chromium check) and `test/grade-render.test.ts` (painted frames against the twin, a keyed change on its own frame, the first render frame not blank, the code-beneath lint).
 
-## 2. What HTML-in-Canvas makes possible next
+## 2. Colour looks travel as bundle items, from open-licensed sources
+
+<a id="looks"></a>
+_Accepted with the first look packs._
+
+A look is a `.cube` 3D LUT kept at `media/luts/<name>.cube`, which an adjustment element's `lut` names. A library folder bundles its looks like its components, skills and rules (bundle item kind `lut`, `ops/package-format.ts`): the package checks each one reads as a 3D LUT, and an import puts it back at `media/luts/<name>.cube`, filed in the bundle's folder as the media file it is. `import_file` puts a `.cube` there too, and the library lists it as 素材 (LUT).
+
+MOGA's own packs on MOGA Hub (`scripts/looks-packages.ts`) take their looks from published sources that allow redistribution, never from "free LUT" sites that do not say so, and credit them in the package description and in every file's header: the RawTherapee Film Simulation Collection (Pat David, Pavlov Dmitry, Michael Ezra; CC BY-SA 4.0), resampled from its 144³ Hald CLUTs to 33³ through the same trilinear lookup the shader uses, as `@moga/film-color`, `@moga/film-mono` and `@moga/creative-looks`; and slay's LUTs (CC BY 4.0) as they are, as `@moga/slay-looks`. One source per pack, so each package carries one licence. Film names only say which stock a look approximates.
+
+Why: people asked for looks to start from inside MOGA. Making our own was ruled out in favour of looks colourists already use, and a look should reach a project the way a component does: from the Marketplace, as the project's own copy.
+
+Enforced by: `test/bundles.test.ts` (a look packed, imported and filed; a file that is not a 3D LUT refused).
+
+## 3. What HTML-in-Canvas makes possible next
 
 <a id="html-in-canvas"></a>
 _Open: notes for later decisions._

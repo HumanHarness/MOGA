@@ -2225,7 +2225,7 @@ export const OPERATIONS: Operation[] = [
       // anything else on disk (or a video asked to be copied) is copied as it is, never read whole into memory (a
       // Buffer holds at most 2 GiB); on a disk that clones files (APFS, Btrfs, ReFS) the copy is instant and takes no space
       if (media && i.path && !i.data) {
-        const f = path.join(ctx.project.dir, 'media', base);
+        const f = path.join(ctx.project.dir, 'media', media === 'lut' ? 'luts' : '', base);
         const rel = relPath(ctx.project.dir, f);
         if (fs.existsSync(f) && !i.replace) {
           if (sameBytes(f, i.path)) return named(rel);
@@ -2247,7 +2247,7 @@ export const OPERATIONS: Operation[] = [
         fs.writeFileSync(f, bytes);
         return relPath(ctx.project.dir, f);
       };
-      if (media) return named(write(path.join(ctx.project.dir, 'media', base)));
+      if (media) return named(write(path.join(ctx.project.dir, 'media', media === 'lut' ? 'luts' : '', base)));
       if (ext === '.json') {
         const name = stem.replace(/[^A-Za-z0-9_-]/g, '');
         if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) throw new Error(`an asset is named by its file: letters, digits, - and _ (${base})`);
@@ -2699,7 +2699,7 @@ export const OPERATIONS: Operation[] = [
         /** A composition's or a video's length in seconds (its thumbnail is a frame from it). */
         duration?: number;
         /** What kind of 素材 it is: code that moves (motion), or imported media. */
-        media?: 'motion' | 'video' | 'image' | 'audio' | 'subtitle' | 'code' | 'web';
+        media?: 'motion' | 'video' | 'image' | 'audio' | 'subtitle' | 'lut' | 'code' | 'web';
         /** A file or folder in a codebase (kind code): what it is for, and whether it is a folder. */
         role?: string;
         isFolder?: boolean;
@@ -2781,7 +2781,7 @@ export const OPERATIONS: Operation[] = [
           kind: 'media',
           name: m.path,
           title: m.name,
-          detail: `素材 · ${{ image: '图片', audio: '音频', subtitle: '字幕' }[m.kind]} · ${m.bytes < 1e6 ? Math.ceil(m.bytes / 1e3) + ' KB' : (m.bytes / 1e6).toFixed(1) + ' MB'}`,
+          detail: `素材 · ${{ image: '图片', audio: '音频', subtitle: '字幕', lut: 'LUT' }[m.kind]} · ${m.bytes < 1e6 ? Math.ceil(m.bytes / 1e3) + ' KB' : (m.bytes / 1e6).toFixed(1) + ' MB'}`,
           media: m.kind,
           folder: folderOf('media', m.path),
           tags: [],

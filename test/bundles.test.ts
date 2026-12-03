@@ -9,6 +9,8 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { ownTasteRule, putTasteRule } from '../ops/taste.ts';
 import { tmpProject } from './helpers.ts';
+import crypto from 'node:crypto';
+import { contentHash } from '../ops/package-format.ts';
 
 const from = createContext(tmpProject());
 const to = createContext(tmpProject());
@@ -100,4 +102,31 @@ test('import_package puts each item in its place, files them, and updates only w
   assert.deepEqual(up.updated.sort(), ['component:score-tile', 'rule:score-max']);
   assert.deepEqual(up.already, ['rule:score-size']);
   assert.equal(ownTasteRule(to.project.dir, 'score-max')?.because, 'B: scores read from afar');
+});
+
+test('a colour look (media/luts/<name>.cube) travels in a bundle, filed where the bundle files it', async () => {
+  const look = (k: number) =>
+    ['LUT_3D_SIZE 2', ...Array.from({ length: 8 }, (_, i) => [i & 1, (i >> 1) & 1, (i >> 2) & 1].map((v) => v * k).join(' '))].join('\n') + '\n';
+  fs.mkdirSync(path.join(from.project.dir, 'media', 'luts'), { recursive: true });
+  fs.writeFileSync(path.join(from.project.dir, 'media', 'luts', 'dim.cube'), look(0.8));
+  await run(from, 'move_to_folder', { folder: '调色', items: [{ kind: 'media', name: 'media/luts/dim.cube' }] });
+  const r = await run(from, 'pack_folder', { folder: '调色', version: '1.0.0', name: 'looks', preview: false });
+  assert.deepEqual(
+    r.items.map((i: any) => `${i.kind}:${i.name}`),
+    ['lut:dim'],
+  );
+  const got = await run(to, 'import_package', { path: r.file });
+  assert.deepEqual(got.added, ['lut:dim']);
+  assert.equal(fs.readFileSync(path.join(to.project.dir, 'media', 'luts', 'dim.cube'), 'utf8'), look(0.8));
+  const listed = await run(to, 'browse', { folder: '调色' });
+  assert.ok(JSON.stringify(listed).includes('media/luts/dim.cube'));
+  // a file that is not a 3D LUT does not get in
+  const z = unzipSync(fs.readFileSync(r.file));
+  const m = JSON.parse(new TextDecoder().decode(z['moga-package.json']));
+  const bad = new TextEncoder().encode('LUT_3D_SIZE 2\n0 0 0\n');
+  z['bundle/media/luts/dim.cube'] = bad;
+  m.files['media/luts/dim.cube'] = crypto.createHash('sha256').update(bad).digest('hex');
+  m.hash = contentHash(m.files);
+  z['moga-package.json'] = new TextEncoder().encode(JSON.stringify(m));
+  await assert.rejects(run(to, 'import_package', { data: Buffer.from(zipSync(z)).toString('base64'), replace: true }), /look dim: a 2³ LUT has 8 rows/);
 });
