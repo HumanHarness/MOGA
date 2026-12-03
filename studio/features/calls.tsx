@@ -21,7 +21,7 @@ export const baseName = (name: string) => {
   return FILE_TOOL[n] ?? n;
 };
 /** Operations renamed since a chat was had (ops/registry.ts OLD_NAMES): an old reply still names its tools. */
-const RENAMED: Record<string, string> = { layers_at: 'elements_at' };
+const RENAMED: Record<string, string> = { layers_at: 'elements_at', AskUserQuestion: 'ask_person' };
 /** A tool by its name in the Studio's language (studio/locales/tool.yml); one with no name there (another MCP
  * server's) shows as it is called. */
 export const toolName = (name: string) => {
@@ -101,6 +101,8 @@ const ICON: Record<string, IconName> = {
   Glob: 'search',
   Grep: 'search',
   Bash: 'terminal',
+  ask_person: 'message-circle-question-mark',
+  AskUserQuestion: 'message-circle-question-mark',
   WebFetch: 'globe',
   WebSearch: 'globe',
   Task: 'bot',
@@ -171,6 +173,15 @@ export function aboutOf(c: ToolCall): string {
   const i: In = c.input && typeof c.input === 'object' ? (c.input as In) : {};
   const comp = str(i.composition) || str(i.asset);
   switch (baseName(c.name)) {
+    case 'ask_person':
+    case 'AskUserQuestion':
+      // the tags of what it asked (时长 · 画幅), else the first question
+      return Array.isArray(i.questions)
+        ? (i.questions as In[])
+            .map((q) => str(q.header) || str(q.question))
+            .filter(Boolean)
+            .join(sep())
+        : '';
     case 'look':
       return join(where(comp || str(i.reference) || str(i.component) || str(i.example), i.element), i.t !== undefined ? times(i.t) : span(i));
     case 'still':

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registry } from '../ops/registry.ts';
 import { FILE_TOOLS } from '../agent/files.ts';
-import { APP_ONLY, CORE, LOAD, REPLACED, RUN, toolset } from '../agent/toolset.ts';
+import { APP_ONLY, CORE, LOAD, REPLACED, RUN, lean, toolset } from '../agent/toolset.ts';
 import { compactResult } from '../agent/results.ts';
 import { apiTurn } from '../agent/api-chat.ts';
 import { lintedTurn } from '../agent/engines.ts';
@@ -29,7 +29,7 @@ test('a turn starts with the core operations, read and load_tools; the app-only 
   const loader = s.functions().at(-2)!.function.description!;
   for (const o of registry.operations)
     if (!sent.includes(o.name) && !APP_ONLY.has(o.name) && !(o.name in REPLACED)) assert.match(loader, new RegExp(`\\b${o.name}\\b`));
-  assert.match(loader, /Versions: history, diff/);
+  assert.match(loader, /Versions: history, snapshot/);
   assert.doesNotMatch(loader, /Other:/);
   for (const n of ['chat_send', 'beta_redeem']) assert.doesNotMatch(loader, new RegExp(`\\b${n}\\b`));
 });
@@ -41,10 +41,10 @@ test('an operation the prompt names is sent from the start; the others are read 
   assert.ok(!names(s).includes('list_features') && names(s).includes('search'));
   assert.ok(!names(s).includes('distill'));
   const before = JSON.stringify(s.functions());
-  const said = s.load(['distill', 'nope', 'set_props']);
+  const said = s.load(['distill', 'nope', 'edit_elements']);
   assert.match(said, /^distill: /);
   assert.match(said, /input: \{"type":"object"/);
-  assert.match(said, /set_props \(one of your functions: call it directly\)/);
+  assert.match(said, /edit_elements \(one of your functions: call it directly\)/);
   assert.match(said, /no such operation: nope/);
   // loading sends nothing new: the request's prefix, tools first, stays the same and the provider's cache holds
   assert.equal(JSON.stringify(s.functions()), before);
@@ -91,10 +91,12 @@ test('operations another covers are not listed, and still run when named', () =>
 
 test('the agent reads lean schemas: no patterns, shared words said once, a batch names the fields it repeats', () => {
   const sent = toolset(all).functions();
-  const motion = sent.find((f) => f.function.name === 'set_motion')!.function.parameters as any;
+  const edit = sent.find((f) => f.function.name === 'edit_elements')!.function.parameters as any;
   assert.doesNotMatch(JSON.stringify(sent), /"pattern"/);
-  assert.equal(motion.properties.feedback.description, 'Ids of the feedback this change answers');
-  assert.deepEqual(motion.properties.elements.items.properties.motion, { description: 'as motion above' });
+  assert.equal(edit.properties.feedback.description, 'Ids of the feedback this change answers');
+  // a batch still names the fields the single form describes, instead of repeating them
+  const motion = registry.operations.find((o) => o.name === 'set_motion')!;
+  assert.deepEqual((lean(motion.input) as any).properties.elements.items.properties.motion, { description: 'as motion above' });
   // the operation itself still checks the full schema
   assert.ok((registry.operations.find((o) => o.name === 'set_motion')!.input as any).properties.elements.items.properties.motion.items);
 });
@@ -166,6 +168,97 @@ test('a turn that changed a composition is linted once at its end, and errors on
   assert.equal(asked.length, 4);
 });
 
+test('an edit that already says its reply ends the turn when lint is clean, and goes on when it is not', async (t) => {
+  const asked: any[] = [];
+  // the reply comes with the call: as the call's reply, or as text beside it
+  const edit = (id: string, size: number, reply: string) => ({
+    role: 'assistant',
+    content: id === 'a' ? reply : null,
+    tool_calls: [
+      {
+        id,
+        type: 'function',
+        function: {
+          name: 'set_props',
+          arguments: JSON.stringify({ composition: 'teaser', layer: 'headline', props: { fontSize: size }, ...(id === 'b' ? { reply } : {}) }),
+        },
+      },
+    ],
+  });
+  // the first edit overflows: the model sees why and edits again, saying its reply with that edit too
+  const replies = [edit('a', 400, '放大了'), edit('b', 160, '放大到 160')];
+  t.mock.method(globalThis, 'fetch', async (_u: string, init: RequestInit) => {
+    asked.push(JSON.parse(String(init.body)));
+    return Response.json({ choices: [{ message: replies[asked.length - 1] }] });
+  });
+  let lints = 0;
+  const tools = {
+    list: async () => [
+      { name: 'set_props', inputSchema: { type: 'object' } },
+      { name: 'lint', inputSchema: { type: 'object' } },
+    ],
+    call: async (name: string) => {
+      if (name !== 'lint') return { ok: true, text: '{"saved":"1 elements"}' };
+      const issues = lints++ === 0 ? [{ rule: 'layout/overflow', severity: 'error', layer: 'headline', message: 'runs off' }] : [];
+      return { ok: true, text: JSON.stringify({ errors: issues.length, issues }) };
+    },
+    close() {},
+  };
+  const r = await apiTurn(
+    { url: 'https://x', key: 'k', model: 'm', provider: 'opencode-go' },
+    tools,
+    { system: 's', prompt: 'p', conversation: 'c', projectDir: '', repo: '' },
+    () => {},
+  );
+  assert.equal(asked.length, 2, 'no request only to say what the edit did');
+  assert.match(asked[1].messages.at(-1).content, /layout\/overflow on headline/);
+  assert.equal(r.text, '放大了\n\n放大到 160');
+  // the transcript ends on the reply, as if said after the answers
+  assert.equal((r.transcript!.messages.at(-1) as { role: string }).role, 'assistant');
+});
+
+test('a lint slower than the wait does not hold the reply: its errors come with the next message', async (t) => {
+  process.env.MOGA_LINT_WAIT_MS = '20';
+  t.after(() => delete process.env.MOGA_LINT_WAIT_MS);
+  const asked: any[] = [];
+  const replies = [
+    {
+      role: 'assistant',
+      content: '放大了',
+      tool_calls: [
+        { id: 'a', type: 'function', function: { name: 'set_props', arguments: '{"composition":"teaser","layer":"headline","props":{"fontSize":400}}' } },
+      ],
+    },
+    { role: 'assistant', content: '改小了' },
+  ];
+  t.mock.method(globalThis, 'fetch', async (_u: string, init: RequestInit) => {
+    asked.push(JSON.parse(String(init.body)));
+    return Response.json({ choices: [{ message: replies[asked.length - 1] }] });
+  });
+  const tools = {
+    list: async () => [
+      { name: 'set_props', inputSchema: { type: 'object' } },
+      { name: 'lint', inputSchema: { type: 'object' } },
+    ],
+    call: async (name: string) => {
+      if (name !== 'lint') return { ok: true, text: '{"saved":"1 elements"}' };
+      await new Promise((r) => setTimeout(r, 100));
+      return {
+        ok: true,
+        text: JSON.stringify({ errors: 1, issues: [{ rule: 'layout/overflow', severity: 'error', layer: 'headline', message: 'runs off' }] }),
+      };
+    },
+    close() {},
+  };
+  const api = { url: 'https://x', key: 'k', model: 'm', provider: 'opencode-go' as const };
+  const first = await apiTurn(api, tools, { system: 's', prompt: 'p', conversation: 'slow', projectDir: '', repo: '' }, () => {});
+  assert.equal(asked.length, 1);
+  assert.equal(first.text, '放大了');
+  await apiTurn(api, tools, { system: 's', prompt: '再看看', conversation: 'slow', projectDir: '', repo: '', transcript: first.transcript }, () => {});
+  const sent = asked[1].messages.at(-1).content;
+  assert.match(sent, /layout\/overflow on headline[\s\S]*from your last turn[\s\S]*再看看$/);
+});
+
 test('a Claude Code or Codex turn is linted at its end, and errors on what it touched go back in the same session', async () => {
   const prompts: [string, string | undefined][] = [];
   const turns = [
@@ -226,4 +319,22 @@ test("a tool's picture is shown to the model after the step's answers, and becom
   const kept = r.transcript!.messages as any[];
   assert.match(kept.find((m) => m.role === 'user' && /image from look/.test(m.content)).content, /seen in an earlier turn/);
   assert.ok(!JSON.stringify(kept).includes('AAAA'));
+});
+
+test('edit_elements is an edit: the end lint names its elements and keeps errors on them', async () => {
+  const { touch, lintReport } = await import('../agent/endlint.ts');
+  const touched = new Map();
+  assert.equal(touch(touched, 'edit_elements', { composition: 'teaser', elements: [{ element: 'headline', props: { fontSize: 200 } }] }), true);
+  assert.deepEqual([...touched.get('teaser')!], ['headline']);
+  const lint = async () => ({
+    text: JSON.stringify({
+      issues: [
+        { rule: 'layout/overflow', severity: 'error', element: 'headline', message: 'runs off' },
+        { rule: 'layout/overflow', severity: 'error', element: 'cta', message: 'old' },
+      ],
+    }),
+  });
+  const said = await lintReport(lint, touched);
+  assert.match(said, /layout\/overflow on headline: runs off/);
+  assert.doesNotMatch(said, /cta/);
 });

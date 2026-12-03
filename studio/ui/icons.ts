@@ -118,6 +118,9 @@ import fileText from '../icons/file-text.svg';
 import listChecks from '../icons/list-checks.svg';
 import captions from '../icons/captions.svg';
 import captionsOff from '../icons/captions-off.svg';
+import messageCircleQuestionMark from '../icons/message-circle-question-mark.svg';
+import circle from '../icons/circle.svg';
+import squareCheck from '../icons/square-check.svg';
 export const ICONS = {
   'message-square': messageSquare,
   hash: hash,
@@ -237,5 +240,8 @@ export const ICONS = {
   'list-checks': listChecks,
   captions: captions,
   'captions-off': captionsOff,
+  'message-circle-question-mark': messageCircleQuestionMark,
+  circle: circle,
+  'square-check': squareCheck,
 };
 export type IconName = keyof typeof ICONS;

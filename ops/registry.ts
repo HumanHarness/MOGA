@@ -117,6 +117,11 @@ const ALL_SEARCH_KINDS = [...new Set([...SEARCH_KINDS, 'feedback', ...Object.key
 
 // Inputs are checked against each operation's JSON Schema before run() sees them.
 export type In = Record<string, any>;
+/** An element id, or a list of ids that move as one (a card and its label). */
+type Unit = string | string[];
+const UNIT = { anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1 }] };
+/** One object, or a list of them. */
+const oneOrMany = (o: Record<string, unknown>) => ({ anyOf: [o, { type: 'array', items: o }] });
 export type Operation = {
   name: string;
   fr: string;
@@ -202,6 +207,27 @@ async function listKind(ctx: Context, kind: string, i: In): Promise<unknown[]> {
   const tagged = i.tag ? rows.filter((row) => Array.isArray(row.tags) && row.tags.some((t) => String(t).toLowerCase() === String(i.tag).toLowerCase())) : rows;
   const limited = q || i.limit ? tagged.slice(0, i.limit ?? 20) : tagged;
   return limited.map((row) => ({ ...row, kind, ...(row.kind !== undefined && row.kind !== kind && row.type === undefined ? { type: row.kind } : {}) }));
+}
+
+/** Where a box sits in a frame of width × height: its center and four corners, the ninth of the frame it is in (place:
+ * top-left … center … bottom-right) and its distance to each edge, so moving it "to the top right" is arithmetic. */
+export function geometry(b: { x: number; y: number; w: number; h: number }, width: number, height: number) {
+  const cx = Math.round(b.x + b.w / 2);
+  const cy = Math.round(b.y + b.h / 2);
+  const col = cx < width / 3 ? 'left' : cx > (2 * width) / 3 ? 'right' : 'center';
+  const row = cy < height / 3 ? 'top' : cy > (2 * height) / 3 ? 'bottom' : 'middle';
+  const place = row === 'middle' ? col : col === 'center' ? row : `${row}-${col}`;
+  return {
+    center: [cx, cy],
+    corners: { tl: [b.x, b.y], tr: [b.x + b.w, b.y], bl: [b.x, b.y + b.h], br: [b.x + b.w, b.y + b.h] },
+    place,
+    margin: { left: b.x, right: width - b.x - b.w, top: b.y, bottom: height - b.y - b.h },
+  };
+}
+/** An element as elements_at answers it, with where its box sits (and, over a stretch, where it went). */
+function withPlace(e: Record<string, any>, width: number, height: number) {
+  const to = e.boxTo ? geometry(e.boxTo, width, height) : undefined;
+  return { ...e, ...(e.box ? geometry(e.box, width, height) : {}), ...(to ? { placeTo: to.place, centerTo: to.center } : {}) };
 }
 
 function sameBytes(a: string, b: string) {
@@ -1435,7 +1461,7 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Create or replace a whole asset: { description, type: text|shape|image|component, props, anim[], preview? }. To change a few props where the asset is used, set_props on the element leaves the asset alone.',
+      'Create or replace a whole asset: { description, type: text|shape|image|component, props, anim[], preview? }. To change a few props where the asset is used, edit_elements on the element leaves the asset alone.',
     mutates: true,
     input: {
       type: 'object',
@@ -1524,7 +1550,7 @@ export const OPERATIONS: Operation[] = [
     name: 'nest_composition',
     fr: 'FR1',
     description:
-      'Place one composition inside another as an element (as a precomp in After Effects): a 9:16 card in a 16:9 video, a 4K shot shrunk into a frame. The nested one keeps its own size, frame rate, nested compositions and camera and plays from the element\'s `start` (seconds into the element) at `rate`, beginning `in` seconds into it; past its end it is gone unless `loop`. Its box is w × h (default: its own size, so scale 1 is pixel for pixel; `scale` and keyframes move it like any element), filled by `fit`: contain (whole picture, default), cover (fills, cropped) or fill (stretched). It paints its own background unless its meta.background is "transparent". A composition cannot nest itself, directly or through others. The element is type "composition" with props.composition; change it later with set_props, set_motion, set_keyframe.',
+      'Place one composition inside another as an element (as a precomp in After Effects): a 9:16 card in a 16:9 video, a 4K shot shrunk into a frame. The nested one keeps its own size, frame rate, nested compositions and camera and plays from the element\'s `start` (seconds into the element) at `rate`, beginning `in` seconds into it; past its end it is gone unless `loop`. Its box is w × h (default: its own size, so scale 1 is pixel for pixel; `scale` and keyframes move it like any element), filled by `fit`: contain (whole picture, default), cover (fills, cropped) or fill (stretched). It paints its own background unless its meta.background is "transparent". A composition cannot nest itself, directly or through others. The element is type "composition" with props.composition; change it later with edit_elements.',
     mutates: true,
     input: {
       type: 'object',
@@ -1573,7 +1599,7 @@ export const OPERATIONS: Operation[] = [
     name: 'add_code',
     fr: 'FR1',
     description:
-      'Add a code element: a page you write (HTML, CSS, JavaScript) drawn into a box, for what keyframes cannot say: three.js and WebGL 3D, shaders, canvas, particles and physics, GSAP, Lottie, CSS animations. It runs in a sandboxed frame (no network to the project, no operations) and gets `window.MOGA_CODE` = { fps, width, height, seed, theme, colors: { "md.sys.color.primary": "#…", … }, t }. How it is driven (`drive`, default auto, picked from what the page offers): seek — set `window.seek = (t) => { … }` and draw time t (seconds from the element\'s start); any frame in any order, the fastest and the one to prefer, e.g. three.js: pose the scene for t and call renderer.render. adapter — no seek and no clock of its own: GSAP timelines, Lottie and CSS / Web Animations are seeked to t for you. clock — anything else (requestAnimationFrame loops, timers, Date, performance.now, stateful simulations): its clocks are virtual and step exactly one frame at a time, so frames are the same every run, but reaching a time means stepping there from the start (scrubbing back reloads the page). Math.random is seeded by `seed` in every mode. Load libraries from the project (import_file, then "/media/three.module.min.js" in an import or a script src) rather than the network. The element is type "code" with props.html; change it later with set_props (html, start, drive, seed), set_motion and set_keyframe like any element.',
+      'Add a code element: a page you write (HTML, CSS, JavaScript) drawn into a box, for what keyframes cannot say: three.js and WebGL 3D, shaders, canvas, particles and physics, GSAP, Lottie, CSS animations. It runs in a sandboxed frame (no network to the project, no operations) and gets `window.MOGA_CODE` = { fps, width, height, seed, theme, colors: { "md.sys.color.primary": "#…", … }, t }. How it is driven (`drive`, default auto, picked from what the page offers): seek — set `window.seek = (t) => { … }` and draw time t (seconds from the element\'s start); any frame in any order, the fastest and the one to prefer, e.g. three.js: pose the scene for t and call renderer.render. adapter — no seek and no clock of its own: GSAP timelines, Lottie and CSS / Web Animations are seeked to t for you. clock — anything else (requestAnimationFrame loops, timers, Date, performance.now, stateful simulations): its clocks are virtual and step exactly one frame at a time, so frames are the same every run, but reaching a time means stepping there from the start (scrubbing back reloads the page). Math.random is seeded by `seed` in every mode. Load libraries from the project (import_file, then "/media/three.module.min.js" in an import or a script src) rather than the network. The element is type "code" with props.html; change it later with edit_elements (props html, drive, seed; start; motion; keyframes) like any element.',
     mutates: true,
     input: {
       type: 'object',
@@ -1672,7 +1698,7 @@ export const OPERATIONS: Operation[] = [
     name: 'patch_composition',
     fr: 'FR1',
     description:
-      "Apply an RFC 6902 JSON Patch (add, replace, remove, test) to a composition. In a list, a path step may be an item's id instead of its index, and an element's id finds it however deep it is nested: /elements/card1/props/x (the element ids get_composition and elements_at show). A nested composition's transition in is { type, dur } on it: type cut, fade, push, zoom, blur, iris or ink (taste says what each does on the frame).",
+      "Apply an RFC 6902 JSON Patch (add, replace, remove, test) to a composition. In a list, a path step may be an item's id instead of its index, and an element's id finds it however deep it is nested: /elements/card1/props/x (the element ids get_composition and timeline show). A nested composition's transition in is { type, dur } on it: type cut, fade, push, zoom, blur, iris or ink (taste says what each does on the frame).",
     mutates: true,
     input: {
       type: 'object',
@@ -1768,6 +1794,205 @@ export const OPERATIONS: Operation[] = [
           l.props = { ...l.props, ...x.props };
         }
       });
+    },
+  },
+  {
+    name: 'edit_elements',
+    idempotent: true,
+    fr: 'FR1',
+    description:
+      'Change elements of a composition in one change, sending only what changes. To line elements up, centre them or space them evenly, give align or distribute and let them measure the boxes on screen: do not work out x or y yourself. Per element: props (where it sits: x, y (its centre, not its corner), w, h, scale, rotate, opacity, or any prop of its type such as text, fontSize, fill; tokens like "{md.sys.color.primary}"; null removes one), start and end (when it is on its composition\'s clock: seconds, "12f" or "4b"), motion (presets: [{ use, at, by? }], search kind preset lists them; null goes back to the asset\'s), keyframes (per prop a list of stops { t, v, ease? }: t from the element\'s start, ease shapes the move into that stop, a spring token such as "{md.sys.motion.spring.standard.spatial.default}"; null clears that prop\'s keyframes), order (front, forward, backward, back) and into (a nested composition id, "" the top). To start several one after another, give each its own start or motion at. align: { elements, edge: left | center | right | top | middle | bottom, to: frame | safe | selection | an element id }, e.g. the top edges of three cards to the top of the frame. distribute: { elements, axis: horizontal | vertical, gap? }: with gap, the first (left- or top-most) stays where it is and the rest follow it gap pixels apart, their widths measured for you; without gap, three or more spread evenly between the outer two. Moving to a corner or an edge of the frame is align too (two aligns, edge right and edge top; to safe keeps it inside the title-safe area lint checks). In either, an entry can be a list of ids that move as one, such as a card and its label: [["card1", "label1"], ["card2", "label2"]]. Give a list of aligns or distributes for several. Both measure at t (default: half-way through the first element\'s time). For anything else (transitions, settings) use patch_composition.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['composition'],
+      properties: {
+        composition: S.composition,
+        elements: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['element'],
+            properties: {
+              element: { type: 'string', description: 'Element id (timeline lists them)' },
+              props: { type: 'object', description: 'Props to set, e.g. { x: 120, opacity: 0.8, text: "Hi" }' },
+              start: S.time,
+              end: S.time,
+              motion: MOTION_LIST,
+              keyframes: {
+                type: 'object',
+                description:
+                  'Per prop, its stops: { "opacity": [{ "t": 0, "v": 0 }, { "t": 0.4, "v": 1, "ease": "{md.sys.motion.spring.standard.effects.default}" }] }; null clears',
+              },
+              order: { enum: ['front', 'forward', 'backward', 'back'] },
+              into: { type: 'string', description: 'Nested composition id to move it into ("" the top)' },
+            },
+          },
+        },
+        align: oneOrMany({
+          type: 'object',
+          required: ['elements', 'edge'],
+          properties: {
+            elements: { type: 'array', items: UNIT, minItems: 1 },
+            edge: { enum: ['left', 'center', 'right', 'top', 'middle', 'bottom'] },
+            to: {
+              type: 'string',
+              description: 'frame (default), safe (the title-safe area lint checks, 5 % in from each edge), selection (their joint box) or an element id',
+            },
+          },
+        }),
+        distribute: oneOrMany({
+          type: 'object',
+          required: ['elements', 'axis'],
+          properties: {
+            elements: { type: 'array', items: UNIT, minItems: 2 },
+            axis: { enum: ['horizontal', 'vertical'] },
+            gap: { type: 'number', description: 'Pixels between neighbours' },
+          },
+        }),
+        t: { ...S.time, description: 'When align and distribute measure the boxes' },
+      },
+    },
+    run: async (ctx, i) => {
+      const each: In[] = i.elements ?? [];
+      if (!each.length && !i.align && !i.distribute)
+        throw new Error('give elements, align or distribute: elements: [{ element: "headline", props: { fontSize: 140 } }]');
+      // align and distribute: moves worked out from the boxes on screen, applied as x / y deltas
+      const moves = new Map<string, { x?: number; y?: number }>();
+      const aligns: { elements: Unit[]; edge: string; to?: string }[] = [i.align ?? []].flat();
+      const distributes: { elements: Unit[]; axis: string; gap?: number }[] = [i.distribute ?? []].flat();
+      if (aligns.length || distributes.length) {
+        const ids = [...aligns, ...distributes].flatMap((x) => x.elements.flat());
+        const c = ctx.project.compiled({ composition: i.composition });
+        const first = c.groups.flatMap((g) => g.layers).find((l) => l.id === ids[0]);
+        const t = i.t ?? (first ? +((first.start + first.end) / 2).toFixed(3) : 0);
+        const seen = (await OPS.elements_at!.run(ctx, { composition: i.composition, t })) as {
+          elements: { element: string; box: { x: number; y: number; w: number; h: number } }[];
+        };
+        // an entry is an element or a list that moves as one (a card and its label): its box is their joint box
+        const boxOf = (u: Unit) => {
+          const bs = [u].flat().map((id) => {
+            const b = seen.elements.find((e) => e.element === id)?.box;
+            if (!b) throw new Error(`"${id}" is not on screen at ${t} s: give t when it shows`);
+            return b;
+          });
+          const x = Math.min(...bs.map((b) => b.x)),
+            y = Math.min(...bs.map((b) => b.y));
+          return { x, y, w: Math.max(...bs.map((b) => b.x + b.w)) - x, h: Math.max(...bs.map((b) => b.y + b.h)) - y };
+        };
+        const W = c.meta.width,
+          H = c.meta.height;
+        const shift = (u: Unit, d: { x?: number; y?: number }) => {
+          for (const id of [u].flat()) {
+            const m = moves.get(id) ?? {};
+            moves.set(id, { x: (m.x ?? 0) + (d.x ?? 0), y: (m.y ?? 0) + (d.y ?? 0) });
+          }
+        };
+        for (const al of aligns) {
+          const bs = al.elements.map(boxOf);
+          const to = al.to ?? 'frame';
+          const ref =
+            to === 'frame'
+              ? { x: 0, y: 0, w: W, h: H }
+              : to === 'safe'
+                ? { x: W * 0.05, y: H * 0.05, w: W * 0.9, h: H * 0.9 }
+                : to === 'selection'
+                  ? boxOf(al.elements.flat())
+                  : boxOf(to);
+          const e = al.edge;
+          al.elements.forEach((u, k) => {
+            const b = bs[k]!;
+            if (e === 'left') shift(u, { x: ref.x - b.x });
+            if (e === 'right') shift(u, { x: ref.x + ref.w - (b.x + b.w) });
+            if (e === 'center') shift(u, { x: ref.x + ref.w / 2 - (b.x + b.w / 2) });
+            if (e === 'top') shift(u, { y: ref.y - b.y });
+            if (e === 'bottom') shift(u, { y: ref.y + ref.h - (b.y + b.h) });
+            if (e === 'middle') shift(u, { y: ref.y + ref.h / 2 - (b.y + b.h / 2) });
+          });
+        }
+        for (const di of distributes) {
+          if (di.elements.length < 3 && di.gap === undefined) throw new Error('distribute needs three or more, or a gap');
+          const h = di.axis === 'horizontal';
+          const pos = (b: { x: number; y: number }) => (h ? b.x : b.y);
+          const size = (b: { w: number; h: number }) => (h ? b.w : b.h);
+          const row = di.elements.map((u) => ({ u, b: boxOf(u) })).sort((a, b) => pos(a.b) - pos(b.b));
+          const span = pos(row.at(-1)!.b) + size(row.at(-1)!.b) - pos(row[0]!.b);
+          const gap = di.gap ?? (span - row.reduce((a, r) => a + size(r.b), 0)) / (row.length - 1);
+          let at = pos(row[0]!.b);
+          for (const r of row) {
+            shift(r.u, h ? { x: at - r.b.x } : { y: at - r.b.y });
+            at += size(r.b) + gap;
+          }
+        }
+        // a move is on the prop the element has, or its asset gives it
+        for (const [id, d] of moves) {
+          const now = MG.layerOf(c, id)?.props ?? {};
+          const props: Record<string, number> = {};
+          if (d.x) props.x = Math.round(Number(now.x ?? 0) + d.x);
+          if (d.y) props.y = Math.round(Number(now.y ?? 0) + d.y);
+          const was = each.find((x) => x.element === id);
+          if (was) was.props = { ...props, ...was.props };
+          else each.push({ element: id, props });
+        }
+      }
+      const doc = mutateComposition(ctx, i.composition, (d) => {
+        for (const x of each) {
+          const l = elementOf(d, x.element);
+          if (x.props)
+            for (const [k, v] of Object.entries(x.props as Record<string, unknown>)) {
+              if (v === null) delete (l.props ??= {})[k];
+              else (l.props ??= {})[k] = v as never;
+            }
+          if (x.start !== undefined) l.start = x.start;
+          if (x.end !== undefined) l.end = x.end;
+          if (x.motion === null) delete l.motion;
+          else if (x.motion !== undefined) l.motion = x.motion;
+          if (x.keyframes)
+            for (const [prop, stops] of Object.entries(x.keyframes as Record<string, { t: number | string; v: unknown; ease?: unknown }[] | null>)) {
+              l.anim = (l.anim ?? []).filter((g) => g.prop !== prop);
+              if (!stops?.length) continue;
+              const at = (s: { t: number | string }) =>
+                typeof s.t === 'number' ? s.t : Number(toFrame(ctx, i, s.t)) / ctx.project.compiled({ composition: i.composition }).meta.fps;
+              if (stops.length === 1) l.anim.push({ prop, to: stops[0]!.v as never, at: at(stops[0]!) });
+              for (let k = 1; k < stops.length; k++) {
+                const a = stops[k - 1]!,
+                  b = stops[k]!;
+                l.anim.push({
+                  prop,
+                  from: a.v as never,
+                  to: b.v as never,
+                  at: at(a),
+                  dur: +(at(b) - at(a)).toFixed(3),
+                  ease: (b.ease ?? '{md.sys.motion.spring.standard.spatial.default}') as never,
+                });
+              }
+            }
+          if (!l.anim?.length) delete l.anim;
+        }
+        // order and into last, so the edits above find each element where it was
+        for (const x of each) {
+          if (x.order === undefined && x.into === undefined) continue;
+          const f = MG.findElement(d, x.element)!;
+          if (x.into !== undefined) {
+            if (x.into === x.element || (x.into && MG.isGroup(f.el) && MG.findElement({ elements: f.el.elements }, x.into)))
+              throw new Error(`"${x.element}" cannot go into itself`);
+            f.list.splice(f.index, 1);
+            listOf(d, x.into).push(f.el);
+            continue;
+          }
+          const ls = f.list,
+            k = f.index;
+          const to = x.order === 'front' ? ls.length - 1 : x.order === 'back' ? 0 : Math.max(0, Math.min(ls.length - 1, k + (x.order === 'forward' ? 1 : -1)));
+          const [el] = ls.splice(k, 1);
+          ls.splice(to, 0, el!);
+        }
+      });
+      return {
+        elements: each.map((x) => {
+          const f = MG.findElement(doc, x.element);
+          return { element: x.element, path: f?.path, props: f?.el.props, start: f?.el.start, end: f?.el.end, motion: f?.el.motion, anim: f?.el.anim };
+        }),
+      };
     },
   },
   {
@@ -1886,7 +2111,7 @@ export const OPERATIONS: Operation[] = [
         const ls = (i.elements as string[]).map((id) => elementOf(d, id));
         const motions = ls.map((l) => structuredClone(l.motion ?? (l.use ? assets[l.use]?.motion : undefined) ?? []));
         const bare = ls.filter((_, j) => !motions[j].length).map((l) => l.id);
-        if (bare.length) throw new Error(`no motion preset on ${bare.join(', ')}: give each element an entrance with set_motion first`);
+        if (bare.length) throw new Error(`no motion preset on ${bare.join(', ')}: give each element an entrance with edit_elements (motion) first`);
         const points = ls.map((_l, j): [number, number] => {
           const p = compiled[j].props;
           const n = (k: string) => Number(MG.resolve(p[k] as any, c.tokens)) || 0;
@@ -2440,10 +2665,52 @@ export const OPERATIONS: Operation[] = [
     name: 'timeline',
     fr: 'FR1',
     description:
-      'A composition (or one asset on its own) as a timeline: the compositions nested in it with their times, and tracks (every element showing the same asset, or one inline element id; composition names the composition file an element shows, component the project component a component element draws) with the time each part is on screen. Judged examples and review notes are listed where they sit. Read-only.',
-    input: { type: 'object', properties: { composition: S.composition, asset: S.asset, reference: S.reference } },
-    positional: ['composition'],
-    run: (ctx, i) => {
+      'Read a composition along its time, read-only. With t (seconds, "80f" or "4b"; or a list of times), or with element alone (then half-way through its time): what is on screen, each element with its box, center and four corners in composition pixels, where it sits in the frame (place: top-left … center … bottom-right) and its margin to each edge, the nested composition it is in and the asset it shows; element also gives that element in full (props, keyframes, motion) with its JSON Patch path. With t and to: every element seen in that stretch, when it is first and last on screen and where it went (boxTo). Without either: the nested compositions with their times and tracks (every element showing the same asset) with when each part is on screen, judged examples and review notes. region keeps elements overlapping a rectangle. One call usually answers where something is and how far to move it.',
+    input: {
+      type: 'object',
+      properties: {
+        composition: S.composition,
+        asset: S.asset,
+        reference: S.reference,
+        t: { anyOf: [S.time, { type: 'array', items: S.time, minItems: 1, maxItems: 20 }], description: 'A time, or a list of times: what is on screen then' },
+        to: { ...S.time, description: 'End of a stretch from t' },
+        element: { type: 'string', description: 'Also read this element (or nested composition) in full' },
+        region: {
+          type: 'object',
+          required: ['x', 'y', 'w', 'h'],
+          properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } },
+          description: 'Only elements overlapping this rectangle, in composition pixels',
+        },
+      },
+    },
+    positional: ['composition', 't'],
+    run: async (ctx, i) => {
+      const whole = i.element && i.composition ? OPS.get_composition!.run(ctx, { name: i.composition, element: i.element }) : undefined;
+      // an element alone: where it sits half-way through its time on screen, so one call answers "where is it"
+      if (i.t === undefined && i.element && i.composition && whole) {
+        const c = ctx.project.compiled(target(i));
+        const part = c.groups.flatMap((g) => g.layers).find((l) => l.id === i.element) ?? c.groups.find((g) => g.id === i.element);
+        if (part) i.t = +((part.start + part.end) / 2).toFixed(3);
+      }
+      if (i.t !== undefined) {
+        const seen = (await OPS.elements_at!.run(ctx, {
+          ...(i.composition ? { composition: i.composition } : { asset: i.asset }),
+          t: i.t,
+          ...(i.to !== undefined ? { to: i.to } : {}),
+          ...(i.region ? { region: i.region } : {}),
+        })) as Record<string, any>;
+        const c = ctx.project.compiled(target(i));
+        const placed = (r: Record<string, any>) => ({
+          ...r,
+          elements: (r.elements as Record<string, any>[]).map((e) => withPlace(e, c.meta.width, c.meta.height)),
+        });
+        const out = Array.isArray(seen) ? seen.map(placed) : placed(seen);
+        return whole
+          ? { size: { width: c.meta.width, height: c.meta.height }, at: out, element: whole }
+          : Array.isArray(out)
+            ? out
+            : { size: { width: c.meta.width, height: c.meta.height }, ...out };
+      }
       if (i.reference) {
         // a reference is pixels: one track, the whole video, with the marks made on it
         const r = probeReference(ctx.project.dir, i.reference);
@@ -2506,6 +2773,8 @@ export const OPERATIONS: Operation[] = [
         notes: i.composition ? placeNotes(ctx, i.composition, c, notesOf(ctx.project, i.composition)) : [],
         // a copy taken from another project says where from
         from: (i.composition ? ctx.project.get('compositions', i.composition).meta?.from : ctx.project.get('assets', i.asset!).from) ?? null,
+
+        ...(whole ? { element: whole } : {}),
       };
     },
   },
@@ -4628,17 +4897,23 @@ export const OPERATIONS: Operation[] = [
     writes: true,
     fr: 'FR8',
     description:
-      'Answer what the agent asked in a conversation before doing something your Claude Code or Codex settings do not allow by themselves (a command, an edit): allow or not. The turn goes on once answered.',
+      'Answer what the agent asked in a conversation: before doing something your Claude Code or Codex settings do not allow by themselves (a command, an edit), allow or not; or, when it asked questions (the ask has questions), answers. The turn goes on once answered.',
     input: {
       type: 'object',
       required: ['chat', 'ask', 'allow'],
       properties: {
         chat: { type: 'string' },
         ask: { type: 'string', description: 'The id of the question (an ask event of chat_send).' },
-        allow: { type: 'boolean' },
+        allow: { type: 'boolean', description: 'For questions: true when answered, false to skip them all (the agent then decides for itself).' },
+        answers: {
+          type: 'object',
+          additionalProperties: { type: 'string' },
+          description:
+            "For questions: each question's text → the labels picked (several comma-separated) or the person's own words. A question left out was skipped.",
+        },
       },
     },
-    run: (ctx, i) => ctx.chats.answer(i.chat, i.ask, i.allow),
+    run: (ctx, i) => ctx.chats.answer(i.chat, i.ask, i.allow, i.allow ? i.answers : undefined),
   },
   {
     name: 'rename_chat',
@@ -4835,7 +5110,7 @@ export const OPERATIONS: Operation[] = [
     name: 'elements_at',
     fr: 'FR4',
     description:
-      'What is on screen (headless): the nested compositions showing (in a transition, both), and every visible element (its id, the id set_props and set_motion take) with its box in composition pixels, the nested composition it is in (in), the asset it shows and the good/bad examples judged on it. t is one time, or a list of times (one answer each). With to, the stretch from t to to: every element seen in it once, with when it is first and last on screen and its box then (boxTo when it moved), e.g. what shows during a transition. With region, only the elements overlapping it. Use it to find which element a person means by "that, there", and to check a change landed where it should.',
+      'What is on screen (headless): the nested compositions showing (in a transition, both), and every visible element (its id, the id edit_elements takes) with its box in composition pixels, the nested composition it is in (in), the asset it shows and the good/bad examples judged on it. t is one time, or a list of times (one answer each). With to, the stretch from t to to: every element seen in it once, with when it is first and last on screen and its box then (boxTo when it moved), e.g. what shows during a transition. With region, only the elements overlapping it. Use it to find which element a person means by "that, there", and to check a change landed where it should.',
     input: {
       type: 'object',
       required: ['t'],
@@ -5516,22 +5791,31 @@ export const OPERATIONS: Operation[] = [
     name: 'history',
     fr: 'FR1',
     description:
-      'The version history, newest first: every change to compositions, assets, templates, TASTE.md, translations and moga.json is a commit with its author (person, or agent with the conversation turn), the operation, a message and the files it changed. path= only commits that changed that file; snapshots=true only named snapshots. Use it to see what you changed, then diff, show or restore.',
+      'The version history, read-only. Alone: every commit, newest first (a change to a composition, asset, template, TASTE.md or moga.json, with its author: the person, or an agent with its conversation turn; the operation, a message and the files it changed); path= only those that changed that file, snapshots=true only named versions. commit (or from..to, to defaulting to now): what that change did, element by element, with each field before and after, where it is on the timeline and what the person decided. commit with path: that file as it was then. pending=true: what agents changed that no one has looked at yet, one batch per agent run (all=true: decided ones too). restore goes back to a version, undo takes back the last change.',
     input: {
       type: 'object',
       properties: {
+        commit: { type: 'string', description: 'A commit id: what it changed, or with path that file as it was then' },
+        from: { type: 'string', description: 'With to: what changed over that stretch of commits' },
+        to: { type: 'string', description: 'Default: now' },
         path: { type: 'string', description: 'A file, e.g. compositions/teaser.json or assets/botCard.json' },
         snapshots: { type: 'boolean', default: false },
+        pending: { type: 'boolean', description: 'What agents changed that no one has looked at yet' },
+        all: { type: 'boolean', description: 'With pending: batches already decided too' },
         limit: { type: 'integer', minimum: 1, default: 50 },
       },
     },
-    run: (ctx, i) =>
-      history
+    run: (ctx, i) => {
+      if (i.pending) return OPS.pending_changes!.run(ctx, { limit: i.limit ?? 20, all: i.all });
+      if (i.commit && i.path) return OPS.show!.run(ctx, { commit: i.commit, path: i.path });
+      if (i.commit || i.from) return OPS.changes!.run(ctx, { commit: i.commit, from: i.from, to: i.to });
+      return history
         .commits(ctx.project)
         .reverse()
         .filter((c) => (!i.path || c.changes.some((x) => x.path === i.path)) && (!i.snapshots || c.snapshot))
-        .slice(0, i.limit)
-        .map(({ tree: _t, ...c }) => c),
+        .slice(0, i.limit ?? 50)
+        .map(({ tree: _t, ...c }) => c);
+    },
   },
   {
     name: 'diff',
@@ -5640,7 +5924,7 @@ export const OPERATIONS: Operation[] = [
     name: 'review_change',
     fr: 'FR1',
     description:
-      "Keep or take back elements of a change (units from changes; default all of them). accept: kept as they are; the feedback a change answered (a unit's feedback) gets this change on its record once every element answering it is kept (attempts: the elements before and after, and a short clip), and stays open: a kept change can be only part of a fix, so the person marks the feedback resolved (review_note accepted), and the last kept change is then its fix. rollback: each goes back to what it was before the change, in the files as they are now, so everything else the change did stays; recorded as one commit, so undo puts it back; the feedback it answered opens again. feedback (with rollback): why, made before it is taken back so it is about what the agent did: added to the thread of the feedback the element answered, or else a bad note on the element; the agent reads it and tries again. Do not take back a person's accepted element on your own.",
+      "Keep or take back elements of a change (units from history with commit or from..to; default all of them). accept: kept as they are; the feedback a change answered (a unit's feedback) gets this change on its record once every element answering it is kept (attempts: the elements before and after, and a short clip), and stays open: a kept change can be only part of a fix, so the person marks the feedback resolved (review_note accepted), and the last kept change is then its fix. rollback: each goes back to what it was before the change, in the files as they are now, so everything else the change did stays; recorded as one commit, so undo puts it back; the feedback it answered opens again. feedback (with rollback): why, made before it is taken back so it is about what the agent did: added to the thread of the feedback the element answered, or else a bad note on the element; the agent reads it and tries again. Do not take back a person's accepted element on your own.",
     mutates: true,
     keepsHistory: true,
     input: {
@@ -5650,7 +5934,7 @@ export const OPERATIONS: Operation[] = [
         from: { type: 'string' },
         to: { type: 'string' },
         commit: { type: 'string' },
-        units: { type: 'array', items: { type: 'string' }, description: 'Unit ids from changes (c:teaser/endcard/logo); default every unit' },
+        units: { type: 'array', items: { type: 'string' }, description: 'Unit ids from history (c:teaser/endcard/logo); default every unit' },
         decision: { enum: ['accept', 'rollback'] },
         feedback: { type: 'string', description: 'Why it is taken back, for the agent (rollback only)' },
         tune: {
@@ -5672,7 +5956,7 @@ export const OPERATIONS: Operation[] = [
       const ids: string[] = i.units ?? all.units.map((u) => u.id);
       const units = ids.map((id) => {
         const u = all.units.find((x) => x.id === id);
-        if (!u) throw new Error(`no change to "${id}" in ${all.from}..${all.to} (changes lists them)`);
+        if (!u) throw new Error(`no change to "${id}" in ${all.from}..${all.to} (history { from, to } lists them)`);
         return u;
       });
       if (i.decision === 'accept') {
@@ -5904,7 +6188,7 @@ for (const o of OPERATIONS)
       items: { type: 'string' },
       maxItems: 12,
       description:
-        'What you read and followed to make this change, as refs from search or lookup: rule:<lint or taste rule>, taste, feedback:<id> (earlier feedback this follows; what it answers goes in feedback), commit:<id> (an earlier change it builds on), asset:, template:, skill:… The person sees them under the change, so they know why it is this way. Name only what shaped it.',
+        'What you read and followed to make this change, as refs from search or lookup: rule:<lint or taste rule>, taste, feedback:<id> (earlier feedback this follows; what it answers goes in feedback), commit:<id> (an earlier change it builds on), asset:, template:, skill:… The person sees them under the change, so they know why it is this way. Name only what shaped it, and leave it out when the person asked for exactly this change. A preset or a token is not a ref.',
     };
   }
 /** Who made a change and what it was: the Studio is a person, an agent works through MCP or the command line. */
@@ -6057,6 +6341,7 @@ const LINT_AFTER = new Set([
   'set_keyframe',
   'set_motion',
   'stagger_layers',
+  'edit_elements',
 ]);
 
 /** A chosen cover's bytes, from a file or base64. */

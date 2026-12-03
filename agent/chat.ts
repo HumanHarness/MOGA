@@ -28,7 +28,7 @@ import type { Doc, Layer, Time } from '../core/types.ts';
 /** How often a silent turn's stream says it is still alive (a test may shorten it). */
 export const HEARTBEAT = { ms: 15_000 };
 import { ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
-import type { Transcript } from './turn.ts';
+import type { Answers, Question, Transcript } from './turn.ts';
 
 export type Region = { x: number; y: number; w: number; h: number };
 /** Where a judged example sits: what, when and where on screen, so an agent can go straight to it. */
@@ -89,7 +89,7 @@ export type Message = {
   /** Once done: tokens in and out, and how long the reply took (ms). */
   usage?: { input?: number; output?: number; ms?: number };
   /** What the agent asked the person before doing something their settings do not allow by themselves; `allow` once answered. */
-  asks?: { id: string; tool: string; title?: string; allow?: boolean }[];
+  asks?: { id: string; tool: string; title?: string; allow?: boolean; questions?: Question[]; answers?: Answers }[];
   status?: 'running' | 'done' | 'error';
   error?: string;
   /** The error's reference in the log (logs <ref>), shown beside it. */
@@ -139,7 +139,7 @@ export class Chats {
   // turns in flight, so a person can stop one
   private running = new Map<string, AbortController>();
   /** What the agent asked and waits on: question id → its chat and the answer to give. */
-  private asks = new Map<string, { chat: string; reply: Message; answer: (allow: boolean) => void }>();
+  private asks = new Map<string, { chat: string; reply: Message; answer: (allow: boolean, answers?: Answers) => void }>();
   // what each turn in flight has said so far, and who is listening: a stream that joins late replays it
   private live = new Map<string, { reply: string; events: TurnEvent[]; end?: Message; listeners: Set<() => void> }>();
   constructor(project: Project, repo: string) {
@@ -366,12 +366,27 @@ export class Chats {
       const lines = [
         `<composition-now name="${name}" size="${m.width}x${m.height}" fps="${fps}"${m.theme ? ` theme="${m.theme}"` : ''}${m.seed ? ` seed="${m.seed}"` : ''}${m.background ? ` background="${m.background}"` : ''}>`,
       ];
-      // each element on one line, a nested composition with its time and the elements it holds under it
+      // a tree, as an editor's timeline shows it: each element on one line with when it shows on this composition's
+      // clock, a nested composition with the elements it holds under it, each level front to back (the first line is on
+      // top, unlike the array, where the last is drawn on top; the path is its place in the array)
+      lines.push(
+        "  (front to back: the first line of each level is drawn on top; times in seconds on this composition's clock; x and y are an element's centre)",
+      );
+      const span = new Map<string, string>();
+      try {
+        const c = this.project.compiled({ composition: name });
+        const fix = (v: number) => +v.toFixed(3);
+        for (const g of c.groups) if (g.id) span.set(g.id, `${fix(g.start)}–${fix(g.end)}s`);
+        for (const l of layersOf(c)) span.set(l.id, `${fix(l.start)}–${fix(l.end)}s`);
+      } catch {
+        // a composition that does not compile still gets its index, with the times it states
+      }
       const walk = (els: Layer[], base: string, depth: number) =>
-        els.forEach((l, li) => {
+        [...els.entries()].reverse().forEach(([li, l]) => {
           const pad = '  '.repeat(depth + 1);
           const at = `${base}/${li}`;
-          const when = l.start !== undefined || l.end !== undefined ? ` ${sec(l.start ?? 0)}–${l.end !== undefined ? sec(l.end) : 'end'}s` : '';
+          const stated = l.start !== undefined || l.end !== undefined ? `${sec(l.start ?? 0)}–${l.end !== undefined ? sec(l.end) : 'end'}s` : '';
+          const when = (span.get(l.id) ?? stated) ? ` ${span.get(l.id) ?? stated}` : '';
           if (isGroup(l)) {
             const tr = l.transition as { type?: string; dur?: number } | undefined;
             lines.push(
@@ -491,7 +506,7 @@ export class Chats {
       const times = new Map(layersOf(c).map((l) => [l.id, `${+l.start.toFixed(3)}–${+l.end.toFixed(3)}s`]));
       const found = this.layerBlocks(doc, shown, times);
       body = found.map((b) => '\n  ' + b).join('');
-      if (!picked) where += ` elements-here="${ids.join(', ')}"`;
+      if (!picked) where += ` elements-here="${[...ids].reverse().join(', ')}"`;
       else if (found.length < ids.length) where += ` elements="${ids.join(', ')}"`;
       const motion = this.motionOf(found.join('\n'));
       if (motion) body += '\n  ' + motion;
@@ -713,11 +728,12 @@ export class Chats {
     const parts = [
       `You are the agent inside MOGA, working on the motion-graphics project "${this.project.name}". Read and change the project only through MOGA's tools (they keep its history, its checks and the app in step): search finds or lists anything it holds by kind (compositions, assets, templates, media, references, feedback, rules, tokens, presets, components…), lookup opens one, remove deletes one. Your file tools are for code: the product's codebase and lint/<id>.ts. To change a text file in the project (TASTE.md, a skill, a note), use edit or write, never a shell command: they go ahead without asking, a command that writes waits for the person. Not every MOGA operation is loaded: load_tools lists the others.`,
       `Work quickly, in few steps. Most requests are one or two edits:
-1. Find it. <composition-now> indexes the composition as it is now: the compositions nested in it with their times (each is an element of this composition: pass composition = this one, element = its id), one line per element (id, asset, patch path, text, own props, motion, keyed props, open feedback), then <assets-used> and <tokens-used> values. Trust it, and read a part in full only for what it leaves out (get_composition { name, element }: keyframes, long props; elements_at: what is on screen at a time, at a list of times, or over a stretch with t and to, such as a transition). <moment>, <note> and <mention> tags say where the person pointed, with each pointed layer in full. <motion-presets> and <color-roles> list what you can pick from: call search (kind preset or token) only for a preset's steps or another kind of token. Do not call search, taste or features unless the request needs them. To find a picture, clip, sound or component by what it shows, search with words first: one someone looked at before says what it shows (and what happens when, for a clip), and <media-used> says it for those in the composition; look only at what is not described yet, then describe it in the same step as your next call (spans for a clip), so no one looks at it again. Call reads that do not depend on each other together, in one step.
-2. Change it. Props of one or several elements: set_props (elements: [...] for several, in one call; it sets props an element takes from its asset too). Motion: set_motion (elements: [...] for several). Anything else (adding, removing, moving, keyframes): patch_composition, every change in one call; something new reuses an asset judged good (search kind asset). When your turn ends, lint renders what you changed (overflow, overlap, safe area) and sends back any errors: fix them; no separate lint call.
-3. Check. Lint is the check. Do not check again with elements_at or look unless the person asked about placement or the change moved something lint cannot see. Then reply in the person's language in a line or two: what you changed, and at which moment.`,
+1. Find it. <composition-now> indexes the composition as it is now: the compositions nested in it with their times (each is an element of this composition: pass composition = this one, element = its id), one line per element as a tree, front to back (id, asset, patch path, when it shows, text, own props, motion, keyed props, open feedback), then <assets-used> and <tokens-used> values. Trust it, and read a part in full only for what it leaves out (get_composition { name, element }: keyframes, long props; timeline { composition, t }: what is on screen at a time, each element with its box, center, corners and place in the frame, at a list of times, or over a stretch with t and to, such as a transition). <moment>, <note> and <mention> tags say where the person pointed, with each pointed layer in full. <motion-presets> and <color-roles> list what you can pick from: call search (kind preset or token) only for a preset's steps or another kind of token. Do not call search, taste or features unless the request needs them. To find a picture, clip, sound or component by what it shows, search with words first: one someone looked at before says what it shows (and what happens when, for a clip), and <media-used> says it for those in the composition; look only at what is not described yet, then describe it in the same step as your next call (spans for a clip), so no one looks at it again. Call reads that do not depend on each other together, in one step.
+2. Change it. One edit_elements call for every element you change: props (it sets props an element takes from its asset too), start and end, motion presets, keyframes, order; align and distribute line elements up instead of computing pixels. Anything else (adding, removing, transitions): patch_composition, every change in one call; something new reuses an asset judged good (search kind asset). When your turn ends, lint renders what you changed (overflow, overlap, safe area) and sends back any errors: fix them; no separate lint call.
+3. Check. Lint is the check. Do not check again with timeline or look unless the person asked about placement or the change moved something lint cannot see. Then reply in the person's language in a line or two: what you changed where (and at which moment), and the idea behind the change. When the edit finishes the request, pass that reply with the call (reply): if the edit succeeds and lint finds nothing the turn ends there, otherwise you see why and go on.`,
       `Feedback. When the index shows feedback on what you change (feedback:N), read the trail first (every note's thread, each earlier fix and whether it was accepted); with none, skip it. A <note> or <moment> brings the trail of what it points at (<trail>, or trail="none" when there is nothing to read): do not call trail for those elements. Build on it: do not undo an accepted fix or bring back what the person moved away from (an edit that does gets a reminder in its result); when they ask for an older value or version, set it or restore. When a change answers a note or mark, pass feedback: [its id] on every operation that makes it. Pass confidence on every change: high when the person asked for exactly this or you measured it, medium when you inferred it from the taste, a rule or earlier feedback, low when you are guessing or change something they did not mention. Changes below the person's threshold wait for them, so say it honestly rather than high by habit. Never resolve feedback yourself. When the person says something is good or bad, record it with mark_example (scope and region exactly as pointed) before changing anything. Leave basis out of most edits. Only when a ref a tool answer gave you (a rule:, feedback: or commit: from search, lookup or the trail, or taste) shaped the change, pass basis: [those refs]; a made-up ref fails the edit. Search for them only when the request is about taste or earlier feedback.`,
       `Vague taste ("颜色有点土", "太挤了") can be measured: search kind feature with their words, ask which feature they mean (offer the two or three likeliest), make two or three variants that change only it, record their choice with pick_variant; after a few picks offer distill's top proposal as a rule in their words, and accept_rule only when they agree. A standard one bound cannot say is code: write lint/<id>.ts, then check_lint_rule { id }.`,
+      `Asking. When a request to make something is a sentence or two and leaves open what would change the whole film (length, aspect, look, language, a voice or music) and the project, its taste and its references do not tell you, ask before you build: one question call (AskUserQuestion in Claude Code, ask_person otherwise) with up to four questions, each two to four options with the one you recommend first. Decide everything else yourself (palette, easing, layout, timing) and say what you chose. Do not ask when the request already says it, or about an edit to something that exists; when they skip, decide and go on.`,
       this.codeNote(),
     ];
     return parts.filter(Boolean).join('\n');
@@ -838,9 +854,21 @@ export class Chats {
                 const id = newId('q');
                 this.asks.set(id, { chat: c.id, reply, answer });
                 reply.asks = [...(reply.asks ?? []), { id, tool: a.tool, ...(a.title ? { title: a.title } : {}) }];
-                abort.signal.addEventListener('abort', () => this.answer(c.id, id, false), { once: true });
+                abort.signal.addEventListener('abort', () => this.asks.has(id) && this.answer(c.id, id, false), { once: true });
                 log('info', 'agent.ask', { ...scope, data: { ask: id, tool: a.tool, title: a.title } });
                 live.events.push({ kind: 'ask', ask: { id, ...a } });
+                tell();
+                flush(true);
+              }),
+            // what the agent asks the person before it goes on: the turn waits on their picks (none once it is stopped)
+            question: (questions) =>
+              new Promise<Answers>((resolve) => {
+                const id = newId('q');
+                this.asks.set(id, { chat: c.id, reply, answer: (_, answers) => resolve(answers ?? {}) });
+                reply.asks = [...(reply.asks ?? []), { id, tool: 'ask_person', questions }];
+                abort.signal.addEventListener('abort', () => this.asks.has(id) && this.answer(c.id, id, false), { once: true });
+                log('info', 'agent.ask', { ...scope, data: { ask: id, tool: 'ask_person', questions: questions.length } });
+                live.events.push({ kind: 'ask', ask: { id, tool: 'ask_person', questions } });
                 tell();
                 flush(true);
               }),
@@ -928,7 +956,7 @@ export class Chats {
               writer.write({ type: 'data-ask', id: e.ask.id, data: e.ask });
             } else if (e.kind === 'answered') {
               const q = live.events.find((x): x is Extract<TurnEvent, { kind: 'ask' }> => x.kind === 'ask' && x.ask.id === e.id);
-              writer.write({ type: 'data-ask', id: e.id, data: { ...q?.ask, id: e.id, allow: e.allow } });
+              writer.write({ type: 'data-ask', id: e.id, data: { ...q?.ask, id: e.id, allow: e.allow, ...(e.answers ? { answers: e.answers } : {}) } });
             } else if (e.kind === 'tool') {
               const cid = `${live.reply}-c${n++}`;
               writer.write({ type: 'tool-input-available', toolCallId: cid, toolName: e.call.name, input: e.call.input ?? {}, dynamic: true });
@@ -957,20 +985,22 @@ export class Chats {
       },
     });
   }
-  /** The person's answer to what the agent asked: the turn goes on with it. */
-  answer(chat: string, id: string, allow: boolean) {
+  /** The person's answer to what the agent asked: allow or not, or for questions the answers (none: they skipped them).
+   * The turn goes on with it. */
+  answer(chat: string, id: string, allow: boolean, answers?: Answers) {
     const q = this.asks.get(id);
     if (!q || q.chat !== chat) throw new Error(`nothing asked as "${id}" in this conversation`);
     this.asks.delete(id);
-    q.reply.asks = q.reply.asks?.map((x) => (x.id === id ? { ...x, allow } : x));
-    q.answer(allow);
-    log('info', 'agent.answered', { chat, turn: q.reply.id, data: { ask: id, allow } });
+    const said = answers && Object.keys(answers).length ? answers : undefined;
+    q.reply.asks = q.reply.asks?.map((x) => (x.id === id ? { ...x, allow, ...(said ? { answers: said } : {}) } : x));
+    q.answer(allow, said);
+    log('info', 'agent.answered', { chat, turn: q.reply.id, data: { ask: id, allow, answers: said ? Object.keys(said).length : 0 } });
     const live = this.live.get(chat);
     if (live) {
-      live.events.push({ kind: 'answered', id, allow });
+      live.events.push({ kind: 'answered', id, allow, ...(said ? { answers: said } : {}) });
       live.listeners.forEach((f) => f());
     }
-    return { answered: id, allow };
+    return { answered: id, allow, ...(said ? { answers: said } : {}) };
   }
   stop(id: string) {
     const a = this.running.get(id);

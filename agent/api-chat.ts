@@ -3,9 +3,9 @@
 // tool source: the MCP server on the desktop, the registry itself in the web version.
 import type { ToolCall, TurnEvent, TurnInput, TurnResult } from './turn.ts';
 import { fromCompletion } from '../ops/usage.ts';
-import { LOAD, RUN, toolset } from './toolset.ts';
+import { LOAD, REPLY, RUN, toolset } from './toolset.ts';
 import { compactResult } from './results.ts';
-import { LINT_ROUNDS, lintReport, touch, type Touched } from './endlint.ts';
+import { EDITS, LINT_ROUNDS, lintReport, touch, type Touched } from './endlint.ts';
 
 export type Tool = { name: string; description?: string; inputSchema: unknown };
 /** A picture a tool answered with (look): base64 data and its type. */
@@ -64,14 +64,38 @@ async function post(send: () => Promise<Response>, signal?: AbortSignal): Promis
   }
 }
 
+// How long a turn waits at its end for the lint of what it changed. A lint still running then goes on in the background
+// and its errors come with the person's next message, so a slow check never holds the reply.
+const lintWait = () => Number(process.env.MOGA_LINT_WAIT_MS ?? 3000);
+const deferred = new Map<string, Promise<string>>();
+/** The lint, if it answers within the wait; otherwise it is kept for the conversation's next turn. */
+async function lintNow(conversation: string, pending: Promise<string>): Promise<string> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = Symbol('late');
+  const r = await Promise.race([pending, new Promise<typeof late>((ok) => (timer = setTimeout(() => ok(late), lintWait())))]);
+  clearTimeout(timer);
+  if (r !== late) return r;
+  deferred.set(conversation, pending);
+  return '';
+}
+
 export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult> {
   try {
     // the operations editing needs, the rest one line each until the model loads them (toolset.ts); a conversation
     // goes on with the same functions and every message it had, byte for byte, so the provider's cache covers them
     const set = toolset(await tools.list(), i.prompt, i.transcript?.tools);
+    // the lint of the last turn's changes that finished after it ended: its errors come before this message
+    const earlier = deferred.get(i.conversation);
+    deferred.delete(i.conversation);
+    const owed = earlier ? await earlier.catch(() => '') : '';
     const messages: Msg[] = [
       ...(i.transcript?.messages.length ? (i.transcript.messages as Msg[]) : [{ role: 'system' as const, content: i.system }]),
-      { role: 'user', content: i.prompt },
+      {
+        role: 'user',
+        content: owed
+          ? `${owed.replace(/ Fix them, then reply again\.$/, ' (from your last turn: fix them along with this request)')}\n\n${i.prompt}`
+          : i.prompt,
+      },
     ];
     const start = messages.length;
     // what the next turn goes on from: this turn's long answers made one line (the agent has acted on them, and they
@@ -121,7 +145,7 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
       if (!msg.tool_calls?.length) {
         // the turn is done: lint what it changed once, rendered (overflow, overlap, safe area), and send back the
         // errors on what it touched, so a change made over several steps is judged whole
-        const found = lintRounds < LINT_ROUNDS && pending ? await pending : '';
+        const found = lintRounds < LINT_ROUNDS && pending ? await lintNow(i.conversation, pending) : '';
         pending = undefined;
         if (!found) return { text, tools: calls, model: api.model, transcript: transcript() };
         lintRounds++;
@@ -130,6 +154,10 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         continue;
       }
       let edited = false;
+      // a step that edits and already says its reply ends the turn once its edits land and lint finds nothing: one
+      // request instead of two, the second only to say what the first did
+      const replied: string[] = [];
+      let final = true;
       // pictures the step's tools answered with: shown to the model after every answer of the step (an API takes
       // images only in a user message, and a tool answer must follow its call)
       const seen: Image[] = [];
@@ -140,8 +168,13 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         } catch {
           // the model sent broken arguments: the tool reports it
         }
+        // the reply said with the call: not part of the operation's input
+        const said = rec(input)[REPLY];
+        if (typeof said === 'string' && said.trim()) replied.push(said.trim());
+        if (rec(input)[REPLY] !== undefined) delete rec(input)[REPLY];
         let name = String(tc.function.name);
         if (name === LOAD) {
+          final = false;
           const names = Array.isArray(rec(input).names) ? (rec(input).names as unknown[]).map(String) : [];
           messages.push({ role: 'tool', tool_call_id: tc.id, content: set.load(names) || '(no names)' });
           continue;
@@ -159,11 +192,19 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         if (viaRun && !r.ok && set.has(name)) r.text += `\n\n${set.load([name])}`;
         const call = { name, input, ok: r.ok };
         calls.push(call);
+        if (!r.ok || !EDITS.test(name)) final = false;
         if (r.ok && touch(touched, name, input)) edited = true;
         on({ kind: 'tool', call });
         messages.push({ role: 'tool', tool_call_id: tc.id, content: compactResult(name, r.text) || '(no output)' });
         if (r.images?.length) seen.push(...r.images);
       }
+      if (seen.length) final = false;
+      // only a step that said its reply (in its text, or with a call) ends the turn
+      if (replied.length) {
+        const say = replied.join('\n\n');
+        text += (text ? '\n\n' : '') + say;
+        on({ kind: 'text', text: say });
+      } else if (!String(msg.content ?? '').trim()) final = false;
       if (seen.length)
         messages.push({
           role: 'user',
@@ -173,6 +214,19 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
           ],
         });
       if (edited) pending = lintReport((n, x) => tools.call(n, x), new Map(touched));
+      if (final) {
+        const found = lintRounds < LINT_ROUNDS && pending ? await lintNow(i.conversation, pending) : '';
+        pending = undefined;
+        if (!found) {
+          // the conversation goes on as if the model had said its reply after the answers: a turn that ends on a
+          // tool answer is not one a model was trained to go on from
+          if (replied.length) messages.push({ role: 'assistant', content: replied.join('\n\n') });
+          return { text, tools: calls, model: api.model, transcript: transcript() };
+        }
+        lintRounds++;
+        touched = new Map();
+        messages.push({ role: 'user', content: found });
+      }
     }
     return { text: text || `(stopped after ${STEPS} tool steps)`, tools: calls, model: api.model, transcript: transcript() };
   } finally {
