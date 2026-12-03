@@ -12,7 +12,7 @@ import path from 'node:path';
 import { Chats } from '../agent/chat.ts';
 import { ENGINES, desktopTools, DEEPSEEK } from '../agent/engines.ts';
 import { apiTurn } from '../agent/api-chat.ts';
-import { dispatch, makeup, overlaps } from '../agent/orchestrate.ts';
+import { plan, makeup, overlaps } from '../agent/orchestrate.ts';
 import { Project } from '../ops/project.ts';
 import * as history from '../ops/history.ts';
 import { layersOf } from '../core/core.ts';
@@ -146,7 +146,7 @@ for (let run = 1; run <= runs; run++)
           sc.turns.map(async (text, k) => {
             await new Promise((ok) => setTimeout(ok, k * 1000));
             const t = Date.now();
-            const d = await dispatch(text, api, makeup(project.get('compositions', 'main') as never));
+            const d = (await plan(text, api, makeup(project.get('compositions', 'main') as never)))[0]!;
             const chat = chats.create({ engine: 'deepseek', ...(d.mode === 'full' ? {} : { mode: d.mode }) }, 'main', d.title);
             await send(chat.id, text);
             subs.push({ title: d.title, mode: d.mode, s: Math.round((Date.now() - t) / 100) / 10 });

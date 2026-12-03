@@ -28,9 +28,11 @@ import type { Doc, Layer, Time } from '../core/types.ts';
 
 /** How often a silent turn's stream says it is still alive (a test may shorten it). */
 export const HEARTBEAT = { ms: 15_000 };
-import { ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
+import { DEEPSEEK, ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
 import type { Answers, Question, Transcript } from './turn.ts';
 import { modeSystem, type ChatMode } from './lite.ts';
+import { makeup, overlaps, plan, type Assignment, type Open, type Overlap, type PlanApi } from './orchestrate.ts';
+import { active, readProviders } from './providers.ts';
 
 export type Region = { x: number; y: number; w: number; h: number };
 /** Where a judged example sits: what, when and where on screen, so an agent can go straight to it. */
@@ -113,6 +115,10 @@ export type Message = {
   ref?: string;
   /** The version the project was at when this reply started: going back to before the reply restores it. */
   checkpoint?: string;
+  /** An orchestrator's reply: the chats it handed the request to, one per part, and how each went. */
+  assignments?: Assignment[];
+  /** Once its assignments are done: fields two chats both set since the reply began (the later one stands). */
+  overlaps?: Overlap[];
 };
 /** A conversation, and who answers in it: an engine, the model it answers with (the engine's default without one), and
  * for the api engine the model service (the one Settings made active without one). */
@@ -125,12 +131,16 @@ export type Chat = {
   composition?: string;
   /** lite: a small model's conversation, with a few tools and a short system prompt (lite.ts). */
   mode?: ChatMode;
+  /** An orchestrator: it edits nothing itself, it hands each request to assignments (orchestrate.ts). */
+  orchestrator?: boolean;
+  /** An assignment's chat: the orchestrator that handed it its part. */
+  parent?: string;
   session?: string;
   createdAt: string;
   messages: Message[];
 };
 /** Who answers: an engine, and the model (and, for the api engine, the model service) it answers with. */
-export type Target = { engine: EngineId; model?: string; provider?: string; mode?: ChatMode };
+export type Target = { engine: EngineId; model?: string; provider?: string; mode?: ChatMode; orchestrator?: boolean; parent?: string };
 /** A skill: what "/name" asks for. A guide (front matter `kind: guide`) is also listed to the agent on every turn, so it
  * reads the one that fits a film before building it (lookup skill:<name>), without anyone typing "/name". */
 export type Skill = { name: string; description: string; body: string; source: 'moga' | 'project'; kind?: 'guide' };
@@ -159,6 +169,8 @@ export class Chats {
   private repo: string;
   // turns in flight, so a person can stop one
   private running = new Map<string, AbortController>();
+  /** Each turn in flight, to wait on (an orchestrator waits on its assignments). */
+  private turns = new Map<string, Promise<unknown>>();
   /** What the agent asked and waits on: question id → its chat and the answer to give. */
   private asks = new Map<string, { chat: string; reply: Message; answer: (allow: boolean, answers?: Answers) => void }>();
   // what each turn in flight has said so far, and who is listening: a stream that joins late replays it
@@ -280,6 +292,8 @@ export class Chats {
       ...(t.engine === 'api' && t.provider ? { provider: t.provider } : {}),
       ...(composition ? { composition } : {}),
       ...(t.mode ? { mode: t.mode } : {}),
+      ...(t.orchestrator ? { orchestrator: true } : {}),
+      ...(t.parent ? { parent: t.parent } : {}),
       createdAt: now(),
       messages: [],
     });
@@ -703,6 +717,7 @@ export class Chats {
     background?: boolean;
   }): Promise<{ chat: Chat; reply: Message }> {
     const c = this.get(i.chat);
+    if (c.orchestrator) return this.orchestrate(c, i);
     if (this.running.has(c.id)) throw new Error('the agent is still answering in this chat; wait, or stop it');
     // a model service named alone is the api engine's
     const to = i.engine ?? (i.provider ? 'api' : undefined);
@@ -871,8 +886,138 @@ export class Chats {
           if (this.live.get(c.id) === live) this.live.delete(c.id);
         }),
     );
+    this.turns.set(c.id, run);
+    void run.finally(() => this.turns.get(c.id) === run && this.turns.delete(c.id));
     if (!i.background) await run;
     return { chat: c, reply };
+  }
+
+  /** Where an orchestrator plans: DeepSeek on OpenCode Go, or the model service its chat answers with. */
+  private planner(c: Chat): PlanApi {
+    if (c.engine === 'deepseek') {
+      const key = process.env.OPENCODE_GO_API_KEY;
+      if (!key) throw new Error('DeepSeek: set OPENCODE_GO_API_KEY');
+      return { url: DEEPSEEK.url, key, model: c.model ?? DEEPSEEK.model };
+    }
+    if (c.engine === 'api') {
+      const a = active(readProviders(), c.provider);
+      if ('missing' in a) throw new Error(a.missing);
+      return { url: a.url, key: a.key, model: c.model ?? a.model, headers: a.headers };
+    }
+    throw new Error('an orchestrator plans with DeepSeek or a model service (engine deepseek or api)');
+  }
+  /** Changes one message of a chat as it is on disk now: an orchestrator's replies fill in side by side. */
+  private patch(chat: string, message: string, fn: (m: Message) => void) {
+    const c = this.get(chat);
+    const m = c.messages.find((x) => x.id === message);
+    if (m) fn(m);
+    this.save(c);
+  }
+  /** An orchestrator's turn: the request is split into parts (one short model call), each part goes to a chat of its
+   * own in the mode that fits it (an earlier assignment's chat for a follow-up, when it is free), and all run at once.
+   * The reply lists them as they start and, once all are done, the fields two of them both set. The orchestrator itself
+   * is never busy: a second request is planned while the first one's assignments still run. */
+  private async orchestrate(c: Chat, i: Parameters<Chats['send']>[0]): Promise<{ chat: Chat; reply: Message }> {
+    const api = this.planner(c);
+    const user: Message = {
+      id: newId('m'),
+      role: 'user',
+      text: i.text,
+      at: now(),
+      ...(i.refs?.length ? { refs: i.refs } : {}),
+      ...(i.quotes?.length ? { quotes: i.quotes } : {}),
+      ...(i.skill ? { skill: i.skill } : {}),
+    };
+    const reply: Message = {
+      id: newId('m'),
+      role: 'agent',
+      text: '',
+      at: now(),
+      engine: c.engine,
+      ...(c.model ? { model: c.model } : {}),
+      ...(c.provider ? { provider: c.provider } : {}),
+      status: 'running',
+      checkpoint: versions.checkpoint(this.project),
+      assignments: [],
+    };
+    const first = this.get(c.id);
+    if (!first.messages.length && first.title === '新对话') first.title = i.text.slice(0, 24) || first.title;
+    first.messages.push(user, reply);
+    this.save(first);
+    const scope = { chat: c.id, turn: reply.id };
+    log('info', 'agent.orchestrate', { ...scope, data: { chars: i.text.length } });
+    const on = user.refs?.find((r) => r.kind === 'composition' && r.focus)?.id ?? c.composition;
+    const run = withScope(scope, async () => {
+      try {
+        const kids = this.list().filter((x) => x.parent === c.id);
+        // a follow-up may go on in an assignment that is free; one still answering gets a new chat beside it
+        const open: Open[] = kids
+          .filter((x) => !this.running.has(x.id))
+          .slice(0, 12)
+          .map((x) => ({ chat: x.id, title: x.title, mode: x.mode ?? 'full' }));
+        let context = '';
+        try {
+          if (on) context = makeup(this.project.get('compositions', on) as never);
+        } catch {
+          // a composition that cannot be read leaves the planner without its makeup
+        }
+        const parts = await plan(i.text, api, context, open);
+        const started: Promise<unknown>[] = [];
+        for (const part of parts) {
+          const chat =
+            part.to ??
+            this.create(
+              { engine: c.engine, model: c.model, provider: c.provider, ...(part.mode === 'full' ? {} : { mode: part.mode }), parent: c.id },
+              on,
+              part.title,
+            ).id;
+          const a: Assignment = { ...part, chat, status: 'running' };
+          try {
+            await this.send({ chat, text: part.text, refs: i.refs, quotes: i.quotes, skill: i.skill, background: true });
+            started.push(this.turns.get(chat) ?? Promise.resolve());
+          } catch (e) {
+            a.status = 'error';
+            a.error = (e as Error).message;
+          }
+          this.patch(c.id, reply.id, (m) => {
+            m.assignments = [...(m.assignments ?? []), a];
+            m.text = m.assignments.map((x) => x.title).join(' · ');
+          });
+        }
+        log('info', 'agent.assign', { ...scope, data: { parts: parts.map((p) => ({ mode: p.mode, to: p.to ?? null })) } });
+        await Promise.allSettled(started);
+        const mine = new Set(
+          this.get(c.id)
+            .messages.find((m) => m.id === reply.id)
+            ?.assignments?.map((a) => a.chat),
+        );
+        const clash = overlaps(this.project, reply.checkpoint!).filter((o) => o.chats.some((x) => mine.has(x)));
+        this.patch(c.id, reply.id, (m) => {
+          m.assignments = m.assignments?.map((a) => {
+            if (a.status === 'error') return a;
+            const last = this.get(a.chat).messages.at(-1);
+            return { ...a, status: last?.status === 'error' ? 'error' : 'done', ...(last?.error ? { error: last.error } : {}) };
+          });
+          if (clash.length) m.overlaps = clash;
+          m.status = m.assignments?.length && m.assignments.every((a) => a.status === 'error') ? 'error' : 'done';
+          if (m.status === 'error') m.error = m.assignments![0]!.error;
+          m.usage = { ms: Date.now() - Date.parse(m.at) };
+        });
+        log('info', 'agent.orchestrate_end', { ...scope, ok: true, ms: Date.now() - Date.parse(reply.at), data: { overlaps: clash.length } });
+      } catch (e) {
+        const ref = logError('agent.orchestrate_end', e as Error, scope);
+        this.patch(c.id, reply.id, (m) => {
+          m.status = 'error';
+          m.error = (e as Error).message;
+          m.ref = ref;
+        });
+      }
+    });
+    this.turns.set(reply.id, run);
+    void run.finally(() => this.turns.delete(reply.id));
+    if (!i.background) await run;
+    const saved = this.get(c.id);
+    return { chat: saved, reply: saved.messages.find((m) => m.id === reply.id)! };
   }
   /** The turn in flight in a chat as an AI SDK UI message stream (text parts, and each MOGA operation the agent ran
    * as a tool part), ending when the turn does. Empty when nothing is running. */
@@ -950,7 +1095,10 @@ export class Chats {
   stop(id: string) {
     const a = this.running.get(id);
     a?.abort();
-    return { stopped: !!a };
+    // an orchestrator stops by stopping every assignment of its that is still answering
+    const kids = a ? [] : this.list().filter((x) => x.parent === id && this.running.has(x.id));
+    for (const k of kids) this.running.get(k.id)?.abort();
+    return { stopped: !!a || kids.length > 0 };
   }
 }
 

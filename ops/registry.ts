@@ -5202,7 +5202,7 @@ export const OPERATIONS: Operation[] = [
     name: 'list_chats',
     fr: 'FR8',
     description:
-      'Conversations in this project, most recently active first, each with its message count, last activity, status (running while the agent answers) and the start of its last message.',
+      'Conversations in this project, most recently active first, each with its message count, last activity, status (running while the agent answers) and the start of its last message; an assignment names its orchestrator (parent).',
     input: { type: 'object', properties: {} },
     run: (ctx) => ctx.chats.list(),
   },
@@ -5228,30 +5228,34 @@ export const OPERATIONS: Operation[] = [
         composition: S.composition,
         title: { type: 'string' },
         mode: {
-          enum: ['lite', 'cut'],
+          enum: ['lite', 'cut', 'orchestrate'],
           description:
-            'Experiment, for a small model (DeepSeek or a provider key): only get_composition, patch_composition and a cut edit_elements, with a short system prompt. lite lists the motion components (place them, key what they expose, time them); cut lists the media (a rough cut: shots, trims, cutaways, music, subtitles)',
+            'For a small model (DeepSeek or a provider key). lite and cut send only get_composition, patch_composition and a cut edit_elements, with a short system prompt: lite lists the motion components (place them, key what they expose, time them); cut lists the media (a rough cut: shots, trims, cutaways, music, subtitles). orchestrate makes an orchestrator: it edits nothing itself, splits each message into parts that touch different things and hands each to a chat of its own (an assignment) in the mode that fits it, all at once; its reply lists them (assignments) and, once they are done, the fields two of them both set (overlaps)',
         },
       },
     },
-    run: (ctx, i) =>
-      ctx.chats.create(
+    run: (ctx, i) => {
+      const engine = i.engine || (i.provider ? 'api' : ENGINES.api.available().ok ? 'api' : 'deepseek');
+      if (i.mode === 'orchestrate' && engine !== 'api' && engine !== 'deepseek')
+        throw new Error('an orchestrator plans with DeepSeek or a model service: engine deepseek or api');
+      return ctx.chats.create(
         {
-          engine: i.engine || (i.provider ? 'api' : ENGINES.api.available().ok ? 'api' : 'deepseek'),
+          engine,
           model: i.model,
           provider: i.provider,
-          ...(i.mode ? { mode: i.mode } : {}),
+          ...(i.mode === 'orchestrate' ? { orchestrator: true } : i.mode ? { mode: i.mode } : {}),
         },
         i.composition,
         i.title,
-      ),
+      );
+    },
   },
   {
     name: 'chat_send',
     fr: 'FR8',
     unlocked: true,
     description:
-      'Send a message in a conversation and let the agent answer. quotes point at an earlier message, a moment of a composition (t, optionally a circled region in composition pixels and the layers in it) or an example; refs are @-mentions (composition, asset, scene, track, layer, example, note, template, reference, media; a linked codebase by name, or a file in one as code "<codebase>/<path>"), and a ref with focus is the tab the person has open; skill invokes a /skill. With background the reply is returned at once and fills in as the agent works (follow it with get_chat).',
+      'Send a message in a conversation and let the agent answer. quotes point at an earlier message, a moment of a composition (t, optionally a circled region in composition pixels and the layers in it) or an example; refs are @-mentions (composition, asset, scene, track, layer, example, note, template, reference, media; a linked codebase by name, or a file in one as code "<codebase>/<path>"), and a ref with focus is the tab the person has open; skill invokes a /skill. With background the reply is returned at once and fills in as the agent works (follow it with get_chat). To an orchestrator, the message is split and handed to assignments, which run at once; it can take another message while they run, and stop_chat on it stops them all.',
     mutates: true,
     input: {
       type: 'object',
