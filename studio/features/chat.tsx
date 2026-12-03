@@ -9,7 +9,7 @@ import { space } from '../ui/shape';
 import { TextField } from '../ui/field';
 import { Dot, Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
-import { base, fileUrl, op, outUrl, type ChatSummary, type Codebase, type Example, type Message, type Question, type Quote, type Ref } from '../api';
+import { base, fileUrl, op, outUrl, type Codebase, type Example, type Message, type Question, type Quote, type Ref } from '../api';
 import {
   chat,
   chats,
@@ -18,7 +18,6 @@ import {
   focusRef,
   info,
   renameChat,
-  resolveAssignment,
   sessionsOpen,
   tabs,
   watchSessions,
@@ -68,6 +67,8 @@ import { chipOf, chipsIn, clock, draftEditor, recallKeys, sends, wordsOf, keyOf,
 import { importBytes, importFiles, importPaths, importPicked, localDetail, refOfImport, type Imported } from './assets';
 import { quoteSelection } from './feedback';
 import { Starters } from './starters';
+import { ago } from './launcher';
+import { AssignmentBar, Assignments, modeLabel, nested, NewOrchestrator, Reports, sender, titleOf } from './assignments';
 import { KeySetup } from './providers';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, perScope, scoped } from '../scope';
@@ -75,8 +76,6 @@ import { bind, here, perScope, scoped } from '../scope';
 const ENGINE_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', deepseek: 'DeepSeek' };
 /** Below this composer width the model shows its maker's mark alone (Tobs' ICON_ONLY). */
 const MODEL_ICON_BELOW = 300;
-/** A chat's name; a new one is named on the server in Chinese (or not at all), so it shows in the language of the Studio. */
-const titleOf = (t?: string) => (!t || t === '新对话' ? tr('chat.new') : t);
 
 /** Nothing can answer yet (the engines are known, and none is ready): the composer asks for a model service first. */
 const needsModel = () => engines().length > 0 && !engines().some((e) => e.ok);
@@ -101,123 +100,11 @@ function Header() {
           </Text>
         </If>
       </View>
-      <If when={orchestratorEngine()}>
-        <IconButton icon="split" label={tr('chat.new_orchestrator')} onPress={() => newChat(orchestratorEngine()!, {}, true)} testID="new-orchestrator" />
-      </If>
+      <NewOrchestrator engine={fallbackEngine} />
       <IconButton icon="square-pen" label={tr('chat.new')} onPress={() => newChat(fallbackEngine())} testID="new-chat" />
     </View>
   );
 }
-
-/** An orchestrator plans with DeepSeek or a model service: the one the composer is on when it is one, else the first ready. */
-const orchestratorEngine = () => {
-  const ok = (id?: string | null) => (id === 'deepseek' || id === 'api') && engines().some((e) => e.id === id && e.ok);
-  return [fallbackEngine(), 'deepseek', 'api'].find(ok) as 'deepseek' | 'api' | undefined;
-};
-/** A chat's mode as a word: compose, edit, or (none) design. */
-const modeLabel = (m?: string) =>
-  tr(m === 'compose' || m === 'lite' ? 'chat.mode_compose' : m === 'edit' || m === 'cut' ? 'chat.mode_edit' : 'chat.mode_design');
-const toneOf = (status: string) => (status === 'running' ? 'primary' : status === 'error' ? 'bad' : 'muted') as 'primary' | 'bad' | 'muted';
-
-/** Above an assignment's conversation: the orchestrator it works for (a press goes back), its mode, and resolving it. */
-function AssignmentBar() {
-  const parent = () => chats().find((c) => c.id === chat()?.parent);
-  return (
-    <If when={chat()?.parent}>
-      <View class="flex-row items-center gap-(--space-2) px-(--space-3) pb-(--space-2)" testID="assignment-bar">
-        <Press
-          onPress={() => openChat(chat()!.parent!)}
-          accessibilityLabel={tr('chat.back_to', { title: titleOf(parent()?.title) })}
-          class="flex-1 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-2) py-(--space-1) hover:bg-accent"
-          testID="back-to-orchestrator"
-        >
-          <Icon name="split" size={16} tone="primary" />
-          <Text class="truncate text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-primary">
-            {tr('chat.back_to', { title: titleOf(parent()?.title) })}
-          </Text>
-        </Press>
-        <Chip label={modeLabel(chat()?.mode)} size="sm" />
-        <Button
-          label={chat()?.resolved ? tr('chat.reopen') : tr('chat.resolve')}
-          icon={chat()?.resolved ? 'rotate-ccw-clock' : 'check'}
-          variant="text"
-          size="sm"
-          onPress={() => void resolveAssignment(chat()!, !!chat()?.resolved)}
-          testID="resolve-assignment"
-        />
-      </View>
-    </If>
-  );
-}
-
-/** The assignments an orchestrator's reply started or sent on, as cards in the conversation: each says how it is
- * going and what it last said, and opens its own conversation, where the person may talk to it directly. */
-function Assignments(props: { m: Message }) {
-  const shown = computed(() => {
-    const kids = chats().filter((c) => c.parent === chat()?.id);
-    const ids = (props.m.tools ?? []).flatMap((t) => {
-      const i = (t.input ?? {}) as { title?: string; chat?: string };
-      if (t.ok === false) return [];
-      if (t.name === 'send_to_assignment') return i.chat ? [i.chat] : [];
-      if (t.name !== 'create_assignment') return [];
-      // a new assignment is the orchestrator's conversation of that title made at this reply or after it
-      const made = kids.filter((c) => c.title === i.title && c.createdAt >= props.m.at).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-      return made[0] ? [made[0].id] : [];
-    });
-    return [...new Set(ids)].map((id) => kids.find((c) => c.id === id)).filter((c): c is ChatSummary => !!c);
-  });
-  return (
-    <If when={shown().length}>
-      <View class="gap-(--space-2)" testID="assignments">
-        {shown().map((a) => (
-          <Press
-            onPress={() => openChat(a.id)}
-            accessibilityLabel={tr('chat.open', { title: titleOf(a.title) })}
-            class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) bg-surface-container px-(--space-4) py-(--space-3) hover:bg-surface-container-high"
-            testID={`assignment-${a.id}`}
-          >
-            <Dot tone={a.resolved ? 'good' : toneOf(a.status)} />
-            <View class="flex-1 gap-(--space-1)">
-              <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{titleOf(a.title)}</Text>
-              <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                {a.status === 'running' ? tr('chat.answering') : a.resolved ? tr('chat.resolved') : a.preview || tr('chat.no_messages')}
-              </Text>
-            </View>
-            <Chip label={modeLabel(a.mode)} size="sm" />
-          </Press>
-        ))}
-      </View>
-    </If>
-  );
-}
-
-/** The reports of an orchestrator's assignments, as they reach it: a line with each one, to open. */
-function Reports(props: { m: Message }) {
-  return (
-    <View class="flex-row flex-wrap items-center gap-(--space-2)" testID="reports">
-      <Icon name="split" size={16} tone="muted-foreground" />
-      <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{tr('chat.reports')}</Text>
-      {(props.m.reports ?? []).map((r, i) => (
-        <Chip
-          testID={`report-${i}`}
-          label={r.title}
-          icon={r.status === 'error' ? 'x' : 'check'}
-          tone={r.status === 'error' ? 'bad' : 'good'}
-          size="sm"
-          onPress={() => void openChat(r.chat)}
-        />
-      ))}
-    </View>
-  );
-}
-
-const ago = (iso: string) => {
-  const s = (Date.now() - Date.parse(iso)) / 1000;
-  if (s < 60) return tr('time.just_now');
-  if (s < 3600) return tr('time.minutes_ago', { n: Math.floor(s / 60) });
-  if (s < 86400) return tr('time.hours_ago', { n: Math.floor(s / 3600) });
-  return tr('time.days_ago', { n: Math.floor(s / 86400) });
-};
 
 /** Every conversation, newest first, searchable; the ones an agent is still answering say so. */
 function Sessions() {
@@ -226,10 +113,7 @@ function Sessions() {
   const title = signal('');
   const shown = computed(() => {
     const q = query().trim().toLowerCase();
-    const hit = chats().filter((c) => !q || c.title.toLowerCase().includes(q) || c.preview.toLowerCase().includes(q));
-    // an orchestrator's assignments sit under it, the open ones first
-    const kids = (id: string) => hit.filter((c) => c.parent === id).sort((a, b) => Number(!!a.resolved) - Number(!!b.resolved));
-    return hit.filter((c) => !c.parent || !hit.some((p) => p.id === c.parent)).flatMap((c) => [c, ...kids(c.id)]);
+    return nested(chats().filter((c) => !q || c.title.toLowerCase().includes(q) || c.preview.toLowerCase().includes(q)));
   });
   return (
     <View class="flex-1 gap-(--space-3) px-(--space-4) pb-(--space-4)">
@@ -692,11 +576,7 @@ function Bubble(props: { m: Message }) {
       </View>
       <View class="flex-row items-center gap-(--space-2) px-(--space-2)">
         <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
-          {mine
-            ? m.from === 'orchestrator'
-              ? tr('chat.orchestrator')
-              : tr('chat.me')
-            : `${ENGINE_NAME[m.engine ?? ''] ?? 'Agent'}${m.model ? ' · ' + m.model : ''}`}
+          {mine ? sender(m) : `${ENGINE_NAME[m.engine ?? ''] ?? 'Agent'}${m.model ? ' · ' + m.model : ''}`}
         </Text>
         <Press
           onPress={() => quote({ kind: 'message', message: m.id, excerpt: m.text.slice(0, 120) })}
@@ -1702,9 +1582,7 @@ export function ChatPane() {
       testID="chat-pane"
     >
       <Header />
-      <If when={!sessionsOpen()}>
-        <AssignmentBar />
-      </If>
+      <AssignmentBar />
       <If when={!sessionsOpen()} else={<Sessions />}>
         <View class="flex-1">
           <If

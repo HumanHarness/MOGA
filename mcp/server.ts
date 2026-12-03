@@ -15,7 +15,7 @@ import * as projects from '../ops/projects.ts';
 import { logError, type LoggedError } from '../core/log.ts';
 import { APP_ONLY, CORE, LOAD, REPLACED, RUN, STUDIO_ONLY, catalog } from '../agent/toolset.ts';
 import type { Operation } from '../ops/registry.ts';
-import { compositionNow, pickLists } from '../agent/chat.ts';
+import { compositionNow, pickLists } from '../agent/composition-index.ts';
 
 type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string };
 

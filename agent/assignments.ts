@@ -1,0 +1,273 @@
+// An orchestrator's assignments (DP8): chats it starts for one part of the work each, in the mode that fits, which run
+// at once and report back when their turn ends (orchestrate.ts). Chats (chat.ts) keeps the conversations; this keeps
+// what an orchestrator does with them: starting, following up, listing, reading and resolving them, the claims on
+// elements (claims.ts), its reports, and what the person said to an assignment directly.
+import type { Project } from '../ops/project.ts';
+import * as versions from '../ops/history.ts';
+import { log, logError } from '../core/log.ts';
+import { migrate } from '../core/core.ts';
+import type { Layer } from '../core/types.ts';
+import type { Tools } from './turn.ts';
+import { modeOfChat, orchestratorTools, reportText, type Report } from './orchestrate.ts';
+
+export type AssignmentStatus = 'working' | 'idle' | 'error' | 'resolved';
+/** Reports an orchestrator gets in a row with no word from the person, before they wait for one. */
+const REPORTS_IN_A_ROW = 4;
+/** A value as an assignment's changes show it: short. */
+const short = (v: unknown) => (v === undefined ? null : JSON.stringify(v).slice(0, 160));
+const now = () => new Date().toISOString();
+
+type AMessage = { role: string; text: string; status?: string; error?: string; from?: 'orchestrator' | 'report'; relayed?: boolean; reported?: boolean };
+/** A chat as assignments read it (chat.ts Chat). */
+type AChat = {
+  id: string;
+  title: string;
+  engine: string;
+  model?: string;
+  provider?: string;
+  mode?: string;
+  composition?: string;
+  orchestrator?: boolean;
+  parent?: string;
+  brief?: string;
+  owns?: string[];
+  resolved?: string;
+  messages: AMessage[];
+};
+type Reported = { chat: string; title: string; status: 'done' | 'error' };
+/** What assignments need of the conversations (Chats). */
+export type AssignmentHost = {
+  project: Project;
+  list(): { id: string; parent?: string }[];
+  get(id: string): AChat;
+  save(c: AChat): void;
+  /** A chat of its own for an assignment, on its orchestrator's engine: mode is compose or edit, none is design. */
+  create(
+    to: { engine: string; model?: string; provider?: string; mode?: 'compose' | 'edit' },
+    composition: string | undefined,
+    title: string,
+    as: { parent: string; brief?: string; owns?: string[] },
+  ): AChat;
+  send(i: { chat: string; text: string; background?: boolean; from?: 'orchestrator' | 'report'; reports?: Reported[] }): Promise<unknown>;
+  /** A turn is running in the chat. */
+  busy(id: string): boolean;
+  /** The chat's turn has not ended (an orchestrator's own turn). */
+  inTurn(id: string): boolean;
+};
+
+export class Assignments {
+  private host: AssignmentHost;
+  constructor(host: AssignmentHost) {
+    this.host = host;
+  }
+  /** Whether assignments own the elements they change (claims.ts); MOGA_ASSIGN_CLAIMS=0 turns it off (the A/B). */
+  claims = process.env.MOGA_ASSIGN_CLAIMS !== '0';
+  private orchestratorOf(id: string): AChat {
+    const o = this.host.get(id);
+    if (!o.orchestrator) throw new Error(`chat ${id} is not an orchestrator`);
+    return o;
+  }
+  private assignmentOf(orchestrator: string, chat: string): AChat {
+    const c = this.host.get(chat);
+    if (c.parent !== orchestrator) throw new Error(`chat ${chat} is not an assignment of this orchestrator (list_assignments lists them)`);
+    return c;
+  }
+  private statusOf(c: AChat): AssignmentStatus {
+    if (c.resolved) return 'resolved';
+    if (this.host.busy(c.id)) return 'working';
+    return c.messages.at(-1)?.status === 'error' ? 'error' : 'idle';
+  }
+  /** An orchestrator's assignments, most recently active first (every one not resolved, unless a status is asked). */
+  assignments(orchestrator: string, f: { status?: AssignmentStatus | 'open' | 'all'; mode?: string; composition?: string; q?: string } = {}) {
+    this.orchestratorOf(orchestrator);
+    const q = f.q?.trim().toLowerCase();
+    return this.host
+      .list()
+      .filter((x) => x.parent === orchestrator)
+      .map((x) => this.host.get(x.id))
+      .map((c) => ({ c, status: this.statusOf(c) }))
+      .filter(({ status }) => (!f.status || f.status === 'open' ? status !== 'resolved' : f.status === 'all' || status === f.status))
+      .filter(({ c }) => !f.mode || modeOfChat(c.mode) === f.mode)
+      .filter(({ c }) => !f.composition || c.composition === f.composition)
+      .filter(({ c }) => !q || [c.title, c.brief ?? '', ...c.messages.map((m) => m.text)].some((t) => t.toLowerCase().includes(q)))
+      .map(({ c, status }) => {
+        const last = [...c.messages].reverse().find((m) => m.role === 'agent');
+        return {
+          chat: c.id,
+          title: c.title,
+          ...(c.brief ? { brief: c.brief } : {}),
+          mode: modeOfChat(c.mode),
+          ...(c.composition ? { composition: c.composition } : {}),
+          status,
+          ...(c.owns?.length ? { owns: c.owns } : {}),
+          report: (last?.error || last?.text || '').replace(/\s+/g, ' ').slice(0, 160),
+        };
+      });
+  }
+  /** What the person said to an orchestrator's assignments directly since it was last told, with each reply so far;
+   * marked as told. '' when nothing. */
+  relay(orchestrator: string): string {
+    const out: string[] = [];
+    for (const x of this.host.list().filter((k) => k.parent === orchestrator)) {
+      const c = this.host.get(x.id);
+      let told = false;
+      c.messages.forEach((m, k) => {
+        if (m.role !== 'user' || m.from || m.relayed) return;
+        const r = c.messages[k + 1];
+        const answer = r?.status === 'running' ? '(still answering)' : (r?.error ? `failed: ${r.error}` : (r?.text ?? '')).replace(/\s+/g, ' ').slice(0, 300);
+        out.push(
+          `<person-to-assignment chat="${c.id}" title="${c.title.replace(/"/g, "'")}">\nperson: ${m.text}\nassignment: ${answer}\n</person-to-assignment>`,
+        );
+        m.relayed = told = true;
+      });
+      if (told) this.host.save(c);
+    }
+    return out.join('\n');
+  }
+  /** An orchestrator's open assignments, one line each, as its messages carry them. */
+  openAssignments(orchestrator: string): string {
+    const open = this.assignments(orchestrator).slice(0, 12);
+    if (!open.length) return '<assignments open="0"/>';
+    return `<assignments open="${open.length}">\n${open
+      .map((a) => `- ${a.chat} [${a.mode}] ${a.status} "${a.title}"${a.owns ? ` owns:${a.owns.join(',')}` : ''}${a.composition ? ` on:${a.composition}` : ''}`)
+      .join('\n')}\n</assignments>`;
+  }
+  /** Starts an assignment for an orchestrator: a chat of its own in the mode given, sent its instructions at once. */
+  async createAssignment(
+    orchestrator: string,
+    a: { title: string; mode?: string; text: string; brief?: string; composition?: string; owns?: string[] },
+    from: 'orchestrator' | 'person' = 'orchestrator',
+  ) {
+    const o = this.orchestratorOf(orchestrator);
+    const mode = modeOfChat(a.mode);
+    const owns = this.claims ? [...new Set(a.owns ?? [])] : [];
+    // an element goes to one open assignment: a second claim on it is refused, naming the owner
+    if (owns.length) {
+      const on = a.composition || o.composition;
+      const ids = new Set<string>();
+      const walk = (els: Layer[] = []) => els.forEach((e) => (ids.add(e.id), walk((e as { elements?: Layer[] }).elements)));
+      try {
+        if (on) walk(migrate(this.host.project.get('compositions', on)).elements as Layer[]);
+      } catch {
+        // a composition not made yet has nothing to own
+      }
+      const unknown = owns.filter((e) => !ids.has(e));
+      if (unknown.length)
+        throw new Error(
+          `no element ${unknown.join(', ')} in ${on ?? 'the composition'}: owns takes element ids from the index (the first word of a line), not paths`,
+        );
+      const taken = this.assignments(orchestrator).flatMap((x) => (x.owns ?? []).filter((e) => owns.includes(e)).map((e) => `${e} (${x.title}, ${x.chat})`));
+      if (taken.length) throw new Error(`already owned by an open assignment: ${taken.join(', ')}. Send the part to that one, or resolve it first`);
+    }
+    const c = this.host.create(
+      { engine: o.engine, model: o.model, provider: o.provider, ...(mode === 'design' ? {} : { mode }) },
+      a.composition || o.composition,
+      a.title,
+      { parent: o.id, ...(a.brief ? { brief: a.brief } : {}), ...(owns.length ? { owns } : {}) },
+    );
+    await this.host.send({ chat: c.id, text: a.text, background: true, ...(from === 'orchestrator' ? { from } : {}) });
+    return { chat: c.id, title: c.title, mode, status: 'working' as const, ...(owns.length ? { owns } : {}) };
+  }
+  /** The next instructions to an assignment: a resolved one is reopened, one still working refuses. */
+  async sendToAssignment(orchestrator: string, chat: string, text: string, from: 'orchestrator' | 'person' = 'orchestrator') {
+    const c = this.assignmentOf(orchestrator, chat);
+    if (this.host.busy(c.id)) throw new Error(`"${c.title}" is still working: wait for its report`);
+    if (c.resolved) this.resolveAssignment(orchestrator, chat, true);
+    await this.host.send({ chat, text, background: true, ...(from === 'orchestrator' ? { from } : {}) });
+    return { chat, title: c.title, status: 'working' as const, ...(c.resolved ? { reopened: true } : {}) };
+  }
+  /** One assignment in full: what it was asked, its last report, and every field its changes set. */
+  readAssignment(orchestrator: string, chat: string) {
+    const c = this.assignmentOf(orchestrator, chat);
+    const asked = c.messages.filter((m) => m.role === 'user').map((m) => m.text);
+    const last = [...c.messages].reverse().find((m) => m.role === 'agent');
+    const mine = versions.commits(this.host.project).filter((x) => x.author.by?.chat === c.id && x.parent && !x.reverts && !x.undoes);
+    const changes = mine.flatMap((x) =>
+      versions
+        .diff(this.host.project, x.parent!, x.id)
+        .files.flatMap((f) => f.changes.slice(0, 40).map((ch) => ({ file: f.path, path: ch.path, before: short(ch.before), after: short(ch.after) }))),
+    );
+    return {
+      chat: c.id,
+      title: c.title,
+      ...(c.brief ? { brief: c.brief } : {}),
+      mode: modeOfChat(c.mode),
+      status: this.statusOf(c),
+      ...(c.owns?.length ? { owns: c.owns } : {}),
+      asked,
+      report: last ? { text: last.text, status: last.status, ...(last.error ? { error: last.error } : {}) } : null,
+      changes: changes.slice(0, 80),
+    };
+  }
+  /** Resolves an assignment (it leaves the list and gives up what it owns), or reopens one. */
+  resolveAssignment(orchestrator: string, chat: string, reopen = false) {
+    const c = this.assignmentOf(orchestrator, chat);
+    if (!reopen && this.host.busy(c.id)) throw new Error(`"${c.title}" is still working: stop it or wait for its report`);
+    if (reopen) delete c.resolved;
+    else c.resolved = now();
+    this.host.save(c);
+    return { chat, title: c.title, status: this.statusOf(c) };
+  }
+  /** The orchestrator's own tools, run here (they start and follow conversations of this process). */
+  assignmentTools(o: AChat): Tools {
+    const json = (v: unknown) => JSON.stringify(v);
+    return {
+      list: async () => orchestratorTools(this.claims),
+      call: async (name, input) => {
+        const i = (input ?? {}) as Record<string, any>;
+        try {
+          if (name === 'create_assignment') return { ok: true, text: json(await this.createAssignment(o.id, i as never)) };
+          if (name === 'send_to_assignment') return { ok: true, text: json(await this.sendToAssignment(o.id, i.chat, i.text)) };
+          if (name === 'list_assignments') return { ok: true, text: json(this.assignments(o.id, i)) };
+          if (name === 'read_assignment') return { ok: true, text: json(this.readAssignment(o.id, i.chat)) };
+          if (name === 'resolve_assignment') return { ok: true, text: json(this.resolveAssignment(o.id, i.chat, !!i.reopen)) };
+          return { ok: false, text: `unknown tool ${name}` };
+        } catch (e) {
+          return { ok: false, text: (e as Error).message };
+        }
+      },
+      close() {},
+    };
+  }
+  /** Once every turn an orchestrator started has ended, it gets their reports as one message and answers the person.
+   * Reports in a row are capped, so an orchestrator and its assignments never keep each other going. */
+  async report(orchestrator: string) {
+    let o: AChat;
+    try {
+      o = this.orchestratorOf(orchestrator);
+    } catch {
+      return;
+    }
+    // the orchestrator still at work reports when its own turn ends
+    if (this.host.inTurn(o.id)) return;
+    const kids = this.host
+      .list()
+      .filter((x) => x.parent === o.id)
+      .map((x) => this.host.get(x.id));
+    const asked = (c: AChat) => c.messages.at(-2)?.role === 'user' && c.messages.at(-2)?.from === 'orchestrator';
+    if (kids.some((c) => this.host.busy(c.id) && asked(c))) return;
+    const due = kids.filter((c) => asked(c) && c.messages.at(-1)?.role === 'agent' && c.messages.at(-1)?.status !== 'running' && !c.messages.at(-1)?.reported);
+    if (!due.length) return;
+    let inRow = 0;
+    for (const m of [...o.messages].reverse()) {
+      if (m.role === 'user' && m.from !== 'report') break;
+      if (m.from === 'report') inRow++;
+    }
+    const reports: Report[] = due.map((c) => {
+      const m = c.messages.at(-1)!;
+      m.reported = true;
+      this.host.save(c);
+      return { chat: c.id, title: c.title, status: m.status === 'error' ? 'error' : 'done', text: m.text, ...(m.error ? { error: m.error } : {}) };
+    });
+    if (inRow >= REPORTS_IN_A_ROW) return log('warn', 'agent.report_capped', { chat: o.id, data: { reports: reports.length } });
+    await this.host
+      .send({
+        chat: o.id,
+        text: reportText(reports),
+        from: 'report',
+        reports: reports.map(({ chat, title, status }) => ({ chat, title, status })),
+        background: true,
+      })
+      .catch((e: Error) => logError('agent.report', e, { chat: o.id }));
+  }
+}

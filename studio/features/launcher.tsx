@@ -119,7 +119,8 @@ const confirmSetup = () => {
   void Storage.setItem('moga.setup', 'done');
 };
 
-const ago = (iso: string) => {
+/** How long ago, in words: just now, minutes, hours or days. */
+export const ago = (iso: string) => {
   const s = (Date.now() - Date.parse(iso)) / 1000;
   if (!Number.isFinite(s)) return '';
   if (s < 60) return tr('time.just_now');

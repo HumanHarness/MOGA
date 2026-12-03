@@ -3,7 +3,6 @@
 //   skills/<name>/SKILL.md (MOGA's and the project's)   what a "/name" in a message asks the agent to do
 // A message carries what the person pointed at as data (quotes and references), not only as words, so the agent gets
 // the exact time, region and ids, and the conversation shows them as chips.
-import { MEDIA_REF } from '../ops/media-ids.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,16 +22,17 @@ import { boundOf, describeRules } from '../ops/taste.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
 import { recordUsage } from '../ops/usage.ts';
 import { log, logError, withScope } from '../core/log.ts';
-import { docLayers, findElement, flattenTokens, groupAtTime, isGroup, layersOf, migrate, toFrames } from '../core/core.ts';
-import type { Doc, Layer, Time } from '../core/types.ts';
+import { findElement, groupAtTime, layersOf, migrate } from '../core/core.ts';
+import type { Doc, Layer } from '../core/types.ts';
 
 /** How often a silent turn's stream says it is still alive (a test may shorten it). */
 export const HEARTBEAT = { ms: 15_000 };
 import { ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
 import type { Answers, Question, Transcript } from './turn.ts';
 import { modeSystem, type ChatMode, modeOf } from './modes.ts';
-import { modeOfChat, orchestratorSystem, orchestratorTools, reportText, type Report } from './orchestrate.ts';
-import type { Tools } from './api-chat.ts';
+import { orchestratorSystem } from './orchestrate.ts';
+import { Assignments } from './assignments.ts';
+import { compositionNow, pickLists } from './composition-index.ts';
 
 export type Region = { x: number; y: number; w: number; h: number };
 /** Where a judged example sits: what, when and where on screen, so an agent can go straight to it. */
@@ -150,11 +150,6 @@ export type Chat = {
 };
 /** Who answers: an engine, and the model (and, for the api engine, the model service) it answers with. */
 export type Target = { engine: EngineId; model?: string; provider?: string; mode?: ChatMode; orchestrator?: boolean };
-export type AssignmentStatus = 'working' | 'idle' | 'error' | 'resolved';
-/** Reports an orchestrator gets in a row with no word from the person, before they wait for one. */
-const REPORTS_IN_A_ROW = 4;
-/** A value as an assignment's changes show it: short. */
-const short = (v: unknown) => (v === undefined ? null : JSON.stringify(v).slice(0, 160));
 /** A skill: what "/name" asks for. A guide (front matter `kind: guide`) is also listed to the agent on every turn, so it
  * reads the one that fits a film before building it (lookup skill:<name>), without anyone typing "/name". */
 export type Skill = { name: string; description: string; body: string; source: 'moga' | 'project'; kind?: 'guide' };
@@ -204,6 +199,16 @@ export class Chats {
   constructor(project: Project, repo: string) {
     this.project = project;
     this.repo = repo;
+    this.assign = new Assignments({
+      project: this.project,
+      list: () => this.list(),
+      get: (id) => this.get(id),
+      save: (c) => this.save(c as Chat),
+      create: (to, composition, title, as) => this.create(to as Target, composition, title, as),
+      send: (i) => this.send(i),
+      busy: (id) => this.running.has(id),
+      inTurn: (id) => this.turns.has(id),
+    });
   }
   private file(id: string) {
     if (!ID.test(id)) throw new Error(`invalid chat id "${id}"`);
@@ -399,7 +404,7 @@ export class Chats {
     if (!brief && on) parts.push(now ?? this.current(on) + (APPEND_ONLY.has(c.engine) && !c.mode && !c.orchestrator ? '\n' + this.catalog() : ''));
     // an orchestrator sees its open assignments on every message, to send a follow-up to the one it follows, and what
     // the person said to any of them directly since its last turn (told then, never waking it by itself)
-    if (!brief && c.orchestrator) parts.push(this.openAssignments(c.id), this.relay(c.id));
+    if (!brief && c.orchestrator) parts.push(this.assign.openAssignments(c.id), this.assign.relay(c.id));
     parts.push(m.text);
     return parts.join('\n\n');
   }
@@ -841,7 +846,7 @@ export class Chats {
         .turn(
           {
             system: this.system(c),
-            ...(c.orchestrator ? { mode: 'orchestrate' as const, tools: this.assignmentTools(c) } : modeOf(c.mode) ? { mode: modeOf(c.mode) } : {}),
+            ...(c.orchestrator ? { mode: 'orchestrate' as const, tools: this.assign.assignmentTools(c) } : modeOf(c.mode) ? { mode: modeOf(c.mode) } : {}),
             prompt: history ? `${history}\n\n${prompt}` : prompt,
             session: c.session,
             ...(context ? { transcript: context.transcript } : {}),
@@ -937,219 +942,28 @@ export class Chats {
       if (this.turns.get(c.id) === run) this.turns.delete(c.id);
       // an assignment's turn that its orchestrator started reports back; an orchestrator's own turn takes the reports
       // that came in while it worked
-      if (c.parent && i.from === 'orchestrator') void this.report(c.parent);
-      if (c.orchestrator) void this.report(c.id);
+      if (c.parent && i.from === 'orchestrator') void this.assign.report(c.parent);
+      if (c.orchestrator) void this.assign.report(c.id);
     });
     if (!i.background) await run;
     return { chat: c, reply };
   }
 
-  /** Whether assignments own the elements they change (claims.ts); MOGA_ASSIGN_CLAIMS=0 turns it off (the A/B). */
-  claims = process.env.MOGA_ASSIGN_CLAIMS !== '0';
-  private orchestratorOf(id: string): Chat {
-    const o = this.get(id);
-    if (!o.orchestrator) throw new Error(`chat ${id} is not an orchestrator`);
-    return o;
+  /** An orchestrator's assignments (assignments.ts). */
+  readonly assign: Assignments;
+
+  /** Whether assignments own the elements they change (claims.ts); the A/B sets it. */
+  get claims() {
+    return this.assign.claims;
   }
-  private assignmentOf(orchestrator: string, chat: string): Chat {
-    const c = this.get(chat);
-    if (c.parent !== orchestrator) throw new Error(`chat ${chat} is not an assignment of this orchestrator (list_assignments lists them)`);
-    return c;
+  set claims(on: boolean) {
+    this.assign.claims = on;
   }
-  private statusOf(c: Chat): AssignmentStatus {
-    if (c.resolved) return 'resolved';
-    if (this.running.has(c.id)) return 'working';
-    return c.messages.at(-1)?.status === 'error' ? 'error' : 'idle';
-  }
-  /** An orchestrator's assignments, most recently active first (every one not resolved, unless a status is asked). */
-  assignments(orchestrator: string, f: { status?: AssignmentStatus | 'open' | 'all'; mode?: string; composition?: string; q?: string } = {}) {
-    this.orchestratorOf(orchestrator);
-    const q = f.q?.trim().toLowerCase();
-    return this.list()
-      .filter((x) => x.parent === orchestrator)
-      .map((x) => this.get(x.id))
-      .map((c) => ({ c, status: this.statusOf(c) }))
-      .filter(({ status }) => (!f.status || f.status === 'open' ? status !== 'resolved' : f.status === 'all' || status === f.status))
-      .filter(({ c }) => !f.mode || modeOfChat(c.mode) === f.mode)
-      .filter(({ c }) => !f.composition || c.composition === f.composition)
-      .filter(({ c }) => !q || [c.title, c.brief ?? '', ...c.messages.map((m) => m.text)].some((t) => t.toLowerCase().includes(q)))
-      .map(({ c, status }) => {
-        const last = [...c.messages].reverse().find((m) => m.role === 'agent');
-        return {
-          chat: c.id,
-          title: c.title,
-          ...(c.brief ? { brief: c.brief } : {}),
-          mode: modeOfChat(c.mode),
-          ...(c.composition ? { composition: c.composition } : {}),
-          status,
-          ...(c.owns?.length ? { owns: c.owns } : {}),
-          report: (last?.error || last?.text || '').replace(/\s+/g, ' ').slice(0, 160),
-        };
-      });
-  }
-  /** What the person said to an orchestrator's assignments directly since it was last told, with each reply so far;
-   * marked as told. '' when nothing. */
-  private relay(orchestrator: string): string {
-    const out: string[] = [];
-    for (const x of this.list().filter((k) => k.parent === orchestrator)) {
-      const c = this.get(x.id);
-      let told = false;
-      c.messages.forEach((m, k) => {
-        if (m.role !== 'user' || m.from || m.relayed) return;
-        const r = c.messages[k + 1];
-        const answer = r?.status === 'running' ? '(still answering)' : (r?.error ? `failed: ${r.error}` : (r?.text ?? '')).replace(/\s+/g, ' ').slice(0, 300);
-        out.push(
-          `<person-to-assignment chat="${c.id}" title="${c.title.replace(/"/g, "'")}">\nperson: ${m.text}\nassignment: ${answer}\n</person-to-assignment>`,
-        );
-        m.relayed = told = true;
-      });
-      if (told) this.save(c);
-    }
-    return out.join('\n');
-  }
-  /** An orchestrator's open assignments, one line each, as its messages carry them. */
-  private openAssignments(orchestrator: string): string {
-    const open = this.assignments(orchestrator).slice(0, 12);
-    if (!open.length) return '<assignments open="0"/>';
-    return `<assignments open="${open.length}">\n${open
-      .map((a) => `- ${a.chat} [${a.mode}] ${a.status} "${a.title}"${a.owns ? ` owns:${a.owns.join(',')}` : ''}${a.composition ? ` on:${a.composition}` : ''}`)
-      .join('\n')}\n</assignments>`;
-  }
-  /** Starts an assignment for an orchestrator: a chat of its own in the mode given, sent its instructions at once. */
-  async createAssignment(
-    orchestrator: string,
-    a: { title: string; mode?: string; text: string; brief?: string; composition?: string; owns?: string[] },
-    from: 'orchestrator' | 'person' = 'orchestrator',
-  ) {
-    const o = this.orchestratorOf(orchestrator);
-    const mode = modeOfChat(a.mode);
-    const owns = this.claims ? [...new Set(a.owns ?? [])] : [];
-    // an element goes to one open assignment: a second claim on it is refused, naming the owner
-    if (owns.length) {
-      const on = a.composition || o.composition;
-      const ids = new Set<string>();
-      const walk = (els: Layer[] = []) => els.forEach((e) => (ids.add(e.id), walk((e as { elements?: Layer[] }).elements)));
-      try {
-        if (on) walk(migrate(this.project.get('compositions', on)).elements as Layer[]);
-      } catch {
-        // a composition not made yet has nothing to own
-      }
-      const unknown = owns.filter((e) => !ids.has(e));
-      if (unknown.length)
-        throw new Error(
-          `no element ${unknown.join(', ')} in ${on ?? 'the composition'}: owns takes element ids from the index (the first word of a line), not paths`,
-        );
-      const taken = this.assignments(orchestrator).flatMap((x) => (x.owns ?? []).filter((e) => owns.includes(e)).map((e) => `${e} (${x.title}, ${x.chat})`));
-      if (taken.length) throw new Error(`already owned by an open assignment: ${taken.join(', ')}. Send the part to that one, or resolve it first`);
-    }
-    const c = this.create(
-      { engine: o.engine, model: o.model, provider: o.provider, ...(mode === 'design' ? {} : { mode }) },
-      a.composition || o.composition,
-      a.title,
-      { parent: o.id, ...(a.brief ? { brief: a.brief } : {}), ...(owns.length ? { owns } : {}) },
-    );
-    await this.send({ chat: c.id, text: a.text, background: true, ...(from === 'orchestrator' ? { from } : {}) });
-    return { chat: c.id, title: c.title, mode, status: 'working' as const, ...(owns.length ? { owns } : {}) };
-  }
-  /** The next instructions to an assignment: a resolved one is reopened, one still working refuses. */
-  async sendToAssignment(orchestrator: string, chat: string, text: string, from: 'orchestrator' | 'person' = 'orchestrator') {
-    const c = this.assignmentOf(orchestrator, chat);
-    if (this.running.has(c.id)) throw new Error(`"${c.title}" is still working: wait for its report`);
-    if (c.resolved) this.resolveAssignment(orchestrator, chat, true);
-    await this.send({ chat, text, background: true, ...(from === 'orchestrator' ? { from } : {}) });
-    return { chat, title: c.title, status: 'working' as const, ...(c.resolved ? { reopened: true } : {}) };
-  }
-  /** One assignment in full: what it was asked, its last report, and every field its changes set. */
-  readAssignment(orchestrator: string, chat: string) {
-    const c = this.assignmentOf(orchestrator, chat);
-    const asked = c.messages.filter((m) => m.role === 'user').map((m) => m.text);
-    const last = [...c.messages].reverse().find((m) => m.role === 'agent');
-    const mine = versions.commits(this.project).filter((x) => x.author.by?.chat === c.id && x.parent && !x.reverts && !x.undoes);
-    const changes = mine.flatMap((x) =>
-      versions
-        .diff(this.project, x.parent!, x.id)
-        .files.flatMap((f) => f.changes.slice(0, 40).map((ch) => ({ file: f.path, path: ch.path, before: short(ch.before), after: short(ch.after) }))),
-    );
-    return {
-      chat: c.id,
-      title: c.title,
-      ...(c.brief ? { brief: c.brief } : {}),
-      mode: modeOfChat(c.mode),
-      status: this.statusOf(c),
-      ...(c.owns?.length ? { owns: c.owns } : {}),
-      asked,
-      report: last ? { text: last.text, status: last.status, ...(last.error ? { error: last.error } : {}) } : null,
-      changes: changes.slice(0, 80),
-    };
-  }
-  /** Resolves an assignment (it leaves the list and gives up what it owns), or reopens one. */
-  resolveAssignment(orchestrator: string, chat: string, reopen = false) {
-    const c = this.assignmentOf(orchestrator, chat);
-    if (!reopen && this.running.has(c.id)) throw new Error(`"${c.title}" is still working: stop it or wait for its report`);
-    if (reopen) delete c.resolved;
-    else c.resolved = now();
-    this.save(c);
-    return { chat, title: c.title, status: this.statusOf(c) };
-  }
-  /** The orchestrator's own tools, run here (they start and follow conversations of this process). */
-  private assignmentTools(o: Chat): Tools {
-    const json = (v: unknown) => JSON.stringify(v);
-    return {
-      list: async () => orchestratorTools(this.claims),
-      call: async (name, input) => {
-        const i = (input ?? {}) as Record<string, any>;
-        try {
-          if (name === 'create_assignment') return { ok: true, text: json(await this.createAssignment(o.id, i as never)) };
-          if (name === 'send_to_assignment') return { ok: true, text: json(await this.sendToAssignment(o.id, i.chat, i.text)) };
-          if (name === 'list_assignments') return { ok: true, text: json(this.assignments(o.id, i)) };
-          if (name === 'read_assignment') return { ok: true, text: json(this.readAssignment(o.id, i.chat)) };
-          if (name === 'resolve_assignment') return { ok: true, text: json(this.resolveAssignment(o.id, i.chat, !!i.reopen)) };
-          return { ok: false, text: `unknown tool ${name}` };
-        } catch (e) {
-          return { ok: false, text: (e as Error).message };
-        }
-      },
-      close() {},
-    };
-  }
-  /** Once every turn an orchestrator started has ended, it gets their reports as one message and answers the person.
-   * Reports in a row are capped, so an orchestrator and its assignments never keep each other going. */
-  private async report(orchestrator: string) {
-    let o: Chat;
-    try {
-      o = this.orchestratorOf(orchestrator);
-    } catch {
-      return;
-    }
-    // the orchestrator still at work reports when its own turn ends
-    if (this.turns.has(o.id)) return;
-    const kids = this.list()
-      .filter((x) => x.parent === o.id)
-      .map((x) => this.get(x.id));
-    const asked = (c: Chat) => c.messages.at(-2)?.role === 'user' && c.messages.at(-2)?.from === 'orchestrator';
-    if (kids.some((c) => this.running.has(c.id) && asked(c))) return;
-    const due = kids.filter((c) => asked(c) && c.messages.at(-1)?.role === 'agent' && c.messages.at(-1)?.status !== 'running' && !c.messages.at(-1)?.reported);
-    if (!due.length) return;
-    let inRow = 0;
-    for (const m of [...o.messages].reverse()) {
-      if (m.role === 'user' && m.from !== 'report') break;
-      if (m.from === 'report') inRow++;
-    }
-    const reports: Report[] = due.map((c) => {
-      const m = c.messages.at(-1)!;
-      m.reported = true;
-      this.save(c);
-      return { chat: c.id, title: c.title, status: m.status === 'error' ? 'error' : 'done', text: m.text, ...(m.error ? { error: m.error } : {}) };
-    });
-    if (inRow >= REPORTS_IN_A_ROW) return log('warn', 'agent.report_capped', { chat: o.id, data: { reports: reports.length } });
-    await this.send({
-      chat: o.id,
-      text: reportText(reports),
-      from: 'report',
-      reports: reports.map(({ chat, title, status }) => ({ chat, title, status })),
-      background: true,
-    }).catch((e: Error) => logError('agent.report', e, { chat: o.id }));
-  }
+  assignments: Assignments['assignments'] = (o, f) => this.assign.assignments(o, f);
+  createAssignment: Assignments['createAssignment'] = (o, a, from) => this.assign.createAssignment(o, a, from);
+  sendToAssignment: Assignments['sendToAssignment'] = (o, c, t, from) => this.assign.sendToAssignment(o, c, t, from);
+  readAssignment: Assignments['readAssignment'] = (o, c) => this.assign.readAssignment(o, c);
+  resolveAssignment: Assignments['resolveAssignment'] = (o, c, r) => this.assign.resolveAssignment(o, c, r);
   /** The turn in flight in a chat as an AI SDK UI message stream (text parts, and each MOGA operation the agent ran
    * as a tool part), ending when the turn does. Empty when nothing is running. */
   stream(id: string): ReadableStream<UIMessageChunk> {
@@ -1230,148 +1044,5 @@ export class Chats {
     const kids = this.list().filter((x) => x.parent === id && this.running.has(x.id));
     for (const k of kids) this.running.get(k.id)?.abort();
     return { stopped: !!a || kids.length > 0 };
-  }
-}
-
-/** The composition the person is on, as it is at this message: an index, not the document. Each nested
- * composition with its time and transition, and each element on one line (id, what it uses, its JSON Patch path, its text, its own props
- * in brief, motion presets, keyed props, open feedback); then the assets they use and the values of the tokens they
- * name. A pointed layer comes in full with its tag; get_composition { name, element } reads any part in full. */
-export function compositionNow(project: Project, name: string): string {
-  try {
-    const doc = migrate(project.get('compositions', name));
-    const fps = doc.meta?.fps ?? 30;
-    const sec = (v: Time) => +(toFrames(v, fps, doc.meta?.bpm) / fps).toFixed(3);
-    // feedback on each layer (or scene): all of it, since a resolved note keeps the fixes the person accepted
-    const said = new Map<string, { all: number; open: number }>();
-    for (const n of notesOf(project, name))
-      for (const k of new Set(n.layers?.length ? n.layers : [n.layer ?? ''])) {
-        const c = said.get(k) ?? { all: 0, open: 0 };
-        said.set(k, { all: c.all + 1, open: c.open + (n.status === 'open' ? 1 : 0) });
-      }
-    const feedback = (k: string) => {
-      const c = said.get(k);
-      return c ? ` feedback:${c.all}${c.open ? ` (${c.open} open)` : ''}` : '';
-    };
-    const brief = (v: unknown, max: number) => {
-      const j = JSON.stringify(v);
-      return j.length > max ? j.slice(0, max) + '…' : j;
-    };
-    const m = doc.meta ?? {};
-    const lines = [
-      `<composition-now name="${name}" size="${m.width}x${m.height}" fps="${fps}"${m.theme ? ` theme="${m.theme}"` : ''}${m.seed ? ` seed="${m.seed}"` : ''}${m.background ? ` background="${m.background}"` : ''}${doc.sequence ? ' sequence="true"' : ''}>`,
-    ];
-    // a tree, as an editor's timeline shows it: each element on one line with when it shows on this composition's
-    // clock, a nested composition with the elements it holds under it, each level front to back (the first line is on
-    // top, unlike the array, where the last is drawn on top; the path is its place in the array)
-    lines.push(
-      "  (front to back: the first line of each level is drawn on top; times in seconds on this composition's clock; x and y are an element's centre)",
-    );
-    const span = new Map<string, string>();
-    try {
-      const c = project.compiled({ composition: name });
-      const fix = (v: number) => +v.toFixed(3);
-      for (const g of c.groups) if (g.id) span.set(g.id, `${fix(g.start)}–${fix(g.end)}s`);
-      for (const l of layersOf(c)) span.set(l.id, `${fix(l.start)}–${fix(l.end)}s`);
-    } catch {
-      // a composition that does not compile still gets its index, with the times it states
-    }
-    const walk = (els: Layer[], base: string, depth: number) =>
-      [...els.entries()].reverse().forEach(([li, l]) => {
-        const pad = '  '.repeat(depth + 1);
-        const at = `${base}/${li}`;
-        const stated = l.start !== undefined || l.end !== undefined ? `${sec(l.start ?? 0)}–${l.end !== undefined ? sec(l.end) : 'end'}s` : '';
-        // in a sequence: how long a part lasts, or which part an element sits over (its times follow from these)
-        const seq = `${l.dur !== undefined ? ` dur:${sec(l.dur)}s` : ''}${l.attach ? ` on:${l.attach.to}${l.attach.at !== undefined ? `+${sec(l.attach.at)}s` : ''}` : ''}${l.sequence ? ' sequence' : ''}`;
-        const when = `${(span.get(l.id) ?? stated) ? ` ${span.get(l.id) ?? stated}` : ''}${seq}`;
-        if (isGroup(l)) {
-          const tr = l.transition as { type?: string; dur?: number } | undefined;
-          lines.push(
-            `${pad}${l.id} (composition) ${at}${when}${tr?.type ? ` in:${tr.type}${tr.dur ? ' ' + tr.dur + 's' : ''}` : ''}${l.background ? ` background=${l.background}` : ''}${feedback(l.id)}`,
-          );
-          walk(l.elements ?? [], `${at}/elements`, depth + 1);
-          return;
-        }
-        const { text, ...props } = (l.props ?? {}) as Record<string, unknown>;
-        const keys = [...new Set((l.anim ?? []).map((k) => (k as { prop?: string }).prop).filter(Boolean))];
-        lines.push(
-          `${pad}${l.id} (${l.use ?? l.type ?? ''}) ${at}${when}` +
-            (typeof text === 'string' ? ` "${text.slice(0, 40)}${text.length > 40 ? '…' : ''}"` : '') +
-            (Object.keys(props).length ? ` ${brief(props, 160)}` : '') +
-            (l.motion?.length ? ` motion:${l.motion.map((x) => `${(x as { use?: string }).use}@${(x as { at?: unknown }).at ?? 0}`).join(',')}` : '') +
-            (keys.length ? ` keyed:${keys.join(',')}` : '') +
-            feedback(l.id),
-        );
-      });
-    walk(doc.elements ?? [], '/elements', 0);
-    lines.push('</composition-now>');
-    // the assets its layers use (what set_props merges over), and the values of the tokens all of it names
-    const used = [
-      ...new Set(
-        docLayers(doc)
-          .map(({ layer: l }) => l.use)
-          .filter((u): u is string => typeof u === 'string'),
-      ),
-    ];
-    const assets = used.flatMap((u) => {
-      try {
-        const a = project.get('assets', u) as { type?: string; props?: unknown; motion?: unknown };
-        return [`${u} (${a.type ?? ''}): ${brief({ props: a.props, ...(a.motion ? { motion: a.motion } : {}) }, 300)}`];
-      } catch {
-        return [];
-      }
-    });
-    if (assets.length) lines.push('<assets-used>', ...assets.slice(0, 30), '</assets-used>');
-    // what the pictures, clips and sounds it uses show, as described once someone looked: no look needed to know
-    const described = readDescriptions(project);
-    const srcs = [
-      ...new Set(
-        docLayers(doc)
-          .map(({ layer: l }) => (l.props as { src?: unknown } | undefined)?.src)
-          .filter((x): x is string => typeof x === 'string' && (/^\/?media\//.test(x) || MEDIA_REF.test(x))),
-      ),
-    ];
-    const media = srcs.map((src) => {
-      const d = descriptionOf(project, src, described);
-      return `${src}: ${d ? describedLine(d) : 'not described yet'}`;
-    });
-    if (media.length) lines.push('<media-used>', ...media.slice(0, 30), '</media-used>');
-    const flat = flattenTokens(project.tokens(), { seed: m.seed, variant: m.variant });
-    const named = [...new Set(lines.join('\n').match(/\{[a-z][\w.-]*\}/g) ?? [])];
-    const values = named.flatMap((r) => {
-      const t = flat[r.slice(1, -1)];
-      if (!t) return [];
-      const v = (x: unknown) => (typeof x === 'object' ? JSON.stringify(x) : String(x));
-      return [`${r} ${v(t.value)}${t.dark !== undefined && v(t.dark) !== v(t.value) ? ` / dark ${v(t.dark)}` : ''}`];
-    });
-    if (values.length) lines.push('<tokens-used>', ...values.slice(0, 40), '</tokens-used>');
-    return lines.join('\n');
-  } catch {
-    return '';
-  }
-}
-
-/** What a request picks from, so it need not ask: the project's motion presets by role, with what each does, and
- * its colour roles with their values. Sent with the whole index (once in an api conversation). */
-export function pickLists(project: Project): string {
-  try {
-    const byRole = new Map<string, string[]>();
-    for (const [name, p] of Object.entries(project.taste().motion)) {
-      const first = (p.description ?? '').split(/\.\s/)[0].slice(0, 60);
-      byRole.set(p.role, [...(byRole.get(p.role) ?? []), `${name} (${first})`]);
-    }
-    const flat = flattenTokens(project.tokens());
-    const v = (x: unknown) => (typeof x === 'object' ? JSON.stringify(x) : String(x));
-    const colors = Object.entries(flat)
-      .filter(([k]) => k.startsWith('md.sys.color.'))
-      .map(([k, t]) => `${k.slice('md.sys.color.'.length)} ${v(t.value)}${t.dark !== undefined && v(t.dark) !== v(t.value) ? '/' + v(t.dark) : ''}`);
-    return [
-      '<motion-presets>',
-      ...[...byRole].map(([role, ps]) => `${role}: ${ps.join('; ')}`),
-      '</motion-presets>',
-      ...(colors.length ? ['<color-roles prefix="md.sys.color.">', colors.join('; '), '</color-roles>'] : []),
-    ].join('\n');
-  } catch {
-    return '';
   }
 }
