@@ -2,7 +2,6 @@
 // shows it before and after (side by side, a wipe, onion skin), and an element is kept or taken back with a reason.
 // nsh test --target web test/review.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { open, test } from 'nsh/test';
-import { pickFilter } from './place';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -37,11 +36,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.wait(2500);
     await app.screenshot(out(`review-wipe-${colorScheme}`));
     await app.press('id:look-onion');
-    await pickFilter(app, 'scope-solo');
+    // what the frames show is one icon that goes round: the whole frame, then the element alone
+    await app.press('id:compare-scope');
     await app.wait(2500);
     await app.screenshot(out(`review-onion-${colorScheme}`));
     await app.press('id:look-side');
-    await pickFilter(app, 'scope-frame');
+    await app.press('id:compare-scope');
     // take the logo back with a reason, from the compare tab (writing it changes nothing until it is sent, so each
     // theme starts from the same demo)
     await app.press('id:focus-reject-c:teaser/endcard/logo');

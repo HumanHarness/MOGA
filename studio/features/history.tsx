@@ -29,6 +29,9 @@ import {
 } from './review';
 import { cornersOf } from '../ui/list';
 import { chipText } from './compare';
+import { fieldName, Tune } from './tune';
+
+export { fieldName };
 import { t as tr } from 'nsh/i18n';
 import { here, scoped, scopedComputed } from '../scope';
 import { spot } from '../ui/spot';
@@ -86,14 +89,11 @@ export function when(at: string) {
 const fileName = (p: string) => p.replace(/^.*\//, '').replace(/\.json$/, '');
 const FILE_ICON = (p: string): IconName =>
   p.startsWith('compositions/') ? 'clapperboard' : p.startsWith('assets/') ? 'shapes' : p.startsWith('library/templates/') ? 'layout-template' : 'sticky-note';
-/** "/scenes/intro/layers/headline/props/y" → "intro › headline › props.y" */
-export function fieldName(path: string) {
-  const parts = path.split('/').filter((x) => x && x !== 'scenes' && x !== 'layers' && x !== 'assets');
-  const i = parts.findIndex((x) => ['props', 'anim', 'meta', 'motion', 'preview'].includes(x));
-  return i < 0 ? parts.join(' › ') : [...parts.slice(0, i), parts.slice(i).join('.')].join(' › ');
-}
 
 const onlyHere = scoped(true);
+/** The panel lists only what waits for the person (feedback still open, agent steps not looked at), not the history:
+ * to tune values and keep or take back, one after another. */
+export const onlyWaiting = scoped(false);
 /** The step feedback is being written on (from its 写反馈): the panel's box below says so, and sends it to the agent. */
 export const writingOn = scoped<{ id: string; title: string } | null>(null);
 const open = scoped<string | null>(null);
@@ -121,6 +121,8 @@ export const shown = scopedComputed(() => {
 
 /** The row the pointer is over: it shows its quiet action (take back this step, or this element), as the timeline's blocks do. */
 const hovered = scoped<string | null>(null);
+/** The element of a step being edited (step id / unit id): its values open under its row. */
+const editingUnit = scoped<string | null>(null);
 const leave = (key: string) => hovered() === key && hovered.set(null);
 /** A step one of whose elements no one has decided on yet: an agent's, in a batch with something still waiting. */
 export function waitsFor(c: Commit) {
@@ -153,50 +155,69 @@ function Detail(props: { c: Commit }) {
           const on = () => focused() === u.id && activeTab()?.compare?.to === c.id;
           const k = `${c.id}/${u.id}`;
           return (
-            <View class="flex-row items-center gap-(--space-1)" onMouseEnter={() => hovered.set(k)} onMouseLeave={() => leave(k)}>
-              <Press
-                onPress={() => openCompare({ from: c.parent!, to: c.id, title, unit: u })}
-                selected={on()}
-                // the element being compared keeps its highlight while the pointer still rests on it
-                class={`min-w-0 flex-1 flex-row items-center gap-(--space-3) rounded-(--radius) px-(--space-2) py-(--space-1) ${on() ? 'bg-secondary-container' : 'hover:bg-accent'}`}
-                accessibilityLabel={tr('review.compare_unit', { name: unitName(u) })}
-                testID={`version-unit-${u.id}`}
-              >
-                <View class={`h-6 w-6 items-center justify-center rounded-(--radius-full) ${badgeOf(u).box}`}>
-                  <Icon name={KIND_ICON[u.kind]} size={16} tone={badgeOf(u).ink} />
-                </View>
-                <Text class="flex-1 truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground">{chipText(u)}</Text>
-                {state() ? <Chip label={state()!.label} icon={state()!.icon} tone={state()!.tone} size="sm" /> : null}
-              </Press>
-              {/* waiting for a look: keep it or not, here; looked at: take it back alone */}
-              <If
-                when={waiting(u)}
-                else={
-                  <View class="w-10 items-center">
-                    <If when={hovered() === k && u.decision !== 'rolled_back'}>
-                      <IconButton icon="undo-2" label={tr('history.undo_unit')} size="sm" onPress={() => void takeBack(c, [u])} testID={`undo-unit-${u.id}`} />
-                    </If>
+            <View class="gap-(--space-1)">
+              <View class="flex-row items-center gap-(--space-1)" onMouseEnter={() => hovered.set(k)} onMouseLeave={() => leave(k)}>
+                <Press
+                  onPress={() => openCompare({ from: c.parent!, to: c.id, title, unit: u })}
+                  selected={on()}
+                  // the element being compared keeps its highlight while the pointer still rests on it
+                  class={`min-w-0 flex-1 flex-row items-center gap-(--space-3) rounded-(--radius) px-(--space-2) py-(--space-1) ${on() ? 'bg-secondary-container' : 'hover:bg-accent'}`}
+                  accessibilityLabel={tr('review.compare_unit', { name: unitName(u) })}
+                  testID={`version-unit-${u.id}`}
+                >
+                  <View class={`h-6 w-6 items-center justify-center rounded-(--radius-full) ${badgeOf(u).box}`}>
+                    <Icon name={KIND_ICON[u.kind]} size={16} tone={badgeOf(u).ink} />
                   </View>
-                }
-              >
-                <Verdict from={c.parent!} to={c.id} u={u} title={title} />
+                  <Text class="flex-1 truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground">
+                    {chipText(u)}
+                  </Text>
+                  {state() ? <Chip label={state()!.label} icon={state()!.icon} tone={state()!.tone} size="sm" /> : null}
+                </Press>
+                {/* waiting for a look: keep it or not, here; looked at: take it back alone */}
+                <If
+                  when={waiting(u)}
+                  else={
+                    <View class="w-20 flex-row items-center justify-end">
+                      <If when={(hovered() === k || editingUnit() === k) && u.decision !== 'rolled_back' && u.now === 'after'}>
+                        <IconButton
+                          icon="pencil-line"
+                          label={tr('review.edit')}
+                          size="sm"
+                          selected={editingUnit() === k}
+                          onPress={() => {
+                            if (editingUnit() === k) return editingUnit.set(null);
+                            openCompare({ from: c.parent!, to: c.id, title, unit: u });
+                            editingUnit.set(k);
+                          }}
+                          testID={`edit-unit-${u.id}`}
+                        />
+                      </If>
+                      <If when={hovered() === k && u.decision !== 'rolled_back'}>
+                        <IconButton
+                          icon="undo-2"
+                          label={tr('history.undo_unit')}
+                          size="sm"
+                          onPress={() => void takeBack(c, [u])}
+                          testID={`undo-unit-${u.id}`}
+                        />
+                      </If>
+                    </View>
+                  }
+                >
+                  <Verdict from={c.parent!} to={c.id} u={u} title={title} />
+                </If>
+              </View>
+              {/* going on changing it: the same controls as tuning, appended as a step of the person's own */}
+              <If when={editingUnit() === k}>
+                <Tune u={u} edit={{ from: c.parent!, to: c.id, onDone: () => editingUnit.set(null) }} />
               </If>
             </View>
           );
         })}
       </View>
+      {/* the row itself opens before and after; a step still waiting is kept or taken back element by element above, and
+          only a step that is history (looked at) can be taken back whole or gone back to */}
       <View class="flex-row flex-wrap gap-(--space-2)">
-        <If when={c.parent}>
-          <Button
-            label={tr('history.compare')}
-            icon="git-compare"
-            variant="tonal"
-            size="sm"
-            onPress={() => openCompare({ from: c.parent!, to: c.id, title: commitTitle(c) })}
-            testID="version-compare"
-          />
-          <Button label={tr('history.undo_step')} icon="undo-2" variant="tonal" size="sm" onPress={() => void takeBack(c)} testID="version-undo-step" />
-        </If>
         <If when={c.op !== 'start'}>
           <Button
             label={tr('history.write_feedback')}
@@ -207,9 +228,21 @@ function Detail(props: { c: Commit }) {
             testID="version-feedback"
           />
         </If>
-        <Button label={tr('history.restore')} icon="rotate-ccw-clock" variant="text" size="sm" onPress={() => void restoreTo(c.id)} testID="version-restore" />
-        <If when={c.parent}>
-          <Button label={tr('history.before')} icon="clock" variant="text" size="sm" onPress={() => void restoreTo(c.id, true)} testID="version-before" />
+        <If when={!waitsFor(c)}>
+          <If when={c.parent}>
+            <Button label={tr('history.undo_step')} icon="undo-2" variant="tonal" size="sm" onPress={() => void takeBack(c)} testID="version-undo-step" />
+          </If>
+          <Button
+            label={tr('history.restore')}
+            icon="rotate-ccw-clock"
+            variant="text"
+            size="sm"
+            onPress={() => void restoreTo(c.id)}
+            testID="version-restore"
+          />
+          <If when={c.parent}>
+            <Button label={tr('history.before')} icon="clock" variant="text" size="sm" onPress={() => void restoreTo(c.id, true)} testID="version-before" />
+          </If>
         </If>
       </View>
     </View>
@@ -222,7 +255,7 @@ export function Row(props: { c: Commit; latest: boolean; index: number; count: n
   const opened = () => open() === c.id;
   // an agent's step in a batch no one has looked at yet
   const waits = () => waitsFor(c);
-  const undoable = !!c.parent && c.op !== 'start';
+  const undoable = () => !!c.parent && c.op !== 'start' && !waits();
   return (
     <View
       class={`gap-(--space-1) ${cornersOf(props.index, props.count)} ${opened() ? 'bg-secondary-container' : 'bg-surface-container-highest'} py-(--space-3) pr-(--space-3)`}
@@ -268,7 +301,7 @@ export function Row(props: { c: Commit; latest: boolean; index: number; count: n
         </Press>
         {/* taking back this step alone: shown while the pointer is over it (opened, the detail has it as a button) */}
         <View class="w-10 items-center pt-(--space-1)">
-          <If when={undoable && hovered() === c.id && !opened()}>
+          <If when={undoable() && hovered() === c.id && !opened()}>
             <IconButton
               icon="undo-2"
               label={tr('history.undo_step')}
@@ -315,6 +348,14 @@ export function HistoryScope() {
         size="sm"
         onPress={() => onlyHere.set(!onlyHere())}
         testID="history-scope"
+      />
+      <IconButton
+        icon="list-filter"
+        label={onlyWaiting() ? tr('review.show_all') : tr('review.only_waiting')}
+        size="sm"
+        selected={onlyWaiting()}
+        onPress={() => onlyWaiting.set(!onlyWaiting())}
+        testID="history-only-waiting"
       />
       <IconButton icon="bookmark" label={tr('history.snapshot')} size="sm" onPress={() => naming.set(!naming())} testID="snapshot" />
     </>

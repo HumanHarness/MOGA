@@ -145,7 +145,14 @@ function setPath(doc: any, path: string, value: unknown) {
   let at = doc;
   for (let i = 0; i < segs.length; i++) {
     const k = segs[i]!;
-    const key = Array.isArray(at) ? at.findIndex((x: { id?: string }) => x?.id === k) : k;
+    // items with ids by id, others (keyframes) by their index
+    const key = Array.isArray(at)
+      ? at.some((x: { id?: string }) => x?.id === k)
+        ? at.findIndex((x: { id?: string }) => x?.id === k)
+        : /^\d+$/.test(k) && +k < at.length
+          ? +k
+          : -1
+      : k;
     if (i === segs.length - 1) {
       if (at && typeof at === 'object' && key !== -1) at[key] = value;
       return;

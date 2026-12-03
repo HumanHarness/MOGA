@@ -98,6 +98,13 @@ test('a studio dialog takes a share of the window, never a fixed height', () => 
   assert.deepEqual(checkStudioStyle('studio/X.tsx', spread), []);
 });
 
+test('a studio value is dragged through the line-handle slider or a number field, never a round-thumbed one', () => {
+  const bad = `import { Button, Slider } from 'nsh/base';`;
+  assert.deepEqual(rules(checkStudioStyle('studio/features/x.tsx', bad)), ['style/slider']);
+  assert.deepEqual(checkStudioStyle('studio/ui/scrub.tsx', bad), []);
+  assert.deepEqual(checkStudioStyle('studio/features/x.tsx', `import { NumberField, Slider } from '../ui/scrub';`), []);
+});
+
 test('studio classes take spacing, type sizes and corners only from tokens', () => {
   const bad = `<View class="p-2 hover:gap-1.5 -ml-3 text-xs leading-5 rounded-lg rounded-t w-[37px]" />`;
   assert.deepEqual(rules(checkStudioStyle('studio/X.tsx', bad)), [

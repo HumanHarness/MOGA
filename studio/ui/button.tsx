@@ -174,3 +174,33 @@ export function VerdictSplit(props: {
     </View>
   );
 }
+
+/**
+ * Two (or one) icon buttons joined into one pill, M3's split button: a yes in green and a no in red that read as one
+ * choice. The halves are cut apart by a hair, their outer corners round and their inner ones nearly square.
+ */
+export function SplitButton(props: { items: { icon: IconName; label: string; tone: 'good' | 'bad'; onPress: () => void; testID?: string }[] }) {
+  const shown = () => props.items;
+  return (
+    <View class="flex-row items-center gap-(--space-1)">
+      {shown().map((it, i) => {
+        const first = i === 0,
+          last = i === shown().length - 1;
+        return (
+          <BaseButton
+            ref={spot(it.testID, () => it.onPress)}
+            onPress={it.onPress}
+            accessibilityLabel={it.label}
+            testID={it.testID}
+            tooltip={<Hint>{it.label}</Hint>}
+            class={`h-8 w-9 items-center justify-center ${first ? 'rounded-l-(--radius-full)' : 'rounded-l-(--radius-xs)'} ${last ? 'rounded-r-(--radius-full)' : 'rounded-r-(--radius-xs)'} ${it.tone === 'good' ? 'bg-good hover:bg-good/80' : 'bg-bad hover:bg-bad/80'} active:opacity-80`}
+          >
+            <View>
+              <Icon name={it.icon} size={16} tone={it.tone === 'good' ? 'good-foreground' : 'bad-foreground'} />
+            </View>
+          </BaseButton>
+        );
+      })}
+    </View>
+  );
+}

@@ -1,5 +1,5 @@
 // Tuning an agent's change before keeping it: the element looked at in 反馈与历史 lists the numbers the agent set,
-// each on a slider; the after side follows, and keeping it keeps the person's values and tells the agent.
+// each on a line-handle slider and a number field (typed, or dragged across); the after side follows, and keeping it keeps the person's values and tells the agent.
 // nsh test --target web test/tune.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts); it keeps a
 // change, so seed again before each theme (--filter light, then --filter dark).
 import { expect, open, test } from 'nsh/test';
@@ -34,6 +34,16 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.drag(`id:tune-slider-${SIZE}`, { x: -40 });
     await app.waitUntil(() => app.texts().some((t) => /^260 → \d+$/.test(t)), { timeout: 3000 });
     expect(app.shows(`id:tune-reset-${SIZE}`)).toBe(true);
+    // the number beside the slider: dragged across, it steps; tapped, it takes a number typed in (260, a backspace and
+    // a 5: 265), and the reset puts the agent's back
+    await app.drag(`id:tune-field-${SIZE}`, { x: 30 });
+    await app.press(`id:tune-reset-${SIZE}`);
+    await app.press(`id:tune-field-${SIZE}`);
+    await app.waitFor(`id:tune-field-${SIZE}-input`, { timeout: 3000 });
+    await app.keyboard.press('backspace');
+    await app.type(`id:tune-field-${SIZE}-input`, '5');
+    await app.submit(`id:tune-field-${SIZE}-input`);
+    await app.waitUntil(() => app.texts().includes('260 → 265'), { timeout: 3000 });
     await app.wait(1500);
     await app.screenshot(out(`tune-${colorScheme}`));
     // kept with the person's value, as a step of the person's own in the history; the logo's feedback tells the agent
