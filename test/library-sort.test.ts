@@ -1,9 +1,9 @@
 // The library's order: by name, length, when made or last changed, either way round; what has no value goes last.
+// A sound's length needs ffprobe, so it is measured in library-sort-sound.test.ts (test:render).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
@@ -34,22 +34,19 @@ test('by name A to Z, and Z to A', async () => {
   assert.deepEqual(await titles('desc'), [...asc].reverse());
 });
 
-test('by duration, and a sound is measured; what has no length goes last either way', async () => {
+test('by duration, either way round; what has no length goes last', async () => {
   const media = path.join(ctx.project.dir, 'media');
   fs.mkdirSync(media, { recursive: true });
-  const tone = spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=d=0.5', '-y', path.join(media, 'beep.wav')]);
-  assert.equal(tone.status, 0);
   fs.writeFileSync(path.join(media, 'logo.png'), Buffer.from('89504e470d0a1a0a', 'hex'));
   for (const order of ['asc', 'desc']) {
-    const l = await run('browse', { kind: ['composition', 'media'], sort: 'duration', order });
-    const lengths = l.items.map((r: any) => r.duration);
+    const lengths = (await run('browse', { kind: ['composition', 'media'], sort: 'duration', order })).items.map((r: any) => r.duration);
     const known = lengths.filter((d: unknown) => d !== undefined);
     assert.equal(lengths.at(-1), undefined, 'the picture has no length: last');
+    assert.ok(known.length >= 2);
     assert.deepEqual(
       known,
       [...known].sort((a: number, b: number) => (order === 'asc' ? a - b : b - a)),
     );
-    assert.ok(Math.abs(l.items.find((r: any) => r.name === 'media/beep.wav').duration - 0.5) < 0.05);
   }
 });
 
