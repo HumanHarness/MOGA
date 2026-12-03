@@ -1,4 +1,4 @@
-// A picked component's box on a frame: a tinted box where the stage draws it, its icon and name on a tab above. The
+// A picked component's box on a frame: a tinted, square-cornered box where the stage draws it, its icon and name on a tab above. The
 // preview draws the hovered and picked ones; a compare tab draws the changed ones on both sides.
 import { Text, View } from 'nsh';
 import type { Region } from '../api';
@@ -50,7 +50,7 @@ export function Box(p: {
     <If when={shown()}>
       <>
         <View
-          class={`absolute rounded-(--radius-sm) ${p.strong ? look().box : look().boxSoft}`}
+          class={`absolute ${p.strong ? look().box : look().boxSoft}`}
           style={{ left: shown()!.x, top: shown()!.y, width: shown()!.w, height: shown()!.h, pointerEvents: 'none' }}
           testID={p.testID}
         />
