@@ -17,6 +17,7 @@ import { ELEMENT_OPERATIONS } from './registry/elements.ts';
 import { mediaRef, mutateComposition } from './registry/editing.ts';
 import { ENGINE_OPERATIONS } from './registry/engines.ts';
 import { CHAT_OPERATIONS } from './registry/chats.ts';
+import { SETUP_OPERATIONS } from './registry/setup.ts';
 import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
 import { MG, Project, type Target } from './project.ts';
 import { motionPresets } from './motion-presets.ts';
@@ -3279,6 +3280,7 @@ export const OPERATIONS: Operation[] = [
   ...ENGINE_OPERATIONS,
   ...HOME_OPERATIONS,
   ...CHAT_OPERATIONS,
+  ...SETUP_OPERATIONS,
   // ------------------------------------------------------------------ languages
   {
     name: 'list_strings',
@@ -4546,18 +4548,8 @@ export const ANY_PROJECT = new Set([
   'new_project',
   'indexed_folders',
   'index_folder',
-  'logs',
-  'export_logs',
-  'analytics',
-  'set_analytics',
-  'track',
-  'beta',
-  'beta_redeem',
-  'beta_apply',
-  'beta_tags',
-  'beta_related_tags',
-  'beta_invites',
-  'beta_sign_out',
+  // what MOGA keeps for the person (usage, the log, analytics, the beta) and what it needs on the computer (doctor)
+  ...[...HOME_OPERATIONS, ...SETUP_OPERATIONS].map((o) => o.name),
 ]);
 
 /** An issue as a caller reads it: the rules say layer, the tools say element. */

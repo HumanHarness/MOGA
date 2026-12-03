@@ -10,6 +10,8 @@ import { outPath, urlPath } from './file-url';
 type Page = { mogaInPage?: boolean; mogaServed?: boolean; location?: { origin: string }; top?: Page | null };
 const page = ((globalThis as Page).top ?? globalThis) as Page;
 export const WEB = !!page.mogaInPage;
+/** Opened from `moga serve` (the npm package, no desktop app around it). */
+export const SERVED = !!page.mogaServed;
 export const DEFAULT_SERVER = WEB || page.mogaServed ? page.location!.origin : 'http://127.0.0.1:8790';
 // the app's frame is not one the page's service worker answers for, so its requests go out through the page
 if (WEB) (globalThis as { fetch: typeof fetch }).fetch = (input, init) => (page as unknown as { fetch: typeof fetch }).fetch(input, init);

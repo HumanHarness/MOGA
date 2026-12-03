@@ -5,6 +5,7 @@
 // the projects opened lately and the person's cloud projects. The language sits at the top right, where anyone who
 // cannot read this one looks for it; the look and the layout are asked once a project opens (setup.tsx). Below, on
 // scrolling, MOGA Hub's public projects to open as a copy (cloud.tsx).
+// Opened from `moga serve` (the npm package), what MOGA still needs on this computer (./doctor), under the ways in.
 // A narrow window puts the columns one under the other. Asking the AI for a film happens in the project, where the
 // conversation is, not here. The web build opens on the same page.
 import { effect, Notifications, Scroll, signal, Storage, Text, untracked, View, type JSX, type ViewRef } from 'nsh';
@@ -13,13 +14,14 @@ import { Button } from '../ui/button';
 import { TextField } from '../ui/field';
 import { Icon, type IconName } from '../ui/icon';
 import { LogoMark } from '../ui/logo';
-import { op, WEB, type ChatSummary, type ProjectEntry } from '../api';
+import { op, SERVED, WEB, type ChatSummary, type ProjectEntry } from '../api';
 import { chat, chats, info, launching, leftProject, openChat } from '../store';
 import { goTo, openPackFile } from './projects';
 import { pickProjectFolder } from './folder';
 import { reachable } from './beta';
 import { isSample, openSample, startGuide } from './guide';
 import { askLayout, LanguagePick } from './setup';
+import { DoctorNotice } from './doctor';
 import { t as tr } from 'nsh/i18n';
 import { here, onScope, scopeEffect, scoped, scopedComputed, type Win } from '../scope';
 import { openProject } from '../windows';
@@ -336,6 +338,10 @@ function Page() {
                   <Text class="px-(--space-1) text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive" testID="launch-problem">
                     {problem()}
                   </Text>
+                </If>
+                {/* from the npm package nothing came installed: what is still missing, and how to get it */}
+                <If when={SERVED}>
+                  <DoctorNotice />
                 </If>
               </View>
             </View>
