@@ -832,7 +832,7 @@ export const OPERATIONS: Operation[] = [
     name: 'list_tokens',
     fr: 'FR1',
     description:
-      'List design tokens (DTCG: the M3 Expressive set plus MOGA video additions) with resolved light/dark values for a colour scheme (meta.seed / meta.variant). Springs include their settle time in seconds.',
+      "List design tokens (DTCG: the M3 Expressive set plus MOGA video additions and the project's own) with resolved light/dark values for a colour scheme (meta.seed / meta.variant). own: the project sets it (put_token); uses: how many places in the compositions, assets and templates name it. Springs include their settle time in seconds.",
     input: {
       type: 'object',
       properties: {
@@ -853,6 +853,7 @@ export const OPERATIONS: Operation[] = [
       const tree = ctx.project.tokens();
       const ownTree = tokens.readOwn(ctx.project);
       const uses = tokens.useCounts(ctx.project);
+      const kit = MG.flattenTokens(ctx.project.kitTokens(), scheme);
       return Object.entries(MG.flattenTokens(tree, scheme))
         .filter(([, v]) => !i.type || v.type === i.type)
         .map(([k, v]) => {
@@ -863,7 +864,10 @@ export const OPERATIONS: Operation[] = [
             type: v.type,
             value: dark && v.dark !== undefined ? v.dark : v.value,
             dark: v.dark,
+            ...(dark && v.dark !== undefined ? { light: v.value } : {}),
             own: !!tokens.at(ownTree, parts),
+            // the project's value of one of the kit's: deleting it goes back to the kit's
+            ...(tokens.at(ownTree, parts) && k in kit ? { kit: true } : {}),
             uses: uses.get(`{${k}}`) ?? 0,
             ...(typeof description === 'string' ? { description } : {}),
             ...(v.type === 'spring'
@@ -905,7 +909,7 @@ export const OPERATIONS: Operation[] = [
     destructive: true,
     fr: 'FR1',
     description:
-      "Delete one of the project's own tokens. One still in use needs replace, the token to put in every place instead (the compositions, assets and templates are rewritten). A kit token cannot be deleted; deleting the project's value of one goes back to the kit's.",
+      "Delete one of the project's own tokens. One still in use needs replace, the token to put in every place instead (the compositions, assets and templates are rewritten). A kit token cannot be deleted; deleting the project's value of one goes back to the kit's, and the places using it keep it.",
     mutates: true,
     input: {
       type: 'object',
@@ -918,7 +922,8 @@ export const OPERATIONS: Operation[] = [
     positional: ['ref', 'replace'],
     run: (ctx, i) => {
       const before = MG.flattenTokens(ctx.project.tokens());
-      return tokens.deleteToken(ctx.project, i.ref, i.replace, (r) => tokens.pathOf(r).join('.') in before && r !== i.ref);
+      const inKit = tokens.pathOf(i.ref).join('.') in MG.flattenTokens(ctx.project.kitTokens());
+      return tokens.deleteToken(ctx.project, i.ref, i.replace, (r) => tokens.pathOf(r).join('.') in before && r !== i.ref, inKit);
     },
   },
   {

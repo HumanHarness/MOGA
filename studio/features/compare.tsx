@@ -12,6 +12,7 @@ import { Icon } from '../ui/icon';
 import { IconButton } from '../ui/button';
 import { changedSpan, changes, focused, leaf, openCompare, tuning, unitName, unitWhat, whole } from './review';
 import { t as tr } from 'nsh/i18n';
+import { drawn } from './choices';
 import { bind, onScope, perScope, scoped, scopeEffect } from '../scope';
 
 /** The tab in front is a compare tab. */
@@ -205,7 +206,9 @@ function Stage(props: { version: string; side: 'before' | 'after'; testID: strin
   let tuned = false;
   effect(() => {
     const v = props.side === 'after' ? tuning() : null;
-    const values = Object.entries(v?.values ?? {}).map(([path, value]) => ({ path, value }));
+    // a token's value, so one made while tuning draws before the stage has it
+    const where = target()?.composition;
+    const values = Object.entries(v?.values ?? {}).map(([path, value]) => ({ path, value: drawn(value, where, mode() === 'dark') }));
     if (!ready() || (!values.length && !tuned)) return;
     tuned = values.length > 0;
     post({ type: 'tune', values });

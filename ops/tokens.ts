@@ -100,12 +100,13 @@ export function putToken(
   return refOf(parts);
 }
 
-/** Delete one of the project's own tokens. One still used needs `replace`: every use of it then becomes that token. */
-export function deleteToken(p: Project, ref: string, replace: string | undefined, exists: (ref: string) => boolean) {
+/** Delete one of the project's own tokens. One still used needs `replace`: every use of it then becomes that token. The
+ * project's value of a kit token goes back to the kit's (`inKit`), and its uses keep it. */
+export function deleteToken(p: Project, ref: string, replace: string | undefined, exists: (ref: string) => boolean, inKit = false) {
   const parts = pathOf(ref);
   const tree = readOwn(p);
   if (!at(tree, parts)) throw new Error(`${ref} is not one of the project's own tokens (a kit token cannot be deleted; put_token sets the project's value)`);
-  const uses = usesOf(p, ref);
+  const uses = inKit && replace === undefined ? [] : usesOf(p, ref);
   if (replace !== undefined) {
     pathOf(replace);
     if (!exists(replace)) throw new Error(`no token ${replace}`);

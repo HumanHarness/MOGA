@@ -4,7 +4,7 @@
 import { signal, Text, token, View } from 'nsh';
 import { ColorArea, ColorEyeDropper, ColorField, ColorPicker, ColorSlider, ColorSwatch, Popover, type ColorFormat } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { Hint } from './button';
+import { Button, Hint } from './button';
 import { Chip, ChipGroup } from './chip';
 import { Icon } from './icon';
 
@@ -29,6 +29,10 @@ export function ColorValue(props: {
   presets: { title: string; items: ColorPreset[] }[];
   onChange: (value: string) => void;
   label: string;
+  /** Under the picker: the colour kept as a new token of the project's, and the project's tokens opened. */
+  onSave?: () => void;
+  onManage?: () => void;
+  words?: { save: string; manage: string };
   testID?: string;
 }) {
   const open = signal(false);
@@ -126,6 +130,36 @@ export function ColorValue(props: {
             </ColorEyeDropper>
           </View>
         </ColorPicker>
+        <If when={props.words && (props.onSave || props.onManage)}>
+          <View class="flex-row flex-wrap justify-end gap-(--space-1)">
+            <If when={props.onManage}>
+              <Button
+                label={props.words?.manage ?? ''}
+                icon="swatch-book"
+                variant="text"
+                size="sm"
+                onPress={() => {
+                  open.set(false);
+                  props.onManage?.();
+                }}
+                testID={props.testID ? `${props.testID}-manage` : undefined}
+              />
+            </If>
+            <If when={props.onSave}>
+              <Button
+                label={props.words?.save ?? ''}
+                icon="braces"
+                variant="tonal"
+                size="sm"
+                onPress={() => {
+                  open.set(false);
+                  props.onSave?.();
+                }}
+                testID={props.testID ? `${props.testID}-save` : undefined}
+              />
+            </If>
+          </View>
+        </If>
       </View>
     </Popover>
   );

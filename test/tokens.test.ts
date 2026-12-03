@@ -47,6 +47,13 @@ test('a token is made, used, changed, listed with its uses, and taken back by un
   assert.equal(primary.value, '#123456');
   assert.equal(primary.own, true);
 
+  // the project's value of a kit token, used, goes back to the kit's and the use keeps it
+  await run('patch_composition', { name: 'promo', patch: [{ op: 'replace', path: '/elements/0/props/color', value: '{md.sys.color.primary}' }] });
+  await run('delete_token', { ref: '{md.sys.color.primary}' });
+  assert.notEqual((await find('{md.sys.color.primary}'))!.value, '#123456');
+  assert.equal((await find('{md.sys.color.primary}'))!.own, false);
+  await run('patch_composition', { name: 'promo', patch: [{ op: 'replace', path: '/elements/0/props/color', value: '{brand.red}' }] });
+
   // changed, then undone
   await run('put_token', { ref: '{brand.red}', value: '#ff0000' });
   assert.equal((await find('{brand.red}'))!.value, '#ff0000');
@@ -89,4 +96,17 @@ test("undoing a project's first token takes back its file and moga.json naming i
   assert.equal(JSON.parse(fs.readFileSync(path.join(ctx.project.dir, 'moga.json'), 'utf8')).tokens, undefined);
   await run('redo', {});
   assert.equal(await has(), true);
+});
+
+test('lint names the token a raw size already is, the project’s own first', async () => {
+  const ctx = createContext(tmpProject());
+  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+  await run('put_token', { ref: '{size.title}', type: 'dimension', value: 96 });
+  await run('new_composition', { name: 'promo' });
+  const text = (id: string, fontSize: number) => ({ op: 'add', path: '/elements/-', value: { id, type: 'text', props: { text: 'Hi', fontSize } } });
+  await run('patch_composition', { name: 'promo', patch: [text('a', 48), text('b', 96), text('c', 51)] });
+  const raw = ((await run('lint', { composition: 'promo', render: false })).issues as { rule: string; message: string }[])
+    .filter((x) => x.rule === 'token/raw-size')
+    .map((x) => x.message);
+  assert.deepEqual(raw, ['fontSize: 48 is {video.type.headline}', 'fontSize: 96 is {size.title}']);
 });

@@ -27,6 +27,10 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
     sev: 'error',
     doc: 'A value written as { light, dark }: the stage reads one string and drops it. Light and dark come from a token (its dark value), so use a {token} ref.',
   },
+  'token/raw-size': {
+    sev: 'review',
+    doc: 'A size written as a number that a size token already holds (a font size of 48 that is {video.type.headline}): use the token, so changing it reaches every place that uses it.',
+  },
   'token/raw-ease': { sev: 'warn', doc: 'Inline spring or easing instead of a {md.sys.motion.spring.*} token.' },
   'timeline/gap': { sev: 'error', doc: 'Scenes must tile the timeline with no gap or overlap.' },
   'timeline/off-frame': { sev: 'warn', doc: 'A time falls between frames; it was snapped to the nearest frame.' },
@@ -255,6 +259,13 @@ function strings(v: unknown, out: string[] = []): string[] {
   return out;
 }
 
+// the sizes a prop takes, by its name: a type size for a font size, a corner for a radius, a spacing for a gap
+const SIZE_FITS: [RegExp, RegExp][] = [
+  [/^fontSize$/, /^video\.type\./],
+  [/^(radius|cornerRadius|borderRadius)$/, /\.shape\.corner\./],
+  [/^(gap|padding|margin)$/, /\.spacing\./],
+];
+
 export function lintDoc(
   c: Compiled,
   opts: { maxHold?: number; components?: Components; limits?: MotionLimits; product?: { name?: string; forbiddenNames?: string[] } } = {},
@@ -263,10 +274,19 @@ export function lintDoc(
   const lim = opts.limits || BASE_LIMITS;
   const issues: Issue[] = [];
   const add = (rule: string, where: Where, msg: string, fix: string) => issues.push({ rule, severity: RULES[rule].sev, ...where, message: msg, fix });
+  // a size the design system or the project names: the project's own first, then the kit's that fit the prop
+  const sizeToken = (prop: string, v: number) => {
+    const fit = SIZE_FITS.find(([p]) => p.test(prop.replace(/^anim\[\d+\]\./, '')))?.[1];
+    if (!fit) return undefined;
+    const sizes = Object.entries(c.tokens).filter(([, t]) => (t as { type?: string }).type === 'dimension' && (t as { value?: unknown }).value === v);
+    return (sizes.find(([k]) => !/^(md|video|site)\./.test(k)) ?? sizes.find(([k]) => fit.test(k)))?.[0];
+  };
   const walk = (v: unknown, where: Where, prop: string) => {
     if (typeof v === 'string' && isRef(v) && !c.tokens[v.slice(1, -1)])
       add('token/unresolved', where, `${prop}: ${v} is not a token`, 'Pick an existing token path from tokens.json.');
     if (isColor(v)) add('token/raw-color', where, `${prop}: ${v} is a raw colour`, 'Replace with a {md.sys.color.*} token.');
+    const same = typeof v === 'number' && v > 0 ? sizeToken(prop, v) : undefined;
+    if (same) add('token/raw-size', where, `${prop}: ${v} is {${same}}`, `Use "{${same}}", so changing the token changes it here too.`);
     if (v && typeof v === 'object' && !Array.isArray(v) && ('light' in v || 'dark' in v))
       add(
         'token/theme-object',

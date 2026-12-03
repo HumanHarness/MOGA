@@ -61,3 +61,13 @@ panel.history:
   de: 'Feedback'
   fr: 'Avis'
   pt: 'Feedback'
+panel.tokens:
+  en: 'Tokens'
+  zh: '工程 tokens'
+  zh-Hant: '專案 tokens'
+  ja: 'トークン'
+  ko: '토큰'
+  es: 'Tokens'
+  de: 'Tokens'
+  fr: 'Tokens'
+  pt: 'Tokens'
