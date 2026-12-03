@@ -159,7 +159,12 @@ test('an orchestrator hands out, its assignments run at once and report back, an
     .tools.find((t: any) => t.id === 'steal' || (t.name === 'edit_elements' && JSON.stringify(t.input).includes('"cta"')));
   assert.equal(steal.ok, false);
   const doc = await run('get_composition', { name: 'teaser', element: 'cta' });
-  assert.equal(JSON.stringify(doc).includes('"y":600'), true, "the cta keeps its owner's change");
+  const owner = list.find((a: any) => a.title === '按钮上移');
+  assert.equal(
+    JSON.stringify(doc).includes('"y":600'),
+    true,
+    `the cta keeps its owner's change: ${JSON.stringify(doc)}; its owner did ${JSON.stringify(chats.get(owner.chat).messages.at(-1).tools)}`,
+  );
   // read shows what it changed; resolve frees what it owned
   const read = await run('read_assignment', { orchestrator: o.id, chat: url.chat });
   assert.ok(
