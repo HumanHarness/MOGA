@@ -27,8 +27,8 @@ const run = (name: string, input: Record<string, unknown>): Promise<any> => regi
 for (const id of [L('可读性', 'Readability'), L('节奏', 'Pacing'), L('品牌感', 'On-brand')]) await run('set_dimension', { id });
 const good = await run('mark_example', {
   composition: 'teaser',
-  scope: 'scene',
-  scene: 'team',
+  scope: 'element',
+  element: 'team',
   verdict: 'good',
   note: L('三张卡片依次弹出，节奏刚好', 'The three cards pop in one after another, nicely paced'),
   phrases: [L('节奏刚好', 'nicely paced')],
@@ -50,8 +50,8 @@ const [late] = await run('list_phrases', { q: L('停太久', 'holds too long') }
 await run('set_phrase', { id: late.id, dimension: L('节奏', 'Pacing') });
 const logoGood = await run('mark_example', {
   composition: 'teaser',
-  scope: 'layer',
-  layer: 'logo',
+  scope: 'element',
+  element: 'logo',
   verdict: 'good',
   note: L('收尾 logo 放大落定很干净', 'The end logo scales up and settles cleanly'),
 });
@@ -75,7 +75,7 @@ await run('add_note', {
 await run('add_note', {
   composition: 'teaser',
   t: 3.4,
-  layer: 'card2',
+  element: 'card2',
   text: L('三张卡片依次出场，节奏清楚', 'The three cards come in one by one with a clear rhythm'),
   verdict: 'good',
 });
@@ -126,13 +126,13 @@ const cta = teaser.elements[action].elements.findIndex((l: { id: string }) => l.
 const press = await run('add_note', {
   composition: 'teaser',
   t: 6.2,
-  layer: 'cta',
+  element: 'cta',
   text: L('按钮按下的时候形状来回变形', 'When the button is pressed its shape wobbles'),
 });
 const small = await run('add_note', {
   composition: 'teaser',
   t: 9.2,
-  layer: 'logo',
+  element: 'logo',
   text: L('logo 再大一点，手机上看不清', 'Make the logo a bit bigger; it is hard to read on a phone'),
 });
 // each change names the comment it answers, so the reply's card says which feedback each element is for
@@ -154,7 +154,7 @@ await registry.run(
   'set_props',
   {
     composition: 'teaser',
-    layer: 'logo',
+    element: 'logo',
     props: { fontSize: 260 },
     message: L('结尾 logo 放大到 260，看得清', 'End logo up to 260, readable now'),
     feedback: [small.id],
@@ -215,7 +215,7 @@ fs.writeFileSync(
             tools: [
               { name: 'mark_example', input: { composition: 'teaser', scope: 'frame', t: 6.2 }, ok: true, at: 0 },
               { name: 'patch_composition', input: { name: 'teaser' }, ok: true, at: found.length },
-              { name: 'set_props', input: { composition: 'teaser', layer: 'cta' }, ok: true, at: found.length },
+              { name: 'set_props', input: { composition: 'teaser', element: 'cta' }, ok: true, at: found.length },
               { name: 'lint', input: { composition: 'teaser' }, ok: true, at: found.length },
             ],
             usage: { input: 18342, output: 612, ms: 21400 },
@@ -233,14 +233,14 @@ const outsider = { ...ctx, surface: 'mcp' as const, client: 'claude-code', sessi
 const tight = await run('add_note', {
   composition: 'teaser',
   t: 1.2,
-  layer: 'headline',
+  element: 'headline',
   text: L('标题和副标题挤在一起', 'The title and the subtitle are crammed together'),
 });
 await registry.run(
   'set_props',
   {
     composition: 'teaser',
-    layer: 'headline',
+    element: 'headline',
     props: { y: 470 },
     message: L('标题往上挪一点，给副标题留气口', 'Headline up a little to give the subtitle room'),
     feedback: [tight.id],

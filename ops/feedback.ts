@@ -19,7 +19,6 @@ export function asNote(e: Example): Note & { mark?: boolean } {
     author: e.author,
     status: statusOf(e),
     ...(e.resolution ? { resolution: e.resolution } : {}),
-    ...(e.scene ? { scene: e.scene } : {}),
     ...(e.layer ? { layer: e.layer } : {}),
     ...(e.verdict ? { verdict: e.verdict } : {}),
     ...(e.tags?.length ? { tags: e.tags } : {}),

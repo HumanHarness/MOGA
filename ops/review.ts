@@ -576,13 +576,12 @@ function touched(p: Project, c: history.Commit): string[] {
   }
   return [...ids];
 }
-/** Whether a piece of feedback is about this element: the same layer, scene, composition or asset. */
+/** Whether a piece of feedback is about this element: the same element (or the nested composition it is in), composition or asset. */
 function about(e: Example, u: Pick<Unit, 'kind' | 'composition' | 'asset' | 'scene' | 'layer'>): boolean {
   if (e.asset && !e.composition) return u.asset === e.asset;
   if (e.composition !== u.composition) return false;
   // element ids are unique in a composition: feedback on a nested composition is about it and what it holds
   if (e.layer) return u.layer === e.layer || u.scene === e.layer;
-  if (e.scene) return u.layer === e.scene || u.scene === e.scene;
   return true;
 }
 const linkOf = (e: Example | undefined): FeedbackLink[] =>
