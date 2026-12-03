@@ -5,7 +5,7 @@
 //
 // Where the browser cannot draw HTML into a canvas (WKWebView, Safari, Firefox), the same elements sit in a plain box
 // under an SVG filter that does the same steps except the LUT, and `exact` says so; renders never take this path.
-import { GRADE_GLSL, NEUTRAL, balance, curveTable, type Cube, type Grade } from '../core/grade.ts';
+import { GRADE_GLSL, NEUTRAL, balance, curveTable, parseCube, type Cube, type Grade } from '../core/grade.ts';
 
 const SVG = 'http://www.w3.org/2000/svg';
 let filters = 0;
@@ -33,6 +33,61 @@ const VERT = `#version 300 es
 in vec2 a_pos;
 out vec2 v_uv;
 void main() { v_uv = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5); gl_Position = vec4(a_pos, 0.0, 1.0); }`;
+
+/** Reads the .cube files adjustment elements name (`url` turns a src into what the page fetches): src → LUT, or null
+ * when it could not be read. */
+export async function loadCubes(srcs: string[], url: (src: string) => string): Promise<Map<string, Cube | null>> {
+  const cubes = new Map<string, Cube | null>();
+  await Promise.all(
+    [...new Set(srcs)].map(async (src) => {
+      try {
+        const r = await fetch(url(src));
+        if (!r.ok) throw new Error(`${r.status}`);
+        cubes.set(src, parseCube(await r.text()));
+      } catch (e) {
+        console.warn(`LUT ${src}: ${e instanceof Error ? e.message : e}`);
+        cubes.set(src, null);
+      }
+    }),
+  );
+  return cubes;
+}
+
+/**
+ * An adjustment element grades everything drawn before it in its group, ground included (After Effects' adjustment
+ * layer). What is under it moves into its pass's holder, and the world splits there: the elements after it go on in a
+ * new world over the pass, moved by the same camera. A second one takes the first pass along with what lies between
+ * them, so grades stack in order. `ids` are the group's adjustment elements in order; `worlds` gains the new worlds.
+ * Returns the holder the group's ground is painted in (under the first one, so the grade takes it too).
+ */
+export function splitWorlds(
+  se: HTMLElement,
+  worlds: HTMLElement[],
+  ids: string[],
+  nodes: Map<string, HTMLElement>,
+  passes: Map<string, Pass>,
+  make: () => Pass,
+): HTMLElement | undefined {
+  let ground: HTMLElement | undefined;
+  for (const id of ids) {
+    const a = nodes.get(id)!;
+    const top = worlds[worlds.length - 1];
+    if (a.parentElement === top) {
+      const over = document.createElement('div');
+      over.className = 'world';
+      while (a.nextSibling) over.appendChild(a.nextSibling);
+      se.insertBefore(over, top.nextSibling);
+      se.insertBefore(a, over);
+      worlds.push(over);
+    }
+    const pass = make();
+    se.insertBefore(pass.node, a);
+    while (pass.node.previousSibling) pass.holder.insertBefore(pass.node.previousSibling, pass.holder.firstChild);
+    ground ??= pass.holder;
+    passes.set(id, pass);
+  }
+  return ground;
+}
 
 export function makePass(width: number, height: number, n: number): Pass {
   return (htmlInCanvas() && glPass(width, height)) || filterPass(n, width, height);

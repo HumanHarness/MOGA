@@ -25,14 +25,15 @@ import {
   nestedTime,
 } from '../core/core.ts';
 import type { CompiledGroup } from '../core/types.ts';
-import { gainAt } from '../core/types.ts';
 import type { Compiled, CompiledLayer, Doc, StageComponent, TokenTree } from '../core/types.ts';
 import './protocol.ts';
 import { Footage, drawFrame } from './footage.ts';
 import * as diag from './diag.ts';
 import { CodeFrame } from './code.ts';
-import { makePass, type Pass } from './adjust.ts';
-import { gradeOf, parseCube, type Cube } from '../core/grade.ts';
+import { Sounds } from './sound.ts';
+import { loadCubes, makePass, splitWorlds, type Pass } from './adjust.ts';
+import { gradeOf, type Cube } from '../core/grade.ts';
+import { groupLook, sceneBlurrer, svgDefs } from './transitions.ts';
 const SVG = 'http://www.w3.org/2000/svg';
 
 /**
@@ -59,8 +60,6 @@ type Theme = 'light' | 'dark';
     theme: Theme = 'light',
     view: View | null = null,
     lastT = 0;
-
-  const eIO = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
 
   // A project file ("/media/x.webp") is fetched next to this page: the Studio serves a project it switched to under
   // /p/<id>/ (this page is <base>/runtime/stage.html), so a path from the server's root would reach another project.
@@ -188,38 +187,13 @@ type Theme = 'light' | 'dark';
     return v;
   }
 
-  // .cube files adjustment elements name, read once per load: path → LUT (null when it could not be read)
-  const cubes = new Map<string, Cube | null>();
-  async function loadCubes(docs: Compiled[]) {
-    const srcs = new Set(
-      docs.flatMap((c) =>
-        layersOf(c)
-          .filter((l) => l.type === 'adjustment' && l.props.lut)
-          .map((l) => String(l.props.lut)),
-      ),
-    );
-    cubes.clear();
-    await Promise.all(
-      [...srcs].map(async (src) => {
-        try {
-          const r = await fetch(local(src));
-          if (!r.ok) throw new Error(`${r.status}`);
-          cubes.set(src, parseCube(await r.text()));
-        } catch (e) {
-          console.warn(`LUT ${src}: ${e instanceof Error ? e.message : e}`);
-          cubes.set(src, null);
-        }
-      }),
-    );
-  }
-
+  let cubes = new Map<string, Cube | null>();
   let pending: Promise<void>[] = [];
   function makeView(root: HTMLDivElement, C: Compiled, depth = 0): View {
     const nodes = new Map<string, LayerEl>(),
       sceneEls = new Map<string, HTMLDivElement>(),
-      // a group's world, split in two at each adjustment element: what is under it and what is over it
+      // a group's world, split at each adjustment element (runtime/adjust.ts splitWorlds)
       worldEls = new Map<string, HTMLDivElement[]>(),
-      // where a group's ground is painted: its scene, or under its first adjustment element so the grade takes it too
       grounds = new Map<string, HTMLElement>(),
       passes = new Map<string, Pass>(),
       subs: View[] = [];
@@ -362,34 +336,9 @@ type Theme = 'light' | 'dark';
         else se.insertBefore(e, world);
         nodes.set(l.id, e);
       }
-      adjustments(g, se);
-    }
-
-    // An adjustment element grades everything drawn before it in its group, ground included (After Effects' adjustment
-    // layer). What is under it moves into its pass's holder (runtime/adjust.ts), and the world splits there: the
-    // elements after it go on in a new world over the pass, moved by the same camera. A second one takes the first
-    // pass along with what lies between them, so grades stack in order.
-    function adjustments(g: CompiledGroup, se: HTMLDivElement) {
-      const worlds = worldEls.get(g.id)!;
-      for (const ch of g.children) {
-        const l = ch.layer === undefined ? undefined : g.layers.find((x) => x.id === ch.layer);
-        if (l?.type !== 'adjustment') continue;
-        const a = nodes.get(l.id)!;
-        const top = worlds[worlds.length - 1];
-        if (a.parentElement === top) {
-          const over = document.createElement('div');
-          over.className = 'world';
-          while (a.nextSibling) over.appendChild(a.nextSibling);
-          se.insertBefore(over, top.nextSibling);
-          se.insertBefore(a, over);
-          worlds.push(over);
-        }
-        const pass = makePass(C.meta.width, C.meta.height, passes.size + depth * 1000);
-        se.insertBefore(pass.node, a);
-        while (pass.node.previousSibling) pass.holder.insertBefore(pass.node.previousSibling, pass.holder.firstChild);
-        if (!grounds.has(g.id)) grounds.set(g.id, pass.holder);
-        passes.set(l.id, pass);
-      }
+      const marks = g.children.flatMap((ch) => (ch.layer !== undefined && byId.get(ch.layer)?.type === 'adjustment' ? [ch.layer] : []));
+      const ground = splitWorlds(se, worldEls.get(g.id)!, marks, nodes, passes, () => makePass(C.meta.width, C.meta.height, passes.size + depth * 1000));
+      if (ground) grounds.set(g.id, ground);
     }
 
     function paintUnits(e: LayerEl & { _units?: string }, l: CompiledLayer, text: string, lt: number) {
@@ -670,13 +619,7 @@ type Theme = 'light' | 'dark';
       const sx = Math.abs((Number(p.x) || 0) - (Number(q.x) || 0)) * k,
         sy = Math.abs((Number(p.y) || 0) - (Number(q.y) || 0)) * k;
       if (sx < 0.3 && sy < 0.3) return;
-      if (!defs) {
-        defs = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        defs.setAttribute('width', '0');
-        defs.setAttribute('height', '0');
-        defs.style.position = 'absolute';
-        root.appendChild(defs);
-      }
+      defs ??= svgDefs(root);
       const id = `mb-${depth}-${l.id}`.replace(/[^\w-]/g, '_');
       let f = defs.querySelector<SVGFilterElement>('#' + id);
       if (!f) {
@@ -775,8 +718,6 @@ type Theme = 'light' | 'dark';
       st.busy = false;
     }
 
-    const BLUR_SWAP = 40; // px at 1080p, the reference's peak defocus in a blur swap
-
     // a group with a code layer is hidden without taking it out of layout: a browser stops drawing a page in a frame
     // that is taken out (display: none) and shows it blank for a while when it comes back
     const coded = new Set(C.groups.filter((s) => s.layers.some((l) => l.type === 'code')).map((s) => s.id));
@@ -784,6 +725,18 @@ type Theme = 'light' | 'dark';
       if (coded.has(id)) se.style.visibility = 'hidden';
       else se.style.display = 'none';
     }
+
+    // the group after this one, whose transition in is this one's way out
+    const next = (g: CompiledGroup): CompiledGroup | undefined => {
+      if (g.parent === null) return undefined;
+      const sibs = C.groups
+        .find((x) => x.id === g.parent)!
+        .children.filter((x) => x.group !== undefined)
+        .map((x) => x.group!);
+      const id = sibs[sibs.indexOf(g.id) + 1];
+      return id === undefined ? undefined : C.groups.find((x) => x.id === id);
+    };
+    const sceneBlur = sceneBlurrer(() => (defs ??= svgDefs(root)), depth);
 
     function paint(t: number) {
       const live = groupsAt(C, t);
@@ -793,62 +746,28 @@ type Theme = 'light' | 'dark';
         const se = sceneEls.get(scene.id)!;
         se.style.display = '';
         se.style.visibility = '';
-        const W = C.meta.width;
-        let tr = '',
-          op = 1;
-        const ki = eIO(pin),
-          ko = eIO(pout);
-        if (inType === 'fade') op = ki;
-        if (inType === 'push') tr += `translateX(${(1 - ki) * W}px)`;
-        if (inType === 'zoom') {
-          tr += `scale(${0.92 + 0.08 * ki})`;
-          op = ki;
-        }
-        if (outType === 'push') tr += `translateX(${-ko * W * 0.35}px)`;
-        if (outType === 'zoom') tr += `scale(${1 + 0.12 * ko})`;
-        // blur swap, measured from the reference (EVAL L-17): the outgoing shot defocuses on an ease-in to about 40 px
-        // and washes out by 45 % of the window; after a beat of empty ground the next shot arrives from a 40 px blur,
-        // drifting in from the right, sharpens fast and keeps a faint softness that clears last
-        let blur = 0,
-          drift = 0;
-        if (outType === 'blur') {
-          const u = clamp(pout / 0.45);
-          blur = ((BLUR_SWAP * C.meta.height) / 1080) * u * u;
-          op = 1 - clamp((pout - 0.2) / 0.25);
-        }
-        if (inType === 'blur') {
-          const u = clamp((pin - 0.55) / 0.45);
-          blur = ((BLUR_SWAP * C.meta.height) / 1080) * Math.pow(1 - u, 3);
-          op = clamp(u / 0.3);
-          drift = Math.pow(1 - u, 3) * W * 0.04;
-        }
-        // ink, measured from the reference (EVAL L-18): the outgoing shot defocuses and burns out to white on an
-        // ease-in over 60 % of the window; after a white beat the next shot pulls back from 1.8x in about 4 frames,
-        // already sharp. Whatever drifts after that belongs to the scene's camera.
-        let glow = 0,
-          pull = 1;
-        if (outType === 'ink') {
-          const u = clamp(pout / 0.6);
-          blur = ((BLUR_SWAP * C.meta.height) / 1080) * u * u;
-          glow = u * u * u;
-        }
-        if (inType === 'ink') {
-          const u = clamp((pin - 0.75) / 0.25);
-          op = clamp(u / 0.3);
-          pull = 1 + 0.8 * Math.pow(1 - u, 3);
-        }
-        if (pull !== 1) tr += `scale(${pull.toFixed(4)})`;
-        // the swap blurs and drifts what is in the shot, not its ground, so the frame edge never shows
-        const swap = inType === 'blur' || outType === 'blur' || outType === 'ink';
-        // burning out to white: contrast pulls every pixel to mid-grey, brightness lifts it to white, dark grounds included
-        se.style.filter =
-          (blur > 0.05 && !swap ? `blur(${blur.toFixed(2)}px)` : '') +
-          (glow > 0.001 ? ` contrast(${(1 - glow).toFixed(3)}) brightness(${(1 + glow).toFixed(3)})` : '');
-        for (const w of worldEls.get(scene.id)!) w.style.filter = blur > 0.05 && swap ? `blur(${blur.toFixed(2)}px)` : '';
-        // iris: the next scene opens in a circle from the centre (radius to the far corner)
-        se.style.clipPath = inType === 'iris' && ki < 1 ? `circle(${(ki * Math.hypot(W, C.meta.height)) / 2}px at 50% 50%)` : '';
-        se.style.transform = tr;
-        se.style.opacity = String(op);
+        const look = groupLook({
+          inType,
+          outType,
+          pin,
+          pout,
+          W: C.meta.width,
+          H: C.meta.height,
+          fps: C.meta.fps,
+          inDur: scene.transition?.dur || 0.001,
+          outDur: next(scene)?.transition?.dur || 0.001,
+        });
+        se.style.filter = look.filter;
+        for (const w of worldEls.get(scene.id)!) w.style.filter = look.worldFilter;
+        se.style.clipPath = look.clip;
+        se.style.webkitMaskImage = look.mask;
+        se.style.maskImage = look.mask;
+        se.style.zIndex = look.z;
+        se.style.transformOrigin = look.origin;
+        se.style.backfaceVisibility = look.hide;
+        sceneBlur(se, scene.id, look.sx, look.round);
+        se.style.transform = look.tr;
+        se.style.opacity = String(look.op);
         // the composition paints its ground; a group only the one it names
         (grounds.get(scene.id) ?? se).style.background = scene.background
           ? resolve(scene.background, C.tokens, theme)
@@ -858,7 +777,7 @@ type Theme = 'light' | 'dark';
         const cam = cameraAt(scene, lt);
         // the camera puts world point (x, y) at the frame centre, zoomed
         const placed =
-          (drift ? `translateX(${drift}px) ` : '') +
+          (look.drift ? `translateX(${look.drift}px) ` : '') +
           (cam ? `translate(${C.meta.width / 2}px,${C.meta.height / 2}px) scale(${cam.zoom}) translate(${-cam.x}px,${-cam.y}px)` : '');
         for (const w of worldEls.get(scene.id)!) w.style.transform = placed;
         for (const l of scene.layers) {
@@ -939,8 +858,8 @@ type Theme = 'light' | 'dark';
     if (gen !== playGen) return;
     // with sound, the sound card's clock is the clock (what is heard is never ahead of or behind the picture);
     // without, or where the page may not play sound, the page's
-    const heard = await startSounds(n0 / fps);
-    if (gen !== playGen) return stopSounds();
+    const heard = await sounds.start(C.meta.sounds ?? [], n0 / fps);
+    if (gen !== playGen) return sounds.stop();
     const t0 = performance.now();
     const elapsed = heard ?? (() => (performance.now() - t0) / 1000);
     let last = -1;
@@ -1038,7 +957,7 @@ type Theme = 'light' | 'dark';
   function pause() {
     scrubbing = false;
     playGen++;
-    stopSounds();
+    sounds.stop();
     clearTimeout(idle);
     if (decoded.size || opening.size) idle = setTimeout(release, IDLE);
     if (!playing) return lastT;
@@ -1047,74 +966,7 @@ type Theme = 'light' | 'dark';
     return lastT;
   }
 
-  // The composition's sounds while it plays, mixed as a render mixes them (ops/render.ts mixSounds) for the stretch
-  // from the playhead on: each starts at its `at`, from `in` seconds into its file, for `dur`, at `volume`, with
-  // linear fades. Returns the time heard since the playhead (the sound card's clock, less its output latency), or
-  // null when there is nothing to hear or the page may not play sound yet.
-  let audio: AudioContext | null = null;
-  const sounds = new Map<string, Promise<AudioBuffer | null>>();
-  let voices: AudioBufferSourceNode[] = [];
-  async function startSounds(from: number): Promise<(() => number) | null> {
-    const list = C.meta.sounds ?? [];
-    if (!list.length || typeof AudioContext === 'undefined') return null;
-    audio ??= new AudioContext();
-    const ctx = audio;
-    await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 300))]);
-    if (ctx.state !== 'running') return null;
-    const bufs = await Promise.all(
-      list.map((x) => {
-        if (!sounds.has(x.src))
-          sounds.set(
-            x.src,
-            fetch(local(x.src))
-              .then((r) => r.arrayBuffer())
-              .then((b) => ctx.decodeAudioData(b))
-              .catch(() => null),
-          );
-        return sounds.get(x.src)!;
-      }),
-    );
-    // scheduled a little ahead, so every sound starts on the same sample
-    const t0 = ctx.currentTime + 0.05;
-    list.forEach((x, i) => {
-      const buf = bufs[i];
-      const at = (x.at ?? 0) - from;
-      const skip = (x.in ?? 0) + Math.max(0, -at);
-      const dur = Math.max(0, (x.dur ?? Infinity) - Math.max(0, -at));
-      if (!buf || !(dur > 0) || skip >= buf.duration) return;
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
-      const gain = ctx.createGain();
-      const vol = x.gain ? 1 : (x.volume ?? 1);
-      const start = t0 + Math.max(0, at);
-      const len = Math.min(dur, buf.duration - skip);
-      gain.gain.setValueAtTime(x.fadeIn ? 0 : vol, start);
-      if (x.fadeIn) gain.gain.linearRampToValueAtTime(vol, start + x.fadeIn);
-      if (x.fadeOut && Number.isFinite(dur)) {
-        gain.gain.setValueAtTime(vol, start + Math.max(0, dur - x.fadeOut));
-        gain.gain.linearRampToValueAtTime(0, start + dur);
-      }
-      src
-        .connect(envelope(ctx, x, start, Math.max(0, -at)))
-        .connect(gain)
-        .connect(ctx.destination);
-      src.start(start, skip, len);
-      voices.push(src);
-    });
-    const late = (ctx.outputLatency || 0) + (ctx.baseLatency || 0);
-    return () => ctx.currentTime - t0 - late;
-  }
-  /** A keyframed volume (gain points) as a gain that follows it, from `off` seconds into the sound at `start`. */
-  function envelope(ctx: BaseAudioContext, x: { gain?: [number, number][]; volume?: number }, start: number, off: number): GainNode {
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(x.gain ? gainAt(x, off) : 1, start);
-    for (const [t, v] of x.gain ?? []) if (t > off) g.gain.linearRampToValueAtTime(v, start + t - off);
-    return g;
-  }
-  function stopSounds() {
-    for (const v of voices) v.stop();
-    voices = [];
-  }
+  const sounds = new Sounds(local);
 
   const clips = new Map<string, Promise<string>>();
   // a clip that cannot play (a format the browser lacks, bytes that do not decode) fires `error` and never the event
@@ -1196,7 +1048,14 @@ type Theme = 'light' | 'dark';
     // page never paints the new document with the old view)
     if (next.doc.components) await loadComponents(next);
     else own.clear();
-    await loadCubes([next, ...Object.values(next.nested || {})]);
+    cubes = await loadCubes(
+      [next, ...Object.values(next.nested || {})].flatMap((c) =>
+        layersOf(c)
+          .filter((l) => l.type === 'adjustment' && l.props.lut)
+          .map((l) => String(l.props.lut)),
+      ),
+      local,
+    );
     C = next;
     theme = C.meta.theme || theme;
     view = makeView(stage, C);
