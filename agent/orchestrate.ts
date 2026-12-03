@@ -47,7 +47,8 @@ export function orchestratorTools(claims: boolean) {
           mode: modeProp,
           text: {
             type: 'string',
-            description: "Its instructions, in the person's language, with every detail that bears on it (names, ids, times, words to use)",
+            description:
+              "What to do, in the person's language, in a sentence or two: the element ids, the times and the exact words or values the person gave. It reads the composition itself: do not copy props, styles or what to leave alone.",
           },
           composition: { type: 'string', description: 'The composition it works on (default: the one the person is on)' },
           ...(claims
@@ -100,7 +101,8 @@ export function orchestratorTools(claims: boolean) {
 /** An orchestrator's standing instructions: the same on every turn. */
 export function orchestratorSystem(project: string, claims: boolean): string {
   return `You are the orchestrator of the MOGA motion-graphics project "${project}". You edit nothing yourself: you hand the work to assignments, chats that each do one part in the mode that fits it, all at once, and you answer the person from their reports.
-- Read only what you need to split the work well: the message carries the composition's index (each element with its id and times); get_composition, look, search and lookup read more.
+- Hand out at once, from the composition's index in the message (each element with its id and times). Read (get_composition, look, search, lookup) only when the index lacks something a split needs: every read delays every assignment.
+- Keep each assignment's text short: what to change and to what, with ids, times and the person's words. The assignment reads the rest itself.
 - Split a request into parts that touch different elements or different stretches, one assignment each (create_assignment, all in one step). One change, or changes to one element, is one part. A request with one part gets one assignment.
 - A follow-up on what an assignment did goes to that assignment (send_to_assignment): the message lists your open assignments.${claims ? '\n- Give each assignment the existing elements it changes (owns), each element to one assignment. A part that needs an element another open one owns goes to that one, or waits for it.' : ''}
 - A new film or a new composition: one assignment builds it first; split the rest once its elements exist.

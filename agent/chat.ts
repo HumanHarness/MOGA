@@ -124,6 +124,8 @@ export type Message = {
   reported?: boolean;
   /** What the person said to an assignment directly, once its orchestrator has been told on its next turn. */
   relayed?: boolean;
+  /** A report answered without a turn (assignments.ts): the orchestrator reads it on its next one. */
+  quick?: boolean;
 };
 /** A conversation, and who answers in it: an engine, the model it answers with (the engine's default without one), and
  * for the api engine the model service (the one Settings made active without one). */
@@ -206,6 +208,12 @@ export class Chats {
       save: (c) => this.save(c as Chat),
       create: (to, composition, title, as) => this.create(to as Target, composition, title, as),
       send: (i) => this.send(i),
+      note: (id, user, reply) => {
+        const c = this.get(id);
+        const at = now();
+        c.messages.push({ id: newId('m'), role: 'user', at, ...user }, { id: newId('m'), role: 'agent', text: reply, at, status: 'done', engine: c.engine });
+        this.save(c);
+      },
       busy: (id) => this.running.has(id),
       inTurn: (id) => this.turns.has(id),
     });
@@ -404,7 +412,7 @@ export class Chats {
     if (!brief && on) parts.push(now ?? this.current(on) + (APPEND_ONLY.has(c.engine) && !c.mode && !c.orchestrator ? '\n' + this.catalog() : ''));
     // an orchestrator sees its open assignments on every message, to send a follow-up to the one it follows, and what
     // the person said to any of them directly since its last turn (told then, never waking it by itself)
-    if (!brief && c.orchestrator) parts.push(this.assign.openAssignments(c.id), this.assign.relay(c.id));
+    if (!brief && c.orchestrator) parts.push(this.assign.openAssignments(c.id), this.assign.relay(c));
     parts.push(m.text);
     return parts.join('\n\n');
   }

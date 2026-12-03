@@ -17,7 +17,17 @@ const REPORTS_IN_A_ROW = 4;
 const short = (v: unknown) => (v === undefined ? null : JSON.stringify(v).slice(0, 160));
 const now = () => new Date().toISOString();
 
-type AMessage = { role: string; text: string; status?: string; error?: string; from?: 'orchestrator' | 'report'; relayed?: boolean; reported?: boolean };
+type AMessage = {
+  role: string;
+  text: string;
+  status?: string;
+  error?: string;
+  from?: 'orchestrator' | 'report';
+  relayed?: boolean;
+  reported?: boolean;
+  quick?: boolean;
+  tools?: { name: string; ok?: boolean }[];
+};
 /** A chat as assignments read it (chat.ts Chat). */
 type AChat = {
   id: string;
@@ -48,7 +58,16 @@ export type AssignmentHost = {
     title: string,
     as: { parent: string; brief?: string; owns?: string[] },
   ): AChat;
-  send(i: { chat: string; text: string; background?: boolean; from?: 'orchestrator' | 'report'; reports?: Reported[] }): Promise<unknown>;
+  send(i: {
+    chat: string;
+    text: string;
+    refs?: { kind: 'layer'; id: string; composition?: string }[];
+    background?: boolean;
+    from?: 'orchestrator' | 'report';
+    reports?: Reported[];
+  }): Promise<unknown>;
+  /** Adds a message and its answer to a chat without a turn (a report answered without the model). */
+  note(chat: string, user: { text: string; from: 'report'; reports: Reported[]; quick: true }, reply: string): void;
   /** A turn is running in the chat. */
   busy(id: string): boolean;
   /** The chat's turn has not ended (an orchestrator's own turn). */
@@ -62,6 +81,16 @@ export class Assignments {
   }
   /** Whether assignments own the elements they change (claims.ts); MOGA_ASSIGN_CLAIMS=0 turns it off (the A/B). */
   claims = process.env.MOGA_ASSIGN_CLAIMS !== '0';
+  /** Whether the orchestrator left the person's last message without handing anything out (it waits for a report
+   * to hand out the rest): then the reports take a turn of its own. */
+  private waiting(o: AChat): boolean {
+    const asked = o.messages.findLastIndex((m) => m.role === 'user' && !m.from);
+    return !o.messages
+      .slice(asked + 1)
+      .some((m) => m.role === 'agent' && m.tools?.some((t) => t.ok !== false && (t.name === 'create_assignment' || t.name === 'send_to_assignment')));
+  }
+  /** Whether reports that are all done reach the person without an orchestrator turn; MOGA_REPORT_FAST=0 turns it off. */
+  fast = process.env.MOGA_REPORT_FAST !== '0';
   private orchestratorOf(id: string): AChat {
     const o = this.host.get(id);
     if (!o.orchestrator) throw new Error(`chat ${id} is not an orchestrator`);
@@ -106,9 +135,15 @@ export class Assignments {
   }
   /** What the person said to an orchestrator's assignments directly since it was last told, with each reply so far;
    * marked as told. '' when nothing. */
-  relay(orchestrator: string): string {
+  relay(o: AChat): string {
     const out: string[] = [];
-    for (const x of this.host.list().filter((k) => k.parent === orchestrator)) {
+    // reports answered without it (all done): it reads them now, with what the person was told
+    o.messages.forEach((m, k) => {
+      if (m.from !== 'report' || !m.quick || m.relayed) return;
+      out.push(`${m.text}\n<told-the-person>${o.messages[k + 1]?.text ?? ''}</told-the-person>`);
+      m.relayed = true;
+    });
+    for (const x of this.host.list().filter((k) => k.parent === o.id)) {
       const c = this.host.get(x.id);
       let told = false;
       c.messages.forEach((m, k) => {
@@ -165,7 +200,9 @@ export class Assignments {
       a.title,
       { parent: o.id, ...(a.brief ? { brief: a.brief } : {}), ...(owns.length ? { owns } : {}) },
     );
-    await this.host.send({ chat: c.id, text: a.text, background: true, ...(from === 'orchestrator' ? { from } : {}) });
+    // what it owns comes with its instructions in full (as an @-mention), so it need not read them first
+    const refs = owns.map((id) => ({ kind: 'layer' as const, id, ...(c.composition ? { composition: c.composition } : {}) }));
+    await this.host.send({ chat: c.id, text: a.text, background: true, ...(refs.length ? { refs } : {}), ...(from === 'orchestrator' ? { from } : {}) });
     return { chat: c.id, title: c.title, mode, status: 'working' as const, ...(owns.length ? { owns } : {}) };
   }
   /** The next instructions to an assignment: a resolved one is reopened, one still working refuses. */
@@ -260,12 +297,21 @@ export class Assignments {
       return { chat: c.id, title: c.title, status: m.status === 'error' ? 'error' : 'done', text: m.text, ...(m.error ? { error: m.error } : {}) };
     });
     if (inRow >= REPORTS_IN_A_ROW) return log('warn', 'agent.report_capped', { chat: o.id, data: { reports: reports.length } });
+    const brief = reports.map(({ chat, title, status }) => ({ chat, title, status }));
+    // every part done: the person hears each report at once, each assignment is resolved (a follow-up reopens it),
+    // and the orchestrator reads them on its next turn; only a failure takes a turn of its own
+    if (this.fast && reports.every((r) => r.status === 'done') && !this.waiting(o)) {
+      const said = reports.map((r) => `**${r.title}**: ${r.text.trim().split(/\n\s*\n/)[0]}`).join('\n\n');
+      this.host.note(o.id, { text: reportText(reports), from: 'report', reports: brief, quick: true }, said);
+      for (const r of reports) this.resolveAssignment(o.id, r.chat);
+      return;
+    }
     await this.host
       .send({
         chat: o.id,
         text: reportText(reports),
         from: 'report',
-        reports: reports.map(({ chat, title, status }) => ({ chat, title, status })),
+        reports: brief,
         background: true,
       })
       .catch((e: Error) => logError('agent.report', e, { chat: o.id }));

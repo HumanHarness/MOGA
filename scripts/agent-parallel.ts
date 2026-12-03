@@ -28,19 +28,34 @@ const fixture = path.join(os.tmpdir(), 'moga-edit-ab-fixture');
 if (!fs.existsSync(path.join(fixture, 'done'))) throw new Error('no media fixture: run node scripts/agent-edit-ab.ts 0 first');
 
 let requests = 0;
-let calls: { chat: string; tool: string; ok: boolean; input: string; error?: string }[] = [];
+let calls: { chat: string; tool: string; ok: boolean; input: string; error?: string; at: number }[] = [];
+// when the run started, when its last request ended, and the tokens each chat wrote
+let started = 0;
+let lastAt = 0;
+let written: Record<string, number> = {};
 ENGINES.deepseek.turn = (i, on) => {
   const tools = desktopTools(i);
   const logged = {
     ...tools,
     async call(name: string, input: unknown) {
       const r = await tools.call(name, input);
-      calls.push({ chat: i.conversation, tool: name, ok: r.ok, input: JSON.stringify(input).slice(0, 600), ...(r.ok ? {} : { error: r.text.slice(0, 300) }) });
+      calls.push({
+        chat: i.conversation,
+        tool: name,
+        ok: r.ok,
+        input: JSON.stringify(input).slice(0, 600),
+        ...(r.ok ? {} : { error: r.text.slice(0, 300) }),
+        at: Date.now() - started,
+      });
       return r;
     },
   };
   return apiTurn({ url: DEEPSEEK.url, key, model: i.model ?? DEEPSEEK.model, provider: 'opencode-go' }, logged, i, (e) => {
-    if (e.kind === 'usage') requests++;
+    if (e.kind === 'usage') {
+      requests++;
+      lastAt = Date.now() - started;
+      written[i.conversation] = (written[i.conversation] ?? 0) + (e.usage.output ?? 0);
+    }
     on(e);
   });
 };
@@ -173,7 +188,9 @@ for (let run = 1; run <= runs; run++)
       const base = history.checkpoint(project);
       requests = 0;
       calls = [];
-      const t0 = Date.now();
+      written = {};
+      lastAt = 0;
+      const t0 = (started = Date.now());
       const errors: string[] = [];
       const send = (chat: string, text: string) =>
         chats.send({ chat, text }).then(
@@ -191,7 +208,13 @@ for (let run = 1; run <= runs; run++)
         await settled(chats, orchestrator);
       }
       history.checkpoint(project);
-      const s = Math.round((Date.now() - t0) / 100) / 10;
+      // the time to the last request's end, not to the wait for quiet after it
+      const s = Math.round((lastAt || Date.now() - t0) / 100) / 10;
+      const sec = (ms?: number) => (ms === undefined ? null : Math.round(ms / 100) / 10);
+      // the first change that lands, and the first assignment started (the orchestrator's plan)
+      const READS = new Set(['get_composition', 'look', 'search', 'lookup', 'lint', 'list_assignments', 'read_assignment']);
+      const firstEdit = sec(calls.find((c) => c.ok && !READS.has(c.tool) && !c.tool.endsWith('_assignment'))?.at);
+      const planned = sec(calls.find((c) => c.ok && c.tool === 'create_assignment')?.at);
       const same = arm === 'serial' ? [] : overlaps(project, base);
       const subs = orchestrator
         ? chats.assignments(orchestrator, { status: 'all' }).map((a) => ({ title: a.title, mode: a.mode, status: a.status, owns: a.owns ?? [] }))
@@ -218,6 +241,9 @@ for (let run = 1; run <= runs; run++)
         run,
         s,
         requests,
+        firstEdit,
+        planned,
+        written,
         done: !fails.length && !errors.length,
         fails,
         errors,
@@ -230,7 +256,7 @@ for (let run = 1; run <= runs; run++)
       };
       report.push(row);
       console.log(
-        `${sc.id.padEnd(11)} ${arm.padEnd(6)} #${run} ${row.done ? 'DONE' : 'FAIL'} ${String(s).padStart(5)}s ${String(requests).padStart(2)} req  ` +
+        `${sc.id.padEnd(11)} ${arm.padEnd(6)} #${run} ${row.done ? 'DONE' : 'FAIL'} ${String(s).padStart(5)}s ${String(requests).padStart(2)} req  plan ${planned ?? '-'}s  1st edit ${firstEdit ?? '-'}s  ` +
           `${subs.map((x) => `[${x.mode}] ${x.title}${x.owns.length ? ` owns ${x.owns.join(',')}` : ''}`).join(' | ')}${refused ? `  refused ${refused}` : ''}${same.length ? `  overlap: ${same.map((o) => o.path).join(', ')}` : ''}${fails.length ? '  ✗ ' + fails.join('; ') : ''}${errors.length ? '  ERR ' + errors.join('; ').slice(0, 160) : ''}`,
       );
       fs.mkdirSync(path.join(REPO, 'out/bench'), { recursive: true });
