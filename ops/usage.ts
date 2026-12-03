@@ -267,17 +267,20 @@ export type UsageReport = {
 const SERIES = 6;
 export type ProjectUsage = Totals & {
   project: string | null;
+  /** When its latest call in the period was. */
+  last: string;
   models: { provider: string; model: string; calls: number; tokens: number; cost: number; unpriced: number; share: number }[];
 };
 const tokensOf = (r: Tokens) => r.input + r.output + r.cacheRead + r.cacheWrite;
 
-/** Each project's totals and its models, the most expensive first; a model's share is of the project's tokens. */
+/** Each project's totals and its models, the most recently used first; a model's share is of the project's tokens. */
 function byProject(all: UsageRecord[]): ProjectUsage[] {
-  const projects = new Map<string | null, { t: Totals; models: Map<string, Totals & { provider: string; model: string }> }>();
+  const projects = new Map<string | null, { t: Totals; last: string; models: Map<string, Totals & { provider: string; model: string }> }>();
   for (const r of all) {
     const key = r.project ?? null;
-    const p = projects.get(key) ?? { t: zero(), models: new Map() };
+    const p = projects.get(key) ?? { t: zero(), last: r.at, models: new Map() };
     add(p.t, r);
+    if (r.at > p.last) p.last = r.at;
     const k = `${r.provider}\n${r.model}`;
     const m = p.models.get(k) ?? { ...zero(), provider: r.provider, model: r.model };
     add(m, r);
@@ -290,6 +293,7 @@ function byProject(all: UsageRecord[]): ProjectUsage[] {
       return {
         ...p.t,
         project,
+        last: p.last,
         models: [...p.models.values()]
           .map((m) => ({
             provider: m.provider,
@@ -303,12 +307,12 @@ function byProject(all: UsageRecord[]): ProjectUsage[] {
           .sort((a, b) => b.tokens - a.tokens || b.cost - a.cost),
       };
     })
-    .sort((a, b) => b.cost - a.cost || b.calls - a.calls);
+    .sort((a, b) => b.last.localeCompare(a.last) || b.cost - a.cost);
 }
 
 /** A period's usage: totals, a stacked bar per bucket by model (or service), every model's tokens and cost, each project's
- * cost and models, the latest calls. */
-export function usageReport(i: { period?: Period; by?: 'model' | 'provider'; recent?: number; now?: Date } = {}): UsageReport {
+ * cost and models, the latest calls; with `project`, only that project's calls. */
+export function usageReport(i: { period?: Period; by?: 'model' | 'provider'; recent?: number; project?: string; now?: Date } = {}): UsageReport {
   const period = i.period ?? '7d';
   const now = i.now ?? new Date();
   const bs = buckets(period, now);
@@ -317,7 +321,7 @@ export function usageReport(i: { period?: Period; by?: 'model' | 'provider'; rec
   const all = readUsage()
     .filter((r) => {
       const t = Date.parse(r.at);
-      return t >= from && t < to;
+      return t >= from && t < to && (i.project === undefined || r.project === i.project);
     })
     .sort((a, b) => a.at.localeCompare(b.at));
   const keyOf = (r: UsageRecord) => (i.by === 'provider' ? r.provider : r.model);

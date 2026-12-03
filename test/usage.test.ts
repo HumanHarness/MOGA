@@ -185,7 +185,7 @@ test('a period: totals, a bar per day split by model, each model costed, the lat
   assert.equal((await run('usage', { period: '4w' })).period, '4w');
 });
 
-test("a period by project: each project's cost, the models it used and each one's share of its tokens", async () => {
+test("a period by project, latest used first: each project's cost, the models it used and each one's share of its tokens", async () => {
   reset();
   const now = new Date(2026, 11, 1, 15, 0);
   const at = new Date(2026, 11, 1, 10).toISOString();
@@ -194,14 +194,15 @@ test("a period by project: each project's cost, the models it used and each one'
   recordUsage({ ...base, project: 'Promo', provider: 'deepseek', model: 'deepseek-chat', input: 1e6, output: 2e6 });
   recordUsage({ ...base, project: 'Promo', provider: 'anthropic', model: 'claude-sonnet-5-5', input: 1e6, output: 0 });
   recordUsage({ ...base, project: 'Launch', provider: 'openrouter', model: 'deepseek-chat', input: 10, output: 10, reported: 5 });
-  recordUsage({ ...base, provider: 'custom', model: 'my-model', input: 5, output: 5 });
+  recordUsage({ ...base, at: new Date(2026, 10, 30, 9).toISOString(), provider: 'custom', model: 'my-model', input: 5, output: 5 });
+  recordUsage({ ...base, at: new Date(2026, 11, 1, 12).toISOString(), project: 'Promo', provider: 'deepseek', model: 'deepseek-chat', input: 0, output: 1 });
 
   const r = usageReport({ period: '7d', now });
   assert.deepEqual(
     r.projects.map((p) => [p.project, p.calls, Math.round(p.cost * 1e4) / 1e4]),
     [
+      ['Promo', 3, 2.7],
       ['Launch', 1, 5],
-      ['Promo', 2, 2.7],
       [null, 1, 0],
     ],
   );
@@ -210,14 +211,18 @@ test("a period by project: each project's cost, the models it used and each one'
   assert.deepEqual(
     promo.models.map((m) => [m.model, m.tokens, m.share, Math.round(m.cost * 1e4) / 1e4]),
     [
-      ['deepseek-chat', 3e6, 0.75, 0.7],
-      ['claude-sonnet-5-5', 1e6, 0.25, 2],
+      ['deepseek-chat', 3e6 + 1, (3e6 + 1) / (4e6 + 1), 0.7],
+      ['claude-sonnet-5-5', 1e6, 1e6 / (4e6 + 1), 2],
     ],
   );
   assert.equal(r.projects.at(-1)!.models[0]!.unpriced, 1);
   // the projects add up to the period
   assert.equal(Math.round(r.projects.reduce((s, p) => s + p.cost, 0) * 1e6), Math.round(r.totals.cost * 1e6));
+  assert.equal(promo.last, new Date(2026, 11, 1, 12).toISOString());
   assert.equal((await run('usage', {})).projects.length, 3);
+  // one project's calls alone: the whole report narrows to it
+  const one = usageReport({ period: '7d', project: 'Launch', now });
+  assert.deepEqual([one.totals.calls, one.totals.cost, one.projects.map((p) => p.project)], [1, 5, ['Launch']]);
 });
 
 test("a reply's cost adds up its calls, and is not known once one has no price", () => {

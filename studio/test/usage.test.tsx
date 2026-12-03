@@ -26,12 +26,23 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:segment-tokens');
     await app.wait(300);
     await app.screenshot(out(`usage-tokens-${colorScheme}`));
-    // each project: its cost, and its models by their share of its tokens
+    // each project: the most recent first, the list filters as one types, the combo box picks any by name
     await app.scroll('id:settings', 700);
     await app.waitFor('id:usage-projects');
-    expect(app.shows('id:usage-project-MOGA launch')).toBe(true);
+    expect(app.shows('id:usage-project-list')).toBe(true);
     await app.wait(300);
     await app.screenshot(out(`usage-projects-${colorScheme}`));
+    await app.type('id:usage-project-filter', '品牌');
+    await app.wait(300);
+    await app.press('id:usage-project-row-品牌片 2027');
+    await app.wait(300);
+    expect(app.shows('id:usage-project-品牌片 2027')).toBe(true);
+    await app.screenshot(out(`usage-projects-filter-${colorScheme}`));
+    await app.clear('id:usage-project-filter');
+    await app.press('id:usage-project-pick');
+    await app.wait(300);
+    await app.screenshot(out(`usage-projects-pick-${colorScheme}`));
+    await app.keyboard.press('Escape');
     // the official prices: read only; a used model with none is listed first
     await app.press('id:segment-cost');
     await app.scroll('id:settings', 900);

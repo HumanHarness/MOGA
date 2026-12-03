@@ -1,12 +1,15 @@
 // 用量 in Settings: what the agents' model calls used and cost (the `usage` and `list_prices` operations). A period, its
 // cost split by kind of token (what the cache cost and saved), a stacked bar per hour, day or week split by model; each
-// service and model with its tokens and cost by kind; each project with its cost and its models' share of its tokens; the official prices that cost calls whose service reports no cost;
+// service and model with its tokens and cost by kind; each project, picked from a list that filters or a combo box, with
+// its cost and its models' share of its tokens; the official prices that cost calls whose service reports no cost;
 // and the latest calls. Laid out like Tobs' usage page, in MOGA's own tokens.
 import { signal, Text, View, type JSX } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Segmented } from '../ui/tabs';
 import { Chip } from '../ui/chip';
-import { IconButton } from '../ui/button';
+import { Button, IconButton } from '../ui/button';
+import { Combo } from '../ui/combo';
+import { TextField } from '../ui/field';
 import { BrandIcon, brandOf } from '../ui/brand';
 import { Icon } from '../ui/icon';
 import { op } from '../api';
@@ -34,6 +37,7 @@ type Call = {
 };
 type ProjectRow = Totals & {
   project: string | null;
+  last: string;
   models: { provider: string; model: string; calls: number; tokens: number; cost: number; unpriced: number; share: number }[];
 };
 export type UsageReport = {
@@ -236,43 +240,136 @@ function Models(props: { r: UsageReport }) {
 
 /** How tall a project's share bar is. */
 const SHARE_BAR = 8;
-/** Every project: what it cost, and a bar of the models it used by their share of its tokens, coloured as in the chart. */
-function Projects(props: { r: UsageReport }) {
+/** How many projects the list shows before it is opened in full (more show while it is filtered). */
+const RECENT_ROWS = 5;
+/** The key of a project in a choice: calls outside any project have none of their own. */
+const NONE = '\u0000none';
+const keyOf = (p: ProjectRow) => p.project ?? NONE;
+const nameOf = (p: ProjectRow) => p.project ?? tr('usage.no_project');
+const day = (at: string) => {
+  const d = new Date(at);
+  return `${d.getMonth() + 1}/${d.getDate()}`;
+};
+const picked = signal<string | null>(null);
+const projectQuery = signal('');
+const allProjects = signal(false);
+
+/** One project: what it cost, and a bar of the models it used by their share of its tokens, coloured as in the chart. */
+function ProjectDetail(props: { r: UsageReport; p: ProjectRow }) {
+  const p = () => props.p;
   return (
-    <View class="gap-(--space-5)" testID="usage-projects">
-      {props.r.projects.map((p) => (
-        <View class="gap-(--space-2)" testID={`usage-project-${p.project ?? 'none'}`}>
-          <View class="min-h-10 flex-row items-center gap-(--space-3)">
-            <Icon name="folder" size={20} tone="muted-foreground" />
-            <View class="flex-1">
-              <Text class={`${MEDIUM} truncate font-medium ${p.project ? 'text-foreground' : 'text-muted-foreground'}`}>
-                {p.project ?? tr('usage.no_project')}
-              </Text>
-              <Text class={`${SMALL} tabular-nums text-muted-foreground`}>
-                {tr('usage.project_line', { calls: p.calls, tokens: count(p.input + p.cacheRead + p.cacheWrite + p.output), models: p.models.length })}
-              </Text>
-            </View>
-            <Text class={`${MEDIUM} tabular-nums font-medium ${p.unpriced === p.calls ? 'text-muted-foreground' : 'text-foreground'}`}>
-              {p.unpriced === p.calls ? tr('usage.no_price') : money(p.cost)}
-            </Text>
-          </View>
-          <View class="flex-row gap-(--space-1) overflow-hidden rounded-(--radius-full) bg-surface-container-low" style={{ height: SHARE_BAR }}>
-            {p.models.map((m) => (m.share ? <View class={`h-full ${fillOf(props.r, m.model)}`} style={{ flex: m.share }} /> : null))}
-          </View>
-          <View class="gap-(--space-1)">
-            {p.models.map((m) => (
-              <View class="min-h-8 flex-row items-center gap-(--space-2)" testID={`usage-project-model-${m.model}`}>
-                <View class={`h-3 w-3 rounded-(--radius-full) ${fillOf(props.r, m.model)}`} />
-                <BrandIcon brand={brandOf({ model: m.model, provider: m.provider })} size={16} />
-                <Text class={`flex-1 ${SMALL} truncate text-foreground`}>{m.model}</Text>
-                <Text class={`w-18 text-right ${SMALL} tabular-nums text-muted-foreground`}>{count(m.tokens)}</Text>
-                <Text class={`w-14 text-right ${SMALL} tabular-nums font-medium text-foreground`}>{percent(m.share)}</Text>
-                <Text class={`w-20 text-right ${SMALL} tabular-nums text-muted-foreground`}>{m.unpriced === m.calls ? '—' : money(m.cost)}</Text>
-              </View>
-            ))}
-          </View>
+    <View class="min-w-72 flex-1 gap-(--space-2)" testID={`usage-project-${p().project ?? 'none'}`}>
+      <View class="min-h-10 flex-row items-center gap-(--space-3)">
+        <Icon name="folder" size={20} tone="muted-foreground" />
+        <View class="flex-1">
+          <Text class={`${MEDIUM} truncate font-medium ${p().project ? 'text-foreground' : 'text-muted-foreground'}`}>{nameOf(p())}</Text>
+          <Text class={`${SMALL} tabular-nums text-muted-foreground`}>
+            {tr('usage.project_line', { calls: p().calls, tokens: count(p().input + p().cacheRead + p().cacheWrite + p().output), models: p().models.length })}
+          </Text>
         </View>
-      ))}
+        <Text
+          class={`${MEDIUM} tabular-nums font-medium ${p().unpriced === p().calls ? 'text-muted-foreground' : 'text-foreground'}`}
+          testID="usage-project-cost"
+        >
+          {p().unpriced === p().calls ? tr('usage.no_price') : money(p().cost)}
+        </Text>
+      </View>
+      <View class="flex-row gap-(--space-1) overflow-hidden rounded-(--radius-full) bg-surface-container-low" style={{ height: SHARE_BAR }}>
+        {p().models.map((m) => (m.share ? <View class={`h-full ${fillOf(props.r, m.model)}`} style={{ flex: m.share }} /> : null))}
+      </View>
+      <View class="gap-(--space-1)">
+        {p().models.map((m) => (
+          <View class="min-h-8 flex-row items-center gap-(--space-2)" testID={`usage-project-model-${m.model}`}>
+            <View class={`h-3 w-3 rounded-(--radius-full) ${fillOf(props.r, m.model)}`} />
+            <BrandIcon brand={brandOf({ model: m.model, provider: m.provider })} size={16} />
+            <Text class={`flex-1 ${SMALL} truncate text-foreground`}>{m.model}</Text>
+            <Text class={`w-16 text-right ${SMALL} tabular-nums text-muted-foreground`}>{count(m.tokens)}</Text>
+            <Text class={`w-12 text-right ${SMALL} tabular-nums font-medium text-foreground`}>{percent(m.share)}</Text>
+            <Text class={`w-18 text-right ${SMALL} tabular-nums text-muted-foreground`}>{m.unpriced === m.calls ? '—' : money(m.cost)}</Text>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/** The projects, most recently used first: a list that filters as one types (the latest few, or all of them), and the
+ * chosen one's cost and models beside it. The combo box in the card's corner picks any project by name. */
+function Projects(props: { r: UsageReport }) {
+  const chosen = () => props.r.projects.find((p) => keyOf(p) === picked()) ?? props.r.projects[0]!;
+  const matching = () => {
+    const q = projectQuery().trim().toLowerCase();
+    return q ? props.r.projects.filter((p) => nameOf(p).toLowerCase().includes(q)) : props.r.projects;
+  };
+  // the latest few, and the chosen one when it is older than them
+  const rows = () => {
+    if (allProjects() || projectQuery().trim()) return matching();
+    const recent = matching().slice(0, RECENT_ROWS);
+    return recent.includes(chosen()) ? recent : [...recent, chosen()];
+  };
+  return (
+    <View class="flex-row flex-wrap items-start gap-(--space-5)" testID="usage-projects">
+      <View class="w-64 gap-(--space-2)">
+        <TextField
+          value={projectQuery()}
+          onChange={projectQuery.set}
+          label={tr('usage.project_filter')}
+          placeholder={tr('usage.project_filter')}
+          icon="search"
+          testID="usage-project-filter"
+        />
+        <Text class={`${LABEL} px-(--space-2) tabular-nums text-muted-foreground`}>
+          {projectQuery().trim() ? tr('usage.project_matches', { n: matching().length }) : tr('usage.project_recent')}
+        </Text>
+        <View class="gap-(--space-1)" testID="usage-project-list">
+          {rows().map((p) => (
+            <Press
+              onPress={() => picked.set(keyOf(p))}
+              selected={keyOf(p) === keyOf(chosen())}
+              accessibilityLabel={nameOf(p)}
+              class="min-h-12 flex-row items-center gap-(--space-3) rounded-(--radius) px-(--space-3) py-(--space-1) hover:bg-accent selected:bg-secondary-container"
+              testID={`usage-project-row-${p.project ?? 'none'}`}
+            >
+              <View class="flex-1">
+                <Text class={`${MEDIUM} truncate ${p.project ? 'text-foreground' : 'text-muted-foreground'}`}>{nameOf(p)}</Text>
+                <Text class={`${SMALL} tabular-nums text-muted-foreground`}>{tr('usage.project_last', { day: day(p.last), calls: p.calls })}</Text>
+              </View>
+              <Text class={`${SMALL} tabular-nums font-medium text-foreground`}>{p.unpriced === p.calls ? '—' : money(p.cost)}</Text>
+            </Press>
+          ))}
+          {!rows().length ? <Text class={`${SMALL} px-(--space-3) py-(--space-2) text-muted-foreground`}>{tr('usage.project_none')}</Text> : null}
+        </View>
+        {!projectQuery().trim() && props.r.projects.length > RECENT_ROWS ? (
+          <Button
+            variant="text"
+            size="sm"
+            label={allProjects() ? tr('usage.project_fewer') : tr('usage.project_all', { n: props.r.projects.length })}
+            onPress={() => allProjects.set(!allProjects())}
+            testID="usage-project-all"
+          />
+        ) : null}
+      </View>
+      <ProjectDetail r={props.r} p={chosen()} />
+    </View>
+  );
+}
+
+/** The combo box in the By project card's corner: any project by name, most recently used first. */
+function ProjectPicker(props: { r: UsageReport }) {
+  return (
+    <View class="w-64">
+      <Combo
+        items={props.r.projects.map((p) => ({ value: keyOf(p), title: nameOf(p), detail: tr('usage.project_last', { day: day(p.last), calls: p.calls }) }))}
+        value={picked() ?? (props.r.projects[0] ? keyOf(props.r.projects[0]) : null)}
+        onChange={(v) => {
+          picked.set(v);
+          projectQuery.set('');
+        }}
+        label={tr('usage.project_pick')}
+        placeholder={tr('usage.project_pick')}
+        empty={tr('usage.project_none')}
+        testID="usage-project-pick"
+      />
     </View>
   );
 }
@@ -410,7 +507,7 @@ export function UsagePage() {
         </Card>
       ) : null}
       {r()?.projects?.length ? (
-        <Card title={tr('usage.by_project')} body={tr('usage.by_project_body')} testID="usage-by-project">
+        <Card title={tr('usage.by_project')} body={tr('usage.by_project_body')} action={<ProjectPicker r={r()!} />} testID="usage-by-project">
           <Projects r={r()!} />
         </Card>
       ) : null}
