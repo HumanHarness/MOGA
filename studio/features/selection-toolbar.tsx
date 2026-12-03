@@ -1,10 +1,10 @@
 // What is picked on the preview or the timeline, said about where it is picked: an M3 Expressive floating toolbar over
 // the window, by default at the bottom above where the snack bar shows. Folded, one row: the grip that moves it, a short
-// bar for the stretch's ends, thumbs, the words and send (to the agent, which queues it), hide, focus and quote. Opened (the
-// chevron, or a pause over it), the path and the elements, then tags and dimensions. Moved by its grip, it stays inside
+// bar for the stretch's ends, thumbs, the words and send (to the agent, which queues it), hide, focus and quote. A pause over it
+// opens it: the path and the elements, then tags and dimensions. Moved by its grip, it stays inside
 // the window and where it was left, and it keeps out of the way while the tracks are being brushed. The 反馈与历史 panel no longer comes up on a pick: only when it is asked for.
 import { computed, signal, Storage, Text, View } from 'nsh';
-import { IconButton, VerdictSplit } from '../ui/button';
+import { Hint, IconButton, VerdictSplit } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { Icon } from '../ui/icon';
 import { TextField } from '../ui/field';
@@ -20,11 +20,11 @@ import {
   pickedTracks,
   quoteSelection,
   setSayInput,
-  solo,
   submit,
   tag,
   tagged,
   toggleFocus,
+  isFocused,
   toggleHide,
   writing,
 } from './feedback';
@@ -48,17 +48,15 @@ void Storage.getItem(KEPT).then((v) => {
 });
 
 export function SelectionToolbar() {
-  const open = signal(false);
   const hover = signal(false);
   const dragging = signal(false);
   // a pause over it opens it, but not while it is being moved
-  const shown = computed(() => open() || (hover() && !dragging()));
+  const shown = computed(() => hover() && !dragging());
   const area = signal({ w: 0, h: 0 });
   const width = signal(0);
   /** The folded row's height: where it is kept is where the row is, opened or not. */
   const rowH = signal(0);
   const verdict = () => (writing() === 'good' || writing() === 'bad' ? (writing() as 'good' | 'bad') : null);
-  const isSolo = () => !!solo() && solo() === selection()?.layer;
   // kept inside the window however it is moved or the window resized
   const clamp = (p: { x: number; b: number }) => ({
     x: Math.max(0, Math.min(area().w - width(), p.x)),
@@ -134,14 +132,14 @@ export function SelectionToolbar() {
               onResponderRelease={drop}
               onResponderTerminate={drop}
               accessibilityLabel={tr('toolbar.move')}
-              tooltip={tr('toolbar.move')}
+              tooltip={<Hint>{tr('toolbar.move')}</Hint>}
               testID="toolbar-grip"
             >
               <Icon name="grip-vertical" size={16} tone="muted-foreground" />
             </View>
             <RangeBar compact id="toolbar-range" />
             <VerdictSplit value={verdict()} onChange={judge} labels={{ good: tr('common.good'), bad: tr('common.bad') }} />
-            <View class="w-72">
+            <View class="w-72" tooltip={<Hint>{tr('toolbar.say_hint')}</Hint>}>
               <TextField
                 multiline
                 sendKey={sendKey()}
@@ -150,7 +148,7 @@ export function SelectionToolbar() {
                 onSubmit={() => void submit('fix')}
                 inputRef={setSayInput}
                 label={tr('preview.write_comment')}
-                placeholder={tr('preview.comment_placeholder')}
+                placeholder={tr('toolbar.say_placeholder')}
                 testID="toolbar-draft"
               />
             </View>
@@ -172,12 +170,12 @@ export function SelectionToolbar() {
                 testID="toolbar-hide"
               />
             </If>
-            <If when={selection()?.layer}>
+            <If when={selection()?.layer || pickedTracks().length}>
               <IconButton
                 icon="scan"
-                label={`${isSolo() ? tr('preview.see_all') : tr('preview.solo')} (F)`}
+                label={`${isFocused() ? tr('preview.see_all') : tr('preview.solo')} (F)`}
                 size="sm"
-                selected={isSolo()}
+                selected={isFocused()}
                 onPress={toggleFocus}
                 testID="toolbar-focus"
               />
@@ -191,15 +189,7 @@ export function SelectionToolbar() {
                 testID="toolbar-quote"
               />
             </If>
-            <IconButton
-              icon={shown() ? 'chevron-down' : 'chevron-up'}
-              label={tr('toolbar.more')}
-              size="sm"
-              selected={open()}
-              onPress={() => open.set(!open())}
-              testID="toolbar-more"
-            />
-            <IconButton icon="x" label={tr('shortcut.clear')} size="sm" onPress={() => selection.set(null)} testID="toolbar-close" />
+            <IconButton icon="x" label={`${tr('shortcut.clear')} (Esc)`} size="sm" onPress={() => selection.set(null)} testID="toolbar-close" />
           </View>
         </View>
       </View>

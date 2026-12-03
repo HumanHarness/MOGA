@@ -1,16 +1,6 @@
 # The Studio's words for the selection toolbar, in every language the Studio speaks. Keys name what a text is for; edit both languages together.
 _version: 2
 
-toolbar.more:
-  en: 'Tags and what is picked'
-  zh: '标签和选中内容'
-  zh-Hant: '標籤和選取內容'
-  ja: 'タグと選択内容'
-  ko: '태그와 선택 항목'
-  es: 'Etiquetas y selección'
-  de: 'Tags und Auswahl'
-  fr: 'Tags et sélection'
-  pt: 'Tags e seleção'
 toolbar.move:
   en: 'Drag to move the toolbar'
   zh: '拖动以移动工具栏'
@@ -21,3 +11,23 @@ toolbar.move:
   de: 'Ziehen, um die Leiste zu verschieben'
   fr: 'Faites glisser pour déplacer la barre'
   pt: 'Arraste para mover a barra'
+toolbar.say_placeholder:
+  en: 'What should change? Press Enter to write'
+  zh: '哪里要改？按 Enter 开始写'
+  zh-Hant: '哪裡要改？按 Enter 開始寫'
+  ja: '何を変える？ Enter で書き始める'
+  ko: '무엇을 바꿀까요? Enter로 쓰기'
+  es: '¿Qué debe cambiar? Pulsa Enter para escribir'
+  de: 'Was soll sich ändern? Enter zum Schreiben'
+  fr: 'Que faut-il changer ? Entrée pour écrire'
+  pt: 'O que deve mudar? Enter para escrever'
+toolbar.say_hint:
+  en: 'With something picked, Enter puts you here. The agent follows what you send.'
+  zh: '选中后按 Enter 直接到这里写，发出后 Agent 会照着改'
+  zh-Hant: '選中後按 Enter 直接到這裡寫，發出後 Agent 會照著改'
+  ja: '選択中に Enter でここへ。送ると Agent がそのとおりに直します'
+  ko: '선택한 뒤 Enter로 여기로 옵니다. 보내면 Agent가 그대로 따릅니다'
+  es: 'Con algo seleccionado, Enter te trae aquí. El agente sigue lo que envíes'
+  de: 'Ist etwas gewählt, bringt Enter dich hierher. Der Agent folgt dem Gesendeten'
+  fr: 'Une sélection faite, Entrée vous amène ici. L’agent suit ce que vous envoyez'
+  pt: 'Com algo selecionado, Enter traz você aqui. O agente segue o que você enviar'

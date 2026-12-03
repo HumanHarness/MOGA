@@ -7,7 +7,7 @@ import { SplitButton } from '../ui/select';
 import { Button, Hint, IconButton, VerdictSplit } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { composition, dimensions, sendKey, phrases, selection, timeline, duration, afterSaying, setAfterSaying, type AfterSaying } from '../store';
-import { Icon, type IconName } from '../ui/icon';
+import { Icon } from '../ui/icon';
 import { TextField } from '../ui/field';
 import {
   canSubmit,
@@ -359,64 +359,65 @@ export const creating = scoped(false);
 export const createKind = scoped<'tag' | 'dimension'>('tag');
 export const createText = scoped('');
 export function CreateChip() {
-  const done = async () => {
+  // the words first, then which it becomes: one press on 建标签 or 建维度 makes it
+  const done = async (kind: 'tag' | 'dimension') => {
+    if (!createText().trim()) return;
     const w = here();
-    await create(createKind(), createText());
+    createKind.set(kind);
+    await create(kind, createText());
     w.run(() => {
       createText.set('');
       creating.set(false);
     });
   };
-  const kinds = () => [
-    { value: 'tag', title: tr('preview.create_tag'), icon: 'hash' as IconName },
-    { value: 'dimension', title: tr('preview.create_dimension'), icon: 'sliders-horizontal' as IconName },
-  ];
+  const close = () => {
+    createText.set('');
+    creating.set(false);
+  };
   return (
     <>
       <If when={creating()}>
-        <View
-          class="h-10 flex-row items-center gap-(--space-2) rounded-(--radius-sm) bg-surface-container-highest pl-(--space-3) pr-(--space-1)"
-          testID="create-chip"
-        >
-          <Icon name={createKind() === 'tag' ? 'hash' : 'sliders-horizontal'} size={16} tone="muted-foreground" />
-          <View class="w-36">
-            <TextField
-              bare
-              autoFocus
-              value={createText()}
-              onChange={createText.set}
-              onSubmit={() => void done()}
-              label={createKind() === 'tag' ? tr('preview.create_tag') : tr('preview.create_dimension')}
-              placeholder={createKind() === 'tag' ? tr('preview.tag_placeholder') : tr('preview.dimension_placeholder')}
-              testID="create-input"
+        {/* the field, the two halves and ✕ stand as tall as one another (40 px) */}
+        <View class="flex-row items-center gap-(--space-2)" testID="create-chip">
+          <View class="h-10 w-44 flex-row items-center gap-(--space-2) rounded-(--radius-sm) bg-surface-container-highest pl-(--space-3)">
+            <Icon name="plus" size={16} tone="muted-foreground" />
+            <View class="flex-1">
+              <TextField
+                bare
+                autoFocus
+                value={createText()}
+                onChange={createText.set}
+                onSubmit={() => void done(createKind())}
+                onEscape={close}
+                label={tr('preview.create')}
+                placeholder={createKind() === 'tag' ? tr('preview.tag_placeholder') : tr('preview.dimension_placeholder')}
+                testID="create-input"
+              />
+            </View>
+          </View>
+          <View class="flex-row items-center gap-(--space-1)">
+            <Button
+              split
+              variant="tonal"
+              label={tr('preview.make_tag')}
+              onPress={() => void done('tag')}
+              disabled={!createText().trim()}
+              testID="create-submit"
+            />
+            <Button
+              split="end"
+              variant="tonal"
+              label={tr('preview.make_dimension')}
+              onPress={() => void done('dimension')}
+              disabled={!createText().trim()}
+              testID="create-submit-dimension"
             />
           </View>
-          <SplitButton
-            size="sm"
-            label={createKind() === 'tag' ? tr('preview.make_tag') : tr('preview.make_dimension')}
-            onPress={() => void done()}
-            disabled={!createText().trim()}
-            items={kinds()}
-            value={createKind()}
-            onChange={(v) => createKind.set(v as 'tag' | 'dimension')}
-            menuLabel={tr('preview.create_kind')}
-            testID="create-submit"
-            menuTestID="create-kind"
-          />
-          <IconButton
-            icon="x"
-            label={tr('common.cancel')}
-            size="sm"
-            onPress={() => {
-              createText.set('');
-              creating.set(false);
-            }}
-            testID="create-cancel"
-          />
+          <IconButton icon="x" label={tr('common.cancel')} onPress={close} testID="create-cancel" />
         </View>
       </If>
       <If when={!creating()}>
-        <IconButton icon="plus" label={tr('preview.create')} variant="tonal" size="sm" onPress={() => creating.set(true)} testID="create-open" />
+        <IconButton icon="plus" label={tr('preview.create')} variant="tonal" onPress={() => creating.set(true)} testID="create-open" />
       </If>
     </>
   );

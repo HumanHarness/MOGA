@@ -38,11 +38,18 @@ export function Button(props: {
   /** The leading half of an M3 split button: its outer corners half its height (large at sm, 32 px; large-increased at
    * md, 40 px), its right corners extra-small against the menu half (Picker split, the same size). Not radius-full: a 9999 px corner beside a 4 px one makes the
    * renderer scale both down, and the small one goes square. */
-  split?: boolean;
+  split?: boolean | 'end';
   disabled?: boolean;
   onPress?: () => void;
   testID?: string;
 }) {
+  // the trailing half (\`split="end"\`) mirrors it: its right corners round, its left ones against the leading half
+  const corners = () => {
+    const outer = props.size === 'sm' ? '(--radius-lg)' : '(--radius-lg-increased)';
+    if (props.split === 'end') return `rounded-l-(--radius-xs) rounded-r-${outer}`;
+    if (props.split) return `rounded-l-${outer} rounded-r-(--radius-xs)`;
+    return 'rounded-(--radius-full)';
+  };
   // read in the markup, so a variant that follows a signal (a chosen verdict) restyles the button
   const v = () => props.variant ?? 'filled';
   const sm = props.size === 'sm';
@@ -53,7 +60,7 @@ export function Button(props: {
       disabled={props.disabled}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       testID={props.testID}
-      class={`flex-row items-center justify-center gap-(--space-3) ${props.split ? `${sm ? 'rounded-l-(--radius-lg)' : 'rounded-l-(--radius-lg-increased)'} rounded-r-(--radius-xs)` : 'rounded-(--radius-full)'} ${sm ? 'h-8 px-(--space-4)' : 'h-10 px-(--space-6)'} ${SURFACE[v()]} disabled:opacity-40`}
+      class={`flex-row items-center justify-center gap-(--space-3) ${corners()} ${sm ? 'h-8 px-(--space-4)' : 'h-10 px-(--space-6)'} ${SURFACE[v()]} disabled:opacity-40`}
     >
       {props.icon ? <Icon name={props.icon} size={sm ? 16 : 18} tone={TONE[v()]} /> : null}
       <Text

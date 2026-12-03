@@ -47,12 +47,19 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.accessibility('id:toolbar-focus')?.selected).toBe(false);
     await app.clear('id:toolbar-draft');
 
-    // opened: the path and the tags
-    await app.press('id:toolbar-more');
+    // a pause over it opens it: the path and the tags
+    await app.hover('id:toolbar-grip');
     await app.waitFor('id:selection-toolbar-more', { timeout: 3000 });
     await app.wait(400);
     await app.screenshot(out(`toolbar-open-${colorScheme}`));
-    await app.press('id:toolbar-more');
+    // a new tag or dimension: the words, then 建标签 or 建维度, as tall as the field
+    await app.press('id:create-open');
+    await app.type('id:create-input', '节奏感');
+    expect(app.layout('id:create-submit')!.height).toBe(app.layout('id:create-input')!.height);
+    await app.wait(300);
+    await app.screenshot(out(`toolbar-create-${colorScheme}`));
+    await app.press('id:create-cancel');
+    await app.hover('id:stage');
 
     // the grip moves it, never out of the window, and it is kept there
     const before = app.layout('id:selection-toolbar')!;
@@ -68,4 +75,13 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(again.y).toBe(200);
     await app.wait(400);
     await app.screenshot(out(`toolbar-moved-${colorScheme}`));
+
+    // several elements: F shows only their tracks, and Esc's ✕ lets the pick go
+    await app.press('id:toolbar-close');
+    await app.drag('id:part-intro-kicker', { x: 120, y: 110 });
+    await app.waitFor('id:toolbar-focus', { timeout: 5000 });
+    await app.keyboard.press('f');
+    expect(app.accessibility('id:toolbar-focus')?.selected).toBe(true);
+    await app.keyboard.press('f');
+    expect(app.accessibility('id:toolbar-focus')?.selected).toBe(false);
   }, 60000);
