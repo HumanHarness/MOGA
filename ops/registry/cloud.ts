@@ -37,7 +37,7 @@ export const CLOUD_OPERATIONS: Operation[] = [
     name: 'cloud_sync_status',
     fr: 'FR1',
     description:
-      "Whether auto sync is on for this computer (auto) and you are signed in (signedIn), this project's cloud project and the snapshot it last matched, and its last sync (last: state current, saved, pulled, conflict or error, at, theirs: the other computer's newer save when both changed, error). With auto on, MOGA saves each project it works on to the cloud when it changes and takes in another computer's saves when nothing changed here; when both changed it stops and records a conflict, settled by cloud_pull (opens the cloud's beside this one) or cloud_save force (keeps this one).",
+      "Whether auto sync is on for this computer (auto) and you are signed in (signedIn), this project's cloud project and the snapshot it last matched, and its last sync (last: state current, saved, pulled, conflict or error, at, theirs: the other computer's newer save when both changed, error), and whether a sync of it is running now (syncing). With auto on, MOGA saves each project it works on to the cloud when it changes and takes in another computer's saves when nothing changed here; when both changed it stops and records a conflict, settled by cloud_pull (opens the cloud's beside this one) or cloud_save force (keeps this one).",
     input: { type: 'object', properties: {} },
     run: (ctx) => sync.syncStatus(ctx.project.dir),
   },

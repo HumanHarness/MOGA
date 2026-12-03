@@ -1,7 +1,6 @@
-// Whole projects on MOGA Hub, in the Studio (ops/cloud.ts): the library's 导出 menu saves this project to the cloud
-// (cloud_save; a save another computer overtook offers to open theirs, cloud_pull, or save anyway) and makes it public
-// (a dialog: title, description, license, the person's word that they may share its media, whether its conversations
-// go along, a cover; hub_publish_project). The start screen shows the person's cloud projects (cloud_projects: open
+// Whole projects on MOGA Hub, in the Studio (ops/cloud.ts): the control bar's 工程 menu packs the project, copies it
+// to a project folder or makes it public (a dialog: title, description, license, the person's word that they may share
+// its media, whether its conversations go along, a cover; hub_publish_project). The start screen shows the person's cloud projects (cloud_projects: open
 // the one on this computer, or download it) and public projects to explore (hub_projects, MOGA's own first), each
 // opened as a copy of one's own (cloud_open). Offline, or with nothing to show, those sections are not there.
 import { computed, Image, signal, Text, View, type JSX } from 'nsh';
@@ -47,26 +46,8 @@ export const bytes = (n: number) =>
       ? `${(n / 1048576).toFixed(n < 10 * 1048576 ? 1 : 0)} MB`
       : `${(n / 1024 ** 3).toFixed(1)} GB`;
 
-// ---- saving
-
-const saving = signal(false);
-async function save(force = false) {
-  const w = here();
-  saving.set(true);
-  try {
-    const r = await op<{ used: number; quota: number | null }>('cloud_save', force ? { force: true } : {});
-    w.run(() => tell(tr('cloud.saved', { used: bytes(r.used), quota: r.quota ? bytes(r.quota) : '∞' })));
-  } catch (e) {
-    const m = (e as Error).message;
-    w.run(() => (/newer save of this project/.test(m) ? tell(tr('cloud.conflict'), { label: tr('cloud.save_anyway'), run: () => void save(true) }) : tell(m)));
-  } finally {
-    w.run(() => saving.set(false));
-  }
-}
 /** requireSignIn, after asking MOGA who is signed in when this run has not asked yet (the library never does). */
 const signedIn = (next: () => void) => (account() === undefined ? void loadAccount().then(() => requireSignIn(next)) : requireSignIn(next));
-/** From the library's 导出: this project to the cloud, signing in first if needed. */
-export const saveToCloud = () => signedIn(() => void save());
 
 // ---- publishing
 
@@ -80,22 +61,29 @@ const cover = signal<ChosenCover | null>(null);
 const busy = signal(false);
 const problem = signal('');
 
-/** The ways the whole project goes out, after 导出视频 in the library's 导出 menu: a .moga file, a folder, a cloud save
- * or a public project. */
-export const projectExports = () => [
-  { value: 'pack', title: tr('library.export_pack'), icon: 'box' as const },
-  { value: 'folder', title: tr('library.export_folder'), icon: 'arrow-up' as const },
-  { value: 'cloud', title: tr('cloud.save'), icon: 'cloud-upload' as const },
-  { value: 'public', title: tr('cloud.publish'), icon: 'globe' as const },
-];
-export function exportProjectVia(v: string) {
-  if (v === 'pack') return void packProject();
-  if (v === 'folder') return void exportProject();
-  if (v === 'cloud') return void saveToCloud();
-  if (v === 'public') return startPublishProject();
+/** The control bar's 工程 menu: what is done with the whole project, apart from what the library exports of its items.
+ * A .moga file, a copy in a project folder, or a public project on the Marketplace. */
+export function ProjectMenu() {
+  return (
+    <Picker
+      lead="folder-cog"
+      label={tr('cloud.project_menu')}
+      placeholder={tr('cloud.project_menu')}
+      value={null}
+      align="end"
+      items={[
+        { value: 'pack', title: tr('cloud.project_pack'), icon: 'box' },
+        { value: 'folder', title: tr('cloud.project_copy'), icon: 'folder-input' },
+        { value: 'public', title: tr('cloud.publish'), icon: 'globe' },
+      ]}
+      onChange={(v) => (v === 'pack' ? void packProject() : v === 'folder' ? void exportProject() : startPublishProject())}
+      wide
+      testID="project-menu"
+    />
+  );
 }
 
-/** From the library's 导出: the dialog that makes this project public. */
+/** From the 工程 menu: the dialog that makes this project public. */
 export function startPublishProject() {
   signedIn(() => {
     title.set(info()?.name ?? '');
@@ -299,8 +287,9 @@ export function loadShelves() {
   else mine.set(null);
 }
 
-/** Public projects to explore, then the person's cloud projects; enter goes into a project once it is here. */
-export function ProjectShelves(props: { enter: (id: string) => unknown }) {
+/** The person's cloud projects, then public projects to explore; enter goes into a project once it is here. only shows
+ * one of the two: the start screen puts the person's own beside the projects opened lately, and the Hub's below. */
+export function ProjectShelves(props: { enter: (id: string) => unknown; only?: 'mine' | 'explore' }) {
   const open = async (id: string) => {
     const w = here();
     opening.set(id);
@@ -323,7 +312,7 @@ export function ProjectShelves(props: { enter: (id: string) => unknown }) {
   const mineShown = computed(() => mine()?.projects ?? []);
   return (
     <>
-      {mineShown().length ? (
+      {props.only !== 'explore' && mineShown().length ? (
         <Shelf
           title={tr('cloud.mine')}
           body={tr('cloud.mine_body', { used: bytes(mine()!.used), quota: mine()!.quota ? bytes(mine()!.quota!) : '∞' })}
@@ -354,7 +343,7 @@ export function ProjectShelves(props: { enter: (id: string) => unknown }) {
           </View>
         </Shelf>
       ) : null}
-      {explore().length ? (
+      {props.only !== 'mine' && explore().length ? (
         <Shelf title={tr('cloud.discover')} body={tr('cloud.discover_body')} testID="launch-explore">
           <View class="flex-row flex-wrap gap-(--space-3)">
             {explore().map((c) => (

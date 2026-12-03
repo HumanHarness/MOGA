@@ -39,6 +39,7 @@ import {
   setAfterSaying,
   type AfterSaying,
 } from '../store';
+import { launchStyle, setLaunchStyle, type LaunchStyle } from './splash';
 import { open, panels, subs, toggleSub } from '../panels';
 import { Button as Press } from 'nsh/base';
 import { ACTIONS, custom, keysOf, setKeys, shown, type Action } from '../shortcuts';
@@ -306,6 +307,12 @@ scopeEffect(() => {
   if (settingsOpen()) track('settings_opened', { section: section() });
 });
 
+const LAUNCHES: { value: LaunchStyle; label: string }[] = (['glide', 'zoom'] as const).map((value) => ({
+  value,
+  get label() {
+    return tr(`settings.launch.${value}`);
+  },
+}));
 const VARIANTS: { value: string; label: string }[] = ['tonal-spot', 'vibrant', 'fidelity'].map((value) => ({
   value,
   get label() {
@@ -332,6 +339,9 @@ function Page(props: { id: Section }) {
               onChange={(v) => saveSettings({ scheme: `${scheme().split('/')[0]}/${v}` })}
               items={VARIANTS}
             />
+          </Row>
+          <Row title={tr('settings.launch')} body={tr('settings.launch_body')}>
+            <Segmented value={launchStyle()} onChange={setLaunchStyle} items={LAUNCHES} testID="settings-launch" />
           </Row>
           {appIconSupported() ? (
             <Row title={tr('settings.app_icon')} body={tr('settings.app_icon_body')}>

@@ -39,10 +39,10 @@ for (const colorScheme of ['light', 'dark'] as const)
     });
     await app.waitFor('id:stage', { timeout: 20000 });
     await app.press('id:rail-library');
-    await app.waitFor('id:library-export', { timeout: 15000 });
-    await app.press('id:library-export');
+    await app.waitFor('id:project-menu', { timeout: 15000 });
+    await app.press('id:project-menu');
     await app.wait(500);
-    await app.screenshot(out(`cloud-export-menu-${colorScheme}`));
+    await app.screenshot(out(`cloud-project-menu-${colorScheme}`));
     await app.press('text:公开到 Marketplace…');
     await app.waitFor('id:publish-project-dialog', { timeout: 10000 });
     await app.type('id:publish-project-description', '新品发布短片：开场的数字卡片和列表依次出现，可以看看节奏是怎么排的。');

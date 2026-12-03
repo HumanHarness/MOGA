@@ -75,7 +75,8 @@ import { logError, log, newCallId, scope as currentScope, withScope } from '../c
 import type { Compiled, Doc, Note } from '../core/types.ts';
 import { TRANSITIONS } from '../core/types.ts';
 import { collectText, type Where } from '../core/i18n.ts';
-import { matching } from './search-index.ts';
+import { joinPhrases } from './search-words.ts';
+import { libraryHits, rank, type Hit } from './search-rank.ts';
 import { textScore } from './search-text.ts';
 import * as refs from './refs.ts';
 import { relPath } from './rel.ts';
@@ -1804,7 +1805,7 @@ export const OPERATIONS: Operation[] = [
     name: 'search',
     fr: 'FR1',
     description:
-      'Find or list anything in brief, each hit with a ref to open with lookup. q: words in any language, all must match (full-text; Chinese also by pinyin, 卡片 as "kapian"); without q, every item of kind. kind: composition, asset, reference (videos), media, feedback (comments, findings, good/bad marks), note (a composition\'s review notes), template, phrase, rule, commit (history), token (resolved values), preset (motion presets), component, package, skill, style, feature, dimension, plugin, codebase, code (files in linked codebases), site, project, computer_file (on this computer, to import), hub_package (MOGA Hub). filter: that kind\'s options, e.g. {verdict: "bad", open: true} for feedback, {status: "open"} for note, {role: "enter"} for preset, {type: "color"} for token, {missing: true} for reference, {outdated: true} for package. folder: what is filed in a library folder. #tag in q keeps tagged hits; 可读性<=2 keeps marks scored so.',
+      'Find or list anything in brief, each hit with a ref to open with lookup. Without kind, q looks through everything in the library: compositions (title, description, element ids, names and text), assets, reference videos and media (with what describe said of them), feedback, phrases, templates, tokens (id, name, type and value), components, skills, websites and codebases, each also by the library folder it is filed in; rules and commits only for words. q: words in any language, all must match (full-text; Chinese also by pinyin, 卡片 as "kapian"; ids like brand.primary too); without q, every item of kind. kind narrows, and token, component, skill, site and codebase asked for by kind come in full from their own list (token with resolved values). kind: composition, asset, reference (videos), media, feedback (comments, findings, good/bad marks), note (a composition\'s review notes), template, phrase, rule, commit (history), token (resolved values), preset (motion presets), component, package, skill, style, feature, dimension, plugin, codebase, code (files in linked codebases), site, project, computer_file (on this computer, to import), hub_package (MOGA Hub). filter: that kind\'s options, e.g. {verdict: "bad", open: true} for feedback, {status: "open"} for note, {role: "enter"} for preset, {type: "color"} for token, {missing: true} for reference, {outdated: true} for package. folder: what is filed in a library folder. #tag in q keeps tagged hits; 可读性<=2 keeps marks scored so.',
     input: {
       type: 'object',
       properties: {
@@ -1843,15 +1844,18 @@ export const OPERATIONS: Operation[] = [
       i.q = i.q ?? '';
       const lib = new Library(ctx.project);
       // #tag in the words, or tag: hits with that tag
-      const tagged = [...String(i.q).matchAll(/(?:^|\s)#(\S+)/gu)].map((m) => m[1]!.toLowerCase());
+      // (a colour, #d93025, is a word)
+      const TAG = /(?:^|\s)#(?![0-9a-f]{3}(?:[0-9a-f]{3}(?:[0-9a-f]{2})?)?(?:\s|$))(\S+)/giu;
+      const tagged = [...String(i.q).matchAll(TAG)].map((m) => m[1]!.toLowerCase());
       if (i.tag) tagged.push(String(i.tag).toLowerCase());
-      i.q = String(i.q).replace(/(?:^|\s)#\S+/gu, ' ');
+      i.q = String(i.q).replace(TAG, ' ');
       const verdictWords: Record<string, 'good' | 'bad'> = { good: 'good', bad: 'bad', 好: 'good', 不好: 'bad', 正例: 'good', 反例: 'bad' };
       const words = String(i.q).toLowerCase().split(/\s+/).filter(Boolean);
       const verdict = words.map((w) => verdictWords[w]).find(Boolean);
       // 可读性<=2, 节奏>=4, readability=3: marks scored that way on a dimension
       const cmp = words.map((w) => /^(.+?)(<=|>=|=|<|>)([1-5])$/u.exec(w)).filter((m): m is RegExpExecArray => !!m);
-      const terms = words.filter((w) => !verdictWords[w] && !cmp.some((m) => m[0] === w));
+      // "screen recording" is one word to look for, not two
+      const terms = joinPhrases(words.filter((w) => !verdictWords[w] && !cmp.some((m) => m[0] === w)));
       const okScore = (sc?: Record<string, number>) =>
         cmp.every(([, d, op, n]) => {
           const v = Object.entries(sc ?? {}).find(([k]) => k.toLowerCase() === d)?.[1];
@@ -1859,19 +1863,6 @@ export const OPERATIONS: Operation[] = [
           return op === '<=' ? v <= +n : op === '>=' ? v >= +n : op === '<' ? v < +n : op === '>' ? v > +n : v === +n;
         });
       const said = new Map(phrases(ctx.project).map((f) => [f.id, f.text]));
-      type Hit = {
-        kind: string;
-        id: string;
-        title: string;
-        address: string;
-        detail?: string;
-        verdict?: string;
-        tags?: string[];
-        scores?: Record<string, number>;
-        ref?: string;
-        /** More words it is found by, not shown. */
-        words?: string[];
-      };
       // feedback is what refs call an example (feedback:<id>)
       const kinds = i.kind === undefined ? null : new Set<string>([i.kind].flat().map((k: string) => (k === 'feedback' ? 'example' : k)));
       const want = (k: string) => !kinds || kinds.has(k);
@@ -1939,6 +1930,8 @@ export const OPERATIONS: Operation[] = [
           ...(f.verdict ? { verdict: f.verdict } : {}),
         })),
         ...lib.templates().map((t) => ({ kind: 'template', id: t.name, title: t.name, address: `template:${t.name}`, detail: `${t.kind} · ${t.description}` })),
+        // the rest of the library, for a search without kind (asked for by kind, each comes from its own list, in full)
+        ...libraryHits(ctx, want, said_),
         // rules and the history only when asked for, or for words: a bare palette query is about the project's things
         ...(want('rule') && (kinds || terms.length || tagged.length)
           ? refs.rules(ctx).map((r) => ({ kind: 'rule', id: r.id, title: r.title, address: r.ref, detail: r.summary, tags: r.tags }))
@@ -1966,39 +1959,34 @@ export const OPERATIONS: Operation[] = [
             : h.kind === 'reference' || h.kind === 'media'
               ? `${h.kind}:${h.id}`
               : h.address;
-      const fieldsOf = (h: Hit) => [h.id, h.title, h.address, h.detail ?? '', ...(h.tags ?? []), ...(h.words ?? [])];
-      // a word inside the name, title or address counts for more than one inside the detail or a tag
-      const score = (h: Hit) => {
-        let s = 0;
-        for (const w of terms)
-          s += Math.max(
-            ...fieldsOf(h).map((f, k) => {
-              const v = textScore(f, w);
-              return k >= 3 && v === 2 ? 1 : v;
-            }),
-          );
-        return s || 1;
-      };
+      // a hit is also found by the library folder it is filed in ("品牌" finds what sits in 品牌/)
+      const where = filed(ctx.project);
+      const folderOf = (h: Hit) => where[`${h.kind}:${h.id}`] ?? '';
+      const fieldsOf = (h: Hit) => [h.id, h.title, h.address, h.detail ?? '', ...(h.tags ?? []), ...(h.words ?? []), folderOf(h)];
       const keyOf = (h: Hit) => `${h.kind}:${h.id}`;
       const hasTags = (h: Hit) => tagged.every((t) => (h.tags ?? []).some((x) => x.toLowerCase() === t || x.toLowerCase() === '@' + t));
-      const found = await matching(
-        ctx.project.dir,
-        all.map((h) => ({ key: keyOf(h), fields: fieldsOf(h) })),
-        terms,
-      );
+      const { found, score, share } = await rank(ctx.project.dir, all, terms, fieldsOf, keyOf);
       const inComposition = (h: Hit) =>
         !i.composition || h.address === i.composition || h.address.startsWith(i.composition + '/') || h.address.startsWith(i.composition + '@');
       return [
         ...out,
         ...all
-          .filter((h) => found.has(keyOf(h)) && inComposition(h))
+          .filter((h) => found(h) && inComposition(h))
           .filter((h) => want(h.kind) && hasTags(h) && (!verdict || h.verdict === verdict) && (!cmp.length || (h.kind === 'example' && okScore(h.scores))))
           // in brief: a title and one line, so a page of hits stays small; lookup has the rest
           .map((full) => {
             const { words: _, ...h } = full;
-            return { ...h, ref: refOf(h), title: refs.brief(h.title, 80), ...(h.detail ? { detail: refs.brief(h.detail, 240) } : {}), score: score(full) };
+            return {
+              ...h,
+              ref: refOf(h),
+              title: refs.brief(h.title, 80),
+              ...(h.detail ? { detail: refs.brief(h.detail, 240) } : {}),
+              score: score(full),
+              share: share(full),
+            };
           })
-          .sort((a, b) => b.score - a.score)
+          .sort((a, b) => b.share - a.share || b.score - a.score)
+          .map(({ share: _share, ...h }) => h)
           .slice(0, i.limit ?? 20),
       ];
     },
@@ -4216,7 +4204,7 @@ export const OPERATIONS: Operation[] = [
     name: 'lookup',
     fr: 'FR1',
     description:
-      "Open what a ref names, in full: a lint or taste rule (its doc, bound and cases), the taste, a piece of feedback (its note, thread and attempts), an earlier change (who, why, the feedback it answered, what it was based on and each field before and after), an asset, a composition's outline, a template, a phrase, a reference or media file, a skill. search finds refs in brief; open only the few that matter. Several refs at once: ref takes a list. Name the ones a change follows in basis on that change.",
+      "Open what a ref names, in full: a lint or taste rule (its doc, bound and cases), the taste, a piece of feedback (its note, thread and attempts), an earlier change (who, why, the feedback it answered, what it was based on and each field before and after), an asset, a composition's outline, a template, a phrase, a reference or media file, a skill, a token (its value, name and where it is used), a component, a website, a codebase. search finds refs in brief; open only the few that matter. Several refs at once: ref takes a list. Name the ones a change follows in basis on that change.",
     input: {
       type: 'object',
       required: ['ref'],
@@ -4224,7 +4212,7 @@ export const OPERATIONS: Operation[] = [
         ref: {
           anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 10 }],
           description:
-            'rule:layout/collision, rule:taste/<id>, rule:project/<id>, taste, feedback:<id>, commit:<id>, asset:<name>, composition:<name>, template:<name>, phrase:<id>, reference:<path>, media:<id or path>, skill:<name>',
+            'rule:layout/collision, rule:taste/<id>, rule:project/<id>, taste, feedback:<id>, commit:<id>, asset:<name>, composition:<name>, template:<name>, phrase:<id>, reference:<path>, media:<id or path>, skill:<name>, token:<id>, component:<tag>, site:<name>, codebase:<name>',
         },
       },
     },
