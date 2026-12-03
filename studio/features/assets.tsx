@@ -1,6 +1,22 @@
 // Assets: one browser over the library (compositions, 素材 of every kind, skills) with folders, kind chips and a search
 // across every folder; + brings files in. Pointing and judging happen on the timeline under the preview.
-import { computed, untracked, Image, Picker as Files, platform, Scroll, signal, Storage, Text, Video, View, type JSX, type PanEvent, type ViewRef } from 'nsh';
+import {
+  batch,
+  computed,
+  untracked,
+  Image,
+  Picker as Files,
+  platform,
+  Scroll,
+  signal,
+  Storage,
+  Text,
+  Video,
+  View,
+  type JSX,
+  type PanEvent,
+  type ViewRef,
+} from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -14,7 +30,7 @@ import { op, fileUrl, outUrl, type Example } from '../api';
 import { base64 } from '../file-url';
 import { draftSkill, examples, info, loadProject, mention, openTab, playhead, playing, quote, refresh, send, tell, templates, unmention } from '../store';
 import type { Ref } from '../api';
-import { isOpen, openSide } from '../panels';
+import { isOpen, isShown, openSide, reveal } from '../panels';
 import { sounding, toggleSound } from './listen';
 import { concentric } from '../ui/shape';
 import { Segmented } from '../ui/tabs';
@@ -297,7 +313,16 @@ const demoShown = () => {
   return scope() !== 'here' || folder() ? [] : demo().filter((r) => (!q || r.title.toLowerCase().includes(q)) && (!ks.length || ks.includes(r.kind)));
 };
 /** Everything listed: the guide's demo rows first, then the project's. */
-const items = () => [...demoShown(), ...(listing()?.items ?? [])];
+/** What was brought in lately in this window, newest first: the library lists it ahead of the rest, marked new, so a
+ * file dropped into the conversation is found at the top rather than somewhere in the alphabet. */
+const fresh = scoped<Imported[]>([]);
+const isFresh = (r: Row) => !r.project && fresh().some((x) => r.name === x.name || r.name === x.path || x.path.endsWith('/' + r.name));
+const items = () => {
+  const all = [...demoShown(), ...(listing()?.items ?? [])];
+  const rank = (r: Row) => fresh().findIndex((x) => r.name === x.name || r.name === x.path || x.path.endsWith('/' + r.name));
+  const now = all.filter(isFresh).sort((a, b) => rank(a) - rank(b));
+  return now.length ? [...now, ...all.filter((r) => !isFresh(r))] : all;
+};
 // the rows picked: a click picks one, Shift or ⌘ click adds or takes one away
 const picked = scoped<string[]>([]);
 /** What the library shows and what is picked in it, for the guide to see a person pick or bring in a file. */
@@ -409,11 +434,27 @@ export async function importPaths(uris: string[]): Promise<Imported[]> {
 }
 async function afterImport(done: string[], got: Imported[]) {
   const w = here();
-  if (done.length) tell(tr('library.imported', { names: done.join(tr('common.list_sep')) }));
+  if (got.length) fresh.set([...got, ...fresh().filter((x) => !got.some((g) => g.path === x.path))].slice(0, 20));
+  // the library may not be on screen (a drop on the conversation): the toast takes the person there, to the top
+  if (done.length)
+    tell(
+      tr('library.imported', { names: done.join(tr('common.list_sep')) }),
+      isShown('library') ? undefined : { label: tr('library.see_in_library'), run: seeFresh },
+    );
   // the project's summary too: an imported composition's tab is named by its title, as its row is
   await loadProject();
   await w.run(browse);
   return got;
+}
+/** The library, at the top of where everything is listed, with what was just brought in first. */
+function seeFresh() {
+  batch(() => {
+    folder.set('');
+    query.set('');
+    kinds.set([]);
+    scope.set('here');
+  });
+  reveal('library');
 }
 /** Files picked from the computer come into the project; what each became. */
 export async function importPicked(): Promise<Imported[]> {
@@ -910,6 +951,9 @@ function ItemRow(props: { r: Row }) {
             </Text>
           </View>
         </View>
+        <If when={isFresh(r)}>
+          <Chip label={tr('library.new')} tone="primary" size="sm" testID={`new-${r.kind}-${r.name}`} />
+        </If>
         <If when={r.from}>
           <Chip label={tr('library.from', { project: r.from?.projectName ?? tr('common.another_project') })} icon="folder-input" />
         </If>
@@ -1068,6 +1112,9 @@ function ItemCard(props: { r: Row; width: number }) {
         <View class="flex-row items-center gap-(--space-2)">
           <Icon name={iconOf(r)} size={16} tone={here() ? 'on-secondary-container' : 'primary'} />
           <Text class="flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{r.title}</Text>
+          <If when={isFresh(r)}>
+            <Chip label={tr('library.new')} tone="primary" size="sm" testID={`new-${r.kind}-${r.name}`} />
+          </If>
           {r.project ? null : (
             <IconButton
               icon="at-sign"

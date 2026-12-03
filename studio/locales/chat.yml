@@ -971,3 +971,23 @@ chat.skip_questions:
   de: 'Den Agenten entscheiden lassen'
   fr: "Laisser l'agent décider"
   pt: 'Deixar o agente decidir'
+chat.add_files:
+  en: 'Add files (or drop them anywhere on the conversation, or paste)'
+  zh: '添加文件（也可以拖到对话里任何地方，或直接粘贴）'
+  zh-Hant: '新增檔案（也可以拖到對話裡任何地方，或直接貼上）'
+  ja: 'ファイルを追加（会話のどこにでもドロップ、または貼り付けも可）'
+  ko: '파일 추가 (대화 어디에나 끌어다 놓거나 붙여넣어도 됩니다)'
+  es: 'Añadir archivos (o suéltalos en cualquier parte de la conversación, o pégalos)'
+  de: 'Dateien hinzufügen (oder irgendwo auf das Gespräch ziehen oder einfügen)'
+  fr: 'Ajouter des fichiers (ou déposez-les n’importe où sur la conversation, ou collez-les)'
+  pt: 'Adicionar arquivos (ou solte-os em qualquer parte da conversa, ou cole)'
+chat.placeholder_start:
+  en: 'Say what to make, or drop footage, images and logos here'
+  zh: '说说想做什么，或把素材、图片、logo 拖进来'
+  zh-Hant: '說說想做什麼，或把素材、圖片、logo 拖進來'
+  ja: '作りたいものを書くか、素材・画像・ロゴをここにドロップ'
+  ko: '무엇을 만들지 적거나 영상, 이미지, 로고를 여기에 끌어다 놓으세요'
+  es: 'Di qué quieres hacer, o suelta aquí vídeos, imágenes y logos'
+  de: 'Sag, was entstehen soll, oder zieh Material, Bilder und Logos hierher'
+  fr: 'Dites ce qu’il faut faire, ou déposez ici rushes, images et logos'
+  pt: 'Diga o que fazer, ou solte aqui vídeos, imagens e logos'

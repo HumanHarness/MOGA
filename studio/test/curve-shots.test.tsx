@@ -23,9 +23,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     if (!app.shows('id:history')) await app.press('id:rail-history');
     await app.waitFor('id:history >> text:结尾 logo 缓出放大进场', { timeout: 15000 });
     await app.press('id:history >> text:结尾 logo 缓出放大进场');
-    await app.waitFor(`id:review-unit-${LOGO}`, { timeout: 10000 });
-    await app.press(`id:review-unit-${LOGO}`);
-    await app.waitFor(`id:${CURVE}`, { timeout: 5000 });
+    // a step of the logo alone opens on the logo
+    await app.waitFor(`id:${CURVE}`, { timeout: 10000 });
     expect(app.texts()).toContain('0.05, 0.7, 0.1, 1');
     await app.wait(800);
     await app.screenshot(out(`curve-${colorScheme}`));

@@ -28,7 +28,7 @@ import {
   unitWhat,
   Verdict,
 } from './review';
-import { chipText, CompareControls, comparing, target, units } from './compare';
+import { chipText, CompareControls, comparing, stepBy, stepPlace, target, units } from './compare';
 import { locked } from './beta';
 import { HistoryScope } from './history';
 import { Tune } from './tune';
@@ -148,6 +148,30 @@ export function Comparing() {
           <View class="min-w-0 flex-1">
             <Heading text={target()?.title ?? ''} icon="git-compare" />
           </View>
+          {/* the step's elements one by one (↑ ↓ too): where the one looked at is among them */}
+          <If when={stepPlace().n > 1}>
+            <View class="flex-row items-center">
+              <IconButton
+                icon="chevron-up"
+                label={tr('compare.prev_change')}
+                size="sm"
+                disabled={stepPlace().k === 0}
+                onPress={() => stepBy(-1)}
+                testID="compare-prev"
+              />
+              <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground" testID="compare-place">
+                {stepPlace().k < 0 ? String(stepPlace().n) : `${stepPlace().k + 1}/${stepPlace().n}`}
+              </Text>
+              <IconButton
+                icon="chevron-down"
+                label={tr('compare.next_change')}
+                size="sm"
+                disabled={stepPlace().k === stepPlace().n - 1}
+                onPress={() => stepBy(1)}
+                testID="compare-next-change"
+              />
+            </View>
+          </If>
           <If when={queue().length}>
             <IconButton
               icon="skip-forward"

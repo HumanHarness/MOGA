@@ -6379,7 +6379,7 @@ export const OPERATIONS: Operation[] = [
       if (i.feedback && !units.length) throw new Error('nothing to give feedback on');
       const who = commitOf(ctx, 'review_change', i);
       const names = units.map(review.label).join('、');
-      const message = i.message || (i.feedback ? `回滚 ${names}：${i.feedback}` : `回滚 ${names}`);
+      const message = i.message || (i.feedback ? `撤回 ${names}：${i.feedback}` : `撤回 ${names}`);
       return history.around(ctx.project, { ...who, message }, async () => {
         // the note first, while the element is still what the agent made: it is a case of what the person did not want.
         // An element made for a piece of feedback takes the reason back to that feedback (it opens again) instead

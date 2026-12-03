@@ -1379,7 +1379,8 @@ function Composer() {
         >
           <RichEditor
             editor={ed}
-            placeholder={tr('chat.placeholder')}
+            // a conversation not started yet says files can come in too (a drop anywhere, a paste, or +)
+            placeholder={chat()?.messages.length ? tr('chat.placeholder') : tr('chat.placeholder_start')}
             accessibilityLabel={tr('chat.message_agent')}
             onChange={changed}
             onSelectionChange={follow}
@@ -1398,6 +1399,9 @@ function Composer() {
           />
         </View>
         <View class="flex-row items-center gap-(--space-1)">
+          {/* files come in here as they do dropped anywhere on the conversation or pasted: into the project's library,
+              and along with the message as chips */}
+          <IconButton icon="plus" label={tr('chat.add_files')} size="sm" onPress={() => void bring(importPicked())} testID="composer-add" />
           <IconButton icon="at-sign" label={tr('chat.mention')} size="sm" onPress={() => insert('@')} testID="composer-at" />
           <IconButton icon="slash" label={tr('chat.use_skill')} size="sm" onPress={() => insert('/')} testID="composer-slash" />
           <View class="flex-1" />

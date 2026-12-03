@@ -42,6 +42,10 @@ for (const colorScheme of ['light', 'dark'] as const)
       },
     });
     await app.waitFor('id:composer', { timeout: 20000 });
+    // the demo's conversation, which has messages to bring back (another test may have left a new one open)
+    await app.press('id:sessions');
+    await app.press('id:session-list >> text:这里按钮按下的时候形状来回变形，看着很晃');
+    await app.waitFor('id:composer', { timeout: 5000 });
     const said = '把结尾的 logo 再放大一点';
     await app.type('id:composer', said);
     await app.wait(500);
