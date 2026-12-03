@@ -1,0 +1,49 @@
+// /api/events watches the whole project. Making footage stills fills a .part folder under out/ and removes it; when
+// another process does that, the recursive watcher on Linux may try to list a folder already gone. That error has to
+// stay inside the stream, not take the server down mid-chat.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import { spawn } from 'node:child_process';
+import path from 'node:path';
+import { createContext } from '../ops/context.ts';
+import { createHandler, listen } from '../server/http.ts';
+import { tmpProject } from './helpers.ts';
+
+test('folders that come and go under the project do not crash the live-update stream', async () => {
+  const ctx = createContext(tmpProject());
+  const srv = await listen(createHandler(ctx.project, { ctx }));
+  const crashes: Error[] = [];
+  const onCrash = (e: Error) => crashes.push(e);
+  process.on('uncaughtException', onCrash);
+  const port = (srv.address() as { port: number }).port;
+  const req = http.get(`http://127.0.0.1:${port}/api/events`);
+  let events = '';
+  req.on('response', (res) => res.on('data', (d) => (events += d)));
+  await new Promise((r) => req.once('response', r));
+  // another process (the agent's own `moga` call) making footage stills, as ops/references.ts does: a .part folder
+  // made, filled and removed again and again while this server watches
+  const out = path.join(ctx.project.dir, 'out', 'footage', 'clip@30');
+  fs.mkdirSync(out, { recursive: true });
+  await new Promise((r) => setTimeout(r, 100));
+  const code = `const fs = require('fs'), p = require('path'), out = ${JSON.stringify(out)};
+    for (let n = 0; n < 400; n++) {
+      const t = fs.mkdtempSync(p.join(out, '.part-'));
+      for (let f = 0; f < 5; f++) fs.writeFileSync(p.join(t, n + '-' + f + '.png'), '');
+      fs.rmSync(t, { recursive: true });
+    }`;
+  await new Promise((r) => spawn(process.execPath, ['-e', code], { stdio: 'inherit' }).on('exit', r));
+  // and the stream still tells the Studio about an edit after it
+  fs.writeFileSync(path.join(ctx.project.dir, 'compositions', 'after.json'), '{}');
+  await new Promise((r) => setTimeout(r, 300));
+  req.destroy();
+  process.off('uncaughtException', onCrash);
+  await ctx.renderer.close();
+  srv.close();
+  assert.deepEqual(
+    crashes.map((e) => e.message),
+    [],
+  );
+  assert.match(events, /after\.json/);
+});
