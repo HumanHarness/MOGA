@@ -83,6 +83,7 @@ import { matching } from './search-index.ts';
 import { textScore } from './search-text.ts';
 import * as refs from './refs.ts';
 import { relPath } from './rel.ts';
+import { runScript } from './script.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { describedLine, describedRef, describedWords, descriptionOf, readDescriptions, writeDescription } from './descriptions.ts';
 
@@ -1801,7 +1802,7 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Change elements of a composition in one change, sending only what changes. To line elements up, centre them or space them evenly, give align or distribute and let them measure the boxes on screen: do not work out x or y yourself. Per element: props (where it sits: x, y (its centre, not its corner), w, h, scale, rotate, opacity, or any prop of its type such as text, fontSize, fill; tokens like "{md.sys.color.primary}"; null removes one), start and end (when it is on its composition\'s clock: seconds, "12f" or "4b"), motion (presets: [{ use, at, by? }], search kind preset lists them; null goes back to the asset\'s), keyframes (per prop a list of stops { t, v, ease? }: t from the element\'s start, ease shapes the move into that stop, a spring token such as "{md.sys.motion.spring.standard.spatial.default}"; null clears that prop\'s keyframes), order (front, forward, backward, back) and into (a nested composition id, "" the top). To start several one after another, give each its own start or motion at. align: { elements, edge: left | center | right | top | middle | bottom, to: frame | safe | selection | an element id }, e.g. the top edges of three cards to the top of the frame. distribute: { elements, axis: horizontal | vertical, gap? }: with gap, the first (left- or top-most) stays where it is and the rest follow it gap pixels apart, their widths measured for you; without gap, three or more spread evenly between the outer two. Moving to a corner or an edge of the frame is align too (two aligns, edge right and edge top; to safe keeps it inside the title-safe area lint checks). In either, an entry can be a list of ids that move as one, such as a card and its label: [["card1", "label1"], ["card2", "label2"]]. Give a list of aligns or distributes for several. Both measure at t (default: half-way through the first element\'s time). For anything else (transitions, settings) use patch_composition.',
+      'Change elements of a composition in one change, sending only what changes. To line elements up, centre them or space them evenly, give align or distribute and let them measure the boxes on screen: do not work out x or y yourself. Per element: props (where it sits: x, y (its centre, not its corner), w, h, scale, rotate, opacity, or any prop of its type such as text, fontSize, fill; tokens like "{md.sys.color.primary}"; null removes one), start and end (when it is on its composition\'s clock: seconds, "12f" or "4b"), motion (presets: [{ use, at, by? }], search kind preset lists them; null goes back to the asset\'s), keyframes (per prop a list of stops { t, v, ease? }: t from the element\'s start, ease shapes the move into that stop, a spring token such as "{md.sys.motion.spring.standard.spatial.default}"; null clears that prop\'s keyframes), order (front, forward, backward, back) and into (a nested composition id, "" the top). To start several one after another, give each its own start or motion at. align: { elements, edge: left | center | right | top | middle | bottom, to: frame | safe | selection | an element id }, e.g. the top edges of three cards to the top of the frame. distribute: { elements, axis: horizontal | vertical, gap? }: with gap, the first (left- or top-most) stays where it is and the rest follow it gap pixels apart, their widths measured for you; without gap, three or more spread evenly between the outer two. Moving to a corner or an edge of the frame is align too (two aligns, edge right and edge top; to safe keeps it inside the title-safe area lint checks). In either, an entry can be a list of ids that move as one, such as a card and its label: [["card1", "label1"], ["card2", "label2"]]. Give a list of aligns or distributes for several. Both measure at t (default: half-way through the first element\'s time). Many elements by one rule (a grid, a stagger, a wave, the same change to a set): script, a JavaScript body that computes and assigns them, instead of listing each one: in scope els, el(id), $(glob) (elements, not nested compositions: $("card*")), W, H, fps; per element e: e.x, e.y (centre), e.w, e.h, e.left, e.right, e.top, e.bottom, e.opacity, e.scale, e.rotate, e.fontSize to read and assign, e.set({ prop: v }), e.start, e.end (seconds on this composition\'s clock; assigning start moves it), e.shift(dt), e.motion ([{ use, at }], at from its own start; edit in place); e.g. $("card*").forEach((e, k) => { e.left = 120 + k * 300; e.motion[0].at = 0.2 + k * 0.08 }). It runs first; elements, align and distribute apply after it.',
     mutates: true,
     input: {
       type: 'object',
@@ -1851,11 +1852,12 @@ export const OPERATIONS: Operation[] = [
           },
         }),
         t: { ...S.time, description: 'When align and distribute measure the boxes' },
+        script: { type: 'string', minLength: 1, description: 'A JavaScript body that changes many elements by a rule (see above)' },
       },
     },
     run: async (ctx, i) => {
       const each: In[] = i.elements ?? [];
-      if (!each.length && !i.align && !i.distribute)
+      if (!each.length && !i.align && !i.distribute && !i.script)
         throw new Error('give elements, align or distribute: elements: [{ element: "headline", props: { fontSize: 140 } }]');
       // align and distribute: moves worked out from the boxes on screen, applied as x / y deltas
       const moves = new Map<string, { x?: number; y?: number }>();
@@ -1935,7 +1937,11 @@ export const OPERATIONS: Operation[] = [
           else each.push({ element: id, props });
         }
       }
+      // a script runs on the document as it is now, before the edits listed beside it
+      const before = i.script ? ctx.project.compiled({ composition: i.composition }) : undefined;
+      let ran: ReturnType<typeof runScript> | undefined;
       const doc = mutateComposition(ctx, i.composition, (d) => {
+        if (before) ran = runScript(d, before, ctx.project.assets() as Record<string, { motion?: unknown[] }>, i.script);
         for (const x of each) {
           const l = elementOf(d, x.element);
           if (x.props)
@@ -1992,6 +1998,7 @@ export const OPERATIONS: Operation[] = [
           const f = MG.findElement(doc, x.element);
           return { element: x.element, path: f?.path, props: f?.el.props, start: f?.el.start, end: f?.el.end, motion: f?.el.motion, anim: f?.el.anim };
         }),
+        ...(ran ? { script: ran } : {}),
       };
     },
   },

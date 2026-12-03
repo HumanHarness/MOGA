@@ -893,3 +893,52 @@ test('edit_elements: props, times, presets, keyframes and order of several eleme
   assert.equal(cleared.elements[0].anim, undefined);
   await assert.rejects(registry.run('edit_elements', { composition: 'teaser' }, c), /give elements/);
 });
+
+test('edit_elements script computes and assigns many elements in one edit', async () => {
+  const cards = Array.from({ length: 4 }, (_, k) => ({
+    id: 'c' + k,
+    type: 'rect',
+    props: {
+      x: 200 + k * 97,
+      y: 300 + k * 13,
+      w: 200,
+      h: 100,
+      fill: '{md.sys.color.primary}',
+    },
+    motion: [{ use: 'rise', at: 0.5 }],
+  }));
+  const comp = {
+    version: 2,
+    meta: { width: 1920, height: 1080, fps: 30, duration: 4 },
+    elements: [{ id: 'g', type: 'composition', start: 1, end: 3, elements: cards }],
+  };
+  await run('put_composition', { name: 'script-grid', composition: comp });
+  try {
+    const { script: out } = await run('edit_elements', {
+      composition: 'script-grid',
+      script: '$("c*").forEach((e, k) => { e.left = 100 + k * 240; e.top = 200; e.motion[0].at = 0.1 * k }); el("c3").shift(0.5); return el("c0").start',
+    });
+    assert.equal(out.result, 1, 'start reads on the top clock');
+    assert.deepEqual(out.changed.c1, { motion: [{ use: 'rise', at: 0.1 }], x: 440, y: 250 }, 'edges set the centre');
+    assert.equal(out.changed.c3.start, 0.5, 'shift moves it on its own clock (its composition starts at 1)');
+    assert.ok(!('g' in out.changed), 'a nested composition whose children changed is not itself changed');
+    const doc = await run('get_composition', { name: 'script-grid' });
+    assert.equal(doc.elements[0].elements[2].props.x, 680);
+    await assert.rejects(
+      run('edit_elements', {
+        composition: 'script-grid',
+        script: 'el("nope").x = 1',
+      }),
+      /not found/,
+    );
+    await assert.rejects(
+      run('edit_elements', {
+        composition: 'script-grid',
+        script: 'while (true) {}',
+      }),
+      /timed out/,
+    );
+  } finally {
+    await run('delete_composition', { name: 'script-grid' });
+  }
+});
