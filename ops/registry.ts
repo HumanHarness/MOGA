@@ -2833,7 +2833,14 @@ export const OPERATIONS: Operation[] = [
         }),
         ...listMedia(ctx.project.dir).map((m) => {
           const ds = said_(`media:${m.path}`);
-          return { kind: 'media', id: m.path, title: m.name, address: m.path, detail: `${m.kind}${ds.line ? ' · ' + ds.line : m.kind === 'subtitle' ? '' : ' · not described yet'}`, words: ds.words };
+          return {
+            kind: 'media',
+            id: m.path,
+            title: m.name,
+            address: m.path,
+            detail: `${m.kind}${ds.line ? ' · ' + ds.line : m.kind === 'subtitle' ? '' : ' · not described yet'}`,
+            words: ds.words,
+          };
         }),
         // every piece of feedback: comments and findings as well as marks
         ...lib.examples({ all: true }).map((e) => ({
@@ -4796,7 +4803,15 @@ export const OPERATIONS: Operation[] = [
       const seen = await look(ctx, i);
       // what was written about it before, or a reminder to write it now: the next turn then reads instead of looking
       const media = i.media ?? i.reference;
-      const ref = media ? `media:${String(media).replace(/^\//, '')}` : i.component ? `component:${i.component}` : i.asset ? `asset:${i.asset}` : i.composition ? `composition:${i.composition}` : undefined;
+      const ref = media
+        ? `media:${String(media).replace(/^\//, '')}`
+        : i.component
+          ? `component:${i.component}`
+          : i.asset
+            ? `asset:${i.asset}`
+            : i.composition
+              ? `composition:${i.composition}`
+              : undefined;
       if (!ref) return seen;
       const d = descriptionOf(ctx.project, ref);
       if (d) return { ...seen, described: { text: d.text, ...(d.spans ? { spans: d.spans } : {}), ...(d.stale ? { stale: true } : {}) } };
@@ -5426,8 +5441,11 @@ export const OPERATIONS: Operation[] = [
       type: 'object',
       required: ['ref', 'text'],
       properties: {
-        ref: { type: 'string', description: 'media:<path> (a picture, video or sound under media/), component:<tag>, preset:<name>, asset:<name>, composition:<name>' },
-        text: { type: 'string', description: 'What it shows, in a sentence or two, in the project\'s language' },
+        ref: {
+          type: 'string',
+          description: 'media:<path> (a picture, video or sound under media/), component:<tag>, preset:<name>, asset:<name>, composition:<name>',
+        },
+        text: { type: 'string', description: "What it shows, in a sentence or two, in the project's language" },
         spans: {
           type: 'array',
           description: 'For a video, sound or composition: what happens in each stretch, e.g. {from: 0, to: 3, text: "a hand pours coffee"}',

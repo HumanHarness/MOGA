@@ -62,7 +62,7 @@ function fileHash(f: string): string {
   const fd = fs.openSync(f, 'r');
   try {
     const buf = Buffer.alloc(1 << 20);
-    for (let n; (n = fs.readSync(fd, buf, 0, buf.length, null)) > 0; ) h.update(buf.subarray(0, n));
+    for (let n; (n = fs.readSync(fd, buf, 0, buf.length, null)) > 0;) h.update(buf.subarray(0, n));
   } finally {
     fs.closeSync(fd);
   }
@@ -89,7 +89,11 @@ export function fingerprint(p: Project, ref: string): string {
     case 'component': {
       const d = path.join(componentsDir(p.dir), id);
       if (!fs.existsSync(d)) throw new Error(`no project component "${id}"`);
-      return sha(filesUnder(d).map((f) => `${path.relative(d, f)}:${fileHash(f)}`).join('\n'));
+      return sha(
+        filesUnder(d)
+          .map((f) => `${path.relative(d, f)}:${fileHash(f)}`)
+          .join('\n'),
+      );
     }
     case 'preset': {
       const m = p.taste().motion[id];
@@ -121,8 +125,7 @@ export function descriptionOf(p: Project, ref: string, all = readDescriptions(p)
 }
 
 /** The words search finds a described thing by: the description, each span and the tags. */
-export const describedWords = (d: Description | undefined): string[] =>
-  d ? [d.text, ...(d.spans ?? []).map((m) => m.text), ...(d.tags ?? [])] : [];
+export const describedWords = (d: Description | undefined): string[] => (d ? [d.text, ...(d.spans ?? []).map((m) => m.text), ...(d.tags ?? [])] : []);
 
 /** One line for a search hit: the description, then the spans as "0–3s …". */
 export function describedLine(d: (Description & { stale?: true }) | undefined): string {

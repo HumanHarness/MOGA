@@ -142,7 +142,9 @@ if (flags.seed) {
   seed = await turn(p, SEED);
   seeded = path.join(outDir, `describe-${flags.out}-descriptions.json`);
   fs.copyFileSync(path.join(p.dir, 'descriptions.json'), seeded);
-  console.log(`seed: ${seed.calls} calls (${seed.looks} look, ${seed.describes} describe)  ${seed.input} in  ${seed.output} out  $${seed.cost.toFixed(4)}  ${seed.s.toFixed(1)}s`);
+  console.log(
+    `seed: ${seed.calls} calls (${seed.looks} look, ${seed.describes} describe)  ${seed.input} in  ${seed.output} out  $${seed.cost.toFixed(4)}  ${seed.s.toFixed(1)}s`,
+  );
   fs.rmSync(p.dir, { recursive: true, force: true });
 }
 const picked = flags.only ? flags.only.split(',').map((n) => TASKS[Number(n) - 1]!) : TASKS;
