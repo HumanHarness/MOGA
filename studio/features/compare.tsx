@@ -10,7 +10,7 @@ import { activeTab, compareLength, lang, mode, playhead, playing, revision, time
 import { Chip, ChipGroup } from '../ui/chip';
 import { Icon } from '../ui/icon';
 import { IconButton } from '../ui/button';
-import { changedSpan, changes, focused, leaf, momentOf, openCompare, stepMoment, tuning, unitName, unitWhat, whole } from './review';
+import { changedSpan, changes, focused, leaf, openCompare, tuning, unitName, unitWhat, whole } from './review';
 import { t as tr } from 'nsh/i18n';
 import { bind, onScope, perScope, scoped, scopeEffect } from '../scope';
 
