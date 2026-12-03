@@ -1,6 +1,7 @@
 // The one icon component: Lucide SVGs tinted from a theme token.
 import { Image, token } from 'nsh';
 import { ICONS, type IconName } from './icons';
+import type { Label } from './labels';
 
 export type Tone =
   | 'foreground'
@@ -17,7 +18,9 @@ export type Tone =
   | 'good-strong'
   | 'destructive'
   | 'on-tertiary'
-  | 'on-tertiary-container';
+  | 'on-tertiary-container'
+  | `label-${Label}`
+  | `on-label-${Label}-container`;
 
 export function Icon(props: { name: IconName; size?: 14 | 16 | 18 | 20 | 24; tone?: Tone }) {
   const size = props.size ?? 20;

@@ -4,6 +4,8 @@
 // and says why (退回并说明): the reason becomes a bad note on the element and goes to the agent, which tries again.
 // Pressing an element opens it before and after in the preview (features/compare.tsx). Nothing here edits: the agent
 // edits, a person judges.
+import { iconOfComposition } from '../ui/labels';
+import { compositionIcon } from './labels';
 import { computed, effect, signal, Storage, Text, View } from 'nsh';
 import { Picker } from '../ui/select';
 import { Button as Press } from 'nsh/base';
@@ -52,6 +54,16 @@ export async function loadChanges(from: string, to: string) {
 }
 
 export const KIND_ICON: Record<Unit['kind'], IconName> = { layer: 'layers', scene: 'film', composition: 'clapperboard', asset: 'shapes', file: 'sticky-note' };
+/** A unit's icon: a composition's or nested composition's own (core/labels.ts), else its kind's. Its colour stays its
+ * change's (added, removed, changed): what happened to it matters more there than which one it is. */
+export function unitIcon(u: Unit): IconName {
+  if (u.kind === 'composition') return compositionIcon(u.composition);
+  if (u.kind === 'scene') {
+    const s = timeline()?.scenes.find((x) => x.id === u.scene);
+    if (s) return iconOfComposition(s.icon);
+  }
+  return KIND_ICON[u.kind];
+}
 export function unitName(u: Unit) {
   if (u.kind === 'layer') return u.layer!;
   if (u.kind === 'scene') return tr('review.scene', { name: u.scene });
@@ -552,7 +564,7 @@ function Row(props: { from: string; to: string; u: Unit; title: string; index: n
     <ListRow
       index={props.index}
       count={props.count}
-      icon={KIND_ICON[u.kind]}
+      icon={unitIcon(u)}
       badge={badgeOf(u)}
       headline={unitName(u)}
       supporting={[u.scene && u.kind === 'layer' ? u.scene : '', unitWhat(u)].filter(Boolean).join(' · ')}

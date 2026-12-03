@@ -14,7 +14,7 @@ import {
   badgeOf,
   batches,
   focused,
-  KIND_ICON,
+  unitIcon,
   loadPending,
   openCompare,
   pending,
@@ -104,7 +104,7 @@ function Row(props: { from: string; to: string; title: string; u: Unit; index: n
       <ListRow
         index={props.index}
         count={props.count}
-        icon={KIND_ICON[u.kind]}
+        icon={unitIcon(u)}
         badge={badgeOf(u)}
         headline={unitName(u)}
         supporting={[u.scene && u.kind === 'layer' ? u.scene : '', unitWhat(u)].filter(Boolean).join(' · ')}

@@ -66,6 +66,7 @@ import * as history from './history.ts';
 import { keepOf, reminder, trail } from './trail.ts';
 import * as review from './review.ts';
 import * as projects from './projects.ts';
+import { labelRows, labelsOf, nestedOf, type Labelled } from './labels.ts';
 import { OPEN_PACK_INPUT, openFile } from './hub.ts';
 import * as exchange from './exchange.ts';
 import * as packages from './packages.ts';
@@ -552,6 +553,7 @@ export const OPERATIONS: Operation[] = [
         return {
           name: n,
           title: c.meta.title || n,
+          ...labelsOf(c.meta),
           duration: MG.duration(c),
           elements: MG.layersOf(c).length,
           nested: c.groups.length - 1,
@@ -1573,9 +1575,7 @@ export const OPERATIONS: Operation[] = [
         fps: c.meta.fps,
         width: c.meta.width,
         height: c.meta.height,
-        compositions: c.groups
-          .filter((g) => g.parent !== null)
-          .map((g) => ({ id: g.id, parent: g.parent, start: +g.start.toFixed(3), end: +g.end.toFixed(3), transition: g.transition?.type ?? 'cut' })),
+        compositions: nestedOf(c),
         // the top element first, as an editor or Figma lists them: a composition draws its elements in order, the last on top
         tracks: [...tracks.values()].reverse(),
         examples: examples.map(({ snapshot: _s, ...e }) => e),
@@ -2681,7 +2681,7 @@ export const OPERATIONS: Operation[] = [
       const mediaOf = (type: string) =>
         (['image', 'video', 'audio'] as const).find((m) => m === type) ?? (/subtitle|caption/.test(type) ? ('subtitle' as const) : ('motion' as const));
       const folderOf = (kind: string, name: string) => where[`${kind}:${name}`] ?? '';
-      type Row = {
+      type Row = Labelled & {
         kind: (typeof KINDS)[number];
         name: string;
         title: string;
@@ -2927,7 +2927,7 @@ export const OPERATIONS: Operation[] = [
       const words = (i.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
       const searching = words.length > 0 || !!i.tag || i.deep;
       const under = (f: string) => f === at || (searching && (at === '' || f.startsWith(at + '/')));
-      const items = rows.filter(
+      const items = labelRows(rows, ctx.project, others).filter(
         (r) =>
           under(r.folder) &&
           (!i.kind?.length || i.kind.includes(r.kind)) &&

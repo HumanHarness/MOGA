@@ -5,6 +5,17 @@ import path from 'node:path';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 export const ICONS = [
+  // composition icons (core/labels.ts)
+  'rocket',
+  'party-popper',
+  'megaphone',
+  'presentation',
+  'smartphone',
+  'heart',
+  'zap',
+  'gift',
+  'trophy',
+  'lightbulb',
   'message-square',
   'hash',
   'folder',

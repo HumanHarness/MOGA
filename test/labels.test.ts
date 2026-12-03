@@ -1,0 +1,75 @@
+// Colour labels and composition icons: a composition takes one of eight labels and one of sixteen icons when it is made
+// or later (set_label), an inline composition its own; the Studio reads them from info, browse and timeline, and lint
+// catches one that is not on the list. The Studio's copy of the lists (studio/ui/labels.ts) stays the same as core's.
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { registry } from '../ops/registry.ts';
+import { createContext } from '../ops/context.ts';
+import { COMPOSITION_ICONS, KIND_LABEL, LABELS } from '../core/labels.ts';
+import { tmpProject } from './helpers.ts';
+
+process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
+const ctx = createContext(tmpProject());
+const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+after(() => ctx.renderer.close());
+
+test('a composition takes a label and an icon when it is made, and the Studio reads them back', async () => {
+  const c = await run('new_composition', { name: 'promo', label: 'green', icon: 'rocket' });
+  assert.equal(c.meta.label, 'green');
+  assert.equal(c.meta.icon, 'rocket');
+  const info = (await run('info', {})).compositions.find((x: any) => x.name === 'promo');
+  assert.deepEqual([info.label, info.icon], ['green', 'rocket']);
+  const row = (await run('browse', {})).items.find((r: any) => r.kind === 'composition' && r.name === 'promo');
+  assert.deepEqual([row.label, row.icon], ['green', 'rocket']);
+  await assert.rejects(run('new_composition', { name: 'x', label: 'orange' }), /label/);
+});
+
+test('set_label changes, keeps and takes away a label and an icon; unset ones read as blue and clapperboard', async () => {
+  await run('new_composition', { name: 'plain' });
+  assert.deepEqual(
+    ((await run('info', {})).compositions as any[]).filter((x) => x.name === 'plain').map((x) => [x.label, x.icon]),
+    [['blue', 'clapperboard']],
+  );
+  assert.deepEqual(await run('set_label', { composition: 'plain', label: 'red' }), { composition: 'plain', label: 'red', icon: null });
+  assert.deepEqual(await run('set_label', { composition: 'plain', icon: 'trophy' }), { composition: 'plain', label: 'red', icon: 'trophy' });
+  assert.deepEqual(await run('set_label', { composition: 'plain', label: null }), { composition: 'plain', label: null, icon: 'trophy' });
+  await assert.rejects(run('set_label', { composition: 'plain' }), /label, an icon/);
+  await assert.rejects(run('set_label', { composition: 'plain', icon: 'cat' }), /icon/);
+});
+
+test('an inline composition takes its own label and icon, shown on the timeline', async () => {
+  const tl0 = await run('timeline', { composition: 'teaser' });
+  const inline = tl0.compositions[0];
+  assert.ok(inline, 'the sample teaser has inline compositions');
+  assert.equal(inline.label, 'blue');
+  await run('set_label', { composition: 'teaser', element: inline.id, label: 'pink', icon: 'party-popper' });
+  const tl = await run('timeline', { composition: 'teaser' });
+  const after = tl.compositions.find((g: any) => g.id === inline.id);
+  assert.deepEqual([after.label, after.icon], ['pink', 'party-popper']);
+  await assert.rejects(run('set_label', { composition: 'teaser', element: 'nope', label: 'red' }), /no composition nested inline/);
+});
+
+test('lint names a label or icon that is not on the list', async () => {
+  const doc = await run('get_composition', { name: 'plain' });
+  await run('put_composition', { name: 'odd', composition: { ...doc, meta: { ...doc.meta, label: 'orange', icon: 'cat' } } });
+  const issues = (await run('lint', { composition: 'odd', render: false })).issues.filter((x: any) => x.rule === 'composition/label');
+  assert.equal(issues.length, 2);
+});
+
+test("the Studio's copy of the lists is core's", () => {
+  const src = fs.readFileSync(path.join(import.meta.dirname, '../studio/ui/labels.ts'), 'utf8');
+  const list = (name: string) =>
+    JSON.parse(
+      src
+        .match(new RegExp(`export const ${name} = (\\[[^\\]]*\\])`))![1]!
+        .replace(/'/g, '"')
+        .replace(/,\s*\]/, ']'),
+    );
+  assert.deepEqual(list('LABELS'), [...LABELS]);
+  assert.deepEqual(list('COMPOSITION_ICONS'), [...COMPOSITION_ICONS]);
+  const kinds = Object.fromEntries([...src.matchAll(/^  (\w+): '(\w+)',$/gm)].map((m) => [m[1], m[2]]));
+  assert.deepEqual({ ...kinds, composition: 'blue' }, KIND_LABEL);
+});

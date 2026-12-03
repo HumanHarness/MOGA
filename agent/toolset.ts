@@ -102,7 +102,18 @@ export const LOAD = 'load_tools';
 export const AREAS: [string, string[]][] = [
   [
     'Make and change',
-    ['new_composition', 'put_composition', 'put_asset', 'set_format', 'nest_composition', 'add_code', 'add_adjustment', 'add_sound', 'use_template'],
+    [
+      'new_composition',
+      'put_composition',
+      'put_asset',
+      'set_format',
+      'set_label',
+      'nest_composition',
+      'add_code',
+      'add_adjustment',
+      'add_sound',
+      'use_template',
+    ],
   ],
   ['Design tokens', ['put_token', 'delete_token', 'import_tokens']],
   ['Components', ['new_component', 'put_component', 'preview_component']],

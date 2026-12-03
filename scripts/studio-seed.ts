@@ -117,6 +117,16 @@ if (!process.argv.includes('--plain')) {
     agent,
   );
 }
+// colour labels and icons, as the agent gives them when it makes compositions
+await run('set_label', { composition: 'teaser', icon: 'rocket' });
+await run('set_label', { composition: 'teaser-slash', label: 'pink', icon: 'sparkles' });
+for (const [element, label, icon] of [
+  ['intro', 'blue', 'film'],
+  ['team', 'green', 'users'],
+  ['action', 'pink', 'mouse-pointer-click'],
+  ['endcard', 'red', 'party-popper'],
+])
+  await run('set_label', { composition: 'teaser', element, label, icon });
 // the button's place in the document: the "action" composition nested in the teaser
 const teaser = await run('get_composition', { name: 'teaser' });
 const action = teaser.elements.findIndex((e: { id: string }) => e.id === 'action');

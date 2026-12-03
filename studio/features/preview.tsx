@@ -2,6 +2,7 @@
 // A person points at components, not pixels: hovering outlines the component under the pointer, a click picks it (a
 // second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
 // a stretch of time. Circling a region stays for what is not one component.
+import { elementLabel } from './labels';
 import { computed, createMotion, effect, Image, Scroll, signal, Text, untracked, View, WebView, type InputRef } from 'nsh';
 import { Button as Press, Input, TextView, type TextViewBlock, type TextViewDocument } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
@@ -275,14 +276,14 @@ function Outlines(props: { width: number }) {
   return (
     <>
       <If when={hovered() && !picks().some((p) => p.layer === hovered()!.layer)}>
-        <Box box={hovered()!.box} name={hovered()!.layer} strong={false} k={k()} />
+        <Box box={hovered()!.box} name={hovered()!.layer} strong={false} k={k()} label={elementLabel(hovered()!.layer)} />
       </If>
       {shown().map((b) => (
-        <Box box={b.box} name={b.layer} strong k={k()} testID={`picked-box-${b.layer}`} />
+        <Box box={b.box} name={b.layer} strong k={k()} label={elementLabel(b.layer)} testID={`picked-box-${b.layer}`} />
       ))}
       {/* a circled region: what is in it on the frame shown, which changes as the playhead moves through its stretch */}
       {Object.entries(regionNow()).map(([name, b]) => (
-        <Box box={b} name={name} strong k={k()} testID={`region-now-${name}`} />
+        <Box box={b} name={name} strong k={k()} label={elementLabel(name)} testID={`region-now-${name}`} />
       ))}
     </>
   );
