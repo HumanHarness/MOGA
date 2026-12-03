@@ -454,7 +454,7 @@ Add it once from npm, no clone needed:
 claude mcp add moga -s user -- npx -y moga mcp
 ```
 
-For Codex, or any other MCP client, the command is `npx -y moga mcp`. Rendering needs Playwright's Chromium (`npx -y playwright@1.63.0 install chromium`, once) and ffmpeg on your `PATH`; the first render says so if either is missing. The [package page](https://www.npmjs.com/package/moga) has the details.
+For Codex, or any other MCP client, the command is `npx -y moga mcp`. Rendering needs Playwright's Chromium (`npx -y playwright@1.65.0 install chromium`, once) and ffmpeg on your `PATH`; the first render says so if either is missing. The [package page](https://www.npmjs.com/package/moga) has the details.
 
 The server lists the eight tools an agent uses on almost every step (`get_composition`, `timeline`, `trail`, `edit_elements`, `patch_composition`, `look`, `search`, `describe`), plus `load_tools`, which names the rest by area, and `run`, which calls any of them. An agent's context then holds a few thousand tokens of tools instead of tens of thousands. To list every operation as its own tool, set `MOGA_MCP_TOOLS=all`.
 

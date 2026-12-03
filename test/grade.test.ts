@@ -4,6 +4,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NEUTRAL, curveTable, gradeOf, gradePixel, parseCube } from '../core/grade.ts';
 import { unknownProp } from '../core/props.ts';
+import { compile } from '../core/core.ts';
+import type { Doc } from '../core/types.ts';
+import type { Browser } from 'playwright';
+import { checkGrading } from '../ops/chromium.ts';
 
 const identityCube = (n: number) => {
   const rows = [`LUT_3D_SIZE ${n}`];
@@ -82,4 +86,13 @@ test('an adjustment element has the grade props and opacity, nothing that needs 
     assert.equal(unknownProp('adjustment', p), undefined, p);
   assert.match(unknownProp('adjustment', 'x')!, /adjustment has no x/);
   assert.match(unknownProp('adjustment', 'fill')!, /adjustment has no fill/);
+});
+
+test('a composition with an adjustment element is not painted in a Chromium too old to grade it', () => {
+  const doc = { version: 2, meta: { title: 't', width: 64, height: 36, fps: 30 }, elements: [{ id: 'grade', type: 'adjustment', props: {} }] };
+  const browser = (v: string) => ({ version: () => v }) as unknown as Browser;
+  const c = compile(doc as unknown as Doc, {});
+  assert.throws(() => checkGrading(browser('153.0.8010.12'), c), /Chromium 157 or newer.*153\.0\.8010\.12/);
+  assert.ok(checkGrading(browser('158.0.8127.18'), c));
+  assert.ok(checkGrading(browser('153.0.8010.12'), compile({ ...doc, elements: [] } as unknown as Doc, {})));
 });

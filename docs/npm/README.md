@@ -38,7 +38,7 @@ One server works across projects: `new_project`, `list_projects`, `use_project` 
 - **Chromium for Playwright.** MOGA renders every frame in a headless Chromium. The first render tells you if it is missing; download it once with:
 
   ```bash
-  npx -y playwright@1.63.0 install chromium
+  npx -y playwright@1.65.0 install chromium
   ```
 
 - **ffmpeg** on your `PATH`, to encode MP4s, read video footage and compare against references: `brew install ffmpeg` (macOS), `sudo apt install ffmpeg` (Debian, Ubuntu) or `winget install ffmpeg` (Windows).

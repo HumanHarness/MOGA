@@ -24,7 +24,7 @@ import { openGrabber } from './frame-grab.ts';
 import * as diag from '../runtime/diag.ts';
 import type { Compiled, CompiledGroup, Doc, Range, Sound, TokenTree } from '../core/types.ts';
 import { ffmpeg } from './ffmpeg.ts';
-import { launchChromium } from './chromium.ts';
+import { checkGrading, launchChromium } from './chromium.ts';
 
 export class RenderError extends Data.TaggedError('RenderError')<{ message: string }> {}
 
@@ -264,9 +264,8 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
         if (this.launched === b) {
           this.launched = null;
           this.starting = null;
-          // its kept pages went with it
           for (const w of this.warm.values()) clearTimeout(w.timer);
-          this.warm.clear();
+          this.warm.clear(); // its kept pages went with it
         }
       });
       this.launched = b;
@@ -317,7 +316,8 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
       }
       await kept.page.close().catch(() => {});
     }
-    const open = async () => (await this.browser()).newPage({ viewport: { width: c.meta.width, height: c.meta.height }, deviceScaleFactor: scale });
+    const open = async () =>
+      checkGrading(await this.browser(), c).newPage({ viewport: { width: c.meta.width, height: c.meta.height }, deviceScaleFactor: scale });
     const p = (await open().catch(async (e: Error) => {
       if (!/has been closed|disconnected/i.test(e.message)) throw e;
       // the browser went away between asks: start a new one, once
@@ -653,7 +653,7 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
         fs.mkdirSync(o.outDir, { recursive: true });
         const c = MG.compile(doc, this.project.tokens());
         const base = yield* attempt('start stage server', () => this.stage());
-        const b = yield* attempt('start browser', () => this.browser());
+        const b = yield* attempt('start browser', async () => checkGrading(await this.browser(), c));
         const p = yield* Effect.acquireRelease(
           attempt('open stage page', async () => {
             const page = (await b.newPage({ viewport: { width: c.meta.width, height: c.meta.height } })) as StagePage;
