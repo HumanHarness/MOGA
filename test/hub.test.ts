@@ -131,6 +131,36 @@ test('hub_import brings the newest version in; hub_outdated sees a newer one and
   await assert.rejects(run(createContext(tmpProject()), 'hub_import', { name: '@moga/price-tag@1.1.0' }), /taken down: draws the wrong price/);
 });
 
+test('a package downloads in ranges: the rest of a cut download, counted once; hub_import reports progress', async () => {
+  const info = await run(user, 'hub_info', { name: '@moga/price-tag' });
+  const v = info.versions.find((x: { version: string }) => x.version === '1.0.0');
+  await Promise.all(pending);
+  const before = (await run(user, 'hub_info', { name: '@moga/price-tag' })).imports;
+  const url = `${base}/v1/blobs/${v.hash}`;
+  const whole = await fetch(url);
+  assert.equal(whole.headers.get('accept-ranges'), 'bytes');
+  assert.equal(whole.headers.get('etag'), `"${v.hash}"`);
+  const all = new Uint8Array(await whole.arrayBuffer());
+  assert.equal(all.length, v.size);
+  const rest = await fetch(url, { headers: { range: 'bytes=100-', 'if-range': `"${v.hash}"` } });
+  assert.equal(rest.status, 206);
+  assert.equal(rest.headers.get('content-range'), `bytes 100-${v.size - 1}/${v.size}`);
+  assert.deepEqual(new Uint8Array(await rest.arrayBuffer()), all.subarray(100));
+  assert.equal((await fetch(url, { headers: { range: `bytes=${v.size}-` } })).status, 416);
+  await Promise.all(pending);
+  assert.equal((await run(user, 'hub_info', { name: '@moga/price-tag' })).imports, before + 1, 'the rest of a download is not another import');
+
+  const heard: { done: number; total: number | null; message: string }[] = [];
+  const fresh = createContext(tmpProject());
+  fresh.progress = (p) => heard.push(p);
+  await run(fresh, 'hub_import', { name: '@moga/price-tag@1.0.0' });
+  assert.deepEqual(heard.at(-1), { done: v.size, total: v.size, message: heard.at(-1)!.message });
+  const [d] = await run(fresh, 'downloads');
+  assert.equal(d.label, '@moga/price-tag@1.0.0');
+  assert.equal(d.status, 'done');
+  assert.ok(!(await run(user, 'downloads')).some((x: { id: string }) => x.id === d.id), 'another project does not see it');
+});
+
 test('a package that does not read whole is refused by the Hub too', async () => {
   const res = await fetch(`${base}/v1/packages`, { method: 'POST', body: 'not a zip', headers: { authorization: 'Bearer secret' } });
   assert.equal(res.status, 400);

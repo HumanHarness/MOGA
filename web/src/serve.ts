@@ -11,6 +11,7 @@ import { footage, ready } from './media.ts';
 import fs, { written } from './node/fs.ts';
 import type { Context } from '../../ops/context.ts';
 import { stageDocAt } from '../../ops/review.ts';
+import { downloadEvents, type Download } from '../../ops/download.ts';
 import type { registry as Registry } from '../../ops/registry.ts';
 
 export type Wire = { method: string; url: string; headers: Record<string, string>; body?: ArrayBuffer };
@@ -140,6 +141,11 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
       for (const file of pending) live.forEach((r) => r.write(`data: ${JSON.stringify({ file })}\n\n`));
       pending.clear();
     }, 60);
+  });
+
+  // and how this project's downloads are going (hub_import), as the desktop server sends them
+  downloadEvents.on('download', (download: Download) => {
+    if (download.project === path.resolve(o.projectDir)) live.forEach((r) => r.write(`data: ${JSON.stringify({ download })}\n\n`));
   });
 
   return function handle(w: Wire, sink: Sink, closed: AbortSignal) {

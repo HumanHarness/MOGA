@@ -28,6 +28,7 @@ import {
   PREFIX,
   PREVIEW,
   PREVIEWS,
+  readAny,
   readPackage,
   sha,
   VERSION,
@@ -35,6 +36,7 @@ import {
 } from './package-format.ts';
 
 import type { Project } from './project.ts';
+import { download, type Download } from './download.ts';
 
 export { contentHash, EXT, fileName, readPackage, type Manifest } from './package-format.ts';
 
@@ -232,8 +234,9 @@ export function importPackage(p: Project, bytes: Uint8Array, o: { as?: string; r
   return { ...base, ...(replaced ? { replaced } : {}) };
 }
 
-/** A package from a web address: https anywhere, http only on this computer (a local server while testing). */
-export async function fetchPackage(url: string): Promise<Uint8Array> {
+/** A package from a web address: https anywhere, http only on this computer (a local server while testing). Downloaded
+ * as every download is (download.ts) and checked whole (every file's hash and the package hash) before it is handed on. */
+export async function fetchPackage(url: string, o: { project?: string; onProgress?: (d: Download) => void; signal?: AbortSignal } = {}): Promise<Uint8Array> {
   let u: URL;
   try {
     u = new URL(url);
@@ -242,11 +245,5 @@ export async function fetchPackage(url: string): Promise<Uint8Array> {
   }
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
   if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local)) throw new Error('a package is fetched over https');
-  const res = await fetch(u, { headers: { 'user-agent': 'moga' } });
-  if (!res.ok) throw new Error(`could not fetch the package: ${res.status} ${res.statusText}`);
-  const len = Number(res.headers.get('content-length') || 0);
-  if (len > MAX_BYTES * 2) throw new Error('the package is too large');
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  if (bytes.length > MAX_BYTES * 2) throw new Error('the package is too large');
-  return bytes;
+  return download(u.href, { label: path.basename(u.pathname) || u.host, maxBytes: MAX_BYTES * 2, check: (b) => void readAny(b), ...o });
 }

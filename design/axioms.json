@@ -63,6 +63,7 @@
         "ops/bundles.ts",
         "ops/package-format.ts",
         "ops/hub.ts",
+        "ops/download.ts",
         "ops/review.ts",
         "ops/search-text.ts",
         "ops/search-index.ts",
