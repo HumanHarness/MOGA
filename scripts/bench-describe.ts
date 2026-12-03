@@ -74,7 +74,7 @@ const shows =
 const clipAt = (l: CompiledLayer, t: number) => Number(l.props.in ?? 0) + (t - l.start) * Number(l.props.rate ?? 1);
 
 type Step = { text: string; done: Check; pick?: (p: Project) => { t: number; to: number; layers: string[] } | undefined };
-const STEPS = (dl: string): Step[] => [
+const STEPS: Step[] = [
   {
     text: '我刚把网上下载的一些图片和视频拖进了素材库。新建一个合成 cafe-promo（1080p，9 秒），开头 0–3 秒用那张拿铁拉花咖啡的照片铺满画面做背景。',
     done: shows(1.5, 'pexels-photo-312418'),
@@ -183,7 +183,7 @@ async function turn(p: Project, step: Step) {
 }
 
 const dl = downloads();
-const steps = STEPS(dl);
+const steps = STEPS;
 const report: { run: number; step: number; text: string; picked?: boolean; [k: string]: unknown }[] = [];
 for (let k = 0; k < Number(flags.runs); k++) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bench-describe-'));
