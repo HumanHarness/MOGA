@@ -5,6 +5,7 @@
 import { Text, View, type JSX } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Icon, type IconName, type Tone } from './icon';
+import { spot } from './spot';
 
 /** The corners of a row by its place in the list: the outer corners large, the joins small. */
 export function cornersOf(i: number, n: number, joined = false) {
@@ -37,6 +38,8 @@ export function ListRow(props: {
   badge?: { box: string; ink: Tone };
   headline: string;
   supporting?: string;
+  /** The supporting text runs onto more lines rather than being cut (a sentence that says what the row does). */
+  wrap?: boolean;
   /** Chips under the text, as wide as the row: states, what it is for. */
   chips?: JSX.Element;
   /** Buttons at the end of the row. */
@@ -60,6 +63,7 @@ export function ListRow(props: {
     >
       <View class="flex-row items-start gap-(--space-1)">
         <Press
+          ref={spot(props.pressID, () => props.onPress)}
           onPress={props.onPress}
           selected={props.selected}
           accessibilityLabel={props.label ?? props.headline}
@@ -73,7 +77,9 @@ export function ListRow(props: {
             <View class="gap-0">
               <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{props.headline}</Text>
               {props.supporting ? (
-                <Text class="truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                <Text
+                  class={`${props.wrap ? '' : 'truncate '}tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground`}
+                >
                   {props.supporting}
                 </Text>
               ) : null}

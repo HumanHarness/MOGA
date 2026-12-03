@@ -22,6 +22,7 @@ export type Kind =
   | 'codebase'
   | 'code'
   | 'site'
+  | 'document'
   | 'token'
   | 'template'
   | 'skill'
@@ -146,6 +147,7 @@ export const KIND_ICON: Record<Kind, IconName> = {
   codebase: 'folder-code',
   code: 'file-code',
   site: 'globe',
+  document: 'file-text',
   token: 'swatch-book',
   template: 'layout-template',
   skill: 'slash',
@@ -205,7 +207,7 @@ export function hideDemoRows() {
 /** The demo rows that this view would list: at the top level of this project, matching the search and the kinds. */
 export const demoShown = () => {
   const q = query().trim().toLowerCase();
-  const ks = kinds().flatMap((k) => (k === 'asset' ? ['asset', 'component', 'reference', 'media', 'codebase', 'site'] : [k]));
+  const ks = kinds().flatMap((k) => (k === 'asset' ? ['asset', 'component', 'reference', 'media', 'codebase', 'site', 'document'] : [k]));
   return scope() !== 'here' || folder() ? [] : demo().filter((r) => (!q || r.title.toLowerCase().includes(q)) && (!ks.length || ks.includes(r.kind)));
 };
 /** Everything listed: the guide's demo rows first, then the project's. */
@@ -241,6 +243,8 @@ export const DETAIL_WORDS: [RegExp, (...m: string[]) => string][] = [
   [/^素材/, () => tr('chat.asset')],
   [/^模板/, () => tr('library.detail.template')],
   [/^网站/, () => tr('library.detail.site')],
+  [/^文档 · (\w+) · (\d+) 页/, (_, f, n) => tr('library.detail.document_pages', { f, n })],
+  [/^文档/, () => tr('library.detail.document')],
   [/^Token · (\w+)/, (_, t) => `Token · ${tr(`tokens.type_${t}` as 'tokens.type_color')}`],
 ];
 export function localDetail(detail: string) {
@@ -306,7 +310,9 @@ export async function browse() {
     folder: folder(),
     scope: scope(),
     // 素材 covers the videos brought in to learn from, and the product's codebases, too
-    kind: (kinds().length ? kinds() : SHOWN).flatMap((k) => (k === 'asset' ? ['asset', 'component', 'reference', 'media', 'codebase', 'site'] : [k])),
+    kind: (kinds().length ? kinds() : SHOWN).flatMap((k) =>
+      k === 'asset' ? ['asset', 'component', 'reference', 'media', 'codebase', 'site', 'document'] : [k],
+    ),
     ...(query().trim() ? { q: query().trim() } : {}),
     ...(sort() !== 'default' ? { sort: sort(), order: order() } : {}),
   });

@@ -91,14 +91,6 @@ export function modeFunction(name: string, mode: ChatMode = 'compose'): { descri
   );
 }
 
-/** An edit's input as the operation takes it: what the mode's schema leaves out, filled in. The person asked for it, and
- * a mode has no feedback for it to answer. */
-export function modeInput(name: string, input: unknown): unknown {
-  if (name !== 'edit_elements' && name !== 'patch_composition') return input;
-  const o = input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
-  return { confidence: 'high', ...o };
-}
-
 const first = (s = '') => s.split(/(?<=\.)\s/)[0] ?? s;
 /** One line per component: what it is, then its attrs (=default, * keyable). */
 export function componentLines(components: Components): string {

@@ -17,12 +17,16 @@ import { here, scoped, type Win } from '../scope';
 import { tellError } from '../error-notice';
 
 /** What a file became in the project (import_file's answer): media of a kind, an asset, a skill. */
-export type Imported = { kind: 'video' | 'image' | 'audio' | 'subtitle' | 'lut' | 'asset' | 'composition' | 'component' | 'skill'; name: string; path: string };
+export type Imported = {
+  kind: 'video' | 'image' | 'audio' | 'subtitle' | 'lut' | 'asset' | 'composition' | 'component' | 'skill' | 'document';
+  name: string;
+  path: string;
+};
 /** What an imported file is, as a reference a message can take along (a skill goes as /name instead). */
 export const refOfImport = (x: Imported): Ref | null =>
   x.kind === 'component' || x.kind === 'skill'
     ? null
-    : x.kind === 'asset' || x.kind === 'composition'
+    : x.kind === 'asset' || x.kind === 'composition' || x.kind === 'document'
       ? { kind: x.kind, id: x.name, label: x.name }
       : x.kind === 'video'
         ? { kind: 'reference', id: x.path, label: x.name }
@@ -391,6 +395,7 @@ const ICON_OF: Record<NonNullable<Job['kind']>, IconName> = {
   composition: 'clapperboard',
   component: 'component',
   skill: 'slash',
+  document: 'file-text',
 };
 /** By what it became, or before that by the name's extension. */
 export function iconOf(j: Job): IconName {
@@ -403,6 +408,7 @@ export function iconOf(j: Job): IconName {
   if (/^(mp3|wav|m4a|aac|ogg|flac)$/.test(ext)) return 'mic';
   if (/^(srt|vtt|ass)$/.test(ext)) return 'type';
   if (ext === 'json') return 'shapes';
+  if (/^(pdf|docx|txt)$/.test(ext)) return 'file-text';
   if (ext === 'md') return 'slash';
   return 'upload';
 }

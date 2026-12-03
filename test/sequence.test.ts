@@ -48,8 +48,8 @@ test('in a project: insert by patch and trim by edit_elements, and the compiled 
     name: 'seq',
     composition: { meta: { fps: 30, width: 1920, height: 1080 }, sequence: true, elements: [rect('a', 2), rect('b', 3)] },
   });
-  await run('patch_composition', { name: 'seq', patch: [{ op: 'add', path: '/elements/1', value: rect('mid', 1) }], confidence: 'high' });
-  await run('edit_elements', { composition: 'seq', elements: [{ element: 'a', dur: 1 }], confidence: 'high' });
+  await run('patch_composition', { name: 'seq', patch: [{ op: 'add', path: '/elements/1', value: rect('mid', 1) }] });
+  await run('edit_elements', { composition: 'seq', elements: [{ element: 'a', dur: 1 }] });
   const c = ctx.project.compiled({ composition: 'seq' });
   const at = Object.fromEntries(layersOf(c).map((l) => [l.id, [l.start, l.end]]));
   assert.deepEqual(at, { a: [0, 1], mid: [1, 2], b: [2, 5] });
@@ -65,11 +65,11 @@ test('revert takes back one change from the middle of history and keeps the ones
     name: 'seq',
     composition: { meta: { fps: 30, width: 1920, height: 1080 }, sequence: true, elements: [rect('a', 2), rect('b', 3)] },
   });
-  await run('patch_composition', { name: 'seq', patch: [{ op: 'add', path: '/elements/1', value: rect('mid', 1) }], confidence: 'high' });
+  await run('patch_composition', { name: 'seq', patch: [{ op: 'add', path: '/elements/1', value: rect('mid', 1) }] });
   const insert = last();
-  await run('edit_elements', { composition: 'seq', elements: [{ element: 'a', dur: 1 }], confidence: 'high' });
+  await run('edit_elements', { composition: 'seq', elements: [{ element: 'a', dur: 1 }] });
   const trim = last();
-  await run('edit_elements', { composition: 'seq', elements: [{ element: 'b', props: { fill: '#ff0000' } }], confidence: 'high' });
+  await run('edit_elements', { composition: 'seq', elements: [{ element: 'b', props: { fill: '#ff0000' } }] });
   assert.deepEqual(times(), { a: [0, 1], mid: [1, 2], b: [2, 5] });
 
   // the insert goes; the trim and the recolour made after it stay, and b closes the gap
@@ -83,14 +83,14 @@ test('revert takes back one change from the middle of history and keeps the ones
   assert.deepEqual(times(), { a: [0, 1], mid: [1, 2], b: [2, 5] });
 
   // a field changed again since: nothing is written, and the conflict is named
-  await run('edit_elements', { composition: 'seq', elements: [{ element: 'a', dur: 1.5 }], confidence: 'high' });
+  await run('edit_elements', { composition: 'seq', elements: [{ element: 'a', dur: 1.5 }] });
   await assert.rejects(run('revert', { commit: trim }), /elements\/a\/dur: changed again since/);
   assert.deepEqual(times(), { a: [0, 1.5], mid: [1.5, 2.5], b: [2.5, 5.5] });
 
   // a removed element comes back next to its neighbours, even after the one after it changed
-  await run('patch_composition', { name: 'seq', patch: [{ op: 'remove', path: '/elements/mid' }], confidence: 'high' });
+  await run('patch_composition', { name: 'seq', patch: [{ op: 'remove', path: '/elements/mid' }] });
   const removal = last();
-  await run('edit_elements', { composition: 'seq', elements: [{ element: 'b', dur: 2 }], confidence: 'high' });
+  await run('edit_elements', { composition: 'seq', elements: [{ element: 'b', dur: 2 }] });
   await run('revert', { commit: removal });
   assert.deepEqual(times(), { a: [0, 1.5], mid: [1.5, 2.5], b: [2.5, 4.5] });
 });
@@ -102,10 +102,7 @@ test('an attr on a text element is refused, saying which prop to set', async () 
     name: 't',
     composition: { meta: { fps: 30, width: 1920, height: 1080 }, elements: [{ id: 'title', type: 'text', start: 0, end: 2, props: { text: 'Hi' } }] },
   });
-  await assert.rejects(
-    run('edit_elements', { composition: 't', elements: [{ element: 'title', props: { 'attr:color': '#f00' } }], confidence: 'high' }),
-    /set "color" itself/,
-  );
+  await assert.rejects(run('edit_elements', { composition: 't', elements: [{ element: 'title', props: { 'attr:color': '#f00' } }] }), /set "color" itself/);
 });
 
 test('changes from two processes at once both land: each waits for the project lock', async () => {
@@ -122,7 +119,7 @@ test('changes from two processes at once both land: each waits for the project l
     new Promise<number>((ok) => {
       const code = `import { registry } from './ops/registry.ts'; import { createContext } from './ops/context.ts';
         const ctx = createContext(${JSON.stringify(dir)});
-        for (let k = 0; k < 5; k++) await registry.run('patch_composition', { name: 'seq', patch: [{ op: 'add', path: '/elements/-', value: { id: '${id}' + k, type: 'shape', dur: 1, props: { x: 960, y: 540, w: 10, h: 10, fill: '#000000' } } }], confidence: 'high' }, ctx);`;
+        for (let k = 0; k < 5; k++) await registry.run('patch_composition', { name: 'seq', patch: [{ op: 'add', path: '/elements/-', value: { id: '${id}' + k, type: 'shape', dur: 1, props: { x: 960, y: 540, w: 10, h: 10, fill: '#000000' } } }] }, ctx);`;
       spawn(process.execPath, ['--input-type=module', '-e', code], { cwd: process.cwd(), stdio: 'inherit' }).on('exit', (c) => ok(c ?? 1));
     });
   assert.deepEqual(await Promise.all([add('x'), add('y')]), [0, 0]);
@@ -227,5 +224,5 @@ test('dur outside a sequence is refused: start and end say when a shot plays the
     name: 't',
     composition: { meta: { fps: 30, width: 1920, height: 1080 }, elements: [{ id: 'a', type: 'shape', start: 0, end: 2, props: { fill: '#000000' } }] },
   });
-  await assert.rejects(run('edit_elements', { composition: 't', elements: [{ element: 'a', dur: 1 }], confidence: 'high' }), /not in a sequence/);
+  await assert.rejects(run('edit_elements', { composition: 't', elements: [{ element: 'a', dur: 1 }] }), /not in a sequence/);
 });
