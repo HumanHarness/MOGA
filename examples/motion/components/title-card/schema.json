@@ -2,18 +2,47 @@
   "title": "Title card",
   "description": "A centred title card for an opening, a chapter or one message: a rule draws on, an optional kicker fades up, the title rises out of its mask word by word (character by character in Chinese), the subtitle follows; it pushes in slowly while it holds for its reading time, then leaves faster than it came. Place it over the whole frame.",
   "properties": {
-    "title": { "type": "string", "description": "The title, a few words", "default": "Make it move", "x-m3e-text": true },
-    "subtitle": { "type": "string", "description": "A line under the title (empty: none)", "default": "", "x-m3e-text": true },
-    "kicker": { "type": "string", "description": "A short label above the title, such as a chapter number (empty: none)", "default": "", "x-m3e-text": true },
-    "align": { "type": "string", "description": "Centred, or set on the left of the title-safe area", "enum": ["center", "left"], "default": "center" },
-    "start": { "type": "number", "description": "Seconds into the element the rule starts drawing", "default": 0.2, "minimum": 0 },
+    "title": {
+      "type": "string",
+      "description": "The title, a few words",
+      "default": "Make it move",
+      "x-m3e-text": true
+    },
+    "subtitle": {
+      "type": "string",
+      "description": "A line under the title (empty: none)",
+      "default": "",
+      "x-m3e-text": true
+    },
+    "kicker": {
+      "type": "string",
+      "description": "A short label above the title, such as a chapter number (empty: none)",
+      "default": "",
+      "x-m3e-text": true
+    },
+    "align": {
+      "type": "string",
+      "description": "Centred, or set on the left of the title-safe area",
+      "enum": ["center", "left"],
+      "default": "center"
+    },
+    "start": {
+      "type": "number",
+      "description": "Seconds into the element the rule starts drawing",
+      "default": 0.2,
+      "minimum": 0
+    },
     "hold": {
       "type": "number",
       "description": "Seconds it stays settled before it leaves (0: it leaves so it is gone at the element's end; give the element the title's reading time)",
       "default": 0,
       "minimum": 0
     },
-    "exit": { "type": "boolean", "description": "Leave at the end of the hold (false: stay to the element's end, e.g. before a cut)", "default": true },
+    "exit": {
+      "type": "boolean",
+      "description": "Leave at the end of the hold (false: stay to the element's end, e.g. before a cut)",
+      "default": true
+    },
     "tracking": {
       "type": "number",
       "description": "Extra letter spacing of the title in em; keyframe it from 0 to about 0.04 across the hold for a slow cinematic spread",
@@ -30,5 +59,13 @@
       "maximum": 1,
       "x-m3e-animatable": true
     }
+  },
+  "x-moga-preview": {
+    "attrs": {
+      "kicker": "CHAPTER ONE",
+      "title": "Make it move",
+      "subtitle": "Six motion components, one element each"
+    },
+    "dur": 5
   }
 }

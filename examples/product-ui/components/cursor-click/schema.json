@@ -6,13 +6,17 @@
       "type": "array",
       "description": "Where the tip goes, in the element's pixels: \"x y\", or \"x y click\" to click on arrival",
       "default": ["700 420", "1180 520 click", "1240 760 click"],
-      "items": { "type": "string" }
+      "items": {
+        "type": "string"
+      }
     },
     "at": {
       "type": "array",
       "description": "When the tip arrives at each stop, seconds from the element's start (missing ones follow 1.2 s apart, the first at 0.4)",
       "default": [],
-      "items": { "type": "number" }
+      "items": {
+        "type": "number"
+      }
     },
     "move": {
       "type": "number",
@@ -21,8 +25,34 @@
       "minimum": 0.15,
       "maximum": 4
     },
-    "look": { "type": "string", "description": "arrow (a desktop pointer) or touch (a fingertip)", "enum": ["arrow", "touch"], "default": "arrow" },
-    "size": { "type": "number", "description": "Size, 1 is a pointer at 1080p", "default": 1, "minimum": 0.4, "maximum": 4 },
-    "ring": { "type": "string", "description": "Colour of the click ring", "default": "", "x-m3e-token": "color" }
+    "look": {
+      "type": "string",
+      "description": "arrow (a desktop pointer) or touch (a fingertip)",
+      "enum": ["arrow", "touch"],
+      "default": "arrow"
+    },
+    "size": {
+      "type": "number",
+      "description": "Size, 1 is a pointer at 1080p",
+      "default": 1,
+      "minimum": 0.4,
+      "maximum": 4
+    },
+    "ring": {
+      "type": "string",
+      "description": "Colour of the click ring",
+      "default": "",
+      "x-m3e-token": "color"
+    }
+  },
+  "x-moga-preview": {
+    "attrs": {
+      "look": "arrow",
+      "size": 2.4,
+      "stops": ["700 420", "1180 520 click", "1240 760 click"],
+      "at": [0.6, 1.5, 2.6]
+    },
+    "dur": 3.6,
+    "under": "shot"
   }
 }

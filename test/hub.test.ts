@@ -544,9 +544,11 @@ test('a package has a live preview: the Hub builds each component as MOGA does a
   assert.doesNotMatch(c.code, /^import /m);
   assert.deepEqual(c.props.size, { type: 'number', default: 4 });
   assert.equal(item.doc.elements[0].props.tag, 'beat-dot');
-  assert.deepEqual([item.doc.elements[0].anim[0].from, item.doc.elements[0].anim[0].to], [1, 9], 'an animatable prop runs across its range');
+  assert.deepEqual([item.doc.meta.width, item.doc.meta.height], [1920, 1080], 'a 16:9 frame');
+  assert.deepEqual([item.doc.elements[0].props.w, item.doc.elements[0].props.h], [1920, 1080], 'unframed, it covers the frame');
+  assert.deepEqual(item.doc.elements[0].anim, [], 'on its own clock: no prop is swept');
   assert.ok(s.tokens.md, 'the tokens a stage needs come with it');
-  assert.ok(bucket.keys().includes(`stage/1/${r.hash}.json`), 'built once, then kept');
+  assert.ok(bucket.keys().includes(`stage/2/${r.hash}.json`), 'built once, then kept');
   assert.equal((await run(user, 'hub_search', { query: 'beat-dot' })).packages[0].imports, before, 'looking is not importing');
   assert.equal((await fetch(`${base}/v1/stage/sha256-${'0'.repeat(64)}`)).status, 404);
 });

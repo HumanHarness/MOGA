@@ -42,12 +42,26 @@
       "maximum": 30,
       "x-m3e-animatable": true
     },
-    "shadow": { "type": "boolean", "description": "A soft shadow on the floor under it", "default": true },
+    "shadow": {
+      "type": "boolean",
+      "description": "A soft shadow on the floor under it",
+      "default": true
+    },
     "enter": {
       "type": "string",
       "description": "How it arrives: open (the lid lifts on its hinge, 1.3 s), rise (up from below) or none",
       "enum": ["open", "rise", "none"],
       "default": "open"
     }
+  },
+  "x-moga-preview": {
+    "w": 1360,
+    "h": 898,
+    "y": 500,
+    "attrs": {
+      "finish": "silver",
+      "enter": "open"
+    },
+    "dur": 6
   }
 }

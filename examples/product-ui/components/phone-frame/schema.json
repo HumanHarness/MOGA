@@ -40,7 +40,14 @@
       "maximum": 40,
       "x-m3e-animatable": true
     },
-    "tiltY": { "type": "number", "description": "Turn right (+) or left (−), degrees", "default": 0, "minimum": -60, "maximum": 60, "x-m3e-animatable": true },
+    "tiltY": {
+      "type": "number",
+      "description": "Turn right (+) or left (−), degrees",
+      "default": 0,
+      "minimum": -60,
+      "maximum": 60,
+      "x-m3e-animatable": true
+    },
     "glare": {
       "type": "number",
       "description": "Strength of the sheen on the glass, 0 to 1",
@@ -49,12 +56,35 @@
       "maximum": 1,
       "x-m3e-animatable": true
     },
-    "shadow": { "type": "boolean", "description": "A soft shadow under the phone", "default": true },
+    "shadow": {
+      "type": "boolean",
+      "description": "A soft shadow under the phone",
+      "default": true
+    },
     "enter": {
       "type": "string",
       "description": "How it arrives: rise (up from below, fading in), scale (grows from 86 %) or none",
       "enum": ["rise", "scale", "none"],
       "default": "rise"
     }
+  },
+  "x-moga-preview": {
+    "w": 450,
+    "h": 975,
+    "attrs": {
+      "finish": "graphite",
+      "enter": "rise"
+    },
+    "dur": 6,
+    "anim": [
+      {
+        "prop": "attr:scroll",
+        "from": 0,
+        "to": 1650,
+        "at": 1.2,
+        "dur": 1.4,
+        "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
+      }
+    ]
   }
 }

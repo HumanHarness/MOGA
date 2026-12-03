@@ -50,7 +50,7 @@ import {
   writeComponent,
   SOURCES as COMPONENT_SOURCES,
 } from './components.ts';
-import { previewDoc } from './component-build.ts';
+import { previewDoc, previewHint } from './component-build.ts';
 import { checkSiteUrl, listSites, removeSite, saveSite, siteName, sitesDir, type SiteCapture } from './sites.ts';
 import { findMedia, listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame, type Reference } from './references.ts';
 import { spawn, spawnSync } from 'node:child_process';
@@ -65,6 +65,7 @@ import * as history from './history.ts';
 import { keepOf, reminder, trail } from './trail.ts';
 import * as review from './review.ts';
 import * as projects from './projects.ts';
+import { OPEN_PACK_INPUT, openFile } from './hub.ts';
 import * as exchange from './exchange.ts';
 import * as packages from './packages.ts';
 import { systemFonts } from './fonts.ts';
@@ -873,7 +874,7 @@ export const OPERATIONS: Operation[] = [
     name: 'preview_component',
     fr: 'FR4',
     description:
-      'Look at a component on its own before putting it in a composition: frames over `dur` seconds as a contact sheet, in light and dark (or one theme), with props set (attrs) and keyframes on its animatable props (anim: [{ prop: "attr:<prop>", at, dur, from, to, ease? }]; by default every animatable number of a project component runs from its minimum to its maximum, else 0 to 1). Returns the sheets, each frame and any script error the component threw (fix those first).',
+      'Look at a component on its own before putting it in a composition: frames over `dur` seconds as a contact sheet, in light and dark (or one theme), in a 1920×1080 frame, with props set (attrs) and keyframes on its animatable props (anim: [{ prop: "attr:<prop>", at, dur, from, to, ease? }]). Unset, they come from its schema\'s "x-moga-preview" { w, h, x?, y?, attrs, anim, dur } (how the Hub\'s live preview and its packed cover show it: write one before publishing), else it covers the whole frame and every animatable number of a project component runs from its minimum to its maximum (else 0 to 1). Returns the sheets, each frame and any script error the component threw (fix those first).',
     input: {
       type: 'object',
       required: ['tag'],
@@ -881,10 +882,10 @@ export const OPERATIONS: Operation[] = [
         tag: { type: 'string' },
         attrs: { type: 'object', description: 'Props, as an element sets them' },
         anim: { type: 'array', items: { type: 'object' }, description: "Keyframes, as an element's anim[]" },
-        dur: { type: 'number', exclusiveMinimum: 0, maximum: 30, default: 2 },
+        dur: { type: 'number', exclusiveMinimum: 0, maximum: 30, description: 'Seconds (default: its x-moga-preview dur, else 2)' },
         frames: { type: 'integer', minimum: 1, maximum: 12, default: 6 },
-        w: { type: 'number', minimum: 16, maximum: 1800, default: 480 },
-        h: { type: 'number', minimum: 16, maximum: 1000, default: 480 },
+        w: { type: 'number', minimum: 16, maximum: 1920, description: 'Its box (default: its x-moga-preview w, else the whole frame)' },
+        h: { type: 'number', minimum: 16, maximum: 1080, description: 'Its box (default: its x-moga-preview h, else the whole frame)' },
         theme: { enum: ['light', 'dark', 'both'], default: 'both' },
       },
     },
@@ -896,7 +897,7 @@ export const OPERATIONS: Operation[] = [
         const broken = readProjectComponents(ctx.project.dir).problems.find((p) => p.tag === i.tag);
         throw new Error(broken?.error ?? `unknown component "${i.tag}" (search kind component)`);
       }
-      const dur = i.dur ?? 2;
+      const dur = i.dur ?? previewHint(schema).dur ?? 2;
       const doc = previewDoc(i.tag, schema, { dur, w: i.w, h: i.h, attrs: i.attrs, anim: i.anim, animate: schema['x-moga-source'] === 'project' });
       const lint = lintDoc(MG.compile(doc, ctx.project.tokens()), { components: ctx.project.components() }).filter((x) => x.rule.startsWith('component/'));
       if (lint.length) throw new Error(lint.map((x) => x.message).join('; '));
@@ -3980,15 +3981,9 @@ export const OPERATIONS: Operation[] = [
     writes: true,
     fr: 'FR1',
     description:
-      'Open a .moga project file (pack_project, from the desktop app or trymoga.app) as a new project in the MOGA home: data is its bytes in base64, or path where it is. name names the copy (default: the name it was packed with; a taken name gets -2). Returns the project; open it in the Studio by its id.',
-    input: {
-      type: 'object',
-      properties: { data: { type: 'string', description: 'The file, base64' }, path: { type: 'string' }, name: { type: 'string', maxLength: 80 } },
-    },
-    run: (_ctx, i) => {
-      if (!i.data && !i.path) throw new Error('give the bytes (data) or where the file is (path)');
-      return projects.openPack(i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path), i.name);
-    },
+      "Open a .moga project file (pack_project, from the desktop app or trymoga.app) as a new project in the MOGA home: data is its bytes in base64, or path where it is. name names the copy (default: the name it was packed with; a taken name gets -2). A package (.mogapkg: a component or a bundle, as trymoga.app/market opens one) opens as a new project named after it, imported as hub_import would (url: where it came from) with a composition per component showing it as its live preview does; builds are its components' modules by tag, for where esbuild is not. Returns the project; open it in the Studio by its id.",
+    input: OPEN_PACK_INPUT,
+    run: (_ctx, i) => openFile(i),
   },
   {
     name: 'new_project',

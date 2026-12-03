@@ -7,8 +7,11 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Project } from './project.ts';
-import { home } from './projects.ts';
+import { Project } from './project.ts';
+import { home, newProject, openPack, openProject, type ProjectEntry } from './projects.ts';
+import { addPrebuilt, BUILT, contentKeyOf } from './components.ts';
+import { previewDoc, previewHint } from './component-build.ts';
+import type { ComponentSchema } from '../core/types.ts';
 import { importPackage, records, packageStatus, type ImportResult } from './packages.ts';
 import { bundleRecords, bundleStatus, importBundle, type BundleImport } from './bundles.ts';
 import { readAny } from './package-format.ts';
@@ -167,6 +170,74 @@ export function importFetched(p: Project, { bytes, url }: HubFetch, o: { as?: st
 }
 export async function importFromHub(p: Project, ref: string, o: { as?: string; replace?: boolean } = {}): Promise<ImportResult | BundleImport> {
   return importFetched(p, await fetchFromHub(p, ref), o);
+}
+
+/**
+ * A package opened as a project of its own (the website's "Open in MOGA Studio"): a new project under the MOGA home
+ * named after it, the package imported as hub_import would (recorded with url), and a composition per component that
+ * shows it as its live preview does (its x-moga-preview, else the whole 1920×1080 frame), so a person who only wanted
+ * to see it has it on a timeline at once. builds are its components' modules by tag, made where esbuild is (the Hub's
+ * live preview): kept by the content of each folder, so the web version, which cannot bundle, draws them.
+ */
+export function openPackage(bytes: Uint8Array, o: { url?: string; builds?: Record<string, string>; name?: string } = {}): ProjectEntry {
+  const { manifest: m, files } = readAny(bytes);
+  const folders: [string, string][] =
+    m.kind === 'component' ? [[m.tag, '']] : m.items.filter((i) => i.kind === 'component').map((i) => [i.name, `components/${i.name}/`]);
+  const built: [string, string, string][] = [];
+  for (const [tag, prefix] of folders) {
+    const code = o.builds?.[tag];
+    if (typeof code !== 'string') continue;
+    const own = Object.fromEntries(Object.entries(files).flatMap(([rel, b]) => (rel.startsWith(prefix) ? [[rel.slice(prefix.length), b]] : [])));
+    const key = contentKeyOf(own);
+    addPrebuilt({ [key]: code });
+    built.push([tag, key, code]);
+  }
+  const base = (o.name || m.title || m.name).replace(/[\\/:*?"<>|]/g, '-').trim() || 'package';
+  const root = path.join(home(), 'projects');
+  let dir = path.join(root, base);
+  for (let n = 2; fs.existsSync(dir); n++) dir = path.join(root, `${base}-${n}`);
+  newProject(base, dir);
+  const p = new Project(dir);
+  if (m.kind === 'bundle') importBundle(p, bytes, { url: o.url });
+  else importPackage(p, bytes, { url: o.url });
+  // kept beside each component (a dot folder: not part of it), so it still draws after a reload (moduleCode)
+  for (const [tag, key, code] of built) {
+    const f = path.join(dir, 'components', tag, BUILT, `${key}.js`);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, code);
+  }
+  const schemas = p.components();
+  for (const [tag] of folders) {
+    const schema = schemas[tag] as ComponentSchema | undefined;
+    if (!schema) continue;
+    const doc = previewDoc(tag, schema, { dur: previewHint(schema).dur ?? 3 });
+    fs.writeFileSync(path.join(dir, 'compositions', `${tag}.json`), JSON.stringify(doc, null, 2) + '\n');
+  }
+  return openProject(dir);
+}
+
+/** open_pack's input: a packed project or a package, by its bytes or where it is. */
+export const OPEN_PACK_INPUT = {
+  type: 'object',
+  properties: {
+    data: { type: 'string', description: 'The file, base64' },
+    path: { type: 'string' },
+    name: { type: 'string', maxLength: 80 },
+    url: { type: 'string', description: 'A package: where it came from, kept in its record' },
+    builds: { type: 'object', description: "A package: its components' modules by tag (the Hub's live preview has them)" },
+  },
+} as const;
+
+/** What open_pack opens: a package as a project of its own (openPackage), anything else as a packed project. */
+export function openFile(i: { data?: string; path?: string; name?: string; url?: string; builds?: Record<string, string> }): ProjectEntry {
+  if (!i.data && !i.path) throw new Error('give the bytes (data) or where the file is (path)');
+  const bytes = new Uint8Array(i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path!));
+  try {
+    readAny(bytes);
+  } catch {
+    return openPack(bytes, i.name);
+  }
+  return openPackage(bytes, i);
 }
 
 export type Outdated = {

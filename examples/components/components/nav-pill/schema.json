@@ -6,17 +6,56 @@
       "type": "array",
       "description": "The tabs' labels",
       "default": ["Home", "Library", "Render", "Share"],
-      "items": { "type": "string", "x-m3e-text": true }
+      "items": {
+        "type": "string",
+        "x-m3e-text": true
+      }
     },
     "steps": {
       "type": "array",
       "description": "When the indicator moves and to which tab: [{ at: seconds, to: index }]",
       "default": [
-        { "at": 1.2, "to": 2 },
-        { "at": 2.2, "to": 1 },
-        { "at": 3, "to": 3 }
+        {
+          "at": 1.2,
+          "to": 2
+        },
+        {
+          "at": 2.2,
+          "to": 1
+        },
+        {
+          "at": 3,
+          "to": 3
+        }
       ]
     },
-    "start": { "type": "number", "description": "Seconds into the scene the bar springs in", "default": 0.3, "minimum": 0 }
+    "start": {
+      "type": "number",
+      "description": "Seconds into the scene the bar springs in",
+      "default": 0.3,
+      "minimum": 0
+    }
+  },
+  "x-moga-preview": {
+    "w": 1072,
+    "h": 144,
+    "attrs": {
+      "start": 0.7,
+      "steps": [
+        {
+          "at": 1.6,
+          "to": 2
+        },
+        {
+          "at": 2.5,
+          "to": 1
+        },
+        {
+          "at": 3.2,
+          "to": 3
+        }
+      ]
+    },
+    "dur": 4
   }
 }

@@ -45,5 +45,9 @@
       "maximum": 2,
       "x-m3e-animatable": true
     }
+  },
+  "x-moga-preview": {
+    "dur": 2.4,
+    "under": "cut"
   }
 }

@@ -2,14 +2,58 @@
   "title": "Spotlight",
   "description": "Dims everything but one place: the hole closes in from the whole frame onto its target like an iris, then follows x, y, w, h when they are keyed, so it can hop from one thing to the next. A thin ring in the primary colour outlines it. It fades away over the element's last 0.4 s. Place it over the whole frame, above what it points at; for a real zoom, key the camera with it.",
   "properties": {
-    "x": { "type": "number", "description": "Centre of the hole, x px", "default": 960, "x-m3e-animatable": true },
-    "y": { "type": "number", "description": "Centre of the hole, y px", "default": 540, "x-m3e-animatable": true },
-    "w": { "type": "number", "description": "Width of the hole, px", "default": 480, "minimum": 1, "x-m3e-animatable": true },
-    "h": { "type": "number", "description": "Height of the hole, px", "default": 300, "minimum": 1, "x-m3e-animatable": true },
-    "shape": { "type": "string", "description": "rect (rounded) or circle", "enum": ["rect", "circle"], "default": "rect" },
-    "radius": { "type": "number", "description": "Corner radius of a rect hole, px", "default": 20, "minimum": 0, "x-m3e-animatable": true },
-    "dim": { "type": "number", "description": "How dark the rest gets, 0 to 1", "default": 0.55, "minimum": 0, "maximum": 1, "x-m3e-animatable": true },
-    "ring": { "type": "boolean", "description": "Outline the hole", "default": true },
+    "x": {
+      "type": "number",
+      "description": "Centre of the hole, x px",
+      "default": 960,
+      "x-m3e-animatable": true
+    },
+    "y": {
+      "type": "number",
+      "description": "Centre of the hole, y px",
+      "default": 540,
+      "x-m3e-animatable": true
+    },
+    "w": {
+      "type": "number",
+      "description": "Width of the hole, px",
+      "default": 480,
+      "minimum": 1,
+      "x-m3e-animatable": true
+    },
+    "h": {
+      "type": "number",
+      "description": "Height of the hole, px",
+      "default": 300,
+      "minimum": 1,
+      "x-m3e-animatable": true
+    },
+    "shape": {
+      "type": "string",
+      "description": "rect (rounded) or circle",
+      "enum": ["rect", "circle"],
+      "default": "rect"
+    },
+    "radius": {
+      "type": "number",
+      "description": "Corner radius of a rect hole, px",
+      "default": 20,
+      "minimum": 0,
+      "x-m3e-animatable": true
+    },
+    "dim": {
+      "type": "number",
+      "description": "How dark the rest gets, 0 to 1",
+      "default": 0.55,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    },
+    "ring": {
+      "type": "boolean",
+      "description": "Outline the hole",
+      "default": true
+    },
     "iris": {
       "type": "number",
       "description": "Seconds the hole takes to close in from the whole frame (0 starts on target)",
@@ -17,5 +61,34 @@
       "minimum": 0,
       "maximum": 3
     }
+  },
+  "x-moga-preview": {
+    "attrs": {
+      "x": 1084,
+      "y": 292,
+      "w": 1136,
+      "h": 152,
+      "radius": 22
+    },
+    "dur": 2.8,
+    "anim": [
+      {
+        "prop": "attr:x",
+        "from": 1084,
+        "to": 1225,
+        "at": 1.6,
+        "dur": 0.7,
+        "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+      },
+      {
+        "prop": "attr:w",
+        "from": 1136,
+        "to": 290,
+        "at": 1.6,
+        "dur": 0.7,
+        "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+      }
+    ],
+    "under": "shot"
   }
 }

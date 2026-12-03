@@ -2,7 +2,12 @@
   "title": "Typewriter",
   "description": "Text typed a character at a time with a person's rhythm (a little uneven, a pause after a space or a stop), the caret hugging the last character: solid while typing, then blinking. On its own, in a search field or on a terminal line; leaves by erasing backwards, fading, or not at all. The line never shifts as it grows. Place it over the whole frame.",
   "properties": {
-    "text": { "type": "string", "description": "What is typed", "default": "trymoga.app", "x-m3e-text": true },
+    "text": {
+      "type": "string",
+      "description": "What is typed",
+      "default": "trymoga.app",
+      "x-m3e-text": true
+    },
     "look": {
       "type": "string",
       "description": "plain: the words alone; field: in a search field with a magnifier; terminal: on a command line with a prompt and a block caret",
@@ -23,7 +28,12 @@
       "minimum": 0,
       "maximum": 240
     },
-    "align": { "type": "string", "description": "Centred, or set on the left of the title-safe area", "enum": ["center", "left"], "default": "center" },
+    "align": {
+      "type": "string",
+      "description": "Centred, or set on the left of the title-safe area",
+      "enum": ["center", "left"],
+      "default": "center"
+    },
     "start": {
       "type": "number",
       "description": "Seconds into the element it appears (a field or terminal first, then the typing)",
@@ -50,5 +60,12 @@
       "maximum": 1,
       "x-m3e-animatable": true
     }
+  },
+  "x-moga-preview": {
+    "attrs": {
+      "text": "how to make a launch video",
+      "look": "field"
+    },
+    "dur": 4.2
   }
 }
