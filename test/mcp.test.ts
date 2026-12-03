@@ -31,7 +31,7 @@ test('MCP lists one tool per job: every operation but the Studio-only ones and t
     assert.equal(hints('cancel')!.readOnlyHint, false);
     assert.equal(hints('export_item')!.readOnlyHint, false);
     assert.deepEqual(hints('remove'), { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false });
-    assert.equal(hints('set_props')!.idempotentHint, true);
+    assert.equal(hints('edit_elements')!.idempotentHint, true);
     assert.equal(hints('hub_import')!.openWorldHint, true);
     assert.equal(hints('search')!.readOnlyHint, true);
     // one that another covers still runs when named
