@@ -167,6 +167,22 @@ test('feedback text goes only when the person turned it on, and only with analyt
   setAnalytics(false);
 });
 
+test('sharing feedback: the answer is kept once given, and what goes with it only while it is on', () => {
+  setAnalytics(true);
+  // the test above answered with the switch: that answers the question too
+  assert.deepEqual([analyticsStatus().shareAsked, analyticsStatus().share], [true, { session: false, screenshot: false }]);
+  // the question's yes, with the conversation but not the frame
+  let s = setFeedbackText(true, { session: true, screenshot: false });
+  assert.deepEqual([s.shareAsked, s.share], [true, { session: true, screenshot: false }]);
+  // Settings changes one of them, the other stays
+  s = setFeedbackText(true, { screenshot: true });
+  assert.deepEqual(s.share, { session: true, screenshot: true });
+  // a no is an answer too, and takes both with it
+  s = setFeedbackText(false);
+  assert.deepEqual([s.shareAsked, s.share], [true, { session: false, screenshot: false }]);
+  setAnalytics(false);
+});
+
 test('a piece of feedback is counted by what it is about, never by its words', () => {
   const p = clean('feedback_given', {
     kind: 'mark',

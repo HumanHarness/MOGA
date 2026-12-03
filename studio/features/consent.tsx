@@ -15,8 +15,10 @@ import { VERSION, whatsNewOpen } from './changelog';
 import { splashDone } from './splash';
 import { GuideLayer } from './guide';
 
-/** feedbackText: what the person's feedback says goes too (Settings › Diagnostics; off unless they turn it on). */
-export type Analytics = { available: boolean; enabled: boolean | null; feedbackText?: boolean };
+/** feedbackText: the person's feedback is shared with the MOGA team (Settings › Diagnostics; off unless they turn it
+ * on); share: what goes with each piece; shareAsked: whether they answered the question their first feedback brings. */
+export type Share = { session: boolean; screenshot: boolean };
+export type Analytics = { available: boolean; enabled: boolean | null; feedbackText?: boolean; share?: Share; shareAsked?: boolean };
 /** Whether analytics can run in this build, and the person's answer (null: not asked yet). */
 export const analytics = signal<Analytics | null>(null);
 const asking = signal(false);
@@ -32,8 +34,8 @@ export async function setAnalytics(enabled: boolean) {
   if (enabled) void track('app_opened', { platform: WEB ? 'web' : 'desktop', version: VERSION, web: WEB });
 }
 
-export async function setFeedbackText(enabled: boolean) {
-  analytics.set(await op<Analytics>('set_feedback_text', { enabled }));
+export async function setFeedbackText(enabled: boolean, share: Partial<Share> = {}) {
+  analytics.set(await op<Analytics>('set_feedback_text', { enabled, ...share }));
 }
 
 /** Records a usage event; MOGA drops it unless the person said yes. */

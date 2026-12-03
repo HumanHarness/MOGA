@@ -14,6 +14,7 @@ import { t as tr } from 'nsh/i18n';
 import { Segmented } from '../ui/tabs';
 import { analytics, loadAnalytics, setAnalytics, setFeedbackText, track } from './consent';
 import { DoctorChecks, loadDoctor } from './doctor';
+import { ShareOptions } from './feedback-share';
 
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
 type Entry = Pick<ClientEntry, 't' | 'ev' | 'ref' | 'msg'> & { src?: string };
@@ -158,6 +159,13 @@ export function DiagnosticsPage() {
                 testID="diagnostics-feedback-text-switch"
               />
             </View>
+            <If when={analytics()!.feedbackText === true}>
+              <ShareOptions
+                value={analytics()!.share ?? { session: false, screenshot: false }}
+                onChange={(v) => void setFeedbackText(true, v).catch((e) => problem.set(withRef(e)))}
+                testID="diagnostics-share"
+              />
+            </If>
           </If>
         </Card>
       ) : null}

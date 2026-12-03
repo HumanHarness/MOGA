@@ -3,8 +3,9 @@
 // operation a person or an agent called succeeds (one called from inside another is not counted again, such as the
 // note review_change leaves for tuned values). Counts and names only (ops/analytics.ts), except the words, which go
 // only when the person turned that on (feedbackText).
-import { feedbackText, track } from '../analytics.ts';
+import { feedbackText, sharing, track } from '../analytics.ts';
 import type { Context } from '../context.ts';
+import { shareFeedback } from './feedback-share.ts';
 
 export { FEEDBACK_EXPORT_OPERATIONS } from './feedback-export.ts';
 
@@ -27,11 +28,15 @@ export const feedbackOf = (fb: { answered: string[]; reopened: string[]; waiting
 });
 
 /** The events one finished operation stands for. Analytics never fails the operation it counts. */
-export function feedbackEvents(name: string, input: unknown, r: unknown, ctx: Pick<Context, 'by' | 'surface'>) {
+export function feedbackEvents(name: string, input: unknown, r: unknown, ctx: Context) {
   try {
     const out = feedbackEventsOf(name, input, r, ctx);
     for (const [e, p] of out.events) track(e, p);
     for (const [f, text, phrases] of out.words) feedbackText(f, text, phrases);
+    // a person's new feedback also goes with the conversation before it and its frame, when they chose to share them
+    const s = sharing();
+    const given = out.words.find(([f]) => f.source === 'feedback')?.[0].feedback_id;
+    if (given && s && (s.session || s.screenshot)) void shareFeedback(ctx, given).catch(() => {});
   } catch {
     /* nothing to do: the event is not sent */
   }

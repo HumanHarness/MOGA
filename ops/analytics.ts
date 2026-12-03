@@ -73,6 +73,8 @@ export const EVENTS = {
   fix_reviewed: ['decision', 'units', 'with_text', 'author', 'surface', 'feedback_id'],
   /** What a person's feedback says, only when they turned on sending it too (`set_feedback_text`): see feedbackText. */
   feedback_text: ['feedback_id', 'source', 'verdict', 'scope', 'framed'],
+  /** A piece of feedback shared with the MOGA team, with what the person chose to add (shareFeedback): no words here. */
+  feedback_shared: ['feedback_id', 'kind', 'verdict', 'session', 'messages', 'screenshot', 'framed', 'bytes', 'stored'],
   preview_load_failed: [],
   logs_exported: ['scope'],
 } as const;
@@ -123,8 +125,11 @@ export function clean(event: string, props: Record<string, unknown> = {}): Recor
 }
 
 /** enabled: the person's answer on usage analytics; text: whether what their feedback says goes too (off unless they
- * turned it on, and never without enabled). */
-type Consent = { enabled: boolean | null; id: string; at?: string; text?: boolean };
+ * turned it on, and never without enabled); share: what else goes with each piece of feedback once text is on, the
+ * conversation before it (session) and the frame it was given on with what was framed (screenshot); asked: whether
+ * the person answered the question their first feedback brings (the Studio asks once). */
+export type Share = { session: boolean; screenshot: boolean };
+type Consent = { enabled: boolean | null; id: string; at?: string; text?: boolean; share?: Partial<Share>; asked?: boolean };
 const file = () => path.join(home(), 'analytics.json');
 let cached: { c: Consent; read: number } | null = null;
 
@@ -146,7 +151,22 @@ const blocked = () => !key() || !!env().CI || env().MOGA_ANALYTICS === '0' || !!
 /** Whether analytics can run here, and the person's answer (null: not asked yet). */
 export function analyticsStatus() {
   const c = read();
-  return { available: !blocked(), enabled: c.enabled, feedbackText: c.enabled === true && c.text === true, events: Object.keys(EVENTS) };
+  const text = c.enabled === true && c.text === true;
+  return {
+    available: !blocked(),
+    enabled: c.enabled,
+    feedbackText: text,
+    share: { session: text && c.share?.session === true, screenshot: text && c.share?.screenshot === true },
+    shareAsked: c.asked === true,
+    events: Object.keys(EVENTS),
+  };
+}
+
+/** What goes with each piece of feedback, when the person turned sharing on (with analytics); null when nothing does. */
+export function sharing(): Share | null {
+  if (!consented()) return null;
+  const s = analyticsStatus();
+  return s.feedbackText ? s.share : null;
 }
 
 function save(c: Consent) {
@@ -158,16 +178,18 @@ function save(c: Consent) {
 /** Saves the person's answer; a no also drops what is waiting to be sent. */
 export function setAnalytics(enabled: boolean) {
   // a no takes the feedback text with it: turning analytics on again does not send words until asked again
-  save({ ...read(), enabled, at: new Date().toISOString(), ...(enabled ? {} : { text: false }) });
+  save({ ...read(), enabled, at: new Date().toISOString(), ...(enabled ? {} : { text: false, share: {} }) });
   if (!enabled) queue.length = 0;
   return analyticsStatus();
 }
 
-/** Saves whether what the person's feedback says is sent too. Only with analytics on. */
-export function setFeedbackText(on: boolean) {
+/** Saves whether what the person's feedback says is sent too, and what goes with it (share); either answer is the
+ * answer to the Studio's question. Only with analytics on. */
+export function setFeedbackText(on: boolean, share: Partial<Share> = {}) {
   const c = read();
   if (on && c.enabled !== true) throw new Error('turn on usage analytics first: feedback text goes only with it');
-  save({ ...c, text: on });
+  const kept = { ...c.share, ...share };
+  save({ ...c, text: on, share: on ? { session: kept.session === true, screenshot: kept.screenshot === true } : {}, asked: true });
   if (!on) for (let k = queue.length - 1; k >= 0; k--) if (queue[k].event === 'feedback_text') queue.splice(k, 1);
   return analyticsStatus();
 }

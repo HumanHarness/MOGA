@@ -2,6 +2,7 @@
 // region. One selection, the stretch of time it is about (set by dragging the range on the ruler while the preview
 // follows), and what the person says about it: a comment, or good or bad.
 import { track } from './consent';
+import { askShare } from './feedback-share';
 import { untracked } from 'nsh';
 import { op, type Region, type Timeline } from '../api';
 import {
@@ -335,20 +336,21 @@ export async function submit(how: AfterSaying = afterSaying()) {
   const at = here();
   // every element picked, or the track, goes with the note: the agent gets each of them as it is now
   const layers = [...new Set(picksOf(s).map((k) => k.layer))];
-  if (w === 'note')
-    await addNote(
-      {
-        t: span().from,
-        ...(span().to > span().from ? { to: span().to } : {}),
-        scene: s.scene,
-        layer: s.layer,
-        ...(layers.length > 1 || (layers.length && !s.layer) ? { layers } : {}),
-        ...(s.scope === 'track' && s.track ? { track: s.track } : {}),
-      },
-      text,
-      rating,
-    );
-  else await markExample(s, w, text, rating);
+  const given =
+    w === 'note'
+      ? await addNote(
+          {
+            t: span().from,
+            ...(span().to > span().from ? { to: span().to } : {}),
+            scene: s.scene,
+            layer: s.layer,
+            ...(layers.length > 1 || (layers.length && !s.layer) ? { layers } : {}),
+            ...(s.scope === 'track' && s.track ? { track: s.track } : {}),
+          },
+          text,
+          rating,
+        )
+      : await markExample(s, w, text, rating);
   track('feedback_after', { after: how, kind: w === 'note' ? 'comment' : 'mark', verdict: w === 'note' ? 'none' : w });
   await at.run(() => {
     reset();
@@ -356,6 +358,8 @@ export async function submit(how: AfterSaying = afterSaying()) {
     if (selection()) writing.set('note');
     return followUp(text, how);
   });
+  // the first feedback asks once whether to share it with the MOGA team
+  askShare(given?.id);
 }
 // something picked is something to say about: the card opens ready to write, its dimensions and tags in sight
 scopeEffect(() => {
