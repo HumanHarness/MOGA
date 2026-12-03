@@ -100,12 +100,12 @@ export function readDocx(bytes: Uint8Array): Extracted {
       paged = true;
       pages.push([]);
     }
+    // the words are read out of their runs (text, tabs, line breaks), never by taking tags away from the rest
     const words = (p: string) =>
       unxml(
-        p
-          .replace(/<w:tab\/>/g, '\t')
-          .replace(/<w:br\b(?![^>]*w:type="page")[^>]*\/>/g, '\n')
-          .replace(/<w:t\b[^>]*>([^<]*)<\/w:t>|<[^>]+>/g, (_, t: string | undefined) => t ?? ''),
+        [...p.matchAll(/<w:t\b[^>]*>([^<]*)<\/w:t>|<w:tab\/>|<w:br\b([^>]*)\/>/g)]
+          .map((r) => r[1] ?? (r[0].startsWith('<w:tab') ? '\t' : /w:type="page"/.test(r[2] ?? '') ? '' : '\n'))
+          .join(''),
       ).trim();
     if (block.startsWith('<w:tr')) {
       const cells = [...block.matchAll(/<w:tc\b[\s\S]*?<\/w:tc>/g)].map((c) => words(c[0]).replace(/\s*\n\s*/g, ' '));
