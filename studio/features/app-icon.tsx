@@ -69,23 +69,15 @@ export function setAppIcon(choice: AppIconChoice) {
   void Storage.setItem('moga.app-icon', choice);
 }
 
-// Bumped to show the picked icon again after something else replaced it (the Dock's export progress, cleared, puts
-// the bare app's icon back on macOS).
-const again = signal(0);
-/** Shows the picked icon again, after the Dock or the taskbar replaced it. */
-export const reshowAppIcon = () => again.set(again() + 1);
-
 void Promise.all([import('moga-native'), Storage.getItem('moga.app-icon')]).then(
   ([native, kept]) => {
     if (kept && (APP_ICONS as readonly string[]).includes(kept)) appIcon.set(kept as AppIconChoice);
     let shown: string | undefined;
-    let times = -1;
     effect(() => {
       // always a picture, never the packaged icon by name: a development build has none of its own
       const id = iconFor(appIcon());
-      if (id === shown && again() === times) return;
+      if (id === shown) return;
       shown = id;
-      times = again();
       void native.AppIcon.set(id).then((ok) => {
         if (ok) appIconSupported.set(true);
       });

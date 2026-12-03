@@ -21,5 +21,5 @@ Needs the desktop app on a Mac or a Windows PC (`pnpm studio`, or `nsh test --ta
 
 - macOS: the Dock shows the picked icon only while MOGA runs; quit, the Dock and Finder show the packaged one (changing the bundle would break its signature and updates).
 - Windows: a pinned shortcut keeps the icon it was installed with; the running windows' button shows the picked one.
-- Clearing the Dock's export progress on macOS puts the bare app's icon back; the Studio calls `reshowAppIcon()` then.
+- The Studio shows no export progress on the Dock or the taskbar: on macOS, NSH's progress replaced the picked icon.
 - Redraw the icons with `node scripts/app-icons.ts` after the tile, the mark or the theme colours change, and commit the PNGs.
