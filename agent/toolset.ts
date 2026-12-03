@@ -7,7 +7,7 @@
 // Operations that belong to the app rather than to the work (chats, engines, beta, analytics, projects) are left out.
 /** A tool as a source lists it (the same shape as api-chat.ts's Tool). */
 import { EDITS } from './endlint.ts';
-import { LITE, LITE_MODE, liteFunction, liteInput, type ChatMode } from './lite.ts';
+import { LITE, liteFunction, liteInput, type ChatMode } from './lite.ts';
 
 type Tool = { name: string; description?: string; inputSchema: unknown };
 /** Asking the person (ask.ts): sent from the start where the turn can ask. */
@@ -218,7 +218,7 @@ export type Toolset = {
  * load_tools (which answers with their schemas) and run. Given the names an earlier turn sent, exactly those. */
 export function toolset(all: Tool[], prompt = '', sent?: string[], mode?: ChatMode): Toolset {
   const byName = new Map(all.filter((t) => !APP_ONLY.has(t.name) && !STUDIO_ONLY.has(t.name)).map((t) => [t.name, t]));
-  if (mode === LITE_MODE) return liteToolset(byName);
+  if (mode) return liteToolset(byName);
   const on = new Set<string>();
   if (sent) {
     for (const n of sent) if (byName.has(n)) on.add(n);

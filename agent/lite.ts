@@ -1,12 +1,13 @@
-// Lite mode (DP8, experiment): a conversation for a small model that builds and changes a film from the project's
-// components alone. It sends three of MOGA's operations (read a composition, add or remove with a patch, change
+// Lite modes (DP8, experiment): a conversation for a small model that builds and changes a film from the project's
+// components alone (lite), or rough-cuts it from its media (cut). It sends three of MOGA's operations (read a composition, add or remove with a patch, change
 // elements), each with a schema cut to what placing components, keying what they expose and timing them needs, and a
 // short system prompt that lists the components, so a turn reads a few thousand tokens instead of tens of thousands
 // and has fewer ways to go wrong. Everything else (look, search, files, presets, taste, feedback) is out of reach.
 import type { Components } from '../core/types.ts';
 
-export const LITE_MODE = 'lite';
-export type ChatMode = typeof LITE_MODE;
+/** lite: build from the project's motion components; cut: a rough cut from its footage, pictures and sound. */
+export const MODES = ['lite', 'cut'] as const;
+export type ChatMode = (typeof MODES)[number];
 /** The operations a lite conversation sends, and nothing else. */
 export const LITE = ['get_composition', 'patch_composition', 'edit_elements'];
 const EASE = '{md.sys.motion.spring.standard.spatial.default}';
@@ -105,14 +106,37 @@ export function componentLines(components: Components): string {
 }
 
 /** The standing instructions of a lite conversation. */
-export function liteSystem(project: string, components: Components): string {
+function componentSystem(project: string, components: Components): string {
   return `You build and change the film of the MOGA project "${project}" from its motion components. You have three tools.
-- The message has <composition-now>: each element with its id, JSON Patch path, time and props. Trust it; get_composition only for what it cuts.
-- Add or remove elements and nested compositions: patch_composition. Change existing ones (attrs, start/end, keyframes): edit_elements. Each takes every change in one call.
+${TOOLS}
 Components. A component is one element over the whole frame; its motion is built in. You choose its words, when it is on, and the keys:
 {"id":"title","type":"component","start":0,"end":4.5,"props":{"tag":"title-card","x":960,"y":540,"w":1920,"h":1080,"attrs":{"title":"…"}}}
 (x, y: the frame's centre, w, h: its size.) It leaves so it is gone at its end. Give it about 2 s plus reading time (1 s per 3 words or 6 Chinese characters); a lower third twice that. Keys on an attr marked *: in an element you add, its "anim" list, each move {"prop":"attr:<name>","from","to","at","dur"} (at: seconds from the element's start; "from" only on the first), e.g. "anim":[{"prop":"attr:active","from":-1,"to":0,"at":1,"dur":0.5},{"prop":"attr:active","to":1,"at":2.5,"dur":0.5}]; on an existing element, edit_elements keyframes. Change one attr with props {"attr:<name>": value}. Subtitles and lower thirds go over another element, on top; the other full-frame ones take turns.
 ${componentLines(components)}
 A film of several parts: one nested composition per part, end to end, each {"id","type":"composition","start","end","transition":{"type":"fade","dur":0.4},"elements":[…]} (the first without transition); times inside count from its start. A film lasts until its last element ends (unless its meta.duration is set).
-Do the whole request in as few calls as you can. Pass your reply (a line or two, in the person's language: what you made or changed) as reply on the last call. When the turn ends, lint renders what changed and sends back errors: fix them.`;
+${CLOSING}`;
+}
+
+const TOOLS = `- The message has <composition-now>: each element with its id, JSON Patch path, time and props. Trust it; get_composition only for what it cuts.
+- Add or remove elements and nested compositions: patch_composition. Change existing ones (props, start/end, keyframes): edit_elements. Each takes every change in one call.`;
+const CLOSING = `Do the whole request in as few calls as you can. Pass your reply (a line or two, in the person's language: what you made or changed) as reply on the last call. When the turn ends, lint renders what changed and sends back errors: fix them.`;
+
+/** The standing instructions of a rough-cut conversation: the elements a cut is made of, and the project's media. */
+function cutSystem(project: string, media: string): string {
+  return `You rough-cut the film of the MOGA project "${project}" from its footage, pictures and sound: shots in order, trims, cutaways, music and voice, subtitles and name straps. No motion design. You have three tools.
+${TOOLS}
+Elements (times in seconds on the clock of the composition that holds them; a shot or sound lasts from start to end):
+- video {"id":"s1","type":"video","start":0,"end":3,"bleed":true,"props":{"src":"media/a.webm","in":0,"x":960,"y":540,"w":1920,"h":1080,"fit":"cover"}}: in = the second of the clip shown at its start. A video plays no sound: to hear it, add its file as audio with the same start, end and in.
+- image: as video without in.
+- audio {"id":"music","type":"audio","start":0,"end":12,"props":{"src":"media/m.mp3","in":0,"volume":1,"fadeIn":0,"fadeOut":0}}: volume 1 as recorded, about 0.25 under a voice; fadeIn and fadeOut in seconds.
+- text {"id":"sub1","type":"text","start":0,"end":3,"props":{"text":"…","x":960,"y":980,"fontSize":48,"color":"#ffffff","fontWeight":600,"shadow":true}}: a subtitle at the foot, a name strap at the lower left (x about 420, y about 900).
+Later elements draw on top. Shots go end to end: each starts where the one before ends. Shortening a shot moves every later shot (and its sound) earlier by the same amount, so no gap opens (a ripple). A cutaway is a picture on top for a stretch while the sound under it carries on. At b beats a minute a beat is 60/b s. Set meta.duration (replace /meta/duration) to where the cut ends.
+Media in the project:
+${media || '(none)'}
+${CLOSING}`;
+}
+
+/** A restricted conversation's standing instructions. */
+export function modeSystem(mode: ChatMode, project: string, about: { components: () => Components; media: () => string }): string {
+  return mode === 'cut' ? cutSystem(project, about.media()) : componentSystem(project, about.components());
 }

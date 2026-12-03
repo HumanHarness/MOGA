@@ -4906,9 +4906,9 @@ export const OPERATIONS: Operation[] = [
         composition: S.composition,
         title: { type: 'string' },
         mode: {
-          enum: ['lite'],
+          enum: ['lite', 'cut'],
           description:
-            'Experiment: lite gives a small model (DeepSeek or a provider key) only get_composition, patch_composition and a cut edit_elements, with a short system prompt listing the components: it places components, keys what they expose and times them',
+            'Experiment, for a small model (DeepSeek or a provider key): only get_composition, patch_composition and a cut edit_elements, with a short system prompt. lite lists the motion components (place them, key what they expose, time them); cut lists the media (a rough cut: shots, trims, cutaways, music, subtitles)',
         },
       },
     },
