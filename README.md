@@ -430,7 +430,7 @@ Six small tasks: the pointer does each one in the real Studio first, then it is 
 
 ```bash
 pnpm install
-pnpm build && pnpm serve          # Studio at http://127.0.0.1:8790/
+pnpm studio:web && pnpm serve     # the Studio in a browser at http://127.0.0.1:8790/ (needs NSH)
 pnpm studio                       # the native desktop Studio (run pnpm serve first)
 ```
 
@@ -497,11 +497,11 @@ MOGA is built with [axiomatic design](https://github.com/HumanHarness/MOGA/blob/
 | 5     | Verification         | `ops/verify.ts` (lint summary, golden frames, reports)                                               |
 | 5     | Conversation         | `agent/` (Claude Code, Codex and DeepSeek engines), `skills/`                                        |
 | 6     | Operation surfaces   | `ops/registry.ts`, `ops/context.ts`, `cli/`, `mcp/`, `server/`                                       |
-| 7     | Review               | `studio/` (desktop app, NSH), `app/` (browser, React 19 + StyleX)                                    |
+| 7     | Review               | `studio/` (desktop app and, through `pnpm studio:web`, the browser, NSH)                             |
 
 ```bash
 pnpm check:fast   # what CI runs: format, lint (including design lint), types, fast tests
-pnpm check        # before pushing: also render tests, scene CI and the headless Studio tests
+pnpm check        # before pushing: also render tests and scene CI
 ```
 
 ## Community

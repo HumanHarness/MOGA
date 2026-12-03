@@ -10,7 +10,12 @@ export const spawn = no('running a program');
 const run = no('running a program');
 export const spawnSync = (cmd: string, args: string[] = []) => (cmd === 'ffprobe' ? ffprobe(args) : run());
 export const execFileSync = no('running a program');
-export const execFile = no('running a program');
+// the callback form answers with the error, as Node does for a program that is not there (ops/fonts.ts then lists none)
+export const execFile = (cmd: string, ...rest: unknown[]) => {
+  const done = rest.findLast((a) => typeof a === 'function') as ((e: Error, out: string, err: string) => void) | undefined;
+  const e = Object.assign(new Error(`running ${cmd} is not available in the web version`), { code: 'ENOENT' });
+  queueMicrotask(() => done?.(e, '', ''));
+};
 export const createServer = no('a server');
 // the tab's home folder is kept with the project in browser storage (store.ts mirrors /moga), so the MOGA home is too
 export const homedir = () => '/moga/home';
