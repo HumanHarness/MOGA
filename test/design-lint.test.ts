@@ -191,7 +191,7 @@ test('rules, skills and code files read as text for a document tab', async () =>
     assert.match(page.text, /\| teaser \| card1 \| color\.chroma is [\d.]+, above 0\.05 \|/);
     const skill = await run('read_item', { kind: 'skill', name: 'rule' });
     assert.equal(skill.format, 'markdown');
-    assert.match(skill.text, /list_features/);
+    assert.match(skill.text, /`search` kind feature/);
     await writeRule('nothing', "export default { description: '什么都不查', check() { return []; } };\n");
     const code = await run('read_item', { kind: 'rule', name: 'nothing' });
     assert.deepEqual([code.format, code.language, code.path], ['code', 'typescript', 'lint/nothing.ts']);
