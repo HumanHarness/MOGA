@@ -28,7 +28,20 @@ import { t as tr } from 'nsh/i18n';
 import { bind, here, perScope, scoped } from '../scope';
 import { allFolders, Crumbs, carried, dragProps, dropFill, dropProps, enter, makeFolder, moveRows, pickedRows, renameFolder } from './assets-folders';
 import { codePath, linkCodebase, linking } from './assets-import';
-import { fraction, ImportPlaceholder, importBytes, importFiles, importFromProject, importPaths, importPicked, pending, type Job } from './imports';
+import {
+  fraction,
+  iconOf as jobIcon,
+  ImportPlaceholder,
+  importBytes,
+  importFiles,
+  importFromProject,
+  importPaths,
+  importPicked,
+  incoming,
+  JobActions,
+  status,
+  type Job,
+} from './imports';
 import { ClashDialog, importTokens } from './assets-tokens';
 import { ActiveFilters, FilterMenu } from './assets-filters';
 export { LibraryViewSwitch } from './assets-filters';
@@ -119,8 +132,8 @@ async function importRow(r: Row) {
       if (r.kind === 'composition' || r.kind === 'asset') openTab({ kind: r.kind, name: got.name });
       tell(tr('library.copied_in', { title: r.title }));
     });
-  } catch {
-    // the imports card says why
+  } catch (e) {
+    if (!(e as { cancelled?: boolean }).cancelled) w.run(() => tell((e as Error).message));
   } finally {
     w.run(() => importing.set(''));
   }
@@ -453,19 +466,25 @@ function Grid(props: { rows: Row[]; coming?: Job[] }) {
   );
 }
 
-/** A file still coming in, as a row in the list view: its kind, its name over how far it has got. */
+/** A file still coming in, as a row in the list view: its kind, its name over how far it has got (or why it did not). */
 function ImportingRow(props: { j: Job }) {
   const j = () => props.j;
+  const failed = () => j().state === 'failed';
   return (
     <View
       class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) bg-surface-container px-(--space-3) py-(--space-2)"
       testID={`importing-${j().name}`}
     >
-      <Icon name="upload" size={20} tone="primary" />
+      <Icon name={failed() ? 'circle-exclamation-point' : jobIcon(j())} size={20} tone={failed() ? 'bad-foreground' : 'primary'} />
       <View class="flex-1 gap-(--space-1)">
         <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-muted-foreground">{j().name}</Text>
-        <LinearProgress value={() => fraction(j())} />
+        {failed() ? (
+          <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{status(j())}</Text>
+        ) : (
+          <LinearProgress value={() => fraction(j())} />
+        )}
       </View>
+      <JobActions j={j()} />
     </View>
   );
 }
@@ -543,7 +562,7 @@ function addVia(v: string) {
 
 export function AssetsPane() {
   // files on their way in show where they will land: in this project's own library
-  const coming = () => (scope() === 'here' ? pending() : []);
+  const coming = () => (scope() === 'here' ? incoming() : []);
   // the guide's demo rows count with the project's
   const counts = computed(() => {
     const c = listing()?.counts;

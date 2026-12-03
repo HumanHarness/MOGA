@@ -9,6 +9,7 @@ import { keymap, Scroll, signal, Text, View } from 'nsh';
 import { LogoMark } from '../ui/logo';
 import { Button as Press, Tooltip } from 'nsh/base';
 import { Icon } from '../ui/icon';
+import { CircularProgress } from '../ui/progress';
 import { DragSource, panelDrag } from '../ui/panel';
 import { spot } from '../ui/spot';
 import { settingsOpen } from './settings';
@@ -43,12 +44,21 @@ function Switch(props: { p: PanelDef }) {
         ref={spot(`rail-${props.p.id}`, () => press, { drag: panelDrag(props.p.id) })}
         onPress={press}
         selected={on() && !settingsOpen()}
-        accessibilityLabel={props.p.title}
+        accessibilityLabel={props.p.note?.() ? `${props.p.title} · ${props.p.note()}` : props.p.title}
         class="group items-center gap-(--space-1) py-(--space-2)"
         testID={`rail-${props.p.id}`}
       >
         <View class="h-8 w-14 items-center justify-center rounded-(--radius-full) group-hover:bg-accent group-selected:bg-secondary-container">
-          <Icon name={props.p.icon} size={20} tone={on() && !settingsOpen() ? 'on-secondary-container' : 'muted-foreground'} />
+          {/* while something of its own is under way (files coming into the library), the icon is a ring of how far */}
+          {props.p.progress?.() !== undefined ? (
+            <CircularProgress size={22} value={() => props.p.progress?.() ?? null} testID={`rail-progress-${props.p.id}`} />
+          ) : (
+            <Icon name={props.p.icon} size={20} tone={on() && !settingsOpen() ? 'on-secondary-container' : 'muted-foreground'} />
+          )}
+          {/* an M3 small badge: something in it needs a look */}
+          <If when={props.p.alert?.() && !props.p.badge?.()}>
+            <View class="absolute right-(--space-3) top-(--space-1) h-2 w-2 rounded-(--radius-full) bg-destructive" testID={`rail-alert-${props.p.id}`} />
+          </If>
           {/* an M3 large badge over the icon's top right: how many wait in it */}
           <If when={props.p.badge?.()}>
             <View

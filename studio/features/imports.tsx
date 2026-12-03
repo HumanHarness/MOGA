@@ -2,19 +2,19 @@
 // on the library or the composer, or pasted; files copied from where they are on the desktops; a package downloaded
 // from MOGA Hub; a composition copied from another project: every one is a job here, with the same states and the same
 // progress line (ui/progress, as an export shows its own). A file is sent in parts (upload_part) so a large one shows
-// its bytes going in, then import_file takes it whole. While anything comes in, a card at the bottom right of the
-// window lists each job with its bar, and the library shows a placeholder for each file; one that did not come in stays
-// on the card, with why and a retry. Callers never call import_file themselves: they call this module.
+// its bytes going in, then import_file takes it whole. While anything comes in, the library's switch on the Control
+// Rail turns into a ring of how far all of it has got (overall), and the library shows a placeholder for each file with
+// its own bar; one that did not come in stays there, with why and a retry, and the switch marks it. A Hub package or a
+// project shows its bar on its own card. Callers never call import_file themselves: they call this module.
 import { Picker as Files, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Icon, type IconName } from '../ui/icon';
-import { Button, IconButton } from '../ui/button';
-import { Enter } from '../ui/motion';
+import { IconButton } from '../ui/button';
 import { LinearProgress } from '../ui/progress';
 import { op, type Ref } from '../api';
 import { base64 } from '../file-url';
 import { here, scoped, type Win } from '../scope';
-import { launching } from '../store';
+import { tell } from '../store';
 
 /** What a file became in the project (import_file's answer): media of a kind, an asset, a skill. */
 export type Imported = { kind: 'video' | 'image' | 'audio' | 'subtitle' | 'lut' | 'asset' | 'composition' | 'component' | 'skill'; name: string; path: string };
@@ -48,44 +48,67 @@ export type Progress = { at(done: number, bytes?: number): void; state(s: Job['s
 
 /** This window's jobs, oldest first. */
 export const jobs = scoped<Job[]>([]);
-/** The files still coming in, for the library's placeholders. */
-export const pending = () => jobs().filter((j) => !settled(j) && (j.via === 'file' || j.via === 'path'));
+/** The files on their way in, and those that did not come in (with why and a retry), for the library's placeholders. */
+export const incoming = () => jobs().filter((j) => (!settled(j) || j.state === 'failed') && isFile(j));
 const settled = (j: Job) => j.state === 'done' || j.state === 'failed' || j.state === 'cancelled';
+const isFile = (j: Job) => j.via === 'file' || j.via === 'path';
+/** A file that did not come in stays (in the library, with a retry); a download or a copy says why where it started. */
+const kept = (j: Job) => j.state === 'failed' && isFile(j);
+/** How far everything coming in has got, 0 to 1, for the rail's ring: null while no size is known yet, undefined when
+ * nothing is coming in. */
+export function overall(): number | null | undefined {
+  const going = jobs().filter((j) => !settled(j));
+  if (!going.length) return undefined;
+  // what already came in this batch counts too, so the ring never goes back when one finishes
+  const batch = jobs().filter((j) => j.state !== 'failed' && j.state !== 'cancelled');
+  const total = batch.reduce((n, j) => n + j.bytes, 0);
+  if (!total) return null;
+  return Math.min(1, batch.reduce((n, j) => n + (j.state === 'done' ? j.bytes : j.done), 0) / total);
+}
+/** How many did not come in and wait on a retry or a dismiss. */
+export const failures = () => jobs().filter(kept).length;
+/** What the rail's switch says to a screen reader while things come in or failed. */
+export function railNote() {
+  const all = jobs();
+  const left = all.filter((j) => !settled(j)).length;
+  if (left) {
+    const o = overall();
+    const head = tr(all.every((j) => j.via === 'hub') ? 'imports.title_downloading' : 'imports.title_active', { n: left, of: all.length });
+    return o == null ? head : `${head} · ${Math.floor(o * 100)}%`;
+  }
+  return failures() ? tr('imports.title_failed', { n: failures(), of: all.length }) : '';
+}
 /** How to try a job again, and how to stop one, by its id. */
 const retries = new Map<string, () => Promise<unknown>>();
 const stops = new Map<string, () => void>();
 /** Told what came in, once each batch is in: the library lists it first and reads itself again. */
 const listeners = new Set<(got: Imported[]) => unknown>();
 export const onImported = (f: (got: Imported[]) => unknown) => listeners.add(f);
-/** Takes a person to what just came in (the library sets it). */
-let showing: (() => void) | null = null;
-export const onShowImported = (f: () => void) => (showing = f);
 
 /** The bytes sent in one part: big enough that the parts add little, small enough that the bar moves often. */
 const PART = 4 * 1024 * 1024;
-/** How long the card stays once everything came in. */
-const LINGER = 5000;
+/** How long a finished batch is kept (the ring shows it full) once everything came in. */
+const LINGER = 1500;
 
 let seq = 0;
 const newId = () => `im${Date.now().toString(36)}${(seq++).toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 const patch = (w: Win, id: string, p: Partial<Job>) => w.run(() => jobs.update((all) => all.map((j) => (j.id === id ? { ...j, ...p } : j))));
 const lingering = new Map<string, ReturnType<typeof setTimeout>>();
-/** Once nothing is coming in and nothing failed, the card goes a moment later. */
+/** Once nothing is coming in, what came in is let go a moment later (failures stay, in the library). */
 function settle(w: Win) {
   clearTimeout(lingering.get(w.key));
-  const all = w.run(jobs);
-  if (all.some((j) => !settled(j) || j.state === 'failed')) return;
+  if (w.run(jobs).some((j) => !settled(j))) return;
   lingering.set(
     w.key,
-    setTimeout(() => w.run(() => !jobs().some((j) => !settled(j) || j.state === 'failed') && jobs.set([])), LINGER),
+    setTimeout(() => w.run(() => !jobs().some((j) => !settled(j)) && jobs.set(jobs().filter(kept))), LINGER),
   );
 }
-/** Puts things on the card before any starts, so a person sees at once everything they brought in. */
+/** Lists things before any starts, so a person sees at once everything they brought in. */
 function queue(w: Win, items: { name: string; via: Via; bytes?: number }[]): string[] {
   clearTimeout(lingering.get(w.key));
   const add = items.map((x) => ({ id: newId(), name: x.name, via: x.via, bytes: x.bytes ?? 0, done: 0, state: 'waiting' as const }));
-  // what came in before is done with: the card is about this batch, and the failures still waiting on a retry
-  w.run(() => jobs.update((all) => [...all.filter((j) => j.state === 'failed'), ...add]));
+  // what came in before is done with: the batch is this one, and the failures still waiting on a retry
+  w.run(() => jobs.update((all) => [...all.filter(kept), ...add]));
   return add.map((j) => j.id);
 }
 /** Stops a job that can be stopped (a download). */
@@ -96,13 +119,13 @@ export function dismiss(id?: string) {
   jobs.set(jobs().filter((j) => !gone.includes(j)));
 }
 
-/** Runs one job: its work is told how far it has got through `p`; a failure stays on the card with a retry. */
+/** Runs one job: its work is told how far it has got through `p`; a failure stays, with a retry. */
 async function run<T>(w: Win, id: string, work: (p: Progress) => Promise<T>, kindOf: (got: T) => Job['kind'], stop?: () => void): Promise<T> {
   const p: Progress = {
     at: (done, bytes) => patch(w, id, bytes === undefined ? { done } : { done, bytes }),
     state: (state, attempt) => patch(w, id, { state, attempt }),
   };
-  // the maps first: the card reads them when the job's state changes
+  // the maps first: the buttons read them when the job's state changes
   if (stop) stops.set(id, stop);
   patch(w, id, { error: undefined, done: 0 });
   try {
@@ -123,7 +146,8 @@ async function run<T>(w: Win, id: string, work: (p: Progress) => Promise<T>, kin
       ),
     );
     patch(w, id, was?.state === 'cancelled' ? {} : { state: 'failed', error: (e as Error).message });
-    throw e;
+    // stopped by the person: a caller says nothing about it
+    throw was?.state === 'cancelled' ? Object.assign(new Error((e as Error).message), { cancelled: true }) : e;
   } finally {
     settle(w);
   }
@@ -161,7 +185,7 @@ async function sendFile(name: string, file: Source, p: Progress): Promise<Import
 }
 
 /** Brings files into the project, each by what it is (the server decides): media, an asset, a package, a skill. All
- * of them go on the card at once, then come in one after another, each showing how far it has got. */
+ * of them are listed at once, then come in one after another, each showing how far it has got. */
 export async function importFiles(files: { name: string; file: Source | null }[]): Promise<Imported[]> {
   const w = here();
   const ids = queue(
@@ -306,11 +330,17 @@ async function downloading<T>(key: string, name: string, bytes: number, work: ()
 /** How often a download's bar asks how far it has got. */
 const ASK_EVERY = 300;
 /** Downloads a package from MOGA Hub into the project (hub_import). */
-export const importFromHub = (c: { name: string; title: string }) =>
-  downloading(`hub:${c.name}`, c.title, 0, () => op('hub_import', { name: c.name }), 'component').then(
+export function importFromHub(c: { name: string; title: string }) {
+  const w = here();
+  return downloading(`hub:${c.name}`, c.title, 0, () => op('hub_import', { name: c.name }), 'component').then(
     () => true,
-    () => false,
+    (e: Error & { cancelled?: boolean }) => {
+      // stopped says nothing; a failure says why (its card's bar is gone)
+      if (!e.cancelled) w.run(() => tell(e.message));
+      return false;
+    },
   );
+}
 export const hubJob = (name: string) => downloadJob(`hub:${name}`);
 /** Downloads a whole project from MOGA Hub onto this computer (cloud_open): its files, as one bar. */
 export const openFromHub = <T,>(c: { id: string; title: string; size: number }, open: () => Promise<T>) =>
@@ -399,123 +429,51 @@ export function status(j: Job) {
   }
 }
 
-/** The card's width: wide enough for a long file name and its sizes on one line each. */
-const CARD_WIDTH = 360;
-
-/** One job on the card: what it is, how far it has got, and (failed) why with a retry, or (under way) stop. */
-export function JobLine(props: { j: Job }) {
+/** A job's buttons: retry and dismiss once it failed, stop while a download goes. */
+export function JobActions(props: { j: Job }) {
   const j = () => props.j;
-  const failed = () => j().state === 'failed';
   return (
-    <View class="gap-(--space-1) rounded-(--radius-lg) px-(--space-3) py-(--space-2)" testID={`import-job-${j().name}`}>
-      <View class="flex-row items-center gap-(--space-3)">
-        <Icon
-          name={failed() ? 'circle-exclamation-point' : j().state === 'done' ? 'check' : iconOf(j())}
-          size={20}
-          tone={failed() ? 'bad-foreground' : j().state === 'done' ? 'good-foreground' : 'primary'}
+    <>
+      <If when={j().state === 'failed' && retries.has(j().id)}>
+        <IconButton
+          icon="rotate-ccw-clock"
+          label={tr('imports.retry', { name: j().name })}
+          size="sm"
+          onPress={() =>
+            void retries
+              .get(j().id)?.()
+              .catch(() => {})
+          }
+          testID={`import-retry-${j().name}`}
         />
-        <View class="flex-1 gap-(--space-1)">
-          <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{j().name}</Text>
-          <Text
-            class={`tabular-nums truncate text-(length:--type-body-small) leading-(--type-body-small-line) ${failed() ? 'text-destructive' : 'text-muted-foreground'}`}
-            testID={`import-status-${j().name}`}
-          >
-            {status(j())}
-          </Text>
-        </View>
-        <If when={failed() && retries.has(j().id)}>
-          <IconButton
-            icon="rotate-ccw-clock"
-            label={tr('imports.retry', { name: j().name })}
-            size="sm"
-            onPress={() =>
-              void retries
-                .get(j().id)?.()
-                .catch(() => {})
-            }
-            testID={`import-retry-${j().name}`}
-          />
-        </If>
-        <If when={!settled(j()) && stops.has(j().id)}>
-          <IconButton
-            icon="x"
-            label={tr('imports.stop', { name: j().name })}
-            size="sm"
-            onPress={() => stops.get(j().id)?.()}
-            testID={`import-stop-${j().name}`}
-          />
-        </If>
-        <If when={settled(j()) && j().state !== 'done'}>
-          <IconButton
-            icon="x"
-            label={tr('imports.dismiss', { name: j().name })}
-            size="sm"
-            onPress={() => dismiss(j().id)}
-            testID={`import-dismiss-${j().name}`}
-          />
-        </If>
-      </View>
-      <If when={!settled(j())}>
-        <LinearProgress value={() => fraction(j())} testID={`import-progress-${j().name}`} />
       </If>
-    </View>
+      <If when={!settled(j()) && stops.has(j().id)}>
+        <IconButton
+          icon="x"
+          label={tr('imports.stop', { name: j().name })}
+          size="sm"
+          onPress={() => stops.get(j().id)?.()}
+          testID={`import-stop-${j().name}`}
+        />
+      </If>
+      <If when={j().state === 'failed'}>
+        <IconButton
+          icon="x"
+          label={tr('imports.dismiss', { name: j().name })}
+          size="sm"
+          onPress={() => dismiss(j().id)}
+          testID={`import-dismiss-${j().name}`}
+        />
+      </If>
+    </>
   );
 }
 
-/** The card at the bottom right while things come in: a line on the whole batch, then each one. It stays while
- * anything is on its way or failed, and goes a moment after the last one came in. */
-export function ImportsCard() {
-  const all = () => jobs();
-  const left = () => all().filter((j) => !settled(j)).length;
-  const failed = () => all().filter((j) => j.state === 'failed').length;
-  const total = () => all().reduce((n, j) => n + j.bytes, 0);
-  const done = () => all().reduce((n, j) => n + (j.state === 'done' ? j.bytes : j.done), 0);
-  const title = () =>
-    left()
-      ? tr(all().every((j) => j.via === 'hub') ? 'imports.title_downloading' : 'imports.title_active', { n: left(), of: all().length })
-      : failed()
-        ? tr('imports.title_failed', { n: failed(), of: all().length })
-        : tr('imports.title_done', { n: all().length });
-  return (
-    // the start screen's cards show their own downloads: the card waits for the project
-    <If when={all().length && !launching()}>
-      <View class="absolute right-(--space-6) bottom-(--space-6)" style={{ width: CARD_WIDTH, pointerEvents: 'box-none' }}>
-        <Enter from="grow" class="gap-(--space-1) rounded-(--radius-xl) bg-surface-container-high p-(--space-2) shadow-lg" testID="imports">
-          <View class="flex-row items-center gap-(--space-3) py-(--space-1) pr-(--space-1) pl-(--space-3)">
-            <Icon
-              name={left() ? 'upload' : failed() ? 'circle-exclamation-point' : 'check'}
-              size={20}
-              tone={left() ? 'primary' : failed() ? 'bad-foreground' : 'good-foreground'}
-            />
-            <View class="flex-1 gap-(--space-1)">
-              <Text class="text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground" testID="imports-title">
-                {title()}
-              </Text>
-              <If when={left() && total()}>
-                <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                  {tr('imports.total', { done: size(done()), size: size(total()) })}
-                </Text>
-              </If>
-            </View>
-            <If when={!left() && !failed() && showing}>
-              <Button label={tr('imports.see')} variant="text" size="sm" onPress={() => (showing?.(), dismiss())} testID="imports-see" />
-            </If>
-            <If when={!left()}>
-              <IconButton icon="x" label={tr('imports.close')} size="sm" onPress={() => dismiss()} testID="imports-close" />
-            </If>
-          </View>
-          {all().map((j) => (
-            <JobLine j={j} />
-          ))}
-        </Enter>
-      </View>
-    </If>
-  );
-}
-
-/** A picture's stand-in in the library while its file comes in: the kind's icon, how far, its name. */
+/** A picture's stand-in in the library while its file comes in: the kind's icon, how far, its name; once failed, why,
+ * with a retry. */
 export function ImportPlaceholder(props: { j: Job; width?: number; radius: number }) {
   const j = () => props.j;
+  const failed = () => j().state === 'failed';
   return (
     <View
       class="gap-(--space-2) rounded-(--radius-lg) bg-surface-container p-(--space-3)"
@@ -526,11 +484,23 @@ export function ImportPlaceholder(props: { j: Job; width?: number; radius: numbe
         class="items-center justify-center gap-(--space-3) bg-surface-container-lowest px-(--space-6)"
         style={{ aspectRatio: 16 / 9, borderRadius: props.radius }}
       >
-        <Icon name={iconOf(j())} size={24} tone="primary" />
-        <LinearProgress value={() => fraction(j())} />
+        <Icon name={failed() ? 'circle-exclamation-point' : iconOf(j())} size={24} tone={failed() ? 'bad-foreground' : 'primary'} />
+        <If when={!failed()}>
+          <LinearProgress value={() => fraction(j())} testID={`import-progress-${j().name}`} />
+        </If>
       </View>
-      <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-muted-foreground">{j().name}</Text>
-      <Text class="tabular-nums truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{status(j())}</Text>
+      <View class="flex-row items-center gap-(--space-1)">
+        <View class="flex-1 gap-(--space-1)">
+          <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-muted-foreground">{j().name}</Text>
+          <Text
+            class={`tabular-nums truncate text-(length:--type-body-small) leading-(--type-body-small-line) ${failed() ? 'text-destructive' : 'text-muted-foreground'}`}
+            testID={`import-status-${j().name}`}
+          >
+            {status(j())}
+          </Text>
+        </View>
+        <JobActions j={j()} />
+      </View>
     </View>
   );
 }

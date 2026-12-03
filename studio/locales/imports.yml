@@ -1,5 +1,5 @@
-# The Studio's words for what comes into a project (the imports card, the library's placeholders, downloads from MOGA
-# Hub), in every language the Studio speaks. Keys name what a text is for; edit every language together.
+# The Studio's words for what comes into a project (the library's placeholders and its switch on the rail, downloads
+# from MOGA Hub), in every language the Studio speaks. Keys name what a text is for; edit every language together.
 _version: 2
 
 imports.title_active:
@@ -22,16 +22,6 @@ imports.title_downloading:
   de: '%{n} von %{of} werden geladen'
   fr: 'Téléchargement de %{n} sur %{of}'
   pt: 'Baixando %{n} de %{of}'
-imports.title_done:
-  en: 'Imported %{n}'
-  zh: '已导入 %{n} 项'
-  zh-Hant: '已匯入 %{n} 項'
-  ja: '%{n} 件を取り込みました'
-  ko: '%{n}개를 가져왔습니다'
-  es: '%{n} importados'
-  de: '%{n} importiert'
-  fr: '%{n} importé(s)'
-  pt: '%{n} importados'
 imports.title_failed:
   en: '%{n} of %{of} did not import'
   zh: '%{n} / %{of} 项没有导入'
@@ -42,16 +32,6 @@ imports.title_failed:
   de: '%{n} von %{of} nicht importiert'
   fr: '%{n} sur %{of} non importé(s)'
   pt: '%{n} de %{of} não foram importados'
-imports.total:
-  en: '%{done} of %{size}'
-  zh: '%{done} / %{size}'
-  zh-Hant: '%{done} / %{size}'
-  ja: '%{done} / %{size}'
-  ko: '%{done} / %{size}'
-  es: '%{done} de %{size}'
-  de: '%{done} von %{size}'
-  fr: '%{done} sur %{size}'
-  pt: '%{done} de %{size}'
 imports.waiting:
   en: 'Waiting'
   zh: '等待中'
@@ -182,23 +162,3 @@ imports.dismiss:
   de: '%{name} aus der Liste entfernen'
   fr: 'Retirer %{name} de la liste'
   pt: 'Remover %{name} da lista'
-imports.see:
-  en: 'Show'
-  zh: '去看看'
-  zh-Hant: '去看看'
-  ja: '表示'
-  ko: '보기'
-  es: 'Ver'
-  de: 'Anzeigen'
-  fr: 'Voir'
-  pt: 'Ver'
-imports.close:
-  en: 'Close'
-  zh: '关闭'
-  zh-Hant: '關閉'
-  ja: '閉じる'
-  ko: '닫기'
-  es: 'Cerrar'
-  de: 'Schließen'
-  fr: 'Fermer'
-  pt: 'Fechar'

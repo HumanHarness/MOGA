@@ -37,6 +37,13 @@ export type PanelDef = {
   actions?: () => JSX.Element;
   /** A figure on its rail switch (what waits in it), so it is seen while the panel is closed; 0 shows none. */
   badge?: () => number;
+  /** Something under way that belongs to it, shown as a ring on its rail switch: how far (0..1), null while not known,
+   * undefined when nothing is (the icon shows). */
+  progress?: () => number | null | undefined;
+  /** Something in it needs a look (an import that failed): a small error dot on its rail switch. */
+  alert?: () => boolean;
+  /** What its rail switch adds for a screen reader while progress or alert shows. */
+  note?: () => string;
   /** false: render draws its own Panel and header (the preview, the timeline), so it has a place of its own, no tabs. */
   chrome?: boolean;
   /** Controls at the right end of its header while it shows (the library's grid/list switch). */

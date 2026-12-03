@@ -1,13 +1,11 @@
 // The library's side of bringing files in (the import module, imports.tsx, moves the bytes): the lately-brought-in rows
-// shown first, the way to them, and linking a codebase folder. Split from assets.tsx.
-import { batch } from 'nsh';
+// shown first, and linking a codebase folder. Split from assets.tsx.
 import { op } from '../api';
 import { loadProject, tell } from '../store';
-import { reveal } from '../panels';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
-import { browse, folder, fresh, kinds, query, scope } from './assets-library';
-import { onImported, onShowImported } from './imports';
+import { browse, fresh } from './assets-library';
+import { onImported } from './imports';
 
 /** What came in shows first in the library, marked new; the project's summary is read again too (an imported
  * composition's tab is named by its title, as its row is). Told by the import module once a batch is in. */
@@ -17,18 +15,6 @@ onImported(async (got) => {
   await loadProject();
   await w.run(browse);
 });
-// the imports card's 去看看, when the library is not on screen (a drop on the conversation)
-onShowImported(seeFresh);
-/** The library, at the top of where everything is listed, with what was just brought in first. */
-export function seeFresh() {
-  batch(() => {
-    folder.set('');
-    query.set('');
-    kinds.set([]);
-    scope.set('here');
-  });
-  reveal('library');
-}
 /** The product's source, a folder linked where it is (never copied) or a Git repository cloned: @ then reaches its
  * files and folders, its components and design tokens.
  * A folder dropped on the library is linked the same way. */
