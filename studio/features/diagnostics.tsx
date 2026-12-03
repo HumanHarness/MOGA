@@ -1,6 +1,7 @@
 // Settings › Diagnostics: what a person needs when something went wrong. The latest errors, each with the reference
 // shown beside its message, and one button that packs the log (MOGA's steps and the Studio's own) into a file to attach
-// to a report. It calls only operations: `logs` and `export_logs`.
+// to a report; above them, what MOGA needs on this computer (./doctor). It calls only operations: `logs`, `export_logs` and
+// `doctor`.
 import { signal, Text, View, type JSX } from 'nsh';
 import { Button, IconButton } from '../ui/button';
 import { Icon } from '../ui/icon';
@@ -11,6 +12,7 @@ import { download, reveal } from './export';
 import { t as tr } from 'nsh/i18n';
 import { Segmented } from '../ui/tabs';
 import { analytics, loadAnalytics, setAnalytics, track } from './consent';
+import { DoctorChecks, loadDoctor } from './doctor';
 
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
 type Entry = Pick<ClientEntry, 't' | 'ev' | 'ref' | 'msg'> & { src?: string };
@@ -79,6 +81,16 @@ export function DiagnosticsPage() {
   void loadAnalytics();
   return (
     <>
+      {WEB ? null : (
+        <Card
+          title={tr('doctor.title')}
+          body={tr('doctor.body')}
+          action={<IconButton icon="refresh-cw" label={tr('diagnostics.refresh')} size="sm" onPress={() => void loadDoctor()} testID="doctor-refresh" />}
+          testID="doctor-card"
+        >
+          <DoctorChecks />
+        </Card>
+      )}
       {analytics()?.available ? (
         <Card
           title={tr('diagnostics.analytics')}

@@ -112,6 +112,24 @@ export function baseCss(tag: string): string {
   `;
 }
 
+/** The size (in em) that keeps each word of `text` on one line inside the box's width less its 10 % margins: `em`,
+ * or smaller when the box is narrow. Measured with the line's own font on a canvas, never from the moving layout, so
+ * every frame gets the same answer in any order. */
+let measurer: CanvasRenderingContext2D | null = null;
+export function fitEm(text: string, em: number, k: number, line: HTMLElement, width: number): number {
+  if (!(width > 0) || !text) return em;
+  measurer ??= document.createElement('canvas').getContext('2d');
+  if (!measurer) return em;
+  const cs = getComputedStyle(line);
+  const px = em * k;
+  measurer.font = `${cs.fontStyle} ${cs.fontWeight} ${px}px ${cs.fontFamily}`;
+  const words = isCjk(text) ? [...text] : text.split(/\s+/);
+  // a little room for letter-spacing and for the effects that open the letters up
+  const wide = Math.max(0, ...words.map((w) => measurer!.measureText(w).width + 0.06 * px * [...w].length));
+  const room = width * 0.8;
+  return wide > room ? (em * room) / wide : em;
+}
+
 /** The scale of a box: 1 at 1080 px high (a full frame at 1080p), 2 at 4K. A box with no size counts as 1080p. */
 export const scaleOf = (ctx: Pick<Ctx, 'height'>) => (ctx.height > 0 ? ctx.height / 1080 : 1);
 

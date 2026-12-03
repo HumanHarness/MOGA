@@ -10,6 +10,7 @@ import {
   REVEAL,
   SETTLE,
   autoSize,
+  fitEm,
   baseCss,
   clamp,
   h,
@@ -125,7 +126,7 @@ export default class WordSwap extends HTMLElement {
     this.dataset.align = p.align;
     set(this, 'fontSize', `${k}px`);
     const longest = p.words.reduce((a, w) => (w.length > a.length ? w : a), '');
-    set(line, 'fontSize', `${autoSize(`${p.lead}${longest}${p.trail}`, p.size)}em`);
+    set(line, 'fontSize', `${fitEm(`${p.lead} ${longest} ${p.trail}`, autoSize(`${p.lead}${longest}${p.trail}`, p.size), k, line, ctx.width)}em`);
 
     const n = words.length;
     const every = Math.max(0.6, p.every || 1.4);
