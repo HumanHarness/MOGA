@@ -185,16 +185,20 @@ function PreviewRoom() {
   let ref: ViewRef | undefined;
   const w = here();
   const settled = <T,>(p: Promise<T>) => Promise.race([p.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 300))]);
+  // a measure still on its way when the room goes (a layout read from storage without the preview replaces the first
+  // one at once) must not bring the preview back over the panels that took its place
+  let gone = false;
   const at = async () => {
     const area = refs(w).area;
     if (!ref || !area) return;
     const [m, a] = await Promise.all([settled(ref.measure()), settled(area.measure())]);
-    if (m && a)
+    if (m && a && !gone)
       previewAt.of(w).set({ x: m.pagePosition.x - a.pagePosition.x, y: m.pagePosition.y - a.pagePosition.y, w: m.bounds.size.width, h: m.bounds.size.height });
   };
   const room = rooms();
   room.n++;
   cleanup(() => {
+    gone = true;
     room.n--;
     // the layout drawn again makes a new room in the same turn: only a preview put away loses its room
     queueMicrotask(() => room.n === 0 && previewAt.of(w).set(null));
