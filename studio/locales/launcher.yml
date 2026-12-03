@@ -111,6 +111,16 @@ launcher.key_use:
   de: 'API-Schlüssel verwenden'
   fr: 'Utiliser une clé API'
   pt: 'Usar uma chave de API'
+launcher.working:
+  en: 'AI at work'
+  zh: 'AI 处理中'
+  zh-Hant: 'AI 處理中'
+  ja: 'AI が作業中'
+  ko: 'AI 작업 중'
+  es: 'La IA trabaja'
+  de: 'KI arbeitet'
+  fr: 'L’IA travaille'
+  pt: 'IA trabalhando'
 launcher.last_opened:
   en: 'Last opened'
   zh: '上次打开的'
