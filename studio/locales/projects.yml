@@ -61,6 +61,16 @@ projects.pack_too_large:
   de: '%{name} ist zu groß, um es hier zu öffnen'
   fr: "%{name} est trop gros pour s'ouvrir ici"
   pt: '%{name} é grande demais para abrir aqui'
+projects.link_failed:
+  en: 'Could not load the linked project (%{status})'
+  zh: '链接里的工程没能载入（%{status}）'
+  zh-Hant: '連結裡的專案沒能載入（%{status}）'
+  ja: 'リンクのプロジェクトを読み込めませんでした（%{status}）'
+  ko: '링크된 프로젝트를 불러오지 못했습니다(%{status})'
+  es: 'No se pudo cargar el proyecto enlazado (%{status})'
+  de: 'Das verlinkte Projekt ließ sich nicht laden (%{status})'
+  fr: 'Impossible de charger le projet lié (%{status})'
+  pt: 'Não foi possível carregar o projeto do link (%{status})'
 projects.packed:
   en: 'Saved %{file}'
   zh: '已存成 %{file}'

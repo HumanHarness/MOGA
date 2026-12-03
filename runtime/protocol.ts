@@ -28,6 +28,10 @@ export type Stage = {
   readonly compiled: Compiled;
   readonly theme: 'light' | 'dark';
   inspect?: (t: number) => Issue[];
+  /** continuity/handoff at time t, against the frame dt seconds before it (once injected). */
+  handoff?: (t: number, dt: number) => Promise<Issue[]>;
+  /** Every time a layer starts, at any depth, in the composition's seconds (once injected). */
+  starts?: () => number[];
 };
 
 declare global {

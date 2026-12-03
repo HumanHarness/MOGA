@@ -2,7 +2,7 @@
 // (全部工程 at the top of the rail); this module moves a window to one, and keeps what a whole project does: go out as
 // one .moga file (saved beside the renders on the desktop, downloaded on the web), come in from one as a new project,
 // or be copied into the first folder indexed in Settings. The library's 导出 and the start screen offer them.
-import { Picker as Files } from 'nsh';
+import { Picker as Files, Storage } from 'nsh';
 import { op, WEB, type ProjectEntry } from '../api';
 import { base64 } from '../file-url';
 import { download, reveal } from './export';
@@ -63,6 +63,56 @@ export async function openPackFile(): Promise<boolean> {
     const p = await op<ProjectEntry>('open_pack', { data }, w);
     const s = await openProject(p.id);
     s.run(() => tell(tr('projects.pack_opened', { name: p.name })));
+    return true;
+  } catch (e) {
+    w.run(() => tell((e as Error).message));
+    return false;
+  }
+}
+
+/** Where a link may open a project from (openLinked): trymoga.app and its subdomains, where the site's samples are, or
+ * this page's own origin. A project carries code layers, so a link from anywhere else is not followed. */
+export function linkedPack(href: string): string | null {
+  const open = new URL(href).searchParams.get('open');
+  if (!open) return null;
+  let u: URL;
+  try {
+    u = new URL(open, href);
+  } catch {
+    return null;
+  }
+  const ours = u.origin === new URL(href).origin || (u.protocol === 'https:' && /(^|\.)trymoga\.app$/.test(u.hostname));
+  return ours ? u.href : null;
+}
+
+/** The web build opened as app.trymoga.app/?open=<a .moga file> (the site's samples do): that project opens here, the
+ * first time as a new project, after that the copy made then, with what the person changed in it. The link leaves the
+ * address bar either way, so a reload stays on the project. True once it is open. */
+export async function openLinked(): Promise<boolean> {
+  if (!WEB) return false;
+  // NSH runs the Studio in a frame of the page: the address is the page's
+  const page = (globalThis.top ?? globalThis) as Window;
+  const url = linkedPack(page.location.href);
+  if (new URL(page.location.href).searchParams.has('open')) {
+    const clean = new URL(page.location.href);
+    clean.searchParams.delete('open');
+    page.history.replaceState(page.history.state, '', clean.href);
+  }
+  if (!url) return false;
+  const w = here();
+  try {
+    const key = `moga.linked:${url}`;
+    const kept = await Storage.getItem(key).catch(() => null);
+    const list = await op<ProjectEntry[]>('list_projects', {}, w);
+    let id = kept && list.some((p) => p.id === kept && !p.missing) ? kept : '';
+    if (!id) {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(tr('projects.link_failed', { status: r.status }));
+      const p = await op<ProjectEntry>('open_pack', { data: base64(new Uint8Array(await r.arrayBuffer())) }, w);
+      id = p.id;
+      await Storage.setItem(key, id).catch(() => {});
+    }
+    await goTo(id);
     return true;
   } catch (e) {
     w.run(() => tell((e as Error).message));
