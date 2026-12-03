@@ -30,6 +30,8 @@ import {
 import { asNote, notesOf, onFeedback } from './feedback.ts';
 import {
   componentFiles,
+  componentsDir,
+  checkTag,
   readProjectComponents,
   scaffold as scaffoldComponent,
   componentPaths,
@@ -3021,8 +3023,14 @@ export const OPERATIONS: Operation[] = [
       fs.mkdirSync(path.dirname(f), { recursive: true });
       fs.renameSync(path.join(dir, from), f);
       moved(dir, id, to);
-      // it stays in its library folder
+      // it stays in its library folder, and the marks on a reference video stay on it
       for (const kind of ['media', 'reference'] as const) renamed(ctx.project, { kind, name: from }, { kind, name: to });
+      const lib = new Library(ctx.project);
+      for (const e of lib.examples({ all: true }))
+        if (e.reference === from) {
+          const { address: _a, gone: _g, ...own } = e as Example & { address?: string; gone?: boolean };
+          lib.save({ ...own, reference: to });
+        }
       return { id, src: `media:${id}`, from, to };
     },
   },
@@ -3212,6 +3220,94 @@ export const OPERATIONS: Operation[] = [
       const [op, key] = REMOVE[i.kind as keyof typeof REMOVE];
       const withExamples = ['composition', 'asset', 'reference'].includes(i.kind);
       return OPS[op].run(ctx, { [key]: i.id, ...(withExamples ? { examples: i.examples ?? 'keep' } : {}) });
+    },
+  },
+  {
+    name: 'rename',
+    fr: 'FR1',
+    description:
+      'Rename a composition, an asset or a project component, as an editor renames a comp: everything that uses it follows (the compositions and assets that nest it, show it or draw it, its library folder, the feedback judged on it, a component package record), so nothing breaks. Returns { kind, from, to, updated: what was rewritten }.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['kind', 'from', 'to'],
+      properties: {
+        kind: { enum: ['composition', 'asset', 'component'] },
+        from: { type: 'string', minLength: 1, description: 'Its name now (a component by its tag)' },
+        to: { type: 'string', minLength: 1, description: 'Its new name' },
+      },
+    },
+    positional: ['kind', 'from', 'to'],
+    run: (ctx, i) => {
+      const { kind, from, to } = i as { kind: 'composition' | 'asset' | 'component'; from: string; to: string };
+      if (from === to) return { kind, from, to, updated: [] };
+      const p = ctx.project;
+      if (kind === 'component') {
+        checkTag(to);
+        const dir = path.join(componentsDir(p.dir), from);
+        if (!fs.existsSync(dir)) throw new Error(`component "${from}" not found (list_components lists them)`);
+        if (fs.existsSync(path.join(componentsDir(p.dir), to))) throw new Error(`there is already a component "${to}"`);
+        fs.renameSync(dir, path.join(componentsDir(p.dir), to));
+        const f = path.join(p.dir, 'moga.json');
+        const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
+        if (cfg.packages?.[from]) {
+          cfg.packages = Object.fromEntries(Object.entries(cfg.packages).map(([k, v]) => [k === from ? to : k, v]));
+          fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
+          (p.config as Record<string, unknown>).packages = cfg.packages;
+        }
+      } else {
+        const plural = kind === 'composition' ? 'compositions' : 'assets';
+        p.get(plural as 'assets', from); // throws, naming what there is, when there is none
+        if (p.list(plural).includes(to)) throw new Error(`there is already ${kind === 'asset' ? 'an' : 'a'} ${kind} "${to}"`);
+        p.put(plural, to, p.get(plural as 'assets', from));
+        p.remove(plural, from);
+      }
+      // every use of it, at any depth: a composition layer's props.composition, an element's use (and a document's own
+      // copy of the asset, by the same name), a component layer's props.tag
+      const rewrite = (x: unknown): boolean => {
+        if (Array.isArray(x)) return x.map(rewrite).some(Boolean);
+        if (!x || typeof x !== 'object') return false;
+        const o = x as Record<string, any>;
+        let hit = false;
+        if (kind === 'composition' && o.props?.composition === from) {
+          o.props.composition = to;
+          hit = true;
+        }
+        if (kind === 'asset' && o.use === from) {
+          o.use = to;
+          hit = true;
+        }
+        if (kind === 'asset' && o.assets && typeof o.assets === 'object' && !Array.isArray(o.assets) && from in o.assets) {
+          o.assets = Object.fromEntries(Object.entries(o.assets).map(([k, v]) => [k === from ? to : k, v]));
+          hit = true;
+        }
+        if (kind === 'component' && o.props?.tag === from && (o.type === 'component' || o.use !== undefined)) {
+          o.props.tag = to;
+          hit = true;
+        }
+        for (const v of Object.values(o)) if (rewrite(v)) hit = true;
+        return hit;
+      };
+      const updated: string[] = [];
+      for (const plural of ['compositions', 'assets'] as const)
+        for (const n of p.list(plural)) {
+          const v = structuredClone(p.get(plural as 'assets', n));
+          if (!rewrite(v)) continue;
+          p.put(plural, n, v);
+          updated.push(`${plural.slice(0, -1)}:${n}`);
+        }
+      renamed(p, { kind, name: from }, { kind, name: to });
+      // feedback judged on it stays on it
+      if (kind !== 'component') {
+        const lib = new Library(p);
+        for (const e of lib.examples({ all: true }))
+          if (e[kind] === from) {
+            const { address: _a, gone: _g, ...own } = e as Example & { address?: string; gone?: boolean };
+            lib.save({ ...own, [kind]: to });
+            updated.push(`example:${e.id}`);
+          }
+      }
+      return { kind, from, to, updated };
     },
   },
   {

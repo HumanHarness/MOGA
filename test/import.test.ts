@@ -140,3 +140,48 @@ test('a file is named by its id: moved or renamed, by MOGA or by hand, every lay
   );
   await run('remove', { kind: 'composition', id: 'cup' });
 });
+
+test('rename: a composition, an asset or a component keeps every use of it', async () => {
+  await run('put_asset', { name: 'chip', asset: { description: 'A chip', type: 'rect', props: { w: 80, h: 30, fill: '#345' } } });
+  await run('put_component', {
+    tag: 'x-dot',
+    code: 'export default class extends HTMLElement { renderAt() {} }',
+    schema: { title: 'Dot', description: 'A dot', properties: {} },
+  });
+  await run('put_composition', {
+    name: 'inner',
+    composition: {
+      meta: { duration: 2 },
+      elements: [
+        { id: 'c', use: 'chip' },
+        { id: 'd', type: 'component', props: { tag: 'x-dot' } },
+      ],
+    },
+  });
+  await run('put_composition', {
+    name: 'outer',
+    composition: { meta: { duration: 2 }, elements: [{ id: 'nest', type: 'composition', props: { composition: 'inner' } }] },
+  });
+  await run('move_to_folder', { items: [{ kind: 'composition', name: 'inner' }], folder: '片头' });
+
+  const r = await run('rename', { kind: 'composition', from: 'inner', to: 'intro' });
+  assert.deepEqual(r.updated, ['composition:outer']);
+  assert.equal((await run('get_composition', { name: 'outer' })).elements[0].props.composition, 'intro');
+  assert.ok(ctx.project.stageDoc('outer').precomps?.intro);
+  const folders = JSON.parse(fs.readFileSync(path.join(ctx.project.dir, 'library/folders.json'), 'utf8'));
+  assert.equal(folders.items['composition:intro'], '片头');
+  await assert.rejects(run('rename', { kind: 'composition', from: 'intro', to: 'outer' }), /already/);
+  await assert.rejects(run('rename', { kind: 'composition', from: 'nope', to: 'x' }), /not found/);
+
+  await run('rename', { kind: 'asset', from: 'chip', to: 'pill' });
+  assert.equal((await run('get_composition', { name: 'intro' })).elements[0].use, 'pill');
+  await run('rename', { kind: 'component', from: 'x-dot', to: 'x-spot' });
+  assert.equal((await run('get_composition', { name: 'intro' })).elements[1].props.tag, 'x-spot');
+  assert.ok(fs.existsSync(path.join(ctx.project.dir, 'components/x-spot')));
+  const l = await run('lint', { composition: 'outer', render: false });
+  assert.deepEqual(
+    l.issues.filter((x: { severity: string }) => x.severity === 'error'),
+    [],
+  );
+  for (const n of ['outer', 'intro']) await run('remove', { kind: 'composition', id: n });
+});
