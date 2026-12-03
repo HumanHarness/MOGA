@@ -1,0 +1,67 @@
+// What a message says of the person's material when they point at it: a website taken for its look, and a document
+// brought to read (a PDF, a Word file, notes). Split from chat.ts.
+import path from 'node:path';
+import { getSite, siteTokens } from '../ops/sites.ts';
+import { cardOf, readDocument } from '../ops/documents.ts';
+
+const esc = (x: string) => x.replace(/"/g, "'");
+
+export function siteRef(dir: string, id: string, tag: string): string {
+  // a website to make a promo of: its pictures (to look at, and to show: src is what an image element takes), its
+  // parts with their words, and the values it uses, so the film shows what it says in its own look
+  const w = getSite(dir, id);
+  const st = w.style;
+  const tokens = siteTokens(w) as Record<string, { $value: string; $extensions?: { dark: string } }>;
+  const size = (k: string) => (k === 'full' && w.full ? ` w="${w.full.w}" h="${w.full.h}"` : k === 'full' ? '' : ' w="1440" h="900"');
+  // with the page's own elements kept, the pictures are only to look at: the film is built from the elements
+  const live = (w.parts ?? []).length > 0;
+  const shots = Object.entries(w.shots).map(
+    ([k, v]) => `\n  <picture theme="${k}" path="${esc(path.join(dir, v))}"${live ? '' : ` src="/${esc(v)}"`}${size(k)}/>`,
+  );
+  const sections = live
+    ? (w.parts ?? []).map(
+        (x) =>
+          `\n  <part html="${esc(x.html)}" w="${x.w}" h="${x.h}" heading="${esc(x.heading)}">${esc(x.text.slice(0, 300))}${x.elements
+            .map(
+              (e) => `\n    <element kind="${e.kind}" html="${esc(e.html)}" x="${e.x}" y="${e.y}" w="${e.w}" h="${e.h}">${esc(e.text.slice(0, 120))}</element>`,
+            )
+            .join('')}\n  </part>`,
+      )
+    : (w.sections ?? []).map((x) => `\n  <section src="/${esc(x.shot)}" y="${x.y}" w="${x.w}" h="${x.h}" heading="${esc(x.heading)}">${esc(x.text)}</section>`);
+  return `<${tag} kind="site" name="${w.name}" url="${esc(w.url)}" title="${esc(w.title)}">
+  <description>${esc(st.description)}</description>${shots.join('')}${sections.join('')}
+  <colors>${st.colors.map((c) => `${c.as} ${c.color} ${Math.round(c.share * 100)}%`).join('; ')}</colors>
+  <fonts${w.fonts ? ' loaded="true"' : ''}>${st.fonts.map((f) => `${f.family} ${Math.round(f.share * 100)}%`).join('; ')}</fonts>
+  <radii>${st.radii.map((x) => `${x.radius} ×${x.count}`).join('; ')}</radii>${
+    Object.keys(tokens).length
+      ? `\n  <tokens>${Object.entries(tokens)
+          .slice(0, 60)
+          .map(([k, t]) => `{site.${w.name}.${k}} ${t.$value}${t.$extensions ? ` / dark ${t.$extensions.dark}` : ''}`)
+          .join('; ')}</tokens>`
+      : ''
+  }
+  <headings>${esc(st.headings.join(' | '))}</headings>
+  <buttons>${esc(st.buttons.join(' | '))}</buttons>
+</${tag}>`;
+}
+
+/**
+ * A document: what it is and its outline with pages, then the whole of it when it is short, else its opening and how to
+ * read on (read_document), so a long document never sits whole in the conversation. A page pointed at
+ * (<name>#p<N>) comes in full.
+ */
+export function documentRef(dir: string, id: string, tag: string): string {
+  const [name, page] = id.split('#p');
+  const d = cardOf(dir, name);
+  const words = (s: string) => s.replaceAll(`</${tag}`, `< /${tag}`);
+  const head = `<${tag} kind="document" name="${esc(d.name)}" title="${esc(d.title)}" format="${d.format}"${d.pages ? ` pages="${d.pages}"` : ''} chars="${d.chars}"${d.scanned ? ' scanned="true"' : ''}>`;
+  const outline = d.outline.length
+    ? `\n  <outline>${d.outline.map((h) => `\n    ${'  '.repeat(h.level - 1)}${h.title}${h.page ? ` (p.${h.page})` : ''}`).join('')}\n  </outline>`
+    : '';
+  const shown = page
+    ? `\n  <page n="${page}">\n${words(readDocument(dir, name, { pages: page }).text)}\n  </page>`
+    : d.text !== undefined
+      ? `\n  <text>\n${words(d.text)}\n  </text>`
+      : `\n  <opening>\n${words(d.opening ?? '')}\n  </opening>`;
+  return `${head}${outline}${shown}\n  <read>${esc(d.read)}</read>\n</${tag}>`;
+}

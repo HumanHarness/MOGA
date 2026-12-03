@@ -42,7 +42,7 @@ test('a file comes in as what it is, and shows in the library', async () => {
     data: b64('---\nname: slow-down\ndescription: Make every motion calmer\n---\nHalve the speeds.\n'),
   });
   assert.deepEqual(skill, { kind: 'skill', name: 'slow-down', path: 'skills/slow-down/SKILL.md' });
-  await assert.rejects(run('import_file', { name: 'notes.docx', data: b64('x') }), /does not know/);
+  await assert.rejects(run('import_file', { name: 'notes.pages', data: b64('x') }), /does not know/);
   // a name is only a name: folders in it are dropped
   assert.equal((await run('import_file', { name: '../evil.png', data: b64('x') })).path, 'media/evil.png');
 

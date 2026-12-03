@@ -218,9 +218,10 @@ export type Ref = {
     | 'codebase'
     | 'code'
     | 'site'
+    | 'document'
     | 'token'
     | 'rule';
-  /** A codebase by its name; a code file as "<codebase>/<path>"; a site by its name. */
+  /** A codebase by its name; a code file as "<codebase>/<path>"; a site or a document by its name. */
   id: string;
   scene?: string;
   composition?: string;

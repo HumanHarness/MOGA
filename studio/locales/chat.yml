@@ -161,6 +161,16 @@ chat.deny:
   de: 'Ablehnen'
   fr: 'Refuser'
   pt: 'Negar'
+chat.document_detail:
+  en: 'Document · %{title}'
+  zh: '文档 · %{title}'
+  zh-Hant: '文件 · %{title}'
+  ja: 'ドキュメント · %{title}'
+  ko: '문서 · %{title}'
+  es: 'Documento · %{title}'
+  de: 'Dokument · %{title}'
+  fr: 'Document · %{title}'
+  pt: 'Documento · %{title}'
 chat.drop_import:
   en: 'Drop to import and reference'
   zh: '松开就导入并引用'

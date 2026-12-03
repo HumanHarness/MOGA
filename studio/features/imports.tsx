@@ -17,12 +17,16 @@ import { here, scoped, type Win } from '../scope';
 import { tell } from '../store';
 
 /** What a file became in the project (import_file's answer): media of a kind, an asset, a skill. */
-export type Imported = { kind: 'video' | 'image' | 'audio' | 'subtitle' | 'lut' | 'asset' | 'composition' | 'component' | 'skill'; name: string; path: string };
+export type Imported = {
+  kind: 'video' | 'image' | 'audio' | 'subtitle' | 'lut' | 'asset' | 'composition' | 'component' | 'skill' | 'document';
+  name: string;
+  path: string;
+};
 /** What an imported file is, as a reference a message can take along (a skill goes as /name instead). */
 export const refOfImport = (x: Imported): Ref | null =>
   x.kind === 'component' || x.kind === 'skill'
     ? null
-    : x.kind === 'asset' || x.kind === 'composition'
+    : x.kind === 'asset' || x.kind === 'composition' || x.kind === 'document'
       ? { kind: x.kind, id: x.name, label: x.name }
       : x.kind === 'video'
         ? { kind: 'reference', id: x.path, label: x.name }
