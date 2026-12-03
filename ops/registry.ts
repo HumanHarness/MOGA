@@ -5501,6 +5501,16 @@ export const OPERATIONS: Operation[] = [
         units: { type: 'array', items: { type: 'string' }, description: 'Unit ids from changes (c:teaser/endcard/logo); default every unit' },
         decision: { enum: ['accept', 'rollback'] },
         feedback: { type: 'string', description: 'Why it is taken back, for the agent (rollback only)' },
+        tune: {
+          type: 'array',
+          description:
+            "accept only: values the person tuned before keeping it, each a path inside a field the unit changed (/elements/logo/props/fontSize) and its value. Written as one commit; where it differs from the agent's value it is told to the agent: on the thread of the feedback the element answered, or else as a resolved note on the element",
+          items: {
+            type: 'object',
+            required: ['unit', 'path', 'value'],
+            properties: { unit: { type: 'string' }, path: { type: 'string' }, value: {} },
+          },
+        },
         clip: { type: 'boolean', default: true, description: 'Keep a short clip of a kept change with the feedback it answers' },
       },
     },
@@ -5514,9 +5524,45 @@ export const OPERATIONS: Operation[] = [
         return u;
       });
       if (i.decision === 'accept') {
+        // tuned first, as a commit of the person's own: what is kept is the agent's change with the person's values
+        const tune = (i.tune ?? []) as { unit: string; path: string; value: unknown }[];
+        const tuned = tune.length
+          ? await history.around(
+              ctx.project,
+              {
+                ...commitOf(ctx, 'review_change', i),
+                message:
+                  i.message ||
+                  `微调 ${
+                    all.units
+                      .filter((u) => tune.some((t) => t.unit === u.id))
+                      .map(review.label)
+                      .join('、') || tune.map((t) => t.unit).join('、')
+                  }`,
+              },
+              () => review.tune(ctx.project, all.from, all.to, tune),
+            )
+          : [];
         review.record(ctx.project, all.from, all.to, ids, 'accepted');
         // the feedback these elements answer hears of it once every element that answers it is kept; the person marks it resolved
-        const fb = review.settle(ctx.project, all.from, all.to, ids, 'accepted');
+        const fb = review.settle(ctx.project, all.from, all.to, ids, 'accepted', undefined, tuned);
+        // a tuned element that answers no feedback, or feedback still waiting on its other elements: the agent hears of it
+        // in a note on the element, a case of the person's taste that needs no more work
+        const told = new Set(fb.answered);
+        for (const u of units) {
+          const mine = tuned.filter((t) => t.unit === u.id);
+          if (!mine.length || !u.composition || u.feedback?.some((f) => told.has(f.id))) continue;
+          const note = (await OPS.add_note!.run(ctx, {
+            composition: u.composition,
+            t: u.start ?? u.at ?? 0,
+            ...(u.end !== undefined && u.start !== undefined && u.end > u.start ? { to: u.end } : {}),
+            ...((u.layer ?? u.scene) ? { element: u.layer ?? u.scene } : {}),
+            text: `留下了，但微调了：${review.tunedText(all.units, mine)}`,
+            author: 'human',
+            tags: ['tuned'],
+          })) as Note | undefined;
+          if (note) await OPS.set_note_status!.run(ctx, { composition: u.composition, id: note.id, status: 'resolved' });
+        }
         for (const id of fb.answered) {
           const a = new Library(ctx.project).example(id).attempts?.at(-1);
           const span =
@@ -5530,7 +5576,7 @@ export const OPERATIONS: Operation[] = [
           if (span && i.clip !== false) keepFixClip(ctx, id, span);
         }
         if (fb.answered.length || fb.reopened.length) ctx.onChange?.({ op: 'set_note_status', input: { ids: fb.answered } });
-        return { decision: 'accepted', units: ids, ...feedbackOf(fb) };
+        return { decision: 'accepted', units: ids, ...(tuned.length ? { tuned } : {}), ...feedbackOf(fb) };
       }
       if (i.feedback && !units.length) throw new Error('nothing to give feedback on');
       const who = commitOf(ctx, 'review_change', i);

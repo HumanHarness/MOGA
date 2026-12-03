@@ -57,6 +57,8 @@ type Msg = {
   /** A load's number, echoed in its answer so the host can tell a late answer to an older load. */
   seq?: number;
   tokens?: any;
+  /** tune: values set on the document as loaded (paths through ids, as history writes them), to look at before keeping. */
+  values?: { path: string; value: unknown }[];
 };
 type NshWindow = Window & { nsh?: { postMessage(data: string): void } };
 
@@ -134,6 +136,24 @@ function draw() {
 
 // the layers picked in the app: where each is drawn on the frame shown, so its outline follows it through time
 let follow: { scene: string; layer: string }[] = [];
+/** The document as loaded, so tuned values can be painted over it and taken off again. */
+let loaded: { doc: any; tokens: any } | null = null;
+/** Sets a value at a history path: a step into a list of items with ids goes by id. */
+function setPath(doc: any, path: string, value: unknown) {
+  const segs = path.split('/').slice(1);
+  let at = doc;
+  for (let i = 0; i < segs.length; i++) {
+    const k = segs[i]!;
+    const key = Array.isArray(at) ? at.findIndex((x: { id?: string }) => x?.id === k) : k;
+    if (i === segs.length - 1) {
+      if (at && typeof at === 'object' && key !== -1) at[key] = value;
+      return;
+    }
+    if (!at || key === -1) return;
+    at[key] ??= {};
+    at = at[key];
+  }
+}
 function followed() {
   if (video) return [];
   const k = scale();
@@ -192,6 +212,7 @@ async function handle(m: Msg) {
           return s;
         });
     if (m.theme) doc.meta = { ...doc.meta, theme: m.theme };
+    loaded = { doc: structuredClone(doc), tokens };
     await window.ready;
     // the answer does not wait for a video clip that is slow to arrive: it paints when it lands
     // its first frame decoded in the page, as when the playhead is dragged (no still is made for it)
@@ -200,6 +221,12 @@ async function handle(m: Msg) {
     fit();
     const meta = window.MOGA.compiled.meta;
     reply({ type: 'loaded', duration: window.TOTAL, fps: meta.fps, width: meta.width, height: meta.height, seq: m.seq });
+  } else if (m.type === 'tune' && loaded) {
+    // the document as loaded with the person's values over it: what keeping it like this would look like
+    const doc = structuredClone(loaded.doc);
+    for (const v of m.values ?? []) setPath(doc, v.path, v.value);
+    await window.MOGA.load(doc, loaded.tokens, { wait: CLIP_WAIT, live: true, at: t });
+    drawSoon();
   } else if (m.type === 'frame' && typeof m.t === 'number') {
     t = m.t;
     window.MOGA.pause();
@@ -215,8 +242,10 @@ async function handle(m: Msg) {
   } else if (m.type === 'pause') {
     t = window.MOGA.pause();
     reply({ type: 'paused', t });
-  } else if (m.type === 'theme' && m.theme) window.MOGA.setTheme(m.theme);
-  else if (m.type === 'follow') {
+  } else if (m.type === 'theme' && m.theme) {
+    if (loaded) loaded.doc.meta = { ...loaded.doc.meta, theme: m.theme };
+    window.MOGA.setTheme(m.theme);
+  } else if (m.type === 'follow') {
     follow = Array.isArray(m.picks) ? m.picks.filter((p) => typeof p?.scene === 'string' && typeof p?.layer === 'string') : [];
     reply({ type: 'boxes', t, boxes: followed() });
   } else if (m.type === 'solo') {

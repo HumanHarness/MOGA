@@ -7,7 +7,7 @@
 // as pictures, not only as values.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Asset, Attempt, Doc } from '../core/types.ts';
+import type { Asset, Attempt, Doc, Tuned } from '../core/types.ts';
 import * as history from './history.ts';
 import type { FieldChange } from './history.ts';
 import { keepOf, valueAt } from './trail.ts';
@@ -485,6 +485,43 @@ export function rollback(p: Project, from: string, to: Version, ids: string[]) {
   return { from: all.from, to: all.to, units: chosen, files: [...next.keys()], skipped };
 }
 
+/** What a tuned value says, in the words the agent reads: the element, the field, its value and the person's. */
+export function tunedText(units: Pick<Unit, 'id' | 'kind' | 'composition' | 'asset' | 'scene' | 'layer' | 'file' | 'was' | 'path'>[], t: Tuned[]) {
+  return t
+    .map((x) => {
+      const u = units.find((y) => y.id === x.unit);
+      const field = u?.path && x.path.startsWith(u.path + '/') ? x.path.slice(u.path.length + 1).replaceAll('/', '.') : x.path;
+      return `${u ? label(u) : x.unit} ${field}：agent 给 ${JSON.stringify(x.agent)}，我调到 ${JSON.stringify(x.person)}`;
+    })
+    .join('；');
+}
+
+/**
+ * A person tunes values of an agent's change before keeping it (a position a little off, a size a little small): each
+ * value is written into the file as it is now. Only values inside the fields the change touched can be tuned. Returns
+ * what each was (the agent's value) and what it is now.
+ */
+export function tune(p: Project, from: string, to: Version, values: { unit: string; path: string; value: unknown }[]) {
+  const all = changes(p, from, to);
+  const next = new Map<string, unknown>();
+  const out: Tuned[] = [];
+  for (const v of values) {
+    const u = all.units.find((x) => x.id === v.unit);
+    if (!u) throw new Error(`no change to "${v.unit}" in ${all.from}..${all.to} (changes lists them)`);
+    if (!u.fields.some((f) => f.path !== '/' && (v.path === f.path || v.path.startsWith(f.path + '/'))))
+      throw new Error(`${v.path} is not a field the change to ${v.unit} touched`);
+    if (!next.has(u.file)) next.set(u.file, structuredClone(fileAt(p, 'now', u.file)));
+    const doc = next.get(u.file);
+    const agent = valueAt(fileAt(p, all.to, u.file), v.path);
+    if (doc === undefined || !setAt(doc, v.path, v.value, doc)) throw new Error(`${v.path} is gone from ${u.file}`);
+    if (JSON.stringify(agent) !== JSON.stringify(v.value)) out.push({ unit: u.id, path: v.path, agent, person: v.value });
+  }
+  const assets = p.assets();
+  for (const [f, v] of next) if (f.startsWith('compositions/')) MG.compile({ ...(v as Doc), assets: { ...assets, ...(v as Doc).assets } }, p.tokens());
+  for (const [f, v] of next) fs.writeFileSync(path.join(p.dir, f), JSON.stringify(v, null, 2) + '\n');
+  return out;
+}
+
 /** Records what a person decided about elements of a change. */
 export function record(p: Project, from: string, to: string, ids: string[], decision: Decision['decision'], notes: Record<string, string> = {}) {
   // "now" is the version at the time of deciding: a later change is not covered by it
@@ -658,7 +695,7 @@ function linksOf(p: Project, from: string, to: string, units: Map<string, Unit>)
  * the feedback opens again, with the reason in its thread. Either way the change is an attempt in the feedback's
  * record, with each element before and after; the attempt that was the last kept one when it was resolved is its fix.
  */
-export function settle(p: Project, from: string, to: string, ids: string[], decision: Decision['decision'], why?: string) {
+export function settle(p: Project, from: string, to: string, ids: string[], decision: Decision['decision'], why?: string, tuned: Tuned[] = []) {
   const all = changes(p, from, to);
   const units = new Map(all.units.map((u) => [u.id, u] as const));
   const links = linksOf(p, all.from, all.to === 'now' ? 'now' : all.to, units);
@@ -691,6 +728,7 @@ export function settle(p: Project, from: string, to: string, ids: string[], deci
         fields: u.fields.map((f) => ({ path: f.path, ...('before' in f ? { before: f.before } : {}), ...('after' in f ? { after: f.after } : {}) })),
       })),
       ...(why ? { why } : {}),
+      ...(tuned.some((t) => mine.some((u) => u.id === t.unit)) ? { tuned: tuned.filter((t) => mine.some((u) => u.id === t.unit)) } : {}),
     };
     // the same verdict on the same change again (a second press) is one attempt
     const last = e.attempts?.at(-1);
@@ -700,6 +738,8 @@ export function settle(p: Project, from: string, to: string, ids: string[], deci
       // keeping a change is not saying the feedback is done: it may be only part of the way there. The feedback stays
       // open with the change on its thread, and waits for the person to mark it resolved (review_note)
       e.thread = [...(e.thread ?? []), { author: 'agent', text: message || '改好了', at, commit: commits.at(-1)! }];
+      // what the person tuned before keeping it says where the agent was a little off, and why it is this way now
+      if (attempt.tuned) e.thread.push({ author: 'person', text: `留下了，但微调了：${tunedText(mine, attempt.tuned)}`, at });
       Object.assign(e, { review: 'waiting' });
       if (e.composition) e.keep = keepOf(p, e.composition, e.thread);
       out.answered.push(id);
