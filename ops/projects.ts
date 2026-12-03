@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { unzipSync, zipSync } from 'fflate';
+import { writeFileAtomic } from './write-atomic.ts';
 
 export type ProjectEntry = {
   id: string;
@@ -25,7 +26,7 @@ function load(): ProjectEntry[] {
 }
 function save(all: ProjectEntry[]) {
   fs.mkdirSync(home(), { recursive: true });
-  fs.writeFileSync(file(), JSON.stringify({ projects: all.map(({ missing: _m, ...e }) => e) }, null, 2) + '\n');
+  writeFileAtomic(file(), JSON.stringify({ projects: all.map(({ missing: _m, ...e }) => e) }, null, 2) + '\n');
 }
 const nameIn = (dir: string) => {
   try {
@@ -46,7 +47,7 @@ export function indexFolder(dir: string, remove = false): string[] {
   if (!remove && !fs.existsSync(d)) throw new Error(`no folder at ${d}`);
   const folders = remove ? indexedFolders().filter((f) => f !== d) : [...new Set([...indexedFolders(), d])];
   fs.mkdirSync(home(), { recursive: true });
-  fs.writeFileSync(settingsFile(), JSON.stringify({ ...settings(), folders }, null, 2) + '\n');
+  writeFileAtomic(settingsFile(), JSON.stringify({ ...settings(), folders }, null, 2) + '\n');
   return folders;
 }
 /** The projects in the indexed folders: any folder with a moga.json, up to three levels down. */
