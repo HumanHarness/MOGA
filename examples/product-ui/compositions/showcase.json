@@ -1,0 +1,407 @@
+{
+  "version": 2,
+  "meta": {
+    "title": "Product UI",
+    "width": 1920,
+    "height": 1080,
+    "fps": 60,
+    "theme": "light",
+    "background": "{md.sys.color.surface}"
+  },
+  "elements": [
+    {
+      "id": "laptop3d",
+      "type": "composition",
+      "start": 0,
+      "end": 5.5,
+      "background": "{md.sys.color.surface-container}",
+      "elements": [
+        {
+          "id": "lap",
+          "type": "component",
+          "props": {
+            "tag": "device-3d",
+            "x": 960,
+            "y": 500,
+            "w": 1600,
+            "h": 940,
+            "attrs": {
+              "device": "laptop",
+              "src": "media:web-dashboard",
+              "finish": "silver",
+              "turn": -16,
+              "tilt": 4
+            }
+          },
+          "bleed": true,
+          "anim": [
+            {
+              "prop": "attr:turn",
+              "from": -16,
+              "to": 10,
+              "at": 0.6,
+              "dur": 4.6,
+              "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
+            },
+            {
+              "prop": "attr:scroll",
+              "from": 0,
+              "to": 330,
+              "at": 2.4,
+              "dur": 1.6,
+              "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "phones",
+      "type": "composition",
+      "start": 5.5,
+      "end": 11.5,
+      "background": "{md.sys.color.surface-container-low}",
+      "elements": [
+        {
+          "id": "ph3",
+          "type": "component",
+          "props": {
+            "tag": "device-3d",
+            "x": 600,
+            "y": 540,
+            "w": 760,
+            "h": 960,
+            "attrs": {
+              "device": "phone",
+              "src": "media:app-feed",
+              "finish": "titanium",
+              "turn": 24
+            }
+          },
+          "bleed": true,
+          "anim": [
+            {
+              "prop": "attr:turn",
+              "from": 24,
+              "to": -14,
+              "at": 0.9,
+              "dur": 4.4,
+              "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
+            },
+            {
+              "prop": "attr:scroll",
+              "from": 0,
+              "to": 700,
+              "at": 2.6,
+              "dur": 1.4,
+              "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
+            }
+          ]
+        },
+        {
+          "id": "ph2",
+          "type": "component",
+          "props": {
+            "tag": "phone-frame",
+            "x": 1320,
+            "y": 560,
+            "w": 400,
+            "h": 866,
+            "attrs": {
+              "src": "media:app-feed",
+              "finish": "graphite",
+              "tiltY": -10,
+              "enter": "rise"
+            }
+          },
+          "anim": [
+            {
+              "prop": "attr:scroll",
+              "from": 0,
+              "to": 520,
+              "at": 3.2,
+              "dur": 1.2,
+              "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
+            }
+          ]
+        },
+        {
+          "id": "tap",
+          "type": "component",
+          "props": {
+            "tag": "cursor-click",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "look": "touch",
+              "stops": ["1360 700", "1320 440 click", "1320 440"],
+              "at": [1.0, 1.8, 2.4]
+            }
+          },
+          "allow": {
+            "overlap": "the finger taps the phone"
+          },
+          "start": 0.0,
+          "end": 2.6
+        },
+        {
+          "id": "ban",
+          "type": "component",
+          "props": {
+            "tag": "toast-note",
+            "x": 1180,
+            "y": 190,
+            "w": 720,
+            "h": 168,
+            "attrs": {
+              "title": "Render finished",
+              "body": "Launch film, cut 3 is ready",
+              "app": "Studio"
+            }
+          },
+          "allow": {
+            "overlap": "a notification drops over the scene"
+          },
+          "start": 2.2,
+          "end": 5.4
+        }
+      ],
+      "transition": {
+        "type": "slide",
+        "dur": 0.7
+      }
+    },
+    {
+      "id": "laptop2d",
+      "type": "composition",
+      "start": 11.5,
+      "end": 17,
+      "background": "{md.sys.color.surface-container}",
+      "elements": [
+        {
+          "id": "lap2",
+          "type": "component",
+          "props": {
+            "tag": "laptop-frame",
+            "x": 960,
+            "y": 500,
+            "w": 1360,
+            "h": 898,
+            "attrs": {
+              "src": "media:web-dashboard",
+              "finish": "silver",
+              "enter": "open"
+            }
+          },
+          "anim": [
+            {
+              "prop": "attr:scroll",
+              "from": 0,
+              "to": 180,
+              "at": 3.4,
+              "dur": 1.2,
+              "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
+            }
+          ]
+        },
+        {
+          "id": "call",
+          "type": "component",
+          "props": {
+            "tag": "callout-note",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "text": "Renders per day",
+              "tx": 980,
+              "ty": 400,
+              "lx": 1340,
+              "ly": 220,
+              "look": "pill"
+            }
+          },
+          "allow": {
+            "overlap": "it points at the laptop"
+          },
+          "start": 1.6,
+          "end": 3.4
+        },
+        {
+          "id": "call2",
+          "type": "component",
+          "props": {
+            "tag": "callout-note",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "text": "Ready to share",
+              "tx": 1250,
+              "ty": 640,
+              "lx": 1500,
+              "ly": 760,
+              "look": "card"
+            }
+          },
+          "allow": {
+            "overlap": "it points at the laptop"
+          },
+          "start": 3.6,
+          "end": 5.5
+        }
+      ],
+      "transition": {
+        "type": "cover",
+        "dur": 0.7
+      }
+    },
+    {
+      "id": "browser",
+      "type": "composition",
+      "start": 17,
+      "end": 24,
+      "background": "{md.sys.color.surface-container-low}",
+      "elements": [
+        {
+          "id": "web",
+          "type": "component",
+          "props": {
+            "tag": "browser-frame",
+            "x": 960,
+            "y": 500,
+            "w": 1440,
+            "h": 860,
+            "attrs": {
+              "src": "media:web-dashboard",
+              "url": "studio.example.com/overview",
+              "title": "Overview",
+              "typeAt": 0.7
+            }
+          },
+          "anim": [
+            {
+              "prop": "attr:scroll",
+              "from": 0,
+              "to": 240,
+              "at": 5.7,
+              "dur": 1.0,
+              "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
+            }
+          ]
+        },
+        {
+          "id": "cur",
+          "type": "component",
+          "props": {
+            "tag": "cursor-click",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "stops": ["1000 760", "1570 172 click", "1480 420", "1200 700"],
+              "at": [1.4, 2.4, 3.9, 5.2]
+            }
+          },
+          "allow": {
+            "overlap": "the pointer moves over the page"
+          }
+        },
+        {
+          "id": "tst",
+          "type": "component",
+          "props": {
+            "tag": "toast-note",
+            "x": 960,
+            "y": 940,
+            "w": 480,
+            "h": 64,
+            "attrs": {
+              "look": "toast",
+              "title": "Project created",
+              "from": "bottom"
+            }
+          },
+          "allow": {
+            "overlap": "the toast shows on the page"
+          },
+          "start": 2.6,
+          "end": 4.0
+        },
+        {
+          "id": "spot",
+          "type": "component",
+          "props": {
+            "tag": "spot-light",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "x": 1068,
+              "y": 276,
+              "w": 1160,
+              "h": 124,
+              "radius": 18
+            }
+          },
+          "bleed": true,
+          "allow": {
+            "overlap": "it dims the page around its target"
+          },
+          "start": 3.0,
+          "end": 5.6,
+          "anim": [
+            {
+              "prop": "attr:x",
+              "from": 1068,
+              "to": 1210,
+              "at": 1.4,
+              "dur": 0.7,
+              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+            },
+            {
+              "prop": "attr:w",
+              "from": 1160,
+              "to": 252,
+              "at": 1.4,
+              "dur": 0.7,
+              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+            }
+          ]
+        },
+        {
+          "id": "snk",
+          "type": "component",
+          "props": {
+            "tag": "toast-note",
+            "x": 960,
+            "y": 940,
+            "w": 760,
+            "h": 60,
+            "attrs": {
+              "look": "snackbar",
+              "body": "Moved to archive",
+              "action": "Undo",
+              "from": "bottom"
+            }
+          },
+          "allow": {
+            "overlap": "the snackbar shows on the page"
+          },
+          "start": 5.0,
+          "end": 6.5
+        }
+      ],
+      "transition": {
+        "type": "slide",
+        "dur": 0.7
+      }
+    }
+  ]
+}
