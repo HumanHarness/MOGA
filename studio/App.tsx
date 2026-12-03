@@ -37,6 +37,7 @@ import {
   dockBack,
   dragAt,
   draggingPanel,
+  draggingTab,
   dropAt,
   floating,
   frontOf,
@@ -274,7 +275,7 @@ function Part(props: { n: Node }) {
   );
 }
 
-const dropId = (t: Target) => ('edge' in t ? `drop-window-${t.edge}` : 'split' in t ? 'drop-gap' : `drop-${t.where}`);
+const dropId = (t?: Target) => (!t ? 'drop-tab' : 'edge' in t ? `drop-window-${t.edge}` : 'split' in t ? 'drop-gap' : `drop-${t.where}`);
 /** Where a dragged panel would land: the room it would take there, filled in, saying what happens; in a header, a
  * bar between the tabs where it goes in. */
 function DropHint() {
@@ -317,7 +318,7 @@ function DropHint() {
 
 /** The dragged panel's icon and title, under the pointer. */
 function DragChip() {
-  const p = () => panels().find((x) => x.id === draggingPanel());
+  const p = () => panels().find((x) => x.id === draggingPanel()) ?? draggingTab();
   return (
     <If when={dragAt() && p()}>
       <View
@@ -413,7 +414,7 @@ function App() {
       <View class="absolute inset-0" style={{ pointerEvents: 'none' }}>
         <ClosingHint />
       </View>
-      <If when={draggingPanel()}>
+      <If when={draggingPanel() || draggingTab()}>
         <View class="absolute inset-0 bg-surface-container-highest/40" style={{ pointerEvents: 'none' }}>
           <DropHint />
           <DragChip />

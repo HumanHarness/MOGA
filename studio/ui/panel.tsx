@@ -209,25 +209,46 @@ const DRAG_SIDEWAYS = platform.desktop ? undefined : { activeOffsetX: 10, failOf
 /** What moves a panel when dragged: its header's handle (or a tab), or its switch on the rail. A move past a few
  * points claims the pointer from the press inside; from then on it is a drag, and the window shows where it lands. */
 export function DragSource(props: { id: string; movable?: boolean; children?: JSX.Element }) {
-  const d = panelDrag(props.id);
+  // a popped-out panel's window has no layout to drop into: it docks back from its menu
+  return (
+    <DragHandle drag={panelDrag(props.id)} movable={() => props.movable !== false && !isFloating(props.id)}>
+      {props.children}
+    </DragHandle>
+  );
+}
+
+type At = { pageX: number; pageY: number };
+/** What a drag does, from the pointer's points in the window: starts, follows, lands, or is called off. */
+export type DragMoves = { grant: (e: At) => void; move: (e: At) => void; release: (e: At) => void; cancel: (e: At) => void };
+/** What drags something by a handle: a panel (its header, a tab, its rail switch) or a preview tab along its strip. A
+ * move past a few points claims the pointer from the press inside, so a click stays a click. */
+export function DragHandle(props: { drag: DragMoves; movable?: () => boolean; class?: string; children?: JSX.Element }) {
   return (
     <View
+      class={props.class}
       // a finger starts a drag only by moving sideways, so a swipe up or down on the rail (or a header) scrolls it
       panActivation={DRAG_SIDEWAYS}
-      // a popped-out panel's window has no layout to drop into: it docks back from its menu
-      onMoveShouldSetResponderCapture={(_, g) => props.movable !== false && !isFloating(props.id) && Math.hypot(g.dx, g.dy) > 4}
-      onResponderGrant={d.grant}
-      onResponderMove={d.move}
-      onResponderRelease={d.release}
-      onResponderTerminate={(e) => drop(props.id, { x: e.pageX, y: e.pageY }, true)}
+      onMoveShouldSetResponderCapture={(_, g) => (props.movable?.() ?? true) && Math.hypot(g.dx, g.dy) > 4}
+      onResponderGrant={props.drag.grant}
+      onResponderMove={props.drag.move}
+      onResponderRelease={props.drag.release}
+      onResponderTerminate={props.drag.cancel}
     >
       {props.children}
     </View>
   );
 }
 
+/** Where something dropped at `x` goes in among a row of tabs (left to right): before the first whose middle is right
+ * of it, with the bar drawn in the gap there. Panels in a header and preview tabs in their strip share it. */
+export function slotAmong(rects: { x: number; w: number }[], x: number, start = x) {
+  const index = rects.filter((r) => r.x + r.w / 2 < x).length;
+  const before = rects[index - 1];
+  return { index, bar: before ? before.x + before.w + 2 : (rects[0]?.x ?? start) - 2 };
+}
+
 /** Dragging panel `id` by its handle, from the pointer's points in the window: the same code for a hand and the guide. */
-export function panelDrag(id: string) {
+export function panelDrag(id: string): DragMoves {
   return {
     grant: (e: { pageX: number; pageY: number }) => {
       draggingPanel.set(id);
@@ -237,6 +258,7 @@ export function panelDrag(id: string) {
     },
     move: (e: { pageX: number; pageY: number }) => follow({ x: e.pageX, y: e.pageY }),
     release: (e: { pageX: number; pageY: number }) => drop(id, { x: e.pageX, y: e.pageY }, false),
+    cancel: (e: { pageX: number; pageY: number }) => drop(id, { x: e.pageX, y: e.pageY }, true),
   };
 }
 
@@ -339,8 +361,7 @@ export function dropFor(id: string, p: { x: number; y: number }): Drop | null {
     if (s && !(s === own && s.tabs.length < 2) && canTab(id, s.tabs.find((x) => x !== id) ?? h.id)) {
       const others = s.tabs.filter((x) => x !== id);
       const rects = others.map((x) => ts.find((r) => r.id === x)).filter((r): r is Rect => !!r);
-      const index = rects.filter((r) => r.x + r.w / 2 < p.x).length;
-      const at = rects[index - 1] ? rects[index - 1]!.x + rects[index - 1]!.w + 2 : (rects[0]?.x ?? h.x + 16) - 2;
+      const { index, bar: at } = slotAmong(rects, p.x, h.x + 16);
       const host = titleOf(others[0]!);
       return {
         to: { near: others[0]!, where: 'tab', index },
