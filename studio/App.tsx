@@ -53,7 +53,7 @@ import { error, info, launching, loadChats, loadProject, mode, notice, type Noti
 import { op, projectId, WEB, type ProjectEntry } from './api';
 import { bindShortcuts } from './shortcuts';
 import { FormatDialog } from './features/format';
-import { ExportDialog, ExportsPane, EXPORTS } from './features/export';
+import { ExportDialog, ExportsPane, EXPORTS, running as exporting } from './features/export';
 import { ChangelogDialog, showWhatsNew } from './features/changelog';
 import { AnalyticsDialog, askAnalytics } from './features/consent';
 import { LayoutDialog } from './features/setup';
@@ -479,6 +479,12 @@ function Snackbar() {
 
 /** The window's title (the browser tab's, on the web): the open project's name, or MOGA on the start screen; led by
  * a mark while the AI is at work, so the taskbar, the window switcher and the tab show it. */
+/** While this window's project exports, its share done on the window's taskbar button or the Dock's icon, as a download
+ * shows; with no frame count yet, progress with no end. */
+const windowProgress = () => {
+  const r = exporting();
+  return r ? (r.total ? { value: r.done / r.total } : { state: 'indeterminate' as const }) : null;
+};
 const windowTitle = () => {
   const name = launching() ? '' : info()?.name;
   const title = name ? `${name} · MOGA` : WEB ? tr('web.title') : 'MOGA';
@@ -535,6 +541,7 @@ function ProjectWindow(props: { s: Win }) {
       <Window
         id={s.win}
         title={s.run(windowTitle)}
+        progress={s.run(windowProgress)}
         defaultSize={{ width: 1440, height: 900 }}
         // the first window opens where the system puts it; a project's own where it was last
         restoreBounds={s.win !== 'main'}
