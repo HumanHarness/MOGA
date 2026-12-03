@@ -6,6 +6,8 @@
 // everything after them.
 // Operations that belong to the app rather than to the work (chats, engines, beta, analytics, projects) are left out.
 /** A tool as a source lists it (the same shape as api-chat.ts's Tool). */
+import { EDITS } from './endlint.ts';
+
 type Tool = { name: string; description?: string; inputSchema: unknown };
 
 /** What the agent reaches for on almost every turn: read, edit, check, look, find feedback. */

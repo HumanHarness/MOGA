@@ -168,11 +168,19 @@ test('a turn that changed a composition is linted once at its end, and errors on
 
 test('an edit that already says its reply ends the turn when lint is clean, and goes on when it is not', async (t) => {
   const asked: any[] = [];
-  const edit = (id: string, size: number, content: string) => ({
+  // the reply comes with the call: as the call's reply, or as text beside it
+  const edit = (id: string, size: number, reply: string) => ({
     role: 'assistant',
-    content,
+    content: id === 'b' ? reply : null,
     tool_calls: [
-      { id, type: 'function', function: { name: 'set_props', arguments: `{"composition":"teaser","layer":"headline","props":{"fontSize":${size}}}` } },
+      {
+        id,
+        type: 'function',
+        function: {
+          name: 'set_props',
+          arguments: JSON.stringify({ composition: 'teaser', layer: 'headline', props: { fontSize: size }, ...(id === 'a' ? { reply } : {}) }),
+        },
+      },
     ],
   });
   // the first edit overflows: the model sees why and edits again, saying its reply with that edit too
