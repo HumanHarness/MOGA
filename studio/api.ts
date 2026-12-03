@@ -395,4 +395,4 @@ export type ModelGroup = {
 };
 export type Skill = { name: string; description: string };
 
-export type ProjectEntry = { id: string; dir: string; name: string; openedAt: string; missing?: boolean; found?: string };
+export type ProjectEntry = { id: string; dir: string; name: string; openedAt: string; missing?: boolean; found?: string; working?: boolean };

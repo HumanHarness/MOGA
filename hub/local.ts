@@ -2,6 +2,7 @@
 // memory. Tests use it, and so does `pnpm hub:local` to try the online library without Cloudflare.
 import fs from 'node:fs';
 import http from 'node:http';
+import * as esbuild from 'esbuild';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import worker, { type D1, type Env, type R2 } from './worker.ts';
@@ -48,7 +49,7 @@ export async function serve(env: Env, port = 0) {
         headers: req.headers as Record<string, string>,
         body: req.method === 'GET' || req.method === 'HEAD' || !chunks.length ? undefined : Buffer.concat(chunks),
       }),
-      env,
+      { BUILD: esbuild, ...env },
       { waitUntil: (p) => void pending.push(p) },
     );
     res.writeHead(r.status, Object.fromEntries(r.headers));

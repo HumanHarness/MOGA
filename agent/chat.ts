@@ -178,6 +178,18 @@ const GUIDE = {
   rule: `A <mention kind="rule"> is one of the project's lint rules (taste/<id>): to change it, accept_rule with the same id (it must still agree with its cases). One from lint/<id>.ts is code: edit it at its path, then check_lint_rule.`,
 };
 
+// turns in flight in this process, by project folder: the start screen marks the projects the AI is still working in
+const working = new Map<string, number>();
+const folderKey = (dir: string) => path.resolve(dir);
+/** True while a chat turn runs in this project in this process (a window left for the start screen goes on with it). */
+export function workingIn(dir: string): boolean {
+  return (working.get(folderKey(dir)) ?? 0) > 0;
+}
+/** The folders of the projects a chat turn runs in, in this process. */
+export function workingFolders(): string[] {
+  return [...working.keys()];
+}
+
 export class Chats {
   private project: Project;
   private repo: string;
@@ -808,6 +820,8 @@ export class Chats {
     this.save(c);
     const abort = new AbortController();
     this.running.set(c.id, abort);
+    const here = folderKey(this.project.dir);
+    working.set(here, (working.get(here) ?? 0) + 1);
     const live = { reply: reply.id, events: [] as TurnEvent[], end: undefined as Message | undefined, listeners: new Set<() => void>() };
     this.live.set(c.id, live);
     const tell = () => live.listeners.forEach((f) => f());
@@ -910,6 +924,8 @@ export class Chats {
             // history that cannot be written does not end the turn badly; the next change records it
           }
           this.running.delete(c.id);
+          if ((working.get(here) ?? 0) > 1) working.set(here, working.get(here)! - 1);
+          else working.delete(here);
           flush(true);
           live.end = reply;
           tell();

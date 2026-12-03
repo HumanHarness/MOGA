@@ -19,6 +19,8 @@ import arrowUp from '../icons/arrow-up.svg';
 import bot from '../icons/bot.svg';
 import user from '../icons/user.svg';
 import logIn from '../icons/log-in.svg';
+import keyRound from '../icons/key-round.svg';
+import plug from '../icons/plug.svg';
 import upload from '../icons/upload.svg';
 import clipboardPaste from '../icons/clipboard-paste.svg';
 import users from '../icons/users.svg';
@@ -149,6 +151,8 @@ export const ICONS = {
   bot: bot,
   user: user,
   'log-in': logIn,
+  'key-round': keyRound,
+  plug: plug,
   upload: upload,
   'clipboard-paste': clipboardPaste,
   users: users,

@@ -25,6 +25,8 @@ export const ICONS = [
   'bot',
   'user',
   'log-in',
+  'key-round',
+  'plug',
   'upload',
   'users',
   'bookmark',

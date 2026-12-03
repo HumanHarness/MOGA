@@ -16,7 +16,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 ## Requirements and design parameters
 
 - **FR1** Describe a video as editable data.
-  DP1 Document model: compositions (nested in compositions), elements, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/migrate.ts`, `core/eases.ts`, `core/types.ts`, `core/props.ts`, `core/i18n.ts`, `ops/project.ts`, `ops/components.ts`, `ops/rel.ts`, `ops/taste.ts`, `ops/motion-presets.ts`, `ops/script.ts`, `tokens/`, `styles/`, `ops/library.ts`, `ops/feedback.ts`, `ops/references.ts`, `ops/ffmpeg.ts`, `ops/codebases.ts`, `ops/sites.ts`, `ops/site-style.ts`, `ops/ratings.ts`, `ops/organize.ts`, `ops/media-ids.ts`, `ops/history.ts`, `ops/revert.ts`, `core/sequence.ts`, `ops/trail.ts`, `ops/projects.ts`, `ops/write-atomic.ts`, `ops/disk-guard.ts`, `ops/exchange.ts`, `ops/packages.ts`, `ops/bundles.ts`, `ops/package-format.ts`, `ops/hub.ts`, `ops/download.ts`, `ops/review.ts`, `ops/search-text.ts`, `ops/search-index.ts`, `ops/memo.ts`, `ops/descriptions.ts`, `ops/fonts.ts`, `ops/tokens.ts`)
+  DP1 Document model: compositions (nested in compositions), elements, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/migrate.ts`, `core/eases.ts`, `core/types.ts`, `core/props.ts`, `core/i18n.ts`, `ops/project.ts`, `ops/components.ts`, `ops/component-build.ts`, `ops/rel.ts`, `ops/taste.ts`, `ops/motion-presets.ts`, `ops/script.ts`, `tokens/`, `styles/`, `ops/library.ts`, `ops/feedback.ts`, `ops/references.ts`, `ops/ffmpeg.ts`, `ops/codebases.ts`, `ops/sites.ts`, `ops/site-style.ts`, `ops/ratings.ts`, `ops/organize.ts`, `ops/media-ids.ts`, `ops/history.ts`, `ops/revert.ts`, `core/sequence.ts`, `ops/trail.ts`, `ops/projects.ts`, `ops/write-atomic.ts`, `ops/disk-guard.ts`, `ops/exchange.ts`, `ops/packages.ts`, `ops/bundles.ts`, `ops/package-format.ts`, `ops/hub.ts`, `ops/download.ts`, `ops/review.ts`, `ops/search-text.ts`, `ops/search-index.ts`, `ops/memo.ts`, `ops/descriptions.ts`, `ops/fonts.ts`, `ops/tokens.ts`)
   - **FR1.1** Place elements on a timeline and change them over time.
     DP1.1 Scenes, layers and keyframe segments.
   - **FR1.2** Reuse an element, a part of a timeline or a whole video in other videos.
@@ -38,7 +38,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - **FR1.10** Find a picture, clip, sound or part by what it shows, without looking at it again.
     DP1.10 Descriptions: words and timed marks an agent writes once it has seen a media file, component, motion preset, asset or composition, kept by ref with a fingerprint of what they describe (stale when it changes) and searched with the rest.
 - **FR2** Show any moment of a video, the same way every time.
-  DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it. (`runtime/stage.html`, `runtime/runtime.ts`, `runtime/footage.ts`, `runtime/code.ts`, `runtime/diag.ts`, `runtime/protocol.ts`, `runtime/host.ts`, `ops/stage-server.ts`)
+  DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it. (`runtime/stage.html`, `runtime/runtime.ts`, `runtime/footage.ts`, `runtime/transitions.ts`, `runtime/code.ts`, `runtime/diag.ts`, `runtime/protocol.ts`, `runtime/host.ts`, `ops/stage-server.ts`)
 - **FR3** Find craft problems before a person looks.
   DP3 Rule set: data rules on the document (including motion audited from each preset's measured curve) and layout rules on a painted frame, each with an id, a severity and a fix hint. (`core/lint.ts`, `runtime/inspect.ts`, `core/taste-rules.ts`, `core/design-features.ts`)
   - **FR3.1** Learn what a person wants from what they keep and what they reject.
@@ -66,7 +66,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 - **FR13** Let only invited people use the released app during the beta, and let anyone without an invitation ask for one.
   DP13 Beta pass: an invitation code and an email traded with the beta service for a signed pass, kept in the MOGA home with the key that signed it, checked offline until it runs out and traded for a fresh one every few hours (where a revoked member is turned away); the waitlist application sent from the app after a proof of work solved on the person's computer; and the member's own invitation codes to give on. (`ops/beta.ts`)
 - **FR6** Let any actor perform every action through one contract.
-  DP6 Operation registry, and the command line, agent tool server and web interface generated from it. (`ops/registry.ts`, `ops/context.ts`, `ops/refs.ts`, `cli/`, `mcp/`, `server/`)
+  DP6 Operation registry, and the command line, agent tool server and web interface generated from it. (`ops/registry.ts`, `ops/registry/`, `ops/operation.ts`, `ops/context.ts`, `ops/refs.ts`, `cli/`, `mcp/`, `server/`)
   - **FR6.1** Let an agent find what bears on a change, read only what matters, and show a person what each change was based on.
     DP6.1 References: one address for each thing an agent can read (a rule, the taste, a piece of feedback, an earlier change, an asset…), found in brief (a title and one line) by search and opened in full by lookup; the ones a change followed are named on it, kept with its commit and shown beside its review.
 - **FR7** Let a person watch, scrub, judge and talk about a video.
@@ -97,4 +97,4 @@ fix DPs in order DP1 → DP14 and each FR can be adjusted without breaking the o
 | **FR6** | X | X | X | X | X | X | X | X | X | X | **X** |  |  |  |
 | **FR7** | X | X |  |  |  |  |  |  |  |  | X | **X** |  |  |
 | **FR14** | X |  |  |  |  |  |  |  |  |  |  |  | **X** |  |
-| **FR9** | X | X | X |  |  | X |  | X | X | X | X | X |  | **X** |
+| **FR9** | X | X | X | X |  | X |  | X | X | X | X | X |  | **X** |
