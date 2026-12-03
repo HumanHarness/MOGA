@@ -35,6 +35,16 @@ export type Operation = {
   validate?: ValidateFunction;
 };
 
+let byName: Record<string, Operation> = {};
+
+/** An operation by name, to call its run directly (no second log step or input check), from a module the registry
+ * imports: ops/registry.ts hands over its list once it is built. */
+export function operation(name: string): Operation {
+  const op = byName[name];
+  if (!op) throw new Error(`unknown operation "${name}"`);
+  return op;
+}
+
 type Runner = (name: string, input: unknown, ctx: Context) => Promise<unknown>;
 let runner: Runner | undefined;
 
@@ -45,6 +55,7 @@ export const runOperation: Runner = (name, input, ctx) => {
   return runner(name, input, ctx);
 };
 
-export function setRunner(run: Runner) {
+export function setRunner(run: Runner, ops: Record<string, Operation> = {}) {
   runner = run;
+  byName = ops;
 }
