@@ -1,6 +1,6 @@
 // 用量 in Settings: what the agents' model calls used and cost (the `usage` and `list_prices` operations). A period, its
 // cost split by kind of token (what the cache cost and saved), a stacked bar per hour, day or week split by model; each
-// service and model with its tokens and cost by kind; the official prices that cost calls whose service reports no cost;
+// service and model with its tokens and cost by kind; each project with its cost and its models' share of its tokens; the official prices that cost calls whose service reports no cost;
 // and the latest calls. Laid out like Tobs' usage page, in MOGA's own tokens.
 import { signal, Text, View, type JSX } from 'nsh';
 import { Button as Press } from 'nsh/base';
@@ -8,6 +8,7 @@ import { Segmented } from '../ui/tabs';
 import { Chip } from '../ui/chip';
 import { IconButton } from '../ui/button';
 import { BrandIcon, brandOf } from '../ui/brand';
+import { Icon } from '../ui/icon';
 import { op } from '../api';
 import { t as tr } from 'nsh/i18n';
 
@@ -31,6 +32,10 @@ type Call = {
   cost: number | null;
   costSource: 'reported' | 'price' | 'none';
 };
+type ProjectRow = Totals & {
+  project: string | null;
+  models: { provider: string; model: string; calls: number; tokens: number; cost: number; unpriced: number; share: number }[];
+};
 export type UsageReport = {
   period: Period;
   start: string;
@@ -39,6 +44,7 @@ export type UsageReport = {
   series: string[];
   buckets: { key: string; label: string; parts: Record<string, { cost: number; tokens: number }> }[];
   models: ModelRow[];
+  projects: ProjectRow[];
   recent: Call[];
 };
 /** `unset`: a model used in the period with no official price in MOGA. */
@@ -62,7 +68,8 @@ const PERIODS: Period[] = ['today', '7d', '4w', '12w'];
 /** A colour per series, in the order the biggest spenders take them (dark and light roles alternate, so neighbours in a
  * stack differ in both themes); the rest share the last. */
 const SERIES_FILL = ['bg-primary', 'bg-good', 'bg-foreground', 'bg-primary-container', 'bg-good-strong', 'bg-outline'];
-const fillOf = (r: UsageReport, s: string) => SERIES_FILL[s === 'other' ? SERIES_FILL.length - 1 : Math.min(r.series.indexOf(s), SERIES_FILL.length - 1)];
+const fillOf = (r: UsageReport, s: string) =>
+  SERIES_FILL[s === 'other' || !r.series.includes(s) ? SERIES_FILL.length - 1 : Math.min(r.series.indexOf(s), SERIES_FILL.length - 1)];
 /** How tall the bars may grow, and the least a non-empty segment shows. */
 const CHART_HEIGHT = 160;
 const MIN_SEGMENT = 2;
@@ -71,6 +78,7 @@ export const money = (usd: number) =>
   usd === 0 ? '$0' : usd < 0.01 ? `$${usd.toPrecision(2)}` : `$${usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 export const count = (n: number) =>
   n >= 1e9 ? `${(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${(n / 1e3).toFixed(1)}K` : n.toLocaleString('en-US');
+const percent = (share: number) => (share >= 0.995 ? '100%' : share < 0.01 ? '<1%' : `${Math.round(share * 100)}%`);
 const perMillion = (v?: number) => (v === undefined ? '—' : `$${v}`);
 const valueOf = (p?: { cost: number; tokens: number }) => (p ? (metric() === 'cost' ? p.cost : p.tokens) : 0);
 const shown = (v: number) => (metric() === 'cost' ? money(v) : count(v));
@@ -226,6 +234,47 @@ function Models(props: { r: UsageReport }) {
   );
 }
 
+/** How tall a project's share bar is. */
+const SHARE_BAR = 8;
+/** Every project: what it cost, and a bar of the models it used by their share of its tokens, coloured as in the chart. */
+function Projects(props: { r: UsageReport }) {
+  return (
+    <View class="gap-(--space-5)" testID="usage-projects">
+      {props.r.projects.map((p) => (
+        <View class="gap-(--space-2)" testID={`usage-project-${p.project ?? 'none'}`}>
+          <View class="min-h-10 flex-row items-center gap-(--space-3)">
+            <Icon name="folder" size={20} tone="muted-foreground" />
+            <View class="flex-1">
+              <Text class={`${MEDIUM} truncate font-medium ${p.project ? 'text-foreground' : 'text-muted-foreground'}`}>{p.project ?? tr('usage.no_project')}</Text>
+              <Text class={`${SMALL} tabular-nums text-muted-foreground`}>
+                {tr('usage.project_line', { calls: p.calls, tokens: count(p.input + p.cacheRead + p.cacheWrite + p.output), models: p.models.length })}
+              </Text>
+            </View>
+            <Text class={`${MEDIUM} tabular-nums font-medium ${p.unpriced === p.calls ? 'text-muted-foreground' : 'text-foreground'}`}>
+              {p.unpriced === p.calls ? tr('usage.no_price') : money(p.cost)}
+            </Text>
+          </View>
+          <View class="flex-row gap-(--space-1) overflow-hidden rounded-(--radius-full) bg-surface-container-low" style={{ height: SHARE_BAR }}>
+            {p.models.map((m) => (m.share ? <View class={`h-full ${fillOf(props.r, m.model)}`} style={{ flex: m.share }} /> : null))}
+          </View>
+          <View class="gap-(--space-1)">
+            {p.models.map((m) => (
+              <View class="min-h-8 flex-row items-center gap-(--space-2)" testID={`usage-project-model-${m.model}`}>
+                <View class={`h-3 w-3 rounded-(--radius-full) ${fillOf(props.r, m.model)}`} />
+                <BrandIcon brand={brandOf({ model: m.model, provider: m.provider })} size={16} />
+                <Text class={`flex-1 ${SMALL} truncate text-foreground`}>{m.model}</Text>
+                <Text class={`w-18 text-right ${SMALL} tabular-nums text-muted-foreground`}>{count(m.tokens)}</Text>
+                <Text class={`w-14 text-right ${SMALL} tabular-nums font-medium text-foreground`}>{percent(m.share)}</Text>
+                <Text class={`w-20 text-right ${SMALL} tabular-nums text-muted-foreground`}>{m.unpriced === m.calls ? '—' : money(m.cost)}</Text>
+              </View>
+            ))}
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 /** The official prices, read only: what costs a call whose service reports no cost, and how every cost splits by kind. */
 function Prices() {
   // a model used in the period with no price comes first: its calls count only what its service reported
@@ -356,6 +405,11 @@ export function UsagePage() {
       {r()?.models.length ? (
         <Card title={tr('usage.by_model')} body={tr('usage.by_model_body')}>
           <Models r={r()!} />
+        </Card>
+      ) : null}
+      {r()?.projects?.length ? (
+        <Card title={tr('usage.by_project')} body={tr('usage.by_project_body')} testID="usage-by-project">
+          <Projects r={r()!} />
         </Card>
       ) : null}
       <Card title={tr('usage.prices')} body={tr('usage.prices_body', { date: priceList()?.asOf ?? '' })}>

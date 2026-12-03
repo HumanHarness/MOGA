@@ -1,5 +1,5 @@
-// 用量 in Settings: a period's cost and tokens, a stacked bar per day by model, every model's tokens by kind, the official
-// prices and the latest calls. Serve with a MOGA home seeded by scripts/usage-seed.ts.
+// 用量 in Settings: a period's cost and tokens, a stacked bar per day by model, every model's tokens by kind, each project's
+// cost and models, the official prices and the latest calls. Serve with a MOGA home seeded by scripts/usage-seed.ts.
 import { expect, open, test } from 'nsh/test';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -26,6 +26,12 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:segment-tokens');
     await app.wait(300);
     await app.screenshot(out(`usage-tokens-${colorScheme}`));
+    // each project: its cost, and its models by their share of its tokens
+    await app.scroll('id:settings', 700);
+    await app.waitFor('id:usage-projects');
+    expect(app.shows('id:usage-project-MOGA launch')).toBe(true);
+    await app.wait(300);
+    await app.screenshot(out(`usage-projects-${colorScheme}`));
     // the official prices: read only; a used model with none is listed first
     await app.press('id:segment-cost');
     await app.scroll('id:settings', 900);
