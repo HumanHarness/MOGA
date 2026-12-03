@@ -1,0 +1,81 @@
+// The industrial UI components (examples/industrial-ui, the @moga/industrial-ui bundle): each folder builds alone with the
+// same kit.ts and font.ts, every schema is valid with every prop described, the look's helpers behave (rows, cut corners,
+// curves, the decode settling to its text), and the library folder packs into one bundle of the seventeen components and
+// their guide. No browser.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { checkSchema } from '../ops/components.ts';
+import { folderContents } from '../ops/bundles.ts';
+import { createContext } from '../ops/context.ts';
+import { REPO } from '../ops/project.ts';
+import { PACKS, differingCopies } from '../scripts/official-package.ts';
+
+(globalThis as { HTMLElement?: unknown }).HTMLElement ??= class {};
+const kit = await import('../examples/industrial-ui/components/hud-chrome/kit.ts');
+
+const DIR = path.join(REPO, 'examples/industrial-ui');
+const TAGS = [
+  'big-word',
+  'boot-readout',
+  'chip-grid',
+  'curve-plot',
+  'cut-button',
+  'hud-chrome',
+  'ledger-table',
+  'outline-word',
+  'record-list',
+  'screen-card',
+  'section-head',
+  'shutter-wipe',
+  'spec-table',
+  'swatch-row',
+  'terminal-card',
+  'ticker-band',
+  'wide-title',
+];
+
+test('seventeen components, one shared kit.ts and font.ts, valid schemas, every prop described', () => {
+  assert.deepEqual(fs.readdirSync(path.join(DIR, 'components')).sort(), TAGS);
+  assert.deepEqual(differingCopies(PACKS['industrial-ui']!), []);
+  assert.deepEqual(differingCopies({ ...PACKS['industrial-ui']!, shared: 'font.ts' }), []);
+  for (const tag of TAGS) {
+    const schema = checkSchema(tag, JSON.parse(fs.readFileSync(path.join(DIR, 'components', tag, 'schema.json'), 'utf8')));
+    for (const [name, p] of Object.entries(schema.properties)) {
+      assert.ok(p.description, `${tag}.${name} says what it is`);
+      if (p['x-m3e-animatable']) assert.ok(p.type === 'number' && typeof p.default === 'number', `${tag}.${name}`);
+    }
+    // the bundled face travels with its licence
+    assert.ok(fs.existsSync(path.join(DIR, 'components', tag, 'SAIRA-OFL.txt')), `${tag} has the font licence`);
+  }
+});
+
+test('the look: rows split on lines or semicolons, curves start and end where they should, the decode settles', () => {
+  assert.deepEqual(kit.rows('A|甲|1\nB|乙|2'), [
+    ['A', '甲', '1'],
+    ['B', '乙', '2'],
+  ]);
+  assert.deepEqual(kit.rows('A|1; B|2'), [
+    ['A', '1'],
+    ['B', '2'],
+  ]);
+  for (const c of [kit.SNAP, kit.MECH]) {
+    assert.equal(Math.round(c(0) * 1000), 0);
+    assert.equal(Math.round(c(1) * 1000), 1000);
+  }
+  // snap arrives fast, mech starts slow
+  assert.ok(kit.SNAP(0.3) > 0.6);
+  assert.ok(kit.MECH(0.2) < 0.15);
+  assert.equal(kit.decode('ALPHA 01', 1, 12, 3), 'ALPHA 01');
+  assert.equal(kit.decode('ALPHA 01', 0.4, 12, 3), kit.decode('ALPHA 01', 0.4, 12, 3));
+  assert.equal(kit.decode('ALPHA 01', 0.4, 12, 3).length, 'ALPHA 01'.length);
+  // a cut corner is a clip polygon that keeps the other three corners square
+  assert.match(kit.cut(100, 50, { tr: 10 }), /^polygon\(/);
+});
+
+test('the library folder packs as one bundle: seventeen components and their guide', () => {
+  const { items, skipped } = folderContents(createContext(DIR).project, 'industrial-ui');
+  assert.deepEqual(items.map((i) => `${i.kind}:${i.name}`).sort(), [...TAGS.map((t) => `component:${t}`), 'skill:industrial-ui'].sort());
+  assert.deepEqual(skipped, []);
+});

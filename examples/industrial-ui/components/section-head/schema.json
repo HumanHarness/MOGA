@@ -1,0 +1,95 @@
+{
+  "title": "Section head",
+  "description": "The name of a section or a rule as a development manual prints it: a huge wide number whose digits roll up into place, a // eyebrow, a wide upper-case English title over a bold Chinese one, and a line of body text; leave any part empty. mark lays the accent behind a few words of the Chinese title (or the body), wiping in once they have landed. layout stack puts the number above the words (a rule), side to their left (a chapter), text drops it. Anchored at the top left of its box: make the box as wide as the longest line.",
+  "properties": {
+    "number": {
+      "type": "string",
+      "description": "The big number, usually two digits (01); empty for none",
+      "default": "01"
+    },
+    "eyebrow": {
+      "type": "string",
+      "description": "The small wide label above, with its // prefix",
+      "default": "// RULE 01 / 06",
+      "x-m3e-text": true
+    },
+    "title": {
+      "type": "string",
+      "description": "The wide upper-case English title (a straight translation of the Chinese one)",
+      "default": "ONE ACCENT COLOUR",
+      "x-m3e-text": true
+    },
+    "cn": {
+      "type": "string",
+      "description": "The bold Chinese title",
+      "default": "使用唯一强调色",
+      "x-m3e-text": true
+    },
+    "body": {
+      "type": "string",
+      "description": "A line or two of body text under the titles (\\n breaks a line)",
+      "default": "一种强调色，只表示当前位置、可点击内容和醒目提醒。",
+      "x-m3e-text": true
+    },
+    "mark": {
+      "type": "string",
+      "description": "Words of the Chinese title or the body to lay the accent behind",
+      "default": "唯一",
+      "x-m3e-text": true
+    },
+    "layout": {
+      "type": "string",
+      "description": "stack: number above the words; side: number to their left; text: no number",
+      "enum": ["stack", "side", "text"],
+      "default": "stack"
+    },
+    "bodyStyle": {
+      "type": "string",
+      "description": "plain: grey body text; bold: a bold second line, as a subtitle",
+      "enum": ["plain", "bold"],
+      "default": "plain"
+    },
+    "outline": {
+      "type": "boolean",
+      "description": "Draw the number hollow (an outline) instead of solid",
+      "default": false
+    },
+    "scale": {
+      "type": "number",
+      "description": "Scales every size (1 is drawn for a 1920×1080 frame)",
+      "default": 1,
+      "minimum": 0.3,
+      "maximum": 3
+    },
+    "theme": {
+      "type": "string",
+      "description": "Draw in this theme instead of the film's (auto: the film's)",
+      "enum": ["auto", "light", "dark"],
+      "default": "auto"
+    },
+    "accent": {
+      "type": "string",
+      "description": "The one accent colour: yellow, lime, ice, amber, or any hex",
+      "default": "yellow"
+    },
+    "paper": {
+      "type": "string",
+      "description": "The paper's tint",
+      "enum": ["neutral", "warm", "cool"],
+      "default": "neutral"
+    },
+    "exit": {
+      "type": "string",
+      "description": "How it leaves over its last 0.3 s",
+      "enum": ["wipe", "fade", "none"],
+      "default": "wipe"
+    }
+  },
+  "x-moga-preview": {
+    "w": 1100,
+    "h": 640,
+    "x": 760,
+    "y": 540,
+    "dur": 2.5
+  }
+}

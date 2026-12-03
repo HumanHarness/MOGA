@@ -1,0 +1,82 @@
+{
+  "title": "Big word",
+  "description": "One word as large as the frame allows, in the widest, heaviest cut: its letters slam in from the right one after another, the last ones hollow; a short Chinese line under it, an index at the top right and segments filling under everything. Fills its box; strongest on a dark film.",
+  "properties": {
+    "word": {
+      "type": "string",
+      "description": "The word, upper case",
+      "default": "MOTION",
+      "x-m3e-text": true
+    },
+    "hollow": {
+      "type": "number",
+      "description": "How many of its last letters are hollow",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 20
+    },
+    "cn": {
+      "type": "string",
+      "description": "A short Chinese line under it",
+      "default": "动效：短、硬、机械",
+      "x-m3e-text": true
+    },
+    "index": {
+      "type": "string",
+      "description": "An index at the top right",
+      "default": "T-03"
+    },
+    "segments": {
+      "type": "number",
+      "description": "Segments in the bar under it",
+      "default": 8,
+      "minimum": 1,
+      "maximum": 24
+    },
+    "progress": {
+      "type": "number",
+      "description": "How full the segments are, 0–1; -1 fills them over the element's time",
+      "default": -1,
+      "minimum": -1,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    },
+    "size": {
+      "type": "number",
+      "description": "The word's size, px",
+      "default": 260,
+      "minimum": 40,
+      "maximum": 600
+    },
+    "theme": {
+      "type": "string",
+      "description": "Draw in this theme instead of the film's (auto: the film's)",
+      "enum": ["auto", "light", "dark"],
+      "default": "auto"
+    },
+    "accent": {
+      "type": "string",
+      "description": "The one accent colour: yellow, lime, ice, amber, or any hex",
+      "default": "yellow"
+    },
+    "paper": {
+      "type": "string",
+      "description": "The paper's tint",
+      "enum": ["neutral", "warm", "cool"],
+      "default": "neutral"
+    },
+    "exit": {
+      "type": "string",
+      "description": "How it leaves over its last 0.3 s",
+      "enum": ["wipe", "fade", "none"],
+      "default": "wipe"
+    }
+  },
+  "x-moga-preview": {
+    "w": 1640,
+    "h": 640,
+    "x": 960,
+    "y": 540,
+    "dur": 3
+  }
+}

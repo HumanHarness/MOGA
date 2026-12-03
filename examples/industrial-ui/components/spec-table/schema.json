@@ -1,0 +1,81 @@
+{
+  "title": "Spec table",
+  "description": "Numbered rows divided by hairlines, as a manual lists specifications: an ink index tag, then the row's columns (a wide English label, a bold Chinese name, values or a note) stepping in one after another; the current row's tag in the accent (keyframe active). A first row starting with # is a header. Anchored at the top left; fills the box's width.",
+  "properties": {
+    "rows": {
+      "type": "string",
+      "description": "Rows, one per line: cells separated by |",
+      "default": "WEB|网页|样式表直接引用\nMOBILE WEB|手机网页|H5 与 PWA\nIOS|iOS|SwiftUI 写法\nANDROID|Android|Compose 写法",
+      "x-m3e-text": true
+    },
+    "columns": {
+      "type": "string",
+      "description": "CSS grid columns for the cells (default: equal, the last one wider), e.g. 220px 200px 1fr",
+      "default": ""
+    },
+    "active": {
+      "type": "number",
+      "description": "Which row's tag is in the accent (from 0; -1 none)",
+      "default": -1,
+      "minimum": -1,
+      "maximum": 99,
+      "x-m3e-animatable": true
+    },
+    "numbered": {
+      "type": "boolean",
+      "description": "Show the index tags",
+      "default": true
+    },
+    "step": {
+      "type": "number",
+      "description": "Seconds between rows",
+      "default": 0.1,
+      "minimum": 0.038,
+      "maximum": 2
+    },
+    "rowHeight": {
+      "type": "number",
+      "description": "Height of a row, px",
+      "default": 64,
+      "minimum": 24,
+      "maximum": 200
+    },
+    "scale": {
+      "type": "number",
+      "description": "Scales every size (1 is drawn for a 1920×1080 frame)",
+      "default": 1,
+      "minimum": 0.3,
+      "maximum": 3
+    },
+    "theme": {
+      "type": "string",
+      "description": "Draw in this theme instead of the film's (auto: the film's)",
+      "enum": ["auto", "light", "dark"],
+      "default": "auto"
+    },
+    "accent": {
+      "type": "string",
+      "description": "The one accent colour: yellow, lime, ice, amber, or any hex",
+      "default": "yellow"
+    },
+    "paper": {
+      "type": "string",
+      "description": "The paper's tint",
+      "enum": ["neutral", "warm", "cool"],
+      "default": "neutral"
+    },
+    "exit": {
+      "type": "string",
+      "description": "How it leaves over its last 0.3 s",
+      "enum": ["wipe", "fade", "none"],
+      "default": "wipe"
+    }
+  },
+  "x-moga-preview": {
+    "w": 1100,
+    "h": 420,
+    "x": 960,
+    "y": 540,
+    "dur": 2.5
+  }
+}

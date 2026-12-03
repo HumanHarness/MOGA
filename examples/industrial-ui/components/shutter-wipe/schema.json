@@ -1,0 +1,84 @@
+{
+  "title": "Shutter wipe",
+  "description": "A transition as a machine's shutter: bars of uneven height slam across the frame one after another, each starting slow and stopping hard, until it is covered; the shots change underneath; then the bars carry on off the other side. Ink, the accent, or ink with an accent bar or two; seeded. Place it over the whole frame (1920×1080), on top, centred on the cut between two shots (about 0.9 s: the cut at its middle), with allow.overlap.",
+  "properties": {
+    "bars": {
+      "type": "number",
+      "description": "How many bars, 2 to 24",
+      "default": 9,
+      "minimum": 2,
+      "maximum": 24
+    },
+    "palette": {
+      "type": "string",
+      "description": "ink: near-black bars in both themes; accent; mix: ink with an accent bar or two; paper: the paper's colour",
+      "default": "ink",
+      "enum": ["ink", "accent", "mix", "paper"]
+    },
+    "direction": {
+      "type": "string",
+      "description": "Which way the bars travel",
+      "default": "left",
+      "enum": ["left", "right"]
+    },
+    "seed": {
+      "type": "number",
+      "description": "Another number scatters the bars differently",
+      "default": 11,
+      "minimum": 0,
+      "maximum": 9999
+    },
+    "spread": {
+      "type": "number",
+      "description": "How far apart the bars set off, 0 (together) to 0.8",
+      "default": 0.4,
+      "minimum": 0,
+      "maximum": 0.8
+    },
+    "hold": {
+      "type": "number",
+      "description": "Seconds it stays fully covering at the middle, where the cut goes",
+      "default": 0.05,
+      "minimum": 0,
+      "maximum": 0.5
+    },
+    "progress": {
+      "type": "number",
+      "description": "-1: runs on the element's own clock (covered at its middle). Keyframe 0 → 1 (covers) → 2 (uncovers) to land the cover on a beat",
+      "default": -1,
+      "minimum": -1,
+      "maximum": 2,
+      "x-m3e-animatable": true
+    },
+    "theme": {
+      "type": "string",
+      "description": "Draw in this theme instead of the film's (auto: the film's)",
+      "enum": ["auto", "light", "dark"],
+      "default": "auto"
+    },
+    "accent": {
+      "type": "string",
+      "description": "The one accent colour: yellow, lime, ice, amber, or any hex",
+      "default": "yellow"
+    },
+    "paper": {
+      "type": "string",
+      "description": "The paper's tint",
+      "enum": ["neutral", "warm", "cool"],
+      "default": "neutral"
+    },
+    "exit": {
+      "type": "string",
+      "description": "Ignored: a transition leaves by uncovering",
+      "enum": ["wipe", "fade", "none"],
+      "default": "none"
+    }
+  },
+  "x-moga-preview": {
+    "attrs": {
+      "palette": "mix"
+    },
+    "dur": 1.2,
+    "under": "cut"
+  }
+}

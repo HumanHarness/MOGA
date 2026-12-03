@@ -1,0 +1,54 @@
+{
+  "title": "Swatch row",
+  "description": "Colour swatches filling up from the bottom one after another, each a square with a cut corner and its name under it; the current one has an ink bar under it. Fills its box.",
+  "properties": {
+    "swatches": {
+      "type": "string",
+      "description": "Colours, comma separated: yellow, lime, ice, amber, or hex",
+      "default": "yellow, ice, amber, lime"
+    },
+    "active": {
+      "type": "number",
+      "description": "Which swatch is current (from 0; -1 none)",
+      "default": -1,
+      "minimum": -1,
+      "maximum": 24,
+      "x-m3e-animatable": true
+    },
+    "names": {
+      "type": "boolean",
+      "description": "Print each name under it",
+      "default": true
+    },
+    "theme": {
+      "type": "string",
+      "description": "Draw in this theme instead of the film's (auto: the film's)",
+      "enum": ["auto", "light", "dark"],
+      "default": "auto"
+    },
+    "accent": {
+      "type": "string",
+      "description": "The one accent colour: yellow, lime, ice, amber, or any hex",
+      "default": "yellow"
+    },
+    "paper": {
+      "type": "string",
+      "description": "The paper's tint",
+      "enum": ["neutral", "warm", "cool"],
+      "default": "neutral"
+    },
+    "exit": {
+      "type": "string",
+      "description": "How it leaves over its last 0.3 s",
+      "enum": ["wipe", "fade", "none"],
+      "default": "wipe"
+    }
+  },
+  "x-moga-preview": {
+    "w": 640,
+    "h": 200,
+    "x": 960,
+    "y": 540,
+    "dur": 2
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "folders": ["industrial-ui"],
+  "items": {
+    "component:big-word": "industrial-ui",
+    "component:boot-readout": "industrial-ui",
+    "component:chip-grid": "industrial-ui",
+    "component:curve-plot": "industrial-ui",
+    "component:cut-button": "industrial-ui",
+    "component:hud-chrome": "industrial-ui",
+    "component:ledger-table": "industrial-ui",
+    "component:outline-word": "industrial-ui",
+    "component:record-list": "industrial-ui",
+    "component:screen-card": "industrial-ui",
+    "component:section-head": "industrial-ui",
+    "component:shutter-wipe": "industrial-ui",
+    "component:spec-table": "industrial-ui",
+    "component:swatch-row": "industrial-ui",
+    "component:terminal-card": "industrial-ui",
+    "component:ticker-band": "industrial-ui",
+    "component:wide-title": "industrial-ui",
+    "skill:industrial-ui": "industrial-ui"
+  }
+}

@@ -1,0 +1,69 @@
+{
+  "title": "Outline word",
+  "description": "A huge hollow word or number lying faintly behind a shot (BOOT, 01, R), as a plate stamped on a machine; it rises a little as it fades in. Anchored at the bottom left of its box (align right: bottom right). Put it under the other layers.",
+  "properties": {
+    "word": {
+      "type": "string",
+      "description": "The word or number",
+      "default": "BOOT",
+      "x-m3e-text": true
+    },
+    "size": {
+      "type": "number",
+      "description": "Its size, px",
+      "default": 360,
+      "minimum": 40,
+      "maximum": 1200
+    },
+    "strength": {
+      "type": "number",
+      "description": "How dark its outline is, 0–1",
+      "default": 0.16,
+      "minimum": 0.02,
+      "maximum": 1
+    },
+    "stroke": {
+      "type": "number",
+      "description": "Outline width, px",
+      "default": 2.5,
+      "minimum": 0.5,
+      "maximum": 12
+    },
+    "align": {
+      "type": "string",
+      "description": "left: anchored bottom left; right: bottom right",
+      "default": "left",
+      "enum": ["left", "right"]
+    },
+    "theme": {
+      "type": "string",
+      "description": "Draw in this theme instead of the film's (auto: the film's)",
+      "enum": ["auto", "light", "dark"],
+      "default": "auto"
+    },
+    "accent": {
+      "type": "string",
+      "description": "The one accent colour: yellow, lime, ice, amber, or any hex",
+      "default": "yellow"
+    },
+    "paper": {
+      "type": "string",
+      "description": "The paper's tint",
+      "enum": ["neutral", "warm", "cool"],
+      "default": "neutral"
+    },
+    "exit": {
+      "type": "string",
+      "description": "How it leaves over its last 0.3 s",
+      "enum": ["wipe", "fade", "none"],
+      "default": "fade"
+    }
+  },
+  "x-moga-preview": {
+    "w": 1400,
+    "h": 420,
+    "x": 960,
+    "y": 600,
+    "dur": 2
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "title": "Chip grid",
+  "description": "A grid of small cut-corner tiles (an ink number tag over a bold Chinese label) stepping in one after another; the current one filled with the accent with a bar at its left. Keyframe active to move it: between two whole numbers the accent slides across. Fills its box.",
+  "properties": {
+    "tiles": {
+      "type": "string",
+      "description": "Tiles, one per line: number|label",
+      "default": "No.021|仓储\nNo.022|布线\nNo.023|巡检\nNo.024|清单\nNo.025|夜班\nNo.026|替换",
+      "x-m3e-text": true
+    },
+    "columns": {
+      "type": "number",
+      "description": "Tiles per row",
+      "default": 3,
+      "minimum": 1,
+      "maximum": 8
+    },
+    "active": {
+      "type": "number",
+      "description": "Which tile is current (from 0); between whole numbers the accent slides",
+      "default": 5,
+      "minimum": -1,
+      "maximum": 99,
+      "x-m3e-animatable": true
+    },
+    "activeAt": {
+      "type": "number",
+      "description": "Seconds after its start when the current tile fills",
+      "default": 0.6,
+      "minimum": 0,
+      "maximum": 10
+    },
+    "gap": {
+      "type": "number",
+      "description": "Space between tiles, px",
+      "default": 14,
+      "minimum": 0,
+      "maximum": 80
+    },
+    "theme": {
+      "type": "string",
+      "description": "Draw in this theme instead of the film's (auto: the film's)",
+      "enum": ["auto", "light", "dark"],
+      "default": "auto"
+    },
+    "accent": {
+      "type": "string",
+      "description": "The one accent colour: yellow, lime, ice, amber, or any hex",
+      "default": "yellow"
+    },
+    "paper": {
+      "type": "string",
+      "description": "The paper's tint",
+      "enum": ["neutral", "warm", "cool"],
+      "default": "neutral"
+    },
+    "exit": {
+      "type": "string",
+      "description": "How it leaves over its last 0.3 s",
+      "enum": ["wipe", "fade", "none"],
+      "default": "wipe"
+    }
+  },
+  "x-moga-preview": {
+    "w": 720,
+    "h": 380,
+    "x": 960,
+    "y": 540,
+    "dur": 2.5
+  }
+}

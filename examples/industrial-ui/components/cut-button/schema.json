@@ -1,0 +1,90 @@
+{
+  "title": "Cut-corner button",
+  "description": "Why a cut corner means press me, side by side: a square card that only shows a state, and a card with corners cut that a pointer presses at pressAt; the accent wipes across it, it dips, and its result decodes in. A caption under both. Fills its box (about 640 × 300).",
+  "properties": {
+    "stateLabel": {
+      "type": "string",
+      "description": "The state card's label",
+      "default": "STATUS",
+      "x-m3e-text": true
+    },
+    "stateTitle": {
+      "type": "string",
+      "description": "The state card's title",
+      "default": "状态",
+      "x-m3e-text": true
+    },
+    "stateNote": {
+      "type": "string",
+      "description": "A note on the state card",
+      "default": "不可点击，方角",
+      "x-m3e-text": true
+    },
+    "actLabel": {
+      "type": "string",
+      "description": "The action card's label",
+      "default": "ACTION",
+      "x-m3e-text": true
+    },
+    "actTitle": {
+      "type": "string",
+      "description": "The action card's title",
+      "default": "操作",
+      "x-m3e-text": true
+    },
+    "actDone": {
+      "type": "string",
+      "description": "Its result once pressed",
+      "default": "✓ 已执行",
+      "x-m3e-text": true
+    },
+    "caption": {
+      "type": "string",
+      "description": "A caption under both",
+      "default": "切掉一个角的块可以按；正文和展示栏都是直角。",
+      "x-m3e-text": true
+    },
+    "pressAt": {
+      "type": "number",
+      "description": "Seconds after its start when the pointer presses",
+      "default": 1.4,
+      "minimum": 0.4,
+      "maximum": 20
+    },
+    "pointer": {
+      "type": "boolean",
+      "description": "Show the pointer",
+      "default": true
+    },
+    "theme": {
+      "type": "string",
+      "description": "Draw in this theme instead of the film's (auto: the film's)",
+      "enum": ["auto", "light", "dark"],
+      "default": "auto"
+    },
+    "accent": {
+      "type": "string",
+      "description": "The one accent colour: yellow, lime, ice, amber, or any hex",
+      "default": "yellow"
+    },
+    "paper": {
+      "type": "string",
+      "description": "The paper's tint",
+      "enum": ["neutral", "warm", "cool"],
+      "default": "neutral"
+    },
+    "exit": {
+      "type": "string",
+      "description": "How it leaves over its last 0.3 s",
+      "enum": ["wipe", "fade", "none"],
+      "default": "wipe"
+    }
+  },
+  "x-moga-preview": {
+    "w": 800,
+    "h": 380,
+    "x": 960,
+    "y": 520,
+    "dur": 3
+  }
+}

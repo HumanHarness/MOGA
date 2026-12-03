@@ -1,0 +1,5770 @@
+{
+  "version": 2,
+  "meta": {
+    "title": "Industrial UI — PV",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "theme": "light",
+    "background": "#F4F4F2",
+    "duration": 207.3
+  },
+  "elements": [
+    {
+      "id": "boot",
+      "type": "composition",
+      "start": 0,
+      "end": 9,
+      "background": "#F4F4F2",
+      "elements": [
+        {
+          "id": "boot-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "BOOT",
+              "chapter": "00",
+              "phase": 1,
+              "clock": 0,
+              "enter": true,
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 9
+        },
+        {
+          "id": "boot-word",
+          "type": "component",
+          "start": 2.6,
+          "props": {
+            "tag": "outline-word",
+            "x": 1250,
+            "y": 820,
+            "w": 1380,
+            "h": 420,
+            "attrs": {
+              "word": "BOOT",
+              "size": 330,
+              "align": "right",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 9
+        },
+        {
+          "id": "boot-readout",
+          "type": "component",
+          "start": 0.9,
+          "props": {
+            "tag": "boot-readout",
+            "x": 520,
+            "y": 520,
+            "w": 760,
+            "h": 620,
+            "attrs": {
+              "heading": "// BOOT SEQUENCE   进程 · 冷启动",
+              "step": 1.3,
+              "rows": "NAME|名称|industrial-ui\nVERSION|版本|1.0.0\nDATE|日期|2026.12.04\nFOR|用于|视频 · 动效 · MOGA",
+              "exit": "none",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 9
+        }
+      ]
+    },
+    {
+      "id": "title",
+      "type": "composition",
+      "start": 9,
+      "end": 17.7,
+      "background": "#F4F4F2",
+      "elements": [
+        {
+          "id": "title-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "TITLE",
+              "chapter": "00",
+              "phase": 1,
+              "clock": 9,
+              "enter": false,
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.7
+        },
+        {
+          "id": "title-mark",
+          "type": "component",
+          "start": 0.133,
+          "props": {
+            "tag": "wide-title",
+            "x": 860,
+            "y": 470,
+            "w": 1500,
+            "h": 640,
+            "attrs": {
+              "scale": 1.1,
+              "frame": true,
+              "frameAt": 4.6,
+              "line1": "INDUSTRIAL",
+              "line2": "-UI-KIT",
+              "sub": "工业风格界面",
+              "note": "纸与墨、一种强调色、切角和细线\n一套给 MOGA 视频用的部件",
+              "noteEyebrow": "// A MOTION KIT FOR MOGA",
+              "meta": "No|001\nDATE|2026.12.04\nBUILD|1.0.0",
+              "exit": "none",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.7
+        },
+        {
+          "id": "title-ticker",
+          "type": "component",
+          "start": 5.4,
+          "props": {
+            "tag": "ticker-band",
+            "x": 960,
+            "y": 1006,
+            "w": 1824,
+            "h": 40,
+            "attrs": {
+              "speed": 120,
+              "items": "ONE ACCENT COLOUR\nCUT CORNER = CLICKABLE\nWIDE ENGLISH, BOLD CHINESE\nDECORATE WITH NUMBERS\nTHIN LINES\nSHORT, CRISP MOTION",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.7
+        }
+      ]
+    },
+    {
+      "id": "principles",
+      "type": "composition",
+      "start": 17.7,
+      "end": 26.6,
+      "background": "#F4F4F2",
+      "elements": [
+        {
+          "id": "principles-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "PRINCIPLES",
+              "chapter": "00",
+              "phase": 2,
+              "clock": 17.7,
+              "enter": false,
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.9
+        },
+        {
+          "id": "pr-word",
+          "type": "component",
+          "start": 0.4,
+          "props": {
+            "tag": "outline-word",
+            "x": 1300,
+            "y": 800,
+            "w": 1200,
+            "h": 600,
+            "attrs": {
+              "word": "00",
+              "size": 520,
+              "align": "right",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.9
+        },
+        {
+          "id": "pr-eyebrow",
+          "type": "component",
+          "start": 0.3,
+          "props": {
+            "tag": "section-head",
+            "x": 660,
+            "y": 250,
+            "w": 1000,
+            "h": 80,
+            "attrs": {
+              "layout": "text",
+              "eyebrow": "// DESIGN PRINCIPLES   设计原则",
+              "number": "",
+              "title": "",
+              "cn": "",
+              "body": "",
+              "mark": "",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.9
+        },
+        {
+          "id": "pr-read",
+          "type": "component",
+          "start": 0.6,
+          "props": {
+            "tag": "section-head",
+            "x": 660,
+            "y": 440,
+            "w": 1000,
+            "h": 300,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "LOOK LIKE A MANUAL",
+              "title": "",
+              "cn": "看起来",
+              "body": "像一本项目的开发手册",
+              "bodyStyle": "bold",
+              "mark": "开发手册",
+              "scale": 1.35,
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.9
+        },
+        {
+          "id": "pr-run",
+          "type": "component",
+          "start": 3.4,
+          "props": {
+            "tag": "section-head",
+            "x": 660,
+            "y": 780,
+            "w": 1000,
+            "h": 300,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "MOVE LIKE A MACHINE",
+              "title": "",
+              "cn": "动起来",
+              "body": "像一台机器的操作台",
+              "bodyStyle": "bold",
+              "mark": "操作台",
+              "scale": 1.35,
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.9
+        }
+      ]
+    },
+    {
+      "id": "ch01",
+      "type": "composition",
+      "start": 26.6,
+      "end": 29.6,
+      "background": "#F4F4F2",
+      "elements": [
+        {
+          "id": "ch01-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "RULES",
+              "chapter": "01",
+              "phase": 2,
+              "clock": 26.6,
+              "enter": false,
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 3
+        },
+        {
+          "id": "ch01-head",
+          "type": "component",
+          "start": 0.1,
+          "props": {
+            "tag": "section-head",
+            "x": 860,
+            "y": 560,
+            "w": 1500,
+            "h": 520,
+            "attrs": {
+              "layout": "side",
+              "number": "01",
+              "eyebrow": "// CHAPTER 01   ·   6 RULES",
+              "title": "RULES",
+              "cn": "为画面立下\n6 条规则",
+              "body": "这些规则在每一个镜头里一脉相承。",
+              "mark": "",
+              "exit": "none",
+              "scale": 1.25,
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 3
+        }
+      ]
+    },
+    {
+      "id": "r1",
+      "type": "composition",
+      "start": 29.6,
+      "end": 33.9,
+      "background": "#F4F4F2",
+      "elements": [
+        {
+          "id": "r1-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "RULE 01",
+              "chapter": "01",
+              "phase": 3,
+              "clock": 29.6,
+              "enter": false,
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 4.3
+        },
+        {
+          "id": "r1-head",
+          "type": "component",
+          "start": 0.133,
+          "props": {
+            "tag": "section-head",
+            "x": 560,
+            "y": 470,
+            "w": 800,
+            "h": 640,
+            "attrs": {
+              "layout": "stack",
+              "number": "01",
+              "eyebrow": "// RULE 01 / 06",
+              "title": "ONE ACCENT COLOUR",
+              "cn": "使用唯一强调色",
+              "body": "一种强调色，只表示当前位置、可点击内容和醒目提醒。",
+              "mark": "唯一",
+              "scale": 0.92,
+              "exit": "none",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 4.3
+        },
+        {
+          "id": "r1-fig",
+          "type": "component",
+          "start": 0.5,
+          "props": {
+            "tag": "chip-grid",
+            "x": 1390,
+            "y": 520,
+            "w": 640,
+            "h": 340,
+            "attrs": {
+              "active": 0,
+              "activeAt": 1,
+              "tiles": "No.021|仓储\nNo.022|布线\nNo.023|巡检\nNo.024|清单\nNo.025|夜班\nNo.026|草案",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 4.3,
+          "anim": [
+            {
+              "prop": "attr:active",
+              "from": 0,
+              "to": 5,
+              "at": 1.6,
+              "dur": 2,
+              "ease": {
+                "curve": "inOutCubic",
+                "dur": 2
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "r2",
+      "type": "composition",
+      "start": 33.9,
+      "end": 38.6,
+      "background": "#F4F4F2",
+      "elements": [
+        {
+          "id": "r2-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "RULE 02",
+              "chapter": "01",
+              "phase": 3,
+              "clock": 33.9,
+              "enter": false,
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 4.7
+        },
+        {
+          "id": "r2-head",
+          "type": "component",
+          "start": 0.133,
+          "props": {
+            "tag": "section-head",
+            "x": 560,
+            "y": 470,
+            "w": 800,
+            "h": 640,
+            "attrs": {
+              "layout": "stack",
+              "number": "02",
+              "eyebrow": "// RULE 02 / 06",
+              "title": "CUT CORNER = CLICKABLE",
+              "cn": "切角 = 可点击",
+              "body": "可以按的块切掉一个角；不能按的保持方角。",
+              "mark": "可点击",
+              "scale": 0.92,
+              "exit": "none",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 4.7
+        },
+        {
+          "id": "r2-fig",
+          "type": "component",
+          "start": 0.5,
+          "props": {
+            "tag": "cut-button",
+            "x": 1370,
+            "y": 540,
+            "w": 720,
+            "h": 340,
+            "attrs": {
+              "pressAt": 2,
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 4.7
+        }
+      ]
+    },
+    {
+      "id": "r3",
+      "type": "composition",
+      "start": 38.6,
+      "end": 42.8,
+      "background": "#F4F4F2",
+      "elements": [
+        {
+          "id": "r3-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "RULE 03",
+              "chapter": "01",
+              "phase": 3,
+              "clock": 38.6,
+              "enter": false,
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 4.2
+        },
+        {
+          "id": "r3-head",
+          "type": "component",
+          "start": 0.133,
+          "props": {
+            "tag": "section-head",
+            "x": 560,
+            "y": 470,
+            "w": 800,
+            "h": 640,
+            "attrs": {
+              "layout": "stack",
+              "number": "03",
+              "eyebrow": "// RULE 03 / 06",
+              "title": "WIDE ENGLISH, BOLD CHINESE",
+              "cn": "拉宽字母，加粗汉字",
+              "body": "英文大写拉宽放在上面，汉字加粗放在下面。",
+              "mark": "",
+              "scale": 0.92,
+              "exit": "none",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 4.2
+        },
+        {
+          "id": "r3-fig",
+          "type": "component",
+          "start": 0.6,
+          "props": {
+            "tag": "section-head",
+            "x": 1420,
+            "y": 470,
+            "w": 760,
+            "h": 520,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "",
+              "title": "// RECORDS",
+              "cn": "记录",
+              "body": "WDTH 125%   /   WGHT 900",
+              "mark": "",
+              "scale": 2.1,
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 4.2
+        }
+      ]
+    },
+    {
+      "id": "r4",
+      "type": "composition",
+      "start": 42.8,
+      "end": 46.9,
+      "background": "#F4F4F2",
+      "elements": [
+        {
+          "id": "r4-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "RULE 04",
+              "chapter": "01",
+              "phase": 3,
+              "clock": 42.8,
+              "enter": false,
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 4.1
+        },
+        {
+          "id": "r4-head",
+          "type": "component",
+          "start": 0.133,
+          "props": {
+            "tag": "section-head",
+            "x": 560,
+            "y": 470,
+            "w": 800,
+            "h": 640,
+            "attrs": {
+              "layout": "stack",
+              "number": "04",
+              "eyebrow": "// RULE 04 / 06",
+              "title": "DECORATE WITH NUMBERS",
+              "cn": "使用数字装饰",
+              "body": "编号、日期、计数都是真实数据，就是画面的装饰。",
+              "mark": "数字",
+              "scale": 0.92,
+              "exit": "none",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 4.1
+        },
+        {
+          "id": "r4-fig",
+          "type": "component",
+          "start": 0.4,
+          "props": {
+            "tag": "record-list",
+            "x": 1440,
+            "y": 520,
+            "w": 740,
+            "h": 520,
+            "attrs": {
+              "label": "FRAME   帧数据记录",
+              "step": 0.45,
+              "from": 2600,
+              "to": 2780,
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 4.1
+        }
+      ]
+    },
+    {
+      "id": "r5",
+      "type": "composition",
+      "start": 46.9,
+      "end": 51.067,
+      "background": "#F4F4F2",
+      "elements": [
+        {
+          "id": "r5-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "RULE 05",
+              "chapter": "01",
+              "phase": 3,
+              "clock": 46.9,
+              "enter": false,
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 4.167
+        },
+        {
+          "id": "r5-head",
+          "type": "component",
+          "start": 0.133,
+          "props": {
+            "tag": "section-head",
+            "x": 560,
+            "y": 470,
+            "w": 800,
+            "h": 640,
+            "attrs": {
+              "layout": "stack",
+              "number": "05",
+              "eyebrow": "// RULE 05 / 06",
+              "title": "THIN LINES",
+              "cn": "简约细线分割空间",
+              "body": "不用阴影、发光和渐变，用 1 像素的细线分区。",
+              "mark": "细线",
+              "scale": 0.92,
+              "exit": "none",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 4.167
+        },
+        {
+          "id": "r5-fig",
+          "type": "component",
+          "start": 0.4,
+          "props": {
+            "tag": "ledger-table",
+            "x": 1420,
+            "y": 470,
+            "w": 700,
+            "h": 500,
+            "attrs": {
+              "fig": "FIG. 01-5   ·   示意",
+              "title": "// LEDGER",
+              "cells": "项目|读数|状态\n数据库|2.6 MB|1.5 GB\n磁盘|15.7 GB|正常",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 4.167
+        }
+      ]
+    },
+    {
+      "id": "r6",
+      "type": "composition",
+      "start": 51.067,
+      "end": 53.6,
+      "background": "#F4F4F2",
+      "elements": [
+        {
+          "id": "r6-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "RULE 06",
+              "chapter": "01",
+              "phase": 3,
+              "clock": 51.07,
+              "enter": false,
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 2.533
+        },
+        {
+          "id": "r6-head",
+          "type": "component",
+          "start": 0.133,
+          "props": {
+            "tag": "section-head",
+            "x": 560,
+            "y": 470,
+            "w": 800,
+            "h": 640,
+            "attrs": {
+              "layout": "stack",
+              "number": "06",
+              "eyebrow": "// RULE 06 / 06",
+              "title": "SHORT, CRISP MOTION",
+              "cn": "干脆利落的动画",
+              "body": "短、硬、机械：每个动效都对应一次操作。",
+              "mark": "干脆利落",
+              "scale": 0.92,
+              "exit": "none",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 2.533
+        },
+        {
+          "id": "r6-fig",
+          "type": "component",
+          "start": 0.2,
+          "props": {
+            "tag": "curve-plot",
+            "x": 1390,
+            "y": 500,
+            "w": 700,
+            "h": 480,
+            "attrs": {
+              "step": 0.15,
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 2.533
+        }
+      ]
+    },
+    {
+      "id": "sum-dark",
+      "type": "composition",
+      "start": 53.6,
+      "end": 55.333,
+      "background": "#191919",
+      "elements": [
+        {
+          "id": "sum-dark-label",
+          "type": "component",
+          "start": 0.1,
+          "props": {
+            "tag": "section-head",
+            "x": 1010,
+            "y": 545,
+            "w": 300,
+            "h": 60,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "SUMMARY   小结",
+              "title": "",
+              "cn": "",
+              "body": "",
+              "mark": "",
+              "theme": "dark",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 1.733
+        }
+      ]
+    },
+    {
+      "id": "summary",
+      "type": "composition",
+      "start": 55.333,
+      "end": 59.8,
+      "background": "#F4F4F2",
+      "elements": [
+        {
+          "id": "sum-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "SUMMARY",
+              "chapter": "01",
+              "phase": 3,
+              "clock": 55.33,
+              "enter": false,
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 4.467
+        },
+        {
+          "id": "sum-r1",
+          "type": "component",
+          "start": 0.067,
+          "props": {
+            "tag": "section-head",
+            "x": 310,
+            "y": 440,
+            "w": 250,
+            "h": 300,
+            "attrs": {
+              "layout": "stack",
+              "number": "01",
+              "eyebrow": "ONE ACCENT COLOUR",
+              "title": "",
+              "cn": "",
+              "body": "使用唯一强调色",
+              "bodyStyle": "bold",
+              "mark": "",
+              "scale": 0.5,
+              "exit": "none",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 4.467
+        },
+        {
+          "id": "sum-r2",
+          "type": "component",
+          "start": 0.167,
+          "props": {
+            "tag": "section-head",
+            "x": 572,
+            "y": 440,
+            "w": 250,
+            "h": 300,
+            "attrs": {
+              "layout": "stack",
+              "number": "02",
+              "eyebrow": "CUT CORNER = CLICKABLE",
+              "title": "",
+              "cn": "",
+              "body": "切角 = 可点击",
+              "bodyStyle": "bold",
+              "mark": "",
+              "scale": 0.5,
+              "exit": "none",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 4.467
+        },
+        {
+          "id": "sum-r3",
+          "type": "component",
+          "start": 0.267,
+          "props": {
+            "tag": "section-head",
+            "x": 834,
+            "y": 440,
+            "w": 250,
+            "h": 300,
+            "attrs": {
+              "layout": "stack",
+              "number": "03",
+              "eyebrow": "WIDE ENGLISH, BOLD CHINESE",
+              "title": "",
+              "cn": "",
+              "body": "拉宽字母，加粗汉字",
+              "bodyStyle": "bold",
+              "mark": "",
+              "scale": 0.5,
+              "exit": "none",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 4.467
+        },
+        {
+          "id": "sum-r4",
+          "type": "component",
+          "start": 0.367,
+          "props": {
+            "tag": "section-head",
+            "x": 1096,
+            "y": 440,
+            "w": 250,
+            "h": 300,
+            "attrs": {
+              "layout": "stack",
+              "number": "04",
+              "eyebrow": "DECORATE WITH NUMBERS",
+              "title": "",
+              "cn": "",
+              "body": "使用数字装饰",
+              "bodyStyle": "bold",
+              "mark": "",
+              "scale": 0.5,
+              "exit": "none",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 4.467
+        },
+        {
+          "id": "sum-r5",
+          "type": "component",
+          "start": 0.467,
+          "props": {
+            "tag": "section-head",
+            "x": 1358,
+            "y": 440,
+            "w": 250,
+            "h": 300,
+            "attrs": {
+              "layout": "stack",
+              "number": "05",
+              "eyebrow": "THIN LINES",
+              "title": "",
+              "cn": "",
+              "body": "简约细线分割空间",
+              "bodyStyle": "bold",
+              "mark": "",
+              "scale": 0.5,
+              "exit": "none",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 4.467
+        },
+        {
+          "id": "sum-r6",
+          "type": "component",
+          "start": 0.533,
+          "props": {
+            "tag": "section-head",
+            "x": 1620,
+            "y": 440,
+            "w": 250,
+            "h": 300,
+            "attrs": {
+              "layout": "stack",
+              "number": "06",
+              "eyebrow": "SHORT, CRISP MOTION",
+              "title": "",
+              "cn": "",
+              "body": "干脆利落的动画",
+              "bodyStyle": "bold",
+              "mark": "",
+              "scale": 0.5,
+              "exit": "none",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 4.467
+        },
+        {
+          "id": "sum-line",
+          "type": "component",
+          "start": 0.9,
+          "props": {
+            "tag": "section-head",
+            "x": 760,
+            "y": 760,
+            "w": 1300,
+            "h": 140,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "FIXED RULES / YOUR OWN LOOK",
+              "title": "",
+              "cn": "",
+              "body": "固定的设计规则，可自定义的外观……",
+              "bodyStyle": "bold",
+              "mark": "",
+              "exit": "none",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 4.467
+        }
+      ]
+    },
+    {
+      "id": "ch02",
+      "type": "composition",
+      "start": 59.8,
+      "end": 62.6,
+      "background": "#F4F4F2",
+      "elements": [
+        {
+          "id": "ch02-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "PAGE TYPES",
+              "chapter": "02",
+              "phase": 4,
+              "clock": 59.8,
+              "enter": false,
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 2.8
+        },
+        {
+          "id": "ch02-head",
+          "type": "component",
+          "start": 0.1,
+          "props": {
+            "tag": "section-head",
+            "x": 860,
+            "y": 560,
+            "w": 1500,
+            "h": 520,
+            "attrs": {
+              "layout": "side",
+              "number": "02",
+              "eyebrow": "// CHAPTER 02   ·   THREE PAGE TYPES",
+              "title": "PAGE TYPES",
+              "cn": "三种页面类型",
+              "body": "读的、看的、用的：同一套部件，三种胆量。",
+              "mark": "",
+              "exit": "none",
+              "scale": 1.25,
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 2.8
+        }
+      ]
+    },
+    {
+      "id": "reading",
+      "type": "composition",
+      "start": 62.6,
+      "end": 72,
+      "background": "#F4F4F2",
+      "elements": [
+        {
+          "id": "reading-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "READING",
+              "chapter": "02",
+              "phase": 4,
+              "clock": 62.6,
+              "enter": false,
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 9.4
+        },
+        {
+          "id": "reading-screen",
+          "type": "component",
+          "start": 0.2,
+          "props": {
+            "tag": "screen-card",
+            "x": 760,
+            "y": 560,
+            "w": 1260,
+            "h": 760,
+            "attrs": {
+              "src": "media:web-reading-light",
+              "label": "FIG. 02-1  /  TEMPLATES / READING",
+              "shadow": true,
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 9.4,
+          "anim": [
+            {
+              "prop": "attr:scroll",
+              "from": 0,
+              "to": 260,
+              "at": 3,
+              "dur": 4,
+              "ease": {
+                "curve": "inOutCubic",
+                "dur": 4
+              }
+            }
+          ]
+        },
+        {
+          "id": "reading-letter",
+          "type": "component",
+          "start": 0.5,
+          "props": {
+            "tag": "outline-word",
+            "x": 1610,
+            "y": 250,
+            "w": 200,
+            "h": 200,
+            "attrs": {
+              "word": "R",
+              "size": 200,
+              "strength": 0.9,
+              "stroke": 3,
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 9.4
+        },
+        {
+          "id": "reading-head",
+          "type": "component",
+          "start": 0.9,
+          "props": {
+            "tag": "section-head",
+            "x": 1680,
+            "y": 600,
+            "w": 380,
+            "h": 420,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "// READING",
+              "title": "",
+              "cn": "阅读页",
+              "body": "正文一栏，每行约 38 个字；\n行距宽，读着不费力；\n强调色只标当前位置和链接。",
+              "mark": "",
+              "scale": 0.82,
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 9.4
+        }
+      ]
+    },
+    {
+      "id": "showcase",
+      "type": "composition",
+      "start": 72,
+      "end": 80.733,
+      "background": "#F4F4F2",
+      "elements": [
+        {
+          "id": "showcase-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "SHOWCASE",
+              "chapter": "02",
+              "phase": 4,
+              "clock": 72,
+              "enter": false,
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.733
+        },
+        {
+          "id": "showcase-screen",
+          "type": "component",
+          "start": 0.2,
+          "props": {
+            "tag": "screen-card",
+            "x": 760,
+            "y": 560,
+            "w": 1260,
+            "h": 760,
+            "attrs": {
+              "src": "media:web-showcase-light",
+              "label": "FIG. 02-2  /  TEMPLATES / SHOWCASE",
+              "shadow": true,
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.733,
+          "anim": [
+            {
+              "prop": "attr:scroll",
+              "from": 0,
+              "to": 260,
+              "at": 3,
+              "dur": 4,
+              "ease": {
+                "curve": "inOutCubic",
+                "dur": 4
+              }
+            }
+          ]
+        },
+        {
+          "id": "showcase-letter",
+          "type": "component",
+          "start": 0.5,
+          "props": {
+            "tag": "outline-word",
+            "x": 1610,
+            "y": 250,
+            "w": 200,
+            "h": 200,
+            "attrs": {
+              "word": "S",
+              "size": 200,
+              "strength": 0.9,
+              "stroke": 3,
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.733
+        },
+        {
+          "id": "showcase-head",
+          "type": "component",
+          "start": 0.9,
+          "props": {
+            "tag": "section-head",
+            "x": 1680,
+            "y": 600,
+            "w": 380,
+            "h": 420,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "// SHOWCASE",
+              "title": "",
+              "cn": "展示页",
+              "body": "超大标题字，实心一行、空心一行；\n切角画框配斜线纹阴影；\n打开时有入场动画。",
+              "mark": "",
+              "scale": 0.82,
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.733
+        }
+      ]
+    },
+    {
+      "id": "console",
+      "type": "composition",
+      "start": 80.733,
+      "end": 89.8,
+      "background": "#191919",
+      "elements": [
+        {
+          "id": "console-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "CONSOLE",
+              "chapter": "02",
+              "phase": 5,
+              "clock": 80.73,
+              "enter": false,
+              "theme": "dark",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 9.067
+        },
+        {
+          "id": "console-screen",
+          "type": "component",
+          "start": 0.2,
+          "props": {
+            "tag": "screen-card",
+            "x": 760,
+            "y": 560,
+            "w": 1260,
+            "h": 760,
+            "attrs": {
+              "src": "media:web-console-dark",
+              "label": "FIG. 02-3  /  TEMPLATES / CONSOLE",
+              "shadow": true,
+              "theme": "dark"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 9.067,
+          "anim": [
+            {
+              "prop": "attr:scroll",
+              "from": 0,
+              "to": 260,
+              "at": 3,
+              "dur": 4,
+              "ease": {
+                "curve": "inOutCubic",
+                "dur": 4
+              }
+            }
+          ]
+        },
+        {
+          "id": "console-letter",
+          "type": "component",
+          "start": 0.5,
+          "props": {
+            "tag": "outline-word",
+            "x": 1610,
+            "y": 250,
+            "w": 200,
+            "h": 200,
+            "attrs": {
+              "word": "C",
+              "size": 200,
+              "strength": 0.9,
+              "stroke": 3,
+              "theme": "dark"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 9.067
+        },
+        {
+          "id": "console-head",
+          "type": "component",
+          "start": 0.9,
+          "props": {
+            "tag": "section-head",
+            "x": 1680,
+            "y": 600,
+            "w": 380,
+            "h": 420,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "// CONSOLE",
+              "title": "",
+              "cn": "控制台",
+              "body": "深色顶栏，关键数字放大；\n中间一个分段圆盘；\n下面是日常用的列表和表单。",
+              "mark": "",
+              "scale": 0.82,
+              "theme": "dark"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 9.067
+        }
+      ]
+    },
+    {
+      "id": "motion",
+      "type": "composition",
+      "start": 89.8,
+      "end": 93.2,
+      "background": "#191919",
+      "elements": [
+        {
+          "id": "motion-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "MOTION",
+              "chapter": "03",
+              "phase": 6,
+              "clock": 89.8,
+              "enter": false,
+              "theme": "dark",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 3.4
+        },
+        {
+          "id": "motion-word",
+          "type": "component",
+          "start": 0.1,
+          "props": {
+            "tag": "big-word",
+            "x": 960,
+            "y": 560,
+            "w": 1640,
+            "h": 640,
+            "attrs": {
+              "word": "MOTION",
+              "hollow": 1,
+              "cn": "动效：短、硬、机械",
+              "index": "T-03",
+              "segments": 8,
+              "theme": "dark",
+              "size": 280
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 3.4
+        }
+      ]
+    },
+    {
+      "id": "gridA",
+      "type": "composition",
+      "start": 93.2,
+      "end": 98.7,
+      "background": "#191919",
+      "elements": [
+        {
+          "id": "gridA-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "MOTION",
+              "chapter": "03",
+              "phase": 6,
+              "clock": 93.2,
+              "enter": false,
+              "theme": "dark",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.5
+        },
+        {
+          "id": "gridA-c0-panel",
+          "type": "component",
+          "start": 0.1,
+          "props": {
+            "tag": "screen-card",
+            "x": 340,
+            "y": 330,
+            "w": 520,
+            "h": 300,
+            "attrs": {
+              "src": "",
+              "label": "TICKER",
+              "rec": false,
+              "theme": "light",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.5
+        },
+        {
+          "id": "gridA-c0-demo",
+          "type": "component",
+          "start": 0.433,
+          "props": {
+            "tag": "ticker-band",
+            "x": 340,
+            "y": 350,
+            "w": 460,
+            "h": 40,
+            "attrs": {
+              "theme": "light",
+              "exit": "none",
+              "speed": 140
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.5
+        },
+        {
+          "id": "gridA-c0-label",
+          "type": "component",
+          "start": 0.3,
+          "props": {
+            "tag": "section-head",
+            "x": 350,
+            "y": 530,
+            "w": 520,
+            "h": 70,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "TICKER",
+              "title": "",
+              "cn": "",
+              "body": "三色条扫过",
+              "bodyStyle": "plain",
+              "mark": "",
+              "scale": 0.75,
+              "theme": "dark",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.5
+        },
+        {
+          "id": "gridA-c1-panel",
+          "type": "component",
+          "start": 0.2,
+          "props": {
+            "tag": "screen-card",
+            "x": 960,
+            "y": 330,
+            "w": 520,
+            "h": 300,
+            "attrs": {
+              "src": "",
+              "label": "WORDMARK ASSEMBLY",
+              "rec": false,
+              "theme": "light",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.5
+        },
+        {
+          "id": "gridA-c1-demo",
+          "type": "component",
+          "start": 0.533,
+          "props": {
+            "tag": "wide-title",
+            "x": 960,
+            "y": 350,
+            "w": 460,
+            "h": 200,
+            "attrs": {
+              "theme": "light",
+              "exit": "none",
+              "scale": 0.36,
+              "sub": "工业风格",
+              "note": "",
+              "mark": ""
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.5
+        },
+        {
+          "id": "gridA-c1-label",
+          "type": "component",
+          "start": 0.4,
+          "props": {
+            "tag": "section-head",
+            "x": 970,
+            "y": 530,
+            "w": 520,
+            "h": 70,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "WORDMARK ASSEMBLY",
+              "title": "",
+              "cn": "",
+              "body": "字标拼入",
+              "bodyStyle": "plain",
+              "mark": "",
+              "scale": 0.75,
+              "theme": "dark",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.5
+        },
+        {
+          "id": "gridA-c2-panel",
+          "type": "component",
+          "start": 0.3,
+          "props": {
+            "tag": "screen-card",
+            "x": 1580,
+            "y": 330,
+            "w": 520,
+            "h": 300,
+            "attrs": {
+              "src": "",
+              "label": "HIGHLIGHT",
+              "rec": false,
+              "theme": "light",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.5
+        },
+        {
+          "id": "gridA-c2-demo",
+          "type": "component",
+          "start": 0.667,
+          "props": {
+            "tag": "section-head",
+            "x": 1580,
+            "y": 350,
+            "w": 460,
+            "h": 200,
+            "attrs": {
+              "theme": "light",
+              "exit": "none",
+              "layout": "text",
+              "number": "",
+              "eyebrow": "// NOTE",
+              "title": "",
+              "cn": "一句话说明",
+              "body": "重点词垫上强调色",
+              "bodyStyle": "bold",
+              "mark": "强调色",
+              "scale": 0.62
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.5
+        },
+        {
+          "id": "gridA-c2-label",
+          "type": "component",
+          "start": 0.5,
+          "props": {
+            "tag": "section-head",
+            "x": 1590,
+            "y": 530,
+            "w": 520,
+            "h": 70,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "HIGHLIGHT",
+              "title": "",
+              "cn": "",
+              "body": "荧光笔划过",
+              "bodyStyle": "plain",
+              "mark": "",
+              "scale": 0.75,
+              "theme": "dark",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.5
+        },
+        {
+          "id": "gridA-c3-panel",
+          "type": "component",
+          "start": 0.4,
+          "props": {
+            "tag": "screen-card",
+            "x": 340,
+            "y": 750,
+            "w": 520,
+            "h": 300,
+            "attrs": {
+              "src": "",
+              "label": "DECODE",
+              "rec": false,
+              "theme": "light",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.5
+        },
+        {
+          "id": "gridA-c3-demo",
+          "type": "component",
+          "start": 0.733,
+          "props": {
+            "tag": "boot-readout",
+            "x": 340,
+            "y": 770,
+            "w": 460,
+            "h": 220,
+            "attrs": {
+              "theme": "light",
+              "exit": "none",
+              "scale": 0.42,
+              "step": 0.4,
+              "heading": "// READOUT",
+              "rows": "NAME|名称|industrial-ui\nDATE|日期|2026.12.04"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.5
+        },
+        {
+          "id": "gridA-c3-label",
+          "type": "component",
+          "start": 0.6,
+          "props": {
+            "tag": "section-head",
+            "x": 350,
+            "y": 950,
+            "w": 520,
+            "h": 70,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "DECODE",
+              "title": "",
+              "cn": "",
+              "body": "乱码后落定",
+              "bodyStyle": "plain",
+              "mark": "",
+              "scale": 0.75,
+              "theme": "dark",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.5
+        },
+        {
+          "id": "gridA-c4-panel",
+          "type": "component",
+          "start": 0.5,
+          "props": {
+            "tag": "screen-card",
+            "x": 960,
+            "y": 750,
+            "w": 520,
+            "h": 300,
+            "attrs": {
+              "src": "",
+              "label": "CURRENT",
+              "rec": false,
+              "theme": "light",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.5
+        },
+        {
+          "id": "gridA-c4-demo",
+          "type": "component",
+          "start": 0.867,
+          "props": {
+            "tag": "chip-grid",
+            "x": 960,
+            "y": 770,
+            "w": 440,
+            "h": 190,
+            "attrs": {
+              "theme": "light",
+              "exit": "none",
+              "activeAt": 0.6,
+              "active": 0,
+              "tiles": "No.1|仓储\nNo.2|布线\nNo.3|巡检\nNo.4|清单\nNo.5|夜班\nNo.6|草案"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.5
+        },
+        {
+          "id": "gridA-c4-label",
+          "type": "component",
+          "start": 0.7,
+          "props": {
+            "tag": "section-head",
+            "x": 970,
+            "y": 950,
+            "w": 520,
+            "h": 70,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "CURRENT",
+              "title": "",
+              "cn": "",
+              "body": "当前块滑动",
+              "bodyStyle": "plain",
+              "mark": "",
+              "scale": 0.75,
+              "theme": "dark",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.5
+        },
+        {
+          "id": "gridA-c5-panel",
+          "type": "component",
+          "start": 0.6,
+          "props": {
+            "tag": "screen-card",
+            "x": 1580,
+            "y": 750,
+            "w": 520,
+            "h": 300,
+            "attrs": {
+              "src": "",
+              "label": "ROWS",
+              "rec": false,
+              "theme": "light",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.5
+        },
+        {
+          "id": "gridA-c5-demo",
+          "type": "component",
+          "start": 0.933,
+          "props": {
+            "tag": "record-list",
+            "x": 1580,
+            "y": 770,
+            "w": 460,
+            "h": 200,
+            "attrs": {
+              "theme": "light",
+              "exit": "none",
+              "scale": 0.5,
+              "step": 0.2,
+              "totals": "",
+              "label": "// RECORDS"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.5
+        },
+        {
+          "id": "gridA-c5-label",
+          "type": "component",
+          "start": 0.8,
+          "props": {
+            "tag": "section-head",
+            "x": 1590,
+            "y": 950,
+            "w": 520,
+            "h": 70,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "ROWS",
+              "title": "",
+              "cn": "",
+              "body": "列表逐行出现",
+              "bodyStyle": "plain",
+              "mark": "",
+              "scale": 0.75,
+              "theme": "dark",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.5
+        }
+      ]
+    },
+    {
+      "id": "gridB",
+      "type": "composition",
+      "start": 98.7,
+      "end": 104.5,
+      "background": "#191919",
+      "elements": [
+        {
+          "id": "gridB-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "MOTION",
+              "chapter": "03",
+              "phase": 6,
+              "clock": 98.7,
+              "enter": false,
+              "theme": "dark",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.8
+        },
+        {
+          "id": "gridB-c0-panel",
+          "type": "component",
+          "start": 0.1,
+          "props": {
+            "tag": "screen-card",
+            "x": 340,
+            "y": 330,
+            "w": 520,
+            "h": 300,
+            "attrs": {
+              "src": "",
+              "label": "PRESS",
+              "rec": false,
+              "theme": "light",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.8
+        },
+        {
+          "id": "gridB-c0-demo",
+          "type": "component",
+          "start": 0.433,
+          "props": {
+            "tag": "cut-button",
+            "x": 340,
+            "y": 350,
+            "w": 440,
+            "h": 200,
+            "attrs": {
+              "theme": "light",
+              "exit": "none",
+              "pressAt": 1.2
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.8
+        },
+        {
+          "id": "gridB-c0-label",
+          "type": "component",
+          "start": 0.3,
+          "props": {
+            "tag": "section-head",
+            "x": 350,
+            "y": 530,
+            "w": 520,
+            "h": 70,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "PRESS",
+              "title": "",
+              "cn": "",
+              "body": "黄色擦入，按下",
+              "bodyStyle": "plain",
+              "mark": "",
+              "scale": 0.75,
+              "theme": "dark",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.8
+        },
+        {
+          "id": "gridB-c1-panel",
+          "type": "component",
+          "start": 0.2,
+          "props": {
+            "tag": "screen-card",
+            "x": 960,
+            "y": 330,
+            "w": 520,
+            "h": 300,
+            "attrs": {
+              "src": "",
+              "label": "CURVES",
+              "rec": false,
+              "theme": "light",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.8
+        },
+        {
+          "id": "gridB-c1-demo",
+          "type": "component",
+          "start": 0.533,
+          "props": {
+            "tag": "curve-plot",
+            "x": 960,
+            "y": 350,
+            "w": 440,
+            "h": 200,
+            "attrs": {
+              "theme": "light",
+              "exit": "none",
+              "bars": false,
+              "step": 0.15
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.8
+        },
+        {
+          "id": "gridB-c1-label",
+          "type": "component",
+          "start": 0.4,
+          "props": {
+            "tag": "section-head",
+            "x": 970,
+            "y": 530,
+            "w": 520,
+            "h": 70,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "CURVES",
+              "title": "",
+              "cn": "",
+              "body": "曲线绘出",
+              "bodyStyle": "plain",
+              "mark": "",
+              "scale": 0.75,
+              "theme": "dark",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.8
+        },
+        {
+          "id": "gridB-c2-panel",
+          "type": "component",
+          "start": 0.3,
+          "props": {
+            "tag": "screen-card",
+            "x": 1580,
+            "y": 330,
+            "w": 520,
+            "h": 300,
+            "attrs": {
+              "src": "",
+              "label": "SHUTTER",
+              "rec": false,
+              "theme": "light",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.8
+        },
+        {
+          "id": "gridB-c2-demo",
+          "type": "component",
+          "start": 0.667,
+          "props": {
+            "tag": "shutter-wipe",
+            "x": 1580,
+            "y": 350,
+            "w": 460,
+            "h": 240,
+            "attrs": {
+              "theme": "light",
+              "exit": "none",
+              "palette": "mix",
+              "bars": 7,
+              "seed": 4
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.8
+        },
+        {
+          "id": "gridB-c2-label",
+          "type": "component",
+          "start": 0.5,
+          "props": {
+            "tag": "section-head",
+            "x": 1590,
+            "y": 530,
+            "w": 520,
+            "h": 70,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "SHUTTER",
+              "title": "",
+              "cn": "",
+              "body": "快门",
+              "bodyStyle": "plain",
+              "mark": "",
+              "scale": 0.75,
+              "theme": "dark",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.8
+        },
+        {
+          "id": "gridB-c3-panel",
+          "type": "component",
+          "start": 0.4,
+          "props": {
+            "tag": "screen-card",
+            "x": 340,
+            "y": 750,
+            "w": 520,
+            "h": 300,
+            "attrs": {
+              "src": "",
+              "label": "FILL",
+              "rec": false,
+              "theme": "light",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.8
+        },
+        {
+          "id": "gridB-c3-demo",
+          "type": "component",
+          "start": 0.733,
+          "props": {
+            "tag": "swatch-row",
+            "x": 340,
+            "y": 770,
+            "w": 420,
+            "h": 130,
+            "attrs": {
+              "theme": "light",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.8
+        },
+        {
+          "id": "gridB-c3-label",
+          "type": "component",
+          "start": 0.6,
+          "props": {
+            "tag": "section-head",
+            "x": 350,
+            "y": 950,
+            "w": 520,
+            "h": 70,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "FILL",
+              "title": "",
+              "cn": "",
+              "body": "色块灌满",
+              "bodyStyle": "plain",
+              "mark": "",
+              "scale": 0.75,
+              "theme": "dark",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.8
+        },
+        {
+          "id": "gridB-c4-panel",
+          "type": "component",
+          "start": 0.5,
+          "props": {
+            "tag": "screen-card",
+            "x": 960,
+            "y": 750,
+            "w": 520,
+            "h": 300,
+            "attrs": {
+              "src": "",
+              "label": "TYPING",
+              "rec": false,
+              "theme": "light",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.8
+        },
+        {
+          "id": "gridB-c4-demo",
+          "type": "component",
+          "start": 0.867,
+          "props": {
+            "tag": "terminal-card",
+            "x": 960,
+            "y": 770,
+            "w": 460,
+            "h": 160,
+            "attrs": {
+              "theme": "light",
+              "exit": "none",
+              "scale": 0.42,
+              "typeAt": 0.3,
+              "cps": 20,
+              "command": "moga render pv"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.8
+        },
+        {
+          "id": "gridB-c4-label",
+          "type": "component",
+          "start": 0.7,
+          "props": {
+            "tag": "section-head",
+            "x": 970,
+            "y": 950,
+            "w": 520,
+            "h": 70,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "TYPING",
+              "title": "",
+              "cn": "",
+              "body": "终端输入",
+              "bodyStyle": "plain",
+              "mark": "",
+              "scale": 0.75,
+              "theme": "dark",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.8
+        },
+        {
+          "id": "gridB-c5-panel",
+          "type": "component",
+          "start": 0.6,
+          "props": {
+            "tag": "screen-card",
+            "x": 1580,
+            "y": 750,
+            "w": 520,
+            "h": 300,
+            "attrs": {
+              "src": "",
+              "label": "NUMBERS",
+              "rec": false,
+              "theme": "light",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.8
+        },
+        {
+          "id": "gridB-c5-demo",
+          "type": "component",
+          "start": 0.933,
+          "props": {
+            "tag": "section-head",
+            "x": 1580,
+            "y": 770,
+            "w": 440,
+            "h": 220,
+            "attrs": {
+              "theme": "light",
+              "exit": "none",
+              "layout": "stack",
+              "number": "024",
+              "eyebrow": "",
+              "title": "",
+              "cn": "",
+              "body": "",
+              "mark": "",
+              "scale": 0.62
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.8
+        },
+        {
+          "id": "gridB-c5-label",
+          "type": "component",
+          "start": 0.8,
+          "props": {
+            "tag": "section-head",
+            "x": 1590,
+            "y": 950,
+            "w": 520,
+            "h": 70,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "NUMBERS",
+              "title": "",
+              "cn": "",
+              "body": "数字滚入",
+              "bodyStyle": "plain",
+              "mark": "",
+              "scale": 0.75,
+              "theme": "dark",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.8
+        }
+      ]
+    },
+    {
+      "id": "theme",
+      "type": "composition",
+      "start": 104.5,
+      "end": 110,
+      "background": "#191919",
+      "elements": [
+        {
+          "id": "theme-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "MOTION",
+              "chapter": "03",
+              "phase": 7,
+              "clock": 104.5,
+              "enter": false,
+              "theme": "dark",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.5
+        },
+        {
+          "id": "theme-light",
+          "type": "component",
+          "start": 0.1,
+          "props": {
+            "tag": "screen-card",
+            "x": 760,
+            "y": 540,
+            "w": 1200,
+            "h": 720,
+            "attrs": {
+              "src": "media:web-showcase-light",
+              "label": "FIG. 03-19  /  LIGHT",
+              "exit": "none",
+              "theme": "light",
+              "shadow": true
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 2.6
+        },
+        {
+          "id": "theme-dark",
+          "type": "component",
+          "start": 2.4,
+          "props": {
+            "tag": "screen-card",
+            "x": 760,
+            "y": 540,
+            "w": 1200,
+            "h": 720,
+            "attrs": {
+              "src": "media:web-showcase-dark",
+              "label": "FIG. 03-19  /  DARK",
+              "theme": "dark",
+              "shadow": false
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.5
+        },
+        {
+          "id": "theme-head",
+          "type": "component",
+          "start": 0.3,
+          "props": {
+            "tag": "section-head",
+            "x": 1690,
+            "y": 560,
+            "w": 420,
+            "h": 520,
+            "attrs": {
+              "layout": "stack",
+              "number": "19",
+              "eyebrow": "// LIGHT / DARK SWITCH",
+              "title": "",
+              "cn": "深浅色切换",
+              "body": "两套完整的主题，\n不是简单的反色。",
+              "mark": "",
+              "scale": 0.72,
+              "theme": "dark"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.5
+        }
+      ]
+    },
+    {
+      "id": "t280",
+      "type": "composition",
+      "start": 110,
+      "end": 112.8,
+      "background": "#191919",
+      "elements": [
+        {
+          "id": "t280-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "MOTION",
+              "chapter": "03",
+              "phase": 7,
+              "clock": 110,
+              "enter": false,
+              "theme": "dark",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 2.8
+        },
+        {
+          "id": "t280-head",
+          "type": "component",
+          "start": 0.1,
+          "props": {
+            "tag": "section-head",
+            "x": 560,
+            "y": 560,
+            "w": 760,
+            "h": 620,
+            "attrs": {
+              "layout": "stack",
+              "number": "280",
+              "eyebrow": "MS  /  毫秒",
+              "title": "WIPE",
+              "cn": "擦入",
+              "body": "回应一次按下：0.28 秒",
+              "mark": "",
+              "scale": 0.95,
+              "theme": "dark"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 2.8
+        },
+        {
+          "id": "t280-panel",
+          "type": "component",
+          "start": 0.2,
+          "props": {
+            "tag": "screen-card",
+            "x": 1380,
+            "y": 540,
+            "w": 760,
+            "h": 520,
+            "attrs": {
+              "src": "",
+              "label": "FIG. 03  /  WIPE",
+              "rec": true,
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 2.8
+        },
+        {
+          "id": "t280-demo",
+          "type": "component",
+          "start": 0.6,
+          "props": {
+            "tag": "cut-button",
+            "x": 1380,
+            "y": 560,
+            "w": 700,
+            "h": 320,
+            "attrs": {
+              "theme": "light",
+              "exit": "none",
+              "pressAt": 1
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 2.8
+        }
+      ]
+    },
+    {
+      "id": "t450",
+      "type": "composition",
+      "start": 112.8,
+      "end": 115.5,
+      "background": "#191919",
+      "elements": [
+        {
+          "id": "t450-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "MOTION",
+              "chapter": "03",
+              "phase": 7,
+              "clock": 112.8,
+              "enter": false,
+              "theme": "dark",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 2.7
+        },
+        {
+          "id": "t450-head",
+          "type": "component",
+          "start": 0.1,
+          "props": {
+            "tag": "section-head",
+            "x": 560,
+            "y": 560,
+            "w": 760,
+            "h": 620,
+            "attrs": {
+              "layout": "stack",
+              "number": "450",
+              "eyebrow": "MS  /  毫秒",
+              "title": "SLIDE",
+              "cn": "当前块滑动",
+              "body": "当前位置换到下一块：0.45 秒",
+              "mark": "",
+              "scale": 0.95,
+              "theme": "dark"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 2.7
+        },
+        {
+          "id": "t450-panel",
+          "type": "component",
+          "start": 0.2,
+          "props": {
+            "tag": "screen-card",
+            "x": 1380,
+            "y": 540,
+            "w": 760,
+            "h": 520,
+            "attrs": {
+              "src": "",
+              "label": "FIG. 03  /  SLIDE",
+              "rec": true,
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 2.7
+        },
+        {
+          "id": "t450-demo",
+          "type": "component",
+          "start": 0.6,
+          "props": {
+            "tag": "chip-grid",
+            "x": 1380,
+            "y": 560,
+            "w": 700,
+            "h": 320,
+            "attrs": {
+              "theme": "light",
+              "exit": "none",
+              "activeAt": 0.6,
+              "active": 0
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 2.7,
+          "anim": [
+            {
+              "prop": "attr:active",
+              "from": 0,
+              "to": 5,
+              "at": 0.9,
+              "dur": 1.2,
+              "ease": {
+                "curve": "inOutCubic",
+                "dur": 1.2
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "t360",
+      "type": "composition",
+      "start": 115.5,
+      "end": 118.3,
+      "background": "#191919",
+      "elements": [
+        {
+          "id": "t360-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "MOTION",
+              "chapter": "03",
+              "phase": 7,
+              "clock": 115.5,
+              "enter": false,
+              "theme": "dark",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 2.8
+        },
+        {
+          "id": "t360-head",
+          "type": "component",
+          "start": 0.1,
+          "props": {
+            "tag": "section-head",
+            "x": 560,
+            "y": 560,
+            "w": 760,
+            "h": 620,
+            "attrs": {
+              "layout": "stack",
+              "number": "360",
+              "eyebrow": "MS  /  毫秒",
+              "title": "SHUTTER",
+              "cn": "快门",
+              "body": "进入 0.36 秒，退出约 2/3",
+              "mark": "",
+              "scale": 0.95,
+              "theme": "dark"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 2.8
+        },
+        {
+          "id": "t360-panel",
+          "type": "component",
+          "start": 0.2,
+          "props": {
+            "tag": "screen-card",
+            "x": 1380,
+            "y": 540,
+            "w": 760,
+            "h": 520,
+            "attrs": {
+              "src": "",
+              "label": "FIG. 03  /  SHUTTER",
+              "rec": true,
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 2.8
+        },
+        {
+          "id": "t360-demo",
+          "type": "component",
+          "start": 0.6,
+          "props": {
+            "tag": "shutter-wipe",
+            "x": 1380,
+            "y": 560,
+            "w": 700,
+            "h": 420,
+            "attrs": {
+              "theme": "light",
+              "exit": "none",
+              "palette": "mix",
+              "bars": 9,
+              "seed": 8
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 2.8
+        }
+      ]
+    },
+    {
+      "id": "mobile",
+      "type": "composition",
+      "start": 118.3,
+      "end": 129.5,
+      "background": "#F4F4F2",
+      "elements": [
+        {
+          "id": "mobile-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "MOBILE",
+              "chapter": "04",
+              "phase": 8,
+              "clock": 118.3,
+              "enter": false,
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 11.2
+        },
+        {
+          "id": "mobile-head",
+          "type": "component",
+          "start": 0.1,
+          "props": {
+            "tag": "section-head",
+            "x": 420,
+            "y": 560,
+            "w": 560,
+            "h": 620,
+            "attrs": {
+              "layout": "stack",
+              "number": "04",
+              "eyebrow": "// MOBILE WEB   ·   360–430 PX",
+              "title": "MOBILE WEB",
+              "cn": "手机网页",
+              "body": "按钮足够大，手指好点；\n底部标签栏，当前项亮起。",
+              "mark": "",
+              "scale": 0.85,
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 11.2
+        },
+        {
+          "id": "mobile-p0",
+          "type": "component",
+          "start": 0.5,
+          "props": {
+            "tag": "screen-card",
+            "x": 900,
+            "y": 540,
+            "w": 290,
+            "h": 628,
+            "attrs": {
+              "src": "media:app-list-light",
+              "look": "phone",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 11.2,
+          "anim": [
+            {
+              "prop": "attr:scroll",
+              "from": 0,
+              "to": 300,
+              "at": 4,
+              "dur": 3,
+              "ease": {
+                "curve": "inOutCubic",
+                "dur": 3
+              }
+            }
+          ]
+        },
+        {
+          "id": "mobile-p1",
+          "type": "component",
+          "start": 0.6,
+          "props": {
+            "tag": "screen-card",
+            "x": 1230,
+            "y": 540,
+            "w": 290,
+            "h": 628,
+            "attrs": {
+              "src": "media:app-settings-light",
+              "look": "phone",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 11.2
+        },
+        {
+          "id": "mobile-p2",
+          "type": "component",
+          "start": 0.7,
+          "props": {
+            "tag": "screen-card",
+            "x": 1560,
+            "y": 540,
+            "w": 290,
+            "h": 628,
+            "attrs": {
+              "src": "media:app-states-light",
+              "look": "phone",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 11.2
+        },
+        {
+          "id": "mobile-dialog",
+          "type": "component",
+          "start": 6.5,
+          "props": {
+            "tag": "screen-card",
+            "x": 1230,
+            "y": 540,
+            "w": 290,
+            "h": 628,
+            "attrs": {
+              "src": "media:app-states-dialog-light",
+              "look": "phone",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 9.5
+        }
+      ]
+    },
+    {
+      "id": "applight",
+      "type": "composition",
+      "start": 129.5,
+      "end": 137.1,
+      "background": "#F4F4F2",
+      "elements": [
+        {
+          "id": "applight-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "APP",
+              "chapter": "04",
+              "phase": 9,
+              "clock": 129.5,
+              "enter": false,
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 7.6
+        },
+        {
+          "id": "applight-strip",
+          "type": "composition",
+          "start": 0,
+          "end": 7.6,
+          "elements": [
+            {
+              "id": "applight-p0",
+              "type": "component",
+              "start": 0.2,
+              "props": {
+                "tag": "screen-card",
+                "x": 220,
+                "y": 640,
+                "w": 300,
+                "h": 650,
+                "attrs": {
+                  "src": "media:app-home-light",
+                  "look": "phone",
+                  "theme": "light",
+                  "exit": "none"
+                }
+              },
+              "allow": {
+                "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+              },
+              "end": 7.6
+            },
+            {
+              "id": "applight-p1",
+              "type": "component",
+              "start": 0.267,
+              "props": {
+                "tag": "screen-card",
+                "x": 560,
+                "y": 640,
+                "w": 300,
+                "h": 650,
+                "attrs": {
+                  "src": "media:app-list-light",
+                  "look": "phone",
+                  "theme": "light",
+                  "exit": "none"
+                }
+              },
+              "allow": {
+                "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+              },
+              "end": 7.6
+            },
+            {
+              "id": "applight-p2",
+              "type": "component",
+              "start": 0.3,
+              "props": {
+                "tag": "screen-card",
+                "x": 900,
+                "y": 640,
+                "w": 300,
+                "h": 650,
+                "attrs": {
+                  "src": "media:app-detail-light",
+                  "look": "phone",
+                  "theme": "light",
+                  "exit": "none"
+                }
+              },
+              "allow": {
+                "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+              },
+              "end": 7.6
+            },
+            {
+              "id": "applight-p3",
+              "type": "component",
+              "start": 0.367,
+              "props": {
+                "tag": "screen-card",
+                "x": 1240,
+                "y": 640,
+                "w": 300,
+                "h": 650,
+                "attrs": {
+                  "src": "media:app-settings-light",
+                  "look": "phone",
+                  "theme": "light",
+                  "exit": "none"
+                }
+              },
+              "allow": {
+                "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+              },
+              "end": 7.6
+            },
+            {
+              "id": "applight-p4",
+              "type": "component",
+              "start": 0.4,
+              "props": {
+                "tag": "screen-card",
+                "x": 1580,
+                "y": 640,
+                "w": 300,
+                "h": 650,
+                "attrs": {
+                  "src": "media:app-sheet-light",
+                  "look": "phone",
+                  "theme": "light",
+                  "exit": "none"
+                }
+              },
+              "allow": {
+                "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+              },
+              "end": 7.6
+            },
+            {
+              "id": "applight-p5",
+              "type": "component",
+              "start": 0.467,
+              "props": {
+                "tag": "screen-card",
+                "x": 1920,
+                "y": 640,
+                "w": 300,
+                "h": 650,
+                "attrs": {
+                  "src": "media:app-states-light",
+                  "look": "phone",
+                  "theme": "light",
+                  "exit": "none"
+                }
+              },
+              "allow": {
+                "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+              },
+              "end": 7.6
+            },
+            {
+              "id": "applight-p6",
+              "type": "component",
+              "start": 0.5,
+              "props": {
+                "tag": "screen-card",
+                "x": 2260,
+                "y": 640,
+                "w": 300,
+                "h": 650,
+                "attrs": {
+                  "src": "media:app-home-light",
+                  "look": "phone",
+                  "theme": "light",
+                  "exit": "none"
+                }
+              },
+              "allow": {
+                "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+              },
+              "end": 7.6
+            },
+            {
+              "id": "applight-p7",
+              "type": "component",
+              "start": 0.533,
+              "props": {
+                "tag": "screen-card",
+                "x": 2600,
+                "y": 640,
+                "w": 300,
+                "h": 650,
+                "attrs": {
+                  "src": "media:app-list-light",
+                  "look": "phone",
+                  "theme": "light",
+                  "exit": "none"
+                }
+              },
+              "allow": {
+                "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+              },
+              "end": 7.6
+            },
+            {
+              "id": "applight-p8",
+              "type": "component",
+              "start": 0.6,
+              "props": {
+                "tag": "screen-card",
+                "x": 2940,
+                "y": 640,
+                "w": 300,
+                "h": 650,
+                "attrs": {
+                  "src": "media:app-detail-light",
+                  "look": "phone",
+                  "theme": "light",
+                  "exit": "none"
+                }
+              },
+              "allow": {
+                "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+              },
+              "end": 7.6
+            },
+            {
+              "id": "applight-p9",
+              "type": "component",
+              "start": 0.667,
+              "props": {
+                "tag": "screen-card",
+                "x": 3280,
+                "y": 640,
+                "w": 300,
+                "h": 650,
+                "attrs": {
+                  "src": "media:app-settings-light",
+                  "look": "phone",
+                  "theme": "light",
+                  "exit": "none"
+                }
+              },
+              "allow": {
+                "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+              },
+              "end": 7.6
+            }
+          ],
+          "camera": {
+            "props": {
+              "x": 960,
+              "y": 540
+            },
+            "anim": [
+              {
+                "prop": "x",
+                "from": 960,
+                "to": 1900,
+                "at": 0,
+                "dur": 7.6,
+                "ease": {
+                  "curve": "inOutSine",
+                  "dur": 7.6
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "applight-head",
+          "type": "component",
+          "start": 0.1,
+          "props": {
+            "tag": "section-head",
+            "x": 760,
+            "y": 170,
+            "w": 1300,
+            "h": 140,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "// APP   ·   TEMPLATES / APP SCREENS",
+              "title": "",
+              "cn": "手机 App 版的界面",
+              "body": "",
+              "mark": "",
+              "scale": 0.85,
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 7.6
+        }
+      ]
+    },
+    {
+      "id": "appdark",
+      "type": "composition",
+      "start": 137.1,
+      "end": 143,
+      "background": "#191919",
+      "elements": [
+        {
+          "id": "appdark-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "APP",
+              "chapter": "04",
+              "phase": 9,
+              "clock": 137.1,
+              "enter": false,
+              "theme": "dark",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.9
+        },
+        {
+          "id": "appdark-strip",
+          "type": "composition",
+          "start": 0,
+          "end": 5.9,
+          "elements": [
+            {
+              "id": "appdark-p0",
+              "type": "component",
+              "start": 0.2,
+              "props": {
+                "tag": "screen-card",
+                "x": 220,
+                "y": 640,
+                "w": 300,
+                "h": 650,
+                "attrs": {
+                  "src": "media:app-home-dark",
+                  "look": "phone",
+                  "theme": "dark",
+                  "exit": "none"
+                }
+              },
+              "allow": {
+                "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+              },
+              "end": 5.9
+            },
+            {
+              "id": "appdark-p1",
+              "type": "component",
+              "start": 0.267,
+              "props": {
+                "tag": "screen-card",
+                "x": 560,
+                "y": 640,
+                "w": 300,
+                "h": 650,
+                "attrs": {
+                  "src": "media:app-list-dark",
+                  "look": "phone",
+                  "theme": "dark",
+                  "exit": "none"
+                }
+              },
+              "allow": {
+                "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+              },
+              "end": 5.9
+            },
+            {
+              "id": "appdark-p2",
+              "type": "component",
+              "start": 0.3,
+              "props": {
+                "tag": "screen-card",
+                "x": 900,
+                "y": 640,
+                "w": 300,
+                "h": 650,
+                "attrs": {
+                  "src": "media:app-detail-dark",
+                  "look": "phone",
+                  "theme": "dark",
+                  "exit": "none"
+                }
+              },
+              "allow": {
+                "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+              },
+              "end": 5.9
+            },
+            {
+              "id": "appdark-p3",
+              "type": "component",
+              "start": 0.367,
+              "props": {
+                "tag": "screen-card",
+                "x": 1240,
+                "y": 640,
+                "w": 300,
+                "h": 650,
+                "attrs": {
+                  "src": "media:app-settings-dark",
+                  "look": "phone",
+                  "theme": "dark",
+                  "exit": "none"
+                }
+              },
+              "allow": {
+                "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+              },
+              "end": 5.9
+            },
+            {
+              "id": "appdark-p4",
+              "type": "component",
+              "start": 0.4,
+              "props": {
+                "tag": "screen-card",
+                "x": 1580,
+                "y": 640,
+                "w": 300,
+                "h": 650,
+                "attrs": {
+                  "src": "media:app-sheet-dark",
+                  "look": "phone",
+                  "theme": "dark",
+                  "exit": "none"
+                }
+              },
+              "allow": {
+                "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+              },
+              "end": 5.9
+            },
+            {
+              "id": "appdark-p5",
+              "type": "component",
+              "start": 0.467,
+              "props": {
+                "tag": "screen-card",
+                "x": 1920,
+                "y": 640,
+                "w": 300,
+                "h": 650,
+                "attrs": {
+                  "src": "media:app-states-dark",
+                  "look": "phone",
+                  "theme": "dark",
+                  "exit": "none"
+                }
+              },
+              "allow": {
+                "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+              },
+              "end": 5.9
+            },
+            {
+              "id": "appdark-p6",
+              "type": "component",
+              "start": 0.5,
+              "props": {
+                "tag": "screen-card",
+                "x": 2260,
+                "y": 640,
+                "w": 300,
+                "h": 650,
+                "attrs": {
+                  "src": "media:app-home-dark",
+                  "look": "phone",
+                  "theme": "dark",
+                  "exit": "none"
+                }
+              },
+              "allow": {
+                "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+              },
+              "end": 5.9
+            },
+            {
+              "id": "appdark-p7",
+              "type": "component",
+              "start": 0.533,
+              "props": {
+                "tag": "screen-card",
+                "x": 2600,
+                "y": 640,
+                "w": 300,
+                "h": 650,
+                "attrs": {
+                  "src": "media:app-list-dark",
+                  "look": "phone",
+                  "theme": "dark",
+                  "exit": "none"
+                }
+              },
+              "allow": {
+                "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+              },
+              "end": 5.9
+            },
+            {
+              "id": "appdark-p8",
+              "type": "component",
+              "start": 0.6,
+              "props": {
+                "tag": "screen-card",
+                "x": 2940,
+                "y": 640,
+                "w": 300,
+                "h": 650,
+                "attrs": {
+                  "src": "media:app-detail-dark",
+                  "look": "phone",
+                  "theme": "dark",
+                  "exit": "none"
+                }
+              },
+              "allow": {
+                "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+              },
+              "end": 5.9
+            },
+            {
+              "id": "appdark-p9",
+              "type": "component",
+              "start": 0.667,
+              "props": {
+                "tag": "screen-card",
+                "x": 3280,
+                "y": 640,
+                "w": 300,
+                "h": 650,
+                "attrs": {
+                  "src": "media:app-settings-dark",
+                  "look": "phone",
+                  "theme": "dark",
+                  "exit": "none"
+                }
+              },
+              "allow": {
+                "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+              },
+              "end": 5.9
+            }
+          ],
+          "camera": {
+            "props": {
+              "x": 960,
+              "y": 540
+            },
+            "anim": [
+              {
+                "prop": "x",
+                "from": 960,
+                "to": 1900,
+                "at": 0,
+                "dur": 5.9,
+                "ease": {
+                  "curve": "inOutSine",
+                  "dur": 5.9
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "appdark-head",
+          "type": "component",
+          "start": 0.1,
+          "props": {
+            "tag": "section-head",
+            "x": 760,
+            "y": 170,
+            "w": 1300,
+            "h": 140,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "// APP   ·   TEMPLATES / APP SCREENS",
+              "title": "",
+              "cn": "手机 App 版的界面",
+              "body": "",
+              "mark": "",
+              "scale": 0.85,
+              "theme": "dark"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.9
+        }
+      ]
+    },
+    {
+      "id": "presets",
+      "type": "composition",
+      "start": 143,
+      "end": 151.2,
+      "background": "#F4F4F2",
+      "elements": [
+        {
+          "id": "presets-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "APPEARANCE",
+              "chapter": "05",
+              "phase": 10,
+              "clock": 143,
+              "enter": false,
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.2
+        },
+        {
+          "id": "presets-head",
+          "type": "component",
+          "start": 0.1,
+          "props": {
+            "tag": "section-head",
+            "x": 560,
+            "y": 290,
+            "w": 900,
+            "h": 360,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "// SAME RULES, FOUR LOOKS",
+              "title": "",
+              "cn": "同一套规则\n四组预设外观",
+              "body": "",
+              "mark": "",
+              "scale": 1.15,
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.2
+        },
+        {
+          "id": "presets-sw",
+          "type": "component",
+          "start": 0.6,
+          "props": {
+            "tag": "swatch-row",
+            "x": 1300,
+            "y": 250,
+            "w": 620,
+            "h": 180,
+            "attrs": {
+              "swatches": "yellow, ice, amber, lime",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.2
+        },
+        {
+          "id": "presets-table",
+          "type": "component",
+          "start": 1.4,
+          "props": {
+            "tag": "spec-table",
+            "x": 960,
+            "y": 760,
+            "w": 1600,
+            "h": 420,
+            "attrs": {
+              "step": 0.12,
+              "rowHeight": 54,
+              "scale": 1.1,
+              "columns": "220px 160px 1fr 1fr 1fr 1fr",
+              "rows": "#|||||\nACCENT|强调色|yellow|ice|amber|lime\nPAPER|纸色|neutral|cool|warm|neutral\nCORNER|切角|standard|tight|wide|standard\nGROUND|底纹|contours|grid|hatch|plain\nMOTION|动效|full|calm|full|calm",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.2
+        }
+      ]
+    },
+    {
+      "id": "ch05",
+      "type": "composition",
+      "start": 151.2,
+      "end": 152.6,
+      "background": "#191919",
+      "elements": [
+        {
+          "id": "ch05-num",
+          "type": "component",
+          "start": 0.067,
+          "props": {
+            "tag": "section-head",
+            "x": 1000,
+            "y": 560,
+            "w": 400,
+            "h": 300,
+            "attrs": {
+              "layout": "stack",
+              "number": "05",
+              "eyebrow": "",
+              "title": "",
+              "cn": "",
+              "body": "",
+              "mark": "",
+              "scale": 0.5,
+              "theme": "dark",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 1.4
+        }
+      ]
+    },
+    {
+      "id": "standard",
+      "type": "composition",
+      "start": 152.6,
+      "end": 158,
+      "background": "#F4F4F2",
+      "elements": [
+        {
+          "id": "standard-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "STANDARD",
+              "chapter": "05",
+              "phase": 11,
+              "clock": 152.6,
+              "enter": false,
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.4
+        },
+        {
+          "id": "standard-head",
+          "type": "component",
+          "start": 0.133,
+          "props": {
+            "tag": "section-head",
+            "x": 520,
+            "y": 380,
+            "w": 860,
+            "h": 420,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "// PRESET 01 / 04   ·   VARIANT = STANDARD",
+              "title": "STANDARD",
+              "cn": "标准",
+              "body": "适合个人网站和内容站",
+              "mark": "",
+              "scale": 1.3,
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.4
+        },
+        {
+          "id": "standard-sw",
+          "type": "component",
+          "start": 0.6,
+          "props": {
+            "tag": "swatch-row",
+            "x": 680,
+            "y": 330,
+            "w": 110,
+            "h": 110,
+            "attrs": {
+              "swatches": "yellow",
+              "names": false,
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.4
+        },
+        {
+          "id": "standard-table",
+          "type": "component",
+          "start": 0.9,
+          "props": {
+            "tag": "spec-table",
+            "x": 520,
+            "y": 810,
+            "w": 860,
+            "h": 300,
+            "attrs": {
+              "numbered": false,
+              "rowHeight": 46,
+              "step": 0.08,
+              "columns": "220px 150px 1fr",
+              "scale": 1.05,
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral",
+              "rows": "ACCENT|强调色|yellow\nPAPER|纸色|neutral\nCORNER|切角|standard\nGROUND|底纹|contours"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.4
+        },
+        {
+          "id": "standard-mark",
+          "type": "component",
+          "start": 0.5,
+          "props": {
+            "tag": "wide-title",
+            "x": 1460,
+            "y": 400,
+            "w": 900,
+            "h": 380,
+            "attrs": {
+              "line1": "STANDARD",
+              "line2": "-UI-KIT",
+              "sub": "标准",
+              "note": "",
+              "scale": 0.55,
+              "frame": true,
+              "frameAt": 1,
+              "meta": "No|001\nACCENT|YELLOW",
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.4
+        },
+        {
+          "id": "standard-rec",
+          "type": "component",
+          "start": 0.9,
+          "props": {
+            "tag": "record-list",
+            "x": 1460,
+            "y": 800,
+            "w": 760,
+            "h": 300,
+            "attrs": {
+              "scale": 0.82,
+              "step": 0.15,
+              "totals": "",
+              "label": "// RECORDS   记录",
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral",
+              "rows": "No.024|2026.10.17|仓储节点的布线记录|6,380 字\nNo.023|2026.10.10|第二阶段的设备清单|9,102 字\nNo.022|2026.10.08|夜班巡检路线的调整|4,577 字"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.4
+        }
+      ]
+    },
+    {
+      "id": "coldstore",
+      "type": "composition",
+      "start": 158,
+      "end": 164,
+      "background": "#F0F3F5",
+      "elements": [
+        {
+          "id": "coldstore-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "COLDSTORE",
+              "chapter": "05",
+              "phase": 11,
+              "clock": 158,
+              "enter": false,
+              "theme": "light",
+              "accent": "ice",
+              "paper": "cool",
+              "ground": "grid",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 6
+        },
+        {
+          "id": "coldstore-head",
+          "type": "component",
+          "start": 0.133,
+          "props": {
+            "tag": "section-head",
+            "x": 520,
+            "y": 380,
+            "w": 860,
+            "h": 420,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "// PRESET 02 / 04   ·   VARIANT = COLDSTORE",
+              "title": "COLDSTORE",
+              "cn": "冷库",
+              "body": "适合数据监控、医疗和实验室",
+              "mark": "",
+              "scale": 1.3,
+              "theme": "light",
+              "accent": "ice",
+              "paper": "cool"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 6
+        },
+        {
+          "id": "coldstore-sw",
+          "type": "component",
+          "start": 0.6,
+          "props": {
+            "tag": "swatch-row",
+            "x": 680,
+            "y": 330,
+            "w": 110,
+            "h": 110,
+            "attrs": {
+              "swatches": "ice",
+              "names": false,
+              "theme": "light",
+              "accent": "ice",
+              "paper": "cool"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 6
+        },
+        {
+          "id": "coldstore-table",
+          "type": "component",
+          "start": 0.9,
+          "props": {
+            "tag": "spec-table",
+            "x": 520,
+            "y": 810,
+            "w": 860,
+            "h": 300,
+            "attrs": {
+              "numbered": false,
+              "rowHeight": 46,
+              "step": 0.08,
+              "columns": "220px 150px 1fr",
+              "scale": 1.05,
+              "theme": "light",
+              "accent": "ice",
+              "paper": "cool",
+              "rows": "ACCENT|强调色|ice\nPAPER|纸色|cool\nCORNER|切角|tight\nGROUND|底纹|grid"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 6
+        },
+        {
+          "id": "coldstore-mark",
+          "type": "component",
+          "start": 0.5,
+          "props": {
+            "tag": "wide-title",
+            "x": 1460,
+            "y": 400,
+            "w": 900,
+            "h": 380,
+            "attrs": {
+              "line1": "COLDSTORE",
+              "line2": "-UI-KIT",
+              "sub": "冷库",
+              "note": "",
+              "scale": 0.55,
+              "frame": true,
+              "frameAt": 1,
+              "meta": "No|002\nACCENT|ICE",
+              "theme": "light",
+              "accent": "ice",
+              "paper": "cool"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 6
+        },
+        {
+          "id": "coldstore-rec",
+          "type": "component",
+          "start": 0.9,
+          "props": {
+            "tag": "record-list",
+            "x": 1460,
+            "y": 800,
+            "w": 760,
+            "h": 300,
+            "attrs": {
+              "scale": 0.82,
+              "step": 0.15,
+              "totals": "",
+              "label": "// RECORDS   记录",
+              "theme": "light",
+              "accent": "ice",
+              "paper": "cool",
+              "rows": "No.024|2026.10.17|仓储节点的布线记录|6,380 字\nNo.023|2026.10.10|第二阶段的设备清单|9,102 字\nNo.022|2026.10.08|夜班巡检路线的调整|4,577 字"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 6
+        }
+      ]
+    },
+    {
+      "id": "site",
+      "type": "composition",
+      "start": 164,
+      "end": 170.2,
+      "background": "#F3F1EA",
+      "elements": [
+        {
+          "id": "site-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "SITE",
+              "chapter": "05",
+              "phase": 11,
+              "clock": 164,
+              "enter": false,
+              "theme": "light",
+              "accent": "amber",
+              "paper": "warm",
+              "ground": "hatch",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 6.2
+        },
+        {
+          "id": "site-head",
+          "type": "component",
+          "start": 0.133,
+          "props": {
+            "tag": "section-head",
+            "x": 520,
+            "y": 380,
+            "w": 860,
+            "h": 420,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "// PRESET 03 / 04   ·   VARIANT = SITE",
+              "title": "SITE",
+              "cn": "工地",
+              "body": "适合工程、制造和物流",
+              "mark": "",
+              "scale": 1.3,
+              "theme": "light",
+              "accent": "amber",
+              "paper": "warm"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 6.2
+        },
+        {
+          "id": "site-sw",
+          "type": "component",
+          "start": 0.6,
+          "props": {
+            "tag": "swatch-row",
+            "x": 680,
+            "y": 330,
+            "w": 110,
+            "h": 110,
+            "attrs": {
+              "swatches": "amber",
+              "names": false,
+              "theme": "light",
+              "accent": "amber",
+              "paper": "warm"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 6.2
+        },
+        {
+          "id": "site-table",
+          "type": "component",
+          "start": 0.9,
+          "props": {
+            "tag": "spec-table",
+            "x": 520,
+            "y": 810,
+            "w": 860,
+            "h": 300,
+            "attrs": {
+              "numbered": false,
+              "rowHeight": 46,
+              "step": 0.08,
+              "columns": "220px 150px 1fr",
+              "scale": 1.05,
+              "theme": "light",
+              "accent": "amber",
+              "paper": "warm",
+              "rows": "ACCENT|强调色|amber\nPAPER|纸色|warm\nCORNER|切角|wide\nGROUND|底纹|hatch"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 6.2
+        },
+        {
+          "id": "site-mark",
+          "type": "component",
+          "start": 0.5,
+          "props": {
+            "tag": "wide-title",
+            "x": 1460,
+            "y": 400,
+            "w": 900,
+            "h": 380,
+            "attrs": {
+              "line1": "SITE",
+              "line2": "-UI-KIT",
+              "sub": "工地",
+              "note": "",
+              "scale": 0.55,
+              "frame": true,
+              "frameAt": 1,
+              "meta": "No|003\nACCENT|AMBER",
+              "theme": "light",
+              "accent": "amber",
+              "paper": "warm"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 6.2
+        },
+        {
+          "id": "site-rec",
+          "type": "component",
+          "start": 0.9,
+          "props": {
+            "tag": "record-list",
+            "x": 1460,
+            "y": 800,
+            "w": 760,
+            "h": 300,
+            "attrs": {
+              "scale": 0.82,
+              "step": 0.15,
+              "totals": "",
+              "label": "// RECORDS   记录",
+              "theme": "light",
+              "accent": "amber",
+              "paper": "warm",
+              "rows": "No.024|2026.10.17|仓储节点的布线记录|6,380 字\nNo.023|2026.10.10|第二阶段的设备清单|9,102 字\nNo.022|2026.10.08|夜班巡检路线的调整|4,577 字"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 6.2
+        }
+      ]
+    },
+    {
+      "id": "nightshift",
+      "type": "composition",
+      "start": 170.2,
+      "end": 176.3,
+      "background": "#191919",
+      "elements": [
+        {
+          "id": "nightshift-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "NIGHTSHIFT",
+              "chapter": "05",
+              "phase": 11,
+              "clock": 170.2,
+              "enter": false,
+              "theme": "dark",
+              "accent": "lime",
+              "paper": "neutral",
+              "ground": "plain",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 6.1
+        },
+        {
+          "id": "nightshift-head",
+          "type": "component",
+          "start": 0.133,
+          "props": {
+            "tag": "section-head",
+            "x": 520,
+            "y": 380,
+            "w": 860,
+            "h": 420,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "// PRESET 04 / 04   ·   VARIANT = NIGHTSHIFT",
+              "title": "NIGHTSHIFT",
+              "cn": "夜班",
+              "body": "适合长时间盯着的运维和交易，默认深色",
+              "mark": "",
+              "scale": 1.3,
+              "theme": "dark",
+              "accent": "lime",
+              "paper": "neutral"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 6.1
+        },
+        {
+          "id": "nightshift-sw",
+          "type": "component",
+          "start": 0.6,
+          "props": {
+            "tag": "swatch-row",
+            "x": 680,
+            "y": 330,
+            "w": 110,
+            "h": 110,
+            "attrs": {
+              "swatches": "lime",
+              "names": false,
+              "theme": "dark",
+              "accent": "lime",
+              "paper": "neutral"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 6.1
+        },
+        {
+          "id": "nightshift-table",
+          "type": "component",
+          "start": 0.9,
+          "props": {
+            "tag": "spec-table",
+            "x": 520,
+            "y": 810,
+            "w": 860,
+            "h": 300,
+            "attrs": {
+              "numbered": false,
+              "rowHeight": 46,
+              "step": 0.08,
+              "columns": "220px 150px 1fr",
+              "scale": 1.05,
+              "theme": "dark",
+              "accent": "lime",
+              "paper": "neutral",
+              "rows": "ACCENT|强调色|lime\nPAPER|纸色|neutral\nCORNER|切角|standard\nGROUND|底纹|plain"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 6.1
+        },
+        {
+          "id": "nightshift-mark",
+          "type": "component",
+          "start": 0.5,
+          "props": {
+            "tag": "wide-title",
+            "x": 1460,
+            "y": 400,
+            "w": 900,
+            "h": 380,
+            "attrs": {
+              "line1": "NIGHTSHIFT",
+              "line2": "-UI-KIT",
+              "sub": "夜班",
+              "note": "",
+              "scale": 0.55,
+              "frame": true,
+              "frameAt": 1,
+              "meta": "No|004\nACCENT|LIME",
+              "theme": "dark",
+              "accent": "lime",
+              "paper": "neutral"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 6.1
+        },
+        {
+          "id": "nightshift-rec",
+          "type": "component",
+          "start": 0.9,
+          "props": {
+            "tag": "record-list",
+            "x": 1460,
+            "y": 800,
+            "w": 760,
+            "h": 300,
+            "attrs": {
+              "scale": 0.82,
+              "step": 0.15,
+              "totals": "",
+              "label": "// RECORDS   记录",
+              "theme": "dark",
+              "accent": "lime",
+              "paper": "neutral",
+              "rows": "No.024|2026.10.17|仓储节点的布线记录|6,380 字\nNo.023|2026.10.10|第二阶段的设备清单|9,102 字\nNo.022|2026.10.08|夜班巡检路线的调整|4,577 字"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 6.1
+        }
+      ]
+    },
+    {
+      "id": "four",
+      "type": "composition",
+      "start": 176.3,
+      "end": 184.7,
+      "background": "#F4F4F2",
+      "elements": [
+        {
+          "id": "four-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "PRESETS",
+              "chapter": "05",
+              "phase": 12,
+              "clock": 176.3,
+              "enter": false,
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.4
+        },
+        {
+          "id": "four-standard-bg",
+          "type": "component",
+          "start": 0.1,
+          "props": {
+            "tag": "screen-card",
+            "x": 480,
+            "y": 310,
+            "w": 860,
+            "h": 440,
+            "attrs": {
+              "src": "",
+              "label": "PRESET 01",
+              "rec": false,
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.4
+        },
+        {
+          "id": "four-standard-head",
+          "type": "component",
+          "start": 0.3,
+          "props": {
+            "tag": "section-head",
+            "x": 370,
+            "y": 350,
+            "w": 600,
+            "h": 260,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "PRESET 01",
+              "title": "STANDARD",
+              "cn": "标准",
+              "body": "",
+              "mark": "",
+              "scale": 0.7,
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.4
+        },
+        {
+          "id": "four-standard-sw",
+          "type": "component",
+          "start": 0.5,
+          "props": {
+            "tag": "swatch-row",
+            "x": 120,
+            "y": 480,
+            "w": 60,
+            "h": 60,
+            "attrs": {
+              "swatches": "yellow",
+              "names": false,
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.4
+        },
+        {
+          "id": "four-standard-rec",
+          "type": "component",
+          "start": 0.5,
+          "props": {
+            "tag": "record-list",
+            "x": 700,
+            "y": 360,
+            "w": 380,
+            "h": 300,
+            "attrs": {
+              "scale": 0.42,
+              "step": 0.1,
+              "totals": "",
+              "label": "// RECORDS",
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral",
+              "rows": "No.024|10.17|布线记录|6,380\nNo.023|10.10|设备清单|9,102\nNo.022|10.08|巡检路线|4,577"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.4
+        },
+        {
+          "id": "four-coldstore-bg",
+          "type": "component",
+          "start": 0.2,
+          "props": {
+            "tag": "screen-card",
+            "x": 1440,
+            "y": 310,
+            "w": 860,
+            "h": 440,
+            "attrs": {
+              "src": "",
+              "label": "PRESET 02",
+              "rec": false,
+              "theme": "light",
+              "accent": "ice",
+              "paper": "cool"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.4
+        },
+        {
+          "id": "four-coldstore-head",
+          "type": "component",
+          "start": 0.4,
+          "props": {
+            "tag": "section-head",
+            "x": 1330,
+            "y": 350,
+            "w": 600,
+            "h": 260,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "PRESET 02",
+              "title": "COLDSTORE",
+              "cn": "冷库",
+              "body": "",
+              "mark": "",
+              "scale": 0.7,
+              "theme": "light",
+              "accent": "ice",
+              "paper": "cool"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.4
+        },
+        {
+          "id": "four-coldstore-sw",
+          "type": "component",
+          "start": 0.6,
+          "props": {
+            "tag": "swatch-row",
+            "x": 1080,
+            "y": 480,
+            "w": 60,
+            "h": 60,
+            "attrs": {
+              "swatches": "ice",
+              "names": false,
+              "theme": "light",
+              "accent": "ice",
+              "paper": "cool"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.4
+        },
+        {
+          "id": "four-coldstore-rec",
+          "type": "component",
+          "start": 0.6,
+          "props": {
+            "tag": "record-list",
+            "x": 1660,
+            "y": 360,
+            "w": 380,
+            "h": 300,
+            "attrs": {
+              "scale": 0.42,
+              "step": 0.1,
+              "totals": "",
+              "label": "// RECORDS",
+              "theme": "light",
+              "accent": "ice",
+              "paper": "cool",
+              "rows": "No.024|10.17|布线记录|6,380\nNo.023|10.10|设备清单|9,102\nNo.022|10.08|巡检路线|4,577"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.4
+        },
+        {
+          "id": "four-site-bg",
+          "type": "component",
+          "start": 0.3,
+          "props": {
+            "tag": "screen-card",
+            "x": 480,
+            "y": 810,
+            "w": 860,
+            "h": 440,
+            "attrs": {
+              "src": "",
+              "label": "PRESET 03",
+              "rec": false,
+              "theme": "light",
+              "accent": "amber",
+              "paper": "warm"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.4
+        },
+        {
+          "id": "four-site-head",
+          "type": "component",
+          "start": 0.5,
+          "props": {
+            "tag": "section-head",
+            "x": 370,
+            "y": 850,
+            "w": 600,
+            "h": 260,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "PRESET 03",
+              "title": "SITE",
+              "cn": "工地",
+              "body": "",
+              "mark": "",
+              "scale": 0.7,
+              "theme": "light",
+              "accent": "amber",
+              "paper": "warm"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.4
+        },
+        {
+          "id": "four-site-sw",
+          "type": "component",
+          "start": 0.7,
+          "props": {
+            "tag": "swatch-row",
+            "x": 120,
+            "y": 980,
+            "w": 60,
+            "h": 60,
+            "attrs": {
+              "swatches": "amber",
+              "names": false,
+              "theme": "light",
+              "accent": "amber",
+              "paper": "warm"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.4
+        },
+        {
+          "id": "four-site-rec",
+          "type": "component",
+          "start": 0.7,
+          "props": {
+            "tag": "record-list",
+            "x": 700,
+            "y": 860,
+            "w": 380,
+            "h": 300,
+            "attrs": {
+              "scale": 0.42,
+              "step": 0.1,
+              "totals": "",
+              "label": "// RECORDS",
+              "theme": "light",
+              "accent": "amber",
+              "paper": "warm",
+              "rows": "No.024|10.17|布线记录|6,380\nNo.023|10.10|设备清单|9,102\nNo.022|10.08|巡检路线|4,577"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.4
+        },
+        {
+          "id": "four-nightshift-bg",
+          "type": "component",
+          "start": 0.4,
+          "props": {
+            "tag": "screen-card",
+            "x": 1440,
+            "y": 810,
+            "w": 860,
+            "h": 440,
+            "attrs": {
+              "src": "",
+              "label": "PRESET 04",
+              "rec": false,
+              "theme": "dark",
+              "accent": "lime",
+              "paper": "neutral"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.4
+        },
+        {
+          "id": "four-nightshift-head",
+          "type": "component",
+          "start": 0.6,
+          "props": {
+            "tag": "section-head",
+            "x": 1330,
+            "y": 850,
+            "w": 600,
+            "h": 260,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "PRESET 04",
+              "title": "NIGHTSHIFT",
+              "cn": "夜班",
+              "body": "",
+              "mark": "",
+              "scale": 0.7,
+              "theme": "dark",
+              "accent": "lime",
+              "paper": "neutral"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.4
+        },
+        {
+          "id": "four-nightshift-sw",
+          "type": "component",
+          "start": 0.8,
+          "props": {
+            "tag": "swatch-row",
+            "x": 1080,
+            "y": 980,
+            "w": 60,
+            "h": 60,
+            "attrs": {
+              "swatches": "lime",
+              "names": false,
+              "theme": "dark",
+              "accent": "lime",
+              "paper": "neutral"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.4
+        },
+        {
+          "id": "four-nightshift-rec",
+          "type": "component",
+          "start": 0.8,
+          "props": {
+            "tag": "record-list",
+            "x": 1660,
+            "y": 860,
+            "w": 380,
+            "h": 300,
+            "attrs": {
+              "scale": 0.42,
+              "step": 0.1,
+              "totals": "",
+              "label": "// RECORDS",
+              "theme": "dark",
+              "accent": "lime",
+              "paper": "neutral",
+              "rows": "No.024|10.17|布线记录|6,380\nNo.023|10.10|设备清单|9,102\nNo.022|10.08|巡检路线|4,577"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.4
+        }
+      ]
+    },
+    {
+      "id": "parts",
+      "type": "composition",
+      "start": 184.7,
+      "end": 193,
+      "background": "#F4F4F2",
+      "elements": [
+        {
+          "id": "parts-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "PARTS",
+              "chapter": "06",
+              "phase": 12,
+              "clock": 184.7,
+              "enter": false,
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.3
+        },
+        {
+          "id": "parts-head",
+          "type": "component",
+          "start": 0.1,
+          "props": {
+            "tag": "section-head",
+            "x": 760,
+            "y": 190,
+            "w": 1300,
+            "h": 160,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "// CHAPTER 06   ·   WHAT IT SHIPS",
+              "title": "",
+              "cn": "一套设计规则，十七个部件",
+              "body": "",
+              "mark": "",
+              "scale": 0.8,
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.3
+        },
+        {
+          "id": "parts-a",
+          "type": "component",
+          "start": 0.6,
+          "props": {
+            "tag": "spec-table",
+            "x": 560,
+            "y": 660,
+            "w": 800,
+            "h": 640,
+            "attrs": {
+              "step": 0.32,
+              "rowHeight": 60,
+              "columns": "300px 1fr",
+              "scale": 1.1,
+              "rows": "HUD-CHROME|画面框\nSECTION-HEAD|段落标题\nWIDE-TITLE|字标\nBOOT-READOUT|启动读数\nOUTLINE-WORD|空心大字\nTICKER-BAND|滚动条带\nCHIP-GRID|筛选块\nCUT-BUTTON|切角按钮\nRECORD-LIST|记录列表",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.3,
+          "anim": [
+            {
+              "prop": "attr:active",
+              "from": 0,
+              "to": 8,
+              "at": 0,
+              "dur": 2.88,
+              "ease": {
+                "curve": "inOutSine",
+                "dur": 2.88
+              }
+            }
+          ]
+        },
+        {
+          "id": "parts-b",
+          "type": "component",
+          "start": 3.6,
+          "props": {
+            "tag": "spec-table",
+            "x": 1420,
+            "y": 630,
+            "w": 800,
+            "h": 580,
+            "attrs": {
+              "step": 0.32,
+              "rowHeight": 60,
+              "columns": "300px 1fr",
+              "scale": 1.1,
+              "rows": "LEDGER-TABLE|细线表格\nCURVE-PLOT|动效曲线\nBIG-WORD|巨字\nSCREEN-CARD|截图画框\nSPEC-TABLE|规格表\nSWATCH-ROW|色块\nTERMINAL-CARD|终端\nSHUTTER-WIPE|快门转场",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.3,
+          "anim": [
+            {
+              "prop": "attr:active",
+              "from": -1,
+              "to": 7,
+              "at": 0,
+              "dur": 2.56,
+              "ease": {
+                "curve": "inOutSine",
+                "dur": 2.56
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "install",
+      "type": "composition",
+      "start": 193,
+      "end": 201.5,
+      "background": "#F4F4F2",
+      "elements": [
+        {
+          "id": "install-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "INSTALL",
+              "chapter": "06",
+              "phase": 13,
+              "clock": 193,
+              "enter": false,
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.5
+        },
+        {
+          "id": "install-head",
+          "type": "component",
+          "start": 0.1,
+          "props": {
+            "tag": "section-head",
+            "x": 760,
+            "y": 260,
+            "w": 1300,
+            "h": 160,
+            "attrs": {
+              "layout": "text",
+              "number": "",
+              "eyebrow": "// INSTALL   ·   MOGA HUB / CLI / MCP",
+              "title": "",
+              "cn": "一条命令装好",
+              "body": "",
+              "mark": "",
+              "scale": 0.9,
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.5
+        },
+        {
+          "id": "install-term",
+          "type": "component",
+          "start": 0.6,
+          "props": {
+            "tag": "terminal-card",
+            "x": 960,
+            "y": 680,
+            "w": 1600,
+            "h": 640,
+            "attrs": {
+              "scale": 1.35,
+              "command": "moga hub_import @moga/industrial-ui",
+              "cps": 16,
+              "typeAt": 0.6,
+              "output": "✓ industrial-ui   已导入 17 个部件和一份指南",
+              "quoteLabel": "// THEN TELL YOUR AGENT   然后对 AI 说",
+              "quote": "“做成工业风格。”",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 8.5
+        }
+      ]
+    },
+    {
+      "id": "end",
+      "type": "composition",
+      "start": 201.5,
+      "end": 207.3,
+      "background": "#F4F4F2",
+      "elements": [
+        {
+          "id": "end-hud",
+          "type": "component",
+          "start": 0,
+          "props": {
+            "tag": "hud-chrome",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "section": "END",
+              "chapter": "07",
+              "phase": 13,
+              "clock": 201.5,
+              "enter": false,
+              "theme": "light",
+              "accent": "yellow",
+              "paper": "neutral",
+              "ground": "contours",
+              "exit": "none"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.8
+        },
+        {
+          "id": "end-mark",
+          "type": "component",
+          "start": 0.133,
+          "props": {
+            "tag": "wide-title",
+            "x": 860,
+            "y": 520,
+            "w": 1500,
+            "h": 700,
+            "attrs": {
+              "scale": 1.15,
+              "line1": "INDUSTRIAL",
+              "line2": "-UI-KIT",
+              "sub": "工业风格界面",
+              "note": "",
+              "frame": false,
+              "url": "hub.trymoga.app   ·   @moga/industrial-ui",
+              "credits": "风格规则改编自 hhikr 的开源 UI skill（代码与规则可自由使用），与任何游戏及其开发商无关。\n字体：Saira（SIL Open Font License）。",
+              "exit": "none",
+              "theme": "light"
+            }
+          },
+          "allow": {
+            "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+          },
+          "end": 5.8
+        }
+      ]
+    },
+    {
+      "id": "cut-title",
+      "type": "component",
+      "start": 17.3,
+      "props": {
+        "tag": "shutter-wipe",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "attrs": {
+          "palette": "ink",
+          "seed": 3,
+          "direction": "left",
+          "bars": 11,
+          "theme": "light"
+        }
+      },
+      "allow": {
+        "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+      },
+      "end": 18.1
+    },
+    {
+      "id": "cut-r1",
+      "type": "component",
+      "start": 33.433,
+      "props": {
+        "tag": "shutter-wipe",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "attrs": {
+          "palette": "ink",
+          "seed": 5,
+          "direction": "left",
+          "bars": 11,
+          "theme": "light"
+        }
+      },
+      "allow": {
+        "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+      },
+      "end": 34.333
+    },
+    {
+      "id": "cut-sum",
+      "type": "component",
+      "start": 54.967,
+      "props": {
+        "tag": "shutter-wipe",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "attrs": {
+          "palette": "ink",
+          "seed": 9,
+          "direction": "right",
+          "bars": 11,
+          "theme": "light"
+        }
+      },
+      "allow": {
+        "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+      },
+      "end": 55.667
+    },
+    {
+      "id": "cut-ch02",
+      "type": "component",
+      "start": 59.4,
+      "props": {
+        "tag": "shutter-wipe",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "attrs": {
+          "palette": "mix",
+          "seed": 13,
+          "direction": "left",
+          "bars": 11,
+          "theme": "light"
+        }
+      },
+      "allow": {
+        "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+      },
+      "end": 60.2
+    },
+    {
+      "id": "cut-console",
+      "type": "component",
+      "start": 80.333,
+      "props": {
+        "tag": "shutter-wipe",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "attrs": {
+          "palette": "ink",
+          "seed": 17,
+          "direction": "left",
+          "bars": 11,
+          "theme": "light"
+        }
+      },
+      "allow": {
+        "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+      },
+      "end": 81.133
+    },
+    {
+      "id": "cut-grid",
+      "type": "component",
+      "start": 98.3,
+      "props": {
+        "tag": "shutter-wipe",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "attrs": {
+          "palette": "accent",
+          "seed": 21,
+          "direction": "left",
+          "bars": 11,
+          "theme": "light"
+        }
+      },
+      "allow": {
+        "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+      },
+      "end": 99.1
+    },
+    {
+      "id": "cut-mobile",
+      "type": "component",
+      "start": 117.9,
+      "props": {
+        "tag": "shutter-wipe",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "attrs": {
+          "palette": "ink",
+          "seed": 23,
+          "direction": "left",
+          "bars": 11,
+          "theme": "light"
+        }
+      },
+      "allow": {
+        "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+      },
+      "end": 118.7
+    },
+    {
+      "id": "cut-app",
+      "type": "component",
+      "start": 129.1,
+      "props": {
+        "tag": "shutter-wipe",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "attrs": {
+          "palette": "ink",
+          "seed": 27,
+          "direction": "left",
+          "bars": 11,
+          "theme": "light"
+        }
+      },
+      "allow": {
+        "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+      },
+      "end": 129.9
+    },
+    {
+      "id": "cut-coldstore",
+      "type": "component",
+      "start": 157.6,
+      "props": {
+        "tag": "shutter-wipe",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "attrs": {
+          "palette": "accent",
+          "seed": 40,
+          "direction": "left",
+          "bars": 11,
+          "theme": "light"
+        }
+      },
+      "allow": {
+        "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+      },
+      "end": 158.4
+    },
+    {
+      "id": "cut-site",
+      "type": "component",
+      "start": 163.6,
+      "props": {
+        "tag": "shutter-wipe",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "attrs": {
+          "palette": "accent",
+          "seed": 35,
+          "direction": "left",
+          "bars": 11,
+          "theme": "light"
+        }
+      },
+      "allow": {
+        "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+      },
+      "end": 164.4
+    },
+    {
+      "id": "cut-nightshift",
+      "type": "component",
+      "start": 169.8,
+      "props": {
+        "tag": "shutter-wipe",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "attrs": {
+          "palette": "ink",
+          "seed": 41,
+          "direction": "left",
+          "bars": 11,
+          "theme": "light"
+        }
+      },
+      "allow": {
+        "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+      },
+      "end": 170.6
+    },
+    {
+      "id": "cut-four",
+      "type": "component",
+      "start": 175.9,
+      "props": {
+        "tag": "shutter-wipe",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "attrs": {
+          "palette": "mix",
+          "seed": 41,
+          "direction": "left",
+          "bars": 11,
+          "theme": "light"
+        }
+      },
+      "allow": {
+        "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+      },
+      "end": 176.7
+    },
+    {
+      "id": "cut-parts",
+      "type": "component",
+      "start": 192.6,
+      "props": {
+        "tag": "shutter-wipe",
+        "x": 960,
+        "y": 540,
+        "w": 1920,
+        "h": 1080,
+        "attrs": {
+          "palette": "ink",
+          "seed": 43,
+          "direction": "left",
+          "bars": 11,
+          "theme": "light"
+        }
+      },
+      "allow": {
+        "overlap": "a designed layout: the figure sits on the screen frame and its ground on purpose"
+      },
+      "end": 193.4
+    }
+  ]
+}
