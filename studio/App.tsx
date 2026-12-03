@@ -10,6 +10,7 @@ import { cleanup, colorScheme, computed, createMotion, effect, Image, mount, sig
 import { Button as Press, ResizablePanel, ResizablePanelGroup } from 'nsh/base';
 import { Window } from 'nsh/desktop';
 import { InPanel } from './ui/spot';
+import { reshowAppIcon } from './features/app-icon';
 import { bind, focusScope, here, onScope, perScope, scoped, scopes, ScopeContext, settle, type Win } from './scope';
 import { closed, reopenWindows } from './windows';
 import { Head } from 'nsh/web';
@@ -536,6 +537,13 @@ function FloatingPanel(props: { id: string; s: Win }) {
 /** A project's window, and the windows of its panels popped out, which it owns. */
 function ProjectWindow(props: { s: Win }) {
   const s = props.s;
+  // clearing the Dock's progress puts the bare app's icon back on macOS: show the picked one again
+  let progressing = false;
+  effect(() => {
+    const on = s.run(windowProgress) !== null;
+    if (progressing && !on) reshowAppIcon();
+    progressing = on;
+  });
   return (
     <ScopeContext.Provider value={s}>
       <Window
