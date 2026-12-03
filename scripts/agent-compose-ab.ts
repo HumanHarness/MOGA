@@ -1,10 +1,10 @@
-// Lite mode A/B, measured live: edits to the motion components showcase and two longer films built from the components
+// Compose mode A/B, measured live: edits to the motion components showcase and two longer films built from the components
 // alone, each in a fresh conversation on a fresh copy of examples/motion, with the newest DeepSeek on OpenCode Go.
-// Arm "full" is main's conversation (its toolset and system prompt); arm "lite" is new_chat { mode: "lite" } (lite.ts).
-//   node scripts/agent-lite-ab.ts [reps] [arms]     (OPENCODE_GO_API_KEY; behind a proxy NODE_USE_ENV_PROXY=1)
+// Arm "design" is main's conversation (its toolset and system prompt); arm "compose" is new_chat { mode: "compose" } (modes.ts).
+//   node scripts/agent-compose-ab.ts [reps] [arms]     (OPENCODE_GO_API_KEY; behind a proxy NODE_USE_ENV_PROXY=1)
 //   BENCH_TASKS=retitle,launch  only those;  BENCH_RENDER=0  no videos;  BENCH_TIMEOUT=600  seconds a turn may take
-// Writes out/bench/agent-lite-ab.json (per turn: done, why not, seconds, requests, tool calls, tokens, lint errors) and,
-// for the first rep, out/bench/lite-ab/<task>-<arm>.mp4 of the composition the turn worked on (960×540, draft).
+// Writes out/bench/agent-compose-ab.json (per turn: done, why not, seconds, requests, tool calls, tokens, lint errors) and,
+// for the first rep, out/bench/compose-ab/<task>-<arm>.mp4 of the composition the turn worked on (960×540, draft).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -20,11 +20,11 @@ const REPO = path.resolve(import.meta.dirname, '..');
 const key = process.env.OPENCODE_GO_API_KEY;
 if (!key) throw new Error('set OPENCODE_GO_API_KEY');
 const REPS = Number(process.argv[2]) || 2;
-const ARMS = (process.argv[3] || 'full,lite').split(',');
+const ARMS = (process.argv[3] || 'design,compose').split(',');
 const TIMEOUT = Number(process.env.BENCH_TIMEOUT || 600) * 1000;
 const RENDER = process.env.BENCH_RENDER !== '0';
-const OUT = path.resolve(process.env.BENCH_OUT || path.join(REPO, 'out/bench/agent-lite-ab.json'));
-const VIDEOS = path.join(path.dirname(OUT), 'lite-ab');
+const OUT = path.resolve(process.env.BENCH_OUT || path.join(REPO, 'out/bench/agent-compose-ab.json'));
+const VIDEOS = path.join(path.dirname(OUT), 'compose-ab');
 
 // ---------------------------------------------------------------- reading a document
 type El = { id: string; type?: string; start?: unknown; end?: unknown; props?: Record<string, any>; anim?: any[]; elements?: El[] };
@@ -226,7 +226,7 @@ ENGINES.deepseek.turn = (i, on) => {
 
 const price = priceOf(DEEPSEEK.model);
 const fresh = async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-lite-ab-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-compose-ab-'));
   fs.cpSync(path.join(REPO, 'examples/motion'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
   const ctx = createContext(dir);
   for (const name of ['launch', 'sky'])
@@ -253,7 +253,7 @@ for (let rep = 0; rep < REPS; rep++)
       const doc = () => JSON.parse(fs.readFileSync(path.join(dir, 'compositions', `${task.composition}.json`), 'utf8')) as Doc;
       const was = doc();
       const chats = new Chats(project, REPO);
-      const chat = chats.create({ engine: 'deepseek', ...(arm === 'lite' ? { mode: 'lite' as const } : {}) }, task.composition);
+      const chat = chats.create({ engine: 'deepseek', ...(arm === 'compose' ? { mode: 'compose' as const } : {}) }, task.composition);
       requests = [];
       answers = [];
       sent = { tools: 0, system: 0 };

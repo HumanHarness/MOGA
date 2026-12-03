@@ -62,6 +62,7 @@ import * as packages from './packages.ts';
 import { systemFonts } from './fonts.ts';
 import * as tokens from './tokens.ts';
 import { Project as ProjectDir } from './project.ts';
+import { workingFolders, workingIn } from '../agent/chat.ts';
 import { ENGINES } from '../agent/engines.ts';
 import { PROVIDERS, hasKey, keyOf, listModelInfo, providerOf, readProviders, writeProviders } from '../agent/providers.ts';
 import { logError, log, newCallId, scope as currentScope, withScope } from '../core/log.ts';
@@ -4509,9 +4510,9 @@ export const OPERATIONS: Operation[] = [
         composition: S.composition,
         title: { type: 'string' },
         mode: {
-          enum: ['lite', 'cut'],
+          enum: ['compose', 'edit'],
           description:
-            'Experiment, for a small model (DeepSeek or a provider key): only get_composition, patch_composition and a cut edit_elements, with a short system prompt. lite lists the motion components (place them, key what they expose, time them); cut lists the media (a rough cut: shots, trims, cutaways, music, subtitles)',
+            'Experiment, for a small model (DeepSeek or a provider key): only get_composition, patch_composition and a cut edit_elements, with a short system prompt. compose lists the motion components (place them, key what they expose, time them); edit lists the media (shots, trims, cutaways, music, subtitles; no code, shapes or motion)',
         },
       },
     },
@@ -5274,9 +5275,17 @@ export const OPERATIONS: Operation[] = [
     name: 'list_projects',
     fr: 'FR1',
     description:
-      'Every project this person works on (kept in the MOGA home, MOGA_HOME or ~/.moga), the one opened last first: id, folder, name; a project whose folder is gone is marked missing. The Studio opens each in its own window, and the HTTP API serves one at /p/<id>/.',
+      'Every project this person works on (kept in the MOGA home, MOGA_HOME or ~/.moga), the one opened last first: id, folder, name; a project whose folder is gone is marked missing, and one the AI is still answering in (on this server, after its window went back to the start screen) is marked working. The Studio opens each in its own window, and the HTTP API serves one at /p/<id>/.',
     input: { type: 'object', properties: {} },
-    run: () => projects.listProjects(),
+    run: () => projects.listProjects().map((p) => (workingIn(p.dir) ? { ...p, working: true } : p)),
+  },
+  {
+    name: 'working_projects',
+    fr: 'FR1',
+    description:
+      'The projects the AI is answering in on this server right now, however the turn was started (a window, another window, MCP, the HTTP API): id and folder each. Read from memory, so cheap to ask often; the Studio asks every few seconds to mark them on its windows.',
+    input: { type: 'object', properties: {} },
+    run: () => workingFolders().map((dir) => ({ id: projects.idOf(dir), dir })),
   },
   {
     name: 'open_project',
@@ -5918,6 +5927,7 @@ export const OPERATIONS: Operation[] = [
 /** Operations about the person's projects rather than one of them: they run before any project is picked. */
 export const ANY_PROJECT = new Set([
   'list_projects',
+  'working_projects',
   'open_project',
   'new_project',
   'indexed_folders',
