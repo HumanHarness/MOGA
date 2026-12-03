@@ -8,7 +8,7 @@
 // project folder. A card's form opens under the cards, so
 // the API key is asked for only when the AI is the way in. Then the projects opened lately. The web build opens on the
 // same page.
-import { effect, Scroll, signal, Storage, Text, untracked, View, type JSX } from 'nsh';
+import { effect, Notifications, Scroll, signal, Storage, Text, untracked, View, type JSX } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button } from '../ui/button';
 import { TextField } from '../ui/field';
@@ -63,8 +63,13 @@ const all = scoped<ProjectEntry[]>([]);
 /** The projects the AI is answering in on this server now, however the turn was started (this window, another, MCP),
  * asked every few seconds (working_projects reads memory only); one list for every window, as they share the server. */
 const workingIds = signal<string[]>([]);
-/** The projects whose AI finished since the person last opened them: a green dot on the start screen until they do. */
+/** The projects whose AI finished since the person last opened them: a green dot on the start screen until they do,
+ * and their number on the Dock's or the taskbar's icon, as unread messages are. */
 const doneIds = signal<string[]>([]);
+effect(() => {
+  const n = doneIds().length;
+  if (!WEB) void Notifications.setBadge(n).catch(() => {});
+});
 const nameOf = (dir: string) => dir.split(/[\\/]/).filter(Boolean).pop() ?? dir;
 setInterval(() => {
   const s = untracked(scopes)[0];
