@@ -10,7 +10,7 @@ A one-line ask leaves most choices open. Settle them in a brief before the first
 
 - **Fixed:** every word, number, name, file, language, length, format and style the person gave. Keep them exactly. Never invent a brand, price, statistic, award or quote; when a product is needed and none is named, make up an obviously fictional one.
 - **Open:** composition, palette, motion, section lengths, sound. Decide them yourself.
-- Ask only about a choice that would change the whole film and that you cannot guess well (language, length, vertical or wide, a voice or not, which of two very different readings). Ask once, all such questions together, each with two to four options and your pick first; if you have no tool to ask with, take your pick and say which in the reply. Everything else: decide and move.
+- Ask only about a choice that would change the whole film and that you cannot guess well (language, length, vertical or wide, a voice or not, which of two very different readings): one `ask_person` call (AskUserQuestion in Claude Code) with all such questions, each with two to four options and your pick first. Everything else: decide and move.
 
 ## 2. The one idea and the type
 
