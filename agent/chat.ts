@@ -954,7 +954,7 @@ export function compositionNow(project: Project, name: string): string {
     };
     const m = doc.meta ?? {};
     const lines = [
-      `<composition-now name="${name}" size="${m.width}x${m.height}" fps="${fps}"${m.theme ? ` theme="${m.theme}"` : ''}${m.seed ? ` seed="${m.seed}"` : ''}${m.background ? ` background="${m.background}"` : ''}>`,
+      `<composition-now name="${name}" size="${m.width}x${m.height}" fps="${fps}"${m.theme ? ` theme="${m.theme}"` : ''}${m.seed ? ` seed="${m.seed}"` : ''}${m.background ? ` background="${m.background}"` : ''}${doc.sequence ? ' sequence="true"' : ''}>`,
     ];
     // a tree, as an editor's timeline shows it: each element on one line with when it shows on this composition's
     // clock, a nested composition with the elements it holds under it, each level front to back (the first line is on
@@ -976,7 +976,9 @@ export function compositionNow(project: Project, name: string): string {
         const pad = '  '.repeat(depth + 1);
         const at = `${base}/${li}`;
         const stated = l.start !== undefined || l.end !== undefined ? `${sec(l.start ?? 0)}–${l.end !== undefined ? sec(l.end) : 'end'}s` : '';
-        const when = (span.get(l.id) ?? stated) ? ` ${span.get(l.id) ?? stated}` : '';
+        // in a sequence: how long a part lasts, or which part an element sits over (its times follow from these)
+        const seq = `${l.dur !== undefined ? ` dur:${sec(l.dur)}s` : ''}${l.attach ? ` on:${l.attach.to}${l.attach.at !== undefined ? `+${sec(l.attach.at)}s` : ''}` : ''}${l.sequence ? ' sequence' : ''}`;
+        const when = `${(span.get(l.id) ?? stated) ? ` ${span.get(l.id) ?? stated}` : ''}${seq}`;
         if (isGroup(l)) {
           const tr = l.transition as { type?: string; dur?: number } | undefined;
           lines.push(

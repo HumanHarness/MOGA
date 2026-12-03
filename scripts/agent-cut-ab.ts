@@ -167,33 +167,6 @@ function existingInterview(dir: string) {
   fs.writeFileSync(f, JSON.stringify(doc, null, 2));
 }
 
-/** A frame of several kinds of element, to restyle: what a model gets wrong is which props each kind has. */
-function existingFrame(dir: string) {
-  const f = path.join(dir, 'compositions/main.json');
-  const doc = JSON.parse(fs.readFileSync(f, 'utf8'));
-  doc.meta.duration = 6;
-  doc.elements = [
-    { id: 'photo', type: 'image', props: { src: 'media/coffee.webp', x: 1300, y: 540, w: 900, h: 600, fit: 'cover' } },
-    { id: 'card', type: 'shape', props: { x: 560, y: 540, w: 760, h: 520, fill: '#ffffff' } },
-    { id: 'title', type: 'text', props: { text: '今日特调', x: 560, y: 470, fontSize: 96, color: '#111111' } },
-    { id: 'price', type: 'text', props: { text: '¥ 28', x: 560, y: 620, fontSize: 56, color: '#444444' } },
-    { id: 'music', type: 'audio', props: { src: 'media/music.mp3', volume: 1 } },
-  ];
-  fs.writeFileSync(f, JSON.stringify(doc, null, 2));
-}
-function existingStrap(dir: string) {
-  const f = path.join(dir, 'compositions/main.json');
-  const doc = JSON.parse(fs.readFileSync(f, 'utf8'));
-  doc.meta.duration = 6;
-  doc.elements = [
-    { id: 'bg', type: 'image', props: { src: 'media/street.webp', x: 960, y: 540, w: 1920, h: 1080, fit: 'cover' } },
-    { id: 'strap', type: 'shape', props: { x: 480, y: 900, w: 720, h: 150, fill: '#ffffff' } },
-    { id: 'who', type: 'text', props: { text: 'Vain', x: 480, y: 875, fontSize: 56, color: '#111111', fontWeight: 700 } },
-    { id: 'role', type: 'text', props: { text: 'MOGA 创始人', x: 480, y: 935, fontSize: 32, color: '#555555' } },
-  ];
-  fs.writeFileSync(f, JSON.stringify(doc, null, 2));
-}
-
 // ---------------------------------------------------------------- what each request is checked for
 const near = (a: number, b: number, tol = 0.15) => Math.abs(a - b) <= tol;
 const has = (v: View, s: string) => v.texts.some((t) => t.includes(s));

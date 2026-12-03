@@ -33,6 +33,7 @@ const SCHEMAS: Record<string, { description: string; parameters: unknown }> = {
               props: { type: 'object', description: 'e.g. { "attr:title": "Hi", "attr:side": "right" }' },
               start: time,
               end: time,
+              dur: { ...time, description: 'In a sequence: how long this part lasts' },
               keyframes: {
                 type: 'object',
                 description: `Per prop its stops, t in seconds from the element's start: { "attr:active": [{ "t": 1, "v": 0 }, { "t": 2.5, "v": 1 }] }; ease defaults to ${EASE}; null clears`,
@@ -118,7 +119,8 @@ ${CLOSING}`;
 }
 
 const TOOLS = `- The message has <composition-now>: each element with its id, JSON Patch path, time and props. Trust it; get_composition only for what it cuts.
-- Add or remove elements and nested compositions: patch_composition. Change existing ones (props, start/end, keyframes): edit_elements. Each takes every change in one call.`;
+- Add or remove elements and nested compositions: patch_composition. Change existing ones (props, start/end, keyframes): edit_elements. Each takes every change in one call.
+- A composition marked sequence plays its parts in order: each part has dur, not start and end, and starts where the one before it ends. Insert a part at its place in the list, trim it with dur, and give what sits over a part (a subtitle, a strap, a cutaway, music) attach {"to": part id, "at": seconds into it} and dur instead of times; it moves with its part.`;
 const CLOSING = `Do the whole request in as few calls as you can. Pass your reply (a line or two, in the person's language: what you made or changed) as reply on the last call. When the turn ends, lint renders what changed and sends back errors: fix them.`;
 
 /** The standing instructions of a rough-cut conversation: the elements a cut is made of, and the project's media. */

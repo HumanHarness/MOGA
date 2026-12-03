@@ -1836,6 +1836,7 @@ export const OPERATIONS: Operation[] = [
               props: { type: 'object', description: 'Props to set, e.g. { x: 120, opacity: 0.8, text: "Hi" }' },
               start: S.time,
               end: S.time,
+              dur: { ...S.time, description: 'In a sequence: how long this part lasts; later parts move with it' },
               motion: MOTION_LIST,
               keyframes: {
                 type: 'object',
@@ -1981,6 +1982,7 @@ export const OPERATIONS: Operation[] = [
             }
           if (x.start !== undefined) l.start = x.start;
           if (x.end !== undefined) l.end = x.end;
+          if (x.dur !== undefined) l.dur = x.dur;
           if (x.motion === null) delete l.motion;
           else if (x.motion !== undefined) l.motion = x.motion;
           if (x.keyframes)
