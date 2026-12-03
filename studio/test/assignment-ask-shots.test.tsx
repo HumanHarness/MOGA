@@ -19,7 +19,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:stage', { timeout: 15000 });
     await app.drag('id:rail-chat', { x: 0, y: 0 });
     await app.press('id:sessions').catch(() => {});
-    await app.press('整理笔记文件夹');
+    await app.press('id:session-list >> text:整理笔记文件夹');
     await app.waitFor('id:assignment-ask-open', { timeout: 30000 });
     await app.wait(800);
     await app.screenshot(out(`waiting-${colorScheme}`));
