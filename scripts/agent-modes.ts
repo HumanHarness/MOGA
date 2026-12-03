@@ -15,6 +15,7 @@ import { apiTurn, type Tools } from '../agent/api-chat.ts';
 import { Project } from '../ops/project.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
+import { layerProps } from '../core/core.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const arm = process.argv[2] === 'mode' ? 'mode' : 'plain';
@@ -27,7 +28,7 @@ const PRICE = { input: 0.15, cached: 0.003, output: 0.6 };
 
 type L = { id: string; type?: string; start: number; end: number; props: Record<string, any>; group: string };
 type Sound = { src: string; at?: number; in?: number; dur?: number; volume?: number; fadeIn?: number; fadeOut?: number };
-type View = { layers: L[]; sounds: Sound[]; length: number; texts: string[] };
+type View = { layers: L[]; sounds: Sound[]; length: number; texts: string[]; at: (t: number, id: string) => Record<string, any> | undefined };
 type Task = { id: string; mode: 'motion' | 'edit'; turns: string[]; setup?: (dir: string) => void; done: (v: View) => string[] };
 
 // ---------------------------------------------------------------- the project every run starts from
@@ -166,6 +167,27 @@ function existingInterview(dir: string) {
   fs.writeFileSync(f, JSON.stringify(doc, null, 2));
 }
 
+/** A card and its label at the left, or a ball up high: something to move. */
+function cardAndLabel(dir: string) {
+  const f = path.join(dir, 'compositions/main.json');
+  const doc = JSON.parse(fs.readFileSync(f, 'utf8'));
+  doc.meta.duration = 4;
+  doc.elements = [
+    { id: 'card', type: 'shape', props: { x: 400, y: 500, w: 360, h: 220, fill: '{md.sys.color.primary-container}', radius: '{md.sys.shape.corner.large}' } },
+    { id: 'label', type: 'text', props: { text: '跟随', x: 400, y: 680, fontSize: 40, color: '{md.sys.color.on-surface}' } },
+  ];
+  fs.writeFileSync(f, JSON.stringify(doc, null, 2));
+}
+function ball(dir: string) {
+  const f = path.join(dir, 'compositions/main.json');
+  const doc = JSON.parse(fs.readFileSync(f, 'utf8'));
+  doc.meta.duration = 3;
+  doc.elements = [
+    { id: 'ball', type: 'shape', props: { x: 960, y: 200, w: 160, h: 160, fill: '{md.sys.color.primary}', radius: '{md.sys.shape.corner.full}' } },
+  ];
+  fs.writeFileSync(f, JSON.stringify(doc, null, 2));
+}
+
 // ---------------------------------------------------------------- what each request is checked for
 const near = (a: number, b: number, tol = 0.15) => Math.abs(a - b) <= tol;
 const has = (v: View, s: string) => v.texts.some((t) => t.includes(s));
@@ -176,6 +198,42 @@ const fileOf = (src: string) =>
     .replace(/^media:/, '');
 /** Every check that fails, in words ([] = done). */
 const TASKS: Task[] = [
+  {
+    id: 'm-follow',
+    mode: 'motion',
+    setup: cardAndLabel,
+    turns: ['从 0.5 秒开始，卡片在 1 秒内从左边移到右边（x 到 1500）；下面的标签跟着卡片走，但要慢半拍，最后停在卡片下面。'],
+    done: (v) => {
+      const out: string[] = [];
+      const cardEnd = v.at(3, 'card'),
+        labelEnd = v.at(3, 'label');
+      if (!cardEnd || Math.abs(cardEnd.x - 1500) > 40) out.push(`card ends at x ${cardEnd?.x}`);
+      if (!labelEnd || !cardEnd || Math.abs(labelEnd.x - cardEnd.x) > 40) out.push(`label ends at x ${labelEnd?.x}`);
+      // half-way across, the label is behind the card
+      const mid = Array.from({ length: 90 }, (_, k) => k / 30).find((t) => (v.at(t, 'card')?.x ?? 0) >= 950);
+      const lag = mid === undefined ? 0 : v.at(mid, 'card')!.x - v.at(mid, 'label')!.x;
+      if (!(lag > 40)) out.push(`label does not lag (${lag.toFixed(0)} px behind when the card is half-way)`);
+      return out;
+    },
+  },
+  {
+    id: 'm-squash',
+    mode: 'motion',
+    setup: ball,
+    turns: ['让小球从 0.3 秒开始掉下来，落到 y=850 的地面上，下落时拉长、落地时压扁，然后弹一下停住。'],
+    done: (v) => {
+      const out: string[] = [];
+      const end = v.at(2.9, 'ball');
+      if (!end || Math.abs(end.y - 850) > 40) out.push(`ball ends at y ${end?.y}`);
+      // deformed at some point: stretch, or keys on scale / w / h
+      const deformed = [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2].some((t) => {
+        const p = v.at(t, 'ball');
+        return p && (p.stretch || Math.abs((p.w ?? 160) - (p.h ?? 160)) > 8 || (p.scaleX && p.scaleX !== p.scaleY));
+      });
+      if (!deformed) out.push('never squashes or stretches');
+      return out;
+    },
+  },
   {
     id: 'm-title-list',
     mode: 'motion',
@@ -341,11 +399,17 @@ function view(p: Project): View {
     g.layers.map((l) => ({ id: l.id, type: l.type, start: +l.start.toFixed(3), end: +l.end.toFixed(3), props: l.props as Record<string, any>, group: g.id })),
   );
   return {
+    at: (t, id) => {
+      const l = c.groups.flatMap((g) => g.layers).find((x) => x.id === id);
+      return l && layerProps(l, t - l.start, c);
+    },
     layers,
     sounds: (c.meta.sounds ?? []) as Sound[],
     length: c.frames / c.meta.fps,
     // a component's words are in its attrs (a button's label)
-    texts: layers.flatMap((l) => (l.type === 'text' ? [String(l.props.text ?? '')] : l.type === 'component' ? Object.values(l.props.attrs ?? {}).map(String) : [])),
+    texts: layers.flatMap((l) =>
+      l.type === 'text' ? [String(l.props.text ?? '')] : l.type === 'component' ? Object.values(l.props.attrs ?? {}).map(String) : [],
+    ),
   };
 }
 
