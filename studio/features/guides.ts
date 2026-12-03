@@ -1,9 +1,11 @@
-// The onboarding as data: six tasks a new person learns by watching, then doing. In each task a pointer first does it
+// The onboarding as data: seven tasks a new person learns by watching, then doing (the first, the rail's panels, only
+// by watching). In each task a pointer first does it
 // on the real Studio (the beats: it moves, clicks, types, picks from a menu, drags a stretch or a box, lets a file go),
 // so every change on screen is what the click really does; then it is the person's turn, and the guide watches for the
 // same thing to happen again (`yours.done` changes). A recording script or an agent (show_in_studio { guide }) can play
 // the same tasks.
 import { chat, composition, engines, examples, info, media, selection, timeline, type Selection } from '../store';
+import { hide, isShown, panels } from '../panels';
 import { t as tr } from 'nsh/i18n';
 import { perScope } from '../scope';
 
@@ -29,8 +31,9 @@ export type Beat = Common &
     | { do: 'type'; target: Target; text: string | (() => string) }
     /** A menu: the pointer clicks it and the item is picked, as the menu does. */
     | { do: 'choose'; target: Target; value: string | (() => string); item: string | (() => string) }
-    /** A drag across `on` (where the pointer goes, in fractions of its box), run by the handlers of `via`. */
-    | { do: 'drag'; on: Target; via?: Target; from: [number, number]; to: [number, number] }
+    /** A drag across `on` (where the pointer goes, in fractions of its box), run by the handlers of `via`. With `onto`
+     * it ends on another view instead (`to` in fractions of that one's box): a panel's rail switch dragged out. */
+    | { do: 'drag'; on: Target; via?: Target; onto?: Target; from: [number, number]; to: [number, number] }
     /** A file carried in from outside the window and let go over `target`. */
     | { do: 'drop'; target: Target; file: string; bytes: () => Uint8Array }
     /** Waits (the pointer resting on `target`, if any) until `until` holds. */
@@ -80,7 +83,7 @@ const firstFree = (base: string) => {
   const names = new Set((info()?.compositions ?? []).map((c) => c.name));
   for (let i = 1; ; i++) if (!names.has(`${base}-${i}`)) return `${base}-${i}`;
 };
-const kept = perScope(() => ({ made: '', film: '', said: 0 }));
+const kept = perScope(() => ({ made: '', film: '', said: 0, dragged: false }));
 /** The film that was open when the guide began: the tasks that need one with something in it go back to it. */
 export const remember = () => {
   const ours = (n: string) => n.startsWith('my-first-');
@@ -125,6 +128,50 @@ export const ONBOARDING: { title: string; tasks: Task[] } = {
     return tr('guide.onboarding_title');
   },
   tasks: [
+    {
+      // the rail's panels: what each switch is, that one dragged out puts its panel where it lands, that a press shows
+      // it (or flashes it where it already shows), and that a panel closes from its header's right-click menu
+      id: 'panels',
+      get title() {
+        return tr('guide.panels.title');
+      },
+      get why() {
+        return tr('guide.panels.why');
+      },
+      demo: [
+        {
+          do: 'point',
+          target: 'rail',
+          // in the rail's order: the side panels, then the preview and those under it
+          say: () =>
+            tr('guide.panels.say1', {
+              names: [...panels().filter((p) => p.place === 'side'), ...panels().filter((p) => p.place === 'sub')]
+                .map((p) => p.title)
+                .join(tr('guide.panels.sep')),
+            }),
+        },
+        {
+          do: 'drag',
+          on: 'rail-library',
+          onto: 'stage-frame',
+          from: [0.5, 0.5],
+          to: [0.88, 0.5],
+          say: () => tr('guide.panels.say2'),
+          // read once as the beat starts: whether the library comes out only for the demo (reset puts it away)
+          skip: () => {
+            if (!isShown('library')) kept().dragged = true;
+            return !isShown('preview');
+          },
+        },
+        { do: 'press', target: 'rail-library', say: () => tr('guide.panels.say3') },
+        { do: 'point', target: 'handle-library', say: () => tr('guide.panels.say4') },
+      ],
+      // the library the demo brought out goes away again; one the person had out stays
+      reset: () => {
+        if (kept().dragged) hide('library');
+        kept().dragged = false;
+      },
+    },
     {
       id: 'composition',
       get title() {

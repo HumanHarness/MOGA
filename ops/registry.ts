@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Ajv, type ErrorObject, type ValidateFunction } from 'ajv';
-import { MG, applyPatch, Project, type Target } from './project.ts';
+import { MG, applyPatch, Project, type PatchOp, type Target } from './project.ts';
 import { motionPresets } from './motion-presets.ts';
 import { contactSheet, lookSheet, PRESETS, type Progress, type Still } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, overStretch, proveGuard } from './verify.ts';
@@ -60,6 +60,7 @@ import * as bundles from './bundles.ts';
 import { readAny } from './package-format.ts';
 import * as hub from './hub.ts';
 import { systemFonts } from './fonts.ts';
+import * as tokens from './tokens.ts';
 import { Project as ProjectDir } from './project.ts';
 import { ENGINES } from '../agent/engines.ts';
 import { PROVIDERS, hasKey, keyOf, listModelInfo, providerOf, readProviders, writeProviders } from '../agent/providers.ts';
@@ -77,7 +78,8 @@ import {
   tags as betaTags,
 } from './beta.ts';
 import { logError, log, newCallId, scope as currentScope, withScope, type Entry } from '../core/log.ts';
-import type { Compiled, Doc, Layer, Note } from '../core/types.ts';
+import type { Compiled, Doc, Layer, LayerType, Note } from '../core/types.ts';
+import { propType, propsGuide, unknownProp } from '../core/props.ts';
 import { TRANSITIONS } from '../core/types.ts';
 import type { UIMessageChunk } from 'ai';
 import { collectText, type Where } from '../core/i18n.ts';
@@ -617,17 +619,96 @@ function keepClip(ctx: Context, e: Example) {
   void job.finally(() => clipping.delete(job));
 }
 
-function mutateComposition(ctx: Context, name: string, fn: (d: Doc) => Doc | void): Doc {
-  // a new name starts from an empty document (put_composition creates)
-  const draft: Doc = ctx.project.list('compositions').includes(name)
-    ? structuredClone(ctx.project.get('compositions', name))
-    : { version: MG.DOC_VERSION, elements: [] };
+// Each element by id, with the props and keyframed props it has.
+function propsById(d: Doc): Map<string, { l: Layer; group: boolean; keys: Set<string> }> {
+  const out = new Map<string, { l: Layer; group: boolean; keys: Set<string> }>();
+  const walk = (ls: Layer[]) => {
+    for (const l of ls) {
+      const group = MG.isGroup(l);
+      out.set(l.id, { l, group, keys: new Set([...Object.keys(l.props ?? {}), ...(l.anim ?? []).flatMap((g) => (g.prop ? [g.prop] : []))]) });
+      if (group) walk(l.elements!);
+    }
+  };
+  walk(d.elements ?? []);
+  return out;
+}
+
+// A prop an element's type does not have is ignored when it paints, so an edit that adds one fails instead, naming the
+// prop the type has for it. Props an element had before the edit are left alone.
+function newPropsCheck(ctx: Context, was: Doc, next: Doc): void {
+  const before = propsById(was);
+  const assets = ctx.project.assets() as Record<string, { type?: LayerType }>;
+  let schemas: ReturnType<Project['components']> | undefined;
+  const bad: string[] = [];
+  for (const [id, { l, group, keys }] of propsById(next)) {
+    const old = before.get(id)?.keys;
+    const added = [...keys].filter((k) => !old?.has(k));
+    const oldAttrs = Object.keys((before.get(id)?.l.props?.attrs as object) ?? {});
+    const addedAttrs = Object.keys((l.props?.attrs as object) ?? {}).filter((k) => !oldAttrs.includes(k));
+    const audio = (l.type ?? (l.use ? assets[l.use]?.type : undefined)) === 'audio';
+    // a sound's level is keyframed (its volume curve); its other props are read once, so a keyframe there would not be heard
+    if (audio)
+      for (const g of l.anim ?? [])
+        if (g.prop && g.prop !== 'volume' && !before.get(id)?.l.anim?.some((h) => h.prop === g.prop))
+          bad.push(`${id}: of a sound's props only volume is keyframed (not ${g.prop}): key volume for its curve, or fadeIn and fadeOut (seconds)`);
+    if (!added.length && !addedAttrs.length) continue;
+    const t = propType(l.type ?? (l.use ? assets[l.use]?.type : undefined), group);
+    const tag = t === 'component' ? String(l.props?.tag ?? '') : '';
+    const attrs = tag ? Object.keys(((schemas ??= ctx.project.components())[tag]?.properties as object) ?? {}) : undefined;
+    const known = attrs?.length ? attrs : undefined;
+    for (const k of added) {
+      const why = unknownProp(t, k, known);
+      if (why) bad.push(`${id}: ${why}`);
+    }
+    if (known) for (const k of addedAttrs) if (!known.includes(k)) bad.push(`${id}: component ${tag} has no attr "${k}": its attrs are ${known.join(', ')}`);
+  }
+  if (bad.length) throw new Error(bad.join('\n'));
+}
+
+// A name stands for its element wherever an id goes, so it names one element: no other has it as its name or its id.
+function namesCheck(d: Doc, ids: string[]): void {
+  const taken = new Map<string, string>();
+  const walk = (ls: Layer[]) => {
+    for (const l of ls) {
+      if (l.name !== undefined) {
+        const n = l.name;
+        if (typeof n !== 'string' || !n.trim()) throw new Error(`${l.id}: a name is a non-empty string`);
+        const other = taken.get(n) ?? (ids.includes(n) && n !== l.id ? n : undefined);
+        if (other !== undefined) {
+          let k = 2;
+          while (taken.has(`${n} ${k}`) || ids.includes(`${n} ${k}`)) k++;
+          throw new Error(`${l.id}: the name "${n}" is taken by ${other}: names are unique in a composition, e.g. "${n} ${k}"`);
+        }
+        taken.set(n, l.id);
+      }
+      if (MG.isGroup(l)) walk(l.elements!);
+    }
+  };
+  walk(d.elements ?? []);
+}
+
+function mutateComposition(ctx: Context, name: string, fn: (d: Doc) => Doc | void, create = false): Doc {
+  const have = ctx.project.list('compositions');
+  // only put_composition makes a new one: an edit to a name that is not a composition would write into a new, empty
+  // document nobody sees (a nested composition is an element of its composition, not a composition of its own)
+  if (!have.includes(name) && !create) {
+    const inside = have.find((n) => MG.elementIds(ctx.project.get('compositions', n) as Doc).includes(name));
+    throw new Error(
+      inside
+        ? `"${name}" is an element of composition "${inside}", not a composition: change it there (its elements are reached by id, or by its JSON Patch path from get_composition ${inside} --element ${name})`
+        : `no composition "${name}": there are ${have.join(', ')} (put_composition makes a new one)`,
+    );
+  }
+  const draft: Doc = have.includes(name) ? structuredClone(ctx.project.get('compositions', name)) : { version: MG.DOC_VERSION, elements: [] };
+  const was = MG.migrate(structuredClone(draft));
   const next = MG.migrate(fn(draft) || draft);
   next.version = MG.DOC_VERSION;
+  newPropsCheck(ctx, was, next);
   // element ids name an element anywhere in the composition, so two may not share one
   const ids = MG.elementIds(next);
   const twice = ids.find((x, k) => ids.indexOf(x) !== k);
-  if (twice !== undefined) throw new Error(`two elements are named "${twice}": element ids are unique in a composition`);
+  if (twice !== undefined) throw new Error(`two elements have the id "${twice}": element ids are unique in a composition`);
+  namesCheck(next, ids);
   // throws on a broken doc, or one that nests itself (through the compositions it nests)
   MG.compile(ctx.project.withPrecomps({ ...next, assets: ctx.project.assets() }, ctx.project.assets(), undefined, name), ctx.project.tokens());
   return ctx.project.put('compositions', name, next);
@@ -840,7 +921,7 @@ export const OPERATIONS: Operation[] = [
     name: 'list_tokens',
     fr: 'FR1',
     description:
-      'List design tokens (DTCG: the M3 Expressive set plus MOGA video additions) with resolved light/dark values for a colour scheme (meta.seed / meta.variant). Springs include their settle time in seconds.',
+      "List design tokens (DTCG: the M3 Expressive set plus MOGA video additions and the project's own) with resolved light/dark values for a colour scheme (meta.seed / meta.variant). own: the project sets it (put_token); uses: how many places in the compositions, assets and templates name it. Springs include their settle time in seconds.",
     input: {
       type: 'object',
       properties: {
@@ -858,18 +939,107 @@ export const OPERATIONS: Operation[] = [
       const meta = i.composition ? ctx.project.stageDoc(i.composition).meta : undefined;
       const scheme = { seed: i.seed ?? meta?.seed, variant: i.variant ?? meta?.variant };
       const dark = meta?.theme === 'dark';
-      return Object.entries(MG.flattenTokens(ctx.project.tokens(), scheme))
+      const tree = ctx.project.tokens();
+      const ownTree = tokens.readOwn(ctx.project);
+      const uses = tokens.useCounts(ctx.project);
+      const kit = MG.flattenTokens(ctx.project.kitTokens(), scheme);
+      return Object.entries(MG.flattenTokens(tree, scheme))
         .filter(([, v]) => !i.type || v.type === i.type)
-        .map(([k, v]) => ({
-          ref: `{${k}}`,
-          type: v.type,
-          value: dark && v.dark !== undefined ? v.dark : v.value,
-          dark: v.dark,
-          ...(v.type === 'spring'
-            ? { settle: MG.settleTime(v.value.stiffness, v.value.damping), feel: MG.springFeel(v.value.stiffness, v.value.damping) }
-            : {}),
-        }));
+        .map(([k, v]) => {
+          const parts = k.split('.');
+          const description = tokens.at(tree, parts)?.$description;
+          const name = (tokens.at(tree, parts)?.$extensions as { name?: unknown } | undefined)?.name;
+          return {
+            ref: `{${k}}`,
+            type: v.type,
+            value: dark && v.dark !== undefined ? v.dark : v.value,
+            dark: v.dark,
+            ...(dark && v.dark !== undefined ? { light: v.value } : {}),
+            own: !!tokens.at(ownTree, parts),
+            // the project's value of one of the kit's: deleting it goes back to the kit's
+            ...(tokens.at(ownTree, parts) && k in kit ? { kit: true } : {}),
+            uses: uses.get(`{${k}}`) ?? 0,
+            ...(typeof description === 'string' ? { description } : {}),
+            ...(typeof name === 'string' ? { name } : {}),
+            ...(v.type === 'spring'
+              ? { settle: MG.settleTime(v.value.stiffness, v.value.damping), feel: MG.springFeel(v.value.stiffness, v.value.damping) }
+              : {}),
+          };
+        });
     },
+  },
+  {
+    name: 'put_token',
+    fr: 'FR1',
+    description:
+      "Make a design token of the project's own, or change one: brand.red, size.title, space.gutter, font.display. Compositions use it as {brand.red}, and changing its value changes every place that uses it. Setting a kit token (md.sys.color.primary) makes the project's value win over the kit's. A colour can have its dark-theme value too. name gives it a name people read (the id stays what layers use). A known token can be renamed without its value. A new token needs its type; a known one keeps it. Each change is a step of the history, so undo takes it back.",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['ref'],
+      properties: {
+        ref: { type: 'string', description: 'Its name as used, {brand.red}: words of letters, digits, - and _ joined by dots' },
+        type: {
+          enum: tokens.TOKEN_TYPES,
+          description: 'For a new token: color, dimension (a size or spacing in px), number, fontFamily, duration (ms), spring, cubicBezier',
+        },
+        value: { description: 'The value: #d93025, 96, "Inter", 300, { stiffness, damping }, [x1, y1, x2, y2]; another token\'s ref to follow it' },
+        dark: { description: "A colour's value in the dark theme" },
+        description: { type: 'string', description: 'A line on what it is for' },
+        name: {
+          type: 'string',
+          description: 'Its name as people call it, shown in place of the id (品牌红, Brand red), as a Figma variable has; "" takes it away',
+        },
+      },
+    },
+    positional: ['ref', 'value'],
+    run: (ctx, i) => {
+      const known = MG.flattenTokens(ctx.project.tokens())[tokens.pathOf(i.ref).join('.')];
+      const ref = tokens.putToken(ctx.project, i as Parameters<typeof tokens.putToken>[1], known as { type: string } | undefined);
+      return { token: ref, uses: tokens.usesOf(ctx.project, ref).reduce((s, u) => s + u.count, 0) };
+    },
+  },
+  {
+    name: 'delete_token',
+    destructive: true,
+    fr: 'FR1',
+    description:
+      "Delete one of the project's own tokens. One still in use needs replace, the token to put in every place instead (the compositions, assets and templates are rewritten). A kit token cannot be deleted; deleting the project's value of one goes back to the kit's, and the places using it keep it.",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['ref'],
+      properties: {
+        ref: { type: 'string', description: 'The token, {brand.red}' },
+        replace: { type: 'string', description: 'The token to use in its place, {brand.blue}' },
+      },
+    },
+    positional: ['ref', 'replace'],
+    run: (ctx, i) => {
+      const before = MG.flattenTokens(ctx.project.tokens());
+      const inKit = tokens.pathOf(i.ref).join('.') in MG.flattenTokens(ctx.project.kitTokens());
+      const out = tokens.deleteToken(ctx.project, i.ref, i.replace, (r) => tokens.pathOf(r).join('.') in before && r !== i.ref, inKit);
+      if (!inKit) forget(ctx.project, { kind: 'token', name: tokens.pathOf(i.ref).join('.') });
+      return out;
+    },
+  },
+  {
+    name: 'import_tokens',
+    fr: 'FR1',
+    description:
+      "Copy tokens of another project's own into this project's own, as files are copied (project: its id, from search kind project; refs: which, default all of them). The copies are this project's: changing one never changes the other. One here already with the same value is shared. One here with another value is a conflict: without conflicts nothing is copied and they are listed (ref, mine, theirs); conflicts replace puts theirs in place of this project's, copy keeps both, theirs under a free name ({brand.red-2}).",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['project'],
+      properties: {
+        project: { type: 'string', pattern: '^p[0-9a-f]{10}$' },
+        refs: { type: 'array', items: { type: 'string' }, description: 'The tokens to copy, {brand.red}; default: all of its own' },
+        conflicts: { enum: ['replace', 'copy'] },
+      },
+    },
+    positional: ['project'],
+    run: (ctx, i) => tokens.importTokens(ctx.project, new ProjectDir(projects.projectById(i.project).dir), { refs: i.refs, conflicts: i.conflicts }),
   },
   {
     name: 'list_components',
@@ -1516,7 +1686,7 @@ export const OPERATIONS: Operation[] = [
       properties: { name: S.name, composition: { type: 'object', anyOf: [{ required: ['elements'] }, { required: ['scenes'] }] } },
     },
     positional: ['name'],
-    run: (ctx, i) => mutateComposition(ctx, i.name, () => i.composition),
+    run: (ctx, i) => mutateComposition(ctx, i.name, () => i.composition, true),
   },
   {
     name: 'new_composition',
@@ -1544,11 +1714,16 @@ export const OPERATIONS: Operation[] = [
       if (ctx.project.list('compositions').includes(i.name)) throw new Error(`composition "${i.name}" exists already`);
       const size = formatSize(i, { width: 1920, height: 1080 });
       evenSides(size);
-      const doc = mutateComposition(ctx, i.name, () => ({
-        version: MG.DOC_VERSION,
-        meta: { ...(i.title ? { title: i.title } : {}), ...size, fps: i.fps ?? 30, duration: i.duration ?? 5, theme: i.theme ?? 'light' },
-        elements: [],
-      }));
+      const doc = mutateComposition(
+        ctx,
+        i.name,
+        () => ({
+          version: MG.DOC_VERSION,
+          meta: { ...(i.title ? { title: i.title } : {}), ...size, fps: i.fps ?? 30, duration: i.duration ?? 5, theme: i.theme ?? 'light' },
+          elements: [],
+        }),
+        true,
+      );
       return { name: i.name, meta: doc.meta };
     },
   },
@@ -1628,7 +1803,7 @@ export const OPERATIONS: Operation[] = [
     name: 'add_code',
     fr: 'FR1',
     description:
-      'Add a code element: a page you write (HTML, CSS, JavaScript) drawn into a box, for what keyframes cannot say: three.js and WebGL 3D, shaders, canvas, particles and physics, GSAP, Lottie, CSS animations. It runs in a sandboxed frame (no network to the project, no operations) and gets `window.MOGA_CODE` = { fps, width, height, seed, theme, colors: { "md.sys.color.primary": "#…", … }, t }. How it is driven (`drive`, default auto, picked from what the page offers): seek — set `window.seek = (t) => { … }` and draw time t (seconds from the element\'s start); any frame in any order, the fastest and the one to prefer, e.g. three.js: pose the scene for t and call renderer.render. adapter — no seek and no clock of its own: GSAP timelines, Lottie and CSS / Web Animations are seeked to t for you. clock — anything else (requestAnimationFrame loops, timers, Date, performance.now, stateful simulations): its clocks are virtual and step exactly one frame at a time, so frames are the same every run, but reaching a time means stepping there from the start (scrubbing back reloads the page). Math.random is seeded by `seed` in every mode. three.js is there already: `import * as THREE from "three"` and its addons from "three/addons/…" in a module script (the skill:three-d guide). Load other libraries from the project (import_file, then "/media/<file>" in an import or a script src) rather than the network. The element is type "code" with props.html; change it later with edit_elements (props html, drive, seed; start; motion; keyframes) like any element.',
+      'Add a code element: a page you write (HTML, CSS, JavaScript) drawn into a box, for what keyframes cannot say: three.js and WebGL 3D, shaders, canvas, particles and physics, GSAP, Lottie, CSS animations. It runs in a sandboxed frame (no network to the project, no operations) and gets `window.MOGA_CODE` = { fps, width, height, seed, theme, colors: { "md.sys.color.primary": "#…", … }, t }. How it is driven (`drive`, default auto, picked from what the page offers): seek — set `window.seek = (t) => { … }` and draw time t (seconds from the element\'s start); any frame in any order, the fastest and the one to prefer, e.g. three.js: pose the scene for t and call renderer.render. adapter — no seek and no clock of its own: GSAP timelines, Lottie and CSS / Web Animations are seeked to t for you. clock — anything else (requestAnimationFrame loops, timers, Date, performance.now, stateful simulations): its clocks are virtual and step exactly one frame at a time, so frames are the same every run, but reaching a time means stepping there from the start (scrubbing back reloads the page). Math.random is seeded by `seed` in every mode. three.js is there already: `import * as THREE from "three"` and its addons from "three/addons/…" in a module script (the skill:three-d guide). Load other libraries from the project (import_file, then "/media/<file>" in an import or a script src) rather than the network. Values the page moves by (a camera angle, a progress, a speed) can be MOGA keyframes instead of numbers in the code, so each segment has its own curve like any keyframe (a bezier [x1, y1, x2, y2], a spring, a named curve): set props "param:<name>" and keyframe "param:<name>" with edit_elements, and the page reads them at t as `MOGA_CODE.params.<name>` and as seek\'s second argument, `window.seek = (t, params) => { … }`. To shape a move inside the code instead, `MOGA_CODE.bezier(u, [x1, y1, x2, y2])` is the same speed curve a keyframe takes (u from 0 to 1). The element is type "code" with props.html; change it later with edit_elements (props html, drive, seed; start; motion; keyframes) like any element.',
     mutates: true,
     input: {
       type: 'object',
@@ -1670,7 +1845,7 @@ export const OPERATIONS: Operation[] = [
     name: 'add_sound',
     fr: 'FR1',
     description:
-      "Put music, a voice-over or an effect under a composition: an audio element, mixed in when a video renders and heard while the Studio plays. src is a sound file under media/ (bring one in with import_file first); at = seconds into the composition it starts (its start); in = seconds into the file; dur = how long it plays (default: to the end of the composition); volume (1 = as recorded); fadeIn and fadeOut in seconds; id names the element (default: from the file name). A video element's own sound is not played: add its file here to hear it.",
+      "Put music, a voice-over or an effect under a composition: an audio element, mixed in when a video renders and heard while the Studio plays. src is a sound file under media/ (bring one in with import_file first); at = seconds into the composition it starts (its start); in = seconds into the file; dur = how long it plays (default: to the end of the composition); volume (1 = as recorded); fadeIn and fadeOut in seconds (for a level that moves, a duck under a voice or a swell, keyframe volume with edit_elements, each stop eased like any keyframe); id names the element (default: from the file name). A video element's own sound is not played: add its file here to hear it.",
     mutates: true,
     input: {
       type: 'object',
@@ -1727,7 +1902,7 @@ export const OPERATIONS: Operation[] = [
     name: 'patch_composition',
     fr: 'FR1',
     description:
-      "Apply an RFC 6902 JSON Patch (add, replace, remove, test) to a composition. In a list, a path step may be an item's id instead of its index, and an element's id finds it however deep it is nested: /elements/card1/props/x (the element ids get_composition and timeline show). A nested composition's transition in is { type, dur } on it: type cut, fade, push, zoom, blur, iris or ink (taste says what each does on the frame).",
+      'Apply an RFC 6902 JSON Patch (add, replace, remove, test) to a composition. In a list, a path step may be an item\'s id instead of its index, and an element\'s id or name finds it however deep it is nested: /elements/card1/props/x (the element ids get_composition and timeline show). Give each element you add a short name people would call it ("name": "标题"), unique in the composition: tools take it wherever they take an id. A nested composition\'s transition in is { type, dur } on it: type cut, fade, push, zoom, blur, iris or ink (taste says what each does on the frame).',
     mutates: true,
     input: {
       type: 'object',
@@ -1745,7 +1920,22 @@ export const OPERATIONS: Operation[] = [
       },
     },
     positional: ['name'],
-    run: (ctx, i) => mutateComposition(ctx, i.name, (d) => applyPatch(d, i.patch)),
+    run: (ctx, i) =>
+      mutateComposition(ctx, i.name, (d) => {
+        // a path step may be an element's name too
+        const names = MG.elementNames(d),
+          ids = new Set(MG.elementIds(d));
+        const plain = (k: string) => k.replace(/~1/g, '/').replace(/~0/g, '~');
+        const path = (p: string) =>
+          p
+            .split('/')
+            .map((k) => (!ids.has(plain(k)) && names.has(plain(k)) ? names.get(plain(k))! : k))
+            .join('/');
+        return applyPatch(
+          d,
+          (i.patch as PatchOp[]).map((o) => ({ ...o, path: path(o.path) })),
+        );
+      }),
   },
   {
     name: 'move_element',
@@ -1830,7 +2020,9 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Change elements of a composition in one change, sending only what changes. To line elements up, centre them or space them evenly, give align or distribute and let them measure the boxes on screen: do not work out x or y yourself. Per element: props (where it sits: x, y (its centre, not its corner), w, h, scale, rotate, opacity, or any prop of its type such as text, fontSize, fill; tokens like "{md.sys.color.primary}"; null removes one), start and end (when it is on its composition\'s clock: seconds, "12f" or "4b"), motion (presets: [{ use, at, by? }], search kind preset lists them; null goes back to the asset\'s), keyframes (per prop a list of stops { t, v, ease? }: t from the element\'s start, ease shapes the move into that stop, a spring token such as "{md.sys.motion.spring.standard.spatial.default}"; null clears that prop\'s keyframes), order (front, forward, backward, back) and into (a nested composition id, "" the top). To start several one after another, give each its own start or motion at. align: { elements, edge: left | center | right | top | middle | bottom, to: frame | safe | selection | an element id }, e.g. the top edges of three cards to the top of the frame. distribute: { elements, axis: horizontal | vertical, gap? }: with gap, the first (left- or top-most) stays where it is and the rest follow it gap pixels apart, their widths measured for you; without gap, three or more spread evenly between the outer two. Moving to a corner or an edge of the frame is align too (two aligns, edge right and edge top; to safe keeps it inside the title-safe area lint checks). In either, an entry can be a list of ids that move as one, such as a card and its label: [["card1", "label1"], ["card2", "label2"]]. Give a list of aligns or distributes for several. Both measure at t (default: half-way through the first element\'s time). Many elements by one rule (a grid, a stagger, a wave, the same change to a set): script, a JavaScript body that computes and assigns them, instead of listing each one: in scope inside(id) (the elements in that nested composition: narrow to the set asked for), els (every element of every nested composition), el(id), $(glob) (elements: $("card*")), comps (the nested compositions: start, end, shift), W, H, fps; per element e: e.x, e.y (centre), e.w, e.h, e.left, e.right, e.top, e.bottom, e.opacity, e.scale, e.rotate, e.fontSize to read and assign, e.set({ prop: v }), e.start, e.end (seconds on this composition\'s clock; assigning start moves it), e.shift(dt), e.motion ([{ use, at }], at from its own start; edit in place); e.g. inside("team").forEach((e, k) => { e.left = 120 + k * 300; e.motion[0].at = 0.2 + k * 0.08 }). The script reads every value itself, so it needs no read of the composition first. It runs first, and align and distribute measure where it put things; elements apply last.',
+      'Change elements of a composition in one change, sending only what changes. An element is named by its id or its name. Per element, name renames it (unique in the composition). To line elements up, centre them or space them evenly, give align or distribute and let them measure the boxes on screen: do not work out x or y yourself. Per element: props (where it sits: x, y (its centre, not its corner), w, h, scale, rotate, opacity, or any prop of its type, listed at the end; tokens like "{md.sys.color.primary}"; null removes one), start and end (when it is on its composition\'s clock: seconds, "12f" or "4b"), motion (presets: [{ use, at, by? }], search kind preset lists them; null goes back to the asset\'s), keyframes (per prop a list of stops { t, v, ease? }: t from the element\'s start, ease shapes the move into that stop: a spring token such as "{md.sys.motion.spring.standard.spatial.default}", a cubic bezier [x1, y1, x2, y2] as in an editor\'s speed curve, or "linear"; null clears that prop\'s keyframes), order (front, forward, backward, back) and into (a nested composition id, "" the top). To start several one after another, give each its own start or motion at. align: { elements, edge: left | center | right | top | middle | bottom, to: frame | safe | selection | an element id }, e.g. the top edges of three cards to the top of the frame. distribute: { elements, axis: horizontal | vertical, gap? }: with gap, the first (left- or top-most) stays where it is and the rest follow it gap pixels apart, their widths measured for you; without gap, three or more spread evenly between the outer two. Moving to a corner or an edge of the frame is align too (two aligns, edge right and edge top; to safe keeps it inside the title-safe area lint checks). In either, an entry can be a list of ids that move as one, such as a card and its label: [["card1", "label1"], ["card2", "label2"]]. Give a list of aligns or distributes for several. Both measure at t (default: half-way through the first element\'s time). Many elements by one rule (a grid, a stagger, a wave, the same change to a set): script, a JavaScript body that computes and assigns them, instead of listing each one: in scope inside(id) (the elements in that nested composition: narrow to the set asked for), els (every element of every nested composition), el(id), $(glob) (elements: $("card*")), comps (the nested compositions: start, end, shift), W, H, fps; per element e: e.x, e.y (centre), e.w, e.h, e.left, e.right, e.top, e.bottom, e.opacity, e.scale, e.rotate, e.fontSize to read and assign, e.set({ prop: v }), e.start, e.end (seconds on this composition\'s clock; assigning start moves it), e.shift(dt), e.motion ([{ use, at }], at from its own start; edit in place); e.g. inside("team").forEach((e, k) => { e.left = 120 + k * 300; e.motion[0].at = 0.2 + k * 0.08 }). The script reads every value itself, so it needs no read of the composition first. It runs first, and align and distribute measure where it put things; elements apply last. Props by type (a prop its type lacks is refused): ' +
+      propsGuide() +
+      '.',
     mutates: true,
     input: {
       type: 'object',
@@ -1843,7 +2035,8 @@ export const OPERATIONS: Operation[] = [
             type: 'object',
             required: ['element'],
             properties: {
-              element: { type: 'string', description: 'Element id (timeline lists them)' },
+              element: { type: 'string', description: 'Element id or name (timeline lists them)' },
+              name: { type: ['string', 'null'], description: 'A new name for it, unique in the composition; null removes it' },
               props: { type: 'object', description: 'Props to set, e.g. { x: 120, opacity: 0.8, text: "Hi" }' },
               start: S.time,
               end: S.time,
@@ -1852,7 +2045,7 @@ export const OPERATIONS: Operation[] = [
               keyframes: {
                 type: 'object',
                 description:
-                  'Per prop, its stops: { "opacity": [{ "t": 0, "v": 0 }, { "t": 0.4, "v": 1, "ease": "{md.sys.motion.spring.standard.effects.default}" }] }; null clears',
+                  'Per prop, its stops: { "opacity": [{ "t": 0, "v": 0 }, { "t": 0.4, "v": 1, "ease": "{md.sys.motion.spring.standard.effects.default}" }] }; ease may also be a bezier [0.4, 0, 0.2, 1] or "linear"; null clears',
               },
               order: { enum: ['front', 'forward', 'backward', 'back'] },
               into: { type: 'string', description: 'Nested composition id to move it into ("" the top)' },
@@ -1982,6 +2175,8 @@ export const OPERATIONS: Operation[] = [
         if (before && script) ran = runScript(d, before, ctx.project.assets() as Record<string, { motion?: unknown[] }>, script);
         for (const x of each) {
           const l = elementOf(d, x.element);
+          if (x.name === null) delete l.name;
+          else if (x.name !== undefined) l.name = x.name;
           if (x.props)
             for (const [k, v] of Object.entries(x.props as Record<string, unknown>)) {
               // an attr is a component's: on a text or a picture it would be kept and never drawn
@@ -2009,14 +2204,10 @@ export const OPERATIONS: Operation[] = [
               for (let k = 1; k < stops.length; k++) {
                 const a = stops[k - 1]!,
                   b = stops[k]!;
-                l.anim.push({
-                  prop,
-                  from: a.v as never,
-                  to: b.v as never,
-                  at: at(a),
-                  dur: +(at(b) - at(a)).toFixed(3),
-                  ease: (b.ease ?? '{md.sys.motion.spring.standard.spatial.default}') as never,
-                });
+                const e = b.ease ?? '{md.sys.motion.spring.standard.spatial.default}';
+                // a bezier [x1, y1, x2, y2], as an editor's speed curve, spans the time to its stop (the segment's dur)
+                const ease = Array.isArray(e) ? { bezier: e } : e;
+                l.anim.push({ prop, from: a.v as never, to: b.v as never, at: at(a), dur: +(at(b) - at(a)).toFixed(3), ease: ease as never });
               }
             }
           if (!l.anim?.length) delete l.anim;
@@ -2042,7 +2233,16 @@ export const OPERATIONS: Operation[] = [
       return {
         elements: each.map((x) => {
           const f = MG.findElement(doc, x.element);
-          return { element: x.element, path: f?.path, props: f?.el.props, start: f?.el.start, end: f?.el.end, motion: f?.el.motion, anim: f?.el.anim };
+          return {
+            element: x.element,
+            ...(f?.el.name !== undefined ? { name: f.el.name } : {}),
+            path: f?.path,
+            props: f?.el.props,
+            start: f?.el.start,
+            end: f?.el.end,
+            motion: f?.el.motion,
+            anim: f?.el.anim,
+          };
         }),
         ...(ran ? { script: ran } : {}),
       };
@@ -2828,7 +3028,7 @@ export const OPERATIONS: Operation[] = [
           composition: string | null;
           type: string;
           component?: string;
-          parts: { in: string; element: string; start: number; end: number }[];
+          parts: { in: string; element: string; name?: string; start: number; end: number }[];
         }
       >();
       // a component element drawing one of the project's own components says which: it can be packed (pack_component)
@@ -2840,7 +3040,7 @@ export const OPERATIONS: Operation[] = [
           const nested = l.type === 'composition' && typeof l.props.composition === 'string' ? l.props.composition : null;
           const tag = l.type === 'component' && typeof l.props.tag === 'string' && own.has(l.props.tag) ? l.props.tag : undefined;
           const t = tracks.get(key) || { track: key, asset: l.use ?? null, composition: nested, type: l.type, ...(tag ? { component: tag } : {}), parts: [] };
-          t.parts.push({ in: g.id, element: l.id, start: +l.start.toFixed(3), end: +l.end.toFixed(3) });
+          t.parts.push({ in: g.id, element: l.id, ...(l.name !== undefined ? { name: l.name } : {}), start: +l.start.toFixed(3), end: +l.end.toFixed(3) });
           tracks.set(key, t);
         }
       const examples = new Library(ctx.project).examples(i.composition ? { composition: i.composition } : { asset: i.asset });
@@ -3170,7 +3370,7 @@ export const OPERATIONS: Operation[] = [
           // its own words, always as it is now: element ids, text, the media, components and compositions it uses
           const own = MG.docLayers(d).flatMap(({ layer: l }) => {
             const p = (l.props ?? {}) as Record<string, unknown>;
-            return [l.id, l.use, p.text, p.src, p.tag, p.composition].filter((x): x is string => typeof x === 'string');
+            return [l.id, l.name, l.use, p.text, p.src, p.tag, p.composition].filter((x): x is string => typeof x === 'string');
           });
           return { kind: 'composition', id: n, title: d.meta?.title ?? n, address: n, ...(ds.line ? { detail: ds.line } : {}), words: [...ds.words, ...own] };
         }),
@@ -4006,6 +4206,11 @@ export const OPERATIONS: Operation[] = [
         from?: { project: string; projectName?: string; name: string; version?: string };
         /** Other projects that copied it. */
         usedBy?: { project: string; projectName: string; as: string }[];
+        /** A colour token's light and dark. */
+        swatches?: string[];
+        /** A token's type and its value as written. */
+        type?: string;
+        value?: string;
       };
       const rows: Row[] = [];
       const lib = new Library(ctx.project);
@@ -4157,6 +4362,26 @@ export const OPERATIONS: Operation[] = [
           folder: folderOf('site', w.name),
           tags: [],
         });
+      // the project's own design tokens, each a 素材 to file in folders, @ and copy into another project
+      const tokenRows = (tree: ReturnType<typeof tokens.readOwn>) =>
+        tokens.leaves(tree).map(([k, n]) => {
+          const { dark, name: label } = (n.$extensions ?? {}) as { dark?: unknown; name?: unknown };
+          const v = typeof n.$value === 'string' || typeof n.$value === 'number' ? String(n.$value) : JSON.stringify(n.$value);
+          return {
+            kind: 'token' as const,
+            name: k,
+            // its name as people call it, if it has one; the id (what layers use) is said beside it
+            title: typeof label === 'string' ? label : k,
+            detail: `Token · ${String(n.$type ?? '')} · ${v}${typeof label === 'string' ? ` · ${k}` : ''}`,
+            type: String(n.$type ?? ''),
+            value: v,
+            ...(n.$type === 'color' && typeof n.$value === 'string'
+              ? { swatches: [n.$value, ...(typeof dark === 'string' && dark !== n.$value ? [dark] : [])] }
+              : {}),
+            tags: [],
+          };
+        });
+      for (const t of tokenRows(tokens.readOwn(ctx.project))) rows.push({ ...t, folder: folderOf('token', t.name) });
       // files and folders of the codebases, only when asked for by kind and searched for: what @ lists as it narrows
       if (i.kind?.includes('code') && (i.q ?? '').trim())
         for (const f of findCode(codebases(ctx.project.config), { q: i.q, limit: 12 }))
@@ -4195,6 +4420,7 @@ export const OPERATIONS: Operation[] = [
             const a = o.get('assets', n);
             rows.push({ kind: 'asset', name: n, title: n, detail: `素材 · ${a.type} · ${o.name}`, folder: '', tags: [], project });
           }
+          for (const t of tokenRows(tokens.readOwn(o))) rows.push({ ...t, detail: `${t.detail} · ${o.name}`, folder: '', project });
         }
       if (scope === 'shared') for (let k = rows.length - 1; k >= 0; k--) if (!rows[k].usedBy) rows.splice(k, 1);
       const words = (i.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
@@ -5008,6 +5234,7 @@ export const OPERATIONS: Operation[] = [
                   'codebase',
                   'code',
                   'site',
+                  'token',
                   'rule',
                 ],
               },
@@ -5304,9 +5531,11 @@ export const OPERATIONS: Operation[] = [
       // the renderer says layer and group; the answer says element and the composition it is in
       const judged = <L extends { layer: string; group?: string }>({ layer: element, group, ...l }: L) => {
         const asset = MG.layerOf(c, element)?.use ?? null;
+        const name = MG.layerOf(c, element)?.name;
         const on = examples.filter((e) => e.layers?.includes(element) || e.layer === element || (asset && e.track === asset));
         return {
           element,
+          ...(name !== undefined ? { name } : {}),
           ...(group ? { in: group } : {}),
           ...l,
           asset,
@@ -6548,6 +6777,29 @@ function nestedTarget(ctx: Context, op: string, i: In, schema: { properties?: Re
   if ('element' in (schema.properties ?? {}) && out.element === undefined && out.elements === undefined) out.element = id;
   return out;
 }
+// An element may be named by its name instead of its id: the inputs that name elements are turned into ids here, so
+// every operation sees ids. A word that is an id stays as it is.
+const ELEMENT_KEYS = new Set(['element', 'layer', 'into', 'to', 'elements', 'layers', 'align', 'distribute']);
+function byName(ctx: Context, op: string, i: In): In {
+  const key = typeof i.composition === 'string' ? 'composition' : NAMES_A_COMPOSITION.has(op) && typeof i.name === 'string' ? 'name' : undefined;
+  if (!key || !ctx.project.list('compositions').includes(i[key] as string)) return i;
+  let doc: Doc;
+  try {
+    doc = MG.migrate(ctx.project.get('compositions', i[key] as string) as Doc);
+  } catch {
+    return i;
+  }
+  const names = MG.elementNames(doc);
+  if (!names.size) return i;
+  const ids = new Set(MG.elementIds(doc));
+  const id = (v: unknown): unknown => (typeof v === 'string' && !ids.has(v) && names.has(v) ? names.get(v) : v);
+  const deep = (v: unknown, k?: string): unknown => {
+    if (Array.isArray(v)) return v.map((x) => deep(x, k));
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([kk, x]) => [kk, ELEMENT_KEYS.has(kk) ? deep(x, kk) : x]));
+    return k ? id(v) : v;
+  };
+  return Object.fromEntries(Object.entries(i).map(([k, v]) => [k, ELEMENT_KEYS.has(k) ? deep(v, k) : v])) as In;
+}
 /** Operations that name the composition they read or change `name`. */
 const NAMES_A_COMPOSITION = new Set(['get_composition']);
 for (const o of OPERATIONS) o.validate = ajv.compile({ ...o.input, required: o.input.required?.filter((r) => r !== 'confidence') });
@@ -6627,6 +6879,7 @@ export const registry = {
     let i = structuredClone((input || {}) as In);
     i = renamedArgs(i, op.input as { properties?: Record<string, any> }) ?? i;
     i = nestedTarget(ctx, name, i, op.input as { properties?: Record<string, any> });
+    i = byName(ctx, name, i);
     if (!op.validate!(i)) {
       const why = `invalid input for ${name}: ${inputErrors(op.validate!.errors)}`;
       // models often send a list or an object as its JSON text (kind: "[\"rule\"]"): take it as what it says

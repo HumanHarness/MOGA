@@ -1,4 +1,4 @@
-// The onboarding: from the start screen's sample project, six tasks. In each a pointer does the task on the real Studio (a new composition
+// The onboarding: from the start screen's sample project, seven tasks (the first, the rail's panels, is watched only). In each a pointer does the task on the real Studio (a new composition
 // really opens, the timeline really holds a stretch, the feedback is really saved, the file is really imported), then
 // it is the person's turn and the guide waits until they did it too.
 // Against `moga serve` on its default port with the demo project (scripts/studio-seed.ts).
@@ -10,6 +10,7 @@ const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 type App = Awaited<ReturnType<typeof open>>;
 const TITLES: Record<string, string> = {
+  panels: '认识左边的面板',
   composition: '新建一个合成',
   range: '在时间线上框选一段',
   feedback: '给一条反馈',
@@ -44,6 +45,15 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.shows('id:launcher')).toBe(false);
     await app.screenshot(out(`onboarding-intro-${colorScheme}`));
     await app.press('id:guide-start');
+
+    // 0: the rail's panels: a switch dragged out puts the library right of the preview, a press flashes it, and its
+    // header is where it closes; the library goes away again once the demo is over
+    await app.waitFor(`id:guide-step-panels >> text:${TITLES.panels}`, { timeout: 10000 });
+    await app.waitFor('id:panel-library', { timeout: 20000 });
+    expect(app.layout('id:panel-library')!.x).toBeGreaterThan(app.layout('id:stage-frame')!.x);
+    await app.screenshot(out(`onboarding-0-panels-${colorScheme}`));
+    await app.waitFor('id:guide-step-composition', { timeout: 30000 });
+    await app.waitUntil(() => !app.shows('id:panel-library'), { timeout: 5000 });
 
     // 1: the pointer makes a composition; it opens as a tab
     await app.waitFor('id:guide-action', { timeout: 10000 });

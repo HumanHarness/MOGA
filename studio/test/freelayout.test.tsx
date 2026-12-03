@@ -4,6 +4,7 @@
 // The preview is a panel like the others, so it can sit in any column. One gap everywhere.
 // Holding a drag needs the headless host: nsh test test/freelayout.test.tsx (no --target).
 import { expect, open, test } from 'nsh/test';
+import { closePanel } from './place';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -99,6 +100,8 @@ test('tabs keep their order; a tab comes out beside a place, and a column goes a
 
 test('one gap everywhere: between columns, between rows, by the rail and at the window edge', async () => {
   const app = await open('../App.tsx', {
+    // a desktop: the conversation closes from its header's right-click menu
+    platform: 'macos',
     locale: 'zh-CN',
     width: 1440,
     height: 900,
@@ -119,9 +122,8 @@ test('one gap everywhere: between columns, between rows, by the rail and at the 
   expect(timeline.y - (preview.y + preview.height)).toBe(gap);
   expect(1440 - (preview.x + preview.width)).toBe(gap);
   expect(900 - (timeline.y + timeline.height)).toBe(gap);
-  // with the conversation away, the rail and the preview are one gap apart too
-  await app.press('id:rail-chat');
-  await app.wait(300);
+  // with the conversation away (closed from its header), the rail and the preview are one gap apart too
+  await closePanel(app, 'chat');
   expect(box(app, 'id:panel-preview').x - (rail.x + rail.width)).toBe(gap);
 }, 60000);
 

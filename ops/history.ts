@@ -355,6 +355,7 @@ function apply(p: Project, c: Commit, side: 'before' | 'after') {
       fs.copyFileSync(objFile(p, h), abs);
     } else fs.rmSync(abs, { force: true });
   }
+  // moga.json going back or forward needs nothing more: Project.config reads it again when it changes
 }
 /** Takes back the last change, recorded as a commit of its own (so it can be redone). */
 export function undo(p: Project, author: Author): Commit {

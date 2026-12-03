@@ -173,13 +173,21 @@ export class Project {
   }
   /** The design values, merged; kept until one of their files changes (shared: never change it in place). */
   tokens(): TokenTree {
+    return this.merged(true);
+  }
+  /** The design values without the project's own: what a token of the kit is when the project sets none. */
+  kitTokens(): TokenTree {
+    return this.merged(false);
+  }
+  private merged(withOwn: boolean): TokenTree {
     // M3 Expressive's tokens, MOGA's video additions, the kept sites' colours ({site.<name>.*}), the project's own
     // (moga.json "tokens"), then the style's and TASTE.md's
     return memo(
-      'tokens:' + this.dir,
+      `tokens${withOwn ? '' : '-kit'}:` + this.dir,
       () => this.tokenFiles(),
       () => {
-        const own = this.config.tokens ? readJSON(path.resolve(this.dir, this.config.tokens)) : {};
+        const file = withOwn && this.config.tokens && path.resolve(this.dir, this.config.tokens);
+        const own = file && fs.existsSync(file) ? readJSON(file) : {};
         return MG.mergeTokens(readJSON(KIT_TOKENS), readJSON(VIDEO_TOKENS), sitesTokens(this.dir), own, this.taste().tokens);
       },
     );

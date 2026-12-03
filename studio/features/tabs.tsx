@@ -25,7 +25,7 @@ const KIND_ICON: Record<Tab['kind'], IconName> = {
   doc: 'file-code',
 };
 /** A doc tab's icon, by what it shows: a rule, a skill, a code file, a layer's source. */
-const DOC_ICON: Record<string, IconName> = { rule: 'ruler', skill: 'slash', code: 'file-code', layer: 'component' };
+const DOC_ICON: Record<string, IconName> = { rule: 'ruler', skill: 'slash', code: 'file-code', layer: 'component', tokens: 'swatch-book' };
 /** A picture or a sound under media/, by its file's extension. */
 export const isSound = (path: string) => /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.test(path);
 const tabIcon = (t: Tab): IconName =>
@@ -219,5 +219,6 @@ export const docTitle = (item: string) => {
   const [kind, ...rest] = item.split(':');
   const name = rest.join(':');
   if (kind === 'layer') return name.slice(name.lastIndexOf('#') + 1);
+  if (kind === 'tokens') return tr('tokens.own_set');
   return kind === 'skill' ? '/' + name : kind === 'code' ? name.slice(name.lastIndexOf('/') + 1) : name;
 };

@@ -31,6 +31,7 @@
         "core/migrate.ts",
         "core/eases.ts",
         "core/types.ts",
+        "core/props.ts",
         "core/i18n.ts",
         "ops/project.ts",
         "ops/components.ts",
@@ -67,7 +68,8 @@
         "ops/search-index.ts",
         "ops/memo.ts",
         "ops/descriptions.ts",
-        "ops/fonts.ts"
+        "ops/fonts.ts",
+        "ops/tokens.ts"
       ],
       "dependsOn": [],
       "children": [

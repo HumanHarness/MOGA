@@ -11,7 +11,8 @@
 //            back in time reloads the page and steps again.
 //
 // Math.random is seeded (props.seed) and Date starts at a fixed instant in every mode, so a page gives the same
-// frames on every machine.
+// frames on every machine. The element's "param:<name>" props, keyframed and eased like any prop, reach the page at
+// each time as MOGA_CODE.params and seek's second argument: a move the page draws can keep MOGA's curves.
 
 export type CodeDrive = 'seek' | 'adapter' | 'clock';
 export type CodeConfig = {
@@ -30,7 +31,23 @@ function shim(cfg: CodeConfig) {
   const parentWin = window.parent;
   const EPOCH = Date.UTC(2026, 0, 1);
   let now = 0; // virtual ms since the layer's time 0
-  W.MOGA_CODE = { fps: cfg.fps, width: cfg.width, height: cfg.height, seed: cfg.seed, theme: cfg.theme, colors: cfg.colors, t: 0 };
+  // CSS cubic-bezier(x1, y1, x2, y2) at progress u: the speed curve a keyframe takes (core.ts bezier), for the page's own moves
+  const bezier = (u: number, p: number[]) => {
+    if (!(u > 0)) return 0;
+    if (u >= 1) return 1;
+    const [x1 = 0, y1 = 0, x2 = 1, y2 = 1] = p;
+    const bx = (s: number) => 3 * (1 - s) * (1 - s) * s * x1 + 3 * (1 - s) * s * s * x2 + s * s * s;
+    let lo = 0,
+      hi = 1;
+    for (let i = 0; i < 40; i++) {
+      const m = (lo + hi) / 2;
+      if (bx(m) < u) lo = m;
+      else hi = m;
+    }
+    const s = (lo + hi) / 2;
+    return 3 * (1 - s) * (1 - s) * s * y1 + 3 * (1 - s) * s * s * y2 + s * s * s;
+  };
+  W.MOGA_CODE = { fps: cfg.fps, width: cfg.width, height: cfg.height, seed: cfg.seed, theme: cfg.theme, colors: cfg.colors, t: 0, params: {}, bezier };
 
   // seeded random (mulberry32)
   let rs = cfg.seed >>> 0 || 1;
@@ -146,7 +163,7 @@ function shim(cfg: CodeConfig) {
     if (!mode) mode = decide();
     if (mode === 'seek') {
       now = ms;
-      await (W.seek || W.renderAt)(ms / 1000);
+      await (W.seek || W.renderAt)(ms / 1000, W.MOGA_CODE.params);
       syncAnimations(ms, true);
     } else if (mode === 'adapter') {
       now = ms;
@@ -173,6 +190,7 @@ function shim(cfg: CodeConfig) {
     if (e.source !== parentWin || !m || m.moga !== 'seek') return;
     errors.length = 0;
     try {
+      W.MOGA_CODE.params = m.params && typeof m.params === 'object' ? m.params : {};
       await seek(Number(m.ms) || 0);
     } catch (err) {
       fail(err);
@@ -213,8 +231,8 @@ export class CodeFrame {
   frame: HTMLIFrameElement;
   private key = '';
   private loaded: Promise<void> = Promise.resolve();
-  private at = -1; // the time (ms) the page shows
-  private want = -1;
+  private at = ''; // the time (ms) and params the page shows
+  private want = '';
   private mode: CodeDrive | null = null;
   private seq = 0;
   private replies = new Map<number, (r: Reply | null) => void>();
@@ -238,7 +256,7 @@ export class CodeFrame {
   }
 
   private reload() {
-    this.at = -1;
+    this.at = '';
     this.mode = null;
     this.generation++;
     // a page that is replaced never answers what it was asked
@@ -255,15 +273,15 @@ export class CodeFrame {
     });
   }
 
-  /** Shows time ms of `html`; resolves when the page has drawn it. */
-  show(html: string, cfg: CodeConfig, base: string, ms: number): Promise<void> {
+  /** Shows time ms of `html` with its params there; resolves when the page has drawn it. */
+  show(html: string, cfg: CodeConfig, base: string, ms: number, params: Record<string, unknown> = {}): Promise<void> {
     const key = JSON.stringify([html, cfg, base]);
     if (key !== this.key) {
       this.key = key;
       this.page = codePage(html, cfg, base);
       this.reload();
     }
-    this.want = ms;
+    this.want = JSON.stringify([ms, params]);
     this.running ??= this.drive().finally(() => (this.running = null));
     return this.running;
   }
@@ -271,15 +289,16 @@ export class CodeFrame {
   // the latest time asked for wins: a scrub that outruns the page skips the times in between
   private async drive() {
     while (this.want !== this.at) {
-      const ms = this.want;
+      const want = this.want;
+      const [ms, params] = JSON.parse(want) as [number, Record<string, unknown>];
       // a clock only runs forward: to go back, start the page over
-      if (this.mode === 'clock' && ms < this.at) this.reload();
+      if (this.mode === 'clock' && this.at && ms < (JSON.parse(this.at) as [number])[0]) this.reload();
       await this.loaded;
       const gen = this.generation;
       const seq = ++this.seq;
       const reply = await new Promise<Reply | null>((ok) => {
         this.replies.set(seq, ok);
-        this.frame.contentWindow?.postMessage({ moga: 'seek', ms, seq }, '*');
+        this.frame.contentWindow?.postMessage({ moga: 'seek', ms, seq, params }, '*');
         setTimeout(() => {
           if (this.replies.delete(seq)) ok(null);
         }, 20000);
@@ -287,7 +306,7 @@ export class CodeFrame {
       if (gen !== this.generation) continue;
       if (!reply) {
         this.errors = [`the code layer did not answer for ${(ms / 1000).toFixed(3)} s`];
-        this.at = ms;
+        this.at = want;
         continue;
       }
       this.mode = reply.mode;
@@ -295,7 +314,7 @@ export class CodeFrame {
       this.frame.dataset.drive = reply.mode;
       this.errors = reply.errors;
       for (const e of reply.errors) console.error('[code layer]', e);
-      this.at = ms;
+      this.at = want;
     }
   }
 }

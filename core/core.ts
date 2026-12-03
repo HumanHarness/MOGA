@@ -517,6 +517,12 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
         const p = { ...(l.use ? assets[l.use]?.props : {}), ...l.props };
         const sound: Sound = { src: String(p.src ?? ''), at: s / fps, dur: Math.max(0, e - s) / fps };
         for (const k of ['in', 'volume', 'fadeIn', 'fadeOut'] as const) if (typeof p[k] === 'number') sound[k] = p[k];
+        // a keyframed volume: its curve, sampled, in place of the one level
+        const keyed = layer(l, id, s, e).anim.filter((g) => g.prop === 'volume');
+        if (keyed.length && Number.isFinite(sound.dur)) {
+          sound.gain = volumeEnvelope(keyed, (p.volume ?? 1) as Value, sound.dur!, tokens, meta.theme);
+          delete sound.volume;
+        }
         if (sound.src) sounds.push(sound);
       } else {
         g.children.push({ layer: l.id });
@@ -568,18 +574,34 @@ export function docLayers(doc: DocV1, migrated = true): { layer: Layer; group: s
  * pointer by ids (as history diffs name fields), and the list it is in; null when there is none.
  */
 export function findElement(doc: Doc, id: string): { el: Layer; path: string; key: string; list: Layer[]; index: number } | null {
-  const walk = (ls: Layer[], base: string, keyBase: string): ReturnType<typeof findElement> => {
+  const walk = (ls: Layer[], base: string, keyBase: string, by: 'id' | 'name'): ReturnType<typeof findElement> => {
     for (const [i, l] of ls.entries()) {
-      if (l.id === id) return { el: l, path: `${base}/${i}`, key: `${keyBase}/${l.id}`, list: ls, index: i };
+      if (l[by] === id) return { el: l, path: `${base}/${i}`, key: `${keyBase}/${l.id}`, list: ls, index: i };
       if (isGroup(l)) {
-        const f = walk(l.elements!, `${base}/${i}/elements`, `${keyBase}/${l.id}/elements`);
+        const f = walk(l.elements!, `${base}/${i}/elements`, `${keyBase}/${l.id}/elements`, by);
         if (f) return f;
       }
     }
     return null;
   };
-  return walk(doc.elements || [], '/elements', '/elements');
+  // an element is found by its id, or else by its name
+  return walk(doc.elements || [], '/elements', '/elements', 'id') ?? walk(doc.elements || [], '/elements', '/elements', 'name');
 }
+
+/** Each element's name and its id, groups included (only the elements that have a name). */
+export function elementNames(doc: Doc): Map<string, string> {
+  const out = new Map<string, string>();
+  const walk = (ls: Layer[]) => {
+    for (const l of ls) {
+      if (typeof l.name === 'string') out.set(l.name, l.id);
+      if (isGroup(l)) walk(l.elements!);
+    }
+  };
+  walk(doc.elements || []);
+  return out;
+}
+
+export { gainAt } from './types.ts';
 
 /** Every element id in a document, groups included. */
 export function elementIds(doc: Doc): string[] {
@@ -700,7 +722,8 @@ export function easeSpec(seg: Pick<Segment, 'ease' | 'dur'>, tokens: Tokens): Ea
     if (t && t.value && typeof t.value === 'object' && 'curve' in t.value) return curveSpec(t.value.curve, t.value.dur);
     return null;
   }
-  if (typeof e === 'object' && 'bezier' in e) return bezierSpec(e);
+  // a bezier on a keyframe spans the time to its stop unless it says otherwise
+  if (typeof e === 'object' && 'bezier' in e) return bezierSpec({ bezier: e.bezier, dur: e.dur ?? seg.dur });
   if (typeof e === 'object' && 'stiffness' in e) return { kind: 'spring', k: e.stiffness, z: e.damping, settle: settleTime(e.stiffness, e.damping) };
   if (typeof e === 'object' && 'bounce' in e) {
     const s = feltSpring(Number(e.bounce), Number(e.dur));
@@ -757,6 +780,34 @@ function lerp(a: Value, b: Value, p: number, tokens: Tokens, theme: string): Val
   return p < 0.5 ? a : b;
 }
 
+/** A prop's value at lt (seconds from its layer's start) along its keyframe segments, each eased as it says. */
+function keyedAt(segs: CompiledSegment[], base: Value, lt: number, tokens: Tokens, theme: string): Value {
+  segs = [...segs].sort((a, b) => a.at - b.at);
+  let v: Value = segs[0].from !== undefined ? segs[0].from : base;
+  for (const seg of segs) {
+    if (lt < seg.at) break;
+    const from = seg.from !== undefined ? seg.from : v;
+    v = lerp(from as Value, seg.to, easeAt(easeSpec(seg, tokens), lt - seg.at), tokens, theme);
+  }
+  return resolve(v, tokens, theme);
+}
+
+/** Points of a sound's keyframed volume (seconds from its start, level), SOUND_RATE a second and
+ * only where it bends, so a mixer joins them with straight lines and hears the curve. */
+const SOUND_RATE = 60;
+export function volumeEnvelope(segs: CompiledSegment[], base: Value, dur: number, tokens: Tokens, theme: string): [number, number][] {
+  const n = Math.max(1, Math.ceil(dur * SOUND_RATE));
+  const at = (k: number) => Math.min(dur, k / SOUND_RATE);
+  const vs = Array.from({ length: n + 1 }, (_, k) => Math.max(0, Number(keyedAt(segs, base, at(k), tokens, theme)) || 0));
+  const out: [number, number][] = [];
+  for (let k = 0; k <= n; k++) {
+    // a point between two it lies on the line of adds nothing
+    if (k > 0 && k < n && Math.abs(vs[k]! - (vs[k - 1]! + vs[k + 1]!) / 2) < 1e-4) continue;
+    out.push([+at(k).toFixed(4), +vs[k]!.toFixed(4)]);
+  }
+  return out;
+}
+
 // Props of one element at element-local time `lt` (seconds since it started), tokens resolved.
 export function layerProps(layer: CompiledLayer, lt: number, c: Compiled, theme?: string): Record<string, any> {
   theme = theme || c.meta.theme;
@@ -764,16 +815,7 @@ export function layerProps(layer: CompiledLayer, lt: number, c: Compiled, theme?
   for (const [k, v] of Object.entries(layer.props)) out[k] = resolve(v, c.tokens, theme);
   const byProp: Record<string, CompiledSegment[]> = {};
   for (const seg of layer.anim) (byProp[seg.prop] = byProp[seg.prop] || []).push(seg);
-  for (const [prop, segs] of Object.entries(byProp)) {
-    segs.sort((a, b) => a.at - b.at);
-    let v: Value = segs[0].from !== undefined ? segs[0].from : (layer.props[prop] as Value);
-    for (const seg of segs) {
-      if (lt < seg.at) break;
-      const from = seg.from !== undefined ? seg.from : v;
-      v = lerp(from as Value, seg.to, easeAt(easeSpec(seg, c.tokens), lt - seg.at), c.tokens, theme);
-    }
-    out[prop] = resolve(v, c.tokens, theme);
-  }
+  for (const [prop, segs] of Object.entries(byProp)) out[prop] = keyedAt(segs, layer.props[prop] as Value, lt, c.tokens, theme);
   if (layer.path?.length) Object.assign(out, pathAt(layer.path, lt));
   return out;
 }

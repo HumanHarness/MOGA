@@ -17,7 +17,9 @@ import { MG, type Project } from './project.ts';
 
 /** A version: a commit id, or "now" (the files as they are). */
 export type Version = string;
-export type Place = { start: number; end: number; enter: number; at: number };
+/** Where an element is on a version's timeline: shown from start to end, coming in at enter, landed at at; clear is when
+ * the composition it is in has finished its transition in (before it, the frame is still the one going out). */
+export type Place = { start: number; end: number; enter: number; at: number; clear?: number };
 export type Unit = {
   /** Stable within a from..to range: c:<composition>/[<nested composition>/]<element>, c:<composition>, a:<asset>, f:<file>. */
   id: string;
@@ -244,7 +246,16 @@ function placeOf(p: Project, version: Version, u: Unit, cache: Compiled = new Ma
     const early = steps.filter((t) => t < (s.end - s.start) * 0.6);
     const landed = Math.min(s.end - 1 / c.meta.fps, s.start + (early.length ? Math.max(...early) : 0) + 0.8);
     const r = (x: number) => +x.toFixed(3);
-    return { start: r(s.start), end: r(s.end), enter: r(enter), at: r(Math.max(s.start, landed)) };
+    // the composition it is in, and when its transition in has played: a moment before that shows the shot going out
+    const parent = l?.group ? MG.groupOf(c, l.group) : undefined;
+    const clear = parent ? Math.min(s.end - 1 / c.meta.fps, parent.start + transitionDur(parent)) : undefined;
+    return {
+      start: r(s.start),
+      end: r(s.end),
+      enter: r(enter),
+      at: r(Math.max(s.start, landed)),
+      ...(clear !== undefined && clear > s.start ? { clear: r(clear) } : {}),
+    };
   } catch {
     return undefined;
   }

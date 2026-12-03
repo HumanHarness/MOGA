@@ -129,6 +129,9 @@ export const ICONS = [
   'circle',
   'square-check',
   'pipette',
+  'swatch-book',
+  'braces',
+  'unlink',
 ];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });

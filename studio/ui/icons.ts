@@ -117,6 +117,9 @@ import terminal from '../icons/terminal.svg';
 import fileText from '../icons/file-text.svg';
 import listChecks from '../icons/list-checks.svg';
 import pipette from '../icons/pipette.svg';
+import swatchBook from '../icons/swatch-book.svg';
+import braces from '../icons/braces.svg';
+import unlink from '../icons/unlink.svg';
 import captions from '../icons/captions.svg';
 import captionsOff from '../icons/captions-off.svg';
 import messageCircleQuestionMark from '../icons/message-circle-question-mark.svg';
@@ -240,6 +243,9 @@ export const ICONS = {
   'file-text': fileText,
   'list-checks': listChecks,
   pipette,
+  'swatch-book': swatchBook,
+  braces,
+  unlink,
   captions: captions,
   'captions-off': captionsOff,
   'message-circle-question-mark': messageCircleQuestionMark,
