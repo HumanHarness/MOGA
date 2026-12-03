@@ -452,6 +452,7 @@ const SEEN = 0.2,
     const coming = now.filter((q) => q.op >= FAINT && q.op > (before.get(q.el) ?? 0) + SHIFT);
     // going: it is plainly there, and fading out or gone a moment later (cut away under what comes)
     const going = now.filter((q) => q.op >= SEEN && (q.op < (before.get(q.el) ?? 0) - SHIFT || (after.get(q.el) ?? 0) < FAINT));
+    const allowed = new Set(window.MOGA.compiled.groups.flatMap((g) => g.layers.filter((l) => l.allow?.overlap).map((l) => l.id)));
     const out: Issue[] = [];
     const told = new Set<string>();
     for (const a of coming)
@@ -459,6 +460,8 @@ const SEEN = 0.2,
         if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
         // two groups handing over in a transition (push, fade, zoom…): how they overlap is the transition's to draw
         if (a.scene !== b.scene && (a.swapping || b.swapping)) continue;
+        // an overlap that is the point says so on the layer (a wipe over the cut), as for layout/collision
+        if (allowed.has(a.name) || allowed.has(b.name)) continue;
         const ix = Math.min(a.box.x + a.box.w, b.box.x + b.box.w) - Math.max(a.box.x, b.box.x);
         const iy = Math.min(a.box.y + a.box.h, b.box.y + b.box.h) - Math.max(a.box.y, b.box.y);
         if (ix <= 2 || iy <= 2 || ix * iy < 0.25 * Math.min(a.box.w * a.box.h, b.box.w * b.box.h)) continue;
