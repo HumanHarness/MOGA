@@ -16,6 +16,7 @@ import { Project } from '../ops/project.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { layerProps } from '../core/core.ts';
+import { cameraProps } from '../core/depth.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const arm = process.argv[2] || 'branch';
@@ -28,7 +29,16 @@ const PRICE = { input: 0.15, cached: 0.003, output: 0.6 };
 
 type L = { id: string; type?: string; start: number; end: number; props: Record<string, any>; group: string };
 type Sound = { src: string; at?: number; in?: number; dur?: number; volume?: number; fadeIn?: number; fadeOut?: number };
-type View = { layers: L[]; sounds: Sound[]; length: number; texts: string[]; at: (t: number, id: string) => Record<string, any> | undefined };
+type View = {
+  layers: L[];
+  sounds: Sound[];
+  length: number;
+  texts: string[];
+  at: (t: number, id: string) => Record<string, any> | undefined;
+  /** the camera's props at t (focus "@id" read as that element's z); a nested composition's by its id */
+  camera: (t: number, of?: string) => Record<string, any> | undefined;
+  shared: (id: string) => boolean;
+};
 type Task = { id: string; turns: string[]; setup?: (dir: string) => void; done: (v: View) => string[] };
 
 // ---------------------------------------------------------------- the project every run starts from
@@ -194,6 +204,33 @@ function existingStrap(dir: string) {
   fs.writeFileSync(f, JSON.stringify(doc, null, 2));
 }
 
+/** A depth space already set up: a camera with a lens, a title in front and a photo far behind it. */
+function existingDepth(dir: string) {
+  const f = path.join(dir, 'compositions/main.json');
+  const doc = JSON.parse(fs.readFileSync(f, 'utf8'));
+  doc.meta.duration = 6;
+  doc.camera = { props: { lens: 1200, aperture: 30, focus: '@title' } };
+  doc.elements = [
+    { id: 'photo', type: 'image', props: { src: 'media/coffee.webp', x: 1100, y: 540, w: 1200, h: 800, fit: 'cover', z: -1500 } },
+    { id: 'title', type: 'text', props: { text: '今日特调', x: 700, y: 540, fontSize: 120, color: '#111111', z: 0 } },
+  ];
+  fs.writeFileSync(f, JSON.stringify(doc, null, 2));
+}
+/** Two shots in a depth space and a logo of the outer composition that lasts across both. */
+function existingShots(dir: string) {
+  const f = path.join(dir, 'compositions/main.json');
+  const doc = JSON.parse(fs.readFileSync(f, 'utf8'));
+  doc.meta.duration = 6;
+  doc.camera = { props: { lens: 1200, aperture: 20, focus: 0 } };
+  const card = (id: string, x: number, z: number, fill: string) => ({ id, type: 'shape', props: { x, y: 540, w: 420, h: 300, fill, radius: 24, z } });
+  doc.elements = [
+    { id: 'shot1', type: 'composition', start: 0, end: 3, elements: [card('a1', 600, -800, '#1e88e5'), card('a2', 1320, 200, '#43a047')] },
+    { id: 'shot2', type: 'composition', start: 3, end: 6, elements: [card('b1', 600, -600, '#e53935'), card('b2', 1320, 300, '#fdd835')] },
+    { id: 'logo', type: 'text', start: 0, end: 6, props: { text: 'MOGA', x: 960, y: 540, fontSize: 96, color: '#111111', z: 0 } },
+  ];
+  fs.writeFileSync(f, JSON.stringify(doc, null, 2));
+}
+
 // ---------------------------------------------------------------- what each request is checked for
 const near = (a: number, b: number, tol = 0.15) => Math.abs(a - b) <= tol;
 const has = (v: View, s: string) => v.texts.some((t) => t.includes(s));
@@ -328,6 +365,71 @@ const TASKS: Task[] = [
       return out;
     },
   },
+  {
+    id: 'd-fly',
+    setup: existingFrame,
+    turns: ['把这个画面做成有纵深的 3D 空间：卡片、标题和价格从很远的地方依次飞进来（前 2 秒内），进场时带一点旋转，加上景深模糊。'],
+    done: (v) => {
+      const out: string[] = [];
+      const cam = v.camera(0);
+      if (!(Number(cam?.lens) > 0)) out.push(`camera lens ${cam?.lens}`);
+      if (!(Number(cam?.aperture) > 0)) out.push(`camera aperture ${cam?.aperture}`);
+      for (const id of ['card', 'title', 'price']) {
+        const a = v.at(0, id),
+          b = v.at(3.5, id);
+        if (!(Number(a?.z) <= -600)) out.push(`${id} z ${a?.z} at 0, not far`);
+        if (Math.abs(Number(b?.z) || 0) > 300) out.push(`${id} z ${b?.z} at 3.5, not arrived`);
+        if (!v.layers.some((l) => l.id === id) || Number(a?.rotate ?? 0) === Number(b?.rotate ?? 0)) out.push(`${id} does not turn on the way in`);
+      }
+      return out;
+    },
+  },
+  {
+    id: 'd-pull',
+    setup: existingDepth,
+    turns: ['2 秒到 3 秒之间，把焦点从标题慢慢拉到后面的照片上，之后一直对着照片。'],
+    done: (v) => {
+      const out: string[] = [];
+      const f = (t: number) => Number(v.camera(t)?.focus);
+      if (!near(f(1.9), 0, 30)) out.push(`focus ${f(1.9)} at 1.9, not on the title (0)`);
+      if (!near(f(3.1), -1500, 30)) out.push(`focus ${f(3.1)} at 3.1, not on the photo (-1500)`);
+      if (!near(f(5.9), -1500, 30)) out.push(`focus ${f(5.9)} at 5.9, not on the photo`);
+      if (!(f(2.5) < -50 && f(2.5) > -1450)) out.push(`focus ${f(2.5)} at 2.5 jumps instead of pulling`);
+      return out;
+    },
+  },
+  {
+    id: 'd-push',
+    setup: existingDepth,
+    turns: ['摄像机从 0 秒到 4 秒慢慢往前推进 600 像素，同时向右平移 200 像素，4 秒后停住。'],
+    done: (v) => {
+      const out: string[] = [];
+      const a = v.camera(0),
+        b = v.camera(4.2);
+      if (!near(Number(b?.z) - Number(a?.z || 0), -600, 30)) out.push(`camera z ${a?.z} → ${b?.z}, not pushed in 600 (lower z)`);
+      if (!near(Number(b?.x) - Number(a?.x), 200, 20)) out.push(`camera x ${a?.x} → ${b?.x}, not 200 right`);
+      if (!near(Number(v.camera(5.5)?.z), Number(b?.z), 5)) out.push('camera keeps moving after 4 s');
+      if (!(Number(v.camera(2)?.z) < -50)) out.push(`camera z ${v.camera(2)?.z} at 2: not moving yet`);
+      return out;
+    },
+  },
+  {
+    id: 'd-cross',
+    setup: existingShots,
+    turns: [
+      '让 MOGA 这个 logo 跨两个分镜，从最远处（比所有卡片都远）一路飞到最前面（比所有卡片都近），飞的时候要从两个分镜的卡片之间穿过去，而不是一直盖在卡片上面。',
+    ],
+    done: (v) => {
+      const out: string[] = [];
+      for (const s of ['shot1', 'shot2']) if (!v.shared(s)) out.push(`${s} not shared, so the logo cannot pass between its cards`);
+      const a = Number(v.at(0.05, 'logo')?.z),
+        b = Number(v.at(5.9, 'logo')?.z);
+      if (!(a < -800)) out.push(`logo z ${a} at start, not behind every card`);
+      if (!(b > 300)) out.push(`logo z ${b} at end, not in front of every card`);
+      if (Math.abs(Number(v.camera(0)?.lens) - 1200) > 1) out.push(`camera lens changed to ${v.camera(0)?.lens}`);
+      return out;
+    },
+  },
 ];
 
 // ---------------------------------------------------------------- the run
@@ -381,6 +483,11 @@ function view(p: Project): View {
       const l = c.groups.flatMap((g) => g.layers).find((x) => x.id === id);
       return l && layerProps(l, t - l.start, c);
     },
+    camera: (t, of) => {
+      const g = c.groups.find((x) => (of ? x.id === of : x.parent === null));
+      return g?.camera ? cameraProps(g.camera, t - g.start, t, c) : undefined;
+    },
+    shared: (id) => !!c.groups.find((x) => x.id === id)?.shared,
     layers,
     sounds: (c.meta.sounds ?? []) as Sound[],
     length: c.frames / c.meta.fps,
