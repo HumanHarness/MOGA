@@ -38,6 +38,7 @@ import { withRef } from './log';
 import { openSide } from './panels';
 import { askPermission, excerpt, LONG_TURN_MS, notify } from './notify';
 import { availableLocales, setLocale, t as tr } from 'nsh/i18n';
+import { limitText } from './features/model-limit';
 
 export const fmt = (t: number, fps = 30) => `${t.toFixed(2)} s · f${Math.round(t * fps)}`;
 /** A time as a timestamp: m:ss.cc (0:04.97). */
@@ -788,15 +789,17 @@ async function sendIn(c: Chat, text: string, to: Engine['id'] | null, pick: Pick
         chat.set({ ...cur, messages: cur.messages.map((x) => (x.id === reply.id ? { ...x, ...m } : x)) });
       }),
   );
-  if (r.error) w.run(() => error.set(r.error!));
   // the saved conversation is the truth: read it back, with the list and what the agent changed; a turn still going
   // there (its stream went silent and was dropped) is followed until it is done
   if (chat.of(w)()?.id === id) {
     const saved = await op<Chat>('get_chat', { id }, w);
     w.run(() => chat.set(saved));
+    if (r.error) w.run(() => error.set(errorSaid(saved.messages.at(-1), r.error!)));
     if (saved.messages.at(-1)?.status === 'running') return w.run(() => follow(id));
     void turnEnded(saved, Date.now() - started);
-  } else if (Date.now() - started >= LONG_TURN_MS)
+  } else if (r.error) w.run(() => error.set(r.error!));
+  if (r.error) void loadAgentModels(true);
+  if (chat.of(w)()?.id !== id && Date.now() - started >= LONG_TURN_MS)
     void notify(r.error ? 'replyFailed' : 'replyDone', {
       id: `chat:${id}`,
       title: tr(r.error ? 'notify.turn_failed' : 'notify.turn_done'),
@@ -805,6 +808,12 @@ async function sendIn(c: Chat, text: string, to: Engine['id'] | null, pick: Pick
   const list = await op<ChatSummary[]>('list_chats', {}, w);
   w.run(() => chats.set(list));
   await w.run(refresh);
+}
+/** A failed reply's error as the notification says it: a model its service refused for now said plainly (model-limit.ts). */
+function errorSaid(m: Message | undefined, raw: string) {
+  if (!m?.limit) return raw;
+  const said = limitText(m.limit, agentModels(), uiLocale());
+  return `${said.title}. ${said.hint}${m.limit.detail ? `\n${said.service}: ${m.limit.detail}` : ''}`;
 }
 // a turn started elsewhere (another window, the CLI) fills in on the server: read it until it is done
 function follow(id: string) {

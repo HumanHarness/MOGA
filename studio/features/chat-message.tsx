@@ -9,7 +9,23 @@ import { TextField } from '../ui/field';
 import { Dot } from '../ui/surface';
 import { Icon } from '../ui/icon';
 import { op, type Message, type Question, type Quote } from '../api';
-import { chat, composition, openComposition, playhead, playing, selection, examples, quote, tell, timeline, restoreTo, versions, replySteps } from '../store';
+import {
+  agentModels,
+  chat,
+  composition,
+  openComposition,
+  playhead,
+  playing,
+  selection,
+  examples,
+  quote,
+  tell,
+  timeline,
+  restoreTo,
+  versions,
+  replySteps,
+  uiLocale,
+} from '../store';
 import { quoteLabel } from './describe';
 import { aboutOf, Calls, iconOf, toolName, type Call } from './calls';
 import { TurnChanges } from './review';
@@ -17,6 +33,28 @@ import { REF_ICON } from './draft';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
 import { tabTitle } from './chat-mentions';
+import { limitText } from './model-limit';
+
+/** A reply its model's service refused: rate limited or its quota used up, said plainly, with when to try again; the
+ * service's own words and the log reference under it. */
+function LimitNotice(props: { m: Message }) {
+  const l = props.m.limit!;
+  const said = limitText(l, agentModels(), uiLocale());
+  return (
+    <View class="gap-(--space-1) rounded-(--radius-sm) bg-surface-container-high px-(--space-3) py-(--space-2)" testID="reply-limit">
+      <View class="flex-row items-center gap-(--space-2)">
+        <Icon name={l.kind === 'quota' ? 'calendar-clock' : 'timer'} size={16} tone="destructive" />
+        <Text class="min-w-0 flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{said.title}</Text>
+      </View>
+      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground">{said.hint}</Text>
+      {l.detail || props.m.ref ? (
+        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+          {[l.detail ? `${said.service}: ${l.detail}` : '', props.m.ref ? `(${props.m.ref})` : ''].filter(Boolean).join(' ')}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
 
 // replies taken back with 回到这条之前: the version to return to if that is undone
 export const undo = scoped<Record<string, string>>({});
@@ -397,9 +435,13 @@ export function Bubble(props: { m: Message }) {
         </If>
         {/* the reply: its work folded (a card, or a line), then the answer in full */}
         {mine ? null : <Reply m={m} />}
-        <If when={m.error}>
-          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{m.ref ? `${m.error} (${m.ref})` : m.error}</Text>
-        </If>
+        {m.limit ? (
+          <LimitNotice m={m} />
+        ) : (
+          <If when={m.error}>
+            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{m.ref ? `${m.error} (${m.ref})` : m.error}</Text>
+          </If>
+        )}
         {(m.asks ?? []).map((a) => (
           <Asked a={a} running={m.status === 'running'} />
         ))}

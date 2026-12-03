@@ -31,7 +31,7 @@ export const HEARTBEAT = { ms: 15_000 };
 import { ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
 import type { Answers, Question, Transcript } from './turn.ts';
 import { modeSystem, type ChatMode, modeOf } from './modes.ts';
-
+import { failure, type Failure } from './limits.ts';
 export type Region = { x: number; y: number; w: number; h: number };
 /** Where a judged example sits: what, when and where on screen, so an agent can go straight to it. */
 const exampleAttrs = (e: Example) =>
@@ -89,7 +89,7 @@ export type Quote =
   | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[] }
   | { kind: 'example'; id: string }
   | { kind: 'note'; composition: string; id: string };
-export type Message = {
+export type Message = Failure & {
   id: string;
   role: 'user' | 'agent';
   text: string;
@@ -829,7 +829,7 @@ export class Chats {
         })
         .catch((e: Error) => {
           reply.status = 'error';
-          reply.error = e.message;
+          Object.assign(reply, failure(e));
           reply.ref = logError('agent.turn_end', e, {
             ...scope,
             ms: Date.now() - Date.parse(reply.at),

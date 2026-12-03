@@ -5,6 +5,7 @@ import os from 'node:os';
 import { ENGINES } from '../../agent/engines.ts';
 import { PROVIDERS, hasKey, keyOf, listModelInfo, providerOf, readProviders, writeProviders } from '../../agent/providers.ts';
 import type { Operation } from '../operation.ts';
+import { limitOf } from '../../agent/limits.ts';
 
 export const ENGINE_OPERATIONS: Operation[] = [
   {
@@ -78,7 +79,11 @@ export const ENGINE_OPERATIONS: Operation[] = [
           ...(s.active === p.id ? { active: true } : {}),
           live: r.live,
           model,
-          models: only(models),
+          // a model the service refused for now says so, and until when (limits.ts)
+          models: only(models).map((m) => {
+            const limit = limitOf(p.id, m.id);
+            return limit ? { ...m, limit: { kind: limit.kind, ...(limit.until ? { until: limit.until } : {}) } } : m;
+          }),
         };
       });
       return { groups: (await Promise.all([...agents, ...services])).filter(Boolean) };
