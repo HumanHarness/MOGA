@@ -15,4 +15,5 @@ One file per user-facing feature. Each has four sections: `Sub-features`, `How t
 | Eases between keyframes: speed curves, volume curves, code params | CLI, HTTP, MCP, Studio | no | [keyframe-curves.md](keyframe-curves.md) |
 | Grading: adjustment elements (exposure, contrast, curve, LUT) | CLI, HTTP, MCP, Studio | no | [grading.md](grading.md) |
 | Downloads from MOGA Hub: progress, resume, retries, integrity, cancel | CLI, HTTP, MCP, Studio | no | [hub-downloads.md](hub-downloads.md) |
+| App icon: follow the theme, vivid, fixed looks (Dock and taskbar) | Studio (macOS, Windows) | no | [app-icon.md](app-icon.md) |
 | Whole projects on MOGA Hub: cloud saves, auto sync across computers, public projects | CLI, HTTP, MCP, Studio | no (yes for the Agent journey) | [cloud-projects.md](cloud-projects.md) |

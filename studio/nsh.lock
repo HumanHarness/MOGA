@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "moga-native",
+      "version": "0.1.0",
+      "path": "ext/moga-native",
+      "module": "moga-native"
+    }
+  ]
+}
