@@ -161,7 +161,19 @@ function glPass(width: number, height: number): Pass | null {
     mix = 0,
     curveKey = '',
     cubeNow: Cube | null = null;
+  // A host scales the stage to fit its view (runtime/host.ts): the pass then grades as many pixels as the preview shows,
+  // not the composition's. A render shows the stage at its own size, so it grades every pixel.
+  const stage = canvas.ownerDocument.getElementById('stage');
+  const fit = () => {
+    const k = Math.min(1, stage ? stage.getBoundingClientRect().width / stage.offsetWidth || 1 : 1);
+    const w = Math.max(1, Math.round(width * dpr * k)),
+      h = Math.max(1, Math.round(height * dpr * k));
+    if (w === canvas.width && h === canvas.height) return;
+    canvas.width = off.width = w;
+    canvas.height = off.height = h;
+  };
   const draw = () => {
+    fit();
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.activeTexture(gl.TEXTURE0);
     g2.reset();
