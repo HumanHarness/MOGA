@@ -33,7 +33,7 @@ const CASES: [string, string[]][] = [
   ['对比一下这段和参考视频的节奏', ['compare']],
   ['把 teaser 嵌进 promo 这个合成里', ['nest_composition']],
   ['给现在这个版本起个名字叫 v1', ['snapshot']],
-  ['把三张卡片依次出场，每张间隔 0.1 秒', ['stagger_layers', 'set_motion']],
+  ['把三张卡片依次出场，每张间隔 0.1 秒', ['edit_elements', 'stagger_layers', 'set_motion']],
   ['加一个 three.js 的 3D 旋转地球', ['add_code']],
 ];
 const key = process.env.OPENCODE_GO_API_KEY;

@@ -42,6 +42,10 @@ export const STUDIO_ONLY = new Set(
  * agent names one, but neither MCP's tool list nor load_tools offers them. */
 export const REPLACED: Record<string, string> = {
   elements_at: 'timeline',
+  diff: 'history',
+  changes: 'history',
+  show: 'history',
+  pending_changes: 'history',
   set_props: 'edit_elements',
   set_motion: 'edit_elements',
   set_keyframe: 'edit_elements',
@@ -85,7 +89,7 @@ export const AREAS: [string, string[]][] = [
   ['Components', ['new_component', 'put_component', 'preview_component']],
   ['Notes and examples', ['add_note', 'reply_note', 'resolve_note', 'mark_example', 'promote_example', 'guard_example', 'check_examples']],
   ['Taste and checks', ['taste', 'pick_variant', 'features', 'cases', 'distill', 'accept_rule', 'lint', 'check_lint_rule', 'motion', 'compare']],
-  ['Versions', ['history', 'diff', 'changes', 'show', 'snapshot', 'restore', 'undo', 'redo']],
+  ['Versions', ['history', 'snapshot', 'restore', 'undo', 'redo']],
   [
     'Files, references, library',
     [
