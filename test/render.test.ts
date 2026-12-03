@@ -479,6 +479,9 @@ test('a nested composition renders inside its layer, and an edit to it renders t
 
 test('a background render reports progress and cancels cleanly: no pages or encoders left behind', async () => {
   const live = { ...ctx, surface: 'mcp' as const };
+  // the clips earlier tests keep with feedback render in the background on stage pages of their own: let them finish
+  const { clipsSettled } = await import('../ops/registry.ts');
+  await clipsSettled();
   fs.rmSync(ctx.renderer.cacheDir(), { recursive: true, force: true });
   const job: any = await registry.run('render', { composition: 'teaser', background: true }, live);
   assert.equal(job.status, 'running');
@@ -488,7 +491,13 @@ test('a background render reports progress and cancels cleanly: no pages or enco
   const done: any = await registry.run('cancel', { job: job.id }, live);
   assert.equal(done.status, 'cancelled');
   const browser = await ctx.renderer.browser();
-  assert.equal(browser.contexts().length, 0, 'every stage page closed');
+  // the render's pages show its pin (teaser@<n>); pages kept warm for the next still or lint may stay
+  const open = browser.contexts().flatMap((c) => c.pages().map((p) => decodeURIComponent(p.url())));
+  assert.deepEqual(
+    open.filter((u) => u.includes('@')),
+    [],
+    'every stage page of the render closed',
+  );
   // only this process's encoders: the other render test files run alongside and start ffmpeg of their own
   const ffmpeg = execFileSync('sh', ['-c', `pgrep -P ${process.pid} -x ffmpeg || true`])
     .toString()
@@ -677,7 +686,7 @@ test('a sound that ends before the video does not cut the video short', async ()
     'csv=p=0',
     path.join(ctx.project.dir, 'out', 'short-sound.mp4'),
   ]).toString();
-  assert.ok(Math.abs(Number(v) - 2) < 0.1, `the video runs ${v} s, the composition 2 s`);
+  assert.ok(Math.abs(parseFloat(v) - 2) < 0.1, `the video runs ${v} s, the composition 2 s`);
 });
 
 // A render takes its frames from a begin-frame grabber. Where that browser stops answering (on Windows it never
@@ -741,4 +750,19 @@ test('a code rule reads the painted frames: the brand colour must cover a share 
   // without rendering, a rule that reads pixels waits for a full lint
   assert.ok(!(await run('lint', { composition: 'teaser', render: false })).issues.some((x: any) => x.rule === 'project/brand-share'));
   await run('delete_lint_rule', { id: 'brand-share' });
+});
+
+test('a stage page kept between calls paints, after an edit, what a fresh page paints', async () => {
+  const fresh = createContext(ctx.project.dir);
+  const [a] = (await registry.run('still', { composition: 'teaser', t: [3.2], theme: 'dark' }, fresh)) as any;
+  const want = fs.readFileSync(path.join(ctx.project.dir, a.file));
+  await fresh.renderer.close();
+  const title = ctx.project.get('compositions', 'teaser').meta?.title;
+  await run('still', { composition: 'teaser', t: [6], theme: 'dark' });
+  await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/meta/title', value: 'changed' }] });
+  await run('layers_at', { composition: 'teaser', t: 1 });
+  await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/meta/title', value: title }] });
+  const [b] = await run('still', { composition: 'teaser', t: [3.2], theme: 'dark' });
+  assert.ok(ctx.renderer.keptPages > 0, 'a page is kept for the next call');
+  assert.ok(want.equals(fs.readFileSync(path.join(ctx.project.dir, b.file))), 'the same pixels as a fresh page');
 });

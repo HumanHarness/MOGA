@@ -60,6 +60,7 @@
         "ops/review.ts",
         "ops/search-text.ts",
         "ops/search-index.ts",
+        "ops/memo.ts",
         "ops/descriptions.ts"
       ],
       "dependsOn": [],
