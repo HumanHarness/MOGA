@@ -340,3 +340,15 @@ test('edit_elements is an edit: the end lint names its elements and keeps errors
   assert.match(said, /layout\/overflow on headline: runs off/);
   assert.doesNotMatch(said, /cta/);
 });
+
+test('a lite conversation sends three operations with cut schemas, nothing to load the rest, and fills in confidence', () => {
+  const s = toolset(all, '', undefined, 'lite');
+  assert.deepEqual(names(s).sort(), ['edit_elements', 'get_composition', 'patch_composition']);
+  assert.ok(!s.has('look') && !s.has(LOAD) && s.has('edit_elements'));
+  const edit = s.functions().find((f) => f.function.name === 'edit_elements')!.function.parameters as { properties: Record<string, unknown> };
+  assert.ok(!('script' in edit.properties) && !('confidence' in edit.properties) && 'reply' in edit.properties);
+  assert.deepEqual(s.input('edit_elements', { composition: 'a', elements: [] }), { confidence: 'high', composition: 'a', elements: [] });
+  assert.deepEqual(s.input('get_composition', { name: 'a' }), { name: 'a' });
+  // a later turn keeps lite whatever it was sent before
+  assert.deepEqual(names(toolset(all, '', ['look', 'edit_elements'], 'lite')).sort(), ['edit_elements', 'get_composition', 'patch_composition']);
+});

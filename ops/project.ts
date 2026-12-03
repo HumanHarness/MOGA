@@ -18,7 +18,8 @@ import * as MG from '../core/core.ts';
 import { translate, type Messages } from '../core/i18n.ts';
 import { listSites, sitesTokens } from './sites.ts';
 import { readTaste, styleFiles, type Taste } from './taste.ts';
-import { fileMemo } from './memo.ts';
+import { fileMemo, stamp } from './memo.ts';
+import { checkWrite, noteRead, noteWrite } from './disk-guard.ts';
 import { projectSchemas, stageComponents } from './components.ts';
 import { mediaIds, resolveMedia } from './media-ids.ts';
 import type { Asset, Compiled, Components, Doc, Note, TokenTree } from '../core/types.ts';
@@ -44,9 +45,13 @@ type Config = {
 };
 
 const readJSON = <T = any>(p: string): T => JSON.parse(fs.readFileSync(p, 'utf8'));
+// written in place, not beside and renamed over: Node's recursive fs.watch on Linux follows each file it found, and a
+// file replaced by a rename stops reporting, so the Studio would stop seeing an agent's next edit (/api/events)
 const writeJSON = (p: string, v: unknown) => {
   fs.mkdirSync(path.dirname(p), { recursive: true });
+  checkWrite(p);
   fs.writeFileSync(p, JSON.stringify(v, null, 2) + '\n');
+  noteWrite(p);
 };
 // Every file and folder under a folder (the folder itself first; nothing more when it is missing).
 function walk(dir: string, out: string[] = []): string[] {
@@ -95,10 +100,25 @@ export function findProject(start = process.cwd()): string | null {
 
 export class Project {
   dir: string;
-  config: Config;
+  private read: { stamp: string; config: Config };
   constructor(dir: string) {
     this.dir = path.resolve(dir);
-    this.config = readJSON(path.join(this.dir, 'moga.json'));
+    const f = path.join(this.dir, 'moga.json');
+    this.read = { stamp: stamp(f), config: readJSON(f) };
+  }
+  /** moga.json as it is now: read again whenever the file changed, so what another MOGA process, an agent or a person
+   * wrote there (a linked video, a codebase, the tokens file) is what this one works with too. */
+  get config(): Config {
+    const f = path.join(this.dir, 'moga.json');
+    const now = stamp(f);
+    if (now !== this.read.stamp && now !== '-') {
+      try {
+        this.read = { stamp: now, config: readJSON(f) };
+      } catch {
+        // half written by something that does not replace it whole: the last one read, until it is whole again
+      }
+    }
+    return this.read.config;
   }
   get name(): string {
     return this.config.name || path.basename(this.dir);
@@ -215,6 +235,7 @@ export class Project {
   get(kind: Kind, name: string): Asset | Doc {
     const f = this.file(kind, name);
     if (!fs.existsSync(f)) throw new Error(this.missing(kind, name));
+    noteRead(f);
     let v = readJSON(f);
     // a version 1 composition (scenes) is read as elements and groups; it is written as version 2 by the next edit
     if (kind === 'compositions') v = MG.migrate(v);
@@ -264,6 +285,7 @@ export class Project {
     return rest;
   }
   remove(kind: Kind, name: string): void {
+    checkWrite(this.file(kind, name));
     fs.rmSync(this.file(kind, name));
   }
   assets(): Record<string, Asset> {

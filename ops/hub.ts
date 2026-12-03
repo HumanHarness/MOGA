@@ -12,6 +12,7 @@ import { home } from './projects.ts';
 import { importPackage, records, packageStatus, type ImportResult } from './packages.ts';
 import { bundleRecords, bundleStatus, importBundle, type BundleImport } from './bundles.ts';
 import { readAny } from './package-format.ts';
+import { writeFileAtomic } from './write-atomic.ts';
 
 const env = () => (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
 export const hubUrl = () => (env().MOGA_HUB_URL ?? 'https://hub.trymoga.app').replace(/\/$/, '');
@@ -31,7 +32,7 @@ export function session(): Session | null {
 }
 function saveSession(s: Session | null) {
   fs.mkdirSync(home(), { recursive: true });
-  if (s) fs.writeFileSync(sessionFile(), JSON.stringify(s, null, 2), { mode: 0o600 });
+  if (s) writeFileAtomic(sessionFile(), JSON.stringify(s, null, 2), { mode: 0o600 });
   else fs.rmSync(sessionFile(), { force: true });
 }
 const token = () => env().MOGA_HUB_TOKEN || session()?.token;
@@ -125,7 +126,10 @@ export function parseRef(ref: string): { name: string; version?: string } {
 }
 
 /** Downloads a version from the Hub and imports it (importPackage: checked whole, copied in, pinned by hash). */
-export async function importFromHub(p: Project, ref: string, o: { as?: string; replace?: boolean } = {}): Promise<ImportResult | BundleImport> {
+/** A package downloaded from MOGA Hub, checked and imported by importFetched: apart, so the download is made before the
+ * project's lock is taken. */
+export type HubFetch = { bytes: Uint8Array; url: string };
+export async function fetchFromHub(p: Project, ref: string): Promise<HubFetch> {
   const { name, version } = parseRef(ref);
   const pkg = await info(name);
   const v = version ? pkg.versions.find((x) => x.version === version) : pkg.versions.find((x) => x.version === pkg.version);
@@ -138,9 +142,14 @@ export async function importFromHub(p: Project, ref: string, o: { as?: string; r
     .update(`moga-project:${path.resolve(p.dir)}`)
     .digest('base64url')
     .slice(0, 22);
-  const bytes = await bytesOf(url, { 'x-moga-project': project });
+  return { bytes: await bytesOf(url, { 'x-moga-project': project }), url };
+}
+export function importFetched(p: Project, { bytes, url }: HubFetch, o: { as?: string; replace?: boolean } = {}): ImportResult | BundleImport {
   if (readAny(bytes).manifest.kind === 'bundle') return importBundle(p, bytes, { replace: o.replace, url, folder: o.as });
   return importPackage(p, bytes, { ...o, url });
+}
+export async function importFromHub(p: Project, ref: string, o: { as?: string; replace?: boolean } = {}): Promise<ImportResult | BundleImport> {
+  return importFetched(p, await fetchFromHub(p, ref), o);
 }
 
 export type Outdated = {
