@@ -6,6 +6,8 @@
 import { feedbackText, track } from '../analytics.ts';
 import type { Context } from '../context.ts';
 
+export { FEEDBACK_EXPORT_OPERATIONS } from './feedback-export.ts';
+
 type In = Record<string, any>;
 const words = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 const n = (v: unknown) => (Array.isArray(v) ? v.length : v && typeof v === 'object' ? Object.keys(v).length : 0);

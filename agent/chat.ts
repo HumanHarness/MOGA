@@ -21,17 +21,16 @@ import { documentRef, siteRef } from './ref-material.ts';
 import { at, pathOf, readOwn, usesOf } from '../ops/tokens.ts';
 import { boundOf, describeRules } from '../ops/taste.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
-import { addToReply, recordUsage } from '../ops/usage.ts';
 import { turnUsage } from './turn-usage.ts';
 import { log, logError, withScope } from '../core/log.ts';
 import { docLayers, findElement, flattenTokens, groupAtTime, isGroup, layersOf, migrate, toFrames } from '../core/core.ts';
 import type { Doc, Layer, Time } from '../core/types.ts';
-
 /** How often a silent turn's stream says it is still alive (a test may shorten it). */
 export const HEARTBEAT = { ms: 15_000 };
 import { ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
 import type { Answers, Question, Transcript } from './turn.ts';
 import { modeSystem, type ChatMode, modeOf } from './modes.ts';
+import { projectNow } from './project-now.ts';
 import { startWorking, stopWorking } from './working.ts';
 
 export type Region = { x: number; y: number; w: number; h: number };
@@ -360,9 +359,9 @@ export class Chats {
     }
     for (const r of m.refs ?? [])
       parts.push(brief ? `<mention kind="${r.kind}" id="${r.scene ? r.scene + '/' : ''}${r.id}"/>` : this.describeRef(r, c.composition));
-    // the composition the person is on, as it is now, so a turn starts editing instead of reading it
+    // the composition the person is on, as it is now, so a turn starts editing instead of reading it; on none, the project
     const on = m.refs?.find((r) => r.kind === 'composition' && r.focus)?.id ?? c.composition;
-    if (!brief && on) parts.push(now ?? this.current(on) + (APPEND_ONLY.has(c.engine) && !c.mode ? '\n' + this.catalog() : ''));
+    if (!brief) parts.push(on ? (now ?? this.current(on) + (APPEND_ONLY.has(c.engine) && !c.mode ? '\n' + this.catalog() : '')) : projectNow(this.project));
     parts.push(m.text);
     return parts.join('\n\n');
   }
@@ -738,8 +737,8 @@ export class Chats {
     this.live.set(c.id, live);
     const tell = () => live.listeners.forEach((f) => f());
     let last = 0;
-    // how much the model read on the turn's last request: how big the conversation has grown
-    let read = 0;
+    // what the turn's model calls used; `read`: how much the model read on its last request, how big the conversation has grown
+    const used = turnUsage(c.engine, { chat: c.id, turn: reply.id }, this.project.name);
     const flush = (force = false) => {
       if (!force && Date.now() - last < 250) return;
       last = Date.now();
@@ -747,7 +746,6 @@ export class Chats {
     };
     // every step of the turn, and every operation it runs in this process, carries the turn in the log (FR11)
     const scope = { chat: c.id, turn: reply.id };
-    const used = turnUsage(c.engine, scope);
     log('info', 'agent.turn', { ...scope, data: { engine: c.engine, skill: i.skill ?? null, chars: i.text.length } });
     const run = withScope(scope, () =>
       engine
@@ -793,11 +791,9 @@ export class Chats {
           (e) => {
             // what a model call used goes to the usage ledger; the reply keeps only its totals, to show under it once done
             if (e.kind === 'usage') {
-              read = e.usage.input + e.usage.cacheRead + e.usage.cacheWrite;
-              if (api) reply.context = { ...reply.context, tokens: read }; // the api loop's size: what its latest request read
-              reply.usage = addToReply(reply.usage, e.usage);
-              used.call(e.usage, e.billing);
-              return recordUsage({ ...e.usage, engine: c.engine, purpose: 'chat', billing: e.billing, project: this.project.name, chat: c.id });
+              reply.usage = used.call(reply.usage, e.usage, e.billing);
+              if (api) reply.context = { ...reply.context, tokens: used.read }; // the api loop's size: what its latest request read
+              return;
             }
             if (e.kind === 'context') {
               reply.context = { ...reply.context, tokens: e.tokens || reply.context?.tokens || 0, ...(e.window ? { window: e.window } : {}) };
@@ -822,7 +818,7 @@ export class Chats {
           if (r.model) reply.model = r.model;
           if (r.session) c.session = r.session;
           if (api && r.transcript)
-            this.keep(c.id, { transcript: r.transcript, tokens: read, ...(on ? { seen: { composition: on, index: this.current(on) } } : {}) });
+            this.keep(c.id, { transcript: r.transcript, tokens: used.read, ...(on ? { seen: { composition: on, index: this.current(on) } } : {}) });
           log('info', 'agent.turn_end', { ...scope, ok: true, ms: reply.usage.ms, data: { ...used.totals(r.model), tools: r.tools.length, ...reply.usage } });
         })
         .catch((e: Error) => {
