@@ -9,7 +9,7 @@
 - Setting up a model from the composer: while no engine is ready (`list-engines` all `ok: false`), the composer shows 先接上一个模型 (`studio/features/providers.tsx` `KeySetup`): pick a model and the service it comes through (makers down the left, their models on the right, as Tobs' model menu), paste the key, 接上 runs `set-provider` with both, and the card goes once an engine is ready; Send stays off until then. On the desktop, 再检查一次 reads `list-engines` again for a Claude Code or Codex login made outside the Studio.
 - The composer's model button (`engine-pick`, `studio/features/model-menu.tsx`): every model `list-agent-models` lists (Claude Code's and Codex's by their logins, each keyed service's), in the same picker as Settings' model service and the setup card (`studio/features/model-picker.tsx`): makers down the left (`engine-pick-family-<maker>`), their models on the right, each naming who serves it and how it is paid for. Proof: `cd studio && nsh test --target web test/models.test.tsx` against a seeded demo with OpenRouter set up.
 - `answer-agent`: allow or refuse what the agent asked to do.
-- `usage`: what the model calls used and cost.
+- `usage`: what the model calls used and cost, overall and per project (its cost, models and their share of its tokens).
 
 ## How to get to it (user POV)
 

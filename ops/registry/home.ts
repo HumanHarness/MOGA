@@ -26,17 +26,18 @@ export const HOME_OPERATIONS: Operation[] = [
     name: 'usage',
     fr: 'FR10',
     description:
-      "What the agents' model calls used and cost over a period (today by hour, 7d and 4w by day, 12w by week, in local time): totals; one bar per hour, day or week split by model (or by service with by: provider); each service and model with its calls, input, cache read, cache write and output tokens, its price and its cost in US dollars; and the latest calls. Covers conversations on every engine, in every project. Each call's cost is what its service reported (OpenRouter, OpenCode Go at list price, Claude Code), else its model's official price from list_prices, else nothing (unpriced); costs are split by kind (spend: input, cacheRead, cacheWrite, output) in the price's proportions, with cacheSaved, what the cache saved against full input price. A plan (Claude Code, Codex, OpenCode Go) shows what the same tokens cost at list price.",
+      "What the agents' model calls used and cost over a period (today by hour, 7d and 4w by day, 12w by week, in local time): totals; one bar per hour, day or week split by model (or by service with by: provider); each service and model with its calls, input, cache read, cache write and output tokens, its price and its cost in US dollars; each project (null: outside any project), the most recently used first, with its last call, calls, tokens and cost, and the models it used with each one's calls, tokens, cost and share of the project's tokens; and the latest calls. Covers conversations on every engine, in every project, or in one with project. Each call's cost is what its service reported (OpenRouter, OpenCode Go at list price, Claude Code), else its model's official price from list_prices, else nothing (unpriced); costs are split by kind (spend: input, cacheRead, cacheWrite, output) in the price's proportions, with cacheSaved, what the cache saved against full input price. A plan (Claude Code, Codex, OpenCode Go) shows what the same tokens cost at list price.",
     input: {
       type: 'object',
       properties: {
         period: { enum: PERIODS, default: '7d' },
         by: { enum: ['model', 'provider'], default: 'model' },
         recent: { type: 'integer', minimum: 0, maximum: 200, default: 20, description: 'How many of the latest calls to list' },
+        project: { type: 'string', description: "Only this project's calls (its name, as projects lists it)" },
       },
     },
     positional: ['period'],
-    run: (_ctx, i) => usageReport({ period: i.period, by: i.by, recent: i.recent }),
+    run: (_ctx, i) => usageReport({ period: i.period, by: i.by, recent: i.recent, project: i.project }),
   },
   {
     name: 'logs',
