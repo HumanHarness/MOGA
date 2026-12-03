@@ -190,7 +190,7 @@ test('an orchestrator hands out, its assignments run at once and report back, an
   chats.assign.fast = true;
 });
 
-test('reports that are all done reach the person without a turn, resolve their assignments, and reach the orchestrator next', async () => {
+test('reports that are all done reach the person without a turn, keep their assignments open for follow-ups, and reach the orchestrator next', async () => {
   const o = await run('new_chat', { engine: 'deepseek', composition: 'teaser', mode: 'orchestrate' });
   const turns = () => seen.filter((b) => b.messages[0].content.startsWith('You are the orchestrator')).length;
   await run('chat_send', { chat: o.id, text: '按钮往上一点，标语往下一点' });
@@ -201,9 +201,9 @@ test('reports that are all done reach the person without a turn, resolve their a
   assert.equal(msgs[2].quick, true);
   assert.match(msgs[3].text, /\*\*按钮上移\*\*: cta 改好了/);
   assert.equal(turns(), before, 'no turn of the orchestrator');
-  assert.equal((await run('list_assignments', { orchestrator: o.id })).length, 0, 'both resolved');
+  assert.equal((await run('list_assignments', { orchestrator: o.id })).length, 2, 'both still open');
   // the owner of the element it reads with its instructions
-  const kid = (await run('list_assignments', { orchestrator: o.id, status: 'resolved' })).find((a: any) => a.title === '按钮上移');
+  const kid = (await run('list_assignments', { orchestrator: o.id })).find((a: any) => a.title === '按钮上移');
   assert.deepEqual(chats.get(kid.chat).messages[0].refs, [{ kind: 'layer', id: 'cta', composition: 'teaser' }]);
   // it gets the person's message as they wrote it, and the orchestrator's note after it
   assert.equal(chats.get(kid.chat).messages[0].text, '按钮往上一点，标语往下一点\n\nmove cta up: y 600');

@@ -367,12 +367,11 @@ export class Assignments {
     });
     if (inRow >= REPORTS_IN_A_ROW) return log('warn', 'agent.report_capped', { chat: o.id, data: { reports: reports.length } });
     const brief = reports.map(({ chat, title, status }) => ({ chat, title, status }));
-    // every part done: the person hears each report at once, each assignment is resolved (a follow-up reopens it),
-    // and the orchestrator reads them on its next turn; only a failure takes a turn of its own
+    // every part done: the person hears each report at once and the orchestrator reads them on its next turn; the
+    // assignments stay open, so a follow-up goes to the one that keeps what it read; only a failure takes a turn of its own
     if (this.fast && reports.every((r) => r.status === 'done') && !this.waiting(o)) {
       const said = reports.map((r) => `**${r.title}**: ${r.text.trim().split(/\n\s*\n/)[0]}`).join('\n\n');
       this.host.note(o.id, { text: reportText(reports), from: 'report', reports: brief, quick: true }, said);
-      for (const r of reports) this.resolveAssignment(o.id, r.chat);
       return;
     }
     await this.host
