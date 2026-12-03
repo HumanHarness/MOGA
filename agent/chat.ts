@@ -32,6 +32,7 @@ import type { Answers, Question, Transcript } from './turn.ts';
 import { modeSystem, type ChatMode, modeOf } from './modes.ts';
 import { orchestratorSystem } from './orchestrate.ts';
 import { Assignments } from './assignments.ts';
+export { checkClaims } from './claims.ts';
 import { compositionNow, pickLists } from './composition-index.ts';
 
 export type Region = { x: number; y: number; w: number; h: number };

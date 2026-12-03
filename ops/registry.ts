@@ -69,8 +69,7 @@ import * as packages from './packages.ts';
 import { systemFonts } from './fonts.ts';
 import * as tokens from './tokens.ts';
 import { Project as ProjectDir } from './project.ts';
-import { workingFolders, workingIn } from '../agent/chat.ts';
-import { refused } from '../agent/claims.ts';
+import { checkClaims, workingFolders, workingIn } from '../agent/chat.ts';
 import { logError, log, newCallId, scope as currentScope, withScope } from '../core/log.ts';
 import type { Compiled, Doc, Note } from '../core/types.ts';
 import { TRANSITIONS } from '../core/types.ts';
@@ -4819,10 +4818,7 @@ export const registry = {
       if (!fixed || !op.validate!(fixed)) throw new Error(why);
       i = fixed;
     }
-    const who = commitOf(ctx, name, i);
-    // an assignment may not change what another one of its orchestrator owns (agent/claims.ts)
-    const taken = op.mutates && ctx.by ? refused(ctx.project, ctx.by.chat, i) : undefined;
-    if (taken) throw new Error(taken);
+    const who = commitOf(ctx, name, op.mutates ? checkClaims(ctx.project, ctx.by, i) : i);
     // the feedback a change says it answers must be there: an id made up would link the change to nothing
     if (who.feedback) {
       const lib = new Library(ctx.project);

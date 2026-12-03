@@ -55,3 +55,11 @@ export function refused(p: Project, chat: string, input: unknown): string | unde
     ? `not yours to change: ${taken.join(', ')}. Another assignment works on it now; leave it and say so in your reply, so the orchestrator can hand it on. Nothing was changed`
     : undefined;
 }
+
+/** A mutating operation's input, refused when it is made for a chat (by) and another open assignment of the same
+ * orchestrator owns an element it names: the registry passes every mutating operation's input through it. */
+export function checkClaims<T>(p: Project, by: { chat: string } | undefined, input: T): T {
+  const taken = by ? refused(p, by.chat, input) : undefined;
+  if (taken) throw new Error(taken);
+  return input;
+}
