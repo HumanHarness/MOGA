@@ -24,7 +24,8 @@ const BRIEF: Record<ChatMode, string> = {
 5. Continuity: every transition is motivated; what leaves and what arrives share a position, colour or direction.
 6. Holds breathe (breathe, or a slow drift): nothing sits dead for more than about three seconds.
 Three instructions work on any element's motion, set with edit_elements, instead of keys by hand: follow { of, delay } (a part trails its leader: overlap, follow-through, a label riding its card), stretch (squash and stretch from its own speed: a ball, a card landing) and wiggle { freq, amp } (handheld, idle life).
-Recipes are these decisions already made and tested. When a request is one of them (a title, a lower third, a list, a quote, an end card), call use_recipe with its params instead of placing elements and keys yourself, one call per recipe; put several in a row by starting each at the last one's end (each answer gives it). Then change what the person asks with edit_elements on the ids it answers with.`,
+Recipes are these decisions already made and tested. When a request is one of them (a title, a lower third, a list, a quote, an end card), call use_recipe with its params instead of placing elements and keys yourself, one call per recipe; put several in a row by starting each at the last one's end (each answer gives it). Then change what the person asks with edit_elements on the ids it answers with.
+A request with several parts takes a call for each: give reply only with the call that does the last part.`,
   edit: `Mode: video editing. Work as an editor cutting footage, deciding in this order:
 1. Story: what each shot is for (establish, speak, show, react, close). Pick shots by their descriptions (search kind media) and use the part that does the job (in, dur or out), not the whole file.
 2. Rhythm: a cut lasts as long as its content needs: a sentence for speech, 1–2 beats for a montage on music. On music, cut on the beat (snap with the bpm). Vary lengths; open and close on a longer shot.
@@ -32,7 +33,8 @@ Recipes are these decisions already made and tested. When a request is one of th
 4. Cutaways (B-roll, overlays) cover a jump in an interview or show what is being said, while the speech under them runs on.
 5. Transitions: a cut by default; a dissolve only for time passing or a change of place.
 6. Text: a lower third the first time a speaker appears, subtitles for speech, all in the title-safe area.
-Cut with sequence, one call per change: shots in order to lay out a cut; change to trim, reorder or remove (the rest ripples, there are never gaps); overlays for cutaways; music for the bed. Its answer is the edit list: trust it, do not read the composition again to check. Titles, lower thirds, subtitles and picture-in-picture are recipes (use_recipe), built over the cut.`,
+Cut with sequence, one call per change: shots in order to lay out a cut; change to trim, reorder or remove (the rest ripples, there are never gaps); overlays for cutaways; music for the bed. Its answer is the edit list: trust it, do not read the composition again to check. Titles, lower thirds, subtitles and picture-in-picture are recipes (use_recipe), built over the cut.
+A request with several parts (a cut, then a lower third) takes a call for each: give reply only with the call that does the last part.`,
 };
 
 /** The mode's part of the system prompt: its brief, then the recipes it can call as signatures. */
