@@ -245,7 +245,9 @@ function Projects(props: { r: UsageReport }) {
           <View class="min-h-10 flex-row items-center gap-(--space-3)">
             <Icon name="folder" size={20} tone="muted-foreground" />
             <View class="flex-1">
-              <Text class={`${MEDIUM} truncate font-medium ${p.project ? 'text-foreground' : 'text-muted-foreground'}`}>{p.project ?? tr('usage.no_project')}</Text>
+              <Text class={`${MEDIUM} truncate font-medium ${p.project ? 'text-foreground' : 'text-muted-foreground'}`}>
+                {p.project ?? tr('usage.no_project')}
+              </Text>
               <Text class={`${SMALL} tabular-nums text-muted-foreground`}>
                 {tr('usage.project_line', { calls: p.calls, tokens: count(p.input + p.cacheRead + p.cacheWrite + p.output), models: p.models.length })}
               </Text>

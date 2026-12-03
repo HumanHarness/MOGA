@@ -274,7 +274,15 @@ function byProject(all: UsageRecord[]): ProjectUsage[] {
         ...p.t,
         project,
         models: [...p.models.values()]
-          .map((m) => ({ provider: m.provider, model: m.model, calls: m.calls, tokens: tokensOf(m), cost: m.cost, unpriced: m.unpriced, share: tokens ? tokensOf(m) / tokens : 0 }))
+          .map((m) => ({
+            provider: m.provider,
+            model: m.model,
+            calls: m.calls,
+            tokens: tokensOf(m),
+            cost: m.cost,
+            unpriced: m.unpriced,
+            share: tokens ? tokensOf(m) / tokens : 0,
+          }))
           .sort((a, b) => b.tokens - a.tokens || b.cost - a.cost),
       };
     })

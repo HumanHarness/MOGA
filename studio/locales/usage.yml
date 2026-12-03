@@ -42,14 +42,14 @@ usage.by_project:
   fr: 'Par projet'
   pt: 'Por projeto'
 usage.by_project_body:
-  en: 'What each project''s conversations cost, the models they used, and each model''s share of the project''s tokens.'
+  en: "What each project's conversations cost, the models they used, and each model's share of the project's tokens."
   zh: '每个项目的对话花了多少钱、用了哪些模型，以及每个模型占该项目 token 的比例。'
   zh-Hant: '每個專案的對話花了多少錢、用了哪些模型，以及每個模型佔該專案 token 的比例。'
   ja: '各プロジェクトの会話にかかった費用、使ったモデル、そしてプロジェクトのトークンに占める各モデルの割合。'
   ko: '프로젝트별 대화에 든 비용, 사용한 모델, 그리고 프로젝트 토큰에서 각 모델이 차지하는 비율.'
   es: 'Lo que costaron las conversaciones de cada proyecto, los modelos que usaron y la parte de los tokens del proyecto de cada modelo.'
   de: 'Was die Gespräche jedes Projekts kosteten, welche Modelle sie nutzten und welchen Anteil an den Tokens des Projekts jedes Modell hat.'
-  fr: 'Ce qu''ont coûté les conversations de chaque projet, les modèles utilisés et la part de chaque modèle dans les tokens du projet.'
+  fr: "Ce qu'ont coûté les conversations de chaque projet, les modèles utilisés et la part de chaque modèle dans les tokens du projet."
   pt: 'Quanto custaram as conversas de cada projeto, os modelos que usaram e a parte de cada modelo nos tokens do projeto.'
 usage.cache_saved:
   en: 'Saved by the cache'
