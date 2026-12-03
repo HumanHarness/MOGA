@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { home, idOf, openProject, type ProjectEntry } from './projects.ts';
 import { authed, call, hubUrl, token, type HubUser } from './hub.ts';
-import { download, type Download } from './download.ts';
+import { download, downloadGroup, type Download } from './download.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 
 export const CHUNK = 32 * 1024 * 1024;
@@ -348,6 +348,25 @@ const info = (id: string) => call<Info>(`/v1/projects/${encodeURIComponent(id)}`
 export const projectInfo = info;
 
 /** Downloads one file of a snapshot, chunk by chunk, and checks it whole. */
+/** How many files a project opens with at once. */
+const OPEN_AT_ONCE = 6;
+/** Runs work on every item, at most n at a time; the first failure stops what has not started and is thrown. */
+async function inParallel<T>(items: T[], n: number, work: (x: T) => Promise<void>) {
+  let next = 0;
+  let failed: unknown = null;
+  const worker = async () => {
+    while (failed === null && next < items.length) {
+      const x = items[next++];
+      try {
+        await work(x);
+      } catch (e) {
+        failed ??= e;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, worker));
+  if (failed !== null) throw failed;
+}
 async function fetchFile(project: string, rel: string, f: ManifestFile, o: Progress): Promise<Uint8Array> {
   const parts: Uint8Array[] = [];
   for (const c of f.chunks)
@@ -395,14 +414,20 @@ export async function cloudOpen(id: string, o: Progress & { snapshot?: string; n
   const manifest = await call<Manifest>(`/v1/projects/${encodeURIComponent(id)}/snapshots/${sid}${own ? '' : '?open=1'}`, { headers: authed() });
   const dir = freeDir(o.name || (own ? p.name : p.title || p.name));
   const total = Object.values(manifest.files).reduce((n, f) => n + f.size, 0);
+  // one entry for the whole project (downloads lists it, the Studio follows it): its files are many small requests
+  const all = downloadGroup(`cloud:${id}`, own ? p.name : p.title || p.name, total, { signal: o.signal, onProgress: o.onProgress });
   let done = 0;
   try {
-    for (const [rel, f] of Object.entries(manifest.files)) {
-      writeInto(dir, rel, f.size ? await fetchFile(id, rel, f, o) : new Uint8Array());
+    // several files at once: one after another, each small file waits a whole round trip (224 files took a minute)
+    await inParallel(Object.entries(manifest.files), OPEN_AT_ONCE, async ([rel, f]) => {
+      writeInto(dir, rel, f.size ? await fetchFile(id, rel, f, { signal: all.signal }) : new Uint8Array());
       done += f.size;
+      all.add(f.size);
       o.progress?.({ done, total, message: rel });
-    }
+    });
+    all.end();
   } catch (e) {
+    all.end(e);
     fs.rmSync(dir, { recursive: true, force: true });
     throw e;
   }

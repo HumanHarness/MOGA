@@ -19,6 +19,7 @@ import { mediaRef, mutateComposition } from './registry/editing.ts';
 import { ENGINE_OPERATIONS } from './registry/engines.ts';
 import { CHAT_OPERATIONS } from './registry/chats.ts';
 import { SETUP_OPERATIONS } from './registry/setup.ts';
+import { FILE_OPERATIONS, takeUpload } from './registry/files.ts';
 import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
 import { MG, Project, type Target } from './project.ts';
 import { motionPresets } from './motion-presets.ts';
@@ -53,7 +54,7 @@ import {
 } from './components.ts';
 import { previewDoc, previewHint } from './component-build.ts';
 import { checkSiteUrl, listSites, removeSite, saveSite, siteName, sitesDir, type SiteCapture } from './sites.ts';
-import { findMedia, listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame, type Reference } from './references.ts';
+import { listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame, type Reference } from './references.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renamed, renameFolder, type Item } from './organize.ts';
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
@@ -2159,34 +2160,19 @@ export const OPERATIONS: Operation[] = [
     input: { type: 'object', properties: {} },
     run: (ctx) => listMedia(ctx.project.dir),
   },
-  {
-    name: 'find_media',
-    fr: 'FR1',
-    description:
-      'Look for footage, pictures, music or voice files on this computer, to bring in with import_file (path). Searches a folder (default: the home folder) and its subfolders, newest first; query keeps files whose name or folder holds every word; kind keeps one kind. Each result has its absolute path, size in bytes, when it changed, and for videos and sounds their length in seconds, for videos and pictures their width and height.',
-    input: {
-      type: 'object',
-      properties: {
-        dir: { type: 'string', description: 'Absolute path of the folder to search (default: the home folder)' },
-        query: { type: 'string', description: 'Words the file name or its folders must contain, e.g. "beach drone"' },
-        kind: { type: 'string', enum: ['video', 'image', 'audio', 'subtitle'] },
-        limit: { type: 'integer', minimum: 1, maximum: 500, default: 50 },
-      },
-    },
-    positional: ['query'],
-    run: (_ctx, i) => findMedia(i.dir || os.homedir(), { query: i.query, kind: i.kind, limit: i.limit }),
-  },
+  ...FILE_OPERATIONS,
   {
     name: 'import_file',
     fr: 'FR1',
     description:
-      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it. data is the file\'s bytes in base64, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path, id, src } for a media file: an element names it by src ("media:<id>"), which still holds after the file is renamed or moved (move_media, or by hand on disk).',
+      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it. data is the file\'s bytes in base64, upload the id of a file sent in parts with upload_part, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path, id, src } for a media file: an element names it by src ("media:<id>"), which still holds after the file is renamed or moved (move_media, or by hand on disk).',
     mutates: true,
     input: {
       type: 'object',
       properties: {
         name: { type: 'string', description: 'The file name, with its extension (default: the name in path)' },
         data: { type: 'string', description: 'The bytes, base64' },
+        upload: { type: 'string', description: 'Or the id of a file sent in parts with upload_part (give its name too)' },
         path: {
           type: 'string',
           description: 'Or an absolute path on this computer (a file dropped on the Studio): a video is linked where it is, anything else copied',
@@ -2196,7 +2182,8 @@ export const OPERATIONS: Operation[] = [
       },
     },
     run: async (ctx, i) => {
-      if (!i.data && !i.path) throw new Error('give the bytes (data) or where the file is (path)');
+      if (!i.data && !i.upload && !i.path) throw new Error('give the bytes (data or upload) or where the file is (path)');
+      const sent = i.upload ? takeUpload(i.upload, i.name) : undefined;
       if (i.path && !path.isAbsolute(i.path)) throw new Error('path must be absolute');
       // a folder dropped on the library is a codebase: linked where it is, never copied
       if (i.path && !i.data && fs.statSync(i.path, { throwIfNoEntry: false })?.isDirectory()) {
@@ -2240,7 +2227,7 @@ export const OPERATIONS: Operation[] = [
         fs.renameSync(tmp, f);
         return named(rel);
       }
-      const bytes = i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path);
+      const bytes = sent ?? (i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path));
       const write = (f: string) => {
         // the same file again is the one already there (dropped twice, or onto the composer to talk about it)
         if (fs.existsSync(f) && !i.replace && fs.readFileSync(f).equals(bytes)) return relPath(ctx.project.dir, f);
@@ -2282,7 +2269,7 @@ export const OPERATIONS: Operation[] = [
       if (base.toLowerCase().endsWith('.moga.zip')) {
         let file = i.path as string | undefined;
         let tmp: string | null = null;
-        if (i.data) {
+        if (i.data || sent) {
           fs.mkdirSync(os.tmpdir(), { recursive: true });
           tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-import-'));
           file = path.join(tmp, base);
