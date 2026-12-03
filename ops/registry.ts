@@ -2614,6 +2614,42 @@ export const OPERATIONS: Operation[] = [
       }),
   },
   {
+    name: 'note',
+    fr: 'FR7',
+    description:
+      "Write on a review note. Without id: leave a new note at a moment t of a composition, or on a stretch t to `to`, optionally about an element, several elements or a track, with a verdict (good: keep doing this; bad: never again). With id: add text to that note's thread (a follow-up, a question, why something was done); with resolve, mark it fixed, text saying what was changed (it joins the thread with the change that made the fix, commit; default the latest), and the note waits for the person's review. search kind note lists notes; trail reads their threads.",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['composition'],
+      properties: {
+        composition: S.composition,
+        id: { type: 'string', description: 'A note to answer or resolve; leave out to leave a new one' },
+        text: { type: 'string', minLength: 1, description: 'What the note or the reply says; with resolve, what was changed' },
+        resolve: { type: 'boolean', description: 'With id: mark the note fixed' },
+        commit: { type: 'string', description: 'With resolve: the change that made the fix (default the latest)' },
+        t: S.t,
+        to: { type: 'number', minimum: 0, description: 'End of the stretch a new note is about (seconds)' },
+        element: { type: 'string', description: 'The element (or nested composition) a new note is about' },
+        elements: { type: 'array', items: { type: 'string' }, description: 'The elements it is about, when several were picked together' },
+        track: { type: 'string', description: 'The track it is about: an asset name or an inline element id' },
+        verdict: { enum: ['good', 'bad'] },
+        tags: { type: 'array', items: { type: 'string' } },
+        refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise' },
+      },
+    },
+    run: (ctx, i) => {
+      if (i.id && i.resolve) return OPS.resolve_note!.run(ctx, { composition: i.composition, id: i.id, resolution: i.text, commit: i.commit });
+      if (i.id) {
+        if (!i.text) throw new Error('give text: the reply');
+        return OPS.reply_note!.run(ctx, { composition: i.composition, id: i.id, text: i.text });
+      }
+      if (i.t === undefined || !i.text) throw new Error('a new note takes t and text (or give id to answer one)');
+      const { id: _id, resolve: _r, commit: _c, ...add } = i;
+      return OPS.add_note!.run(ctx, add);
+    },
+  },
+  {
     name: 'reply_note',
     fr: 'FR7',
     description: "Add to a note's thread: a follow-up, a question, or why something was done.",
@@ -2962,7 +2998,7 @@ export const OPERATIONS: Operation[] = [
     name: 'list_phrases',
     fr: 'FR1',
     description:
-      'Reusable feedback phrases (e.g. 画面太简陋), most used first: every word of q must be in the text, tags or dimension; tag lists the phrases that go with a tag. Use one by passing its id (or text) in phrases on mark_example or add_note.',
+      'Reusable feedback phrases (e.g. 画面太简陋), most used first: every word of q must be in the text, tags or dimension; tag lists the phrases that go with a tag. Use one by passing its id (or text) in phrases on mark_example.',
     input: {
       type: 'object',
       properties: {
@@ -4100,6 +4136,32 @@ export const OPERATIONS: Operation[] = [
         items,
         counts: Object.fromEntries(KINDS.map((k) => [k, rows.filter((r) => r.kind === k && under(r.folder)).length])),
       };
+    },
+  },
+  {
+    name: 'folder',
+    fr: 'FR1',
+    description:
+      'File the project library in folders, as an editor files a project panel. folder is a path, levels split by / ("片头/卡片"). With items ({ kind, name }: kind composition, asset, reference by its path, template or example by its id), file them there ("" takes them back to the top; a new folder is made). With to, rename or move the folder with everything under it. With neither, make it. search with folder shows what is in one.',
+    mutates: true,
+    idempotent: true,
+    input: {
+      type: 'object',
+      required: ['folder'],
+      properties: {
+        folder: { type: 'string', description: 'Folder path, levels split by /' },
+        items: {
+          type: 'array',
+          minItems: 1,
+          items: { type: 'object', required: ['kind', 'name'], properties: { kind: { enum: [...KINDS] }, name: { type: 'string' } } },
+        },
+        to: { type: 'string', description: 'Its new path' },
+      },
+    },
+    run: (ctx, i) => {
+      if (i.items) return moveTo(ctx.project, i.items as Item[], i.folder);
+      if (i.to !== undefined) return { folder: renameFolder(ctx.project, i.folder, i.to) };
+      return { folder: makeFolder(ctx.project, i.folder) };
     },
   },
   {
@@ -5444,10 +5506,16 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'jobs',
+    writes: true,
     fr: 'FR4',
-    description: 'Background render jobs with status and progress (done/total frames). With job, that one job; wait=true waits for it to finish.',
-    input: { type: 'object', properties: { job: { type: 'string' }, wait: { type: 'boolean', default: false } } },
-    run: async (ctx, i) => (i.job ? (i.wait ? ctx.renderer.wait(i.job) : ctx.renderer.describe(i.job)) : ctx.renderer.list()),
+    description:
+      'Background render jobs (render with background: true) with status and progress (done/total frames). With job, that one job; wait=true waits for it to finish; cancel=true stops it (frames already rendered stay cached, so rendering again reuses them).',
+    input: {
+      type: 'object',
+      properties: { job: { type: 'string' }, wait: { type: 'boolean', default: false }, cancel: { type: 'boolean', description: 'With job: stop it' } },
+    },
+    run: async (ctx, i) =>
+      i.job ? (i.cancel ? ctx.renderer.cancel(i.job) : i.wait ? ctx.renderer.wait(i.job) : ctx.renderer.describe(i.job)) : ctx.renderer.list(),
   },
   {
     name: 'cancel',

@@ -19,7 +19,9 @@ import { modelKey, prices } from '../ops/pricing.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 type Check = { composition: string; element: string; prop: string; is?: unknown; not?: unknown; min?: number; max?: number };
-type Task = { text: string; reply?: string; doc?: Check | Check[]; before?: { name: string; arguments: Record<string, unknown> }[] };
+type Call = { name: string; arguments: Record<string, unknown> };
+/** after: a tool call made once the agent is done, whose answer must match the regex source in `match`. */
+type Task = { text: string; reply?: string; doc?: Check | Check[]; before?: Call[]; after?: Call & { match: string } };
 const EDIT_HEADLINE = {
   name: 'edit_elements',
   arguments: { composition: 'teaser', elements: [{ element: 'headline', props: { fontSize: 140 } }], message: '标题字号改成 140', confidence: 'high' },
@@ -94,6 +96,19 @@ const TASKS: Task[] = [
     text: '把 teaser 恢复到改标题字号之前的版本',
     doc: { composition: 'teaser', element: 'headline', prop: 'fontSize', not: 140 },
     before: [EDIT_HEADLINE, EDIT_CARD2],
+  },
+  {
+    text: '在 teaser 第 9 秒的 logo 上留一条批注：logo 太小了',
+    after: { name: 'search', arguments: { kind: 'note', composition: 'teaser' }, match: 'logo 太小' },
+  },
+  {
+    text: 'teaser 里说 logo 太小的那条批注我已经改好了，帮我标记为已解决',
+    before: [{ name: 'add_note', arguments: { composition: 'teaser', t: 9.2, element: 'logo', text: 'logo 太小了' } }],
+    after: { name: 'search', arguments: { kind: 'note', composition: 'teaser' }, match: 'resolved' },
+  },
+  {
+    text: '建一个叫「片头」的文件夹，把 teaser 放进去',
+    after: { name: 'search', arguments: { kind: 'composition', folder: '片头' }, match: 'teaser' },
   },
 ];
 
@@ -202,6 +217,10 @@ async function run(task: Task) {
       );
     };
     done = [task.doc].flat().every(ok);
+  }
+  if (task.after) {
+    const r: any = await client.callTool({ name: task.after.name, arguments: task.after.arguments });
+    done = (done ?? true) && !r.isError && new RegExp(task.after.match, 'i').test((r.content ?? []).map((x: any) => x.text ?? '').join('\n'));
   }
   await client.close();
   await ctx.renderer.close();

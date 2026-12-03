@@ -28,7 +28,7 @@ test('MCP lists one tool per job: every operation but the Studio-only ones and t
     const hints = (name: string) => tools.find((t) => t.name === name)!.annotations;
     assert.deepEqual(hints('get_composition'), { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
     // writes outside the history (a job, a file in out/) is not read-only either
-    assert.equal(hints('cancel')!.readOnlyHint, false);
+    assert.equal(hints('jobs')!.readOnlyHint, false);
     assert.equal(hints('export_item')!.readOnlyHint, false);
     assert.deepEqual(hints('remove'), { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false });
     assert.equal(hints('edit_elements')!.idempotentHint, true);

@@ -177,11 +177,11 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
 }
 
 /** Index budget, in characters, for the compositions an agent sees before it reads anything. */
-const OVERVIEW_MAX = 12_000;
+const OVERVIEW_MAX = 6_000;
 
 /** What an agent knows before its first call, as MOGA's own agent does: the project, each composition as an index
  * (a tree as an editor's timeline shows it, with the assets and token values it uses) while they fit, the rest by
- * name, then the motion presets and colour roles to pick from. A client puts it in its system prompt. */
+ * name, then the motion presets to pick from. A client puts it in its system prompt. */
 export function overview(ctx: Context): string {
   const names = ctx.project.list('compositions');
   const parts = [
@@ -197,7 +197,8 @@ export function overview(ctx: Context): string {
     } else left.push(n);
   }
   if (left.length) parts.push(`Other compositions (get_composition { name } reads one): ${left.join(', ')}`);
-  const picks = pickLists(ctx.project);
+  // the motion presets to pick from; colour roles are a search away (search kind token)
+  const picks = pickLists(ctx.project).replace(/\n<color-roles[\s\S]*<\/color-roles>/, '');
   if (picks) parts.push(picks);
   return parts.join('\n\n');
 }
