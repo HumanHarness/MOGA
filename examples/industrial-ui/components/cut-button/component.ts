@@ -24,7 +24,7 @@ import {
   type Look,
   font,
   weightVars,
-  W,
+  weightCss,
   weight,
 } from './kit.ts';
 
@@ -68,9 +68,9 @@ export default class CutButton extends HTMLElement {
         cut-button .card { position: absolute; overflow: hidden; }
         cut-button .card .fill { position: absolute; inset: 0; transform-origin: 0 0; }
         cut-button .card .lab, cut-button .card .title, cut-button .card .note { position: absolute; left: 7%; }
-        cut-button .card .title { font-weight: ${W('black')}; white-space: nowrap; }
+        cut-button .card .title { font-weight: ${weightCss('black')}; white-space: nowrap; }
         cut-button .card .note { white-space: nowrap; }
-        cut-button .caption { position: absolute; left: 0; white-space: nowrap; font-weight: ${W('bold')}; }
+        cut-button .caption { position: absolute; left: 0; white-space: nowrap; font-weight: ${weightCss('bold')}; }
         cut-button .ptr { position: absolute; }
       `,
       ),

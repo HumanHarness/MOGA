@@ -91,7 +91,7 @@ test("one weight scale: the film's tokens name every weight, a token retunes it,
   assert.equal(kit.weight(ctx, 'heavy'), 800);
   assert.equal(kit.weight({ ...ctx, token: (n: string) => (n === 'iu.weight.heavy' ? 900 : undefined) }, 'heavy'), 900);
   assert.equal(kit.weight({ ...ctx, token: () => 'bold' }, 'bold'), 700);
-  assert.equal(kit.W('semibold'), 'var(--iu-w-semibold, 600)');
+  assert.equal(kit.weightCss('semibold'), 'var(--iu-w-semibold, 600)');
   // no component writes a weight of its own
   for (const tag of TAGS)
     assert.doesNotMatch(fs.readFileSync(path.join(DIR, 'components', tag, 'component.ts'), 'utf8'), /font-weight:\s*\d|fontWeight', '\d/, tag);

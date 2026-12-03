@@ -48,8 +48,8 @@ export function weight(ctx: Ctx, step: WeightStep): number {
   return Number.isFinite(n) && n >= 1 && n <= 1000 ? Math.round(n) : WEIGHT[step];
 }
 /** A weight step in CSS: the custom property weightVars sets, falling back to the step's default. */
-export const W = (step: WeightStep): string => `var(--iu-w-${step}, ${WEIGHT[step]})`;
-/** Writes the film's weights onto the element as --iu-w-<step>, so its CSS (W) follows the tokens. */
+export const weightCss = (step: WeightStep): string => `var(--iu-w-${step}, ${WEIGHT[step]})`;
+/** Writes the film's weights onto the element as --iu-w-<step>, so its CSS (weightCss) follows the tokens. */
 export function weightVars(el: HTMLElement, ctx: Ctx): void {
   for (const step of Object.keys(WEIGHT) as WeightStep[]) {
     const v = String(weight(ctx, step));
@@ -270,7 +270,7 @@ export const rows = (v: string): string[][] =>
 export function baseCss(tag: string): string {
   return `${tag} { display: block; position: relative; pointer-events: none; overflow: visible; font-family: ${FACE}; font-synthesis: none; -webkit-font-smoothing: antialiased; }
     ${tag} * { box-sizing: border-box; border-radius: 0; }
-    ${tag} .eyebrow { font-weight: ${W('semibold')}; font-stretch: 125%; letter-spacing: 0.14em; text-transform: uppercase; white-space: nowrap; }
+    ${tag} .eyebrow { font-weight: ${weightCss('semibold')}; font-stretch: 125%; letter-spacing: 0.14em; text-transform: uppercase; white-space: nowrap; }
     ${tag} .num { font-variant-numeric: tabular-nums; font-stretch: 112%; }
     ${tag} .cjk { font-family: ${CJK}; }`;
 }

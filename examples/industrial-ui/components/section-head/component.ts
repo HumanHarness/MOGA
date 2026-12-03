@@ -21,7 +21,7 @@ import {
   type Ctx,
   type Look,
   weightVars,
-  W,
+  weightCss,
   weight,
 } from './kit.ts';
 
@@ -81,13 +81,13 @@ export default class SectionHead extends HTMLElement {
         baseCss('section-head') +
           `
         section-head .root { position: absolute; left: 0; top: 0; display: flex; }
-        section-head .number { font-weight: ${W('heavy')}; font-stretch: 125%; line-height: 0.8; display: flex; overflow: hidden; padding: 0.04em 0; }
+        section-head .number { font-weight: ${weightCss('heavy')}; font-stretch: 125%; line-height: 0.8; display: flex; overflow: hidden; padding: 0.04em 0; }
         section-head .number span { display: inline-block; will-change: transform; }
         section-head .numbox { position: relative; }
         section-head .fill { position: absolute; left: 0; top: 0; }
         section-head .words { display: flex; flex-direction: column; }
-        section-head .title { font-weight: ${W('bold')}; font-stretch: 125%; letter-spacing: 0.02em; white-space: nowrap; line-height: 1.1; }
-        section-head .cn { font-weight: ${W('black')}; white-space: pre; line-height: 1.18; }
+        section-head .title { font-weight: ${weightCss('bold')}; font-stretch: 125%; letter-spacing: 0.02em; white-space: nowrap; line-height: 1.1; }
+        section-head .cn { font-weight: ${weightCss('black')}; white-space: pre; line-height: 1.18; }
         section-head .body { white-space: pre-line; line-height: 1.6; }
         section-head .mark { background-repeat: no-repeat; background-position: 0 0; padding: 0 0.06em; margin: 0 -0.06em; }
       `,

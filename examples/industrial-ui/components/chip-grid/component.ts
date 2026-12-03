@@ -22,7 +22,7 @@ import {
   type Look,
   font,
   weightVars,
-  W,
+  weightCss,
 } from './kit.ts';
 
 type Props = Look & { tiles: string; columns: number; active: number; activeAt: number; gap: number };
@@ -44,8 +44,8 @@ export default class ChipGrid extends HTMLElement {
           chip-grid .tile { position: relative; overflow: hidden; }
           chip-grid .tile .fill { position: absolute; inset: 0; transform-origin: 0 0; }
           chip-grid .tile .bar { position: absolute; left: 0; top: 0; bottom: 0; transform-origin: 0 0; }
-          chip-grid .tile .no { position: absolute; font-weight: ${W('bold')}; font-stretch: 112%; }
-          chip-grid .tile .label { position: absolute; font-family: ${CJK}; font-weight: ${W('heavy')}; white-space: nowrap; }
+          chip-grid .tile .no { position: absolute; font-weight: ${weightCss('bold')}; font-stretch: 112%; }
+          chip-grid .tile .label { position: absolute; font-family: ${CJK}; font-weight: ${weightCss('heavy')}; white-space: nowrap; }
         `,
         ),
         this.root,

@@ -21,7 +21,7 @@ import {
   type Look,
   font,
   weightVars,
-  W,
+  weightCss,
 } from './kit.ts';
 
 type Props = Look & {
@@ -73,7 +73,7 @@ export default class TerminalCard extends HTMLElement {
         terminal-card .line, terminal-card .out { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace; white-space: pre; }
         terminal-card .caret { display: inline-block; vertical-align: -0.12em; }
         terminal-card .out div { white-space: pre; }
-        terminal-card .quote { font-family: ${CJK}; font-weight: ${W('black')}; white-space: nowrap; }
+        terminal-card .quote { font-family: ${CJK}; font-weight: ${weightCss('black')}; white-space: nowrap; }
       `,
       ),
       root,

@@ -10,7 +10,7 @@
 // - iris: the paper closes in from the edges to a small cut-corner window outlined in the accent; at the cut the
 //   window shows the incoming shot and opens out to the whole frame.
 // Seeded, so every render matches.
-import { baseCss, clamp, decode, font, h, MECH, palette, rng, s, set, attr, text, themeOf, type Ctx, type Look, weightVars, W } from './kit.ts';
+import { baseCss, clamp, decode, font, h, MECH, palette, rng, s, set, attr, text, themeOf, type Ctx, type Look, weightVars, weightCss } from './kit.ts';
 
 type Props = Look & {
   style: 'bars' | 'blinds' | 'panel' | 'sweep' | 'iris';
@@ -58,7 +58,7 @@ export default class ShutterWipe extends HTMLElement {
         shutter-wipe .bars, shutter-wipe .band { position: absolute; inset: 0; }
         shutter-wipe .bars i, shutter-wipe .band i { position: absolute; display: block; }
         shutter-wipe svg { position: absolute; inset: 0; overflow: visible; }
-        shutter-wipe .label { position: absolute; white-space: pre; font-weight: ${W('bold')}; font-stretch: 125%; letter-spacing: 0.14em; text-transform: uppercase; }
+        shutter-wipe .label { position: absolute; white-space: pre; font-weight: ${weightCss('bold')}; font-stretch: 125%; letter-spacing: 0.14em; text-transform: uppercase; }
       `,
       ),
       root,

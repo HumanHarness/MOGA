@@ -2,7 +2,26 @@
 // title over a heavy rule, then the rules draw out row by row and column by column, and the cells decode into place:
 // the first row is the header (small, bold), the cells under it figures in the wide face or words in bold Chinese.
 // Cells are `a|b|c` lines. Anchored at the top left; the table fills the box's width.
-import { baseCss, CJK, decode, exitStyle, font, h, MECH, palette, rows, set, step, text, useFont, themeOf, type Ctx, type Look, weightVars, W } from './kit.ts';
+import {
+  baseCss,
+  CJK,
+  decode,
+  exitStyle,
+  font,
+  h,
+  MECH,
+  palette,
+  rows,
+  set,
+  step,
+  text,
+  useFont,
+  themeOf,
+  type Ctx,
+  type Look,
+  weightVars,
+  weightCss,
+} from './kit.ts';
 
 type Props = Look & { fig: string; title: string; cells: string; rowHeight: number; scale: number };
 
@@ -30,10 +49,10 @@ export default class LedgerTable extends HTMLElement {
         ledger-table .body { position: relative; }
         ledger-table .grid { display: grid; position: relative; }
         ledger-table .cell { position: relative; white-space: nowrap; overflow: hidden; line-height: 1.15; }
-        ledger-table .cell.head { font-family: ${CJK}; font-weight: ${W('bold')}; }
-        ledger-table .cell.name { font-family: ${CJK}; font-weight: ${W('heavy')}; }
-        ledger-table .cell.fig { font-weight: ${W('bold')}; font-stretch: 112%; font-variant-numeric: tabular-nums; }
-        ledger-table .cell.word { font-family: ${CJK}; font-weight: ${W('heavy')}; }
+        ledger-table .cell.head { font-family: ${CJK}; font-weight: ${weightCss('bold')}; }
+        ledger-table .cell.name { font-family: ${CJK}; font-weight: ${weightCss('heavy')}; }
+        ledger-table .cell.fig { font-weight: ${weightCss('bold')}; font-stretch: 112%; font-variant-numeric: tabular-nums; }
+        ledger-table .cell.word { font-family: ${CJK}; font-weight: ${weightCss('heavy')}; }
         ledger-table .rule { position: absolute; display: block; }
         ledger-table .rule.top { left: 0; right: 0; top: 0; height: 1px; transform-origin: 0 0; }
         ledger-table .rule.left { left: 0; top: 0; bottom: 0; width: 1px; transform-origin: 0 0; }

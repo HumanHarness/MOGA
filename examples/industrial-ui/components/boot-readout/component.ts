@@ -22,7 +22,7 @@ import {
   type Look,
   font,
   weightVars,
-  W,
+  weightCss,
   weight,
 } from './kit.ts';
 
@@ -45,10 +45,10 @@ export default class BootReadout extends HTMLElement {
             `
           boot-readout .root { position: absolute; left: 0; top: 0; right: 0; }
           boot-readout .row { display: grid; position: relative; align-items: start; }
-          boot-readout .row .tag { font-weight: ${W('bold')}; font-stretch: 112%; display: grid; place-items: center; }
-          boot-readout .row .lab { font-weight: ${W('semibold')}; font-stretch: 125%; letter-spacing: 0.14em; white-space: nowrap; }
-          boot-readout .row .lab span { font-family: ${CJK}; letter-spacing: 0; margin-left: 0.9em; font-weight: ${W('medium')}; }
-          boot-readout .row .val { font-weight: ${W('bold')}; font-stretch: 112%; white-space: nowrap; line-height: 1.15; }
+          boot-readout .row .tag { font-weight: ${weightCss('bold')}; font-stretch: 112%; display: grid; place-items: center; }
+          boot-readout .row .lab { font-weight: ${weightCss('semibold')}; font-stretch: 125%; letter-spacing: 0.14em; white-space: nowrap; }
+          boot-readout .row .lab span { font-family: ${CJK}; letter-spacing: 0; margin-left: 0.9em; font-weight: ${weightCss('medium')}; }
+          boot-readout .row .val { font-weight: ${weightCss('bold')}; font-stretch: 112%; white-space: nowrap; line-height: 1.15; }
           boot-readout .row .line { position: absolute; left: 0; right: 0; bottom: 0; height: 1px; transform-origin: 0 0; }
         `,
         ),

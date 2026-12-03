@@ -20,7 +20,7 @@ import {
   type Look,
   font,
   weightVars,
-  W,
+  weightCss,
 } from './kit.ts';
 
 type Props = Look & { word: string; hollow: number; cn: string; index: string; segments: number; progress: number; size: number };
@@ -41,10 +41,10 @@ export default class BigWord extends HTMLElement {
         baseCss('big-word') +
           `
         big-word .root { position: absolute; inset: 0; }
-        big-word .word { position: absolute; left: 0; display: flex; font-weight: ${W('black')}; font-stretch: 125%; line-height: 0.8; white-space: nowrap; }
+        big-word .word { position: absolute; left: 0; display: flex; font-weight: ${weightCss('black')}; font-stretch: 125%; line-height: 0.8; white-space: nowrap; }
         big-word .word span { display: inline-block; white-space: pre; }
-        big-word .cn { position: absolute; left: 0; font-family: ${CJK}; font-weight: ${W('black')}; white-space: nowrap; }
-        big-word .index { position: absolute; right: 0; top: 0; font-weight: ${W('heavy')}; }
+        big-word .cn { position: absolute; left: 0; font-family: ${CJK}; font-weight: ${weightCss('black')}; white-space: nowrap; }
+        big-word .index { position: absolute; right: 0; top: 0; font-weight: ${weightCss('heavy')}; }
         big-word .segs { position: absolute; left: 0; right: 0; bottom: 0; display: flex; }
         big-word .segs i { display: block; flex: 1; position: relative; }
         big-word .segs i b { position: absolute; inset: 0; transform-origin: 0 0; display: block; }
