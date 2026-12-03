@@ -276,7 +276,11 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
       session = msg.session_id;
       model = msg.model;
     }
-    if (msg.type === 'assistant')
+    if (msg.type === 'assistant') {
+      // what this request read: its new input and what came from the cache
+      const u = rec(rec(msg.message).usage);
+      const read = Number(u.input_tokens ?? 0) + Number(u.cache_read_input_tokens ?? 0) + Number(u.cache_creation_input_tokens ?? 0);
+      if (read > 0) on({ kind: 'context', tokens: read });
       for (const b of rec(msg.message).content ?? []) {
         if (b.type === 'thinking' && b.thinking) on({ kind: 'thinking', text: b.thinking });
         if (b.type === 'text' && b.text) {
@@ -289,7 +293,11 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
           on({ kind: 'tool', call });
         }
       }
+    }
     if (msg.type === 'result') {
+      // how much the model answering can read at most, as Claude Code says it
+      const windows = Object.values(rec(msg.modelUsage)).map((x) => Number(rec(x).contextWindow) || 0);
+      if (model && windows.length && Math.max(...windows) > 0) on({ kind: 'context', tokens: 0, window: Math.max(...windows) });
       session = msg.session_id ?? session;
       // what the turn used, per model (a subagent may run on another), with what Claude Code says it would cost on a key
       for (const usage of fromClaudeCode(msg.modelUsage)) on({ kind: 'usage', usage, billing: claudeBilling });
@@ -388,6 +396,8 @@ function codexTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult
       if (m.method === 'thread/tokenUsage/updated') {
         const usage = fromCodex(model ?? 'codex', rec(params.tokenUsage).last);
         if (usage) on({ kind: 'usage', usage, billing: codexBilling });
+        const window = Number(rec(params.tokenUsage).modelContextWindow) || undefined;
+        if (usage) on({ kind: 'context', tokens: usage.input + usage.cacheRead + usage.cacheWrite, ...(window ? { window } : {}) });
       }
       if (m.method === 'item/completed') {
         const item = rec(params.item);
