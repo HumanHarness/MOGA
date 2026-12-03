@@ -423,7 +423,10 @@ export class Chats {
       parts.push(brief ? `<mention kind="${r.kind}" id="${r.scene ? r.scene + '/' : ''}${r.id}"/>` : this.describeRef(r, c.composition));
     // the composition the person is on, as it is now, so a turn starts editing instead of reading it; on none, the project
     const on = m.refs?.find((r) => r.kind === 'composition' && r.focus)?.id ?? c.composition;
-    if (!brief) parts.push(on ? (now ?? this.current(on) + (APPEND_ONLY.has(c.engine) && !c.mode && !c.orchestrator ? '\n' + this.catalog() : '')) : projectNow(this.project));
+    if (!brief)
+      parts.push(
+        on ? (now ?? this.current(on) + (APPEND_ONLY.has(c.engine) && !c.mode && !c.orchestrator ? '\n' + this.catalog() : '')) : projectNow(this.project),
+      );
     // an orchestrator sees its open assignments on every message, to send a follow-up to the one it follows, and what
     // the person said to any of them directly since its last turn (told then, never waking it by itself)
     if (!brief && c.orchestrator) parts.push(this.assign.openAssignments(c.id), this.assign.relay(c));
