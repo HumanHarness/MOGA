@@ -97,8 +97,11 @@ test("one weight scale: the film's tokens name every weight, a token retunes it,
     assert.doesNotMatch(fs.readFileSync(path.join(DIR, 'components', tag, 'component.ts'), 'utf8'), /font-weight:\s*\d|fontWeight', '\d/, tag);
 });
 
-test('the library folder packs as one bundle: seventeen components and their guide', () => {
+test('the library folder packs as one bundle: seventeen components, their guide and the type and weight tokens', () => {
   const { items, skipped } = folderContents(createContext(DIR).project, 'industrial-ui');
-  assert.deepEqual(items.map((i) => `${i.kind}:${i.name}`).sort(), [...TAGS.map((t) => `component:${t}`), 'skill:industrial-ui'].sort());
+  const tree = JSON.parse(fs.readFileSync(path.join(DIR, 'tokens.json'), 'utf8')) as { iu: Record<string, Record<string, unknown>> };
+  const tokens = Object.entries(tree.iu).flatMap(([g, steps]) => Object.keys(steps).map((s) => `token:iu.${g}.${s}`));
+  assert.equal(tokens.length, 15);
+  assert.deepEqual(items.map((i) => `${i.kind}:${i.name}`).sort(), [...TAGS.map((t) => `component:${t}`), 'skill:industrial-ui', ...tokens].sort());
   assert.deepEqual(skipped, []);
 });

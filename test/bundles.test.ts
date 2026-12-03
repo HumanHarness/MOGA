@@ -130,3 +130,55 @@ test('a colour look (media/luts/<name>.cube) travels in a bundle, filed where th
   z['moga-package.json'] = new TextEncoder().encode(JSON.stringify(m));
   await assert.rejects(run(to, 'import_package', { data: Buffer.from(zipSync(z)).toString('base64'), replace: true }), /look dim: a 2³ LUT has 8 rows/);
 });
+
+test("a project's own tokens travel in a bundle: each one added to the importing project's tokens, updated by a new version", async () => {
+  const a = createContext(tmpProject());
+  const b = createContext(tmpProject());
+  await run(a, 'put_token', { ref: '{kit.type.body}', type: 'dimension', value: '32px', description: 'body text' });
+  await run(a, 'put_token', { ref: '{kit.weight.heavy}', type: 'number', value: 800 });
+  await run(a, 'move_to_folder', {
+    folder: '套件',
+    items: [
+      { kind: 'token', name: 'kit.type.body' },
+      { kind: 'token', name: 'kit.weight.heavy' },
+      { kind: 'token', name: 'md.sys.color.primary' },
+    ],
+  });
+  const r = await run(a, 'pack_folder', { folder: '套件', version: '1.0.0', name: 'type-kit', preview: false });
+  assert.deepEqual(
+    r.items.map((i: any) => `${i.kind}:${i.name}`),
+    ['token:kit.type.body', 'token:kit.weight.heavy'],
+  );
+  assert.ok(r.files.includes('tokens/kit.type.body.json'));
+  assert.equal(r.skipped[0].name, 'md.sys.color.primary');
+  // the importing project keeps its own tokens and gains these, filed in the bundle's folder
+  await run(b, 'put_token', { ref: '{brand.red}', type: 'color', value: '#ff0000' });
+  const got = await run(b, 'import_package', { path: r.file });
+  assert.deepEqual(got.added, ['token:kit.type.body', 'token:kit.weight.heavy']);
+  const own = JSON.parse(fs.readFileSync(path.join(b.project.dir, 'tokens.json'), 'utf8'));
+  assert.equal(own.brand.red.$value, '#ff0000');
+  assert.deepEqual(own.kit.type.body, { $type: 'dimension', $value: '32px', $description: 'body text' });
+  assert.equal(own.kit.weight.heavy.$value, 800);
+  assert.ok(JSON.stringify(await run(b, 'browse', { folder: '套件' })).includes('kit.type.body'));
+  // a new version updates a token not changed here; one changed here stops it unless replace
+  await run(a, 'put_token', { ref: '{kit.weight.heavy}', value: 900 });
+  const v2 = await run(a, 'pack_folder', { folder: '套件', version: '1.1.0', name: 'type-kit', preview: false });
+  const up = await run(b, 'import_package', { path: v2.file });
+  assert.deepEqual(up.updated, ['token:kit.weight.heavy']);
+  await run(b, 'put_token', { ref: '{kit.type.body}', value: '36px' });
+  await run(a, 'put_token', { ref: '{kit.type.body}', value: '30px' });
+  const v3 = await run(a, 'pack_folder', { folder: '套件', version: '1.2.0', name: 'type-kit', preview: false });
+  await assert.rejects(run(b, 'import_package', { path: v3.file }), /token:kit.type.body/);
+  // a token file that is not a token does not get in
+  const z = unzipSync(fs.readFileSync(r.file));
+  const m = JSON.parse(new TextDecoder().decode(z['moga-package.json']));
+  const bad = new TextEncoder().encode(JSON.stringify({ $type: 'gradient', $value: 1 }));
+  z['bundle/tokens/kit.type.body.json'] = bad;
+  m.files['tokens/kit.type.body.json'] = crypto.createHash('sha256').update(bad).digest('hex');
+  m.hash = contentHash(m.files);
+  z['moga-package.json'] = new TextEncoder().encode(JSON.stringify(m));
+  await assert.rejects(
+    run(b, 'import_package', { data: Buffer.from(zipSync(z)).toString('base64'), replace: true }),
+    /token kit.type.body: its \$type is "gradient"/,
+  );
+});

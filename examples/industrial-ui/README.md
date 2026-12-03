@@ -1,6 +1,6 @@
 # Industrial UI
 
-Seventeen components for films with a clean industrial sci-fi look: paper and ink, one acid accent used only as a fill, a corner cut off whatever can be pressed, wide upper-case English over bold Chinese, real numbers as ornament, hairlines instead of boxes, and short mechanical motion. Filed in the library folder `industrial-ui` with the `industrial-ui` guide; they travel as one bundle, `@moga/industrial-ui`.
+Seventeen components for films with a clean industrial sci-fi look: paper and ink, one acid accent used only as a fill, a corner cut off whatever can be pressed, wide upper-case English over bold Chinese, real numbers as ornament, hairlines instead of boxes, and short mechanical motion. Filed in the library folder `industrial-ui` with the `industrial-ui` guide; they travel as one bundle, `@moga/industrial-ui`, with the film's 15 type and weight tokens (`iu.type.*`, `iu.weight.*`), which an import adds to the project's own tokens so a project retunes the whole look in one place.
 
 | Tag             | What it draws                                                                                                         | Keyable    |
 | --------------- | --------------------------------------------------------------------------------------------------------------------- | ---------- |
