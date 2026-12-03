@@ -44,15 +44,31 @@ function settled(m: Msg, all: Msg[]): Msg {
 }
 
 // A busy service (429) or one that failed for a moment (5xx) is asked again, waiting as it says (Retry-After) or longer
-// each time, before the turn gives up: a long turn makes dozens of requests, and one refused should not end it.
-export const RETRY = { tries: 8, ms: 2000 };
-async function post(send: () => Promise<Response>, signal?: AbortSignal): Promise<Response> {
+// each time, before the turn gives up: a long turn makes dozens of requests, and one refused should not end it. A
+// request whose answer has not arrived whole within `ms` (a connection that went quiet) is asked again too, instead
+// of holding the turn for ever.
+export const RETRY = { tries: 8, ms: 2000, wait: Number(process.env.MOGA_REQUEST_MS ?? 240_000) };
+async function post(send: (signal: AbortSignal) => Promise<Response>, signal?: AbortSignal): Promise<{ res: Response; body: unknown }> {
   for (let n = 1; ; n++) {
-    const res = await send();
-    if ((res.status !== 429 && res.status < 500) || n >= RETRY.tries || signal?.aborted) return res;
+    // a timer that keeps the process alive while it waits (AbortSignal.timeout's does not)
+    const gone = new AbortController();
+    const timer = setTimeout(() => gone.abort(new Error(`no answer within ${RETRY.wait / 1000} s`)), RETRY.wait);
+    const quiet = gone.signal;
+    const both = signal ? AbortSignal.any([signal, quiet]) : quiet;
+    let res: Response;
+    let body: unknown;
+    try {
+      res = await send(both);
+      body = await res.json().catch((e: Error) => (quiet.aborted ? Promise.reject(e) : {}));
+    } catch (e) {
+      if (!quiet.aborted || signal?.aborted || n >= RETRY.tries) throw e;
+      continue;
+    } finally {
+      clearTimeout(timer);
+    }
+    if ((res.status !== 429 && res.status < 500) || n >= RETRY.tries || signal?.aborted) return { res, body };
     const after = Number(res.headers.get('retry-after'));
     const wait = Math.min(60_000, Number.isFinite(after) && after > 0 ? after * 1000 : RETRY.ms * 2 ** (n - 1));
-    await res.body?.cancel().catch(() => {});
     await new Promise((r) => setTimeout(r, wait));
   }
 }
@@ -118,8 +134,8 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
     for (let step = 0; step < STEPS; step++) {
       if (i.signal?.aborted) throw new Error('stopped');
       if (step) steered();
-      const res = await post(
-        () =>
+      const { res, body: answered } = await post(
+        (signal) =>
           fetch(`${api.url}/chat/completions`, {
             method: 'POST',
             headers: {
@@ -129,11 +145,11 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
               ...api.headers,
             },
             body: JSON.stringify({ model: api.model, messages, tools: set.functions(), tool_choice: 'auto', ...quick }),
-            signal: i.signal,
+            signal,
           }),
         i.signal,
       );
-      const body = rec(await res.json().catch(() => ({})));
+      const body = rec(answered);
       if (!res.ok) throw new Error(`${api.model} answered ${res.status}: ${rec(body.error).message ?? JSON.stringify(body).slice(0, 300)}`);
       const used = fromCompletion(api.provider, String(body.model || api.model), body.usage);
       if (used) on({ kind: 'usage', usage: used, billing: used.billing ?? 'key' });
