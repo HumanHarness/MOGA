@@ -56,7 +56,11 @@ _Avoid_: plugin, library, dependency (an imported package is a copy, not a refer
 
 **Cloud save**:
 A snapshot of a whole project kept on MOGA Hub that only its owner sees and opens, on any computer they sign in on; each account keeps up to its quota.
-_Avoid_: sync, backup, upload (saving is never publishing)
+_Avoid_: backup, upload (saving is never publishing)
+
+**Auto sync**:
+A setting of a computer that keeps every project MOGA works on in step with its cloud save: it saves what changed here and takes in another computer's save, and when both changed it stops at a conflict for the person to settle.
+_Avoid_: merge, live collaboration (two computers never edit one copy at once, and nothing is merged but the version history)
 
 **Public project**:
 One cloud save its owner published, under a license, for anyone to find and open a copy of; later saves stay private until published again.

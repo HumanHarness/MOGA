@@ -1,7 +1,11 @@
 // The launch: the MOGA mark on its tile plays the M3E loading indicator, the wordmark rises beside it, while the
-// project loads behind. Once it has loaded, the mark settles on the soft-burst and the window zooms into it: the
-// soft-burst is a hole that grows until the app behind it fills the window. Asked for less motion, there is none.
-import { Canvas, cleanup, computed, createMotion, effect, reduceMotion, signal, Text, token, View } from 'nsh';
+// project loads behind. Once it has loaded, the mark settles on the soft-burst and the launch ends one of two ways
+// (Settings → 外观 → 启动动画, launchStyle): it glides, the tile moving on a spring to where the start screen shows the
+// same tile and landing on it as the screen fades in behind, one object from loading to home; or it zooms, the
+// soft-burst a hole that grows until the app behind it fills the window. A launch into a project (no start screen)
+// always zooms. Asked for less motion, there is none.
+import { Canvas, cleanup, computed, createMotion, effect, reduceMotion, signal, Storage, Text, token, untracked, View, type ViewRef } from 'nsh';
+import { launching } from '../store';
 import { LogoMark } from '../ui/logo';
 import { SPRING } from '../ui/motion';
 import shapes from '../art/m3e-shapes.json';
@@ -13,6 +17,23 @@ const MARK = 0.639;
 /** At least this long on screen, so the indicator plays once through a shape or two; then the zoom. */
 const MIN = 1300;
 const ZOOM = 750;
+/** How the launch ends: the tile glides onto the start screen's, or the window zooms through it. Kept on this device
+ * (Settings → 外观 → 启动动画). */
+export type LaunchStyle = 'glide' | 'zoom';
+export const launchStyle = signal<LaunchStyle>('glide');
+void Storage.getItem('moga.launch')
+  .then((v) => (v === 'glide' || v === 'zoom') && launchStyle.set(v))
+  .catch(() => {});
+export function setLaunchStyle(v: LaunchStyle) {
+  launchStyle.set(v);
+  void Storage.setItem('moga.launch', v).catch(() => {});
+}
+/** The start screen's tile, where a glide lands: the same tile at this size. */
+export const HOME_TILE = 80;
+export const TILE_RADIUS = 0.25;
+export const MARK_SHARE = MARK;
+/** The start screen's tile, once it is laid out (launcher.tsx). */
+export const homeLogo = signal<ViewRef | null>(null);
 
 const loaded = signal(false);
 /** The project (or its absence) has loaded: the launch can end. */
@@ -20,7 +41,7 @@ export const splashReady = () => loaded.set(true);
 /** True once the launch has zoomed into the app (or there was none): what opens over the app waits for it. */
 export const splashDone = signal(false);
 
-type Phase = 'loading' | 'settling' | 'zoom' | 'done';
+type Phase = 'loading' | 'settling' | 'glide' | 'zoom' | 'done';
 
 export function Splash() {
   const phase = signal<Phase>(reduceMotion() ? 'done' : 'loading');
@@ -36,6 +57,10 @@ export function Splash() {
   const zt = signal(0);
   const shown = signal(false);
   const word = createMotion({ initial: { opacity: 0, translateY: 10 } });
+  /** The tile on its way to the start screen's, and the ground fading off the start screen. */
+  const tile = createMotion();
+  const ground = createMotion();
+  let tileRef: ViewRef | null = null;
   void word.play({ keyframes: { opacity: [0, 1], translateY: [10, 0] }, spring: SPRING.spatial, delay: 250 });
   const timers: ReturnType<typeof setTimeout>[] = [];
   cleanup(() => timers.forEach(clearTimeout));
@@ -46,8 +71,24 @@ export function Splash() {
     phase.set('settling');
     // the wordmark goes while the mark settles, so the zoom starts from the tile alone
     void word.play({ keyframes: { opacity: [1, 0] }, duration: 300, easing: 'easeOut' });
-    timers.push(setTimeout(() => phase.set('zoom'), 500));
+    const target = untracked(() => (launchStyle() === 'glide' && launching() ? homeLogo() : null));
+    timers.push(setTimeout(() => void (target && tileRef ? glide(tileRef, target) : phase.set('zoom')), 500));
   });
+  /** From the middle of the window onto the start screen's tile: moved and scaled on the expressive slow spatial spring,
+   * the ground fading as it goes so the start screen is there when it lands. Whatever cannot be measured zooms. */
+  async function glide(from: ViewRef, to: ViewRef) {
+    const [a, b] = await Promise.all([from.measure().catch(() => null), to.measure().catch(() => null)]);
+    if (!a || !b || !b.bounds.size.width) return phase.set('zoom');
+    const center = (m: NonNullable<typeof a>) => ({ x: m.pagePosition.x + m.bounds.size.width / 2, y: m.pagePosition.y + m.bounds.size.height / 2 });
+    const [p, q] = [center(a), center(b)];
+    phase.set('glide');
+    void ground.play({ keyframes: { opacity: [1, 0] }, duration: 420, easing: 'easeOut', delay: 80 });
+    await tile.play({
+      keyframes: { translateX: [0, q.x - p.x], translateY: [0, q.y - p.y], scale: [1, b.bounds.size.width / a.bounds.size.width] },
+      spring: SPRING.spatialSlow,
+    });
+    phase.set('done');
+  }
   effect(() => {
     if (phase() !== 'zoom') return;
     let start = -1;
@@ -67,12 +108,14 @@ export function Splash() {
     <If when={showing()}>
       <View class="absolute inset-0" style={{ pointerEvents: 'none' }} testID="splash">
         {/* the tile and its mark stay mounted from loading to the zoom: the mark morphs back from wherever it is */}
-        <View class="flex-1 bg-background" style={{ opacity: zooming() ? 0 : 1 }}>
+        <View class="flex-1" style={{ opacity: zooming() ? 0 : 1 }}>
+          <View class="absolute inset-0 bg-background" style={ground.style} />
           {/* the tile in the very middle, where the zoom starts from; the wordmark under it */}
           <View class="absolute inset-0 items-center justify-center">
             <View
+              ref={(r: ViewRef) => (tileRef = r)}
               class="items-center justify-center bg-primary-container"
-              style={{ width: TILE, height: TILE, borderRadius: TILE * 0.25 }}
+              style={{ width: TILE, height: TILE, borderRadius: TILE * TILE_RADIUS, ...tile.style }}
               testID="splash-logo"
             >
               <LogoMark size={TILE * MARK} playing={() => phase() === 'loading'} clock />

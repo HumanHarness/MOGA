@@ -11,6 +11,8 @@ export const SPRING = {
   spatialFast: spring(0.6, 800),
   /** md.sys.motion.spring.expressive.spatial.default */
   spatial: spring(0.8, 380),
+  /** md.sys.motion.spring.expressive.spatial.slow */
+  spatialSlow: spring(0.8, 200),
   /** md.sys.motion.spring.expressive.effects.default */
   effects: spring(1, 1600),
   /** md.sys.motion.spring.expressive.effects.fast */

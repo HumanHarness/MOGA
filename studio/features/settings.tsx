@@ -5,6 +5,7 @@
 // the latest errors with their references and the log packed for a report; the MOGA Hub account (its name and picture,
 // and the packages it published); and about MOGA: its code on GitHub and the
 // open-source projects it is built on.
+import { CloudSyncRow } from './cloud-sync';
 import { effect, keymap, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
 import { Segmented } from '../ui/tabs';
 import { Switch } from '../ui/switch';
@@ -38,6 +39,7 @@ import {
   setAfterSaying,
   type AfterSaying,
 } from '../store';
+import { launchStyle, setLaunchStyle, type LaunchStyle } from './splash';
 import { open, panels, subs, toggleSub } from '../panels';
 import { Button as Press } from 'nsh/base';
 import { ACTIONS, custom, keysOf, setKeys, shown, type Action } from '../shortcuts';
@@ -304,6 +306,12 @@ scopeEffect(() => {
   if (settingsOpen()) track('settings_opened', { section: section() });
 });
 
+const LAUNCHES: { value: LaunchStyle; label: string }[] = (['glide', 'zoom'] as const).map((value) => ({
+  value,
+  get label() {
+    return tr(`settings.launch.${value}`);
+  },
+}));
 const VARIANTS: { value: string; label: string }[] = ['tonal-spot', 'vibrant', 'fidelity'].map((value) => ({
   value,
   get label() {
@@ -331,10 +339,18 @@ function Page(props: { id: Section }) {
               items={VARIANTS}
             />
           </Row>
+          <Row title={tr('settings.launch')} body={tr('settings.launch_body')}>
+            <Segmented value={launchStyle()} onChange={setLaunchStyle} items={LAUNCHES} testID="settings-launch" />
+          </Row>
         </>
       );
     case 'account':
-      return <AccountPage Row={Row} />;
+      return (
+        <>
+          <AccountPage Row={Row} />
+          <CloudSyncRow Row={Row} />
+        </>
+      );
     case 'general':
       return (
         <>

@@ -67,6 +67,7 @@
         "ops/package-format.ts",
         "ops/hub.ts",
         "ops/cloud.ts",
+        "ops/cloud-sync.ts",
         "ops/download.ts",
         "ops/review.ts",
         "ops/search-text.ts",
