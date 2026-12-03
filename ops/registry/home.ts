@@ -60,7 +60,7 @@ export const HOME_OPERATIONS: Operation[] = [
     writes: true,
     fr: 'FR11',
     description:
-      "Pack the log into one file to attach to a bug report: the steps of the last hours (or of one error's call or turn, with ref), the system and MOGA's version, with secrets and the home folder taken out. entries adds the app's own steps (the Studio and the stage send theirs). In a project it also carries the agent conversations those steps belong to (the latest five; chat names one to put first): each message with the tools it called, and for the conversations MOGA runs itself what the model was sent, request by request (system prompt, messages, tool answers), so a report shows why the agent did what it did; conversations: false leaves them out. Returns the file's path and, in a project, its URL under /files/.",
+      "Pack the log into one file to attach to a bug report: the steps of the last hours (or of one error's call or turn, with ref), the system and MOGA's version, with secrets and the home folder taken out. entries adds the app's own steps (the Studio and the stage send theirs). In a project it also carries the agent conversations those steps belong to (the latest five; chat names one to put first): each message with the tools it called, and for the conversations MOGA runs itself what the model was sent, request by request (system prompt, messages, tool answers), so a report shows why the agent did what it did; conversations: false leaves them out. Returns the file's path, in a project its URL under /files/, and with inline its contents.",
     input: {
       type: 'object',
       properties: {
@@ -71,6 +71,7 @@ export const HOME_OPERATIONS: Operation[] = [
         entries: { type: 'array', items: { type: 'object' }, maxItems: 5000, description: "The app's own log entries" },
         chat: { type: 'string', pattern: '^c[a-z0-9]{4,24}$', description: 'A conversation to carry first, whether or not its steps are in the log' },
         conversations: { type: 'boolean', default: true, description: 'Carry the agent conversations (default true)' },
+        inline: { type: 'boolean', default: false, description: "Also return the file's contents (the web app saves them as a download)" },
       },
     },
     positional: ['ref'],
@@ -89,8 +90,9 @@ export const HOME_OPERATIONS: Operation[] = [
       const dir = ctx.outDir ? path.join(ctx.outDir, 'logs') : path.join(projects.home(), 'logs', 'exports');
       fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, name);
-      fs.writeFileSync(file, JSON.stringify(bundle, null, 2));
-      return { path: file, ...(ctx.outDir ? { url: `/files/logs/${name}` } : {}), counts: bundle.counts };
+      const content = JSON.stringify(bundle, null, 2);
+      fs.writeFileSync(file, content);
+      return { path: file, ...(ctx.outDir ? { url: `/files/logs/${name}` } : {}), ...(i.inline ? { content } : {}), counts: bundle.counts };
     },
   },
   {

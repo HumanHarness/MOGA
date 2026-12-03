@@ -3,13 +3,28 @@
 import { refLook } from './labels';
 import { signal, Text, View } from 'nsh';
 import { Button as Press, TextView } from 'nsh/base';
-import { Button } from '../ui/button';
+import { Button, Hint, IconButton } from '../ui/button';
+import { BrandIcon } from '../ui/brand';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Dot } from '../ui/surface';
 import { Icon } from '../ui/icon';
 import { op, type Message, type Question, type Quote } from '../api';
-import { chat, composition, openComposition, playhead, playing, selection, examples, quote, tell, timeline, restoreTo, versions, replySteps } from '../store';
+import {
+  chat,
+  composition,
+  openComposition,
+  playhead,
+  playing,
+  selection,
+  examples,
+  quote,
+  timeline,
+  restoreTo,
+  versions,
+  replySteps,
+  tellError,
+} from '../store';
 import { quoteLabel } from './describe';
 import { aboutOf, Calls, iconOf, toolName, type Call } from './calls';
 import { TurnChanges } from './review';
@@ -17,6 +32,8 @@ import { REF_ICON } from './draft';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
 import { tabTitle } from './chat-mentions';
+import { repliedWith } from './model-menu';
+import { money } from './usage';
 
 // replies taken back with 回到这条之前: the version to return to if that is undone
 export const undo = scoped<Record<string, string>>({});
@@ -111,13 +128,15 @@ export function Thought(props: { text: string; running: boolean }) {
 }
 
 export const count = (n: number) => (n >= 10000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
-/** Under a finished reply: tokens in and out, how fast it wrote and how long it took (what the engine reported). */
+/** Under a finished reply: tokens in and out, how fast it wrote, how long it took (what the engine reported), and what
+ * it cost (≈ when worked out at the official prices, as the usage page says it). */
 export function statsOf(u: NonNullable<Message['usage']>) {
   const parts: string[] = [];
   if (u.input) parts.push(tr('chat.tokens_in', { n: count(u.input) }));
   if (u.output) parts.push(tr('chat.tokens_out', { n: count(u.output) }));
   if (u.output && u.ms) parts.push(tr('chat.tps', { n: (u.output / (u.ms / 1000)).toFixed(1) }));
   if (u.ms) parts.push(tr('chat.took', { n: (u.ms / 1000).toFixed(1) }));
+  if (u.cost !== undefined) parts.push(tr('chat.cost', { n: `${u.costSource === 'price' ? '≈' : ''}${money(u.cost)}` }));
   return parts.join(' · ');
 }
 
@@ -251,7 +270,7 @@ export function Questions(props: { a: NonNullable<Message['asks']>[number]; ques
     await op('answer_agent', { chat: c.id, ask: a.id, allow: !skip, ...(answers ? { answers } : {}) }).catch((e: Error) =>
       w.run(() => {
         sent.set(false);
-        tell(e.message);
+        tellError(e.message, e);
       }),
     );
   };
@@ -338,7 +357,7 @@ export function Asked(props: { a: NonNullable<Message['asks']>[number]; running:
     const c = chat();
     if (!c) return;
     const w = here();
-    await op('answer_agent', { chat: c.id, ask: a.id, allow }).catch((e: Error) => w.run(() => tell(e.message)));
+    await op('answer_agent', { chat: c.id, ask: a.id, allow }).catch((e: Error) => w.run(() => tellError(e.message, e)));
   };
   const open = a.allow === undefined && props.running;
   // set like a tool call's row (features/calls.tsx): the tool's icon and name, then what it asks; while it waits, on a
@@ -366,6 +385,18 @@ export function Asked(props: { a: NonNullable<Message['asks']>[number]; running:
           <Button label={tr('chat.deny')} icon="x" variant="text" size="sm" onPress={() => void answer(false)} testID="ask-deny" />
         </View>
       </If>
+    </View>
+  );
+}
+
+/** The model that answered, as the composer's model button shows it: its maker's mark and its short name, the model
+ * in full and who served it in the tooltip. */
+function ReplyModel(props: { m: Message }) {
+  const who = () => repliedWith(props.m, ENGINE_NAME[props.m.engine ?? ''] ?? 'Agent');
+  return (
+    <View class="min-w-0 flex-row items-center gap-(--space-1)" accessibilityLabel={who().full} tooltip={<Hint>{who().full}</Hint>} testID="reply-model">
+      <BrandIcon brand={who().brand} size={16} />
+      <Text class="truncate text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{who().short}</Text>
     </View>
   );
 }
@@ -417,16 +448,18 @@ export function Bubble(props: { m: Message }) {
         </If>
       </View>
       <View class="flex-row items-center gap-(--space-2) px-(--space-2)">
-        <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
-          {mine ? tr('chat.me') : `${ENGINE_NAME[m.engine ?? ''] ?? 'Agent'}${m.model ? ' · ' + m.model : ''}`}
-        </Text>
-        <Press
+        {mine ? (
+          <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{tr('chat.me')}</Text>
+        ) : (
+          <ReplyModel m={m} />
+        )}
+        <IconButton
+          icon="quote"
+          label={tr('chat.quote_message')}
+          size="sm"
           onPress={() => quote({ kind: 'message', message: m.id, excerpt: m.text.slice(0, 120) })}
-          accessibilityLabel={tr('chat.quote_message')}
-          class="rounded-(--radius-sm) px-(--space-2) py-(--space-1) hover:bg-accent"
-        >
-          <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-primary">{tr('chat.quote')}</Text>
-        </Press>
+          testID={`quote-${m.id}`}
+        />
         <If when={!mine && m.checkpoint && m.status !== 'running' && (undo()[m.id] || versions().some((c) => c.author.by?.message === m.id))}>
           <Press
             onPress={async () => {

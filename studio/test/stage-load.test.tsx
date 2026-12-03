@@ -1,6 +1,7 @@
 // The preview while its stage loads, and when it cannot: the frame at the composition's own size with its name and
 // format (a pulsing skeleton), then, if the stage cannot open the composition, which step failed and the stage's
-// own words, Retry and Copy details, and a snack bar at the bottom offering the same details for a report.
+// own words, Retry and Copy details, and an error at the bottom of the window until it is closed, with the error to
+// copy and the log to download for a report.
 // nsh test --target web test/stage-load.test.tsx, against `moga serve --port 8790` on a copy of examples/sample with
 // compositions/unplayable.json added: the project lists it, but the stage throws drawing it (a component layer whose
 // tag is not an element name the browser can make), so the stage answers its load with an error:
@@ -32,10 +33,23 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.shows('id:stage-retry')).toBe(true);
     expect(app.shows('id:stage-copy')).toBe(true);
     expect(app.shows('id:stage-error')).toBe(true);
-    // the same news at the bottom of the window, with the details to copy
-    expect(app.shows('id:notice-action')).toBe(true);
-    await app.wait(400);
+    // the same news at the bottom of the window, kept until it is closed, with the error to copy and the log to download
+    expect(app.shows('id:error-notice')).toBe(true);
+    await app.wait(4000);
+    expect(app.shows('id:error-notice')).toBe(true);
     await app.screenshot(out(`stage-failed-${colorScheme}`));
+    await app.press('id:error-notice-copy');
+    await app.waitFor('id:error-notice-copy >> text:已复制', { timeout: 3000 });
+    const report = app.clipboard() ?? '';
+    const ref = app.texts().find((t) => /^E-[0-9A-F]{4}$/.test(t)) ?? '???';
+    expect(report.includes(`ref: ${ref}`)).toBe(true);
+    expect(report.includes('MOGA preview diagnosis')).toBe(true);
+    await app.screenshot(out(`stage-failed-copied-${colorScheme}`));
+    await app.press('id:error-notice-download');
+    await app.waitFor('id:error-notice-download >> text:已保存', { timeout: 10000 });
+    await app.press('id:error-notice-close');
+    await app.wait(500);
+    expect(app.shows('id:error-notice')).toBe(false);
     // Copy details puts the diagnosis on the clipboard: what was shown, each step, the stage's own words
     await app.press('id:stage-copy');
     const copied = app.clipboard() ?? '';

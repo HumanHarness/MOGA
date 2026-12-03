@@ -124,6 +124,12 @@ test('an export carries the agent conversations its steps belong to, with what t
   assert.equal(none.counts.conversations, undefined);
 });
 
+test('inline hands back the file with its contents, for the web app to download', async () => {
+  const r = (await registry.run('export_logs', { inline: true }, ctx)) as { path: string; content: string };
+  assert.equal(r.content, fs.readFileSync(r.path, 'utf8'));
+  assert.equal(((await registry.run('export_logs', {}, ctx)) as { content?: string }).content, undefined);
+});
+
 test('a week of days is kept, older ones go', () => {
   fs.mkdirSync(logsDir(), { recursive: true });
   fs.writeFileSync(path.join(logsDir(), 'moga-2020-01-01.jsonl'), '{}\n');

@@ -218,6 +218,12 @@
       "url": "https://github.com/microsoft/TypeScript"
     },
     {
+      "name": "unpdf",
+      "version": "2.2.3",
+      "license": "MIT",
+      "url": "https://github.com/unjs/unpdf"
+    },
+    {
       "name": "vite",
       "version": "8.4.0",
       "license": "MIT",

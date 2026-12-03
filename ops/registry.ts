@@ -20,6 +20,8 @@ import { ENGINE_OPERATIONS } from './registry/engines.ts';
 import { CHAT_OPERATIONS } from './registry/chats.ts';
 import { SETUP_OPERATIONS } from './registry/setup.ts';
 import { FILE_OPERATIONS, takeUpload } from './registry/files.ts';
+import { MATERIAL_OPERATIONS } from './registry/material.ts';
+import { DOCUMENT_EXTS, importDocument, listDocuments } from './documents.ts';
 import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
 import { MG, Project, type Target } from './project.ts';
 import { motionPresets } from './motion-presets.ts';
@@ -53,7 +55,7 @@ import {
   SOURCES as COMPONENT_SOURCES,
 } from './components.ts';
 import { previewDoc, previewHint } from './component-build.ts';
-import { checkSiteUrl, listSites, removeSite, saveSite, siteName, sitesDir, type SiteCapture } from './sites.ts';
+import { listSites } from './sites.ts';
 import { listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame, type Reference } from './references.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renamed, renameFolder, type Item } from './organize.ts';
@@ -91,7 +93,7 @@ export type { In, Operation } from './operation.ts';
 export { UIStream } from './registry/inputs.ts';
 
 /** What search finds. */
-const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'example', 'template', 'phrase', 'rule', 'commit'] as const;
+const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'document', 'example', 'template', 'phrase', 'rule', 'commit'] as const;
 /** Kinds search lists through the operation that already lists them (its filter is that operation's own input), and
  * indexed kinds that one lists when a filter asks for more than words: examples by verdict or score, missing references. */
 const LISTS: Record<string, { op: (i: In) => string; fixed?: In; rows?: (r: any) => unknown[] }> = {
@@ -523,6 +525,7 @@ const REMOVE = {
   reference: ['delete_reference', 'path'],
   codebase: ['unlink_codebase', 'name'],
   site: ['delete_site', 'name'],
+  document: ['delete_document', 'name'],
   folder: ['remove_folder', 'folder'],
   example: ['remove_example', 'id'],
   rule: ['delete_lint_rule', 'id'],
@@ -1808,7 +1811,7 @@ export const OPERATIONS: Operation[] = [
     name: 'search',
     fr: 'FR1',
     description:
-      'Find or list anything in brief, each hit with a ref to open with lookup. Without kind, q looks through everything in the library: compositions (title, description, element ids, names and text), assets, reference videos and media (with what describe said of them), feedback, phrases, templates, tokens (id, name, type and value), components, skills, websites and codebases, each also by the library folder it is filed in; rules and commits only for words. q: words in any language, all must match (full-text; Chinese also by pinyin, 卡片 as "kapian"; ids like brand.primary too); without q, every item of kind. kind narrows, and token, component, skill, site and codebase asked for by kind come in full from their own list (token with resolved values). kind: composition, asset, reference (videos), media, feedback (comments, findings, good/bad marks), note (a composition\'s review notes), template, phrase, rule, commit (history), token (resolved values), preset (motion presets), component, package, skill, style, feature, dimension, plugin, codebase, code (files in linked codebases), site, project, computer_file (on this computer, to import), hub_package (MOGA Hub). filter: that kind\'s options, e.g. {verdict: "bad", open: true} for feedback, {status: "open"} for note, {role: "enter"} for preset, {type: "color"} for token, {missing: true} for reference, {outdated: true} for package. folder: what is filed in a library folder. #tag in q keeps tagged hits; 可读性<=2 keeps marks scored so.',
+      'Find or list anything in brief, each hit with a ref to open with lookup. Without kind, q looks through everything in the library: compositions (title, description, element ids, names and text), assets, reference videos and media (with what describe said of them), feedback, phrases, templates, tokens (id, name, type and value), components, skills, websites, documents (by every word in them) and codebases, each also by the library folder it is filed in; rules and commits only for words. q: words in any language, all must match (full-text; Chinese also by pinyin, 卡片 as "kapian"; ids like brand.primary too); without q, every item of kind. kind narrows, and token, component, skill, site and codebase asked for by kind come in full from their own list (token with resolved values). kind: composition, asset, reference (videos), media, document (PDF, Word, notes: read_document), feedback (comments, findings, good/bad marks), note (a composition\'s review notes), template, phrase, rule, commit (history), token (resolved values), preset (motion presets), component, package, skill, style, feature, dimension, plugin, codebase, code (files in linked codebases), site, project, computer_file (on this computer, to import), hub_package (MOGA Hub). filter: that kind\'s options, e.g. {verdict: "bad", open: true} for feedback, {status: "open"} for note, {role: "enter"} for preset, {type: "color"} for token, {missing: true} for reference, {outdated: true} for package. folder: what is filed in a library folder. #tag in q keeps tagged hits; 可读性<=2 keeps marks scored so.',
     input: {
       type: 'object',
       properties: {
@@ -2165,7 +2168,7 @@ export const OPERATIONS: Operation[] = [
     name: 'import_file',
     fr: 'FR1',
     description:
-      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it. data is the file\'s bytes in base64, upload the id of a file sent in parts with upload_part, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path, id, src } for a media file: an element names it by src ("media:<id>"), which still holds after the file is renamed or moved (move_media, or by hand on disk).',
+      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a document (.pdf, .docx, .txt, any other .md: material to read, search kind document) has its words taken out by page under documents/<name>/, read with read_document; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it. data is the file\'s bytes in base64, upload the id of a file sent in parts with upload_part, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path, id, src } for a media file: an element names it by src ("media:<id>"), which still holds after the file is renamed or moved (move_media, or by hand on disk).',
     mutates: true,
     input: {
       type: 'object',
@@ -2246,19 +2249,17 @@ export const OPERATIONS: Operation[] = [
         ctx.project.put('assets', name, asset);
         return { kind: 'asset', name, path: `assets/${name}.json` };
       }
-      if (ext === '.md') {
-        const text = bytes.toString('utf8');
-        const head = /^---\n([\s\S]*?)\n---/.exec(text);
-        const named =
-          head &&
-          /^name:\s*(.+)$/m
-            .exec(head[1])?.[1]
-            ?.trim()
-            .replace(/^['"]|['"]$/g, '');
-        const name = (named || (stem.toUpperCase() === 'SKILL' ? '' : stem)).replace(/^\//, '');
-        if (!/^[a-z0-9][a-z0-9-]*$/.test(name))
-          throw new Error('a skill needs a name (front matter "name: my-skill", or the file named my-skill.md): lowercase letters, digits and -');
-        return { kind: 'skill', name, path: write(path.join(ctx.project.dir, 'skills', name, 'SKILL.md')) };
+      // a skill is a SKILL.md or names itself in its front matter; any other text is a document to read
+      const head = ext === '.md' ? /^---\r?\n([\s\S]*?)\r?\n---/.exec(bytes.toString('utf8'))?.[1] : undefined;
+      const skill = (head && /^name:[ \t]*['"]?\/?([^'"\r\n]*?)['"]?[ \t]*$/m.exec(head)?.[1]) || '';
+      if (ext === '.md' && (skill || stem.toUpperCase() === 'SKILL')) {
+        if (!/^[a-z0-9][a-z0-9-]*$/.test(skill))
+          throw new Error('a skill needs a name in its front matter ("name: my-skill"): lowercase letters, digits and -');
+        return { kind: 'skill', name: skill, path: write(path.join(ctx.project.dir, 'skills', skill, 'SKILL.md')) };
+      }
+      if (DOCUMENT_EXTS.includes(ext)) {
+        const d = await importDocument(ctx.project.dir, base, bytes, i.replace);
+        return { kind: 'document', name: d.name, path: `documents/${d.name}`, pages: d.pages, chars: d.chars, ...(d.scanned ? { scanned: true } : {}) };
       }
       // a component package (pack_component) comes in as import_package brings it, under its own tag
       if (ext === '.mogapkg') {
@@ -2284,7 +2285,7 @@ export const OPERATIONS: Operation[] = [
         }
       }
       throw new Error(
-        `MOGA does not know ${ext || 'this kind of file'}: a video, image, sound, subtitle, asset (.json), skill (.md), an exported composition or asset (.moga.zip) or a component package (.mogapkg)`,
+        `MOGA does not know ${ext || 'this kind of file'}: a video, image, sound, subtitle, asset (.json), skill (.md), document (.pdf, .docx, .txt), an exported composition or asset (.moga.zip) or a component package (.mogapkg)`,
       );
     },
   },
@@ -2293,7 +2294,7 @@ export const OPERATIONS: Operation[] = [
     destructive: true,
     fr: 'FR1',
     description:
-      'Delete or unlink one thing from the project by kind: a composition, asset, reference video, linked codebase, site, library folder, judged example or code rule (lint/<id>.ts). examples: keep (default) or delete the examples judged on a composition, asset or reference. The same as delete_composition, delete_asset, delete_reference, unlink_codebase, delete_site, remove_folder, remove_example, delete_lint_rule.',
+      'Delete or unlink one thing from the project by kind: a composition, asset, reference video, linked codebase, site, document, library folder, judged example or code rule (lint/<id>.ts). examples: keep (default) or delete the examples judged on a composition, asset or reference. The same as delete_composition, delete_asset, delete_reference, unlink_codebase, delete_site, delete_document, remove_folder, remove_example, delete_lint_rule.',
     mutates: true,
     input: {
       type: 'object',
@@ -2572,74 +2573,7 @@ export const OPERATIONS: Operation[] = [
       return { unlinked: i.name };
     },
   },
-  {
-    name: 'add_site',
-    openWorld: true,
-    fr: 'FR1',
-    description:
-      "Take a website as a reference for a promo's look, lighter than a codebase: open url, keep its first screen in light and dark and the whole page (sites/<name>/light.png, dark.png, full.png), and the design values it really uses: colours by how much of the screen they cover, the CSS custom properties on :root, fonts, corner radii, and the words of its headings and buttons. Adding the same name again captures it afresh. Then @ reaches it, and the agent builds in that style.",
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['url'],
-      properties: {
-        url: { type: 'string', description: 'http or https address' },
-        name: { type: 'string', description: 'What @ calls it (default: its host)' },
-      },
-    },
-    positional: ['url'],
-    // the page is opened and kept into a folder of its own beside the sites, then moved into place under the lock
-    prepare: async (ctx, i) => {
-      const url = checkSiteUrl(i.url);
-      const kept = listSites(ctx.project.dir);
-      const name =
-        i.name ??
-        kept.find((x) => x.url === url)?.name ??
-        siteName(
-          url,
-          kept.map((x) => x.name),
-        );
-      // under its own name (the parts it keeps point at /sites/<name>/…), in a folder listSites does not read
-      const box = path.join(sitesDir(ctx.project.dir), `.capturing-${process.pid}-${Date.now()}`);
-      try {
-        return { name, box, capture: await ctx.renderer.site(url, path.join(box, name)) };
-      } catch (e) {
-        fs.rmSync(box, { recursive: true, force: true });
-        throw e;
-      }
-    },
-    run: (ctx, _i, { name, box, capture }: { name: string; box: string; capture: SiteCapture }) => {
-      const from = path.join(box, name);
-      const dest = path.join(sitesDir(ctx.project.dir), name);
-      fs.rmSync(dest, { recursive: true, force: true });
-      fs.renameSync(from, dest);
-      fs.rmSync(box, { recursive: true, force: true });
-      // the pictures it names by path, where they are now
-      const moved = JSON.parse(JSON.stringify(capture).split(JSON.stringify(from).slice(1, -1)).join(JSON.stringify(dest).slice(1, -1)));
-      return saveSite(ctx.project.dir, name, moved);
-    },
-  },
-  {
-    name: 'list_sites',
-    fr: 'FR1',
-    description: 'Websites kept as references (add_site): name, address, title, when captured, the pictures and the design values read from them.',
-    input: { type: 'object', properties: {} },
-    run: (ctx) => listSites(ctx.project.dir),
-  },
-  {
-    name: 'delete_site',
-    destructive: true,
-    fr: 'FR1',
-    description: 'Stop using a website as a reference: its pictures and values under sites/<name>/ are removed.',
-    mutates: true,
-    input: { type: 'object', required: ['name'], properties: { name: { type: 'string', description: 'Site name (search kind site)' } } },
-    positional: ['name'],
-    run: (ctx, i) => {
-      removeSite(ctx.project.dir, i.name);
-      forget(ctx.project, { kind: 'site', name: i.name });
-      return { deleted: i.name };
-    },
-  },
+  ...MATERIAL_OPERATIONS,
   {
     name: 'browse',
     fr: 'FR1',
@@ -2848,6 +2782,16 @@ export const OPERATIONS: Operation[] = [
           media: 'web',
           ...(w.shots.light ? { still: w.shots.light } : {}),
           folder: folderOf('site', w.name),
+          tags: [],
+        });
+      // documents brought to read (a PDF, a Word file, notes)
+      for (const d of listDocuments(ctx.project.dir))
+        rows.push({
+          kind: 'document',
+          name: d.name,
+          title: d.title,
+          detail: `文档 · ${d.format.toUpperCase()}${d.pages ? ` · ${d.pages} 页` : ''}`,
+          folder: folderOf('document', d.name),
           tags: [],
         });
       // the project's own design tokens, each a 素材 to file in folders, @ and copy into another project
@@ -4538,14 +4482,6 @@ for (const o of OPERATIONS)
       description:
         'Ids of the feedback this change answers (notes and marks from search kind note, search kind example or the conversation). When the person keeps the change it joins the record of that feedback, and when they then mark the feedback resolved it is the fix; when they take it back, the feedback opens again.',
     };
-    // and how sure the agent is of it: the person's threshold decides which changes stand by themselves
-    o.input.properties.confidence = {
-      enum: [...history.CONFIDENCE],
-      description:
-        "How sure you are this change is what the person wants. high: they asked for exactly this, or you measured it against a reference. medium: you inferred it from the taste, a rule or earlier feedback. low: you are guessing, or it changes something they did not ask about. The person's threshold decides which changes stand by themselves and which wait for them to keep; say it honestly on every change.",
-    };
-    // asked of every agent; the input check leaves it out (below), so a change without it counts as medium
-    o.input.required = [...(o.input.required ?? []), 'confidence'];
     // and what it is based on: the person sees the rules, feedback and earlier changes that made it this way
     o.input.properties.basis = {
       type: 'array',
@@ -4576,7 +4512,6 @@ function commitOf(ctx: Context, op: string, i: In) {
     message: i.message || (op === 'restore' ? back() : [op, what].filter(Boolean).join(' ')),
     ...(Array.isArray(i.feedback) && i.feedback.length ? { feedback: [...new Set(i.feedback as string[])] } : {}),
     ...(Array.isArray(i.basis) && i.basis.length ? { basis: [...new Set(i.basis as string[])] } : {}),
-    ...(history.CONFIDENCE.includes(i.confidence) ? { confidence: i.confidence as history.Confidence } : {}),
   };
 }
 
@@ -4671,8 +4606,6 @@ export function renamedArgs(i: In, schema?: { properties?: Record<string, any> }
     }
   return changed ? out : null;
 }
-// confidence is required of agents (their schemas say so) but not checked here: a person's own edit, or an agent that
-// leaves it out, counts as medium
 /**
  * A nested composition named where a composition is asked for (composition "intro" for the intro inside "teaser"):
  * a model reads "the compositions nested in it" and takes one for a composition of its own. The call goes to the
@@ -4713,7 +4646,7 @@ function byName(ctx: Context, op: string, i: In): In {
 }
 /** Operations that name the composition they read or change `name`. */
 const NAMES_A_COMPOSITION = new Set(['get_composition']);
-for (const o of OPERATIONS) o.validate = ajv.compile({ ...o.input, required: o.input.required?.filter((r) => r !== 'confidence') });
+for (const o of OPERATIONS) o.validate = ajv.compile(o.input);
 
 // the operations that edit an asset or a composition, after which the target is linted (data rules only)
 const LINT_AFTER = new Set([

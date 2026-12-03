@@ -1,12 +1,10 @@
 // Ways to begin, on the chat panel while a conversation is empty (as NotebookLM lays out its starting points): each one
-// either hands the composer the start of a message (the person finishes it: a link, their own files dropped or picked,
-// which come into the project and go along as chips) or does the
-// first step itself (opens the sample project, starts the tour). The work after that is an ordinary conversation, so
+// either hands the composer the start of a message (the person finishes it: a link, their own files or a document
+// dropped or picked, which come into the project and go along as chips) or does the first step itself (opens the sample project, starts the tour). The work after that is an ordinary conversation, so
 // the agent does it with the same operations as from the CLI or MCP.
 import { Text, View } from 'nsh';
-import { Button as Press } from 'nsh/base';
 import { Icon, type IconName, type Tone } from '../ui/icon';
-import { spot } from '../ui/spot';
+import { ListCard, ListRow } from '../ui/list';
 import { Chip } from '../ui/chip';
 import { asking, engines, info, playing, prefill } from '../store';
 import { Button } from '../ui/button';
@@ -42,6 +40,36 @@ export const STARTERS: Starter[] = [
       return tr('starter.site.body');
     },
     run: () => prefill.set(tr('starter.site.prefill')),
+  },
+  {
+    id: 'document',
+    icon: 'file-text',
+    look: PRIMARY,
+    get title() {
+      return tr('starter.document.title');
+    },
+    get body() {
+      return tr('starter.document.body');
+    },
+    run: () => {
+      prefill.set(tr('starter.document.prefill'));
+      asking.set(tr('starter.document.asking'));
+    },
+  },
+  {
+    id: 'script',
+    icon: 'list-video',
+    look: TERTIARY,
+    get title() {
+      return tr('starter.script.title');
+    },
+    get body() {
+      return tr('starter.script.body');
+    },
+    run: () => {
+      prefill.set(tr('starter.script.prefill'));
+      asking.set(tr('starter.script.asking'));
+    },
   },
   {
     id: 'assets',
@@ -100,28 +128,6 @@ export const STARTERS: Starter[] = [
   },
 ];
 
-function Card(props: { s: Starter }) {
-  const s = props.s;
-  return (
-    <Press
-      ref={spot(`starter-${s.id}`, () => s.run)}
-      onPress={s.run}
-      class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) bg-surface-container p-(--space-3) hover:bg-surface-container-highest"
-      accessibilityLabel={tr('comments.row', { kind: s.title, text: s.body })}
-      testID={`starter-${s.id}`}
-    >
-      <View class={`h-10 w-10 items-center justify-center rounded-(--radius-full) ${s.look.bg}`}>
-        <Icon name={s.icon} size={20} tone={s.look.tone} />
-      </View>
-      <View class="flex-1 gap-(--space-1)">
-        <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">{s.title}</Text>
-        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{s.body}</Text>
-      </View>
-      <Icon name="chevron-right" size={16} tone="muted-foreground" />
-    </Press>
-  );
-}
-
 /** Sites to try the first one with, without finding a link of one's own. */
 const SITES = [
   { label: 'Hacker News', url: 'https://news.ycombinator.com/' },
@@ -171,15 +177,31 @@ function WebStart() {
   );
 }
 
-/** The ways to begin, as cards under the empty conversation. */
+/** The ways to begin, as one list card (M3 Expressive) under the empty conversation. */
 export function Starters() {
+  const shown = () => STARTERS.filter((s) => !s.hidden?.());
   return (
     <View class="gap-(--space-2)" testID="starters">
       {WEB ? <WebStart /> : null}
       <Text class="px-(--space-1) text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{tr('starter.heading')}</Text>
-      {STARTERS.filter((s) => !s.hidden?.()).map((s) => (
-        <Card s={s} />
-      ))}
+      <ListCard>
+        {shown().map((s, i) => (
+          <ListRow
+            index={i}
+            count={shown().length}
+            icon={s.icon}
+            badge={{ box: s.look.bg, ink: s.look.tone }}
+            headline={s.title}
+            supporting={s.body}
+            wrap
+            trailing={<Icon name="chevron-right" size={16} tone="muted-foreground" />}
+            onPress={s.run}
+            label={tr('comments.row', { kind: s.title, text: s.body })}
+            testID={`starter-row-${s.id}`}
+            pressID={`starter-${s.id}`}
+          />
+        ))}
+      </ListCard>
     </View>
   );
 }
