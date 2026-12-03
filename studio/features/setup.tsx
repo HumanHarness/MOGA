@@ -117,7 +117,7 @@ export function AppearanceCards() {
           class="group flex-1 items-center gap-(--space-2) rounded-(--radius-lg) p-(--space-2) hover:bg-accent selected:bg-secondary-container"
           testID={`appearance-${a.value}`}
         >
-          <View class="h-20 w-full flex-row overflow-hidden rounded-(--radius-sm) border border-outline/30">
+          <View class="h-20 w-full flex-row overflow-hidden rounded-(--radius-sm)">
             {a.value === 'system' ? (
               <>
                 <Mini m="light" />
