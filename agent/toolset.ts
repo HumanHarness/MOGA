@@ -39,7 +39,7 @@ export const STUDIO_ONLY = new Set(
     // their MOGA Hub account: signing in, publishing under their name, their profile; and freeing disk space
     // translations: another language is its own composition, laid out for it
     'list_strings put_strings ' +
-    'hub_sign_in hub_sign_in_check hub_sign_out hub_me hub_profile hub_mine hub_publish hub_update hub_yank hub_unlist hub_relist hub_delete clean ' +
+    'hub_sign_in hub_sign_in_check hub_sign_out hub_me hub_profile hub_mine hub_favorites hub_favorite hub_unfavorite hub_publish hub_update hub_yank hub_unlist hub_relist hub_delete clean ' +
     // what the person does with their own files and machine: a picture dropped on the Studio, a Hub card's cover, the
     // folders they keep projects in, a .moga file they open, a bug report they send
     'read_picture hub_cover indexed_folders index_folder open_pack export_logs'
