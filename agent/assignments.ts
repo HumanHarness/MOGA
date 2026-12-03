@@ -8,7 +8,8 @@ import { log, logError } from '../core/log.ts';
 import { migrate } from '../core/core.ts';
 import type { Layer } from '../core/types.ts';
 import type { Tools } from './turn.ts';
-import { modeOfChat, orchestratorTools, reportText, type Report } from './orchestrate.ts';
+import { modeOfChat, orchestratorTools, readOrchestration, reportText, type Report } from './orchestrate.ts';
+import type { Thinking } from './turn.ts';
 
 export type AssignmentStatus = 'working' | 'idle' | 'error' | 'resolved';
 /** Reports an orchestrator gets in a row with no word from the person, before they wait for one. */
@@ -17,9 +18,14 @@ const REPORTS_IN_A_ROW = 4;
 const short = (v: unknown) => (v === undefined ? null : JSON.stringify(v).slice(0, 160));
 const now = () => new Date().toISOString();
 
+/** What a message pointed at, passed on as it is (chat.ts Ref and Quote). */
+type Pointed = { kind: string; id?: string; composition?: string; [k: string]: unknown };
 type AMessage = {
   role: string;
   text: string;
+  refs?: Pointed[];
+  quotes?: Pointed[];
+  skill?: string;
   status?: string;
   error?: string;
   from?: 'orchestrator' | 'report';
@@ -42,6 +48,7 @@ type AChat = {
   brief?: string;
   owns?: string[];
   resolved?: string;
+  thinking?: Thinking;
   messages: AMessage[];
 };
 type Reported = { chat: string; title: string; status: 'done' | 'error' };
@@ -53,7 +60,7 @@ export type AssignmentHost = {
   save(c: AChat): void;
   /** A chat of its own for an assignment, on its orchestrator's engine: mode is compose or edit, none is design. */
   create(
-    to: { engine: string; model?: string; provider?: string; mode?: 'compose' | 'edit' },
+    to: { engine: string; model?: string; provider?: string; mode?: 'compose' | 'edit'; thinking?: Thinking },
     composition: string | undefined,
     title: string,
     as: { parent: string; brief?: string; owns?: string[] },
@@ -61,7 +68,9 @@ export type AssignmentHost = {
   send(i: {
     chat: string;
     text: string;
-    refs?: { kind: 'layer'; id: string; composition?: string }[];
+    refs?: Pointed[];
+    quotes?: Pointed[];
+    skill?: string;
     background?: boolean;
     from?: 'orchestrator' | 'report';
     reports?: Reported[];
@@ -170,9 +179,10 @@ export class Assignments {
   /** Starts an assignment for an orchestrator: a chat of its own in the mode given, sent its instructions at once. */
   async createAssignment(
     orchestrator: string,
-    a: { title: string; mode?: string; text: string; brief?: string; composition?: string; owns?: string[] },
+    a: { title: string; mode?: string; text?: string; forward?: boolean; brief?: string; composition?: string; owns?: string[] },
     from: 'orchestrator' | 'person' = 'orchestrator',
   ) {
+    const said = this.said(this.orchestratorOf(orchestrator), a);
     const o = this.orchestratorOf(orchestrator);
     const mode = modeOfChat(a.mode);
     const owns = this.claims ? [...new Set(a.owns ?? [])] : [];
@@ -194,24 +204,54 @@ export class Assignments {
       const taken = this.assignments(orchestrator).flatMap((x) => (x.owns ?? []).filter((e) => owns.includes(e)).map((e) => `${e} (${x.title}, ${x.chat})`));
       if (taken.length) throw new Error(`already owned by an open assignment: ${taken.join(', ')}. Send the part to that one, or resolve it first`);
     }
-    const c = this.host.create(
-      { engine: o.engine, model: o.model, provider: o.provider, ...(mode === 'design' ? {} : { mode }) },
-      a.composition || o.composition,
-      a.title,
-      { parent: o.id, ...(a.brief ? { brief: a.brief } : {}), ...(owns.length ? { owns } : {}) },
-    );
+    // the model Settings gives assignments, else the orchestrator's own
+    const m = readOrchestration().assignments;
+    const on =
+      m?.engine || m?.model
+        ? { engine: m.engine ?? o.engine, model: m.model, provider: m.provider }
+        : { engine: o.engine, model: o.model, provider: o.provider };
+    const thinking = m?.thinking ?? o.thinking;
+    const c = this.host.create({ ...on, ...(thinking ? { thinking } : {}), ...(mode === 'design' ? {} : { mode }) }, a.composition || o.composition, a.title, {
+      parent: o.id,
+      ...(a.brief ? { brief: a.brief } : {}),
+      ...(owns.length ? { owns } : {}),
+    });
     // what it owns comes with its instructions in full (as an @-mention), so it need not read them first
-    const refs = owns.map((id) => ({ kind: 'layer' as const, id, ...(c.composition ? { composition: c.composition } : {}) }));
-    await this.host.send({ chat: c.id, text: a.text, background: true, ...(refs.length ? { refs } : {}), ...(from === 'orchestrator' ? { from } : {}) });
+    const owned = owns.filter((id) => !said.refs?.some((r) => r.kind === 'layer' && r.id === id));
+    const refs = [...(said.refs ?? []), ...owned.map((id) => ({ kind: 'layer', id, ...(c.composition ? { composition: c.composition } : {}) }))];
+    await this.host.send({ chat: c.id, ...said, ...(refs.length ? { refs } : {}), background: true, ...(from === 'orchestrator' ? { from } : {}) });
     return { chat: c.id, title: c.title, mode, status: 'working' as const, ...(owns.length ? { owns } : {}) };
   }
   /** The next instructions to an assignment: a resolved one is reopened, one still working refuses. */
-  async sendToAssignment(orchestrator: string, chat: string, text: string, from: 'orchestrator' | 'person' = 'orchestrator') {
+  async sendToAssignment(
+    orchestrator: string,
+    chat: string,
+    a: string | { text?: string; forward?: boolean },
+    from: 'orchestrator' | 'person' = 'orchestrator',
+  ) {
+    const said = this.said(this.orchestratorOf(orchestrator), typeof a === 'string' ? { text: a, forward: false } : a);
     const c = this.assignmentOf(orchestrator, chat);
     if (this.host.busy(c.id)) throw new Error(`"${c.title}" is still working: wait for its report`);
     if (c.resolved) this.resolveAssignment(orchestrator, chat, true);
-    await this.host.send({ chat, text, background: true, ...(from === 'orchestrator' ? { from } : {}) });
+    await this.host.send({ chat, ...said, background: true, ...(from === 'orchestrator' ? { from } : {}) });
     return { chat, title: c.title, status: 'working' as const, ...(c.resolved ? { reopened: true } : {}) };
+  }
+  /** What an assignment is sent: the person's last message to the orchestrator as they wrote it, with what they quoted,
+   * mentioned and the /skill they asked for (forward, the default), and the orchestrator's text after it; without
+   * forward (or with no message of the person's), the orchestrator's text alone. */
+  private said(o: AChat, a: { text?: string; forward?: boolean }): { text: string; refs?: Pointed[]; quotes?: Pointed[]; skill?: string } {
+    const person = a.forward === false ? undefined : [...o.messages].reverse().find((m) => m.role === 'user' && !m.from);
+    const note = a.text?.trim() ?? '';
+    if (!person) {
+      if (!note) throw new Error("text is needed when forward is off (or there is no message of the person's to pass on)");
+      return { text: note };
+    }
+    return {
+      text: note ? `${person.text}\n\n${note}` : person.text,
+      ...(person.refs?.length ? { refs: person.refs } : {}),
+      ...(person.quotes?.length ? { quotes: person.quotes } : {}),
+      ...(person.skill ? { skill: person.skill } : {}),
+    };
   }
   /** One assignment in full: what it was asked, its last report, and every field its changes set. */
   readAssignment(orchestrator: string, chat: string) {
@@ -254,7 +294,7 @@ export class Assignments {
         const i = (input ?? {}) as Record<string, any>;
         try {
           if (name === 'create_assignment') return { ok: true, text: json(await this.createAssignment(o.id, i as never)) };
-          if (name === 'send_to_assignment') return { ok: true, text: json(await this.sendToAssignment(o.id, i.chat, i.text)) };
+          if (name === 'send_to_assignment') return { ok: true, text: json(await this.sendToAssignment(o.id, i.chat, i)) };
           if (name === 'list_assignments') return { ok: true, text: json(this.assignments(o.id, i)) };
           if (name === 'read_assignment') return { ok: true, text: json(this.readAssignment(o.id, i.chat)) };
           if (name === 'resolve_assignment') return { ok: true, text: json(this.resolveAssignment(o.id, i.chat, !!i.reopen)) };

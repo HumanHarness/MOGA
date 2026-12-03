@@ -101,10 +101,14 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
     // the lint of the latest state, started as soon as an edit lands, so it runs while the model writes its reply
     let pending: Promise<string> | undefined;
     let text = '';
-    // an orchestrator hands out without thinking first on DeepSeek: its plan is short, and every token of it delays
-    // every assignment (MOGA_ORCHESTRATOR_THINK=1 keeps it)
-    const quick =
-      i.mode === 'orchestrate' && /deepseek/i.test(api.model) && process.env.MOGA_ORCHESTRATOR_THINK !== '1' ? { thinking: { type: 'disabled' } } : {};
+    // the thinking level a conversation was set to (none: the model's default); DeepSeek turns thinking off its own way
+    const quick = !i.thinking
+      ? {}
+      : i.thinking === 'off'
+        ? /deepseek/i.test(api.model)
+          ? { thinking: { type: 'disabled' } }
+          : {}
+        : { reasoning_effort: i.thinking };
     for (let step = 0; step < STEPS; step++) {
       if (i.signal?.aborted) throw new Error('stopped');
       const res = await post(

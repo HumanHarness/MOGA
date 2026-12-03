@@ -7,7 +7,7 @@
 // Operations that belong to the app rather than to the work (chats, engines, beta, analytics, projects) are left out.
 /** A tool as a source lists it (the same shape as api-chat.ts's Tool). */
 import { EDITS } from './endlint.ts';
-import { ORCH_READS, ORCH_TOOLS } from './orchestrate.ts';
+import { ORCH_READS, ORCH_TOOLS, orchestratorReads } from './orchestrate.ts';
 import { MODE_TOOLS, modeFunction, modeInput, type ChatMode } from './modes.ts';
 
 type Tool = { name: string; description?: string; inputSchema: unknown };
@@ -22,7 +22,7 @@ export const APP_ONLY = new Set(
     'info list_engines list_agent_models list_providers set_provider list_models usage logs export_logs analytics set_analytics track ' +
     'beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out list_prices set_price ' +
     'list_skills list_chats get_chat new_chat chat_send stop_chat answer_agent rename_chat delete_chat ' +
-    'create_assignment send_to_assignment list_assignments read_assignment resolve_assignment ' +
+    'create_assignment send_to_assignment list_assignments read_assignment resolve_assignment orchestration set_orchestration ' +
     'list_projects working_projects open_project indexed_folders index_folder export_project pack_project reveal open_pack new_project use_project ' +
     'jobs cancel ci undo_state pending_changes review_change edit_change list_fonts list_plugins clip_height ' +
     // what the person does in the Studio: settling and scoring feedback, the library's dimensions and phrases
@@ -308,7 +308,7 @@ function modeToolset(byName: Map<string, Tool>, mode: ChatMode): Toolset {
 /** An orchestrator's toolset (orchestrate.ts): its assignment tools, the few reads it needs, and asking the person; it
  * edits nothing. Its assignment tools share names with app operations, so they are taken from the list as they are. */
 function orchestratorToolset(all: Tool[]): Toolset {
-  const names = [...ORCH_TOOLS, ...ORCH_READS, ASK_TOOL];
+  const names = [...ORCH_TOOLS, ...(orchestratorReads() ? ORCH_READS : []), ASK_TOOL];
   const on = names.filter((n) => all.some((t) => t.name === n));
   return {
     functions: () =>

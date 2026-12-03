@@ -36,8 +36,11 @@ export type TurnEvent =
  * turn's request, tool calls and answers) and the tools sent with them. A turn appends to it and sends it whole, so
  * the provider's prefix cache covers everything before the new message; it changes only when it is compacted. */
 export type Transcript = { messages: unknown[]; tools: string[] };
+/** How much the model thinks before it answers: off, or an effort; none is the model's own default. */
+export type Thinking = 'off' | 'low' | 'medium' | 'high';
 export type TurnInput = {
   system: string;
+  thinking?: Thinking;
   /** A restricted conversation (modes.ts): the api engines send only its few tools. */
   mode?: ChatMode | 'orchestrate';
   /** Tools of this process the turn also gets (an orchestrator's assignment tools). */

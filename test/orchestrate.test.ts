@@ -96,25 +96,24 @@ test('an operation names its elements: element, elements, layer, and the ids in 
   assert.deepEqual(elementsNamed({ element: 'x', layers: ['y'] }).sort(), ['x', 'y']);
 });
 
-test("an orchestrator's toolset is its assignment tools, a few reads and asking: nothing that edits", () => {
+test("an orchestrator's toolset is its assignment tools and asking, with reads only in the reads arm: nothing that edits", () => {
   const all = [
     ...orchestratorTools(true),
     ...['get_composition', 'look', 'edit_elements', 'patch_composition', 'ask_person', 'search'].map((name) => ({ name, inputSchema: {} })),
   ];
-  const names = toolset(all as never, '', undefined, 'orchestrate')
-    .functions()
-    .map((f) => f.function.name);
-  assert.deepEqual(names.sort(), [
-    'ask_person',
-    'create_assignment',
-    'get_composition',
-    'list_assignments',
-    'look',
-    'read_assignment',
-    'resolve_assignment',
-    'search',
-    'send_to_assignment',
-  ]);
+  const names = () =>
+    toolset(all as never, '', undefined, 'orchestrate')
+      .functions()
+      .map((f) => f.function.name)
+      .sort();
+  const own = ['ask_person', 'create_assignment', 'list_assignments', 'read_assignment', 'resolve_assignment', 'send_to_assignment'];
+  assert.deepEqual(names(), own);
+  process.env.MOGA_ORCHESTRATOR_READS = '1';
+  try {
+    assert.deepEqual(names(), [...own, 'get_composition', 'look', 'search'].sort());
+  } finally {
+    delete process.env.MOGA_ORCHESTRATOR_READS;
+  }
   const create = orchestratorTools(true).find((t) => t.name === 'create_assignment')!.inputSchema.properties as any;
   assert.deepEqual(create.mode.enum, ['compose', 'edit', 'design']);
   assert.match(create.mode.description, /^compose: places and times/);
@@ -206,6 +205,8 @@ test('reports that are all done reach the person without a turn, resolve their a
   // the owner of the element it reads with its instructions
   const kid = (await run('list_assignments', { orchestrator: o.id, status: 'resolved' })).find((a: any) => a.title === '按钮上移');
   assert.deepEqual(chats.get(kid.chat).messages[0].refs, [{ kind: 'layer', id: 'cta', composition: 'teaser' }]);
+  // it gets the person's message as they wrote it, and the orchestrator's note after it
+  assert.equal(chats.get(kid.chat).messages[0].text, '按钮往上一点，标语往下一点\n\nmove cta up: y 600');
   await run('chat_send', { chat: o.id, text: '谢谢' });
   const told = seen.filter((b) => b.messages[0].content.startsWith('You are the orchestrator')).at(-1);
   const prompt = [...told.messages].reverse().find((m: any) => m.role === 'user').content;

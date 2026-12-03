@@ -4,6 +4,7 @@
 import { ENGINE, MODEL, PROVIDER, S, UIStream, background } from './inputs.ts';
 import type { Context } from '../context.ts';
 import { ENGINES } from '../../agent/engines.ts';
+import { readOrchestration, writeOrchestration } from '../../agent/orchestrate.ts';
 import type { Operation } from '../operation.ts';
 
 export const CHAT_OPERATIONS: Operation[] = [
@@ -174,11 +175,14 @@ export const CHAT_OPERATIONS: Operation[] = [
         brief: { type: 'string' },
         mode: { enum: ['compose', 'edit', 'design'] },
         text: { type: 'string' },
+        forward: { type: 'boolean', description: "Pass on the orchestrator's last message from the person, with text after it" },
         composition: S.composition,
         owns: { type: 'array', items: { type: 'string' } },
       },
     },
-    run: (ctx, { orchestrator, ...a }) => ctx.chats.createAssignment(orchestrator, a as Parameters<Context['chats']['createAssignment']>[1]),
+    // from here (not the orchestrator's own call) the text is the instructions, unless forward passes on its person's message
+    run: (ctx, { orchestrator, ...a }) =>
+      ctx.chats.createAssignment(orchestrator, { forward: false, ...a } as Parameters<Context['chats']['createAssignment']>[1]),
   },
   {
     name: 'send_to_assignment',
@@ -192,6 +196,39 @@ export const CHAT_OPERATIONS: Operation[] = [
       properties: { orchestrator: { type: 'string' }, chat: { type: 'string' }, text: { type: 'string' } },
     },
     run: (ctx, i) => ctx.chats.sendToAssignment(i.orchestrator, i.chat, i.text),
+  },
+  {
+    name: 'orchestration',
+    fr: 'FR8',
+    description: "The model an orchestrator's assignments answer with and how much it thinks (Settings): none is the orchestrator's own model.",
+    input: { type: 'object', properties: {} },
+    run: () => readOrchestration(),
+  },
+  {
+    name: 'set_orchestration',
+    fr: 'FR8',
+    writes: true,
+    idempotent: true,
+    description:
+      "Set the model new assignments answer with (engine deepseek or api, model, provider) and how much it thinks (off, low, medium, high); same: true goes back to the orchestrator's own model. Kept in the MOGA home, not the project.",
+    input: {
+      type: 'object',
+      properties: {
+        same: { type: 'boolean' },
+        engine: { enum: ['deepseek', 'api'] },
+        model: { type: 'string' },
+        provider: { type: 'string' },
+        thinking: { enum: ['default', 'off', 'low', 'medium', 'high'] },
+      },
+    },
+    run: (_ctx, i) => {
+      const was = readOrchestration().assignments ?? {};
+      const thinking = i.thinking === undefined ? was.thinking : i.thinking === 'default' ? undefined : i.thinking;
+      const on = i.same ? {} : { engine: i.engine ?? was.engine, model: i.model ?? was.model, provider: i.provider ?? was.provider };
+      const assignments = Object.fromEntries(Object.entries({ ...on, thinking }).filter(([, v]) => v !== undefined));
+      writeOrchestration(Object.keys(assignments).length ? { assignments } : {});
+      return readOrchestration();
+    },
   },
   {
     name: 'list_assignments',

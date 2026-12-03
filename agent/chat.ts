@@ -28,7 +28,7 @@ import type { Doc, Layer } from '../core/types.ts';
 /** How often a silent turn's stream says it is still alive (a test may shorten it). */
 export const HEARTBEAT = { ms: 15_000 };
 import { ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
-import type { Answers, Question, Transcript } from './turn.ts';
+import type { Answers, Question, Thinking, Transcript } from './turn.ts';
 import { modeSystem, type ChatMode, modeOf } from './modes.ts';
 import { orchestratorSystem } from './orchestrate.ts';
 import { Assignments } from './assignments.ts';
@@ -147,12 +147,14 @@ export type Chat = {
   brief?: string;
   owns?: string[];
   resolved?: string;
+  /** How much its model thinks (none: the model's default). */
+  thinking?: Thinking;
   session?: string;
   createdAt: string;
   messages: Message[];
 };
 /** Who answers: an engine, and the model (and, for the api engine, the model service) it answers with. */
-export type Target = { engine: EngineId; model?: string; provider?: string; mode?: ChatMode; orchestrator?: boolean };
+export type Target = { engine: EngineId; model?: string; provider?: string; mode?: ChatMode; orchestrator?: boolean; thinking?: Thinking };
 /** A skill: what "/name" asks for. A guide (front matter `kind: guide`) is also listed to the agent on every turn, so it
  * reads the one that fits a film before building it (lookup skill:<name>), without anyone typing "/name". */
 export type Skill = { name: string; description: string; body: string; source: 'moga' | 'project'; kind?: 'guide' };
@@ -208,7 +210,7 @@ export class Chats {
       get: (id) => this.get(id),
       save: (c) => this.save(c as Chat),
       create: (to, composition, title, as) => this.create(to as Target, composition, title, as),
-      send: (i) => this.send(i),
+      send: (i) => this.send(i as Parameters<Chats['send']>[0]),
       note: (id, user, reply) => {
         const c = this.get(id);
         const at = now();
@@ -333,6 +335,7 @@ export class Chats {
       ...(composition ? { composition } : {}),
       ...(t.mode ? { mode: t.mode } : {}),
       ...(t.orchestrator ? { orchestrator: true } : {}),
+      ...(t.thinking ? { thinking: t.thinking } : {}),
       ...as,
       createdAt: now(),
       messages: [],
@@ -867,6 +870,7 @@ export class Chats {
             signal: abort.signal,
             ...(c.model ? { model: c.model } : {}),
             ...(c.provider ? { provider: c.provider } : {}),
+            ...(c.thinking ? { thinking: c.thinking } : {}),
             ask: (a) =>
               new Promise<boolean>((answer) => {
                 const id = newId('q');
