@@ -322,10 +322,21 @@ async function look(ctx: Context, i: In): Promise<{ file: string; frames: { t: n
   const n = cols * rows;
   const one = i.t !== undefined;
   const e = i.example ? new Library(ctx.project).example(i.example) : undefined;
-  const ref: string | undefined = i.reference ?? e?.reference;
+  // a file under media/: a video is looked at as a reference is, a picture as it is
+  const media = i.media === undefined ? undefined : String(i.media).replace(/^\//, '');
+  if (media && !fs.existsSync(path.join(ctx.project.dir, media))) throw new Error(`no media file "${media}" (search kind media)`);
+  const ref: string | undefined = i.reference ?? (media && mediaKind(media) === 'video' ? media : undefined) ?? e?.reference;
   let files: Still[];
   let name: string;
-  if (ref) {
+  if (media && !ref) {
+    if (mediaKind(media) !== 'image') throw new Error(`look shows pictures and videos; "${media}" is ${mediaKind(media) ?? 'neither'}`);
+    name = path.basename(media);
+    const file = path.join(ctx.outDir, 'tmp', 'look', `${name}.png`);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const r = spawnSync(ffmpeg(), ['-y', '-v', 'error', '-i', path.join(ctx.project.dir, media), '-frames:v', '1', file]);
+    if (r.status) throw new Error(r.stderr.toString());
+    files = [{ frame: 0, t: 0, file }];
+  } else if (ref) {
     // a reference: its own seconds (or frames), at t, across from/to, or across all of it
     const r = probeReference(ctx.project.dir, ref);
     const sec = (v: number | string) => MG.toFrames(v, r.fps) / r.fps;
@@ -4729,13 +4740,14 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR4',
     description:
-      'See a composition, asset, reference video, component or judged example as one image: at t one frame; over a stretch (from/to, an element, or neither: the whole) a grid of frames, each with its time under it. The finished video: render.',
+      'See a composition, asset, reference video, picture or video under media/, component or judged example as one image: at t one frame; over a stretch (from/to, an element, or neither: the whole) a grid of frames, each with its time under it. The finished video: render.',
     input: {
       type: 'object',
       properties: {
         composition: S.composition,
         asset: S.asset,
         reference: S.reference,
+        media: { type: 'string', description: 'A picture or video under media/, e.g. media/photo.webp (search kind media)' },
         component: { type: 'string', description: 'Component tag' },
         example: { type: 'string', description: 'Judged example id' },
         t: S.time,
