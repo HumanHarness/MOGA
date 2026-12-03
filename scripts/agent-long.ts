@@ -15,18 +15,18 @@ import { Project } from '../ops/project.ts';
 import { layersOf } from '../core/core.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
-const runs = Number(process.argv[2] || 1);
+const runs = Number(process.argv[2] || 1) || 0;
 const ARMS = (process.argv[3] || 'single,orch').split(',');
 const key = process.env.OPENCODE_GO_API_KEY;
-if (!key) throw new Error('set OPENCODE_GO_API_KEY');
+if (!key && process.argv[2] !== 'recheck') throw new Error('set OPENCODE_GO_API_KEY');
 const fixture = path.join(os.tmpdir(), 'moga-edit-ab-fixture');
-if (!fs.existsSync(path.join(fixture, 'done'))) throw new Error('no media fixture: run node scripts/agent-edit-ab.ts 0 first');
+if (process.argv[2] !== 'recheck' && !fs.existsSync(path.join(fixture, 'done'))) throw new Error('no media fixture: run node scripts/agent-edit-ab.ts 0 first');
 
 type Tokens = { requests: number; input: number; cacheRead: number; cacheWrite: number; output: number };
 const zero = (): Tokens => ({ requests: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0 });
 let byChat: Record<string, Tokens> = {};
 ENGINES.deepseek.turn = (i, on) =>
-  apiTurn({ url: DEEPSEEK.url, key, model: i.model ?? DEEPSEEK.model, provider: 'opencode-go' }, desktopTools(i), i, (e) => {
+  apiTurn({ url: DEEPSEEK.url, key: key ?? '', model: i.model ?? DEEPSEEK.model, provider: 'opencode-go' }, desktopTools(i), i, (e) => {
     if (e.kind === 'usage') {
       const t = (byChat[i.conversation] ??= zero());
       t.requests++;
@@ -64,20 +64,41 @@ function setup(dir: string) {
 
 type L = { id: string; start: number; end: number; props: Record<string, any> };
 let layers: unknown[] = [];
+let sounds: unknown[] = [];
 function checks(p: Project): string[] {
   const c = p.compiled({ composition: 'main' });
   const ls: L[] = layersOf(c).map((l) => ({ id: l.id, start: +l.start.toFixed(2), end: +l.end.toFixed(2), props: l.props as Record<string, any> }));
   layers = ls.map((l) => ({ ...l, props: Object.fromEntries(Object.entries(l.props).filter(([, v]) => typeof v !== 'object')) }));
   const src = (s: string) => ls.find((l) => String(l.props.src ?? '').includes(s));
   // a text layer's text, or any text a component or code layer takes (title, label, ...)
-  const text = (t: string) => ls.find((l) => JSON.stringify(l.props).includes(t));
-  const yellow = (c: unknown) => /^#?(ff|fe|fd|fc|fb|fa|f[0-9a-f])(d|e|f)[0-9a-f]/i.test(String(c)) || /yellow/i.test(String(c));
+  // what a layer shows: a component's attrs with its attr: keys over them (the runtime's order), its other props
+  const shown = (l: L) => {
+    const { attrs, ...rest } = l.props;
+    const keyed = Object.fromEntries(
+      Object.entries(rest)
+        .filter(([k]) => k.startsWith('attr:'))
+        .map(([k, v]) => [k.slice(5), v]),
+    );
+    return { ...rest, ...(attrs ?? {}), ...keyed };
+  };
+  const text = (t: string) => ls.find((l) => JSON.stringify(shown(l)).includes(t));
+  // yellow: a hue between orange and lime, saturated and light enough to read as yellow (#ffd54f, #ffcc00, yellow)
+  const yellow = (c: unknown) => {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(c).trim());
+    if (!m) return /yellow/i.test(String(c));
+    const [r, g, b] = [0, 2, 4].map((k) => parseInt(m[1]!.slice(k, k + 2), 16) / 255) as [number, number, number];
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    if (max - min < 0.3 || max < 0.6) return false;
+    const hue = max === r ? (60 * (g - b)) / (max - min) : max === g ? 120 + (60 * (b - r)) / (max - min) : 240 + (60 * (r - g)) / (max - min);
+    return hue >= 40 && hue <= 70;
+  };
   const len = (l?: L) => (l ? +(l.end - l.start).toFixed(2) : -1);
   const fails: string[] = [];
   const want = (ok: boolean, what: string) => ok || fails.push(what);
   want(!!text('早上好，城市'), 'title card');
   want(!text('城市的早晨'), 'old title still there');
-  for (const t of ['出门', '一杯咖啡', '开始工作']) want(!!text(t) && yellow(text(t)!.props.color), `subtitle ${t} yellow`);
+  for (const t of ['出门', '一杯咖啡', '开始工作']) want(!!text(t) && yellow(shown(text(t)!).color), `subtitle ${t} yellow`);
   want(!!text('明天见'), 'end card');
   want(!!text('上海'), 'name strap');
   want(Math.abs(len(src('desk')) - 3) < 0.1, `desk ${len(src('desk'))}s, not 3`);
@@ -88,14 +109,21 @@ function checks(p: Project): string[] {
     order.every((t, k) => t >= 0 && (k === 0 || t > order[k - 1]!)),
     `order ${order.join(', ')}`,
   );
-  // music may be cut into pieces: each at 0.6, the last fading out
-  const music = ls.filter((l) => String(l.props.src ?? '').includes('music'));
-  want(
-    music.length > 0 && music.every((m) => Math.abs(Number(m.props.volume ?? 1) - 0.6) < 0.05),
-    `music volume ${music.map((m) => m.props.volume).join(', ')}`,
-  );
-  want(Number(music.at(-1)?.props.fadeOut) > 0, 'music fades out');
+  // the sound track (meta.sounds, not layers): music may be cut into pieces, each at 0.6 (or a keyframed level that
+  // holds at 0.6), the last fading out (fadeOut, or a level that falls to 0 at its end)
+  const music = (c.meta.sounds ?? []).filter((m) => m.src.includes('music'));
+  sounds = music;
+  const level = (m: (typeof music)[number]) => (m.gain ? Math.max(...m.gain.map(([, v]) => v)) : (m.volume ?? 1));
+  want(music.length > 0 && music.every((m) => Math.abs(level(m) - 0.6) < 0.05), `music volume ${music.map(level).join(', ') || 'none'}`);
+  const last = music.at(-1);
+  want(!!last && ((last.fadeOut ?? 0) > 0 || (last.gain?.at(-1)?.[1] ?? 1) < 0.05), 'music fades out');
   return fails;
+}
+
+// node scripts/agent-long.ts recheck <dir>…: the checks again on projects a run kept (KEEP=1)
+if (process.argv[2] === 'recheck') {
+  for (const dir of process.argv.slice(3)) console.log(dir, checks(new Project(dir)).join('; ') || 'all pass');
+  process.exit(0);
 }
 
 const report: unknown[] = [];
@@ -169,6 +197,7 @@ for (let run = 1; run <= runs; run++)
       fails,
       errors,
       layers,
+      sounds,
     };
     report.push(row);
     const k = (n: number) => `${Math.round(n / 1000)}k`;
@@ -178,6 +207,6 @@ for (let run = 1; run <= runs; run++)
     );
     fs.mkdirSync(path.join(REPO, 'out/bench'), { recursive: true });
     fs.writeFileSync(path.join(REPO, 'out/bench/agent-long.json'), JSON.stringify({ model: DEEPSEEK.model, report }, null, 2));
-    fs.rmSync(dir, { recursive: true, force: true });
+    if (!process.env.KEEP) fs.rmSync(dir, { recursive: true, force: true });
   }
 process.exit(0);

@@ -1,5 +1,5 @@
 // An orchestrator: the person writes to it, it hands the work to assignments that run at once (cards in the
-// conversation), their reports come back as one line, and each assignment opens as its own conversation under it.
+// conversation, and under the person's message the ones it went to), their reports come back as one line, and each assignment opens as its own conversation under it.
 // Needs `moga serve` on its default port with the newest DeepSeek on OpenCode Go (OPENCODE_GO_API_KEY), on a seeded
 // project (node scripts/studio-seed.ts). nsh test --target web test/orchestrate-shots.test.tsx
 import { expect, open, test } from 'nsh/test';
@@ -30,6 +30,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     );
     await app.press('id:send');
     await app.waitFor('id:assignments', { timeout: 120000 });
+    // under the person's message, the assignments it went to
+    await app.waitFor('id:routed-to', { timeout: 15000 });
     await app.wait(800);
     await app.screenshot(out(`working-${colorScheme}`));
     await app.waitFor('id:reports', { timeout: 300000 });

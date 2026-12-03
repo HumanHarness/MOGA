@@ -19,6 +19,7 @@ const now = () => new Date().toISOString();
 /** What a message pointed at, passed on as it is (chat.ts Ref and Quote). */
 type Pointed = { kind: string; id?: string; composition?: string; [k: string]: unknown };
 type AMessage = {
+  id?: string;
   role: string;
   text: string;
   refs?: Pointed[];
@@ -32,6 +33,7 @@ type AMessage = {
   later?: 'pending' | 'steered' | 'queued';
   quick?: boolean;
   tools?: { name: string; ok?: boolean }[];
+  to?: { chat: string; title: string; how: 'started' | 'sent' }[];
 };
 /** A chat as assignments read it (chat.ts Chat). */
 type AChat = {
@@ -290,13 +292,20 @@ export class Assignments {
   /** The orchestrator's own tools, run here (they start and follow conversations of this process). */
   assignmentTools(o: AChat): Tools {
     const json = (v: unknown) => JSON.stringify(v);
+    // the person's message the turn passes on (as said() forwards it) keeps where it went, for the person to see; `o` is
+    // the turn's own copy of the conversation, which it saves
+    const routed = <R extends { chat: string; title: string }>(r: R, how: 'started' | 'sent') => {
+      const m = [...o.messages].reverse().find((x) => x.role === 'user' && !x.from);
+      if (m && !m.to?.some((x) => x.chat === r.chat)) m.to = [...(m.to ?? []), { chat: r.chat, title: r.title, how }];
+      return r;
+    };
     return {
       list: async () => orchestratorTools(this.claims),
       call: async (name, input) => {
         const i = (input ?? {}) as Record<string, any>;
         try {
-          if (name === 'create_assignment') return { ok: true, text: json(await this.createAssignment(o.id, i as never)) };
-          if (name === 'send_to_assignment') return { ok: true, text: json(await this.sendToAssignment(o.id, i.chat, i)) };
+          if (name === 'create_assignment') return { ok: true, text: json(routed(await this.createAssignment(o.id, i as never), 'started')) };
+          if (name === 'send_to_assignment') return { ok: true, text: json(routed(await this.sendToAssignment(o.id, i.chat, i), 'sent')) };
           if (name === 'read_assignment') return { ok: true, text: json(this.readAssignment(o.id, i.chat)) };
           if (name === 'resolve_assignment') return { ok: true, text: json(this.resolveAssignment(o.id, i.chat, !!i.reopen)) };
           return { ok: false, text: `unknown tool ${name}` };

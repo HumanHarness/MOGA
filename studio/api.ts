@@ -262,6 +262,8 @@ export type Message = {
   /** A message the person did not write: an orchestrator's instructions to its assignment, or its assignments' reports. */
   from?: 'orchestrator' | 'report';
   reports?: { chat: string; title: string; status: 'done' | 'error' }[];
+  /** A message of the person's to an orchestrator: the assignments it handed it to (started, or sent it on to). */
+  to?: { chat: string; title: string; how: 'started' | 'sent' }[];
   /** Sent while a turn ran: waiting to steer it (pending), read by it (steered), or waiting for its own turn (queued). */
   later?: 'pending' | 'steered' | 'queued';
 };

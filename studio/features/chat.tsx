@@ -68,7 +68,7 @@ import { importBytes, importFiles, importPaths, importPicked, localDetail, refOf
 import { quoteSelection } from './feedback';
 import { Starters } from './starters';
 import { ago } from './launcher';
-import { AssignmentBar, Assignments, modeLabel, nested, NewOrchestrator, Reports, sender, titleOf } from './assignments';
+import { AssignmentBar, Assignments, modeLabel, nested, NewOrchestrator, Reports, RoutedTo, sender, titleOf } from './assignments';
 import { KeySetup } from './providers';
 import { Later, SendButtons, sendDuring } from './held';
 import { t as tr } from 'nsh/i18n';
@@ -575,6 +575,7 @@ function Bubble(props: { m: Message }) {
           </Text>
         </If>
       </View>
+      {mine && m.to?.length ? <RoutedTo m={m} /> : null}
       <View class="flex-row items-center gap-(--space-2) px-(--space-2)">
         <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
           {mine ? sender(m) : `${ENGINE_NAME[m.engine ?? ''] ?? 'Agent'}${m.model ? ' · ' + m.model : ''}`}

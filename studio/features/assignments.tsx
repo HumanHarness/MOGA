@@ -1,5 +1,5 @@
 // An orchestrator and its assignments in the conversation (Layout A): the assignments a reply started, as cards that
-// open each one; the line of reports as they come back; above an assignment, the way back to its orchestrator, its
+// open each one; under the person's message, the assignments it went to; the line of reports as they come back; above an assignment, the way back to its orchestrator, its
 // mode and resolving it; and the chat list with each assignment under its orchestrator.
 import { computed, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
@@ -130,6 +130,28 @@ export function NewOrchestrator(props: { engine: () => string }) {
     <If when={on()}>
       <IconButton icon="split" label={tr('chat.new_orchestrator')} onPress={() => newChat(on()!, {}, true)} testID="new-orchestrator" />
     </If>
+  );
+}
+
+/** Under a message of the person's to an orchestrator: the assignments it went to, each opening its conversation. */
+export function RoutedTo(props: { m: Message }) {
+  const kids = computed(() => new Map(chats().map((c) => [c.id, c])));
+  return (
+    <View class="max-w-full flex-row flex-wrap items-center justify-end gap-(--space-1) px-(--space-2)" testID="routed-to">
+      <Icon name="send" size={14} tone="muted-foreground" />
+      {(props.m.to ?? []).map((r) => (
+        <Press
+          onPress={() => openChat(r.chat)}
+          accessibilityLabel={tr('chat.open', { title: titleOf(kids().get(r.chat)?.title ?? r.title) })}
+          class="rounded-(--radius-sm) px-(--space-2) py-(--space-1) hover:bg-accent"
+          testID={`routed-${r.chat}`}
+        >
+          <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
+            {tr(r.how === 'started' ? 'chat.routed_started' : 'chat.routed_sent', { title: titleOf(kids().get(r.chat)?.title ?? r.title) })}
+          </Text>
+        </Press>
+      ))}
+    </View>
   );
 }
 

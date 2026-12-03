@@ -92,6 +92,8 @@ export type Quote =
   | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[] }
   | { kind: 'example'; id: string }
   | { kind: 'note'; composition: string; id: string };
+/** Where an orchestrator passed a message of the person's: an assignment it started for it, or one it sent it on to. */
+export type Routed = { chat: string; title: string; how: 'started' | 'sent' };
 export type Message = {
   id: string;
   role: 'user' | 'agent';
@@ -120,6 +122,8 @@ export type Message = {
   /** Who sent a user message that the person did not write: an orchestrator (to its assignment), or the reports of
    * its assignments (to the orchestrator). */
   from?: 'orchestrator' | 'report';
+  /** A message of the person's to an orchestrator: the assignments it was handed to (started, or sent on). */
+  to?: Routed[];
   /** A report message: the assignments it reports on. */
   reports?: { chat: string; title: string; status: 'done' | 'error' }[];
   /** An assignment's reply its orchestrator has had as a report. */

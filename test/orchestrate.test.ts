@@ -202,6 +202,14 @@ test('reports that are all done reach the person without a turn, keep their assi
   assert.match(msgs[3].text, /\*\*按钮上移\*\*: cta 改好了/);
   assert.equal(turns(), before, 'no turn of the orchestrator');
   assert.equal((await run('list_assignments', { orchestrator: o.id })).length, 2, 'both still open');
+  // the person's message keeps where it went
+  assert.deepEqual(
+    msgs[0].to.map((r: any) => [r.title, r.how]),
+    [
+      ['按钮上移', 'started'],
+      ['标语下移', 'started'],
+    ],
+  );
   // the owner of the element it reads with its instructions
   const kid = (await run('list_assignments', { orchestrator: o.id })).find((a: any) => a.title === '按钮上移');
   assert.deepEqual(chats.get(kid.chat).messages[0].refs, [{ kind: 'layer', id: 'cta', composition: 'teaser' }]);
