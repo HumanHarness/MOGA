@@ -2009,7 +2009,7 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Change elements of a composition in one change, sending only what changes. To line elements up, centre them or space them evenly, give align or distribute and let them measure the boxes on screen: do not work out x or y yourself. Per element: props (where it sits: x, y (its centre, not its corner), w, h, scale, rotate, opacity, or any prop of its type such as text, fontSize, fill; tokens like "{md.sys.color.primary}"; null removes one), start and end (when it is on its composition\'s clock: seconds, "12f" or "4b"), motion (presets: [{ use, at, by? }], search kind preset lists them; null goes back to the asset\'s), keyframes (per prop a list of stops { t, v, ease? }: t from the element\'s start, ease shapes the move into that stop, a spring token such as "{md.sys.motion.spring.standard.spatial.default}"; null clears that prop\'s keyframes), order (front, forward, backward, back), into (a nested composition id, "" the top), and motion instructions that work on any move: follow (take another element\'s motion a little later), wiggle (seeded noise) and stretch (squash and stretch from its speed). To start several one after another, give each its own start or motion at. align: { elements, edge: left | center | right | top | middle | bottom, to: frame | safe | selection | an element id }, e.g. the top edges of three cards to the top of the frame. distribute: { elements, axis: horizontal | vertical, gap? }: with gap, the first (left- or top-most) stays where it is and the rest follow it gap pixels apart, their widths measured for you; without gap, three or more spread evenly between the outer two. Moving to a corner or an edge of the frame is align too (two aligns, edge right and edge top; to safe keeps it inside the title-safe area lint checks). In either, an entry can be a list of ids that move as one, such as a card and its label: [["card1", "label1"], ["card2", "label2"]]. Give a list of aligns or distributes for several. Both measure at t (default: half-way through the first element\'s time). Many elements by one rule (a grid, a stagger, a wave, the same change to a set): script, a JavaScript body that computes and assigns them, instead of listing each one: in scope inside(id) (the elements in that nested composition: narrow to the set asked for), els (every element of every nested composition), el(id), $(glob) (elements: $("card*")), comps (the nested compositions: start, end, shift), W, H, fps; per element e: e.x, e.y (centre), e.w, e.h, e.left, e.right, e.top, e.bottom, e.opacity, e.scale, e.rotate, e.fontSize to read and assign, e.set({ prop: v }), e.start, e.end (seconds on this composition\'s clock; assigning start moves it), e.shift(dt), e.motion ([{ use, at }], at from its own start; edit in place); e.g. inside("team").forEach((e, k) => { e.left = 120 + k * 300; e.motion[0].at = 0.2 + k * 0.08 }). The script reads every value itself, so it needs no read of the composition first. It runs first, and align and distribute measure where it put things; elements apply last.',
+      'Change elements of a composition in one change, sending only what changes. To line elements up, centre them or space them evenly, give align or distribute and let them measure the boxes on screen: do not work out x or y yourself. Per element: props (where it sits: x, y (its centre, not its corner), w, h, scale, rotate, opacity, or any prop of its type such as text, fontSize, fill; tokens like "{md.sys.color.primary}"; null removes one), start and end (when it is on its composition\'s clock: seconds, "12f" or "4b"), motion (presets: [{ use, at, by? }], search kind preset lists them; null goes back to the asset\'s), keyframes (per prop a list of stops { t, v, ease? }: t from the element\'s start, ease shapes the move into that stop, a spring token such as "{md.sys.motion.spring.standard.spatial.default}"; null clears that prop\'s keyframes), order (front, forward, backward, back) and into (a nested composition id, "" the top). To start several one after another, give each its own start or motion at. align: { elements, edge: left | center | right | top | middle | bottom, to: frame | safe | selection | an element id }, e.g. the top edges of three cards to the top of the frame. distribute: { elements, axis: horizontal | vertical, gap? }: with gap, the first (left- or top-most) stays where it is and the rest follow it gap pixels apart, their widths measured for you; without gap, three or more spread evenly between the outer two. Moving to a corner or an edge of the frame is align too (two aligns, edge right and edge top; to safe keeps it inside the title-safe area lint checks). In either, an entry can be a list of ids that move as one, such as a card and its label: [["card1", "label1"], ["card2", "label2"]]. Give a list of aligns or distributes for several. Both measure at t (default: half-way through the first element\'s time). Many elements by one rule (a grid, a stagger, a wave, the same change to a set): script, a JavaScript body that computes and assigns them, instead of listing each one: in scope inside(id) (the elements in that nested composition: narrow to the set asked for), els (every element of every nested composition), el(id), $(glob) (elements: $("card*")), comps (the nested compositions: start, end, shift), W, H, fps; per element e: e.x, e.y (centre), e.w, e.h, e.left, e.right, e.top, e.bottom, e.opacity, e.scale, e.rotate, e.fontSize to read and assign, e.set({ prop: v }), e.start, e.end (seconds on this composition\'s clock; assigning start moves it), e.shift(dt), e.motion ([{ use, at }], at from its own start; edit in place); e.g. inside("team").forEach((e, k) => { e.left = 120 + k * 300; e.motion[0].at = 0.2 + k * 0.08 }). The script reads every value itself, so it needs no read of the composition first. It runs first, and align and distribute measure where it put things; elements apply last.',
     mutates: true,
     input: {
       type: 'object',
@@ -2034,20 +2034,6 @@ export const OPERATIONS: Operation[] = [
               },
               order: { enum: ['front', 'forward', 'backward', 'back'] },
               into: { type: 'string', description: 'Nested composition id to move it into ("" the top)' },
-              follow: {
-                type: ['object', 'null'],
-                description:
-                  'Take another element\'s motion later: { of: id, delay: 0.1 (s), props: ["x","y","rotate","scale"], amount: 1 }. Overlap, follow-through, a label riding its card; null stops',
-              },
-              wiggle: {
-                type: ['object', 'null'],
-                description:
-                  'Smooth noise on props: { props: ["x","y"], freq: 1.5 (Hz), amp: 6 or [6, 6] (px, degrees), seed }. Handheld, idle life; null stops',
-              },
-              stretch: {
-                type: ['number', 'object', 'null'],
-                description: 'Squash and stretch along the way it moves, from its speed: 1 = 10 % at 1000 px/s (max 0.3); null stops',
-              },
             },
           },
         },
@@ -2183,10 +2169,6 @@ export const OPERATIONS: Operation[] = [
           if (x.end !== undefined) l.end = x.end;
           if (x.motion === null) delete l.motion;
           else if (x.motion !== undefined) l.motion = x.motion;
-          // motion instructions: derived from motion, any prop
-          for (const k of ['follow', 'wiggle', 'stretch'] as const)
-            if (x[k] === null) delete l[k];
-            else if (x[k] !== undefined) (l as Record<string, unknown>)[k] = x[k];
           if (x.keyframes)
             for (const [prop, stops] of Object.entries(x.keyframes as Record<string, { t: number | string; v: unknown; ease?: unknown }[] | null>)) {
               l.anim = (l.anim ?? []).filter((g) => g.prop !== prop);

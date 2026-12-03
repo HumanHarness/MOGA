@@ -111,12 +111,6 @@ export type Layer = {
   anim?: Segment[];
   motion?: MotionUse[];
   idle?: boolean;
-  /** Take another element's motion (its change from where it rests), delay seconds later: overlap, follow-through. */
-  follow?: { of: string; props?: string[]; delay?: number; amount?: number };
-  /** Smooth seeded noise on props (default x, y): freq in Hz, amp in px / degrees per prop. */
-  wiggle?: { props?: string[]; freq?: number; amp?: number | number[]; seed?: number };
-  /** Squash and stretch along the way it moves, from its own speed (amount 1: 10 % at 1000 px/s; max 0.3). */
-  stretch?: number | { amount: number; max?: number };
   bleed?: boolean;
   fixed?: boolean;
   motionBlur?: boolean | number;

@@ -488,6 +488,7 @@ for (const task of TASKS.filter((t) => !only || only.includes(t.id)))
         `${String(input).padStart(7)} in ${String(output).padStart(6)} out $${cost.toFixed(4)} lint ${lintErrors}  ${calls.map((c) => c.tool + (c.ok ? '' : '!')).join(' ')}${fails.length ? '  ✗ ' + fails.join('; ') : ''}${error ? '  ERR ' + error.slice(0, 120) : ''}`,
     );
     fs.writeFileSync(process.env.BENCH_OUT || path.join(REPO, `out/bench/modes-${arm}.json`), JSON.stringify({ model: DEEPSEEK.model, arm, report }, null, 2));
-    if (!process.env.BENCH_KEEP) fs.rmSync(dir, { recursive: true, force: true });
+    if (process.env.BENCH_KEEP) console.log(`kept ${task.id} #${run} ${dir}`);
+    else fs.rmSync(dir, { recursive: true, force: true });
   }
 process.exit(0);

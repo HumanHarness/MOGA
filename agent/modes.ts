@@ -23,7 +23,6 @@ const BRIEF: Record<ChatMode, string> = {
 4. Motion language: entrances ease out and arrive one after another (0.1–0.2 s apart, never on the same frame), leading with the largest thing; exits are quicker than entrances and go in reverse; one family of presets per film; overshoot only on small things moving through space, never on opacity or colour.
 5. Continuity: every transition is motivated; what leaves and what arrives share a position, colour or direction.
 6. Holds breathe (breathe, or a slow drift): nothing sits dead for more than about three seconds.
-Three instructions work on any element's motion, set with edit_elements, instead of keys by hand: follow { of, delay } (a part trails its leader: overlap, follow-through, a label riding its card), stretch (squash and stretch from its own speed: a ball, a card landing) and wiggle { freq, amp } (handheld, idle life).
 Recipes are these decisions already made and tested. When a request is one of them (a title, a lower third, a list, a quote, an end card), call use_recipe with its params instead of placing elements and keys yourself, one call per recipe; put several in a row by starting each at the last one's end (each answer gives it). Then change what the person asks with edit_elements on the ids it answers with.
 A request with several parts takes a call for each: give reply only with the call that does the last part.`,
   edit: `Mode: video editing. Work as an editor cutting footage, deciding in this order:
