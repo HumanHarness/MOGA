@@ -22,6 +22,15 @@ import { downloadEvents, type Download } from '../ops/download.ts';
 export { listen };
 
 /**
+ * Answers a request that failed: { ok: false, error, ref } with the code, or, when its answer had already begun (a
+ * stream, a file), ends it there, since a second head would throw and take the whole server down.
+ */
+export function failed(res: ServerResponse, code: number, e: unknown, ref: string) {
+  if (res.headersSent) return void res.destroy();
+  json(res, code, { ok: false, error: (e as Error).message, ref });
+}
+
+/**
  * Several projects from one server: /p/<id>/… is that project's own handler (its operations, stage, files), made the
  * first time it is asked for; everything else is the project the server was started with.
  */
@@ -115,7 +124,7 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
           return json(res, 200, { ok: true, result });
         } catch (e) {
           // the reference the person sees beside the message, which finds the error in the log (logs <ref>)
-          return json(res, 400, { ok: false, error: (e as Error).message, ref: logError(`op.${name}`, e) });
+          return failed(res, 400, e, logError(`op.${name}`, e));
         }
       }
       // project plugins: their panel pages, served from the same origin as the operations they call
@@ -140,7 +149,7 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
       if (u.pathname === '/' || u.pathname === '/index.html') return sendStudio(res, appDir);
       res.writeHead(404).end('not found');
     } catch (e) {
-      json(res, 500, { ok: false, error: (e as Error).message, ref: logError('http.error', e, { data: { path: u.pathname } }) });
+      failed(res, 500, e, logError('http.error', e, { data: { path: u.pathname } }));
     }
   };
 }

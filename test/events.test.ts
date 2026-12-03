@@ -8,7 +8,7 @@ import http from 'node:http';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { createContext } from '../ops/context.ts';
-import { createHandler, listen } from '../server/http.ts';
+import { createHandler, failed, listen } from '../server/http.ts';
 import { tmpProject } from './helpers.ts';
 
 test('folders that come and go under the project do not crash the live-update stream', async () => {
@@ -46,4 +46,36 @@ test('folders that come and go under the project do not crash the live-update st
     [],
   );
   assert.match(events, /after\.json/);
+});
+
+test('a request that fails after its answer began is cut off, not answered twice (which would end the server)', async () => {
+  const srv = await listen((req, res) => {
+    if (req.url === '/late') {
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      res.write('part');
+    }
+    failed(res, 500, new Error('broke'), 'r1');
+  });
+  const port = (srv.address() as { port: number }).port;
+  const get = (p: string) =>
+    new Promise<{ code: number; body: string; cut: boolean }>((resolve) => {
+      http
+        .get({ host: '127.0.0.1', port, path: p }, (res) => {
+          let body = '';
+          res.on('data', (c) => (body += c));
+          res.on('error', () => {});
+          res.on('close', () => resolve({ code: res.statusCode!, body, cut: !res.complete }));
+        })
+        // cut before its head reached the client
+        .on('error', () => resolve({ code: 0, body: '', cut: true }));
+    });
+  const early = await get('/early');
+  assert.equal(early.code, 500);
+  assert.deepEqual(JSON.parse(early.body), { ok: false, error: 'broke', ref: 'r1' });
+  const late = await get('/late');
+  assert.equal(late.cut, true);
+  // the server still answers
+  assert.equal((await get('/early')).code, 500);
+  srv.closeAllConnections();
+  srv.close();
 });
