@@ -22,7 +22,7 @@ const ICON_ONLY = 56;
 /** `box` in composition pixels, `k` the frame's pixels per composition pixel, `frame` the frame's size in composition
  * pixels; `strong` is picked, else hovered. In `label`'s colour when given (the element's kind, or its composition's),
  * as After Effects outlines a layer in its label colour, so elements on top of each other are told apart.
- * The box is the part of it on the frame. The tab sits on its top edge, inside the box when there is no room above
+ * The box is the part of it on the frame. The tab, square-cornered, sits on its top edge, inside the box when there is no room above
  * it, on one line: as wide as its name up to TAB_MAX, moved left rather than past the frame's right edge. */
 export function Box(p: {
   box: Region;
@@ -58,7 +58,7 @@ export function Box(p: {
         <View class="absolute left-0 flex-row" style={{ top: above() ? shown()!.y - TAB_H : shown()!.y, width: W(), pointerEvents: 'none' }}>
           <View style={{ width: shown()!.x, flexShrink: 1, minWidth: 0 }} />
           <View
-            class={`h-5 shrink-0 flex-row items-center gap-(--space-1) px-(--space-2) ${above() ? 'rounded-t-(--radius-sm)' : 'rounded-b-(--radius-sm)'} ${p.strong ? look().fill : look().fillSoft}`}
+            class={`h-5 shrink-0 flex-row items-center gap-(--space-1) px-(--space-2) ${p.strong ? look().fill : look().fillSoft}`}
             style={{ maxWidth: room() }}
             testID={p.testID ? `${p.testID}-tab` : undefined}
           >
