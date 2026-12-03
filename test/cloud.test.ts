@@ -136,6 +136,9 @@ test('hub_publish_project makes a cleaned snapshot public; anyone opens a copy',
   });
   assert.equal(card.public, true);
   assert.deepEqual(card.outside, ['/Users/ana/code/app']);
+  // publishing leaves the owner's own newest save as it was: another computer of Ana's still gets the chats
+  const mine = await run(laptop, 'cloud_open', { id: cloudId, name: 'on the desktop again' });
+  assert.equal(read(mine.dir, 'chats/c1.json'), '{"messages":[]}');
   // later private saves do not change what is public
   write(laptop, 'notes.md', 'private thoughts');
   await run(laptop, 'cloud_save', { force: true });

@@ -284,7 +284,9 @@ async function save(env: Env, ctx: Ctx, req: Request, u: URL, who: Who, p: Row):
       'no-store',
     );
   }
-  await env.DB.prepare(`UPDATE projects SET latest = ?, size = ?, name = ?, updated_at = ? WHERE id = ?`).bind(id, size, manifest.name, t, p.id).run();
+  // a public snapshot is a cleaned copy for others (no chats, no paths): the owner's newest save stays what it was
+  if (!b?.public)
+    await env.DB.prepare(`UPDATE projects SET latest = ?, size = ?, name = ?, updated_at = ? WHERE id = ?`).bind(id, size, manifest.name, t, p.id).run();
   // keep the KEEP newest and the published one
   const { results } = await env.DB.prepare(`SELECT id FROM snapshots WHERE project = ? ORDER BY created_at DESC, rowid DESC`).bind(p.id).all<{ id: string }>();
   const old = results
