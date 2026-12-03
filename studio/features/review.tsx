@@ -353,6 +353,10 @@ export function ForFeedback(props: { u: Unit; from: string; to: string }) {
 export async function acceptAll() {
   for (const b of batches().filter((x) => x.pending.length)) await accept(b.from, b.to, b.pending);
 }
+/** Takes back every change still waiting, batch by batch. */
+export async function rollbackAll() {
+  for (const b of batches().filter((x) => x.pending.length)) await rollback(b.from, b.to, b.pending);
+}
 export async function rollback(from: string, to: string, units: Unit[], feedback?: string) {
   const w = here();
   const r = await op<{ notes: Record<string, string> }>('review_change', {

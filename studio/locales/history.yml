@@ -351,3 +351,23 @@ history.feedback_not_sent:
   de: 'Als Notiz gespeichert, aber nicht beim Agenten angekommen'
   fr: "Gardé comme avis, mais l'agent ne l'a pas reçu"
   pt: 'Salvo como nota, mas o agente não recebeu'
+history.accept_step:
+  en: 'Accept all'
+  zh: '全部同意'
+  zh-Hant: '全部同意'
+  ja: 'すべて承認'
+  ko: '모두 수락'
+  es: 'Aceptar todo'
+  de: 'Alle annehmen'
+  fr: 'Tout accepter'
+  pt: 'Aceitar tudo'
+history.reject_step:
+  en: 'Reject all'
+  zh: '全部拒绝'
+  zh-Hant: '全部拒絕'
+  ja: 'すべて取り消す'
+  ko: '모두 거절'
+  es: 'Rechazar todo'
+  de: 'Alle ablehnen'
+  fr: 'Tout refuser'
+  pt: 'Rejeitar tudo'

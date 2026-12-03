@@ -12,6 +12,7 @@ import { composition, lint } from '../store';
 import { openSide } from '../panels';
 import {
   acceptAll,
+  rollbackAll,
   badgeOf,
   focused,
   unitIcon,
@@ -71,6 +72,7 @@ export function HistoryCounts() {
           testID="review-chip"
         />
         <IconButton icon="check-check" label={tr('inbox.keep_all')} size="sm" onPress={() => void acceptAll()} testID="keep-all" />
+        <IconButton icon="undo-2" label={tr('inbox.reject_all')} size="sm" onPress={() => void rollbackAll()} testID="reject-all" />
       </If>
       <If when={composition() && checks()}>
         <Chip label={String(checks()!.n)} icon={checks()!.icon} tone={checks()!.tone} hint={checks()!.hint} testID="lint-status" />

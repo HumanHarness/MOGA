@@ -15,6 +15,7 @@ import { op, type Commit } from '../api';
 import { activeTab, asset, composition, loadVersions, restoreTo, versions } from '../store';
 import { openSide } from '../panels';
 import {
+  accept,
   badgeOf,
   batches,
   changes,
@@ -144,6 +145,18 @@ export function waitsFor(c: Commit) {
     return true;
   }
   return own.units.some((u) => b.pending.some((p) => p.id === u.id));
+}
+/** A step's elements that wait for a decision, with the batch they wait in. */
+function waitingOf(c: Commit) {
+  const b = batches().find((x) => x.pending.length && x.commits.includes(c.id));
+  const own = c.parent ? changes()[`${c.parent}..${c.id}`] : undefined;
+  return b && own ? { b, units: b.pending.filter((p) => own.units.some((u) => u.id === p.id)) } : null;
+}
+/** Keeps, or takes back, all of one step's elements that wait, in one press. */
+export async function decideStep(c: Commit, how: 'accept' | 'rollback') {
+  const w = waitingOf(c);
+  if (!w?.units.length) return;
+  await (how === 'accept' ? accept(w.b.from, w.b.to, w.units) : rollback(w.b.from, w.b.to, w.units));
 }
 /** How many of a commit's elements wait for a decision (0 while its changes load). */
 export function waitingIn(c: Commit) {
@@ -303,6 +316,27 @@ export function Row(props: { c: Commit; latest: boolean; index: number; count: n
               <View class="flex-row flex-wrap gap-(--space-1)">
                 {waits() ? (
                   <Chip label={tr('history.waiting')} count={waitingIn(c) ? String(waitingIn(c)) : undefined} icon="eye" tone="primary" size="sm" />
+                ) : null}
+                {waits() ? (
+                  // all of this step's elements at once: kept, or taken back
+                  <View class="flex-row items-center gap-(--space-1)">
+                    <Button
+                      label={tr('history.accept_step')}
+                      icon="check-check"
+                      variant="tonal"
+                      size="sm"
+                      onPress={() => void decideStep(c, 'accept')}
+                      testID={`accept-step-${c.id}`}
+                    />
+                    <Button
+                      label={tr('history.reject_step')}
+                      icon="undo-2"
+                      variant="text"
+                      size="sm"
+                      onPress={() => void decideStep(c, 'rollback')}
+                      testID={`reject-step-${c.id}`}
+                    />
+                  </View>
                 ) : null}
                 <ConfidenceChip c={c.confidence} />
                 {c.op !== 'start'
