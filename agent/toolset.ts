@@ -113,8 +113,6 @@ export const AREAS: [string, string[]][] = [
       'add_adjustment',
       'add_sound',
       'use_template',
-      'set_depth',
-      'pull_focus',
     ],
   ],
   ['Design tokens', ['put_token', 'delete_token', 'import_tokens']],

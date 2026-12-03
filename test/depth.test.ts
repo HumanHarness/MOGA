@@ -1,5 +1,6 @@
-// Depth space (core/depth.ts, ops/registry/depth.ts): the projection, the lens blur, a focus that follows an element,
-// shared groups, the depth operations and their data rules. The painted frames are in test/depth-render.test.ts.
+// Depth space (core/depth.ts): the projection, the lens blur, a focus that follows an element, shared nested
+// compositions, the camera edited as an element "@camera" (edit_elements) and the data rules. The painted frames are in
+// test/depth-render.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MG } from '../ops/project.ts';
@@ -89,22 +90,37 @@ test('lint: a focus on a missing element is an error, a shared group with its ow
   assert.ok(!lintDoc(MG.compile(doc(), {})).some((i) => i.rule.startsWith('depth/')));
 });
 
-test('set_depth gives the camera a lens and shares groups; pull_focus keys the focus on an element', async () => {
+test('edit_elements edits the camera as "@camera", keys a focus pull on an element and shares a nested composition', async () => {
   const ctx = createContext(tmpProject());
   const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
   await run('put_composition', {
     name: 'deep',
     composition: { ...doc(), camera: undefined, elements: doc().elements!.map((e) => ({ ...e, space: undefined })) },
   });
-  await assert.rejects(run('pull_focus', { composition: 'deep', to: 'hero', at: 1 }), /no lens/);
-  const r = await run('set_depth', { composition: 'deep', camera: { lens: 1000, aperture: 24 }, share: ['shot'] });
-  assert.deepEqual(r.camera, { lens: 1000, aperture: 24 });
-  await run('pull_focus', { composition: 'deep', to: 'hero', at: 1, dur: 0.5 });
+  const edit = (...elements: Record<string, unknown>[]) => run('edit_elements', { composition: 'deep', elements });
+  const r = await edit(
+    {
+      element: '@camera',
+      props: { lens: 1000, aperture: 24 },
+      keyframes: {
+        focus: [
+          { t: 1, v: '@title' },
+          { t: 1.5, v: '@hero', ease: 'linear' },
+        ],
+      },
+    },
+    { element: 'shot', space: 'shared' },
+  );
+  assert.deepEqual(r.elements[0].props, { lens: 1000, aperture: 24 });
   const saved = ctx.project.get('compositions', 'deep') as Doc;
   assert.equal(saved.elements![0].space, 'shared');
-  assert.deepEqual(saved.camera!.anim![0], { prop: 'focus', at: 1, dur: 0.5, to: '@hero', ease: { curve: 'inOutCubic', dur: 0.5 } });
-  await assert.rejects(run('pull_focus', { composition: 'deep', to: 'nobody', at: 1 }), /not found/);
-  await assert.rejects(run('set_depth', { composition: 'deep', share: ['hero'] }), /not a composition/);
-  await run('set_depth', { composition: 'deep', unshare: ['shot'] });
+  assert.deepEqual(saved.camera!.anim, [{ prop: 'focus', from: '@title', to: '@hero', at: 1, dur: 0.5, ease: 'linear' }]);
+  assert.ok(!lintDoc(ctx.project.compiled({ composition: 'deep' })).some((i) => i.rule.startsWith('depth/')));
+  await assert.rejects(edit({ element: '@camera', props: { focus: '@nobody' } }), /names no element/);
+  await assert.rejects(edit({ element: '@camera', props: { blur: 3 } }), /camera has no blur/);
+  await assert.rejects(edit({ element: '@camera', start: 1 }), /camera has no start/);
+  await assert.rejects(edit({ element: 'hero', space: 'shared' }), /not a composition/);
+  await assert.rejects(edit({ element: 'shot@camera', props: { zoom: 2 } }), /shares the space/);
+  await edit({ element: 'shot', space: 'flat' });
   assert.equal((ctx.project.get('compositions', 'deep') as Doc).elements![0].space, undefined);
 });

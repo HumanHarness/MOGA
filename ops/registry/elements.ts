@@ -1,7 +1,7 @@
 // Changing the elements of a composition (FR1): edit many in one call, keyframes, motion presets, a stagger, and a
 // variant picked. Part of the operation registry (DP6): ops/registry.ts lists these in OPERATIONS at their place, so the
 // order every surface shows stays the same.
-import { elementOf, listOf, mutateComposition } from './editing.ts';
+import { CAMERA, cameraEdit, elementOf, listOf, mutateComposition } from './editing.ts';
 import { MOTION_LIST, S, UNIT, type Unit, oneOrMany, target, toFrame } from './inputs.ts';
 import { MG } from '../project.ts';
 import type { Layer } from '../../core/types.ts';
@@ -30,7 +30,11 @@ export const ELEMENT_OPERATIONS: Operation[] = [
             type: 'object',
             required: ['element'],
             properties: {
-              element: { type: 'string', description: 'Element id or name (timeline lists them)' },
+              element: {
+                type: 'string',
+                description:
+                  'Element id or name (timeline lists them); "@camera" is the composition\'s camera, "<nested composition>@camera" that one\'s (props and keyframes only)',
+              },
               name: { type: ['string', 'null'], description: 'A new name for it, unique in the composition; null removes it' },
               props: { type: 'object', description: 'Props to set, e.g. { x: 120, opacity: 0.8, text: "Hi" }' },
               start: S.time,
@@ -44,6 +48,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
               },
               order: { enum: ['front', 'forward', 'backward', 'back'] },
               into: { type: 'string', description: 'Nested composition id to move it into ("" the top)' },
+              space: { enum: ['flat', 'shared', null], description: 'A nested composition only: "shared" puts its elements into the depth space it is in' },
             },
           },
         },
@@ -170,6 +175,12 @@ export const ELEMENT_OPERATIONS: Operation[] = [
         if (before && script) ran = runScript(d, before, ctx.project.assets() as Record<string, { motion?: unknown[] }>, script);
         for (const x of each) {
           const l = elementOf(d, x.element);
+          if (CAMERA.test(x.element)) cameraEdit(x, d);
+          if (x.space !== undefined) {
+            if (!MG.isGroup(l)) throw new Error(`"${x.element}" is not a composition nested inline in this one: only one has a space`);
+            if (x.space === 'shared') l.space = 'shared';
+            else delete l.space;
+          }
           if (x.name === null) delete l.name;
           else if (x.name !== undefined) l.name = x.name;
           if (x.props)
@@ -240,6 +251,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
       });
       return {
         elements: each.map((x) => {
+          if (CAMERA.test(x.element)) return { element: x.element, props: elementOf(doc, x.element).props, anim: elementOf(doc, x.element).anim };
           const f = MG.findElement(doc, x.element);
           return {
             element: x.element,

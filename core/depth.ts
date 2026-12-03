@@ -124,7 +124,7 @@ export function depthIssues(c: Compiled): { rule: string; layer?: string; messag
         rule: 'depth/shared-look',
         layer: g.id,
         message: `shares the space it is in, so its ${lost.join(', ')} ${lost.length > 1 ? 'are' : 'is'} not drawn`,
-        fix: 'Move it to the composition whose space it shares, or give this one a frame of its own again (set_depth unshare).',
+        fix: 'Move it to the composition whose space it shares, or give this one a frame of its own again (edit_elements space "flat").',
       });
   }
   return out;

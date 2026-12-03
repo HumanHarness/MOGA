@@ -126,12 +126,13 @@ export function unknownProp(t: PropType, prop: string, attrs?: string[]): string
 export function propsGuide(): string {
   const own = (t: PropType) => TYPE_PROPS[t].join(', ');
   return [
-    `every element: ${COMMON_PROPS.join(', ')} (x, y: its centre)`,
+    `every element: ${COMMON_PROPS.join(', ')} (x, y: its centre; z: stacking, or with a camera lens its depth in px, higher nearer)`,
     ...(['text', 'shape', 'image', 'video', 'composition', 'html'] as const).map((t) => `${t === 'shape' ? 'shape (rect)' : t}: ${own(t)}`),
     `code: ${own('code')}; values for its page as "param:<name>" (keyframe them for a curve the page reads), each declared in params { <name>: { type, label, min, max, step, unit, options, default } } so a person can tune it`,
     `audio (no picture, none of the above): ${own('audio')}; keyframes on volume make its level curve (a duck under a voice, a swell), eased like any keyframe`,
     `component: ${own('component')}; its attrs in attrs{} (list_components tag), keyframed as "attr:<name>"`,
     `adjustment (grades everything under it; no box): opacity (how much of the grade), ${own('adjustment')}`,
-    'a group (a composition with elements): none of its own',
+    'a group (a composition with elements): none of its own; space "shared" puts its elements into the depth space it is in',
+    'the camera ("@camera", "<group>@camera"): x, y (the point at the frame centre), zoom, z (lower pushes in), lens (px; above 0 every element is drawn in perspective at its z, nearer over farther), focus (a z, or "@<element>" to follow that element: keyframe it from one element to another for a focus pull), aperture (depth-of-field blur)',
   ].join('; ');
 }
