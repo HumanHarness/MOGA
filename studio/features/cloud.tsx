@@ -242,8 +242,8 @@ function PublicCard(props: { c: ProjectCard; onOpen: (c: ProjectCard) => void })
         </Text>
       </View>
       {opening() === c.id ? (
-        // the import module's line for its download: how far the whole project has got, and stop
-        <View class="gap-(--space-1)">
+        // the import module's line for its download: how far the whole project has got, and stop; at the card's foot
+        <View class="mt-auto gap-(--space-1)">
           <LinearProgress value={() => (cloudJob(c.id) ? fraction(cloudJob(c.id)!) : null)} testID={`explore-progress-${c.id}`} />
           <View class="flex-row items-center gap-(--space-2)">
             <Text
@@ -263,7 +263,8 @@ function PublicCard(props: { c: ProjectCard; onOpen: (c: ProjectCard) => void })
           </View>
         </View>
       ) : (
-        <View class="flex-row">
+        // at the card's foot, on its right: the buttons of a row of cards line up whatever their titles hold
+        <View class="mt-auto flex-row justify-end">
           <Button
             label={tr('cloud.open_copy')}
             icon="download"
