@@ -15,7 +15,7 @@ import { trail } from '../ops/trail.ts';
 import { motionPresets } from '../ops/motion-presets.ts';
 import * as versions from '../ops/history.ts';
 import { mediaKind, probeReference } from '../ops/references.ts';
-import { describedLine, descriptionOf, readDescriptions } from '../ops/descriptions.ts';
+import { describedLine, descriptionOf, readDescriptions, shownIn } from '../ops/descriptions.ts';
 import { codebases, inside, roleOf, splitCodeId, summarize } from '../ops/codebases.ts';
 import { getSite, siteTokens } from '../ops/sites.ts';
 import { boundOf, describeRules } from '../ops/taste.ts';
@@ -344,152 +344,20 @@ export class Chats {
     return parts.join('\n\n');
   }
 
-  /** The composition the person is on, as it is at this message: an index, not the document. Each nested
-   * composition with its time and transition, and each element on one line (id, what it uses, its JSON Patch path, its text, its own props
-   * in brief, motion presets, keyed props, open feedback); then the assets they use and the values of the tokens they
-   * name. A pointed layer comes in full with its tag; get_composition { name, element } reads any part in full. */
   private current(name: string): string {
-    try {
-      const doc = migrate(this.project.get('compositions', name));
-      const fps = doc.meta?.fps ?? 30;
-      const sec = (v: Time) => +(toFrames(v, fps, doc.meta?.bpm) / fps).toFixed(3);
-      // feedback on each layer (or scene): all of it, since a resolved note keeps the fixes the person accepted
-      const said = new Map<string, { all: number; open: number }>();
-      for (const n of notesOf(this.project, name))
-        for (const k of new Set(n.layers?.length ? n.layers : [n.layer ?? ''])) {
-          const c = said.get(k) ?? { all: 0, open: 0 };
-          said.set(k, { all: c.all + 1, open: c.open + (n.status === 'open' ? 1 : 0) });
-        }
-      const feedback = (k: string) => {
-        const c = said.get(k);
-        return c ? ` feedback:${c.all}${c.open ? ` (${c.open} open)` : ''}` : '';
-      };
-      const brief = (v: unknown, max: number) => {
-        const j = JSON.stringify(v);
-        return j.length > max ? j.slice(0, max) + '…' : j;
-      };
-      const m = doc.meta ?? {};
-      const lines = [
-        `<composition-now name="${name}" size="${m.width}x${m.height}" fps="${fps}"${m.theme ? ` theme="${m.theme}"` : ''}${m.seed ? ` seed="${m.seed}"` : ''}${m.background ? ` background="${m.background}"` : ''}>`,
-      ];
-      // a tree, as an editor's timeline shows it: each element on one line with when it shows on this composition's
-      // clock, a nested composition with the elements it holds under it, each level front to back (the first line is on
-      // top, unlike the array, where the last is drawn on top; the path is its place in the array)
-      lines.push(
-        "  (front to back: the first line of each level is drawn on top; times in seconds on this composition's clock; x and y are an element's centre)",
-      );
-      const span = new Map<string, string>();
-      try {
-        const c = this.project.compiled({ composition: name });
-        const fix = (v: number) => +v.toFixed(3);
-        for (const g of c.groups) if (g.id) span.set(g.id, `${fix(g.start)}–${fix(g.end)}s`);
-        for (const l of layersOf(c)) span.set(l.id, `${fix(l.start)}–${fix(l.end)}s`);
-      } catch {
-        // a composition that does not compile still gets its index, with the times it states
-      }
-      const walk = (els: Layer[], base: string, depth: number) =>
-        [...els.entries()].reverse().forEach(([li, l]) => {
-          const pad = '  '.repeat(depth + 1);
-          const at = `${base}/${li}`;
-          const stated = l.start !== undefined || l.end !== undefined ? `${sec(l.start ?? 0)}–${l.end !== undefined ? sec(l.end) : 'end'}s` : '';
-          const when = (span.get(l.id) ?? stated) ? ` ${span.get(l.id) ?? stated}` : '';
-          if (isGroup(l)) {
-            const tr = l.transition as { type?: string; dur?: number } | undefined;
-            lines.push(
-              `${pad}${l.id} (composition) ${at}${when}${tr?.type ? ` in:${tr.type}${tr.dur ? ' ' + tr.dur + 's' : ''}` : ''}${l.background ? ` background=${l.background}` : ''}${feedback(l.id)}`,
-            );
-            walk(l.elements ?? [], `${at}/elements`, depth + 1);
-            return;
-          }
-          const { text, ...props } = (l.props ?? {}) as Record<string, unknown>;
-          const keys = [...new Set((l.anim ?? []).map((k) => (k as { prop?: string }).prop).filter(Boolean))];
-          lines.push(
-            `${pad}${l.id} (${l.use ?? l.type ?? ''}) ${at}${when}` +
-              (typeof text === 'string' ? ` "${text.slice(0, 40)}${text.length > 40 ? '…' : ''}"` : '') +
-              (Object.keys(props).length ? ` ${brief(props, 160)}` : '') +
-              (l.motion?.length ? ` motion:${l.motion.map((x) => `${(x as { use?: string }).use}@${(x as { at?: unknown }).at ?? 0}`).join(',')}` : '') +
-              (keys.length ? ` keyed:${keys.join(',')}` : '') +
-              feedback(l.id),
-          );
-        });
-      walk(doc.elements ?? [], '/elements', 0);
-      lines.push('</composition-now>');
-      // the assets its layers use (what set_props merges over), and the values of the tokens all of it names
-      const used = [
-        ...new Set(
-          docLayers(doc)
-            .map(({ layer: l }) => l.use)
-            .filter((u): u is string => typeof u === 'string'),
-        ),
-      ];
-      const assets = used.flatMap((u) => {
-        try {
-          const a = this.project.get('assets', u) as { type?: string; props?: unknown; motion?: unknown };
-          return [`${u} (${a.type ?? ''}): ${brief({ props: a.props, ...(a.motion ? { motion: a.motion } : {}) }, 300)}`];
-        } catch {
-          return [];
-        }
-      });
-      if (assets.length) lines.push('<assets-used>', ...assets.slice(0, 30), '</assets-used>');
-      // what the pictures, clips and sounds it uses show, as described once someone looked: no look needed to know
-      const described = readDescriptions(this.project);
-      const srcs = [
-        ...new Set(
-          docLayers(doc)
-            .map(({ layer: l }) => (l.props as { src?: unknown } | undefined)?.src)
-            .filter((x): x is string => typeof x === 'string' && (/^\/?media\//.test(x) || MEDIA_REF.test(x))),
-        ),
-      ];
-      const media = srcs.map((src) => {
-        const d = descriptionOf(this.project, src, described);
-        return `${src}: ${d ? describedLine(d) : 'not described yet'}`;
-      });
-      if (media.length) lines.push('<media-used>', ...media.slice(0, 30), '</media-used>');
-      const flat = flattenTokens(this.project.tokens(), { seed: m.seed, variant: m.variant });
-      const named = [...new Set(lines.join('\n').match(/\{[a-z][\w.-]*\}/g) ?? [])];
-      const values = named.flatMap((r) => {
-        const t = flat[r.slice(1, -1)];
-        if (!t) return [];
-        const v = (x: unknown) => (typeof x === 'object' ? JSON.stringify(x) : String(x));
-        return [`${r} ${v(t.value)}${t.dark !== undefined && v(t.dark) !== v(t.value) ? ` / dark ${v(t.dark)}` : ''}`];
-      });
-      if (values.length) lines.push('<tokens-used>', ...values.slice(0, 40), '</tokens-used>');
-      return lines.join('\n');
-    } catch {
-      return '';
-    }
+    return compositionNow(this.project, name);
   }
 
-  /** What a request picks from, so it need not ask: the project's motion presets by role, with what each does, and
-   * its colour roles with their values. Sent with the whole index (once in an api conversation). */
   private catalog(): string {
-    try {
-      const byRole = new Map<string, string[]>();
-      for (const [name, p] of Object.entries(this.project.taste().motion)) {
-        const first = (p.description ?? '').split(/\.\s/)[0].slice(0, 60);
-        byRole.set(p.role, [...(byRole.get(p.role) ?? []), `${name} (${first})`]);
-      }
-      const flat = flattenTokens(this.project.tokens());
-      const v = (x: unknown) => (typeof x === 'object' ? JSON.stringify(x) : String(x));
-      const colors = Object.entries(flat)
-        .filter(([k]) => k.startsWith('md.sys.color.'))
-        .map(([k, t]) => `${k.slice('md.sys.color.'.length)} ${v(t.value)}${t.dark !== undefined && v(t.dark) !== v(t.value) ? '/' + v(t.dark) : ''}`);
-      return [
-        '<motion-presets>',
-        ...[...byRole].map(([role, ps]) => `${role}: ${ps.join('; ')}`),
-        '</motion-presets>',
-        ...(colors.length ? ['<color-roles prefix="md.sys.color.">', colors.join('; '), '</color-roles>'] : []),
-      ].join('\n');
-    } catch {
-      return '';
-    }
+    return pickLists(this.project);
   }
 
   /** A moment or note with where it is in the document and everything it is about as it is now, so the agent can
    * change it at once instead of reading first: the nested composition on screen then; each element picked (several,
    * a track's) or else each element on screen at that moment or in that stretch, in full with its JSON Patch path and
    * its time in the film (the first POINTED_MAX; the rest by id); and the trail of earlier feedback on them (each
-   * note's fixes and verdicts, and the values accepted fixes keep), or trail="none" when there is none. */
+   * note's fixes and verdicts, and the values accepted fixes keep), or trail="none" when there is none; and what the
+   * pictures and clips among them show there, as described (shownIn). */
   private pointed(
     tag: string,
     attrs: string,
@@ -516,6 +384,8 @@ export class Chats {
       else if (found.length < ids.length) where += ` elements="${ids.join(', ')}"`;
       const motion = this.motionOf(found.join('\n'));
       if (motion) body += '\n  ' + motion;
+      // what the pictures and clips about it show there, as described: no look needed to know
+      for (const line of shownIn(this.project, composition, ids, about.t, about.to)) body += '\n  ' + line;
       const story = this.trailOf(composition, ids, self);
       if (story) body += '\n  ' + story;
       else where += ' trail="none"';
@@ -630,7 +500,8 @@ export class Chats {
       if (r.kind === 'reference') {
         const v = probeReference(this.project.dir, r.id);
         const es = lib.examples({ reference: v.path });
-        return `<${tag} kind="reference" path="${esc(v.path)}" duration="${v.duration}" size="${v.width}x${v.height}" fps="${v.fps}">${es
+        const d = v.path.startsWith('media/') ? descriptionOf(this.project, v.path) : undefined;
+        return `<${tag} kind="reference" path="${esc(v.path)}" duration="${v.duration}" size="${v.width}x${v.height}" fps="${v.fps}">${d ? '\n  ' + describedLine(d) : ''}${es
           .map((e) => `\n  <example ${exampleAttrs(e)}>${e.note}</example>`)
           .join('')}\n</${tag}>`;
       }
@@ -708,7 +579,12 @@ export class Chats {
         const [block] = this.layerBlocks(this.project.get('compositions', of), [r.id]);
         if (block) return `<${tag} kind="element" composition="${of}">\n  ${block}\n</${tag}>`;
       }
-      if (r.kind === 'media') return `<${tag} kind="media" path="${esc(r.id)}" type="${mediaKind(r.id) ?? ''}"/>`;
+      if (r.kind === 'media') {
+        const d = descriptionOf(this.project, r.id);
+        return d
+          ? `<${tag} kind="media" path="${esc(r.id)}" type="${mediaKind(r.id) ?? ''}">${describedLine(d)}</${tag}>`
+          : `<${tag} kind="media" path="${esc(r.id)}" type="${mediaKind(r.id) ?? ''}" described="no"/>`;
+      }
       if (r.kind === 'note' && r.composition) {
         const n = notesOf(this.project, r.composition).find((x) => x.id === r.id);
         if (n)
@@ -736,7 +612,7 @@ export class Chats {
       `Work quickly, in few steps. Most requests are one or two edits:
 1. Find it. <composition-now> indexes the composition as it is now: the compositions nested in it with their times (each is an element of this composition: pass composition = this one, element = its id), one line per element as a tree, front to back (id, asset, patch path, when it shows, text, own props, motion, keyed props, open feedback), then <assets-used> and <tokens-used> values. Trust it, and read a part in full only for what it leaves out (get_composition { name, element }: keyframes, long props; timeline { composition, t }: what is on screen at a time, each element with its box, center, corners and place in the frame, at a list of times, or over a stretch with t and to, such as a transition). <moment>, <note> and <mention> tags say where the person pointed, with each pointed layer in full. <motion-presets> and <color-roles> list what you can pick from: call search (kind preset or token) only for a preset's steps or another kind of token. Do not call search, taste or features unless the request needs them. To find a picture, clip, sound or component by what it shows, search with words first: one someone looked at before says what it shows (and what happens when, for a clip), and <media-used> says it for those in the composition; look only at what is not described yet, then describe it in the same step as your next call (spans for a clip), so no one looks at it again. Call reads that do not depend on each other together, in one step.
 2. Change it. One edit_elements call for every element you change: props (it sets props an element takes from its asset too), start and end, motion presets, keyframes, order; align and distribute line elements up instead of computing pixels. Anything else (adding, removing, transitions): patch_composition, every change in one call; something new reuses an asset judged good (search kind asset). When your turn ends, lint renders what you changed (overflow, overlap, safe area) and sends back any errors: fix them; no separate lint call.
-3. Check. Lint is the check. Do not check again with timeline or look unless the person asked about placement or the change moved something lint cannot see. Then reply in the person's language in a line or two: what you changed, and at which moment.`,
+3. Check. Lint is the check. Do not check again with timeline or look unless the person asked about placement or the change moved something lint cannot see. Then reply in the person's language in a line or two: what you changed where (and at which moment), and the idea behind the change. When the edit finishes the request, pass that reply with the call (reply): if the edit succeeds and lint finds nothing the turn ends there, otherwise you see why and go on.`,
       `Feedback. When the index shows feedback on what you change (feedback:N), read the trail first (every note's thread, each earlier fix and whether it was accepted); with none, skip it. A <note> or <moment> brings the trail of what it points at (<trail>, or trail="none" when there is nothing to read): do not call trail for those elements. Build on it: do not undo an accepted fix or bring back what the person moved away from (an edit that does gets a reminder in its result); when they ask for an older value or version, set it or restore. When a change answers a note or mark, pass feedback: [its id] on every operation that makes it. Pass confidence on every change: high when the person asked for exactly this or you measured it, medium when you inferred it from the taste, a rule or earlier feedback, low when you are guessing or change something they did not mention. Changes below the person's threshold wait for them, so say it honestly rather than high by habit. Never resolve feedback yourself. When the person says something is good or bad, record it with mark_example (scope and region exactly as pointed) before changing anything. Leave basis out of most edits. Only when a ref a tool answer gave you (a rule:, feedback: or commit: from search, lookup or the trail, or taste) shaped the change, pass basis: [those refs]; a made-up ref fails the edit. Search for them only when the request is about taste or earlier feedback.`,
       `Vague taste ("颜色有点土", "太挤了") can be measured: search kind feature with their words, ask which feature they mean (offer the two or three likeliest), make two or three variants that change only it, record their choice with pick_variant; after a few picks offer distill's top proposal as a rule in their words, and accept_rule only when they agree. A standard one bound cannot say is code: write lint/<id>.ts, then check_lint_rule { id }.`,
       `Asking. When a request to make something is a sentence or two and leaves open what would change the whole film (length, aspect, look, language, a voice or music) and the project, its taste and its references do not tell you, ask before you build: one question call (AskUserQuestion in Claude Code, ask_person otherwise) with up to four questions, each two to four options with the one you recommend first. Decide everything else yourself (palette, easing, layout, timing) and say what you chose. Do not ask when the request already says it, or about an edit to something that exists; when they skip, decide and go on.`,
@@ -1015,5 +891,146 @@ export class Chats {
     const a = this.running.get(id);
     a?.abort();
     return { stopped: !!a };
+  }
+}
+
+/** The composition the person is on, as it is at this message: an index, not the document. Each nested
+ * composition with its time and transition, and each element on one line (id, what it uses, its JSON Patch path, its text, its own props
+ * in brief, motion presets, keyed props, open feedback); then the assets they use and the values of the tokens they
+ * name. A pointed layer comes in full with its tag; get_composition { name, element } reads any part in full. */
+export function compositionNow(project: Project, name: string): string {
+  try {
+    const doc = migrate(project.get('compositions', name));
+    const fps = doc.meta?.fps ?? 30;
+    const sec = (v: Time) => +(toFrames(v, fps, doc.meta?.bpm) / fps).toFixed(3);
+    // feedback on each layer (or scene): all of it, since a resolved note keeps the fixes the person accepted
+    const said = new Map<string, { all: number; open: number }>();
+    for (const n of notesOf(project, name))
+      for (const k of new Set(n.layers?.length ? n.layers : [n.layer ?? ''])) {
+        const c = said.get(k) ?? { all: 0, open: 0 };
+        said.set(k, { all: c.all + 1, open: c.open + (n.status === 'open' ? 1 : 0) });
+      }
+    const feedback = (k: string) => {
+      const c = said.get(k);
+      return c ? ` feedback:${c.all}${c.open ? ` (${c.open} open)` : ''}` : '';
+    };
+    const brief = (v: unknown, max: number) => {
+      const j = JSON.stringify(v);
+      return j.length > max ? j.slice(0, max) + '…' : j;
+    };
+    const m = doc.meta ?? {};
+    const lines = [
+      `<composition-now name="${name}" size="${m.width}x${m.height}" fps="${fps}"${m.theme ? ` theme="${m.theme}"` : ''}${m.seed ? ` seed="${m.seed}"` : ''}${m.background ? ` background="${m.background}"` : ''}>`,
+    ];
+    // a tree, as an editor's timeline shows it: each element on one line with when it shows on this composition's
+    // clock, a nested composition with the elements it holds under it, each level front to back (the first line is on
+    // top, unlike the array, where the last is drawn on top; the path is its place in the array)
+    lines.push(
+      "  (front to back: the first line of each level is drawn on top; times in seconds on this composition's clock; x and y are an element's centre)",
+    );
+    const span = new Map<string, string>();
+    try {
+      const c = project.compiled({ composition: name });
+      const fix = (v: number) => +v.toFixed(3);
+      for (const g of c.groups) if (g.id) span.set(g.id, `${fix(g.start)}–${fix(g.end)}s`);
+      for (const l of layersOf(c)) span.set(l.id, `${fix(l.start)}–${fix(l.end)}s`);
+    } catch {
+      // a composition that does not compile still gets its index, with the times it states
+    }
+    const walk = (els: Layer[], base: string, depth: number) =>
+      [...els.entries()].reverse().forEach(([li, l]) => {
+        const pad = '  '.repeat(depth + 1);
+        const at = `${base}/${li}`;
+        const stated = l.start !== undefined || l.end !== undefined ? `${sec(l.start ?? 0)}–${l.end !== undefined ? sec(l.end) : 'end'}s` : '';
+        const when = (span.get(l.id) ?? stated) ? ` ${span.get(l.id) ?? stated}` : '';
+        if (isGroup(l)) {
+          const tr = l.transition as { type?: string; dur?: number } | undefined;
+          lines.push(
+            `${pad}${l.id} (composition) ${at}${when}${tr?.type ? ` in:${tr.type}${tr.dur ? ' ' + tr.dur + 's' : ''}` : ''}${l.background ? ` background=${l.background}` : ''}${feedback(l.id)}`,
+          );
+          walk(l.elements ?? [], `${at}/elements`, depth + 1);
+          return;
+        }
+        const { text, ...props } = (l.props ?? {}) as Record<string, unknown>;
+        const keys = [...new Set((l.anim ?? []).map((k) => (k as { prop?: string }).prop).filter(Boolean))];
+        lines.push(
+          `${pad}${l.id} (${l.use ?? l.type ?? ''}) ${at}${when}` +
+            (typeof text === 'string' ? ` "${text.slice(0, 40)}${text.length > 40 ? '…' : ''}"` : '') +
+            (Object.keys(props).length ? ` ${brief(props, 160)}` : '') +
+            (l.motion?.length ? ` motion:${l.motion.map((x) => `${(x as { use?: string }).use}@${(x as { at?: unknown }).at ?? 0}`).join(',')}` : '') +
+            (keys.length ? ` keyed:${keys.join(',')}` : '') +
+            feedback(l.id),
+        );
+      });
+    walk(doc.elements ?? [], '/elements', 0);
+    lines.push('</composition-now>');
+    // the assets its layers use (what set_props merges over), and the values of the tokens all of it names
+    const used = [
+      ...new Set(
+        docLayers(doc)
+          .map(({ layer: l }) => l.use)
+          .filter((u): u is string => typeof u === 'string'),
+      ),
+    ];
+    const assets = used.flatMap((u) => {
+      try {
+        const a = project.get('assets', u) as { type?: string; props?: unknown; motion?: unknown };
+        return [`${u} (${a.type ?? ''}): ${brief({ props: a.props, ...(a.motion ? { motion: a.motion } : {}) }, 300)}`];
+      } catch {
+        return [];
+      }
+    });
+    if (assets.length) lines.push('<assets-used>', ...assets.slice(0, 30), '</assets-used>');
+    // what the pictures, clips and sounds it uses show, as described once someone looked: no look needed to know
+    const described = readDescriptions(project);
+    const srcs = [
+      ...new Set(
+        docLayers(doc)
+          .map(({ layer: l }) => (l.props as { src?: unknown } | undefined)?.src)
+          .filter((x): x is string => typeof x === 'string' && (/^\/?media\//.test(x) || MEDIA_REF.test(x))),
+      ),
+    ];
+    const media = srcs.map((src) => {
+      const d = descriptionOf(project, src, described);
+      return `${src}: ${d ? describedLine(d) : 'not described yet'}`;
+    });
+    if (media.length) lines.push('<media-used>', ...media.slice(0, 30), '</media-used>');
+    const flat = flattenTokens(project.tokens(), { seed: m.seed, variant: m.variant });
+    const named = [...new Set(lines.join('\n').match(/\{[a-z][\w.-]*\}/g) ?? [])];
+    const values = named.flatMap((r) => {
+      const t = flat[r.slice(1, -1)];
+      if (!t) return [];
+      const v = (x: unknown) => (typeof x === 'object' ? JSON.stringify(x) : String(x));
+      return [`${r} ${v(t.value)}${t.dark !== undefined && v(t.dark) !== v(t.value) ? ` / dark ${v(t.dark)}` : ''}`];
+    });
+    if (values.length) lines.push('<tokens-used>', ...values.slice(0, 40), '</tokens-used>');
+    return lines.join('\n');
+  } catch {
+    return '';
+  }
+}
+
+/** What a request picks from, so it need not ask: the project's motion presets by role, with what each does, and
+ * its colour roles with their values. Sent with the whole index (once in an api conversation). */
+export function pickLists(project: Project): string {
+  try {
+    const byRole = new Map<string, string[]>();
+    for (const [name, p] of Object.entries(project.taste().motion)) {
+      const first = (p.description ?? '').split(/\.\s/)[0].slice(0, 60);
+      byRole.set(p.role, [...(byRole.get(p.role) ?? []), `${name} (${first})`]);
+    }
+    const flat = flattenTokens(project.tokens());
+    const v = (x: unknown) => (typeof x === 'object' ? JSON.stringify(x) : String(x));
+    const colors = Object.entries(flat)
+      .filter(([k]) => k.startsWith('md.sys.color.'))
+      .map(([k, t]) => `${k.slice('md.sys.color.'.length)} ${v(t.value)}${t.dark !== undefined && v(t.dark) !== v(t.value) ? '/' + v(t.dark) : ''}`);
+    return [
+      '<motion-presets>',
+      ...[...byRole].map(([role, ps]) => `${role}: ${ps.join('; ')}`),
+      '</motion-presets>',
+      ...(colors.length ? ['<color-roles prefix="md.sys.color.">', colors.join('; '), '</color-roles>'] : []),
+    ].join('\n');
+  } catch {
+    return '';
   }
 }

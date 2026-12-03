@@ -456,6 +456,8 @@ claude mcp add moga -s user -- npx -y moga mcp
 
 Codex 或其他 MCP 客户端，命令同样是 `npx -y moga mcp`。渲染需要 Playwright 的 Chromium（运行一次 `npx -y playwright@1.63.0 install chromium`）和 `PATH` 里的 ffmpeg；缺哪个，第一次渲染时会提示。详见 [npm 包页面](https://www.npmjs.com/package/moga)。
 
+服务器默认只列出 agent 几乎每一步都要用的 8 个工具（`get_composition`、`timeline`、`trail`、`edit_elements`、`patch_composition`、`look`、`search`、`describe`），另加两个：`load_tools` 按类别列出其余工具的名字，`run` 按名字调用其中任意一个。这样 agent 上下文里的工具定义只占几千 token，而不是几万。如需把每个操作都列成单独的工具，设置 `MOGA_MCP_TOOLS=all`。
+
 在本仓库里开发时，仓库根的 `.mcp.json` 已配置 `moga mcp`，Claude Code 打开仓库即可用。要在任何文件夹里用你的这份代码：`claude mcp add moga -s user -- node <仓库路径>/cli/moga.ts mcp`。
 
 一个 server 可以在所有工程之间切换：`use_project`、`open_project`、`new_project`，再用 `import_file` 把电脑上的文件导进来。渲染出的帧以图片返回，Agent 看得见自己做了什么。

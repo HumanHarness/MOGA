@@ -63,3 +63,14 @@ test('comments, findings and marks are one kind of record: notes a composition s
   assert.ok((await run('list_notes', { composition: 'teaser' })).some((n: any) => n.id === m.id && n.mark));
   assert.ok(!(await run('list_examples', {})).some((e: any) => e.id === 'nold1'));
 });
+
+test('note leaves a note, answers it and marks it fixed, in one tool', async () => {
+  const n = await run('note', { composition: 'teaser', t: 9.2, element: 'logo', text: 'logo 再大一点' });
+  await run('note', { composition: 'teaser', id: n.id, text: '多大？' });
+  await run('note', { composition: 'teaser', id: n.id, resolve: true, text: '字号改成 200' });
+  const [said] = (await run('search', { kind: 'note', composition: 'teaser' })).filter((x: any) => x.id === n.id || x.ref === `feedback:${n.id}`);
+  assert.ok(said, 'the note is listed');
+  const trail = JSON.stringify(await run('trail', { composition: 'teaser', element: 'logo' }));
+  assert.match(trail, /多大？[\s\S]*字号改成 200/);
+  await assert.rejects(run('note', { composition: 'teaser', text: 'no time' }), /a new note takes t and text/);
+});

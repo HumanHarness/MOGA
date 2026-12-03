@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Project } from './project.ts';
 import { componentsDir } from './components.ts';
-import { idOf, MEDIA_ID, pathOf } from './media-ids.ts';
+import { idOf, MEDIA_ID, MEDIA_REF, pathOf } from './media-ids.ts';
 
 /** A stretch of a video, a sound or a composition and what happens in it. Seconds on its own clock. */
 export type Span = { from: number; to: number; text: string };
@@ -189,4 +189,34 @@ function save(p: Project, all: Record<string, Description>) {
   const sorted = Object.fromEntries(Object.entries(all).sort(([a], [b]) => a.localeCompare(b)));
   if (!Object.keys(sorted).length) fs.rmSync(file(p), { force: true });
   else fs.writeFileSync(file(p), JSON.stringify(sorted, null, 2) + '\n');
+}
+
+/**
+ * What the pictures and clips among some elements of a composition show, for a moment or a stretch the person picked:
+ * each one's description and, for a clip, the spans that play in that stretch (composition seconds turned into the
+ * clip's own: in + (t - start) × rate). One line per element that shows a media file; none for the rest.
+ */
+export function shownIn(p: Project, composition: string, ids: string[], from: number, to = from): string[] {
+  const all = readDescriptions(p);
+  const c = p.compiled({ composition });
+  const want = new Set(ids);
+  const s = (n: number) => +n.toFixed(2);
+  return c.groups
+    .flatMap((g) => g.layers)
+    .filter((l) => want.has(l.id) && typeof l.props.src === 'string' && (MEDIA_REF.test(l.props.src) || /^\/?media\//.test(l.props.src)))
+    .map((l) => {
+      // named by its id ("media:coffee"), or by a path an older document still holds
+      const raw = String(l.props.src);
+      const src = MEDIA_REF.test(raw) ? raw : describedRef(raw, p.dir).ref;
+      const d = all[src] ? descriptionOf(p, src, all) : undefined;
+      if (!d) return `<shows element="${l.id}" src="${src}">not described yet</shows>`;
+      if (l.type !== 'video' || !d.spans?.length) return `<shows element="${l.id}" src="${src}">${describedLine(d)}</shows>`;
+      const rate = Number(l.props.rate ?? 1);
+      const at = (t: number) => Number(l.props.in ?? 0) + (Math.min(Math.max(t, l.start), l.end) - l.start) * rate;
+      const [a, b] = [at(from), at(to)];
+      const here = d.spans.filter((m) => m.to >= a && m.from <= b);
+      return `<shows element="${l.id}" src="${src}" clip="${s(a)}–${s(b)}s">${d.stale ? '(changed since described) ' : ''}${d.text}${
+        here.length ? ` | here: ${here.map((m) => `${s(m.from)}–${s(m.to)}s ${m.text}`).join('; ')}` : ''
+      }</shows>`;
+    });
 }
