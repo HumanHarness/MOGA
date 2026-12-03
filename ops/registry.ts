@@ -65,6 +65,7 @@ import * as history from './history.ts';
 import { keepOf, reminder, trail } from './trail.ts';
 import * as review from './review.ts';
 import * as projects from './projects.ts';
+import { OPEN_PACK_INPUT, openFile } from './hub.ts';
 import * as exchange from './exchange.ts';
 import * as packages from './packages.ts';
 import { systemFonts } from './fonts.ts';
@@ -3980,15 +3981,9 @@ export const OPERATIONS: Operation[] = [
     writes: true,
     fr: 'FR1',
     description:
-      'Open a .moga project file (pack_project, from the desktop app or trymoga.app) as a new project in the MOGA home: data is its bytes in base64, or path where it is. name names the copy (default: the name it was packed with; a taken name gets -2). Returns the project; open it in the Studio by its id.',
-    input: {
-      type: 'object',
-      properties: { data: { type: 'string', description: 'The file, base64' }, path: { type: 'string' }, name: { type: 'string', maxLength: 80 } },
-    },
-    run: (_ctx, i) => {
-      if (!i.data && !i.path) throw new Error('give the bytes (data) or where the file is (path)');
-      return projects.openPack(i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path), i.name);
-    },
+      "Open a .moga project file (pack_project, from the desktop app or trymoga.app) as a new project in the MOGA home: data is its bytes in base64, or path where it is. name names the copy (default: the name it was packed with; a taken name gets -2). A package (.mogapkg: a component or a bundle, as trymoga.app/market opens one) opens as a new project named after it, imported as hub_import would (url: where it came from) with a composition per component showing it as its live preview does; builds are its components' modules by tag, for where esbuild is not. Returns the project; open it in the Studio by its id.",
+    input: OPEN_PACK_INPUT,
+    run: (_ctx, i) => openFile(i),
   },
   {
     name: 'new_project',

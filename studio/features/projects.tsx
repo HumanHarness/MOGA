@@ -85,8 +85,25 @@ export function linkedPack(href: string): string | null {
   return ours ? u.href : null;
 }
 
-/** The web build opened as app.trymoga.app/?open=<a .moga file> (the site's samples do): that project opens here, the
- * first time as a new project, after that the copy made then, with what the person changed in it. The link leaves the
+/** A Hub package's components built (its live preview, GET /v1/stage/<hash>), by tag: this tab cannot bundle, so a
+ * package opened from the Hub (the market's "Open in MOGA Studio") draws with these. None for any other link. */
+async function hubBuilds(url: string): Promise<Record<string, string> | undefined> {
+  const u = new URL(url);
+  const hash = /^\/v1\/blobs\/(sha256-[0-9a-f]{64})$/.exec(u.pathname)?.[1];
+  if (!hash) return undefined;
+  try {
+    const r = await fetch(`${u.origin}/v1/stage/${hash}`);
+    if (!r.ok) return undefined;
+    const s = (await r.json()) as { items: { tag: string; doc?: { components?: Record<string, { code: string }> } }[] };
+    return Object.fromEntries(s.items.flatMap((i) => (i.doc?.components?.[i.tag] ? [[i.tag, i.doc.components[i.tag]!.code]] : [])));
+  } catch {
+    return undefined;
+  }
+}
+
+/** The web build opened as app.trymoga.app/?open=<a .moga file, or a Hub package> (the site's samples and market do):
+ * that project opens here (a package as a project of its own, with a composition per component), the first time as a
+ * new project, after that the copy made then, with what the person changed in it. The link leaves the
  * address bar either way, so a reload stays on the project. True once it is open. */
 export async function openLinked(): Promise<boolean> {
   if (!WEB) return false;
@@ -108,7 +125,7 @@ export async function openLinked(): Promise<boolean> {
     if (!id) {
       const r = await fetch(url);
       if (!r.ok) throw new Error(tr('projects.link_failed', { status: r.status }));
-      const p = await op<ProjectEntry>('open_pack', { data: base64(new Uint8Array(await r.arrayBuffer())) }, w);
+      const p = await op<ProjectEntry>('open_pack', { data: base64(new Uint8Array(await r.arrayBuffer())), url, builds: await hubBuilds(url) }, w);
       id = p.id;
       await Storage.setItem(key, id).catch(() => {});
     }
