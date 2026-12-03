@@ -5,7 +5,7 @@
 // name and picture shown on a person's packages are theirs to change in Settings → 账号 (AccountPage, hub_profile),
 // where they also manage what they published (hub_mine): publish a next version from this project (hub_update), take a
 // package off the Hub and put it back (hub_unlist, hub_relist), or delete it (hub_delete, after a confirmation).
-import { Image, openUrl, Picker, signal, Text, View, type JSX } from 'nsh';
+import { Clipboard, Image, openUrl, Picker, signal, Text, View, type JSX } from 'nsh';
 import { Dialog } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { Button, IconButton } from '../ui/button';
@@ -17,7 +17,7 @@ import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
 import { dialogBox } from '../ui/dialog';
 import { op } from '../api';
-import { refresh, tell } from '../store';
+import { mode, refresh, tell } from '../store';
 
 export type HubUser = { id: string; name: string; email?: string; avatar?: string };
 type SignIn = { device_code: string; user_code: string; verification_uri_complete: string; interval: number; expires_in: number };
@@ -167,6 +167,136 @@ function SignInDialog() {
   );
 }
 
+// ---- a cover the publisher chooses: picked, pasted or dropped; 16:9 fills the card
+
+/** A picture someone chose for a cover: its bytes (base64) and a URL to show it. */
+export type ChosenCover = { data: string; url: string };
+const MAX_COVER = 2 * 1024 * 1024;
+
+const b64 = (bytes: Uint8Array) => {
+  let bin = '';
+  for (let k = 0; k < bytes.length; k += 0x8000) bin += String.fromCharCode(...bytes.subarray(k, k + 0x8000));
+  return btoa(bin);
+};
+/** PNG, JPEG or WebP, from the first bytes; '' for anything else. */
+const pictureType = (b: Uint8Array) =>
+  b[0] === 0x89 && b[1] === 0x50
+    ? 'png'
+    : b[0] === 0xff && b[1] === 0xd8
+      ? 'jpeg'
+      : b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50
+        ? 'webp'
+        : '';
+
+/** Bytes to a cover, or the reason they are not one. */
+function toCover(bytes: Uint8Array): ChosenCover | string {
+  const type = pictureType(bytes);
+  if (!type) return tr('account.cover_not_picture');
+  if (bytes.length > MAX_COVER) return tr('account.cover_too_big');
+  const data = b64(bytes);
+  return { data, url: `data:image/${type};base64,${data}` };
+}
+
+/** The 16:9 cover area: the picture as the card will show it, and three ways to give one (drop it here, paste it,
+ * choose a file). `current` is what the card shows now (a chosen or packed cover), `auto` says what it is when none is. */
+export function CoverPicker(props: { chosen: ChosenCover | null; current?: string; auto: string; onChoose: (c: ChosenCover) => void; testID: string }) {
+  const over = signal(false);
+  const problem = signal('');
+  const take = (bytes: Uint8Array | null) => {
+    if (!bytes) return problem.set(tr('account.cover_too_big'));
+    const c = toCover(bytes);
+    if (typeof c === 'string') return problem.set(c);
+    problem.set('');
+    props.onChoose(c);
+  };
+  const choose = async () => {
+    const [img] = await Picker.pickImages({ maxDimension: 1920, quality: 0.9 }).catch(() => []);
+    if (img?.file) take(new Uint8Array(await img.file.arrayBuffer()));
+  };
+  const pasteClipboard = async () => {
+    try {
+      const img = await Clipboard.readImage();
+      if (!img) return problem.set(tr('account.cover_clipboard_empty'));
+      take(new Uint8Array(await (await fetch(img.url)).arrayBuffer()));
+    } catch (e) {
+      problem.set((e as Error).message);
+    }
+  };
+  const shown = () => props.chosen?.url ?? props.current ?? '';
+  return (
+    <View class="gap-(--space-2)" testID={props.testID}>
+      <View
+        class={`items-center justify-center overflow-hidden rounded-(--radius-lg) ${over() ? 'bg-primary-container' : 'bg-surface-container-highest'}`}
+        style={{ aspectRatio: 16 / 9 }}
+        onFileDragEnter={() => over.set(true)}
+        onFileDragLeave={() => over.set(false)}
+        onFileDrop={(e) => {
+          over.set(false);
+          const f = e.files[0];
+          const uri = e.uris[0];
+          if (!f && uri) {
+            // dropped from this computer on the desktop: a path, which MOGA reads
+            const p = decodeURIComponent(uri.replace(/^file:\/\//, ''));
+            return void op<{ data: string }>('read_picture', { path: p }).then(
+              (r) => take(Uint8Array.from(atob(r.data), (ch) => ch.charCodeAt(0))),
+              (e: Error) => problem.set(tr(/2 MB/.test(e.message) ? 'account.cover_too_big' : 'account.cover_not_picture')),
+            );
+          }
+          if (!f) return problem.set(tr('account.cover_not_picture'));
+          if (!f.file) return problem.set(tr('account.cover_too_big'));
+          void f.file.arrayBuffer().then((b) => take(new Uint8Array(b)));
+        }}
+        testID={`${props.testID}-drop`}
+      >
+        {shown() && !over() ? (
+          <Image src={shown()} class="absolute inset-0 h-full w-full object-cover" testID={`${props.testID}-image`} />
+        ) : (
+          <View class="items-center gap-(--space-2) px-(--space-4)">
+            <Icon name="image" size={24} tone={over() ? 'on-primary-container' : 'muted-foreground'} />
+            <Text class="text-center text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+              {over() ? tr('account.cover_drop_now') : tr('account.cover_drop')}
+            </Text>
+          </View>
+        )}
+      </View>
+      <View class="flex-row flex-wrap items-center gap-(--space-2)">
+        <Button label={tr('account.cover_choose')} icon="image" variant="tonal" size="sm" onPress={() => void choose()} testID={`${props.testID}-choose`} />
+        <Button
+          label={tr('account.cover_paste')}
+          icon="clipboard-paste"
+          variant="tonal"
+          size="sm"
+          onPress={() => void pasteClipboard()}
+          testID={`${props.testID}-paste`}
+        />
+        <View class="min-w-40 flex-1">
+          <TextField
+            value=""
+            onChange={() => {}}
+            label={tr('account.cover_paste_here')}
+            placeholder={tr('account.cover_paste_here')}
+            pasteReport
+            onPaste={(e) => {
+              if (e.files[0]) void e.files[0].arrayBuffer().then((b) => take(new Uint8Array(b)));
+              else if (e.tooLarge.length) problem.set(tr('account.cover_too_big'));
+              else problem.set(tr('account.cover_clipboard_empty'));
+            }}
+            testID={`${props.testID}-paste-field`}
+          />
+        </View>
+      </View>
+      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+        {props.chosen || props.current ? tr('account.cover_hint') : `${props.auto} ${tr('account.cover_hint')}`}
+      </Text>
+      {problem() ? (
+        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive" testID={`${props.testID}-problem`}>
+          {problem()}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
 // ---- publishing a project component
 
 /** What is being published: a component (tag) or a library folder as a bundle (folder). */
@@ -178,12 +308,14 @@ const pubName = signal('');
 const pubVersion = signal('1.0.0');
 const pubDescription = signal('');
 const pubBusy = signal(false);
+const pubCover = signal<ChosenCover | null>(null);
 const pubError = signal('');
 
 /** From a project component's right-click menu: sign in if needed, then say how to publish it. */
 export function startPublish(tag: string, title: string) {
   requireSignIn(() => {
     pubName.set(tag);
+    pubCover.set(null);
     pubVersion.set('1.0.0');
     pubDescription.set('');
     pubError.set('');
@@ -195,6 +327,7 @@ export function startPublish(tag: string, title: string) {
 export function startPublishFolder(folder: string, title: string) {
   requireSignIn(() => {
     pubName.set(/^[a-z0-9][a-z0-9-]*$/.test(title) ? title : '');
+    pubCover.set(null);
     pubVersion.set('1.0.0');
     pubDescription.set('');
     pubError.set('');
@@ -225,6 +358,7 @@ async function publish() {
       ...(p.folder ? { folder: p.folder } : { tag: p.tag }),
       version: pubVersion().trim(),
       ...(pubName().trim() || p.tag ? { name: pubName().trim() || p.tag } : {}),
+      ...(pubCover() ? { cover_data: pubCover()!.data } : {}),
       ...(pubDescription().trim() ? { description: pubDescription().trim() } : {}),
     });
     publishing.set(null);
@@ -302,6 +436,9 @@ function PublishDialog() {
           testID="publish-description"
         />
       </Labeled>
+      <Labeled label={tr('account.cover')}>
+        <CoverPicker chosen={pubCover()} auto={tr('account.cover_auto')} onChoose={pubCover.set} testID="publish-cover" />
+      </Labeled>
       <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('account.publish_note')}</Text>
       {pubError() ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{pubError()}</Text> : null}
       <View class="flex-row justify-end gap-(--space-2)">
@@ -334,6 +471,8 @@ export type MyPackage = {
   kind?: string;
   contents?: Record<string, number>;
   folder?: string;
+  /** the publisher chose the cover */
+  cover?: boolean;
 };
 
 const profName = signal('');
@@ -344,6 +483,32 @@ const myPackages = signal<MyPackage[] | null>(null);
 const myError = signal('');
 const busy = signal('');
 const deleting = signal<MyPackage | null>(null);
+/** The package whose cover is being changed, and the picture chosen for it. */
+const covering = signal<MyPackage | null>(null);
+const newCover = signal<ChosenCover | null>(null);
+const coverBusy = signal(false);
+const coverError = signal('');
+const openCover = (c: MyPackage) => {
+  newCover.set(null);
+  coverError.set('');
+  covering.set(c);
+};
+async function saveCover(reset: boolean) {
+  const c = covering();
+  if (!c) return;
+  coverBusy.set(true);
+  coverError.set('');
+  try {
+    await op('hub_cover', reset ? { name: c.name, reset: true } : { name: c.name, image_data: newCover()!.data });
+    covering.set(null);
+    tell(tr(reset ? 'account.cover_reset_done' : 'account.cover_saved', { name: c.name }));
+    await loadMine();
+  } catch (e) {
+    coverError.set((e as Error).message);
+  } finally {
+    coverBusy.set(false);
+  }
+}
 
 export const loadMine = () =>
   op<{ packages: MyPackage[] }>('hub_mine').then(
@@ -440,6 +605,14 @@ function PackageRow(props: { c: MyPackage; index: number; count: number }) {
             onPress={() => void act(c, off ? 'hub_relist' : 'hub_unlist', () => tr(off ? 'account.relisted_now' : 'account.unlisted_now', { name: c.name }))}
             testID={`my-${off ? 'relist' : 'unlist'}-${c.name}`}
           />
+          <IconButton
+            icon="image"
+            label={tr('account.cover_change')}
+            size="sm"
+            disabled={!!busy()}
+            onPress={() => openCover(c)}
+            testID={`my-cover-${c.name}`}
+          />
           <IconButton icon="trash" label={tr('account.delete')} size="sm" disabled={!!busy()} onPress={() => deleting.set(c)} testID={`my-delete-${c.name}`} />
         </View>
       }
@@ -535,6 +708,41 @@ export function AccountPage(props: { Row: (p: { title: string; body?: string; ch
   );
 }
 
+function CoverDialog() {
+  const c = () => covering();
+  return (
+    <Dialog
+      open={!!covering()}
+      onOpenChange={({ open }) => !open && covering.set(null)}
+      accessibilityLabel={tr('account.cover_title', { name: c()?.title ?? '' })}
+      style={dialogBox(520)}
+      class="m-auto gap-(--space-4) rounded-(--radius-xl) bg-surface-container-high p-(--space-6) shadow-lg"
+      backdropClass="absolute inset-0 bg-scrim/40"
+      testID="cover-dialog"
+    >
+      <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) text-foreground">
+        {tr('account.cover_title', { name: c()?.title ?? '' })}
+      </Text>
+      <CoverPicker
+        chosen={newCover()}
+        current={c()?.previews[mode()] ?? c()?.previews.light}
+        auto={tr('account.cover_auto')}
+        onChoose={newCover.set}
+        testID="cover"
+      />
+      {coverError() ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{coverError()}</Text> : null}
+      <View class="flex-row flex-wrap items-center justify-end gap-(--space-2)">
+        {c()?.cover ? (
+          <Button label={tr('account.cover_reset')} variant="text" disabled={coverBusy()} onPress={() => void saveCover(true)} testID="cover-reset" />
+        ) : null}
+        <View class="flex-1" />
+        <Button label={tr('common.cancel')} variant="text" onPress={() => covering.set(null)} testID="cover-cancel" />
+        <Button label={tr('account.save')} icon="check" disabled={coverBusy() || !newCover()} onPress={() => void saveCover(false)} testID="cover-save" />
+      </View>
+    </Dialog>
+  );
+}
+
 function DeleteDialog() {
   return (
     <Dialog
@@ -576,6 +784,7 @@ export function AccountDialogs() {
       <SignInDialog />
       <PublishDialog />
       <DeleteDialog />
+      <CoverDialog />
     </>
   );
 }

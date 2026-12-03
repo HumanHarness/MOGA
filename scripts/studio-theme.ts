@@ -11,9 +11,10 @@ const m3e = JSON.parse(fs.readFileSync(path.join(REPO, 'tokens/m3e.json'), 'utf8
 const color = m3e.md.sys.color as Record<string, Tok>;
 const corner = m3e.md.sys.shape.corner as Record<string, Tok>;
 const spacing = m3e.md.sys.spacing as Record<string, Tok>;
-const typescale = m3e.md.sys.typescale as Record<string, { $value: { fontSize: string; lineHeight: string } }>;
-// the M3 type roles the Studio uses: sizes and line heights as variables, read by classes like
-// text-(length:--type-body-small) leading-(--type-body-small-line) (scripts/design-lint.ts allows only these)
+const typescale = m3e.md.sys.typescale as Record<string, { $value: { fontSize: string; lineHeight: string; letterSpacing: string } }>;
+// the M3 type roles the Studio uses: sizes, line heights and letter spacing as variables, read by classes like
+// text-(length:--type-body-small) leading-(--type-body-small-line) tracking-(--type-body-small-tracking)
+// (scripts/design-lint.ts allows only these)
 export const TYPE_ROLES = [
   'label-small',
   'label-medium',
@@ -154,6 +155,7 @@ const theme = {
         TYPE_ROLES.flatMap((r) => [
           [`type-${r}`, typescale[r].$value.fontSize],
           [`type-${r}-line`, typescale[r].$value.lineHeight],
+          [`type-${r}-tracking`, typescale[r].$value.letterSpacing],
         ]),
       ),
     },

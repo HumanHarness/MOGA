@@ -53,6 +53,8 @@ export type HubCard = {
   imports: number;
   /** how many projects imported it */
   projects?: number;
+  /** true when the publisher chose the cover (previews then show it in both themes) */
+  cover?: boolean;
   /** a bundle's library folder, where it was packed from */
   folder?: string;
   /** what a bundle holds, by kind (component, skill, rule) */
@@ -289,3 +291,16 @@ export function nextVersion(versions: string[]): string {
 
 /** The manifest of one version (its files' hashes). */
 export const manifestOf = (name: string, version: string) => call<{ files: Record<string, string>; hash: string }>(`/v1/packages/${enc(name)}/${version}`);
+
+/** Sets the cover shown on one of your packages' cards (a PNG, JPEG or WebP, 16:9 looks best, up to 2 MB), or null to
+ * go back to the covers packed with each version. */
+export async function setCover(name: string, image: Uint8Array | null): Promise<{ name: string; cover: string | null }> {
+  const headers = owner(image ? 'setting a cover' : 'resetting a cover');
+  return image
+    ? call(`/v1/packages/${enc(name)}/cover`, {
+        method: 'POST',
+        body: image as unknown as BodyInit,
+        headers: { ...headers, 'content-type': 'application/octet-stream' },
+      })
+    : call(`/v1/packages/${enc(name)}/cover`, { method: 'DELETE', headers });
+}

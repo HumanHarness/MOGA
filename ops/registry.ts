@@ -43,7 +43,6 @@ import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDime
 import { layerMoves, lintDoc, RULES } from '../core/lint.ts';
 import { boundOf, listStyles, checkRule, writeRule, CODE_RULE_ID } from './taste.ts';
 import { casesOf, checkRules, DESIGN_FEATURES, distill, features, regressions, suggestFeatures, type Case } from '../core/taste-rules.ts';
-import { judge } from './judge.ts';
 import { compareSeries, imageFrames, measure, videoFrames, type Region } from './compare.ts';
 import type { Context } from './context.ts';
 import * as history from './history.ts';
@@ -376,11 +375,11 @@ const sizeOf = (f: string): number => {
   const st = fs.statSync(f);
   return st.isDirectory() ? fs.readdirSync(f).reduce((n, x) => n + sizeOf(path.join(f, x)), 0) : st.size;
 };
-/** What was made from a composition or asset under out/: renders, previews, judge sheets. Removed with it. */
+/** What was made from a composition or asset under out/: renders, previews and sheets. Removed with it. */
 function dropMade(ctx: Context, name: string) {
   const made: string[] = [];
   const mine = (f: string) => f === name || f.startsWith(name + '-') || f.startsWith(name + '.');
-  for (const d of [ctx.outDir, path.join(ctx.outDir, 'preview'), path.join(ctx.outDir, 'judge')])
+  for (const d of [ctx.outDir, path.join(ctx.outDir, 'preview')])
     if (fs.existsSync(d))
       for (const f of fs.readdirSync(d))
         if (mine(f)) {
@@ -1134,6 +1133,8 @@ export const OPERATIONS: Operation[] = [
       properties: {
         tag: { type: 'string' },
         folder: { type: 'string', description: 'A library folder to publish as a bundle, instead of tag' },
+        cover: { type: 'string', description: 'A picture file for its card, in place of the packed covers (as hub_cover)' },
+        cover_data: { type: 'string', description: 'The cover itself, base64' },
         version: { type: 'string' },
         name: { type: 'string', description: 'e.g. @acme/price-ticker (default the tag)' },
         title: { type: 'string' },
@@ -1147,7 +1148,14 @@ export const OPERATIONS: Operation[] = [
       if (!i.tag === !i.folder) throw new Error('give tag (a component) or folder (a bundle), one of them');
       const packed = (await registry.run(i.folder ? 'pack_folder' : 'pack_component', i, ctx)) as { file: string; warnings?: string[]; skipped?: unknown[] };
       const r = await hub.publish(new Uint8Array(fs.readFileSync(packed.file)));
-      return { ...r, file: packed.file, ...(packed.warnings ? { warnings: packed.warnings } : {}), ...(packed.skipped ? { skipped: packed.skipped } : {}) };
+      const cover = i.cover || i.cover_data ? (await hub.setCover(r.name, coverBytes(ctx, { image: i.cover, image_data: i.cover_data }))).cover : undefined;
+      return {
+        ...r,
+        file: packed.file,
+        ...(cover ? { cover } : {}),
+        ...(packed.warnings ? { warnings: packed.warnings } : {}),
+        ...(packed.skipped ? { skipped: packed.skipped } : {}),
+      };
     },
   },
   {
@@ -1290,6 +1298,42 @@ export const OPERATIONS: Operation[] = [
         ctx,
       )) as Record<string, unknown>;
       return { ...r, previous: pkg.version };
+    },
+  },
+  {
+    name: 'hub_cover',
+    fr: 'FR1',
+    description:
+      "Choose the cover on one of your MOGA Hub packages' cards, in place of the light and dark covers packed with each version: image (a PNG, JPEG or WebP file) or image_data (its bytes, base64), up to 2 MB; 16:9 fills the card (1600×900 is a good size), anything else is cropped to the middle. reset: true goes back to the packed covers. Kept across new versions. Needs hub_sign_in.",
+    input: {
+      type: 'object',
+      required: ['name'],
+      properties: {
+        name: { type: 'string' },
+        image: { type: 'string', description: 'A picture file' },
+        image_data: { type: 'string', description: 'The picture itself, base64' },
+        reset: { type: 'boolean', default: false },
+      },
+    },
+    positional: ['name', 'image'],
+    run: (ctx, i) => {
+      if ([i.image, i.image_data, i.reset].filter(Boolean).length !== 1) throw new Error('give image, image_data or reset: true, one of them');
+      return hub.setCover(i.name, i.reset ? null : coverBytes(ctx, i));
+    },
+  },
+  {
+    name: 'read_picture',
+    fr: 'FR1',
+    description:
+      'A PNG, JPEG or WebP file on this computer as { type, size, data } (data: its bytes, base64), up to 2 MB: what a picture dropped on the desktop Studio becomes, as a cover to show and send to hub_cover.',
+    input: { type: 'object', required: ['path'], properties: { path: { type: 'string', description: 'The picture file' } } },
+    positional: ['path'],
+    run: (ctx, i) => {
+      const bytes = fs.readFileSync(path.resolve(ctx.project.dir, i.path));
+      const type = pictureType(bytes);
+      if (!type) throw new Error(`${path.basename(i.path)} is not a PNG, JPEG or WebP picture`);
+      if (bytes.length > 2 * 1024 * 1024) throw new Error(`${path.basename(i.path)} is over 2 MB`);
+      return { type, size: bytes.length, data: bytes.toString('base64') };
     },
   },
   {
@@ -1925,7 +1969,7 @@ export const OPERATIONS: Operation[] = [
     name: 'add_note',
     fr: 'FR7',
     description:
-      'Leave a review note at a moment, or on a stretch from t to `to` (and optionally a layer). Humans and judges both write here; agents read open notes and fix them. Returns the note with its id: reply_note adds to its thread, resolve_note closes it. verdict "good" or "bad" makes the note a case of the person\'s taste: distill turns good and bad cases into rules.',
+      'Leave a review note at a moment, or on a stretch from t to `to` (and optionally a layer). People write here; agents read open notes and fix them. Returns the note with its id: reply_note adds to its thread, resolve_note closes it. verdict "good" or "bad" makes the note a case of the person\'s taste: distill turns good and bad cases into rules.',
     mutates: true,
     input: {
       type: 'object',
@@ -2373,73 +2417,6 @@ export const OPERATIONS: Operation[] = [
     input: { type: 'object', required: ['composition'], properties: { composition: S.composition } },
     positional: ['composition'],
     run: (ctx, i) => trail(ctx.project, i.composition),
-  },
-  {
-    name: 'answer_finding',
-    fr: 'FR5',
-    description:
-      "Agree or disagree with a model's review finding (a note by \"judge\" saying a moment is bad, or good); both are the person's taste. agree: it becomes an example with the model's verdict on its layer (or its frame); a bad one stays open to fix. disagree: the model's view was wrong, the note is resolved, and the next judge run is told not to say it again. why says what the person thinks.",
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['composition', 'id', 'answer'],
-      properties: {
-        composition: S.composition,
-        id: { type: 'string' },
-        answer: { enum: ['agree', 'disagree'] },
-        why: { type: 'string', description: 'What the person sees: why it really is (or is not) bad or good' },
-        still: { type: 'boolean', default: true, description: 'Render the frame (and clip) of the example an agreed finding becomes' },
-      },
-    },
-    run: async (ctx, i) => {
-      const n = notesOf(ctx.project, i.composition).find((x) => x.id === i.id);
-      if (!n) throw new Error(`note ${i.id} not found`);
-      if (n.author !== 'judge') throw new Error(`note ${i.id} is by ${n.author}, not a model finding: resolve_note it instead`);
-      const verdict = n.verdict ?? 'bad';
-      let example: string | undefined;
-      if (i.answer === 'agree') {
-        const where =
-          n.layer && n.scene ? { scope: 'layer', scene: n.scene, layer: n.layer } : { scope: 'frame', t: n.t, ...(n.scene ? { scene: n.scene } : {}) };
-        const e = (await registry.run(
-          'mark_example',
-          {
-            composition: i.composition,
-            ...where,
-            verdict,
-            note: i.why ? `${n.text}（${i.why}）` : n.text,
-            tags: ['judge'],
-            author: 'human',
-            still: i.still,
-            clip: false,
-          },
-          ctx,
-        )) as { id: string };
-        example = e.id;
-      }
-      // the finding itself becomes the mark: one record, with what the mark kept (its snapshot, frame, clip)
-      const lib = new Library(ctx.project);
-      if (example) {
-        const m = lib.example(example);
-        const f = lib.example(i.id);
-        // what the finding said stays its words; the person's why is beside it (answer, why)
-        const { id: _id, createdAt: _at, author: _by, note: _said, tags, ...kept } = m;
-        lib.save({ ...f, ...kept, tags: [...new Set([...(f.tags ?? []), ...tags])] });
-        fs.rmSync(path.join(ctx.project.dir, 'library', 'examples', example + '.json'));
-        if (kept.still !== undefined || i.still !== false) keepClip(ctx, lib.example(i.id));
-      }
-      const answered = onNote(ctx, i.composition, i.id, (note) => {
-        Object.assign(note, {
-          answer: i.answer === 'agree' ? 'agreed' : 'disagreed',
-          ...(i.why ? { why: i.why } : {}),
-          // only an agreed bad finding is work left to do
-          ...(i.answer === 'disagree' || verdict === 'good'
-            ? { status: 'resolved', resolution: `${i.answer === 'agree' ? 'agreed' : 'disagreed'}${i.why ? `: ${i.why}` : ''}` }
-            : { status: 'open' }),
-        });
-      });
-      // agreeing made the finding an example (the same record, so the same id)
-      return example ? { ...answered, example: i.id } : answered;
-    },
   },
   // ------------------------------------------------------------------ timeline and the library
   {
@@ -3147,7 +3124,7 @@ export const OPERATIONS: Operation[] = [
     destructive: true,
     fr: 'FR1',
     description:
-      'Delete a composition and what was made from it: its renders, previews, judge sheets and stills under out/. Marks judged on it keep their clip and snapshot and list as gone, unless examples="delete" removes them too.',
+      'Delete a composition and what was made from it: its renders, previews, sheets and stills under out/. Marks judged on it keep their clip and snapshot and list as gone, unless examples="delete" removes them too.',
     mutates: true,
     input: {
       type: 'object',
@@ -4073,7 +4050,7 @@ export const OPERATIONS: Operation[] = [
     name: 'usage',
     fr: 'FR10',
     description:
-      "What the agents' model calls used and cost over a period (today by hour, 7d and 4w by day, 12w by week, in local time): totals; one bar per hour, day or week split by model (or by service with by: provider); each service and model with its calls, input, cache read, cache write and output tokens, its price and its cost in US dollars; and the latest calls. Covers conversations on every engine and the judge, in every project. Each call's cost is what its service reported (OpenRouter, OpenCode Go at list price, Claude Code), else its model's official price from list_prices, else nothing (unpriced); costs are split by kind (spend: input, cacheRead, cacheWrite, output) in the price's proportions, with cacheSaved, what the cache saved against full input price. A plan (Claude Code, Codex, OpenCode Go) shows what the same tokens cost at list price.",
+      "What the agents' model calls used and cost over a period (today by hour, 7d and 4w by day, 12w by week, in local time): totals; one bar per hour, day or week split by model (or by service with by: provider); each service and model with its calls, input, cache read, cache write and output tokens, its price and its cost in US dollars; and the latest calls. Covers conversations on every engine, in every project. Each call's cost is what its service reported (OpenRouter, OpenCode Go at list price, Claude Code), else its model's official price from list_prices, else nothing (unpriced); costs are split by kind (spend: input, cacheRead, cacheWrite, output) in the price's proportions, with cacheSaved, what the cache saved against full input price. A plan (Claude Code, Codex, OpenCode Go) shows what the same tokens cost at list price.",
     input: {
       type: 'object',
       properties: {
@@ -5032,16 +5009,6 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
-    name: 'judge',
-    fr: 'FR5',
-    description:
-      'Model review of a composition against judge/judge.md and the taste prose: renders light and dark contact sheets, runs lint, and asks a vision model (DeepSeek on OpenCode Go, needs OPENCODE_GO_API_KEY) for a verdict, 1-5 scores and timed notes. Unless save=false the notes replace the judge\'s earlier open notes in the composition (author "judge"); it never edits anything else.',
-    input: { type: 'object', required: ['composition'], properties: { composition: S.composition, lang: S.lang, save: { type: 'boolean', default: true } } },
-    positional: ['composition'],
-    mutates: true,
-    run: (ctx, i) => judge(ctx, i as { composition: string; lang?: string; save?: boolean }),
-  },
-  {
     name: 'list_projects',
     fr: 'FR1',
     description:
@@ -5658,6 +5625,13 @@ const LINT_AFTER = new Set([
   'set_motion',
   'stagger_layers',
 ]);
+
+/** A chosen cover's bytes, from a file or base64. */
+/** png, jpeg or webp, from a picture's first bytes; '' for anything else. */
+const pictureType = (b: Uint8Array) =>
+  b[0] === 0x89 && b[1] === 0x50 ? 'png' : b[0] === 0xff && b[1] === 0xd8 ? 'jpeg' : String.fromCharCode(...b.subarray(8, 12)) === 'WEBP' ? 'webp' : '';
+const coverBytes = (ctx: Context, i: { image?: string; image_data?: string }) =>
+  new Uint8Array(i.image_data ? Buffer.from(i.image_data, 'base64') : fs.readFileSync(path.resolve(ctx.project.dir, i.image!)));
 
 /** A component's light and dark covers: the last frame of preview_component, where its animation has settled, so it
  * shows the component whole. A failure is a warning: the package goes without a cover. */

@@ -111,6 +111,18 @@ export const ICONS = [
   'mail-check',
   'circle-check',
   'bell',
+  // the chat's tool calls (studio/features/calls.tsx)
+  'scan-eye',
+  'wand-sparkles',
+  'file-pen',
+  'combine',
+  'audio-lines',
+  'chart-no-axes-gantt',
+  'move',
+  'pencil-line',
+  'terminal',
+  'file-text',
+  'list-checks',
 ];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });

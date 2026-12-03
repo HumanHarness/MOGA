@@ -70,24 +70,14 @@ await run('add_note', {
   composition: 'teaser',
   t: 2.2,
   text: L('标题停太久，最后半秒画面是死的，提前接下一个动作', 'The title holds too long and the last half second is dead; start the next move earlier'),
-  author: 'judge',
 });
-// model findings to agree or disagree with: the model says what it sees, good as well as bad
+// said of one element: it sits on that element's block, not on the lane
 await run('add_note', {
   composition: 'teaser',
   t: 3.4,
   layer: 'card2',
   text: L('三张卡片依次出场，节奏清楚', 'The three cards come in one by one with a clear rhythm'),
   verdict: 'good',
-  author: 'judge',
-});
-await run('add_note', {
-  composition: 'teaser',
-  t: 9,
-  layer: 'logo',
-  text: L('结尾 logo 太小，看不清', 'The end logo is too small to read'),
-  verdict: 'bad',
-  author: 'judge',
 });
 
 // a reference: the one given, or a generated clip
