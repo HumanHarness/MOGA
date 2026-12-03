@@ -76,7 +76,7 @@ test('a pass not signed by the beta key is refused, and signing out forgets the 
   assert.equal(await readPass(publicKey, forged), null);
   fs.writeFileSync(saved(), JSON.stringify({ token: forged, key: publicKey, checked: Date.now() }));
   assert.equal((await betaStatus()).unlocked, false);
-  await redeem({ code: 'MOGA-AAAA-BBBB', email: 'ada@example.com', name: 'Ada' });
+  await redeem({ code: 'MOGA-AAAA-BBBB', email: 'ada@example.com' });
   assert.equal(signOut().unlocked, false);
   assert.equal((await betaStatus()).unlocked, false);
 });
