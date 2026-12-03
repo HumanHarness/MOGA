@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { checkDesign, checkImports, checkStudioStyle, checkStyle, REPO } from '../scripts/design-lint.ts';
+import { checkDesign, checkImports, checkStudioStyle, REPO } from '../scripts/design-lint.ts';
 
 const design = JSON.parse(fs.readFileSync(path.join(REPO, 'design/axioms.json'), 'utf8'));
 const rules = (xs: { rule: string }[]) => xs.map((x) => x.rule).sort();
@@ -45,29 +45,6 @@ test('import cycles are found', () => {
     { rel: 'ops/context.ts', text: "import './registry.ts';" },
   ];
   assert.deepEqual(rules(checkImports(design, files)), ['axiom/cycle']);
-});
-
-test('Studio styles go through StyleX and tokens only', () => {
-  const bad = `
-import './extra.css';
-const styles = stylex.create({ a: { padding: 12, borderRadius: '8px', color: '#ff0000', gap: spacingVars['--spacing-2'], margin: 0 } });
-export const X = () => <div className="x" style={{ top: 0 }}><span>hi</span><iframe /></div>;
-const n = useState<number>(0);
-`;
-  assert.deepEqual(rules(checkStyle('app/src/X.tsx', bad)), [
-    'style/escape-hatch',
-    'style/escape-hatch',
-    'style/local-css',
-    'style/raw-color',
-    'style/raw-element',
-    'style/raw-element',
-    'style/raw-length',
-    'style/raw-length',
-    'style/raw-length',
-  ]);
-  const good = `const styles = stylex.create({ a: { padding: spacingVars['--spacing-4'], borderRadius: radiusVars['--radius-container'] } });
-export const X = () => <VStack xstyle={styles.a}><Text>hi</Text></VStack>;`;
-  assert.deepEqual(checkStyle('app/src/X.tsx', good), []);
 });
 
 test('scoped packages: effect only in the render pipeline', () => {

@@ -36,7 +36,6 @@ Project-specific guidance for AI coding agents.
 - **Conversations are operations too.** `new_chat`, `chat_send`, `stop_chat` run an agent turn on Claude Code (Agent SDK, the user's login), Codex (`codex app-server`) or DeepSeek (OpenCode Go). Every engine reaches the project only through `moga mcp`. A message carries what the person pointed at as data (quotes of messages, moments with a circled region, examples; @-mentions; a `/skill` from `skills/` or `<project>/skills/`). Guides (`kind: guide` in a skill's front matter: how to make a kind of film) are listed one line each in the system prompt, and the agent reads the ones that fit with `lookup skill:<name>` before building; a guide adapted from someone else's text credits it in `skills/CREDITS.md`, and a source under a non-commercial or source-available licence lends ideas only. Details come in layers: a message carries an index of the composition the person is on, as it is at that moment (`<composition-now>`: the compositions nested in it with times, one line per element with its id, asset, JSON Patch path, text, own props, motion, keyed props and feedback; then the assets and token values they use); a pointed moment, note or element arrives in full (fields, path, asset, time in the film): every element it is about, whether picked (one, several: `add_note { elements }`, a track: `add_note { track }`) or, with none picked, every element on screen at its moment or over its stretch (the first ten; the rest by id), with the motion presets they use, each step measured (`<motion-used>`), and the trail of their earlier feedback (`<trail>`, or `trail="none"`), so a fix edits at once without reading first; `get_composition { name, element }` reads any other part in full. Replayed history only names them. Every request is read in full again, so keep it small and keep its start the same: a conversation MOGA runs (api, deepseek, the web version) is kept message for message (`chats/<id>.context`) and each turn appends to it, so the provider's prefix cache covers all before the new message. Its system prompt and its functions never change within it (functions come before the messages: one added later voids the cache of the whole conversation); what depends on the turn goes in the message. The index goes in once, with the motion presets and colour roles to pick from (`<motion-presets>`, `<color-roles>`, so most edits need no list call), then only the lines that changed since the agent's last turn (`<composition-changed>`), and a conversation past `MOGA_COMPACT_AT` tokens (48k) is compacted: earlier turns become a summary of what was asked, called and said, the last turn stays, and the index comes again. It sends the operations editing needs (`CORE` in `agent/toolset.ts`), `load_tools`, which lists the rest by name under their area and answers with their schemas, and `run`, which calls any of them (directly when its catalog line says enough); tool answers go in as compact JSON and an edit's answer without the document it saved (`agent/results.ts`); its edits answer without lint (`moga mcp --lint end`), and when the turn ends the compositions it changed are linted once, rendered (overflow, overlap, safe area: what an edit's quick data check cannot see), and errors on what it touched send it back (at most twice; `agent/endlint.ts`). A step that edits and already writes its reply ends the turn when its edits land and that lint is clean (no request only to say what it did); the turn waits for the lint at most `MOGA_LINT_WAIT_MS` (3 s), and a slower one's errors come with the person's next message. Claude Code and Codex turns are linted the same way, the errors going back as a follow-up turn in the same session; the app's own operations (`APP_ONLY`) never reach an agent. A new operation an agent needs on most turns joins `CORE`. After changing the system prompt, the tools or what a message carries, measure with `pnpm bench:agent` (live, `OPENCODE_GO_API_KEY`) and give the numbers in the PR; after changing which operations are sent or how `load_tools` lists the rest (by area, names only: `AREAS` in `agent/toolset.ts`, where a new operation goes), also `pnpm bench:select` (does the agent still reach for the right one).
 - **An agent sees through `look`.** `look` is the one way to see a composition, asset, reference video, component or judged example: `t` gives one frame; a stretch (`from`/`to`, `element`, or nothing for the whole) gives a grid (`grid` 1x1 to 3x3) with each frame's time and frame number in a band under it, never drawn over the picture; `max_edge` bounds the whole image (default 1280). It answers with a JPEG under `out/tmp/look/` and `{ file, frames }`; through MCP the answer carries the picture itself. The api loop shows a step's pictures to the model as one image message after the step's answers, and once the turn ends replaces them with a line, so a picture is read once. `still`, `preview`, `sheet` and `reference_frame` stay for the CLI and the Studio; an agent's tool list names only `look` (`REPLACED`).
 - **README media speaks the README's language.** `README.md` is English and `README.zh-CN.md` is Chinese; every video, GIF and screenshot in one shows only that language (captions, terminal output, Studio UI). Render each language from the same composition (`render --lang`, or the generator's language switch) and keep the pair in `docs/readme/` as `<name>-en.*` and `<name>-zh.*`. When a picture only exists in one language, leave it out of the other README until it is rendered.
-- Stack (browser Studio, `app/`): React 19, StyleX, Astryx (`@astryxdesign/core`), Lucide icons through Astryx `Icon`, Oxlint, oxfmt. The Studio theme extends Astryx neutral with the M3 Expressive tokens in `tokens/tokens.json`.
 
 ## Desktop app (NSH)
 
@@ -96,71 +95,23 @@ MOGA follows Suh's axiomatic design ([reference](https://www.helywin.com/posts/2
 
 Adding a feature: edit `design/axioms.json` (FR, DP, modules, dependsOn) → `pnpm design` → write the code → `pnpm lint`.
 
-## Styling: StyleX and tokens only
-
-The Studio is styled only through StyleX and design tokens, so an agent can never drift from the design system.
-
-- Style with Astryx component props first, then the `xstyle` prop or `{...stylex.props(...)}` with `stylex.create`.
-- Values for spacing, radius, type, shadow and colour come from token vars (`spacingVars`, `radiusVars`, `colorVars`, `shadowVars`, `typographyVars` from `@astryxdesign/core/theme/tokens.stylex`). `0` is the only literal.
-- M3 Expressive values enter through the theme (`app/src/theme.ts` maps `tokens/tokens.json` onto Astryx token names). A new colour or corner goes into `tokens/tokens.json`, then the theme; never inline.
-- Not allowed in `app/src`: `className=`, `style=`, raw `<div>`/`<span>` (use Astryx layout and text components; `iframe`, `video`, `canvas`, `img` are fine), colour literals, local `.css` files.
-
 ## Checks: what runs where
 
 `pnpm lint` runs Oxlint and `scripts/design-lint.ts`, which fails on:
 
-| Rule                                                         | Catches                                      |
-| ------------------------------------------------------------ | -------------------------------------------- |
-| `axiom/fr-names-technology`                                  | an FR that names a technology                |
-| `axiom/coupled`                                              | a DP depending on a same or higher level DP  |
-| `axiom/upward-import`, `axiom/undeclared-import`             | code importing across DPs against the matrix |
-| `axiom/cycle`                                                | an import cycle                              |
-| `axiom/orphan`                                               | a source file no DP owns                     |
-| `axiom/op-without-fr`                                        | an operation with no or an unknown FR        |
-| `axiom/stale-doc`                                            | `docs/design.md` out of date (`pnpm design`) |
-| `style/raw-length`, `style/raw-color`                        | raw lengths or colours instead of tokens     |
-| `style/escape-hatch`, `style/raw-element`, `style/local-css` | styling around StyleX                        |
+| Rule                                             | Catches                                      |
+| ------------------------------------------------ | -------------------------------------------- |
+| `axiom/fr-names-technology`                      | an FR that names a technology                |
+| `axiom/coupled`                                  | a DP depending on a same or higher level DP  |
+| `axiom/upward-import`, `axiom/undeclared-import` | code importing across DPs against the matrix |
+| `axiom/cycle`                                    | an import cycle                              |
+| `axiom/orphan`                                   | a source file no DP owns                     |
+| `axiom/op-without-fr`                            | an operation with no or an unknown FR        |
+| `axiom/stale-doc`                                | `docs/design.md` out of date (`pnpm design`) |
 
 Keep CI light and do the heavy work locally:
 
 - **GitHub CI** runs `pnpm check:fast`: format, lint (with the design lint), types, fast tests. No browser, no ffmpeg.
 - **Performance.** After a change to rendering, the stage, the preview or anything on the path a frame takes, run `pnpm bench`: it renders the example compositions on a fresh copy (cold and warm), checks each video frame is the frame it should be (key frames and the middle of every cut, against stills of it and its neighbours), and drags across the stage page, then holds render speed, peak memory, CPU, frame accuracy and scrub frame times against this machine's numbers in `bench/baseline.json` (`out/bench/report.json`). A regression fails it; if one is expected, say why in the commit and accept the new numbers with `pnpm bench --update`. A machine's first run becomes its baseline. On the desktop, `pnpm studio:native` (on a Mac, Windows or Linux host) also drags the playhead with `--fps` on, and `scripts/native-check.ts` holds that frame rate, frame cost, CPU and memory against the machine's `native-…` baseline (`--update` accepts it).
 - **Code layers' cost.** After a change to `runtime/code.ts` or how code layers render, run `pnpm bench:code`: per way of driving a page (seek, clock, adapter) it measures loading, playing, seeking and going back on the stage page, and rendering on 1 and 3 workers (`out/bench/code.json`).
-- **Locally, before every push**, `pnpm check` runs `check:fast` plus render tests, scene CI with golden frames (light and dark) and the headless Studio test. `pnpm install` installs a pre-push hook that runs it. If a golden changes on purpose, run `node cli/moga.ts ci --project examples/tobs --update` and commit the new goldens with the reason.
-
-<!-- ASTRYX:START -->
-
-Astryx v0.7.17 · 174 components
-CLI: run every command as `pnpm exec astryx <cmd>` (shown below as `astryx ...`).
-
-SETUP (once, in app entry e.g. main.tsx) — without these, components render unstyled:
-import "@astryxdesign/core/reset.css";
-import "@astryxdesign/core/astryx.css";
-
-WORKFLOW — start every page from a template, never from scratch:
-
-1. `astryx build "<idea>"` — names the template to scaffold from and the parts it lacks.
-2. `astryx template <name> <path>` — scaffold it; keep its frame, gap and padding; replace the content.
-3. `astryx component <Name>` to read props before using one; `astryx template <Block>` prints a block example to read for a part it lacks. Astryx names differ from other libraries: buttons, badges, tokens and tabs take their text in `label` (Text, Heading and Link take children), booleans start with `is` or `has` (`isOpen`, `isDisabled`), and every input takes `value` and `onChange`.
-   Changing an existing page? Keep it: skip step 2 and add components inside its sections; read a block example when it helps.
-   Before you deliver a build, run `astryx doctor --built <dir>`; don't deliver it if it fails.
-
-RULES:
-
-- No <div> — components handle all layout and spacing.
-- Read `astryx docs layout` before changing a template's frame.
-- Dense data = rows (Table, List/Item), not Card-wrapped lists. Badge = counts only.
-- Style with component props first, then the xstyle prop / StyleX tokens. No raw hex/px.
-- THEMES: palettes and custom colors go through the theme, never :root overrides; so does a denser or roomier app (`editor set <name> spacing tight`), never gap and padding changes page by page. A change to one kind of part (the sidebar, its selected item, the gaps in a form) is a theme change too, not props on one page: `editor how "<ask>"` names the `set … --on <part>` line. No app yet: `astryx experimental theme preview app <dir>` makes a starter app that shows the theme. To make or change a theme (colors, fonts, corners, spacing, a look from a picture), prefer the experimental theme editor over hand-written theme files: `astryx experimental theme editor new <name> --like neutral`, then `editor set <name> <thing> <value>` or `editor how "<what you want>"`; wire it with `astryx theme add <name>`; after each change look at it with `astryx experimental theme editor show <name> --png` (takes pictures of real components) and open the PNGs it writes; a theme change is not done until you have looked at the pictures. In code, extend an imported theme to customize it; `theme eject <slug>` only forks source. See `astryx docs theme`.
-- SELF-CHECK: re-read the file; replace any className=, style={{…}}, raw <div>/<span>, imported .css/@apply, or hardcoded #hex/px with the component or the xstyle prop + a token.
-
-`astryx help` lists every command. Key ones beyond the workflow:
-search "<query>" find any component / hook / doc / template
-discover <words> integrations you could add
-docs <topic> getting-started, principles, tokens, theme … (`astryx docs` lists all)
-docs cli commands and API reference
-docs authoring build an integration package, and every field it holds
-upgrade --from <old version> --apply run after a dependency bump
-To remove this block, run `astryx init --remove-agents`, which removes it from the agent files at the project root and in the folder you run it in; from any other file it leaves, delete everything from ASTRYX:START to ASTRYX:END.
-
-<!-- ASTRYX:END -->
+- **Locally, before every push**, `pnpm check` runs `check:fast` plus render tests, scene CI with golden frames (light and dark). `pnpm install` installs a pre-push hook that runs it. If a golden changes on purpose, run `node cli/moga.ts ci --project examples/tobs --update` and commit the new goldens with the reason.

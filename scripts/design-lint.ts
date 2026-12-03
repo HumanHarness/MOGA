@@ -1,14 +1,12 @@
 #!/usr/bin/env node
-// Design lint: checks the code against design/axioms.json and the StyleX token rules.
+// Design lint: checks the code against design/axioms.json and the Studio's style rules.
 //   node scripts/design-lint.ts          check (part of `pnpm lint`, exit 1 on any error)
 //   node scripts/design-lint.ts --write  regenerate docs/design.md from design/axioms.json
 // Rules (see AGENTS.md):
 //   axiom/*  FRs free of technology names, matrix lower-triangular, every source file owned by one DP,
 //            every import declared and pointing down the matrix, no import cycles, every operation has an FR,
 //            scoped packages (e.g. effect) imported only by the DPs allowed to use them
-//   style/*  Studio styles only through StyleX + design tokens: no className/style props, no raw elements,
-//            no colour literals, no raw lengths for spacing/radius/type/shadow, no local CSS files;
-//            the desktop Studio (studio/) separates regions and shows states with tonal colour blocks, never lines:
+//   style/*  the Studio (studio/) separates regions and shows states with tonal colour blocks, never lines:
 //            no borders, rings, outlines or dividers, and no colour literals; a value is dragged through studio/ui/scrub.tsx
 //            (a line handle, a number field a drag steps), never nsh/base's round-thumbed Slider
 import fs from 'node:fs';
@@ -16,7 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SOURCE_DIRS = ['core', 'runtime', 'ops', 'cli', 'mcp', 'server', 'agent', 'app/src', 'studio', 'tokens'];
+const SOURCE_DIRS = ['core', 'runtime', 'ops', 'cli', 'mcp', 'server', 'agent', 'studio', 'tokens'];
 const SOURCE_EXT = /\.(m?js|tsx?|html|json)$/;
 
 export type FR = { id: string; fr: string; dp: string; level?: number; modules?: string[]; dependsOn?: string[]; children?: FR[] };
@@ -186,11 +184,7 @@ export function checkImports(design: Design, files: SourceFile[]): Finding[] {
   return out;
 }
 
-// ------------------------------------------------------------------ StyleX + tokens
-const GUARDED =
-  /^(padding|paddingBlock|paddingInline|paddingTop|paddingBottom|paddingLeft|paddingRight|paddingInlineStart|paddingInlineEnd|margin|marginBlock|marginInline|marginTop|marginBottom|marginLeft|marginRight|marginInlineStart|marginInlineEnd|gap|rowGap|columnGap|borderRadius|borderTopLeftRadius|borderTopRightRadius|borderBottomLeftRadius|borderBottomRightRadius|fontSize|fontWeight|lineHeight|letterSpacing|boxShadow|color|backgroundColor|background|borderColor|outlineColor|fill|stroke)$/;
-const INTRINSIC_OK = new Set(['iframe', 'video', 'canvas', 'img']);
-
+// ------------------------------------------------------------------ Studio styles
 /** The desktop Studio's surface rules: regions and states are tonal colour blocks (surface-container roles), never
  * lines, which read as cuts and pull the eye; and colours come from the theme. */
 export function checkStudioStyle(rel: string, text: string): Finding[] {
@@ -272,62 +266,6 @@ function openingTag(code: string, start: number): string {
 /** Expressions that put a changing number into text. */
 const NUMERIC = /\.toFixed\(|\bfmt\(|\bstamp\(|\bspanText\(|\bsecs\(|\.length\b|Math\.round\(|\bplayhead\(\)|\bcount\b|\bscored\b|\bmean\b|\bduration\b/;
 
-export function checkStyle(rel: string, text: string): Finding[] {
-  const out: Finding[] = [];
-  const add = (rule: string, i: number, message: string, fix: string) => out.push({ rule, file: rel, line: text.slice(0, i).split('\n').length, message, fix });
-  const code = text.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
-  for (const m of code.matchAll(/(['"`])(?:(?!\1)[^\\\n]|\\.)*?(#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch)\()/g))
-    add(
-      'style/raw-color',
-      m.index,
-      `colour literal ${m[2]}`,
-      'Use a colour token (colorVars from @astryxdesign/core/theme/tokens.stylex); new colours come from the M3 Expressive scheme (tokens/m3e.json) through app/src/theme.ts.',
-    );
-  if (rel.endsWith('.tsx')) {
-    for (const m of code.matchAll(/\s(className|style)=[{'"]/g))
-      add('style/escape-hatch', m.index, `${m[1]}= bypasses StyleX`, 'Use the xstyle prop or {...stylex.props(styles.x)}.');
-    for (const m of code.matchAll(/(^|[^\w$.])<([a-z][a-z0-9]*)(?=[\s/>])/g))
-      if (!INTRINSIC_OK.has(m[2]))
-        add(
-          'style/raw-element',
-          m.index + m[1].length,
-          `raw <${m[2]}>`,
-          'Use an Astryx component (VStack, HStack, Text, Heading, ...) so layout and type come from the theme.',
-        );
-  }
-  for (const m of code.matchAll(/import\s+['"](\.[^'"]+\.css)['"]/g))
-    add('style/local-css', m.index, `local stylesheet ${m[1]}`, 'Style with stylex.create and tokens instead of a CSS file.');
-  for (const m of code.matchAll(/stylex\.create\(/g)) {
-    const body = balanced(code, m.index + m[0].length - 1);
-    const base = m.index + m[0].length - 1;
-    for (const p of body.matchAll(/([A-Za-z]+)\s*:\s*([^,{}\n]+)/g)) {
-      if (!GUARDED.test(p[1])) continue;
-      const v = p[2].trim();
-      if (/^(0|'0'|"0"|'inherit'|'transparent'|'none'|'currentColor')$/.test(v)) continue;
-      if (/^-?\d|^['"`][^'"`]*\d/.test(v)) add('style/raw-length', base + p.index, `${p[1]}: ${v} is a raw value`, `Use a token var, e.g. ${hint(p[1])}.`);
-    }
-  }
-  return out;
-}
-const hint = (prop: string) =>
-  /radius/i.test(prop)
-    ? "radiusVars['--radius-container']"
-    : /^(padding|margin|gap|rowGap|columnGap)/.test(prop)
-      ? "spacingVars['--spacing-4']"
-      : /shadow/i.test(prop)
-        ? "shadowVars['--shadow-med']"
-        : /color|fill|stroke|background/i.test(prop)
-          ? "colorVars['--color-text-primary']"
-          : "typographyVars['--text-body-size']";
-function balanced(s: string, open: number): string {
-  let depth = 0;
-  for (let i = open; i < s.length; i++) {
-    if (s[i] === '(') depth++;
-    else if (s[i] === ')' && --depth === 0) return s.slice(open, i + 1);
-  }
-  return s.slice(open);
-}
-
 // ------------------------------------------------------------------ matrix document
 export function matrixDoc(design: Design): string {
   const frs = design.frs;
@@ -396,7 +334,6 @@ async function main() {
   const issues = [
     ...checkDesign(design, OPERATIONS),
     ...checkImports(design, files),
-    ...files.filter((f) => f.rel.startsWith('app/src/') && /\.tsx?$/.test(f.rel)).flatMap((f) => checkStyle(f.rel, f.text)),
     ...files.filter((f) => f.rel.startsWith('studio/') && /\.tsx?$/.test(f.rel)).flatMap((f) => checkStudioStyle(f.rel, f.text)),
   ];
   if (!fs.existsSync(docPath) || fs.readFileSync(docPath, 'utf8') !== matrixDoc(design))
