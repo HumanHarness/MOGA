@@ -28,6 +28,7 @@ import { here, perScope, scoped, scopedComputed } from '../scope';
 import { GuideLayer } from './guide';
 import { spot } from '../ui/spot';
 import { askPermission, notify } from '../notify';
+import { saveFile } from './save-file';
 
 export const EXPORTS = 'exports';
 
@@ -432,23 +433,9 @@ export async function download(out: string, name: string) {
   const dir = info()?.dir ?? '';
   // the out/ folder is served at /files/
   const rel = (out.startsWith(dir) ? out.slice(dir.length) : name).replace(/^[\\/]*out[\\/]/, '').replace(/^[\\/]+/, '');
-  type Link = { href: string; download: string; click(): void; remove(): void };
-  type Win = {
-    document: { createElement(t: string): Link; body: { appendChild(n: unknown): void } };
-    URL: { createObjectURL(b: Blob): string; revokeObjectURL(u: string): void };
-  };
-  const g = globalThis as unknown as { top?: Win | null } & Win;
-  const win = g.top ?? g;
   const res = await fetch(fileUrl(`files/${rel}`));
   if (!res.ok) throw new Error(`${res.status}`);
-  const url = win.URL.createObjectURL(await res.blob());
-  const a = win.document.createElement('a');
-  a.href = url;
-  a.download = name;
-  win.document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => win.URL.revokeObjectURL(url), 60_000);
+  saveFile(name, await res.blob());
 }
 
 // ---------------------------------------------------------------- files

@@ -37,6 +37,7 @@ import {
   tell,
   timeline,
   versions,
+  tellError,
 } from '../store';
 import { noteFocused, seek } from './feedback';
 import { isOpen, openSide, PREVIEW } from '../panels';
@@ -376,7 +377,7 @@ async function sendBack(from: string, to: string, units: Unit[], notes: Record<s
   await send(tr('review.send_back_prompt', { names, feedback }));
   // the reason is kept as a note either way; say plainly when the agent did not get it
   w.run(() => {
-    if (error()) tell(tr('review.toast_not_sent', { names, why: why(error()) }));
+    if (error()) tellError(tr('review.toast_not_sent', { names, why: why(error()) }), error());
     else tell(tr('review.toast_sent', { names }));
   });
 }
