@@ -173,14 +173,14 @@ test('an edit that already says its reply ends the turn when lint is clean, and 
   // the reply comes with the call: as the call's reply, or as text beside it
   const edit = (id: string, size: number, reply: string) => ({
     role: 'assistant',
-    content: id === 'b' ? reply : null,
+    content: id === 'a' ? reply : null,
     tool_calls: [
       {
         id,
         type: 'function',
         function: {
           name: 'set_props',
-          arguments: JSON.stringify({ composition: 'teaser', layer: 'headline', props: { fontSize: size }, ...(id === 'a' ? { reply } : {}) }),
+          arguments: JSON.stringify({ composition: 'teaser', layer: 'headline', props: { fontSize: size }, ...(id === 'b' ? { reply } : {}) }),
         },
       },
     ],
@@ -213,8 +213,8 @@ test('an edit that already says its reply ends the turn when lint is clean, and 
   assert.equal(asked.length, 2, 'no request only to say what the edit did');
   assert.match(asked[1].messages.at(-1).content, /layout\/overflow on headline/);
   assert.equal(r.text, '放大了\n\n放大到 160');
-  // the transcript ends on the edit's answer, and the next turn goes on from there
-  assert.equal((r.transcript!.messages.at(-1) as { role: string }).role, 'tool');
+  // the transcript ends on the reply, as if said after the answers
+  assert.equal((r.transcript!.messages.at(-1) as { role: string }).role, 'assistant');
 });
 
 test('a lint slower than the wait does not hold the reply: its errors come with the next message', async (t) => {

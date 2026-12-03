@@ -217,7 +217,12 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
       if (final) {
         const found = lintRounds < LINT_ROUNDS && pending ? await lintNow(i.conversation, pending) : '';
         pending = undefined;
-        if (!found) return { text, tools: calls, model: api.model, transcript: transcript() };
+        if (!found) {
+          // the conversation goes on as if the model had said its reply after the answers: a turn that ends on a
+          // tool answer is not one a model was trained to go on from
+          if (replied.length) messages.push({ role: 'assistant', content: replied.join('\n\n') });
+          return { text, tools: calls, model: api.model, transcript: transcript() };
+        }
         lintRounds++;
         touched = new Map();
         messages.push({ role: 'user', content: found });
