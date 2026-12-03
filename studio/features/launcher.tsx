@@ -8,7 +8,7 @@
 // project folder. A card's form opens under the cards, so
 // the API key is asked for only when the AI is the way in. Then the projects opened lately. The web build opens on the
 // same page.
-import { effect, Notifications, Scroll, signal, Storage, Text, untracked, View, type JSX } from 'nsh';
+import { effect, Scroll, signal, Storage, Text, untracked, View, type JSX } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button } from '../ui/button';
 import { TextField } from '../ui/field';
@@ -41,8 +41,9 @@ import { isSample, openSample, startGuide } from './guide';
 import { chooseFiles, importFiles, importPaths, refOfImport, type Imported } from './assets';
 import { AppearancePick, LanguagePick, PresetPick, SeedPick } from './setup';
 import { t as tr } from 'nsh/i18n';
-import { here, onScope, scopeEffect, scoped, scopedComputed, type Win } from '../scope';
-import { openProject } from '../windows';
+import { here, scopeEffect, scoped, scopedComputed, scopes, type Win } from '../scope';
+import { openProject, windowOf } from '../windows';
+import { notify } from '../notify';
 
 const leave = () => launching.set(false);
 /** Goes into a project from the start screen. Left from a project on the desktop, the project this window works on
@@ -60,25 +61,38 @@ async function enter(id: string): Promise<Win> {
 const all = scoped<ProjectEntry[]>([]);
 
 /** The projects the AI is answering in on this server now, however the turn was started (this window, another, MCP),
- * asked every few seconds in every window (working_projects reads memory only). The Dock's or the taskbar's badge
- * counts them. */
-const workingIds = scoped<string[]>([]);
-onScope((s) => {
-  const ask = () => {
-    if (s.closed) return clearInterval(timer);
-    void op<{ id: string }[]>('working_projects', {}, s).then(
-      (l) =>
-        s.run(() => {
-          const ids = l.map((p) => p.id);
-          if (ids.join() === untracked(workingIds).join()) return;
-          workingIds.set(ids);
-          if (!WEB) void Notifications.setBadge(ids.length).catch(() => {});
-        }),
-      () => {},
-    );
-  };
-  const timer = setInterval(ask, 3000);
-  ask();
+ * asked every few seconds (working_projects reads memory only); one list for every window, as they share the server. */
+const workingIds = signal<string[]>([]);
+/** The projects whose AI finished since the person last opened them: a green dot on the start screen until they do. */
+const doneIds = signal<string[]>([]);
+const nameOf = (dir: string) => dir.split(/[\\/]/).filter(Boolean).pop() ?? dir;
+setInterval(() => {
+  const s = untracked(scopes)[0];
+  if (!s) return;
+  void op<{ id: string; dir: string }[]>('working_projects', {}, s).then(
+    (l) => {
+      const ids = l.map((p) => p.id);
+      const was = untracked(workingIds);
+      if (ids.join() === was.join()) return;
+      // a project the AI just finished in: a green dot, and the system's notification while MOGA is not in front (a
+      // project open in a window gets the conversation's own notification instead)
+      const ended = was.filter((id) => !ids.includes(id));
+      const dirs = new Map(untracked(lastDirs).map((p) => [p.id, p.dir]));
+      for (const id of ended) {
+        doneIds.update((d) => (d.includes(id) ? d : [...d, id]));
+        if (!windowOf(id)) void notify('replyDone', { id: `project:${id}`, title: tr('launcher.done_title', { name: nameOf(dirs.get(id) ?? id) }), body: '' });
+      }
+      lastDirs.set([...l, ...untracked(lastDirs).filter((p) => !ids.includes(p.id))]);
+      workingIds.set(ids);
+    },
+    () => {},
+  );
+}, 3000);
+const lastDirs = signal<{ id: string; dir: string }[]>([]);
+// a project a window is on is seen: its green dot goes
+scopeEffect(() => {
+  const id = info()?.id;
+  if (!launching() && id && doneIds().includes(id)) doneIds.update((d) => d.filter((x) => x !== id));
 });
 /** Whether the AI is at work for this window: in its project, or on its start screen in any project. */
 export const aiWorking = scopedComputed(() =>
@@ -166,6 +180,7 @@ function Way(props: { id: string; icon: IconName; title: string; body: string; s
 function Recent(props: { p: ProjectEntry }) {
   const p = props.p;
   const busy = () => workingIds().includes(p.id);
+  const done = () => !busy() && doneIds().includes(p.id);
   const here = () => info()?.id === p.id;
   return (
     <Press
@@ -174,9 +189,11 @@ function Recent(props: { p: ProjectEntry }) {
         void enter(p.id);
       }}
       disabled={p.missing}
-      class={`flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2) ${busy() ? 'bg-primary-container/40 hover:bg-primary-container/60' : 'hover:bg-surface-container-highest'}`}
+      class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2) hover:bg-surface-container-highest"
       accessibilityLabel={
-        busy() ? `${tr('launcher.open_project', { name: p.name })}，${tr('launcher.working')}` : tr('launcher.open_project', { name: p.name })
+        busy() || done()
+          ? `${tr('launcher.open_project', { name: p.name })}，${tr(busy() ? 'launcher.working' : 'launcher.done')}`
+          : tr('launcher.open_project', { name: p.name })
       }
       testID={`launch-project-${p.id}`}
     >
@@ -189,10 +206,13 @@ function Recent(props: { p: ProjectEntry }) {
           {p.missing ? tr('launcher.missing', { dir: p.dir }) : p.dir}
         </Text>
       </View>
-      {busy() ? (
-        <View class="flex-row items-center gap-(--space-2) rounded-(--radius-full) bg-primary px-(--space-3) py-(--space-1)" testID={`launch-working-${p.id}`}>
-          <Icon name="sparkles" size={14} tone="primary-foreground" />
-          <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-primary-foreground">{tr('launcher.working')}</Text>
+      {busy() || done() ? (
+        // a small dot: the AI at work (the ink's colour), or done since the project was last opened (green)
+        <View class="flex-row items-center gap-(--space-2)" testID={`launch-${busy() ? 'working' : 'done'}-${p.id}`}>
+          <View class={`h-2 w-2 rounded-(--radius-full) ${busy() ? 'bg-foreground' : 'bg-good-strong'}`} />
+          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+            {tr(busy() ? 'launcher.working' : 'launcher.done')}
+          </Text>
         </View>
       ) : (
         <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
