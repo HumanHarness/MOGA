@@ -1,5 +1,15 @@
 {
-  "extends": "../app/tsconfig.json",
-  "compilerOptions": { "noEmit": true, "types": ["vite/client"], "lib": ["ES2023", "DOM", "DOM.Iterable", "WebWorker"] },
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "allowImportingTsExtensions": true,
+    "types": ["vite/client"],
+    "lib": ["ES2023", "DOM", "DOM.Iterable", "WebWorker"]
+  },
   "include": ["src", "worker.ts", "vite.config.ts"]
 }

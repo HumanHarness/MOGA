@@ -11,7 +11,7 @@ import { t as tr } from 'nsh/i18n';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { ListCard, ListRow } from '../ui/list';
-import { Empty } from '../ui/surface';
+import { Empty, Picture } from '../ui/surface';
 import { scopeEffect } from '../scope';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
@@ -39,8 +39,6 @@ let attempt = 0;
 /** Runs next once someone is signed in: at once, or after the sign-in dialog. */
 export function requireSignIn(next: () => void) {
   if (account()) return next();
-  // not asked yet this run: ask MOGA once before showing the sign-in dialog
-  if (account() === undefined) return void loadAccount().then(() => (account() ? next() : requireSignIn(next)));
   then = next;
   code.set(null);
   signInError.set('');
@@ -201,7 +199,15 @@ function toCover(bytes: Uint8Array): ChosenCover | string {
 
 /** The 16:9 cover area: the picture as the card will show it, and three ways to give one (drop it here, paste it,
  * choose a file). `current` is what the card shows now (a chosen or packed cover), `auto` says what it is when none is. */
-export function CoverPicker(props: { chosen: ChosenCover | null; current?: string; auto: string; onChoose: (c: ChosenCover) => void; testID: string }) {
+export function CoverPicker(props: {
+  chosen: ChosenCover | null;
+  current?: string;
+  /** the current cover's blurred placeholder (a ThumbHash) */
+  blur?: string;
+  auto: string;
+  onChoose(c: ChosenCover): void;
+  testID: string;
+}) {
   const over = signal(false);
   const problem = signal('');
   const take = (bytes: Uint8Array | null) => {
@@ -251,7 +257,7 @@ export function CoverPicker(props: { chosen: ChosenCover | null; current?: strin
         testID={`${props.testID}-drop`}
       >
         {shown() && !over() ? (
-          <Image src={shown()} class="absolute inset-0 h-full w-full object-cover" testID={`${props.testID}-image`} />
+          <Picture src={shown()} placeholder={props.blur} class="absolute inset-0 h-full w-full object-cover" testID={`${props.testID}-image`} />
         ) : (
           <View class="items-center gap-(--space-2) px-(--space-4)">
             <Icon name="image" size={24} tone={over() ? 'on-primary-container' : 'muted-foreground'} />
@@ -470,6 +476,7 @@ export type MyPackage = {
   listed?: boolean;
   local?: boolean;
   previews: Record<string, string>;
+  placeholders?: Record<string, string>;
   kind?: string;
   contents?: Record<string, number>;
   folder?: string;
@@ -728,6 +735,7 @@ function CoverDialog() {
       <CoverPicker
         chosen={newCover()}
         current={c()?.previews[mode()] ?? c()?.previews.light}
+        blur={c()?.placeholders?.[mode()] ?? c()?.placeholders?.light}
         auto={tr('account.cover_auto')}
         onChoose={newCover.set}
         testID="cover"

@@ -1,6 +1,6 @@
 node_modules/
 out/
-app/dist/
+studio-web/
 .moga-tmp/
 *.mp4
 examples/*/history/

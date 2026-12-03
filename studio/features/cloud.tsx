@@ -19,7 +19,7 @@ import { concentric } from '../ui/shape';
 import { op, type ProjectEntry } from '../api';
 import { info, tell } from '../store';
 import { here } from '../scope';
-import { account, Avatar, CoverPicker, requireSignIn, type ChosenCover } from './account';
+import { account, Avatar, CoverPicker, loadAccount, requireSignIn, type ChosenCover } from './account';
 import { exportProject, packProject } from './projects';
 
 type License = 'CC-BY-4.0' | 'CC-BY-NC-4.0' | 'CC0-1.0' | 'view-only';
@@ -64,7 +64,9 @@ async function save(force = false) {
   }
 }
 /** From the library's 导出: this project to the cloud, signing in first if needed. */
-export const saveToCloud = () => requireSignIn(() => void save());
+/** requireSignIn, after asking MOGA who is signed in when this run has not asked yet (the library never does). */
+const signedIn = (next: () => void) => (account() === undefined ? void loadAccount().then(() => requireSignIn(next)) : requireSignIn(next));
+export const saveToCloud = () => signedIn(() => void save());
 
 // ---- publishing
 
@@ -95,7 +97,7 @@ export function exportProjectVia(v: string) {
 }
 
 export function startPublishProject() {
-  requireSignIn(() => {
+  signedIn(() => {
     title.set(info()?.name ?? '');
     description.set('');
     rights.set(false);

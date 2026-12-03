@@ -39,7 +39,7 @@ export type Ctx = { waitUntil(p: Promise<unknown>): void };
 
 export const cors = {
   'access-control-allow-origin': '*',
-  'access-control-allow-headers': 'authorization, content-type, x-moga-project, range, if-range',
+  'access-control-allow-headers': 'authorization, content-type, x-moga-project, range, if-range, x-moga-placeholders, x-moga-placeholder',
   'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
   'access-control-expose-headers': 'content-length, content-range, accept-ranges, etag',
 };
