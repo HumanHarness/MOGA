@@ -72,6 +72,8 @@
         "ops/review.ts",
         "ops/search-text.ts",
         "ops/search-index.ts",
+        "ops/search-words.ts",
+        "ops/search-rank.ts",
         "ops/memo.ts",
         "ops/descriptions.ts",
         "ops/fonts.ts",

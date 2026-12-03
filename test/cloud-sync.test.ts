@@ -56,6 +56,7 @@ test('a sync saves what changed here, and nothing when nothing did', async () =>
   const s = await run(laptop, 'cloud_sync_status');
   assert.equal(s.snapshot, second.snapshot);
   assert.equal(s.last.state, 'saved');
+  assert.equal(s.syncing, false, 'no sync is running once it answered');
 });
 
 test("another computer's save comes in when nothing changed here", async () => {
