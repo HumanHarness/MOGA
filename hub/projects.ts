@@ -1,0 +1,470 @@
+// Whole projects on MOGA Hub: cloud saves, and the ones made public (DP14). Two acts on one upload:
+//   - saving to the cloud keeps a snapshot of the project's files that only its owner sees and opens, on any computer
+//     they sign in on. Each person may keep up to their quota (users.quota, else HUB_QUOTA, else 1 GB), counted over
+//     the distinct chunks of all their snapshots, so a video kept in ten snapshots counts once.
+//   - publishing makes one snapshot public: listed for anyone to find and open a copy of. Later saves stay private
+//     until the owner publishes again; unpublishing makes the project private again.
+// A snapshot is a manifest (snapshots/<id>.json in R2: { format: 1, name, files: { "<path>": { size, sha256, chunks } } })
+// over chunks: each file cut into pieces of at most CHUNK bytes, each kept once in R2 at chunks/<sha256 hex>, whichever
+// projects use it. A save sends only the chunks the Hub lacks (chunks/missing), then the manifest. A project keeps its
+// KEEP newest snapshots and the published one; a chunk no snapshot uses is deleted an hour after it was uploaded.
+//
+//   POST   /v1/chunks/missing { hashes }        which of these chunks the Hub lacks                    (signed in)
+//   PUT    /v1/chunks/<sha256-hex>              one chunk, at most CHUNK bytes, checked against its hash (signed in)
+//   GET    /v1/chunks/<sha256-hex>?project=<id> a chunk of a public snapshot (anyone) or of your own project; Range
+//   POST   /v1/projects { name }                a new cloud project                                    (signed in)
+//   GET    /v1/projects?q=&sort=&official=&limit=&offset=  public projects: sort updated (default) or opens
+//   GET    /v1/projects/<id>                    a public project; its owner also sees its snapshots and the latest
+//   DELETE /v1/projects/<id>                    delete it with its snapshots                           (owner)
+//   POST   /v1/projects/<id>/snapshots { manifest, public? }  save a snapshot (its chunks all on the Hub)  (owner)
+//   GET    /v1/projects/<id>/snapshots/<sid>[?open=1]  a manifest: the public one (anyone), any (owner); open=1
+//                                                  counts an opened copy
+//   POST   /v1/projects/<id>/publish { snapshot, title, description?, tags?, license, rights: true }       (owner)
+//   POST   /v1/projects/<id>/unpublish          private again                                          (owner)
+//   POST   /v1/projects/<id>/cover              its cover: a PNG, JPEG or WebP as the body, up to 2 MB  (owner)
+//   DELETE /v1/projects/<id>/cover
+//   GET    /v1/me/projects                      your cloud projects, with what you use and may keep    (signed in)
+import { fail, imageType, json, MAX_COVER, now, OWNER, publisherOf, serveImmutable, whoIs, type Ctx, type Env, type Row, type Who } from './base.ts';
+
+export const CHUNK = 32 * 1024 * 1024;
+export const MAX_FILE = 2 * 1024 ** 3;
+export const MAX_FILES = 20_000;
+/** How many snapshots a project keeps besides the published one. */
+export const KEEP = 10;
+export const DEFAULT_QUOTA = 1024 ** 3;
+/** What others may do with a public project: CC BY, CC BY-NC, CC0, or only open it to learn from (view-only). */
+export const LICENSES = ['CC-BY-4.0', 'CC-BY-NC-4.0', 'CC0-1.0', 'view-only'] as const;
+export const PROJECT_SORTS = ['updated', 'opens'] as const;
+
+export type ManifestFile = { size: number; sha256: string; chunks: string[] };
+export type Manifest = { format: 1; name: string; files: Record<string, ManifestFile> };
+
+const HASH = /^sha256-[0-9a-f]{64}$/;
+const PROJECT_ID = /^pj[a-z2-7]{20}$/;
+const SNAPSHOT_ID = /^sn[a-z2-7]{20}$/;
+const newId = (prefix: string) =>
+  prefix + [...crypto.getRandomValues(new Uint8Array(20))].map((b) => 'abcdefghijklmnopqrstuvwxyz234567'.charAt(b & 31)).join('');
+
+/** A path a manifest may name: relative, forward slashes, no empty, . or .. segment, no control characters. */
+export function safePath(p: string): boolean {
+  if (!p || p.length > 512 || p.startsWith('/') || p.includes('\\') || [...p].some((ch) => ch.charCodeAt(0) < 32) || /^[A-Za-z]:/.test(p)) return false;
+  return p.split('/').every((s) => s !== '' && s !== '.' && s !== '..');
+}
+
+/** Why a manifest cannot be saved, or what it holds. */
+export function readManifest(m: unknown): { error: string } | { manifest: Manifest; chunks: Set<string>; size: number; files: number } {
+  const x = m as Partial<Manifest> | null;
+  if (!x || typeof x !== 'object' || x.format !== 1 || typeof x.files !== 'object' || !x.files) return { error: 'not a project manifest (format 1)' };
+  const name = String(x.name ?? '').trim();
+  if (!name || name.length > 120) return { error: 'a project is named in 1 to 120 characters' };
+  const entries = Object.entries(x.files);
+  if (!entries.length) return { error: 'a snapshot holds at least one file' };
+  if (entries.length > MAX_FILES) return { error: `a snapshot holds at most ${MAX_FILES} files` };
+  if (!x.files['moga.json']) return { error: 'not a MOGA project: it has no moga.json' };
+  const chunks = new Set<string>();
+  let size = 0;
+  for (const [p, f] of entries) {
+    if (!safePath(p)) return { error: `${p}: not a path inside the project` };
+    if (!f || !Number.isInteger(f.size) || f.size < 0 || f.size > MAX_FILE) return { error: `${p}: a file is at most 2 GB` };
+    if (!HASH.test(String(f.sha256))) return { error: `${p}: its sha256 is missing` };
+    if (!Array.isArray(f.chunks) || f.chunks.length !== Math.ceil(f.size / CHUNK) || !f.chunks.every((c) => HASH.test(c)))
+      return { error: `${p}: its chunks do not match its size` };
+    for (const c of f.chunks) chunks.add(c);
+    size += f.size;
+  }
+  return { manifest: { format: 1, name, files: x.files as Record<string, ManifestFile> }, chunks, size, files: entries.length };
+}
+
+/** Sizes of the chunks the Hub has, among these. */
+async function chunkSizes(env: Env, hashes: string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  for (let i = 0; i < hashes.length; i += 90) {
+    const part = hashes.slice(i, i + 90);
+    const { results } = await env.DB.prepare(`SELECT hash, size FROM chunks WHERE hash IN (${part.map(() => '?').join(',')})`)
+      .bind(...part)
+      .all<{ hash: string; size: number }>();
+    for (const r of results) out.set(r.hash, r.size);
+  }
+  return out;
+}
+
+/** The bytes a person keeps: the distinct chunks of all their snapshots. */
+export async function usage(env: Env, owner: string): Promise<number> {
+  const r = await env.DB.prepare(
+    `SELECT coalesce(sum(c.size), 0) AS used FROM chunks c WHERE c.hash IN
+       (SELECT sc.hash FROM snapshot_chunks sc JOIN snapshots s ON s.id = sc.snapshot JOIN projects p ON p.id = s.project WHERE p.owner = ?)`,
+  )
+    .bind(owner)
+    .first<{ used: number }>();
+  return Number(r?.used ?? 0);
+}
+
+/** How many bytes a person may keep; null: no limit (MOGA itself). */
+export async function quotaOf(env: Env, who: Who): Promise<number | null> {
+  if (who.admin) return null;
+  const r = await env.DB.prepare(`SELECT quota FROM users WHERE id = ?`).bind(who.id).first<{ quota: number | null }>();
+  return r?.quota ?? (Number(env.HUB_QUOTA) || DEFAULT_QUOTA);
+}
+
+const mb = (n: number) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.ceil(n / 1024 ** 2)} MB`);
+
+const SELECT = `SELECT p.*, s.size AS public_size, s.files AS public_files, ${OWNER} FROM projects p
+  LEFT JOIN snapshots s ON s.id = p.published LEFT JOIN users u ON u.id = p.owner`;
+
+/** A project as anyone sees it once it is public. */
+const card = (r: Row, base: string) => ({
+  id: r.id,
+  name: r.name,
+  title: r.title || r.name,
+  description: r.description,
+  tags: String(r.tags ?? '')
+    .split(',')
+    .filter(Boolean),
+  license: r.license,
+  snapshot: r.published,
+  size: r.public_size ?? 0,
+  files: r.public_files ?? 0,
+  opens: r.opens ?? 0,
+  publisher: publisherOf(r, base),
+  ...(r.owner === 'moga' ? { official: true } : {}),
+  published: r.published_at,
+  cover: r.cover ? `${base}/v1/${String(r.cover)}` : undefined,
+});
+
+/** A project as its owner sees it: public or not, its newest snapshot and its size. */
+const own = (r: Row, base: string) => ({
+  ...card(r, base),
+  public: !!r.published,
+  latest: r.latest,
+  latestSize: r.size,
+  updated: r.updated_at,
+  created: r.created_at,
+});
+
+async function load(env: Env, id: string) {
+  return PROJECT_ID.test(id) ? env.DB.prepare(`${SELECT} WHERE p.id = ?`).bind(id).first() : null;
+}
+
+/** The project when `who` owns it (or is MOGA), else the answer to give. */
+async function owned(env: Env, who: Who | null, id: string): Promise<Row | Response> {
+  if (!who) return fail(401, 'sign in first');
+  const p = await load(env, id);
+  if (!p) return fail(404, 'no such project');
+  if (p.owner !== who.id && !who.admin) return fail(403, 'this project belongs to someone else');
+  return p;
+}
+
+async function missing(env: Env, req: Request): Promise<Response> {
+  const b = (await req.json().catch(() => ({}))) as { hashes?: unknown };
+  const hashes = Array.isArray(b.hashes) ? [...new Set(b.hashes.map(String))] : [];
+  if (!hashes.length || hashes.length > 2000 || !hashes.every((h) => HASH.test(h))) return fail(400, 'hashes: 1 to 2000 chunk hashes (sha256-<hex>)');
+  const have = await chunkSizes(env, hashes);
+  return json({ missing: hashes.filter((h) => !have.has(h)) }, 200, 'no-store');
+}
+
+async function putChunk(env: Env, req: Request, who: Who, hash: string): Promise<Response> {
+  const quota = await quotaOf(env, who);
+  if (quota !== null && (await usage(env, who.id)) >= quota) return fail(413, `your cloud space (${mb(quota)}) is full; delete a cloud project first`);
+  const declared = Number(req.headers.get('content-length') ?? 0);
+  if (declared > CHUNK) return fail(413, `a chunk is at most ${mb(CHUNK)}`);
+  const bytes = new Uint8Array(await req.arrayBuffer());
+  if (bytes.length > CHUNK) return fail(413, `a chunk is at most ${mb(CHUNK)}`);
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>));
+  const got = 'sha256-' + [...digest].map((x) => x.toString(16).padStart(2, '0')).join('');
+  if (got !== hash) return fail(400, `the chunk is ${got}, not ${hash}`);
+  await env.BLOBS.put(`chunks/${hash.slice(7)}`, bytes, { httpMetadata: { contentType: 'application/octet-stream' } });
+  await env.DB.prepare(`INSERT INTO chunks (hash, size, created_at) VALUES (?, ?, ?) ON CONFLICT (hash) DO NOTHING`).bind(hash, bytes.length, now()).run();
+  return json({ hash, size: bytes.length }, 201, 'no-store');
+}
+
+async function getChunk(env: Env, req: Request, u: URL, hash: string): Promise<Response> {
+  const id = u.searchParams.get('project') ?? '';
+  if (!PROJECT_ID.test(id)) return fail(400, 'name the project the chunk is for (?project=<id>)');
+  const open = await env.DB.prepare(`SELECT 1 AS ok FROM projects p JOIN snapshot_chunks sc ON sc.snapshot = p.published WHERE p.id = ? AND sc.hash = ?`)
+    .bind(id, hash)
+    .first();
+  if (!open) {
+    const who = await whoIs(req, env);
+    const mine = await env.DB.prepare(
+      `SELECT p.owner FROM projects p JOIN snapshots s ON s.project = p.id JOIN snapshot_chunks sc ON sc.snapshot = s.id WHERE p.id = ? AND sc.hash = ? LIMIT 1`,
+    )
+      .bind(id, hash)
+      .first<{ owner: string }>();
+    if (!mine || !who || (who.id !== mine.owner && !who.admin)) return fail(404, 'no such chunk');
+  }
+  return serveImmutable(env, req, `chunks/${hash.slice(7)}`, `"${hash}"`, 'application/octet-stream');
+}
+
+async function create(env: Env, req: Request, u: URL, who: Who): Promise<Response> {
+  const b = (await req.json().catch(() => ({}))) as { name?: string };
+  const name = String(b.name ?? '').trim();
+  if (!name || name.length > 120) return fail(400, 'a project is named in 1 to 120 characters');
+  const id = newId('pj');
+  const t = now();
+  await env.DB.prepare(`INSERT INTO projects (id, owner, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`).bind(id, who.id, name, t, t).run();
+  return json(own((await load(env, id))!, u.origin), 201, 'no-store');
+}
+
+/** Deletes chunks no snapshot uses, an hour after they were uploaded (a save may still be sending its manifest). */
+async function sweep(env: Env) {
+  const { results } = await env.DB.prepare(`SELECT hash FROM chunks WHERE created_at < ? AND hash NOT IN (SELECT hash FROM snapshot_chunks) LIMIT 500`)
+    .bind(new Date(Date.now() - 3_600_000).toISOString())
+    .all<{ hash: string }>();
+  if (!results.length) return;
+  await env.BLOBS.delete(results.map((r) => `chunks/${r.hash.slice(7)}`));
+  for (let i = 0; i < results.length; i += 90) {
+    const part = results.slice(i, i + 90).map((r) => r.hash);
+    await env.DB.prepare(`DELETE FROM chunks WHERE hash IN (${part.map(() => '?').join(',')})`)
+      .bind(...part)
+      .run();
+  }
+}
+
+async function dropSnapshots(env: Env, ids: string[]) {
+  if (!ids.length) return;
+  const marks = ids.map(() => '?').join(',');
+  await env.DB.batch([
+    env.DB.prepare(`DELETE FROM snapshot_chunks WHERE snapshot IN (${marks})`).bind(...ids),
+    env.DB.prepare(`DELETE FROM snapshots WHERE id IN (${marks})`).bind(...ids),
+  ]);
+  await env.BLOBS.delete(ids.map((s) => `snapshots/${s}.json`));
+}
+
+async function save(env: Env, ctx: Ctx, req: Request, u: URL, who: Who, p: Row): Promise<Response> {
+  const b = (await req.json().catch(() => null)) as { manifest?: unknown; public?: boolean; base?: string | null; force?: boolean } | null;
+  // Two computers saving the same project: a save names the snapshot it started from (base); when another save came
+  // in since, it is refused unless forced. Nothing is lost either way: the other save stays in the history.
+  if (!b?.public && !b?.force && b?.base !== undefined && (b.base ?? null) !== (p.latest ?? null))
+    return json(
+      { error: 'the cloud has a newer save of this project (from another computer); open it, or save anyway (force)', conflict: true, latest: p.latest },
+      409,
+      'no-store',
+    );
+  const read = readManifest(b?.manifest);
+  if ('error' in read) return fail(400, read.error);
+  const { manifest, chunks, size, files } = read;
+  const all = [...chunks];
+  const have = await chunkSizes(env, all);
+  const lacking = all.filter((h) => !have.has(h));
+  if (lacking.length) return json({ error: `${lacking.length} chunks are not on the Hub yet; send them first`, missing: lacking }, 409, 'no-store');
+  for (const [path, f] of Object.entries(manifest.files)) {
+    const sum = f.chunks.reduce((n, c) => n + (have.get(c) ?? 0), 0);
+    if (sum !== f.size) return fail(400, `${path}: its chunks hold ${sum} bytes, not ${f.size}`);
+  }
+  const id = newId('sn');
+  const t = now();
+  const rows: string[] = [];
+  const stmts = [
+    env.DB.prepare(`INSERT INTO snapshots (id, project, size, files, public, created_at) VALUES (?, ?, ?, ?, ?, ?)`).bind(
+      id,
+      p.id,
+      size,
+      files,
+      b?.public ? 1 : 0,
+      t,
+    ),
+  ];
+  for (let i = 0; i < all.length; i += 45) {
+    const part = all.slice(i, i + 45);
+    stmts.push(
+      env.DB.prepare(`INSERT INTO snapshot_chunks (snapshot, hash) VALUES ${part.map(() => '(?, ?)').join(', ')}`).bind(...part.flatMap((h) => [id, h])),
+    );
+    rows.push(...part);
+  }
+  await env.BLOBS.put(`snapshots/${id}.json`, new TextEncoder().encode(JSON.stringify(manifest)), { httpMetadata: { contentType: 'application/json' } });
+  await env.DB.batch(stmts);
+  const owner = String(p.owner);
+  const used = await usage(env, owner);
+  const quota = await quotaOf(env, who.admin && owner !== 'moga' ? { id: owner, admin: false } : who);
+  if (quota !== null && used > quota) {
+    await dropSnapshots(env, [id]);
+    return json(
+      { error: `this save needs ${mb(used)} of cloud space and you have ${mb(quota)}; delete a cloud project or leave large media out`, used, quota },
+      413,
+      'no-store',
+    );
+  }
+  await env.DB.prepare(`UPDATE projects SET latest = ?, size = ?, name = ?, updated_at = ? WHERE id = ?`).bind(id, size, manifest.name, t, p.id).run();
+  // keep the KEEP newest and the published one
+  const { results } = await env.DB.prepare(`SELECT id FROM snapshots WHERE project = ? ORDER BY created_at DESC, rowid DESC`).bind(p.id).all<{ id: string }>();
+  const old = results
+    .slice(KEEP)
+    .map((r) => r.id)
+    .filter((s) => s !== p.published);
+  await dropSnapshots(env, old);
+  ctx.waitUntil(sweep(env));
+  return json({ project: p.id, snapshot: id, size, files, used: await usage(env, owner), quota, dropped: old.length }, 201, 'no-store');
+}
+
+async function manifestOf(env: Env, ctx: Ctx, req: Request, u: URL, p: Row, sid: string): Promise<Response> {
+  if (!SNAPSHOT_ID.test(sid)) return fail(404, 'no such snapshot');
+  const isPublic = p.published === sid;
+  const who = isPublic ? null : await whoIs(req, env);
+  if (!isPublic && (!who || (who.id !== p.owner && !who.admin))) return fail(404, 'no such snapshot');
+  const s = await env.DB.prepare(`SELECT id FROM snapshots WHERE id = ? AND project = ?`).bind(sid, p.id).first();
+  if (!s) return fail(404, 'no such snapshot');
+  const o = await env.BLOBS.get(`snapshots/${sid}.json`);
+  if (!o) return fail(404, 'no such snapshot');
+  if (isPublic && u.searchParams.get('open') === '1') {
+    const asker = await whoIs(req, env);
+    if (asker?.id !== p.owner) ctx.waitUntil(env.DB.prepare(`UPDATE projects SET opens = opens + 1 WHERE id = ?`).bind(p.id).run());
+  }
+  return new Response(await o.arrayBuffer(), {
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': isPublic ? 'public, max-age=300' : 'no-store',
+      'access-control-allow-origin': '*',
+    },
+  });
+}
+
+async function info(env: Env, req: Request, u: URL, p: Row): Promise<Response> {
+  const who = await whoIs(req, env);
+  if (who && (who.id === p.owner || who.admin)) {
+    const { results } = await env.DB.prepare(`SELECT id, size, files, public, created_at FROM snapshots WHERE project = ? ORDER BY created_at DESC, rowid DESC`)
+      .bind(p.id)
+      .all();
+    return json(
+      { ...own(p, u.origin), snapshots: results.map((s) => ({ id: s.id, size: s.size, files: s.files, public: !!s.public, created: s.created_at })) },
+      200,
+      'no-store',
+    );
+  }
+  if (!p.published) return fail(404, 'no such project');
+  return json(card(p, u.origin));
+}
+
+async function publish(env: Env, req: Request, u: URL, p: Row): Promise<Response> {
+  const b = (await req.json().catch(() => ({}))) as {
+    snapshot?: string;
+    title?: string;
+    description?: string;
+    tags?: unknown;
+    license?: string;
+    rights?: boolean;
+  };
+  const sid = String(b.snapshot ?? p.latest ?? '');
+  const s = SNAPSHOT_ID.test(sid) ? await env.DB.prepare(`SELECT id FROM snapshots WHERE id = ? AND project = ?`).bind(sid, p.id).first() : null;
+  if (!s) return fail(400, 'save the project to the cloud first, then publish one of its snapshots');
+  if (!LICENSES.includes(b.license as (typeof LICENSES)[number])) return fail(400, `license is one of ${LICENSES.join(', ')}`);
+  if (b.rights !== true) return fail(400, 'confirm you may share everything in it (its media, music and fonts): rights: true');
+  const title = String(b.title ?? p.title ?? '').trim() || String(p.name);
+  if (title.length > 80) return fail(400, 'a title is at most 80 characters');
+  const description = String(b.description ?? p.description ?? '').trim();
+  if (description.length > 2000) return fail(400, 'a description is at most 2000 characters');
+  const tags = (Array.isArray(b.tags) ? b.tags : String(b.tags ?? p.tags ?? '').split(','))
+    .map((t) => String(t).trim().toLowerCase())
+    .filter(Boolean)
+    .slice(0, 8);
+  const t = now();
+  await env.DB.prepare(`UPDATE projects SET published = ?, title = ?, description = ?, tags = ?, license = ?, published_at = ?, updated_at = ? WHERE id = ?`)
+    .bind(sid, title, description, tags.join(','), b.license, t, t, p.id)
+    .run();
+  return json(own((await load(env, String(p.id)))!, u.origin), 200, 'no-store');
+}
+
+async function search(env: Env, u: URL): Promise<Response> {
+  const q = (u.searchParams.get('q') ?? '').trim().toLowerCase();
+  const sort = (u.searchParams.get('sort') ?? 'updated') as (typeof PROJECT_SORTS)[number];
+  if (!PROJECT_SORTS.includes(sort)) return fail(400, `sort is one of ${PROJECT_SORTS.join(', ')}`);
+  const official = u.searchParams.get('official') === '1';
+  const limit = Math.min(100, Math.max(1, Number(u.searchParams.get('limit')) || 30));
+  const offset = Math.max(0, Number(u.searchParams.get('offset')) || 0);
+  const like = `%${q.replace(/[%_\\]/g, (c) => '\\' + c)}%`;
+  const { results } = await env.DB.prepare(
+    `${SELECT} WHERE p.published IS NOT NULL ${official ? `AND p.owner = 'moga'` : ''}
+       AND (? = '' OR lower(p.title) LIKE ? ESCAPE '\\' OR lower(p.description) LIKE ? ESCAPE '\\' OR lower(p.tags) LIKE ? ESCAPE '\\' OR lower(p.name) LIKE ? ESCAPE '\\')
+     ORDER BY ${sort === 'opens' ? 'p.opens DESC, p.published_at DESC' : 'p.published_at DESC'} LIMIT ? OFFSET ?`,
+  )
+    .bind(q, like, like, like, like, limit, offset)
+    .all();
+  return json({ sort, projects: results.map((r) => card(r, u.origin)) });
+}
+
+async function mine(env: Env, u: URL, who: Who): Promise<Response> {
+  const { results } = await env.DB.prepare(`${SELECT} WHERE p.owner = ? ORDER BY p.updated_at DESC`).bind(who.id).all();
+  return json({ projects: results.map((r) => own(r, u.origin)), used: await usage(env, who.id), quota: await quotaOf(env, who) }, 200, 'no-store');
+}
+
+async function remove(env: Env, ctx: Ctx, p: Row): Promise<Response> {
+  const { results } = await env.DB.prepare(`SELECT id FROM snapshots WHERE project = ?`).bind(p.id).all<{ id: string }>();
+  await dropSnapshots(
+    env,
+    results.map((r) => r.id),
+  );
+  await env.DB.prepare(`DELETE FROM projects WHERE id = ?`).bind(p.id).run();
+  if (p.cover) await env.BLOBS.delete(String(p.cover));
+  ctx.waitUntil(sweep(env));
+  return json({ id: p.id, deleted: true, snapshots: results.length }, 200, 'no-store');
+}
+
+async function setCover(env: Env, req: Request, u: URL, p: Row, clear: boolean): Promise<Response> {
+  let key: string | null = null;
+  if (!clear) {
+    const b = new Uint8Array(await req.arrayBuffer());
+    if (b.length > MAX_COVER) return fail(413, 'a cover is at most 2 MB');
+    const type = imageType(b);
+    if (!type) return fail(400, 'a cover is a PNG, JPEG or WebP picture');
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', b as Uint8Array<ArrayBuffer>));
+    key = `covers/${String(p.id)}/${Array.from(digest.slice(0, 16), (x) => x.toString(16).padStart(2, '0')).join('')}.${type}`;
+    await env.BLOBS.put(key, b, { httpMetadata: { contentType: `image/${type}` } });
+  }
+  await env.DB.prepare(`UPDATE projects SET cover = ?, updated_at = ? WHERE id = ?`).bind(key, now(), p.id).run();
+  if (p.cover && p.cover !== key) await env.BLOBS.delete(String(p.cover));
+  return json({ id: p.id, cover: key ? `${u.origin}/v1/${key}` : null }, 200, 'no-store');
+}
+
+/** Answers a request about whole projects, or null when it is about something else. */
+export async function projectRoute(req: Request, env: Env, ctx: Ctx, u: URL): Promise<Response | null> {
+  const path = u.pathname;
+  const m = req.method;
+  if (path === '/v1/me/projects' && m === 'GET') {
+    const who = await whoIs(req, env);
+    return who ? mine(env, u, who) : fail(401, 'not signed in');
+  }
+  if (path === '/v1/chunks/missing' && m === 'POST') {
+    if (!(await whoIs(req, env))) return fail(401, 'sign in first');
+    return missing(env, req);
+  }
+  const c = /^\/v1\/chunks\/(sha256-[0-9a-f]{64})$/.exec(path);
+  if (c) {
+    if (m === 'GET') return getChunk(env, req, u, c[1]);
+    if (m === 'PUT') {
+      const who = await whoIs(req, env);
+      return who ? putChunk(env, req, who, c[1]) : fail(401, 'sign in first');
+    }
+    return fail(405, 'method not allowed');
+  }
+  if (path.startsWith('/v1/chunks/')) return fail(400, 'not a chunk hash (sha256-<hex>)');
+  if (path === '/v1/projects') {
+    if (m === 'GET') return search(env, u);
+    if (m === 'POST') {
+      const who = await whoIs(req, env);
+      return who ? create(env, req, u, who) : fail(401, 'sign in first');
+    }
+    return fail(405, 'method not allowed');
+  }
+  const r = /^\/v1\/projects\/([^/]+)(?:\/(snapshots|publish|unpublish|cover)(?:\/([^/]+))?)?$/.exec(path);
+  if (!r) return path.startsWith('/v1/projects/') ? fail(404, 'not found') : null;
+  const [, id, action, sid] = r;
+  if (m === 'GET' && !action) {
+    const p = await load(env, id);
+    return p ? info(env, req, u, p) : fail(404, 'no such project');
+  }
+  if (m === 'GET' && action === 'snapshots' && sid) {
+    const p = await load(env, id);
+    return p ? manifestOf(env, ctx, req, u, p, sid) : fail(404, 'no such project');
+  }
+  const p = await owned(env, await whoIs(req, env), id);
+  if (p instanceof Response) return p;
+  const who = (await whoIs(req, env))!;
+  if (m === 'DELETE' && !action) return remove(env, ctx, p);
+  if (m === 'POST' && action === 'snapshots' && !sid) return save(env, ctx, req, u, who, p);
+  if (m === 'POST' && action === 'publish' && !sid) return publish(env, req, u, p);
+  if (m === 'POST' && action === 'unpublish' && !sid) {
+    await env.DB.prepare(`UPDATE projects SET published = NULL, updated_at = ? WHERE id = ?`).bind(now(), p.id).run();
+    return json(own((await load(env, id))!, u.origin), 200, 'no-store');
+  }
+  if (action === 'cover' && !sid && (m === 'POST' || m === 'DELETE')) return setCover(env, req, u, p, m === 'DELETE');
+  return fail(405, 'method not allowed');
+}
