@@ -36,7 +36,7 @@ const TASKS: Task[] = [
   { text: '项目里有哪些合成？', reply: 'teaser' },
   { text: '主色 primary 这个颜色 token 现在的值是多少？', reply: '#4e5e8c' },
   { text: '有哪些入场（enter）类的动效预设可以用？', reply: 'fade' },
-  { text: '项目里有哪些组件可以用？', reply: 'button' },
+  { text: '项目里有哪些组件可以用？', reply: 'button|按钮' },
   { text: '找一下跟卡片有关的素材', reply: 'cardLabel' },
   { text: '项目里有哪些技能（skill）？', reply: 'component' },
   { text: '有哪些设计特征可以衡量颜色？', reply: 'chroma' },

@@ -8,7 +8,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { registry } from '../ops/registry.ts';
 import { REPO, tmpProject } from './helpers.ts';
-import { REPLACED, STUDIO_ONLY } from '../agent/toolset.ts';
+import { CORE, REPLACED, STUDIO_ONLY } from '../agent/toolset.ts';
 
 test('MCP lists one tool per job: every operation but the Studio-only ones and those another covers, with its schema and what it does to the world', async () => {
   const client = new Client({ name: 'moga-test', version: '0' });
@@ -16,7 +16,7 @@ test('MCP lists one tool per job: every operation but the Studio-only ones and t
     new StdioClientTransport({
       command: process.execPath,
       args: [path.join(REPO, 'cli/moga.ts'), 'mcp', '--project', tmpProject()],
-      env: process.env as Record<string, string>,
+      env: { ...(process.env as Record<string, string>), MOGA_MCP_TOOLS: 'all' },
     }),
   );
   try {
@@ -53,6 +53,31 @@ test('MCP lists one tool per job: every operation but the Studio-only ones and t
       batch.pending.map((u: { id: string }) => u.id),
       ['c:teaser/endcard/logo'],
     );
+  } finally {
+    await client.close();
+  }
+});
+
+test("by default MCP lists the core tools, with load_tools and run for the rest, as MOGA's own agent gets them", async () => {
+  const client = new Client({ name: 'moga-test', version: '0' });
+  const env = { ...(process.env as Record<string, string>) };
+  delete env.MOGA_MCP_TOOLS;
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(REPO, 'cli/moga.ts'), 'mcp', '--project', tmpProject()], env }));
+  try {
+    const { tools } = await client.listTools();
+    assert.deepEqual(tools.map((t) => t.name).sort(), ['use_project', ...CORE, 'load_tools', 'run'].sort());
+    const text = (r: any) => (r.content as { text: string }[])[0].text;
+    const load = tools.find((t) => t.name === 'load_tools')!;
+    assert.match(load.description!, /Versions: history, snapshot, restore, undo, redo/);
+    assert.match(
+      text(await client.callTool({ name: 'load_tools', arguments: { names: ['undo', 'nope'] } })),
+      /^undo: Take back[\s\S]*input: \{[\s\S]*no such operation: nope/,
+    );
+    const undo = await client.callTool({ name: 'run', arguments: { name: 'history', input: {} } });
+    assert.equal(undo.isError, undefined);
+    // a listed-later tool still runs when called by its own name
+    assert.equal((await client.callTool({ name: 'info', arguments: {} })).isError, undefined);
+    assert.equal((await client.callTool({ name: 'run', arguments: { name: 'run', input: {} } })).isError, true);
   } finally {
     await client.close();
   }
