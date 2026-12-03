@@ -1,7 +1,17 @@
 // The choices a person makes once and may change in Settings: the language the Studio speaks, light, dark or the
-// system's appearance, the colour the Studio is tinted with, and which layout to start from. The start screen asks them first; Settings shows the same controls.
-import { Text, View } from 'nsh';
-import { Button as Press } from 'nsh/base';
+// system's appearance, the colour the Studio is tinted with, and which layout to start from. The start screen and the
+// invite-code screen offer the language; the rest is asked when the first project opens (LayoutDialog); Settings shows
+// the same controls.
+import { Image, signal, Storage, Text, View } from 'nsh';
+import chatLight from '../presets/chat-light.webp';
+import chatDark from '../presets/chat-dark.webp';
+import simpleLight from '../presets/simple-light.webp';
+import simpleDark from '../presets/simple-dark.webp';
+import defaultLight from '../presets/default-light.webp';
+import defaultDark from '../presets/default-dark.webp';
+import { Button as Press, Dialog } from 'nsh/base';
+import { Button } from '../ui/button';
+import { dialogBox } from '../ui/dialog';
 import { Segmented } from '../ui/tabs';
 import { Picker } from '../ui/select';
 import { appearance, mode, saveSettings, scheme, setMode, uiLang, UI_LANGUAGES, type Appearance } from '../store';
@@ -79,6 +89,79 @@ function Swatch(props: { seed: string; title: string }) {
   );
 }
 
+/** The Studio drawn small in one appearance, in the colours of the scheme picked, as the layout pictures draw it: the
+ * conversation with a few lines of text, the preview over the timeline. Panels are plain blocks with small corners;
+ * the dark one stays a soft grey, as the panels read in the dark Studio. */
+function Mini(props: { m: 'light' | 'dark'; half?: 'right' }) {
+  const c = () => SCHEMES[scheme()]?.[props.m] ?? SCHEMES['classic-blue/tonal-spot']![props.m];
+  const dark = props.m === 'dark';
+  const ground = () => c()[dark ? 'surface-container-highest' : 'surface-container-high'];
+  const panel = () => c()[dark ? 'secondary-container' : 'surface-container-lowest'];
+  const ink = (w: string, k = 'muted-foreground', o = 0.3) => <View class={`h-1 ${w} rounded-(--radius-xs)`} style={{ backgroundColor: c()[k], opacity: o }} />;
+  return (
+    <View class="flex-1 flex-row gap-(--space-1) p-(--space-1)" style={{ backgroundColor: ground() }}>
+      {props.half === 'right' ? null : (
+        <View class="w-1/3 gap-(--space-1) rounded-(--radius-xs) p-(--space-1)" style={{ backgroundColor: panel() }}>
+          {ink('w-full')}
+          {ink('w-2/3')}
+          <View class="items-end">
+            <View
+              class="w-3/4 gap-(--space-1) rounded-(--radius-xs) p-(--space-1)"
+              style={{ backgroundColor: c()[dark ? 'surface-container-highest' : 'secondary-container'] }}
+            >
+              {ink('w-full', 'on-secondary-container', 0.35)}
+            </View>
+          </View>
+          {ink('w-3/4')}
+          {ink('w-1/2')}
+        </View>
+      )}
+      <View class="flex-1 gap-(--space-1)">
+        <View class="flex-1 items-center justify-center rounded-(--radius-xs)" style={{ backgroundColor: panel() }}>
+          <View class="h-1/2 w-1/2 rounded-(--radius-xs)" style={{ backgroundColor: c()['surface-container-highest'] }}>
+            <View class="m-(--space-1) h-1 w-1/3 rounded-(--radius-xs)" style={{ backgroundColor: c().primary, opacity: 0.55 }} />
+          </View>
+        </View>
+        <View class="h-4 flex-row items-center gap-(--space-1) rounded-(--radius-xs) p-(--space-1)" style={{ backgroundColor: panel() }}>
+          <View class="h-1 w-1/3 rounded-(--radius-xs)" style={{ backgroundColor: c().primary, opacity: 0.45 }} />
+          {ink('flex-1')}
+        </View>
+      </View>
+    </View>
+  );
+}
+
+/** Light, dark or the system's, as cards that show each (the system's half one, half the other), like the colours. */
+export function AppearanceCards() {
+  return (
+    <View class="flex-row gap-(--space-2)">
+      {APPEARANCES.map((a) => (
+        <Press
+          onPress={() => setMode(a.value)}
+          selected={appearance() === a.value}
+          accessibilityLabel={a.label}
+          class="group flex-1 items-center gap-(--space-2) rounded-(--radius-lg) p-(--space-2) hover:bg-accent selected:bg-secondary-container"
+          testID={`appearance-${a.value}`}
+        >
+          <View class="h-20 w-full flex-row overflow-hidden rounded-(--radius-sm)">
+            {a.value === 'system' ? (
+              <>
+                <Mini m="light" />
+                <Mini m="dark" half="right" />
+              </>
+            ) : (
+              <Mini m={a.value} />
+            )}
+          </View>
+          <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-foreground group-selected:text-on-secondary-container">
+            {a.label}
+          </Text>
+        </Press>
+      ))}
+    </View>
+  );
+}
+
 export function SeedPick() {
   return (
     <View class="flex-row flex-wrap gap-(--space-2)">
@@ -89,25 +172,16 @@ export function SeedPick() {
   );
 }
 
-/** A preset drawn small: its panels as blocks in their places (chat on the left, the preview, the timeline under it,
- * the library on the right; for chat only, the history with its small before/after where the preview would be). */
-function Sketch(props: { id: Preset }) {
-  const side = 'w-5 rounded-(--radius-xs) bg-muted-foreground/25';
+/** Each layout as it really looks (test/layout-shots.test.tsx makes them), in the light or dark it is seen in. */
+const SHOTS: Record<Preset, { light: typeof chatLight; dark: typeof chatLight }> = {
+  chat: { light: chatLight, dark: chatDark },
+  simple: { light: simpleLight, dark: simpleDark },
+  default: { light: defaultLight, dark: defaultDark },
+};
+function Shot(props: { id: Preset }) {
   return (
-    <View class="h-14 w-24 flex-row gap-(--space-1) rounded-(--radius-sm) bg-surface-container-highest p-(--space-1)">
-      <View class={side} />
-      {/* chat only: the history at the right, its before/after frames inside it, no preview */}
-      {props.id === 'chat' ? (
-        <View class="flex-1 gap-(--space-1) rounded-(--radius-xs) bg-muted-foreground/25 p-(--space-1)">
-          <View class="h-5 rounded-(--radius-xs) bg-primary/45" />
-        </View>
-      ) : (
-        <View class="flex-1 gap-(--space-1)">
-          <View class="flex-1 rounded-(--radius-xs) bg-primary/45" />
-          {props.id === 'simple' ? null : <View class="h-3 rounded-(--radius-xs) bg-muted-foreground/25" />}
-        </View>
-      )}
-      {props.id === 'pro' ? <View class="w-4 rounded-(--radius-xs) bg-tertiary/45" /> : null}
+    <View class="w-full overflow-hidden rounded-(--radius-sm) bg-surface-container-highest" style={{ aspectRatio: 1.6 }}>
+      <Image src={SHOTS[props.id][mode()]} class="h-full w-full object-cover" testID={`preset-shot-${props.id}`} />
     </View>
   );
 }
@@ -123,7 +197,7 @@ export function PresetPick() {
           accessibilityLabel={`${p.title}：${p.body}`}
           testID={`preset-${p.id}`}
         >
-          <Sketch id={p.id} />
+          <Shot id={p.id} />
           <View class="items-center gap-(--space-1)">
             <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground group-selected:text-on-secondary-container">
               {p.title}
@@ -135,5 +209,83 @@ export function PresetPick() {
         </Press>
       ))}
     </View>
+  );
+}
+
+/** How the window looks and which panels it starts with are asked the first time a project opens, not before: by then
+ * the person knows what they came to make. Two steps in one dialog: the look (light or dark, the colour), then the
+ * layout. `moga.setup` is `done` once answered (a Studio that asked on the start screen wrote it there, and is not asked
+ * again). */
+const setupOpen = signal(false);
+const step = signal<'look' | 'layout'>('look');
+let answered: (() => void) | null = null;
+/** Asks for the look and the layout when they were never picked; resolves once they are (or right away). */
+export async function askLayout() {
+  if ((await Storage.getItem('moga.setup').catch(() => 'done')) === 'done') return;
+  step.set('look');
+  setupOpen.set(true);
+  await new Promise<void>((r) => (answered = r));
+}
+function doneSetup() {
+  setupOpen.set(false);
+  void Storage.setItem('moga.setup', 'done');
+  answered?.();
+  answered = null;
+}
+const LABEL = 'text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground';
+/** Each choice of the first step on a ground of its own, so the three read apart. */
+const CARD = 'rounded-(--radius-lg) bg-surface-container p-(--space-4)';
+
+export function LayoutDialog() {
+  const look = () => step() === 'look';
+  return (
+    <Dialog
+      open={setupOpen()}
+      // closed without a pick: the look and the layout it opened with stay, and are not asked again
+      onOpenChange={({ open }) => !open && doneSetup()}
+      accessibilityLabel={look() ? tr('preset.look_title') : tr('preset.ask_title')}
+      style={dialogBox(720)}
+      class="m-auto gap-(--space-4) rounded-(--radius-xl) bg-surface-container-high p-(--space-6) shadow-lg"
+      backdropClass="absolute inset-0 bg-scrim/40"
+      testID="layout-dialog"
+    >
+      <View class="gap-(--space-1)">
+        <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{look() ? '1 / 2' : '2 / 2'}</Text>
+        <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) text-foreground">
+          {look() ? tr('preset.look_title') : tr('preset.ask_title')}
+        </Text>
+        <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">
+          {look() ? tr('preset.look_body') : tr('preset.ask_body')}
+        </Text>
+      </View>
+      <If when={look()}>
+        <View class="gap-(--space-3)" testID="setup-look">
+          <View class={`flex-row items-center gap-(--space-3) ${CARD}`}>
+            <Text class={`flex-1 ${LABEL}`}>{tr('settings.ui_lang')}</Text>
+            <LanguagePick testID="setup-lang" />
+          </View>
+          <View class={`gap-(--space-3) ${CARD}`}>
+            <Text class={LABEL}>{tr('settings.mode')}</Text>
+            <AppearanceCards />
+          </View>
+          <View class={`gap-(--space-3) ${CARD}`}>
+            <Text class={LABEL}>{tr('settings.seed')}</Text>
+            <SeedPick />
+          </View>
+          <View class="flex-row justify-end pt-(--space-3)">
+            <Button label={tr('preset.next')} icon="chevron-right" onPress={() => step.set('layout')} testID="setup-next" />
+          </View>
+        </View>
+      </If>
+      <If when={!look()}>
+        <View class="gap-(--space-4)">
+          <PresetPick />
+          <View class="flex-row justify-between pt-(--space-3)">
+            <Button label={tr('preset.back')} icon="chevron-left" variant="text" onPress={() => step.set('look')} testID="setup-back" />
+            <Button label={tr('preset.ask_go')} icon="check" onPress={() => (applyPreset(preset()), doneSetup())} testID="layout-go" />
+          </View>
+        </View>
+      </If>
+    </Dialog>
   );
 }

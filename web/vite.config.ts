@@ -8,7 +8,7 @@ import { nodePolyfills } from 'vite-plugin-node-polyfills';
 import { parse as parseYaml } from 'yaml';
 
 // The web version (DP9): MOGA's operations run in the tab. The Node modules they use are swapped for browser ones
-// (src/node/), and the two modules that start processes (ops/render.ts, agent/engines.ts) for their tab versions.
+// (src/node/), and the modules that start processes (ops/render.ts, ops/chromium.ts, agent/engines.ts) for their tab versions.
 const web = import.meta.dirname;
 const repo = path.resolve(web, '..');
 const node = (f: string) => path.join(web, 'src/node', f);
@@ -60,11 +60,13 @@ function prebuiltComponents(): Plugin {
   };
 }
 
-// ops/render.ts and agent/engines.ts start Chromium, ffmpeg and agent processes; the tab has its own versions
+// ops/render.ts, ops/chromium.ts and agent/engines.ts start Chromium, ffmpeg and agent processes; the tab has its own
+// versions
 function tabModules(): Plugin {
   const swap: Record<string, string> = {
     [path.join(repo, 'ops/render.ts')]: path.join(web, 'src/render.ts'),
     [path.join(repo, 'agent/engines.ts')]: path.join(web, 'src/engines.ts'),
+    [path.join(repo, 'ops/chromium.ts')]: path.join(web, 'src/chromium.ts'),
   };
   return {
     name: 'moga-tab-modules',

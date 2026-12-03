@@ -5,6 +5,7 @@
 // nsh test --target web test/chat-only-review.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts, on 8790)
 // with the steps chat-only-tune.test.tsx adds.
 import { open, test } from 'nsh/test';
+import { compareSetting } from './place';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -53,7 +54,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.waitFor('id:history', { timeout: 20000 });
     await app.press(`text:${MANY}`);
     await app.waitFor('id:compare-place', { timeout: 10000 });
-    await app.press('id:look-wipe');
+    await compareSetting(app, 'look-wipe');
     const place = () => app.accessibility('id:compare-place')?.name ?? '';
     const at = (k: number) => app.waitUntil(() => place().startsWith(`${k}/`), { timeout: 10000 });
     await app.press('id:compare-next-change');

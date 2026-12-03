@@ -14,6 +14,9 @@ import list from '../icons/list.svg';
 import listFilter from '../icons/list-filter.svg';
 import fileCode from '../icons/file-code.svg';
 import globe from '../icons/globe.svg';
+import cloud from '../icons/cloud.svg';
+import cloudUpload from '../icons/cloud-upload.svg';
+import badgeCheck from '../icons/badge-check.svg';
 import ruler from '../icons/ruler.svg';
 import arrowUp from '../icons/arrow-up.svg';
 import bot from '../icons/bot.svg';
@@ -144,6 +147,9 @@ export const ICONS = {
   'list-filter': listFilter,
   'file-code': fileCode,
   globe: globe,
+  cloud: cloud,
+  'cloud-upload': cloudUpload,
+  'badge-check': badgeCheck,
   ruler: ruler,
   'arrow-up': arrowUp,
   bot: bot,

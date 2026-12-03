@@ -126,16 +126,13 @@ export const HOME_OPERATIONS: Operation[] = [
     writes: true,
     fr: 'FR13',
     description:
-      "Unlock the beta with an invite code (MOGA-XXXX-XXXX; case, dashes and look-alike letters do not matter) and the person's email. The same email and code sign in again on any computer. A new member who did not join the waitlist with that email is refused with need_profile until name, about and useCase are given. Other refusals: invalid_code, used_code (someone else's), expired_code, revoked, offline.",
+      "Unlock the beta with an invite code (MOGA-XXXX-XXXX; case, dashes and look-alike letters do not matter) and the person's email. The same email and code sign in again on any computer. Nothing else is asked: whoever joined the waitlist told the site who they are there. Refusals: invalid_code, used_code (someone else's), expired_code, revoked, offline.",
     input: {
       type: 'object',
       required: ['code', 'email'],
       properties: {
         code: { type: 'string' },
         email: { type: 'string' },
-        name: { type: 'string' },
-        about: { type: 'string', description: 'Who they are.' },
-        useCase: { type: 'string', description: 'What they want to make with MOGA.' },
         appVersion: { type: 'string' },
       },
     },

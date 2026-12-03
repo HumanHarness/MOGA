@@ -28,18 +28,21 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:beta-lock', { timeout: 30000 });
     await app.wait(600);
     await app.screenshot(out(`beta-lock-${colorScheme}`));
+    // the language is there before any code: someone who cannot read this one switches it here
+    await app.press('id:beta-lang');
+    await app.waitFor('text:English', { timeout: 3000 });
+    await app.wait(300);
+    await app.screenshot(out(`beta-lang-${colorScheme}`));
+    await app.keyboard.press('escape');
+    await app.waitUntil(() => !app.shows('text:English'), { timeout: 3000 });
 
-    // a code never used, by an email that never applied: asked who they are first
+    // the code and the email are all it asks: nothing about who they are (the waitlist asked that)
     // typed as a person might: lower case, no dashes
     await app.type('id:beta-code', colorScheme === 'light' ? 'mogatest0001' : 'mogatest0002');
     await app.type('id:beta-email', `ada-${colorScheme}@example.com`);
-    await app.press('id:beta-unlock');
-    await app.waitFor('id:beta-profile', { timeout: 15000 });
-    await app.type('id:beta-name', 'Ada');
-    await app.type('id:beta-about', '独立开发者，做开源工具');
-    await app.type('id:beta-use-case', '给开源项目做发布视频和功能演示');
+    expect(app.shows('id:beta-name')).toBe(false);
     await app.wait(300);
-    await app.screenshot(out(`beta-profile-${colorScheme}`));
+    await app.screenshot(out(`beta-code-${colorScheme}`));
 
     // the waitlist instead: what was typed carries over; who they are from the tags people chose (with how many chose
     // each), a tag of their own typed in, where they publish, and one other way to reach them

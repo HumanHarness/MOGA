@@ -1,21 +1,16 @@
 // Colour grading (FR1): the adjustment element and the LUT it reads. Part of the operation registry (DP6):
-// ops/registry.ts lists these in OPERATIONS at their place and hands in the helpers that change a composition.
+// ops/registry/compositions.ts lists these among the operations that add elements.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Context } from '../context.ts';
 import type { Operation } from '../operation.ts';
-import type { Doc, Layer } from '../../core/types.ts';
+import type { Layer } from '../../core/types.ts';
 import { findElement } from '../../core/core.ts';
 import { ADJUSTMENT_PROPS, parseCube } from '../../core/grade.ts';
 import { relPath } from '../rel.ts';
 import { S } from './inputs.ts';
+import { listOf, mutateComposition } from './editing.ts';
 
-type Helpers = {
-  mutateComposition: (ctx: Context, name: string, fn: (d: Doc) => Doc | void) => Doc;
-  listOf: (doc: Doc, into?: string) => Layer[];
-};
-
-export const gradeOperations = ({ mutateComposition, listOf }: Helpers): Operation[] => [
+export const GRADE_OPERATIONS: Operation[] = [
   {
     name: 'add_adjustment',
     fr: 'FR1',

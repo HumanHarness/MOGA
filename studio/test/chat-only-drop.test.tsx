@@ -46,10 +46,7 @@ test('files dropped on the start screen wait there for the new project', async (
     platform: 'macos',
     storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.onboarded': '1', 'moga.seen-version': '9.9.9' },
   });
-  await app.waitFor('id:launch-look', { timeout: 20000 });
-  await app.press('id:preset-chat');
-  await app.press('id:launch-look-done');
-  await app.waitUntil(() => !app.shows('id:launch-look'), { timeout: 3000 });
+  await app.waitFor('id:launch-ai', { timeout: 20000 });
   await app.press('id:launch-ai');
   await app.waitFor('id:launch-ask', { timeout: 5000 });
   await app.dropFiles('id:launch-ask', [MARK]);

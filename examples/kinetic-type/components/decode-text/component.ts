@@ -3,7 +3,7 @@
 // render is the same), then locks on its real letter with a brief flash of the primary colour. Every character keeps
 // the width of its real glyph from the first frame (the scramble is drawn over it), so the line never jitters. It
 // leaves by scrambling back out, faster.
-import { FADE, LEAVE, autoSize, baseCss, charsOf, clamp, h, hash, isCjk, leaveAt, mix, readTime, scaleOf, set, type Ctx } from './kinetic.ts';
+import { FADE, LEAVE, autoSize, baseCss, fitEm, charsOf, clamp, h, hash, isCjk, leaveAt, mix, readTime, scaleOf, set, type Ctx } from './kinetic.ts';
 
 type Props = {
   text: string;
@@ -47,7 +47,19 @@ export default class DecodeText extends HTMLElement {
       const glyph = h('span', 'g');
       return { real, glyph, space: /\s/.test(c), cell: h('span', 'cell', real, glyph) };
     });
-    const line = h('div', 'line', ...cells.map((c) => c.cell));
+    // a word's characters stay together: the line only wraps at spaces
+    const parts: HTMLElement[] = [];
+    let word: HTMLElement | null = null;
+    for (const c of cells) {
+      if (c.space || isCjk(c.real.textContent ?? '')) {
+        word = null;
+        parts.push(c.cell);
+      } else {
+        if (!word) parts.push((word = h('span', 'word')));
+        word.append(c.cell);
+      }
+    }
+    const line = h('div', 'line', ...parts);
     const block = h('div', 'block', line);
     this.replaceChildren(
       h(
@@ -61,6 +73,7 @@ export default class DecodeText extends HTMLElement {
         decode-text .line { font-weight: 700; line-height: 1.15; letter-spacing: 0.02em; white-space: pre-wrap; max-width: 100%; }
         decode-text[data-font=mono] .line { font-family: ui-monospace, 'JetBrains Mono', Menlo, monospace; font-weight: 600; letter-spacing: 0.04em; }
         decode-text .cell { position: relative; display: inline-block; }
+        decode-text .word { white-space: nowrap; }
         decode-text .g { position: absolute; left: 50%; top: 0; transform: translateX(-50%); color: var(--md-sys-color-primary); white-space: pre; }
       `,
       ),
@@ -77,7 +90,7 @@ export default class DecodeText extends HTMLElement {
     this.dataset.align = p.align;
     this.dataset.font = p.font;
     set(this, 'fontSize', `${k}px`);
-    set(line, 'fontSize', `${autoSize(p.text, p.size) * (p.font === 'mono' ? 0.8 : 1)}em`);
+    set(line, 'fontSize', `${fitEm(p.text, autoSize(p.text, p.size) * (p.font === 'mono' ? 0.8 : 1), k, line, ctx.width)}em`);
 
     const set_ = SETS[p.glyphs === 'auto' ? (isCjk(p.text) ? 'cjk' : 'latin') : p.glyphs]!;
     const pool = [...set_];

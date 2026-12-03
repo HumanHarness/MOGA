@@ -3,6 +3,7 @@
 // one element is looked at alone when it is pressed in the list, and pressed again it is the whole step once more.
 // nsh test --target web test/compare-step.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { open, test } from 'nsh/test';
+import { compareSetting } from './place';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -35,10 +36,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.wait(800);
     await app.screenshot(out(`compare-step-no-labels-${colorScheme}`));
     await app.press('id:compare-labels');
-    await app.press('id:look-wipe');
+    await compareSetting(app, 'look-wipe');
     await app.wait(2500);
     await app.screenshot(out(`compare-step-wipe-${colorScheme}`));
-    await app.press('id:look-side');
+    await compareSetting(app, 'look-side');
     // one element of the step, pressed in the step's list; pressed again in the panel, back to the whole step
     await app.scroll('id:history', 400);
     await app.press(`id:version-unit-${HEADLINE}`);
