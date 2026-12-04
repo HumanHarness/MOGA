@@ -51,6 +51,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
     for (const id of ['site', 'document', 'script', 'reference', 'sample', 'tour']) expect(app.shows(`id:starter-${id}`)).toBe(false);
     await app.wait(1500);
     await app.screenshot(out(`starters-open-${colorScheme}`));
+    // 更多: the Marketplace panel, every package
+    await app.press('id:starter-market-more');
+    await app.waitFor('id:market-search', { timeout: 5000 });
+    await app.waitFor('id:online', { timeout: 5000 });
+    await app.wait(1500);
+    await app.screenshot(out(`starters-more-${colorScheme}`));
+    await app.press('id:rail-chat');
+    await app.waitFor('id:starter-assets', { timeout: 5000 });
     // files of any kind: the start of a message, and a place to drop or pick them
     await app.press('id:starter-assets');
     await app.waitFor('id:composer-drop-zone', { timeout: 5000 });

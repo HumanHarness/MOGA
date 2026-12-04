@@ -219,7 +219,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "Search MOGA Hub, the online library of packages (no sign-in): words match a package's name, title, description or tag; with none, every package. kind narrows it: component, bundle, or project (whole projects, which hub_import opens as a new project); with no kind it lists components and bundles. sort orders them: updated (default, the newest first), new (first published), hot (most downloads in the last 7 days), rising (the biggest gain over the 7 days before, at least 3 downloads this week), downloads (all time) or favorites. Each result: name, tag, title, description, version, size, imports (every download), favorites, recent (downloads this week, for hot and rising), preview pictures (light, dark) and, when this project has it, imported { tag, version }. Bring one in with hub_import. Fails when offline; nothing local depends on it.",
+      "Search MOGA Hub, the online library of packages (no sign-in): words match a package's name, title, description or tag; with none, every package. kind narrows it: component, bundle, or project (whole projects, which hub_import opens as a new project); with no kind it lists components and bundles. sort orders them: updated (default, the newest first), new (first published), hot (most downloads in the last 7 days), rising (the biggest gain over the 7 days before, at least 3 downloads this week), downloads (all time) or favorites; a download is its package file or shadcn item, counted once per IP a day. Each result: name, tag, title, description, version, size, imports (downloads), module_loads (loads of its components as ES modules from web pages, not downloads and in no ranking), favorites, recent (downloads this week, for hot and rising), preview pictures (light, dark) and, when this project has it, imported { tag, version }. Bring one in with hub_import. Fails when offline; nothing local depends on it.",
     input: {
       type: 'object',
       properties: {
@@ -507,7 +507,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     name: 'hub_mine',
     fr: 'FR1',
     description:
-      'What you published on MOGA Hub, newest first, each with imports (every download) and projects (how many different projects imported it). Needs hub_sign_in.',
+      'What you published on MOGA Hub, newest first, each with imports (downloads, once per IP a day), module_loads (loads as ES modules from web pages) and projects (how many different projects imported it). Needs hub_sign_in.',
     input: { type: 'object', properties: {} },
     run: async (ctx) => {
       const r = await hub.myPackages();

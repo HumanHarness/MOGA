@@ -14,6 +14,7 @@ import { Ajv, type ErrorObject } from 'ajv';
 import { setRunner, type In, type Operation } from './operation.ts';
 import { PACKAGE_OPERATIONS } from './registry/packages.ts';
 import { HOME_OPERATIONS } from './registry/home.ts';
+import { PROJECT_OPERATIONS } from './registry/new-project.ts';
 import { COMPOSITION_OPERATIONS } from './registry/compositions.ts';
 import { ELEMENT_OPERATIONS } from './registry/elements.ts';
 import { mediaRef, mutateComposition } from './registry/editing.ts';
@@ -3722,25 +3723,7 @@ export const OPERATIONS: Operation[] = [
       return { path: f };
     },
   },
-  {
-    name: 'new_project',
-    writes: true,
-    fr: 'FR1',
-    description:
-      "Make a project: empty (moga.json, compositions/, assets/, media/), or with sample: a copy of MOGA's sample project (a short film with footage, pictures and music to try things on; the copy is the person's own). In dir, or a folder named after it in the MOGA home; a sample already copied there is opened again. Returns its id.",
-    input: {
-      type: 'object',
-      required: ['name'],
-      properties: {
-        name: { type: 'string', minLength: 1, maxLength: 80, description: 'Project name' },
-        dir: { type: 'string', description: 'Folder to make it in (default: one named after it in the MOGA home)' },
-        sample: { type: 'boolean', description: "Start from MOGA's sample project." },
-        lang: { type: 'string', description: "The sample's language: zh (and zh-Hant) for the Chinese one, anything else for the English one. Default en." },
-      },
-    },
-    positional: ['name'],
-    run: (_ctx, i) => projects.newProject(i.name, i.dir, !!i.sample, i.lang),
-  },
+  ...PROJECT_OPERATIONS,
   {
     name: 'import_item',
     fr: 'FR1',

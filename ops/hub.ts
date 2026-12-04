@@ -59,7 +59,10 @@ export type HubCard = {
   version: string;
   hash: string;
   size: number;
+  /** downloads of all time: its package file or a shadcn item, once per IP a day */
   imports: number;
+  /** loads of its components as ES modules (/m/), counted apart from downloads and read by no ranking */
+  module_loads?: number;
   /** how many projects imported it */
   projects?: number;
   /** how many people keep it as a favorite */

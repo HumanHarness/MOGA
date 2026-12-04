@@ -5,10 +5,27 @@ import { Button as Press } from 'nsh/base';
 import { IconButton } from '../ui/button';
 import { TextField } from '../ui/field';
 import { Dot, Empty } from '../ui/surface';
-import { chat, chats, deleteChat, renameChat, sessionsOpen, watchSessions, defaultEngine, engines, newChat, openChat } from '../store';
+import {
+  asset,
+  chat,
+  chats,
+  composition,
+  deleteChat,
+  docItem,
+  mediaFile,
+  reference,
+  renameChat,
+  sessionsOpen,
+  watchSessions,
+  defaultEngine,
+  engines,
+  newChat,
+  openChat,
+} from '../store';
 import { t as tr } from 'nsh/i18n';
 import { ENGINE_NAME } from './chat-message';
 import { modeLabel, nested, NewOrchestrator, titleOf } from './assignments';
+import { openPhonePreview, phone } from './phone-mode';
 
 /** A chat's name; a new one is named on the server in Chinese (or not at all), so it shows in the language of the Studio. */
 export { titleOf };
@@ -31,6 +48,9 @@ export function Header() {
           </Text>
         </If>
       </View>
+      <If when={phone() && !sessionsOpen() && !!(composition() || asset() || reference() || mediaFile() || docItem())}>
+        <IconButton icon="play" label={tr('panel.preview')} onPress={openPhonePreview} testID="phone-open-preview" />
+      </If>
       <NewOrchestrator engine={fallbackEngine} />
       <IconButton icon="square-pen" label={tr('chat.new')} onPress={() => newChat(fallbackEngine())} testID="new-chat" />
     </View>
