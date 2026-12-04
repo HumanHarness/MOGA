@@ -3,7 +3,9 @@
 // the id given to a new one), then made sure by the reply's change list (ops/review.ts units: what the files hold now
 // against before the reply), which also gives the elements a call that rewrote a whole composition, or edited by a
 // script, changed without naming them. Nothing here reaches the model: the chips are the Studio's own reading.
-import type { ToolCall, Unit } from '../api';
+// What it reads of a call and of the change list's units (api.ts ToolCall, Unit): kept here so the tests run it in Node.
+export type ToolCall = { name: string; input?: unknown; ok?: boolean };
+export type Unit = { kind: string; composition?: string; layer?: string; status: 'added' | 'removed' | 'changed' };
 
 export type TouchKind = 'read' | 'added' | 'edited' | 'removed';
 export type Touch = { composition: string; id: string; kind: TouchKind };

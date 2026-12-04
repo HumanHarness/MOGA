@@ -1,21 +1,9 @@
 // The elements a reply's calls touched, for the chips under each call in the conversation.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { touchesOf } from '../studio/features/call-touches.ts';
-import type { ToolCall, Unit } from '../studio/api.ts';
+import { touchesOf, type ToolCall, type Unit } from '../studio/features/call-touches.ts';
 
-const unit = (layer: string, status: Unit['status'], composition = 'teaser'): Unit =>
-  ({
-    id: `${composition}:${layer}`,
-    file: `compositions/${composition}.json`,
-    kind: 'layer',
-    composition,
-    layer,
-    status,
-    change: 'restyled',
-    fields: [],
-    now: 'after',
-  }) as Unit;
+const unit = (layer: string, status: Unit['status'], composition = 'teaser'): Unit => ({ kind: 'layer', composition, layer, status });
 const call = (name: string, input: unknown, ok = true): ToolCall => ({ name, input, ok });
 
 test('a call names what it read, added, edited and removed', () => {
