@@ -9,7 +9,7 @@ import { Empty, Picture } from '../ui/surface';
 import { Enter } from '../ui/motion';
 import { Icon } from '../ui/icon';
 import { Picker, SplitButton } from '../ui/select';
-import { base, op, fileUrl, outUrl, WEB, type Example } from '../api';
+import { fileUrl, type Example } from '../api';
 import { examples, playing, tellError } from '../store';
 import { sounding, toggleSound } from './listen';
 import { openTokens } from './tokens';
@@ -20,7 +20,7 @@ import { popMenu, RightMenu } from '../ui/menu';
 import { ExportPicked } from './library-export';
 import { cite, citeAll, importRow, menuOf, open, openComing, opens } from './assets-actions';
 import { t as tr } from 'nsh/i18n';
-import { bind, here, perScope, scoped } from '../scope';
+import { bind } from '../scope';
 import { allFolders, Crumbs, carried, dragProps, dropFill, dropProps, enter, makeFolder, moveRows, pickedRows } from './assets-folders';
 import { codePath, linkCodebase, linking } from './assets-import';
 import { ImportingRow, ImportPlaceholder, importBytes, importFiles, importPaths, importPicked, incoming, type Job } from './imports';
@@ -59,7 +59,8 @@ import {
 export { type Imported, browse, hideDemoRows, libraryRows, libraryView, localDetail, setView, showDemoRows } from './assets-library';
 import { openFormat } from './format';
 import { phone } from './phone-mode';
-import { CARD_IDLE, FolderTile, PICTURE_RADIUS, ROW_IDLE, TileCard, TileRow } from './library-tile';
+import { CARD_IDLE, CARD_MIN, FolderTile, PICTURE_RADIUS, ROW_IDLE, TileCard, TileRow } from './library-tile';
+import { CoverContent } from './library-cover';
 
 /** Bytes as base64, a chunk at a time (a long argument list would overflow the stack). */
 // ---- the library as one browser, like After Effects' Project panel: folders, then everything filed in them, of every
@@ -215,33 +216,6 @@ function ItemRow(props: { r: Row }) {
 
 // ---- the library as a grid of cards (the default) or as rows: a card is a 16:9 picture of the thing (a picture's own
 // file, a frame of a composition, an asset or a video) or its kind's icon, with its title and what it is under it
-/** Frames asked for once per row and kept: its URL, '' when it has none. */
-const frames = scoped<Record<string, string>>({});
-const asked = perScope(() => new Set<string>());
-function frameOf(r: Row): string {
-  const w = here();
-  if (r.kind === 'media' && r.media === 'image') return fileUrl(r.name);
-  // a frame part way in, where something is usually on screen
-  const t = r.duration ? +(r.duration * 0.4).toFixed(2) : 1;
-  // the web version runs no ffmpeg (reference_frame): the tab decodes the video's still itself (web/src/serve.ts /footage)
-  if (r.kind === 'reference' && WEB && !r.project) return `${base()}/footage?${new URLSearchParams({ src: r.name, fps: '30', n: String(Math.round(t * 30)) })}`;
-  const k = keyOf(r);
-  const got = frames()[k];
-  if (got !== undefined || r.project || asked().has(k)) return got ?? '';
-  if (r.kind !== 'composition' && r.kind !== 'asset' && r.kind !== 'reference') return '';
-  asked().add(k);
-  // rendered frames live under out/, which the server hands out as /files/
-  const keep = (file?: string) => w.run(() => frames.set({ ...frames(), [k]: file ? outUrl(file) : '' }));
-  (r.kind === 'reference'
-    ? op<{ file: string }>('reference_frame', { reference: r.name, t })
-    : op<{ file: string }[]>('still', { [r.kind]: r.name, t: [t] }).then((x) => x[0])
-  )
-    .then((f) => keep(f?.file))
-    .catch(() => keep());
-  return '';
-}
-/** The narrowest a card gets before the grid drops a column. */
-const CARD_MIN = 168;
 
 function ItemCard(props: { r: Row; width: number }) {
   const r = props.r;
@@ -289,21 +263,7 @@ function ItemCard(props: { r: Row; width: number }) {
             style={{ aspectRatio: 16 / 9, borderRadius: PICTURE_RADIUS }}
             testID={`card-open-${r.kind}-${r.name}`}
           >
-            {r.swatches?.length ? (
-              <SwatchStrip colors={r.swatches} />
-            ) : r.kind === 'token' ? (
-              <Text
-                class="tabular-nums truncate px-(--space-3) text-(length:--type-title-medium) leading-(--type-title-medium-line) text-foreground"
-                style={r.type === 'fontFamily' ? { fontFamily: r.value } : undefined}
-              >
-                {r.type === 'fontFamily' ? 'Aa' : (r.value ?? '')}
-              </Text>
-            ) : frameOf(r) || r.placeholder ? (
-              // a video's frame still being made: its blurred placeholder stands in meanwhile
-              <Picture src={frameOf(r)} placeholder={r.placeholder} class="absolute inset-0 h-full w-full object-cover" />
-            ) : (
-              <Icon name={iconOf(r)} size={24} tone={inkOf(r)} />
-            )}
+            <CoverContent r={r} />
             {plays ? (
               <View class="absolute right-(--space-3) bottom-(--space-3) h-10 w-10 items-center justify-center rounded-(--radius-full) bg-primary">
                 <Icon name={on() ? 'pause' : 'play'} size={20} tone="primary-foreground" />
@@ -373,17 +333,6 @@ function ItemCard(props: { r: Row; width: number }) {
         }
       />
     </WithMenu>
-  );
-}
-
-/** A token set's picture: its colours side by side, filling the card's picture. */
-function SwatchStrip(props: { colors: string[] }) {
-  return (
-    <View class="absolute inset-0 flex-row" testID="swatch-strip">
-      {props.colors.map((c) => (
-        <View class="h-full flex-1" style={{ backgroundColor: c }} />
-      ))}
-    </View>
   );
 }
 
