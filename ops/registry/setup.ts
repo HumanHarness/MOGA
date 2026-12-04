@@ -24,22 +24,24 @@ function nodeNeeded(): [number, number] {
 /** Every need, checked now. */
 export async function checks(): Promise<Check[]> {
   const [maj, min] = nodeNeeded();
-  const [a, b] = process.versions.node.split('.').map(Number);
-  const nodeOk = a > maj || (a === maj && b >= min);
+  // a browser tab (the web version) runs MOGA without Node.js
+  const node = process.versions?.node;
+  const [a, b] = (node ?? '').split('.').map(Number);
+  const nodeOk = !node || a > maj || (a === maj && b >= min);
   const chrome = await chromiumStatus();
   const ff = ffmpegStatus();
   return [
     {
       id: 'node',
       ok: nodeOk,
-      detail: `Node.js ${process.versions.node}`,
+      detail: node ? `Node.js ${node}` : 'this browser tab runs MOGA itself',
       need: `Node.js ${maj}.${min} or newer runs MOGA`,
       ...(nodeOk ? {} : { fix: 'Install the current Node.js LTS from https://nodejs.org (or with nvm, fnm, brew or winget) and start MOGA again' }),
     },
     {
       id: 'chromium',
       ok: chrome.ok,
-      detail: chrome.ok ? `${chrome.detail} (${chrome.path})` : chrome.detail,
+      detail: chrome.ok && chrome.path ? `${chrome.detail} (${chrome.path})` : chrome.detail,
       need: "Playwright's Chromium renders every frame (stills, previews, MP4s, lint's layout rules)",
       ...(chrome.ok ? {} : { fix: chromiumInstall(), fixable: true }),
     },
