@@ -14,7 +14,6 @@ export const DESKTOP_ONLY: Record<string, string> = {
   link_reference: 'it links a video where it lies on the computer; bring the file in with import_file instead',
   relink_reference: 'it links a video where it lies on the computer; bring the file in with import_file instead',
   find_media: "it looks through the computer's folders; the person drops or picks files to bring them in",
-  doctor: 'it checks what MOGA needs on the computer (Node, Chromium, ffmpeg); the web version needs none of them',
 };
 
 /** Inputs of an operation that work everywhere else that a tab cannot run: a field, or some of its values. */
