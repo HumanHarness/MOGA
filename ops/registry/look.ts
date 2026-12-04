@@ -14,7 +14,13 @@ import { lookSheet, type Still } from '../render.ts';
 import { mediaKind, probeReference, referenceFrame } from '../references.ts';
 import { langSuffix, needTarget, range, rel, target, toFrame } from './inputs.ts';
 
-export const GRIDS = ['1x1', '2x1', '2x2', '3x2', '3x3', '4x2', '4x3', '4x4'];
+/** A grid's columns x rows: up to five across and four down. */
+export const GRID = {
+  type: 'string',
+  pattern: '^[1-5]x[1-4]$',
+  default: '2x2',
+  description: 'Columns x rows, up to 5x4, over a stretch (a list of times lays itself out)',
+};
 /** The grid that holds n frames at chosen times: at most four across, as few rows as fit. */
 const gridFor = (n: number): [number, number] => {
   const cols = n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : 4;

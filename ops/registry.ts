@@ -23,7 +23,7 @@ import { SETUP_OPERATIONS } from './registry/setup.ts';
 import { FILE_OPERATIONS, takeUpload } from './registry/files.ts';
 import { MATERIAL_OPERATIONS } from './registry/material.ts';
 import { DOCUMENT_EXTS, importDocument, listDocuments } from './documents.ts';
-import { GRIDS, look } from './registry/look.ts';
+import { GRID, look } from './registry/look.ts';
 import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
 import { MG, Project, type Target } from './project.ts';
 import { searchElements } from './element-search.ts';
@@ -3415,7 +3415,7 @@ export const OPERATIONS: Operation[] = [
         from: S.time,
         to: S.time,
         element: S.element,
-        grid: { enum: GRIDS, default: '2x2', description: 'Columns x rows, over a stretch (a list of times lays itself out)' },
+        grid: GRID,
         max_edge: { type: 'integer', minimum: 256, maximum: 2048, default: 1280, description: 'Longer side of the image, px' },
         theme: S.theme,
         lang: S.lang,
