@@ -32,7 +32,11 @@ globalThis.standIn = (async () => ({ before: await op('list_compositions', {}), 
 `,
   );
   process.env.MOGA_WEB_STUDIO = path.join(tmp, 'studio');
-  await build({ configFile: path.join(repo, 'web/vite.config.ts'), logLevel: 'error', build: { outDir: dist } });
+  await build({
+    configFile: path.join(repo, 'web/vite.config.ts'),
+    logLevel: 'error',
+    build: { outDir: dist },
+  });
 }
 
 const server = await preview({
@@ -63,7 +67,11 @@ test('the web Studio starts: MOGA runs in the tab, the Studio takes over, and a 
     assert.fail(`the page never started the Studio (the loading tile says "${step}"); errors: ${errors.join(' | ') || 'none'}`);
   }
   if (!real) {
-    type Answer = { ok: boolean; result?: { name: string }[]; error?: string };
+    type Answer = {
+      ok: boolean;
+      result?: { name: string }[];
+      error?: string;
+    };
     const r = (await page.evaluate(() => (globalThis as unknown as { standIn: Promise<unknown> }).standIn)) as Record<'before' | 'made' | 'after', Answer>;
     assert.ok(r.before.ok, r.before.error);
     assert.ok(r.made.ok, r.made.error);
@@ -102,17 +110,37 @@ test("the phone app's engine page starts MOGA and answers what the app asks, in 
   // the app's side of NSH's web view: what the page sends with window.nsh.postMessage, and messages it receives
   await page.addInitScript(() => {
     const heard: Record<string, unknown>[] = [];
-    Object.assign(globalThis, { heard, nsh: { postMessage: (s: string) => heard.push(JSON.parse(s) as Record<string, unknown>) } });
+    Object.assign(globalThis, {
+      heard,
+      nsh: {
+        postMessage: (s: string) => heard.push(JSON.parse(s) as Record<string, unknown>),
+      },
+    });
   });
   await page.goto(new URL('engine.html', base).href);
-  type Heard = { heard: { ready?: true; failed?: string; id?: number; head?: [number]; chunk?: string; end?: true }[] };
+  type Heard = {
+    heard: {
+      ready?: true;
+      failed?: string;
+      id?: number;
+      head?: [number];
+      chunk?: string;
+      end?: true;
+    }[];
+  };
   await page.waitForFunction(() => (globalThis as unknown as Heard).heard.some((m) => m.ready || m.failed), null, { timeout: 90_000 });
   const answer = (id: number, op: string, input: object) =>
     page.evaluate(
       async ({ id, op, input }) => {
         const { heard } = globalThis as unknown as Heard;
         postMessage(
-          JSON.stringify({ id, method: 'POST', url: '/api/ops/' + op, headers: { 'content-type': 'application/json' }, body: btoa(JSON.stringify(input)) }),
+          JSON.stringify({
+            id,
+            method: 'POST',
+            url: '/api/ops/' + op,
+            headers: { 'content-type': 'application/json' },
+            body: btoa(JSON.stringify(input)),
+          }),
           '*',
         );
         while (!heard.some((m) => m.id === id && m.end)) await new Promise((r) => setTimeout(r, 20));
@@ -120,7 +148,10 @@ test("the phone app's engine page starts MOGA and answers what the app asks, in 
         const bytes = Uint8Array.from(mine.flatMap((m) => (m.chunk ? [...atob(m.chunk)].map((c) => c.charCodeAt(0)) : [])));
         return {
           status: mine.find((m) => m.head)?.head?.[0],
-          body: JSON.parse(new TextDecoder().decode(bytes)) as { ok: boolean; result?: { name: string }[] },
+          body: JSON.parse(new TextDecoder().decode(bytes)) as {
+            ok: boolean;
+            result?: { name: string }[];
+          },
         };
       },
       { id, op, input },
@@ -143,20 +174,37 @@ test("the phone app's stage, a web view of its own, reaches MOGA on the engine p
   const engine = await context.newPage();
   await engine.addInitScript(() => {
     const heard: Record<string, unknown>[] = [];
-    Object.assign(globalThis, { heard, nsh: { postMessage: (s: string) => heard.push(JSON.parse(s) as Record<string, unknown>) } });
+    Object.assign(globalThis, {
+      heard,
+      nsh: {
+        postMessage: (s: string) => heard.push(JSON.parse(s) as Record<string, unknown>),
+      },
+    });
   });
   await engine.goto(new URL('engine.html', base).href);
-  type Heard = { heard: { ready?: true; id?: number; chunk?: string; end?: true }[] };
+  type Heard = {
+    heard: { ready?: true; id?: number; chunk?: string; end?: true }[];
+  };
   await engine.waitForFunction(() => (globalThis as unknown as Heard).heard.some((m) => m.ready), null, { timeout: 90_000 });
   const projects = await engine.evaluate(async () => {
     const { heard } = globalThis as unknown as Heard;
     postMessage(
-      JSON.stringify({ id: 1, method: 'POST', url: '/api/ops/list_projects', headers: { 'content-type': 'application/json' }, body: btoa('{}') }),
+      JSON.stringify({
+        id: 1,
+        method: 'POST',
+        url: '/api/ops/list_projects',
+        headers: { 'content-type': 'application/json' },
+        body: btoa('{}'),
+      }),
       '*',
     );
     while (!heard.some((m) => m.id === 1 && m.end)) await new Promise((r) => setTimeout(r, 20));
     const bytes = Uint8Array.from(heard.flatMap((m) => (m.id === 1 && m.chunk ? [...atob(m.chunk)].map((c) => c.charCodeAt(0)) : [])));
-    return (JSON.parse(new TextDecoder().decode(bytes)) as { result: { id: string }[] }).result;
+    return (
+      JSON.parse(new TextDecoder().decode(bytes)) as {
+        result: { id: string }[];
+      }
+    ).result;
   });
   // the stage opened as the app opens it: a top-level page at the project's stage address, beside the engine page
   const stage = await context.newPage();
@@ -168,5 +216,47 @@ test("the phone app's stage, a web view of its own, reaches MOGA on the engine p
   // MOGA answered (a composition that is not there), not the worker saying no page runs it (503)
   assert.equal(answer.status, 404, answer.text);
   assert.match(answer.text, /not found/);
+  await context.close();
+});
+
+test('Safari before 26 (no createWritable): the tab starts, and the project is in OPFS after a reload', { timeout: 120_000 }, async () => {
+  // iOS 18 Safari has OPFS's getFileHandle but not FileSystemFileHandle.createWritable ("createWritable is not a
+  // function" stopped the start); writes go to a worker with a sync access handle instead (web/src/opfs-writer.ts)
+  const context = await browser.newContext();
+  await context.addInitScript(() => {
+    delete (FileSystemFileHandle.prototype as { createWritable?: unknown }).createWritable;
+  });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const started = async () => {
+    try {
+      await page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 90_000 });
+    } catch {
+      const step = await page.evaluate(() => document.getElementById('moga-boot-log')?.textContent?.trim());
+      assert.fail(`the page never started (the loading tile says "${step}"); errors: ${errors.join(' | ') || 'none'}`);
+    }
+  };
+  await page.goto(base);
+  await started();
+  const files = () =>
+    page.evaluate(async () => {
+      const names: string[] = [];
+      const walk = async (d: FileSystemDirectoryHandle, at: string): Promise<void> => {
+        for await (const [n, h] of d as unknown as AsyncIterable<[string, FileSystemHandle]>)
+          if (h.kind === 'directory') await walk(h as FileSystemDirectoryHandle, `${at}${n}/`);
+          else names.push(`${at}${n}`);
+      };
+      await walk(await navigator.storage.getDirectory(), '');
+      return names;
+    });
+  const written = await files();
+  assert.ok(
+    written.some((n) => n.startsWith('moga/project/')),
+    `nothing of the project reached OPFS: ${written.join(', ')}`,
+  );
+  await page.reload();
+  await started();
+  assert.deepEqual(errors, []);
   await context.close();
 });
