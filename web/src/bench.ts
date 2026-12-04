@@ -199,8 +199,8 @@ async function capture() {
     }
     await page.close();
     const warm = times.slice(2);
-    (result.capture ??= {} as Record<string, unknown>) &&
-      ((result.capture as Record<string, unknown>)[height] = { p50: pct(warm, 50), p95: pct(warm, 95), first: times[0] });
+    result.capture ??= {} as Record<string, unknown>;
+    (result.capture as Record<string, unknown>)[height] = { p50: pct(warm, 50), p95: pct(warm, 95), first: times[0] };
     add(`截帧 ${height}p`, `p50 ${pct(warm, 50).toFixed(0)} ms / 帧`, `第一帧 ${times[0]!.toFixed(0)} ms（snapdom：DOM → 图）`);
   }
 }
@@ -218,8 +218,8 @@ async function exports() {
         { height, range: { fromFrame: 0, toFrame: Math.round(SECS * fps) }, onProgress: (d) => (frames = d) },
       );
       const took = performance.now() - s;
-      (result.export ??= {} as Record<string, unknown>) &&
-        ((result.export as Record<string, unknown>)[height] = { ms: took, frames: r.frames, bytes: r.blob.size, ext: r.ext, w: r.width, h: r.height });
+      result.export ??= {} as Record<string, unknown>;
+      (result.export as Record<string, unknown>)[height] = { ms: took, frames: r.frames, bytes: r.blob.size, ext: r.ext, w: r.width, h: r.height };
       add(
         `导出 ${height}p · ${SECS} 秒`,
         `${(took / 1000).toFixed(1)} s`,
@@ -227,8 +227,8 @@ async function exports() {
       );
     } catch (e) {
       add(`导出 ${height}p`, '失败', `${(e as Error).message} (到第 ${frames} 帧)`);
-      (result.export ??= {} as Record<string, unknown>) &&
-        ((result.export as Record<string, unknown>)[height] = { error: String((e as Error).message), frames });
+      result.export ??= {} as Record<string, unknown>;
+      (result.export as Record<string, unknown>)[height] = { error: String((e as Error).message), frames };
     }
   }
 }
