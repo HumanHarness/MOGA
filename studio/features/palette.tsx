@@ -253,12 +253,15 @@ export function Palette() {
   return (
     <Dialog
       open={paletteOpen()}
+      // Ctrl/⌘+K is pressed all the time: the palette and its backdrop come and go at once, with no slide or fade
+      animation="none"
       onOpenChange={({ open }) => !open && close()}
       // concentric corners: the sheet's (--radius-xl, 28) is the field's and the rows' (--radius-lg, 16) plus its padding (--space-4, 12)
       accessibilityLabel={tr('palette.label')}
       style={{ ...dialogBox(PALETTE_WIDTH), marginTop: PALETTE_TOP, maxHeight: windowSize().height - 2 * PALETTE_TOP }}
       class="mx-auto gap-(--space-3) overflow-hidden rounded-(--radius-xl) bg-surface-container-high p-(--space-4) shadow-lg"
       backdropClass="absolute inset-0 bg-scrim/40"
+      backdropTestID="palette-backdrop"
       testID="palette"
     >
       <TextField
