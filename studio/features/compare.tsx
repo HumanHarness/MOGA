@@ -10,15 +10,16 @@ import { LOOK } from '../ui/labels';
 import { compositionIcon, compositionLabel, elementIcon, elementLabel } from './labels';
 import { computed, effect, keymap, signal, Storage, Text, View, WebView, type JSX, type WebViewRef } from 'nsh';
 import { Popover } from 'nsh/base';
-import { base, WEB, type Region, type Unit } from '../api';
+import { base, WEB, type Region } from '../api';
 import { Box } from '../ui/pick-box';
 import { activeTab, compareLength, duration, lang, mode, playhead, playing, revision, stamp, timeline } from '../store';
 import { Slider } from '../ui/scrub';
 import { Chip, ChipGroup } from '../ui/chip';
 import { Icon } from '../ui/icon';
 import { Hint, IconButton } from '../ui/button';
-import { changedSpan, changes, focused, leaf, loopOf, looping, openCompare, setLooping, tuning, unitName, unitWhat, whole } from './review';
+import { changedSpan, changes, focused, loopOf, looping, openCompare, setLooping, tuning, unitName, whole } from './review';
 import { wheelScrub, type Wheel } from './wheel-scrub';
+import { clock, moved } from './compare-words';
 import { t as tr } from 'nsh/i18n';
 import { drawn } from './choices';
 import { bind, onScope, perScope, scoped, scopeEffect } from '../scope';
@@ -63,7 +64,9 @@ scopeEffect(() => {
   if (!comparing() || stepUnits().length < 2) return;
   return keymap.bind({ up: () => stepBy(-1), down: () => stepBy(1) });
 });
-export type Look = 'side' | 'wipe' | 'onion' | 'before' | 'after'; // PROTOTYPE: before/after alone, the chat's 改前 / 改后
+
+/** Side by side, a wipe, the old one over the new, or one side alone (the chat's frames offer all five). */
+export type Look = 'side' | 'wipe' | 'onion' | 'before' | 'after';
 export const look = scoped<Look>('side');
 /** The look the person picked themselves: kept from element to element and step to step (and remembered), where it
  * would otherwise follow the kind of change. */
@@ -71,7 +74,7 @@ const picked = scoped<Look | null>(null);
 onScope(
   (w) =>
     void Storage.getItem('moga.compare-look').then((v) => {
-      if (v === 'side' || v === 'wipe' || v === 'onion') picked.of(w).set(v);
+      if (v === 'side' || v === 'wipe' || v === 'onion' || v === 'before' || v === 'after') picked.of(w).set(v);
     }),
 );
 export function pickLook(l: Look) {
@@ -79,7 +82,7 @@ export function pickLook(l: Look) {
   picked.set(l);
   void Storage.setItem('moga.compare-look', l);
 }
-/** Where the wipe is (0–1 of the frame from the left), or how much of the old one over the new. */
+/** Where the wipe is (0–1 of the frame from the left), or how much of the old one shows over the new. */
 const split = scoped(0.5);
 /** The whole frame, only the element looked at, or an asset alone. */
 const scope = scoped<'frame' | 'solo' | 'alone'>('frame');
@@ -92,7 +95,6 @@ scopeEffect(() => {
 /** A change that moved in time is played from each side's own entrance (element), or at the same clock time; a whole
  * step from the start of each side's changes (span), so a stretch that moved or grew starts together on both. */
 const align = scoped<'element' | 'clock' | 'span'>('clock');
-const moved = (u: Unit | null) => !!u && (u.change === 'retimed' || u.change === 'both') && !!u.before && !!u.after;
 // side by side unless the person picked another look; a move played from each side's own entrance
 const applied = perScope(() => ({ key: '' }));
 scopeEffect(() => {
@@ -117,9 +119,7 @@ scopeEffect(() => {
   align.set('clock');
 });
 /** The stretch that plays over and over: the element looked at in 反馈与历史, while looping is on (review.tsx loopOf). */
-export const loopOverride = scoped<{ from: number; to: number } | null | undefined>(undefined); // PROTOTYPE: the chat's own loop
 export const loopSpan = () => {
-  if (loopOverride() !== undefined) return inline() && looping() ? loopOverride() : null;
   const u = unit();
   return inline() && looping() && u ? loopOf(u) : null;
 };
@@ -147,7 +147,7 @@ function DragLayer(props: { width: number; left?: number }) {
     <View
       class="absolute inset-0"
       onWheel={bind((e) => scrub(e, props.width))}
-      onStartShouldSetResponder={() => look() !== 'side'}
+      onStartShouldSetResponder={() => look() === 'onion'}
       onResponderGrant={(e) => grant(inContent(e))}
       onResponderMove={(e) => move(inContent(e))}
       accessibilityLabel={tr('compare.drag')}
@@ -168,10 +168,6 @@ export const beforeShift = () => delta();
 const shifted = () => {
   const s = spans();
   return !!s.before && !!s.after && Math.abs(s.before.from - s.after.from) > 0.001;
-};
-const clock = (t: number) => {
-  const m = Math.floor(t / 60);
-  return `${m}:${(t - m * 60).toFixed(1).padStart(4, '0')}`;
 };
 /** Each side's length: past it, a side holds its last frame (a scene deleted makes the video shorter). */
 const lengths = { before: scoped(Infinity), after: scoped(Infinity) };
@@ -403,114 +399,93 @@ function Side(props: { label: string; right?: boolean }) {
   );
 }
 
-export function Frames(props: { width: number; height: number; stacked?: boolean }) {
+function Frames(props: { width: number; height: number; stacked?: boolean }) {
   const w = () => props.width,
     h = () => props.height;
   const drag = (x: number) => split.set(Math.max(0, Math.min(1, x / w())));
-  const one = () => (look() === 'before' || look() === 'after' ? look() : null);
+  const alone = () => (look() === 'before' || look() === 'after' ? look() : null);
   return (
-    <If
-      when={!one()}
-      else={
-        <View style={{ width: w(), height: h() }} testID={`compare-${look()}`}>
-          <If when={one() === 'before'} else={<Stage version={target()!.to} side="after" testID="stage-after" />}>
-            <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
-          </If>
-          <Side label={sideLabel(one() as 'before' | 'after')} />
-        </View>
-      }
-    >
-      <If
-        when={look() !== 'side'}
-        else={
-          <View class={`${props.stacked ? 'flex-col' : 'flex-row'} gap-(--space-4)`} testID="compare-side">
-            <View style={{ width: w(), height: h() }}>
-              <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
-              <DragLayer width={w()} />
-              <Marks side="before" width={w()} />
-              <Side label={sideLabel('before')} />
-            </View>
-            <View style={{ width: w(), height: h() }}>
-              <Stage version={target()!.to} side="after" testID="stage-after" />
-              <DragLayer width={w()} />
-              <Marks side="after" width={w()} />
-              <Side label={sideLabel('after')} />
-            </View>
-          </View>
-        }
-      >
-        <View style={{ width: w(), height: h() }} testID={`compare-${look()}`}>
-          <Stage version={target()!.to} side="after" testID="stage-after" />
-          <If
-            when={look() === 'wipe'}
-            else={
-              <>
-                <View class="absolute inset-0" style={{ opacity: split(), pointerEvents: 'none' }}>
-                  <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
-                </View>
-                <DragLayer width={w()} />
-              </>
-            }
-          >
-            <View class="absolute left-0 top-0 overflow-hidden" style={{ width: Math.round(w() * split()), height: h(), pointerEvents: 'none' }}>
-              <View style={{ width: w(), height: h() }}>
-                <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
-              </View>
-            </View>
-            {/* a light core in a dark sleeve: seen on a frame of any colour */}
-            <View class="absolute top-0 w-1 bg-foreground" style={{ left: Math.round(w() * split()) - 2, height: h(), pointerEvents: 'none' }} />
-            <View class="absolute top-0 w-0.5 bg-background" style={{ left: Math.round(w() * split()) - 1, height: h(), pointerEvents: 'none' }} />
-            <View
-              class="absolute h-8 w-8 items-center justify-center rounded-(--radius-full) bg-surface-container-highest"
-              style={{ left: Math.round(w() * split()) - 16, top: h() - 40, pointerEvents: 'none' }}
-            >
-              <Icon name="git-compare" size={16} tone="foreground" />
-            </View>
-            {/* drag anywhere on the frame to move the wipe */}
-            <View
-              class="absolute inset-0"
-              onStartShouldSetResponder={() => true}
-              onResponderGrant={(e) => {
-                playing.set(false);
-                drag(e.locationX);
-              }}
-              onResponderMove={(e) => drag(e.locationX)}
-              onWheel={bind((e) => scrub(e, w()))}
-              accessibilityLabel={tr('compare.drag')}
-              testID="wipe"
-            />
-          </If>
-          <Side label={sideLabel('before')} />
-          <Side label={sideLabel('after')} right />
-        </View>
-      </If>
+    <If when={alone()} else={<Both width={w()} height={h()} stacked={props.stacked} drag={drag} />}>
+      <View style={{ width: w(), height: h() }} testID={`compare-${look()}`}>
+        <If when={alone() === 'before'} else={<Stage version={target()!.to} side="after" testID="stage-after" />}>
+          <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
+        </If>
+        <DragLayer width={w()} />
+        <Side label={sideLabel(alone() as 'before' | 'after')} />
+      </View>
     </If>
   );
 }
-
-/** A value in a few characters: motion by its presets' names (pop, press), never raw JSON for a list of steps. */
-const short = (v: unknown): string => {
-  if (v === undefined) return tr('compare.none');
-  const named = (x: unknown) => (x && typeof x === 'object' && 'use' in x ? String((x as { use: unknown }).use) : null);
-  if (Array.isArray(v) && v.length && v.every(named)) return v.map(named).join(tr('common.list_sep'));
-  if (named(v)) return named(v)!;
-  if (v && typeof v === 'object') return Array.isArray(v) ? tr('compare.items', { n: v.length }) : '…';
-  const s = typeof v === 'string' ? v : JSON.stringify(v);
-  return s.length > 14 ? s.slice(0, 13) + '…' : s;
-};
-/** The words on an element's chip: its name and, for one field, the value before and after. */
-/** What a change did to an element, in a line: logo · fontSize 160 → 200, sub · 入场 0:00.6 → 0:01.2. */
-export function chipText(u: Unit) {
-  if (u.change === 'added') return `${unitName(u)} · ${tr('review.added')}`;
-  if (u.change === 'removed') return `${unitName(u)} · ${tr('review.removed')}`;
-  if (u.was) return `${unitName(u)} · ${u.was.scene} → ${u.scene}`;
-  if (moved(u) && Math.abs(u.before!.enter - u.after!.enter) > 0.001)
-    return `${unitName(u)} · ${tr('compare.enter')} ${clock(u.before!.enter)} → ${clock(u.after!.enter)}`;
-  const f = u.fields.length === 1 && u.status === 'changed' ? u.fields[0]! : null;
-  // a list of steps whose names did not change (a preset's timing or strength): say what kind, not the same names twice
-  return f && short(f.before) !== short(f.after)
-    ? `${unitName(u)} · ${leaf(f.path).replace(/^props\./, '')} ${short(f.before)} → ${short(f.after)}`
-    : `${unitName(u)} · ${u.change === 'restyled' ? tr('compare.restyled') : u.change === 'both' ? tr('compare.restyled_retimed') : unitWhat(u)}`;
+function Both(props: { width: number; height: number; stacked?: boolean; drag: (x: number) => void }) {
+  const w = () => props.width,
+    h = () => props.height;
+  const drag = props.drag;
+  return (
+    <If
+      when={look() !== 'side'}
+      else={
+        <View class={`${props.stacked ? 'flex-col' : 'flex-row'} gap-(--space-4)`} testID="compare-side">
+          <View style={{ width: w(), height: h() }}>
+            <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
+            <DragLayer width={w()} />
+            <Marks side="before" width={w()} />
+            <Side label={sideLabel('before')} />
+          </View>
+          <View style={{ width: w(), height: h() }}>
+            <Stage version={target()!.to} side="after" testID="stage-after" />
+            <DragLayer width={w()} />
+            <Marks side="after" width={w()} />
+            <Side label={sideLabel('after')} />
+          </View>
+        </View>
+      }
+    >
+      <View style={{ width: w(), height: h() }} testID={`compare-${look()}`}>
+        <Stage version={target()!.to} side="after" testID="stage-after" />
+        <If
+          when={look() === 'wipe'}
+          else={
+            <>
+              <View class="absolute inset-0" style={{ opacity: split(), pointerEvents: 'none' }}>
+                <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
+              </View>
+              <DragLayer width={w()} />
+            </>
+          }
+        >
+          <View class="absolute left-0 top-0 overflow-hidden" style={{ width: Math.round(w() * split()), height: h(), pointerEvents: 'none' }}>
+            <View style={{ width: w(), height: h() }}>
+              <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
+            </View>
+          </View>
+          {/* a light core in a dark sleeve: seen on a frame of any colour */}
+          <View class="absolute top-0 w-1 bg-foreground" style={{ left: Math.round(w() * split()) - 2, height: h(), pointerEvents: 'none' }} />
+          <View class="absolute top-0 w-0.5 bg-background" style={{ left: Math.round(w() * split()) - 1, height: h(), pointerEvents: 'none' }} />
+          <View
+            class="absolute h-8 w-8 items-center justify-center rounded-(--radius-full) bg-surface-container-highest"
+            style={{ left: Math.round(w() * split()) - 16, top: h() - 40, pointerEvents: 'none' }}
+          >
+            <Icon name="git-compare" size={16} tone="foreground" />
+          </View>
+          {/* drag anywhere on the frame to move the wipe */}
+          <View
+            class="absolute inset-0"
+            onStartShouldSetResponder={() => true}
+            onResponderGrant={(e) => {
+              playing.set(false);
+              drag(e.locationX);
+            }}
+            onResponderMove={(e) => drag(e.locationX)}
+            onWheel={bind((e) => scrub(e, w()))}
+            accessibilityLabel={tr('compare.drag')}
+            testID="wipe"
+          />
+        </If>
+        <Side label={sideLabel('before')} />
+        <Side label={sideLabel('after')} right />
+      </View>
+    </If>
+  );
 }
 
 /** How the two versions are looked at, set once and rarely: behind a gear in the 反馈与历史 panel's header, so the panel
@@ -583,6 +558,8 @@ export function CompareSettings() {
             <Chip label={tr('compare.side')} icon="panels-top-left" selected={look() === 'side'} onPress={() => pickLook('side')} testID="look-side" />
             {lookChip('wipe')}
             {lookChip('onion')}
+            <Chip label={tr('compare.before')} selected={look() === 'before'} onPress={() => pickLook('before')} testID="look-before" />
+            <Chip label={tr('compare.after')} selected={look() === 'after'} onPress={() => pickLook('after')} testID="look-after" />
           </Section>
           <If when={scopes().length > 1}>
             <Section title={tr('compare.shows')} testID="group-scope">
@@ -721,6 +698,8 @@ export function CompareStage(props: { room: { width: number; height: number } })
 /** The frames drawn in 反馈与历史 rather than the preview: only while the preview is not on screen (the chat-only
  * layout, or closed), so a change is never drawn twice. */
 export const inline = () => comparing() && !!target() && !isOpen(PREVIEW);
+/** The chat draws the frames itself, under the reply whose turn they compare (features/turn-compare.tsx). */
+export const inChat = () => inline() && !!target()?.chat;
 /** The tallest the frames get in the panel: they stay pinned over the list, which keeps the rest of the height. */
 const INLINE_MAX = 380;
 /** The room the frames get between their tags and the play row. */

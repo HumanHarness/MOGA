@@ -41,7 +41,7 @@ import { bind, here, onScope, scoped, scopedComputed, scopeEffect } from '../sco
 
 // ---- what a change did, loaded once per from..to and again after every decision
 export const changes = scoped<Record<string, Changes>>({});
-const keyOf = (from: string, to: string) => `${from}..${to}`;
+export const keyOf = (from: string, to: string) => `${from}..${to}`;
 export async function loadChanges(from: string, to: string) {
   const w = here();
   const c = await op<Changes>('changes', { from, to }).catch(() => null);
@@ -110,8 +110,8 @@ export type CompareTarget = {
   asset?: string;
   /** Going through what waits: the compare tab in front gives way to this one, so tabs do not pile up. */
   instead?: boolean;
-  /** PROTOTYPE (chat before/after): opened from the chat's own viewer, so 反馈与历史 does not come up beside it. */
-  quiet?: boolean;
+  /** Opened from a reply's frames in the chat: they are drawn there, and 反馈与历史 does not come up. */
+  chat?: boolean;
 };
 /** The element the compare tab looks at (solo it, or see it in the whole frame). */
 export const focused = scoped<string | null>(null);
@@ -191,11 +191,14 @@ export function openCompare(c: CompareTarget) {
   const asset = c.asset ?? u?.asset;
   const on = composition ?? asset ?? '';
   const was = active();
-  const replace = c.instead && tabs()[was]?.kind === 'compare' && tabs()[was]!.name !== `${c.from}..${c.to}:${on}`;
-  openTab({ kind: 'compare', name: `${c.from}..${c.to}:${on}`, compare: { from: c.from, to: c.to, title: c.title, composition, asset } });
+  const name = `${c.from}..${c.to}:${on}`;
+  const replace = c.instead && tabs()[was]?.kind === 'compare' && tabs()[was]!.name !== name;
+  // opened again from elsewhere (a reply's frames in the chat, or 反馈与历史): drawn where it was opened from
+  tabs.set(tabs().map((x) => (x.kind === 'compare' && x.name === name && x.compare ? { ...x, compare: { ...x.compare, chat: c.chat } } : x)));
+  openTab({ kind: 'compare', name, compare: { from: c.from, to: c.to, title: c.title, composition, asset, chat: c.chat } });
   // how the two are looked at, and the verdicts, are in the 反馈与历史 panel: it comes up beside the preview, after
   // this (openCompare can run in an effect, and the panel's first render must not be read untracked or in that effect)
-  if (!c.quiet) queueMicrotask(bind(() => openSide('history')));
+  if (!c.chat) queueMicrotask(bind(() => openSide('history')));
   if (replace) closeTab(was);
   // an element given: that one, before and after; a whole step (from the history, or a batch): all of it at once
   focused.set(u?.id ?? null);
@@ -563,11 +566,12 @@ export function unitsOf(m: Message): Unit[] {
   return m.checkpoint && to ? (changes()[keyOf(m.checkpoint, to)]?.units ?? []) : [];
 }
 
-/** Under a reply that changed the project: each element it touched, to keep or take back on its own. */
-export function TurnChanges(props: { m: Message; closed?: boolean }) {
+/** Under a reply that changed the project: each element it touched, to keep or take back on its own. `compare` opens
+ * the whole change somewhere else than the compare tab (the reply's own frames in the chat). */
+export function TurnChanges(props: { m: Message; compare?: () => void }) {
   const m = props.m;
   const to = computed(() => lastOf(m));
-  const open = signal(!props.closed);
+  const open = signal(true);
   effect(() => {
     const t = to();
     if (m.checkpoint && t && !changes()[keyOf(m.checkpoint, t)]) void loadChanges(m.checkpoint, t);
@@ -612,7 +616,7 @@ export function TurnChanges(props: { m: Message; closed?: boolean }) {
             icon="git-compare"
             variant="text"
             size="sm"
-            onPress={() => openCompare({ from: m.checkpoint!, to: to()!, title, unit: units()[0] })}
+            onPress={() => (props.compare ? props.compare() : openCompare({ from: m.checkpoint!, to: to()!, title, unit: units()[0] }))}
             testID={`compare-turn-${m.id}`}
           />
         </View>
