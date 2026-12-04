@@ -86,21 +86,24 @@ const reply = (m: unknown) => {
   else if (parent !== window) parent.postMessage(s, '*');
 };
 
-// the stage is drawn at composition size; in a host it fills the web view's width
+// the stage is drawn at composition size; in a host it fills the web view's width. On Android WebView an unscaled
+// 1920 px #stage expands `innerWidth` up to 4× the WebView's own width while `clientWidth` stays the real width.
+const viewWidth = () => document.documentElement.clientWidth || innerWidth;
 function fit() {
   const stage = document.getElementById('stage');
   if (!stage || !window.MOGA?.compiled) return;
-  const k = innerWidth / window.MOGA.compiled.meta.width;
+  const k = viewWidth() / window.MOGA.compiled.meta.width;
   stage.style.transform = `scale(${k})`;
 }
 addEventListener('resize', fit);
+visualViewport?.addEventListener('resize', fit);
 
 /** How long (ms) a load waits for the video clips on the frame shown before it answers. */
 const CLIP_WAIT = 3000;
 let t = 0;
 let solo: string[] = [];
 let hidden: string[] = [];
-const scale = () => innerWidth / window.MOGA.compiled.meta.width;
+const scale = () => viewWidth() / window.MOGA.compiled.meta.width;
 const visible = (l: HTMLElement) => {
   const b = l.getBoundingClientRect();
   return b.width > 0 && b.height > 0 && getComputedStyle(l).opacity !== '0' && getComputedStyle(l).visibility !== 'hidden';
@@ -483,7 +486,7 @@ async function handle(m: Msg) {
     const r = m.region;
     const path = Array.isArray(m.path) ? m.path : null;
     const meta = window.MOGA.compiled.meta;
-    const k = innerWidth / meta.width;
+    const k = viewWidth() / meta.width;
     /** The layers the region picks on the frame shown now (runtime/region.ts), each with its box. */
     const inRegion = () => {
       const found: { layer: string; box: Box; el: HTMLElement }[] = [];

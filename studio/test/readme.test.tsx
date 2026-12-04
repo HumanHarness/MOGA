@@ -230,6 +230,8 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
 
         // a new conversation: ways to begin
         await app.press('id:new-chat');
+        await app.waitFor('id:starters-try', { timeout: 10000 });
+        await app.press('id:starters-try');
         await app.waitFor('id:starters', { timeout: 5000 });
         await shot(app, 'starters', lang, scheme, 600);
 

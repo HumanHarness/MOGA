@@ -31,6 +31,16 @@ panel.library:
   de: 'Bibliothek'
   fr: 'Médias'
   pt: 'Biblioteca'
+panel.market:
+  en: 'Market'
+  zh: '素材市场'
+  zh-Hant: '素材市場'
+  ja: 'マーケット'
+  ko: '마켓'
+  es: 'Mercado'
+  de: 'Markt'
+  fr: 'Marché'
+  pt: 'Mercado'
 panel.preview:
   en: 'Preview'
   zh: '预览'

@@ -87,6 +87,7 @@ import plus from '../icons/plus.svg';
 import check from '../icons/check.svg';
 import wrench from '../icons/wrench.svg';
 import sparkles from '../icons/sparkles.svg';
+import store from '../icons/store.svg';
 import shieldCheck from '../icons/shield-check.svg';
 import circleExclamationPoint from '../icons/circle-exclamation-point.svg';
 import chevronDown from '../icons/chevron-down.svg';
@@ -138,11 +139,11 @@ import messageCircleQuestionMark from '../icons/message-circle-question-mark.svg
 import circle from '../icons/circle.svg';
 import circleDot from '../icons/circle-dot.svg';
 import squareCheck from '../icons/square-check.svg';
-import split from '../icons/split.svg';
 import pipette from '../icons/pipette.svg';
 import swatchBook from '../icons/swatch-book.svg';
 import braces from '../icons/braces.svg';
 import unlink from '../icons/unlink.svg';
+import split from '../icons/split.svg';
 import clipboardPaste from '../icons/clipboard-paste.svg';
 import arrowDownAZ from '../icons/arrow-down-a-z.svg';
 import timer from '../icons/timer.svg';
@@ -249,6 +250,7 @@ export const ICONS = {
   check: check,
   wrench: wrench,
   sparkles: sparkles,
+  store: store,
   'shield-check': shieldCheck,
   'circle-exclamation-point': circleExclamationPoint,
   'chevron-down': chevronDown,
@@ -300,11 +302,11 @@ export const ICONS = {
   circle: circle,
   'circle-dot': circleDot,
   'square-check': squareCheck,
-  split,
   pipette: pipette,
   'swatch-book': swatchBook,
   braces: braces,
   unlink: unlink,
+  split: split,
   'clipboard-paste': clipboardPaste,
   'arrow-down-a-z': arrowDownAZ,
   timer: timer,
