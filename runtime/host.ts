@@ -229,10 +229,13 @@ function drawnBox(l: HTMLElement, k: number): Box | null {
   if (R - L < 0.5 || B - T < 0.5) return null;
   return { x: L / k, y: T / k, w: (R - L) / k, h: (B - T) / k };
 }
+/** Whether a layer is left out of what is drawn (a layer's tab draws only its element; the eye hides one): picking
+ * never finds it, whatever the frame's own styles say just now. */
+const soloedOut = (name: string) => (solo.length > 0 && !solo.includes(name)) || hidden.includes(name);
 function applySolo() {
   for (const l of document.querySelectorAll<HTMLElement>('[data-layer]')) {
     const name = l.dataset.layer ?? '';
-    l.style.visibility = (solo.length && !solo.includes(name)) || hidden.includes(name) ? 'hidden' : '';
+    l.style.visibility = soloedOut(name) ? 'hidden' : '';
   }
 }
 
@@ -434,7 +437,7 @@ async function handle(m: Msg) {
     let scene = '';
     for (const el of document.elementsFromPoint(m.x * k, m.y * k)) {
       const l = (el as HTMLElement).closest<HTMLElement>('[data-layer]');
-      if (!l?.dataset.layer || layers.some((x) => x.layer === l.dataset.layer) || !visible(l)) continue;
+      if (!l?.dataset.layer || layers.some((x) => x.layer === l.dataset.layer) || soloedOut(l.dataset.layer) || !visible(l)) continue;
       scene ||= l.closest<HTMLElement>('[data-group]')?.dataset.group ?? '';
       const box = drawnBox(l, k);
       if (box) layers.push({ layer: l.dataset.layer, box });
@@ -454,7 +457,10 @@ async function handle(m: Msg) {
         scene = el.dataset.group || scene;
         // the elements of this group itself, not of a group inside it (that one is visited on its own)
         for (const l of [...el.querySelectorAll<HTMLElement>('[data-layer]')].filter((x) => x.closest('.scene') === el)) {
-          if (getComputedStyle(l).opacity === '0') continue;
+          // what the tab does not draw (a layer's tab draws only its element) is not there to circle
+          if (!l.dataset.layer || soloedOut(l.dataset.layer)) continue;
+          const cs = getComputedStyle(l);
+          if (cs.opacity === '0' || cs.visibility === 'hidden') continue;
           const b = drawnBox(l, k);
           if (!b) continue;
           const seen = onFrame(b, meta.width, meta.height);
