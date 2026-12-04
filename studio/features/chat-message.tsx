@@ -31,6 +31,8 @@ import {
 import { quoteLabel } from './describe';
 import { aboutOf, Calls, iconOf, toolName, type Call } from './calls';
 import { TurnChanges } from './review';
+import { showTurn, TurnFrames } from './turn-compare';
+import { isOpen, PREVIEW } from '../panels';
 import { REF_ICON } from './draft';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
@@ -545,9 +547,13 @@ export function Bubble(props: { m: Message }) {
           </Press>
         </If>
       </View>
-      {/* each element the reply changed, to keep or take back on its own (features/review.tsx) */}
+      {/* with no preview on screen, the reply's change before and after (features/turn-compare.tsx); then each element
+          it changed, to keep or take back on its own (features/review.tsx) */}
+      <If when={!mine && m.checkpoint}>
+        <TurnFrames m={m} />
+      </If>
       <If when={!mine && m.checkpoint && m.status !== 'running'}>
-        <TurnChanges m={m} />
+        <TurnChanges m={m} compare={isOpen(PREVIEW) ? undefined : () => showTurn(m)} />
       </If>
     </View>
   );

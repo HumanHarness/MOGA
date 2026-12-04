@@ -515,8 +515,8 @@ type Theme = 'light' | 'dark';
           e._code!.show(
             String(p.html ?? ''),
             { fps, width: w, height: h, seed: Number(p.seed) || 1, drive, theme, colors: colorTokens() },
-            // the web's stage frame has no address of its own (about:srcdoc): its media come inlined (web/src/serve.ts)
-            /^https?:/.test(location.href) ? new URL('..', location.href).href : '',
+            // the page's base (a stage loaded as HTML is at about:srcdoc); without one, media come inlined (web/src/serve.ts)
+            /^https?:/.test(document.baseURI) ? new URL('..', document.baseURI).href : '',
             ms,
             params(p),
           ),
