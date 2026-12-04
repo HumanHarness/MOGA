@@ -1,6 +1,7 @@
 // Render jobs: background renders, MCP calls that outlast a client's patience, and two renders at once. Needs
 // Chromium and ffmpeg, so it runs in local `pnpm check` (test:render), not on GitHub.
-import { test, after } from 'node:test';
+import { after } from 'node:test';
+import { test } from './slow-test.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

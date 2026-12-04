@@ -2,7 +2,8 @@
 // every character, so while an input method composed, the textarea scrolled a line per key and the composition's first
 // character, where the browser puts the candidate bar, jumped up and down. web/src/ime.ts holds it still. Needs
 // Chromium, so it runs in local `pnpm check`, not on GitHub.
-import { test, after } from 'node:test';
+import { after } from 'node:test';
+import { test } from './slow-test.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';

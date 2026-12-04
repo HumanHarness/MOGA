@@ -1,7 +1,8 @@
 // Playing on the stage: video layers decode their clips in the page (WebCodecs) and must show, frame by frame, the
 // very frame a render shows (the still for that frame). Each frame of the clip carries its number in two greys (left
 // and right half; grey reads back the same whatever colour matrix a decoder assumes), so a picture names its frame. Needs Chromium and ffmpeg, so it runs in local `pnpm check`, not on GitHub.
-import { test, after } from 'node:test';
+import { after } from 'node:test';
+import { test } from './slow-test.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -51,6 +52,27 @@ fs.writeFileSync(
   }),
 );
 const code = (left: number, right: number) => Math.round((left - 16) / 16) + 14 * Math.round((right - 16) / 16);
+// the code of a frame's still, two pixels wide (the left half's grey and the right half's); asked once per frame, since
+// the 2d and webgl runs and the scrub test check the same frames and each ffmpeg call costs about 50 ms
+const stills = new Map<number, number>();
+const stillCode = (n: number) => {
+  let c = stills.get(n);
+  if (c === undefined) {
+    const px = execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-i',
+      footageFrame(dir, 'media/coded.mp4', FPS, n),
+      '-vf',
+      'scale=2:1:flags=area,format=gray',
+      '-f',
+      'rawvideo',
+      '-',
+    ]);
+    stills.set(n, (c = code(px[0], px[1])));
+  }
+  return c;
+};
 const server = await listen(createStageHandler(ctx.project), 0);
 // sound plays without a click first, as in the Studio (the press of Play is the app's, not the page's)
 const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
@@ -86,19 +108,7 @@ for (const draw of ['2d', 'webgl'])
     // late one stays up a moment instead)
     assert.ok(seen.filter((s) => s.n === s.target).length >= 0.9 * seen.length, 'on time');
     for (const s of painted) {
-      // the still, two pixels wide: the left half's grey and the right half's
-      const px = execFileSync('ffmpeg', [
-        '-v',
-        'error',
-        '-i',
-        footageFrame(dir, 'media/coded.mp4', FPS, s.n),
-        '-vf',
-        'scale=2:1:flags=area,format=gray',
-        '-f',
-        'rawvideo',
-        '-',
-      ]);
-      assert.equal(code(s.left, s.right), code(px[0], px[1]), `clip frame ${s.n}`);
+      assert.equal(code(s.left, s.right), stillCode(s.n), `clip frame ${s.n}`);
     }
     // paused, the layer is back on its still
     await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-layer=clip] img')!).display !== 'none');
@@ -166,18 +176,7 @@ test('jumping and dragging the playhead shows decoded frames, each the frame its
   assert.ok(seen.out.length > asked.length + 10, `${seen.out.length} pictures`);
   // every picture shown on the way is a frame's own, as its still shows it
   for (const s of seen.out) {
-    const px = execFileSync('ffmpeg', [
-      '-v',
-      'error',
-      '-i',
-      footageFrame(dir, 'media/coded.mp4', FPS, s.n),
-      '-vf',
-      'scale=2:1:flags=area,format=gray',
-      '-f',
-      'rawvideo',
-      '-',
-    ]);
-    assert.equal(code(s.left, s.right), code(px[0], px[1]), `clip frame ${s.n}`);
+    assert.equal(code(s.left, s.right), stillCode(s.n), `clip frame ${s.n}`);
   }
   await page.close();
 });

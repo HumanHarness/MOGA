@@ -1,7 +1,8 @@
 // A picked element's outline frames what is drawn, not only where the element is: a bar that grows by its clip, and a
 // change of shape between frames (a transition of its own), are followed too (runtime/host.ts `follow`). Needs
 // Chromium, so it runs in local `pnpm check`, not on GitHub.
-import { test, after } from 'node:test';
+import { after } from 'node:test';
+import { test } from './slow-test.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
