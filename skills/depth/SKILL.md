@@ -24,6 +24,7 @@ Depth in a motion graphic is there to join things up, not to show off 3D: one sp
 - Never bring in a ball, a new line or a shape from nowhere to bridge two beats. Pick an element both beats can own: the player's progress bar becomes the next beat's timeline, a stroke becomes the next stroke, a dot becomes the next button, a play head stays a play head.
 - The carrier changes shape on the way (stretches, thins into a line, thickens into a track) and lands exactly on the geometry of its next role, then that role's own motion takes over.
 - A line that travels through the space (loops toward the camera, draws a flower, passes behind one card and out in front of another) is one shape with `points` (`[x, y, z]` each): a smooth curve drawn in pieces at their own depths. Points behind a card get a z below it, those in front a z above. Grow it with `draw` 0→1, or send a stroke along it with a short `draw` and `drawStart` keys. A flourish (a loop, a flower) earns its place by staying short.
+- A carrier that takes a moving element (a playhead, a dragged knob) leaves the way it was going and turns on an arc; for a whole film of carried cuts, read the `carried-transitions` guide.
 - A shape carrier changes form without a cut: `m3e-shape` morphs between its shapes (`from`, `to`, `morph`); with `stretch: "ends"` a circle or pill stretched thin keeps round ends (a bar, a line), and `strokeWidth` with `fillOpacity: 0` makes it a ring that can circle something.
 
 ## 4. Camera

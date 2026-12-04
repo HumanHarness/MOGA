@@ -584,10 +584,10 @@
         "h": 64,
         "fill": "{md.sys.color.surface-container}",
         "radius": 20,
-        "clipX": -99999,
-        "clipY": -99999,
+        "clipX": 140,
+        "clipY": 820,
         "clipW": 0.01,
-        "clipH": 0.01
+        "clipH": 104
       },
       "motion": [
         {
@@ -597,16 +597,39 @@
       ],
       "anim": [
         {
-          "prop": "clipW",
-          "to": 0,
+          "prop": "clipX",
+          "to": 960.0,
           "at": "90f",
-          "dur": 0.016666666666666666,
-          "ease": "linear"
+          "dur": 0.5,
+          "ease": {
+            "bezier": [
+              0.3,
+              0,
+              0.2,
+              1
+            ],
+            "dur": 0.5
+          }
         },
         {
-          "prop": "clipH",
-          "to": 0,
+          "prop": "clipW",
+          "to": 1720,
           "at": "90f",
+          "dur": 0.5,
+          "ease": {
+            "bezier": [
+              0.3,
+              0,
+              0.2,
+              1
+            ],
+            "dur": 0.5
+          }
+        },
+        {
+          "prop": "clipW",
+          "to": 0,
+          "at": "121f",
           "dur": 0.016666666666666666,
           "ease": "linear"
         }

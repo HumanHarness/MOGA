@@ -16,6 +16,7 @@ import {
   siblingGroups,
 } from './core.ts';
 import { depthIssues, focusIssues } from './depth.ts';
+import { inertiaIssues } from './inertia.ts';
 import { COMPOSITION_ICONS, LABELS, inlineCompositions, isCompositionIcon, isLabel } from './labels.ts';
 import type { Compiled, CompiledLayer, Components, Issue, MotionLimits, MotionRole, PropSchema, Severity } from './types.ts';
 
@@ -49,6 +50,10 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
   'motion/dead-hold': {
     sev: 'review',
     doc: "Nothing moves for longer than the taste's maxHold (3 s by default). Add a moving hold or cut sooner, or confirm the stillness is meant.",
+  },
+  'motion/inertia': {
+    sev: 'warn',
+    doc: 'Something appears over a moving element to carry on from it (a shape taking over a playhead, a line growing out of a progress bar) and leaves against that motion. It reads as a jump: leave the way the old one was going, and turn on an arc.',
   },
   'motion/unknown-preset': { sev: 'error', doc: 'A layer uses a motion preset the style and TASTE.md do not define.' },
   'depth/focus-unknown': { sev: 'error', doc: 'A camera focus follows "@<element>", and no element of the composition has that id or name.' },
@@ -757,6 +762,13 @@ export function lintDoc(
       );
   });
   for (const d of depthIssues(c)) add(d.rule, d.layer ? { layer: d.layer } : {}, d.message, d.fix);
+  for (const f of inertiaIssues(c))
+    add(
+      'motion/inertia',
+      { layer: f.layer, t: f.t },
+      `${f.t.toFixed(2)} s: leaves at ${f.speed} px/s, ${f.turn}° away from "${f.from}", which was moving at ${f.carried} px/s`,
+      'Start it off the way the old one was going (carry its speed), then turn on an arc toward where it lands.',
+    );
   for (const f of focusIssues(c))
     add(
       'depth/out-of-focus',

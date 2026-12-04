@@ -236,11 +236,7 @@
         "w": 631.8367346938776,
         "h": 10.53061224489796,
         "fill": "{md.sys.color.outline-variant}",
-        "radius": "{md.sys.shape.corner.full}",
-        "clipX": -99999,
-        "clipY": -99999,
-        "clipW": 0,
-        "clipH": 0
+        "radius": "{md.sys.shape.corner.full}"
       },
       "motion": [
         {
@@ -250,23 +246,7 @@
       ],
       "allow": {
         "overlap": "inside the frame"
-      },
-      "anim": [
-        {
-          "prop": "clipW",
-          "to": 0.01,
-          "at": "493f",
-          "dur": 0.016666666666666666,
-          "ease": "linear"
-        },
-        {
-          "prop": "clipH",
-          "to": 0.01,
-          "at": "493f",
-          "dur": 0.016666666666666666,
-          "ease": "linear"
-        }
-      ]
+      }
     },
     {
       "id": "s-head",
@@ -277,7 +257,11 @@
         "w": 8,
         "h": 44,
         "fill": "{md.sys.color.primary}",
-        "radius": 4
+        "radius": 4,
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0,
+        "clipH": 0
       },
       "motion": [
         {
@@ -291,6 +275,20 @@
           "to": 901.0204081632653,
           "at": "48f",
           "dur": 8,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipW",
+          "to": 0.01,
+          "at": "493f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0.01,
+          "at": "493f",
+          "dur": 0.016666666666666666,
           "ease": "linear"
         }
       ],
