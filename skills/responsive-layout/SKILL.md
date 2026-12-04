@@ -65,7 +65,7 @@ Lay every part out at rest, where it lands, and keep that layout for the element
 
 - Put every word a viewer reads in a prop marked `x-m3e-text` and set it in the element's `attrs`, not only as the schema's default, so `locales/<lang>.json` reaches it.
 - `preview_component <tag>` with the longest copy the props allow, and with the composition's other languages: `lint --lang <lang>` for each one, and `look` at the moments where the text is at rest.
-- Render lint reads the text inside a component at rest: `layout/overflow` when a run is cut off by a clipping box, hangs past the element or off the card it is drawn in; `text/too-small` and `a11y/contrast` too. Fix each one in the layout, never by clipping harder.
+- Render lint reads the text inside a component at rest: `layout/overflow` when a run is cut off by a clipping box, hangs past the element or off the card it is drawn in; `text/too-small` and `a11y/contrast` too. Fix each one in the layout, never by clipping harder. Only what is at rest is checked: a part sliding across a transition or still moving inside the component is not. Text meant to run off-frame past the element (a word sweeping across a cut and out) is `"bleed": true` on the element; a crop that is the point (a giant word behind its card) is `"allow": { "overflow": "<why>" }`.
 - A part that does not fit at the box `x-moga-preview` gives it is a bug in the component, not in the copy.
 
 `examples/kinetic-type` (`fitEm` in `kinetic-line/kinetic.ts`, `word-swap` fitting to its longest word) and `examples/components/stat-tile` (fitting the final number) show the fitting in code.

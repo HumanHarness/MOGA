@@ -243,7 +243,7 @@ test('text cut off or hanging out inside a component is layout/overflow; text th
       },
     },
   });
-  const spills = async (label: string, t: number) => {
+  const spills = async (label: string, t: number, allow?: Record<string, string>) => {
     await run('put_composition', {
       name: 'clip',
       composition: {
@@ -253,6 +253,7 @@ test('text cut off or hanging out inside a component is layout/overflow; text th
           {
             id: 'card',
             type: 'component',
+            ...(allow ? { allow } : {}),
             props: {
               tag: 'clip-card',
               x: 960,
@@ -272,6 +273,8 @@ test('text cut off or hanging out inside a component is layout/overflow; text th
   const cut = await spills('Monthlyactiveusersacrosseveryplatform', 2.5);
   assert.ok(cut.length, 'an unbreakable label wider than the card');
   assert.match(cut[0].message, /cut off by its box/);
+  // a crop that is meant says so, and is not checked
+  assert.deepEqual(await spills('Monthlyactiveusersacrosseveryplatform', 2.5, { overflow: 'the word slides behind the card' }), []);
   // the rising word is partly under its mask before t = 2, which is its move, not a spill
   assert.ok(!(await spills('Users', 1)).some((x: any) => x.t < 2 && /Rise/.test(x.message)));
 });

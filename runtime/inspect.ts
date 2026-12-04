@@ -315,7 +315,7 @@ const SEEN = 0.2,
             fix: 'Move it inward or mark the layer "bleed": true if it is meant to run off-frame.',
           });
         if (l.type === 'text') {
-          if (p.w && e.scrollWidth > e.clientWidth + 1)
+          if (p.w && !l.allow?.overflow && e.scrollWidth > e.clientWidth + 1)
             out.push({
               rule: 'layout/overflow',
               severity: 'error',
@@ -371,14 +371,18 @@ const SEEN = 0.2,
           window.renderFrame(t);
           return !!was && Math.abs(was.box.x - r.box.x) + Math.abs(was.box.y - r.box.y) + Math.abs(was.box.w - r.box.w) < 1;
         };
-        const spilled = l.type === 'component' ? runs.find((r) => r.spill && settled(r)) : undefined;
+        // opted out: cropped on purpose, or meant to run past its box off the frame ("bleed")
+        const spilled =
+          l.type === 'component' && !l.allow?.overflow
+            ? runs.find((r) => r.spill && !(l.bleed && r.spill === 'past the element box') && settled(r))
+            : undefined;
         if (spilled)
           out.push({
             rule: 'layout/overflow',
             severity: 'error',
             ...where,
             message: `"${spilled.text}" inside the component runs ${spilled.spill}`,
-            fix: 'Let the text wrap or fit its box inside the component (the responsive-layout guide), give the element a bigger box, or shorten the copy.',
+            fix: 'Let the text wrap or fit its box inside the component (the responsive-layout guide), give the element a bigger box, or shorten the copy. If the crop is meant, add "allow": { "overflow": "<why>" }.',
           });
         if (l.type === 'component')
           for (const r of runs) {
