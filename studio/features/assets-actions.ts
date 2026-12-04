@@ -120,6 +120,7 @@ export const menuOf = (r: Row) => (): MenuEntries => {
     return [
       {
         label: tr('library.import'),
+        icon: 'folder-input',
         disabled: !!importing(),
         onSelect: () => void importRow(r),
       },
@@ -127,27 +128,31 @@ export const menuOf = (r: Row) => (): MenuEntries => {
   const rows = picked().includes(keyOf(r)) ? pickedRows().filter((x) => !x.project) : [r];
   const many = rows.length > 1;
   const out: (MenuEntry | false)[] = [];
-  if (!many && opens(r)) out.push({ label: tr('library.menu_open'), onSelect: () => open(r) });
+  if (!many && opens(r)) out.push({ label: tr('library.menu_open'), icon: 'app-window', onSelect: () => open(r) });
   const cited = rows.filter((x) => x.kind === 'skill' || refOf(x));
   if (cited.length)
     out.push({
       label: cited.length > 1 ? tr('library.cite_n', { n: cited.length }) : tr('library.menu_cite'),
+      icon: 'at-sign',
       onSelect: () => (cited.length > 1 ? citeAll(cited) : cite(cited[0]!)),
     });
   const o = outOf(rows);
   if (o.comps.length)
     out.push({
       label: o.comps.length > 1 ? tr('library.export_as_video', { n: o.comps.length }) : tr('library.export_as_video_one'),
+      icon: 'film',
       onSelect: () => openExport(o.comps),
     });
   if (o.files.length)
     out.push({
       label: o.files.length > 1 ? tr('library.export_as_files', { n: o.files.length }) : tr('library.export_as_file_one'),
+      icon: 'download',
       onSelect: () => exportVia(rows, 'files'),
     });
   if (!many && r.kind === 'component')
     out.push({
       label: tr('account.publish_menu'),
+      icon: 'cloud-upload',
       onSelect: () => void startPublish(r.name, r.title),
     });
   // filing, naming and deleting: what the library's operations already do, from the menu
@@ -156,14 +161,21 @@ export const menuOf = (r: Row) => (): MenuEntries => {
     { type: 'separator' },
     filed.length > 0 && {
       label: tr('menu.library.move'),
+      icon: 'folder-input',
       submenu: [
-        { label: tr('library.top'), onSelect: () => void moveRows(filed, '') },
-        ...allFolders().map((f) => ({ label: f, onSelect: () => void moveRows(filed, f) })),
+        { label: tr('library.top'), icon: 'house', onSelect: () => void moveRows(filed, '') },
+        ...allFolders().map((f) => ({ label: f, icon: 'folder' as const, onSelect: () => void moveRows(filed, f) })),
       ],
       testID: `menu-move-${r.kind}-${r.name}`,
     },
-    !many && RENAMED.has(r.kind) && { label: tr('menu.library.rename'), onSelect: () => void renameRow(r), testID: `menu-rename-${r.kind}-${r.name}` },
-    !many && { label: tr('menu.copy_name'), onSelect: () => void copy(r.name, r.title), testID: `menu-copy-${r.kind}-${r.name}` },
+    !many &&
+      RENAMED.has(r.kind) && {
+        label: tr('menu.library.rename'),
+        icon: 'pencil-line',
+        onSelect: () => void renameRow(r),
+        testID: `menu-rename-${r.kind}-${r.name}`,
+      },
+    !many && { label: tr('menu.copy_name'), icon: 'copy', onSelect: () => void copy(r.name, r.title), testID: `menu-copy-${r.kind}-${r.name}` },
   );
   const gone = rows.filter((x) => DELETE[x.kind]);
   if (gone.length && gone.length === rows.length)
@@ -171,6 +183,7 @@ export const menuOf = (r: Row) => (): MenuEntries => {
       { type: 'separator' },
       {
         label: tr('menu.library.delete'),
+        icon: 'trash',
         destructive: true,
         onSelect: afterYes(
           {
@@ -230,6 +243,7 @@ async function renameRow(r: Row) {
 export const folderMenu = (f: { path: string; name: string }) => (): MenuEntry[] => [
   {
     label: tr('account.publish_folder_menu'),
+    icon: 'cloud-upload',
     onSelect: () => void startPublishFolder(f.path, f.name),
   },
 ];

@@ -71,12 +71,13 @@ export const ago = (iso: string) => {
  * it once the person says so. */
 function sessionMenu(c: { id: string; title: string }, rename: () => void): MenuEntries {
   return [
-    { label: tr('menu.chat.open'), onSelect: () => void openChat(c.id), testID: `session-open-${c.id}` },
-    { label: tr('menu.chat.rename'), onSelect: rename, testID: `session-rename-${c.id}` },
-    { label: tr('chat.new'), onSelect: () => void newChat(fallbackEngine()), testID: `session-new-${c.id}` },
+    { label: tr('menu.chat.open'), icon: 'message-square', onSelect: () => void openChat(c.id), testID: `session-open-${c.id}` },
+    { label: tr('menu.chat.rename'), icon: 'pencil-line', onSelect: rename, testID: `session-rename-${c.id}` },
+    { label: tr('chat.new'), icon: 'square-pen', onSelect: () => void newChat(fallbackEngine()), testID: `session-new-${c.id}` },
     { type: 'separator' },
     {
       label: tr('menu.chat.delete'),
+      icon: 'trash',
       destructive: true,
       onSelect: afterYes({ title: tr('menu.chat.delete_ask', { title: titleOf(c.title) }), body: tr('menu.chat.delete_body'), action: tr('menu.delete') }, () =>
         deleteChat(c.id),

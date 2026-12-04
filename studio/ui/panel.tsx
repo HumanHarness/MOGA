@@ -234,7 +234,10 @@ const WINDOW = (e: Edge) => tr(`layout.window.${e}`);
 /** The panel's guide, first in its right-click menu, when it has one. `pre` starts the drawn rows' test ids (`rail-`). */
 function guideItems(id: string, pre = ''): MenuEntry[] {
   return panelGuide.has(id)
-    ? [{ label: tr('guide.panel.open', { name: titleOf(id) }), onSelect: () => panelGuide.start(id), testID: `${pre}panel-guide-${id}` }, { type: 'separator' }]
+    ? [
+        { label: tr('guide.panel.open', { name: titleOf(id) }), icon: 'info', onSelect: () => panelGuide.start(id), testID: `${pre}panel-guide-${id}` },
+        { type: 'separator' },
+      ]
     : [];
 }
 
@@ -249,31 +252,44 @@ export function placeMenu(id: string): MenuEntry[] {
  * its own (or back from one), and the header's moves. `shown` and `onOpen` let the rail say what showing is (from
  * Settings no panel shows, and opening one leaves Settings). */
 export function railMenu(id: string, shown: () => boolean = () => isOpen(id), onOpen: () => void = () => open(id)): MenuEntry[] {
-  const toggle: MenuEntry = shown() ? closeItem(id, 'rail-') : { label: tr('layout.open'), onSelect: onOpen, testID: `rail-open-${id}` };
+  const toggle: MenuEntry = shown() ? closeItem(id, 'rail-') : { label: tr('layout.open'), icon: 'eye', onSelect: onOpen, testID: `rail-open-${id}` };
   if (isFloating(id)) return [...guideItems(id, 'rail-'), toggle, dockItem(id)];
   return [...guideItems(id, 'rail-'), toggle, ...popItems(id), { type: 'separator' }, ...moveItems(id)];
 }
 
-const closeItem = (id: string, pre = ''): MenuEntry => ({ label: tr('layout.hide'), onSelect: () => hide(id), testID: `${pre}close-${id}` });
-const dockItem = (id: string): MenuEntry => ({ label: tr('layout.dock_back'), onSelect: () => dockBack(id) });
-const popItems = (id: string): MenuEntry[] => (canPopOut(id) ? [{ label: tr('layout.pop_out'), onSelect: () => popOut(id) }] : []);
+const closeItem = (id: string, pre = ''): MenuEntry => ({ label: tr('layout.hide'), icon: 'x', onSelect: () => hide(id), testID: `${pre}close-${id}` });
+const dockItem = (id: string): MenuEntry => ({ label: tr('layout.dock_back'), icon: 'app-window', onSelect: () => dockBack(id) });
+const popItems = (id: string): MenuEntry[] => (canPopOut(id) ? [{ label: tr('layout.pop_out'), icon: 'external-link', onSelect: () => popOut(id) }] : []);
+const BESIDE: Record<Edge, IconName> = { left: 'panel-left', right: 'panel-right', top: 'panel-top', bottom: 'panel-bottom' };
+const EDGE_ICON: Record<'left' | 'right' | 'bottom', IconName> = {
+  left: 'arrow-left-to-line',
+  right: 'arrow-right-to-line',
+  bottom: 'arrow-down-to-line',
+};
 /** Into another place as a tab, beside a place, to the window's edge. */
 function moveItems(id: string): MenuEntry[] {
   const others = shownPlaces().filter((p) => !p.place.tabs.includes(id) || p.place.tabs.length > 1);
   const near = (p: (typeof others)[number]) => p.place.tabs.find((x) => x !== id)!;
-  const none = [{ label: tr('layout.no_other_panels'), disabled: true }];
+  const none: MenuEntry[] = [{ label: tr('layout.no_other_panels'), icon: 'info', disabled: true }];
+  const panelIcon = (p: (typeof others)[number]): IconName => p.icon ?? 'app-window';
   const tabs = others.filter((p) => !p.place.tabs.includes(id) && canTab(id, near(p)));
   return [
     {
       label: tr('layout.menu_tab'),
-      submenu: tabs.length ? tabs.map((p) => ({ label: p.title, onSelect: () => place(id, { near: near(p), where: 'tab' }) })) : none,
+      icon: 'panels-top-left',
+      submenu: tabs.length ? tabs.map((p) => ({ label: p.title, icon: panelIcon(p), onSelect: () => place(id, { near: near(p), where: 'tab' }) })) : none,
     },
     ...(['left', 'right', 'top', 'bottom'] as Edge[]).map((e) => ({
       label: tr('layout.menu_beside', { side: SIDE(e) }),
-      submenu: others.length ? others.map((p) => ({ label: p.title, onSelect: () => place(id, { near: near(p), where: e }) })) : none,
+      icon: BESIDE[e],
+      submenu: others.length ? others.map((p) => ({ label: p.title, icon: panelIcon(p), onSelect: () => place(id, { near: near(p), where: e }) })) : none,
     })),
     { type: 'separator' },
-    ...(['left', 'right', 'bottom'] as Edge[]).map((e) => ({ label: tr('layout.menu_edge', { edge: WINDOW(e) }), onSelect: () => place(id, { edge: e }) })),
+    ...(['left', 'right', 'bottom'] as const).map((e) => ({
+      label: tr('layout.menu_edge', { edge: WINDOW(e) }),
+      icon: EDGE_ICON[e],
+      onSelect: () => place(id, { edge: e }),
+    })),
   ] as MenuEntry[];
 }
 

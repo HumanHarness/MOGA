@@ -160,6 +160,12 @@ import trendingUp from '../icons/trending-up.svg';
 import flame from '../icons/flame.svg';
 import squareDashed from '../icons/square-dashed.svg';
 import lasso from '../icons/lasso.svg';
+import panelLeft from '../icons/panel-left.svg';
+import panelRight from '../icons/panel-right.svg';
+import panelTop from '../icons/panel-top.svg';
+import arrowLeftToLine from '../icons/arrow-left-to-line.svg';
+import arrowRightToLine from '../icons/arrow-right-to-line.svg';
+import arrowDownToLine from '../icons/arrow-down-to-line.svg';
 
 export const ICONS = {
   rocket: rocket,
@@ -323,5 +329,11 @@ export const ICONS = {
   flame: flame,
   'square-dashed': squareDashed,
   lasso: lasso,
+  'panel-left': panelLeft,
+  'panel-right': panelRight,
+  'panel-top': panelTop,
+  'arrow-left-to-line': arrowLeftToLine,
+  'arrow-right-to-line': arrowRightToLine,
+  'arrow-down-to-line': arrowDownToLine,
 };
 export type IconName = keyof typeof ICONS;

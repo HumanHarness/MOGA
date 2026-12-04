@@ -6,18 +6,25 @@ import { keymap, platform, signal, Text, View, type JSX, type ViewStyle } from '
 import { ContextMenu, MenuItem as MenuRow, MenuSeparator, Submenu } from 'nsh/base';
 import { Menu, type MenuItem } from 'nsh/desktop';
 import { Icon } from './icon';
+import { ICONS, type IconName } from './icons';
 
-/** One item: a separator, a submenu, or something to do. `testID` names its drawn row on the web (the desktop's menu
- * is the system's, which tests cannot press). `shortcut` is the key that does the same, as `nsh/keymap` writes it. */
+/** One item: a separator, a submenu, or something to do. Every item has an icon, drawn in a column of its own before
+ * the label, so labels line up in every menu and submenu; a checkable item shows a check in place of its icon while it
+ * is checked. `testID` names its drawn row on the web (the desktop's menu is the system's, which tests cannot press).
+ * `shortcut` is the key that does the same, as `nsh/keymap` writes it, shown at the row's end. */
 export type MenuEntry =
   | { type: 'separator' }
   | {
       label: string;
+      icon: IconName;
       onSelect?: () => void;
       disabled?: boolean;
+      /** Checkable: the check takes the icon's place while true. */
+      checked?: boolean;
       /** What the same thing is on the keyboard, shown at the row's end (it does not bind the key: the app has). */
       shortcut?: string;
-      /** It deletes or takes something back: it asks first, and is last in its menu, after a separator. */
+      /** It deletes or takes something back: it asks first, is last in its menu after a separator, and its icon and
+       * label are in the error colour. */
       destructive?: boolean;
       submenu?: MenuEntries;
       testID?: string;
@@ -53,6 +60,8 @@ function native(items: MenuEntries): MenuItem[] {
       ? m
       : {
           label: m.label,
+          // an SVG is a template there: drawn in the menu's text colour
+          icon: ICONS[m.checked ? 'check' : m.icon],
           disabled: m.disabled,
           onSelect: m.onSelect,
           destructive: m.destructive,
@@ -80,9 +89,19 @@ function keyLabel(s: string): string {
 }
 
 const POPUP = 'min-w-48 rounded-(--radius) bg-surface-container-highest p-(--space-2) shadow-lg';
-const ROW = 'h-10 flex-row items-center gap-(--space-4) rounded-(--radius-sm) px-(--space-4) hover:bg-accent focus:bg-accent disabled:opacity-40';
+const ROW =
+  'h-10 flex-row items-center gap-(--space-3) rounded-(--radius-sm) pl-(--space-3) pr-(--space-4) hover:bg-accent focus:bg-accent disabled:opacity-40';
 const WORD = 'flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line)';
-const KEY = 'text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground';
+const KEY = 'pl-(--space-4) text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground';
+
+/** The leading column: every row's icon (or its check) in the same width, so the labels start at one edge. */
+function Lead(props: { m: Extract<MenuEntry, { label: string }> }) {
+  return (
+    <View class="w-5 items-center">
+      <Icon name={props.m.checked ? 'check' : props.m.icon} size={18} tone={props.m.destructive ? 'destructive' : 'muted-foreground'} />
+    </View>
+  );
+}
 
 /** The web's rows of `items`, nested as the desktop's are. */
 function Rows(props: { items: MenuEntries }) {
@@ -95,6 +114,7 @@ function Rows(props: { items: MenuEntries }) {
           <Submenu
             trigger={
               <MenuRow disabled={m.disabled} class={ROW} testID={m.testID}>
+                <Lead m={m} />
                 <Text class={`${WORD} text-foreground`}>{m.label}</Text>
                 <Icon name="chevron-right" size={16} tone="muted-foreground" />
               </MenuRow>
@@ -104,6 +124,7 @@ function Rows(props: { items: MenuEntries }) {
           </Submenu>
         ) : (
           <MenuRow disabled={m.disabled} onSelect={m.onSelect} class={ROW} testID={m.testID}>
+            <Lead m={m} />
             <Text class={`${WORD} ${m.destructive ? 'text-destructive' : 'text-foreground'}`}>{m.label}</Text>
             {m.shortcut ? <Text class={KEY}>{keyLabel(m.shortcut)}</Text> : null}
           </MenuRow>

@@ -170,6 +170,13 @@ export const ICONS = [
   'flame',
   'square-dashed',
   'lasso',
+  // a panel's right-click moves (studio/ui/panel.tsx): beside a panel, to the window's edge
+  'panel-left',
+  'panel-right',
+  'panel-top',
+  'arrow-left-to-line',
+  'arrow-right-to-line',
+  'arrow-down-to-line',
 ];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });

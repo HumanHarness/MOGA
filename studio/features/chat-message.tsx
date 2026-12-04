@@ -490,20 +490,22 @@ async function revert(m: Message) {
 function messageMenu(m: Message): MenuEntries {
   const mine = m.role === 'user';
   return [
-    m.text && { label: tr('menu.message.copy'), onSelect: () => void copy(m.text, tr('menu.message.what')), testID: `message-copy-${m.id}` },
+    m.text && { label: tr('menu.message.copy'), icon: 'copy', onSelect: () => void copy(m.text, tr('menu.message.what')), testID: `message-copy-${m.id}` },
     {
       label: tr('chat.quote_message'),
+      icon: 'quote',
       onSelect: () => quote({ kind: 'message', message: m.id, excerpt: m.text.slice(0, 120) }),
       testID: `message-quote-${m.id}`,
     },
-    mine && m.text && { label: tr('menu.message.edit'), onSelect: () => prefill.set(m.text), testID: `message-edit-${m.id}` },
+    mine && m.text && { label: tr('menu.message.edit'), icon: 'square-pen', onSelect: () => prefill.set(m.text), testID: `message-edit-${m.id}` },
     { type: 'separator' },
     revertable(m) && {
       label: undo()[m.id] ? tr('chat.undo_revert') : tr('chat.revert'),
+      icon: 'undo-2',
       onSelect: () => void revert(m),
       testID: `message-revert-${m.id}`,
     },
-    mine && waits(m) && { label: tr('chat.later_withdraw'), onSelect: () => void withdrawMessage(m), testID: `message-withdraw-${m.id}` },
+    mine && waits(m) && { label: tr('chat.later_withdraw'), icon: 'x', onSelect: () => void withdrawMessage(m), testID: `message-withdraw-${m.id}` },
   ];
 }
 

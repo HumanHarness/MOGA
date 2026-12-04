@@ -20,22 +20,23 @@ export function saidMenu(it: Item): MenuEntries {
   const mine = !e?.gone && !!id;
   const comp = timeline()?.composition;
   return [
-    { label: tr('menu.said.open'), onSelect: () => openSaid(it), testID: `said-open-${it.key}` },
-    { label: tr('menu.said.go'), onSelect: () => seek(it.t), testID: `said-go-${it.key}` },
+    { label: tr('menu.said.open'), icon: 'message-square', onSelect: () => openSaid(it), testID: `said-open-${it.key}` },
+    { label: tr('menu.said.go'), icon: 'clock', onSelect: () => seek(it.t), testID: `said-go-${it.key}` },
     { type: 'separator' },
     (e || (it.note && comp)) && {
       label: tr('menu.preview.quote'),
+      icon: 'quote',
       onSelect: () => {
         quote(e ? { kind: 'example', id: e.id } : { kind: 'note', composition: comp!, id: it.note!.id });
         tell(tr('comments.quoted'));
       },
       testID: `said-quote-${it.key}`,
     },
-    it.text && { label: tr('menu.said.copy'), onSelect: () => void copy(it.text, it.text.slice(0, 24)), testID: `said-copy-${it.key}` },
+    it.text && { label: tr('menu.said.copy'), icon: 'copy', onSelect: () => void copy(it.text, it.text.slice(0, 24)), testID: `said-copy-${it.key}` },
     { type: 'separator' },
     mine &&
       (it.open
-        ? { label: tr('comments.resolve'), onSelect: () => void settleNote(id!, 'resolved'), testID: `said-resolve-${it.key}` }
-        : { label: tr('comments.reopen'), onSelect: () => void settleNote(id!, 'open'), testID: `said-reopen-${it.key}` }),
+        ? { label: tr('comments.resolve'), icon: 'check', onSelect: () => void settleNote(id!, 'resolved'), testID: `said-resolve-${it.key}` }
+        : { label: tr('comments.reopen'), icon: 'rotate-ccw-clock', onSelect: () => void settleNote(id!, 'open'), testID: `said-reopen-${it.key}` }),
   ];
 }
