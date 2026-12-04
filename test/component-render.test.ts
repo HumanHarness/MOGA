@@ -1,7 +1,8 @@
 // A project's own component drawn on the stage (ops/components.ts, runtime/runtime.ts): its keyframed props reach
 // renderAt, any frame draws the same in any order, a new version replaces the old on an open page, and a script error
 // is a page error. Needs Chromium, so it runs with the render tests in local `pnpm check`.
-import { test, after } from 'node:test';
+import { after } from 'node:test';
+import { test } from './slow-test.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

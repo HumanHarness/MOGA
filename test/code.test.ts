@@ -1,6 +1,7 @@
 // Code layers (runtime/code.ts): a page the author writes, driven by its own seek, its libraries, or virtual clocks.
 // Needs Chromium, so it runs with the render tests in local `pnpm check`.
-import { test, after } from 'node:test';
+import { after } from 'node:test';
+import { test } from './slow-test.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';

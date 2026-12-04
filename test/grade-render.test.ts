@@ -1,7 +1,8 @@
 // Adjustment elements painted for real (needs Chromium and ffmpeg; local `pnpm check`): the shader grades what is under
 // it exactly as the TypeScript twin says, what is over it stays as it was, and a render lands each change of grade on
 // its own frame.
-import { test, after } from 'node:test';
+import { after } from 'node:test';
+import { test } from './slow-test.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
