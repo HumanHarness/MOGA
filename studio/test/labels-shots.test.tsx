@@ -1,5 +1,5 @@
 // Light and dark pictures of colour labels (core/labels.ts): each composition in its own label and icon, each kind of
-// element and asset in its colour, wherever the Studio shows them (library, tabs, timeline, pick boxes, palette, chat,
+// element and asset in its colour, wherever the Studio shows them (library, tabs, pick boxes, palette, chat,
 // history, exports). Against `moga serve` on the demo project (node scripts/studio-seed.ts gives its compositions
 // labels); pictures in out/labels/.
 // nsh test --target web test/labels-shots.test.tsx
@@ -16,7 +16,7 @@ const maybe = async (step: () => Promise<unknown>) => {
   }
 };
 
-/** The Studio on the demo project, the timeline given more room. */
+/** The Studio on the demo project. */
 const start = async (colorScheme: 'light' | 'dark') => {
   const app = await open('../App.tsx', {
     locale: 'zh-CN',
@@ -29,7 +29,6 @@ const start = async (colorScheme: 'light' | 'dark') => {
       'moga.settings': ZH,
       'moga.launcher': 'off',
       'moga.library-view': 'list',
-      'moga.layout.v2': JSON.stringify({ sizes: { main: [38, 62] } }),
     },
   });
   await app.waitFor('id:stage-ready', { timeout: 30000 });
@@ -37,7 +36,7 @@ const start = async (colorScheme: 'light' | 'dark') => {
 };
 
 for (const colorScheme of ['light', 'dark'] as const) {
-  test(`colour labels: library, timeline, pick (${colorScheme})`, async () => {
+  test(`colour labels: library, pick (${colorScheme})`, async () => {
     const app = await start(colorScheme);
     await app.waitFor('id:stage-ready', { timeout: 30000 });
     await app.drag('id:rail-library', { x: 0, y: 0 });
@@ -49,13 +48,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.wait(500);
     await shot(app, 'palette', colorScheme);
     await app.keyboard.press('escape');
-    await app.press('id:group-header-action');
     await app.wait(2000);
-    await shot(app, 'library-timeline', colorScheme);
-    // a nested composition picked whole: a box over each of its elements, each in its kind's colour
-    await app.drag('id:group-block-action', { x: 0 });
+    await shot(app, 'library', colorScheme);
+    // the team's cards circled together: a box over each element in it, each in its kind's colour
+    await app.clear('id:clock');
+    await app.type('id:clock', '3.4');
+    await app.submit('id:clock');
     await app.wait(800);
-    await app.drag('id:inspector', { x: 0 });
+    await app.drag('id:inspector', { x: 360, y: 200 });
     await app.wait(1500);
     await shot(app, 'pick', colorScheme);
     await maybe(() => app.press('label:取消选中'));

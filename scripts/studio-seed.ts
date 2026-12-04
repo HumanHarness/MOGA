@@ -105,6 +105,21 @@ const agent = { ...ctx, surface: 'mcp' as const, by: { chat: 'cdemo0001', messag
 // before and after shows a real difference; --plain keeps the first cut (no footage is fetched)
 if (!process.argv.includes('--plain')) {
   const doc = await showcase(dir);
+  // two elements by the title with names longer than a chip, one in each language: the selection toolbar's nearby
+  // chips show a long name whole, wrapped (studio/test/nearby.test.tsx)
+  const LONG: Record<string, string> = {
+    rec: '录制标记：左上角一闪一闪的红点和 REC 字样',
+    'frame-tl': 'Top-left corner bracket that frames the opening title card',
+  };
+  // the document may still be scenes of layers (version 1) or elements: every list of things with ids, all the way down
+  const named = (v: unknown): void => {
+    if (Array.isArray(v)) return v.forEach(named);
+    if (!v || typeof v !== 'object') return;
+    const o = v as Record<string, unknown>;
+    if (typeof o.id === 'string' && LONG[o.id]) o.name = LONG[o.id];
+    for (const k of ['scenes', 'layers', 'elements']) named(o[k]);
+  };
+  named(doc);
   await registry.run(
     'put_composition',
     {

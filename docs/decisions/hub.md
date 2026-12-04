@@ -4,9 +4,15 @@ MOGA Hub (`hub/worker.ts`, DP14) lists packages and serves them by content hash.
 
 <a id="popularity"></a>
 
-## Popularity: downloads per day, rankings computed on request, favorites outlive packages
+## Popularity: downloads per visitor and day, rankings computed on request, favorites outlive packages
 
-Every download of a package file (`GET /v1/blobs/<hash>`) adds one to the package's all-time `imports` and to its row for the UTC day in `downloads`. Search takes `sort`, modelled on the Tobs Marketplace's rankings (BotHarness/DeepSeekBot `docs/decisions/marketplace.md`):
+A download is a package file (`GET /v1/blobs/<hash>`, its rest after a cut counting nothing more) or a shadcn item (`GET /r/<package>[/<tag>].json`). It adds one to the package's all-time `imports` and to its row for the UTC day in `downloads`, once per IP, package and UTC day: the same address taking the same package again that day, as a file or an item, counts nothing (`hub/counts.ts`, migration 0009). The IP is Cloudflare's `CF-Connecting-IP` and is never kept: `download_visitors` holds only an HMAC-SHA256 of it under that day's salt, 32 random bytes in `download_salts` made by the day's first download, and that download deletes salts and visitors older than yesterday, so at most 2 days are kept and once a salt is gone nobody can tell its visitors apart. The projects a package was imported into (`projects`, from the opaque id MOGA sends in `x-moga-project`) count as before, whatever the address.
+
+A page that imports a component as an ES module with no build (`GET /m/<package>/<tag>.js`) loads it on every view, so that is not a download: it adds one to `packages.module_loads` and to the day's row in `module_loads`, every load, and no ranking reads it. Cards carry `module_loads` beside `imports`; the Studio and the website do not show it yet.
+
+Counts made before migration 0009 stay as they were: earlier `imports` and `downloads` include every module load and repeated download, and are not recounted. Hot and rising, reading the last 14 days, settle within two weeks of the change; the all-time `downloads` ranking keeps the old excess.
+
+Search takes `sort`, modelled on the Tobs Marketplace's rankings (BotHarness/DeepSeekBot `docs/decisions/marketplace.md`):
 
 - `hot`: downloads in the last 7 days; ties go to favorites, then all-time downloads, then the name.
 - `rising`: downloads in the last 7 days minus the 7 days before, for packages with at least `RISING_FLOOR` (3) downloads this week and more than the week before.
@@ -14,13 +20,13 @@ Every download of a package file (`GET /v1/blobs/<hash>`) adds one to the packag
 
 Public projects rank the same way from their opens: opening a copy adds one to the project's all-time `opens` and to its row for the UTC day in `project_opens` (not when the owner opens it), and `GET /v1/projects` takes `sort` `updated` (newest published, the default), `hot`, `rising` (the same `RISING_FLOOR`) or `opens`. The start screen's 发现项目 offers them as filters.
 
-Unlike Tobs, which snapshots its rankings once a day from a cron job, the Hub computes them in the search query (the `downloads` table is small, and search answers are cached for 30 seconds). Like Tobs's Apply Count, a download is not deduplicated or protected against inflation: nothing depends on the number yet. Revisit both before a ranking decides anything of value.
+Unlike Tobs, which snapshots its rankings once a day from a cron job, the Hub computes them in the search query (the `downloads` table is small, and search answers are cached for 30 seconds). Counting once per IP and day stops one page's views or one client's retries from raising a package, but not someone with many addresses: revisit before a ranking decides anything of value.
 
 A signed-in person keeps favorites (`favorites`, one row per person and package; `packages.favorites` counts them). Only a package on the Hub can be added. When a package is unlisted, loses its last listed version, or is deleted, its favorites stay on each person's list marked unavailable (`unlisted`, `taken-down`, `deleted`) and can still be removed; a deleted one keeps the title it had and is marked `deleted_at`, so a new package that later takes the name is not kept by them.
 
-Why: the website and the Studio need a "what is good right now" view that is not just "newest", and people asked to keep packages they like. Counting per day is the least data that supports a week-over-week ranking. Keeping a removed favorite tells the person what happened instead of making it vanish.
+Why: the website and the Studio need a "what is good right now" view that is not just "newest", and people asked to keep packages they like. Counting per day is the least data that supports a week-over-week ranking. Module loads were counted as downloads at first, which ranked the packages on busy web pages by those pages' traffic; they are kept apart because how much a component is used on the web is still worth knowing. A salted hash that lives 2 days is the least that tells today's repeat from a new visitor without keeping who anyone is. Keeping a removed favorite tells the person what happened instead of making it vanish.
 
-Enforced by: [rankings and favorites](../../test/hub.test.ts), [project rankings](../../test/cloud.test.ts).
+Enforced by: [rankings and favorites](../../test/hub.test.ts), [once per visitor and day](../../test/hub-counts.test.ts), [registry items and module loads](../../test/registry.test.ts), [project rankings](../../test/cloud.test.ts).
 
 ## Whole projects: cloud saves and public projects, one upload in chunks
 
@@ -52,6 +58,30 @@ Why not merge files: compositions are JSON a person and an agent edit freely, an
 
 Enforced by: [auto sync](../../test/cloud-sync.test.ts).
 
+<a id="project-packages"></a>
+
+## Project packages: a whole project in the market, opened as a new project
+
+A project goes to the market as a package of its own kind (`kind: "project"` in the same `.mogapkg` format, `ops/project-package.ts`), so it is listed, ranked, favorited, versioned, yanked and imported exactly as components and bundles are, under the same open licences. It holds the project's documents and what its compositions need: moga.json without this computer's paths (linked codebases, references outside it), TASTE.md, its tokens, compositions, assets and locales, its own components, skills, code rules and colour looks, how its library files them (`library/folders.json`, `library/media.json`), and the media its compositions use. Media no composition uses, renders, chats, the version history, golden frames, documents, feedback and judgements stay with the project, and packing lists them (`skipped`, with why). Media have the bundle's limits (256 MB a file, 1 GB together) and travel the same way: in the zip when packed by hand, as chunks beside a slim package on the Hub. The cover is a still of one composition (the first unless `composition` names another), the frame of four across it that shows the most, light and dark.
+
+Importing one (`hub_import`, `open_pack`, the market's open link) always makes a new project under the MOGA home, named after it, and never touches the open one; moga.json `from` names the package, version, hash and licence. Every file is checked against its hash first, and the package is never read again.
+
+The Hub lists projects only when asked (`kind=project` on `/v1/packages`, `hub_search { kind: "project" }`); a search with no kind keeps listing components and bundles, the packages one imports into a project. A MOGA from before this change refuses a project package ("this MOGA imports components, bundles and projects" names what it reads), so it must never be offered one. A project is listed whole: it has no items (`/v1/items`), no live preview of its own and no registry items.
+
+Decided (2026-12): project packages and public projects both stay, side by side; `hub_publish_project` and public projects are unchanged. They differ in what they are for:
+
+|                | Public project (`hub_publish_project`)                                  | Project package (`hub_publish { whole_project }`)                                                    |
+| -------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| What goes      | the whole folder as a cloud snapshot (history included, chats if asked) | the compositions and what they need; chats, history, documents, judgements and unused media left out |
+| Licence        | any of `CC-BY-4.0`, `CC-BY-NC-4.0`, `CC0-1.0`, `view-only`              | open licences only (`LICENSES`), as every package                                                    |
+| Versions       | one public snapshot, replaced when published again                      | versions that never change, checked by hash, yanked one by one                                       |
+| Where it shows | the start screen's 发现项目 (`/v1/projects`)                            | the market beside components and bundles (`/v1/packages?kind=project`)                               |
+| Opening        | a copy linked to the cloud project it came from                         | a new project of the opener's own, moga.json `from` naming the package                               |
+
+Why both: a public project shares one's work as it is, to look at or learn from; a project package gives others something to build from, with the market's promise that it is free to copy and change and never changes under them.
+
+Enforced by: [project packages](../../test/project-packages.test.ts).
+
 <a id="live-preview"></a>
 
 ## Live preview: the Hub builds each package's components, nothing asked of the publisher
@@ -68,7 +98,7 @@ A package's cover is a still. To show what a component does, the Hub answers `GE
 
 ## Components outside MOGA: shadcn registry items, a player, a theme preset
 
-Every component of a listed package is also a [shadcn registry item](https://ui.shadcn.com/docs/registry/getting-started) (`hub/registry.ts`): `GET /r/<package>/<tag>.json` (a component package at `/r/<package>.json`), listed in `/r/registry.json`, so `npx shadcn add <url>` copies it into any project, with no account and no MOGA. An item carries the component's own source (its imports without `.ts`, so a bundler-resolved project takes them as they are) and an `index.ts` that defines it with `@moga/player`, which comes in as an item of its own (`/r/player.json`). A component written in JSX ships as MOGA builds it, one `component.js` with a `.d.ts`: MOGA's JSX makes real DOM elements, and a project's JSX setting would make React ones or none. An item is built from the package's bytes once and kept in R2 by hash, and counts a download of its package, as `/v1/blobs` does.
+Every component of a listed package is also a [shadcn registry item](https://ui.shadcn.com/docs/registry/getting-started) (`hub/registry.ts`): `GET /r/<package>/<tag>.json` (a component package at `/r/<package>.json`), listed in `/r/registry.json`, so `npx shadcn add <url>` copies it into any project, with no account and no MOGA. An item carries the component's own source (its imports without `.ts`, so a bundler-resolved project takes them as they are) and an `index.ts` that defines it with `@moga/player`, which comes in as an item of its own (`/r/player.json`). A component written in JSX ships as MOGA builds it, one `component.js` with a `.d.ts`: MOGA's JSX makes real DOM elements, and a project's JSX setting would make React ones or none. An item is built from the package's bytes once and kept in R2 by hash, and counts a download of its package, as `/v1/blobs` does ([once per IP a day](#popularity)); a module from `/m/` counts a module load instead.
 
 The player (`packages/player`) is the mechanism only: it defines the element, fills the props, keeps the clock, and hands `renderAt` the ctx MOGA's stage hands it, with M3 Expressive's springs and curves built in. Colours, corners and type are a theme preset (`dist/theme.js`, M3 Expressive's classic-blue scheme), which a page swaps for its own. `scripts/player-package.ts` builds both into `packages/player/dist/` (committed, with `files.gen.ts` for the Hub; `test/registry.test.ts` fails when they are stale), and `scripts/player-check.ts` compares the player's frames with `still`, which must be identical. The contract between a component and any host is [the motion component spec](../motion-spec.md).
 

@@ -137,9 +137,13 @@ test('one MCP server, set up anywhere, picks a project, makes one and imports in
     const used = (await call('use_project', { project: demo })).value;
     assert.ok(used.compositions.includes('teaser'));
     assert.ok((await call('list_compositions')).value.some((c: any) => (c.name ?? c) === 'teaser'));
-    // a new one: the tools after it work there
+    // a new one, with its main composition: the tools after it work there
     const made = (await call('new_project', { name: 'Promo', dir: path.join(home, 'promo') })).value;
-    assert.deepEqual((await call('list_compositions')).value, []);
+    assert.equal(made.composition, 'main');
+    assert.deepEqual(
+      (await call('list_compositions')).value.map((c: any) => [c.name, c.title, c.elements]),
+      [['main', 'Main', 0]],
+    );
     // a file on this computer, imported by its path
     const png = path.join(nowhere, 'shot.png');
     fs.writeFileSync(png, Buffer.from('89504e470d0a1a0a', 'hex'));

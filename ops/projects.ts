@@ -98,7 +98,10 @@ export function openProject(dir: string): ProjectEntry {
   return entry;
 }
 
-/** Makes an empty project: in `dir`, or a folder named after it under the MOGA home's projects/. */
+/** The composition a new project starts with (new_project makes it with new_composition), so it opens on something to
+ * work in: its main composition, titled in the person's language. */
+export const MAIN_COMPOSITION = { name: 'main', title: { zh: '主合成', en: 'Main' }, format: '1080p', fps: 30, duration: 10 } as const;
+
 /** The sample project MOGA ships: a short film with its footage, pictures and music, to try things on. It comes in two
  * languages, examples/sample (Chinese) and examples/sample-en (any other); a checkout without the English one copies
  * the Chinese one. */

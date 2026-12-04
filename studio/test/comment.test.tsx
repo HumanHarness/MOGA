@@ -20,7 +20,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     // a clean header: no 好 / 不好, no time text
     expect(app.shows('id:mark-good')).toBe(false);
-    expect(app.shows('id:timeline-selection')).toBe(false);
     await app.clear('id:clock');
     await app.type('id:clock', '6.2');
     await app.submit('id:clock');

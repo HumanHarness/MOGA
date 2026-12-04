@@ -2,7 +2,7 @@
 // with a project that has a chat, examples, notes and a template (see "Desktop app" in AGENTS.md).
 // nsh test --target web test/shots.test.tsx
 import { open, test } from 'nsh/test';
-import { pickFilter } from './place';
+import { pickFilter, pickOnFrame, SEEDED } from './place';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -17,7 +17,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       height: 900,
       colorScheme,
       network: 'live',
-      storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
     });
     await app.waitFor('id:stage', { timeout: 15000 });
     // open the conversation that has messages from the list of all of them (once the last one has opened)
@@ -32,14 +32,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.wait(2500);
     await app.screenshot(out(`chat-${colorScheme}`));
 
-    // a group on the timeline, then a component picked on the preview inside it
-    await app.drag('id:group-block-action', { x: 0 });
-    await app.wait(800);
-    await app.screenshot(out(`timeline-${colorScheme}`));
-    await app.drag('id:inspector', { x: 0 });
-    await app.wait(1500);
+    // the call to action at 6.6 s, picked on the preview; its stretch set on the feedback card
+    await pickOnFrame(app, SEEDED.cta);
+    await app.wait(1100);
     await app.screenshot(out(`pick-${colorScheme}`));
-    await app.drag('id:range-to', { x: -60 });
+    await app.waitFor('id:toolbar-range-to', { timeout: 5000 });
+    await app.drag('id:toolbar-range-to', { x: -60 });
     await app.press('id:toolbar-bad');
     await app.type('id:toolbar-draft', '按下时形状来回变形');
     await app.wait(600);
@@ -49,10 +47,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.screenshot(out(`solo-${colorScheme}`));
     await app.press('id:toolbar-focus');
 
-    // a comment on a stretch, opened from its lane: the overlapping ones gather; pressing them zooms in
+    // a comment on a stretch, opened from its tick on the play bar
     await app.press('id:toolbar-close');
-    await app.press('id:feed-cluster-2.20');
-    await app.press('id:feed-chooser >> label:批注：标题停太久，最后半秒画面是死的，提前接下一个动作');
+    await app.press('id:playbar-ticks >> label:标题停太久，最后半秒画面是死的，提前接下一个动作');
     await app.wait(1500);
     await app.screenshot(out(`comment-${colorScheme}`));
 

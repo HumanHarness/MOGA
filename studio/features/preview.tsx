@@ -29,19 +29,20 @@ import {
   duration,
   refresh,
 } from '../store';
-import { layerFocus, layerSource, layerSpan } from './layer-focus';
+import { layerFocus, layerSource } from './layer-focus';
 import { regionText } from './describe';
 import { Icon } from '../ui/icon';
 import { Panel, PanelHeader } from '../ui/panel';
 import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
-import { adds, clickLayer, pickedHere, pickLayer, openLayer, seek, picksOf } from './feedback';
-import { docTitle, OpenTabs, tabsInTimeline } from './tabs';
+import { adds, clickLayer, pickedHere, pickLayer, pickWholeFrame, openLayer, sayAboutIt, seek, picksOf } from './feedback';
+import { docTitle, OpenTabs } from './tabs';
 import { ExportButton } from './export';
-import { CompareBar, CompareStage, changedRanges, comparing } from './compare';
+import { CompareBar, CompareStage, comparing } from './compare';
 import { RevertButton } from './history';
-import { Slider } from '../ui/scrub';
-import { double, LASSO_STEP, Outline, outlineBox, pickTool, PickTool } from './preview-pick';
+import { dragTime, PlayBar } from './preview-time';
+import { SaidCard } from './playbar-ticks';
+import { double, LASSO_STEP, Outline, outlineBox, PickMode, pickTool, PickTool } from './preview-pick';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
 import { MediaNote, MediaStage, fileWaiting } from './preview-media';
@@ -417,9 +418,7 @@ function Toolbar() {
   // header: the preview's own header keeps its room for the tabs, and export as an icon
   return (
     <PanelHeader icon="video" title={tr('panel.preview')} handle={PREVIEW}>
-      <If when={!tabsInTimeline()} else={<View class="flex-1" />}>
-        <OpenTabs />
-      </If>
+      <OpenTabs />
       {/* a layer's tab plays its element; its source (a code layer's page, any other element's JSON) is one press away */}
       <If when={layerFocus()}>
         <IconButton
@@ -559,33 +558,6 @@ function DocStage(props: { item: string }) {
   );
 }
 
-/** The playhead's bar under the preview, drawn as the card's range slider is (M3 Expressive): a thick track cut around a
- * line handle, played time on the primary colour before it. A press anywhere on its row jumps there; held and dragged,
- * wherever it went down, it moves the playhead by the pointer's travel (a swipe across the bar is the whole film). */
-function PlayBar(props: { d: number }) {
-  // a layer's tab: the bar runs over its element's stretch only
-  const from = () => layerSpan()?.from ?? 0;
-  const end = () => Math.max((layerSpan()?.to ?? props.d) - 1 / 30, from() + 0.01);
-  const frame = (t: number) => Math.round(t * 30) / 30;
-  return (
-    <Slider
-      value={Math.max(from(), Math.min(playhead(), end()))}
-      min={from()}
-      max={end()}
-      step={1 / 30}
-      onStart={() => playing.set(false)}
-      onChange={(t) => playhead.set(frame(t))}
-      label={tr('preview.time')}
-      text={stamp(playhead())}
-      size="lg"
-      // a compare tab: where the version looked at changed something lights up on the bar
-      ranges={changedRanges()}
-      testID="playbar"
-      handleTestID="playbar-handle"
-    />
-  );
-}
-
 /** The frame while the stage loads: a pulsing block at the composition's size with its name and format, then why it
  * waits or failed (the step and the stage's own words), with Retry and Copy details to report it. */
 function StageSkeleton() {
@@ -672,6 +644,10 @@ export function PreviewPane() {
     return { width: Math.floor(w * k), height: Math.floor(h * k) };
   });
   const d = computed(() => duration() || 1);
+  const around = dragTime(
+    () => size().width,
+    () => showing() && !comparing(),
+  );
   return (
     <Panel id={PREVIEW} testID="panel-preview">
       <Toolbar />
@@ -684,13 +660,18 @@ export function PreviewPane() {
           else={docItem().startsWith('tokens:') ? <TokensPane /> : docItem() ? <DocStage item={docItem()} /> : <MediaStage path={mediaFile()} />}
         >
           <View class="flex-1">
+            {/* held and dragged sideways on the empty space around the frame, time moves (a drag across the frame's width
+            is the whole film, as the wheel); on the frame itself a press picks and a drag boxes or circles */}
             <View
               class="flex-1 items-center justify-center px-(--space-7)"
+              style={{ cursor: showing() && !comparing() ? (around.held() ? 'grabbing' : 'grab') : 'auto' }}
               onLayout={bind((e) => room.set({ width: e.bounds.size.width - 48, height: e.bounds.size.height }))}
+              {...around.props}
+              testID="preview-around"
             >
               <If when={showing()} else={<Empty icon="clapperboard" title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
                 <If when={!comparing()} else={<CompareStage room={room()} />}>
-                  <View style={{ width: size().width, height: size().height }}>
+                  <View style={{ width: size().width, height: size().height, cursor: 'default' }}>
                     <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden bg-surface-container-lowest" testID="stage-frame">
                       <If when={stageHtml()}>
                         <WebView
@@ -721,11 +702,30 @@ export function PreviewPane() {
                   </View>
                 </If>
               </If>
+              {/* what was said, opened from its tick on the play bar (or its row in 历史): its thread, over the frame's foot */}
+              <View class="absolute inset-x-0 bottom-(--space-3) items-center px-(--space-7)" style={{ pointerEvents: 'box-none', cursor: 'default' }}>
+                <SaidCard />
+              </View>
             </View>
             <If when={showing()}>
-              <View class="gap-(--space-3) px-(--space-7) pb-(--space-3) pt-(--space-3)">
+              <View class="gap-(--space-1) px-(--space-7) pb-(--space-3) pt-(--space-3)">
                 {/* a compare tab: how the two versions are looked at, over the bar they play on, and going back to before */}
                 <CompareBar end={<RevertButton />} />
+                {/* the bar has the panel's whole width: it is the one place time is picked and what was said is marked */}
+                <View class="flex-row items-center gap-(--space-3)">
+                  <PlayBar d={d()} />
+                  {/* feedback on the whole frame shown, nothing picked first: the same toolbar, about every element on it */}
+                  <If when={composition() && !layerFocus()}>
+                    <Button
+                      label={tr('common.comment')}
+                      icon="message-square-plus"
+                      variant="tonal"
+                      size="sm"
+                      onPress={() => void pickWholeFrame().then(sayAboutIt)}
+                      testID="comment-frame"
+                    />
+                  </If>
+                </View>
                 <View class="flex-row items-center gap-(--space-4)">
                   <IconButton
                     icon={playing() ? 'pause' : 'play'}
@@ -734,7 +734,6 @@ export function PreviewPane() {
                     onPress={() => playing.set(!playing())}
                     testID="play"
                   />
-                  <PlayBar d={d()} />
                   <Clock jump={jump()} onJump={jump.set} />
                   {/* off: playing stops at the end; on: it starts again from the beginning */}
                   <IconButton
@@ -744,9 +743,11 @@ export function PreviewPane() {
                     onPress={() => looping.set(!looping())}
                     testID="loop"
                   />
-                  {/* the tools for the frame keep to the bar's right end; wrapped, Segmented's own self-start leaves the
+                  {/* the tools for the frame keep to the row's right end; wrapped, Segmented's own self-start leaves the
                   row's centring alone */}
-                  <View>
+                  <View class="flex-1" />
+                  <View class="flex-row items-center gap-(--space-2)">
+                    <PickMode />
                     <PickTool />
                   </View>
                 </View>
@@ -759,4 +760,4 @@ export function PreviewPane() {
   );
 }
 
-export { quote };
+export { DocStage, PlayBar, StageSkeleton, quote, showing, still };

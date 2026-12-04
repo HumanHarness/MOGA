@@ -1,5 +1,5 @@
 // MOGA, the desktop app. The Control Rail on the left shows and hides the panels (the conversation, the library, the
-// preview, the timeline, settings, a project's plugins); right of it, the panels in a free layout (panels.tsx): columns
+// preview, settings, a project's plugins); right of it, the panels in a free layout (panels.tsx): columns
 // and rows as a person drags them, panels sharing a place as tabs. Every panel is a ui/panel Panel: a rounded tonal
 // block with a fixed-height header of icon + label; one gap token (--panel-gap) separates them everywhere and shows the
 // window's darker tone (no lines). Panels come from the registry, so a plugin can add one or replace a built-in.
@@ -26,7 +26,6 @@ import { HistoryPane } from './features/history';
 import { HistoryCounts } from './features/inbox';
 import { queue } from './features/review';
 import { PreviewPane } from './features/preview';
-import { TimelinePanel } from './features/timeline';
 import { SettingsScreen } from './features/settings';
 import { watchForUpdates } from './features/update';
 import { Rail } from './features/rail';
@@ -66,11 +65,14 @@ import { AnalyticsDialog, askAnalytics } from './features/consent';
 import { FeedbackShareDialog } from './features/feedback-share';
 import { LayoutDialog } from './features/setup';
 import { AccountDialogs } from './features/account';
+import { PublishDialog } from './features/publish';
 import { BetaLock, untilUnlocked } from './features/beta';
 import { followProject } from './features/live';
 import { GuideLayer } from './features/guide';
 // every panel's own guide, offered by the right-click menu of its tab
 import './features/panel-guides';
+// the Marketplace: its own panel and rail switch
+import './features/market';
 import { Palette } from './features/palette';
 import { Snackbar } from './features/snackbar';
 import { aiWorking, Launcher } from './features/launcher';
@@ -150,21 +152,10 @@ onScope(() => {
     chrome: false,
     render: () => <PreviewPane />,
   });
-  registerPanel({
-    id: 'timeline',
-    get title() {
-      return tr('panel.timeline');
-    },
-    icon: 'panel-bottom',
-    place: 'sub',
-    order: 10,
-    chrome: false,
-    render: () => <TimelinePanel />,
-  });
 });
 
-/** One place: the panels sharing it as tabs in its header (in their order), the front one showing. The preview and
- * the timeline draw their own panel and header, and have a place to themselves. */
+/** One place: the panels sharing it as tabs in its header (in their order), the front one showing. The preview draws
+ * its own panel and header, and has a place to itself. */
 function Place(props: { s: Stack }) {
   // only which panel is in front of this place: another place's tab switch, or the list of panels changing, must not
   // draw this one again (the preview's page would reload and flash black)
@@ -252,8 +243,7 @@ function KeptPreview() {
 
 /** What a part of the layout wants along its split's axis: the preview's part takes what the others leave. */
 const holdsPreview = (n: Node): boolean => (n.t === 'stack' ? n.tabs.includes(PREVIEW) : n.kids.some(holdsPreview));
-const want = (n: Node, axis: 'row' | 'col', all: Node[]) =>
-  holdsPreview(n) || !all.some(holdsPreview) ? null : axis === 'row' ? 400 : n.t === 'stack' && n.tabs.includes('timeline') ? 360 : 300;
+const want = (n: Node, axis: 'row' | 'col', all: Node[]) => (holdsPreview(n) || !all.some(holdsPreview) ? null : axis === 'row' ? 400 : 300);
 
 /** A part of the layout: a place, or places side by side (a row) or one over another (a column), each resizable.
  * One gap (--panel-gap) everywhere: the handles sit inside it. */
@@ -466,6 +456,7 @@ function App() {
         <FeedbackShareDialog />
         <LayoutDialog />
         <AccountDialogs />
+        <PublishDialog />
         <PublishProjectDialog />
       </If>
       <GuideLayer />

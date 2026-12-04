@@ -5,7 +5,7 @@
 // often it was imported, and the way to Settings → 账号 to edit the profile or manage the packages; or, signed out, a line
 // saying signing in is for publishing (account.tsx). A package downloads as a job of the import module (imports.tsx):
 // its card shows that job's line (how far, a dropped connection being retried) and a button that stops it.
-import { computed, signal, Text, View } from 'nsh';
+import { computed, effect, signal, Text, untracked, View, type Signal } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -15,12 +15,13 @@ import { concentric } from '../ui/shape';
 import { op } from '../api';
 import { mode, refresh, tell } from '../store';
 import { settingsOpen } from './settings-open';
-import { bind, here, scoped, scopeEffect } from '../scope';
+import { bind, here } from '../scope';
 import { account, Avatar, contentsLine, loadAccount, requireSignIn } from './account';
 import { IconButton } from '../ui/button';
 import { section } from './settings';
 import { LinearProgress } from '../ui/progress';
-import { fraction, hubJob, importFromHub, status, stopJob } from './imports';
+import { fraction, hubJob, importFromHub, openProjectFromHub, status, stopJob } from './imports';
+import { goTo } from './projects';
 
 export type HubCard = {
   name: string;
@@ -31,7 +32,8 @@ export type HubCard = {
   imports: number;
   projects?: number;
   listed?: boolean;
-  /** component, or bundle: a library folder's components, skills and rules together */
+  /** component; bundle: a library folder's components, skills and rules together; project: a whole project, which
+   * opens as a new one */
   kind?: string;
   contents?: Record<string, number>;
   publisher?: { name: string; avatar?: string };
@@ -41,42 +43,75 @@ export type HubCard = {
   imported?: { tag: string; version: string };
 };
 
-const found = scoped<HubCard[] | null>(null);
-const failed = scoped('');
-const importing = scoped('');
-/** 我的: what the signed-in person published, instead of the search. */
-const mine = scoped(false);
+/** How the Hub orders what it lists (hub_search sort): hot is the Marketplace's own, the most downloaded this week. */
+export type HubSort = 'updated' | 'hot';
 
-/** Asks the Hub for what matches the library's search words. */
-export async function searchOnline(q: string) {
-  const w = here();
+/** One list of the Hub's packages: the library's 在线 section and the Marketplace panel each keep their own, so both
+ * can show at once with their own words. */
+type Online = {
+  found: Signal<HubCard[] | null>;
+  failed: Signal<string>;
+  importing: Signal<string>;
+  /** 我的: what the signed-in person published, instead of the search. */
+  mine: Signal<boolean>;
+  sort: HubSort;
+  /** project: whole projects (asked for by name: a search with no kind lists components and bundles) */
+  kind: () => 'project' | undefined;
+};
+
+/** Asks the Hub for what matches the search words. */
+async function searchOnline(o: Online, q: string) {
   try {
-    const r = mine() ? await op<{ packages: HubCard[] }>('hub_mine') : await op<{ packages: HubCard[] }>('hub_search', { query: q.trim(), limit: 60 });
-    w.run(() => {
-      failed.set('');
-      found.set(r.packages);
-    });
+    const r = o.mine()
+      ? await op<{ packages: HubCard[] }>('hub_mine')
+      : await op<{ packages: HubCard[] }>('hub_search', {
+          query: q.trim(),
+          limit: 60,
+          ...(o.sort === 'updated' ? {} : { sort: o.sort }),
+          ...(o.kind() ? { kind: o.kind() } : {}),
+        });
+    o.failed.set('');
+    // 我的 lists every kind one published; the Marketplace's switch shows projects or the rest
+    o.found.set(o.mine() ? r.packages.filter((c) => (c.kind === 'project') === !!o.kind()) : r.packages);
   } catch (e) {
-    w.run(() => {
-      found.set([]);
-      failed.set((e as Error).message);
-    });
+    o.found.set([]);
+    o.failed.set((e as Error).message);
   }
 }
 
-async function importCard(c: HubCard, q: string) {
+/** Downloads a package into this project, as a job of the import module (its bar here and on the imports card follow
+ * the download); true once it is in. */
+export async function importHubCard(c: HubCard): Promise<boolean> {
   const w = here();
-  importing.set(c.name);
+  if (!(await importFromHub(c))) return false;
+  await w.run(refresh);
+  w.run(() => tell(tr('library.online.imported_now', { title: c.title })));
+  return true;
+}
+
+async function importCard(o: Online, c: HubCard, q: string) {
+  o.importing.set(c.name);
   try {
-    // a job of the import module: its bar here and on the imports card follow the download
-    if (!(await importFromHub(c))) return;
-    await w.run(refresh);
-    w.run(() => tell(tr('library.online.imported_now', { title: c.title })));
-    await searchOnline(q);
+    if (await importHubCard(c)) await searchOnline(o, q);
   } finally {
-    w.run(() => importing.set(''));
+    o.importing.set('');
   }
 }
+
+/** Opens a project from the Marketplace as a new project of one's own and goes there; this one is left as it was. */
+async function openCard(o: Online, c: HubCard) {
+  const w = here();
+  o.importing.set(c.name);
+  try {
+    const p = await openProjectFromHub(c);
+    if (p) await w.run(() => goTo(p.id));
+  } finally {
+    w.run(() => o.importing.set(''));
+  }
+}
+
+/** A card's mark: a project, a bundle (a folder) or a component. */
+const iconOf = (c: HubCard) => (c.kind === 'project' ? 'clapperboard' : c.kind === 'bundle' ? 'folder' : 'component');
 
 /** The card's download: the import module's line for it (how far, what is happening) and stop. */
 function DownloadRow(props: { name: string }) {
@@ -105,7 +140,7 @@ const CARD_PAD = 'space-3';
 const PICTURE_RADIUS = concentric('radius-lg', CARD_PAD);
 const CARD_MIN = 168;
 
-function OnlineCard(props: { c: HubCard; width: number; q: () => string; mine?: boolean }) {
+function OnlineCard(props: { o: Online; c: HubCard; width: number; q: () => string; mine?: boolean }) {
   const c = props.c;
   const picture = computed(() => c.previews[mode()] ?? c.previews.light ?? '');
   const newer = () => !!c.imported && c.imported.version !== c.version;
@@ -115,14 +150,14 @@ function OnlineCard(props: { c: HubCard; width: number; q: () => string; mine?: 
         {picture() ? (
           <Picture src={picture()} placeholder={c.placeholders?.[mode()] ?? c.placeholders?.light} class="absolute inset-0 h-full w-full object-cover" />
         ) : (
-          <Icon name={c.kind === 'bundle' ? 'folder' : 'component'} size={24} tone="muted-foreground" />
+          <Icon name={iconOf(c)} size={24} tone="muted-foreground" />
         )}
       </View>
       <View class="flex-row items-center gap-(--space-2)">
-        <Icon name={c.kind === 'bundle' ? 'folder' : 'component'} size={16} tone="primary" />
+        <Icon name={iconOf(c)} size={16} tone="primary" />
         <Text class="flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{c.title}</Text>
       </View>
-      {c.kind === 'bundle' ? (
+      {c.kind === 'bundle' || c.kind === 'project' ? (
         <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground" testID={`online-contents-${c.name}`}>
           {contentsLine(c.contents)}
         </Text>
@@ -140,7 +175,7 @@ function OnlineCard(props: { c: HubCard; width: number; q: () => string; mine?: 
           <Text class="flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`${c.publisher?.name ?? c.name} · ${c.version}`}</Text>
         </View>
       )}
-      {importing() === c.name ? (
+      {props.o.importing() === c.name ? (
         <DownloadRow name={c.name} />
       ) : (
         <View class="flex-row flex-wrap items-center gap-(--space-2)">
@@ -149,6 +184,16 @@ function OnlineCard(props: { c: HubCard; width: number; q: () => string; mine?: 
               {c.listed === false ? <Chip label={tr('account.unlisted')} icon="eye-off" testID={`online-unlisted-${c.name}`} /> : null}
               <Button label={tr('account.manage')} icon="settings" variant="text" size="sm" onPress={openAccount} testID={`online-manage-${c.name}`} />
             </>
+          ) : c.kind === 'project' ? (
+            <Button
+              label={tr('market.open_project')}
+              icon="folder-open"
+              variant="tonal"
+              size="sm"
+              disabled={!!props.o.importing()}
+              onPress={() => void openCard(props.o, c)}
+              testID={`online-open-${c.name}`}
+            />
           ) : c.imported && !newer() ? (
             <Chip label={tr('library.online.imported', { version: c.imported.version })} icon="check" testID={`online-imported-${c.name}`} />
           ) : (
@@ -157,8 +202,8 @@ function OnlineCard(props: { c: HubCard; width: number; q: () => string; mine?: 
               icon={newer() ? 'refresh-cw' : 'download'}
               variant="tonal"
               size="sm"
-              disabled={!!importing()}
-              onPress={() => void importCard(c, props.q())}
+              disabled={!!props.o.importing()}
+              onPress={() => void importCard(props.o, c, props.q())}
               testID={`online-import-${c.name}`}
             />
           )}
@@ -175,11 +220,12 @@ const openAccount = () => {
 };
 
 /** Who is signed in, or why one would sign in; and 我的, what they published. */
-function AccountBar(props: { q: () => string }) {
+function AccountBar(props: { o: Online; q: () => string }) {
+  const { mine } = props.o;
   const show = (m: boolean) => {
     mine.set(m);
-    found.set(null);
-    void searchOnline(props.q());
+    props.o.found.set(null);
+    void searchOnline(props.o, props.q());
   };
   // the bar follows signing in and out while it is on screen
   return (
@@ -201,13 +247,25 @@ function AccountBar(props: { q: () => string }) {
   );
 }
 
-/** The 在线 section, searching with the library's field (q). */
-export function OnlinePane(props: { q: () => string }) {
-  scopeEffect(() => {
-    void searchOnline(props.q());
+/** MOGA Hub's packages matching q (the library's field, or the Marketplace panel's), in `sort` order; whole projects
+ * when kind says so. */
+export function OnlinePane(props: { q: () => string; sort?: HubSort; kind?: () => 'project' | undefined }) {
+  const o: Online = {
+    found: signal<HubCard[] | null>(null),
+    failed: signal(''),
+    importing: signal(''),
+    mine: signal(false),
+    sort: props.sort ?? 'updated',
+    kind: () => props.kind?.(),
+  };
+  const { found, failed, mine } = o;
+  effect(() => {
+    const q = props.q();
+    o.kind();
+    void untracked(() => (found.set(null), searchOnline(o, q)));
   });
   // signed out (in Settings, or elsewhere): 我的 has nobody to list
-  scopeEffect(() => {
+  effect(() => {
     if (account() === null && mine()) mine.set(false);
   });
   const width = signal(0);
@@ -217,7 +275,7 @@ export function OnlinePane(props: { q: () => string }) {
   if (account() === undefined) void loadAccount();
   return (
     <View class="gap-(--space-2)" testID="online">
-      {failed() ? null : <AccountBar q={props.q} />}
+      {failed() ? null : <AccountBar o={o} q={props.q} />}
       {failed() ? (
         <View class="items-center gap-(--space-2)">
           <Empty icon="globe" title={tr('library.online.offline_title')} body={tr('library.online.offline_body')} />
@@ -226,7 +284,7 @@ export function OnlinePane(props: { q: () => string }) {
             icon="refresh-cw"
             variant="tonal"
             size="sm"
-            onPress={() => void searchOnline(props.q())}
+            onPress={() => void searchOnline(o, props.q())}
             testID="online-retry"
           />
         </View>
@@ -234,11 +292,15 @@ export function OnlinePane(props: { q: () => string }) {
         mine() ? (
           <Empty icon="upload" title={tr('account.mine_empty_title')} body={tr('account.mine_empty_body')} />
         ) : (
-          <Empty icon="globe" title={tr('library.online.empty_title')} body={tr('library.online.empty_body')} />
+          <Empty
+            icon={o.kind() ? 'clapperboard' : 'globe'}
+            title={tr(o.kind() ? 'market.projects_empty_title' : 'library.online.empty_title')}
+            body={tr(o.kind() ? 'market.projects_empty_body' : 'library.online.empty_body')}
+          />
         )
       ) : (
         <View class="flex-row flex-wrap gap-(--space-3)" onLayout={bind((e) => width.set(e.bounds.size.width))} testID="online-grid">
-          {width() ? (found() ?? []).map((c) => <OnlineCard c={c} width={w()} q={props.q} mine={mine()} />) : null}
+          {width() ? (found() ?? []).map((c) => <OnlineCard o={o} c={c} width={w()} q={props.q} mine={mine()} />) : null}
         </View>
       )}
     </View>

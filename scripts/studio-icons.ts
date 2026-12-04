@@ -94,6 +94,7 @@ export const ICONS = [
   'check',
   'wrench',
   'sparkles',
+  'store',
   'shield-check',
   'circle-exclamation-point',
   'chevron-down',

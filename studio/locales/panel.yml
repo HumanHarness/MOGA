@@ -31,6 +31,16 @@ panel.library:
   de: 'Bibliothek'
   fr: 'Médias'
   pt: 'Biblioteca'
+panel.market:
+  en: 'Market'
+  zh: '素材市场'
+  zh-Hant: '素材市場'
+  ja: 'マーケット'
+  ko: '마켓'
+  es: 'Mercado'
+  de: 'Markt'
+  fr: 'Marché'
+  pt: 'Mercado'
 panel.preview:
   en: 'Preview'
   zh: '预览'
@@ -41,16 +51,6 @@ panel.preview:
   de: 'Vorschau'
   fr: 'Aperçu'
   pt: 'Prévia'
-panel.timeline:
-  en: 'Timeline'
-  zh: '时间线'
-  zh-Hant: '時間線'
-  ja: 'タイムライン'
-  ko: '타임라인'
-  es: 'Tiempo'
-  de: 'Timeline'
-  fr: 'Timeline'
-  pt: 'Timeline'
 panel.history:
   en: 'History'
   zh: '历史'

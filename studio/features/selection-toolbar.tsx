@@ -1,9 +1,10 @@
-// What is picked on the preview or the timeline, said about where it is picked: an M3 Expressive floating toolbar over
+// What is picked on the preview, said about where it is picked: an M3 Expressive floating toolbar over
 // the window, by default at the bottom above where the snack bar shows, in a colour of its own to stand apart from the
 // panels. Folded, two rows: the grip that moves it, the stretch's ends as wide as the row leaves them, hide, focus, quote
 // and close above; the words, send (to the agent, which queues it) and thumbs below. A pause over it opens it: the path
-// and the elements, then tags and dimensions. Moved by its grip, it stays inside the window and where it was left, and it
-// keeps out of the way while the tracks are being brushed. Only over an open project: never on the start screen or
+// and the elements, what is drawn next to them on the frame to add with a press (nearby.tsx), then tags and dimensions.
+// With the stretch, that is how several elements over a time range are picked. Moved by its grip, it stays inside the
+// window and where it was left. Only over an open project: never on the start screen or
 // Settings. The 历史 panel does not come up on a pick: only when it is asked for.
 import { inContent } from '../ui/zoom';
 import { cleanup, computed, effect, keymap, reduceMotion, signal, Storage, Text, untracked, View, type ViewRef } from 'nsh';
@@ -35,8 +36,10 @@ import {
   writing,
 } from './feedback';
 import { CreateChip, DimensionChip, RangeBar } from './preview-feedback';
+import { NearbyRow } from './nearby';
+import { elementIcon, elementLabel } from './labels';
+import { LOOK } from '../ui/labels';
 import { comparing } from './compare';
-import { brushing } from './timeline-brush';
 import { settingsOpen } from './settings-open';
 import { t as tr } from 'nsh/i18n';
 
@@ -130,7 +133,7 @@ export function SelectionToolbar() {
     void Storage.setItem(KEPT, JSON.stringify(place()));
   };
   return (
-    <If when={selection() && !launching() && !settingsOpen() && !comparing() && !brushing()}>
+    <If when={selection() && !launching() && !settingsOpen() && !comparing()}>
       <View class="absolute inset-0" style={{ pointerEvents: 'box-none' }} onLayout={(e) => area.set({ w: e.bounds.size.width, h: e.bounds.size.height })}>
         <View
           class="absolute max-w-full rounded-(--radius-xl) shadow-lg"
@@ -138,6 +141,7 @@ export function SelectionToolbar() {
           onLayout={(e) => width.set(e.bounds.size.width)}
           onMouseEnter={() => hover.set(true)}
           onMouseLeave={() => hover.set(false)}
+          ref={spot('selection-toolbar')}
           testID="selection-toolbar"
         >
           <View class={`w-120 max-w-full gap-(--space-3) rounded-(--radius-xl) ${ISLAND} p-(--space-5) ${high() ? 'flex-col-reverse' : ''}`}>
@@ -156,6 +160,8 @@ export function SelectionToolbar() {
                         testID={`level-${l.key}`}
                       >
                         <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{l.detail}</Text>
+                        {/* the picked element in its kind's icon and colour, as its box and the nearby chips show it */}
+                        {l.element ? <Icon name={elementIcon(l.element)} size={16} tone={LOOK[elementLabel(l.element)].ink} /> : null}
                         <Text class="min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
                           {l.label}
                         </Text>
@@ -163,6 +169,8 @@ export function SelectionToolbar() {
                     </>
                   ))}
                 </View>
+                {/* what sits next to it on the frame, to add with a press */}
+                <NearbyRow />
                 <View class="flex-row flex-wrap items-center gap-(--space-2)">
                   <CreateChip />
                   {tagged().map((t) => (

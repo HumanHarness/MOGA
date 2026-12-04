@@ -29,7 +29,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(1200);
     // Search is the last switch but Settings, under every panel's
     const search = app.layout('id:rail-search')!;
-    expect(search.y).toBeGreaterThan(app.layout('id:rail-timeline')!.y);
+    expect(search.y).toBeGreaterThan(app.layout('id:rail-preview')!.y);
     expect(search.y).toBeLessThan(app.layout('id:rail-settings')!.y);
     expect(app.shows('id:rail-home >> text:全部工程')).toBe(false);
     await app.screenshot(out(`rail-${colorScheme}`));

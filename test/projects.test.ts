@@ -16,6 +16,7 @@ test('open and make projects; the last opened comes first; a moved folder is mar
   const a = await run('open_project', { dir: ctx.project.dir });
   const b = await run('new_project', { name: '第二个片子' });
   assert.ok(fs.existsSync(path.join(b.dir, 'moga.json')));
+  assert.equal(b.composition, 'main');
   let all = await run('list_projects', {});
   assert.deepEqual(
     all.map((p: any) => p.id),
@@ -86,6 +87,24 @@ test('an indexed folder lists the projects in it; exporting puts a copy there fo
   await assert.rejects(run('export_project', {}), /exists already/);
   assert.deepEqual(await run('index_folder', { dir: shared, remove: true }), []);
   assert.ok(!(await run('list_projects', {})).some((p: any) => p.dir === other));
+});
+
+test('a new project holds its main composition, empty, titled in its language, made as a change in its history', async () => {
+  const zh = await run('new_project', { name: '主合成项目', lang: 'zh-CN' });
+  const doc = JSON.parse(fs.readFileSync(path.join(zh.dir, 'compositions', 'main.json'), 'utf8'));
+  assert.deepEqual(doc.meta, { title: '主合成', width: 1920, height: 1080, fps: 30, duration: 10, theme: 'light' });
+  assert.deepEqual(doc.elements, []);
+  assert.deepEqual(fs.readdirSync(path.join(zh.dir, 'compositions')), ['main.json']);
+  const there = createContext(zh.dir);
+  const log = (await registry.run('history', {}, there)) as { op: string; message: string }[];
+  assert.equal(log[0].op, 'new_composition');
+  assert.equal(log[0].message, '新项目的主合成');
+  const en = await run('new_project', { name: 'Main project' });
+  assert.equal(JSON.parse(fs.readFileSync(path.join(en.dir, 'compositions', 'main.json'), 'utf8')).meta.title, 'Main');
+  // a sample and a packed project come as they are
+  const s = await run('new_project', { name: '样例不变', sample: true, lang: 'zh' });
+  assert.ok(!fs.existsSync(path.join(s.dir, 'compositions', 'main.json')));
+  assert.equal(s.composition, undefined);
 });
 
 test('the sample project is copied, never opened in place, and a second ask opens the same copy', async () => {

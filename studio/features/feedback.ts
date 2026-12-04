@@ -179,13 +179,27 @@ export function pickComposition() {
 export function pickFrame(t = playhead()) {
   selection.set({ scope: 'frame', t: +t.toFixed(3), label: tr('scope.frame') });
 }
+/**
+ * The whole frame shown, as one thing to say something about (the preview's 批注 button): the playhead's frame, with
+ * every element drawn on it (elements_at: on screen at that time and not hidden, grounds included, none left out), so
+ * the note or mark made on it names them all. A frame with `layers` and no region is this whole frame.
+ */
+export async function pickWholeFrame() {
+  const w = here();
+  playing.set(false);
+  const t = +playhead().toFixed(3);
+  const c = composition();
+  const on = c ? await op<{ elements: { element: string }[] }>('elements_at', { composition: c, t }).catch(() => null) : null;
+  const layers = [...new Set((on?.elements ?? []).map((e) => e.element))];
+  w.run(() => selection.set({ scope: 'frame', t, label: tr('scope.frame'), ...(layers.length ? { layers } : {}) }));
+}
 
 /** The levels around a selection, from the component out to the whole video: the breadcrumb a person climbs. */
 export const levels = scopedComputed(() => {
   const s = selection();
   const tl = timeline();
   if (!s || !tl) return [];
-  const out: { key: string; label: string; detail: string; active: boolean; go: () => void }[] = [];
+  const out: { key: string; label: string; detail: string; active: boolean; go: () => void; element?: string }[] = [];
   // a frame (not a circled part of one) or a stretch picked on the ruler is its own innermost level
   if (s.scope === 'frame' && !s.region)
     out.push({ key: 'frame', label: `${(s.t ?? playhead()).toFixed(2)} s`, detail: tr('scope.frame'), active: true, go: () => pickFrame(s.t) });
@@ -193,7 +207,7 @@ export const levels = scopedComputed(() => {
   // several components picked together, or the ones a stretch brushed on the timeline takes: one level naming them
   // all, so a bare stretch and a stretch with elements in it read apart
   const many = s.scope === 'layer' && s.layers && s.layers.length > 1;
-  if ((many || s.scope === 'range') && s.layers?.length)
+  if ((many || s.scope === 'range' || (s.scope === 'frame' && !s.region)) && s.layers?.length)
     out.push({
       key: 'layers',
       label: s.layers.join(tr('common.list_sep')),
@@ -204,7 +218,14 @@ export const levels = scopedComputed(() => {
   const layer = s.scope === 'layer' && !(s.layers && s.layers.length > 1) ? s.layer : undefined;
   const track = s.track ?? (layer && s.scene ? partOf(tl, s.scene, layer)?.track : undefined);
   if (layer && s.scene)
-    out.push({ key: 'layer', label: layer, detail: tr('pick.component'), active: s.scope === 'layer', go: () => pickLayer(s.scene!, layer, s.box) });
+    out.push({
+      key: 'layer',
+      label: layer,
+      detail: tr('pick.component'),
+      active: s.scope === 'layer',
+      go: () => pickLayer(s.scene!, layer, s.box),
+      element: layer,
+    });
   if (track && track !== layer) out.push({ key: 'track', label: track, detail: tr('scope.asset'), active: s.scope === 'track', go: () => pickTrack(track) });
   const scenes = new Set(picksOf(s).map((k) => k.scene));
   if (s.scene && scenes.size <= 1)
@@ -341,7 +362,7 @@ export async function submit(send = false) {
   const rating = { scores: scores(), tags: tagged() };
   const at = here();
   // every element picked, or the track, goes with the note: the agent gets each of them as it is now
-  const layers = [...new Set(picksOf(s).map((k) => k.layer))];
+  const layers = [...new Set([...picksOf(s).map((k) => k.layer), ...(s.scope === 'frame' && !s.region ? (s.layers ?? []) : [])])];
   const given =
     w === 'note'
       ? await addNote(

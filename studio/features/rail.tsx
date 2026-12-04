@@ -126,7 +126,7 @@ export function Rail() {
         {top().map((p) => (
           <Switch p={p} />
         ))}
-        {/* the preview and the panels that start under it (the timeline): each shows from here, wherever it is */}
+        {/* the preview and the panels that start beside it: each shows from here, wherever it is */}
         {panels()
           .filter((p) => p.place === 'sub')
           .map((p) => (

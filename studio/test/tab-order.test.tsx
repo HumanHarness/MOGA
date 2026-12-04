@@ -1,9 +1,8 @@
 // The open tabs move the way a panel's tabs move in their header: a tab dragged along the strip shows a bar where it
-// goes in and the chip under the pointer, and lands there. The timeline's header and the preview's show the one order.
+// goes in and the chip under the pointer, and lands there, in the preview's header.
 // Real drags on the web target (the headless host's drag scrolls the strip instead); it cannot hold a drag, so
 // tab-drag-shot.tsx's keys hold one for the pictures. nsh test --target web test/tab-order.test.tsx
 import { expect, open, test } from 'nsh/test';
-import { closePanel } from './place';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -28,7 +27,7 @@ async function openFromPalette(app: App, q: string, row: string) {
 }
 
 for (const colorScheme of ['light', 'dark'] as const)
-  test(`a tab dragged along the strip moves there, in both headers (${colorScheme})`, async () => {
+  test(`a tab dragged along the strip moves there (${colorScheme})`, async () => {
     const app = await open('./tab-drag-shot.tsx', {
       locale: 'zh-CN',
       width: 1440,
@@ -81,21 +80,4 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(500);
     expect(order(app, [A, B, C])).toEqual([C, A, B]);
     await app.screenshot(out(`tab-order-after-${colorScheme}`));
-
-    // the timeline put away: the tabs sit in the preview's header in the same order, and drag there too
-    await closePanel(app, 'timeline');
-    await app.wait(500);
-    expect(order(app, [A, B, C])).toEqual([C, A, B]);
-    await app.keyboard.press('f10');
-    await app.waitFor('id:drop-bar', { timeout: 3000 });
-    await app.screenshot(out(`tab-order-preview-drag-${colorScheme}`));
-    await app.keyboard.press('escape');
-    await app.wait(200);
-    const last = box(app, `id:${B}`);
-    const c = mid(app, 'id:tab-handle-composition-teaser-slash');
-    await app.drag('id:tab-handle-composition-teaser-slash', { x: last.x + last.width - 8 - c.x, y: 0 });
-    await app.wait(500);
-    expect(order(app, [A, B, C])).toEqual([A, B, C]);
-    await app.screenshot(out(`tab-order-preview-after-${colorScheme}`));
-    await app.press('id:rail-timeline');
   }, 120000);

@@ -12,10 +12,12 @@
 //   GET|POST /v1/items/<hash>/<kind>/<name>/<light|dark>.png   one item's cover (items.ts)
 //   GET  /v1/packages/<name>                 a package and its versions and what its newest version holds
 //   GET  /v1/packages/<name>/<version>       one version's manifest
-//   GET  /v1/blobs/<hash>                    the .mogapkg (counts an import; a version taken down is gone)
+//   GET  /v1/blobs/<hash>                    the .mogapkg (counts a download, once per IP a day; a version taken down is gone)
 //   GET  /v1/previews/<hash>/<light|dark>.png
-//   GET  /r/registry.json, /r/player.json, /r/<name>[/<tag>].json   the components as shadcn registry items (registry.ts)
+//   GET  /r/registry.json, /r/player.json, /r/<name>[/<tag>].json   the components as shadcn registry items (registry.ts;
+//                                                                    an item counts a download, as /v1/blobs does)
 //   GET  /m/player.js, /m/<name>[/<tag>].js                          the same components as ES modules, imported with no build
+//                                                                    (counts a module load, not a download: counts.ts)
 //   GET  /t/m3-expressive.css, /t/<name>(.tailwind.css|.css|.json)  design tokens as CSS variables, Tailwind or DTCG
 //   POST /mcp, GET /llms.txt, /llms-full.txt, /cli.js, /cli.tgz      for agents and terminals (mcp.ts)
 //   GET  /v1/stage/<hash>                    its live preview: each component built and set in a document a stage loads
@@ -44,11 +46,12 @@
 //   GET  /v1/avatars/<user id>               a picture someone chose
 // Whole projects (cloud saves, and the ones made public) are projects.ts's: /v1/projects…, /v1/chunks…, /v1/me/projects.
 // Feedback people chose to share with the MOGA team is feedback.ts's: /v1/feedback/<key>/….
-import { CHUNK, checkLicense, itemsOf, MAX_PACKAGE_BYTES, NAME, readAny, VERSION, type PackageItem } from '../ops/package-format.ts';
+import { CHUNK, checkLicense, itemsOf, MAX_PACKAGE_BYTES, NAME, PACKAGE_KINDS, readAny, VERSION, type PackageItem } from '../ops/package-format.ts';
 import { avatarUrl, cors, fail, hex, hexBytes, imageType, json, MAX_COVER, now, OWNER, whoIs, type Ctx, type Env, type Row, type Who } from './base.ts';
+import { countDownload, countModuleLoad } from './counts.ts';
 import { feedbackRoute } from './feedback.ts';
 import { itemOut, itemPreview, itemPreviewKeys, itemPreviewPath, items, setItemPreview } from './items.ts';
-import { card, dayOf, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
+import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { chunkSizes, projectRoute } from './projects.ts';
 import { registryRoute } from './registry.ts';
 import { agentRoute } from './mcp.ts';
@@ -102,8 +105,9 @@ async function search(env: Env, u: URL): Promise<Response> {
   const q = (u.searchParams.get('q') ?? '').trim().toLowerCase();
   const sort = (u.searchParams.get('sort') ?? 'updated') as Ranking;
   if (!RANKINGS.includes(sort)) return fail(400, `sort is one of ${RANKINGS.join(', ')}`);
+  // with no kind, the packages one imports into a project: a MOGA from before projects were packages never sees one
   const kind = u.searchParams.get('kind') ?? '';
-  if (kind && kind !== 'component' && kind !== 'bundle') return fail(400, 'kind is component or bundle');
+  if (kind && !(PACKAGE_KINDS as readonly string[]).includes(kind)) return fail(400, `kind is one of ${PACKAGE_KINDS.join(', ')}`);
   const limit = Math.min(100, Math.max(1, Number(u.searchParams.get('limit')) || 50));
   const offset = Math.max(0, Number(u.searchParams.get('offset')) || 0);
   const like = `%${q.replace(/[%_\\]/g, (c) => '\\' + c)}%`;
@@ -113,7 +117,7 @@ async function search(env: Env, u: URL): Promise<Response> {
      FROM packages p JOIN versions v ON v.name = p.name AND v.version = p.latest
      LEFT JOIN users u ON u.id = p.owner
      ${r.join}
-     WHERE p.latest IS NOT NULL AND p.listed = 1 AND (? = '' OR p.kind = ?) AND (? = '' OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\'
+     WHERE p.latest IS NOT NULL AND p.listed = 1 AND (CASE WHEN ? = '' THEN p.kind != 'project' ELSE p.kind = ? END) AND (? = '' OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\'
        OR lower(p.description) LIKE ? ESCAPE '\\' OR lower(p.tag) LIKE ? ESCAPE '\\')
        ${sort === 'rising' ? 'AND coalesce(d.recent, 0) >= ? AND coalesce(d.recent, 0) > coalesce(d.earlier, 0)' : ''}
      ORDER BY ${ORDER[sort]} LIMIT ? OFFSET ?`,
@@ -185,7 +189,7 @@ async function blob(env: Env, ctx: Ctx, req: Request, hash: string): Promise<Res
     const o = await env.BLOBS.get(key, { range: { offset: from, length: end - from + 1 } });
     if (!o) return fail(404, 'no such package');
     // the rest of a download counted when it began
-    if (from === 0) ctx.waitUntil(countImport(env, String(v.name), req.headers.get('x-moga-project')));
+    if (from === 0) ctx.waitUntil(countDownload(env, String(v.name), ipOf(req), req.headers.get('x-moga-project')));
     return new Response(o.body ?? (await o.arrayBuffer()), {
       status: 206,
       headers: { ...head, 'content-length': String(end - from + 1), 'content-range': `bytes ${from}-${end}/${size}` },
@@ -193,23 +197,8 @@ async function blob(env: Env, ctx: Ctx, req: Request, hash: string): Promise<Res
   }
   const o = await env.BLOBS.get(key);
   if (!o) return fail(404, 'no such package');
-  ctx.waitUntil(countImport(env, String(v.name), req.headers.get('x-moga-project')));
+  ctx.waitUntil(countDownload(env, String(v.name), ipOf(req), req.headers.get('x-moga-project')));
   return new Response(o.body ?? (await o.arrayBuffer()), { headers: { ...head, ...(o.size !== undefined ? { 'content-length': String(o.size) } : {}) } });
-}
-
-/** One more import; a project seen for the first time also counts once toward projects. */
-async function countImport(env: Env, name: string, project: string | null) {
-  await env.DB.batch([
-    env.DB.prepare(`UPDATE packages SET imports = imports + 1 WHERE name = ?`).bind(name),
-    env.DB.prepare(`INSERT INTO downloads (name, day, count) VALUES (?, ?, 1) ON CONFLICT (name, day) DO UPDATE SET count = count + 1`).bind(name, dayOf()),
-  ]);
-  if (!project || !/^[A-Za-z0-9_-]{8,64}$/.test(project)) return;
-  const had = await env.DB.prepare(`SELECT 1 FROM imports WHERE name = ? AND project = ?`).bind(name, project).first();
-  if (had) return;
-  await env.DB.batch([
-    env.DB.prepare(`INSERT INTO imports (name, project, created_at) VALUES (?, ?, ?)`).bind(name, project, now()),
-    env.DB.prepare(`UPDATE packages SET projects = projects + 1 WHERE name = ?`).bind(name),
-  ]);
 }
 
 /** A listed version's live preview (hub/stage.ts), built the first time it is asked for and kept in the bucket. */
@@ -374,6 +363,8 @@ async function remove(env: Env, who: Who, name: string): Promise<Response> {
     env.DB.prepare(`DELETE FROM versions WHERE name = ?`).bind(name),
     env.DB.prepare(`DELETE FROM imports WHERE name = ?`).bind(name),
     env.DB.prepare(`DELETE FROM downloads WHERE name = ?`).bind(name),
+    env.DB.prepare(`DELETE FROM download_visitors WHERE name = ?`).bind(name),
+    env.DB.prepare(`DELETE FROM module_loads WHERE name = ?`).bind(name),
     // favorites stay on each person's list, marked deleted, so a package that later takes the name is not kept by them
     env.DB.prepare(`UPDATE favorites SET deleted_at = ? WHERE name = ? AND deleted_at IS NULL`).bind(now(), name),
     env.DB.prepare(`DELETE FROM packages WHERE name = ?`).bind(name),
@@ -625,6 +616,9 @@ function packagePath(rest: string): { name: string; version?: string; action?: s
   return { name, version, action };
 }
 
+/** The client's IP as Cloudflare saw it (the rate limits' key; a download counts once per IP a day). */
+const ipOf = (req: Request) => req.headers.get('cf-connecting-ip') ?? 'local';
+
 const hub = {
   async fetch(req: Request, env: Env, ctx: Ctx): Promise<Response> {
     const u = new URL(req.url);
@@ -634,8 +628,7 @@ const hub = {
     // per changed file: those count against READS, which allows a whole project at once, and everything else against RATE
     const limiter = /^\/v1\/(chunks|blobs)\//.test(u.pathname) && req.method !== 'POST' ? env.READS : env.RATE;
     if (limiter) {
-      const ip = req.headers.get('cf-connecting-ip') ?? 'local';
-      if (!(await limiter.limit({ key: ip })).success) {
+      if (!(await limiter.limit({ key: ipOf(req) })).success) {
         const r = fail(429, 'too many requests; try again in a minute');
         r.headers.set('retry-after', '60');
         return r;
@@ -645,11 +638,9 @@ const hub = {
       const pr =
         (await feedbackRoute(req, env, u)) ??
         (await projectRoute(req, env, ctx, u)) ??
-        (await registryRoute(req, env, u, (name) => countImport(env, name, null))) ??
+        (await registryRoute(req, env, u, (name, as) => (as === 'download' ? countDownload(env, name, ipOf(req), null) : countModuleLoad(env, name)))) ??
         // the agent routes answer from the public ones above, as a request from outside would
-        (await agentRoute(req, u, (p) =>
-          hub.fetch(new Request(new URL(p, u.origin), { headers: { 'cf-connecting-ip': req.headers.get('cf-connecting-ip') ?? 'local' } }), env, ctx),
-        ));
+        (await agentRoute(req, u, (p) => hub.fetch(new Request(new URL(p, u.origin), { headers: { 'cf-connecting-ip': ipOf(req) } }), env, ctx)));
       if (pr) return pr;
       if (req.method === 'GET') {
         if (u.pathname === '/v1/packages') return await search(env, u);

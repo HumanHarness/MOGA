@@ -3,6 +3,7 @@
 // test/composer-ime.test.tsx; the toolbar needs the stage, which only the web target has.) nsh test --target web
 // test/feedback-send-key.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
+import { pickOnFrame, SEEDED } from './place';
 
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 const settings = (send: 'enter' | 'mod-enter') => JSON.stringify({ ui: 'zh-CN', send });
@@ -16,7 +17,6 @@ async function toolbar(send: 'enter' | 'mod-enter', colorScheme: 'light' | 'dark
     locale: 'zh-CN',
     // the toolbar's send set to 引用 (note + quote), so the chosen key notes it rather than starting an agent
     storage: {
-      'moga.timeline.open': '*',
       'moga.ask-analytics': 'off',
       'moga.settings': settings(send),
       'moga.launcher': 'off',
@@ -24,7 +24,7 @@ async function toolbar(send: 'enter' | 'mod-enter', colorScheme: 'light' | 'dark
     },
   });
   await app.waitFor('id:stage-ready', { timeout: 20000 });
-  await app.drag('id:part-action-cta', { x: 1 });
+  await pickOnFrame(app, SEEDED.cta);
   await app.waitFor('id:toolbar-draft', { timeout: 5000 });
   return app;
 }

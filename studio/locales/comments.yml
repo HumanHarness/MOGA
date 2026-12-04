@@ -151,3 +151,13 @@ comments.pick_hint:
   de: 'Zum Bild bei %{t} s. Oder wähle in der Vorschau oder Zeitleiste einen Abschnitt'
   fr: "Sur l'image à %{t} s. Ou sélectionnez un passage dans l'aperçu ou la timeline"
   pt: 'Sobre o quadro em %{t} s. Ou selecione um trecho na prévia ou na linha do tempo'
+comments.close:
+  en: 'Close'
+  zh: '关闭'
+  zh-Hant: '關閉'
+  ja: '閉じる'
+  ko: '닫기'
+  es: 'Cerrar'
+  de: 'Schließen'
+  fr: 'Fermer'
+  pt: 'Fechar'

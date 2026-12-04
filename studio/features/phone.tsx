@@ -11,11 +11,14 @@ import { AssetsPane } from './assets';
 import { ChatPane } from './chat';
 import { ExportsPane } from './export';
 import { HistoryPane } from './history';
+import { PhonePreview } from './phone-preview';
 import { PhoneSettings } from './phone-settings';
+import { phonePreviewOpen, phoneSection, showSection } from './phone-mode';
 import { Snackbar } from './snackbar';
 import { queue } from './review';
 import { Icon, type IconName } from '../ui/icon';
-import { scoped } from '../scope';
+
+export { phoneSection, showSection };
 
 type Section = { id: string; title: () => string; icon: IconName; sf: string; render: () => JSX.Element; badge?: () => number };
 const SECTIONS: Section[] = [
@@ -32,17 +35,6 @@ const SECTIONS: Section[] = [
   { id: 'exports', title: () => tr('panel.exports'), icon: 'download', sf: 'square.and.arrow.down', render: () => <ExportsPane /> },
   { id: 'settings', title: () => tr('settings.title'), icon: 'settings', sf: 'gearshape', render: () => <PhoneSettings /> },
 ];
-
-/** The section showing, by its place in the bar. */
-export const phoneSection = scoped(0);
-/** Shows a section by its id (`chat`, `library`, `history`, `exports`, `settings`). */
-export const showSection = (id: string) =>
-  phoneSection.set(
-    Math.max(
-      0,
-      SECTIONS.findIndex((s) => s.id === id),
-    ),
-  );
 
 /** The badge's number, kept to two digits. */
 const count = (n: number) => String(Math.min(n, 99));
@@ -101,6 +93,9 @@ export function PhoneApp() {
       ) : (
         <DrawnBar />
       )}
+      <If when={phonePreviewOpen()}>
+        <PhonePreview />
+      </If>
     </View>
   );
 }

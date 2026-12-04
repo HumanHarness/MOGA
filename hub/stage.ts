@@ -3,7 +3,7 @@
 // website's market page shows it in place of the cover. Nothing here needs the publisher: any package that imports
 // has one. Built once per package hash and kept (the same bytes always build to the same preview).
 import { buildComponent, previewDoc, previewHint, stageComponent, type Builder } from '../ops/component-build.ts';
-import { readAny } from '../ops/package-format.ts';
+import { componentFolders, readAny } from '../ops/package-format.ts';
 import { componentLook, type ComponentIcon, type Label } from '../core/labels.ts';
 import { mergeTokens } from '../core/core.ts';
 import type { ComponentSchema, Doc, TokenTree } from '../core/types.ts';
@@ -24,8 +24,7 @@ let tokens: TokenTree | undefined;
 /** The preview of a package's bytes: one item per component (a bundle's in its order), each with its document or why it has none. */
 export async function stageOf(bytes: Uint8Array, es: Builder): Promise<Stage> {
   const { manifest: m, files } = readAny(bytes);
-  const folders: [string, string][] =
-    m.kind === 'component' ? [[m.tag, '']] : m.items.filter((i) => i.kind === 'component').map((i) => [i.name, `components/${i.name}/`]);
+  const folders = componentFolders(m);
   const text = new TextDecoder();
   const items: StageItem[] = [];
   for (const [tag, prefix] of folders) {

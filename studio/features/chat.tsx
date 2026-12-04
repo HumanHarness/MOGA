@@ -59,6 +59,8 @@ const MODEL_ICON_BELOW = 300;
 
 /** Nothing can answer yet (the engines are known, and none is ready): the composer asks for a model service first. */
 const needsModel = () => engines().length > 0 && !engines().some((e) => e.ok);
+/** A model can answer (false while the engines are not known yet, so the starters do not flash in and out). */
+const modelReady = () => engines().some((e) => e.ok);
 
 /** Files dropped anywhere on the conversation, or pasted into the composer, come into the project's library (the project
  * is there already: a drop on the start screen makes one first), and each goes along as a reference to what it
@@ -768,8 +770,11 @@ export function ChatPane() {
                 onLayout={bind((e) => emptyHeight.set(e.bounds.size.height))}
                 testID="chat-empty"
               >
-                <Empty icon="message-square" title={tr('chat.empty')} body={tr('chat.empty_body')} />
-                <Starters />
+                <Empty icon="message-square" title={tr('chat.empty')} />
+                {/* only once a model can answer: until then the composer asks for one, and nothing else competes with it */}
+                <If when={modelReady()}>
+                  <Starters />
+                </If>
               </Scroll>
             }
           >

@@ -10,6 +10,7 @@ import { gradePixel, NEUTRAL, parseCube, type Cube } from '../core/grade.ts';
 import type { Context } from './context.ts';
 import { inkOf } from './ink.ts';
 import { runOperation } from './operation.ts';
+import { MG } from './project.ts';
 
 export type ItemCover = { kind: string; name: string; theme: 'light' | 'dark'; png: Uint8Array };
 
@@ -33,6 +34,27 @@ export async function coverOf(ctx: Context, tag: string, warnings: string[]): Pr
     return Object.fromEntries([...best].map(([theme, b]) => [`${theme}.png`, b.file]));
   } catch (e) {
     warnings.push(`packed without a preview: ${(e as Error).message}`);
+    return undefined;
+  }
+}
+
+/** A project's light and dark covers: of four frames across its cover composition (a quarter in, half, three
+ * quarters, near the end), the one that shows the most in both themes together, so a card shows the same moment in
+ * light and dark. A failure is a warning: it goes without one. */
+export async function compositionCover(ctx: Context, composition: string, warnings: string[]): Promise<Record<string, Uint8Array> | undefined> {
+  try {
+    const dur = MG.duration(ctx.project.compiled({ composition }));
+    const t = [0.25, 0.5, 0.75, 0.95].map((f) => +(dur * f).toFixed(3));
+    const shots = {} as Record<'light' | 'dark', Uint8Array[]>;
+    for (const theme of ['light', 'dark'] as const) {
+      const stills = (await runOperation('still', { composition, t, theme }, ctx)) as { file: string }[];
+      shots[theme] = stills.map((s) => new Uint8Array(fs.readFileSync(path.resolve(ctx.project.dir, s.file))));
+    }
+    const ink = t.map((_, i) => inkOf(shots.light[i]).ink + inkOf(shots.dark[i]).ink);
+    const best = ink.indexOf(Math.max(...ink));
+    return { 'light.png': shots.light[best], 'dark.png': shots.dark[best] };
+  } catch (e) {
+    warnings.push(`packed without a cover: ${(e as Error).message}`);
     return undefined;
   }
 }

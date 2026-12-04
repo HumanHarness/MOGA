@@ -1,4 +1,4 @@
-// Panels are registered, not hard-wired: MOGA's own (conversation, library, settings, preview, timeline) and a
+// Panels are registered, not hard-wired: MOGA's own (conversation, library, settings, preview) and a
 // project's plugins (plugins/<id>/plugin.json, an HTML page) go through the same registry, and a plugin with a
 // built-in's id replaces it.
 //
@@ -18,7 +18,7 @@ import { Window } from 'nsh/desktop';
 import { projectId, WEB } from './api';
 import { here, onScope, scoped, scopedComputed } from './scope';
 import type { IconName } from './ui/icon';
-import { phone } from './features/phone-mode';
+import { openPhonePreview, phone, phonePreviewOpen, phoneSectionId, showSection } from './features/phone-mode';
 import { t as tr } from 'nsh/i18n';
 
 export type PanelDef = {
@@ -45,7 +45,7 @@ export type PanelDef = {
   alert?: () => boolean;
   /** What its rail switch adds for a screen reader while progress or alert shows. */
   note?: () => string;
-  /** false: render draws its own Panel and header (the preview, the timeline), so it has a place of its own, no tabs. */
+  /** false: render draws its own Panel and header (the preview), so it has a place of its own, no tabs. */
   chrome?: boolean;
   /** Controls at the right end of its header while it shows (the library's grid/list switch). */
   actions?: () => JSX.Element;
@@ -80,14 +80,9 @@ export type Target = { near: string; where: 'tab'; index?: number } | { near: st
 let seq = 0;
 const uid = () => `n${Date.now().toString(36)}${(seq++).toString(36)}`;
 const stack = (...tabs: string[]): Stack => ({ t: 'stack', id: uid(), tabs });
-/** The conversation on the left; the preview over the timeline on the right. */
-const FULL = (): Node => ({
-  t: 'split',
-  id: 'root',
-  axis: 'row',
-  kids: [stack('chat'), { t: 'split', id: 'main', axis: 'col', kids: [stack(PREVIEW), stack('timeline')] }],
-});
-/** The conversation and the preview only: the timeline is a switch on the rail away. */
+/** The conversation on the left, the preview in the middle, 反馈与历史 on the right. */
+const FULL = (): Node => ({ t: 'split', id: 'root', axis: 'row', kids: [stack('chat'), stack(PREVIEW), stack('history')] });
+/** The conversation and the preview only: every other panel is a switch on the rail away. */
 const SIMPLE = (): Node => ({ t: 'split', id: 'root', axis: 'row', kids: [stack('chat'), stack(PREVIEW)] });
 /** The conversation, with 反馈与历史 at its right: files dropped on the conversation come into the project, and each
  * change is looked at before and after in the history (its own frames while there is no preview). The preview and
@@ -97,8 +92,8 @@ const CHAT = (): Node => ({ t: 'split', id: 'root', axis: 'row', kids: [stack('c
 const DEFAULT = (): Node => (WEB ? SIMPLE() : FULL());
 
 /** Ways to lay the window out to start from, asked the first time a project opens: all by talking (each change seen
- * before and after, no timeline), talking beside the preview (the timeline a switch on the rail away), and the
- * traditional way with the timeline under the preview. Each is a place to start; panels can still be moved and opened
+ * before and after), talking beside the preview (the other panels a switch on the rail away), and the preview with
+ * 反馈与历史 beside it. Each is a place to start; panels can still be moved and opened
  * after. */
 export type Preset = 'chat' | 'simple' | 'default';
 const PRESET = (id: Preset, title: () => string, body: () => string, make: () => Node) => ({
@@ -144,8 +139,9 @@ export const floating = scoped<string[]>([]);
 
 const KEY = 'moga.layout.v2';
 /** Panels that are gone, which a saved layout may still name: the sample project's 参考 plugin (its reference videos
- * and their marks), removed. */
-const RETIRED = ['marks'];
+ * and their marks), and the timeline (its picking moved onto the preview and the selection toolbar: the toolbar's
+ * stretch and its nearby elements), removed. */
+const RETIRED = ['marks', 'timeline'];
 /** Where a window keeps its layout: the first window as it always has, a project's own window under its project. */
 const keyOf = (w = here()) => (w.win === 'main' ? KEY : `${KEY}@${projectId.of(w)()}`);
 /** Reads the window's layout: its own, else the one last saved in the first window (a project's window starts as the
@@ -230,15 +226,18 @@ export const frontOf = (s: Stack) => {
 export const isShown = (id: string) => !!placeOf(id);
 /** Showing: in front of its place, or in a window of its own. */
 export const isOpen = (id: string): boolean => {
-  // a phone has no preview panel: a reply and a change carry their own before and after (features/phone.tsx)
-  if (id === PREVIEW && phone()) return false;
+  if (phone()) {
+    // a phone has no docked preview panel: a reply and a change carry their own before and after (features/phone.tsx)
+    if (id === PREVIEW) return false;
+    return !phonePreviewOpen() && phoneSectionId() === id;
+  }
   if (floating().includes(id)) return true;
   const s = placeOf(id);
   return !!s && frontOf(s) === id;
 };
 /** Every place on screen, with the panel showing in it. */
 export const shownPlaces = () => stacks(layout()).map((s) => ({ place: s, id: frontOf(s), title: def(frontOf(s))?.title ?? '' }));
-/** Whether a panel can be a tab of the place `near` is in: both draw in a plain panel (the preview, the timeline draw their own). */
+/** Whether a panel can be a tab of the place `near` is in: both draw in a plain panel (the preview draws its own). */
 export const canTab = (id: string, near: string) => {
   const s = placeOf(near);
   return !!s && [id, ...s.tabs].every((x) => def(x)?.chrome !== false);
@@ -364,6 +363,11 @@ function firstPlace(id: string): Target {
 /** Shows a panel: in front of its place, or back where it was, or where it first goes; a popped-out one, its window
  * to the front. */
 export function open(id: string) {
+  if (phone()) {
+    if (id === PREVIEW) openPhonePreview();
+    else showSection(id);
+    return;
+  }
   if (isFloating(id)) return windowOf(id)?.focus();
   const s = placeOf(id);
   if (s) {

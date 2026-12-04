@@ -14,6 +14,10 @@ _Avoid_: workspace, repo
 A video with its own size, frame rate and length, made of elements and other compositions. A composition placed inside another is still a composition, written inline or referenced by name.
 _Avoid_: scene, group, precomp, sub-composition, clip, shot
 
+**Main composition**:
+The composition a new project starts with, `main` (主合成, Main in English): empty, 1920×1080 at 30 fps for 10 seconds, open in the preview as the project opens, so the person and the Agent build there instead of starting another. It is an ordinary composition, renamed, resized or deleted like any; the sample project and an opened project file have none of their own.
+_Avoid_: default composition, root composition, entry composition, 默认合成
+
 **Element**:
 One thing a composition shows or plays, with its own start and end in that composition: a video, audio, text, image, code, shape or adjustment.
 _Avoid_: layer, track, item, node
@@ -58,6 +62,10 @@ _Avoid_: plugin, library, dependency (an imported package is a copy, not a refer
 A package that holds a library folder's worth of items (components, skills, rules, colour looks, tokens), imported whole or item by item.
 _Avoid_: pack (in code; 素材包 in Chinese copy), kit, collection
 
+**Project package**:
+A package that holds a whole project's compositions and what they need (its components, tokens, skills, taste and the media its compositions use), listed on the Hub beside components and bundles; importing one always opens it as a new project, never into an open one.
+_Avoid_: template, project bundle, public project (a cloud save made public: the whole folder, under any license, one snapshot, on the start screen rather than the market)
+
 **Item**:
 One thing a bundle holds, listed on the Hub on its own and imported alone; it carries its bundle's license, and the bundle's tokens it uses come with it.
 _Avoid_: asset (an element template), entry, piece
@@ -88,7 +96,7 @@ _Avoid_: merge, live collaboration (two computers never edit one copy at once, a
 
 **Public project**:
 One cloud save its owner published, under a license, for anyone to find and open a copy of; later saves stay private until published again.
-_Avoid_: template, shared project, fork (an opened copy is the opener's own)
+_Avoid_: template, shared project, fork (an opened copy is the opener's own), project package (a versioned package of a project's compositions and what they need, in the market)
 
 **Asset**:
 A reusable element template that elements in any composition start from.

@@ -5,7 +5,9 @@
 //                                                            or { type: "error", message, seq }: every load is answered,
 //                                                            and `seq` (echoed) tells the host which load it answers
 //   → { type: "load", reference, src? }                    a reference video instead of the stage (its own pixels); src
-//                                                            carries its bytes as a data: URL where the frame cannot fetch
+//                                                            carries its bytes as a data: URL where the frame cannot fetch;
+//                                                            "play" plays it in its own <video> (the decoder's clock),
+//                                                            answered with "time" and "ended" as a composition is
 //   → { type: "frame", t }                                   paints time t (and stops playing)
 //   → { type: "play", t }                                    plays from t on the stage's clock   ← { type: "time", t } each
 //                                                            frame painted, { type: "ended" } at the end
@@ -28,6 +30,7 @@
 import './protocol.ts';
 import * as diag from './diag.ts';
 import { onFrame, picks, type Outline } from './region.ts';
+import { groundsLast, nearest } from '../core/near.ts';
 
 type Msg = {
   type: string;
@@ -62,6 +65,8 @@ type Msg = {
   layers?: string[];
   hidden?: string[];
   picks?: { scene: string; layer: string }[];
+  /** near: how many to answer at most. */
+  max?: number;
   /** The document and tokens, when the host has them (the web version); else they are fetched from the stage server. */
   doc?: any;
   /** A load's number, echoed in its answer so the host can tell a late answer to an older load. */
@@ -69,29 +74,37 @@ type Msg = {
   tokens?: any;
 };
 type NshWindow = Window & { nsh?: { postMessage(data: string): void } };
+/** The name web/src/stage.ts gives the stage frames it makes. */
+const TAB_STAGE = 'moga-tab-stage';
 
 const reply = (m: unknown) => {
   const s = JSON.stringify(m);
   const w = window as NshWindow;
-  if (w.nsh) w.nsh.postMessage(s);
+  // a stage the web version's page made for itself (web/src/stage.ts names it): answer that page, even where NSH's
+  // bridge is in every frame (an Android web view), which would carry the answer past it to the app
+  if (window.name === TAB_STAGE && parent !== window) parent.postMessage(s, '*');
+  else if (w.nsh) w.nsh.postMessage(s);
   else if (parent !== window) parent.postMessage(s, '*');
 };
 
-// the stage is drawn at composition size; in a host it fills the web view's width
+// the stage is drawn at composition size; in a host it fills the web view's width. On Android WebView an unscaled
+// 1920 px #stage expands `innerWidth` up to 4× the WebView's own width while `clientWidth` stays the real width.
+const viewWidth = () => document.documentElement.clientWidth || innerWidth;
 function fit() {
   const stage = document.getElementById('stage');
   if (!stage || !window.MOGA?.compiled) return;
-  const k = innerWidth / window.MOGA.compiled.meta.width;
+  const k = viewWidth() / window.MOGA.compiled.meta.width;
   stage.style.transform = `scale(${k})`;
 }
 addEventListener('resize', fit);
+visualViewport?.addEventListener('resize', fit);
 
 /** How long (ms) a load waits for the video clips on the frame shown before it answers. */
 const CLIP_WAIT = 3000;
 let t = 0;
 let solo: string[] = [];
 let hidden: string[] = [];
-const scale = () => innerWidth / window.MOGA.compiled.meta.width;
+const scale = () => viewWidth() / window.MOGA.compiled.meta.width;
 const visible = (l: HTMLElement) => {
   const b = l.getBoundingClientRect();
   return b.width > 0 && b.height > 0 && getComputedStyle(l).opacity !== '0' && getComputedStyle(l).visibility !== 'hidden';
@@ -325,7 +338,8 @@ function drawSoon() {
 }
 function seekVideo() {
   const v = video;
-  if (!v) return;
+  // playing, the video keeps its own time: a seek asked for before it started has nothing left to land
+  if (!v || !v.paused) return;
   if (v.seeking) return v.addEventListener('seeked', seekVideo, { once: true });
   const to = Math.min(t, v.duration || t);
   if (Math.abs(v.currentTime - to) < 1e-3) return;
@@ -333,15 +347,37 @@ function seekVideo() {
   v.currentTime = to;
 }
 
+/** Plays the reference from t as any video plays (decoded and timed by the browser, never seeked frame by frame), and
+ * says each frame's time, so the playhead follows it as it follows a composition. */
+function playVideo(from: number) {
+  const v = video!;
+  t = Math.min(from, v.duration || from);
+  if (Math.abs(v.currentTime - t) >= 1e-3) v.currentTime = t;
+  const tick = () => {
+    if (video !== v || v.paused) return;
+    if (v.currentTime !== t) reply({ type: 'time', t: (t = v.currentTime) });
+    requestAnimationFrame(tick);
+  };
+  v.onended = () => video === v && reply({ type: 'ended' });
+  v.play().then(tick, (e: Error) => reply({ type: 'error', message: `cannot play: ${e.message}` }));
+}
+
 async function handle(m: Msg) {
   if (m.type === 'load' && m.reference) return loadReference(m.reference, m.src, m.seq);
+  if (video && m.type === 'play' && typeof m.t === 'number') return playVideo(m.t);
+  if (video && m.type === 'pause') {
+    video.pause();
+    return reply({ type: 'paused', t: (t = video.currentTime) });
+  }
   if (video && m.type === 'frame' && typeof m.t === 'number') {
+    video.pause();
     t = m.t;
     seekVideo();
     return;
   }
   // what is under a point or a region is read off the latest frame
-  if (drawing && (m.type === 'pick' || m.type === 'hit')) draw();
+  if (drawing && (m.type === 'pick' || m.type === 'hit' || m.type === 'near')) draw();
+  if (video && m.type === 'near') return reply({ type: 'near', near: [] });
   if (video && (m.type === 'pick' || m.type === 'hit'))
     return reply(m.type === 'pick' ? { type: 'pick', hover: !!m.hover, scene: '', layers: [] } : { type: 'hit', scene: '', layers: [] });
   if (video && m.type !== 'load') return;
@@ -404,21 +440,37 @@ async function handle(m: Msg) {
   } else if (m.type === 'pick' && typeof m.x === 'number' && typeof m.y === 'number') {
     // the layers under a point, topmost first, each with its box in composition pixels
     const k = scale();
-    const layers: { layer: string; box: Box }[] = [];
-    let scene = '';
+    const found: { layer: string; box: Box; scene: string }[] = [];
     for (const el of document.elementsFromPoint(m.x * k, m.y * k)) {
       const l = (el as HTMLElement).closest<HTMLElement>('[data-layer]');
-      if (!l?.dataset.layer || layers.some((x) => x.layer === l.dataset.layer) || soloedOut(l.dataset.layer) || !visible(l)) continue;
-      scene ||= l.closest<HTMLElement>('[data-group]')?.dataset.group ?? '';
+      if (!l?.dataset.layer || found.some((x) => x.layer === l.dataset.layer) || soloedOut(l.dataset.layer) || !visible(l)) continue;
       const box = drawnBox(l, k);
-      if (box) layers.push({ layer: l.dataset.layer, box });
+      if (box) found.push({ layer: l.dataset.layer, box, scene: l.closest<HTMLElement>('[data-group]')?.dataset.group ?? '' });
     }
-    reply({ type: 'pick', hover: !!m.hover, scene, layers });
+    // what covers the whole frame (a grain, a vignette) comes after what is drawn at this point (core/near.ts)
+    const meta = window.MOGA.compiled.meta;
+    const ordered = groundsLast(found, { w: meta.width, h: meta.height });
+    const scene = ordered[0]?.scene ?? '';
+    reply({ type: 'pick', hover: !!m.hover, scene, layers: ordered.map(({ layer, box }) => ({ layer, box })) });
+  } else if (m.type === 'near') {
+    // what is drawn on the frame shown nearest to the picked elements (core/near.ts): the selection toolbar offers it
+    const meta = window.MOGA.compiled.meta;
+    const k = innerWidth / meta.width;
+    const drawn: { element: string; scene: string; box: Box }[] = [];
+    for (const l of document.querySelectorAll<HTMLElement>('[data-layer]')) {
+      const name = l.dataset.layer;
+      if (!name || soloedOut(name) || !visible(l) || drawn.some((d) => d.element === name)) continue;
+      if (l.closest<HTMLElement>('.scene')?.style.display === 'none') continue;
+      const box = drawnBox(l, k);
+      if (box) drawn.push({ element: name, scene: l.closest<HTMLElement>('[data-group]')?.dataset.group ?? '', box });
+    }
+    const near = nearest(drawn, m.layers ?? [], { w: meta.width, h: meta.height }, m.max);
+    reply({ type: 'near', near: near.map((n) => ({ ...n, scene: drawn.find((d) => d.element === n.element)!.scene })) });
   } else if (m.type === 'hit' && m.region) {
     const r = m.region;
     const path = Array.isArray(m.path) ? m.path : null;
     const meta = window.MOGA.compiled.meta;
-    const k = innerWidth / meta.width;
+    const k = viewWidth() / meta.width;
     /** The layers the region picks on the frame shown now (runtime/region.ts), each with its box. */
     const inRegion = () => {
       const found: { layer: string; box: Box; el: HTMLElement }[] = [];

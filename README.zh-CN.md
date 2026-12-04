@@ -163,11 +163,11 @@ Claude Code、Codex 或 DeepSeek 通过 CLI 或 MCP server 驱动 MOGA：找到�
 
 ## Studio
 
-Studio 是人看片和评判的地方。播放视频，在画面上圈一块或在时间线上选一段，说「好」或「不好」并写一句为什么。和 Agent 聊你正在看的东西：`@` 场景、轨道、图层，`/mark`、`/fix-notes`。桌面版用 [NSH](https://nsh.dev) 原生实现，只有预览是 WebView，而它就是渲染用的舞台页，所以看到的就是渲染出来的。
+Studio 是人看片和评判的地方。播放视频，在画面上点选或圈出你说的东西（附近的元素一按就能加进来），定好它的时间段，说「好」或「不好」并写一句为什么。和 Agent 聊你正在看的东西：`@` 场景、轨道、图层，`/mark`、`/fix-notes`。桌面版用 [NSH](https://nsh.dev) 原生实现，只有预览是 WebView，而它就是渲染用的舞台页，所以看到的就是渲染出来的。
 
 ### 工作区
 
-左边和 Agent 对话，右边是预览和时间线。Agent 一次回复改了什么，都在对话里等你点头。
+左边和 Agent 对话，中间是预览，右边是「历史」（反馈和改动）。Agent 一次回复改了什么，都在对话里等你点头。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/workspace-zh-dark.webp">
@@ -203,7 +203,7 @@ Studio 是人看片和评判的地方。播放视频，在画面上圈一块或�
 
 ### 在画面上选中组件
 
-在预览上点一下就选中组件：它的位置、在时间线上的那一段、能做的操作。
+在预览上点一下就选中组件：它的位置、它的时间段、画面上挨着它的元素、能做的操作。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/pick-zh-dark.webp">
@@ -237,13 +237,13 @@ Studio 是人看片和评判的地方。播放视频，在画面上圈一块或�
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/solo-zh-light.webp" alt="只看它" width="100%">
 </picture>
 
-### 时间线上的批注
+### 播放条上的批注
 
-人和 AI 评审的批注在自己的轨道上，重叠的会聚在一起，点开就跳到它说的那一帧。
+每条批注和好/坏标记都是播放条上的一个刻度，颜色区分种类；点一下就跳到那里，并在「历史」里展开。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/comments-timeline-zh-dark.webp">
-  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/comments-timeline-zh-light.webp" alt="时间线上的批注" width="100%">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/comments-timeline-zh-light.webp" alt="播放条上的批注" width="100%">
 </picture>
 
 ### 素材单独开标签
@@ -293,7 +293,7 @@ Studio 是人看片和评判的地方。播放视频，在画面上圈一块或�
 
 ### 对比一整步
 
-从历史里打开 agent 的一整步改动：前后两个版本完整播放，各按各的时长，改动落在哪里在时间线上标出来。
+从历史里打开 agent 的一整步改动：前后两个版本完整播放，各按各的时长。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/compare-step-zh-dark.webp">

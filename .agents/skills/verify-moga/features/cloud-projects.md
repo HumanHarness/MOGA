@@ -8,7 +8,7 @@
 
 ## How to get to it (user POV)
 
-The library's control bar (above its search): the cloud status (存到云端 / 同步中 with a turning ring / 已同步 / 同步冲突; signed in only; a press syncs now) and the 工程 menu (打包, 复制到工程文件夹, 公开到 Marketplace…). 导出 shows beside 添加素材 only while compositions, 素材 or components are picked. The start screen: 我的云端项目 and 发现项目. Settings › 账号 › 云同步: the switch, the last sync, and 打开云端版本 / 保留这台的 on a conflict (also a notice in the project window).
+The library's control bar (above its search): the cloud status (存到云端 / 同步中 with a turning ring / 已同步 / 同步冲突; signed in only; a press syncs now) and the 工程 menu (打包, 复制到工程文件夹, 公开整个工程（云端快照）…). 导出 shows beside 添加素材 only while compositions, 素材 or components are picked. The start screen: 我的云端项目 and 发现项目. Settings › 账号 › 云同步: the switch, the last sync, and 打开云端版本 / 保留这台的 on a conflict (also a notice in the project window).
 
 ## Driving it with verify-moga
 
@@ -16,7 +16,7 @@ Run a Hub on this computer and sign in to it, never to the live one: `node scrip
 
 Two computers are two MOGA homes signed in as the same person. Save on one (`cloud-save` or `cloud-sync`), `cloud-open <id>` on the other, change a file on both and `cloud-sync` answers `conflict` without touching either; `cloud-save --force` settles it.
 
-The Agent journey (latest DeepSeek on OpenCode Go, see [agent-conversation.md](agent-conversation.md)): 「把这个工程保存到云端」 calls `cloud_save`; 「公开到 Marketplace…」 calls `hub_publish_project`; on the second home 「把我自己的云存档打开」 calls `cloud_projects` then `cloud_open`, and the opened project's `chats/` holds the conversation with its thinking.
+The Agent journey (latest DeepSeek on OpenCode Go, see [agent-conversation.md](agent-conversation.md)): 「把这个工程保存到云端」 calls `cloud_save`; 「公开整个工程（云端快照）…」 calls `hub_publish_project`; on the second home 「把我自己的云存档打开」 calls `cloud_projects` then `cloud_open`, and the opened project's `chats/` holds the conversation with its thinking.
 
 Studio: `studio/test/cloud-shots.test.tsx` (start screen, 导出, publish dialog) and `studio/test/cloud-sync-shots.test.tsx` (a conflict, in Settings and as a notice) against `moga serve` on such a project.
 

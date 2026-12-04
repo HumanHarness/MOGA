@@ -2,6 +2,7 @@
 // so the field stays one line tall until something is typed. nsh test --target web test/toolbar-placeholder.test.tsx,
 // against a freshly seeded demo (node scripts/studio-seed.ts --lang en).
 import { expect, open, test } from 'nsh/test';
+import { pickOnFrame, SEEDED } from './place';
 
 const EN = JSON.stringify({ ui: 'en' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -14,10 +15,10 @@ for (const colorScheme of ['light', 'dark'] as const)
       height: 900,
       colorScheme,
       network: 'live',
-      storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': EN, 'moga.launcher': 'off' },
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': EN, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
-    await app.drag('id:part-intro-kicker', { x: 60, y: 0 });
+    await pickOnFrame(app, SEEDED.headline);
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
     await app.wait(500);
     await app.screenshot(out(`toolbar-placeholder-${colorScheme}`));
