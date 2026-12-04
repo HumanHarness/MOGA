@@ -753,6 +753,7 @@ export function InlineCompare() {
             onChange={(t) => playhead.set(Math.round(t * 30) / 30)}
             label={tr('preview.time')}
             text={stamp(playhead())}
+            time
             testID="compare-inline-bar"
           />
         </View>

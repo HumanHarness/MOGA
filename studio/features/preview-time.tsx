@@ -30,6 +30,7 @@ export function PlayBar(props: { d: number }) {
         onChange={(t) => playhead.set(frame(t))}
         label={tr('preview.time')}
         text={stamp(playhead())}
+        time
         size="lg"
         testID="playbar"
         handleTestID="playbar-handle"

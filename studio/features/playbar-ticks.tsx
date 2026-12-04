@@ -85,7 +85,7 @@ export function Ticks(props: { from: number; to: number }) {
           onPress={() => openSaid(it)}
           selected={picked(it)}
           class="absolute items-center justify-center"
-          style={{ left: x(it.t) - HIT / 2, top: 0, width: HIT, height: HIT }}
+          style={{ left: x(it.t) - HIT / 2, top: 0, width: HIT, height: HIT, cursor: 'pointer' }}
           accessibilityLabel={it.text}
           tooltip={<Hint>{it.text}</Hint>}
           testID={`tick-${it.key}`}

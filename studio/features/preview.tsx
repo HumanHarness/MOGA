@@ -40,6 +40,7 @@ import { docTitle, OpenTabs } from './tabs';
 import { ExportButton } from './export';
 import { CompareLabels, CompareStage, comparing } from './compare';
 import { dragTime, PlayBar } from './preview-time';
+import { scrubCursor } from '../ui/scrub';
 import { SaidCard } from './playbar-ticks';
 import { double, LASSO_STEP, Outline, outlineBox, PickMode, pickTool, PickTool } from './preview-pick';
 import { t as tr } from 'nsh/i18n';
@@ -665,7 +666,7 @@ export function PreviewPane() {
             is the whole film, as the wheel); on the frame itself a press picks and a drag boxes or circles */}
             <View
               class="flex-1 items-center justify-center px-(--space-7)"
-              style={{ cursor: showing() && !comparing() ? (around.held() ? 'grabbing' : 'grab') : 'auto' }}
+              style={{ cursor: showing() && !comparing() ? scrubCursor(around.held()) : 'auto' }}
               onLayout={bind((e) => room.set({ width: e.bounds.size.width - 48, height: e.bounds.size.height }))}
               {...around.props}
               testID="preview-around"
