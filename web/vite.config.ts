@@ -393,6 +393,7 @@ export default defineConfig({
 
         stage: path.join(web, 'stage.html'),
         bench: path.join(web, 'bench.html'),
+        probe: path.join(web, 'probe.html'),
         sw: path.join(web, 'src/sw.ts'),
       },
       output: {
