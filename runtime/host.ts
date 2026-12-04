@@ -5,7 +5,9 @@
 //                                                            or { type: "error", message, seq }: every load is answered,
 //                                                            and `seq` (echoed) tells the host which load it answers
 //   → { type: "load", reference, src? }                    a reference video instead of the stage (its own pixels); src
-//                                                            carries its bytes as a data: URL where the frame cannot fetch
+//                                                            carries its bytes as a data: URL where the frame cannot fetch;
+//                                                            "play" plays it in its own <video> (the decoder's clock),
+//                                                            answered with "time" and "ended" as a composition is
 //   → { type: "frame", t }                                   paints time t (and stops playing)
 //   → { type: "play", t }                                    plays from t on the stage's clock   ← { type: "time", t } each
 //                                                            frame painted, { type: "ended" } at the end
@@ -353,7 +355,8 @@ function drawSoon() {
 }
 function seekVideo() {
   const v = video;
-  if (!v) return;
+  // playing, the video keeps its own time: a seek asked for before it started has nothing left to land
+  if (!v || !v.paused) return;
   if (v.seeking) return v.addEventListener('seeked', seekVideo, { once: true });
   const to = Math.min(t, v.duration || t);
   if (Math.abs(v.currentTime - to) < 1e-3) return;
@@ -361,9 +364,30 @@ function seekVideo() {
   v.currentTime = to;
 }
 
+/** Plays the reference from t as any video plays (decoded and timed by the browser, never seeked frame by frame), and
+ * says each frame's time, so the playhead follows it as it follows a composition. */
+function playVideo(from: number) {
+  const v = video!;
+  t = Math.min(from, v.duration || from);
+  if (Math.abs(v.currentTime - t) >= 1e-3) v.currentTime = t;
+  const tick = () => {
+    if (video !== v || v.paused) return;
+    if (v.currentTime !== t) reply({ type: 'time', t: (t = v.currentTime) });
+    requestAnimationFrame(tick);
+  };
+  v.onended = () => video === v && reply({ type: 'ended' });
+  v.play().then(tick, (e: Error) => reply({ type: 'error', message: `cannot play: ${e.message}` }));
+}
+
 async function handle(m: Msg) {
   if (m.type === 'load' && m.reference) return loadReference(m.reference, m.src, m.seq);
+  if (video && m.type === 'play' && typeof m.t === 'number') return playVideo(m.t);
+  if (video && m.type === 'pause') {
+    video.pause();
+    return reply({ type: 'paused', t: (t = video.currentTime) });
+  }
   if (video && m.type === 'frame' && typeof m.t === 'number') {
+    video.pause();
     t = m.t;
     seekVideo();
     return;

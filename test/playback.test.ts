@@ -258,3 +258,48 @@ test('a stage stopped for a while lets its decoders go, and plays again from whe
   );
   await page.close();
 });
+
+test('a reference video plays in its own <video>: Play runs it and says its time, a frame pauses it there, it ends at its end (#377)', async () => {
+  const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
+  await page.goto(`http://127.0.0.1:${(server.address() as { port: number }).port}/runtime/stage.html`);
+  // the page's answers, as the Studio's web view hears them
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        const w = window as any;
+        w.heard = [];
+        w.nsh = {
+          postMessage: (m: string) => {
+            const a = JSON.parse(m);
+            w.heard.push(a);
+            if (a.type === 'loaded') done();
+          },
+        };
+        postMessage(JSON.stringify({ type: 'load', reference: 'media/coded.mp4', seq: 1 }), '*');
+      }),
+  );
+  const times = () => page.evaluate(() => ((window as any).heard as { type: string; t?: number }[]).filter((a) => a.type === 'time').map((a) => a.t!));
+  const at = () => page.evaluate(() => document.querySelector('video')!.currentTime);
+  await page.evaluate(() => postMessage(JSON.stringify({ type: 'play', t: 0.5 }), '*'));
+  await page.waitForFunction(() => ((window as any).heard as { type: string }[]).filter((a) => a.type === 'time').length >= 10);
+  const played = await times();
+  assert.ok(
+    played.every((t, i) => i === 0 || t > played[i - 1]!),
+    'the time it says only goes forward',
+  );
+  assert.ok(played[0]! >= 0.5 && played.at(-1)! > played[0]! + 0.1, `it plays from where it was asked: ${played[0]} → ${played.at(-1)}`);
+  // a frame (the playhead set while it plays, or Pause) stops it on that time
+  await page.evaluate(() => postMessage(JSON.stringify({ type: 'frame', t: 1 }), '*'));
+  await page.waitForFunction(() => {
+    const v = document.querySelector('video')!;
+    return v.paused && !v.seeking && Math.abs(v.currentTime - 1) < 1e-3;
+  });
+  const said = (await times()).length;
+  await page.waitForTimeout(300);
+  assert.equal(await at(), 1, 'paused, it stays on the frame');
+  assert.equal((await times()).length, said, 'paused, it says no time');
+  // played near its end, it says it ended
+  await page.evaluate(() => postMessage(JSON.stringify({ type: 'play', t: 2.8 }), '*'));
+  await page.waitForFunction(() => ((window as any).heard as { type: string }[]).some((a) => a.type === 'ended'), null, { timeout: 5000 });
+  await page.close();
+});
