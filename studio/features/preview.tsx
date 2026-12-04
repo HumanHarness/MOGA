@@ -71,7 +71,7 @@ scopeEffect(() => {
   if (!s?.region || s.scope !== 'frame') return;
   const from = s.from ?? s.t ?? 0,
     to = s.to ?? from;
-  const key = `${JSON.stringify(s.region)}|${JSON.stringify(s.lasso ?? null)}|${from}|${to}`;
+  const key = `${JSON.stringify(s.region)}|${JSON.stringify(s.path ?? null)}|${from}|${to}`;
   if (key === st().unionKey || to <= from) return;
   clearTimeout(st().unionWait);
   const w = here();
@@ -80,11 +80,11 @@ scopeEffect(() => {
     () =>
       w.run(() => {
         st().unionKey = key;
-        void hit(from, s.region!, to, s.lasso).then((r) =>
+        void hit(from, s.region!, to, s.path).then((r) =>
           w.run(() => {
             const now = selection();
             const at = now?.from ?? now?.t ?? 0;
-            if (!now?.region || `${JSON.stringify(now.region)}|${JSON.stringify(now.lasso ?? null)}|${at}|${now.to ?? at}` !== key) return;
+            if (!now?.region || `${JSON.stringify(now.region)}|${JSON.stringify(now.path ?? null)}|${at}|${now.to ?? at}` !== key) return;
             selection.set({
               ...now,
               layers: r.layers,
@@ -107,7 +107,7 @@ scopeEffect(() => {
   if (t === st().nowAt && Object.keys(untracked(regionNow)).length) return;
   st().nowAt = t;
   const w = here();
-  void hit(t, s.region, undefined, s.lasso).then((r) => w.run(() => +playhead().toFixed(3) === t && regionNow.set(r.boxes)));
+  void hit(t, s.region, undefined, s.path).then((r) => w.run(() => +playhead().toFixed(3) === t && regionNow.set(r.boxes)));
 });
 
 /** The region already picked, drawn over the frame while it is selected. */
@@ -117,7 +117,7 @@ function PickedRegion(props: { width: number }) {
   return (
     <If when={s()?.region && playhead() >= (s()!.from ?? s()!.t ?? 0) - 0.02 && playhead() <= (s()!.to ?? s()!.from ?? s()!.t ?? 0) + 0.02}>
       <If
-        when={s()!.lasso}
+        when={s()!.path}
         else={
           <View
             class="absolute bg-primary/12"
@@ -132,8 +132,8 @@ function PickedRegion(props: { width: number }) {
           </View>
         }
       >
-        {/* a lasso stays as it was drawn, in the same fill and edge as the box */}
-        <Outline points={s()!.lasso!.map(([x, y]) => [x * k(), y * k()] as [number, number])} fill={0.12} testID="picked-region" />
+        {/* the region stays as it was drawn (a box, or a lasso), in the same fill and edge */}
+        <Outline points={s()!.path!.map(([x, y]) => [x * k(), y * k()] as [number, number])} fill={0.12} testID="picked-region" />
       </If>
     </If>
   );
@@ -191,11 +191,12 @@ function Canvas(props: { width: number; height: number }) {
       pickLayer(r.scene, next.layer, next.box);
     });
   };
-  const marquee = async (b: Region, drawn?: [number, number][]) => {
+  const marquee = async (b: Region, drawn: [number, number][]) => {
     const region = { x: b.x / k(), y: b.y / k(), w: b.w / k(), h: b.h / k() };
-    const lasso = drawn?.map(([x, y]) => [+(x / k()).toFixed(1), +(y / k()).toFixed(1)] as [number, number]);
+    // as drawn, from where the drag began: an element under that point is picked only whole (runtime/region.ts)
+    const path = drawn.map(([x, y]) => [+(x / k()).toFixed(1), +(y / k()).toFixed(1)] as [number, number]);
     const t = +playhead().toFixed(3);
-    const r = await hit(t, region, undefined, lasso);
+    const r = await hit(t, region, undefined, path);
     w.run(() => {
       const before = adding ? (selection()?.layers ?? (selection()?.layer ? [selection()!.layer!] : [])) : [];
       const layers = [...new Set([...before, ...r.layers])];
@@ -203,7 +204,7 @@ function Canvas(props: { width: number; height: number }) {
         scope: 'frame',
         t,
         region,
-        ...(lasso ? { lasso } : {}),
+        path,
         layers,
         scene: r.scene || undefined,
         label: `${tr('pick.circle')} ${regionText(region)}${layers.length ? ' · ' + layers.join(tr('common.list_sep')) : ''}`,
@@ -230,6 +231,7 @@ function Canvas(props: { width: number; height: number }) {
   const release = () => {
     const b = box(),
       a = from(),
+      z = to(),
       p = trail();
     from.set(null);
     to.set(null);
@@ -237,7 +239,13 @@ function Canvas(props: { width: number; height: number }) {
     if (p.length >= 3) {
       const lb = outlineBox(p);
       if (lb.w >= 6 && lb.h >= 6) return void marquee(lb, p);
-    } else if (!lassoing && b && (b.w >= 6 || b.h >= 6)) return void marquee(b);
+    } else if (!lassoing && a && z && b && (b.w >= 6 || b.h >= 6))
+      return void marquee(b, [
+        [a.x, a.y],
+        [z.x, a.y],
+        [z.x, z.y],
+        [a.x, z.y],
+      ]);
     if (!a) return;
     // a double click opens the component the first click picked (once that pick is back) in a tab; a second click
     // later picks the one beneath

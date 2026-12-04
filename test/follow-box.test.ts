@@ -151,6 +151,14 @@ test('a picked element is outlined as drawn, and followed as it changes shape', 
     [295, 285],
     [270, 285],
   ];
-  assert.deepEqual((await ask({ region: { x: 260, y: 110, w: 80, h: 175 }, lasso })).sort(), ['near', 'plain']);
+  assert.deepEqual((await ask({ region: { x: 260, y: 110, w: 80, h: 175 }, path: lasso })).sort(), ['near', 'plain']);
+  // a box begun on the plain square that takes in only part of it leaves it, and the ground, alone: it picks the pair
+  const begun = [
+    [300, 150],
+    [345, 150],
+    [345, 280],
+    [300, 280],
+  ];
+  assert.deepEqual((await ask({ region: { x: 300, y: 150, w: 45, h: 130 }, path: begun })).sort(), ['far', 'near']);
   await page.close();
 });

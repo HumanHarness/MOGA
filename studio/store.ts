@@ -412,8 +412,8 @@ export type Selection = {
   from?: number;
   to?: number;
   region?: Region;
-  /** A region drawn freehand (the lasso), in composition pixels; `region` is the box around it. */
-  lasso?: [number, number][];
+  /** The region as drawn from where the drag began (a box's corners, or the lasso), in composition pixels; `region`: its box. */
+  path?: [number, number][];
   layers?: string[];
   /** Where a picked component is drawn, in composition pixels: the outline on the preview (several: around them all). */
   box?: Region;
@@ -434,7 +434,7 @@ export type Rating = { scores?: Record<string, number>; phrases?: string[]; tags
 
 export async function markExample(sel: Selection, verdict: 'good' | 'bad', note: string, rating: Rating = {}) {
   const w = here();
-  const { label: _l, box: _b, picks: _p, lasso: _o, ...where } = sel;
+  const { label: _l, box: _b, picks: _p, path: _o, ...where } = sel;
   const said = {
     ...(note ? { note } : {}),
     ...(rating.scores && Object.keys(rating.scores).length ? { scores: rating.scores } : {}),

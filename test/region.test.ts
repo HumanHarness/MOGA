@@ -22,6 +22,29 @@ test('a box picks what it touches, not a background that covers it', () => {
   assert.equal(picks({ x: 0, y: 0, w: 1920, h: 200 }, r), true);
 });
 
+test('an element the drag began on is picked only whole, as Figma leaves a frame the drag starts inside', () => {
+  // a box dragged from (100, 100) to (500, 400)
+  const r = { x: 100, y: 100, w: 400, h: 300 };
+  const box: Outline = [
+    [100, 100],
+    [500, 100],
+    [500, 400],
+    [100, 400],
+  ];
+  // a large picture behind where it began, reaching only part way across: left alone
+  assert.equal(picks({ x: 0, y: 0, w: 300, h: 1080 }, r, box), false);
+  // the same picture, the drag begun beside it: touched, picked
+  const fromRight: Outline = [
+    [500, 100],
+    [100, 100],
+    [100, 400],
+    [500, 400],
+  ];
+  assert.equal(picks({ x: 0, y: 0, w: 300, h: 1080 }, r, fromRight), true);
+  // a small element the drag began on and went around: picked
+  assert.equal(picks({ x: 100, y: 100, w: 50, h: 50 }, r, box), true);
+});
+
 test('what of an element is off the frame does not count', () => {
   assert.deepEqual(onFrame({ x: -50, y: 900, w: 200, h: 400 }, 1920, 1080), { x: 0, y: 900, w: 150, h: 180 });
   assert.equal(onFrame({ x: 2000, y: 0, w: 100, h: 100 }, 1920, 1080), null);

@@ -11,9 +11,9 @@
 //                                                            frame painted, { type: "ended" } at the end
 //   → { type: "pause" }                                      ← { type: "paused", t } the frame it stopped on
 //   → { type: "theme", theme }                               light or dark
-//   → { type: "hit", t, region: { x, y, w, h }, to?, lasso? } ← { type: "hit", scene (the group on screen, "" for none), layers, boxes } (composition pixels):
-//                                                            the layers the region picks at t (touched, unless covering
-//                                                            all of it; by the lasso, [[x, y], …], when there is one), and where each is; with
+//   → { type: "hit", t, region: { x, y, w, h }, to?, path? } ← { type: "hit", scene (the group on screen, "" for none), layers, boxes } (composition pixels):
+//                                                            the layers the region picks at t (touched; whole, for one the
+//                                                            drag began on: path [[x, y], …] as drawn from there), and where each is; with
 //                                                            `to`, every layer in it on any frame from t to to (no boxes),
 //                                                            the stage left on the frame it showed
 //   → { type: "pick", x, y, hover? }                        ← { type: "pick", hover, scene, layers: [{ layer, box }] }
@@ -47,8 +47,8 @@ type Msg = {
   /** A hit's last frame: the layers in the region on any frame from `t` to it. */
   to?: number;
   region?: { x: number; y: number; w: number; h: number };
-  /** A hit's freehand outline (composition pixels) inside `region`, its box: what it touches counts. */
-  lasso?: Outline;
+  /** A hit's outline as drawn from where the drag began (composition pixels; `region` is its box): runtime/region.ts. */
+  path?: Outline;
   x?: number;
   y?: number;
   hover?: boolean;
@@ -442,7 +442,7 @@ async function handle(m: Msg) {
     reply({ type: 'pick', hover: !!m.hover, scene, layers });
   } else if (m.type === 'hit' && m.region) {
     const r = m.region;
-    const lasso = Array.isArray(m.lasso) ? m.lasso : null;
+    const path = Array.isArray(m.path) ? m.path : null;
     const meta = window.MOGA.compiled.meta;
     const k = innerWidth / meta.width;
     /** The layers the region picks on the frame shown now (runtime/region.ts), each with its box. */
@@ -458,7 +458,7 @@ async function handle(m: Msg) {
           const b = drawnBox(l, k);
           if (!b) continue;
           const seen = onFrame(b, meta.width, meta.height);
-          if (seen && picks(seen, r, lasso) && l.dataset.layer && !found.some((f) => f.layer === l.dataset.layer))
+          if (seen && picks(seen, r, path) && l.dataset.layer && !found.some((f) => f.layer === l.dataset.layer))
             found.push({ layer: l.dataset.layer, box: b, el: l });
         }
       }

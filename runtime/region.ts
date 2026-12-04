@@ -1,10 +1,11 @@
 // What a circled region holds (runtime/host.ts `hit`), as Figma's marquee picks: an element counts when the part of it on
-// the frame touches what was drawn, a box (the marquee) or a freehand outline (the lasso), unless that part covers the
-// whole region, as a background filling the frame covers any region drawn on part of it (Figma leaves a frame the drag
-// starts inside alone the same way). A region drawn around such an element whole takes it.
+// the frame touches what was drawn, a box (the marquee) or a freehand outline (the lasso). An element the drag began on
+// counts only when the region holds it whole, as Figma leaves a frame the drag starts inside alone: so a background
+// under the whole drag, or a large picture behind where it began, is not picked with what is on it.
 
 export type Box = { x: number; y: number; w: number; h: number };
-/** A lasso: the outline as drawn, in composition pixels, closed from its last point back to its first. */
+/** The outline as drawn, in composition pixels, from where the drag began, closed from its last point back to its first:
+ * a box's four corners, or a lasso. */
 export type Outline = [number, number][];
 
 /** The part of `b` on a frame `w` × `h`; null when none of it is. */
@@ -56,11 +57,14 @@ export function touches(b: Box, r: Box, o?: Outline | null): boolean {
   return c.some(([x, y]) => insideOutline(x, y, o)) || o.some(([x, y]) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) || edgesCross(c, o);
 }
 
-/** Whether the region picks box `b`: it touches it and `b` does not cover the whole region (unless the region holds `b`
- * whole too, the same box). */
+/** Whether the region picks box `b`: it touches it, and holds it whole when the drag began on it (with no outline to
+ * say where that was, when it covers the whole region). */
 export function picks(b: Box, r: Box, o?: Outline | null): boolean {
-  const covers = b.x <= r.x && b.y <= r.y && b.x + b.w >= r.x + r.w && b.y + b.h >= r.y + r.h;
-  return touches(b, r, o) && (!covers || within(b, r, o));
+  const s = o?.[0];
+  const under = s
+    ? s[0] >= b.x && s[0] <= b.x + b.w && s[1] >= b.y && s[1] <= b.y + b.h
+    : b.x <= r.x && b.y <= r.y && b.x + b.w >= r.x + r.w && b.y + b.h >= r.y + r.h;
+  return touches(b, r, o) && (!under || within(b, r, o));
 }
 
 const corners = (b: Box): [number, number][] => [
