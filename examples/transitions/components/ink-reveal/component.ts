@@ -1,7 +1,7 @@
 // <ink-reveal>: ink blooms across the frame. Drops land one after another (seeded, so every render matches), spread and
-// run together like ink in water (a gooey blur-and-threshold filter joins them) until the frame is one colour; the
+// run together like ink in water (a distance field drawn on the GPU joins them) until the frame is one colour; the
 // cut happens under it, then the ink is eaten away by blooms of the new shot, which run together the same way.
-import { COVER, REVEAL, attr, baseCss, clamp, h, hash, paletteOf, phase, roleVar, set, svg, type Ctx } from './cover.ts';
+import { COVER, REVEAL, baseCss, clamp, h, hash, paletteOf, phase, type Ctx } from './cover.ts';
 
 type Props = { drops: number; seed: number; palette: string; hold: number; progress: number };
 
@@ -16,74 +16,153 @@ export function dropsOf(n: number, seed: number): { x: number; y: number; at: nu
   }));
 }
 
-let uid = 0;
+const MAX = 24;
 
-export default class InkReveal extends HTMLElement {
-  private p?: {
-    root: SVGElement;
-    ink: SVGElement;
-    inkDrops: SVGElement[];
-    holeDrops: SVGElement[];
-    mask: SVGElement;
-    base: SVGElement;
-    key: string;
-    blur: SVGElement[];
-  };
+// Ink is a field of drops joined like metaballs: a smooth minimum of their distances (it bridges drops closer than
+// uS, the way ink runs together), cut to a hard edge one pixel wide. The holes of the new shot are a second field cut
+// out of it. A distance field costs the same at any size and draws on the GPU; a blur filter over the frame did not.
+const FRAG = `precision highp float;
+uniform vec2 uRes;
+uniform float uK;
+uniform float uNi;
+uniform float uNh;
+uniform float uFull;
+uniform float uS;
+uniform vec3 uCol;
+uniform vec3 uInk[${MAX}];
+uniform vec3 uHole[${MAX}];
+float smin(float a, float b, float k) {
+  float h = max(k - abs(a - b), 0.0) / k;
+  return min(a, b) - h * h * k * 0.25;
+}
+void main() {
+  vec2 p = vec2(gl_FragCoord.x, uRes.y * uK - gl_FragCoord.y) / uK;
+  float a = 1e5;
+  float b = 1e5;
+  // only the drops that have landed are passed; once one covers the frame the ink is whole and needs no loop
+  if (uFull > 0.5) a = -1e5;
+  else
+    for (int i = 0; i < ${MAX}; i++) {
+      if (float(i) >= uNi) break;
+      a = smin(a, length(p - uInk[i].xy) - uInk[i].z, uS);
+    }
+  for (int i = 0; i < ${MAX}; i++) {
+    if (float(i) >= uNh) break;
+    b = smin(b, length(p - uHole[i].xy) - uHole[i].z, uS);
+  }
+  float px = 1.0 / uK;
+  float ink = clamp(0.5 - a / px, 0.0, 1.0) * clamp(0.5 + b / px, 0.0, 1.0);
+  gl_FragColor = vec4(uCol * ink, ink);
+}`;
 
-  build(n: number, key: string) {
-    const id = `ink${++uid}`;
-    const root = svg('svg', { preserveAspectRatio: 'none' });
-    const defs = svg('defs');
-    // goo: blur the drops together, then cut the blurred alpha back to a hard edge
-    const goo = svg('filter', { id: `${id}-goo`, x: '-20%', y: '-20%', width: '140%', height: '140%' });
-    const b1 = svg('feGaussianBlur', { in: 'SourceGraphic', stdDeviation: 24 });
-    goo.append(b1, svg('feColorMatrix', { values: '1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 64 -30' }));
-    const goo2 = goo.cloneNode(true) as SVGElement;
-    goo2.setAttribute('id', `${id}-goo2`);
-    const mask = svg('mask', { id: `${id}-mask`, maskUnits: 'userSpaceOnUse' });
-    const base = svg('rect', { fill: 'white' });
-    const holes = svg('g', { filter: `url(#${id}-goo2)` });
-    const holeDrops = Array.from({ length: n }, () => svg('circle', { fill: 'black' }));
-    holes.append(...holeDrops);
-    mask.append(base, holes);
-    defs.append(goo, goo2, mask);
-    const ink = svg('g', { filter: `url(#${id}-goo)`, mask: `url(#${id}-mask)` });
-    const inkDrops = Array.from({ length: n }, () => svg('circle'));
-    ink.append(...inkDrops);
-    root.append(defs, ink);
-    this.replaceChildren(h('style', '', baseCss('ink-reveal') + `ink-reveal svg { width: 100%; height: 100%; }`), root);
-    this.p = { root, ink, inkDrops, holeDrops, mask, base, key, blur: [b1, goo2.firstChild as SVGElement] };
+/** A CSS colour as 0–1 RGB: #rgb, #rrggbb(aa) or rgb()/rgba() (anything else: mid grey). */
+export function rgbOf(c: string): [number, number, number] {
+  const v = String(c ?? '').trim();
+  let m = /^#([0-9a-f]{3})$/i.exec(v);
+  if (m) return [...m[1]!].map((d) => parseInt(d + d, 16) / 255) as [number, number, number];
+  m = /^#([0-9a-f]{6})(?:[0-9a-f]{2})?$/i.exec(v);
+  if (m) return [0, 2, 4].map((i) => parseInt(m![1]!.slice(i, i + 2), 16) / 255) as [number, number, number];
+  m = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(v);
+  if (m) return [m[1], m[2], m[3]].map((n) => clamp(Number(n) / 255)) as [number, number, number];
+  return [0.5, 0.5, 0.5];
+}
+
+/** One fragment shader over a canvas, drawn at the size the canvas shows at (never above the frame's own pixels), so
+ * a small preview draws few pixels. */
+class Field {
+  readonly canvas = document.createElement('canvas');
+  private gl: WebGLRenderingContext | null;
+  private prog: WebGLProgram | null = null;
+  private loc = new Map<string, WebGLUniformLocation | null>();
+
+  constructor() {
+    this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block';
+    this.gl = this.canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true, antialias: false });
+    const gl = this.gl;
+    if (!gl) return;
+    const shader = (type: number, src: string) => {
+      const sh = gl.createShader(type)!;
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(`shader: ${gl.getShaderInfoLog(sh)}`);
+      return sh;
+    };
+    const prog = gl.createProgram()!;
+    gl.attachShader(prog, shader(gl.VERTEX_SHADER, 'attribute vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }'));
+    gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FRAG));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(`shader: ${gl.getProgramInfoLog(prog)}`);
+    gl.useProgram(prog);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const at = gl.getAttribLocation(prog, 'p');
+    gl.enableVertexAttribArray(at);
+    gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
+    this.prog = prog;
   }
 
+  /** Draw a frame W × H (frame px) with these uniforms; uRes and uK (canvas px per frame px) are set here. */
+  draw(W: number, H: number, uniforms: Record<string, number | number[]>) {
+    const gl = this.gl;
+    if (!gl || !this.prog) return;
+    const shown = this.canvas.getBoundingClientRect().width * (globalThis.devicePixelRatio || 1);
+    // a preview smaller than the frame draws at 70% of the pixels it shows (the edge stays smooth, the GPU does half
+    // the work); a render, which shows the whole frame, draws every pixel
+    const k = shown > 0 && shown < W ? clamp((shown / W) * 0.7, 0.05, 1) : 1;
+    const cw = Math.max(1, Math.round(W * k));
+    const ch = Math.max(1, Math.round(H * k));
+    if (this.canvas.width !== cw || this.canvas.height !== ch) [this.canvas.width, this.canvas.height] = [cw, ch];
+    gl.viewport(0, 0, cw, ch);
+    for (const [name, v] of Object.entries({ ...uniforms, uRes: [W, H], uK: cw / W })) {
+      if (!this.loc.has(name)) this.loc.set(name, gl.getUniformLocation(this.prog, name));
+      const l = this.loc.get(name);
+      if (!l) continue;
+      if (typeof v === 'number') gl.uniform1f(l, v);
+      else if (v.length === 2) gl.uniform2fv(l, v);
+      else gl.uniform3fv(l, v);
+    }
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+}
+
+export default class InkReveal extends HTMLElement {
+  private field?: Field;
+
   renderAt(t: number, p: Props, ctx: Ctx) {
-    const n = Math.round(clamp(p.drops || 9, 3, 24));
-    const key = `${n}`;
-    if (this.p?.key !== key) this.build(n, key);
-    const { root, inkDrops, holeDrops, base, blur } = this.p!;
+    if (!this.field) {
+      this.field = new Field();
+      this.replaceChildren(h('style', '', baseCss('ink-reveal')), this.field.canvas);
+    }
+    const n = Math.round(clamp(p.drops || 9, 3, MAX));
     const W = ctx.width || 1920;
     const H = ctx.height || 1080;
-    attr(root, 'viewBox', `0 0 ${W} ${H}`);
-    for (const k of ['width', 'height']) attr(base, k, String(k === 'width' ? W : H));
-    for (const b of blur) attr(b, 'stdDeviation', ((24 * H) / 1080).toFixed(1));
     const [main] = paletteOf(p.palette);
     const drops = dropsOf(n, Math.round(p.seed ?? 7));
     const { cover, reveal } = phase(t, ctx.duration, p.hold ?? 0.06, p.progress ?? -1);
     const diag = Math.hypot(W, H);
+    const ink: number[] = [];
+    const holes: number[] = [];
+    let full = false;
     // every drop must reach the far corner by the end, wherever it landed; the first, largest drop leads
-    drops.forEach((d, i) => {
+    drops.forEach((d) => {
       const reach = Math.hypot(Math.max(d.x, 1 - d.x) * W, Math.max(d.y, 1 - d.y) * H) * 1.08;
       const grow = (q: number, e: unknown) => ctx.ease(e, clamp((q - d.at) / (1 - d.at)), 1);
       const ri = Math.min(reach, grow(cover, COVER) * diag * 0.55 * d.size + (cover >= 1 ? reach : 0));
       const ro = Math.min(reach, grow(reveal, REVEAL) * diag * 0.55 * d.size + (reveal >= 1 ? reach : 0));
-      for (const [c, r] of [
-        [inkDrops[i]!, ri],
-        [holeDrops[i]!, ro],
-      ] as const) {
-        attr(c, 'cx', (d.x * W).toFixed(1));
-        attr(c, 'cy', (d.y * H).toFixed(1));
-        attr(c, 'r', Math.max(0, r).toFixed(1));
-      }
-      set(inkDrops[i]!, 'fill', roleVar(main!));
+      if (ri >= reach / 1.08) full = true;
+      if (ri > 0) ink.push(d.x * W, d.y * H, ri);
+      if (ro > 0) holes.push(d.x * W, d.y * H, ro);
+    });
+    this.field.draw(W, H, {
+      uNi: ink.length / 3,
+      uNh: holes.length / 3,
+      uFull: full ? 1 : 0,
+      uS: (96 * H) / 1080,
+      uCol: rgbOf(ctx.token(`md.sys.color.${main}`)),
+      'uInk[0]': ink.length ? ink : [0, 0, 0],
+      'uHole[0]': holes.length ? holes : [0, 0, 0],
     });
   }
 }

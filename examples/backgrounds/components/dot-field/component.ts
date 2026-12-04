@@ -72,18 +72,18 @@ export default class DotField extends HTMLElement {
     const W = ctx.width || 1920;
     const H = ctx.height || 1080;
     const u = H / 1080;
-    this.sh.draw(W, H, 1, t, {
-      uCell: Math.max(8, (p.spacing || 36) * u),
+    this.sh.draw(W, H, 1, t, (k) => ({
+      uCell: Math.max(8, (p.spacing || 36) * u) * k,
       uSpeed: Math.max(0, p.speed),
       uMode: MODE[p.wave] ?? 0,
       // the origin in the box's pixels, from the top left (WebGL counts from the bottom)
-      uOrigin: [clamp(p.x) * W, (1 - clamp(p.y)) * H],
+      uOrigin: [clamp(p.x) * W * k, (1 - clamp(p.y)) * H * k],
       // each beat: a ring runs out over 2.2 s, fast at first, easing as it spreads
       uPulse: beatAt(t, beatsOf(p.pulse), 2.2, ctx, 'out(2)'),
       uClear: clamp(p.clear),
       uQuiet: colorOf(ctx, 'outline-variant'),
       uLit: colorOf(ctx, 'primary'),
-    });
+    }));
     set(this, 'opacity', fadeOf(t, ctx, p.fade).toFixed(3));
   }
 }

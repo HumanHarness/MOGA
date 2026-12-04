@@ -47,13 +47,13 @@ export default class FilmGrain extends HTMLElement {
     const u = H / 1080;
     // the grain changes at the film's rate, whatever the video's
     const frame = Math.floor(t * Math.max(1, p.rate || 24));
-    this.sh.draw(W, H, 1, t, {
+    this.sh.draw(W, H, 1, t, (k) => ({
       uAmount: clamp(p.amount) * 0.22,
-      uSize: Math.max(0.5, (p.size || 1.6) * u),
+      uSize: Math.max(0.5, (p.size || 1.6) * u) * k,
       uFrame: frame % 997,
       uVignette: clamp(p.vignette),
       uFlicker: clamp(p.flicker) * 0.12,
-    });
+    }));
     set(this, 'opacity', fadeOf(t, ctx, p.fade).toFixed(3));
     set(this, 'pointerEvents', 'none');
   }
