@@ -219,6 +219,12 @@ export class Chats {
       save: (c) => this.save(c as Chat),
       create: (to, composition, title, as) => this.create(to as Target, composition, title, as),
       send: (i) => this.send(i as Parameters<Chats['send']>[0]),
+      note: (id, user, reply) => {
+        const c = this.get(id);
+        const at = now();
+        c.messages.push({ id: newId('m'), role: 'user', at, ...user }, { id: newId('m'), role: 'agent', text: reply, at, status: 'done', engine: c.engine });
+        this.save(c);
+      },
       busy: (id) => this.running.has(id),
       inTurn: (id) => this.turns.has(id),
     });

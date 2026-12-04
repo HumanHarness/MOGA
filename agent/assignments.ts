@@ -53,6 +53,8 @@ type AChat = {
   thinking?: Thinking;
   /** What it reported with report_to_orchestrator, in order; delivered once the orchestrator has it. */
   reports?: AReport[];
+  /** An orchestrator's next step once the reports of its handouts are in (next on a handout): they wake it for that. */
+  next?: string;
   messages: AMessage[];
 };
 export type ReportState = 'progress' | 'completed' | 'blocked' | 'waiting-human' | 'failed';
@@ -106,6 +108,8 @@ export type AssignmentHost = {
     from?: 'orchestrator' | 'report';
     reports?: Reported[];
   }): Promise<unknown>;
+  /** Adds a message and its answer to a chat without a turn (reports that finish a request reach the person as they are). */
+  note(chat: string, user: { text: string; from: 'report'; reports: Reported[]; quick: true }, reply: string): void;
   /** A turn is running in the chat. */
   busy(id: string): boolean;
   /** The chat's turn has not ended (an orchestrator's own turn). */
@@ -323,6 +327,11 @@ export class Assignments {
       list: async () => orchestratorTools(this.claims),
       call: async (name, input) => {
         const i = (input ?? {}) as Record<string, any>;
+        // a step after this one: the reports come back to the orchestrator to hand it out
+        if (/^(create|send_to)_assignment$/.test(name)) {
+          if (typeof i.next === 'string' && i.next.trim()) o.next = i.next.trim();
+          delete i.next;
+        }
         try {
           if (name === 'create_assignment') return { ok: true, text: json(routed(await this.createAssignment(o.id, i as never), 'started')) };
           if (name === 'send_to_assignment') return { ok: true, text: json(routed(await this.sendToAssignment(o.id, i.chat, i), 'sent')) };
@@ -478,6 +487,18 @@ export class Assignments {
     const reports = this.pending(o, () => true);
     if (!reports.length) return;
     const brief = reports.map(({ chat, title, status }) => ({ chat, title, status }));
+    // the request done, nothing failed or asks: the person has the reports as they are, without an orchestrator turn;
+    // it reads them with the next message
+    if (!this.host.inTurn(o.id)) {
+      if (!o.next && !reports.some(urgent)) {
+        const said = reports.map((r) => `**${r.title}**: ${r.text.trim().split(/\n\s*\n/)[0]}`).join('\n\n');
+        return this.host.note(o.id, { text: reportText(reports), from: 'report', reports: brief, quick: true }, said);
+      }
+      if (o.next) {
+        delete o.next;
+        this.host.save(o);
+      }
+    }
     await this.host
       .send({ chat: o.id, text: reportText(reports), from: 'report', reports: brief, background: true })
       .catch((e: Error) => logError('agent.report', e, { chat: o.id }));

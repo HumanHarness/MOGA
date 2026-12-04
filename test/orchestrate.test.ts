@@ -40,7 +40,7 @@ before(async () => {
       else if (last.role === 'user' && user.includes('边做边报'))
         message = call('create_assignment', { title: '进度', mode: 'design', text: 'report progress then finish', owns: ['cta'] });
       else if (last.role === 'user' && user.includes('先做片子再导出'))
-        message = call('create_assignment', { title: '做片子', mode: 'design', text: 'move cta up: y 600', owns: ['cta'] });
+        message = call('create_assignment', { title: '做片子', mode: 'design', text: 'move cta up: y 600', owns: ['cta'], next: '导出' });
       else if (last.role === 'user' && user.includes('<assignment-report')) message = { role: 'assistant', content: '两件都做完了：按钮上移，标语改了位置。' };
       else if (last.role === 'user')
         message = {
@@ -161,9 +161,11 @@ test('an orchestrator hands out, its assignments run at once and report back, an
     ['按钮上移', 'done'],
     ['标语下移', 'done'],
   ]);
-  // the first one done waits for the other, still working: one wake with both
+  // the first one done waits for the other, still working; with no next step named, both reach the person as they
+  // are, without an orchestrator turn
   assert.equal(reports.length, 1);
-  assert.equal(msgs[msgs.indexOf(reports[0]) + 1].text, '两件都做完了：按钮上移，标语改了位置。');
+  assert.equal(reports[0].quick, true);
+  assert.match(msgs[msgs.indexOf(reports[0]) + 1].text, /^\*\*(按钮上移|标语下移)\*\*: .+\n\n\*\*(按钮上移|标语下移)\*\*: /);
   const count = msgs.length;
   const list = await run('list_assignments', { orchestrator: o.id });
   assert.deepEqual(list.map((a: any) => [a.title, a.mode, a.status, a.owns]).sort(), [
@@ -210,10 +212,10 @@ test('an orchestrator hands out, its assignments run at once and report back, an
   for (const a of await run('list_assignments', { orchestrator: o.id })) await run('resolve_assignment', { orchestrator: o.id, chat: a.chat });
 });
 
-test('a report wakes the orchestrator, which hands out the next step; the assignments stay open for follow-ups', async () => {
+test('a report wakes the orchestrator for the step it named, which it hands out; the last report goes to the person as it is', async () => {
   const o = await run('new_chat', { engine: 'deepseek', composition: 'teaser', mode: 'orchestrate' });
   await run('chat_send', { chat: o.id, text: '先做片子再导出' });
-  const done = () => chats.get(o.id).messages.at(-1)?.text === '片子做好了，也导出了。';
+  const done = () => chats.get(o.id).messages.at(-1)?.text?.startsWith('**导出**: ');
   for (let k = 0; k < 300 && !done(); k++) await new Promise((ok) => setTimeout(ok, 100));
   const msgs = chats.get(o.id).messages;
   assert.deepEqual(
@@ -225,7 +227,9 @@ test('a report wakes the orchestrator, which hands out the next step; the assign
     [['create_assignment', true]],
     'the cut reported: the export is handed out',
   );
-  assert.equal(msgs[5].text, '片子做好了，也导出了。');
+  assert.equal(msgs[2].quick, undefined, 'the cut woke the orchestrator for the export it named');
+  assert.equal(msgs[4].quick, true, 'the export finished the request: no orchestrator turn');
+  assert.equal(chats.get(o.id).next, undefined);
   assert.deepEqual((await run('list_assignments', { orchestrator: o.id })).map((a: any) => a.title).sort(), ['做片子', '导出'].sort(), 'both still open');
   // the person's message keeps where it went, the step handed out on a report too
   assert.deepEqual(
