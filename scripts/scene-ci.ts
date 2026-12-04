@@ -6,9 +6,10 @@
 //   node scripts/scene-ci.ts --all      every project
 //   node scripts/scene-ci.ts tobs depth  these projects
 // --jobs <n> sets how many run at once (default: three quarters of the cores, at most 4: each one drives a Chromium).
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
+import { changedFiles } from './changes.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 // the slowest first, so the last ones to finish are short (product-ui ~50 s, backgrounds ~30 s, tobs ~30 s alone)
@@ -43,22 +44,10 @@ export function reached(files: string[]): string[] {
   return PROJECTS.filter((p) => out.has(p));
 }
 
-function changedFiles(): string[] | null {
-  const git = (...a: string[]) => execFileSync('git', a, { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-  try {
-    const base = git('merge-base', 'HEAD', 'origin/main');
-    const tracked = git('diff', '--name-only', base);
-    const untracked = git('ls-files', '--others', '--exclude-standard');
-    return [...tracked.split('\n'), ...untracked.split('\n')].filter(Boolean);
-  } catch {
-    return null;
-  }
-}
-
 function runOne(project: string): Promise<{ project: string; ok: boolean; secs: number; out: string }> {
   const t0 = Date.now();
   return new Promise((done) => {
-    const child = spawn(process.execPath, ['cli/moga.ts', 'ci', '--project', `examples/${project}`], { cwd: REPO });
+    const child = spawn(process.execPath, ['--import', './scripts/compile-cache.ts', 'cli/moga.ts', 'ci', '--project', `examples/${project}`], { cwd: REPO });
     let out = '';
     child.stdout.on('data', (d) => (out += d));
     child.stderr.on('data', (d) => (out += d));
