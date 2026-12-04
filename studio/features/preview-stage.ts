@@ -361,15 +361,15 @@ scopeEffect(() => {
   }
 });
 
-/** What is in the region at t (each layer with its box), or with \`to\`, on any frame from t to it. One question at a
- * time: the stage answers in order, and each waits for the one before. */
-export function hit(t: number, region: Region, to?: number) {
+/** What the region picks at t (each layer with its box), or with \`to\`, on any frame from t to it: what its outline (as
+ * drawn, from where the drag began) touches, and one the drag began on only whole (runtime/region.ts). One question at a time: the stage answers in order, and each waits for the one before. */
+export function hit(t: number, region: Region, to?: number, path?: [number, number][]) {
   const w = here();
   const ask = () =>
     new Promise<Hit>((resolve) =>
       w.run(() => {
         st().hitWaiter = resolve;
-        post({ type: 'hit', t, region, ...(to !== undefined && to > t ? { to } : {}) });
+        post({ type: 'hit', t, region, ...(to !== undefined && to > t ? { to } : {}), ...(path ? { path } : {}) });
         setTimeout(() => resolve({ scene: '', layers: [], boxes: {} }), 3000);
       }),
     );

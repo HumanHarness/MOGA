@@ -163,6 +163,7 @@
         "runtime/diag.ts",
         "runtime/protocol.ts",
         "runtime/host.ts",
+        "runtime/region.ts",
         "ops/stage-server.ts"
       ],
       "dependsOn": ["DP1"]
