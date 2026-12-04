@@ -2,7 +2,8 @@
 // against the Worker in this process on an in-memory database and bucket, as test/hub.test.ts runs it.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import zlib from 'node:zlib';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -229,4 +230,81 @@ test('a bundle’s own tokens come out flattened as MOGA reads them, with their 
   assert.equal(vars.dark['brand-red'], '#ff8888');
   assert.equal(vars.theme['color-red'], undefined, 'only md.sys colour roles and color.* paths get Tailwind names');
   assert.match(toCss(flat, 'brand-kit'), /--brand-gap: 24px;/);
+});
+
+const rpc = async (method: string, params?: object, id: number | null = 1) => {
+  const r = await fetch(`${base}/mcp`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', ...(id === null ? {} : { id }), method, ...(params ? { params } : {}) }),
+  });
+  return { status: r.status, body: r.status === 202 ? null : ((await r.json()) as any) };
+};
+
+test('/mcp is a stateless MCP server: four read-only tools that answer from the public routes', async () => {
+  const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
+  assert.equal(init.body.result.protocolVersion, '2025-06-18');
+  assert.ok(init.body.result.capabilities.tools);
+  assert.equal((await rpc('notifications/initialized', undefined, null)).status, 202);
+  const tools = (await rpc('tools/list')).body.result.tools.map((t: { name: string }) => t.name);
+  assert.deepEqual(tools, ['search_components', 'get_component', 'get_tokens', 'read_spec']);
+  const found = JSON.parse((await rpc('tools/call', { name: 'search_components', arguments: { query: 'title' } })).body.result.content[0].text);
+  assert.equal(found[0].name, 'moga/title-card');
+  assert.equal(found[0].install, `${base}/r/moga/title-card.json`);
+  assert.equal(found[0].module, `${base}/m/moga/title-card.js`);
+  const got = (await rpc('tools/call', { name: 'get_component', arguments: { name: found[0].install } })).body.result.content[0].text;
+  assert.match(got, /npx shadcn@latest add .*\/r\/moga\/title-card\.json/);
+  assert.match(got, /--- moga\/title-card\/component\.ts\n/);
+  const css = (await rpc('tools/call', { name: 'get_tokens', arguments: { format: 'tailwind' } })).body.result.content[0].text;
+  assert.match(css, /@theme inline/);
+  assert.match((await rpc('tools/call', { name: 'read_spec' })).body.result.content[0].text, /^# Motion components: the spec/);
+  const missing = (await rpc('tools/call', { name: 'get_component', arguments: { name: 'moga/nothing' } })).body.result;
+  assert.equal(missing.isError, true);
+  assert.equal((await rpc('tools/call', { name: 'nope' })).body.error.code, -32602);
+  assert.equal((await rpc('resources/list')).body.error.code, -32601);
+  assert.equal((await fetch(`${base}/mcp`)).status, 405);
+});
+
+test('/llms.txt says what the Hub offers outside MOGA and lists every component with its links', async () => {
+  const txt = await (await fetch(`${base}/llms.txt`)).text();
+  assert.match(txt, /^# MOGA Hub\n\n> /);
+  assert.match(txt, /- \[Title card\]\(.*\/r\/moga\/title-card\.json\): .*module .*\/m\/moga\/title-card\.js\)/);
+  assert.match(txt, /\/mcp/);
+  assert.match(await (await fetch(`${base}/llms-full.txt`)).text(), /^# Motion components: the spec/);
+  const items = (await get('/v1/items?kind=component&q=badge')).body.items;
+  assert.equal(items[0].install, `${base}/r/new-badge.json`, 'a search result carries its install URL');
+});
+
+test('moga-hub, the CLI the Hub serves, searches, shows, adds and exports tokens', async () => {
+  // the tarball npx runs is the built CLI and its package.json
+  const tgz = Buffer.from(await (await fetch(`${base}/cli.tgz`)).arrayBuffer());
+  const tar = zlib.gunzipSync(tgz).toString('latin1');
+  assert.match(tar, /package\/package\.json/);
+  assert.match(tar, /"bin": \{\s*"moga-hub": "cli\.js"/);
+  assert.ok(tar.includes(fs.readFileSync(path.join(REPO, 'packages/cli/dist/cli.js'), 'latin1')));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-hub-cli-'));
+  const cli = (...a: string[]) =>
+    new Promise<string>((ok, no) =>
+      execFile(
+        process.execPath,
+        [path.join(REPO, 'packages/cli/dist/cli.js'), ...a],
+        { cwd: dir, env: { ...process.env, MOGA_HUB_URL: base } },
+        (e, out, err) => (e ? no(new Error(err || e.message)) : ok(out)),
+      ),
+    );
+  assert.match(await cli('search', 'title'), /^moga\/title-card\s+Title card\s+\(@moga\/title-card@1\.0\.0, MIT\)/m);
+  assert.match(await cli('show', 'moga/title-card'), /props:\n {2}title: string/);
+  fs.writeFileSync(path.join(dir, 'components.json'), JSON.stringify({ aliases: { components: '@/components' } }));
+  fs.mkdirSync(path.join(dir, 'src'));
+  const added = await cli('add', 'moga/title-card', '--remotion');
+  assert.match(added, /into src\/components: title-card, player-remotion, player, player-react/);
+  assert.match(added, /npm i remotion react/);
+  for (const f of ['moga/title-card/index.ts', 'moga/title-card/component.ts', 'moga/player.js', 'moga/theme.js', 'moga/react.js', 'moga/remotion.js'])
+    assert.ok(fs.existsSync(path.join(dir, 'src/components', f)), f);
+  fs.writeFileSync(path.join(dir, 'src/components/moga/player.js'), '// mine');
+  assert.match(await cli('add', 'moga/title-card'), /kept as they are .*player\.js/);
+  assert.equal(fs.readFileSync(path.join(dir, 'src/components/moga/player.js'), 'utf8'), '// mine');
+  await cli('tokens', '--format', 'json', '-o', 'tokens.json');
+  assert.ok(JSON.parse(fs.readFileSync(path.join(dir, 'tokens.json'), 'utf8')).md.sys.color.primary.$value);
+  await assert.rejects(cli('show', 'moga/nothing'), /no such package/);
 });

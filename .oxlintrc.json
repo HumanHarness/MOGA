@@ -16,6 +16,7 @@
     "examples/**/*.min.js",
     "web/dist/**",
     "packages/player/dist/**",
+    "packages/cli/dist/**",
     "out/**",
     "node_modules/**",
     "vendor/**",

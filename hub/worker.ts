@@ -17,6 +17,7 @@
 //   GET  /r/registry.json, /r/player.json, /r/<name>[/<tag>].json   the components as shadcn registry items (registry.ts)
 //   GET  /m/player.js, /m/<name>[/<tag>].js                          the same components as ES modules, imported with no build
 //   GET  /t/m3-expressive.css, /t/<name>(.tailwind.css|.css|.json)  design tokens as CSS variables, Tailwind or DTCG
+//   POST /mcp, GET /llms.txt, /llms-full.txt, /cli.js, /cli.tgz      for agents and terminals (mcp.ts)
 //   GET  /v1/stage/<hash>                    its live preview: each component built and set in a document a stage loads
 //                                            (hub/stage.ts); counts no import, kept once built
 //   POST /v1/packages                        publish: the .mogapkg as the body              (signed in)
@@ -50,6 +51,7 @@ import { itemOut, itemPreview, itemPreviewKeys, itemPreviewPath, items, setItemP
 import { card, dayOf, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { chunkSizes, projectRoute } from './projects.ts';
 import { registryRoute } from './registry.ts';
+import { agentRoute } from './mcp.ts';
 
 export { dayOf, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { STAGE_FORMAT, stageOf } from './stage.ts';
@@ -618,7 +620,7 @@ function packagePath(rest: string): { name: string; version?: string; action?: s
   return { name, version, action };
 }
 
-export default {
+const hub = {
   async fetch(req: Request, env: Env, ctx: Ctx): Promise<Response> {
     const u = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
@@ -638,7 +640,11 @@ export default {
       const pr =
         (await feedbackRoute(req, env, u)) ??
         (await projectRoute(req, env, ctx, u)) ??
-        (await registryRoute(req, env, u, (name) => countImport(env, name, null)));
+        (await registryRoute(req, env, u, (name) => countImport(env, name, null))) ??
+        // the agent routes answer from the public ones above, as a request from outside would
+        (await agentRoute(req, u, (p) =>
+          hub.fetch(new Request(new URL(p, u.origin), { headers: { 'cf-connecting-ip': req.headers.get('cf-connecting-ip') ?? 'local' } }), env, ctx),
+        ));
       if (pr) return pr;
       if (req.method === 'GET') {
         if (u.pathname === '/v1/packages') return await search(env, u);
@@ -705,3 +711,4 @@ export default {
     }
   },
 };
+export default hub;

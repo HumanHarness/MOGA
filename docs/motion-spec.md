@@ -134,3 +134,8 @@ npx shadcn@latest add https://hub.trymoga.app/r/moga/motion/title-card.json
 It copies the component's source into `components/moga/<tag>/` with an `index.ts` that defines it, and the player and
 default preset into `components/moga/`. A component written in JSX comes as MOGA builds it (MOGA's JSX makes real DOM
 elements, which a project's own JSX setting would not). `https://hub.trymoga.app/r/registry.json` lists them all.
+
+Without shadcn, `npx -y https://hub.trymoga.app/cli.tgz add moga/motion/title-card` does the same, and `search`,
+`show` and `tokens` find and read them. An agent reaches them through the Hub's MCP server
+(`claude mcp add --transport http moga https://hub.trymoga.app/mcp`) or `https://hub.trymoga.app/llms.txt`
+([decision](decisions/hub.md#agents)).

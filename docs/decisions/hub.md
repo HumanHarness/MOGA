@@ -79,3 +79,13 @@ Why shadcn's format and not our own download: people already know `npx shadcn ad
 Enforced by: [registry items](../../test/registry.test.ts), `node scripts/player-check.ts` (pixel parity, needs Chromium).
 
 In Remotion and HyperFrames, which paint every frame on their way to the one captured, frames come within 0.1% of MOGA's pixels, all of it the antialiasing of text under a moving transform (a page that seeks without painting stays at 0 px). MOGA's own batch stills drift the same way.
+
+<a id="agents"></a>
+
+## Agents and terminals: an MCP server, llms.txt and a CLI of its own
+
+An agent anywhere reaches the same components with no account: `POST /mcp` is a remote MCP server (`hub/mcp.ts`, streamable HTTP, stateless: each POST is one JSON-RPC message answered with JSON) with four read-only tools, `search_components`, `get_component` (its files, props and how to play it in each host), `get_tokens` and `read_spec`; `/llms.txt` says what the Hub offers and lists every component with its install and module URLs, `/llms-full.txt` is the spec. Each tool answers by calling the Hub's own public routes (`/v1/items`, `/r/`, `/t/`) as a request from outside would, so the MCP server, the CLI and a browser never disagree. A `/v1/items` component carries its `install` and `module` URLs.
+
+`moga-hub` (`packages/cli`, built by `pnpm player:package` into one file with no dependencies) is the terminal's way in: `search`, `show`, `add` (an item and what it brings in, written under `components.json`'s components alias, keeping a file that differs unless `--overwrite`; `--react`, `--remotion` add the glue) and `tokens`. It is not part of `moga`: someone who wants a component should not install a renderer. Until it has a name on npm the Hub serves it as a tarball npx runs, `npx -y https://hub.trymoga.app/cli.tgz <command>`, and as `/cli.js`. (The `@moga` npm scope belongs to someone else, so the npm name is still open.)
+
+Enforced by: [registry items](../../test/registry.test.ts) (the MCP protocol and tools, llms.txt, the CLI against an in-process Hub).
