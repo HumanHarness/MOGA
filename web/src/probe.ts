@@ -59,7 +59,10 @@ async function boot() {
       }
     };
     addEventListener('message', on);
-    win.postMessage(JSON.stringify({ type: 'load', ...stagePayload(context().project, { composition: C }), flat: new URLSearchParams(location.search).has('flat'), seq: 1 }), '*');
+    win.postMessage(
+      JSON.stringify({ type: 'load', ...stagePayload(context().project, { composition: C }), flat: new URLSearchParams(location.search).has('flat'), seq: 1 }),
+      '*',
+    );
   });
   addEventListener('message', (e) => {
     if (e.source !== win || typeof e.data !== 'string') return;
