@@ -203,3 +203,11 @@ _Avoid_: handbook, craft, playbook
 **Render**:
 Painting a composition's frames into a video file.
 _Avoid_: export (for this), encode
+
+**Transparent render**:
+A render with no ground (`render { transparent }`): the composition's background is left out and the video keeps its alpha channel, in a WebM (VP9) or a ProRes 4444 .mov, to lay a motion graphic over other footage in an editor. MP4 has no alpha.
+_Avoid_: alpha export, green screen
+
+**Rendered alone**:
+One element rendered by itself (`render { element, alone }`): nothing else of its composition and no sound, the frame cut to its box where it rests (the composition's frame when it has no size).
+_Avoid_: solo (the preview's own word for showing one element)
