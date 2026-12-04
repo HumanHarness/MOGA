@@ -236,7 +236,7 @@ type Theme = 'light' | 'dark';
           e.appendChild(e._c);
         }
         e.classList.add('layer', l.type);
-        if (!depth) e.dataset.layer = l.id;
+        e.dataset[depth ? 'nested' : 'layer'] = l.id;
         if (l.type === 'composition') {
           // a nested composition draws into its own root; one that nests too deep (a cycle the server let through) is empty
           const child = C.nested?.[String(l.props.composition)];
