@@ -1,7 +1,7 @@
 // The stage's host channel (DP2): an app that shows the stage in a web view (the MOGA desktop app) drives it with
 // string messages and gets answers back. Nothing here runs in headless renders: it only listens.
-//   → { type: "load", composition | asset, lang?, theme?, version?, doc?, tokens?, seq? }  (doc and tokens inline: no stage
-//                                                            server)   ← { type: "loaded", duration, fps, width, height, seq }
+//   → { type: "load", composition | asset, lang?, theme?, version?, doc?, tokens?, flat?, seq? }  (doc and tokens inline:
+//                                                            no stage server; flat: an export, layers not composited)   ← { type: "loaded", duration, fps, width, height, seq }
 //                                                            or { type: "error", message, seq }: every load is answered,
 //                                                            and `seq` (echoed) tells the host which load it answers
 //   → { type: "load", reference, src? }                    a reference video instead of the stage (its own pixels); src
@@ -41,6 +41,12 @@ type Msg = {
   unit?: string;
   on?: string;
   theme?: 'light' | 'dark';
+  /**
+   * An export, which pictures frames one at a time instead of playing them: each layer is painted into the stage
+   * instead of getting a compositing layer of its own. The same picture in a fraction of the memory (a phone's web view
+   * is killed at around 1.5 GB), at no cost to a still frame; playing would repaint more each frame.
+   */
+  flat?: boolean;
   t?: number;
   /** A hit's last frame: the layers in the region on any frame from `t` to it. */
   to?: number;
@@ -377,6 +383,7 @@ async function handle(m: Msg) {
           return s;
         });
     if (m.theme) doc.meta = { ...doc.meta, theme: m.theme };
+    document.documentElement.classList.toggle('flat', !!m.flat);
     loaded = { doc: structuredClone(doc), tokens };
     await window.ready;
     // the answer does not wait for a video clip that is slow to arrive: it paints when it lands
