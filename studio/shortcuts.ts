@@ -298,7 +298,8 @@ export const ACTIONS: Action[] = [
     run: () => void newWindow(),
   },
   // Ctrl/⌘ and a number press the rail's switch at that spot, as a click does (a panel showing flashes). In a browser
-  // those keys switch its tabs, so there Shift goes with them (Ctrl+Shift+1…9 are no browser's)
+  // those keys switch its tabs, so there it is Ctrl+Shift and a number, Ctrl on a Mac too (⌘⇧3, 4 and 5 are macOS's
+  // screenshots)
   ...RAIL_KEYS.map((n): Action => ({
     id: `rail-${n}`,
     // in a text field too, before its own keys: a field has no use for them
@@ -307,7 +308,7 @@ export const ACTIONS: Action[] = [
     get label() {
       return tr('shortcut.rail', { n });
     },
-    keys: platform.os === 'web' ? `mod+shift+${n}` : `mod+${n}`,
+    keys: platform.os === 'web' ? `ctrl+shift+${n}` : `mod+${n}`,
     run: () => {
       const p = railPanels()[n - 1];
       if (p) pressSwitch(p.id);
