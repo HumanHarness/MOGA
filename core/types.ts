@@ -100,7 +100,7 @@ export const TRANSITIONS: Record<TransitionType, string> = {
  * composition: another composition of the project, nested as one layer (a precomp). props composition = its name;
  * w, h = the box it is drawn in (default: its own size, so scale 1 shows it pixel for pixel); fit = contain (default),
  * cover or fill when the box's shape differs from the composition's; in = its seconds at the layer's start, start =
- * seconds into the element it begins, rate = playback speed, loop = start over at its end (else it is gone after its end);
+ * seconds into the element it begins, rate = playback speed, loop = start over at its end, hold = stay on its last frame (else it is gone after its end);
  * radius rounds the box. The nested composition keeps its own size, frame rate, groups, camera and seed; it paints
  * its own background, unless its meta.background is "transparent".
  * An element of type composition with `elements` instead is a group: an inline composition at the outer one's size and
@@ -120,6 +120,8 @@ export type LayoutAllow = {
   overflow?: string;
   crowded?: string;
   together?: string;
+  /** Why it may sweep right past the camera (depth/lens-sweep): a shape that rushes at the lens on purpose. */
+  lens?: string;
 };
 /** Where a copy came from: the project (its id and name then), the item's name there, and its version when copied. */
 export type Origin = {
@@ -224,8 +226,10 @@ export type PathStop = { at: Time; x: number; y: number };
 /** Cadenced typing: start time (element-local) and characters per second (default 14). */
 export type Typing = { at?: Time; cps?: number };
 /**
- * A composition's or a group's camera. x, y: the world point at the centre of the frame (default: the frame centre); zoom (1);
+ * A composition's or a group's camera. x, y: the world point at the centre of the frame (default: the frame centre); zoom (1); roll
+ * (degrees, clockwise: the frame turns about its centre, so the world is seen turned the other way);
  * focus: the z that is sharp, or "@<element>" to follow that element's z; aperture: blur (0: everything sharp).
+ * motionBlur (shutter degrees, with a lens): every element streaks along the way it crossed the frame while the shutter was open.
  * lens (px, default 0): with a lens the composition is a depth space (core/depth.ts): every element is drawn in
  * perspective at its z (px, 0 = life size, larger = nearer, as in CSS), scale lens / (lens + camera z − z), nearer over farther,
  * and aperture is the blur of something infinitely far, growing as a lens blurs. Lowering the camera's z pushes it in.

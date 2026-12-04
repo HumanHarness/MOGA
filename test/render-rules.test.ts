@@ -238,6 +238,15 @@ test('look: one time is that frame; a stretch is a grid with a caption band unde
   assert.ok(h > (w / 2) * (9 / 16) * 2, `${w}x${h}`);
   const whole = await run('look', { asset: 'botCard', grid: '3x2' });
   assert.equal(whole.frames.length, 6);
+  // a list of times: exactly those frames, in one sheet laid out for them
+  const picked = await run('look', { composition: 'teaser', t: [0.5, '80f', 4.4, 6, 7.5] });
+  assert.deepEqual(
+    picked.frames.map((f: any) => f.frame),
+    [15, 80, 132, 180, 225],
+  );
+  const sheet = probe(picked.file);
+  assert.ok(sheet.w > sheet.h, `3 across, 2 down: ${sheet.w}x${sheet.h}`);
+  await assert.rejects(run('look', { composition: 'teaser', t: [1, 2], from: 0, to: 3 }), /one of the two/);
   // through MCP the answer carries the picture
   const client = new Client({ name: 't', version: '1' });
   const env = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined));
@@ -249,6 +258,20 @@ test('look: one time is that frame; a stretch is a grid with a caption band unde
     assert.deepEqual(
       r.content.map((c) => c.mimeType ?? c.type),
       ['text', 'image/jpeg'],
+    );
+    // several steps in one call: each answers in turn, pictures included
+    const both = (await client.callTool({
+      name: 'run',
+      arguments: {
+        calls: [
+          { name: 'look', input: { composition: 'teaser', t: [1, 2] } },
+          { name: 'info', input: {} },
+        ],
+      },
+    })) as { content: { type: string; text?: string; mimeType?: string }[] };
+    assert.deepEqual(
+      both.content.map((c) => c.mimeType ?? c.text?.slice(0, 9)),
+      ['1/2 look:', 'image/jpeg', '2/2 info:'],
     );
   } finally {
     await client.close();

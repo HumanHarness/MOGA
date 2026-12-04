@@ -8,7 +8,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { registry } from '../ops/registry.ts';
 import { REPO, tmpProject } from './helpers.ts';
-import { CORE, REPLACED, STUDIO_ONLY } from '../agent/toolset.ts';
+import { REPLACED, STUDIO_ONLY } from '../agent/toolset.ts';
+import { MCP_CORE } from '../mcp/server.ts';
 
 test('MCP lists one tool per job: every operation but the Studio-only ones and those another covers, with its schema and what it does to the world', async () => {
   const client = new Client({ name: 'moga-test', version: '0' });
@@ -65,7 +66,7 @@ test("by default MCP lists the core tools, with load_tools and run for the rest,
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(REPO, 'cli/moga.ts'), 'mcp', '--project', tmpProject()], env }));
   try {
     const { tools } = await client.listTools();
-    assert.deepEqual(tools.map((t) => t.name).sort(), ['use_project', ...CORE, 'load_tools', 'run'].sort());
+    assert.deepEqual(tools.map((t) => t.name).sort(), ['use_project', ...MCP_CORE, 'load_tools', 'run'].sort());
     // what MOGA's own agent reads before its first step comes with the server's instructions: the composition as an index
     assert.match(client.getInstructions()!, /<composition-now name="teaser"[\s\S]*\(front to back/);
     const text = (r: any) => (r.content as { text: string }[])[0].text;
@@ -80,6 +81,32 @@ test("by default MCP lists the core tools, with load_tools and run for the rest,
     // a listed-later tool still runs when called by its own name
     assert.equal((await client.callTool({ name: 'info', arguments: {} })).isError, undefined);
     assert.equal((await client.callTool({ name: 'run', arguments: { name: 'run', input: {} } })).isError, true);
+    // how to work comes first in the instructions, with the guides to read by name
+    assert.match(client.getInstructions()!, /^How to work with MOGA[\s\S]*Guides: [\s\S]*\belements\b/);
+    // the same advice for every agent: the project opens in the Studio, so tunable values are params and reusable parts their own component
+    assert.match(client.getInstructions()!, /opens in the Studio later[\s\S]*as params[\s\S]*its own component or asset/);
+    // an input wrapped as run takes it, or sent as JSON text, is read as the input itself
+    for (const args of [{ input: { kind: 'composition' } }, { input: '{"kind": "composition"}' }]) {
+      const found = JSON.parse(text(await client.callTool({ name: 'search', arguments: args as never })));
+      assert.ok(found.length > 0);
+      assert.ok(found.every((x: any) => x.kind === 'composition'));
+    }
+    // several operations in one call, in order; the first failure stops the rest
+    const batch = await client.callTool({
+      name: 'run',
+      arguments: {
+        calls: [
+          { name: 'info', input: {} },
+          { name: 'nope', input: {} },
+          { name: 'history', input: {} },
+        ],
+      },
+    });
+    assert.equal(batch.isError, true);
+    const parts = (batch.content as { text: string }[]).map((c) => c.text);
+    assert.match(parts[0], /^1\/3 info: \{/);
+    assert.match(parts[1], /^2\/3 nope: /);
+    assert.equal(parts[2], 'stopped: history did not run');
   } finally {
     await client.close();
   }

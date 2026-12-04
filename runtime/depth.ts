@@ -6,9 +6,16 @@ import type { CompiledLayer } from '../core/types.ts';
 /**
  * Places an element already painted flat (paintLayer: its own move, rotation, scale, opacity, blur) into the camera's
  * depth space: its centre where its z projects to, scaled by its distance, nearer over farther, blurred by the lens.
- * Answers the scale it is drawn at, or 0 when it has passed the camera (then it is hidden).
+ * Answers the scale it is drawn at, or 0 when it has passed the camera (then it is hidden); 1 for an element on the frame.
  */
+/** The stacking order of an element in front (props.front): over every depth, under the frame's fixed ones. */
+const FRONT = 10_000_000;
 export function placeInDepth(e: HTMLElement, l: CompiledLayer, p: Record<string, any>, cam: Cam, W: number, H: number): number {
+  // an element on the frame (fixed) is drawn over the whole space, ordered among the others on the frame by its z
+  if (l.fixed) {
+    e.style.zIndex = String(10_000_001 + Math.max(0, Math.round((Number(p.z) || 0) * 100)));
+    return 1;
+  }
   const line = l.type === 'shape' ? linePoints(p.points) : null;
   if (line) return paintLine(e, p, line, cam, W, H);
   const q = project(Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0, cam, W, H);
@@ -19,9 +26,12 @@ export function placeInDepth(e: HTMLElement, l: CompiledLayer, p: Record<string,
     else e.style.display = 'none';
     return 0;
   }
-  e.style.transform = `translate(${q.sx}px,${q.sy}px) translate(-50%,-50%) ${tilt(p, cam.lens * cam.zoom)}rotate(${p.rotate || 0}deg) scale(${(p.scale ?? 1) * q.s})`;
+  e.style.transform = `translate(${q.sx}px,${q.sy}px) translate(-50%,-50%) ${tilt(p, cam.lens * cam.zoom)}rotate(${(p.rotate || 0) - (cam.roll || 0)}deg) scale(${(p.scale ?? 1) * q.s})`;
   // an element on a card is drawn in its card's depth, so the card's parts keep their order however it turns
   e.style.zIndex = depthIndex(p.cardZ === undefined ? q.d : cam.lens + cam.z - Number(p.cardZ));
+  // front: drawn over everything else in the space wherever its depth puts it (a carrier that must never go behind a
+  // card it flies past), still under what is fixed on the frame
+  if (Number(p.front) > 0) e.style.zIndex = String(FRONT);
   if (seen < 1) e.style.opacity = String(clamp(Number(p.opacity ?? 1)) * seen);
   // a CSS filter is drawn before the transform scales it: divide by the scale to get screen px
   const blur = (Number(p.blur) || 0) + lensBlur(q.d, cam);
@@ -32,6 +42,8 @@ export function placeInDepth(e: HTMLElement, l: CompiledLayer, p: Record<string,
 }
 
 const SVG = 'http://www.w3.org/2000/svg';
+/** Above this box area (px²) a layer's streak is one stretched Gaussian, not many copies. */
+const BIG = 640 * 360;
 /**
  * A line in depth (a shape with points): each piece of it a frame-sized SVG of its own, projected, as thick as its
  * distance draws it, blurred and faded by it, at its own z-index. The element itself is left without a transform,
@@ -98,6 +110,80 @@ export const flatGroupIndex = (cam: Cam, order: string): string => String(Number
 
 // Tilt: an element turned about its own horizontal (tiltX) or vertical (tiltY) axis, drawn in perspective, as a card flips.
 /** The CSS that tilts an element, seen from eye px away (the camera's lens in a depth space), or "" when it is not tilted. */
+/** A camera without a lens moves the whole world: world point (x, y) to the frame centre, zoomed and turned by its roll. */
+export function flatCamera(cam: Cam, W: number, H: number): string {
+  return `translate(${W / 2}px,${H / 2}px) scale(${cam.zoom}) rotate(${-(cam.roll || 0)}deg) translate(${-cam.x}px,${-cam.y}px)`;
+}
+
+/** How far a layer moved on screen while the shutter was open, as a signed [dx, dy] in px: its own move, or, through a
+ * camera with a shutter (prev: the camera when it opened), the way its projection crossed the frame, so a fast pan
+ * smears the whole space and the thing it follows stays sharp. */
+export function streak(l: CompiledLayer, p: Record<string, any>, q: Record<string, any>, cam: Cam, prev: Cam | null, W: number, H: number): [number, number] {
+  let dx: number, dy: number;
+  if (!prev) {
+    const k = l.fixed ? 1 : cam.zoom;
+    [dx, dy] = [((Number(p.x) || 0) - (Number(q.x) || 0)) * k, ((Number(p.y) || 0) - (Number(q.y) || 0)) * k];
+  } else {
+    const a = project(Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0, cam, W, H),
+      b = project(Number(q.x) || 0, Number(q.y) || 0, Number(q.z) || 0, prev, W, H);
+    if (a.d <= 0 || b.d <= 0) return [0, 0];
+    [dx, dy] = [a.sx - b.sx, a.sy - b.sy];
+  }
+  const len = Math.hypot(dx, dy),
+    k = len > MAX_STREAK ? MAX_STREAK / len : 1;
+  return [dx * k, dy * k];
+}
+const MAX_STREAK = 300;
+
+/**
+ * Fill an SVG filter with a streak of [dx, dy] px, as a shutter sees a moving thing: the layer drawn at several points
+ * along the way it moved and averaged (After Effects' samples per frame), each copy softened by a blur of the step
+ * between them. It smears only along the motion, whatever its angle; a Gaussian stretched along x and y smears a
+ * diagonal move every way at once. More samples the longer the streak (one every few px), and the filter covers only
+ * the layer's box (w × h, 0 when unknown) and the streak's reach, so a long streak on many layers stays cheap.
+ */
+export function streakFilter(f: SVGFilterElement, dx: number, dy: number, w: number, h: number): void {
+  // a big layer (a whole shot, a panel) is too costly to draw many times over: it gets one copy, a Gaussian stretched
+  // along x and y, which is close enough on something that fills much of the frame
+  const taps = w * h > BIG ? 1 : Math.max(5, Math.min(24, Math.round(Math.hypot(dx, dy) / 4) + 2));
+  if (f.childElementCount !== taps * 2 + 1) {
+    f.replaceChildren();
+    f.setAttribute('color-interpolation-filters', 'sRGB'); // average the colours as they are drawn, or a streak shifts hue
+    for (let i = 0; i < taps; i++) {
+      const o = document.createElementNS(SVG, 'feOffset');
+      o.setAttribute('in', 'SourceGraphic');
+      o.setAttribute('result', `t${i}`);
+      const c = document.createElementNS(SVG, 'feComposite');
+      c.setAttribute('operator', 'arithmetic');
+      c.setAttribute('in', `t${i}`);
+      c.setAttribute('in2', i ? `a${i - 1}` : `t${i}`);
+      c.setAttribute('k2', String(1 / taps));
+      c.setAttribute('k3', i ? '1' : '0');
+      c.setAttribute('result', `a${i}`);
+      f.append(o, c);
+    }
+    f.append(document.createElementNS(SVG, 'feGaussianBlur'));
+  }
+  const kids = f.children;
+  for (let i = 0; i < taps; i++) {
+    const u = taps > 1 ? i / (taps - 1) - 0.5 : 0;
+    kids[i * 2]!.setAttribute('dx', (dx * u).toFixed(2));
+    kids[i * 2]!.setAttribute('dy', (dy * u).toFixed(2));
+  }
+  // (copies a few px apart, softened by about half a step: a smooth streak with no halo across the motion)
+  const sx = taps > 1 ? (Math.abs(dx) / (taps - 1)) * 0.5 : Math.abs(dx) * 0.3,
+    sy = taps > 1 ? (Math.abs(dy) / (taps - 1)) * 0.5 : Math.abs(dy) * 0.3;
+  kids[taps * 2]!.setAttribute('stdDeviation', `${sx.toFixed(2)} ${sy.toFixed(2)}`);
+  // the region: the box and the reach of the streak each way (a fraction of the box; generous when the box is unknown)
+  const reach = (d: number, s_: number, box: number) => (box > 0 ? Math.min(40, (Math.abs(d) / 2 + 3 * s_ + 4) / box) : 4);
+  const rx = reach(dx, sx, w),
+    ry = reach(dy, sy, h);
+  f.setAttribute('x', `${(-rx * 100).toFixed(1)}%`);
+  f.setAttribute('y', `${(-ry * 100).toFixed(1)}%`);
+  f.setAttribute('width', `${((1 + 2 * rx) * 100).toFixed(1)}%`);
+  f.setAttribute('height', `${((1 + 2 * ry) * 100).toFixed(1)}%`);
+}
+
 export function tilt(p: Record<string, any>, eye: number): string {
   const x = Number(p.tiltX) || 0,
     y = Number(p.tiltY) || 0;
