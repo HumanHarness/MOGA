@@ -18,7 +18,7 @@ import {
 import fs from 'node:fs';
 import path from 'node:path';
 import { gainAt, type Sound } from '../../core/types.ts';
-import { ENCODE_DEFAULTS, type Encode } from '../../ops/render.ts';
+import { ENCODE_DEFAULTS, scaleCrop, type Crop, type Encode } from '../../ops/encode.ts';
 import type { Project, Target } from '../../ops/project.ts';
 import { StagePage, type Theme } from './stage.ts';
 import { say } from './words.ts';
@@ -32,12 +32,16 @@ export type ExportOptions = {
   draft?: boolean;
   /** Advanced encoding (render's encode): a codec, a bitrate (or a CRF turned into one), keyframes, the sound's bitrate. */
   encode?: Encode;
+  /** Keep transparency: a WebM in VP9 with its alpha (render's transparent). */
+  alpha?: boolean;
+  /** Only this part of the frame (composition pixels): render's alone. */
+  crop?: Crop;
   /** Frames [fromFrame, toFrame) only; the whole composition by default. */
   range?: { fromFrame: number; toFrame: number };
   signal?: AbortSignal;
   onProgress?: (done: number, total: number) => void;
 };
-export type ExportResult = { blob: Blob; ext: 'mp4' | 'webm'; frames: number; seconds: number };
+export type ExportResult = { blob: Blob; ext: 'mp4' | 'webm'; width: number; height: number; frames: number; seconds: number };
 
 /** WebCodecs encodes to a bitrate, not a constant quality: a set bitrate is used as it is; a CRF becomes one, about
  * 6 Mbps for 1080p30 at CRF 18 (Mediabunny's high quality), halving for every 6 more; without either, final's or
@@ -55,11 +59,16 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
     const { width, height, fps, duration } = page.meta;
     const scale = o.scale ?? Math.min(1, (o.height ?? 1080) / height);
     // encoders want even sides
-    const W = Math.round((width * scale) / 2) * 2;
-    const H = Math.round((height * scale) / 2) * 2;
+    const cut = o.crop
+      ? scaleCrop(o.crop, scale, width, height)
+      : { x: 0, y: 0, w: Math.round((width * scale) / 2) * 2, h: Math.round((height * scale) / 2) * 2 };
+    const W = cut.w;
+    const H = cut.h;
     const e = o.encode ?? {};
-    const mp4 = await getFirstEncodableVideoCodec(e.codec === 'h265' ? ['hevc', 'avc'] : ['avc'], { width: W, height: H });
-    const codec = mp4 ?? (await getFirstEncodableVideoCodec(['vp9', 'vp8', 'av1'], { width: W, height: H }));
+    if (e.codec === 'prores') throw new Error(say('web.export_no_prores'));
+    // transparency: VP9 in a WebM, the one codec a browser encodes alpha in
+    const mp4 = o.alpha ? null : await getFirstEncodableVideoCodec(e.codec === 'h265' ? ['hevc', 'avc'] : ['avc'], { width: W, height: H });
+    const codec = mp4 ?? (await getFirstEncodableVideoCodec(o.alpha ? ['vp9'] : ['vp9', 'vp8', 'av1'], { width: W, height: H }));
     if (!codec) throw new Error(say('web.export_no_codec'));
     const canvas = document.createElement('canvas');
     canvas.width = W;
@@ -71,6 +80,7 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
       bitrate: bitrateOf(e, W * H, fps, !!o.draft),
       keyFrameInterval: e.keyframe ?? ENCODE_DEFAULTS.final.keyframe,
       latencyMode: 'quality',
+      ...(o.alpha ? { alpha: 'keep' as const } : {}),
     });
     output.addVideoTrack(video, { frameRate: fps });
     const first = o.range?.fromFrame ?? 0;
@@ -90,9 +100,9 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
         await output.cancel();
         throw new Error(say('web.export_cancelled'));
       }
-      const shot = await page.capture(n, scale);
+      const shot = await page.capture(n, scale, o.alpha);
       g.clearRect(0, 0, W, H);
-      g.drawImage(shot, 0, 0, W, H);
+      g.drawImage(shot, cut.x, cut.y, W, H, 0, 0, W, H);
       await video.add(k / fps, 1 / fps);
       o.onProgress?.(k + 1, total);
     }
@@ -104,7 +114,7 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
     await output.finalize();
     const buf = (output.target as BufferTarget).buffer!;
     const ext = mp4 ? 'mp4' : 'webm';
-    return { blob: new Blob([buf], { type: `video/${ext}` }), ext, frames: total, seconds: (performance.now() - t0) / 1000 };
+    return { blob: new Blob([buf], { type: `video/${ext}` }), ext, width: W, height: H, frames: total, seconds: (performance.now() - t0) / 1000 };
   } finally {
     await page.close();
   }
