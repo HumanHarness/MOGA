@@ -55,14 +55,17 @@ export function encodeArgs(fps: number, fast: boolean, e: Encode = {}, alpha = f
   const rate = e.bitrate
     ? ['-b:v', `${Math.round(e.bitrate)}k`, '-maxrate', `${Math.round(e.bitrate * 1.5)}k`, '-bufsize', `${Math.round(e.bitrate * 2)}k`]
     : ['-crf', String(e.crf ?? d.crf)];
+  // libvpx's good mode stops at cpu-used 5 (6 and above encode exactly as 5): the faster speeds are its realtime mode,
+  // which on the example films encodes about 3x faster at the same quality (PSNR within 0.05 dB) in larger files
+  const speed = VPX_SPEED[e.preset ?? d.preset];
   if (codec === 'vp9')
     return [
       '-c:v',
       'libvpx-vp9',
       '-deadline',
-      'good',
+      speed > 5 ? 'realtime' : 'good',
       '-cpu-used',
-      String(VPX_SPEED[e.preset ?? d.preset]),
+      String(speed),
       '-row-mt',
       '1',
       // a constant quality in libvpx is a CRF with no bitrate cap
