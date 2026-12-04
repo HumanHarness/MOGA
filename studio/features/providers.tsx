@@ -10,7 +10,7 @@ import { KeyField } from '../ui/key-field';
 import { Button } from '../ui/button';
 import { BrandIcon, brandOf, providerBrand, type Brand } from '../ui/brand';
 import { bareModel, bareName, ModelPicker, OTHER, type PickerRow } from './model-picker';
-import { op, WEB } from '../api';
+import { inApp, op, WEB } from '../api';
 import { Icon } from '../ui/icon';
 import { engines, loadAgentModels, uiLocale } from '../store';
 import type { Engine } from '../api';
@@ -468,7 +468,8 @@ export function KeySetup() {
           {status()!.text}
         </Text>
       </If>
-      <If when={!WEB}>
+      {/* signing in to Claude Code or Codex on this computer: none on the web or in the phone app */}
+      <If when={!WEB && !inApp()}>
         <View class="flex-row items-center gap-(--space-2)" testID="chat-setup-login">
           <Text class="flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('chat.setup.login')}</Text>
           <Button

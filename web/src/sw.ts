@@ -61,6 +61,7 @@ async function forward(e: FetchEvent, u: URL): Promise<Response> {
 sw.addEventListener('fetch', (e: FetchEvent) => {
   const u = new URL(e.request.url);
   if (u.origin !== sw.location.origin) return;
-  if (STAGE.test(u.pathname)) return e.respondWith(fetch('/stage.html'));
+  // as a new answer: Cloudflare redirects /stage.html to /stage, and a page load refuses a redirected answer
+  if (STAGE.test(u.pathname)) return e.respondWith(fetch('/stage.html').then((r) => (r.redirected ? new Response(r.body, r) : r)));
   if (FORWARD.some((p) => u.pathname.startsWith(p))) e.respondWith(forward(e, u));
 });
