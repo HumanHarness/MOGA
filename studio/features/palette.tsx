@@ -11,12 +11,12 @@ import { pinyin } from 'pinyin-pro';
 import { TextField } from '../ui/field';
 import { Chip } from '../ui/chip';
 import { dialogBox } from '../ui/dialog';
-import { Icon } from '../ui/icon';
-import { LOOK, kindLabel } from '../ui/labels';
-import { op, projectId } from '../api';
-import { active, citing, draftSkill, info, paletteOpen, sessionsOpen, tabs, tell, type Tab } from '../store';
+import { Icon, type IconName, type Tone } from '../ui/icon';
+import { LOOK, kindLabel, labelOf } from '../ui/labels';
+import { op, projectId, type Ref } from '../api';
+import { active, citing, composition, draftSkill, info, openTab, paletteOpen, sessionsOpen, tabs, tell, timeline, type Tab } from '../store';
 import { settingsOpen } from './settings-open';
-import { open as showPanel } from '../panels';
+import { open as showPanel, openSide, PREVIEW } from '../panels';
 import { windowSize } from '../ui/panel';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped, scopedComputed } from '../scope';
@@ -24,6 +24,9 @@ import { GuideLayer } from './guide';
 import { KIND_ICON, KIND_TITLE, MEDIA_FILTERS, SHOWN, iconOf, inkOf, keyOf, type Kind, type Listing, type Media, type Row } from './assets-library';
 import { open as openRow, opens, refOf } from './assets-actions';
 import { countOf } from './assets-filters';
+import { pickLayer, seek } from './feedback';
+import { iconOfTrack } from './labels';
+import { REF_ICON } from './draft';
 
 /** Where the palette sits: in the upper part of the window, as a search sheet does. */
 const PALETTE_WIDTH = 640;
@@ -31,6 +34,9 @@ const PALETTE_TOP = 96;
 /** How many rows one kind shows at most, and with chips on (the list is what was asked for). */
 const PER_GROUP = 8;
 const PER_GROUP_FILTERED = 50;
+/** How far into an element's stretch the playhead lands: at its very start it is often still coming in (behind a
+ * transition, or not drawn yet), so the outline would sit on what was there before. */
+const LAND_S = 0.5;
 /** How many opened things a project keeps on this computer. */
 const RECENT_MAX = 50;
 /** Every kind the library lists: 素材 covers the components, videos, media, codebases, websites and documents. */
@@ -75,92 +81,147 @@ export function matchScore(fields: string[], query: string): number {
   return s;
 }
 
-// ---- what was opened lately, per project, newest first: the preview's tab on screen, or a row opened from here
+// ---- what can be found: the library's rows, and the elements of every composition (found by name and words)
+/** An element as the search operation finds it (search kind element). */
+type El = { composition: string; id: string; name?: string; type?: string; in?: string; time?: string; text?: string };
+/** What the chips narrow by: the library's kinds, and elements after compositions. */
+type ChipKind = Kind | 'element';
+const CHIPS: ChipKind[] = [SHOWN[0]!, 'element', ...SHOWN.slice(1)];
+type Entry = { key: string; chip: ChipKind; title: string; detail: string; fields: string[]; row?: Row; el?: El };
+const elementKey = (e: El) => `element:${e.composition}#${e.id}`;
+const titleOf = (composition: string) => info()?.compositions.find((c) => c.name === composition)?.title ?? composition;
+const ofRow = (r: Row): Entry => ({
+  key: keyOf(r),
+  chip: ASSET_KINDS.includes(r.kind) ? 'asset' : r.kind,
+  title: r.title,
+  detail: r.detail,
+  fields: [r.title, r.name, r.detail, ...r.tags],
+  row: r,
+});
+const ofElement = (e: El): Entry => ({
+  key: elementKey(e),
+  chip: 'element',
+  title: e.name ?? e.id,
+  detail: [tr('palette.element_in', { composition: titleOf(e.composition) }), e.time, e.text].filter(Boolean).join(' · '),
+  fields: [e.name ?? '', e.id, e.text ?? ''],
+  el: e,
+});
+
+// ---- what was opened lately, per project, newest first: the preview's tab on screen, a row opened from here, or an
+// element picked from here (kept with what it needs to be drawn while nothing is typed)
 const recent = scoped<string[]>([]);
+const recentElements = scoped<Record<string, El>>({});
 const recentKey = (project: string) => `moga.palette-recent.${project}`;
 /** The project open here (a served project in the browser has only its info's). */
 const project = () => projectId() || info()?.id || '';
 /** The library row a preview tab shows (a compare or a layer's tab shows none). */
 export const tabKey = (t: Tab): string | null =>
   t.kind === 'doc' ? (t.name.startsWith('layer:') ? null : t.name) : t.kind === 'compare' ? null : `${t.kind}:${t.name}`;
-function remember(key: string) {
+/** What an element opened lately keeps: enough to draw its row while nothing is typed. */
+const keptOf = (e: El): El => ({
+  composition: e.composition,
+  id: e.id,
+  ...(e.name ? { name: e.name } : {}),
+  ...(e.type ? { type: e.type } : {}),
+  ...(e.in ? { in: e.in } : {}),
+  ...(e.time ? { time: e.time } : {}),
+  ...(e.text ? { text: e.text } : {}),
+});
+function remember(key: string, el?: El) {
   const id = project();
-  if (!id || recent()[0] === key) return;
-  const next = [key, ...recent().filter((k) => k !== key)].slice(0, RECENT_MAX);
-  recent.set(next);
-  void Storage.setItem(recentKey(id), JSON.stringify(next));
+  if (!id || (recent()[0] === key && !el)) return;
+  const keys = [key, ...recent().filter((k) => k !== key)].slice(0, RECENT_MAX);
+  const elements = Object.fromEntries(Object.entries({ ...recentElements(), ...(el ? { [key]: keptOf(el) } : {}) }).filter(([k]) => keys.includes(k)));
+  recent.set(keys);
+  recentElements.set(elements);
+  void Storage.setItem(recentKey(id), JSON.stringify({ keys, elements }));
+}
+/** What was kept: { keys, elements }, or a list of keys alone. */
+function readRecent(v: string | null): { keys: string[]; elements: Record<string, El> } {
+  try {
+    const got = JSON.parse(v ?? '[]') as unknown;
+    const keys = (Array.isArray(got) ? got : ((got as { keys?: unknown })?.keys ?? [])) as unknown[];
+    const elements = (!Array.isArray(got) && (got as { elements?: Record<string, El> })?.elements) || {};
+    return { keys: keys.filter((k): k is string => typeof k === 'string').slice(0, RECENT_MAX), elements };
+  } catch {
+    return { keys: [], elements: {} };
+  }
 }
 
 // ---- the list
-/** The chip a row comes under: its own kind, or 素材 for what the library files there. */
-const chipOf = (r: Row): Kind => (ASSET_KINDS.includes(r.kind) ? 'asset' : r.kind);
 const query = scoped('');
 const rows = scoped<Row[]>([]);
+const elements = scoped<El[]>([]);
 const counts = scoped<Listing['counts'] | undefined>(undefined);
-const kinds = scoped<Kind[]>([]);
+const kinds = scoped<ChipKind[]>([]);
 const media = scoped<Media[]>([]);
 const hi = scoped(0);
+/** An element chosen in a composition whose timeline is still on its way: picked once it is in. */
+const pending = scoped<El | null>(null);
 
-type Group = Kind | 'open' | 'recent';
-type Item = { row: Row; group: Group };
+type Group = ChipKind | 'open' | 'recent';
+type Item = { entry: Entry; group: Group };
 
 const items = scopedComputed<Item[]>(() => {
   const q = query().trim();
   const on = kinds();
-  const shown = rows().filter(
-    (r) =>
-      (!on.length || on.includes(chipOf(r))) && (!media().length || !on.includes('asset') || chipOf(r) !== 'asset' || (!!r.media && media().includes(r.media))),
-  );
+  const assetKinds = (e: Entry) => !media().length || !on.includes('asset') || e.chip !== 'asset' || (!!e.row?.media && media().includes(e.row.media));
+  const all = [...rows().map(ofRow), ...(q ? elements().map(ofElement) : Object.values(recentElements()).map(ofElement))];
+  const shown = all.filter((e) => (!on.length || on.includes(e.chip)) && assetKinds(e));
   const openKeys = tabs()
     .map(tabKey)
     .filter((k): k is string => !!k);
   // open tabs first, then the newest opened: a lower rank comes first, the rest after them
   const rank = new Map<string, number>();
   [...openKeys, ...recent()].forEach((k, i) => !rank.has(k) && rank.set(k, i));
-  const rankOf = (r: Row) => rank.get(keyOf(r)) ?? Infinity;
+  const rankOf = (e: Entry) => rank.get(e.key) ?? Infinity;
   const per = on.length ? PER_GROUP_FILTERED : PER_GROUP;
-  const byKind = (list: Row[], score: (r: Row) => number): Item[] =>
-    SHOWN.flatMap((g) =>
+  const byKind = (list: Entry[], score: (e: Entry) => number): Item[] =>
+    CHIPS.flatMap((g) =>
       list
-        .filter((r) => chipOf(r) === g)
+        .filter((e) => e.chip === g)
         .sort((a, b) => score(b) - score(a) || rankOf(a) - rankOf(b))
         .slice(0, per)
-        .map((row) => ({ row, group: g })),
+        .map((entry) => ({ entry, group: g })),
     );
   if (q) {
-    const scores = new Map(shown.map((r) => [keyOf(r), matchScore([r.title, r.name, r.detail, ...r.tags], q)]));
-    const score = (r: Row) => scores.get(keyOf(r)) ?? 0;
+    const scores = new Map(shown.map((e) => [e.key, matchScore(e.fields, q)]));
+    const score = (e: Entry) => scores.get(e.key) ?? 0;
     return byKind(
-      shown.filter((r) => score(r) > 0),
+      shown.filter((e) => score(e) > 0),
       score,
     );
   }
   // nothing typed: what is open, then what was opened lately (each once), then the library, compositions first
-  const byKey = new Map(shown.map((r) => [keyOf(r), r]));
+  const byKey = new Map(shown.map((e) => [e.key, e]));
   const seen = new Set<string>();
   const take = (keys: string[], group: Group): Item[] =>
     keys.flatMap((k) => {
-      const row = byKey.get(k);
-      if (!row || seen.has(k)) return [];
+      const entry = byKey.get(k);
+      if (!entry || seen.has(k)) return [];
       seen.add(k);
-      return [{ row, group }];
+      return [{ entry, group }];
     });
   const opened = take(openKeys, 'open');
   const lately = take(recent(), 'recent').slice(0, PER_GROUP);
-  lately.forEach((x) => seen.add(keyOf(x.row)));
+  lately.forEach((x) => seen.add(x.entry.key));
   return [
     ...opened,
     ...lately,
     ...byKind(
-      shown.filter((r) => !seen.has(keyOf(r))),
+      shown.filter((e) => !seen.has(e.key) && !e.el),
       () => 0,
     ),
   ];
 });
 
-const groupTitle = (g: Group) => (g === 'open' ? tr('palette.g.open') : g === 'recent' ? tr('palette.g.recent') : KIND_TITLE(g));
-const toggleKind = (k: Kind) => kinds.set(kinds().includes(k) ? kinds().filter((x) => x !== k) : [...kinds(), k]);
+const groupTitle = (g: Group) =>
+  g === 'open' ? tr('palette.g.open') : g === 'recent' ? tr('palette.g.recent') : g === 'element' ? tr('palette.element') : KIND_TITLE(g);
+const toggleKind = (k: ChipKind) => kinds.set(kinds().includes(k) ? kinds().filter((x) => x !== k) : [...kinds(), k]);
 const toggleMedia = (m: Media) => media.set(media().includes(m) ? media().filter((x) => x !== m) : [...media(), m]);
+/** An entry's icon and its colour: a library row's as the library draws it, an element's as the timeline draws its track. */
+const iconOfEntry = (e: Entry): IconName => (e.row ? iconOf(e.row) : iconOfTrack({ type: e.el?.type ?? '' }));
+const inkOfEntry = (e: Entry): Tone => (e.row ? inkOf(e.row) : LOOK[(e.el?.type && kindLabel(e.el.type)) || labelOf(undefined)].ink);
 
 function close() {
   paletteOpen.set(false);
@@ -168,15 +229,26 @@ function close() {
   kinds.set([]);
   media.set([]);
 }
-/** What Shift+Enter can put into the message: a skill as its /skill, anything a message can point at as a reference. */
-const citable = (r: Row) => r.kind === 'skill' || !!refOf(r);
-function cite(r: Row) {
+/** What a message can point at: an element, a skill as its /skill, any row a reference names. */
+const refOfEntry = (e: Entry): Ref | null =>
+  e.el ? { kind: 'layer', id: e.el.id, composition: e.el.composition, ...(e.el.in ? { scene: e.el.in } : {}), label: e.title } : e.row ? refOf(e.row) : null;
+const citable = (e: Entry) => e.row?.kind === 'skill' || !!refOfEntry(e);
+/** Whether Enter shows it in a preview tab (else, for what has no tab, it goes into the message). */
+const tabbed = (e: Entry) => !!e.el || (!!e.row && opens(e.row));
+function cite(e: Entry) {
   settingsOpen.set(false);
   sessionsOpen.set(false);
   showPanel('chat');
-  if (r.kind === 'skill') draftSkill.set(r.name);
-  else citing.set(refOf(r));
-  tell(tr('palette.cited', { title: r.title }));
+  if (e.row?.kind === 'skill') draftSkill.set(e.row.name);
+  else citing.set(refOfEntry(e));
+  tell(tr('palette.cited', { title: e.title }));
+}
+/** An element: its composition in a preview tab (added when it is not one), then the playhead where it comes in and the
+ * element picked, as a click on it in the preview does. */
+function openElement(el: El) {
+  pending.set(el);
+  openTab({ kind: 'composition', name: el.composition });
+  openSide(PREVIEW);
 }
 /** Takes the highlighted row: opens it as the library does, or with Shift puts it into the message (what cannot go
  * there opens; what has no tab, a subtitle or a template, goes into the message). */
@@ -184,11 +256,13 @@ function choose(withShift: boolean, i = hi()) {
   const it = items()[i];
   if (!it) return;
   close();
-  const r = it.row;
-  remember(keyOf(r));
-  if (citable(r) && (withShift || !opens(r))) return cite(r);
+  const e = it.entry;
+  // an element opened is kept once it is picked, after its composition's tab
+  if (!e.el || withShift) remember(e.key, e.el);
+  if (citable(e) && (withShift || !tabbed(e))) return cite(e);
   settingsOpen.set(false);
-  openRow(r);
+  if (e.el) openElement(e.el);
+  else if (e.row) openRow(e.row);
 }
 
 function Keys(props: { keys: string[]; label: string }) {
@@ -222,15 +296,14 @@ export function Palette() {
   const loadedFor = scoped('');
   effect(() => {
     const id = project();
-    const set = recent.set;
+    const setKeys = recent.set;
+    const setElements = recentElements.set;
     const done = loadedFor.set;
     if (!id) return;
     void Storage.getItem(recentKey(id)).then((v) => {
-      let got: unknown = [];
-      try {
-        got = JSON.parse(v ?? '[]');
-      } catch {}
-      set(Array.isArray(got) ? got.filter((k): k is string => typeof k === 'string').slice(0, RECENT_MAX) : []);
+      const got = readRecent(v);
+      setKeys(got.keys);
+      setElements(got.elements);
       done(id);
     });
   });
@@ -253,6 +326,39 @@ export function Palette() {
       },
       () => setRows([]),
     );
+  });
+  // elements: the search operation finds them by any field; the list keeps those whose name or words match. The last
+  // answer asked for wins
+  let asked = '';
+  effect(() => {
+    const q = query().trim();
+    const on = kinds();
+    const set = elements.set;
+    if (!paletteOpen() || !q || (on.length && !on.includes('element'))) return set([]);
+    const w = here();
+    const wait = setTimeout(() => {
+      asked = q;
+      op<(El & { path: string })[]>('search', { kind: 'element', q, limit: 50 }, w).then(
+        (r) => asked === q && set(r.filter((e) => e.id !== 'meta')),
+        () => asked === q && set([]),
+      );
+    }, 80);
+    return () => clearTimeout(wait);
+  });
+  // an element chosen: once its composition's timeline is in, the playhead goes where it comes in and it is picked
+  effect(() => {
+    const el = pending();
+    const tl = timeline();
+    if (!el || !tl || composition() !== el.composition || tl.composition !== el.composition) return;
+    untracked(() => {
+      pending.set(null);
+      const parts = tl.tracks.flatMap((t) => t.parts).filter((x) => x.layer === el.id);
+      const part = parts.find((x) => !el.in || x.scene === el.in) ?? parts[0];
+      if (!part) return;
+      seek(part.start + Math.min(LAND_S, (part.end - part.start) / 2));
+      pickLayer(part.scene, part.layer);
+      remember(elementKey(el), el);
+    });
   });
   // a new list starts with its best row highlighted
   effect(() => {
@@ -280,7 +386,7 @@ export function Palette() {
       { when: 'always', overFocused: true },
     );
   });
-  const cur = () => items()[hi()]?.row;
+  const cur = () => items()[hi()]?.entry;
   return (
     <Dialog
       open={paletteOpen()}
@@ -308,12 +414,12 @@ export function Palette() {
       />
       {/* the library's kinds, several at once; with 素材 on, what kind of 素材 too */}
       <View class="flex-row flex-wrap gap-(--space-2)" accessibilityLabel={tr('palette.filter')} testID="palette-kinds">
-        {SHOWN.map((k) => (
+        {CHIPS.map((k) => (
           <Chip
-            label={KIND_TITLE(k)}
-            icon={KIND_ICON[k]}
-            ink={chipInk(k)}
-            count={countOf(counts(), k) ? String(countOf(counts(), k)) : undefined}
+            label={k === 'element' ? tr('palette.element') : KIND_TITLE(k)}
+            icon={k === 'element' ? REF_ICON.layer : KIND_ICON[k]}
+            ink={k === 'element' ? LOOK[labelOf(undefined)].ink : chipInk(k)}
+            count={k !== 'element' && countOf(counts(), k) ? String(countOf(counts(), k)) : undefined}
             selected={kinds().includes(k)}
             onPress={() => toggleKind(k)}
             testID={`palette-kind-${k}`}
@@ -356,19 +462,19 @@ export function Palette() {
               onPress={() => choose(false, i)}
               selected={i === hi()}
               class="h-12 flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-4) hover:bg-accent selected:bg-secondary-container"
-              accessibilityLabel={`${it.row.title} · ${it.row.detail}`}
-              testID={`palette-row-${keyOf(it.row)}`}
+              accessibilityLabel={`${it.entry.title} · ${it.entry.detail}`}
+              testID={`palette-row-${it.entry.key}`}
             >
               <View class="w-8 items-center">
-                <Icon name={iconOf(it.row)} size={20} tone={i === hi() ? 'on-secondary-container' : inkOf(it.row)} />
+                <Icon name={iconOfEntry(it.entry)} size={20} tone={i === hi() ? 'on-secondary-container' : inkOfEntry(it.entry)} />
               </View>
               <View class="flex-1">
                 <Text
                   class={`truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium ${i === hi() ? 'text-on-secondary-container' : 'text-foreground'}`}
                 >
-                  {it.row.title}
+                  {it.entry.title}
                 </Text>
-                <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{it.row.detail}</Text>
+                <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{it.entry.detail}</Text>
               </View>
             </Press>
           </>
@@ -377,7 +483,7 @@ export function Palette() {
       {/* what the keys do on the highlighted row */}
       <View class="flex-row items-center gap-(--space-4) px-(--space-4) pt-(--space-1)" testID="palette-keys">
         <Keys keys={['up', 'down']} label={tr('palette.move')} />
-        <Keys keys={['enter']} label={cur() && citable(cur()!) && opens(cur()!) ? tr('palette.preview') : tr('palette.open')} />
+        <Keys keys={['enter']} label={cur() && citable(cur()!) && tabbed(cur()!) ? tr('palette.preview') : tr('palette.open')} />
         {cur() && citable(cur()!) ? <Keys keys={['shift+enter']} label={tr('palette.cite')} /> : null}
         <View class="flex-1" />
         <Keys keys={['escape']} label={tr('palette.close')} />

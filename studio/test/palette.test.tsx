@@ -85,7 +85,41 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.keyboard.press('mod+k');
     await app.waitFor('id:palette-row-composition:teaser-slash', { timeout: 5000 });
 
+    // an element, by its words, with the composition it is in; 元素 narrows to elements
+    await app.keyboard.press('escape');
+    await app.keyboard.press('mod+k');
+    await app.type('id:palette-input', '消息一起');
+    await app.waitFor('id:palette-row-element:teaser-slash#say', { timeout: 5000 });
+    await app.press('id:palette-kind-element');
+    await app.waitFor('id:palette-group-element', { timeout: 3000 });
+    expect(app.shows('id:palette-group-skill')).toBe(false);
+    expect(app.texts().some((t) => t.includes('Tobs · / 调用 Skill 里的元素'))).toBe(true);
+    await app.screenshot(out(`palette-element-${colorScheme}`));
+    // Enter: its composition comes into a tab (it was not one), the playhead goes where it comes in, and it is picked
+    expect(app.shows('id:tab-composition-teaser-slash')).toBe(false);
+    await app.keyboard.press('enter');
+    await app.waitUntil(() => !app.shows('id:palette'), { timeout: 3000 });
+    await app.waitFor('id:tab-composition-teaser-slash', { timeout: 5000 });
+    await app.waitFor('id:selection-toolbar', { timeout: 5000 });
+    expect(app.texts().some((t) => t.includes('say'))).toBe(true);
+    await app.waitUntil(() => JSON.parse(app.storage()[recent] ?? '{}').keys?.[0] === 'element:teaser-slash#say', { timeout: 3000 });
+    await app.screenshot(out(`palette-element-picked-${colorScheme}`));
+    // empty, it is among what was opened lately
+    await app.keyboard.press('mod+k');
+    await app.waitFor('id:palette-row-element:teaser-slash#say', { timeout: 3000 });
+    expect(before(app, 'composition:teaser-slash', 'element:teaser-slash#say')).toBe(true);
+    // Shift+Enter puts the element into the message being written
+    await app.type('id:palette-input', '消息一起');
+    await app.waitFor('id:palette-row-element:teaser-slash#say', { timeout: 5000 });
+    await app.keyboard.press('shift+enter');
+    await app.waitUntil(() => !app.shows('id:palette'), { timeout: 3000 });
+    await app.waitFor(`${chips} >> text:say`, { timeout: 5000 });
+    await app.keyboard.press('mod+k');
+    await app.waitFor('id:palette', { timeout: 3000 });
+
     // an asset by name: the arrows move, Enter opens it in a preview tab, and it is remembered
+    // (素材 on: the elements that use a card stay out of this list)
+    await app.press('id:palette-kind-asset');
     await app.type('id:palette-input', 'card');
     await app.waitFor('id:palette-row-asset:botCard', { timeout: 5000 });
     // cardLabel comes first; the arrows take the highlight to botCard (down past it and back up to check both ways)
@@ -97,7 +131,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitUntil(() => !app.shows('id:palette'), { timeout: 3000 });
     await app.waitFor('id:tab-asset-botCard', { timeout: 5000 });
     expect(app.shows('id:tab-asset-cardLabel')).toBe(false);
-    await app.waitUntil(() => JSON.parse(app.storage()[recent] ?? '[]')[0] === 'asset:botCard', { timeout: 3000 });
+    await app.waitUntil(() => JSON.parse(app.storage()[recent] ?? '{}').keys?.[0] === 'asset:botCard', { timeout: 3000 });
     await app.screenshot(out(`palette-opened-${colorScheme}`));
 
     // Shift+Enter puts it into the message being written instead
