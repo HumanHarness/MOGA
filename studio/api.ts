@@ -4,7 +4,7 @@ import { note, noteError } from './log';
 import { here, scoped, scopedComputed, type Win } from './scope';
 import { outPath, urlPath } from './file-url';
 import { enginePage, IN_APP_ORIGIN, inApp, inAppFetch } from './in-app';
-export { inAppStage, viewable } from './in-app';
+export { inApp, inAppStage, viewable } from './in-app';
 
 // On trymoga.app MOGA runs in the page itself (web/src/boot.ts sets mogaInPage on the page; NSH runs the app in a frame
 // of it) and answers on the page's own origin. Opened from `moga serve` in a browser (the page it sends sets

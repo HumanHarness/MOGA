@@ -71,11 +71,16 @@ type Msg = {
   values?: { path: string; value: unknown }[];
 };
 type NshWindow = Window & { nsh?: { postMessage(data: string): void } };
+/** The name web/src/stage.ts gives the stage frames it makes. */
+const TAB_STAGE = 'moga-tab-stage';
 
 const reply = (m: unknown) => {
   const s = JSON.stringify(m);
   const w = window as NshWindow;
-  if (w.nsh) w.nsh.postMessage(s);
+  // a stage the web version's page made for itself (web/src/stage.ts names it): answer that page, even where NSH's
+  // bridge is in every frame (an Android web view), which would carry the answer past it to the app
+  if (window.name === TAB_STAGE && parent !== window) parent.postMessage(s, '*');
+  else if (w.nsh) w.nsh.postMessage(s);
   else if (parent !== window) parent.postMessage(s, '*');
 };
 

@@ -166,6 +166,10 @@ test("the phone app's engine page starts MOGA and answers what the app asks, in 
     list.body.result?.some((c) => c.name === 'phone-check'),
     JSON.stringify(list.body),
   );
+  // a still is drawn by a stage frame in the page, which answers the page though NSH's bridge is in every frame here,
+  // as in an Android web view (the init script above runs in each frame)
+  const still = await answer(3, 'still', { composition: 'phone-check', t: [0] });
+  assert.ok(still.body.ok, JSON.stringify(still.body));
   assert.deepEqual(errors, []);
 });
 

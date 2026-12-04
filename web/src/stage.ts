@@ -54,6 +54,8 @@ export class StagePage {
       transformOrigin: '0 0',
     });
     frame.setAttribute('aria-hidden', 'true');
+    // the stage answers this page by this name (runtime/host.ts), not NSH's bridge in an Android web view
+    frame.name = 'moga-tab-stage';
     frame.src = STAGE_URL;
     const page = new StagePage(frame);
     page.scale = scale;
