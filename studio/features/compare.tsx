@@ -63,9 +63,8 @@ scopeEffect(() => {
   if (!comparing() || stepUnits().length < 2) return;
   return keymap.bind({ up: () => stepBy(-1), down: () => stepBy(1) });
 });
-
-type Look = 'side' | 'wipe' | 'onion';
-const look = scoped<Look>('side');
+export type Look = 'side' | 'wipe' | 'onion' | 'before' | 'after'; // PROTOTYPE: before/after alone, the chat's 改前 / 改后
+export const look = scoped<Look>('side');
 /** The look the person picked themselves: kept from element to element and step to step (and remembered), where it
  * would otherwise follow the kind of change. */
 const picked = scoped<Look | null>(null);
@@ -75,12 +74,12 @@ onScope(
       if (v === 'side' || v === 'wipe' || v === 'onion') picked.of(w).set(v);
     }),
 );
-function pickLook(l: Look) {
+export function pickLook(l: Look) {
   look.set(l);
   picked.set(l);
   void Storage.setItem('moga.compare-look', l);
 }
-/** Where the wipe is (0–1 of the frame from the left), or how much of the old one shows over the new. */
+/** Where the wipe is (0–1 of the frame from the left), or how much of the old one over the new. */
 const split = scoped(0.5);
 /** The whole frame, only the element looked at, or an asset alone. */
 const scope = scoped<'frame' | 'solo' | 'alone'>('frame');
@@ -118,7 +117,9 @@ scopeEffect(() => {
   align.set('clock');
 });
 /** The stretch that plays over and over: the element looked at in 反馈与历史, while looping is on (review.tsx loopOf). */
+export const loopOverride = scoped<{ from: number; to: number } | null | undefined>(undefined); // PROTOTYPE: the chat's own loop
 export const loopSpan = () => {
+  if (loopOverride() !== undefined) return inline() && looping() ? loopOverride() : null;
   const u = unit();
   return inline() && looping() && u ? loopOf(u) : null;
 };
@@ -402,74 +403,87 @@ function Side(props: { label: string; right?: boolean }) {
   );
 }
 
-function Frames(props: { width: number; height: number; stacked?: boolean }) {
+export function Frames(props: { width: number; height: number; stacked?: boolean }) {
   const w = () => props.width,
     h = () => props.height;
   const drag = (x: number) => split.set(Math.max(0, Math.min(1, x / w())));
+  const one = () => (look() === 'before' || look() === 'after' ? look() : null);
   return (
     <If
-      when={look() !== 'side'}
+      when={!one()}
       else={
-        <View class={`${props.stacked ? 'flex-col' : 'flex-row'} gap-(--space-4)`} testID="compare-side">
-          <View style={{ width: w(), height: h() }}>
+        <View style={{ width: w(), height: h() }} testID={`compare-${look()}`}>
+          <If when={one() === 'before'} else={<Stage version={target()!.to} side="after" testID="stage-after" />}>
             <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
-            <DragLayer width={w()} />
-            <Marks side="before" width={w()} />
-            <Side label={sideLabel('before')} />
-          </View>
-          <View style={{ width: w(), height: h() }}>
-            <Stage version={target()!.to} side="after" testID="stage-after" />
-            <DragLayer width={w()} />
-            <Marks side="after" width={w()} />
-            <Side label={sideLabel('after')} />
-          </View>
+          </If>
+          <Side label={sideLabel(one() as 'before' | 'after')} />
         </View>
       }
     >
-      <View style={{ width: w(), height: h() }} testID={`compare-${look()}`}>
-        <Stage version={target()!.to} side="after" testID="stage-after" />
-        <If
-          when={look() === 'wipe'}
-          else={
-            <>
-              <View class="absolute inset-0" style={{ opacity: split(), pointerEvents: 'none' }}>
-                <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
-              </View>
-              <DragLayer width={w()} />
-            </>
-          }
-        >
-          <View class="absolute left-0 top-0 overflow-hidden" style={{ width: Math.round(w() * split()), height: h(), pointerEvents: 'none' }}>
+      <If
+        when={look() !== 'side'}
+        else={
+          <View class={`${props.stacked ? 'flex-col' : 'flex-row'} gap-(--space-4)`} testID="compare-side">
             <View style={{ width: w(), height: h() }}>
               <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
+              <DragLayer width={w()} />
+              <Marks side="before" width={w()} />
+              <Side label={sideLabel('before')} />
+            </View>
+            <View style={{ width: w(), height: h() }}>
+              <Stage version={target()!.to} side="after" testID="stage-after" />
+              <DragLayer width={w()} />
+              <Marks side="after" width={w()} />
+              <Side label={sideLabel('after')} />
             </View>
           </View>
-          {/* a light core in a dark sleeve: seen on a frame of any colour */}
-          <View class="absolute top-0 w-1 bg-foreground" style={{ left: Math.round(w() * split()) - 2, height: h(), pointerEvents: 'none' }} />
-          <View class="absolute top-0 w-0.5 bg-background" style={{ left: Math.round(w() * split()) - 1, height: h(), pointerEvents: 'none' }} />
-          <View
-            class="absolute h-8 w-8 items-center justify-center rounded-(--radius-full) bg-surface-container-highest"
-            style={{ left: Math.round(w() * split()) - 16, top: h() - 40, pointerEvents: 'none' }}
+        }
+      >
+        <View style={{ width: w(), height: h() }} testID={`compare-${look()}`}>
+          <Stage version={target()!.to} side="after" testID="stage-after" />
+          <If
+            when={look() === 'wipe'}
+            else={
+              <>
+                <View class="absolute inset-0" style={{ opacity: split(), pointerEvents: 'none' }}>
+                  <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
+                </View>
+                <DragLayer width={w()} />
+              </>
+            }
           >
-            <Icon name="git-compare" size={16} tone="foreground" />
-          </View>
-          {/* drag anywhere on the frame to move the wipe */}
-          <View
-            class="absolute inset-0"
-            onStartShouldSetResponder={() => true}
-            onResponderGrant={(e) => {
-              playing.set(false);
-              drag(e.locationX);
-            }}
-            onResponderMove={(e) => drag(e.locationX)}
-            onWheel={bind((e) => scrub(e, w()))}
-            accessibilityLabel={tr('compare.drag')}
-            testID="wipe"
-          />
-        </If>
-        <Side label={sideLabel('before')} />
-        <Side label={sideLabel('after')} right />
-      </View>
+            <View class="absolute left-0 top-0 overflow-hidden" style={{ width: Math.round(w() * split()), height: h(), pointerEvents: 'none' }}>
+              <View style={{ width: w(), height: h() }}>
+                <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
+              </View>
+            </View>
+            {/* a light core in a dark sleeve: seen on a frame of any colour */}
+            <View class="absolute top-0 w-1 bg-foreground" style={{ left: Math.round(w() * split()) - 2, height: h(), pointerEvents: 'none' }} />
+            <View class="absolute top-0 w-0.5 bg-background" style={{ left: Math.round(w() * split()) - 1, height: h(), pointerEvents: 'none' }} />
+            <View
+              class="absolute h-8 w-8 items-center justify-center rounded-(--radius-full) bg-surface-container-highest"
+              style={{ left: Math.round(w() * split()) - 16, top: h() - 40, pointerEvents: 'none' }}
+            >
+              <Icon name="git-compare" size={16} tone="foreground" />
+            </View>
+            {/* drag anywhere on the frame to move the wipe */}
+            <View
+              class="absolute inset-0"
+              onStartShouldSetResponder={() => true}
+              onResponderGrant={(e) => {
+                playing.set(false);
+                drag(e.locationX);
+              }}
+              onResponderMove={(e) => drag(e.locationX)}
+              onWheel={bind((e) => scrub(e, w()))}
+              accessibilityLabel={tr('compare.drag')}
+              testID="wipe"
+            />
+          </If>
+          <Side label={sideLabel('before')} />
+          <Side label={sideLabel('after')} right />
+        </View>
+      </If>
     </If>
   );
 }

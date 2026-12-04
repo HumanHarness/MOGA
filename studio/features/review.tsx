@@ -110,6 +110,8 @@ export type CompareTarget = {
   asset?: string;
   /** Going through what waits: the compare tab in front gives way to this one, so tabs do not pile up. */
   instead?: boolean;
+  /** PROTOTYPE (chat before/after): opened from the chat's own viewer, so 反馈与历史 does not come up beside it. */
+  quiet?: boolean;
 };
 /** The element the compare tab looks at (solo it, or see it in the whole frame). */
 export const focused = scoped<string | null>(null);
@@ -193,7 +195,7 @@ export function openCompare(c: CompareTarget) {
   openTab({ kind: 'compare', name: `${c.from}..${c.to}:${on}`, compare: { from: c.from, to: c.to, title: c.title, composition, asset } });
   // how the two are looked at, and the verdicts, are in the 反馈与历史 panel: it comes up beside the preview, after
   // this (openCompare can run in an effect, and the panel's first render must not be read untracked or in that effect)
-  queueMicrotask(bind(() => openSide('history')));
+  if (!c.quiet) queueMicrotask(bind(() => openSide('history')));
   if (replace) closeTab(was);
   // an element given: that one, before and after; a whole step (from the history, or a batch): all of it at once
   focused.set(u?.id ?? null);
@@ -562,10 +564,10 @@ export function unitsOf(m: Message): Unit[] {
 }
 
 /** Under a reply that changed the project: each element it touched, to keep or take back on its own. */
-export function TurnChanges(props: { m: Message }) {
+export function TurnChanges(props: { m: Message; closed?: boolean }) {
   const m = props.m;
   const to = computed(() => lastOf(m));
-  const open = signal(true);
+  const open = signal(!props.closed);
   effect(() => {
     const t = to();
     if (m.checkpoint && t && !changes()[keyOf(m.checkpoint, t)]) void loadChanges(m.checkpoint, t);

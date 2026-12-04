@@ -29,7 +29,7 @@ import {
 } from '../store';
 import { quoteLabel } from './describe';
 import { aboutOf, Calls, iconOf, toolName, type Call } from './calls';
-import { TurnChanges } from './review';
+import { TurnPreview } from './chat-compare.prototype';
 import { REF_ICON } from './draft';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
@@ -518,7 +518,7 @@ export function Bubble(props: { m: Message }) {
       </View>
       {/* each element the reply changed, to keep or take back on its own (features/review.tsx) */}
       <If when={!mine && m.checkpoint && m.status !== 'running'}>
-        <TurnChanges m={m} />
+        <TurnPreview m={m} />
       </If>
     </View>
   );
