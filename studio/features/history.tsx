@@ -1,6 +1,6 @@
 // History: every version of what the video is made of, newest first, one row each, by the person or an agent, as a
 // document's version history reads. A row opens that version before and after in the preview (side by side, with the
-// changes outlined); opening the panel shows the newest one. A version is kept, taken back or restored whole, never
+// changes outlined); asking for the panel shows the newest one. A version is kept, taken back or restored whole, never
 // element by element: an agent's version still waiting is accepted or rejected from its row, any other one restored
 // from its row, and gone back to just before it from the preview's compare bar. Taking back and restoring are versions
 // of their own, so they can be undone too. A version made for a comment shows that comment's words; a snapshot names
@@ -14,7 +14,7 @@ import { Icon, type IconName } from '../ui/icon';
 import { cornersOf, ListCard } from '../ui/list';
 import { op, type Commit } from '../api';
 import { active, closeTab, loadVersions, restoreTo, timeline, versions } from '../store';
-import { openSide } from '../panels';
+import { asked, openSide } from '../panels';
 import { accept, batches, changes, loadChanges, openCompare, rollback, sourceOf, unitName } from './review';
 import { CompareBar, comparing, inChat, inline, InlineCompare, target } from './compare';
 import { t as tr } from 'nsh/i18n';
@@ -286,18 +286,18 @@ function Looking() {
   );
 }
 
-/** Opening the panel shows the newest version before and after, unless a compare is in front already: once each time
- * the panel comes up. */
-const opening = perScope(() => ({ done: false }));
+/** Asking for the panel (its rail switch) shows the newest version before and after, unless a compare is in front
+ * already. Showing at launch asks nothing: the app opens on the composition, not on a compare. */
+const opening = perScope(() => ({ seen: 0 }));
 
 export function HistoryPane() {
   void loadVersions();
   const once = opening();
-  once.done = false;
   effect(() => {
+    const a = asked();
     const newest = versions().find(comparable);
-    if (once.done || !newest) return;
-    once.done = true;
+    if (a.id !== 'history' || a.n <= once.seen || !newest) return;
+    once.seen = a.n;
     if (!comparing()) lookAt(newest, false);
   });
   const latest = () => versions()[0]?.id;
