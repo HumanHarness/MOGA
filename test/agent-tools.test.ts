@@ -130,6 +130,39 @@ test('a kind said as its plural, or a few with commas, is the word the list take
   assert.deepEqual(unquoteJson({ as: 'skills' }, schema), { as: 'skill' });
 });
 
+test('a number, a yes/no or a list of numbers sent as text is the value it says; a field that takes text keeps it', () => {
+  const schema = {
+    properties: {
+      max_edge: { type: 'integer' },
+      scale: { type: 'number' },
+      background: { type: 'boolean' },
+      at: { type: 'array', items: { type: 'number' } },
+      t: { anyOf: [{ type: ['number', 'string'] }, { type: 'array' }] },
+      name: { type: 'string' },
+    },
+  };
+  assert.deepEqual(unquoteJson({ max_edge: '800', scale: ' 0.5 ', background: 'true', at: ['1', 2.5] }, schema), {
+    max_edge: 800,
+    scale: 0.5,
+    background: true,
+    at: [1, 2.5],
+  });
+  assert.deepEqual(unquoteJson({ t: '[0.5, 11]' }, schema), { t: [0.5, 11] });
+  // "3.5" is a time a string field takes as it is, and a name stays a name
+  assert.equal(unquoteJson({ t: '3.5', name: '12' }, schema), null);
+  assert.equal(unquoteJson({ scale: 'big' }, schema), null);
+});
+
+test('a value of the wrong type is refused naming the type wanted and what came', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-types-'));
+  fs.writeFileSync(path.join(dir, 'moga.json'), '{ "name": "demo" }\n');
+  const ctx = { project: new Project(dir), outDir: path.join(dir, 'out') } as never;
+  await assert.rejects(
+    registry.runOp('look', { composition: 'main', max_edge: 'big' }, ctx),
+    /max_edge must be integer.*max_edge came as the text "big": send an integer/,
+  );
+});
+
 test('replace of a key that is not there says to add it', () => {
   assert.throws(
     () => applyPatch({ props: { x: 1 } }, [{ op: 'replace', path: '/props/fontSize', value: 2 }]),

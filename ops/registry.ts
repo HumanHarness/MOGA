@@ -27,6 +27,8 @@ import { ABOUT_INPUT, aboutImported, DESCRIBE_OPERATION, FILING_OPERATIONS, TAGS
 import { normaliseTag } from './tags.ts';
 import { DOCUMENT_EXTS, importDocument, listDocuments } from './documents.ts';
 import { GRID, look } from './registry/look.ts';
+import { typeHint, unquoteJson, type Schema } from './registry/coerce.ts';
+export { unquoteJson };
 import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
 import { MG, Project, type Target } from './project.ts';
 import { searchElements } from './element-search.ts';
@@ -836,7 +838,10 @@ export const OPERATIONS: Operation[] = [
         r.errors.forEach((e) => errors.add(e));
         stills = stills.concat(r.files.map((f) => ({ frame: f.frame, t: +f.t.toFixed(3), file: rel(ctx, f.file), theme })));
         // one frame is its own sheet
-        sheets[theme] = rel(ctx, r.files.length > 1 ? contactSheet(r.files, path.join(out, `${i.tag}-sheet-${theme}.png`), Math.min(n, 3)) : r.files[0].file);
+        sheets[theme] = rel(
+          ctx,
+          r.files.length > 1 ? await contactSheet(r.files, path.join(out, `${i.tag}-sheet-${theme}.png`), Math.min(n, 3)) : r.files[0].file,
+        );
       }
       return { tag: i.tag, sheets, frames: stills, errors: [...errors] };
     },
@@ -3341,7 +3346,7 @@ export const OPERATIONS: Operation[] = [
         example: { type: 'string', description: 'Judged example id' },
         t: {
           anyOf: [S.time, { type: 'array', items: S.time, minItems: 1, maxItems: 16 }],
-          description: 'A time, or a list of times for a contact sheet of those frames',
+          description: 'A time (2.5 or "80f"), or a JSON list of times ([0.5, 11], a list, not a string) for a contact sheet of those frames',
         },
         from: S.time,
         to: S.time,
@@ -3399,7 +3404,7 @@ export const OPERATIONS: Operation[] = [
         theme: i.theme,
         outDir: path.join(ctx.outDir, 'tmp', i.composition + langSuffix(i)),
       });
-      const out = contactSheet(files, path.join(ctx.outDir, `${i.composition}${langSuffix(i)}-sheet${i.theme ? '-' + i.theme : ''}.png`));
+      const out = await contactSheet(files, path.join(ctx.outDir, `${i.composition}${langSuffix(i)}-sheet${i.theme ? '-' + i.theme : ''}.png`));
       return { file: rel(ctx, out) };
     },
   },
@@ -4226,44 +4231,6 @@ export function inputErrors(errors: ErrorObject[] | null | undefined): string {
   }
   return [...by].map(([at, said]) => `${at} ${said.join(', or ')}`).join('; ') || ajv.errorsText(errors);
 }
-/** The input with each field that is a JSON list or object written as a string parsed, and a lone string where the
- * schema wants a list made a list of one, or null when there is none. */
-export function unquoteJson(i: In, schema?: { properties?: Record<string, { type?: unknown; enum?: unknown[]; items?: { enum?: unknown[] } }> }): In | null {
-  let changed = false;
-  const out: In = { ...i };
-  // a word of an enum said as its plural (kind: "compositions" for "composition")
-  const word = (x: string, e?: unknown[]) => (e && !e.includes(x) && e.includes(x.replace(/s$/, '')) ? x.replace(/s$/, '') : x);
-  for (const [k, v] of Object.entries(i)) {
-    const p = schema?.properties?.[k];
-    if (typeof v === 'string' && p?.enum && word(v, p.enum) !== v) {
-      out[k] = word(v, p.enum);
-      changed = true;
-      continue;
-    }
-    // one item, or a few with commas, where a list is wanted (kind: "rule" for kind: ["rule"])
-    if (typeof v === 'string' && p?.type === 'array' && !/^\s*\[/.test(v)) {
-      out[k] = p.items?.enum ? v.split(/\s*,\s*/).map((x) => word(x, p.items!.enum)) : [v];
-      changed = true;
-      continue;
-    }
-    if (Array.isArray(v) && p?.items?.enum && v.some((x) => typeof x === 'string' && word(x, p.items!.enum) !== x)) {
-      out[k] = v.map((x) => (typeof x === 'string' ? word(x, p.items!.enum) : x));
-      changed = true;
-      continue;
-    }
-    if (typeof v !== 'string' || !/^\s*[[{]/.test(v)) continue;
-    try {
-      const parsed = JSON.parse(v);
-      if (parsed && typeof parsed === 'object') {
-        out[k] = parsed;
-        changed = true;
-      }
-    } catch {
-      // a string that only starts like JSON
-    }
-  }
-  return changed ? out : null;
-}
 /**
  * The input in the names every operation takes now: an element is named `element` (several, `elements`), whatever it is
  * (a layer, a nested composition). The old names, `layer`, `layers` and `scene`, are still read, so a caller or a
@@ -4396,9 +4363,9 @@ export const registry = {
     i = nestedTarget(ctx, name, i, op.input as { properties?: Record<string, any> });
     i = byName(ctx, name, i);
     if (!validator(op)(i)) {
-      const why = `invalid input for ${name}: ${inputErrors(validator(op).errors)}`;
-      // models often send a list or an object as its JSON text (kind: "[\"rule\"]"): take it as what it says
-      const fixed = unquoteJson(i, op.input as Parameters<typeof unquoteJson>[1]);
+      const why = `invalid input for ${name}: ${inputErrors(validator(op).errors)}${typeHint(i, op.input as Schema)}`;
+      // models often send a list, an object or a number as its JSON text (kind: "[\"rule\"]"): take it as what it says
+      const fixed = unquoteJson(i, op.input as Schema);
       if (!fixed || !validator(op)(fixed)) throw new Error(why);
       i = fixed;
     }

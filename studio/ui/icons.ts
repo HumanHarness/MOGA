@@ -33,6 +33,7 @@ import folderCog from '../icons/folder-cog.svg';
 import badgeCheck from '../icons/badge-check.svg';
 import ruler from '../icons/ruler.svg';
 import arrowUp from '../icons/arrow-up.svg';
+import arrowUpLeft from '../icons/arrow-up-left.svg';
 import bot from '../icons/bot.svg';
 import user from '../icons/user.svg';
 import logIn from '../icons/log-in.svg';
@@ -203,6 +204,7 @@ export const ICONS = {
   'badge-check': badgeCheck,
   ruler: ruler,
   'arrow-up': arrowUp,
+  'arrow-up-left': arrowUpLeft,
   bot: bot,
   user: user,
   'log-in': logIn,

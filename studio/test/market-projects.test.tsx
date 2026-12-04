@@ -30,7 +30,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.shows('id:online-open-tobs-teaser')).toBe(false);
 
     // 工程: whole projects, each with its cover and what it holds
-    await app.press('id:market-kind-projects');
+    await app.press('id:market-kind-project');
     await app.waitFor('id:online-open-tobs-teaser', { timeout: 15000 });
     await app.waitFor('id:online-contents-tobs-teaser', { timeout: 5000 });
     await app.wait(1500);
@@ -65,7 +65,7 @@ for (const colorScheme of ['light', 'dark'] as const)
 
     // 打开工程: a new project of one's own, opened in this window
     await app.press('id:rail-market');
-    await app.press('id:market-kind-projects');
+    await app.press('id:market-kind-project');
     await app.waitFor('id:online-open-launch-film', { timeout: 15000 });
     await app.press('id:online-open-launch-film');
     await app.waitUntil(() => !app.shows('id:online-open-launch-film') || app.shows('text:发布会开场'), { timeout: 60000 });

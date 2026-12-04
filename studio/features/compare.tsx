@@ -53,7 +53,7 @@ export function stepBy(by: 1 | -1) {
   if (!t || !list.length) return;
   const k = list.findIndex((u) => u.id === focused());
   const next = list[k < 0 ? (by > 0 ? 0 : list.length - 1) : k + by];
-  if (next) openCompare({ from: t.from, to: t.to, title: t.title, unit: next, instead: true });
+  if (next) openCompare({ from: t.from, to: t.to, title: t.title, unit: next });
 }
 /** Where the element looked at is among the step's (from 0, -1 for the whole step), and how many there are. */
 export const stepPlace = () => {
@@ -649,7 +649,7 @@ export function CompareControls() {
               icon={compositionIcon(c)}
               ink={LOOK[compositionLabel(c)].ink}
               selected={target()?.composition === c}
-              onPress={() => openCompare({ from: target()!.from, to: target()!.to, title: target()!.title, composition: c, instead: true })}
+              onPress={() => openCompare({ from: target()!.from, to: target()!.to, title: target()!.title, composition: c })}
               testID={`compare-composition-${c}`}
             />
           ))}
