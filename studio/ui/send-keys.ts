@@ -1,8 +1,8 @@
 // What sends: Enter, or Ctrl/⌘+Enter, by the setting (Settings › Agent). The chat's composer and the feedback card's
 // words hear their keys through here, so the two send alike, and neither sends on the Enter an input method takes.
 
-/** The Enter keys, as the rich editor names them. */
-export const SEND_KEYS = ['Enter', 'Shift-Enter', 'Mod-Enter'] as const;
+/** The Enter keys, as the rich editor names them (Alt+Enter queues a message while the agent answers). */
+export const SEND_KEYS = ['Enter', 'Shift-Enter', 'Mod-Enter', 'Alt-Enter'] as const;
 export type EnterKey = (typeof SEND_KEYS)[number];
 export type SendSetting = 'enter' | 'mod-enter';
 

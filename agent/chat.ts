@@ -3,7 +3,6 @@
 //   skills/<name>/SKILL.md (MOGA's and the project's)   what a "/name" in a message asks the agent to do
 // A message carries what the person pointed at as data (quotes and references), not only as words, so the agent gets
 // the exact time, region and ids, and the conversation shows them as chips.
-import { MEDIA_REF } from '../ops/media-ids.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,13 +23,19 @@ import { createUIMessageStream, type UIMessageChunk } from 'ai';
 import { timeTurn } from '../ops/usage.ts';
 import { turnUsage } from './turn-usage.ts';
 import { log, logError, withScope } from '../core/log.ts';
-import { docLayers, findElement, flattenTokens, groupAtTime, isGroup, layersOf, migrate, toFrames } from '../core/core.ts';
-import type { Doc, Layer, Time } from '../core/types.ts';
+import { findElement, groupAtTime, layersOf, migrate } from '../core/core.ts';
+import type { Doc, Layer } from '../core/types.ts';
 /** How often a silent turn's stream says it is still alive (a test may shorten it). */
 export const HEARTBEAT = { ms: 15_000 };
 import { ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
-import type { Answers, Question, Transcript } from './turn.ts';
+import type { Answers, Question, Thinking, Transcript } from './turn.ts';
 import { modeSystem, type ChatMode, modeOf } from './modes.ts';
+import { orchestratorSystem } from './orchestrate.ts';
+import { Assignments } from './assignments.ts';
+import { Held, type Later } from './held.ts';
+import { lateAnswer, questionMs, recommended } from './ask.ts';
+export { checkClaims } from './claims.ts';
+import { compositionNow, pickLists } from './composition-index.ts';
 import { failure, type Failure } from './limits.ts';
 import { projectNow } from './project-now.ts';
 import { startWorking, stopWorking } from './working.ts';
@@ -91,6 +96,10 @@ export type Quote =
   | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[] }
   | { kind: 'example'; id: string }
   | { kind: 'note'; composition: string; id: string };
+/** Where an orchestrator passed a message of the person's: an assignment it started for it, or one it sent it on to. */
+export type Routed = { chat: string; title: string; how: 'started' | 'sent' };
+/** A question or permission a turn waits on the person for. */
+type Asking = Omit<NonNullable<Message['asks']>[number], 'answers'>;
 export type Message = Failure & {
   id: string;
   role: 'user' | 'agent';
@@ -119,6 +128,21 @@ export type Message = Failure & {
   ref?: string;
   /** The version the project was at when this reply started: going back to before the reply restores it. */
   checkpoint?: string;
+  /** Who sent a user message that the person did not write: an orchestrator (to its assignment), or the reports of
+   * its assignments (to the orchestrator). */
+  from?: 'orchestrator' | 'report';
+  /** A message of the person's to an orchestrator: the assignments it was handed to (started, or sent on). */
+  to?: Routed[];
+  /** A report message: the assignments it reports on. */
+  reports?: { chat: string; title: string; status: 'done' | 'error' }[];
+  /** An assignment's reply its orchestrator has had as a report. */
+  reported?: boolean;
+  /** What the person said to an assignment directly, once its orchestrator has been told on its next turn. */
+  relayed?: boolean;
+  /** A report answered without a turn (assignments.ts): the orchestrator reads it on its next one. */
+  quick?: boolean;
+  /** Sent while a turn ran (held.ts): waiting to steer it (pending), read by it (steered), or waiting for its own turn (queued). */
+  later?: Later;
 };
 /** A conversation, and who answers in it: an engine, the model it answers with (the engine's default without one), and
  * for the api engine the model service (the one Settings made active without one). */
@@ -131,12 +155,24 @@ export type Chat = {
   composition?: string;
   /** compose or edit: a small model's conversation, with a few tools and a short system prompt (modes.ts). */
   mode?: ChatMode;
+  /** An orchestrator: it reads the project and edits nothing; it hands the work to assignments (orchestrate.ts). */
+  orchestrator?: boolean;
+  /** An orchestrator that is an agent outside MOGA (over MCP): it has no turns here, and waits for reports itself. */
+  outside?: boolean;
+  /** An assignment: the orchestrator that started it, what it sets out to do, the elements it alone may change while
+   * open (claims.ts), and when it was resolved. */
+  parent?: string;
+  brief?: string;
+  owns?: string[];
+  resolved?: string;
+  /** How much its model thinks (none: the model's default). */
+  thinking?: Thinking;
   session?: string;
   createdAt: string;
   messages: Message[];
 };
 /** Who answers: an engine, and the model (and, for the api engine, the model service) it answers with. */
-export type Target = { engine: EngineId; model?: string; provider?: string; mode?: ChatMode };
+export type Target = { engine: EngineId; model?: string; provider?: string; mode?: ChatMode; orchestrator?: boolean; thinking?: Thinking };
 /** A skill: what "/name" asks for. A guide (front matter `kind: guide`) is also listed to the agent on every turn, so it
  * reads the one that fits a film before building it (lookup skill:<name>), without anyone typing "/name". */
 export type Skill = { name: string; description: string; body: string; source: 'moga' | 'project'; kind?: 'guide' };
@@ -165,6 +201,10 @@ export class Chats {
   private repo: string;
   // turns in flight, so a person can stop one
   private running = new Map<string, AbortController>();
+  /** Each turn in flight, to wait on (an orchestrator waits on its assignments). */
+  private turns = new Map<string, Promise<unknown>>();
+  /** Messages sent while a turn runs (held.ts). */
+  private held = new Held<Message, Chat>();
   /** What the agent asked and waits on: question id → its chat and the answer to give. */
   private asks = new Map<string, { chat: string; reply: Message; answer: (allow: boolean, answers?: Answers) => void }>();
   // what each turn in flight has said so far, and who is listening: a stream that joins late replays it
@@ -172,6 +212,22 @@ export class Chats {
   constructor(project: Project, repo: string) {
     this.project = project;
     this.repo = repo;
+    this.assign = new Assignments({
+      project: this.project,
+      list: () => this.list(),
+      get: (id) => this.get(id),
+      save: (c) => this.save(c as Chat),
+      create: (to, composition, title, as) => this.create(to as Target, composition, title, as),
+      send: (i) => this.send(i as Parameters<Chats['send']>[0]),
+      note: (id, user, reply) => {
+        const c = this.get(id);
+        const at = now();
+        c.messages.push({ id: newId('m'), role: 'user', at, ...user }, { id: newId('m'), role: 'agent', text: reply, at, status: 'done', engine: c.engine });
+        this.save(c);
+      },
+      busy: (id) => this.running.has(id),
+      inTurn: (id) => this.turns.has(id),
+    });
   }
   private file(id: string) {
     if (!ID.test(id)) throw new Error(`invalid chat id "${id}"`);
@@ -240,7 +296,7 @@ export class Chats {
   }
   /** Most recently active first, each with how many messages it has, when it last moved, whether the agent is still answering,
    * and the start of its last message: what a list of sessions shows. */
-  list(): (Omit<Chat, 'messages'> & { count: number; last: string; status: 'running' | 'done' | 'error' | 'empty'; preview: string })[] {
+  list(): (Omit<Chat, 'messages'> & { count: number; last: string; status: 'running' | 'done' | 'error' | 'empty'; preview: string; asking?: Asking[] })[] {
     const d = path.join(this.project.dir, 'chats');
     if (!fs.existsSync(d)) return [];
     return (
@@ -250,8 +306,11 @@ export class Chats {
         .map((f) => JSON.parse(fs.readFileSync(path.join(d, f), 'utf8')) as Chat)
         .map(({ messages, ...c }) => {
           const m = messages.at(-1);
+          // the questions it asked the person still open, so an orchestrator showing it can send them there
+          const asking = (m?.asks ?? []).filter((a) => a.questions && a.allow === undefined).map(({ id, tool, questions }) => ({ id, tool, questions }));
           return {
             ...c,
+            ...(asking.length ? { asking } : {}),
             count: messages.length,
             last: m?.at ?? c.createdAt,
             status: m ? (m.status ?? 'done') : ('empty' as const),
@@ -276,7 +335,7 @@ export class Chats {
     fs.writeFileSync(this.file(c.id), JSON.stringify(c, null, 2) + '\n');
     return c;
   }
-  create(to: EngineId | Target, composition?: string, title?: string): Chat {
+  create(to: EngineId | Target, composition?: string, title?: string, as?: { parent?: string; brief?: string; owns?: string[]; outside?: boolean }): Chat {
     const t = typeof to === 'string' ? { engine: to } : to;
     return this.save({
       id: newId('c'),
@@ -286,6 +345,9 @@ export class Chats {
       ...(t.engine === 'api' && t.provider ? { provider: t.provider } : {}),
       ...(composition ? { composition } : {}),
       ...(t.mode ? { mode: t.mode } : {}),
+      ...(t.orchestrator ? { orchestrator: true } : {}),
+      ...(t.thinking ? { thinking: t.thinking } : {}),
+      ...as,
       createdAt: now(),
       messages: [],
     });
@@ -362,7 +424,13 @@ export class Chats {
       parts.push(brief ? `<mention kind="${r.kind}" id="${r.scene ? r.scene + '/' : ''}${r.id}"/>` : this.describeRef(r, c.composition));
     // the composition the person is on, as it is now, so a turn starts editing instead of reading it; on none, the project
     const on = m.refs?.find((r) => r.kind === 'composition' && r.focus)?.id ?? c.composition;
-    if (!brief) parts.push(on ? (now ?? this.current(on) + (APPEND_ONLY.has(c.engine) && !c.mode ? '\n' + this.catalog() : '')) : projectNow(this.project));
+    if (!brief)
+      parts.push(
+        on ? (now ?? this.current(on) + (APPEND_ONLY.has(c.engine) && !c.mode && !c.orchestrator ? '\n' + this.catalog() : '')) : projectNow(this.project),
+      );
+    // an orchestrator sees its open assignments on every message, to send a follow-up to the one it follows, and what
+    // the person said to any of them directly since its last turn (told then, never waking it by itself)
+    if (!brief && c.orchestrator) parts.push(this.assign.openAssignments(c.id), this.assign.relay(c));
     parts.push(m.text);
     return parts.join('\n\n');
   }
@@ -635,11 +703,12 @@ export class Chats {
    * request, so a change would void the provider's cache of all that follows). What depends on the turn goes in
    * the message: the composition the person is on, and how to treat a kind of thing once they point at it. */
   system(c?: Chat): string {
+    if (c?.orchestrator) return orchestratorSystem(this.project.name, this.claims);
     // a conversation saved before the rename names its mode lite or cut
     const mode = modeOf(c?.mode);
     if (mode) return modeSystem(mode, this.project.name, { components: () => this.project.components(), media: () => this.mediaLines() });
     const parts = [
-      `You are the agent inside MOGA, working on the motion-graphics project "${this.project.name}". Read and change the project only through MOGA's tools (they keep its history, its checks and the app in step): search finds or lists anything it holds by kind (compositions, assets, templates, media, references, feedback, rules, tokens, presets, components…), lookup opens one, remove deletes one. Your file tools are for code: the product's codebase and lint/<id>.ts. To change a text file in the project (TASTE.md, a skill, a note), use edit or write, never a shell command: they go ahead without asking, a command that writes waits for the person. Not every MOGA operation is loaded: load_tools lists the others.`,
+      `You are the agent inside MOGA, working on the motion-graphics project "${this.project.name}". Read and change the project only through MOGA's tools (they keep its history, its checks and the app in step): search finds or lists anything it holds by kind (compositions, assets, templates, media, references, feedback, rules, tokens, presets, components…), lookup opens one, remove deletes one. Your file tools are for code: the product's codebase and lint/<id>.ts. To change a text file in the project (TASTE.md, a skill, a note), use edit or write, never a shell command: they keep the change readable and wait for the project's lock. Not every MOGA operation is loaded: load_tools lists the others.`,
       `Work quickly, in few steps. Most requests are one or two edits:
 1. Find it. <composition-now> indexes the composition as it is now: the compositions nested in it with their times (each is an element of this composition: pass composition = this one, element = its id), one line per element as a tree, front to back (id, asset, patch path, when it shows, text, own props, motion, keyed props, open feedback), then <assets-used> and <tokens-used> values. Trust it, and read a part in full only for what it leaves out (get_composition { name, element }: keyframes, long props; timeline { composition, t }: what is on screen at a time, each element with its box, center, corners and place in the frame, at a list of times, or over a stretch with t and to, such as a transition). <moment>, <note> and <mention> tags say where the person pointed, with each pointed layer in full. <motion-presets> and <color-roles> list what you can pick from: call search (kind preset or token) only for a preset's steps or another kind of token. Do not call search, taste or features unless the request needs them. To find a picture, clip, sound or component by what it shows, search with words first: one someone looked at before says what it shows (and what happens when, for a clip), and <media-used> says it for those in the composition; look only at what is not described yet, then describe it in the same step as your next call (spans for a clip), so no one looks at it again. Call reads that do not depend on each other together, in one step.
 2. Change it. One edit_elements call for every element you change: props (it sets props an element takes from its asset too), start and end, motion presets, keyframes, order; align and distribute line elements up instead of computing pixels. Anything else (adding, removing, transitions): patch_composition, every change in one call; something new reuses an asset judged good (search kind asset). When your turn ends, lint renders what you changed (overflow, overlap, safe area) and sends back any errors: fix them; no separate lint call.
@@ -671,9 +740,25 @@ export class Chats {
     /** The api engine's model service to answer with from here on. */
     provider?: string;
     background?: boolean;
+    /** A message the person did not write (Message.from). */
+    from?: Message['from'];
+    reports?: Message['reports'];
+    /** While a turn runs: wait for a turn of its own instead of steering the one running. */
+    queue?: boolean;
   }): Promise<{ chat: Chat; reply: Message }> {
+    // an orchestrator takes one message at a time: the next waits for the turn in flight (it is short: it hands out)
+    const wait = this.turns.get(i.chat);
+    if (wait && this.get(i.chat).orchestrator) {
+      await wait.catch(() => {});
+      return this.send(i);
+    }
+    const held = this.held.running(i.chat);
+    if (held) {
+      const m = this.held.add(held, this.message(i), !!i.queue);
+      this.save(held);
+      return { chat: held, reply: m };
+    }
     const c = this.get(i.chat);
-    if (this.running.has(c.id)) throw new Error('the agent is still answering in this chat; wait, or stop it');
     // a model service named alone is the api engine's
     const to = i.engine ?? (i.provider ? 'api' : undefined);
     if (to && to !== c.engine) {
@@ -689,15 +774,7 @@ export class Chats {
     const engine = ENGINES[c.engine];
     const ok = engine.available(c.provider);
     if (!ok.ok) throw new Error(`${engine.label} is not available: ${ok.detail}`);
-    const user: Message = {
-      id: newId('m'),
-      role: 'user',
-      text: i.text,
-      at: now(),
-      ...(i.refs?.length ? { refs: i.refs } : {}),
-      ...(i.quotes?.length ? { quotes: i.quotes } : {}),
-      ...(i.skill ? { skill: i.skill } : {}),
-    };
+    const user = this.message(i);
     const on = user.refs?.find((r) => r.kind === 'composition' && r.focus)?.id ?? c.composition;
     // an api engine goes on from the conversation as the model last read it (prefix cached): the composition's index
     // once, then only what changed since the agent last looked (the agent knows its own edits from its tool calls)
@@ -729,8 +806,9 @@ export class Chats {
       checkpoint: versions.checkpoint(this.project),
     };
     if (!c.messages.length && c.title === '新对话') c.title = i.text.slice(0, 24) || (i.skill ? '/' + i.skill : c.title);
-    c.messages.push(user, reply);
+    this.held.after(c, user, reply);
     this.save(c);
+    this.held.start(c);
     const abort = new AbortController();
     this.running.set(c.id, abort);
     const here = startWorking(this.project.dir);
@@ -753,7 +831,7 @@ export class Chats {
         .turn(
           {
             system: this.system(c),
-            ...(modeOf(c.mode) ? { mode: modeOf(c.mode) } : {}),
+            ...(c.orchestrator ? { mode: 'orchestrate' as const, tools: this.assign.assignmentTools(c) } : modeOf(c.mode) ? { mode: modeOf(c.mode) } : {}),
             prompt: history ? `${history}\n\n${prompt}` : prompt,
             session: c.session,
             ...(context ? { transcript: context.transcript } : {}),
@@ -765,22 +843,24 @@ export class Chats {
             signal: abort.signal,
             ...(c.model ? { model: c.model } : {}),
             ...(c.provider ? { provider: c.provider } : {}),
-            ask: (a) =>
-              new Promise<boolean>((answer) => {
-                const id = newId('q');
-                this.asks.set(id, { chat: c.id, reply, answer });
-                reply.asks = [...(reply.asks ?? []), { id, tool: a.tool, ...(a.title ? { title: a.title } : {}) }];
-                abort.signal.addEventListener('abort', () => this.asks.has(id) && this.answer(c.id, id, false), { once: true });
-                log('info', 'agent.ask', { ...scope, data: { ask: id, tool: a.tool, title: a.title } });
-                live.events.push({ kind: 'ask', ask: { id, ...a } });
-                tell();
-                flush(true);
-              }),
-            // what the agent asks the person before it goes on: the turn waits on their picks (none once it is stopped)
+            ...(c.thinking ? { thinking: c.thinking } : {}),
+            steer: () => {
+              const ms = this.held.take(c);
+              if (ms.length) flush(true);
+              return ms.map((m) => this.compose(c, m)).join('\n\n') || undefined;
+            },
+            // what the agent asks the person: their picks, or after a few seconds what it recommends (ask.ts); an answer
+            // after that goes to it as their message (steered in, or a turn of its own)
             question: (questions) =>
               new Promise<Answers>((resolve) => {
                 const id = newId('q');
-                this.asks.set(id, { chat: c.id, reply, answer: (_, answers) => resolve(answers ?? {}) });
+                const t = setTimeout(() => {
+                  const q = this.asks.get(id);
+                  if (q)
+                    q.answer = (allow, a) => void (allow && a && this.send({ chat: c.id, text: lateAnswer(questions, a), background: true }).catch(() => {}));
+                  resolve(recommended(questions));
+                }, questionMs());
+                this.asks.set(id, { chat: c.id, reply, answer: (_, answers) => (clearTimeout(t), resolve(answers ?? {})) });
                 reply.asks = [...(reply.asks ?? []), { id, tool: 'ask_person', questions }];
                 abort.signal.addEventListener('abort', () => this.asks.has(id) && this.answer(c.id, id, false), { once: true });
                 log('info', 'agent.ask', { ...scope, data: { ask: id, tool: 'ask_person', questions: questions.length } });
@@ -839,6 +919,7 @@ export class Chats {
             // history that cannot be written does not end the turn badly; the next change records it
           }
           this.running.delete(c.id);
+          this.held.end(c);
           stopWorking(here);
           flush(true);
           live.end = reply;
@@ -846,9 +927,41 @@ export class Chats {
           if (this.live.get(c.id) === live) this.live.delete(c.id);
         }),
     );
+    this.turns.set(c.id, run);
+    void run.finally(() => {
+      if (this.turns.get(c.id) === run) this.turns.delete(c.id);
+      // a message the turn did not read (queued, or an engine that cannot steer) is the next turn
+      const next = this.running.has(c.id) ? undefined : this.held.next(c);
+      if (next) {
+        this.save(c);
+        void this.send({ ...next, chat: c.id, background: true }).catch(() => {});
+      }
+      // an assignment's turn that its orchestrator started reports back; an orchestrator's own turn takes the reports
+      // that came in while it worked
+      if (c.parent && i.from === 'orchestrator') void this.assign.report(c.parent);
+      if (c.orchestrator) void this.assign.report(c.id);
+    });
     if (!i.background) await run;
     return { chat: c, reply };
   }
+
+  /** An orchestrator's assignments (assignments.ts). */
+  readonly assign: Assignments;
+
+  /** Whether assignments own the elements they change (claims.ts); the A/B sets it. */
+  get claims() {
+    return this.assign.claims;
+  }
+  set claims(on: boolean) {
+    this.assign.claims = on;
+  }
+  assignments: Assignments['assignments'] = (o, f) => this.assign.assignments(o, f);
+  createAssignment: Assignments['createAssignment'] = (o, a, from) => this.assign.createAssignment(o, a, from);
+  waitAssignments: Assignments['waitAssignments'] = (o, w) => this.assign.waitAssignments(o, w);
+  outside: Assignments['outside'] = (e) => this.assign.outside(e);
+  sendToAssignment: Assignments['sendToAssignment'] = (o, c, t, from) => this.assign.sendToAssignment(o, c, t, from);
+  readAssignment: Assignments['readAssignment'] = (o, c) => this.assign.readAssignment(o, c);
+  resolveAssignment: Assignments['resolveAssignment'] = (o, c, r) => this.assign.resolveAssignment(o, c, r);
   /** The turn in flight in a chat as an AI SDK UI message stream (text parts, and each MOGA operation the agent ran
    * as a tool part), ending when the turn does. Empty when nothing is running. */
   stream(id: string): ReadableStream<UIMessageChunk> {
@@ -912,7 +1025,10 @@ export class Chats {
     if (!q || q.chat !== chat) throw new Error(`nothing asked as "${id}" in this conversation`);
     this.asks.delete(id);
     const said = answers && Object.keys(answers).length ? answers : undefined;
-    q.reply.asks = q.reply.asks?.map((x) => (x.id === id ? { ...x, allow, ...(said ? { answers: said } : {}) } : x));
+    const marked = (m: Message) => (m.asks = m.asks?.map((x) => (x.id === id ? { ...x, allow, ...(said ? { answers: said } : {}) } : x)));
+    marked(q.reply);
+    // answered after its turn ended (it went on with what it recommended): kept on the message as it is saved
+    if (!this.running.has(chat)) this.save({ ...this.get(chat), messages: this.get(chat).messages.map((m) => (m.id === q.reply.id ? (marked(m), m) : m)) });
     q.answer(allow, said);
     log('info', 'agent.answered', { chat, turn: q.reply.id, data: { ask: id, allow, answers: said ? Object.keys(said).length : 0 } });
     const live = this.live.get(chat);
@@ -922,152 +1038,27 @@ export class Chats {
     }
     return { answered: id, allow, ...(said ? { answers: said } : {}) };
   }
+  /** The person's message as a turn gets it. */
+  private message(i: Pick<Parameters<Chats['send']>[0], 'text' | 'refs' | 'quotes' | 'skill' | 'from' | 'reports'>): Message {
+    const { text, refs, quotes, skill, from, reports } = i;
+    const m: Message = { id: newId('m'), role: 'user', text, at: now(), refs, quotes, skill, from, reports };
+    // nothing said of a kind is left out, as an empty list
+    for (const k of ['refs', 'quotes', 'skill', 'from', 'reports'] as const) if (!m[k]?.length) delete m[k];
+    return m;
+  }
+  /** Takes back a message sent while a turn ran, before the turn reads it. */
+  withdraw(chat: string, message: string) {
+    const c = this.held.running(chat) ?? this.get(chat);
+    const r = this.held.withdraw(c, message);
+    this.save(c);
+    return r;
+  }
   stop(id: string) {
     const a = this.running.get(id);
     a?.abort();
-    return { stopped: !!a };
-  }
-}
-
-/** The composition the person is on, as it is at this message: an index, not the document. Each nested
- * composition with its time and transition, and each element on one line (id, what it uses, its JSON Patch path, its text, its own props
- * in brief, motion presets, keyed props, open feedback); then the assets they use and the values of the tokens they
- * name. A pointed layer comes in full with its tag; get_composition { name, element } reads any part in full. */
-export function compositionNow(project: Project, name: string): string {
-  try {
-    const doc = migrate(project.get('compositions', name));
-    const fps = doc.meta?.fps ?? 30;
-    const sec = (v: Time) => +(toFrames(v, fps, doc.meta?.bpm) / fps).toFixed(3);
-    // feedback on each layer (or scene): all of it, since a resolved note keeps the fixes the person accepted
-    const said = new Map<string, { all: number; open: number }>();
-    for (const n of notesOf(project, name))
-      for (const k of new Set(n.layers?.length ? n.layers : [n.layer ?? ''])) {
-        const c = said.get(k) ?? { all: 0, open: 0 };
-        said.set(k, { all: c.all + 1, open: c.open + (n.status === 'open' ? 1 : 0) });
-      }
-    const feedback = (k: string) => {
-      const c = said.get(k);
-      return c ? ` feedback:${c.all}${c.open ? ` (${c.open} open)` : ''}` : '';
-    };
-    const brief = (v: unknown, max: number) => {
-      const j = JSON.stringify(v);
-      return j.length > max ? j.slice(0, max) + '…' : j;
-    };
-    const m = doc.meta ?? {};
-    const lines = [
-      `<composition-now name="${name}" size="${m.width}x${m.height}" fps="${fps}"${m.theme ? ` theme="${m.theme}"` : ''}${m.seed ? ` seed="${m.seed}"` : ''}${m.background ? ` background="${m.background}"` : ''}${doc.sequence ? ' sequence="true"' : ''}>`,
-    ];
-    // a tree, as an editor's timeline shows it: each element on one line with when it shows on this composition's
-    // clock, a nested composition with the elements it holds under it, each level front to back (the first line is on
-    // top, unlike the array, where the last is drawn on top; the path is its place in the array)
-    lines.push(
-      "  (front to back: the first line of each level is drawn on top; times in seconds on this composition's clock; x and y are an element's centre)",
-    );
-    const span = new Map<string, string>();
-    try {
-      const c = project.compiled({ composition: name });
-      const fix = (v: number) => +v.toFixed(3);
-      for (const g of c.groups) if (g.id) span.set(g.id, `${fix(g.start)}–${fix(g.end)}s`);
-      for (const l of layersOf(c)) span.set(l.id, `${fix(l.start)}–${fix(l.end)}s`);
-    } catch {
-      // a composition that does not compile still gets its index, with the times it states
-    }
-    const walk = (els: Layer[], base: string, depth: number) =>
-      [...els.entries()].reverse().forEach(([li, l]) => {
-        const pad = '  '.repeat(depth + 1);
-        const at = `${base}/${li}`;
-        const stated = l.start !== undefined || l.end !== undefined ? `${sec(l.start ?? 0)}–${l.end !== undefined ? sec(l.end) : 'end'}s` : '';
-        // in a sequence: how long a part lasts, or which part an element sits over (its times follow from these)
-        const seq = `${l.dur !== undefined ? ` dur:${sec(l.dur)}s` : ''}${l.attach ? ` on:${l.attach.to}${l.attach.at !== undefined ? `+${sec(l.attach.at)}s` : ''}` : ''}${l.sequence ? ' sequence' : ''}`;
-        const when = `${(span.get(l.id) ?? stated) ? ` ${span.get(l.id) ?? stated}` : ''}${seq}`;
-        if (isGroup(l)) {
-          const tr = l.transition as { type?: string; dur?: number } | undefined;
-          lines.push(
-            `${pad}${l.id} (composition) ${at}${when}${tr?.type ? ` in:${tr.type}${tr.dur ? ' ' + tr.dur + 's' : ''}` : ''}${l.background ? ` background=${l.background}` : ''}${feedback(l.id)}`,
-          );
-          walk(l.elements ?? [], `${at}/elements`, depth + 1);
-          return;
-        }
-        const { text, ...props } = (l.props ?? {}) as Record<string, unknown>;
-        const keys = [...new Set((l.anim ?? []).map((k) => (k as { prop?: string }).prop).filter(Boolean))];
-        lines.push(
-          `${pad}${l.id} (${l.use ?? l.type ?? ''}) ${at}${when}` +
-            (typeof text === 'string' ? ` "${text.slice(0, 40)}${text.length > 40 ? '…' : ''}"` : '') +
-            (Object.keys(props).length ? ` ${brief(props, 160)}` : '') +
-            (l.motion?.length ? ` motion:${l.motion.map((x) => `${(x as { use?: string }).use}@${(x as { at?: unknown }).at ?? 0}`).join(',')}` : '') +
-            (keys.length ? ` keyed:${keys.join(',')}` : '') +
-            feedback(l.id),
-        );
-      });
-    walk(doc.elements ?? [], '/elements', 0);
-    lines.push('</composition-now>');
-    // the assets its layers use (what set_props merges over), and the values of the tokens all of it names
-    const used = [
-      ...new Set(
-        docLayers(doc)
-          .map(({ layer: l }) => l.use)
-          .filter((u): u is string => typeof u === 'string'),
-      ),
-    ];
-    const assets = used.flatMap((u) => {
-      try {
-        const a = project.get('assets', u) as { type?: string; props?: unknown; motion?: unknown };
-        return [`${u} (${a.type ?? ''}): ${brief({ props: a.props, ...(a.motion ? { motion: a.motion } : {}) }, 300)}`];
-      } catch {
-        return [];
-      }
-    });
-    if (assets.length) lines.push('<assets-used>', ...assets.slice(0, 30), '</assets-used>');
-    // what the pictures, clips and sounds it uses show, as described once someone looked: no look needed to know
-    const described = readDescriptions(project);
-    const srcs = [
-      ...new Set(
-        docLayers(doc)
-          .map(({ layer: l }) => (l.props as { src?: unknown } | undefined)?.src)
-          .filter((x): x is string => typeof x === 'string' && (/^\/?media\//.test(x) || MEDIA_REF.test(x))),
-      ),
-    ];
-    const media = srcs.map((src) => {
-      const d = descriptionOf(project, src, described);
-      return `${src}: ${d ? describedLine(d) : 'not described yet'}`;
-    });
-    if (media.length) lines.push('<media-used>', ...media.slice(0, 30), '</media-used>');
-    const flat = flattenTokens(project.tokens(), { seed: m.seed, variant: m.variant });
-    const named = [...new Set(lines.join('\n').match(/\{[a-z][\w.-]*\}/g) ?? [])];
-    const values = named.flatMap((r) => {
-      const t = flat[r.slice(1, -1)];
-      if (!t) return [];
-      const v = (x: unknown) => (typeof x === 'object' ? JSON.stringify(x) : String(x));
-      return [`${r} ${v(t.value)}${t.dark !== undefined && v(t.dark) !== v(t.value) ? ` / dark ${v(t.dark)}` : ''}`];
-    });
-    if (values.length) lines.push('<tokens-used>', ...values.slice(0, 40), '</tokens-used>');
-    return lines.join('\n');
-  } catch {
-    return '';
-  }
-}
-
-/** What a request picks from, so it need not ask: the project's motion presets by role, with what each does, and
- * its colour roles with their values. Sent with the whole index (once in an api conversation). */
-export function pickLists(project: Project): string {
-  try {
-    const byRole = new Map<string, string[]>();
-    for (const [name, p] of Object.entries(project.taste().motion)) {
-      const first = (p.description ?? '').split(/\.\s/)[0].slice(0, 60);
-      byRole.set(p.role, [...(byRole.get(p.role) ?? []), `${name} (${first})`]);
-    }
-    const flat = flattenTokens(project.tokens());
-    const v = (x: unknown) => (typeof x === 'object' ? JSON.stringify(x) : String(x));
-    const colors = Object.entries(flat)
-      .filter(([k]) => k.startsWith('md.sys.color.'))
-      .map(([k, t]) => `${k.slice('md.sys.color.'.length)} ${v(t.value)}${t.dark !== undefined && v(t.dark) !== v(t.value) ? '/' + v(t.dark) : ''}`);
-    return [
-      '<motion-presets>',
-      ...[...byRole].map(([role, ps]) => `${role}: ${ps.join('; ')}`),
-      '</motion-presets>',
-      ...(colors.length ? ['<color-roles prefix="md.sys.color.">', colors.join('; '), '</color-roles>'] : []),
-    ].join('\n');
-  } catch {
-    return '';
+    // an orchestrator stops with every assignment of its that is still answering
+    const kids = this.list().filter((x) => x.parent === id && this.running.has(x.id));
+    for (const k of kids) this.running.get(k.id)?.abort();
+    return { stopped: !!a || kids.length > 0 };
   }
 }

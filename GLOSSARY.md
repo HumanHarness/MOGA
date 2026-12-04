@@ -200,6 +200,26 @@ _Avoid_: editor, dashboard
 A conversation in which an agent works on a project for a person.
 _Avoid_: session, thread
 
+**Orchestrator**:
+A chat that reads the project but changes nothing: it splits a person's request into assignments and answers the person from their reports.
+_Avoid_: manager, coordinator, dispatcher
+
+**Assignment**:
+A chat an orchestrator starts for one part of the work, in the mode that fits it, running beside the others; it reports back when its turn ends, and can be resolved and reopened. It may own elements, which the other open assignments may then not change.
+_Avoid_: subtask, worker, sub-chat
+
+**Report**:
+What an assignment said when its turn ended, as the orchestrator receives it.
+_Avoid_: result, callback
+
+**Steer**:
+A message sent while the agent answers that its turn reads before its next step, going on with it. The default.
+_Avoid_: interrupt, inject
+
+**Queue**:
+A message sent while the agent answers that waits for a turn of its own once this one ends (Alt+Enter).
+_Avoid_: backlog, pending
+
 **Skill**:
 Instructions for the agent in `skills/<name>/SKILL.md` (MOGA's, which every project has, and the project's own): a person asks for one with "/name" in a message.
 _Avoid_: prompt, recipe

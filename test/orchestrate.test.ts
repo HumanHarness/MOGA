@@ -1,0 +1,275 @@
+// Orchestration: an orchestrator hands the work to assignments that run at once, each reports back, and the
+// orchestrator answers from the reports; an assignment may not change an element another open one owns. The model is
+// a stub server speaking the OpenAI chat API; the assignments' MCP servers are the real ones.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpProject } from './helpers.ts';
+import { elementsNamed } from '../agent/claims.ts';
+import { toolset } from '../agent/toolset.ts';
+import { orchestratorTools } from '../agent/orchestrate.ts';
+
+const seen: any[] = [];
+let srv: http.Server;
+let run: (name: string, input: Record<string, unknown>) => Promise<any>;
+let chats: any;
+const call = (name: string, args: unknown, id = name) => ({
+  role: 'assistant',
+  content: null,
+  tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify(args) } }],
+});
+
+before(async () => {
+  srv = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const c of req) body += c;
+    const b = JSON.parse(body);
+    seen.push(b);
+    const system: string = b.messages[0].content;
+    const last = b.messages.at(-1);
+    const user = [...b.messages].reverse().find((m: any) => m.role === 'user').content as string;
+    let message: unknown;
+    if (system.startsWith('You are the orchestrator')) {
+      if (last.role === 'user' && user.includes('谢谢')) message = { role: 'assistant', content: '不客气。' };
+      else if (last.role === 'user' && user.includes('<assignment-report')) message = { role: 'assistant', content: '两件都做完了：按钮上移，标语改了位置。' };
+      else if (last.role === 'user')
+        message = {
+          role: 'assistant',
+          content: null,
+          tool_calls: [
+            {
+              id: 'a1',
+              type: 'function',
+              function: {
+                name: 'create_assignment',
+                arguments: JSON.stringify({ title: '按钮上移', mode: 'design', text: 'move cta up: y 600', owns: ['cta'] }),
+              },
+            },
+            {
+              id: 'a2',
+              type: 'function',
+              function: {
+                name: 'create_assignment',
+                arguments: JSON.stringify({ title: '标语下移', mode: 'design', text: 'move url down: y 1000', owns: ['url'] }),
+              },
+            },
+          ],
+        };
+      else message = { role: 'assistant', content: '分给了两个对话，同时在做。' };
+    } else {
+      // an assignment: its first step edits what it was asked to; the url one also tries the cta, which is not its own
+      const mine = user.includes('move cta') ? 'cta' : 'url';
+      const tried = b.messages.filter((m: any) => m.role === 'tool').length;
+      if (last.role === 'user')
+        message = call('edit_elements', { composition: 'teaser', elements: [{ element: mine, props: { y: mine === 'cta' ? 600 : 1000 } }] });
+      else if (mine === 'url' && tried === 1)
+        message = call('edit_elements', { composition: 'teaser', elements: [{ element: 'cta', props: { y: 1 } }] }, 'steal');
+      else message = { role: 'assistant', content: `${mine} 改好了` };
+    }
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ choices: [{ message }] }));
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  process.env.MOGA_AGENT_URL = `http://127.0.0.1:${(srv.address() as AddressInfo).port}/v1`;
+  process.env.OPENCODE_GO_API_KEY ||= 'test';
+  delete process.env.NODE_USE_ENV_PROXY;
+  const { registry } = await import('../ops/registry.ts');
+  const { createContext } = await import('../ops/context.ts');
+  const ctx = createContext(tmpProject());
+  run = (name, input) => registry.run(name, input, ctx);
+  chats = ctx.chats;
+});
+after(() => srv?.close());
+
+test('an operation names its elements: element, elements, layer, and the ids in a patch path', () => {
+  assert.deepEqual(elementsNamed({ composition: 'm', elements: [{ element: 'a' }, { element: 'b' }] }).sort(), ['a', 'b']);
+  assert.deepEqual(
+    elementsNamed({
+      name: 'm',
+      patch: [
+        { op: 'replace', path: '/elements/intro/elements/title/props/text' },
+        { op: 'add', path: '/elements/-' },
+      ],
+    }).sort(),
+    ['intro', 'title'],
+  );
+  assert.deepEqual(elementsNamed({ element: 'x', layers: ['y'] }).sort(), ['x', 'y']);
+});
+
+test("an orchestrator's toolset is its assignment tools and asking, with reads only in the reads arm: nothing that edits", () => {
+  const all = [
+    ...orchestratorTools(true),
+    ...['get_composition', 'look', 'edit_elements', 'patch_composition', 'ask_person', 'search'].map((name) => ({ name, inputSchema: {} })),
+  ];
+  const names = () =>
+    toolset(all as never, '', undefined, 'orchestrate')
+      .functions()
+      .map((f) => f.function.name)
+      .sort();
+  const own = ['ask_person', 'create_assignment', 'read_assignment', 'resolve_assignment', 'send_to_assignment'];
+  assert.deepEqual(names(), own);
+  process.env.MOGA_ORCHESTRATOR_READS = '1';
+  try {
+    assert.deepEqual(names(), [...own, 'get_composition', 'look', 'search'].sort());
+  } finally {
+    delete process.env.MOGA_ORCHESTRATOR_READS;
+  }
+  const create = orchestratorTools(true).find((t) => t.name === 'create_assignment')!.inputSchema.properties as any;
+  assert.deepEqual(create.mode.enum, ['compose', 'edit', 'design']);
+  assert.match(create.mode.description, /^compose: places and times/);
+  assert.ok(create.owns && !(orchestratorTools(false).find((t) => t.name === 'create_assignment')!.inputSchema.properties as any).owns);
+});
+
+test('an orchestrator hands out, its assignments run at once and report back, and it answers from the reports', async () => {
+  // reports with a failure take a turn of the orchestrator's; this one takes every report so
+  chats.assign.fast = false;
+  const o = await run('new_chat', { engine: 'deepseek', composition: 'teaser', mode: 'orchestrate' });
+  assert.equal(o.orchestrator, true);
+  const r = await run('chat_send', { chat: o.id, text: '按钮往上一点，标语往下一点' });
+  assert.equal(r.reply.status, 'done', r.reply.error);
+  assert.deepEqual(
+    r.reply.tools.map((t: any) => [t.name, t.ok]),
+    [
+      ['create_assignment', true],
+      ['create_assignment', true],
+    ],
+  );
+  // the reports come in as their own message once both are done, and the orchestrator answers
+  for (let k = 0; k < 200 && chats.get(o.id).messages.length < 4; k++) await new Promise((ok) => setTimeout(ok, 100));
+  for (let k = 0; k < 200 && chats.get(o.id).messages.at(-1).status === 'running'; k++) await new Promise((ok) => setTimeout(ok, 100));
+  const msgs = chats.get(o.id).messages;
+  assert.equal(msgs.length, 4);
+  assert.equal(msgs[2].from, 'report');
+  assert.deepEqual(msgs[2].reports.map((x: any) => [x.title, x.status]).sort(), [
+    ['按钮上移', 'done'],
+    ['标语下移', 'done'],
+  ]);
+  assert.equal(msgs[3].text, '两件都做完了：按钮上移，标语改了位置。');
+  const list = await run('list_assignments', { orchestrator: o.id });
+  assert.deepEqual(list.map((a: any) => [a.title, a.mode, a.status, a.owns]).sort(), [
+    ['按钮上移', 'design', 'idle', ['cta']],
+    ['标语下移', 'design', 'idle', ['url']],
+  ]);
+  // the url assignment could not move the cta, which the other one owns
+  const url = list.find((a: any) => a.title === '标语下移');
+  const steal = chats
+    .get(url.chat)
+    .messages.at(-1)
+    .tools.find((t: any) => t.id === 'steal' || (t.name === 'edit_elements' && JSON.stringify(t.input).includes('"cta"')));
+  assert.equal(steal.ok, false);
+  const doc = await run('get_composition', { name: 'teaser', element: 'cta' });
+  const owner = list.find((a: any) => a.title === '按钮上移');
+  assert.equal(
+    JSON.stringify(doc).includes('"y":600'),
+    true,
+    `the cta keeps its owner's change: ${JSON.stringify(doc)}; its owner did ${JSON.stringify(chats.get(owner.chat).messages.at(-1).tools)}`,
+  );
+  // read shows what it changed; resolve frees what it owned
+  const read = await run('read_assignment', { orchestrator: o.id, chat: url.chat });
+  assert.ok(
+    read.changed.some((c: string) => c.includes('url')),
+    JSON.stringify(read.changed),
+  );
+  await run('resolve_assignment', { orchestrator: o.id, chat: url.chat });
+  assert.equal((await run('list_assignments', { orchestrator: o.id })).length, 1);
+  assert.equal((await run('list_assignments', { orchestrator: o.id, status: 'resolved' }))[0].chat, url.chat);
+  assert.equal((await run('list_assignments', { orchestrator: o.id, status: 'all', q: 'url down' }))[0].chat, url.chat);
+
+  // the person talks to an assignment directly: the orchestrator is not woken, and hears of it on its next turn, once
+  const cta = list.find((a: any) => a.title === '按钮上移');
+  const direct = await run('chat_send', { chat: cta.chat, text: 'move cta a bit higher' });
+  assert.equal(direct.reply.status, 'done');
+  assert.equal(chats.get(o.id).messages.length, 4, 'no turn for the orchestrator');
+  await run('chat_send', { chat: o.id, text: '谢谢' });
+  const told = seen.filter((b) => b.messages[0].content.startsWith('You are the orchestrator')).at(-1);
+  const prompt = [...told.messages].reverse().find((m: any) => m.role === 'user').content;
+  assert.match(prompt, new RegExp(`<person-to-assignment chat="${cta.chat}" title="按钮上移">\nperson: move cta a bit higher\nassignment: cta 改好了`));
+  await run('chat_send', { chat: o.id, text: '谢谢' });
+  const again = seen.filter((b) => b.messages[0].content.startsWith('You are the orchestrator')).at(-1);
+  assert.doesNotMatch([...again.messages].reverse().find((m: any) => m.role === 'user').content, /person-to-assignment/);
+  chats.assign.fast = true;
+});
+
+test('reports that are all done reach the person without a turn, keep their assignments open for follow-ups, and reach the orchestrator next', async () => {
+  const o = await run('new_chat', { engine: 'deepseek', composition: 'teaser', mode: 'orchestrate' });
+  const turns = () => seen.filter((b) => b.messages[0].content.startsWith('You are the orchestrator')).length;
+  await run('chat_send', { chat: o.id, text: '按钮往上一点，标语往下一点' });
+  const before = turns();
+  for (let k = 0; k < 200 && chats.get(o.id).messages.length < 4; k++) await new Promise((ok) => setTimeout(ok, 100));
+  const msgs = chats.get(o.id).messages;
+  assert.equal(msgs[2].from, 'report');
+  assert.equal(msgs[2].quick, true);
+  assert.match(msgs[3].text, /\*\*按钮上移\*\*: cta 改好了/);
+  assert.equal(turns(), before, 'no turn of the orchestrator');
+  assert.equal((await run('list_assignments', { orchestrator: o.id })).length, 2, 'both still open');
+  // the person's message keeps where it went
+  assert.deepEqual(
+    msgs[0].to.map((r: any) => [r.title, r.how]),
+    [
+      ['按钮上移', 'started'],
+      ['标语下移', 'started'],
+    ],
+  );
+  // the owner of the element it reads with its instructions
+  const kid = (await run('list_assignments', { orchestrator: o.id })).find((a: any) => a.title === '按钮上移');
+  assert.deepEqual(chats.get(kid.chat).messages[0].refs, [{ kind: 'layer', id: 'cta', composition: 'teaser' }]);
+  // it gets the person's message as they wrote it, and the orchestrator's note after it
+  assert.equal(chats.get(kid.chat).messages[0].text, '按钮往上一点，标语往下一点\n\nmove cta up: y 600');
+  await run('chat_send', { chat: o.id, text: '谢谢' });
+  const told = seen.filter((b) => b.messages[0].content.startsWith('You are the orchestrator')).at(-1);
+  const prompt = [...told.messages].reverse().find((m: any) => m.role === 'user').content;
+  assert.match(prompt, /<assignment-report chat="[^"]+" title="按钮上移" status="done">[\s\S]*<told-the-person>/);
+  await run('chat_send', { chat: o.id, text: '谢谢' });
+  const again = seen.filter((b) => b.messages[0].content.startsWith('You are the orchestrator')).at(-1);
+  assert.doesNotMatch([...again.messages].reverse().find((m: any) => m.role === 'user').content, /assignment-report/);
+});
+
+test('an agent outside MOGA hands out work itself: assignments of its own orchestrator, reports when it waits for them', async () => {
+  const turns = () => seen.filter((b) => b.messages[0].content.startsWith('You are the orchestrator')).length;
+  const before = turns();
+  const a = await run('create_assignment', { title: '按钮上移', mode: 'design', text: 'move cta up: y 600' });
+  const b = await run('create_assignment', { title: '标语下移', mode: 'design', text: 'move url down: y 1000' });
+  assert.equal(a.orchestrator, b.orchestrator, 'one orchestrator of its own');
+  assert.equal(chats.get(a.orchestrator).outside, true);
+  const r = await run('wait_assignments', { seconds: 60 });
+  assert.deepEqual(r.working, []);
+  assert.deepEqual(r.reports.map((x: any) => [x.title, x.status, x.text]).sort(), [
+    ['按钮上移', 'done', 'cta 改好了'],
+    ['标语下移', 'done', 'url 改好了'],
+  ]);
+  // a report is given once; the orchestrator of its own takes no turn and says nothing
+  assert.deepEqual((await run('wait_assignments', { seconds: 1 })).reports, []);
+  assert.equal(turns(), before);
+  assert.equal(chats.get(a.orchestrator).messages.length, 0);
+  await run('resolve_assignment', { chat: a.chat });
+  await run('resolve_assignment', { chat: b.chat });
+});
+
+test('the questions an assignment waits on the person for show in the list, so its orchestrator can point to them', async () => {
+  const c = await run('new_chat', { engine: 'deepseek', composition: 'teaser' });
+  const saved = chats.get(c.id);
+  saved.messages = [
+    { id: 'u1', role: 'user', text: 'pick the music', at: new Date().toISOString() },
+    {
+      id: 'a1',
+      role: 'agent',
+      text: '',
+      at: new Date().toISOString(),
+      status: 'running',
+      asks: [
+        { id: 'q1', tool: 'ask_person', questions: [{ question: 'Which music?', options: ['calm', 'upbeat'] }] },
+        { id: 'q0', tool: 'ask_person', questions: [{ question: 'How long?', options: ['10 s', '30 s'] }], allow: true },
+      ],
+    },
+  ];
+  chats.save(saved);
+  const row = chats.list().find((x: any) => x.id === c.id);
+  assert.deepEqual(row.asking, [{ id: 'q1', tool: 'ask_person', questions: [{ question: 'Which music?', options: ['calm', 'upbeat'] }] }]);
+  // the agent went on without an answer: the question stays open until it is answered
+  saved.messages[1].status = 'done';
+  chats.save(saved);
+  assert.equal(chats.list().find((x: any) => x.id === c.id).asking.length, 1);
+  saved.messages[1].asks[0].allow = true;
+  chats.save(saved);
+  assert.equal(chats.list().find((x: any) => x.id === c.id).asking, undefined, 'none once answered');
+});

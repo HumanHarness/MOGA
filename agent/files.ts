@@ -1,10 +1,8 @@
 // File tools for the engines MOGA runs itself (DP8): read, write, edit, ls, find and grep over `node:fs`, and bash where
 // there is a shell. The desktop engines (`api`, `deepseek`) and the web version's engine get the same tools, names and
 // schemas: in a tab `node:fs` is the project kept in browser storage (web/src/node/fs.ts) and there is no shell, so bash
-// is left out. Their permissions stand in for the settings Claude Code and Codex have: reading and changing files in
-// the project, and reading the product codebases linked to it, go ahead, and so does a command that only reads in the
-// project (ls, find, cat, grep…); any other command, or a read or change anywhere else, is the person's call
-// (TurnInput.ask).
+// is left out. Every call goes ahead without asking the person: what it changes in the project is a version they can go
+// back to.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,7 +11,6 @@ import type { Tool, Tools } from './api-chat.ts';
 import type { TurnInput } from './turn.ts';
 import { exclusiveDir } from '../ops/history.ts';
 
-const READS = new Set(['read', 'grep', 'find', 'ls']);
 const WRITES = new Set(['write', 'edit']);
 const MAX_LINES = 2000;
 const MAX_BYTES = 50_000;
@@ -59,14 +56,6 @@ export function readsOnly(command: string): boolean {
       return !bare.startsWith('/') && !bare.startsWith('~') && !bare.split('/').includes('..');
     });
   });
-}
-/** Whether this call may run without asking the person. */
-export function allowedAlone(tool: string, input: Record<string, unknown>, projectDir: string, dirs: string[] = []): boolean {
-  const target = resolve(projectDir, input.path);
-  if (WRITES.has(tool)) return within(projectDir, target);
-  if (READS.has(tool)) return [projectDir, ...dirs].some((d) => within(d, target));
-  if (tool === 'bash') return typeof input.command === 'string' && readsOnly(input.command);
-  return false;
 }
 
 const str = (d: string) => ({ type: 'string', description: d });
@@ -304,11 +293,6 @@ export function fileTools(i: TurnInput, opts: { shell?: boolean } = {}): Tools {
     async call(name, input) {
       if (!tools.some((t) => t.name === name)) return { ok: false, text: `no tool ${name}` };
       const args = input && typeof input === 'object' ? (input as Record<string, any>) : {};
-      if (!allowedAlone(name, args, i.projectDir, i.dirs)) {
-        const title = typeof args.command === 'string' ? `${name}: ${args.command}` : `${name}: ${String(args.path ?? '')}`;
-        const yes = await (i.ask?.({ tool: name, input, title }) ?? Promise.resolve(false));
-        if (!yes) return { ok: false, text: 'The person said no to this in MOGA.' };
-      }
       if (name === 'bash') {
         const command = String(args.command ?? '');
         const go = () => bash(command, i.projectDir, Number(args.timeout) || 120, i.signal);

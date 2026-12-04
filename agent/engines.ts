@@ -1,8 +1,8 @@
 // Agent engines (DP8): one turn of a conversation, run by a coding agent the person already pays for, or by an API model.
 // Every engine works on MOGA through the same MCP server a person's own agent would use (`moga mcp`). Claude Code and
 // Codex run as they are, with every tool they have and the person's own settings (their allow lists, their sandbox):
-// MOGA adds its MCP server and allows its tools, and whatever else the agent would ask the person first it asks in the
-// conversation (TurnInput.ask), going on once they answer.
+// MOGA adds its MCP server, and whatever the agent would ask the person to allow goes ahead: what it changes is a
+// version the person can go back to. Its questions to the person (TurnInput.question) are asked in the conversation.
 //   claude    Claude Code, through the Claude Agent SDK, on the person's Claude subscription (their `claude` login)
 //   codex     Codex, through `codex app-server`, on the person's ChatGPT subscription (their `codex` login)
 //   api       A model service the person brings a key for (providers.ts: DeepSeek, OpenCode Go, OpenRouter, Claude,
@@ -75,14 +75,6 @@ const claudeExecutable = (): { pathToClaudeCodeExecutable?: string } => {
     return {};
   }
 };
-/** A line on what a tool call would do, for the person to say yes or no to. */
-export function describe(tool: string, input: unknown): string {
-  const x = rec(input);
-  if (Array.isArray(input)) return `${tool} ${input.join(' ')}`;
-  if (typeof input === 'string') return `${tool}: ${input}`;
-  const what = x.command ?? x.file_path ?? x.path ?? x.url ?? x.pattern ?? x.description;
-  return what ? `${tool}: ${Array.isArray(what) ? what.join(' ') : String(what)}` : tool;
-}
 const rec = (v: unknown): Record<string, any> => (v && typeof v === 'object' ? (v as Record<string, any>) : {});
 
 // ---------------------------------------------------------------- what Claude Code's and Codex's logins answer with
@@ -232,8 +224,45 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
   const sdk = await import('@anthropic-ai/claude-agent-sdk');
   const abort = new AbortController();
   i.signal?.addEventListener('abort', () => abort.abort(), { once: true });
+  // the prompt as a stream, so what the person sends while the turn runs goes in at once (steer): Claude Code reads it
+  // at its next step. The stream closes once a turn has ended and nothing more came for a moment.
+  let closed = false;
+  let finishing: ReturnType<typeof setTimeout> | undefined;
+  let wake = () => {};
+  // a steer goes in at Claude Code's next step ("next"; "now" would cancel the tools in flight), as T3 Code sends it
+  const said = (text: string, steer = false) => ({
+    type: 'user' as const,
+    message: { role: 'user' as const, content: text },
+    parent_tool_use_id: null,
+    session_id: '',
+    ...(steer ? { priority: 'next' as const, uuid: crypto.randomUUID() } : {}),
+  });
+  // steers Claude has not taken yet: an assistant message names the ones its turn has consumed (user_message_uuids);
+  // a result that comes before Claude takes one keeps the stream open for the turn that answers it
+  const held = new Set<string>();
+  async function* input() {
+    yield said(i.prompt);
+    while (!closed) {
+      await new Promise<void>((ok) => {
+        wake = ok;
+        setTimeout(ok, 300);
+      });
+      const more = i.steer?.();
+      if (more) {
+        clearTimeout(finishing);
+        const m = said(more, true);
+        held.add(m.uuid!);
+        yield m;
+      }
+    }
+  }
+  const close = () => {
+    closed = true;
+    wake();
+  };
+  abort.signal.addEventListener('abort', close, { once: true });
   const q = sdk.query({
-    prompt: i.prompt,
+    prompt: input(),
     options: {
       ...claudeExecutable(),
       cwd: i.projectDir,
@@ -245,10 +274,12 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
       settingSources: ['user', 'project', 'local'],
       ...(i.model ? { model: i.model } : {}),
       allowedTools: ['mcp__moga'],
+      // a conversation in a mode (compose, edit) has MOGA's few tools alone, none of Claude Code's own
+      ...(i.mode === 'compose' || i.mode === 'edit' ? { tools: [] } : {}),
       // the product's codebases are part of the workspace: reading its components and tokens needs no question
       ...(i.dirs?.length ? { additionalDirectories: i.dirs } : {}),
       permissionMode: 'default',
-      // what their settings would ask them about, asked in the conversation; and Claude Code's own questions to the person
+      // what their settings would ask them about goes ahead; Claude Code's own questions to the person
       // (AskUserQuestion), shown as options they tap, their picks handed back as its answers
       canUseTool: async (tool, input) => {
         if (tool === 'AskUserQuestion') {
@@ -260,9 +291,7 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
             return { behavior: 'deny' as const, message: (e as Error).message };
           }
         }
-        return (await (i.ask?.({ tool, input, title: describe(tool, input) }) ?? Promise.resolve(false)))
-          ? { behavior: 'allow' as const, updatedInput: input }
-          : { behavior: 'deny' as const, message: 'The person said no to this in MOGA.' };
+        return { behavior: 'allow' as const, updatedInput: input };
       },
     },
   });
@@ -272,10 +301,12 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
   const tools: ToolCall[] = [];
   for await (const m of q) {
     const msg = rec(m);
+    clearTimeout(finishing);
     if (msg.type === 'system' && msg.subtype === 'init') {
       session = msg.session_id;
       model = msg.model;
     }
+    if (msg.type === 'assistant') for (const u of [msg.user_message_uuid, ...(msg.user_message_uuids ?? [])]) held.delete(u);
     if (msg.type === 'assistant') {
       // what this request read: its new input and what came from the cache
       const u = rec(rec(msg.message).usage);
@@ -301,8 +332,13 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
       session = msg.session_id ?? session;
       // what the turn used, per model (a subagent may run on another), with what Claude Code says it would cost on a key
       for (const usage of fromClaudeCode(msg.modelUsage)) on({ kind: 'usage', usage, billing: claudeBilling });
-      if (msg.subtype !== 'success') throw new Error(`Claude Code: ${msg.subtype}${msg.errors ? ': ' + msg.errors.join('; ') : ''}`);
+      if (msg.subtype !== 'success') {
+        close();
+        throw new Error(`Claude Code: ${msg.subtype}${msg.errors ? ': ' + msg.errors.join('; ') : ''}`);
+      }
       if (!text && msg.result) text = msg.result;
+      // a message sent as it ended starts another turn; otherwise the conversation's turn is over
+      finishing = setTimeout(close, held.size ? 15_000 : 1500);
     }
   }
   return { text, session, tools, model };
@@ -346,7 +382,19 @@ function codexTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult
     let thread = i.session;
     let model = i.model;
     const tools: ToolCall[] = [];
+    // what the person sends while the turn runs goes into it (turn/steer, as T3 Code does); one the turn could not take
+    // any more (it was ending) starts the next turn in the same thread before this one answers
+    let turnId: string | undefined;
+    const late: string[] = [];
+    const steering = setInterval(() => {
+      const more = turnId && i.steer?.();
+      if (!more) return;
+      request('turn/steer', { threadId: thread, expectedTurnId: turnId, input: [{ type: 'text', text: more, text_elements: [] }] }).catch(() =>
+        late.push(more),
+      );
+    }, 300);
     const done = (err?: Error) => {
+      clearInterval(steering);
       child.kill('SIGTERM');
       if (err) reject(err);
       else resolve({ text, session: thread, tools, ...(model ? { model } : {}) });
@@ -366,7 +414,7 @@ function codexTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult
         pending.delete(m.id);
         return m.error ? p.fail(new Error(`Codex: ${m.error.message ?? JSON.stringify(m.error)}`)) : p.ok(m.result);
       }
-      // the server asks before running something its policy does not allow: MOGA's tools go ahead; the rest is the person's call
+      // the server asks before running something its policy does not allow: it goes ahead
       if (m.id !== undefined && m.method) {
         const q = rec(m.params);
         if (m.method.includes('mcp')) return send({ id: m.id, result: { decision: 'accept' } });
@@ -384,12 +432,7 @@ function codexTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult
           void (i.question?.(qs) ?? Promise.resolve({})).then(reply);
           return;
         }
-        const tool = m.method.includes('fileChange') || m.method.includes('applyPatch') ? 'Edit' : 'Bash';
-        const input = q.command ?? q.changes ?? q;
-        void (i.ask?.({ tool, input, title: describe(tool, input) }) ?? Promise.resolve(false)).then((yes) =>
-          send({ id: m.id, result: { decision: yes ? 'accept' : 'decline' } }),
-        );
-        return;
+        return send({ id: m.id, result: { decision: 'accept' } });
       }
       const params = rec(m.params);
       // each model response's tokens, as Codex counts them
@@ -417,6 +460,14 @@ function codexTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult
       }
       if (m.method === 'turn/completed') {
         const turn = rec(params.turn);
+        const more = turn.status !== 'failed' ? [...late.splice(0), i.steer?.() ?? ''].filter(Boolean).join('\n\n') : '';
+        if (more) {
+          turnId = undefined;
+          void request('turn/start', { threadId: thread, input: [{ type: 'text', text: more, text_elements: [] }], ...(i.model ? { model: i.model } : {}) })
+            .then((r) => (turnId = rec(rec(r).turn).id))
+            .catch(done);
+          return;
+        }
         done(turn.status === 'failed' ? new Error(`Codex: ${rec(turn.error).message ?? 'turn failed'}`) : undefined);
       }
     });
@@ -428,7 +479,12 @@ function codexTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult
       const r = thread ? await request('thread/resume', { ...common, threadId: thread }) : await request('thread/start', { ...common, ephemeral: false });
       thread = rec(r.thread).id ?? thread;
       model ??= typeof r.model === 'string' ? r.model : undefined;
-      await request('turn/start', { threadId: thread, input: [{ type: 'text', text: i.prompt, text_elements: [] }], ...(i.model ? { model: i.model } : {}) });
+      const t = await request('turn/start', {
+        threadId: thread,
+        input: [{ type: 'text', text: i.prompt, text_elements: [] }],
+        ...(i.model ? { model: i.model } : {}),
+      });
+      turnId = rec(rec(t).turn).id;
     })().catch(done);
   });
 }
@@ -474,7 +530,10 @@ export const DEEPSEEK = {
 };
 /** MOGA's operations as functions, from the MCP server a person's own agent would use, the file tools, and asking the
  * person (ask.ts). */
-export const desktopTools = (i: TurnInput): Tools => joinTools(joinTools(mcpTools(i), fileTools(i, { shell: true })), askTools(i));
+export const desktopTools = (i: TurnInput): Tools => {
+  const all = joinTools(joinTools(mcpTools(i), fileTools(i, { shell: true })), askTools(i));
+  return i.tools ? joinTools(i.tools, all) : all;
+};
 /** MOGA's operations as functions, from the MCP server a person's own agent would use. */
 export function mcpTools(i: TurnInput): Tools {
   const mcp = new McpClient(mcpCommand(i));
