@@ -36,12 +36,12 @@ import { Panel, PanelHeader } from '../ui/panel';
 import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
 import { heard, held, seekSound, sounding, toggleSound } from './listen';
-import { adds, clickLayer, DOUBLE_MS, pickedHere, pickLayer, openLayer, seek, picksOf } from './feedback';
+import { adds, clickLayer, pickedHere, pickLayer, openLayer, seek, picksOf } from './feedback';
 import { docTitle, isSound, OpenTabs, tabsInTimeline } from './tabs';
 import { ExportButton } from './export';
 import { CompareLabels, CompareStage, comparing } from './compare';
 import { Slider } from '../ui/scrub';
-import { LASSO_STEP, Outline, outlineBox, pickTool, PickTool } from './preview-pick';
+import { double, LASSO_STEP, Outline, outlineBox, pickTool, PickTool } from './preview-pick';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
 import { bind, here, scoped, scopedComputed, scopeEffect } from '../scope';
@@ -153,16 +153,6 @@ function hover(at: { x: number; y: number }, k: number) {
   if (playing() || Date.now() - st().hoverAt < 50) return;
   st().hoverAt = Date.now();
   post({ type: 'pick', x: at.x / k, y: at.y / k, hover: true });
-}
-
-/** A double click on the frame is two presses close in time and in place: a second click elsewhere, or a moment later,
- * is a click of its own (it picks, or lets go of the one element picked). */
-let lastPress = { x: 0, y: 0, at: 0 };
-function double(p: { x: number; y: number }) {
-  const now = Date.now();
-  const twice = now - lastPress.at < DOUBLE_MS && Math.hypot(p.x - lastPress.x, p.y - lastPress.y) < 6;
-  lastPress = twice ? { x: 0, y: 0, at: 0 } : { ...p, at: now };
-  return twice;
 }
 
 /**
