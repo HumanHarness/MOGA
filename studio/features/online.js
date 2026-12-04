@@ -1,0 +1,188 @@
+// The library's 在线 section: MOGA Hub's component packages, searched with the library's own field. A card shows the
+// package in the theme on screen, and its 导入 copies it into this project (hub_import), where it is a component like
+// any other. Offline, the section says so and nothing else changes: the project never reads the Hub to work. Above the
+// cards, the account: who is signed in (their name and picture) and 我的, what they published with how
+// often it was imported, and the way to Settings → 账号 to edit the profile or manage the packages; or, signed out, a line
+// saying signing in is for publishing (account.tsx). A package downloads as a job of the import module (imports.tsx):
+// its card shows that job's line (how far, a dropped connection being retried) and a button that stops it.
+import { computed, effect, signal, Text, untracked, View } from 'nsh';
+import { t as tr } from 'nsh/i18n';
+import { Button } from '../ui/button';
+import { Chip } from '../ui/chip';
+import { Empty, Picture } from '../ui/surface';
+import { Icon } from '../ui/icon';
+import { concentric } from '../ui/shape';
+import { op } from '../api';
+import { mode, refresh, tell } from '../store';
+import { settingsOpen } from './settings-open';
+import { bind, here } from '../scope';
+import { account, Avatar, contentsLine, loadAccount, requireSignIn } from './account';
+import { IconButton } from '../ui/button';
+import { section } from './settings';
+import { LinearProgress } from '../ui/progress';
+import { fraction, hubJob, importFromHub, openProjectFromHub, status, stopJob } from './imports';
+import { goTo } from './projects';
+/** Asks the Hub for what matches the search words. */
+async function searchOnline(o, q) {
+    try {
+        const r = o.mine()
+            ? await op('hub_mine')
+            : await op('hub_search', {
+                query: q.trim(),
+                limit: 60,
+                ...(o.sort === 'updated' ? {} : { sort: o.sort }),
+                ...(o.kind() ? { kind: o.kind() } : {}),
+            });
+        o.failed.set('');
+        // 我的 lists every kind one published; the Marketplace's switch shows projects or the rest
+        o.found.set(o.mine() ? r.packages.filter((c) => (c.kind === 'project') === !!o.kind()) : r.packages);
+    }
+    catch (e) {
+        o.found.set([]);
+        o.failed.set(e.message);
+    }
+}
+/** Downloads a package into this project, as a job of the import module (its bar here and on the imports card follow
+ * the download); true once it is in. */
+export async function importHubCard(c) {
+    const w = here();
+    if (!(await importFromHub(c)))
+        return false;
+    await w.run(refresh);
+    w.run(() => tell(tr('library.online.imported_now', { title: c.title })));
+    return true;
+}
+async function importCard(o, c, q) {
+    o.importing.set(c.name);
+    try {
+        if (await importHubCard(c))
+            await searchOnline(o, q);
+    }
+    finally {
+        o.importing.set('');
+    }
+}
+/** Opens a project from the Marketplace as a new project of one's own and goes there; this one is left as it was. */
+async function openCard(o, c) {
+    const w = here();
+    o.importing.set(c.name);
+    try {
+        const p = await openProjectFromHub(c);
+        if (p)
+            await w.run(() => goTo(p.id));
+    }
+    finally {
+        w.run(() => o.importing.set(''));
+    }
+}
+/** A card's mark: a project, a bundle (a folder) or a component. */
+const iconOf = (c) => (c.kind === 'project' ? 'clapperboard' : c.kind === 'bundle' ? 'folder' : 'component');
+/** The card's download: the import module's line for it (how far, what is happening) and stop. */
+function DownloadRow(props) {
+    const j = () => hubJob(props.name);
+    return (<View class="gap-(--space-1)" testID={`online-download-${props.name}`}>
+      <LinearProgress value={() => (j() ? fraction(j()) : null)} testID={`online-progress-${props.name}`}/>
+      <View class="flex-row items-center gap-(--space-2)">
+        <Text class="flex-1 truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+          {j() ? status(j()) : tr('imports.starting')}
+        </Text>
+        <IconButton icon="x" label={tr('library.online.download_stop')} size="sm" disabled={!j()} onPress={() => stopJob(j().id)} testID={`online-stop-${props.name}`}/>
+      </View>
+    </View>);
+}
+const CARD_PAD = 'space-3';
+const PICTURE_RADIUS = concentric('radius-lg', CARD_PAD);
+const CARD_MIN = 168;
+function OnlineCard(props) {
+    const c = props.c;
+    const picture = computed(() => c.previews[mode()] ?? c.previews.light ?? '');
+    const newer = () => !!c.imported && c.imported.version !== c.version;
+    return (<View class="gap-(--space-2) rounded-(--radius-lg) bg-surface-container-high p-(--space-3)" style={{ width: props.width }} testID={`online-${c.name}`}>
+      <View class="items-center justify-center overflow-hidden bg-surface-container-lowest" style={{ aspectRatio: 16 / 9, borderRadius: PICTURE_RADIUS }}>
+        {picture() ? (<Picture src={picture()} placeholder={c.placeholders?.[mode()] ?? c.placeholders?.light} class="absolute inset-0 h-full w-full object-cover"/>) : (<Icon name={iconOf(c)} size={24} tone="muted-foreground"/>)}
+      </View>
+      <View class="flex-row items-center gap-(--space-2)">
+        <Icon name={iconOf(c)} size={16} tone="primary"/>
+        <Text class="flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{c.title}</Text>
+      </View>
+      {c.kind === 'bundle' || c.kind === 'project' ? (<Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground" testID={`online-contents-${c.name}`}>
+          {contentsLine(c.contents)}
+        </Text>) : null}
+      {props.mine ? (<Text class="tabular-nums truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID={`online-stats-${c.name}`}>
+          {tr('account.stats', { version: c.version, imports: c.imports, projects: c.projects ?? 0 })}
+        </Text>) : (<View class="flex-row items-center gap-(--space-2)">
+          <Avatar user={c.publisher ?? { name: '?' }} size={16}/>
+          <Text class="flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`${c.publisher?.name ?? c.name} · ${c.version}`}</Text>
+        </View>)}
+      {props.o.importing() === c.name ? (<DownloadRow name={c.name}/>) : (<View class="flex-row flex-wrap items-center gap-(--space-2)">
+          {props.mine ? (<>
+              {c.listed === false ? <Chip label={tr('account.unlisted')} icon="eye-off" testID={`online-unlisted-${c.name}`}/> : null}
+              <Button label={tr('account.manage')} icon="settings" variant="text" size="sm" onPress={openAccount} testID={`online-manage-${c.name}`}/>
+            </>) : c.kind === 'project' ? (<Button label={tr('market.open_project')} icon="folder-open" variant="tonal" size="sm" disabled={!!props.o.importing()} onPress={() => void openCard(props.o, c)} testID={`online-open-${c.name}`}/>) : c.imported && !newer() ? (<Chip label={tr('library.online.imported', { version: c.imported.version })} icon="check" testID={`online-imported-${c.name}`}/>) : (<Button label={newer() ? tr('library.online.update', { version: c.version }) : tr('library.import')} icon={newer() ? 'refresh-cw' : 'download'} variant="tonal" size="sm" disabled={!!props.o.importing()} onPress={() => void importCard(props.o, c, props.q())} testID={`online-import-${c.name}`}/>)}
+        </View>)}
+    </View>);
+}
+/** Settings → 账号: the name and picture, signing out, and managing what one published. */
+const openAccount = () => {
+    section.set('account');
+    settingsOpen.set(true);
+};
+/** Who is signed in, or why one would sign in; and 我的, what they published. */
+function AccountBar(props) {
+    const { mine } = props.o;
+    const show = (m) => {
+        mine.set(m);
+        props.o.found.set(null);
+        void searchOnline(props.o, props.q());
+    };
+    // the bar follows signing in and out while it is on screen
+    return (<View class="px-(--space-1)">
+      {account() ? (<View class="flex-row items-center gap-(--space-2) px-(--space-1)" testID="account-bar">
+          <Avatar user={account()} size={24}/>
+          <Text class="flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{account().name}</Text>
+          <Chip label={tr('account.mine')} icon="user" selected={mine()} onPress={() => show(!mine())} testID="account-mine"/>
+          <IconButton icon="settings" label={tr('account.manage')} size="sm" onPress={openAccount} testID="account-manage"/>
+        </View>) : (<View class="flex-row items-center gap-(--space-2) px-(--space-1)" testID="account-bar">
+          <Text class="flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('account.why_sign_in')}</Text>
+          <Button label={tr('account.sign_in')} icon="log-in" variant="text" size="sm" onPress={() => requireSignIn(() => { })} testID="account-sign-in"/>
+        </View>)}
+    </View>);
+}
+/** MOGA Hub's packages matching q (the library's field, or the Marketplace panel's), in `sort` order; whole projects
+ * when kind says so. */
+export function OnlinePane(props) {
+    const o = {
+        found: signal(null),
+        failed: signal(''),
+        importing: signal(''),
+        mine: signal(false),
+        sort: props.sort ?? 'updated',
+        kind: () => props.kind?.(),
+    };
+    const { found, failed, mine } = o;
+    effect(() => {
+        const q = props.q();
+        o.kind();
+        void untracked(() => (found.set(null), searchOnline(o, q)));
+    });
+    // signed out (in Settings, or elsewhere): 我的 has nobody to list
+    effect(() => {
+        if (account() === null && mine())
+            mine.set(false);
+    });
+    const width = signal(0);
+    const GAP = 8;
+    const cols = () => Math.max(1, Math.floor((width() + GAP) / (CARD_MIN + GAP)));
+    const w = () => Math.floor((width() - GAP * (cols() - 1)) / cols()) - 1;
+    if (account() === undefined)
+        void loadAccount();
+    return (<View class="gap-(--space-2)" testID="online">
+      {failed() ? null : <AccountBar o={o} q={props.q}/>}
+      {failed() ? (<View class="items-center gap-(--space-2)">
+          <Empty icon="globe" title={tr('library.online.offline_title')} body={tr('library.online.offline_body')}/>
+          <Button label={tr('library.online.retry')} icon="refresh-cw" variant="tonal" size="sm" onPress={() => void searchOnline(o, props.q())} testID="online-retry"/>
+        </View>) : found() && !found().length ? (mine() ? (<Empty icon="upload" title={tr('account.mine_empty_title')} body={tr('account.mine_empty_body')}/>) : (<Empty icon={o.kind() ? 'clapperboard' : 'globe'} title={tr(o.kind() ? 'market.projects_empty_title' : 'library.online.empty_title')} body={tr(o.kind() ? 'market.projects_empty_body' : 'library.online.empty_body')}/>)) : (<View class="flex-row flex-wrap gap-(--space-3)" onLayout={bind((e) => width.set(e.bounds.size.width))} testID="online-grid">
+          {width() ? (found() ?? []).map((c) => <OnlineCard o={o} c={c} width={w()} q={props.q} mine={mine()}/>) : null}
+        </View>)}
+    </View>);
+}

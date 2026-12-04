@@ -4,7 +4,7 @@
 // so every change on screen is what the click really does; then it is the person's turn, and the guide watches for the
 // same thing to happen again (`yours.done` changes). A recording script or an agent (show_in_studio { guide }) can play
 // the same tasks.
-import { chat, composition, engines, examples, info, media, selection, timeline, type Selection } from '../store';
+import { chat, composition, engines, examples, info, media, openTab, selection, timeline, type Selection } from '../store';
 import { hide, isShown, panels } from '../panels';
 import { t as tr } from 'nsh/i18n';
 import { perScope } from '../scope';
@@ -12,11 +12,20 @@ import { perScope } from '../scope';
 /** Something on screen, by its testID, or computed when the beat runs (the first asset there is, a free name). */
 export type Target = string | (() => string | null);
 
-type Common = {
+/** What has to be on screen for a beat's or a turn's target to show. The guide sees to it before each one, so it holds
+ * however the person got there (the step before, going back, skipping, the stepper): Settings is closed unless the beat
+ * is in it, `open`'s panel is in front of its place, and with `film` the preview shows the film the guide began on. */
+export type Needs = {
+  /** A panel to show first, in front of its place. */
+  open?: string;
+  /** The beat is in Settings: it opens over the panels. Every other beat and turn has it closed. */
+  settings?: boolean;
+  /** The preview shows the film the guide began on, in its tab. */
+  film?: boolean;
+};
+type Common = Needs & {
   /** What the caption says while this beat plays (a function is read again as things change). */
   say: string | (() => string);
-  /** A panel to show first, so the target is on screen. */
-  open?: string;
   /** Leave this beat out when it is true (already so, or not possible here). */
   skip?: () => boolean;
 };
@@ -62,7 +71,7 @@ export type Task = {
   demo: Beat[];
   /** The person's turn: what to do, where, and what changes once they did it (anything that differs from its value when
    * the turn began counts; null or false never does). Without it the task ends with the demo. */
-  yours?: { say: string | (() => string); target: Target; open?: string; done: () => unknown };
+  yours?: Needs & { say: string | (() => string); target: Target; done: () => unknown };
   /** Why this task cannot run here, if it cannot (said instead, and the guide goes on). */
   blocked?: () => string | null;
   /** Put back what the demo changed that the person did not ask for (a search typed, a zoom), once the task ends. */
@@ -89,6 +98,11 @@ export const remember = () => {
   const ours = (n: string) => n.startsWith('my-first-');
   const first = (info()?.compositions ?? []).find((c) => !ours(c.name))?.name ?? '';
   kept().film = composition() && !ours(composition()) ? composition() : first;
+};
+/** Puts the film the guide began on in the preview, in its tab, for a beat or a turn that needs it (`film`). */
+export const showFilm = () => {
+  const f = kept().film;
+  if (f && composition() !== f) openTab({ kind: 'composition', name: f });
 };
 const title = () => info()?.compositions.find((c) => c.name === kept().film)?.title ?? kept().film;
 const back: Beat = {

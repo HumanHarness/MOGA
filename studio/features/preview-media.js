@@ -1,0 +1,105 @@
+// What the preview says about media not in the project yet (media-state.ts): over a composition or an asset whose
+// media still come, a note with how far they have got (what shows them draws once they are in) or which did not come,
+// with a retry; and a file's own tab (a video, a picture, a sound still coming) shows its progress until it is in, then
+// the file. A file's own tab (a picture, a sound) is here too. Split from preview.tsx.
+import { Image, Text, View } from 'nsh';
+import { t as tr } from 'nsh/i18n';
+import { Icon } from '../ui/icon';
+import { Button, IconButton } from '../ui/button';
+import { Slider } from '../ui/scrub';
+import { fileUrl } from '../api';
+import { heard, held, seekSound, sounding, toggleSound } from './listen';
+import { isSound } from './tabs';
+import { LinearProgress } from '../ui/progress';
+import { mediaFile, reference } from '../store';
+import { scopedComputed } from '../scope';
+import { bring, mediaState, waiting } from './media-state';
+import { size } from './imports';
+const pct = (v) => `${Math.floor(Math.min(1, Math.max(0, v)) * 100)}%`;
+/** Over a composition or an asset: the media it uses that are not in yet. */
+export function MediaNote() {
+    const w = waiting;
+    const shows = () => w().coming.length > 0 || w().failed.length > 0;
+    return (<If when={shows()}>
+      <View class="mx-(--space-7) mb-(--space-2) gap-(--space-2) rounded-(--radius-lg) bg-secondary-container px-(--space-4) py-(--space-2)" testID="media-note">
+        <View class="flex-row flex-wrap items-center gap-(--space-3)">
+          <Icon name={w().failed.length ? 'circle-exclamation-point' : 'download'} size={16} tone="on-secondary-container"/>
+          <Text class="flex-1 tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-on-secondary-container" testID="media-note-text">
+            {w().failed.length
+            ? tr('preview.media_failed', { n: w().failed.length })
+            : tr('preview.media_coming', { n: w().coming.length, pct: pct(w().progress) })}
+          </Text>
+          <If when={w().failed.some((s) => s.phase === 'failed')}>
+            <Button label={tr('preview.media_retry')} variant="text" size="sm" onPress={() => void bring(w().failed.filter((s) => s.phase === 'failed'))} testID="media-retry"/>
+          </If>
+        </View>
+        <If when={!w().failed.length}>
+          <LinearProgress value={() => w().progress} testID="media-note-progress"/>
+        </If>
+      </View>
+    </If>);
+}
+/** The file a media or reference tab shows, while it is not in yet; null once it is (or was never coming). */
+export const fileWaiting = scopedComputed(() => {
+    const p = mediaFile() || reference();
+    const s = p ? mediaState(p) : undefined;
+    return s && s.phase !== 'ready' ? s : null;
+});
+/** A file's own tab while it comes: its kind, name, how far it has got, or why it did not come with a retry. */
+export function MediaWait() {
+    const s = () => fileWaiting();
+    const name = () => s().path.split('/').pop() ?? s().path;
+    const failed = () => s().phase === 'failed' || s().phase === 'missing';
+    const icon = () => (failed() ? 'circle-exclamation-point' : s().kind === 'video' ? 'film' : s().kind === 'audio' ? 'mic' : 'image');
+    return (<View class="flex-1 items-center justify-center px-(--space-7) pb-(--space-3)" testID="media-wait">
+      <View class="w-full max-w-120 gap-(--space-4) rounded-(--radius-xl) bg-surface-container p-(--space-6)">
+        <View class="flex-row items-center gap-(--space-4)">
+          <Icon name={icon()} size={24} tone={failed() ? 'bad-foreground' : 'primary'}/>
+          <View class="flex-1 gap-(--space-1)">
+            <Text class="truncate text-(length:--type-title-medium) leading-(--type-title-medium-line) font-medium text-foreground">{name()}</Text>
+            <Text class={`tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) ${failed() ? 'text-destructive' : 'text-muted-foreground'}`} testID="media-wait-status">
+              {s().phase === 'missing'
+            ? tr('preview.media_missing')
+            : s().phase === 'failed'
+                ? tr('preview.media_file_failed', { why: s().error ?? '' })
+                : s().phase === 'downloading' && s().size
+                    ? tr('preview.media_file_downloading', { done: size(s().received ?? 0), size: size(s().size), pct: pct((s().received ?? 0) / s().size) })
+                    : tr('preview.media_file_coming', { size: size(s().size) })}
+            </Text>
+          </View>
+          <If when={s().phase === 'failed'}>
+            <Button label={tr('preview.media_retry')} variant="tonal" size="sm" onPress={() => void bring([s()])} testID="media-wait-retry"/>
+          </If>
+        </View>
+        <If when={!failed()}>
+          <LinearProgress value={() => (s().size ? (s().received ?? 0) / s().size : null)} testID="media-wait-progress"/>
+          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('preview.media_file_then')}</Text>
+        </If>
+      </View>
+    </View>);
+}
+const clockOf = (t) => (Number.isFinite(t) ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}` : '–:––');
+/** A picture under media/ fills the room it has, whole; a sound gets a play button and where it is, to listen to; one
+ * still coming in shows how far it has got instead. */
+export function MediaStage(props) {
+    const name = () => props.path.slice(props.path.lastIndexOf('/') + 1);
+    const mine = () => held() === props.path;
+    const t = () => (mine() ? heard().t : 0);
+    const d = () => (mine() ? heard().d : NaN);
+    return (<If when={!fileWaiting()} else={<MediaWait />}>
+      <View class="flex-1 items-center justify-center px-(--space-7) pb-(--space-3)" testID="media-stage">
+        {isSound(props.path) ? (<View class="w-full max-w-120 gap-(--space-4) rounded-(--radius-xl) bg-surface-container p-(--space-6)" testID="media-sound">
+            <View class="flex-row items-center gap-(--space-4)">
+              <IconButton icon={sounding() === props.path ? 'pause' : 'play'} label={`${sounding() === props.path ? tr('preview.pause') : tr('preview.play')} ${name()}`} variant="filled" onPress={() => toggleSound(props.path)} testID="media-play"/>
+              <View class="flex-1 gap-(--space-1)">
+                <Text class="truncate text-(length:--type-title-medium) leading-(--type-title-medium-line) font-medium text-foreground">{name()}</Text>
+                <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="media-time">
+                  {`${clockOf(t())} / ${clockOf(d())}`}
+                </Text>
+              </View>
+            </View>
+            <Slider value={t()} min={0} max={Number.isFinite(d()) ? d() : 1} step={0.1} onChange={(v) => seekSound(props.path, v)} time label={tr('preview.heard')} text={clockOf(t())}/>
+          </View>) : (<Image src={fileUrl(props.path)} class="h-full w-full object-contain" accessibilityLabel={name()} testID="media-image"/>)}
+      </View>
+    </If>);
+}

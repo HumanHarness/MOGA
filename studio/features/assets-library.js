@@ -1,0 +1,280 @@
+// The library's state: what a row is, its kinds and media, the scope, folder, kinds and search it is browsed by, the
+// listing the server gives back (with the guide's demo rows and what was brought in lately ahead), what is picked, and
+// the grid or list view. Split from assets.tsx.
+import { Storage } from 'nsh';
+import { LABELS, LOOK, iconOfComposition, isComponentIcon } from '../ui/labels';
+import { op } from '../api';
+import { examples, templates } from '../store';
+import { tokenList } from './choices';
+import { t as tr } from 'nsh/i18n';
+import { onScope, scoped, scopeEffect } from '../scope';
+export const SHOWN = ['composition', 'asset', 'token', 'skill', 'rule'];
+export const MEDIA = [
+    {
+        id: 'motion',
+        get label() {
+            return tr('library.media.motion');
+        },
+        icon: 'component',
+    },
+    {
+        id: 'video',
+        get label() {
+            return tr('library.media.video');
+        },
+        icon: 'video',
+    },
+    {
+        id: 'image',
+        get label() {
+            return tr('library.media.image');
+        },
+        icon: 'image',
+    },
+    {
+        id: 'audio',
+        get label() {
+            return tr('library.media.audio');
+        },
+        icon: 'mic',
+    },
+    {
+        id: 'subtitle',
+        get label() {
+            return tr('library.media.subtitle');
+        },
+        icon: 'type',
+    },
+    {
+        id: 'code',
+        get label() {
+            return tr('library.media.code');
+        },
+        icon: 'folder-code',
+    },
+    {
+        id: 'web',
+        get label() {
+            return tr('library.media.web');
+        },
+        icon: 'globe',
+    },
+];
+/** What the filter menu offers for 素材: 代码 and 网站 are not kinds of 素材 to look for (a codebase or a site is
+ * something the product is built from, and code layers are elements like any other), so they keep their icon only. */
+export const MEDIA_FILTERS = MEDIA.filter((m) => m.id !== 'code' && m.id !== 'web');
+export const media = scoped([]);
+/** A row's icon: a 素材 by what it is (a sound, a picture), anything else by its kind. */
+export const iconOf = (r) => r.kind === 'composition'
+    ? iconOfComposition(r.icon)
+    : r.kind === 'media' && r.media
+        ? (MEDIA.find((m) => m.id === r.media)?.icon ?? KIND_ICON.media)
+        : r.kind === 'component' && r.icon && isComponentIcon(r.icon)
+            ? r.icon
+            : KIND_ICON[r.kind];
+/** A row's icon colour: its label's ink (a row with none, a skill or a rule, keeps the primary). */
+export const inkOf = (r) => (r.label && LABELS.includes(r.label) ? LOOK[r.label].ink : 'primary');
+/** A kind in a sentence ("open composition intro"), and as a heading over a list of them. */
+export const KIND_NAME = (k) => tr(`library.kind.${k}`);
+export const KIND_TITLE = (k) => tr(`library.kinds.${k}`);
+export const KIND_ICON = {
+    composition: 'clapperboard',
+    asset: 'shapes',
+    component: 'component',
+    reference: 'video',
+    media: 'image',
+    codebase: 'folder-code',
+    code: 'file-code',
+    site: 'globe',
+    document: 'file-text',
+    token: 'swatch-book',
+    template: 'layout-template',
+    skill: 'slash',
+    rule: 'ruler',
+    example: 'quote',
+};
+export const SCOPES = [
+    {
+        id: 'here',
+        get label() {
+            return tr('library.scope.here');
+        },
+        icon: 'folder-open',
+    },
+    {
+        id: 'all',
+        get label() {
+            return tr('library.scope.all');
+        },
+        icon: 'layers',
+    },
+    {
+        id: 'shared',
+        get label() {
+            return tr('library.scope.shared');
+        },
+        icon: 'folder-input',
+    },
+    // MOGA Hub: packages other people made, to import (online.tsx)
+    {
+        id: 'online',
+        get label() {
+            return tr('library.scope.online');
+        },
+        icon: 'globe',
+    },
+];
+export const scope = scoped('here');
+export const folder = scoped('');
+export const kinds = scoped([]);
+export const query = scoped('');
+export const listing = scoped(null);
+/** Rows a panel guide shows for a while, so search, filters and picking have something to work on: drawn here only,
+ * never saved in the project, never in its history, and gone when the guide ends. */
+export const demo = scoped([]);
+export const showDemoRows = (rows) => demo.set(rows.map((r) => ({ folder: '', tags: [], ...r })));
+/** The guide is done: its rows go, and so do the search, filters and picks its demos made. */
+export function hideDemoRows() {
+    demo.set([]);
+    query.set('');
+    kinds.set([]);
+    media.set([]);
+    picked.set([]);
+}
+/** The demo rows that this view would list: at the top level of this project, matching the search and the kinds. */
+export const demoShown = () => {
+    const q = query().trim().toLowerCase();
+    const ks = kinds().flatMap((k) => (k === 'asset' ? ['asset', 'component', 'reference', 'media', 'codebase', 'site', 'document'] : [k]));
+    return scope() !== 'here' || folder() ? [] : demo().filter((r) => (!q || r.title.toLowerCase().includes(q)) && (!ks.length || ks.includes(r.kind)));
+};
+/** Everything listed: the guide's demo rows first, then the project's. */
+/** What was brought in lately in this window, newest first: the library lists it ahead of the rest, marked new, so a
+ * file dropped into the conversation is found at the top rather than somewhere in the alphabet. */
+export const fresh = scoped([]);
+export const isFresh = (r) => !r.project && fresh().some((x) => r.name === x.name || r.name === x.path || x.path.endsWith('/' + r.name));
+export const items = () => {
+    const all = [...demoShown(), ...(listing()?.items ?? [])];
+    const rank = (r) => fresh().findIndex((x) => r.name === x.name || r.name === x.path || x.path.endsWith('/' + r.name));
+    const now = all.filter(isFresh).sort((a, b) => rank(a) - rank(b));
+    return now.length ? [...now, ...all.filter((r) => !isFresh(r))] : all;
+};
+// the rows picked: a click picks one, Shift or ⌘ click adds or takes one away
+export const picked = scoped([]);
+/** What the library shows and what is picked in it, for the guide to see a person pick or bring in a file. */
+export const libraryRows = () => listing()?.items ?? [];
+/** The view the library shows (grid or list), so a guide can put it back. */
+export const libraryView = () => view();
+/** A row's detail as the server words it (in Chinese), in the language Studio shows: its kind, and the words around
+ * the numbers. What the person or the agent wrote (descriptions) stays as written. */
+export const DETAIL_WORDS = [
+    [/^合成 · ([\d.]+) s · (\d+) 个元素/, (_, d, n) => tr('library.detail.composition', { d, n })],
+    [/^技能 · 这个工程的/, () => tr('library.detail.skill_project')],
+    [/^技能 · MOGA 自带/, () => tr('library.detail.skill_builtin')],
+    [/^规则 · 这个工程的/, () => tr('library.detail.rule_project')],
+    [/^规则 · 风格/, () => tr('library.detail.rule_style')],
+    [/^规则 · 代码/, () => tr('library.detail.rule_code')],
+    [/^素材 · 视频/, () => `${tr('chat.asset')} · ${tr('chat.video')}`],
+    [/^素材 · 图片/, () => `${tr('chat.asset')} · ${tr('chat.media.image')}`],
+    [/^素材 · 音频/, () => `${tr('chat.asset')} · ${tr('chat.media.audio')}`],
+    [/^素材 · 字幕/, () => `${tr('chat.asset')} · ${tr('chat.media.subtitle')}`],
+    [/^素材/, () => tr('chat.asset')],
+    [/^模板/, () => tr('library.detail.template')],
+    [/^网站/, () => tr('library.detail.site')],
+    [/^文档 · (\w+) · (\d+) 页/, (_, f, n) => tr('library.detail.document_pages', { f, n })],
+    [/^文档/, () => tr('library.detail.document')],
+    [/^Token · (\w+)/, (_, t) => `Token · ${tr(`tokens.type_${t}`)}`],
+];
+export function localDetail(detail) {
+    for (const [re, say] of DETAIL_WORDS) {
+        const m = re.exec(detail);
+        if (m)
+            return say(...m) + detail.slice(m[0].length);
+    }
+    return detail;
+}
+export const parentOf = (path) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
+/** The folder whose name is being typed (its path), as a new folder's is the moment it is made. */
+export const renaming = scoped(null);
+export const newName = scoped('');
+export const SORTS = [
+    { id: 'default', icon: 'shapes' },
+    { id: 'name', icon: 'arrow-down-a-z' },
+    { id: 'duration', icon: 'timer' },
+    { id: 'created', icon: 'calendar-plus' },
+    { id: 'modified', icon: 'calendar-clock' },
+];
+export const SORT_LABEL = (s) => tr(`library.sort.${s}`);
+export const sort = scoped('default');
+export const order = scoped('asc');
+onScope((w) => void Storage.getItem('moga.library-sort').then((v) => {
+    const [s, o] = (v ?? '').split(':');
+    if (SORTS.some((x) => x.id === s))
+        sort.of(w).set(s);
+    if (o === 'asc' || o === 'desc')
+        order.of(w).set(o);
+}));
+/** Sorts by s, keeping the direction picked before: a person who chose 降序 for names keeps it for durations. */
+export function setSort(s, o = order()) {
+    sort.set(s);
+    order.set(o);
+    void Storage.setItem('moga.library-sort', `${s}:${o}`);
+}
+/** How long ago a time was, in the words the conversations list uses. */
+const since = (t) => {
+    const s = (Date.now() - t) / 1000;
+    if (s < 60)
+        return tr('time.just_now');
+    if (s < 3600)
+        return tr('time.minutes_ago', { n: Math.floor(s / 60) });
+    if (s < 86400)
+        return tr('time.hours_ago', { n: Math.floor(s / 3600) });
+    return tr('time.days_ago', { n: Math.floor(s / 86400) });
+};
+/** A row's detail with what the order is by, when the detail does not say it already: a sound's length, or how long
+ * ago it was made or last changed. */
+export function sortedDetail(r, detail) {
+    const s = sort();
+    const t = s === 'created' || s === 'modified' ? r[s] : undefined;
+    const note = t ? since(t) : s === 'duration' && r.kind === 'media' && r.duration !== undefined ? `${r.duration.toFixed(1)} s` : '';
+    return note ? `${detail} · ${note}` : detail;
+}
+export async function browse() {
+    if (scope() === 'online')
+        return;
+    const set = listing.set;
+    const got = await op('browse', {
+        folder: folder(),
+        scope: scope(),
+        // 素材 covers the videos brought in to learn from, and the product's codebases, too
+        kind: (kinds().length ? kinds() : SHOWN).flatMap((k) => k === 'asset' ? ['asset', 'component', 'reference', 'media', 'codebase', 'site', 'document'] : [k]),
+        ...(query().trim() ? { q: query().trim() } : {}),
+        ...(sort() !== 'default' ? { sort: sort(), order: order() } : {}),
+    });
+    set(got);
+}
+scopeEffect(() => {
+    folder();
+    scope();
+    kinds();
+    query();
+    sort();
+    order();
+    examples(); // re-read when anything is judged or changed
+    templates();
+    tokenList(); // a token made, changed or copied in
+    void browse();
+});
+// another project's rows are keyed by it too: its token set "tokens" is not this project's
+/** The row being copied in from another project, while it is. */
+export const importing = scoped('');
+export const keyOf = (r) => `${r.project ? r.project.id + '/' : ''}${r.kind}:${r.name}`;
+export const view = scoped('grid');
+onScope((w) => void Storage.getItem('moga.library-view').then((v) => (v === 'grid' || v === 'list') && view.of(w).set(v)));
+export const setView = (v) => {
+    view.set(v);
+    void Storage.setItem('moga.library-view', v);
+};
+/** A sort chip pressed: the one already on flips its direction; another takes over in the same direction. */
+export const pressSort = (s) => (s === sort() && s !== 'default' ? setSort(s, order() === 'asc' ? 'desc' : 'asc') : setSort(s));
+/** The icon a sort shows while it is on: which way it runs. */
+export const orderIcon = () => (order() === 'asc' ? 'arrow-up-narrow-wide' : 'arrow-down-wide-narrow');
