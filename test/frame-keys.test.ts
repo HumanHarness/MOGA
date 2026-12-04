@@ -35,12 +35,16 @@ test("a component's schema default renders again; a comment in its code does not
   const dir = tmpProject('tobs');
   const keys = keysOf(dir, 'teaser-slash');
   const before = keys();
-  const cdir = path.join(dir, 'components/m3e-button');
+  // the search field the film shows (m3e-button is in the project's assets, not on screen)
+  const cdir = path.join(dir, 'components/m3e-text-field');
   fs.appendFileSync(path.join(cdir, 'component.ts'), '\n// a note\n');
   assert.equal(changed(before, keys()), 0);
   const file = path.join(cdir, 'schema.json');
   const schema = JSON.parse(fs.readFileSync(file, 'utf8'));
-  schema.properties.selected.default = 1;
+  const [name, prop] = Object.entries<any>(schema.properties).find(([, p]) => typeof p.default === 'string')!;
+  prop.default += ' changed';
+  assert.ok(name);
   fs.writeFileSync(file, JSON.stringify(schema));
-  assert.ok(changed(before, keys()) > 0);
+  const n = changed(before, keys());
+  assert.ok(n > 0 && n < before.length, `${n} of ${before.length} frames`);
 });

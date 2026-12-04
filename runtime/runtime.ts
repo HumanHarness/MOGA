@@ -23,7 +23,7 @@ import {
   nestedTime,
 } from '../core/core.ts';
 import type { CompiledGroup } from '../core/types.ts';
-import type { Compiled, CompiledLayer, Doc, StageComponent, TokenTree } from '../core/types.ts';
+import type { Compiled, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
 import './protocol.ts';
 import { Footage, drawFrame } from './footage.ts';
 import * as diag from './diag.ts';
@@ -33,6 +33,7 @@ import { loadCubes, makePass, splitWorlds, type Pass } from './adjust.ts';
 import { gradeOf, type Cube } from '../core/grade.ts';
 import { groupLook, sceneBlurrer, svgDefs } from './transitions.ts';
 import { seeded, settled } from './component-ctx.ts';
+import { own, componentError, loadComponents, keepComponents, componentElement, dropKept } from './own-components.ts';
 import { cameraProps, camOf, spaceOf, NO_CAM, type Cam } from '../core/depth.ts';
 import { placeInDepth, flatGroupIndex, tilt, FLAT_EYE, onCard } from './depth.ts';
 import { paintTyping, typedText } from './typing.ts';
@@ -108,64 +109,6 @@ type Theme = 'light' | 'dark';
     flex: "'Google Sans Flex Variable', 'Noto Sans SC', sans-serif",
   };
 
-  // The project's own components (doc.components): each version of a module is imported once and defined under its
-  // tag (a later version of it, edited while the page is open, under <tag>-v<version>: a name cannot be defined twice).
-  // `own` holds what the loaded document uses: the element name to create and each prop's type and default.
-  type Own = { name: string; props: StageComponent['props']; defaults: Record<string, unknown> };
-  const defined = new Map<string, Promise<string | null>>();
-  const own = new Map<string, Own>();
-  const failed = new Set<string>();
-  // a component's script error fails it loudly (a page error, which lint reports as runtime/error) without stopping the frame
-  function componentError(tag: string, e: unknown) {
-    const msg = `<${tag}>: ${(e as Error)?.message ?? e}`;
-    if (failed.has(msg)) return;
-    failed.add(msg);
-    setTimeout(() => {
-      throw new Error(msg);
-    });
-  }
-  function define(tag: string, c: StageComponent): Promise<string | null> {
-    const key = tag + '@' + c.v;
-    if (!defined.has(key))
-      defined.set(
-        key,
-        (async () => {
-          const url = URL.createObjectURL(new Blob([c.code], { type: 'text/javascript' }));
-          try {
-            const m = await import(/* @vite-ignore */ url);
-            if (typeof m.default !== 'function') throw new Error('component.js must export default its element class');
-            const name = customElements.get(tag) ? `${tag}-v${c.v}` : tag;
-            customElements.define(name, m.default);
-            return name;
-          } catch (e) {
-            componentError(tag, e);
-            return null;
-          } finally {
-            URL.revokeObjectURL(url);
-          }
-        })(),
-      );
-    return defined.get(key)!;
-  }
-  async function loadComponents(C: Compiled) {
-    own.clear();
-    const used = new Set(
-      [C, ...Object.values(C.nested || {})].flatMap((c) =>
-        layersOf(c)
-          .filter((l) => l.type === 'component')
-          .map((l) => String(l.props.tag)),
-      ),
-    );
-    await Promise.all(
-      Object.entries(C.doc.components || {})
-        .filter(([tag]) => used.has(tag))
-        .map(async ([tag, c]) => {
-          const name = await define(tag, c);
-          const defaults = Object.fromEntries(Object.entries(c.props).map(([k, p]) => [k, p.default]));
-          if (name) own.set(tag, { name, props: c.props, defaults });
-        }),
-    );
-  }
   // a prop as its schema types it ("0.5" from attrs is a number), a token reference as its value in the theme shown
   /** A code element's "param:<name>" props at this time, by name: what its page reads (MOGA_CODE.params). */
   function params(p: Record<string, unknown>): Record<string, unknown> {
@@ -238,12 +181,17 @@ type Theme = 'light' | 'dark';
     }
 
     function build() {
+      const top = keepComponents(root);
       root.innerHTML = '';
       const { width, height } = C.meta;
       root.style.width = width + 'px';
       root.style.height = height + 'px';
       cssVars();
-      buildGroup(C.groups[0], root);
+      try {
+        buildGroup(C.groups[0], root);
+      } finally {
+        if (top) dropKept();
+      }
     }
 
     // The composition, and each group inside it, is a frame of its own: its ground, and a world its camera moves, which
@@ -278,7 +226,7 @@ type Theme = 'light' | 'dark';
         if (l.type === 'component') {
           const mine = own.get(String(l.props.tag));
           // an unknown tag draws nothing (lint: component/unknown)
-          e._c = document.createElement(mine?.name ?? 'div');
+          e._c = mine ? componentElement(`${depth}/${l.id}/${mine.name}`, mine.name) : document.createElement('div');
           // the element fills the layer's box (w × h) when it has one
           if (mine) {
             e._c.style.cssText = 'width:100%;height:100%';

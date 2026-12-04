@@ -10,6 +10,9 @@
 //             cut the video shows that frame, not the one before or after, and looks like its still (goldens are CI's)
 //   scrub     the stage page painting a drag across the film, as the preview does while the playhead is dragged:
 //             milliseconds per painted frame (median, p95, worst), JS heap, and main-thread busy time
+//   edit      the stage page loading the composition it shows again, as the preview does after every edit (examples/tobs
+//             and examples/product-ui, whose 3D devices are the costly kind): milliseconds to its answer (median, p95),
+//             main-thread task time per load, and the JS heap after 20 loads
 //   playback  N footage tracks (1080p30 and 4K60, a different clip on each) playing in the stage in real time, as the
 //             Studio plays them: pictures each track shows per second (mean and worst track), how many frames behind
 //             the clock a shown picture is (p95), and the CPU cores the browser and the stage server keep busy
@@ -214,11 +217,71 @@ try {
       ((m(after, 'TaskDuration') - m(before, 'TaskDuration')) / (m(after, 'Timestamp') - m(before, 'Timestamp') || 1)) * 100,
     );
   }
+  if (measures('edit')) await edits(browser);
   if (measures('playback')) await playback(browser, port);
 } finally {
   await browser.close();
   server.close();
   await ctx.renderer.close();
+}
+
+// ---- edit: the stage loading the composition it shows again, as the preview does after every edit
+async function edits(browser: import('playwright').Browser) {
+  const EDITS = [
+    { example: 'tobs', composition: 'teaser' },
+    { example: 'product-ui', composition: 'showcase' },
+  ];
+  const LOADS = 20;
+  for (const { example, composition } of EDITS) {
+    const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bench-edit-'));
+    fs.cpSync(path.join(REPO, 'examples', example), copy, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+    const srv = await listen(createStageHandler(createContext(copy).project), 0);
+    const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    try {
+      // the host's side of the stage: its answers, with when they came
+      await page.addInitScript(() => {
+        const w = window as any;
+        w.answers = [];
+        w.nsh = { postMessage: (s: string) => w.answers.push([performance.now(), JSON.parse(s)]) };
+      });
+      await page.goto(`http://127.0.0.1:${(srv.address() as { port: number }).port}/runtime/stage.html`);
+      await page.waitForFunction(() => (window as any).answers.some((a: any) => a[1].type === 'hello'));
+      const load = (seq: number) =>
+        page.evaluate(
+          async ([composition, seq]) => {
+            const w = window as any;
+            const t0 = performance.now();
+            postMessage(JSON.stringify({ type: 'load', composition, seq }), '*');
+            for (;;) {
+              const a = w.answers.find((a: any) => a[1].seq === seq && (a[1].type === 'loaded' || a[1].type === 'error'));
+              if (a) return a[1].type === 'loaded' ? a[0] - t0 : -1;
+              await new Promise((r) => setTimeout(r, 2));
+            }
+          },
+          [composition, seq] as const,
+        );
+      // the first load builds everything; the edits after it are what is measured
+      if ((await load(0)) < 0) throw new Error(`edit: ${example}/${composition} did not load`);
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Performance.enable');
+      const before = await cdp.send('Performance.getMetrics');
+      const ms: number[] = [];
+      for (let k = 1; k <= LOADS; k++) ms.push(await load(k));
+      await cdp.send('HeapProfiler.collectGarbage');
+      const after = await cdp.send('Performance.getMetrics');
+      const m = (r: typeof after, k: string) => r.metrics.find((x) => x.name === k)?.value ?? 0;
+      ms.sort((a, b) => a - b);
+      const q = (p: number) => +ms[Math.min(ms.length - 1, Math.floor(p * ms.length))].toFixed(1);
+      results[`edit.${example}.p50ms`] = q(0.5);
+      results[`edit.${example}.p95ms`] = q(0.95);
+      results[`edit.${example}.taskms`] = +(((m(after, 'TaskDuration') - m(before, 'TaskDuration')) * 1000) / LOADS).toFixed(1);
+      results[`edit.${example}.heapMB`] = +(m(after, 'JSHeapUsedSize') / 1048576).toFixed(1);
+    } finally {
+      await page.close();
+      srv.close();
+      fs.rmSync(copy, { recursive: true, force: true });
+    }
+  }
 }
 
 // ---- playback: footage tracks playing in real time
