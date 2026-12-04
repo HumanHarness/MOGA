@@ -42,11 +42,12 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(800);
     expect(app.shows('id:used-in')).toBe(false);
 
-    // badge is used once: the chip is 片头, right of the loop button; pressed, 片头 opens with badge-a picked and the
+    // badge is used once: the chip is 片头; pressed, 片头 opens with badge-a picked and the
     // playhead at 1 s (its start) + 0.5 s
     await openComposition(app, 'badge');
     await app.waitFor('id:used-in', { timeout: 5000 });
-    expect(app.layout('id:used-in')!.x).toBeGreaterThan(app.layout('id:loop')!.x);
+    // in the play bar's rows, after the loop button (on a narrow preview the row wraps it under the play button)
+    expect(app.layout('id:used-in')!.y).toBeGreaterThan(app.layout('id:playbar')!.y);
     expect(app.shows('id:used-in >> text:片头')).toBe(true);
     await goTo(app, '0.5');
     await app.screenshot(out(`used-in-one-${colorScheme}`));
