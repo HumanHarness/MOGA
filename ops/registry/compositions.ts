@@ -191,6 +191,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
         start: { type: 'number', minimum: 0, description: 'Seconds into the element it starts playing (held on its first frame before)' },
         rate: { type: 'number', exclusiveMinimum: 0, maximum: 16, description: 'Playback speed (1 = as made)' },
         loop: { type: 'boolean', description: 'Start over at its end instead of disappearing' },
+        hold: { type: 'boolean', description: 'Stay on its last frame after its end instead of disappearing (a shot the camera is still leaving)' },
         radius: { type: 'number', minimum: 0, description: 'Corner radius of the box in px' },
       },
     },
@@ -200,7 +201,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
       const outer = ctx.project.compiled({ composition: i.composition }).meta;
       const id = i.id ?? i.nested;
       const props: Record<string, unknown> = { composition: i.nested, x: i.x ?? outer.width / 2, y: i.y ?? outer.height / 2 };
-      for (const k of ['w', 'h', 'scale', 'fit', 'in', 'start', 'rate', 'loop', 'radius']) if (i[k] !== undefined) props[k] = i[k];
+      for (const k of ['w', 'h', 'scale', 'fit', 'in', 'start', 'rate', 'loop', 'hold', 'radius']) if (i[k] !== undefined) props[k] = i[k];
       mutateComposition(ctx, i.composition, (d) => {
         if (MG.findElement(d, id)) throw new Error(`${i.composition} has an element "${id}" already: pass another id`);
         listOf(d, i.into).push({ id, type: 'composition', props: props as Layer['props'] });

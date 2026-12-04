@@ -6,9 +6,14 @@ import type { CompiledLayer } from '../core/types.ts';
 /**
  * Places an element already painted flat (paintLayer: its own move, rotation, scale, opacity, blur) into the camera's
  * depth space: its centre where its z projects to, scaled by its distance, nearer over farther, blurred by the lens.
- * Answers the scale it is drawn at, or 0 when it has passed the camera (then it is hidden).
+ * Answers the scale it is drawn at, or 0 when it has passed the camera (then it is hidden); 1 for an element on the frame.
  */
 export function placeInDepth(e: HTMLElement, l: CompiledLayer, p: Record<string, any>, cam: Cam, W: number, H: number): number {
+  // an element on the frame (fixed) is drawn over the whole space, ordered among the others on the frame by its z
+  if (l.fixed) {
+    e.style.zIndex = String(10_000_001 + Math.max(0, Math.round((Number(p.z) || 0) * 100)));
+    return 1;
+  }
   const line = l.type === 'shape' ? linePoints(p.points) : null;
   if (line) return paintLine(e, p, line, cam, W, H);
   const q = project(Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0, cam, W, H);

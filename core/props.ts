@@ -50,7 +50,7 @@ export const TYPE_PROPS: Record<PropType, readonly string[]> = {
   image: ['src', 'fit', 'radius', 'fill', 'stroke', 'strokeWidth', 'shadow'],
   video: ['src', 'in', 'start', 'rate', 'fit', 'radius', 'fill', 'stroke', 'strokeWidth', 'shadow'],
   audio: ['src', 'in', 'volume', 'fadeIn', 'fadeOut'],
-  composition: ['composition', 'in', 'start', 'rate', 'loop', 'fit', 'radius', 'shadow'],
+  composition: ['composition', 'in', 'start', 'rate', 'loop', 'hold', 'fit', 'radius', 'shadow'],
   group: [],
   code: ['html', 'drive', 'seed', 'start', 'radius', 'params'],
   html: ['src', 'html', 'build', 'buildGap', 'radius'],

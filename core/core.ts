@@ -673,7 +673,7 @@ export const layerLive = (l: CompiledLayer, g: CompiledGroup, t: number): boolea
 
 /**
  * The time inside a nested composition (a composition layer) at element-local time lt: in + (lt − start) × rate, held on
- * its first frame before start; past its end it starts over (loop) or is gone (null).
+ * its first frame before start; past its end it starts over (loop), stays on its last frame (hold) or is gone (null).
  */
 export function nestedTime(p: Record<string, any>, lt: number, child: Compiled): number | null {
   const len = duration(child);
@@ -682,7 +682,7 @@ export function nestedTime(p: Record<string, any>, lt: number, child: Compiled):
   // on a frame of its own (its frame rate can differ from the outer one), so its renders stay frame-exact too
   const fps = child.meta.fps;
   const on = (x: number) => Math.floor(x * fps + 1e-6) / fps;
-  if (p.loop) return on(((t % len) + len) % len);
+  if (p.loop || p.hold) return on(p.loop ? ((t % len) + len) % len : Math.max(0, Math.min(t, len - 1 / fps)));
   return t < len ? on(Math.max(0, t)) : null;
 }
 

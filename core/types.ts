@@ -100,7 +100,7 @@ export const TRANSITIONS: Record<TransitionType, string> = {
  * composition: another composition of the project, nested as one layer (a precomp). props composition = its name;
  * w, h = the box it is drawn in (default: its own size, so scale 1 shows it pixel for pixel); fit = contain (default),
  * cover or fill when the box's shape differs from the composition's; in = its seconds at the layer's start, start =
- * seconds into the element it begins, rate = playback speed, loop = start over at its end (else it is gone after its end);
+ * seconds into the element it begins, rate = playback speed, loop = start over at its end, hold = stay on its last frame (else it is gone after its end);
  * radius rounds the box. The nested composition keeps its own size, frame rate, groups, camera and seed; it paints
  * its own background, unless its meta.background is "transparent".
  * An element of type composition with `elements` instead is a group: an inline composition at the outer one's size and

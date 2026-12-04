@@ -760,7 +760,7 @@ type Theme = 'light' | 'dark';
         const own = t - l.start;
         const p = onCard(l, layerProps(l, own, C, theme), scene.layers, (m) => layerProps(m, t - m.start, C, theme));
         paintLayer(e, l, p, own, cam || NO_CAM);
-        const s = cam?.lens && !l.fixed ? placeInDepth(e, l, p, cam, C.meta.width, C.meta.height) : 1;
+        const s = cam?.lens ? placeInDepth(e, l, p, cam, C.meta.width, C.meta.height) : 1;
         if (l.motionBlur && s) motionBlur(e, l, p, own, cam?.lens ? { ...cam, zoom: s } : cam || NO_CAM);
       }
     }
