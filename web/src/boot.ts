@@ -7,6 +7,7 @@ import { flush, PROJECT } from './store.ts';
 import { setSource } from '../../core/log.ts';
 import { startAnalytics } from '../../ops/analytics.ts';
 import { steadyComposition } from './ime.ts';
+import { quietMenu } from '../../runtime/quiet-menu.ts';
 import type { BootStep } from './boot-tile.ts';
 import theme from '../../studio/theme.json';
 import themes from '../../studio/themes.json';
@@ -154,6 +155,9 @@ function followGround() {
   addEventListener('storage', ground);
   setInterval(ground, 2000);
 }
+
+// from the loading tile on: a right click shows the Studio's menus, a field's or a selection's, never the browser's own
+quietMenu(window);
 
 run().catch((e: Error) => {
   progress?.fail(e.message);
