@@ -225,3 +225,56 @@ test('ctx.wait holds the frame until what the component loads has settled; ctx.s
     await p.close();
   }
 });
+
+test('text cut off or hanging out inside a component is layout/overflow; text that wraps, or is still moving, is not', async () => {
+  // a card that clips (overflow: hidden) with one label, and a word that rises into view through a mask by `rise`
+  await run('put_component', {
+    tag: 'clip-card',
+    code: `export default class extends HTMLElement {
+  renderAt(t, p) {
+    if (!this.firstChild) this.innerHTML = '<div style="width:100%;height:100%;overflow:hidden;padding:24px;box-sizing:border-box;background:#fff;color:#111;font:600 48px/1.2 sans-serif"><div class="l"></div><div style="overflow:hidden;height:1.2em"><div class="w">Rise</div></div></div>';
+    this.querySelector('.l').textContent = p.label;
+    this.querySelector('.w').style.transform = 'translateY(' + (1 - Math.min(1, t / 2)) * 120 + '%)';
+  }
+}`,
+    schema: {
+      properties: {
+        label: { type: 'string', default: 'Users', 'x-m3e-text': true },
+      },
+    },
+  });
+  const spills = async (label: string, t: number, allow?: Record<string, string>) => {
+    await run('put_composition', {
+      name: 'clip',
+      composition: {
+        version: 2,
+        meta: { width: 1920, height: 1080, fps: 30, duration: 3 },
+        elements: [
+          {
+            id: 'card',
+            type: 'component',
+            ...(allow ? { allow } : {}),
+            props: {
+              tag: 'clip-card',
+              x: 960,
+              y: 540,
+              w: 600,
+              h: 300,
+              attrs: { label },
+            },
+          },
+        ],
+      },
+    });
+    const r = await run('lint', { composition: 'clip', render: true });
+    return r.issues.filter((x: any) => x.rule === 'layout/overflow' && x.element === 'card' && Math.abs(x.t - t) < 2);
+  };
+  assert.deepEqual(await spills('Monthly active users across every platform', 2.5), []);
+  const cut = await spills('Monthlyactiveusersacrosseveryplatform', 2.5);
+  assert.ok(cut.length, 'an unbreakable label wider than the card');
+  assert.match(cut[0].message, /cut off by its box/);
+  // a crop that is meant says so, and is not checked
+  assert.deepEqual(await spills('Monthlyactiveusersacrosseveryplatform', 2.5, { overflow: 'the word slides behind the card' }), []);
+  // the rising word is partly under its mask before t = 2, which is its move, not a spill
+  assert.ok(!(await spills('Users', 1)).some((x: any) => x.t < 2 && /Rise/.test(x.message)));
+});

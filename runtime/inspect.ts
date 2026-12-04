@@ -7,7 +7,7 @@ import { pressAt } from '../core/lint.ts';
 import './protocol.ts';
 
 type Box = { x: number; y: number; w: number; h: number };
-type Run = { text: string; box: Box; size: number; color: string | null; bg: string | null };
+type Run = { text: string; box: Box; size: number; color: string | null; bg: string | null; spill?: string };
 type Placed = { l: CompiledLayer; box: Box; runs: Run[]; where: { layer: string; t: number }; d?: number };
 
 // The smallest readable text at 1080p: an error below SIZE_ERROR, a warning below SIZE_WARN (readable at 720p).
@@ -31,8 +31,8 @@ function cssHex(v: string): string | null {
 function textRuns(e: HTMLElement, toBox: (r: DOMRect) => Box, k: number, px: number): Run[] {
   const out: Run[] = [];
   const surfaces = [e, ...e.querySelectorAll<HTMLElement>('*')]
-    .map((x) => ({ r: x.getBoundingClientRect(), fill: cssHex(getComputedStyle(x).backgroundColor) }))
-    .filter((q): q is { r: DOMRect; fill: string } => !!q.fill && q.r.width > 0 && q.r.height > 0);
+    .map((x) => ({ x, r: x.getBoundingClientRect(), fill: cssHex(getComputedStyle(x).backgroundColor) }))
+    .filter((q): q is { x: HTMLElement; r: DOMRect; fill: string } => !!q.fill && q.r.width > 0 && q.r.height > 0);
   const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
   for (let n = walk.nextNode(); n; n = walk.nextNode()) {
     const text = (n.textContent || '').trim();
@@ -52,8 +52,32 @@ function textRuns(e: HTMLElement, toBox: (r: DOMRect) => Box, k: number, px: num
     // components often paint their container as a sibling of the label)
     const cx = r.left + r.width / 2,
       cy = r.top + r.height / 2;
-    const bg = surfaces.filter((q) => cx >= q.r.left && cx <= q.r.right && cy >= q.r.top && cy <= q.r.bottom).pop()?.fill ?? null;
-    out.push({ text: text.slice(0, 24), box: toBox(r), size: (parseFloat(cs.fontSize) * scale) / k / px, color: cssHex(cs.color), bg });
+    const under = surfaces.filter((q) => cx >= q.r.left && cx <= q.r.right && cy >= q.r.top && cy <= q.r.bottom).pop();
+    const bg = under?.fill ?? null;
+    // where it may be drawn: inside the layer's box and every box between that clips (overflow other than visible),
+    // and inside the card (a painted box it is drawn in); a run that reaches past one is cut off or hangs off its card.
+    // Up and down, more than half a line of slack: a line box is taller than its letters, so a tight mask (a unit rising out of
+    // its own clip) or a label notched into an outline is not a spill
+    // Only a run partly inside counts: one wholly outside its clip is hidden on purpose (a unit before it rises in)
+    const em = r.height * 0.6;
+    const meets = (q: DOMRect) => Math.min(r.right, q.right) - Math.max(r.left, q.left) > em && Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top) > em;
+    const out1 = (q: DOMRect) => meets(q) && (r.left < q.left - 2 || r.right > q.right + 2 || r.top < q.top - em || r.bottom > q.bottom + em);
+    let spill: string | undefined;
+    for (let a: HTMLElement | null = parent; a && !spill; a = a === e ? null : a.parentElement) {
+      const ac = a === parent ? cs : getComputedStyle(a);
+      if ((a === e || ac.overflowX !== 'visible' || ac.overflowY !== 'visible') && out1(a.getBoundingClientRect()))
+        spill = a === e ? 'past the element box' : 'cut off by its box';
+    }
+    const card = surfaces.filter((q) => q.x.contains(parent)).pop();
+    if (!spill && card && out1(card.r)) spill = 'off the card it is drawn in';
+    out.push({
+      text: text.slice(0, 24),
+      box: toBox(r),
+      size: (parseFloat(cs.fontSize) * scale) / k / px,
+      color: cssHex(cs.color),
+      bg,
+      ...(spill ? { spill } : {}),
+    });
   }
   return out;
 }
@@ -291,7 +315,7 @@ const SEEN = 0.2,
             fix: 'Move it inward or mark the layer "bleed": true if it is meant to run off-frame.',
           });
         if (l.type === 'text') {
-          if (p.w && e.scrollWidth > e.clientWidth + 1)
+          if (p.w && !l.allow?.overflow && e.scrollWidth > e.clientWidth + 1)
             out.push({
               rule: 'layout/overflow',
               severity: 'error',
@@ -338,6 +362,27 @@ const SEEN = 0.2,
             ...where,
             message: `"${smallest.text}" renders at ${smallest.size.toFixed(0)}px (at 1080p); ${SIZE_WARN}px (16px at 720p) is the floor`,
             fix: l.type === 'component' ? 'Scale the component up (props.scale) or show less of it, closer.' : 'Use a larger type token.',
+          });
+        // a part still moving inside the component (a word rising out of its mask) is not at rest: the same run a
+        // frame earlier somewhere else is part of a move
+        const settled = (r: Run) => {
+          window.renderFrame(t - 1 / (C.meta.fps || 30));
+          const was = textRuns(e, toBox, k, H / 1080).find((q) => q.text === r.text);
+          window.renderFrame(t);
+          return !!was && Math.abs(was.box.x - r.box.x) + Math.abs(was.box.y - r.box.y) + Math.abs(was.box.w - r.box.w) < 1;
+        };
+        // opted out: cropped on purpose, or meant to run past its box off the frame ("bleed")
+        const spilled =
+          l.type === 'component' && !l.allow?.overflow
+            ? runs.find((r) => r.spill && !(l.bleed && r.spill === 'past the element box') && settled(r))
+            : undefined;
+        if (spilled)
+          out.push({
+            rule: 'layout/overflow',
+            severity: 'error',
+            ...where,
+            message: `"${spilled.text}" inside the component runs ${spilled.spill}`,
+            fix: 'Let the text wrap or fit its box inside the component (the responsive-layout guide), give the element a bigger box, or shorten the copy. If the crop is meant, add "allow": { "overflow": "<why>" }.',
           });
         if (l.type === 'component')
           for (const r of runs) {
