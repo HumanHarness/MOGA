@@ -88,7 +88,6 @@ const sha1 = (v: unknown) => crypto.createHash('sha1').update(JSON.stringify(v))
 const attempt = <A>(what: string, f: () => Promise<A>) =>
   Effect.tryPromise({ try: f, catch: (e) => new RenderError({ message: `${what}: ${(e as Error)?.message || e}` }) });
 
-// What a scene paints, without where it sits on the timeline.
 // what a group paints, whatever time it is placed at: its elements with their windows counted from its start
 const sceneKey = (s: CompiledGroup) => {
   const { start: _a, end: _b, startFrame: _c, endFrame: _d, index: _e, children: _f, layers, ...paint } = s;
@@ -119,8 +118,7 @@ export function frameKeys(c: Compiled, frames: number[], o: { theme?: Theme; sca
     meta: { w: c.meta.width, h: c.meta.height, fps, bg: c.meta.background },
     // what nested compositions paint (their documents and clips); which of their frames shows follows the outer time
     nested: Object.entries(c.nested || {}).map(([name, n]) => [name, n.meta, n.groups.map((s) => [sceneKey(s), footageStamp(o.dir, s)])]),
-    // the project's own components it draws, by the version of their code: a component edited draws its frames again
-    components: Object.entries(c.doc.components || {}).map(([tag, x]) => [tag, x.v]),
+    components: Object.entries(c.doc.components || {}).map(([tag, x]) => [tag, x.v]), // an edited component draws again
     tokens: c.tokens,
     theme: o.theme || c.meta.theme,
     scale: o.scale,
