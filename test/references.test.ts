@@ -1,5 +1,5 @@
 // Reference videos: marked by stretch and part of the frame, kept in the library, found again by an agent. Needs ffmpeg.
-import { test } from 'node:test';
+import { test } from './slow-test.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

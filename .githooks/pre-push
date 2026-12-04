@@ -1,5 +1,5 @@
 #!/bin/sh
-# Heavy checks run here, not on GitHub: render tests, scene CI with golden frames, headless Studio.
+# Heavy checks run here, not on GitHub: render tests and scene CI with golden frames (only the examples a change reaches).
 # Installed by `pnpm install` (prepare sets core.hooksPath). Skip once with `git push --no-verify`.
 # A push that changes only Markdown runs the fast checks alone; anything else runs all of `pnpm check`, which downloads
 # Playwright's Chromium first when it is missing (on a fresh machine or a cloud sandbox the render tests used to hang

@@ -1,4 +1,4 @@
-// Fast operation tests: no browser, no ffmpeg. Rendering lives in render.test.ts (local only).
+// Fast operation tests: no browser, no ffmpeg. Rendering lives in render*.test.ts (local only).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MG } from '../ops/project.ts';
