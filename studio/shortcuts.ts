@@ -1,4 +1,4 @@
-// Keyboard shortcuts: one set for the window that has the focus, each one changeable in Settings. The timeline here is
+// Keyboard shortcuts: one set for the window that has the focus, each one changeable in Settings. The preview here is
 // for watching and commenting, not for moving things, so the keys play, step, jump, pick a stretch and comment on it
 // (an editor's cut, trim and move keys have nothing to do here). Defaults follow common editors: Space plays, the
 // arrows step a frame, Shift and an arrow a second, I and O set where a stretch starts and ends, M comments.
@@ -9,8 +9,7 @@ import { op } from './api';
 import { here } from './scope';
 import { newWindow } from './windows';
 import { opName } from './features/history';
-import { focusSay, pickFrame, sayAboutIt, quoteSelection, seek, setEnd, toggleFocus, toggleHide, writing } from './features/feedback';
-import { zoom, zoomTo } from './features/timeline';
+import { focusSay, pickWholeFrame, sayAboutIt, quoteSelection, seek, setEnd, toggleFocus, toggleHide, writing } from './features/feedback';
 import { t as tr } from 'nsh/i18n';
 import { resetZoom, zoomIn, zoomLabel, zoomOut, ZOOMS } from './ui/zoom';
 
@@ -186,7 +185,8 @@ export const ACTIONS: Action[] = [
     keys: 'm',
     run: () => {
       if (!composition()) return;
-      if (!selection()) pickFrame();
+      // nothing picked: the whole frame, as the preview's 批注 button
+      if (!selection()) return void pickWholeFrame().then(sayAboutIt);
       sayAboutIt();
     },
   },
@@ -233,23 +233,6 @@ export const ACTIONS: Action[] = [
       selection.set(null);
       writing.set(null);
     },
-  },
-  {
-    id: 'zoom-in',
-    get label() {
-      return tr('shortcut.zoom_in');
-    },
-    // = and − alone, as Premiere's: Ctrl/⌘ with them zooms the whole interface (below)
-    keys: 'plus',
-    run: () => zoomTo(zoom() * 1.5),
-  },
-  {
-    id: 'zoom-out',
-    get label() {
-      return tr('shortcut.zoom_out');
-    },
-    keys: 'minus',
-    run: () => zoomTo(zoom() / 1.5),
   },
   // the interface zoom, as a browser's: the desktop only (on the web the browser's own Ctrl/⌘ + and − do it), and
   // in the app menu's View menu on macOS, which then takes the keys (MENU_ACTIONS)

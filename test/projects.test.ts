@@ -92,7 +92,7 @@ test('an indexed folder lists the projects in it; exporting puts a copy there fo
 test('a new project holds its main composition, empty, titled in its language, made as a change in its history', async () => {
   const zh = await run('new_project', { name: '主合成项目', lang: 'zh-CN' });
   const doc = JSON.parse(fs.readFileSync(path.join(zh.dir, 'compositions', 'main.json'), 'utf8'));
-  assert.deepEqual(doc.meta, { title: '主合成', width: 1920, height: 1080, fps: 30, duration: 10, theme: 'light' });
+  assert.deepEqual(doc.meta, { title: '主合成', width: 1920, height: 1080, fps: 30, duration: 10, theme: 'light', background: 'transparent' });
   assert.deepEqual(doc.elements, []);
   assert.deepEqual(fs.readdirSync(path.join(zh.dir, 'compositions')), ['main.json']);
   const there = createContext(zh.dir);

@@ -125,6 +125,7 @@ function Bar(props: { reel: { from: number; to: number }[] }) {
           onChange={(t) => playhead.set(Math.round(t * 30) / 30)}
           label={tr('preview.time')}
           text={stamp(playhead())}
+          time
           testID="turn-frames-bar"
         />
       </View>

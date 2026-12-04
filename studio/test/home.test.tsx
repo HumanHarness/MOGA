@@ -25,7 +25,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(logo.y).toBeGreaterThanOrEqual(home.y);
     expect(logo.y + logo.height).toBeLessThanOrEqual(home.y + home.height);
     expect(home.y).toBeLessThan(app.layout('id:rail-chat')!.y);
-    expect(app.layout('id:rail-search')!.y).toBeGreaterThan(app.layout('id:rail-timeline')!.y);
+    expect(app.layout('id:rail-search')!.y).toBeGreaterThan(app.layout('id:rail-preview')!.y);
     expect(app.layout('id:rail-search')!.y).toBeLessThan(app.layout('id:rail-settings')!.y);
     expect(app.texts()).not.toContain('全部工程');
     expect(app.shows('id:rail-home-hint')).toBe(false);

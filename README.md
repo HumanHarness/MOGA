@@ -163,11 +163,11 @@ This promo opener was made end to end by an agent with MOGA: real footage, music
 
 ## The Studio
 
-The Studio is where a person watches and judges. Play the video, circle a part of a frame or select a stretch on the timeline, and say good or bad with one line of why. Talk to the agent about what you're looking at: `@` a scene, track or layer, `/mark`, `/fix-notes`. The desktop app is native ([NSH](https://nsh.dev)); only the preview is a web view, and it is the render stage itself, so what you see is what renders.
+The Studio is where a person watches and judges. Play the video, click or circle what you mean on the frame (the elements drawn nearby are one press away) and set the stretch it is about, then say good or bad with one line of why. Talk to the agent about what you're looking at: `@` a scene, track or layer, `/mark`, `/fix-notes`. The desktop app is native ([NSH](https://nsh.dev)); only the preview is a web view, and it is the render stage itself, so what you see is what renders.
 
 ### The workspace
 
-Chat with the agent on the left; the preview and the timeline on the right. What the agent changed in a reply waits for your OK.
+Chat with the agent on the left, the preview in the middle, and History (feedback and changes) on the right. What the agent changed in a reply waits for your OK.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/workspace-en-dark.webp">
@@ -203,7 +203,7 @@ Type @ to bring in what is on screen, open tabs, feedback, assets, code or skill
 
 ### Pick an element on the frame
 
-Click the preview to pick an element: its path, its stretch on the timeline and its actions.
+Click the preview to pick an element: its path, its stretch, the elements drawn near it and its actions.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/pick-en-dark.webp">
@@ -237,13 +237,13 @@ Solo the picked element to judge it without the rest of the frame.
   <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/solo-en-light.webp" alt="Look at one element alone" width="100%">
 </picture>
 
-### Comments on the timeline
+### Comments on the play bar
 
-Comments from people and the AI reviewer sit on their own lane; overlapping ones gather, and each opens on the frame it is about.
+Each comment and good or bad mark is a tick on the play bar, coloured by kind; a press jumps there and opens it in History.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/comments-timeline-en-dark.webp">
-  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/comments-timeline-en-light.webp" alt="Comments on the timeline" width="100%">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/comments-timeline-en-light.webp" alt="Comments on the play bar" width="100%">
 </picture>
 
 ### Assets on their own tab
@@ -293,7 +293,7 @@ Drag a line across both versions, or lay the old one over the new.
 
 ### Compare a whole step
 
-From the history, a whole step of agent changes before and after: both versions whole, each at its own length, with where the changes lie marked on the timeline.
+From the history, a whole step of agent changes before and after: both versions whole, each at its own length.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/compare-step-en-dark.webp">

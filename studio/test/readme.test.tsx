@@ -7,7 +7,7 @@
 // only the Studio's words change.
 // Pictures land in out/readme/<feature>-<lang>-<scheme>.png; copy the ones the README shows to docs/readme/studio/.
 import { open, test, type App } from 'nsh/test';
-import { pickFilter, compareSetting } from './place';
+import { pickFilter, compareSetting, pickOnFrame, SEEDED } from './place';
 import manifest from '../nsh.json';
 
 const LANGS = {
@@ -19,7 +19,7 @@ const LANGS = {
     note: 'Comment: The title holds too long and the last half second is dead; start the next move earlier',
     asset: 'Asset · ctaButton',
     composition: 'Composition Tobs teaser',
-    format: 'Size and frame rate',
+    format: 'Size, frame rate and background',
     feedback: 'Squashes its shape when pressed',
     version: 'End logo up to 260, readable now',
     reason: 'Too big, it covers the tagline under it',
@@ -34,7 +34,7 @@ const LANGS = {
     note: '批注：标题停太久，最后半秒画面是死的，提前接下一个动作',
     asset: '素材 · ctaButton',
     composition: '合成 Tobs teaser',
-    format: '画幅和帧率',
+    format: '画幅、帧率和背景',
     feedback: '按下时形状来回变形',
     version: '结尾 logo 放大到 260，看得清',
     reason: '太大了，压住了下面的标语',
@@ -158,7 +158,6 @@ const start = async (lang: Lang, colorScheme: 'light' | 'dark', storage: Record<
     colorScheme,
     network: 'live',
     storage: {
-      'moga.timeline.open': '*',
       'moga.ask-analytics': 'off',
       'moga.server': L.server,
       'moga.onboarded': '1',
@@ -264,7 +263,7 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         await app.press('id:rail-history');
         await app.waitFor('id:history', { timeout: 10000 });
         await app.press(`text:${L.step}`);
-        await app.waitFor('id:compare-span-after', { timeout: 10000 });
+        await app.waitFor('id:stage-before', { timeout: 10000 });
         await shot(app, 'compare-step', lang, scheme, 3000);
       },
       120000,
@@ -275,12 +274,11 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
       async () => {
         const app = await start(lang, scheme);
         await openChat(app, lang);
-        // a group on the timeline, then an element picked on the preview inside it, then judged
-        await app.drag('id:group-block-action', { x: 0 });
-        await app.wait(800);
-        await app.drag('id:inspector', { x: 0 });
+        // the call to action picked on the preview, its stretch set on the feedback card, then judged
+        await pickOnFrame(app, SEEDED.cta);
         await shot(app, 'pick', lang, scheme, 1500);
-        await app.drag('id:range-to', { x: -60 });
+        await app.waitFor('id:card-range-to', { timeout: 5000 });
+        await app.drag('id:card-range-to', { x: -60 });
         await app.press('id:card-bad');
         await app.type('id:feedback-draft', L.feedback);
         await shot(app, 'feedback', lang, scheme, 600);
@@ -288,10 +286,9 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         await shot(app, 'solo', lang, scheme, 1200);
         await app.press('id:solo');
 
-        // the comments on a stretch gather on their lane; one opens on the frame
+        // what was said is ticked on the play bar; a tick opens its comment (the label without the kind before it)
         await app.press(`label:${L.deselect}`);
-        await app.press('id:feed-cluster-2.20');
-        await app.press(`label:${L.note}`);
+        await app.press(`id:playbar-ticks >> label:${L.note.replace(/^[^：:]+[：:]\s*/, '')}`);
         await shot(app, 'comments-timeline', lang, scheme, 1500);
 
         // a region circled on the frame

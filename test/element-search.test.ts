@@ -17,6 +17,7 @@ test('a token finds every element that takes it, with its path, the group it is 
     kind: 'element',
     composition: 'teaser',
     id: 'kicker',
+    type: 'shape',
     path: '/elements/0/elements/0',
     in: 'intro',
     time: '0–2.667s',

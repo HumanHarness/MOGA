@@ -12,9 +12,9 @@ for (const colorScheme of ['light', 'dark'] as const)
       height: 900,
       colorScheme,
       network: 'live',
-      storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
-    await app.waitFor('id:part-intro-kicker', { timeout: 20000 });
+    await app.waitFor('id:stage-ready', { timeout: 20000 });
     await app.press('id:rail-settings');
     await app.press('id:settings-nav-diagnostics');
     await app.waitFor('id:diagnostics-errors', { timeout: 10000 });

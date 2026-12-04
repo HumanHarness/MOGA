@@ -99,13 +99,7 @@ const back: Beat = {
   say: () => tr('guide.common.say1'),
   skip: () => !kept().film || composition() === kept().film,
 };
-const range = (s: Selection | null) => (s?.scope === 'range' || (s?.scope === 'layer' && s.to! > s.from!) ? `${s.from}-${s.to}` : null);
-/** The testID of the timeline's n-th track row (rows are named after their track). */
-const track = (n: number) => {
-  const t = timeline()?.tracks;
-  const k = t?.[Math.min(n, t.length - 1)]?.track;
-  return k ? `track-${k}` : null;
-};
+const range = (s: Selection | null) => (s && s.from !== undefined && s.to !== undefined && s.to > s.from ? `${s.from}-${s.to}` : null);
 /** The picture to @ in the last task: in the sample the desk photo, elsewhere the first picture in media/. */
 const picture = () => media().find((m) => m.name === 'desk.webp') ?? media().find((m) => m.kind === 'image');
 /** What to ask of it, after its chip. */
@@ -231,18 +225,10 @@ export const ONBOARDING: { title: string; tasks: Task[] } = {
       },
       demo: [
         back,
-        {
-          do: 'drag',
-          on: () => track(1),
-          via: () => track(1) && `${track(1)}-body`,
-          from: [0.22, 0.5],
-          to: [0.5, 0.5],
-          say: () => tr('guide.range.say1'),
-          open: 'timeline',
-        },
-        { do: 'point', target: 'range-to', say: () => tr('guide.range.say2') },
+        { do: 'drag', on: 'stage-frame', via: 'inspector', from: [0.3, 0.3], to: [0.6, 0.65], say: () => tr('guide.range.say1') },
+        { do: 'point', target: 'toolbar-range-to', say: () => tr('guide.range.say2') },
       ],
-      yours: { say: () => tr('guide.range.say3'), target: () => track(2), open: 'timeline', done: () => range(selection()) },
+      yours: { say: () => tr('guide.range.say3'), target: 'stage-frame', done: () => range(selection()) },
     },
     {
       id: 'feedback',
@@ -254,12 +240,6 @@ export const ONBOARDING: { title: string; tasks: Task[] } = {
       },
       demo: [
         back,
-        {
-          do: 'press',
-          target: () => (timeline()?.scenes[1] ? `scene-${timeline()!.scenes[1].id}` : null),
-          say: () => tr('guide.feedback.say1'),
-          open: 'timeline',
-        },
         { do: 'drag', on: 'stage-frame', via: 'inspector', from: [0.3, 0.3], to: [0.7, 0.72], say: () => tr('guide.feedback.say2') },
         { do: 'wait', target: 'feedback-card', until: () => selection()?.scope === 'frame', say: () => tr('guide.feedback.say3') },
         { do: 'press', target: 'card-bad', say: () => tr('guide.feedback.say4') },

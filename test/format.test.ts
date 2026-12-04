@@ -35,7 +35,7 @@ test('a new composition has the frame rate and size asked for, and they can chan
 
 test('named formats: 16:9 at 720p to 4K, 9:16 for short video, 1:1, 4:5; an orientation turns them; any frame rate', async () => {
   const meta = async (input: Record<string, unknown>) => (await run('new_composition', input)).meta;
-  assert.deepEqual(await meta({ name: 'f-2k', format: '2k' }), { width: 2560, height: 1440, fps: 30, theme: 'light', duration: 5 });
+  assert.deepEqual(await meta({ name: 'f-2k', format: '2k' }), { width: 2560, height: 1440, fps: 30, theme: 'light', duration: 5, background: 'transparent' });
   const v = await meta({ name: 'f-short', format: 'vertical', fps: 60 });
   assert.deepEqual([v.width, v.height, v.fps], [1080, 1920, 60]);
   const p = await meta({ name: 'f-4k-tall', format: '4k', orientation: 'portrait', fps: 29.97 });
@@ -45,6 +45,8 @@ test('named formats: 16:9 at 720p to 4K, 9:16 for short video, 1:1, 4:5; an orie
   // width and height given win over the format; with neither, 1920×1080
   assert.deepEqual([(await meta({ name: 'f-own', format: '4k', width: 1000, height: 500 })).width], [1000]);
   assert.deepEqual([(await meta({ name: 'f-plain' })).width], [1920]);
+  // a new composition paints no ground unless it is given one
+  assert.equal((await meta({ name: 'f-ground', background: '{md.sys.color.surface-container}' })).background, '{md.sys.color.surface-container}');
   // a later change of format keeps the frame rate; turning keeps the resolution
   await run('set_format', { composition: 'f-short', orientation: 'landscape' });
   const t = await run('timeline', { composition: 'f-short' });
