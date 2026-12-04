@@ -1,0 +1,114 @@
+// MOGA inside the phone app (DP9's engine page, web/src/engine.ts): on iOS and Android there is no `moga serve` to talk
+// to, so MOGA runs in a web view the app keeps out of sight (features/in-app-view.tsx) and the Studio's requests go to
+// it as messages instead of over HTTP. Everything that asks the server with `fetch` (operations, the event stream)
+// works unchanged: a request to IN_APP_ORIGIN is answered by that page, streamed back in pieces.
+import { platform, signal, Storage } from 'nsh';
+
+/** The address the Studio's server is while MOGA runs in the app: requests to it never reach the network. */
+export const IN_APP_ORIGIN = 'http://moga.app';
+/** The engine page the web view loads (the web version's build carries it). */
+export const DEFAULT_ENGINE_PAGE = 'https://app.trymoga.app/engine.html';
+
+/** Where the engine page is: set on a phone, or by Storage `moga.engine-page` (tests, a local build). Empty: not used. */
+export const enginePage = signal(platform.os === 'ios' || platform.os === 'android' ? DEFAULT_ENGINE_PAGE : '');
+/** Known once Storage has been read, so the first request waits for it. */
+const read = Storage.getItem('moga.engine-page').then((v) => {
+  if (v) enginePage.set(v);
+});
+export const inApp = () => !!enginePage();
+
+type Pending = { head: (status: number, headers: Record<string, string>) => void; chunk: (b: Uint8Array) => void; end: () => void };
+const pending = new Map<number, Pending>();
+let next = 1;
+let send: ((s: string) => void) | null = null;
+const waiting: string[] = [];
+let readyNow: () => void = () => {};
+/** Resolves once the page has started MOGA. */
+export const engineReady = new Promise<void>((ok) => (readyNow = ok));
+export const engineFailed = signal('');
+
+/** The web view's way in, once it is mounted; messages sent before then wait for it. */
+export function connect(post: (s: string) => void) {
+  send = post;
+  for (const s of waiting.splice(0)) post(s);
+}
+const post = (m: object) => {
+  const s = JSON.stringify(m);
+  if (send) send(s);
+  else waiting.push(s);
+};
+
+const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const b64 = (b: Uint8Array) => {
+  let s = '';
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+
+/** A message from the page (the web view's onMessage). */
+export function heard(data: string) {
+  let m: { id?: number; head?: [number, Record<string, string>]; chunk?: string; end?: true; ready?: true; failed?: string };
+  try {
+    m = JSON.parse(data);
+  } catch {
+    return;
+  }
+  if (m.ready) return readyNow();
+  if (m.failed) return engineFailed.set(m.failed);
+  const p = m.id === undefined ? undefined : pending.get(m.id);
+  if (!p) return;
+  if (m.head) p.head(m.head[0], m.head[1]);
+  else if (m.chunk) p.chunk(unb64(m.chunk));
+  else if (m.end) {
+    pending.delete(m.id!);
+    p.end();
+  }
+}
+
+/** `fetch`, answered by MOGA in the app for IN_APP_ORIGIN and by the network for anything else. */
+export function inAppFetch(network: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (!url.startsWith(IN_APP_ORIGIN)) return network(input, init);
+    await read;
+    await engineReady;
+    const id = next++;
+    const headers: Record<string, string> = {};
+    new Headers(init?.headers).forEach((v, k) => (headers[k] = v));
+    const raw = init?.body;
+    const body =
+      raw == null
+        ? undefined
+        : typeof raw === 'string'
+          ? b64(new TextEncoder().encode(raw))
+          : raw instanceof Uint8Array
+            ? b64(raw)
+            : b64(new Uint8Array(await new Response(raw).arrayBuffer()));
+    return new Promise<Response>((resolve) => {
+      let ctl!: ReadableStreamDefaultController<Uint8Array>;
+      const stream = new ReadableStream<Uint8Array>({
+        start: (c) => void (ctl = c),
+        cancel: () => {
+          pending.delete(id);
+          post({ id, close: true });
+        },
+      });
+      init?.signal?.addEventListener('abort', () => {
+        pending.delete(id);
+        post({ id, close: true });
+      });
+      pending.set(id, {
+        head: (status, h) => resolve(new Response(status === 204 || status === 304 ? null : stream, { status, headers: h })),
+        chunk: (b) => ctl.enqueue(b),
+        end: () => {
+          try {
+            ctl.close();
+          } catch {
+            /* the reader went away */
+          }
+        },
+      });
+      post({ id, method: init?.method ?? 'GET', url: url.slice(IN_APP_ORIGIN.length) || '/', headers, body });
+    });
+  };
+}

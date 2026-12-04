@@ -94,3 +94,46 @@ test('a hard reload (Shift+F5) starts too: the page loaded past the service work
     assert.fail(`after a hard reload the page never started the Studio (the loading tile says "${step}")`);
   }
 });
+
+test("the phone app's engine page starts MOGA and answers what the app asks, in the app's messages", { timeout: 120_000 }, async () => {
+  const page = await browser.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  // the app's side of NSH's web view: what the page sends with window.nsh.postMessage, and messages it receives
+  await page.addInitScript(() => {
+    const heard: Record<string, unknown>[] = [];
+    Object.assign(globalThis, { heard, nsh: { postMessage: (s: string) => heard.push(JSON.parse(s) as Record<string, unknown>) } });
+  });
+  await page.goto(new URL('engine.html', base).href);
+  type Heard = { heard: { ready?: true; failed?: string; id?: number; head?: [number]; chunk?: string; end?: true }[] };
+  await page.waitForFunction(() => (globalThis as unknown as Heard).heard.some((m) => m.ready || m.failed), null, { timeout: 90_000 });
+  const answer = (id: number, op: string, input: object) =>
+    page.evaluate(
+      async ({ id, op, input }) => {
+        const { heard } = globalThis as unknown as Heard;
+        postMessage(
+          JSON.stringify({ id, method: 'POST', url: '/api/ops/' + op, headers: { 'content-type': 'application/json' }, body: btoa(JSON.stringify(input)) }),
+          '*',
+        );
+        while (!heard.some((m) => m.id === id && m.end)) await new Promise((r) => setTimeout(r, 20));
+        const mine = heard.filter((m) => m.id === id);
+        const bytes = Uint8Array.from(mine.flatMap((m) => (m.chunk ? [...atob(m.chunk)].map((c) => c.charCodeAt(0)) : [])));
+        return {
+          status: mine.find((m) => m.head)?.head?.[0],
+          body: JSON.parse(new TextDecoder().decode(bytes)) as { ok: boolean; result?: { name: string }[] },
+        };
+      },
+      { id, op, input },
+    );
+  const failed = await page.evaluate(() => (globalThis as unknown as Heard).heard.find((m) => m.failed)?.failed);
+  assert.equal(failed, undefined);
+  const made = await answer(1, 'new_composition', { name: 'phone-check' });
+  assert.equal(made.status, 200);
+  assert.ok(made.body.ok, JSON.stringify(made.body));
+  const list = await answer(2, 'list_compositions', {});
+  assert.ok(
+    list.body.result?.some((c) => c.name === 'phone-check'),
+    JSON.stringify(list.body),
+  );
+  assert.deepEqual(errors, []);
+});
