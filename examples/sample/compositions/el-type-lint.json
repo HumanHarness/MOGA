@@ -1,301 +1,304 @@
 {
-  "version": 1,
+  "version": 2,
   "meta": {
     "title": "文字页：把感觉变成规则",
     "width": 1920,
     "height": 1080,
     "fps": 60,
-    "theme": "light"
+    "theme": "light",
+    "duration": 5,
+    "background": "{md.sys.color.surface}"
   },
-  "scenes": [
+  "elements": [
     {
-      "id": "main",
-      "start": 0,
-      "end": 5,
-      "background": "{md.sys.color.surface}",
-      "layers": [
+      "id": "h",
+      "type": "text",
+      "props": {
+        "text": "把感觉，变成能检查的规则。",
+        "x": 960,
+        "y": 400,
+        "fontSize": 92,
+        "color": "{md.sys.color.on-surface}",
+        "fontWeight": 700,
+        "font": "flex",
+        "split": "char",
+        "stagger": 0.03
+      },
+      "motion": [
         {
-          "id": "h",
-          "type": "text",
-          "props": {
-            "text": "把感觉，变成能检查的规则。",
-            "x": 960,
-            "y": 400,
-            "fontSize": 92,
-            "color": "{md.sys.color.on-surface}",
-            "fontWeight": 700,
-            "font": "flex",
-            "split": "char",
-            "stagger": 0.03
-          },
-          "motion": [
-            {
-              "use": "chars-in",
-              "at": "12f"
-            }
-          ]
-        },
-        {
-          "id": "k0",
-          "type": "rect",
-          "props": {
-            "x": 390.20000000000005,
-            "y": 620,
-            "w": 268,
-            "h": 92,
-            "fill": "{md.sys.color.error-container}",
-            "radius": "{md.sys.shape.corner.full}"
-          },
-          "motion": [
-            {
-              "use": "tile-in",
-              "at": "69f"
-            },
-            {
-              "use": "squish",
-              "at": "192f"
-            }
-          ]
-        },
-        {
-          "id": "kt0",
-          "type": "text",
-          "props": {
-            "text": "一句「不好」",
-            "x": 390.20000000000005,
-            "y": 620,
-            "fontSize": 34,
-            "color": "{md.sys.color.on-error-container}",
-            "fontWeight": 600,
-            "font": "flex"
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "74f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "ln0",
-          "type": "rect",
-          "props": {
-            "x": 568.2,
-            "y": 620,
-            "w": 60,
-            "h": 4,
-            "fill": "{md.sys.color.outline}",
-            "radius": 2
-          },
-          "motion": [
-            {
-              "use": "draw",
-              "at": "90f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "ar0",
-          "type": "shape",
-          "props": {
-            "x": 604.2,
-            "y": 620,
-            "w": 20,
-            "h": 24,
-            "fill": "none",
-            "stroke": "{md.sys.color.outline}",
-            "strokeWidth": 4,
-            "d": "M4 3 L16 12 L4 21"
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "99f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "k1",
-          "type": "rect",
-          "props": {
-            "x": 881,
-            "y": 620,
-            "w": 513.5999999999999,
-            "h": 92,
-            "fill": "{md.sys.color.primary-container}",
-            "radius": "{md.sys.shape.corner.full}"
-          },
-          "motion": [
-            {
-              "use": "tile-in",
-              "at": "105f"
-            }
-          ]
-        },
-        {
-          "id": "kt1",
-          "type": "text",
-          "props": {
-            "text": "enter.overshoot ≤ 0.055",
-            "x": 881,
-            "y": 620,
-            "fontSize": 32,
-            "color": "{md.sys.color.on-primary-container}",
-            "fontWeight": 600,
-            "font": "mono"
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "110f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "ln1",
-          "type": "rect",
-          "props": {
-            "x": 1181.8,
-            "y": 620,
-            "w": 60,
-            "h": 4,
-            "fill": "{md.sys.color.outline}",
-            "radius": 2
-          },
-          "motion": [
-            {
-              "use": "draw",
-              "at": "126f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "ar1",
-          "type": "shape",
-          "props": {
-            "x": 1217.8,
-            "y": 620,
-            "w": 20,
-            "h": 24,
-            "fill": "none",
-            "stroke": "{md.sys.color.outline}",
-            "strokeWidth": 4,
-            "d": "M4 3 L16 12 L4 21"
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "135f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "k2",
-          "type": "rect",
-          "props": {
-            "x": 1450.8,
-            "y": 620,
-            "w": 426,
-            "h": 92,
-            "fill": "{md.sys.color.secondary-container}",
-            "radius": "{md.sys.shape.corner.full}"
-          },
-          "motion": [
-            {
-              "use": "tile-in",
-              "at": "141f"
-            }
-          ]
-        },
-        {
-          "id": "kt2",
-          "type": "text",
-          "props": {
-            "text": "之后每条视频都检查",
-            "x": 1422.8,
-            "y": 620,
-            "fontSize": 34,
-            "color": "{md.sys.color.on-secondary-container}",
-            "fontWeight": 600,
-            "font": "flex"
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "146f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "kc",
-          "type": "rect",
-          "props": {
-            "x": 1611.8,
-            "y": 620,
-            "w": 48,
-            "h": 48,
-            "fill": "{md.sys.color.primary}",
-            "radius": "{md.sys.shape.corner.full}"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "162f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "kk",
-          "type": "shape",
-          "props": {
-            "x": 1611.8,
-            "y": 620,
-            "w": 48,
-            "h": 48,
-            "fill": "none",
-            "stroke": "{md.sys.color.on-primary}",
-            "strokeWidth": 5,
-            "draw": 0,
-            "d": "M12 25 L21 34 L37 15"
-          },
-          "anim": [
-            {
-              "prop": "draw",
-              "to": 1,
-              "at": "168f",
-              "dur": 0.25,
-              "ease": "outQuad"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
+          "use": "chars-in",
+          "at": "12f"
         }
       ]
+    },
+    {
+      "id": "k0",
+      "type": "shape",
+      "props": {
+        "x": 390.20000000000005,
+        "y": 620,
+        "w": 268,
+        "h": 92,
+        "fill": "{md.sys.color.error-container}",
+        "radius": "{md.sys.shape.corner.full}"
+      },
+      "motion": [
+        {
+          "use": "tile-in",
+          "at": "69f"
+        },
+        {
+          "use": "squish",
+          "at": "192f"
+        }
+      ]
+    },
+    {
+      "id": "kt0",
+      "type": "text",
+      "props": {
+        "text": "一句「不好」",
+        "x": 390.20000000000005,
+        "y": 620,
+        "fontSize": 34,
+        "color": "{md.sys.color.on-error-container}",
+        "fontWeight": 600,
+        "font": "flex"
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "74f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      }
+    },
+    {
+      "id": "ln0",
+      "type": "shape",
+      "props": {
+        "x": 568.2,
+        "y": 620,
+        "w": 60,
+        "h": 4,
+        "fill": "{md.sys.color.outline}",
+        "radius": 2
+      },
+      "motion": [
+        {
+          "use": "draw",
+          "at": "90f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      }
+    },
+    {
+      "id": "ar0",
+      "type": "shape",
+      "props": {
+        "x": 604.2,
+        "y": 620,
+        "w": 20,
+        "h": 24,
+        "fill": "none",
+        "stroke": "{md.sys.color.outline}",
+        "strokeWidth": 4,
+        "d": "M4 3 L16 12 L4 21"
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "99f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      }
+    },
+    {
+      "id": "k1",
+      "type": "shape",
+      "props": {
+        "x": 881,
+        "y": 620,
+        "w": 513.5999999999999,
+        "h": 92,
+        "fill": "{md.sys.color.primary-container}",
+        "radius": "{md.sys.shape.corner.full}"
+      },
+      "motion": [
+        {
+          "use": "tile-in",
+          "at": "105f"
+        }
+      ]
+    },
+    {
+      "id": "kt1",
+      "type": "text",
+      "props": {
+        "text": "enter.overshoot ≤ 0.055",
+        "x": 881,
+        "y": 620,
+        "fontSize": 32,
+        "color": "{md.sys.color.on-primary-container}",
+        "fontWeight": 600,
+        "font": "mono"
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "110f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      }
+    },
+    {
+      "id": "ln1",
+      "type": "shape",
+      "props": {
+        "x": 1181.8,
+        "y": 620,
+        "w": 60,
+        "h": 4,
+        "fill": "{md.sys.color.outline}",
+        "radius": 2
+      },
+      "motion": [
+        {
+          "use": "draw",
+          "at": "126f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      }
+    },
+    {
+      "id": "ar1",
+      "type": "shape",
+      "props": {
+        "x": 1217.8,
+        "y": 620,
+        "w": 20,
+        "h": 24,
+        "fill": "none",
+        "stroke": "{md.sys.color.outline}",
+        "strokeWidth": 4,
+        "d": "M4 3 L16 12 L4 21"
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "135f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      }
+    },
+    {
+      "id": "k2",
+      "type": "shape",
+      "props": {
+        "x": 1450.8,
+        "y": 620,
+        "w": 426,
+        "h": 92,
+        "fill": "{md.sys.color.secondary-container}",
+        "radius": "{md.sys.shape.corner.full}"
+      },
+      "motion": [
+        {
+          "use": "tile-in",
+          "at": "141f"
+        }
+      ]
+    },
+    {
+      "id": "kt2",
+      "type": "text",
+      "props": {
+        "text": "之后每条视频都检查",
+        "x": 1422.8,
+        "y": 620,
+        "fontSize": 34,
+        "color": "{md.sys.color.on-secondary-container}",
+        "fontWeight": 600,
+        "font": "flex"
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "146f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      }
+    },
+    {
+      "id": "kc",
+      "type": "shape",
+      "props": {
+        "x": 1611.8,
+        "y": 620,
+        "w": 48,
+        "h": 48,
+        "fill": "{md.sys.color.primary}",
+        "radius": "{md.sys.shape.corner.full}"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "162f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "316f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ]
+    },
+    {
+      "id": "kk",
+      "type": "shape",
+      "props": {
+        "x": 1611.8,
+        "y": 620,
+        "w": 48,
+        "h": 48,
+        "fill": "none",
+        "stroke": "{md.sys.color.on-primary}",
+        "strokeWidth": 5,
+        "draw": 0,
+        "d": "M12 25 L21 34 L37 15"
+      },
+      "anim": [
+        {
+          "prop": "draw",
+          "to": 1,
+          "at": "168f",
+          "dur": 0.25,
+          "ease": "outQuad"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      }
     }
   ]
 }

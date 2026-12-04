@@ -7,7 +7,7 @@ import { layerProps, layersOf, clamp } from './core.ts';
 import type { Compiled, CompiledGroup, CompiledLayer, CompiledSegment, Value } from './types.ts';
 
 /** A camera at one moment. lens 0 is the flat camera (2D pan and zoom, z only orders and blurs). */
-export type Cam = { x: number; y: number; zoom: number; focus: number; aperture: number; z: number; lens: number };
+export type Cam = { x: number; y: number; zoom: number; focus: number; aperture: number; z: number; lens: number; roll?: number };
 export const NO_CAM: Cam = { x: 0, y: 0, zoom: 1, focus: 0, aperture: 0, z: 0, lens: 0 };
 
 /** Where an element at (x, y, z) lands on a W × H frame: its distance from the eye, its scale, its centre on screen. */
@@ -15,7 +15,11 @@ export type Projected = { d: number; s: number; sx: number; sy: number };
 export function project(x: number, y: number, z: number, cam: Cam, W: number, H: number): Projected {
   const d = cam.lens + cam.z - z;
   const s = (cam.lens / d) * cam.zoom;
-  return { d, s, sx: W / 2 + (x - cam.x) * s, sy: H / 2 + (y - cam.y) * s };
+  // a camera rolled clockwise by roll degrees sees the world turned the other way about the frame's centre
+  const a = (-(cam.roll || 0) * Math.PI) / 180,
+    dx = (x - cam.x) * s,
+    dy = (y - cam.y) * s;
+  return { d, s, sx: W / 2 + dx * Math.cos(a) - dy * Math.sin(a), sy: H / 2 + dx * Math.sin(a) + dy * Math.cos(a) };
 }
 
 /** Nearer than this share of the lens an element has passed the camera and is not drawn; it fades out on the way. */
@@ -89,6 +93,7 @@ export const camOf = (p: Record<string, any>): Cam => ({
   aperture: +p.aperture || 0,
   z: +p.z || 0,
   lens: Math.max(0, +p.lens || 0),
+  ...(+p.roll ? { roll: +p.roll } : {}),
 });
 
 /** The group whose camera a group is seen through: itself, or for a shared group the space it shares. */

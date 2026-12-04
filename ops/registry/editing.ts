@@ -148,7 +148,7 @@ export function mutateComposition(ctx: Context, name: string, fn: (d: Doc) => Do
 }
 /** A camera edited as an element ("@camera", "<nested composition>@camera"): only its props and keyframes. */
 export const CAMERA = /@camera$/;
-const CAMERA_PROPS = ['x', 'y', 'zoom', 'z', 'lens', 'focus', 'aperture'];
+const CAMERA_PROPS = ['x', 'y', 'zoom', 'z', 'roll', 'lens', 'focus', 'aperture'];
 export function cameraEdit(x: { [k: string]: any }, d: Doc): void {
   for (const k of ['name', 'start', 'end', 'dur', 'order', 'into', 'space'] as const)
     if (x[k] !== undefined) throw new Error(`${x.element}: a camera has no ${k}; it has props and keyframes (${CAMERA_PROPS.join(', ')})`);

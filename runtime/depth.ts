@@ -24,7 +24,7 @@ export function placeInDepth(e: HTMLElement, l: CompiledLayer, p: Record<string,
     else e.style.display = 'none';
     return 0;
   }
-  e.style.transform = `translate(${q.sx}px,${q.sy}px) translate(-50%,-50%) ${tilt(p, cam.lens * cam.zoom)}rotate(${p.rotate || 0}deg) scale(${(p.scale ?? 1) * q.s})`;
+  e.style.transform = `translate(${q.sx}px,${q.sy}px) translate(-50%,-50%) ${tilt(p, cam.lens * cam.zoom)}rotate(${(p.rotate || 0) - (cam.roll || 0)}deg) scale(${(p.scale ?? 1) * q.s})`;
   // an element on a card is drawn in its card's depth, so the card's parts keep their order however it turns
   e.style.zIndex = depthIndex(p.cardZ === undefined ? q.d : cam.lens + cam.z - Number(p.cardZ));
   if (seen < 1) e.style.opacity = String(clamp(Number(p.opacity ?? 1)) * seen);
@@ -103,6 +103,11 @@ export const flatGroupIndex = (cam: Cam, order: string): string => String(Number
 
 // Tilt: an element turned about its own horizontal (tiltX) or vertical (tiltY) axis, drawn in perspective, as a card flips.
 /** The CSS that tilts an element, seen from eye px away (the camera's lens in a depth space), or "" when it is not tilted. */
+/** A camera without a lens moves the whole world: world point (x, y) to the frame centre, zoomed and turned by its roll. */
+export function flatCamera(cam: Cam, W: number, H: number): string {
+  return `translate(${W / 2}px,${H / 2}px) scale(${cam.zoom}) rotate(${-(cam.roll || 0)}deg) translate(${-cam.x}px,${-cam.y}px)`;
+}
+
 export function tilt(p: Record<string, any>, eye: number): string {
   const x = Number(p.tiltX) || 0,
     y = Number(p.tiltY) || 0;

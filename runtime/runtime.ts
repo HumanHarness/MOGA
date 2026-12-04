@@ -34,7 +34,7 @@ import { gradeOf, type Cube } from '../core/grade.ts';
 import { groupLook, sceneBlurrer, svgDefs } from './transitions.ts';
 import { seeded, settled } from './component-ctx.ts';
 import { cameraProps, camOf, spaceOf, NO_CAM, type Cam } from '../core/depth.ts';
-import { placeInDepth, flatGroupIndex, tilt, FLAT_EYE, onCard } from './depth.ts';
+import { placeInDepth, flatGroupIndex, tilt, FLAT_EYE, onCard, flatCamera } from './depth.ts';
 import { paintTyping, typedText } from './typing.ts';
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -733,9 +733,7 @@ type Theme = 'light' | 'dark';
         const outer = scene.parent === null ? null : cams.get(scene.parent);
         if (outer?.lens) se.style.zIndex = flatGroupIndex(outer, look.z);
         // the camera puts world point (x, y) at the frame centre, zoomed; a lens places each element itself (paintLayers)
-        const placed =
-          (look.drift ? `translateX(${look.drift}px) ` : '') +
-          (cam && !cam.lens ? `translate(${C.meta.width / 2}px,${C.meta.height / 2}px) scale(${cam.zoom}) translate(${-cam.x}px,${-cam.y}px)` : '');
+        const placed = (look.drift ? `translateX(${look.drift}px) ` : '') + (cam && !cam.lens ? flatCamera(cam, C.meta.width, C.meta.height) : '');
         for (const w of worldEls.get(scene.id)!) w.style.transform = placed;
         paintLayers(scene, cam, t);
       });

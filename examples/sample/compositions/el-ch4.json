@@ -1,45 +1,156 @@
 {
-  "version": 1,
+  "version": 2,
   "meta": {
     "title": "章节卡",
     "width": 1920,
     "height": 1080,
     "fps": 60,
-    "theme": "light"
+    "theme": "light",
+    "duration": 4,
+    "background": "{md.sys.color.surface}"
   },
-  "scenes": [
+  "elements": [
     {
-      "id": "main",
-      "start": 0,
-      "end": 4,
-      "background": "{md.sys.color.surface}",
-      "layers": [
+      "id": "badge",
+      "type": "component",
+      "props": {
+        "tag": "m3e-shape",
+        "x": 640,
+        "y": 540,
+        "w": 260,
+        "h": 260,
+        "attrs": {
+          "from": "circle",
+          "to": "sunny",
+          "width": 260,
+          "height": 260,
+          "color": "{md.sys.color.primary-container}"
+        },
+        "attr:morph": 0,
+        "attr:rotation": -90,
+        "opacity": 0
+      },
+      "anim": [
         {
-          "id": "title",
-          "type": "text",
-          "props": {
-            "text": "真实的样子",
-            "x": 1290,
-            "y": 540,
-            "fontSize": 110,
-            "color": "{md.sys.color.on-surface}",
-            "fontWeight": 700,
-            "font": "flex",
-            "split": "char",
-            "stagger": 0.025,
-            "w": 900,
-            "align": "left"
-          },
-          "motion": [
-            {
-              "use": "chars-rise",
-              "at": "30f"
-            },
-            {
-              "use": "sink",
-              "at": "204f"
-            }
-          ]
+          "prop": "opacity",
+          "to": 1,
+          "at": "25f",
+          "dur": 0.02,
+          "ease": "linear"
+        },
+        {
+          "prop": "attr:morph",
+          "to": 1,
+          "at": "25f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        },
+        {
+          "prop": "attr:rotation",
+          "to": 0,
+          "at": "25f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "169f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ],
+      "motion": [
+        {
+          "use": "sink",
+          "at": "201f"
+        }
+      ]
+    },
+    {
+      "id": "num",
+      "type": "text",
+      "props": {
+        "text": "04",
+        "x": 640,
+        "y": 540,
+        "fontSize": 104,
+        "color": "{md.sys.color.on-primary-container}",
+        "fontWeight": 800,
+        "font": "flex"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "27f"
+        },
+        {
+          "use": "fade-out",
+          "at": "201f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "169f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ]
+    },
+    {
+      "id": "title",
+      "type": "text",
+      "props": {
+        "text": "真实的样子",
+        "x": 1290,
+        "y": 490,
+        "fontSize": 110,
+        "color": "{md.sys.color.on-surface}",
+        "fontWeight": 700,
+        "font": "flex",
+        "split": "char",
+        "stagger": 0.025,
+        "w": 900,
+        "align": "left"
+      },
+      "motion": [
+        {
+          "use": "chars-rise",
+          "at": "30f"
+        },
+        {
+          "use": "sink",
+          "at": "204f"
+        }
+      ]
+    },
+    {
+      "id": "sub",
+      "type": "text",
+      "props": {
+        "text": "最新版 MOGA 实录",
+        "x": 1290,
+        "y": 612,
+        "fontSize": 44,
+        "color": "{md.sys.color.on-surface-variant}",
+        "fontWeight": 500,
+        "font": "flex",
+        "split": "char",
+        "stagger": 0.04,
+        "w": 900,
+        "align": "left"
+      },
+      "motion": [
+        {
+          "use": "chars-in",
+          "at": "66f"
+        },
+        {
+          "use": "fade-out",
+          "at": "207f"
         }
       ]
     }

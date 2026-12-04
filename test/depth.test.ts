@@ -300,3 +300,10 @@ test('a line in depth is drawn in pieces of about equal length, and draw shows a
   const tail = linePieces(line, 0.2, 0.8);
   assert.ok(!tail[0] && tail.at(-1), 'drawStart 0.8 shows the last fifth');
 });
+
+test('a camera rolled clockwise sees the world turned the other way about the frame centre', () => {
+  const cam: Cam = { x: 0, y: 0, zoom: 1, focus: 0, aperture: 0, z: 0, lens: 1000, roll: 90 };
+  const q = project(100, 0, 0, cam, 1920, 1080);
+  assert.ok(Math.abs(q.sx - 960) < 1e-6 && Math.abs(q.sy - (540 - 100)) < 1e-6, `a point right of centre is seen above it (${q.sx}, ${q.sy})`);
+  assert.equal(camOf({ x: 0, y: 0, roll: 12 }).roll, 12);
+});
