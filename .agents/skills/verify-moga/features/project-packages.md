@@ -10,7 +10,7 @@
 
 ## How to get to it (user POV)
 
-Studio: the 素材市场 rail switch → 工程 (beside 素材): project cards with their covers and what they hold; 打开工程 opens one as a new project in this window. Publish the open project from the library's 工程 menu (作为工程发布到素材市场…) or the 工程 view's 发布这个工程: the publish dialog says what goes along and picks the composition its cover shows. From the CLI or an agent: `moga pack_project_package 1.0.0`, `moga hub_publish --whole_project --version 1.0.0`, `moga hub_search --kind project`, `moga hub_import <name>`. trymoga.app/market shows project cards once moga-site adds them.
+Studio: the 素材市场 rail switch → 工程 (beside 素材): project cards with their covers and what they hold; 打开工程 opens one as a new project in this window. Publish the open project from the library's 工程 menu (发布到素材市场（工程包）…) or the 工程 view's 发布这个工程: the publish dialog says what goes along and picks the composition its cover shows. From the CLI or an agent: `moga pack_project_package 1.0.0`, `moga hub_publish --whole_project --version 1.0.0`, `moga hub_search --kind project`, `moga hub_import <name>`. trymoga.app/market shows project cards once moga-site adds them.
 
 ## Driving it with verify-moga
 

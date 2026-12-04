@@ -1,5 +1,5 @@
 // Projects on the Marketplace, light and dark: the 素材市场 panel's 素材 / 工程 switch, project cards with their covers
-// and 打开工程, the 工程 menu's 作为工程发布到素材市场, its dialog, and a project opened from the Marketplace as a new one.
+// and 打开工程, the 工程 menu's 发布到素材市场（工程包）, its dialog, and a project opened from the Marketplace as a new one.
 // Against a running `moga serve --project <a copy of examples/sample>` whose MOGA_HUB_URL is
 // `pnpm hub:local --sign-in-as Vain` with project packages published to it (hub_publish --whole_project: tobs-teaser
 // from examples/tobs, launch-film from examples/launch). The light run publishes this project; the dark run cancels.
@@ -42,7 +42,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:project-menu');
     await app.wait(400);
     await app.screenshot(out(`project-menu-${colorScheme}`));
-    await app.press('text:作为工程发布到素材市场…');
+    await app.press('text:发布到素材市场（工程包）…');
     if (
       await app.waitFor('id:sign-in-dialog', { timeout: 3000 }).then(
         () => true,
