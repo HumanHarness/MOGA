@@ -57,7 +57,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     const card = app.texts().includes('Stat tile') ? '@moga/stat-tile' : '';
     if (card && app.shows(`id:online-import-${card}`)) {
       await app.press(`id:online-import-${card}`);
-      await app.waitFor(`id:online-imported-${card}`, { timeout: 30000 });
+      await app.waitFor(`id:online-imported-${card}`, { timeout: 15000 });
       expect(app.texts().some((t) => t.includes('「Stat tile」'))).toBe(true);
       await app.wait(600);
       await app.screenshot(out(`starters-imported-${colorScheme}`));

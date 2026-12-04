@@ -30,13 +30,17 @@ function MarketCards() {
     limit: HOT,
     onImported: (c) => prefill.set(tr('starter.market.prefill', { title: c.title })),
   });
-  return o.found()?.length ? (
-    <Scroll horizontal contentClass="flex-row gap-(--space-2) pb-(--space-1)" testID="starter-market-list">
-      {o.found()!.map((c) => (
-        <OnlineCard o={o} c={c} width={CARD_W} fill="low" />
-      ))}
-    </Scroll>
-  ) : null;
+  return (
+    <View>
+      {o.found()?.length ? (
+        <Scroll horizontal contentClass="flex-row gap-(--space-2) pb-(--space-1)" testID="starter-market-list">
+          {o.found()!.map((c) => (
+            <OnlineCard o={o} c={c} width={CARD_W} fill="low" />
+          ))}
+        </Scroll>
+      ) : null}
+    </View>
+  );
 }
 
 /** 更多: the Marketplace panel, every package with its own search. */
