@@ -5,22 +5,26 @@ import { EventEmitter } from 'events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Buffer } from 'buffer';
-import type { Encode } from '../../ops/render.ts';
+import type { Crop, Encode } from '../../ops/encode.ts';
 import type { Project, Target } from '../../ops/project.ts';
 import type { SiteCapture, SiteStyle } from '../../ops/sites.ts';
 import { StagePage, canvasPng, type Theme } from './stage.ts';
 import { exportVideo } from './export.ts';
 
 export type { Theme };
-// ops/render.ts's constants, the same values: the registry and the exporter import them from it, and here this module is it
-export const PRESETS = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium', 'slow', 'slower', 'veryslow'] as const;
-export const ENCODE_DEFAULTS = {
-  final: { codec: 'h264', crf: 18, preset: 'veryfast', keyframe: 2, audio: 192 },
-  draft: { codec: 'h264', crf: 26, preset: 'ultrafast', keyframe: 2, audio: 128 },
-} as const;
 export type Still = { frame: number; t: number; file: string };
 export type Progress = (done: number, total: number) => void;
-export type VideoResult = { out: string; fromFrame: number; toFrame: number; frames: number; rendered: number; cached: number; seconds: number };
+export type VideoResult = {
+  out: string;
+  width?: number;
+  height?: number;
+  fromFrame: number;
+  toFrame: number;
+  frames: number;
+  rendered: number;
+  cached: number;
+  seconds: number;
+};
 export type JobStatus = 'running' | 'done' | 'failed' | 'cancelled';
 export type Job = {
   id: string;
@@ -38,7 +42,16 @@ export type Job = {
 type Task<A> = (signal?: AbortSignal) => Promise<A>;
 type VideoItem = {
   target: Target;
-  options: { out: string; theme?: Theme; range: { fromFrame: number; toFrame: number }; scale?: number; fast?: boolean; encode?: Encode };
+  options: {
+    out: string;
+    theme?: Theme;
+    range: { fromFrame: number; toFrame: number };
+    scale?: number;
+    fast?: boolean;
+    encode?: Encode;
+    alpha?: boolean;
+    crop?: Crop;
+  };
 };
 export class RenderError extends Error {}
 
@@ -88,20 +101,32 @@ export class Renderer extends EventEmitter {
       let before = 0;
       const out: VideoResult[] = [];
       for (const it of items) {
-        const { range, theme, scale, fast, encode } = it.options;
+        const { range, theme, scale, fast, encode, alpha, crop } = it.options;
         const r = await exportVideo(this.project, it.target, {
           theme,
           range,
           scale,
           draft: fast,
           encode,
+          alpha,
+          crop,
           signal,
           onProgress: (d) => onFrame?.(before + d, total),
         });
-        const file = r.ext === 'mp4' ? it.options.out : it.options.out.replace(/\.mp4$/, '') + '.' + r.ext;
+        const file = it.options.out.replace(/\.(mp4|webm|mov)$/, '') + '.' + r.ext;
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, Buffer.from(await r.blob.arrayBuffer()));
-        out.push({ out: file, fromFrame: range.fromFrame, toFrame: range.toFrame, frames: r.frames, rendered: r.frames, cached: 0, seconds: r.seconds });
+        out.push({
+          out: file,
+          width: r.width,
+          height: r.height,
+          fromFrame: range.fromFrame,
+          toFrame: range.toFrame,
+          frames: r.frames,
+          rendered: r.frames,
+          cached: 0,
+          seconds: r.seconds,
+        });
         before += r.frames;
       }
       return out;
@@ -109,7 +134,8 @@ export class Renderer extends EventEmitter {
   }
   private jobs = new Map<string, Job & { stop: AbortController; finishedP: Promise<void> }>();
   private seq = 0;
-  start<A>(kind: string, input: unknown, make: (progress: Progress) => Task<A>): Job {
+  // shape makes the result an answer, end runs once the job has ended (as the desktop's JobRunner)
+  start<A>(kind: string, input: unknown, make: (progress: Progress) => Task<A>, o: { shape?: (a: A) => unknown; end?: () => void } = {}): Job {
     const id = `${kind}-${++this.seq}`;
     const stop = new AbortController();
     const job: Job = { id, kind, input, status: 'running', done: 0, total: 0, started: new Date().toISOString() };
@@ -121,11 +147,14 @@ export class Renderer extends EventEmitter {
     });
     const finishedP = task(stop.signal)
       .then(
-        (result) => void Object.assign(job, { status: 'done', result }),
+        (result) => void Object.assign(job, { status: 'done', result: o.shape ? o.shape(result) : result }),
         (e: unknown) =>
           void Object.assign(job, stop.signal.aborted ? { status: 'cancelled' } : { status: 'failed', error: (e as Error)?.message ?? String(e) }),
       )
       .then(() => {
+        try {
+          o.end?.();
+        } catch {}
         job.finished = new Date().toISOString();
         emit();
       });

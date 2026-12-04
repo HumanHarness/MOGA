@@ -1,7 +1,8 @@
 // A picked element's outline frames what is drawn, not only where the element is: a bar that grows by its clip, and a
 // change of shape between frames (a transition of its own), are followed too (runtime/host.ts `follow`). Needs
 // Chromium, so it runs in local `pnpm check`, not on GitHub.
-import { test, after } from 'node:test';
+import { after } from 'node:test';
+import { test } from './slow-test.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,6 +23,8 @@ fs.writeFileSync(
         start: 0,
         end: 2,
         layers: [
+          // a background filling the frame: a region drawn on part of the frame never takes it
+          { id: 'ground', type: 'shape', props: { x: 200, y: 150, w: 400, h: 300, fill: '#eee' } },
           // a 200 px bar whose clip opens from its foot: 40 px of it shows at 0 s, all of it from 1 s
           {
             id: 'bar',
@@ -128,5 +131,34 @@ test('a picked element is outlined as drawn, and followed as it changes shape', 
   await page.waitForFunction(() => (window as any).__got.some((m: any) => m.type === 'hit'));
   const hit = await page.evaluate(() => (window as any).__got.find((m: any) => m.type === 'hit'));
   assert.deepEqual(Object.keys(hit.boxes), ['far', 'near']);
+
+  // what a region touches counts, but not the ground that covers all of it: a box over half of the pair takes both
+  const ask = async (m: object) => {
+    await page.evaluate(() => ((window as any).__got.length = 0));
+    await send({ type: 'hit', t: 0, ...m });
+    await page.waitForFunction(() => (window as any).__got.some((m: any) => m.type === 'hit'));
+    return (await page.evaluate(() => (window as any).__got.find((m: any) => m.type === 'hit'))).layers as string[];
+  };
+  assert.deepEqual((await ask({ region: { x: 270, y: 240, w: 40, h: 40 } })).sort(), ['far', 'near']);
+  // a box around the whole frame takes everything, the ground too
+  assert.deepEqual((await ask({ region: { x: 0, y: 0, w: 400, h: 300 } })).sort(), ['bar', 'far', 'near', 'plain', 'ground'].sort());
+  // a lasso over the plain square and the near one, leaving the far one out though it is inside the lasso's box
+  const lasso = [
+    [260, 110],
+    [340, 110],
+    [340, 230],
+    [295, 240],
+    [295, 285],
+    [270, 285],
+  ];
+  assert.deepEqual((await ask({ region: { x: 260, y: 110, w: 80, h: 175 }, path: lasso })).sort(), ['near', 'plain']);
+  // a box begun on the plain square that takes in only part of it leaves it, and the ground, alone: it picks the pair
+  const begun = [
+    [300, 150],
+    [345, 150],
+    [345, 280],
+    [300, 280],
+  ];
+  assert.deepEqual((await ask({ region: { x: 300, y: 150, w: 45, h: 130 }, path: begun })).sort(), ['far', 'near']);
   await page.close();
 });

@@ -1,0 +1,50 @@
+// The frame cache's keys: a frame renders again when something that decides its pixels changed, and only then.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createContext } from '../ops/context.ts';
+import { frameKeys } from '../ops/frame-keys.ts';
+import { tmpProject } from './helpers.ts';
+
+const keysOf = (dir: string, composition: string) => {
+  const ctx = createContext(dir);
+  return () => {
+    const c = ctx.project.compiled({ composition });
+    return frameKeys(
+      c,
+      Array.from({ length: c.frames }, (_, n) => n),
+      { scale: 1, quality: 90, dir },
+    );
+  };
+};
+const changed = (a: string[], b: string[]) => a.filter((k, n) => k !== b[n]).length;
+
+test('a picture replaced under the same name renders again where it shows, and nowhere else', () => {
+  const dir = tmpProject('sample');
+  const keys = keysOf(dir, 'promo');
+  const before = keys();
+  fs.writeFileSync(path.join(dir, 'media/unused.webp'), 'not in the film');
+  assert.equal(changed(before, keys()), 0);
+  fs.copyFileSync(path.join(dir, 'media/coffee.webp'), path.join(dir, 'media/postcard.webp'));
+  const n = changed(before, keys());
+  assert.ok(n > 0 && n < before.length, `${n} of ${before.length} frames`);
+});
+
+test("a component's schema default renders again; a comment in its code does not", () => {
+  const dir = tmpProject('tobs');
+  const keys = keysOf(dir, 'teaser-slash');
+  const before = keys();
+  // the search field the film shows (m3e-button is in the project's assets, not on screen)
+  const cdir = path.join(dir, 'components/m3e-text-field');
+  fs.appendFileSync(path.join(cdir, 'component.ts'), '\n// a note\n');
+  assert.equal(changed(before, keys()), 0);
+  const file = path.join(cdir, 'schema.json');
+  const schema = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const [name, prop] = Object.entries<any>(schema.properties).find(([, p]) => typeof p.default === 'string')!;
+  prop.default += ' changed';
+  assert.ok(name);
+  fs.writeFileSync(file, JSON.stringify(schema));
+  const n = changed(before, keys());
+  assert.ok(n > 0 && n < before.length, `${n} of ${before.length} frames`);
+});

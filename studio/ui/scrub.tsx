@@ -3,6 +3,7 @@
 // Expressive, the preview's play bar), never a round thumb; a chip that picks a mode can hold a value too, dragged
 // sideways on the chip itself (the dimension chips' scores), so no bar of its own is needed. design-lint keeps nsh/base's
 // Slider out of the rest of the Studio.
+import { inContent } from './zoom';
 import { signal, Text, View, type GestureResponderEvent, type KeyEvent } from 'nsh';
 import { Input, Slider as BaseSlider } from 'nsh/base';
 
@@ -67,14 +68,14 @@ export function scrubbing(s: () => Scrub, onTap?: () => void) {
     props: {
       onStartShouldSetResponder: () => true,
       onResponderGrant: (e: GestureResponderEvent) => {
-        x0 = e.pageX;
+        x0 = inContent(e).pageX;
         from = s().value;
         last = from;
         moved = false;
         held.set(true);
       },
       onResponderMove: (e: GestureResponderEvent) => {
-        const dx = e.pageX - x0;
+        const dx = inContent(e).pageX - x0;
         if (!moved && Math.abs(dx) < 3) return;
         moved = true;
         const x = s();
@@ -158,7 +159,7 @@ export function Slider(props: Scrub & { label: string; text?: string; size?: 'sm
       onLayout={(e) => width.set(e.bounds.size.width)}
       onStartShouldSetResponder={() => true}
       onResponderGrant={(e) => {
-        x0 = e.pageX;
+        x0 = inContent(e).pageX;
         at = e.locationX;
         v0 = props.value;
         last = v0;
@@ -167,7 +168,7 @@ export function Slider(props: Scrub & { label: string; text?: string; size?: 'sm
         props.onStart?.();
       }}
       onResponderMove={(e) => {
-        const dx = e.pageX - x0;
+        const dx = inContent(e).pageX - x0;
         if (!moved && Math.abs(dx) < 3) return;
         moved = true;
         last = valueAt(x(v0) + dx);

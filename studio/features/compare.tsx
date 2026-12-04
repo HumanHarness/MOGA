@@ -5,19 +5,21 @@
 // the frames, the change on the timeline: a bar for each element it touched (new, removed, changed), and for the one
 // looked at, what it did field by field and the buttons to keep it or take it back. With no preview on screen (the
 // chat-only layout), 反馈与历史 draws the same frames itself, with a play button and a bar of their own.
+import { inContent } from '../ui/zoom';
 import { LOOK } from '../ui/labels';
 import { compositionIcon, compositionLabel, elementIcon, elementLabel } from './labels';
 import { computed, effect, keymap, signal, Storage, Text, View, WebView, type JSX, type WebViewRef } from 'nsh';
 import { Popover } from 'nsh/base';
-import { base, WEB, type Region, type Unit } from '../api';
+import { base, WEB, type Region } from '../api';
 import { Box } from '../ui/pick-box';
 import { activeTab, compareLength, duration, lang, mode, playhead, playing, revision, stamp, timeline } from '../store';
 import { Slider } from '../ui/scrub';
 import { Chip, ChipGroup } from '../ui/chip';
 import { Icon } from '../ui/icon';
 import { Hint, IconButton } from '../ui/button';
-import { changedSpan, changes, focused, leaf, loopOf, looping, openCompare, setLooping, tuning, unitName, unitWhat, whole } from './review';
+import { changedSpan, changes, focused, loopOf, looping, openCompare, setLooping, tuning, unitName, whole } from './review';
 import { wheelScrub, type Wheel } from './wheel-scrub';
+import { clock, moved } from './compare-words';
 import { t as tr } from 'nsh/i18n';
 import { drawn } from './choices';
 import { bind, onScope, perScope, scoped, scopeEffect } from '../scope';
@@ -63,18 +65,19 @@ scopeEffect(() => {
   return keymap.bind({ up: () => stepBy(-1), down: () => stepBy(1) });
 });
 
-type Look = 'side' | 'wipe' | 'onion';
-const look = scoped<Look>('side');
+/** Side by side, a wipe, the old one over the new, or one side alone (the chat's frames offer all five). */
+export type Look = 'side' | 'wipe' | 'onion' | 'before' | 'after';
+export const look = scoped<Look>('side');
 /** The look the person picked themselves: kept from element to element and step to step (and remembered), where it
  * would otherwise follow the kind of change. */
 const picked = scoped<Look | null>(null);
 onScope(
   (w) =>
     void Storage.getItem('moga.compare-look').then((v) => {
-      if (v === 'side' || v === 'wipe' || v === 'onion') picked.of(w).set(v);
+      if (v === 'side' || v === 'wipe' || v === 'onion' || v === 'before' || v === 'after') picked.of(w).set(v);
     }),
 );
-function pickLook(l: Look) {
+export function pickLook(l: Look) {
   look.set(l);
   picked.set(l);
   void Storage.setItem('moga.compare-look', l);
@@ -92,7 +95,6 @@ scopeEffect(() => {
 /** A change that moved in time is played from each side's own entrance (element), or at the same clock time; a whole
  * step from the start of each side's changes (span), so a stretch that moved or grew starts together on both. */
 const align = scoped<'element' | 'clock' | 'span'>('clock');
-const moved = (u: Unit | null) => !!u && (u.change === 'retimed' || u.change === 'both') && !!u.before && !!u.after;
 // side by side unless the person picked another look; a move played from each side's own entrance
 const applied = perScope(() => ({ key: '' }));
 scopeEffect(() => {
@@ -145,9 +147,9 @@ function DragLayer(props: { width: number; left?: number }) {
     <View
       class="absolute inset-0"
       onWheel={bind((e) => scrub(e, props.width))}
-      onStartShouldSetResponder={() => look() !== 'side'}
-      onResponderGrant={grant}
-      onResponderMove={move}
+      onStartShouldSetResponder={() => look() === 'onion'}
+      onResponderGrant={(e) => grant(inContent(e))}
+      onResponderMove={(e) => move(inContent(e))}
       accessibilityLabel={tr('compare.drag')}
       testID="compare-drag"
     />
@@ -166,10 +168,6 @@ export const beforeShift = () => delta();
 const shifted = () => {
   const s = spans();
   return !!s.before && !!s.after && Math.abs(s.before.from - s.after.from) > 0.001;
-};
-const clock = (t: number) => {
-  const m = Math.floor(t / 60);
-  return `${m}:${(t - m * 60).toFixed(1).padStart(4, '0')}`;
 };
 /** Each side's length: past it, a side holds its last frame (a scene deleted makes the video shorter). */
 const lengths = { before: scoped(Infinity), after: scoped(Infinity) };
@@ -405,6 +403,23 @@ function Frames(props: { width: number; height: number; stacked?: boolean }) {
   const w = () => props.width,
     h = () => props.height;
   const drag = (x: number) => split.set(Math.max(0, Math.min(1, x / w())));
+  const alone = () => (look() === 'before' || look() === 'after' ? look() : null);
+  return (
+    <If when={alone()} else={<Both width={w()} height={h()} stacked={props.stacked} drag={drag} />}>
+      <View style={{ width: w(), height: h() }} testID={`compare-${look()}`}>
+        <If when={alone() === 'before'} else={<Stage version={target()!.to} side="after" testID="stage-after" />}>
+          <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
+        </If>
+        <DragLayer width={w()} />
+        <Side label={sideLabel(alone() as 'before' | 'after')} />
+      </View>
+    </If>
+  );
+}
+function Both(props: { width: number; height: number; stacked?: boolean; drag: (x: number) => void }) {
+  const w = () => props.width,
+    h = () => props.height;
+  const drag = props.drag;
   return (
     <If
       when={look() !== 'side'}
@@ -471,31 +486,6 @@ function Frames(props: { width: number; height: number; stacked?: boolean }) {
       </View>
     </If>
   );
-}
-
-/** A value in a few characters: motion by its presets' names (pop, press), never raw JSON for a list of steps. */
-const short = (v: unknown): string => {
-  if (v === undefined) return tr('compare.none');
-  const named = (x: unknown) => (x && typeof x === 'object' && 'use' in x ? String((x as { use: unknown }).use) : null);
-  if (Array.isArray(v) && v.length && v.every(named)) return v.map(named).join(tr('common.list_sep'));
-  if (named(v)) return named(v)!;
-  if (v && typeof v === 'object') return Array.isArray(v) ? tr('compare.items', { n: v.length }) : '…';
-  const s = typeof v === 'string' ? v : JSON.stringify(v);
-  return s.length > 14 ? s.slice(0, 13) + '…' : s;
-};
-/** The words on an element's chip: its name and, for one field, the value before and after. */
-/** What a change did to an element, in a line: logo · fontSize 160 → 200, sub · 入场 0:00.6 → 0:01.2. */
-export function chipText(u: Unit) {
-  if (u.change === 'added') return `${unitName(u)} · ${tr('review.added')}`;
-  if (u.change === 'removed') return `${unitName(u)} · ${tr('review.removed')}`;
-  if (u.was) return `${unitName(u)} · ${u.was.scene} → ${u.scene}`;
-  if (moved(u) && Math.abs(u.before!.enter - u.after!.enter) > 0.001)
-    return `${unitName(u)} · ${tr('compare.enter')} ${clock(u.before!.enter)} → ${clock(u.after!.enter)}`;
-  const f = u.fields.length === 1 && u.status === 'changed' ? u.fields[0]! : null;
-  // a list of steps whose names did not change (a preset's timing or strength): say what kind, not the same names twice
-  return f && short(f.before) !== short(f.after)
-    ? `${unitName(u)} · ${leaf(f.path).replace(/^props\./, '')} ${short(f.before)} → ${short(f.after)}`
-    : `${unitName(u)} · ${u.change === 'restyled' ? tr('compare.restyled') : u.change === 'both' ? tr('compare.restyled_retimed') : unitWhat(u)}`;
 }
 
 /** How the two versions are looked at, set once and rarely: behind a gear in the 反馈与历史 panel's header, so the panel
@@ -568,6 +558,8 @@ export function CompareSettings() {
             <Chip label={tr('compare.side')} icon="panels-top-left" selected={look() === 'side'} onPress={() => pickLook('side')} testID="look-side" />
             {lookChip('wipe')}
             {lookChip('onion')}
+            <Chip label={tr('compare.before')} selected={look() === 'before'} onPress={() => pickLook('before')} testID="look-before" />
+            <Chip label={tr('compare.after')} selected={look() === 'after'} onPress={() => pickLook('after')} testID="look-after" />
           </Section>
           <If when={scopes().length > 1}>
             <Section title={tr('compare.shows')} testID="group-scope">
@@ -706,6 +698,8 @@ export function CompareStage(props: { room: { width: number; height: number } })
 /** The frames drawn in 反馈与历史 rather than the preview: only while the preview is not on screen (the chat-only
  * layout, or closed), so a change is never drawn twice. */
 export const inline = () => comparing() && !!target() && !isOpen(PREVIEW);
+/** The chat draws the frames itself, under the reply whose turn they compare (features/turn-compare.tsx). */
+export const inChat = () => inline() && !!target()?.chat;
 /** The tallest the frames get in the panel: they stay pinned over the list, which keeps the rest of the height. */
 const INLINE_MAX = 380;
 /** The room the frames get between their tags and the play row. */

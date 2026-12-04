@@ -136,7 +136,9 @@ import captions from '../icons/captions.svg';
 import captionsOff from '../icons/captions-off.svg';
 import messageCircleQuestionMark from '../icons/message-circle-question-mark.svg';
 import circle from '../icons/circle.svg';
+import circleDot from '../icons/circle-dot.svg';
 import squareCheck from '../icons/square-check.svg';
+import split from '../icons/split.svg';
 import pipette from '../icons/pipette.svg';
 import swatchBook from '../icons/swatch-book.svg';
 import braces from '../icons/braces.svg';
@@ -155,6 +157,8 @@ import gauge from '../icons/gauge.svg';
 import languages from '../icons/languages.svg';
 import trendingUp from '../icons/trending-up.svg';
 import flame from '../icons/flame.svg';
+import squareDashed from '../icons/square-dashed.svg';
+import lasso from '../icons/lasso.svg';
 
 export const ICONS = {
   rocket: rocket,
@@ -294,7 +298,9 @@ export const ICONS = {
   'captions-off': captionsOff,
   'message-circle-question-mark': messageCircleQuestionMark,
   circle: circle,
+  'circle-dot': circleDot,
   'square-check': squareCheck,
+  split,
   pipette: pipette,
   'swatch-book': swatchBook,
   braces: braces,
@@ -313,5 +319,7 @@ export const ICONS = {
   languages: languages,
   'trending-up': trendingUp,
   flame: flame,
+  'square-dashed': squareDashed,
+  lasso: lasso,
 };
 export type IconName = keyof typeof ICONS;

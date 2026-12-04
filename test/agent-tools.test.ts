@@ -31,6 +31,28 @@ test('a 429 or 5xx from the model service is retried before the turn fails', asy
   assert.equal(calls, 3);
 });
 
+test('a request that goes quiet is asked again instead of holding the turn', async (t) => {
+  const was = RETRY.wait;
+  RETRY.wait = 50;
+  t.after(() => (RETRY.wait = was));
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    calls++;
+    // the first answer never comes: only the request's own signal ends it
+    if (calls === 1) return new Promise<Response>((_, fail) => init.signal!.addEventListener('abort', () => fail(init.signal!.reason)));
+    return Response.json({ model: 'm', choices: [{ message: { role: 'assistant', content: 'done' } }] });
+  });
+  const tools = { list: async () => [], call: async () => ({ ok: true, text: 'ok' }), close() {} };
+  const r = await apiTurn(
+    { url: 'https://x', key: 'k', model: 'm', provider: 'opencode-go' },
+    tools,
+    { system: '', prompt: 'hi', conversation: 'c1', projectDir: '', repo: '' },
+    () => {},
+  );
+  assert.equal(r.text, 'done');
+  assert.equal(calls, 2);
+});
+
 test('a 4xx other than 429 fails at once, and retries stop after RETRY.tries', async (t) => {
   const was = RETRY.ms;
   RETRY.ms = 1;

@@ -42,12 +42,16 @@ void main() {
   vec2 g = r * gl_FragCoord.xy;
   vec2 cell = floor(g / uCell);
   float a = 0.0;
-  // the dot of this cell and its neighbours: a big dot reaches past its own cell, as real halftone does
-  for (int dx = -1; dx <= 1; dx++) {
-    for (int dy = -1; dy <= 1; dy++) {
-      vec2 cc = (cell + vec2(float(dx), float(dy)) + 0.5) * uCell;
+  // the dot of this cell and its neighbours: a big dot reaches past its own cell, as real halftone does. A dot's
+  // radius is at most 0.72 of a cell, so only the three neighbours on this pixel's side of the cell can reach it
+  vec2 side = step(0.5, fract(g / uCell)) * 2.0 - 1.0;
+  // the tone is smooth over many cells, so one sample here serves the four dots (an fbm per dot cost 4x)
+  float tv = tone(gl_FragCoord.xy);
+  for (int i = 0; i <= 1; i++) {
+    for (int j = 0; j <= 1; j++) {
+      vec2 cc = (cell + vec2(float(i), float(j)) * side + 0.5) * uCell;
       vec2 world = cc * r;
-      float v = tone(world) * clearAt(world);
+      float v = tv * clearAt(world);
       // area follows tone: the radius grows with its square root, reaching the corners at full tone
       float rad = sqrt(v) * uCell * 0.72;
       float d = length(g - cc);
@@ -68,15 +72,15 @@ export default class HalftoneDots extends HTMLElement {
     const W = ctx.width || 1920;
     const H = ctx.height || 1080;
     const u = H / 1080;
-    this.sh.draw(W, H, 1, t, {
-      uCell: Math.max(6, (p.cell || 22) * u),
+    this.sh.draw(W, H, 1, t, (k) => ({
+      uCell: Math.max(6, (p.cell || 22) * u) * k,
       uAngle: ((p.angle ?? 15) * Math.PI) / 180,
       uSpeed: Math.max(0, p.speed),
       uMode: MODE[p.field] ?? 0,
       uLevel: clamp(p.level),
       uClear: clamp(p.clear),
       uInk: colorOf(ctx, p.ink || 'primary'),
-    });
+    }));
     set(this, 'opacity', fadeOf(t, ctx, p.fade).toFixed(3));
   }
 }

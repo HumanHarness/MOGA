@@ -1,0 +1,77 @@
+// A load on a stage that shows the composition already (every edit in the preview) keeps the project components it
+// built: the same element paints the new document, as a new one would (runtime/runtime.ts "spare"). Driven as the bench
+// drives the stage page: load, then a frame at a time. Needs Chromium, so it runs in local `pnpm check`.
+import { after } from 'node:test';
+import { test } from './slow-test.ts';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { PNG } from 'pngjs';
+import pixelmatch from 'pixelmatch';
+import { chromium } from 'playwright';
+import { createContext } from '../ops/context.ts';
+import { createStageHandler, listen } from '../ops/stage-server.ts';
+import { tmpProject } from './helpers.ts';
+
+const dir = tmpProject('product-ui');
+const ctx = createContext(dir);
+const server = await listen(createStageHandler(ctx.project), 0);
+const browser = await chromium.launch();
+after(async () => {
+  await browser.close();
+  server.close();
+});
+const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+await page.goto(`http://127.0.0.1:${(server.address() as { port: number }).port}/runtime/stage.html`);
+
+async function load() {
+  await page.evaluate(() => {
+    (window as any).TOTAL = undefined;
+    postMessage(JSON.stringify({ type: 'load', composition: 'showcase' }), '*');
+  });
+  await page.waitForFunction(() => typeof (window as any).TOTAL === 'number', null, { timeout: 60_000 });
+}
+async function frame(t: number) {
+  await page.evaluate((t) => (window as any).renderFrame(t), t);
+  return PNG.sync.read(await page.screenshot());
+}
+const diff = (a: PNG, b: PNG) => pixelmatch(a.data, b.data, null, a.width, a.height, { threshold: 0 });
+// mark the 3D device each nested composition shows, to tell afterwards whether it is the same element
+const mark = () => page.evaluate(() => document.querySelectorAll('[data-own]').forEach((e, k) => ((e as any).__mark = k + 1)));
+const marked = () => page.evaluate(() => [...document.querySelectorAll('device-3d,[data-own*="device-3d"]')].map((e) => (e as any).__mark ?? 0));
+
+test('window.TOTAL comes once a load has painted, so the first frame asked for after it is that frame', async () => {
+  // a new page: its load paints the start while the 3D device's screen picture decodes
+  await page.goto(page.url());
+  await load();
+  await page.evaluate(() => (window as any).renderFrame(10));
+  const first = PNG.sync.read(await page.screenshot());
+  await page.evaluate(() => (window as any).renderFrame(10));
+  assert.equal(diff(first, PNG.sync.read(await page.screenshot())), 0);
+});
+
+test('a load of the same composition keeps its components and paints what a fresh one paints', async () => {
+  await load();
+  const fresh = [await frame(3), await frame(10)];
+  await mark();
+  await load();
+  assert.ok(
+    (await marked()).every((m) => m > 0),
+    'the devices were kept',
+  );
+  const again = [await frame(3), await frame(10)];
+  assert.equal(diff(fresh[0], again[0]), 0, 'the laptop at 3 s');
+  assert.equal(diff(fresh[1], again[1]), 0, 'the phone at 10 s');
+});
+
+test('a component whose code changed is built again', async () => {
+  await load();
+  await mark();
+  const src = path.join(dir, 'components/device-3d/component.ts');
+  fs.appendFileSync(src, "\nconsole.debug('edited');\n");
+  await load();
+  assert.ok(
+    (await marked()).every((m) => m === 0),
+    'new devices',
+  );
+});

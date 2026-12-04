@@ -11,8 +11,9 @@
 //                                                            frame painted, { type: "ended" } at the end
 //   → { type: "pause" }                                      ← { type: "paused", t } the frame it stopped on
 //   → { type: "theme", theme }                               light or dark
-//   → { type: "hit", t, region: { x, y, w, h }, to? }        ← { type: "hit", scene (the group on screen, "" for none), layers, boxes } (composition pixels):
-//                                                            the layers drawn in the region at t, and where each is; with
+//   → { type: "hit", t, region: { x, y, w, h }, to?, path? } ← { type: "hit", scene (the group on screen, "" for none), layers, boxes } (composition pixels):
+//                                                            the layers the region picks at t (touched; whole, for one the
+//                                                            drag began on: path [[x, y], …] as drawn from there), and where each is; with
 //                                                            `to`, every layer in it on any frame from t to to (no boxes),
 //                                                            the stage left on the frame it showed
 //   → { type: "pick", x, y, hover? }                        ← { type: "pick", hover, scene, layers: [{ layer, box }] }
@@ -26,6 +27,7 @@
 // Answers go through window.nsh.postMessage (NSH's web view) or, in a plain iframe, to the parent window.
 import './protocol.ts';
 import * as diag from './diag.ts';
+import { onFrame, picks, type Outline } from './region.ts';
 
 type Msg = {
   type: string;
@@ -45,6 +47,8 @@ type Msg = {
   /** A hit's last frame: the layers in the region on any frame from `t` to it. */
   to?: number;
   region?: { x: number; y: number; w: number; h: number };
+  /** A hit's outline as drawn from where the drag began (composition pixels; `region` is its box): runtime/region.ts. */
+  path?: Outline;
   x?: number;
   y?: number;
   hover?: boolean;
@@ -225,10 +229,13 @@ function drawnBox(l: HTMLElement, k: number): Box | null {
   if (R - L < 0.5 || B - T < 0.5) return null;
   return { x: L / k, y: T / k, w: (R - L) / k, h: (B - T) / k };
 }
+/** Whether a layer is left out of what is drawn (a layer's tab draws only its element; the eye hides one): picking
+ * never finds it, whatever the frame's own styles say just now. */
+const soloedOut = (name: string) => (solo.length > 0 && !solo.includes(name)) || hidden.includes(name);
 function applySolo() {
   for (const l of document.querySelectorAll<HTMLElement>('[data-layer]')) {
     const name = l.dataset.layer ?? '';
-    l.style.visibility = (solo.length && !solo.includes(name)) || hidden.includes(name) ? 'hidden' : '';
+    l.style.visibility = soloedOut(name) ? 'hidden' : '';
   }
 }
 
@@ -430,7 +437,7 @@ async function handle(m: Msg) {
     let scene = '';
     for (const el of document.elementsFromPoint(m.x * k, m.y * k)) {
       const l = (el as HTMLElement).closest<HTMLElement>('[data-layer]');
-      if (!l?.dataset.layer || layers.some((x) => x.layer === l.dataset.layer) || !visible(l)) continue;
+      if (!l?.dataset.layer || layers.some((x) => x.layer === l.dataset.layer) || soloedOut(l.dataset.layer) || !visible(l)) continue;
       scene ||= l.closest<HTMLElement>('[data-group]')?.dataset.group ?? '';
       const box = drawnBox(l, k);
       if (box) layers.push({ layer: l.dataset.layer, box });
@@ -438,8 +445,10 @@ async function handle(m: Msg) {
     reply({ type: 'pick', hover: !!m.hover, scene, layers });
   } else if (m.type === 'hit' && m.region) {
     const r = m.region;
-    const k = innerWidth / window.MOGA.compiled.meta.width;
-    /** The layers drawn in the region on the frame shown now, each with its box. */
+    const path = Array.isArray(m.path) ? m.path : null;
+    const meta = window.MOGA.compiled.meta;
+    const k = innerWidth / meta.width;
+    /** The layers the region picks on the frame shown now (runtime/region.ts), each with its box. */
     const inRegion = () => {
       const found: { layer: string; box: Box; el: HTMLElement }[] = [];
       let scene = '';
@@ -448,12 +457,15 @@ async function handle(m: Msg) {
         scene = el.dataset.group || scene;
         // the elements of this group itself, not of a group inside it (that one is visited on its own)
         for (const l of [...el.querySelectorAll<HTMLElement>('[data-layer]')].filter((x) => x.closest('.scene') === el)) {
-          if (getComputedStyle(l).opacity === '0') continue;
+          // what the tab does not draw (a layer's tab draws only its element) is not there to circle
+          if (!l.dataset.layer || soloedOut(l.dataset.layer)) continue;
+          const cs = getComputedStyle(l);
+          if (cs.opacity === '0' || cs.visibility === 'hidden') continue;
           const b = drawnBox(l, k);
           if (!b) continue;
-          const { x, y, w, h } = b;
-          if (x < r.x + r.w && x + w > r.x && y < r.y + r.h && y + h > r.y && l.dataset.layer && !found.some((f) => f.layer === l.dataset.layer))
-            found.push({ layer: l.dataset.layer, box: { x, y, w, h }, el: l });
+          const seen = onFrame(b, meta.width, meta.height);
+          if (seen && picks(seen, r, path) && l.dataset.layer && !found.some((f) => f.layer === l.dataset.layer))
+            found.push({ layer: l.dataset.layer, box: b, el: l });
         }
       }
       // back to front, as the stage stacks them: the Studio draws each box (and its name) in this order

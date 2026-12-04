@@ -64,6 +64,7 @@
         "ops/history.ts",
         "ops/revert.ts",
         "core/sequence.ts",
+        "core/isolate.ts",
         "ops/trail.ts",
         "ops/projects.ts",
         "ops/write-atomic.ts",
@@ -76,6 +77,10 @@
         "ops/cloud.ts",
         "ops/cloud-sync.ts",
         "ops/download.ts",
+        "ops/media-later.ts",
+        "ops/media-state.ts",
+        "ops/media-used.ts",
+        "ops/open-link.ts",
         "ops/review.ts",
         "ops/search-text.ts",
         "ops/search-index.ts",
@@ -154,12 +159,14 @@
         "runtime/depth.ts",
         "runtime/typing.ts",
         "runtime/component-ctx.ts",
+        "runtime/own-components.ts",
         "runtime/code.ts",
         "runtime/adjust.ts",
         "runtime/sound.ts",
         "runtime/diag.ts",
         "runtime/protocol.ts",
         "runtime/host.ts",
+        "runtime/region.ts",
         "ops/stage-server.ts"
       ],
       "dependsOn": ["DP1"]
@@ -184,7 +191,16 @@
       "fr": "Turn a video into pictures and footage without a screen.",
       "dp": "DP4 Headless renderer: stage pages, stills, contact sheets and parallel video encode.",
       "level": 4,
-      "modules": ["ops/render.ts", "ops/frame-grab.ts", "ops/chromium.ts"],
+      "modules": [
+        "ops/render.ts",
+        "ops/frame-keys.ts",
+        "ops/render-jobs.ts",
+        "ops/render-outputs.ts",
+        "ops/encode.ts",
+        "ops/sound-mix.ts",
+        "ops/frame-grab.ts",
+        "ops/chromium.ts"
+      ],
       "dependsOn": ["DP1", "DP2"],
       "children": [
         {

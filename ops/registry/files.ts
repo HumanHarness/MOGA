@@ -5,6 +5,10 @@
 import os from 'node:os';
 import type { Operation } from '../operation.ts';
 import { findMedia } from '../references.ts';
+import { reportTo } from '../download.ts';
+import { fetchLater, kindOf, mediaLater } from '../media-later.ts';
+import { mediaStates } from '../media-state.ts';
+import { mediaUsed } from '../media-used.ts';
 
 /** Files sent in parts, until import_file takes them. */
 const uploads = new Map<string, { parts: Buffer[]; bytes: number; at: number }>();
@@ -37,6 +41,47 @@ export const FILE_OPERATIONS: Operation[] = [
     },
     positional: ['query'],
     run: (_ctx, i) => findMedia(i.dir || os.homedir(), { query: i.query, kind: i.kind, limit: i.limit }),
+  },
+  {
+    name: 'fetch_media',
+    writes: true,
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      'The media files still to come into this project (one opened from the web: open_pack url, cloud_open later): with list, each with path and size, downloading nothing; else downloads them (only path, when given) one after another, each resumed, retried and checked, listed in downloads as later:<path> while it comes. Answers what came in (kind, name, path). Until a file is in, the elements that show it are blank.',
+    input: {
+      type: 'object',
+      properties: {
+        list: { type: 'boolean', description: 'Only list what is still to come' },
+        path: { type: 'string', description: 'Only this file (media/…)' },
+      },
+    },
+    positional: ['path'],
+    run: (ctx, i) =>
+      i.list
+        ? mediaLater(ctx.project.dir).map((x) => ({ path: x.path, size: x.size, kind: kindOf(x.path) }))
+        : fetchLater(ctx.project.dir, { only: i.path, ...reportTo(ctx) }).then((got) => (got.length && ctx.onChange?.({ op: 'fetch_media', input: i }), got)),
+  },
+  {
+    name: 'media_state',
+    fr: 'FR1',
+    description:
+      'Where media files stand, and whether the preview can show them now: each with path, kind, phase (ready: in the project; coming: still to come from the web it was opened from; downloading: on its way, received of size bytes; failed: its last download failed, with error, and fetch_media tries again; missing: named by an element but not in the project and not coming) and preview (plays: drawn now; waits: drawn once it arrives; none: failed, missing, or a format MOGA does not read). composition or asset: the media it uses (nested compositions and assets included); path: one file; nothing: every file still to come. Read-only.',
+    input: {
+      type: 'object',
+      properties: {
+        composition: { type: 'string', description: 'The media this composition uses' },
+        asset: { type: 'string', description: 'The media this asset uses' },
+        path: { type: 'string', description: 'One file (media/…)' },
+      },
+    },
+    positional: ['composition'],
+    run: (ctx, i) => {
+      const dir = ctx.project.dir;
+      if (i.path) return mediaStates(dir, [i.path]);
+      if (i.composition || i.asset) return mediaStates(dir, mediaUsed(ctx.project, i.asset ? { asset: i.asset } : { composition: i.composition }));
+      return mediaStates(dir);
+    },
   },
   {
     name: 'upload_part',

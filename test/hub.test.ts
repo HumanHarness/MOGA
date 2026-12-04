@@ -2,6 +2,7 @@
 // an in-memory SQLite database (D1's dialect) and an in-memory bucket. No network beyond this computer, no browser.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -12,6 +13,7 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { publish as hubPublish } from '../ops/hub.ts';
 import { placeholderOf } from '../ops/placeholder.ts';
+import { splitMedia } from '../ops/package-format.ts';
 import { unzipSync, zipSync } from 'fflate';
 import { PNG } from 'pngjs';
 import { thumbHashToRGBA } from 'thumbhash';
@@ -330,6 +332,59 @@ test('a library folder goes to the Hub as a bundle: its card counts what it hold
   assert.deepEqual([o.name, o.latest, o.bundle, o.tag], ['price-kit', '1.0.1', true, 'prices']);
   // a name stays one kind
   await assert.rejects(run(kit, 'hub_publish', { tag: 'price-tag', version: '9.0.0', name: 'price-kit', preview: false }), /is a bundle/);
+});
+
+test("a bundle's video goes to the Hub in pieces apart from the package; importing fetches and checks them", async () => {
+  const kit = createContext(tmpProject());
+  const clip = crypto.randomBytes(32 * 1024 * 1024 + 4096);
+  fs.mkdirSync(path.join(kit.project.dir, 'media'), { recursive: true });
+  fs.writeFileSync(path.join(kit.project.dir, 'media', 'city.mp4'), clip);
+  await run(kit, 'move_to_folder', { folder: 'footage', items: [{ kind: 'media', name: 'media/city.mp4' }] });
+  const r = await run(kit, 'hub_publish', { folder: 'footage', version: '1.0.0', name: 'city-footage', preview: false });
+  // the package on the Hub is small; the video is two pieces, kept while the version is listed
+  const blob = bucket.keys().find((k) => k === `blobs/${r.hash}.mogapkg`)!;
+  assert.ok(((await bucket.get(blob))?.size ?? Infinity) < 10_000);
+  const pieces = (await env.DB.prepare(`SELECT hash FROM package_chunks WHERE package = ?`).bind(r.hash).all<{ hash: string }>()).results!.map((x) => x.hash);
+  assert.equal(pieces.length, 2);
+  for (const h of pieces) assert.ok(bucket.keys().includes(`chunks/${h.slice(7)}`));
+  assert.equal((await fetch(`${base}/v1/chunks/${pieces[0]}?package=${r.hash}`)).status, 200);
+  assert.equal((await fetch(`${base}/v1/chunks/${pieces[0]}?package=sha256-${'0'.repeat(64)}`)).status, 404);
+
+  const other = createContext(tmpProject());
+  const got = await run(other, 'hub_import', { name: 'city-footage' });
+  assert.deepEqual(got.added, ['media:city.mp4']);
+  assert.ok(fs.readFileSync(path.join(other.project.dir, 'media', 'city.mp4')).equals(clip));
+
+  // opened as a project from the market's link, it opens with the slim package; the video comes after (fetch_media)
+  const link = `${base}/v1/blobs/${r.hash}`;
+  const slim = new Uint8Array(await (await fetch(link)).arrayBuffer());
+  const opened = await run(other, 'open_pack', { data: Buffer.from(slim).toString('base64'), url: link });
+  assert.equal(opened.later, 1);
+  assert.ok(!fs.existsSync(path.join(opened.dir, 'media', 'city.mp4')));
+  const there = createContext(opened.dir);
+  assert.deepEqual(await run(there, 'fetch_media', { list: true }), [{ path: 'media/city.mp4', size: clip.length, kind: 'video' }]);
+  assert.deepEqual(await run(there, 'fetch_media', {}), [{ kind: 'video', name: 'city.mp4', path: 'media/city.mp4' }]);
+  assert.ok(fs.readFileSync(path.join(opened.dir, 'media', 'city.mp4')).equals(clip));
+  // without where it came from, the slim copy cannot bring its video
+  await assert.rejects(run(other, 'open_pack', { data: Buffer.from(slim).toString('base64') }), /Hub copy/);
+
+  // a package that lists pieces the Hub lacks is refused, saying which
+  const fake = crypto.randomBytes(4096);
+  fs.writeFileSync(path.join(kit.project.dir, 'media', 'city.mp4'), fake);
+  const packed = new Uint8Array(
+    fs.readFileSync((await run(kit, 'pack_folder', { folder: 'footage', version: '1.0.1', name: 'city-footage', preview: false })).file),
+  );
+  const res = await fetch(`${base}/v1/packages`, {
+    method: 'POST',
+    body: splitMedia(packed).bytes as unknown as BodyInit,
+    headers: { authorization: 'Bearer secret', 'content-type': 'application/zip' },
+  });
+  assert.equal(res.status, 409);
+  assert.deepEqual(((await res.json()) as { missing: string[] }).missing, ['sha256-' + crypto.createHash('sha256').update(fake).digest('hex')]);
+
+  // once it is off the Hub, its pieces are not handed out
+  await run(kit, 'hub_unlist', { name: 'city-footage' });
+  assert.equal((await fetch(`${base}/v1/chunks/${pieces[0]}?package=${r.hash}`)).status, 404);
 });
 
 test("hub_items lists what packages hold one by one, a bundle's items too; hub_import items brings one in alone", async () => {

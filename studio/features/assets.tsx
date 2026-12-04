@@ -10,32 +10,28 @@ import { Enter } from '../ui/motion';
 import { Icon } from '../ui/icon';
 import { Picker, SplitButton } from '../ui/select';
 import { base, op, fileUrl, outUrl, WEB, type Example } from '../api';
-import { draftSkill, examples, mention, openTab, playing, refresh, tell, unmention, tellError } from '../store';
-import type { Ref } from '../api';
-import { isOpen, openSide, PREVIEW } from '../panels';
+import { examples, playing, tellError } from '../store';
 import { sounding, toggleSound } from './listen';
 import { concentric } from '../ui/shape';
-import { kindOf, openTokens } from './tokens';
+import { openTokens } from './tokens';
 import { OnlinePane } from './online';
-import { startPublish, startPublishFolder } from './account';
 
 import { spot } from '../ui/spot';
-import { popMenu, RightMenu, type MenuEntry } from '../ui/menu';
-import { openExport } from './export';
+import { popMenu, RightMenu } from '../ui/menu';
 import { ExportPicked } from './library-export';
+import { cite, citeAll, folderMenu, importRow, menuOf, open, openComing, opens } from './assets-actions';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, perScope, scoped } from '../scope';
 import { allFolders, Crumbs, carried, dragProps, dropFill, dropProps, enter, makeFolder, moveRows, pickedRows, renameFolder } from './assets-folders';
 import { codePath, linkCodebase, linking } from './assets-import';
-import { ImportingRow, ImportPlaceholder, importBytes, importFiles, importFromProject, importPaths, importPicked, incoming, type Job } from './imports';
+import { ImportingRow, ImportPlaceholder, importBytes, importFiles, importPaths, importPicked, incoming, type Job } from './imports';
 import { ClashDialog, importTokens } from './assets-tokens';
 import { ActiveFilters, FilterMenu, filtersOn } from './assets-filters';
 export { LibraryViewSwitch } from './assets-filters';
-import { ExampleCard, seek } from './assets-example';
+import { ExampleCard } from './assets-example';
 export { ExampleCard, ExampleMedia } from './assets-example';
 import {
   KIND_NAME,
-  browse,
   demo,
   folder,
   iconOf,
@@ -67,80 +63,6 @@ import { openFormat } from './format';
 /** Bytes as base64, a chunk at a time (a long argument list would overflow the stack). */
 // ---- the library as one browser, like After Effects' Project panel: folders, then everything filed in them, of every
 // kind. A click selects, a double click opens it in a tab; search and the kind chips look in every folder below.
-
-/** What a double click (or 打开) does: compositions, assets and references open in a tab; a mark opens its video. */
-/** Puts a row into the conversation's message: a skill as the /skill it asks for, anything else as a reference. */
-function cite(r: Row, quiet = false) {
-  const ref = r.kind === 'skill' ? null : refOf(r);
-  if (r.kind === 'skill') draftSkill.set(r.name);
-  else if (ref) mention(ref);
-  else return;
-  if (!quiet)
-    said(r.kind === 'skill' ? tr('library.skill_used', { name: r.name }) : tr('library.quoted', { title: r.title }), ref ? [ref] : [], r.kind === 'skill');
-}
-/** The snack bar after citing: what went where, and a step on (to the conversation when it is not showing, else undo). */
-function said(text: string, refs: Ref[], skill = false) {
-  if (!isOpen('chat')) return tell(text, { label: tr('common.go_see'), run: () => openSide('chat') });
-  tell(text, { label: tr('shortcut.undo'), run: () => (skill ? draftSkill.set('') : refs.forEach(unmention)) });
-}
-/** What a row's own button does: open it in a tab, or for what has no tab (a template, a skill) cite it. */
-const opens = (r: Row) =>
-  r.kind !== 'template' &&
-  r.kind !== 'codebase' &&
-  r.kind !== 'site' &&
-  r.kind !== 'document' &&
-  r.kind !== 'component' &&
-  (r.kind !== 'media' || r.media === 'image' || r.media === 'audio');
-/** Opens a tab in the preview, and shows the preview if it was hidden or behind another panel's tab, so the press
- * always lands on what it opened. */
-function openPreview(t: Parameters<typeof openTab>[0]) {
-  openTab(t);
-  openSide(PREVIEW);
-}
-function open(r: Row) {
-  if (r.project) return void importRow(r);
-  if (!opens(r)) return cite(r);
-  if (r.kind === 'composition' || r.kind === 'asset' || r.kind === 'reference' || r.kind === 'media') openPreview({ kind: r.kind, name: r.name });
-  // a rule, a skill or a code file is text: it opens to be read
-  else if (r.kind === 'rule' || r.kind === 'skill' || r.kind === 'code') openPreview({ kind: 'doc', name: `${r.kind}:${r.name}` });
-  // a token opens in the project's tokens, to be set
-  else if (r.kind === 'token') openTokens(kindOf(r.type ?? ''), { token: `{${r.name}}` });
-  else if (r.kind === 'example') {
-    const e = examples().find((x) => x.id === r.name);
-    if (e?.reference) openPreview({ kind: 'reference', name: e.reference });
-    else if (e?.composition) openPreview({ kind: 'composition', name: e.composition });
-    else if (e?.asset) openPreview({ kind: 'asset', name: e.asset });
-    if (e && (e.t !== undefined || e.from !== undefined)) seek(e.t ?? e.from ?? 0);
-  }
-}
-/** Copies another project's composition or asset into this one; the copy is this project's own from then on. */
-async function importRow(r: Row) {
-  if (!r.project) return;
-  if (r.kind === 'token') return importTokens([r]);
-  importing.set(keyOf(r));
-  const w = here();
-  try {
-    // a job like any import: on the imports card while it copies, and kept there with why if it fails
-    const from = r.project.id;
-    const got = await w.run(() => importFromProject(r.title, () => op<{ name: string }>('import_item', { project: from, kind: r.kind, name: r.name })));
-    await w.run(refresh);
-    await w.run(browse);
-    w.run(() => {
-      if (r.kind === 'composition' || r.kind === 'asset') openTab({ kind: r.kind, name: got.name });
-      tell(tr('library.copied_in', { title: r.title }));
-    });
-  } catch (e) {
-    if (!(e as { cancelled?: boolean }).cancelled) w.run(() => tellError((e as Error).message, e));
-  } finally {
-    w.run(() => importing.set(''));
-  }
-}
-const refOf = (r: Row): Ref | null =>
-  r.project || r.kind === 'skill' || r.kind === 'component'
-    ? null
-    : r.kind === 'example'
-      ? { kind: 'example', id: r.name, label: r.title }
-      : { kind: r.kind, id: r.name, label: r.title };
 
 /** The far-right column of a row that can be seen or heard: a picture's thumbnail (a press opens it), or a filled
  * play button, which plays a sound in place and opens a video in its tab, playing. */
@@ -185,23 +107,9 @@ function RowMedia(props: { r: Row }) {
   );
 }
 
-/** A right-click menu: a composition exports (with every composition picked with it); a project component goes online. */
-const menuOf = (r: Row) => (): MenuEntry[] => {
-  if (r.kind === 'component') return [{ label: tr('account.publish_menu'), onSelect: () => void startPublish(r.name, r.title) }];
-  const comps = picked().includes(keyOf(r))
-    ? picked()
-        .filter((k) => k.startsWith('composition:'))
-        .map((k) => k.slice('composition:'.length))
-    : [r.name];
-  return [{ label: comps.length > 1 ? tr('export.library_many', { n: comps.length }) : tr('export.library'), onSelect: () => openExport(comps) }];
-};
-const folderMenu = (f: { path: string; name: string }) => (): MenuEntry[] => [
-  { label: tr('account.publish_folder_menu'), onSelect: () => void startPublishFolder(f.path, f.name) },
-];
-const hasMenu = (r: Row) => (r.kind === 'composition' || r.kind === 'component') && !r.project;
-/** A row or card with its right-click menu, where it has one. */
+/** A row or card with its menu: a right click on the desktops and the web, a held finger on a touch screen. */
 function WithMenu(props: { r: Row; children: JSX.Element }) {
-  return hasMenu(props.r) ? <RightMenu items={menuOf(props.r)}>{props.children}</RightMenu> : props.children;
+  return <RightMenu items={menuOf(props.r)}>{props.children}</RightMenu>;
 }
 
 function ItemRow(props: { r: Row }) {
@@ -212,7 +120,7 @@ function ItemRow(props: { r: Row }) {
   return (
     <WithMenu r={r}>
       <View
-        onContextMenu={hasMenu(r) ? popMenu(menuOf(r)) : undefined}
+        onContextMenu={popMenu(menuOf(r))}
         class={`flex-row items-center gap-(--space-2) rounded-(--radius-lg) pr-(--space-2) ${carried(r) ? 'bg-primary/25' : here() ? 'bg-secondary-container' : 'hover:bg-accent'}`}
         {...dragProps(r)}
         testID={`row-${r.kind}-${r.name}`}
@@ -228,7 +136,10 @@ function ItemRow(props: { r: Row }) {
           role="button"
           ref={spot(`item-${r.kind}-${r.name}`, () => (keys) => (keys?.shift ? add(keyOf(r)) : picked.set([keyOf(r)])))}
           class="flex-1 flex-row items-center gap-(--space-3) rounded-(--radius-lg) py-(--space-2) pl-(--space-3)"
-          accessibilityLabel={tr('library.row', { title: r.title, kind: KIND_NAME(r.kind) })}
+          accessibilityLabel={tr('library.row', {
+            title: r.title,
+            kind: KIND_NAME(r.kind),
+          })}
           testID={`item-${r.kind}-${r.name}`}
         >
           <Icon name={iconOf(r)} size={20} tone={here() ? 'on-secondary-container' : inkOf(r)} />
@@ -243,7 +154,12 @@ function ItemRow(props: { r: Row }) {
           <Chip label={tr('library.new')} tone="primary" size="sm" testID={`new-${r.kind}-${r.name}`} />
         </If>
         <If when={r.from}>
-          <Chip label={tr('library.from', { project: r.from?.projectName ?? tr('common.another_project') })} icon="folder-input" />
+          <Chip
+            label={tr('library.from', {
+              project: r.from?.projectName ?? tr('common.another_project'),
+            })}
+            icon="folder-input"
+          />
         </If>
         <If when={r.usedBy?.length}>
           <Chip label={tr('library.used_by', { n: r.usedBy?.length })} icon="layers" testID={`used-${r.kind}-${r.name}`} />
@@ -270,7 +186,11 @@ function ItemRow(props: { r: Row }) {
             icon="folder-input"
             variant="tonal"
             size="sm"
-            accessibilityLabel={tr('library.copy_here', { project: r.project.name, kind: KIND_NAME(r.kind), title: r.title })}
+            accessibilityLabel={tr('library.copy_here', {
+              project: r.project.name,
+              kind: KIND_NAME(r.kind),
+              title: r.title,
+            })}
             disabled={!!importing()}
             onPress={() => void importRow(r)}
             testID={`import-${r.kind}-${r.name}`}
@@ -280,7 +200,10 @@ function ItemRow(props: { r: Row }) {
             {/* the library never edits a film itself: cite it in the conversation and say what to do with it */}
             <IconButton
               icon="at-sign"
-              label={tr('library.cite', { kind: KIND_NAME(r.kind), title: r.title })}
+              label={tr('library.cite', {
+                kind: KIND_NAME(r.kind),
+                title: r.title,
+              })}
               size="sm"
               onPress={() => cite(r)}
               testID={`cite-${r.kind}-${r.name}`}
@@ -288,7 +211,10 @@ function ItemRow(props: { r: Row }) {
             {opens(r) ? (
               <IconButton
                 icon="app-window"
-                label={tr('library.open', { kind: KIND_NAME(r.kind), title: r.title })}
+                label={tr('library.open', {
+                  kind: KIND_NAME(r.kind),
+                  title: r.title,
+                })}
                 size="sm"
                 onPress={() => open(r)}
                 testID={`open-${r.kind}-${r.name}`}
@@ -344,7 +270,7 @@ function ItemCard(props: { r: Row; width: number }) {
   return (
     <WithMenu r={r}>
       <View
-        onContextMenu={hasMenu(r) ? popMenu(menuOf(r)) : undefined}
+        onContextMenu={popMenu(menuOf(r))}
         class={`gap-(--space-2) rounded-(--radius-lg) p-(--space-3) ${carried(r) ? 'bg-primary/25' : here() ? 'bg-secondary-container' : 'bg-surface-container-high hover:bg-surface-container-highest'}`}
         style={{ width: props.width }}
         {...dragProps(r)}
@@ -400,13 +326,34 @@ function ItemCard(props: { r: Row; width: number }) {
             <Chip label={tr('library.new')} tone="primary" size="sm" testID={`new-${r.kind}-${r.name}`} />
           </If>
           {r.project ? null : (
-            <IconButton
-              icon="at-sign"
-              label={tr('library.cite', { kind: KIND_NAME(r.kind), title: r.title })}
-              size="sm"
-              onPress={() => cite(r)}
-              testID={`cite-${r.kind}-${r.name}`}
-            />
+            <>
+              <IconButton
+                icon="at-sign"
+                label={tr('library.cite', {
+                  kind: KIND_NAME(r.kind),
+                  title: r.title,
+                })}
+                size="sm"
+                onPress={() => cite(r)}
+                testID={`cite-${r.kind}-${r.name}`}
+              />
+              {/* as on a row: what has a tab opens in it with one press, not only a double click */}
+              {opens(r) ? (
+                <IconButton
+                  icon="app-window"
+                  label={tr('library.open', {
+                    kind: KIND_NAME(r.kind),
+                    title: r.title,
+                  })}
+                  size="sm"
+                  onPress={() => {
+                    open(r);
+                    if (r.kind === 'reference') playing.set(true);
+                  }}
+                  testID={`open-${r.kind}-${r.name}`}
+                />
+              ) : null}
+            </>
           )}
         </View>
         <Text class="tabular-nums truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
@@ -459,19 +406,14 @@ function Grid(props: { rows: Row[]; coming?: Job[] }) {
   return (
     <View class="flex-row flex-wrap gap-(--space-3)" onLayout={bind((e) => width.set(e.bounds.size.width))} testID="library-grid">
       {/* files still coming in first, where they will land */}
-      {width() ? (props.coming ?? []).map((j) => <ImportPlaceholder j={j} width={w()} radius={PICTURE_RADIUS} />) : null}
+      {width()
+        ? (props.coming ?? []).map((j) => <ImportPlaceholder j={j} width={w()} radius={PICTURE_RADIUS} onPress={j.path ? () => openComing(j) : undefined} />)
+        : null}
       {width() ? props.rows.map((r) => <ItemCard r={r} width={w()} />) : null}
     </View>
   );
 }
 
-function citeAll(rows: Row[]) {
-  rows.forEach((r) => cite(r, true));
-  said(
-    tr('library.quoted_n', { n: rows.length }),
-    rows.map(refOf).filter((x): x is Ref => !!x),
-  );
-}
 /** Several rows picked: cite them all in the conversation, or move them into a folder together. */
 function Picked() {
   const rows = () => pickedRows().filter((r) => !r.project);
@@ -582,7 +524,9 @@ export function AssetsPane() {
         void importPaths(e.uris);
       }}
       testID="library-drop"
-      ref={spot('library-drop', undefined, { drop: (name, bytes) => void importBytes(name, bytes) })}
+      ref={spot('library-drop', undefined, {
+        drop: (name, bytes) => void importBytes(name, bytes),
+      })}
     >
       <View class="gap-(--space-2) px-(--space-4) pb-(--space-2)">
         {/* the search, and beside it what narrows it: kinds, what kind of 素材 and which projects, in one menu */}
@@ -609,9 +553,21 @@ export function AssetsPane() {
             onPress={pickFiles}
             items={[
               { value: 'files', title: tr('library.add_files'), icon: 'plus' },
-              { value: 'folder', title: tr('library.add_folder_ref'), icon: 'folder-code' },
-              { value: 'project', title: tr('library.add_from_project'), icon: 'folder-input' },
-              { value: 'token', title: tr('library.add_token'), icon: 'swatch-book' },
+              {
+                value: 'folder',
+                title: tr('library.add_folder_ref'),
+                icon: 'folder-code',
+              },
+              {
+                value: 'project',
+                title: tr('library.add_from_project'),
+                icon: 'folder-input',
+              },
+              {
+                value: 'token',
+                title: tr('library.add_token'),
+                icon: 'swatch-book',
+              },
             ]}
             value=""
             onChange={addVia}
@@ -687,7 +643,9 @@ export function AssetsPane() {
                   onPress={() => enter(f.path)}
                   {...dropProps(f.path)}
                   class={`flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2) ${dropFill(f.path)}`}
-                  accessibilityLabel={tr('library.open_folder', { name: f.name })}
+                  accessibilityLabel={tr('library.open_folder', {
+                    name: f.name,
+                  })}
                   testID={`folder-${f.path}`}
                 >
                   <Icon name="folder" size={20} tone="primary" />
@@ -724,7 +682,7 @@ export function AssetsPane() {
                   ) : (
                     <>
                       {coming().map((j) => (
-                        <ImportingRow j={j} />
+                        <ImportingRow j={j} onPress={j.path ? () => openComing(j) : undefined} />
                       ))}
                       {rest.map((r) => (
                         <ItemRow r={r} />

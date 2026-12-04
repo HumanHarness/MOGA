@@ -81,10 +81,15 @@ export const CLOUD_OPERATIONS: Operation[] = [
     input: {
       type: 'object',
       required: ['id'],
-      properties: { id: { type: 'string', description: 'The cloud project (pj…)' }, snapshot: { type: 'string' }, name: { type: 'string', maxLength: 80 } },
+      properties: {
+        id: { type: 'string', description: 'The cloud project (pj…)' },
+        snapshot: { type: 'string' },
+        name: { type: 'string', maxLength: 80 },
+        later: { type: 'boolean', description: "Someone else's project: open it before its large media files are in, and bring them with fetch_media" },
+      },
     },
     positional: ['id'],
-    run: (ctx, i) => cloud.cloudOpen(i.id, { ...reportTo(ctx), progress: ctx.progress, snapshot: i.snapshot, name: i.name }),
+    run: (ctx, i) => cloud.cloudOpen(i.id, { ...reportTo(ctx), progress: ctx.progress, snapshot: i.snapshot, name: i.name, later: i.later }),
   },
   {
     name: 'cloud_delete',

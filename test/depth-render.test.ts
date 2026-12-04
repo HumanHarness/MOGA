@@ -1,7 +1,8 @@
 // A depth space painted for real (needs Chromium; local `pnpm check`): what is nearer covers what is farther whatever
 // the element order, an element of the outer composition passes between the elements of a shared group, distance
 // shrinks, and a camera without a lens paints as it always did.
-import { test, after } from 'node:test';
+import { after } from 'node:test';
+import { test } from './slow-test.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

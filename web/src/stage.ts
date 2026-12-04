@@ -8,7 +8,7 @@ export type StageMeta = { duration: number; fps: number; width: number; height: 
 type StageWindow = Window & {
   renderFrameIndex(n: number): void;
   renderFrame(t: number): void;
-  mogaCapture(scale: number): Promise<HTMLCanvasElement>;
+  mogaCapture(scale: number, alpha?: boolean): Promise<HTMLCanvasElement>;
   mogaSettled(): Promise<void>;
 };
 
@@ -37,7 +37,21 @@ export class StagePage {
     const w = payload.doc.meta?.width ?? 1920;
     const h = payload.doc.meta?.height ?? 1080;
     const frame = document.createElement('iframe');
-    Object.assign(frame.style, { position: 'fixed', left: '-20000px', top: '0', width: `${w}px`, height: `${h}px`, border: '0', pointerEvents: 'none' });
+    // in the viewport, though nearly see-through and behind the page: WebKit (Safari, every iPhone browser) stops
+    // animation frames in an iframe placed off screen, so the stage, and the code layers in it, never settled there
+    Object.assign(frame.style, {
+      position: 'fixed',
+      left: '0',
+      top: '0',
+      width: `${w}px`,
+      height: `${h}px`,
+      border: '0',
+      pointerEvents: 'none',
+      opacity: '0.01',
+      zIndex: '-1',
+      transform: 'scale(0.05)',
+      transformOrigin: '0 0',
+    });
     frame.setAttribute('aria-hidden', 'true');
     frame.src = STAGE_URL;
     const page = new StagePage(frame);
@@ -89,11 +103,11 @@ export class StagePage {
   /** Inspect, the render-level checks, is part of the web stage already. */
   async addScriptTag(_o: unknown): Promise<void> {}
 
-  /** Paints frame n and takes a picture of it at the page's size. */
-  async capture(n: number, scale = this.scale): Promise<HTMLCanvasElement> {
+  /** Paints frame n and takes a picture of it at the page's size (with alpha: what is see-through stays so). */
+  async capture(n: number, scale = this.scale, alpha = false): Promise<HTMLCanvasElement> {
     this.window.renderFrameIndex(n);
     await this.window.mogaSettled();
-    return this.window.mogaCapture(scale);
+    return this.window.mogaCapture(scale, alpha);
   }
 
   async close(): Promise<void> {

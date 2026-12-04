@@ -27,7 +27,8 @@ import { S, background, langSuffix, needTarget, range, rel, stretch, target, toF
 import { MG, Project, type Target } from './project.ts';
 import { searchElements } from './element-search.ts';
 import { motionPresets } from './motion-presets.ts';
-import { contactSheet, lookSheet, PRESETS, type Progress, type Still } from './render.ts';
+import { contactSheet, lookSheet, type PreviewResult, type Progress, type Still } from './render.ts';
+import { JOB_OPERATIONS, RENDER_OPERATIONS, asJob } from './registry/render.ts';
 import { check as lint, ci, keyFrames, layersAt, overStretch, proveGuard } from './verify.ts';
 import { codeRules, describeRules, fileOf as ruleFile, loadRule, runCodeRules } from './code-rules.ts';
 import { Library, applyTemplate, trackOf, type Example } from './library.ts';
@@ -72,16 +73,16 @@ import { keepOf, reminder, trail } from './trail.ts';
 import * as review from './review.ts';
 import * as projects from './projects.ts';
 import { labelRows, labelsOf, nestedOf, type Labelled } from './labels.ts';
-import { OPEN_PACK_INPUT, openFile } from './hub.ts';
+import { mediaLater } from './media-later.ts';
 import * as exchange from './exchange.ts';
 import * as packages from './packages.ts';
 import { systemFonts } from './fonts.ts';
 import * as tokens from './tokens.ts';
 import { Project as ProjectDir } from './project.ts';
+import { checkClaims } from '../agent/chat.ts';
 import { workingFolders, workingIn } from '../agent/working.ts';
 import { logError, log, newCallId, scope as currentScope, withScope } from '../core/log.ts';
-import type { Compiled, Doc, Note } from '../core/types.ts';
-import { TRANSITIONS } from '../core/types.ts';
+import { TRANSITIONS, type Compiled, type Doc, type Note } from '../core/types.ts';
 import { collectText, type Where } from '../core/i18n.ts';
 import { joinPhrases } from './search-words.ts';
 import { libraryHits, rank, type Hit } from './search-rank.ts';
@@ -567,6 +568,8 @@ export const OPERATIONS: Operation[] = [
       assets: ctx.project.list('assets'),
       langs: ctx.project.langs(),
       tokens: Object.keys(MG.flattenTokens(ctx.project.tokens())).length,
+      // media still to come from the web the project was opened from (fetch_media brings them)
+      ...(mediaLater(ctx.project.dir).length ? { later: mediaLater(ctx.project.dir).length } : {}),
     }),
   },
   {
@@ -3555,98 +3558,7 @@ export const OPERATIONS: Operation[] = [
       return { pin: ctx.project.pin(i.composition, i.lang) };
     },
   },
-  {
-    name: 'render',
-    writes: true,
-    idempotent: true,
-    fr: 'FR4',
-    description:
-      'Render a composition, or one part of it (the time of an element, or from/to), to MP4: H.264, frame-exact, parallel workers. lang picks the language; lang="all" writes one video per language (<name>-<lang>.mp4). quality "draft" encodes fast at a lower quality; scale renders fewer pixels (0.5: 960×540 for 1080p). What is rendered is the composition as it was when render was called: edits made while it runs do not change it (a pin from `pin` freezes it earlier). For a quick look use preview.',
-    input: {
-      type: 'object',
-      required: ['composition'],
-      properties: {
-        composition: S.composition,
-        element: S.element,
-        from: S.time,
-        to: S.time,
-        theme: S.theme,
-        lang: { ...S.lang, pattern: '^(all|[a-z]{2,3}(-[A-Za-z0-9]{2,8})*)$', description: S.lang.description + '. "all" renders one video per language' },
-        quality: { enum: ['final', 'draft'], default: 'final', description: 'final: x264 medium, CRF 18; draft: x264 ultrafast, CRF 26, for a quick check' },
-        encode: {
-          type: 'object',
-          description:
-            'Advanced encoding, over quality: codec (h264, or h265 for smaller files), crf (0-51, lower is better; h264 18 looks lossless, 23 is the usual default) or bitrate (kbps, a target instead of a constant quality), preset (encoder speed: slower makes smaller files of the same quality), keyframe (seconds between keyframes), audio (the sound in kbps). The web version encodes by bitrate: a crf there becomes a bitrate and preset does not apply.',
-          additionalProperties: false,
-          properties: {
-            codec: { enum: ['h264', 'h265'] },
-            crf: { type: 'number', minimum: 0, maximum: 51 },
-            bitrate: { type: 'number', minimum: 100, maximum: 200000 },
-            preset: { enum: [...PRESETS] },
-            keyframe: { type: 'number', minimum: 0.1, maximum: 60 },
-            audio: { type: 'number', minimum: 32, maximum: 512 },
-          },
-        },
-        scale: { type: 'number', minimum: 0.25, maximum: 1, default: 1, description: 'Pixel scale of the video' },
-        workers: { type: 'integer', minimum: 1, maximum: 8, default: 3 },
-        out: { type: 'string' },
-        background: S.background,
-      },
-    },
-    positional: ['composition'],
-    run: async (ctx, i) => {
-      const all = i.lang === 'all';
-      if (all && i.out) throw new Error('out names one file; with lang "all" the videos go to out/<name>-<lang>.mp4');
-      const pinned = ctx.project.isPinned(i.composition);
-      if (all && pinned) throw new Error('a pin is in one language: pin each language and render each pin');
-      const name = Project.unpinned(i.composition);
-      const langs: (string | undefined)[] = all ? ctx.project.langs() : [i.lang];
-      // the composition as it is now: edits made while it renders do not change it
-      const pins: string[] = [];
-      const items = langs.map((lang) => {
-        const composition = pinned ? i.composition : ctx.project.pin(i.composition, lang);
-        pins.push(composition);
-        // a pin is already in its language
-        const one = { ...i, composition, lang: undefined };
-        const rg = range(ctx, one);
-        const part = i.element || i.from !== undefined || i.to !== undefined ? `-f${rg.fromFrame}-${rg.toFrame}` : '';
-        const pinLang = Project.pinLang(composition);
-        const suffix = pinLang ? '-' + pinLang : '';
-        const out = path.resolve(ctx.project.dir, i.out || path.join(ctx.outDir, `${name}${suffix}${part}${i.theme ? '-' + i.theme : ''}.mp4`));
-        return {
-          rg,
-          target: target(one),
-          options: { out, workers: i.workers || 3, theme: i.theme, range: rg, scale: i.scale ?? 1, fast: i.quality === 'draft', encode: i.encode },
-        };
-      });
-      const release = () => pins.forEach((p) => ctx.project.unpin(p));
-      const program = (onFrame?: Progress) => ctx.renderer.videosE(items, onFrame);
-      if (background(ctx, i)) {
-        const job = ctx.renderer.start('render', i, program);
-        const done = (j: { id: string; status: string }) => {
-          if (j.id !== job.id || j.status === 'running') return;
-          ctx.renderer.off('job', done);
-          release();
-        };
-        ctx.renderer.on('job', done);
-        return job;
-      }
-      let rs;
-      try {
-        rs = await ctx.renderer.run(program());
-      } finally {
-        release();
-      }
-      const out = rs.map((r, k) => ({
-        ...r,
-        ...(all ? { lang: langs[k] } : {}),
-        out: rel(ctx, r.out),
-        from: +items[k].rg.from.toFixed(3),
-        to: +items[k].rg.to.toFixed(3),
-      }));
-      return all ? out : out[0];
-    },
-  },
+  ...RENDER_OPERATIONS,
   {
     name: 'preview',
     fr: 'FR4',
@@ -3685,42 +3597,23 @@ export const OPERATIONS: Operation[] = [
           name,
           onFrame,
         });
-      if (background(ctx, i)) return ctx.renderer.start('preview', i, program);
-      const r = await ctx.renderer.run(program());
-      return {
+      const shape = (r: PreviewResult) => ({
         ...r,
         from: +rg.from.toFixed(3),
         to: +rg.to.toFixed(3),
         video: r.video && rel(ctx, r.video),
         file: r.strip && rel(ctx, r.strip),
         strip: undefined,
-      };
+      });
+      // over MCP a long preview is a job too, waited for while the call can wait
+      if (background(ctx, i) || ctx.surface === 'mcp') {
+        const job = ctx.renderer.start('preview', i, program, { shape });
+        return background(ctx, i) ? job : asJob(ctx, job);
+      }
+      return shape(await ctx.renderer.run(program()));
     },
   },
-  {
-    name: 'jobs',
-    writes: true,
-    fr: 'FR4',
-    description:
-      'Background render jobs (render with background: true) with status and progress (done/total frames). With job, that one job; wait=true waits for it to finish; cancel=true stops it (frames already rendered stay cached, so rendering again reuses them).',
-    input: {
-      type: 'object',
-      properties: { job: { type: 'string' }, wait: { type: 'boolean', default: false }, cancel: { type: 'boolean', description: 'With job: stop it' } },
-    },
-    run: async (ctx, i) =>
-      i.job ? (i.cancel ? ctx.renderer.cancel(i.job) : i.wait ? ctx.renderer.wait(i.job) : ctx.renderer.describe(i.job)) : ctx.renderer.list(),
-  },
-  {
-    name: 'cancel',
-    writes: true,
-    idempotent: true,
-    fr: 'FR4',
-    description:
-      'Stop a background render job (render with background: true). Its pages close and its encoder is killed; frames already rendered stay in the frame cache, so rendering again reuses them. A job that has ended stays as it was. Returns the job; jobs lists them.',
-    input: { type: 'object', required: ['job'], properties: { job: { type: 'string', description: 'The job id render or jobs returned' } } },
-    positional: ['job'],
-    run: (ctx, i) => ctx.renderer.cancel(i.job),
-  },
+  ...JOB_OPERATIONS,
   {
     name: 'ci',
     writes: true,
@@ -3896,15 +3789,6 @@ export const OPERATIONS: Operation[] = [
         .unref();
       return { path: f };
     },
-  },
-  {
-    name: 'open_pack',
-    writes: true,
-    fr: 'FR1',
-    description:
-      "Open a .moga project file (pack_project, from the desktop app or trymoga.app) as a new project in the MOGA home: data is its bytes in base64, or path where it is. name names the copy (default: the name it was packed with; a taken name gets -2). A package (.mogapkg: a component or a bundle, as trymoga.app/market opens one) opens as a new project named after it, imported as hub_import would (url: where it came from) with a composition per component showing it as its live preview does; builds are its components' modules by tag, for where esbuild is not. Returns the project; open it in the Studio by its id.",
-    input: OPEN_PACK_INPUT,
-    run: (_ctx, i) => openFile(i),
   },
   {
     name: 'new_project',
@@ -4642,7 +4526,7 @@ function byName(ctx: Context, op: string, i: In): In {
 }
 /** Operations that name the composition they read or change `name`. */
 const NAMES_A_COMPOSITION = new Set(['get_composition']);
-for (const o of OPERATIONS) o.validate = ajv.compile(o.input);
+export const validator = (o: Operation) => (o.validate ??= ajv.compile(o.input)); // on first use: all at load took ~180 ms
 
 // the operations that edit an asset or a composition, after which the target is linted (data rules only)
 const LINT_AFTER = new Set([
@@ -4697,14 +4581,14 @@ export const registry = {
     i = renamedArgs(i, op.input as { properties?: Record<string, any> }) ?? i;
     i = nestedTarget(ctx, name, i, op.input as { properties?: Record<string, any> });
     i = byName(ctx, name, i);
-    if (!op.validate!(i)) {
-      const why = `invalid input for ${name}: ${inputErrors(op.validate!.errors)}`;
+    if (!validator(op)(i)) {
+      const why = `invalid input for ${name}: ${inputErrors(validator(op).errors)}`;
       // models often send a list or an object as its JSON text (kind: "[\"rule\"]"): take it as what it says
       const fixed = unquoteJson(i, op.input as Parameters<typeof unquoteJson>[1]);
-      if (!fixed || !op.validate!(fixed)) throw new Error(why);
+      if (!fixed || !validator(op)(fixed)) throw new Error(why);
       i = fixed;
     }
-    const who = commitOf(ctx, name, i);
+    const who = commitOf(ctx, name, op.mutates ? checkClaims(ctx.project, ctx.by, i) : i);
     // the feedback a change says it answers must be there: an id made up would link the change to nothing
     if (who.feedback) {
       const lib = new Library(ctx.project);

@@ -3,7 +3,7 @@
 // follows), and what the person says about it: a comment, or good or bad.
 import { track } from './consent';
 import { askShare } from './feedback-share';
-import { untracked } from 'nsh';
+import { signal, Storage, untracked } from 'nsh';
 import { op, type Region, type Timeline } from '../api';
 import {
   active,
@@ -75,13 +75,26 @@ export function openLayer(scene: string, layer: string) {
 }
 /** Whether this press is the second of a double click on the same thing (a responder has no click count of its own). */
 let lastPress = { on: '', at: 0 };
+/** How soon a second press makes a double click: quick enough that a second, separate click lets go of what the first
+ * picked instead of opening it. */
+export const DOUBLE_MS = 350;
 export function secondPress(on: string) {
   const now = Date.now();
-  const twice = lastPress.on === on && now - lastPress.at < 500;
+  const twice = lastPress.on === on && now - lastPress.at < DOUBLE_MS;
   lastPress = twice ? { on: '', at: 0 } : { on, at: now };
   return twice;
 }
 const samePick = (a: ElementPick, b: ElementPick) => a.scene === b.scene && a.layer === b.layer;
+/** Whether an element can be picked in the tab in front: a layer's tab only its own element, any other tab what its
+ * timeline holds. What was picked in another tab is not carried into an added pick here. */
+export function inView(k: ElementPick) {
+  const f = untracked(layerFocus);
+  if (f) return k.layer === f.layer && (!f.scene || !k.scene || k.scene === f.scene);
+  const tl = untracked(timeline);
+  return !tl || !!partOf(tl, k.scene, k.layer);
+}
+/** What is picked now that an added pick builds on: only what the tab in front shows. */
+export const pickedHere = () => picksOf(untracked(selection)).filter(inView);
 /** The elements a selection picks: its own list, or its layers in its scene. */
 export function picksOf(s: Selection | null | undefined): ElementPick[] {
   if (!s) return [];
@@ -115,12 +128,35 @@ export function pickMany(picks: ElementPick[], boxes: Record<string, Region> = {
 /** Shift-click: adds an element to what is picked, or takes it out, on any track and in any scene. */
 export function toggleLayer(scene: string, layer: string, box?: Region) {
   const s = selection();
-  const before = picksOf(s);
+  const before = picksOf(s).filter(inView);
   const boxes: Record<string, Region> = { ...(s?.boxes ?? (s?.layer && s.box ? { [s.layer]: s.box } : {})) };
   const one = { scene, layer };
   const picks = before.some((k) => samePick(k, one)) ? before.filter((k) => !samePick(k, one)) : [...before, one];
   if (box) boxes[layer] = box;
   pickMany(picks, boxes);
+}
+/**
+ * How a plain click on an element picks it, on the preview and on the timeline (a switch on the timeline's bar, kept
+ * across launches). `replace`, the default as in most editors: the click picks that element alone, letting go of
+ * whatever was picked (a box of three included), and Shift (or Command) adds or takes it out. `add`: every click adds
+ * the element or takes it out, so several gather without a key held. Either way a click on the one element picked alone
+ * lets it go; a double click opens it.
+ */
+export type PickModeName = 'replace' | 'add';
+export const pickMode = signal<PickModeName>('replace');
+void Storage.getItem('moga.pickMode').then((v) => (v === 'replace' || v === 'add') && pickMode.set(v));
+export const setPickMode = (v: PickModeName) => {
+  pickMode.set(v);
+  void Storage.setItem('moga.pickMode', v);
+};
+/** Whether a press with these keys held adds to what is picked rather than picking anew. */
+export const adds = (m?: { shift?: boolean; platform?: boolean }) => untracked(pickMode) === 'add' || !!(m?.shift || m?.platform);
+/** A click on an element: adds it or takes it out (`add`), or picks it alone, and again lets it go. */
+export function clickLayer(scene: string, layer: string, box?: Region, add = adds()) {
+  if (add) return toggleLayer(scene, layer, box);
+  const before = picksOf(selection());
+  if (before.length === 1 && samePick(before[0]!, { scene, layer })) return selection.set(null);
+  pickLayer(scene, layer, box);
 }
 export function pickScene(scene: string) {
   const s = timeline()?.scenes.find((x) => x.id === scene);
@@ -385,10 +421,19 @@ export function quoteSelection(s: Selection | null) {
 
 // ---- looking at one component alone: the preview shows only it, the timeline zooms to its stretch
 export const solo = scoped<string | null>(null);
-/** Shows the picked component alone, or everything again (F). */
+/** Whether only what is picked shows on the preview: the one component, or the tracks of several. */
+export function isFocused() {
+  const l = selection()?.layer;
+  if (l) return solo() === l;
+  const ts = pickedTracks();
+  return ts.length > 0 && soloTracks().length === ts.length && ts.every((t) => soloTracks().includes(t));
+}
+/** Shows only what is picked, or everything again (F): one component alone, or the tracks several sit on. */
 export function toggleFocus() {
   const l = selection()?.layer;
-  if (l) solo.set(solo() === l ? null : l);
+  if (l) return solo.set(solo() === l ? null : l);
+  const ts = pickedTracks();
+  if (ts.length) soloTracks.set(isFocused() ? [] : ts);
 }
 /** The selection toolbar's words, given the focus by Enter once something is picked. */
 let sayInput: { focus(): void } | null = null;

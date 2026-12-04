@@ -116,6 +116,8 @@ export type LayerType = 'text' | 'rect' | 'image' | 'video' | 'audio' | 'compone
 /** Rules a layer opts out of, each with the reason a reviewer reads. together: it enters with another layer on purpose (both say so), e.g. mirrored cards of one stagger wave. */
 export type LayoutAllow = {
   overlap?: string;
+  /** text meant to run out of its box or card, cropped on purpose (a word bigger than the card it slides behind) */
+  overflow?: string;
   crowded?: string;
   together?: string;
   /** Why it may sweep right past the camera (depth/lens-sweep): a shape that rushes at the lens on purpose. */

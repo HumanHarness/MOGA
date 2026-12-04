@@ -2,6 +2,15 @@
 import type { Usage } from '../ops/usage.ts';
 import type { ChatMode } from './modes.ts';
 
+/** A tool as a source lists it, and the source: the MCP server, the file tools, an orchestrator's own (api-chat.ts). */
+export type Tool = { name: string; description?: string; inputSchema: unknown };
+/** A picture a tool answered with (look): base64 data and its type. */
+export type Image = { mimeType: string; data: string };
+export type Tools = {
+  list(): Promise<Tool[]>;
+  call(name: string, input: unknown): Promise<{ ok: boolean; text: string; images?: Image[] }>;
+  close(): void;
+};
 /** A tool the agent called; `at` is how much of the reply's text came before it, so a chat shows text and tools in
  * the order they happened. */
 export type ToolCall = { name: string; input?: unknown; ok?: boolean; at?: number };
@@ -30,10 +39,15 @@ export type TurnEvent =
  * turn's request, tool calls and answers) and the tools sent with them. A turn appends to it and sends it whole, so
  * the provider's prefix cache covers everything before the new message; it changes only when it is compacted. */
 export type Transcript = { messages: unknown[]; tools: string[] };
+/** How much the model thinks before it answers: off, or an effort; none is the model's own default. */
+export type Thinking = 'off' | 'low' | 'medium' | 'high';
 export type TurnInput = {
   system: string;
+  thinking?: Thinking;
   /** A restricted conversation (modes.ts): the api engines send only its few tools. */
-  mode?: ChatMode;
+  mode?: ChatMode | 'orchestrate';
+  /** Tools of this process the turn also gets (an orchestrator's assignment tools). */
+  tools?: Tools;
   /** The api engines: the conversation to go on from (none: start one). */
   transcript?: Transcript;
   prompt: string;
@@ -49,10 +63,11 @@ export type TurnInput = {
   model?: string;
   /** The api engine: the model service to answer with (one with a key); the one Settings made active without it. */
   provider?: string;
-  /** Asks the person whether the agent may do this; resolves with their answer. Without it, the answer is no. */
-  ask?: (a: Omit<Ask, 'id'>) => Promise<boolean>;
   /** Asks the person these questions; resolves with their answers (none for a question they skipped, all none when the
    * turn was stopped). Without it, the agent cannot ask and decides for itself. */
   question?: (qs: Question[]) => Promise<Answers>;
+  /** What the person sent while the turn runs (steer): taken before the next step, so the turn goes on with it. An
+   * engine without it leaves those messages to a turn of their own once this one ends. */
+  steer?: () => string | undefined;
 };
 export type TurnResult = { text: string; session?: string; tools: ToolCall[]; model?: string; transcript?: Transcript };

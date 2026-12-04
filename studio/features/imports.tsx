@@ -7,6 +7,7 @@
 // its own bar; one that did not come in stays there, with why and a retry, and the switch marks it. A Hub package or a
 // project shows its bar on its own card. Callers never call import_file themselves: they call this module.
 import { Picker as Files, Text, View } from 'nsh';
+import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { Icon, type IconName } from '../ui/icon';
 import { IconButton } from '../ui/button';
@@ -32,8 +33,9 @@ export const refOfImport = (x: Imported): Ref | null =>
         ? { kind: 'reference', id: x.path, label: x.name }
         : { kind: 'media', id: x.path, label: x.name };
 
-/** Where a job's thing comes from: a file's bytes, a file copied from where it is, MOGA Hub, another project. */
-export type Via = 'file' | 'path' | 'hub' | 'project';
+/** Where a job's thing comes from: a file's bytes, a file copied from where it is, MOGA Hub, another project, or the
+ * web a project was opened from (its media, which come after it: fetch_media). */
+export type Via = 'file' | 'path' | 'hub' | 'project' | 'later';
 /** One thing coming in. bytes is 0 while its size is not known. */
 export type Job = {
   id: string;
@@ -46,6 +48,8 @@ export type Job = {
   error?: string;
   /** What it became, once in. */
   kind?: Imported['kind'] | 'component';
+  /** A file of the project still to come (via later): where it lands, which opens in the preview while it comes. */
+  path?: string;
 };
 /** What a job's work is told as it goes. */
 export type Progress = { at(done: number, bytes?: number): void; state(s: Job['state'], attempt?: number): void };
@@ -55,7 +59,7 @@ export const jobs = scoped<Job[]>([]);
 /** The files on their way in, and those that did not come in (with why and a retry), for the library's placeholders. */
 export const incoming = () => jobs().filter((j) => (!settled(j) || j.state === 'failed') && isFile(j));
 const settled = (j: Job) => j.state === 'done' || j.state === 'failed' || j.state === 'cancelled';
-const isFile = (j: Job) => j.via === 'file' || j.via === 'path';
+const isFile = (j: Job) => j.via === 'file' || j.via === 'path' || j.via === 'later';
 /** A file that did not come in stays (in the library, with a retry); a download or a copy says why where it started. */
 const kept = (j: Job) => j.state === 'failed' && isFile(j);
 /** How far everything coming in has got, 0 to 1, for the rail's ring: null while no size is known yet, undefined when
@@ -108,9 +112,17 @@ function settle(w: Win) {
   );
 }
 /** Lists things before any starts, so a person sees at once everything they brought in. */
-function queue(w: Win, items: { name: string; via: Via; bytes?: number }[]): string[] {
+function queue(w: Win, items: { name: string; via: Via; bytes?: number; path?: string }[]): string[] {
   clearTimeout(lingering.get(w.key));
-  const add = items.map((x) => ({ id: newId(), name: x.name, via: x.via, bytes: x.bytes ?? 0, done: 0, state: 'waiting' as const }));
+  const add = items.map((x) => ({
+    id: newId(),
+    name: x.name,
+    via: x.via,
+    bytes: x.bytes ?? 0,
+    done: 0,
+    state: 'waiting' as const,
+    ...(x.path ? { path: x.path } : {}),
+  }));
   // what came in before is done with: the batch is this one, and the failures still waiting on a retry
   w.run(() => jobs.update((all) => [...all.filter(kept), ...add]));
   return add.map((j) => j.id);
@@ -145,7 +157,7 @@ async function run<T>(w: Win, id: string, work: (p: Progress) => Promise<T>, kin
       run(w, id, work, kindOf, stop).then(async (got) =>
         tellImported(
           w,
-          [got as Imported].filter((x) => x && 'path' in x),
+          [got as Imported | Imported[]].flat().filter((x) => x && 'path' in x),
         ),
       ),
     );
@@ -307,6 +319,10 @@ const stopDownload = (key: string) => {
 async function downloading<T>(key: string, name: string, bytes: number, work: () => Promise<T>, kind: Job['kind']): Promise<T> {
   const w = here();
   const [id] = queue(w, [{ name, via: 'hub', bytes }]);
+  return follow(w, id, key, work, () => kind);
+}
+/** Runs a queued job whose work is the server's download of key: the bar follows it. */
+async function follow<T>(w: Win, id: string, key: string, work: () => Promise<T>, kindOf: (got: T) => Job['kind']): Promise<T> {
   followed.set(key, { w, id });
   // the server lists every download it is making (downloads): asked a few times a second, it moves the bar wherever
   // the event stream does not reach
@@ -323,9 +339,21 @@ async function downloading<T>(key: string, name: string, bytes: number, work: ()
       w,
       id,
       (p) => (p.state('downloading'), work()),
-      () => kind,
+      kindOf,
       () => stopDownload(key),
     );
+  } catch (e) {
+    // tried again, it is followed again, so its bar moves as the first time
+    if (retries.has(id))
+      retries.set(id, () =>
+        follow(w, id, key, work, kindOf).then((got) =>
+          tellImported(
+            w,
+            [got as Imported | Imported[]].flat().filter((x) => x && 'path' in x),
+          ),
+        ),
+      );
+    throw e;
   } finally {
     clearInterval(timer);
     followed.delete(key);
@@ -350,6 +378,35 @@ export const hubJob = (name: string) => downloadJob(`hub:${name}`);
 export const openFromHub = <T,>(c: { id: string; title: string; size: number }, open: () => Promise<T>) =>
   downloading(`cloud:${c.id}`, c.title, c.size, open, undefined);
 export const cloudJob = (id: string) => downloadJob(`cloud:${id}`);
+/** A file a project opened from the web still lacks (fetch_media list). */
+export type Later = { path: string; size: number; kind: 'video' | 'audio' | 'image' };
+/** Brings in the media a project opened from the web still lacks: all of them listed at once in the library, each with
+ * its own bar, then downloaded one after another (fetch_media path). A file that did not come stays, with a retry. */
+export async function importLater(all: Later[]): Promise<Imported[]> {
+  const w = here();
+  // one already here as a job (failed, waiting on its retry) is not listed twice
+  const name = (f: Later) => f.path.split('/').pop() ?? f.path;
+  const files = all.filter((f) => !w.run(jobs).some((j) => j.via === 'later' && j.name === name(f)));
+  if (!files.length) return [];
+  const ids = queue(
+    w,
+    files.map((f) => ({ name: name(f), via: 'later' as const, bytes: f.size, path: f.path })),
+  );
+  const got: Imported[] = [];
+  for (const [n, f] of files.entries())
+    await follow(
+      w,
+      ids[n],
+      `later:${f.path}`,
+      () => op<Imported[]>('fetch_media', { path: f.path }, w),
+      () => f.kind,
+    )
+      .then((x) => got.push(...x))
+      .catch(() => {});
+  settle(w);
+  await tellImported(w, got);
+  return got;
+}
 /** Copies another project's composition or asset into this one, as a job. */
 export async function importFromProject<T>(title: string, work: () => Promise<T>): Promise<T> {
   const w = here();
@@ -477,12 +534,15 @@ export function JobActions(props: { j: Job }) {
 
 /** A picture's stand-in in the library while its file comes in: the kind's icon, how far, its name; once failed, why,
  * with a retry. */
-export function ImportPlaceholder(props: { j: Job; width?: number; radius: number }) {
+export function ImportPlaceholder(props: { j: Job; width?: number; radius: number; onPress?: () => void }) {
   const j = () => props.j;
   const failed = () => j().state === 'failed';
   return (
-    <View
-      class="gap-(--space-2) rounded-(--radius-lg) bg-surface-container p-(--space-3)"
+    <Press
+      onPress={props.onPress}
+      disabled={!props.onPress}
+      accessibilityLabel={j().name}
+      class={`gap-(--space-2) rounded-(--radius-lg) bg-surface-container p-(--space-3) ${props.onPress ? 'hover:bg-surface-container-high' : ''}`}
       style={props.width ? { width: props.width } : undefined}
       testID={`importing-${j().name}`}
     >
@@ -507,17 +567,20 @@ export function ImportPlaceholder(props: { j: Job; width?: number; radius: numbe
         </View>
         <JobActions j={j()} />
       </View>
-    </View>
+    </Press>
   );
 }
 
 /** A file still coming in, as a row in the list view: its kind, its name over how far it has got (or why it did not). */
-export function ImportingRow(props: { j: Job }) {
+export function ImportingRow(props: { j: Job; onPress?: () => void }) {
   const j = () => props.j;
   const failed = () => j().state === 'failed';
   return (
-    <View
-      class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) bg-surface-container px-(--space-3) py-(--space-2)"
+    <Press
+      onPress={props.onPress}
+      disabled={!props.onPress}
+      accessibilityLabel={j().name}
+      class={`flex-row items-center gap-(--space-3) rounded-(--radius-lg) bg-surface-container px-(--space-3) py-(--space-2) ${props.onPress ? 'hover:bg-surface-container-high' : ''}`}
       testID={`importing-${j().name}`}
     >
       <Icon name={failed() ? 'circle-exclamation-point' : iconOf(j())} size={20} tone={failed() ? 'bad-foreground' : 'primary'} />
@@ -530,6 +593,6 @@ export function ImportingRow(props: { j: Job }) {
         )}
       </View>
       <JobActions j={j()} />
-    </View>
+    </Press>
   );
 }

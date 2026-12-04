@@ -1,0 +1,12 @@
+{
+  "folders": ["footage"],
+  "items": {
+    "media:media/footage/bokeh-night.mp4": "footage",
+    "media:media/footage/chrome-rings.mp4": "footage",
+    "media:media/footage/glass-blobs.mp4": "footage",
+    "media:media/footage/leaf-shadows.mp4": "footage",
+    "media:media/footage/paper-light.mp4": "footage",
+    "media:media/footage/water-caustics.mp4": "footage",
+    "skill:footage": "footage"
+  }
+}

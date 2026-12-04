@@ -4,10 +4,20 @@
 import { ENGINE, MODEL, PROVIDER, S, UIStream, background } from './inputs.ts';
 import type { Context } from '../context.ts';
 import { ENGINES } from '../../agent/engines.ts';
+import { readOrchestration, writeOrchestration } from '../../agent/orchestrate.ts';
 import { operations, type Operation } from '../operation.ts';
 import { estimateTokens } from '../../agent/context-usage.ts';
 import { toolset } from '../../agent/toolset.ts';
 import { chatContext } from '../../agent/chat-context.ts';
+
+/** The orchestrator an assignment operation names; none: the one of an agent outside MOGA (over MCP), which hands out
+ * work itself and waits for the reports with wait_assignments. */
+const ORCH = {
+  type: 'string',
+  description: 'The orchestrator chat. Leave it out when you, the agent calling, hand out the work yourself: you get an orchestrator of your own.',
+} as const;
+const orch = (ctx: Context, i: { orchestrator?: string }) =>
+  i.orchestrator || ctx.chats.outside(readOrchestration().assignments?.engine ?? (ENGINES.api.available().ok ? 'api' : 'deepseek'));
 
 export const CHAT_OPERATIONS: Operation[] = [
   {
@@ -22,7 +32,7 @@ export const CHAT_OPERATIONS: Operation[] = [
     name: 'list_chats',
     fr: 'FR8',
     description:
-      'Conversations in this project, most recently active first, each with its message count, last activity, status (running while the agent answers) and the start of its last message.',
+      'Conversations in this project, most recently active first, each with its message count, last activity, status (running while the agent answers) and the start of its last message; an assignment names its orchestrator (parent).',
     input: { type: 'object', properties: {} },
     run: (ctx) => ctx.chats.list(),
   },
@@ -48,30 +58,34 @@ export const CHAT_OPERATIONS: Operation[] = [
         composition: S.composition,
         title: { type: 'string' },
         mode: {
-          enum: ['compose', 'edit'],
+          enum: ['compose', 'edit', 'orchestrate'],
           description:
-            'Experiment, for a small model (DeepSeek or a provider key): only get_composition, patch_composition and a cut edit_elements, with a short system prompt. compose lists the motion components (place them, key what they expose, time them); edit lists the media (shots, trims, cutaways, music, subtitles; no code, shapes or motion)',
+            'Experiment, for a small model (DeepSeek or a provider key): only get_composition, patch_composition and a cut edit_elements, with a short system prompt. compose lists the motion components (place them, key what they expose, time them); edit lists the media (shots, trims, cutaways, music, subtitles; no code, shapes or motion). orchestrate makes an orchestrator: it reads the project but edits nothing itself; it hands work to assignments (create_assignment), chats of their own in the mode that fits, which run at once and report back to it',
         },
       },
     },
-    run: (ctx, i) =>
-      ctx.chats.create(
+    run: (ctx, i) => {
+      const engine = i.engine || (i.provider ? 'api' : ENGINES.api.available().ok ? 'api' : 'deepseek');
+      if (i.mode === 'orchestrate' && engine !== 'api' && engine !== 'deepseek')
+        throw new Error('an orchestrator plans with DeepSeek or a model service: engine deepseek or api');
+      return ctx.chats.create(
         {
-          engine: i.engine || (i.provider ? 'api' : ENGINES.api.available().ok ? 'api' : 'deepseek'),
+          engine,
           model: i.model,
           provider: i.provider,
-          ...(i.mode ? { mode: i.mode } : {}),
+          ...(i.mode === 'orchestrate' ? { orchestrator: true } : i.mode ? { mode: i.mode } : {}),
         },
         i.composition,
         i.title,
-      ),
+      );
+    },
   },
   {
     name: 'chat_send',
     fr: 'FR8',
     unlocked: true,
     description:
-      'Send a message in a conversation and let the agent answer. quotes point at an earlier message, a moment of a composition (t, optionally a circled region in composition pixels and the layers in it) or an example; refs are @-mentions (composition, asset, scene, track, layer, example, note, template, reference, media; a linked codebase by name, or a file in one as code "<codebase>/<path>"), and a ref with focus is the tab the person has open; skill invokes a /skill. With background the reply is returned at once and fills in as the agent works (follow it with get_chat).',
+      'Send a message in a conversation and let the agent answer. quotes point at an earlier message, a moment of a composition (t, optionally a circled region in composition pixels and the layers in it) or an example; refs are @-mentions (composition, asset, scene, track, layer, example, note, template, reference, media; a linked codebase by name, or a file in one as code "<codebase>/<path>"), and a ref with focus is the tab the person has open; skill invokes a /skill. While the agent is still answering, the message steers its turn (or with queue waits for its own), and comes back as the message itself. With background the reply is returned at once and fills in as the agent works (follow it with get_chat). To an orchestrator, the message is split and handed to assignments, which run at once; it can take another message while they run, and stop_chat on it stops them all.',
     mutates: true,
     input: {
       type: 'object',
@@ -136,6 +150,11 @@ export const CHAT_OPERATIONS: Operation[] = [
           },
         },
         background: S.background,
+        queue: {
+          type: 'boolean',
+          description:
+            'While the agent is still answering: wait for a turn of its own once this one ends. Without it, the message steers the turn: the agent reads it before its next step and goes on with it.',
+        },
         stream: {
           type: 'boolean',
           description:
@@ -177,6 +196,138 @@ export const CHAT_OPERATIONS: Operation[] = [
     input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
     positional: ['id'],
     run: (ctx, i) => ctx.chats.stop(i.id),
+  },
+  {
+    name: 'withdraw_message',
+    writes: true,
+    fr: 'FR8',
+    description: 'Take back a message sent while the agent was answering (steering or queued), before the agent reads it.',
+    input: { type: 'object', required: ['chat', 'message'], properties: { chat: { type: 'string' }, message: { type: 'string' } } },
+    run: (ctx, i) => ctx.chats.withdraw(i.chat, i.message),
+  },
+  {
+    name: 'create_assignment',
+    fr: 'FR8',
+    writes: true,
+    description:
+      'Start an assignment: a MOGA chat of its own that does one part of the work in the mode given (compose: from motion components; edit: from footage, pictures and sound; design: anything), at once beside the others. Start several, then wait_assignments for their reports. text is its whole instructions. owns: element ids it alone may change while it is open.',
+    input: {
+      type: 'object',
+      required: ['title', 'mode', 'text'],
+      properties: {
+        orchestrator: ORCH,
+        title: { type: 'string' },
+        brief: { type: 'string' },
+        mode: { enum: ['compose', 'edit', 'design'] },
+        text: { type: 'string' },
+        forward: { type: 'boolean', description: "Pass on the orchestrator's last message from the person, with text after it" },
+        composition: S.composition,
+        owns: { type: 'array', items: { type: 'string' } },
+      },
+    },
+    // from here (not the orchestrator's own call) the text is the instructions, unless forward passes on its person's message
+    run: async (ctx, { orchestrator, ...a }) => {
+      const o = orch(ctx, { orchestrator });
+      return { orchestrator: o, ...(await ctx.chats.createAssignment(o, { forward: false, ...a } as Parameters<Context['chats']['createAssignment']>[1])) };
+    },
+  },
+  {
+    name: 'wait_assignments',
+    fr: 'FR8',
+    description:
+      "Wait until the assignments (every open one, or those named) end their turns, at most seconds (default 240, at most 600); answers with each one's report since the last wait and the ones still working (wait again for those).",
+    input: {
+      type: 'object',
+      properties: { orchestrator: ORCH, chats: { type: 'array', items: { type: 'string' } }, seconds: { type: 'number' } },
+    },
+    run: (ctx, i) => ctx.chats.waitAssignments(orch(ctx, i), { chats: i.chats, seconds: i.seconds }),
+  },
+  {
+    name: 'send_to_assignment',
+    fr: 'FR8',
+    writes: true,
+    description:
+      "Send an orchestrator's assignment its next instructions, as the orchestrator would (it reports back when done); a resolved one is reopened, one still working reads them before its next step. To talk to an assignment yourself, use chat_send.",
+    input: {
+      type: 'object',
+      required: ['chat', 'text'],
+      properties: { orchestrator: ORCH, chat: { type: 'string' }, text: { type: 'string' } },
+    },
+    run: (ctx, i) => ctx.chats.sendToAssignment(orch(ctx, i), i.chat, i.text),
+  },
+  {
+    name: 'orchestration',
+    fr: 'FR8',
+    description:
+      "Whether the Studio offers orchestrators (on: an experimental mode, off by default), and the model an orchestrator's assignments answer with and how much it thinks (Settings): none is the orchestrator's own model.",
+    input: { type: 'object', properties: {} },
+    run: () => readOrchestration(),
+  },
+  {
+    name: 'set_orchestration',
+    fr: 'FR8',
+    writes: true,
+    idempotent: true,
+    description:
+      "Turn orchestrators on or off in the Studio (on; an experimental mode, off by default: a conversation is one chat), and set the model new assignments answer with (engine deepseek, api, claude or codex; model; provider for api) and how much it thinks (off, low, medium, high); same: true goes back to the orchestrator's own model. Kept in the MOGA home, not the project.",
+    input: {
+      type: 'object',
+      properties: {
+        on: { type: 'boolean' },
+        same: { type: 'boolean' },
+        engine: { enum: ['deepseek', 'api', 'claude', 'codex'] },
+        model: { type: 'string' },
+        provider: { type: 'string' },
+        thinking: { enum: ['default', 'off', 'low', 'medium', 'high'] },
+      },
+    },
+    run: (_ctx, i) => {
+      const kept = readOrchestration();
+      const offered = (i.on ?? kept.on) ? { on: true } : {};
+      const was = kept.assignments ?? {};
+      const thinking = i.thinking === undefined ? was.thinking : i.thinking === 'default' ? undefined : i.thinking;
+      const model = i.same ? {} : { engine: i.engine ?? was.engine, model: i.model ?? was.model, provider: i.provider ?? was.provider };
+      const assignments = Object.fromEntries(Object.entries({ ...model, thinking }).filter(([, v]) => v !== undefined));
+      // only what was given changes: turning it on keeps the model, setting the model keeps it on
+      writeOrchestration({ ...offered, ...(Object.keys(assignments).length ? { assignments } : {}) });
+      return readOrchestration();
+    },
+  },
+  {
+    name: 'list_assignments',
+    fr: 'FR8',
+    description:
+      "An orchestrator's assignments, most recently active first: chat, title, brief, mode, composition, status (working, idle, error, resolved), owns and the start of its last report. status defaults to every one not resolved; q finds words in the title, brief or anything said in it.",
+    input: {
+      type: 'object',
+      properties: {
+        orchestrator: ORCH,
+        status: { enum: ['open', 'working', 'idle', 'error', 'resolved', 'all'] },
+        mode: { enum: ['compose', 'edit', 'design'] },
+        composition: S.composition,
+        q: { type: 'string' },
+      },
+    },
+    run: (ctx, { orchestrator, ...f }) => ctx.chats.assignments(orch(ctx, { orchestrator }), f),
+  },
+  {
+    name: 'read_assignment',
+    fr: 'FR8',
+    description: "One of an orchestrator's assignments in full: what it was asked, its last report, and the fields it changed (where, not the values).",
+    input: { type: 'object', required: ['chat'], properties: { orchestrator: ORCH, chat: { type: 'string' } } },
+    run: (ctx, i) => ctx.chats.readAssignment(orch(ctx, i), i.chat),
+  },
+  {
+    name: 'resolve_assignment',
+    fr: 'FR8',
+    writes: true,
+    description: "Resolve an orchestrator's assignment whose part is done (it leaves the list and gives up the elements it owns), or reopen one (reopen).",
+    input: {
+      type: 'object',
+      required: ['chat'],
+      properties: { orchestrator: ORCH, chat: { type: 'string' }, reopen: { type: 'boolean' } },
+    },
+    run: (ctx, i) => ctx.chats.resolveAssignment(orch(ctx, i), i.chat, !!i.reopen),
   },
   {
     name: 'answer_agent',

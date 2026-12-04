@@ -141,3 +141,68 @@ test('the CLI makes a new project from a folder that is not one', () => {
   // an operation on one project still needs one
   assert.throws(() => execFileSync(process.execPath, [path.join(REPO, 'cli/moga.ts'), 'info'], { cwd: nowhere, env, stdio: 'pipe' }));
 });
+
+test('an edit answers an outside agent with ok and what it needs next, never the composition or its elements', async () => {
+  const { compactEdit } = await import('../mcp/compact.ts');
+  const page = '<canvas></canvas>'.repeat(200);
+  const before = {
+    version: 2,
+    meta: { width: 1920 },
+    elements: [
+      { id: 'a', type: 'text', props: { text: 'hi' } },
+      { id: 'g', type: 'composition', elements: [{ id: 'b', type: 'code', props: { html: page } }] },
+    ],
+  };
+  const after = structuredClone(before) as any;
+  after.elements[0].props.text = 'hello';
+  after.elements[1].elements = [];
+  after.elements.push({ id: 'c', type: 'text', props: { text: 'new' } });
+  const error = { element: 'c', rule: 'layout/collision', severity: 'error', message: 'c overlaps a' };
+  after.lint = { errors: 1, warnings: 2, reviews: 0, issues: [error, { element: 'a', rule: 'token/raw-color', severity: 'warn', message: 'raw' }] };
+  assert.deepEqual(compactEdit(after, 'film', before as never), {
+    ok: true,
+    composition: 'film',
+    added: ['c'],
+    removed: ['b'],
+    lint: { errors: 1, warnings: 2, issues: [error], more: 'lint { composition } lists the warnings' },
+  });
+  // edit_elements' echo of the elements goes; a new element's id and a name stay
+  assert.deepEqual(compactEdit({ elements: [{ element: 'b', props: { html: page } }], lint: { errors: 0, issues: [] } }, 'film', before as never), {
+    ok: true,
+    composition: 'film',
+    lint: { errors: 0 },
+  });
+  assert.deepEqual(compactEdit({ composition: 'film', element: 'cx', box: { x: 0, y: 0, w: 1, h: 1 }, bytes: 12 }, 'film', before as never), {
+    ok: true,
+    composition: 'film',
+    element: 'cx',
+    bytes: 12,
+  });
+
+  // through the server: success is short, a failure says why
+  const client = new Client({ name: 'moga-test', version: '0' });
+  await client.connect(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: [path.join(REPO, 'cli/moga.ts'), 'mcp', '--project', tmpProject()],
+      env: { ...(process.env as Record<string, string>), MOGA_MCP_TOOLS: 'all' },
+    }),
+  );
+  try {
+    const text = (r: Record<string, unknown>) => (r.content as { text: string }[])[0].text;
+    const res = await client.callTool({
+      name: 'patch_composition',
+      arguments: { name: 'teaser', patch: [{ op: 'replace', path: '/meta/background', value: '#000000' }] },
+    });
+    const answer = JSON.parse(text(res));
+    assert.equal(answer.ok, true);
+    assert.ok(text(res).length < 600, text(res));
+    const bad = await client.callTool({
+      name: 'patch_composition',
+      arguments: { name: 'teaser', patch: [{ op: 'replace', path: '/nothing/here', value: 1 }] },
+    });
+    assert.equal(bad.isError, true);
+  } finally {
+    await client.close();
+  }
+});

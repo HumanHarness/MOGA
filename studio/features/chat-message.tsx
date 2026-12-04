@@ -6,6 +6,7 @@ import { Button as Press, TextView } from 'nsh/base';
 import { Button, Hint, IconButton } from '../ui/button';
 import { BrandIcon } from '../ui/brand';
 import { Chip } from '../ui/chip';
+import { cornersOf, ListCard } from '../ui/list';
 import { TextField } from '../ui/field';
 import { Dot } from '../ui/surface';
 import { Icon } from '../ui/icon';
@@ -30,10 +31,14 @@ import {
 import { quoteLabel } from './describe';
 import { aboutOf, Calls, iconOf, toolName, type Call } from './calls';
 import { TurnChanges } from './review';
+import { showTurn, TurnFrames } from './turn-compare';
+import { isOpen, PREVIEW } from '../panels';
 import { REF_ICON } from './draft';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
 import { tabTitle } from './chat-mentions';
+import { Assignments, Reports, RoutedTo, sender } from './assignments';
+import { Later } from './held';
 import { limitText } from './model-limit';
 
 /** A reply its model's service refused: rate limited or its quota used up, said plainly, with when to try again; the
@@ -268,7 +273,19 @@ export function Reply(props: { m: Message }) {
 
 /** What the agent asks the person before it goes on (a request of one sentence leaves the film's length or look open):
  * each question with its options as chips to tap (one, or several where it says so) and a field for their own words;
- * 发送 hands the answers back and the turn goes on, 跳过 leaves them to the agent. Once answered, what was said. */
+ * 发送 hands the answers back and the turn goes on, 跳过 leaves them to the agent. Once answered, what was said. The agent
+ * does not wait: with no answer it goes on with the first option, which it recommends, and an answer given later still
+ * reaches it, so the card stays open after its turn. */
+/** A radio (one answer: a ring, a dot in it once picked) or a checkbox (several: a square, a check in it once picked). */
+function Mark(props: { multi: boolean; on: boolean }) {
+  const name = () => (props.multi ? (props.on ? 'square-check' : 'square') : props.on ? 'circle-dot' : 'circle');
+  return (
+    <View testID={`${props.multi ? 'checkbox' : 'radio'}${props.on ? '-on' : ''}`}>
+      <Icon name={name()} size={18} tone={props.on ? 'on-primary-container' : 'muted-foreground'} />
+    </View>
+  );
+}
+
 export function Questions(props: { a: NonNullable<Message['asks']>[number]; questions: Question[]; running: boolean }) {
   const a = props.a;
   const qs = props.questions;
@@ -276,7 +293,7 @@ export function Questions(props: { a: NonNullable<Message['asks']>[number]; ques
   const picked = signal<Record<string, string[]>>({});
   const own = signal<Record<string, string>>({});
   const sent = signal(false);
-  const open = () => a.allow === undefined && props.running && !sent();
+  const open = () => a.allow === undefined && !sent();
   const pick = (q: Question, label: string) => {
     const now = picked()[q.question] ?? [];
     const next = q.multiSelect ? (now.includes(label) ? now.filter((x) => x !== label) : [...now, label]) : now.includes(label) ? [] : [label];
@@ -299,18 +316,21 @@ export function Questions(props: { a: NonNullable<Message['asks']>[number]; ques
     );
   };
   return (
-    <View class={`gap-(--space-3) rounded-(--radius) ${open() ? 'bg-secondary-container px-(--space-4) py-(--space-3)' : ''}`} testID={`ask-${a.id}`}>
+    <View class={`gap-(--space-3) rounded-(--radius) ${open() ? 'bg-surface-container-high px-(--space-4) py-(--space-3)' : ''}`} testID={`ask-${a.id}`}>
       <View class="flex-row items-center gap-(--space-2)">
-        <Icon name="message-circle-question-mark" size={16} tone={open() ? 'on-secondary-container' : 'muted-foreground'} />
-        <Text class={`${ANSWER} font-medium ${open() ? 'text-on-secondary-container' : 'text-foreground'}`}>
-          {open() ? tr('chat.questions') : a.answers ? tr('chat.answered') : tr('chat.skipped')}
-        </Text>
+        <Icon name="message-circle-question-mark" size={16} tone={open() ? 'foreground' : 'muted-foreground'} />
+        <Text class={`${ANSWER} font-medium text-foreground`}>{open() ? tr('chat.questions') : a.answers ? tr('chat.answered') : tr('chat.skipped')}</Text>
       </View>
+      <If when={open()}>
+        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="ask-goes-on">
+          {tr('chat.questions_go_on')}
+        </Text>
+      </If>
       {qs.map((q, n) => (
         <View class="gap-(--space-2)" testID={`question-${n}`}>
           <View class="flex-row flex-wrap items-center gap-(--space-2)">
             {q.header ? <Chip label={q.header} size="sm" tone={open() ? 'raised' : 'neutral'} /> : null}
-            <Text class={`${ANSWER} min-w-0 flex-1 ${open() ? 'text-on-secondary-container' : 'text-foreground'}`}>{q.question}</Text>
+            <Text class={`${ANSWER} min-w-0 flex-1 text-foreground`}>{q.question}</Text>
           </View>
           <If
             when={open()}
@@ -320,26 +340,28 @@ export function Questions(props: { a: NonNullable<Message['asks']>[number]; ques
               </Text>
             }
           >
-            {/* each option a row to tap: what it is, then what choosing it means; a check (or a dot) once picked */}
-            <View class="gap-(--space-1)">
+            {/* a list card: each option a row of its own, a radio (one answer) or a checkbox (several) at its start, the
+                person's own answer the last row, running onto more lines */}
+            <ListCard testID={`options-${n}`}>
               {q.options.map((o, k) => (
                 <Press
                   onPress={() => pick(q, o.label)}
                   accessibilityLabel={o.label}
-                  class={`flex-row items-start gap-(--space-3) rounded-(--radius-sm) px-(--space-3) py-(--space-2) ${
-                    on(q, o.label) ? 'bg-primary-container' : 'bg-surface-container-high hover:bg-surface-container-highest'
+                  accessibilityRole={q.multiSelect ? 'checkbox' : 'radio'}
+                  selected={on(q, o.label)}
+                  class={`flex-row items-start gap-(--space-3) px-(--space-4) py-(--space-3) ${cornersOf(k, q.options.length + 1)} ${
+                    on(q, o.label) ? 'bg-primary-container' : 'bg-surface-container-low hover:bg-surface-container-highest'
                   }`}
                   testID={`option-${n}-${k}`}
                 >
                   <View class="pt-(--space-1)">
-                    <Icon
-                      name={on(q, o.label) ? (q.multiSelect ? 'square-check' : 'circle-check') : q.multiSelect ? 'square' : 'circle'}
-                      size={16}
-                      tone={on(q, o.label) ? 'on-primary-container' : 'muted-foreground'}
-                    />
+                    <Mark multi={!!q.multiSelect} on={on(q, o.label)} />
                   </View>
                   <View class="min-w-0 flex-1 gap-(--space-1)">
-                    <Text class={`${ANSWER} font-medium ${on(q, o.label) ? 'text-on-primary-container' : 'text-foreground'}`}>{o.label}</Text>
+                    <View class="flex-row flex-wrap items-center gap-(--space-2)">
+                      <Text class={`${ANSWER} font-medium ${on(q, o.label) ? 'text-on-primary-container' : 'text-foreground'}`}>{o.label}</Text>
+                      {k === 0 ? <Chip label={tr('chat.recommended')} size="sm" tone="raised" /> : null}
+                    </View>
                     {o.description ? (
                       <Text
                         class={`text-(length:--type-body-small) leading-(--type-body-small-line) ${on(q, o.label) ? 'text-on-primary-container' : 'text-muted-foreground'}`}
@@ -350,15 +372,20 @@ export function Questions(props: { a: NonNullable<Message['asks']>[number]; ques
                   </View>
                 </Press>
               ))}
-            </View>
-            <TextField
-              value={own()[q.question] ?? ''}
-              onChange={(v) => own.set({ ...own(), [q.question]: v })}
-              onSubmit={() => ready() && void send()}
-              label={tr('chat.own_answer')}
-              placeholder={tr('chat.own_answer')}
-              testID={`own-${n}`}
-            />
+              <View class={`bg-surface-container-low pl-(--space-7) ${cornersOf(q.options.length, q.options.length + 1)}`}>
+                <TextField
+                  value={own()[q.question] ?? ''}
+                  onChange={(v) => own.set({ ...own(), [q.question]: v })}
+                  onSubmit={() => ready() && void send()}
+                  multiline
+                  sendKey="mod-enter"
+                  bare
+                  label={tr('chat.own_answer')}
+                  placeholder={tr('chat.own_answer')}
+                  testID={`own-${n}`}
+                />
+              </View>
+            </ListCard>
           </If>
         </View>
       ))}
@@ -427,6 +454,7 @@ function ReplyModel(props: { m: Message }) {
 
 export function Bubble(props: { m: Message }) {
   const m = props.m;
+  if (m.from === 'report') return <Reports m={m} />;
   const mine = m.role === 'user';
   return (
     // only what the person said is a bubble; a reply is Markdown on the panel's ground at its full width
@@ -452,6 +480,7 @@ export function Bubble(props: { m: Message }) {
         </If>
         {/* the reply: its work folded (a card, or a line), then the answer in full */}
         {mine ? null : <Reply m={m} />}
+        {!mine && chat()?.orchestrator ? <Assignments m={m} /> : null}
         {m.limit ? (
           <LimitNotice m={m} />
         ) : (
@@ -475,12 +504,14 @@ export function Bubble(props: { m: Message }) {
           </Text>
         </If>
       </View>
+      {mine && m.to?.length ? <RoutedTo m={m} /> : null}
       <View class="flex-row items-center gap-(--space-2) px-(--space-2)">
         {mine ? (
-          <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{tr('chat.me')}</Text>
+          <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{sender(m)}</Text>
         ) : (
           <ReplyModel m={m} />
         )}
+        {mine && m.later ? <Later m={m} /> : null}
         <IconButton
           icon="quote"
           label={tr('chat.quote_message')}
@@ -516,9 +547,13 @@ export function Bubble(props: { m: Message }) {
           </Press>
         </If>
       </View>
-      {/* each element the reply changed, to keep or take back on its own (features/review.tsx) */}
+      {/* with no preview on screen, the reply's change before and after (features/turn-compare.tsx); then each element
+          it changed, to keep or take back on its own (features/review.tsx) */}
+      <If when={!mine && m.checkpoint}>
+        <TurnFrames m={m} />
+      </If>
       <If when={!mine && m.checkpoint && m.status !== 'running'}>
-        <TurnChanges m={m} />
+        <TurnChanges m={m} compare={isOpen(PREVIEW) ? undefined : () => showTurn(m)} />
       </If>
     </View>
   );

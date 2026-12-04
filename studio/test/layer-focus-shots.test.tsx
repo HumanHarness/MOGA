@@ -1,5 +1,6 @@
 // A code layer opened from the timeline plays on its own: the preview draws only it, the play bar and the timeline cover
-// its own start to end, feedback is taken there, and the header's button shows its code instead.
+// its own start to end, feedback is taken there, and the header's button shows its code instead, then the element again.
+// The composition's tab beside it draws the three.js knot, whose page imports its library from the project's media.
 // nsh test --target web test/layer-focus-shots.test.tsx, against `moga serve --project examples/code` (a copy).
 import { open, test, type App } from 'nsh/test';
 
@@ -51,6 +52,22 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:doc-stage', { timeout: 10000 });
     await app.wait(800);
     await app.screenshot(out(`code-${colorScheme}`));
+    // back to the element: a new stage page, which draws it alone again (it drew the whole composition, title and
+    // all, when the stage was taken for the page before it)
     await app.press('id:layer-source');
     await app.waitFor('id:stage-ready', { timeout: 30000 });
+    await app.wait(1500);
+    await app.screenshot(out(`back-${colorScheme}`));
+    // tabs side by side on the timeline: the composition's and the element's, each shown whole when picked again
+    await app.press('id:tab-handle-composition-code');
+    await app.waitFor('id:select-composition', { timeout: 10000 });
+    await app.clear('id:clock');
+    await app.type('id:clock', '2');
+    await app.submit('id:clock');
+    await app.wait(2000);
+    await app.screenshot(out(`composition-${colorScheme}`));
+    await app.press('id:tab-handle-doc-layer:code#particles#burst');
+    await app.waitFor('id:select-element', { timeout: 10000 });
+    await app.wait(1500);
+    await app.screenshot(out(`again-${colorScheme}`));
   }, 120000);

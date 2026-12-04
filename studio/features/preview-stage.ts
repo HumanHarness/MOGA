@@ -58,6 +58,16 @@ export const post = (m: object) => {
 };
 export const ready = scoped(false);
 export const stageHtml = scoped('');
+/** The stage's WebView, mounted again when the preview comes back from a text, a picture or a compare: a new page,
+ * which has drawn nothing yet. Until it says hello and loads, the preview waits on it (its skeleton) instead of taking
+ * it for the page before it. */
+export function attachStage(web: WebViewRef | null) {
+  const own = st();
+  if (!web || web === own.web) return;
+  own.web = web;
+  own.helloAt = 0;
+  ready.set(false);
+}
 
 /** How the last load went, step by step: the preview's own state (loading, slow, failed) and the diagnosis a person
  * copies to report it. `document` is the web version reading the document to hand over; `sent` is the load reaching
@@ -71,6 +81,8 @@ export type LoadTrace = {
   error?: { step: 'document' | 'stage'; message: string; ref: string };
 };
 export const trace = scoped<LoadTrace | null>(null);
+/** Playing on from the start when it reaches the end, instead of stopping there: off until the loop button is pressed. */
+export const looping = scoped(false);
 export const failed = scopedComputed(() => !!trace()?.error);
 /** No answer after SLOW_MS: the load may still land, but the person sees where it waits and can retry or report it. */
 export const slow = scoped(false);
@@ -202,6 +214,9 @@ export function onMessage(data: string) {
   }
   if (m.type === 'hello') {
     st().helloAt = now();
+    // a page that says hello is a new one, with nothing drawn and nothing soloed or followed: the effects that tell it
+    // so run again once it has loaded (a layer's tab whose stage came back after its source was shown drew everything)
+    ready.set(false);
     load();
   } else if (m.type === 'loaded') {
     // a late answer to a load that a newer one replaced: the newer one answers for itself
@@ -230,10 +245,15 @@ export function onMessage(data: string) {
     if (b) onBoxes(b);
   } else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? []);
   else if (m.type === 'ended') {
-    const span = layerSpan();
-    if (!span) return playing.set(false);
-    playhead.set(span.from);
-    post({ type: 'play', t: span.from });
+    // a layer's tab plays its element's stretch over and over, and with the loop on, so does the whole composition
+    const from = layerSpan()?.from ?? (looping() ? 0 : null);
+    if (from === null) {
+      // it stops on the last frame, where the next play starts it again from the beginning
+      playhead.set(lastFrame());
+      return playing.set(false);
+    }
+    playhead.set(from);
+    post({ type: 'play', t: from });
   } else if (m.type === 'hit')
     st().hitWaiter?.({ scene: m.scene ?? '', layers: (m.layers as string[]) ?? [], boxes: (m as { boxes?: Record<string, Region> }).boxes ?? {} });
   else if (m.type === 'pick') {
@@ -314,11 +334,16 @@ scopeEffect(() => {
   if (ready() && !playing()) post({ type: 'frame', t: playhead() });
 });
 
+/** The last frame shown: where playing stops at the end (a reference video and a compare tab are stepped at 30 fps). */
+const lastFrame = scopedComputed(() => Math.max(0, duration() - 1 / (reference() || comparing() ? 30 : (timeline()?.fps ?? 30))));
+
 // play in real time from the playhead: a composition plays on the stage's own clock, every frame at the composition's
 // rate and frame-exact (the stage reports each one); a reference video, and a compare tab, are stepped from here
 scopeEffect(() => {
   clearInterval(st().timer);
   if (!playing()) return;
+  // played again where it stopped at the end, it starts from the beginning, as a video player does
+  if (!untracked(layerSpan) && untracked(playhead) >= untracked(lastFrame) - 1e-3) playhead.set(0);
   // a compare tab's two stages follow the playhead: it is stepped from here too, up to the longer version's end
   if (!reference() && !comparing()) {
     // a layer's tab played from the end of its stretch starts it again
@@ -341,6 +366,9 @@ scopeEffect(() => {
     if (l && t >= l.to) {
       start = Date.now() - l.from * 1000;
       playhead.set(l.from);
+    } else if (t >= d && looping()) {
+      start = Date.now();
+      playhead.set(0);
     } else if (t >= d) {
       playhead.set(Math.max(0, d - 1 / 30));
       playing.set(false);
@@ -348,15 +376,15 @@ scopeEffect(() => {
   }
 });
 
-/** What is in the region at t (each layer with its box), or with \`to\`, on any frame from t to it. One question at a
- * time: the stage answers in order, and each waits for the one before. */
-export function hit(t: number, region: Region, to?: number) {
+/** What the region picks at t (each layer with its box), or with \`to\`, on any frame from t to it: what its outline (as
+ * drawn, from where the drag began) touches, and one the drag began on only whole (runtime/region.ts). One question at a time: the stage answers in order, and each waits for the one before. */
+export function hit(t: number, region: Region, to?: number, path?: [number, number][]) {
   const w = here();
   const ask = () =>
     new Promise<Hit>((resolve) =>
       w.run(() => {
         st().hitWaiter = resolve;
-        post({ type: 'hit', t, region, ...(to !== undefined && to > t ? { to } : {}) });
+        post({ type: 'hit', t, region, ...(to !== undefined && to > t ? { to } : {}), ...(path ? { path } : {}) });
         setTimeout(() => resolve({ scene: '', layers: [], boxes: {} }), 3000);
       }),
     );

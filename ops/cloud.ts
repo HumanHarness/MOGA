@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { home, idOf, openProject, type ProjectEntry } from './projects.ts';
 import { authed, call, hubUrl, token, type HubUser } from './hub.ts';
+import { addLater, comesLater } from './media-later.ts';
 import { download, downloadGroup, type Download } from './download.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 
@@ -424,26 +425,30 @@ const freeDir = (name: string) => {
   return d;
 };
 
-export type OpenResult = ProjectEntry & { cloud: string; snapshot: string; own: boolean; files: number; size: number };
+export type OpenResult = ProjectEntry & { cloud: string; snapshot: string; own: boolean; files: number; size: number; later?: number };
 
 /** Opens a project from the Hub as a new folder under the MOGA home's projects/: one of your own cloud projects (its
  * newest snapshot, or `snapshot`; the folder is bound to it, so saving it saves there), or anyone's public project (a
  * copy that is yours from then on; moga.json remembers where it came from and under which license). */
-export async function cloudOpen(id: string, o: Progress & { snapshot?: string; name?: string } = {}): Promise<OpenResult> {
+export async function cloudOpen(id: string, o: Progress & { snapshot?: string; name?: string; later?: boolean } = {}): Promise<OpenResult> {
   const p = await info(id);
   const own = 'latest' in p && p.latest !== undefined;
   const sid = o.snapshot ?? (own ? (p as OwnCard).latest : p.snapshot);
   if (!sid) throw new Error(own ? 'this cloud project has no snapshot yet' : 'this project is not public');
   const manifest = await call<Manifest>(`/v1/projects/${encodeURIComponent(id)}/snapshots/${sid}${own ? '' : '?open=1'}`, { headers: authed() });
   const dir = freeDir(o.name || (own ? p.name : p.title || p.name));
-  const total = Object.values(manifest.files).reduce((n, f) => n + f.size, 0);
+  // someone else's project opens before its large media are in (fetch_media brings them); one's own comes whole, as
+  // syncing it compares every file with the cloud's
+  const later = o.later && !own ? Object.entries(manifest.files).filter(([rel, f]) => comesLater(rel, f.size)) : [];
+  const files = Object.entries(manifest.files).filter(([rel]) => !later.some(([r]) => r === rel));
+  const total = files.reduce((n, [, f]) => n + f.size, 0);
   // one entry for the whole project (downloads lists it, the Studio follows it): its files are many small requests
   const all = downloadGroup(`cloud:${id}`, own ? p.name : p.title || p.name, total, { signal: o.signal, onProgress: o.onProgress });
   let done = 0;
   try {
     // several files at once: one after another, each small file waits a whole round trip (224 files took a minute)
     await inParallel(
-      Object.entries(manifest.files),
+      files,
       openTuning.atOnce,
       async ([rel, f]) => {
         let counted = 0;
@@ -475,7 +480,20 @@ export async function cloudOpen(id: string, o: Progress & { snapshot?: string; n
     m.from = { hub: hubUrl(), project: id, snapshot: sid, title: p.title, license: p.license, ...(p.publisher ? { publisher: p.publisher.name } : {}) };
     fs.writeFileSync(cfg, JSON.stringify(m, null, 2) + '\n');
   }
-  return { ...openProject(dir), cloud: id, snapshot: sid, own, files: Object.keys(manifest.files).length, size: total };
+  if (later.length)
+    addLater(
+      dir,
+      later.map(([rel, f]) => ({ path: rel, size: f.size, from: { cloud: id, hub: hubUrl(), sha256: f.sha256, chunks: f.chunks } })),
+    );
+  return {
+    ...openProject(dir),
+    cloud: id,
+    snapshot: sid,
+    own,
+    files: Object.keys(manifest.files).length,
+    size: total,
+    ...(later.length ? { later: later.length } : {}),
+  };
 }
 
 /** Brings what another computer saved into this folder: when nothing changed here since the folder last matched the

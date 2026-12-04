@@ -6,6 +6,7 @@
 //                    the pointer, so the ends land on the frames where the problem starts and stops
 //   an element       tap: pick it and seek there; drag inside it: part of its time, kept on its own clock and the film's
 // Times snap to frames.
+import { inContent } from '../ui/zoom';
 import { computed, Scroll, Text, View } from 'nsh';
 import { Panel, PanelHeader } from '../ui/panel';
 import { Button as Press, Input } from 'nsh/base';
@@ -22,6 +23,7 @@ import { comparing } from './compare';
 import { whole } from './review';
 import { OpenTabs, tabsInTimeline } from './tabs';
 import { spot } from '../ui/spot';
+import { Segmented } from '../ui/tabs';
 import {
   hiddenTracks,
   noteFocused,
@@ -33,7 +35,10 @@ import {
   soloTracks,
   span,
   toggleHidden,
-  toggleLayer,
+  adds,
+  clickLayer,
+  pickMode,
+  setPickMode,
   picksOf,
   pickMany,
   toggleSolo,
@@ -71,6 +76,18 @@ function Bar() {
         <If when={tabsInTimeline()} else={<View class="flex-1" />}>
           <OpenTabs add={false} />
         </If>
+        {/* how a click picks, here and on the preview: anew (the default) or added to what is picked (feedback.ts) */}
+        <View>
+          <Segmented
+            value={pickMode()}
+            items={[
+              { value: 'replace', label: tr('timeline.pick_replace'), icon: 'mouse-pointer-click' },
+              { value: 'add', label: tr('timeline.pick_add'), icon: 'check-check' },
+            ]}
+            onChange={setPickMode}
+            testID="pick-mode"
+          />
+        </View>
       </PanelHeader>
     </View>
   );
@@ -86,6 +103,8 @@ function GroupLane(props: { row: Extract<Row, { kind: 'group' }>; pps: number; i
     const before = picksOf(selection());
     const has = (k: ElementPick) => before.some((x) => x.scene === k.scene && x.layer === k.layer);
     const all = picks().every(has);
+    // picking anew (the pick mode): the group alone, and again, when it alone is picked, nothing
+    if (!adds()) return void (pickMany(all && before.length === picks().length ? [] : picks()), seek(g.start));
     pickMany(all ? before.filter((k) => !picks().some((x) => x.scene === k.scene && x.layer === k.layer)) : [...before, ...picks().filter((k) => !has(k))]);
     seek(g.start);
   };
@@ -97,11 +116,13 @@ function GroupLane(props: { row: Extract<Row, { kind: 'group' }>; pps: number; i
     <Lane row={ROW.track} testID={`group-${g.id}`} track={props.index}>
       <View
         onStartShouldSetResponder={() => true}
-        onResponderGrant={(e) => {
+        onResponderGrant={(raw) => {
+          const e = inContent(raw);
           at = { x: e.pageX, moved: false };
           brushStart(e, g.start + e.locationX / props.pps, props.index);
         }}
-        onResponderMove={(e) => {
+        onResponderMove={(raw) => {
+          const e = inContent(raw);
           if (Math.abs(e.pageX - at.x) >= 3) at.moved = true;
           brushMove(e);
         }}
@@ -186,7 +207,7 @@ const partName = scoped('');
 const renaming = (p: Block) => renamingPart()?.scene === p.scene && renamingPart()?.layer === p.layer;
 /** A tap on a block's name picks the element, as one on the block does; a second one types a new name. */
 function nameTap(p: Block) {
-  if (!secondPress(`name:${p.scene}/${p.layer}`)) return toggleLayer(p.scene, p.layer);
+  if (!secondPress(`name:${p.scene}/${p.layer}`)) return clickLayer(p.scene, p.layer);
   partName.set(p.name ?? p.layer);
   renamingPart.set({ scene: p.scene, layer: p.layer });
 }
@@ -226,8 +247,8 @@ function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number
         return (
           <View
             onStartShouldSetResponder={() => true}
-            onResponderGrant={(e) => brushStart(e, p.start + e.locationX / props.pps, props.index, { ...p, track: t.track })}
-            onResponderMove={brushMove}
+            onResponderGrant={(e) => brushStart(inContent(e), p.start + e.locationX / props.pps, props.index, { ...p, track: t.track })}
+            onResponderMove={(e) => brushMove(inContent(e))}
             onResponderRelease={brushEnd}
             onResponderTerminate={brushEnd}
             class={`absolute top-(--space-2) bottom-(--space-2) justify-center gap-(--space-1) overflow-hidden group rounded-(--radius-sm) px-(--space-3) hover:opacity-90 ${picked(p) ? 'bg-primary' : (lookOf(t)?.fill ?? 'bg-surface-container-highest')} ${unseen() ? 'opacity-40' : ''}`}

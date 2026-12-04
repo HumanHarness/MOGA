@@ -7,11 +7,14 @@
 // Operations that belong to the app rather than to the work (chats, engines, beta, analytics, projects) are left out.
 /** A tool as a source lists it (the same shape as api-chat.ts's Tool). */
 import { EDITS } from './endlint.ts';
+import { HANDOUTS, ORCH_READS, ORCH_TOOLS, orchestratorReads } from './orchestrate.ts';
 import { MODE_TOOLS, modeFunction, type ChatMode } from './modes.ts';
 
 type Tool = { name: string; description?: string; inputSchema: unknown };
 /** Asking the person (ask.ts): sent from the start where the turn can ask. */
 const ASK_TOOL = 'ask_person';
+/** An assignment's report to its orchestrator (assignments.ts): sent whenever the turn has it. */
+const REPORT_TOOL = 'report_to_orchestrator';
 
 /** What the agent reaches for on almost every turn: read, edit, check, look, find feedback. */
 export const CORE = ['get_composition', 'timeline', 'trail', 'edit_elements', 'patch_composition', 'look', 'search', 'describe'];
@@ -20,7 +23,8 @@ export const APP_ONLY = new Set(
   (
     'info list_engines list_agent_models list_providers set_provider list_models usage activity record_activity logs export_logs analytics set_analytics set_feedback_text share_feedback set_cloud_sync track ' +
     'beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out list_prices set_price ' +
-    'list_skills list_chats get_chat chat_context new_chat chat_send stop_chat answer_agent rename_chat delete_chat ' +
+    'list_skills list_chats get_chat chat_context new_chat chat_send stop_chat withdraw_message answer_agent rename_chat delete_chat ' +
+    'create_assignment send_to_assignment wait_assignments list_assignments read_assignment resolve_assignment orchestration set_orchestration ' +
     'list_projects working_projects open_project indexed_folders index_folder export_project pack_project export_feedback reveal open_pack new_project use_project ' +
     'jobs cancel ci undo_state pending_changes review_change edit_change list_fonts list_plugins clip_height upload_part ' +
     // what the person does in the Studio: settling and scoring feedback, the library's dimensions and phrases
@@ -34,7 +38,7 @@ export const STUDIO_ONLY = new Set(
   (
     'beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out analytics set_analytics set_feedback_text export_feedback share_feedback set_cloud_sync track ' +
     'list_prices set_price list_engines list_agent_models list_providers set_provider list_models usage activity record_activity ' +
-    'list_chats get_chat new_chat chat_send stop_chat answer_agent rename_chat delete_chat ' +
+    'list_chats get_chat new_chat chat_send stop_chat withdraw_message answer_agent rename_chat delete_chat orchestration set_orchestration ' +
     'review_change edit_change review_note set_note_status rate_example set_dimension remove_dimension set_phrase reveal undo_state clip_height ' +
     // their MOGA Hub account: signing in, publishing under their name, their profile; and freeing disk space
     // translations: another language is its own composition, laid out for it
@@ -144,7 +148,7 @@ export const AREAS: [string, string[]][] = [
   ],
   ['Output', ['render', 'pin', 'doctor']],
   ['Files on disk', ['write', 'edit', 'ls', 'find', 'grep', 'bash']],
-  ['Packages and MOGA Hub', ['pack_component', 'pack_folder', 'folder_bundle', 'import_package', 'downloads']],
+  ['Packages and MOGA Hub', ['pack_component', 'pack_folder', 'folder_bundle', 'import_package', 'downloads', 'fetch_media', 'media_state']],
 ];
 
 /** The names, by area; hub_ and cloud_ operations go with the packages. */
@@ -233,7 +237,8 @@ export type Toolset = {
 
 /** The toolset of a conversation: CORE, the file tools and any operation its first message names, the rest through
  * load_tools (which answers with their schemas) and run. Given the names an earlier turn sent, exactly those. */
-export function toolset(all: Tool[], prompt = '', sent?: string[], mode?: ChatMode): Toolset {
+export function toolset(all: Tool[], prompt = '', sent?: string[], mode?: ChatMode | 'orchestrate'): Toolset {
+  if (mode === 'orchestrate') return orchestratorToolset(all);
   const byName = new Map(all.filter((t) => !APP_ONLY.has(t.name) && !STUDIO_ONLY.has(t.name)).map((t) => [t.name, t]));
   if (mode) return modeToolset(byName, mode);
   const on = new Set<string>();
@@ -241,7 +246,8 @@ export function toolset(all: Tool[], prompt = '', sent?: string[], mode?: ChatMo
     for (const n of sent) if (byName.has(n)) on.add(n);
   } else {
     const code = CODE.test(prompt);
-    for (const t of byName.values()) if (CORE.includes(t.name) || t.name === 'read' || t.name === ASK_TOOL || (code && FILE.has(t.name))) on.add(t.name);
+    for (const t of byName.values())
+      if (CORE.includes(t.name) || t.name === 'read' || t.name === ASK_TOOL || t.name === REPORT_TOOL || (code && FILE.has(t.name))) on.add(t.name);
     // a skill or a message that names an operation will use it: send it from the start
     for (const name of byName.keys()) if (!on.has(name) && !(name in REPLACED) && name.includes('_') && new RegExp(`\\b${name}\\b`).test(prompt)) on.add(name);
   }
@@ -301,11 +307,11 @@ export function toolset(all: Tool[], prompt = '', sent?: string[], mode?: ChatMo
 
 /** A mode's toolset (modes.ts): its few operations with their cut schemas, and no way to the rest. */
 function modeToolset(byName: Map<string, Tool>, mode: ChatMode): Toolset {
-  const on = MODE_TOOLS.filter((n) => byName.has(n));
+  const on = [...MODE_TOOLS, REPORT_TOOL].filter((n) => byName.has(n));
   return {
     functions: () =>
       on.map((name) => {
-        const f = modeFunction(name, mode)!;
+        const f = modeFunction(name, mode) ?? { description: byName.get(name)!.description ?? '', parameters: byName.get(name)!.inputSchema };
         return {
           type: 'function' as const,
           function: { name, description: f.description, parameters: EDITS.test(name) ? withReply(f.parameters) : f.parameters },
@@ -313,6 +319,27 @@ function modeToolset(byName: Map<string, Tool>, mode: ChatMode): Toolset {
       }),
     has: (name) => on.includes(name),
     load: (names) => `this mode has only ${on.join(', ')}${names.length ? `: no ${names.join(', ')}` : ''}`,
+    loaded: () => on,
+    input: (_, input) => input,
+  };
+}
+
+/** An orchestrator's toolset (orchestrate.ts): its assignment tools, the few reads it needs, and asking the person; it
+ * edits nothing. Its assignment tools share names with app operations, so they are taken from the list as they are. */
+function orchestratorToolset(all: Tool[]): Toolset {
+  const names = [...ORCH_TOOLS, ...(orchestratorReads() ? ORCH_READS : []), ASK_TOOL];
+  const on = names.filter((n) => all.some((t) => t.name === n));
+  return {
+    functions: () =>
+      on.map((name) => {
+        const t = all.find((x) => x.name === name)!;
+        return {
+          type: 'function' as const,
+          function: { name, description: t.description, parameters: HANDOUTS.test(name) ? withReply(t.inputSchema) : t.inputSchema },
+        };
+      }),
+    has: (name) => on.includes(name),
+    load: (names) => `an orchestrator has only ${on.join(', ')}${names.length ? `: no ${names.join(', ')}` : ''}`,
     loaded: () => on,
     input: (_, input) => input,
   };

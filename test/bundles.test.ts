@@ -10,7 +10,7 @@ import { createContext } from '../ops/context.ts';
 import { ownTasteRule, putTasteRule } from '../ops/taste.ts';
 import { tmpProject } from './helpers.ts';
 import crypto from 'node:crypto';
-import { contentHash } from '../ops/package-format.ts';
+import { CHUNK, contentHash, joinMedia, readAny, splitMedia } from '../ops/package-format.ts';
 
 const from = createContext(tmpProject());
 const to = createContext(tmpProject());
@@ -183,6 +183,46 @@ test("a project's own tokens travel in a bundle: each one added to the importing
   );
 });
 
+test('footage and sound travel in a bundle as media items; the Hub copy keeps them apart in pieces, same hash', async () => {
+  const clip = crypto.randomBytes(CHUNK + 1000);
+  const hit = crypto.randomBytes(5000);
+  fs.mkdirSync(path.join(from.project.dir, 'media', 'clips'), { recursive: true });
+  fs.writeFileSync(path.join(from.project.dir, 'media', 'clips', 'city.mp4'), clip);
+  fs.writeFileSync(path.join(from.project.dir, 'media', 'hit.wav'), hit);
+  await run(from, 'move_to_folder', {
+    folder: '素材',
+    items: [
+      { kind: 'media', name: 'media/clips/city.mp4' },
+      { kind: 'media', name: 'media/hit.wav' },
+    ],
+  });
+  const r = await run(from, 'pack_folder', { folder: '素材', version: '1.0.0', name: 'footage', preview: false });
+  assert.deepEqual(
+    r.items.map((i: any) => `${i.kind}:${i.name}`),
+    ['media:clips/city.mp4', 'media:hit.wav'],
+  );
+  const fat = new Uint8Array(fs.readFileSync(r.file));
+  // the Hub copy: no media in the zip, each file listed by its pieces, the package hash unchanged
+  const slim = splitMedia(fat);
+  assert.ok(slim.bytes.length < 10_000);
+  const { manifest, remote, files } = readAny(slim.bytes);
+  assert.equal(manifest.hash, r.hash);
+  assert.deepEqual(Object.keys(files), []);
+  assert.deepEqual(Object.keys(remote).sort(), ['media/clips/city.mp4', 'media/hit.wav']);
+  assert.equal(remote['media/clips/city.mp4'].chunks.length, 2);
+  await assert.rejects(run(to, 'import_package', { data: Buffer.from(slim.bytes).toString('base64') }), /Hub copy/);
+  // put back from its pieces: the same package, and a wrong piece is refused
+  const piece = (rel: string, i: number) => slim.media[rel].subarray(i * CHUNK, (i + 1) * CHUNK);
+  const whole = joinMedia(slim.bytes, piece);
+  assert.equal(readAny(whole).manifest.hash, r.hash);
+  assert.throws(() => joinMedia(slim.bytes, (rel, i) => (i === 1 ? new Uint8Array(3) : piece(rel, i))), /a piece is not the one/);
+  const got = await run(to, 'import_package', { data: Buffer.from(whole).toString('base64') });
+  assert.deepEqual(got.added.sort(), ['media:clips/city.mp4', 'media:hit.wav']);
+  assert.ok(fs.readFileSync(path.join(to.project.dir, 'media', 'clips', 'city.mp4')).equals(clip));
+  assert.ok(fs.readFileSync(path.join(to.project.dir, 'media', 'hit.wav')).equals(hit));
+  assert.equal(got.folder, '素材');
+});
+
 test('a package is read only up to its limit: a small zip that would unpack past it is refused before inflating', async () => {
   const { readAny, MAX_BYTES, MAX_FILES } = await import('../ops/package-format.ts');
   assert.equal(MAX_BYTES, 32 * 1024 * 1024);
@@ -234,4 +274,56 @@ test('import_package items brings one item of a bundle, with the tokens it uses,
   // a component package has no items to pick
   const one = await run(a, 'pack_component', { tag: 'score-tile', version: '1.0.0', preview: false });
   await assert.rejects(run(b, 'import_package', { path: one.file, items: ['x'] }), /items picks from a bundle/);
+});
+
+test('two bundles with a component of the same tag both import: the second comes in under its own tag, everywhere', async () => {
+  const pack = async (bundle: string, label: string, version = '1.0.0') => {
+    const ctx = createContext(tmpProject());
+    const c = path.join(ctx.project.dir, 'components', 'light-sweep');
+    fs.mkdirSync(c, { recursive: true });
+    fs.writeFileSync(
+      path.join(c, 'component.js'),
+      `export default class extends HTMLElement { renderAt() { this.innerHTML = '<style>light-sweep { display: block }</style>${label}'; } }\n`,
+    );
+    fs.writeFileSync(path.join(c, 'schema.json'), JSON.stringify(SCHEMA));
+    fs.mkdirSync(path.join(ctx.project.dir, 'skills', bundle), { recursive: true });
+    fs.writeFileSync(
+      path.join(ctx.project.dir, 'skills', bundle, 'SKILL.md'),
+      `---\nname: ${bundle}\ndescription: ${label}\n---\nPut a light-sweep over the shot (not a light-sweeper).\n`,
+    );
+    await run(ctx, 'move_to_folder', {
+      folder: bundle,
+      items: [
+        { kind: 'component', name: 'light-sweep' },
+        { kind: 'skill', name: bundle },
+      ],
+    });
+    return (await run(ctx, 'pack_folder', { folder: bundle, version, name: `@moga/${bundle}`, preview: false })).file as string;
+  };
+  const p = createContext(tmpProject());
+  const at = (rel: string) => fs.readFileSync(path.join(p.project.dir, rel), 'utf8');
+  await run(p, 'import_package', { path: await pack('transitions', 'Cut') });
+  const r = await run(p, 'import_package', { path: await pack('backgrounds', 'Glow') });
+  assert.deepEqual(r.renamed, { 'light-sweep': 'light-sweep-backgrounds' });
+  assert.deepEqual(r.added.sort(), ['component:light-sweep-backgrounds', 'skill:backgrounds']);
+  assert.match(at('components/light-sweep/component.js'), /Cut/, "the first pack's stays as it was");
+  assert.match(at('components/light-sweep-backgrounds/component.js'), /<style>light-sweep-backgrounds \{ display: block \}<\/style>Glow/);
+  assert.match(at('skills/backgrounds/SKILL.md'), /Put a light-sweep-backgrounds over the shot \(not a light-sweeper\)/);
+  const rec = JSON.parse(at('moga.json')).bundles['@moga/backgrounds'];
+  assert.deepEqual(rec.as, { 'component:light-sweep': 'component:light-sweep-backgrounds' });
+  assert.ok(rec.items['component:light-sweep-backgrounds']);
+  // again: nothing new; a new version goes to the same place
+  assert.deepEqual((await run(p, 'import_package', { path: await pack('backgrounds', 'Glow') })).already.sort(), [
+    'component:light-sweep-backgrounds',
+    'skill:backgrounds',
+  ]);
+  const up = await run(p, 'import_package', { path: await pack('backgrounds', 'Glow 2', '1.1.0') });
+  assert.deepEqual(up.updated.sort(), ['component:light-sweep-backgrounds', 'skill:backgrounds']);
+  assert.match(at('components/light-sweep-backgrounds/component.js'), /Glow 2/);
+  // the project's own component by that tag is never overwritten either
+  const q = createContext(tmpProject());
+  fs.mkdirSync(path.join(q.project.dir, 'components', 'light-sweep'), { recursive: true });
+  fs.writeFileSync(path.join(q.project.dir, 'components', 'light-sweep', 'component.js'), 'export default class extends HTMLElement { renderAt() {} }\n');
+  fs.writeFileSync(path.join(q.project.dir, 'components', 'light-sweep', 'schema.json'), JSON.stringify(SCHEMA));
+  assert.deepEqual((await run(q, 'import_package', { path: await pack('transitions', 'Cut') })).renamed, { 'light-sweep': 'light-sweep-transitions' });
 });

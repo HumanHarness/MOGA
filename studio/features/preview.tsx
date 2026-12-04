@@ -3,14 +3,14 @@
 // second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
 // a stretch of time. Circling a region stays for what is not one component.
 import { elementIcon, elementLabel } from './labels';
-import { computed, createMotion, effect, Image, Scroll, signal, Text, untracked, View, WebView, type InputRef } from 'nsh';
+import { computed, createMotion, effect, Scroll, signal, Text, untracked, View, WebView, type InputRef } from 'nsh';
 import { Button as Press, Input, TextView, type TextViewBlock, type TextViewDocument } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { spot, type Point } from '../ui/spot';
 import { wheelScrub } from './wheel-scrub';
 import type { Region } from '../api';
 import { Box } from '../ui/pick-box';
-import { base, fileUrl, op, WEB } from '../api';
+import { base, op, WEB } from '../api';
 import {
   asset,
   composition,
@@ -35,17 +35,19 @@ import { Icon } from '../ui/icon';
 import { Panel, PanelHeader } from '../ui/panel';
 import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
-import { heard, held, seekSound, sounding, toggleSound } from './listen';
-import { pickLayer, openLayer, secondPress, toggleLayer, seek, picksOf } from './feedback';
-import { docTitle, isSound, OpenTabs, tabsInTimeline } from './tabs';
+import { adds, clickLayer, pickedHere, pickLayer, openLayer, seek, picksOf } from './feedback';
+import { docTitle, OpenTabs, tabsInTimeline } from './tabs';
 import { ExportButton } from './export';
 import { CompareLabels, CompareStage, comparing } from './compare';
 import { Slider } from '../ui/scrub';
+import { double, LASSO_STEP, Outline, outlineBox, pickTool, PickTool } from './preview-pick';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
+import { MediaNote, MediaStage, fileWaiting } from './preview-media';
 import { bind, here, scoped, scopedComputed, scopeEffect } from '../scope';
 import {
   SLOW_MS,
+  attachStage,
   copyDiagnosis,
   failed,
   followed,
@@ -60,6 +62,7 @@ import {
   st,
   stageHtml,
   trace,
+  looping,
   type Picked,
 } from './preview-stage';
 export { FeedbackCard } from './preview-feedback';
@@ -69,7 +72,7 @@ scopeEffect(() => {
   if (!s?.region || s.scope !== 'frame') return;
   const from = s.from ?? s.t ?? 0,
     to = s.to ?? from;
-  const key = `${JSON.stringify(s.region)}|${from}|${to}`;
+  const key = `${JSON.stringify(s.region)}|${JSON.stringify(s.path ?? null)}|${from}|${to}`;
   if (key === st().unionKey || to <= from) return;
   clearTimeout(st().unionWait);
   const w = here();
@@ -78,10 +81,11 @@ scopeEffect(() => {
     () =>
       w.run(() => {
         st().unionKey = key;
-        void hit(from, s.region!, to).then((r) =>
+        void hit(from, s.region!, to, s.path).then((r) =>
           w.run(() => {
             const now = selection();
-            if (!now?.region || `${JSON.stringify(now.region)}|${now.from ?? now.t ?? 0}|${now.to ?? now.from ?? now.t ?? 0}` !== key) return;
+            const at = now?.from ?? now?.t ?? 0;
+            if (!now?.region || `${JSON.stringify(now.region)}|${JSON.stringify(now.path ?? null)}|${at}|${now.to ?? at}` !== key) return;
             selection.set({
               ...now,
               layers: r.layers,
@@ -104,7 +108,7 @@ scopeEffect(() => {
   if (t === st().nowAt && Object.keys(untracked(regionNow)).length) return;
   st().nowAt = t;
   const w = here();
-  void hit(t, s.region).then((r) => w.run(() => +playhead().toFixed(3) === t && regionNow.set(r.boxes)));
+  void hit(t, s.region, undefined, s.path).then((r) => w.run(() => +playhead().toFixed(3) === t && regionNow.set(r.boxes)));
 });
 
 /** The region already picked, drawn over the frame while it is selected. */
@@ -113,17 +117,25 @@ function PickedRegion(props: { width: number }) {
   const k = computed(() => props.width / (timeline()?.width ?? 1920));
   return (
     <If when={s()?.region && playhead() >= (s()!.from ?? s()!.t ?? 0) - 0.02 && playhead() <= (s()!.to ?? s()!.from ?? s()!.t ?? 0) + 0.02}>
-      <View
-        class="absolute bg-primary/12"
-        style={{ left: s()!.region!.x * k(), top: s()!.region!.y * k(), width: s()!.region!.w * k(), height: s()!.region!.h * k(), pointerEvents: 'none' }}
-        testID="picked-region"
+      <If
+        when={s()!.path}
+        else={
+          <View
+            class="absolute bg-primary/12"
+            style={{ left: s()!.region!.x * k(), top: s()!.region!.y * k(), width: s()!.region!.w * k(), height: s()!.region!.h * k(), pointerEvents: 'none' }}
+            testID="picked-region"
+          >
+            {/* the marquee's own solid 2 pt edge, so it stays as drawn while the playhead moves through its stretch */}
+            <View class="absolute inset-x-0 top-0 h-0.5 bg-primary" />
+            <View class="absolute inset-x-0 bottom-0 h-0.5 bg-primary" />
+            <View class="absolute inset-y-0 left-0 w-0.5 bg-primary" />
+            <View class="absolute inset-y-0 right-0 w-0.5 bg-primary" />
+          </View>
+        }
       >
-        {/* the marquee's own solid 2 pt edge, so it stays as drawn while the playhead moves through its stretch */}
-        <View class="absolute inset-x-0 top-0 h-0.5 bg-primary" />
-        <View class="absolute inset-x-0 bottom-0 h-0.5 bg-primary" />
-        <View class="absolute inset-y-0 left-0 w-0.5 bg-primary" />
-        <View class="absolute inset-y-0 right-0 w-0.5 bg-primary" />
-      </View>
+        {/* the region stays as it was drawn (a box, or a lasso), in the same fill and edge */}
+        <Outline points={s()!.path!.map(([x, y]) => [x * k(), y * k()] as [number, number])} fill={0.12} testID="picked-region" />
+      </If>
     </If>
   );
 }
@@ -145,16 +157,21 @@ function hover(at: { x: number; y: number }, k: number) {
 
 /**
  * The frame is a canvas, as in Figma: hover shows the component under the pointer; a click picks it (again: the one
- * beneath; a double click opens it in a tab); a drag draws a marquee and picks every component it touches, with the
- * region. Picking adds by default, by click or by marquee, so feedback can be about several components and how they
- * relate: a click on a picked component takes it out, a click on nothing lets everything go. Option (Alt) picks the
- * one component alone instead, and again the one beneath it.
+ * beneath; a double click opens it in a tab); a drag draws a marquee, or with the lasso tool a freehand outline, and
+ * picks every component it touches but one that covers all of it (a background filling the frame), with the region. A
+ * click or a marquee picks anew or adds, as the pick mode says (`pickMode`, feedback.ts; Shift adds either way); a click
+ * on the one component picked takes it out, a click on nothing lets everything go. Option (Alt) picks the one component
+ * alone instead, and again the one beneath it.
  */
 function Canvas(props: { width: number; height: number }) {
   const w = here();
   const k = computed(() => props.width / (timeline()?.width ?? 1920));
   const from = signal<{ x: number; y: number } | null>(null);
   const to = signal<{ x: number; y: number } | null>(null);
+  // the lasso's outline as it is drawn, in frame pixels
+  const trail = signal<[number, number][]>([]);
+  // with Option (Alt) a click picks the one element alone, and again the one beneath it
+  let alone = false;
   let adding = false;
   const box = computed(() => {
     const a = from(),
@@ -172,46 +189,73 @@ function Canvas(props: { width: number; height: number }) {
     w.run(() => {
       if (!r.layers.length) return selection.set(null);
       const s = selection();
-      if (adding) return toggleLayer(r.scene, r.layers[0]!.layer, r.layers[0]!.box);
+      if (!alone) return clickLayer(r.scene, r.layers[0]!.layer, r.layers[0]!.box, adding);
       const at = s?.scope === 'layer' ? r.layers.findIndex((l) => l.layer === s.layer) : -1;
       const next = r.layers[(at + 1) % r.layers.length]!;
       pickLayer(r.scene, next.layer, next.box);
     });
   };
-  const marquee = async (b: Region) => {
+  const marquee = async (b: Region, drawn: [number, number][]) => {
     const region = { x: b.x / k(), y: b.y / k(), w: b.w / k(), h: b.h / k() };
+    // as drawn, from where the drag began: an element under that point is picked only whole (runtime/region.ts)
+    const path = drawn.map(([x, y]) => [+(x / k()).toFixed(1), +(y / k()).toFixed(1)] as [number, number]);
     const t = +playhead().toFixed(3);
-    const r = await hit(t, region);
+    const r = await hit(t, region, undefined, path);
     w.run(() => {
-      const before = adding ? (selection()?.layers ?? (selection()?.layer ? [selection()!.layer!] : [])) : [];
+      // what was picked in another tab is left behind: a region here adds only to what this tab shows
+      const before = adding ? pickedHere().map((p) => p.layer) : [];
       const layers = [...new Set([...before, ...r.layers])];
       selection.set({
         scope: 'frame',
         t,
         region,
+        path,
         layers,
         scene: r.scene || undefined,
         label: `${tr('pick.circle')} ${regionText(region)}${layers.length ? ' · ' + layers.join(tr('common.list_sep')) : ''}`,
       });
     });
   };
-  const grant = (e: Point) => {
+  // the guide draws a box whichever tool is on, so its demo looks as it says
+  let lassoing = false;
+  const grant = (e: Point, guided = false) => {
     playing.set(false);
-    adding = !e.modifiers?.alt;
+    lassoing = !guided && pickTool() === 'lasso';
+    alone = !!e.modifiers?.alt;
+    adding = !alone && adds(e.modifiers);
     from.set({ x: e.locationX, y: e.locationY });
     to.set({ x: e.locationX, y: e.locationY });
+    trail.set(lassoing ? [[e.locationX, e.locationY]] : []);
   };
-  const move = (e: Point) => to.set({ x: e.locationX, y: e.locationY });
+  const move = (e: Point) => {
+    to.set({ x: e.locationX, y: e.locationY });
+    if (!lassoing) return;
+    const p = trail(),
+      last = p[p.length - 1];
+    if (!last || Math.hypot(e.locationX - last[0], e.locationY - last[1]) >= LASSO_STEP) trail.set([...p, [e.locationX, e.locationY]]);
+  };
   const release = () => {
     const b = box(),
-      a = from();
+      a = from(),
+      z = to(),
+      p = trail();
     from.set(null);
     to.set(null);
-    if (b && (b.w >= 6 || b.h >= 6)) return void marquee(b);
+    trail.set([]);
+    if (p.length >= 3) {
+      const lb = outlineBox(p);
+      if (lb.w >= 6 && lb.h >= 6) return void marquee(lb, p);
+    } else if (!lassoing && a && z && b && (b.w >= 6 || b.h >= 6))
+      return void marquee(b, [
+        [a.x, a.y],
+        [z.x, a.y],
+        [z.x, z.y],
+        [a.x, z.y],
+      ]);
     if (!a) return;
     // a double click opens the component the first click picked (once that pick is back) in a tab; a second click
     // later picks the one beneath
-    if (secondPress('canvas')) return void picking.then(() => w.run(() => clicked && openLayer(clicked.scene, clicked.layer)));
+    if (double(a)) return void picking.then(() => w.run(() => clicked && openLayer(clicked.scene, clicked.layer)));
     picking = click(a.x, a.y);
   };
   return (
@@ -228,19 +272,23 @@ function Canvas(props: { width: number; height: number }) {
         playhead.set(t);
       })}
       // the guide's pointer drags a box (or clicks) here through these same handlers
-      ref={spot('inspector', undefined, { drag: { grant, move, release } })}
+      ref={spot('inspector', undefined, { drag: { grant: (e: Point) => grant(e, true), move, release } })}
       onStartShouldSetResponder={() => true}
-      onResponderGrant={grant}
+      onResponderGrant={(e: Point) => grant(e)}
       onResponderMove={move}
       onResponderRelease={release}
       onResponderTerminate={() => {
         from.set(null);
         to.set(null);
+        trail.set([]);
       }}
       accessibilityLabel={tr('preview.inspector')}
       testID="inspector"
     >
-      <If when={box() && (box()!.w >= 6 || box()!.h >= 6)}>
+      <If when={trail().length >= 2}>
+        <Outline points={trail()} fill={0.2} testID="lasso" />
+      </If>
+      <If when={!trail().length && box() && (box()!.w >= 6 || box()!.h >= 6)}>
         {/* a clear fill with a solid 2 pt edge, so it reads over any frame, light or dark */}
         <View
           class="absolute bg-primary/20"
@@ -462,9 +510,6 @@ function Clock(props: { jump: string; onJump: (v: string) => void }) {
   );
 }
 
-const clockOf = (t: number) => (Number.isFinite(t) ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}` : '–:––');
-
-/** A picture under media/ fills the room it has, whole; a sound gets a play button and where it is, to listen to. */
 type DocText = { title: string; format: 'markdown' | 'code'; language?: string; text: string; path?: string };
 // a document at reading size: body text, headings that step down, tables and code at the body's small size
 const DOC_MD = {
@@ -510,47 +555,6 @@ function DocStage(props: { item: string }) {
           <TextView document={page()} class="text-(length:--type-body-large) leading-(--type-body-large-line) text-foreground" classes={DOC_MD} />
         </Scroll>
       </If>
-    </View>
-  );
-}
-
-function MediaStage(props: { path: string }) {
-  const name = () => props.path.slice(props.path.lastIndexOf('/') + 1);
-  const mine = () => held() === props.path;
-  const t = () => (mine() ? heard().t : 0);
-  const d = () => (mine() ? heard().d : NaN);
-  return (
-    <View class="flex-1 items-center justify-center px-(--space-7) pb-(--space-3)" testID="media-stage">
-      {isSound(props.path) ? (
-        <View class="w-full max-w-120 gap-(--space-4) rounded-(--radius-xl) bg-surface-container p-(--space-6)" testID="media-sound">
-          <View class="flex-row items-center gap-(--space-4)">
-            <IconButton
-              icon={sounding() === props.path ? 'pause' : 'play'}
-              label={`${sounding() === props.path ? tr('preview.pause') : tr('preview.play')} ${name()}`}
-              variant="filled"
-              onPress={() => toggleSound(props.path)}
-              testID="media-play"
-            />
-            <View class="flex-1 gap-(--space-1)">
-              <Text class="truncate text-(length:--type-title-medium) leading-(--type-title-medium-line) font-medium text-foreground">{name()}</Text>
-              <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="media-time">
-                {`${clockOf(t())} / ${clockOf(d())}`}
-              </Text>
-            </View>
-          </View>
-          <Slider
-            value={t()}
-            min={0}
-            max={Number.isFinite(d()) ? d() : 1}
-            step={0.1}
-            onChange={(v) => seekSound(props.path, v)}
-            label={tr('preview.heard')}
-            text={clockOf(t())}
-          />
-        </View>
-      ) : (
-        <Image src={fileUrl(props.path)} class="h-full w-full object-contain" accessibilityLabel={name()} testID="media-image" />
-      )}
     </View>
   );
 }
@@ -670,10 +674,11 @@ export function PreviewPane() {
     <Panel id={PREVIEW} testID="panel-preview">
       <Toolbar />
       <CopyNote />
+      <MediaNote />
       <View class="flex-1 flex-row pr-(--space-3) pb-(--space-3)">
-        {/* a picture or a sound has no stage or timeline: it is looked at, or listened to */}
+        {/* a picture or a sound has no stage or timeline: it is looked at, or listened to; a file still coming, its progress */}
         <If
-          when={!still()}
+          when={!still() && !fileWaiting()}
           else={docItem().startsWith('tokens:') ? <TokensPane /> : docItem() ? <DocStage item={docItem()} /> : <MediaStage path={mediaFile()} />}
         >
           <View class="flex-1">
@@ -687,7 +692,7 @@ export function PreviewPane() {
                     <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden bg-surface-container-lowest" testID="stage-frame">
                       <If when={stageHtml()}>
                         <WebView
-                          ref={bind((r) => (st().web = r))}
+                          ref={bind(attachStage)}
                           html={stageHtml()}
                           baseUrl={`${base()}/runtime/stage.html`}
                           scrollable={false}
@@ -726,6 +731,19 @@ export function PreviewPane() {
                   />
                   <PlayBar d={d()} />
                   <Clock jump={jump()} onJump={jump.set} />
+                  {/* off: playing stops at the end; on: it starts again from the beginning */}
+                  <IconButton
+                    icon="repeat"
+                    label={looping() ? tr('preview.loop_off') : tr('preview.loop_on')}
+                    variant={looping() ? 'tonal' : 'standard'}
+                    onPress={() => looping.set(!looping())}
+                    testID="loop"
+                  />
+                  {/* the tools for the frame keep to the bar's right end; wrapped, Segmented's own self-start leaves the
+                  row's centring alone */}
+                  <View>
+                    <PickTool />
+                  </View>
                 </View>
               </View>
             </If>

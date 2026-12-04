@@ -8,9 +8,10 @@ import { Dot, Empty } from '../ui/surface';
 import { chat, chats, deleteChat, renameChat, sessionsOpen, watchSessions, defaultEngine, engines, newChat, openChat } from '../store';
 import { t as tr } from 'nsh/i18n';
 import { ENGINE_NAME } from './chat-message';
+import { modeLabel, nested, NewOrchestrator, titleOf } from './assignments';
 
 /** A chat's name; a new one is named on the server in Chinese (or not at all), so it shows in the language of the Studio. */
-export const titleOf = (t?: string) => (!t || t === '新对话' ? tr('chat.new') : t);
+export { titleOf };
 export const fallbackEngine = () => defaultEngine() ?? chat()?.engine ?? engines().find((e) => e.ok)?.id ?? 'deepseek';
 // Like Cursor's chat: one conversation at a time with a way back to all of them, and a new one a click away.
 export function Header() {
@@ -30,6 +31,7 @@ export function Header() {
           </Text>
         </If>
       </View>
+      <NewOrchestrator engine={fallbackEngine} />
       <IconButton icon="square-pen" label={tr('chat.new')} onPress={() => newChat(fallbackEngine())} testID="new-chat" />
     </View>
   );
@@ -50,7 +52,7 @@ export function Sessions() {
   const title = signal('');
   const shown = computed(() => {
     const q = query().trim().toLowerCase();
-    return chats().filter((c) => !q || c.title.toLowerCase().includes(q) || c.preview.toLowerCase().includes(q));
+    return nested(chats().filter((c) => !q || c.title.toLowerCase().includes(q) || c.preview.toLowerCase().includes(q)));
   });
   return (
     <View class="flex-1 gap-(--space-3) px-(--space-4) pb-(--space-4)">
@@ -59,7 +61,7 @@ export function Sessions() {
         <If when={shown().length} else={<Empty icon="message-square" title={tr('chat.none')} body={tr('chat.none_body')} />}>
           {shown().map((c) => (
             <View
-              class={`flex-row items-center gap-(--space-2) rounded-(--radius-lg) pr-(--space-2) ${c.id === chat()?.id ? 'bg-secondary-container' : 'hover:bg-surface-container'}`}
+              class={`flex-row items-center gap-(--space-2) rounded-(--radius-lg) pr-(--space-2) ${c.parent ? 'ml-(--space-6)' : ''} ${c.id === chat()?.id ? 'bg-secondary-container' : 'hover:bg-surface-container'}`}
               testID={`session-${c.id}`}
             >
               <Press
@@ -94,7 +96,7 @@ export function Sessions() {
                   <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
                     {c.status === 'running' ? tr('chat.answering') : c.preview || tr('chat.no_messages')}
                   </Text>
-                  <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`${ENGINE_NAME[c.engine] ?? c.engine} · ${tr('chat.count', { n: c.count })} · ${ago(c.last)}`}</Text>
+                  <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`${c.orchestrator ? tr('chat.orchestrator') : c.parent ? modeLabel(c.mode) + (c.resolved ? ' · ' + tr('chat.resolved') : '') : (ENGINE_NAME[c.engine] ?? c.engine)} · ${tr('chat.count', { n: c.count })} · ${ago(c.last)}`}</Text>
                 </View>
               </Press>
               <IconButton

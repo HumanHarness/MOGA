@@ -6,6 +6,8 @@ import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
 import { browse, fresh } from './assets-library';
 import { onImported } from './imports';
+// the media a project opened from the web still lacks come in through media-state.ts
+import './media-state';
 
 /** What came in shows first in the library, marked new; the project's summary is read again too (an imported
  * composition's tab is named by its title, as its row is). Told by the import module once a batch is in. */

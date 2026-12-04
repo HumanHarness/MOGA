@@ -1,0 +1,13 @@
+{
+  "title": "Footage shot",
+  "description": "The source of @moga/footage's clips: one shot drawn by a fragment shader that loops seamlessly every `loop` seconds (glass blobs, chrome rings, leaf shadows, water caustics, paper light, bokeh night). Render a shot's composition to remake its MP4.",
+  "properties": {
+    "shot": {
+      "type": "string",
+      "description": "Which shot",
+      "enum": ["glass-blobs", "chrome-rings", "leaf-shadows", "water-caustics", "paper-light", "bokeh-night"],
+      "default": "glass-blobs"
+    },
+    "loop": { "type": "number", "description": "Seconds until the shot is back where it began", "default": 10, "minimum": 1, "maximum": 60 }
+  }
+}

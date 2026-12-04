@@ -1,5 +1,5 @@
 // What is picked is talked about on a toolbar over the window, not in the 反馈与历史 panel, which a pick no longer opens:
-// folded one row, the grip moves it (inside the window, kept where it was left), Enter gives its words the focus, H
+// folded two rows, the grip moves it (inside the window, kept where it was left), Enter gives its words the focus, H
 // hides the picked element and F shows it alone. nsh test --target web test/selection-toolbar.test.tsx, against a freshly seeded demo
 // (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
@@ -47,12 +47,41 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.accessibility('id:toolbar-focus')?.selected).toBe(false);
     await app.clear('id:toolbar-draft');
 
-    // opened: the path and the tags
-    await app.press('id:toolbar-more');
+    // send: Enter does the chosen one (批注 + 引用 + 发送 by default: not pressed here, it would start an agent), Alt+Enter
+    // the other (批注 + 引用: the note waits in the composer as a quote); the menu half chooses, naming both keys
+    await app.type('id:toolbar-draft', '标题太挤');
+    await app.keyboard.press('alt+enter');
+    await app.waitUntil(() => app.value('id:toolbar-draft') === '', { timeout: 5000 });
+    await app.press('id:toolbar-send-mode');
+    await app.wait(300);
+    await app.screenshot(out(`toolbar-send-menu-${colorScheme}`));
+    await app.keyboard.press('escape');
+
+    // long words: the field first takes a row of its own, send and the thumbs move below; cleared, one row again
+    const field = () => app.layout('id:toolbar-draft')!;
+    const actions = () => app.layout('id:toolbar-actions')!;
+    expect(actions().y < field().y + field().height).toBe(true);
+    await app.type('id:toolbar-draft', '标题和副标题挤在一起了，副标题往下挪一点，再把标题的字距收紧一些，看起来更整齐');
+    await app.waitUntil(() => actions().y >= field().y + field().height, { timeout: 3000 });
+    expect(field().width > app.layout('id:toolbar-words')!.width - 4).toBe(true);
+    await app.wait(500);
+    await app.screenshot(out(`toolbar-long-${colorScheme}`));
+    await app.clear('id:toolbar-draft');
+    await app.waitUntil(() => actions().y < field().y + field().height, { timeout: 3000 });
+
+    // a pause over it opens it: the path and the tags
+    await app.hover('id:toolbar-grip');
     await app.waitFor('id:selection-toolbar-more', { timeout: 3000 });
     await app.wait(400);
     await app.screenshot(out(`toolbar-open-${colorScheme}`));
-    await app.press('id:toolbar-more');
+    // a new tag or dimension: the words, then 建标签 or 建维度, as tall as the field
+    await app.press('id:create-open');
+    await app.type('id:create-input', '节奏感');
+    expect(app.layout('id:create-submit')!.height).toBe(app.layout('id:create-input')!.height);
+    await app.wait(300);
+    await app.screenshot(out(`toolbar-create-${colorScheme}`));
+    await app.press('id:create-cancel');
+    await app.hover('id:stage');
 
     // the grip moves it, never out of the window, and it is kept there
     const before = app.layout('id:selection-toolbar')!;
@@ -68,4 +97,13 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(again.y).toBe(200);
     await app.wait(400);
     await app.screenshot(out(`toolbar-moved-${colorScheme}`));
+
+    // several elements: F shows only their tracks, and Esc's ✕ lets the pick go
+    await app.press('id:toolbar-close');
+    await app.drag('id:part-intro-kicker', { x: 120, y: 110 });
+    await app.waitFor('id:toolbar-focus', { timeout: 5000 });
+    await app.keyboard.press('f');
+    expect(app.accessibility('id:toolbar-focus')?.selected).toBe(true);
+    await app.keyboard.press('f');
+    expect(app.accessibility('id:toolbar-focus')?.selected).toBe(false);
   }, 60000);

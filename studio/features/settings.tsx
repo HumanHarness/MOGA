@@ -11,6 +11,7 @@ import { Segmented } from '../ui/tabs';
 import { Switch } from '../ui/switch';
 import { KINDS, kindsOff, notifyOn, notifyTest, permission, setKind, setNotify } from '../notify';
 import { Picker } from '../ui/select';
+import { AssignmentModel, AssignmentThinking, orchestratorOn, OrchestratorSwitch } from './orchestration';
 import { BrandIcon, engineBrand, type Brand } from '../ui/brand';
 import { TextField } from '../ui/field';
 import { Chip } from '../ui/chip';
@@ -45,6 +46,7 @@ import { open, panels, subs, toggleSub } from '../panels';
 import { Button as Press } from 'nsh/base';
 import { ACTIONS, custom, keysOf, setKeys, shown, type Action } from '../shortcuts';
 import { UpdateRow } from './update';
+import { resetZoom, STEPS, uiZoom, zoomIn, zoomLabel, zoomOut, ZOOMS } from '../ui/zoom';
 import { CAMERA, cameraEnabled, setCameraEnabled } from './camera';
 import { ChangelogRow } from './changelog';
 import { AFTER } from './feedback';
@@ -306,6 +308,25 @@ scopeEffect(() => {
   if (settingsOpen()) track('settings_opened', { section: section() });
 });
 
+/** An action's keys as this platform writes them (⌘+), for a sentence. */
+const keyLabel = (id: string) => {
+  const a = ACTIONS.find((x) => x.id === id);
+  return (a && shown(keysOf(a))) ?? '';
+};
+/** The interface zoom (the desktop): smaller, the level, bigger, and back to actual size. */
+function ZoomPick() {
+  return (
+    <View class="flex-row items-center gap-(--space-2)">
+      <IconButton icon="zoom-out" label={tr('shortcut.ui_zoom_out')} size="sm" disabled={uiZoom() <= STEPS[0]!} onPress={zoomOut} testID="settings-zoom-out" />
+      <Text class="w-12 text-center tabular-nums text-(length:--type-label-large) leading-(--type-label-large-line) text-foreground" testID="settings-zoom">
+        {zoomLabel()}
+      </Text>
+      <IconButton icon="zoom-in" label={tr('shortcut.ui_zoom_in')} size="sm" disabled={uiZoom() >= STEPS.at(-1)!} onPress={zoomIn} testID="settings-zoom-in" />
+      <Button label={tr('shortcut.ui_zoom_reset')} variant="text" size="sm" disabled={uiZoom() === 1} onPress={resetZoom} testID="settings-zoom-reset" />
+    </View>
+  );
+}
+
 const LAUNCHES: { value: LaunchStyle; label: string }[] = (['glide', 'zoom'] as const).map((value) => ({
   value,
   get label() {
@@ -339,6 +360,14 @@ function Page(props: { id: Section }) {
               items={VARIANTS}
             />
           </Row>
+          {ZOOMS ? (
+            <Row
+              title={tr('settings.zoom')}
+              body={tr('settings.zoom_body', { in: keyLabel('ui-zoom-in'), out: keyLabel('ui-zoom-out'), reset: keyLabel('ui-zoom-reset') })}
+            >
+              <ZoomPick />
+            </Row>
+          ) : null}
           <Row title={tr('settings.launch')} body={tr('settings.launch_body')}>
             <Segmented value={launchStyle()} onChange={setLaunchStyle} items={LAUNCHES} testID="settings-launch" />
           </Row>
@@ -427,6 +456,17 @@ function Page(props: { id: Section }) {
               testID="settings-engine"
             />
           </Row>
+          <Row title={tr('settings.orchestrator')} body={tr('settings.orchestrator_body')}>
+            <OrchestratorSwitch />
+          </Row>
+          <If when={orchestratorOn()}>
+            <Row title={tr('settings.assign_model')} body={tr('settings.assign_model_body')}>
+              <AssignmentModel />
+            </Row>
+            <Row title={tr('settings.assign_thinking')} body={tr('settings.assign_thinking_body')}>
+              <AssignmentThinking />
+            </Row>
+          </If>
           <Row title={tr('settings.send_key')} body={tr('settings.send_key_body')}>
             <Segmented
               value={sendKey()}

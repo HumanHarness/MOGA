@@ -4,7 +4,7 @@
 // small ways; layout, colours and motion are the same document painted by the same runtime.
 import { snapdom } from '@zumer/snapdom';
 
-type W = Window & { mogaCapture(scale: number): Promise<HTMLCanvasElement>; mogaSettled(): Promise<void> };
+type W = Window & { mogaCapture(scale: number, alpha?: boolean): Promise<HTMLCanvasElement>; mogaSettled(): Promise<void> };
 const w = window as unknown as W;
 
 const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
@@ -20,13 +20,15 @@ w.mogaSettled = async () => {
   await frame();
 };
 
-w.mogaCapture = async (scale: number) => {
+w.mogaCapture = async (scale: number, alpha = false) => {
   const stage = document.getElementById('stage')!;
   const was = stage.style.transform;
   stage.style.transform = 'none';
   try {
     const shot = await snapdom(stage, { scale, embedFonts: true, cache: 'soft' });
     const pic = await shot.toCanvas();
+    // a transparent render keeps what is see-through as it is
+    if (alpha) return pic;
     // what shows through a scene that is fading (opacity < 1 in a transition) is the page behind it: white, as in the
     // desktop's Chromium screenshot of the transparent page, not the black a transparent pixel encodes to
     const out = document.createElement('canvas');

@@ -32,6 +32,18 @@ Why chunks and not the one-file `.moga` pack: a Worker request carries at most 1
 
 Enforced by: [cloud saves and public projects](../../test/cloud.test.ts).
 
+<a id="package-media"></a>
+
+### Package media: a bundle's video and sound, kept in the same chunks
+
+A bundle can carry media items: footage, sound and stills filed under `media/` (`ops/package-format.ts` `MEDIA_TYPES`), each at most 256 MB and 1 GB together. A `.mogapkg` made locally holds them in its zip, stored uncompressed. The Hub keeps them apart: before publishing, `ops/hub.ts` takes them out of the zip (`splitMedia`), lists each file's pieces in the manifest's `remote` (size and the sha256 of each 32 MB chunk) and sends the pieces the Hub lacks to `/v1/chunks`, then the slim package. The Hub refuses a package whose pieces are not all there (409 with `missing`), records them in `package_chunks`, hands them out with `GET /v1/chunks/<hash>?package=<hash>` while that version and its package are listed, and the sweep leaves them alone. `hub_import` fetches the pieces, checks each and the whole file against the package's hashes, and puts the full package back together (`joinMedia`) before importing it.
+
+The package hash covers each file's sha256, not the zip, so the slim and full copies are the same version. A slim copy imported by hand is refused, so a bundle never comes in without its media.
+
+Why the project chunks: a Worker request carries at most 100 MB, the same footage in a project and a package is stored once, and `ops/download.ts` already fetches chunks with resume and a hash check.
+
+Enforced by: [package media](../../test/hub.test.ts), [media in a bundle](../../test/bundles.test.ts).
+
 ### Auto sync: save and take in, never merge
 
 A signed-in person can turn on auto sync for their computer (`set_cloud_sync`, `cloud/sync.json` in the MOGA home; `ops/cloud-sync.ts`). `moga serve` and `moga mcp` then look at their projects every 30 seconds by file size and time only, and save a project when it changed; they ask the Hub for another computer's save every 5 minutes. A command-line operation that writes syncs its project before it ends, so a headless agent's work reaches the cloud too. A sync takes in the other computer's save only when nothing changed here; when both changed it changes nothing and records a conflict, which the person settles by opening the cloud's beside this one (`cloud_pull`) or keeping this one (`cloud_save` force). The version history is the one thing joined: its log only grows, so a pull keeps this folder's lines and adds the cloud's, and a change to the history alone is never a conflict.
@@ -51,3 +63,39 @@ A package's cover is a still. To show what a component does, the Hub answers `GE
 - **Each chip its colour and icon.** A preview item carries `label` and `icon` (`core/labels.ts` `componentLook`): the component's schema's `x-moga-label` and `x-moga-icon`, which travel in the package with the schema, so nothing new is uploaded; one without a label takes the next colour round the wheel from teal (no red) by its place in the pack, so a pack of several never reads as one colour. A listing's contents show each kind of item with its own label and icon (`ITEM_LOOK`: component teal, skill purple, rule pink, look clay, token amber, a bundle blue). The site draws them from the app's `label-*` tokens and icons, and its player takes the picked chip's colour. `STAGE_FORMAT` 3 rebuilds the kept previews with them.
 - **Kept by hash.** The first request builds and keeps the answer in R2 at `stage/<STAGE_FORMAT>/<hash>.json`; the same bytes always build the same way, so it is never built again until `STAGE_FORMAT` changes. Looking is not importing: it counts no download.
 - **Sandboxed.** The frame has no origin of its own (`sandbox="allow-scripts"` without `allow-same-origin`), so a package's code cannot reach the web Studio's storage on app.trymoga.app.
+
+<a id="registry"></a>
+
+## Components outside MOGA: shadcn registry items, a player, a theme preset
+
+Every component of a listed package is also a [shadcn registry item](https://ui.shadcn.com/docs/registry/getting-started) (`hub/registry.ts`): `GET /r/<package>/<tag>.json` (a component package at `/r/<package>.json`), listed in `/r/registry.json`, so `npx shadcn add <url>` copies it into any project, with no account and no MOGA. An item carries the component's own source (its imports without `.ts`, so a bundler-resolved project takes them as they are) and an `index.ts` that defines it with `@moga/player`, which comes in as an item of its own (`/r/player.json`). A component written in JSX ships as MOGA builds it, one `component.js` with a `.d.ts`: MOGA's JSX makes real DOM elements, and a project's JSX setting would make React ones or none. An item is built from the package's bytes once and kept in R2 by hash, and counts a download of its package, as `/v1/blobs` does.
+
+The player (`packages/player`) is the mechanism only: it defines the element, fills the props, keeps the clock, and hands `renderAt` the ctx MOGA's stage hands it, with M3 Expressive's springs and curves built in. Colours, corners and type are a theme preset (`dist/theme.js`, M3 Expressive's classic-blue scheme), which a page swaps for its own. `scripts/player-package.ts` builds both into `packages/player/dist/` (committed, with `files.gen.ts` for the Hub; `test/registry.test.ts` fails when they are stale), and `scripts/player-check.ts` compares the player's frames with `still`, which must be identical. The contract between a component and any host is [the motion component spec](../motion-spec.md).
+
+Each host gets its own glue beside the player: `react.js` (`<Motion>`, `/r/player-react.json`), `remotion.js` (`<MotionClip>`, `/r/player-remotion.json`, holding Remotion's render until `player.ready()`) and `hyperframes.js` (`follow()`, which draws every `hf-seek` HyperFrames sends: it sends one each frame, in preview and in a render, whatever animates the page). They are separate files so a plain page takes in no React, and an item names the npm package its glue needs. The same components are ES modules at `/m/<package>/<tag>.js` (the index, importing `/m/player.js` and `./<tag>/component.js`, MOGA's build of the code, kept in R2 by hash), for a page with no bundler: a HyperFrames composition is one. Design tokens come out at `/t/<name>.css | .tailwind.css | .json` (`hub/tokens-export.ts`) and as shadcn `cssVars` (`/r/theme.json`, and a bundle's `/r/<package>.json` when it carries tokens).
+
+Why shadcn's format and not our own download: people already know `npx shadcn add`, its CLI already installs from any URL, and the code becomes theirs, which is what "use it outside MOGA" means. Why not an npm package of components: a component someone keeps editing is source in their project, not a dependency. Why the player is copied in too rather than installed from npm: one command gets a working component with nothing published elsewhere; publishing `@moga/player` to npm can come later without changing an item's shape.
+
+Enforced by: [registry items](../../test/registry.test.ts), `node scripts/player-check.ts` (pixel parity, needs Chromium).
+
+In Remotion and HyperFrames, which paint every frame on their way to the one captured, frames come within 0.1% of MOGA's pixels, all of it the antialiasing of text under a moving transform (a page that seeks without painting stays at 0 px). MOGA's own batch stills drift the same way.
+
+<a id="licences"></a>
+
+## Open licences only
+
+A package's licence is one of `LICENSES` in `ops/package-format.ts` (SPDX ids: MIT, Apache-2.0, the BSDs, ISC, 0BSD, Unlicense, CC0-1.0, CC-BY-4.0, CC-BY-SA-4.0, MPL-2.0, OFL-1.1, LGPL-3.0-or-later, GPL-3.0-or-later), checked when it is packed and again when the Hub takes it. Everything on the Hub is promised free to install, copy and change, in MOGA or out of it, with no account; a non-commercial, no-derivatives or all-rights-reserved licence would break that promise for whoever copied it. A copyleft licence is allowed (the Hub already lists CC-BY-SA-4.0 packs) and its registry item says so (`meta.moga.copyleft`, and its docs), because its terms follow the code into the project that copies it.
+
+<a id="agents"></a>
+
+## Agents and terminals: an MCP server, llms.txt and a CLI of its own
+
+An agent anywhere reaches the same components with no account: `POST /mcp` is a remote MCP server (`hub/mcp.ts`, streamable HTTP, stateless: each POST is one JSON-RPC message answered with JSON) with four read-only tools, `search_components`, `get_component` (its files, props and how to play it in each host), `get_tokens` and `read_spec`; `/llms.txt` says what the Hub offers and lists every component with its install and module URLs, `/llms-full.txt` is the spec. Each tool answers by calling the Hub's own public routes (`/v1/items`, `/r/`, `/t/`) as a request from outside would, so the MCP server, the CLI and a browser never disagree. A `/v1/items` component carries its `install` and `module` URLs.
+
+`motioncn` (`packages/cli`, built by `pnpm player:package` into one file with no dependencies) is the terminal's way in: `search`, `show`, `add` (an item and what it brings in, written under `components.json`'s components alias, keeping a file that differs unless `--overwrite`; `--react`, `--remotion` add the glue) and `tokens`. It is not part of `moga`: someone who wants a component should not install a renderer. Its npm name is `motioncn` (the brand for MOGA's components outside MOGA; the `@moga` npm scope belongs to someone else). Until it is published there, and for any other Hub, the Hub serves it as a tarball npx runs, `npx -y https://hub.trymoga.app/cli.tgz <command>`, and as `/cli.js`.
+
+`motioncn.dev` is the site's second build (moga-site, `PUBLIC_BRAND=motioncn`): the same market and item pages as trymoga.app with Motioncn's own home, header and footer. Its Worker (`motioncn-site`) passes the Hub's open routes (`/r/`, `/m/`, `/t/`, `/v1/`, `/mcp`, `/llms.txt`, `/llms-full.txt`, `/cli.js`, `/cli.tgz`) to this Worker through a service binding, so every registry, module, token, MCP and CLI URL also works under Motioncn's own domain, and the items a request reads name the host it came in on.
+
+`motioncn` goes to npm from `.github/workflows/motioncn-release.yml` (a `motioncn-v<version>` tag on main, or by hand), the way Tobs publishes its packages: `packages/cli/dist` is the package, with provenance.
+
+Enforced by: [registry items](../../test/registry.test.ts) (the MCP protocol and tools, llms.txt, the CLI against an in-process Hub).

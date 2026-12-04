@@ -12,9 +12,11 @@ import { opName } from './features/history';
 import { focusSay, pickFrame, sayAboutIt, quoteSelection, seek, setEnd, toggleFocus, toggleHide, writing } from './features/feedback';
 import { zoom, zoomTo } from './features/timeline';
 import { t as tr } from 'nsh/i18n';
+import { resetZoom, zoomIn, zoomLabel, zoomOut, ZOOMS } from './ui/zoom';
 
-/** `repeat`: a held key keeps doing it (stepping), else once per press. `always`: in a text field too (Escape). */
-export type Action = { id: string; label: string; keys: string; run: () => void; repeat?: boolean; always?: boolean };
+/** `repeat`: a held key keeps doing it (stepping), else once per press. `always`: in a text field too (Escape).
+ * `over`: before the focused control's own binding of the keys (a text field's Ctrl+= and Ctrl+−). */
+export type Action = { id: string; label: string; keys: string; run: () => void; repeat?: boolean; always?: boolean; over?: boolean };
 
 const fps = () => timeline()?.fps ?? 30;
 const end = () => timeline()?.duration ?? 0;
@@ -39,6 +41,16 @@ async function step(name: 'undo' | 'redo') {
     );
   }
 }
+
+/** Zooms the interface and says to what, for a moment, as a browser shows its zoom. */
+export function zoomAndSay(how: () => void) {
+  how();
+  tell(tr('shortcut.ui_zoom_now', { zoom: zoomLabel() }));
+}
+
+/** Actions the app menu carries with their keys (macOS's View menu): while it is set, the menu takes those keys. */
+export const MENU_ACTIONS = ['ui-zoom-in', 'ui-zoom-out', 'ui-zoom-reset'];
+export const menuTakesKeys = signal(false);
 
 export const ACTIONS: Action[] = [
   {
@@ -227,7 +239,8 @@ export const ACTIONS: Action[] = [
     get label() {
       return tr('shortcut.zoom_in');
     },
-    keys: 'mod+plus',
+    // = and − alone, as Premiere's: Ctrl/⌘ with them zooms the whole interface (below)
+    keys: 'plus',
     run: () => zoomTo(zoom() * 1.5),
   },
   {
@@ -235,9 +248,56 @@ export const ACTIONS: Action[] = [
     get label() {
       return tr('shortcut.zoom_out');
     },
-    keys: 'mod+minus',
+    keys: 'minus',
     run: () => zoomTo(zoom() / 1.5),
   },
+  // the interface zoom, as a browser's: the desktop only (on the web the browser's own Ctrl/⌘ + and − do it), and
+  // in the app menu's View menu on macOS, which then takes the keys (MENU_ACTIONS)
+  ...(ZOOMS
+    ? ([
+        {
+          id: 'ui-zoom-in',
+          always: true,
+          over: true,
+          get label() {
+            return tr('shortcut.ui_zoom_in');
+          },
+          keys: 'mod+plus',
+          run: () => zoomAndSay(zoomIn),
+        },
+        {
+          // Ctrl/⌘ and + with Shift, where + is Shift and = (the US layout)
+          id: 'ui-zoom-in-2',
+          always: true,
+          over: true,
+          get label() {
+            return tr('shortcut.ui_zoom_in_2');
+          },
+          keys: 'mod+shift+plus',
+          run: () => zoomAndSay(zoomIn),
+        },
+        {
+          id: 'ui-zoom-out',
+          always: true,
+          over: true,
+          get label() {
+            return tr('shortcut.ui_zoom_out');
+          },
+          keys: 'mod+minus',
+          run: () => zoomAndSay(zoomOut),
+        },
+        {
+          id: 'ui-zoom-reset',
+          always: true,
+          over: true,
+          get label() {
+            return tr('shortcut.ui_zoom_reset');
+          },
+          keys: 'mod+0',
+          run: () => zoomAndSay(resetZoom),
+        },
+      ] satisfies Action[])
+    : []),
   {
     // a start screen in a window of its own: a project to open there, or a new one (not on the web: one window)
     id: 'new-window',
@@ -303,11 +363,19 @@ export function bindShortcuts() {
     const once: Record<string, () => void> = {};
     const held: Record<string, () => void> = {};
     const anywhere: Record<string, () => void> = {};
+    const over: Record<string, () => void> = {};
+    const menu = menuTakesKeys();
     for (const a of ACTIONS) {
+      if (menu && MENU_ACTIONS.includes(a.id)) continue;
       const k = keysOf(a);
-      if (shown(k)) (a.always ? anywhere : a.repeat ? held : once)[k] = a.run;
+      if (shown(k)) (a.over ? over : a.always ? anywhere : a.repeat ? held : once)[k] = a.run;
     }
-    const off = [keymap.bind(once, { when: 'notEditing' }), keymap.bind(held, { when: 'notEditing', repeat: true }), keymap.bind(anywhere, { when: 'always' })];
+    const off = [
+      keymap.bind(once, { when: 'notEditing' }),
+      keymap.bind(held, { when: 'notEditing', repeat: true }),
+      keymap.bind(anywhere, { when: 'always' }),
+      keymap.bind(over, { when: 'always', overFocused: true }),
+    ];
     return () => off.forEach((f) => f());
   });
 }

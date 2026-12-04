@@ -144,11 +144,14 @@ export const ICONS = [
   'captions-off',
   'message-circle-question-mark',
   'circle',
+  'circle-dot',
   'square-check',
   'pipette',
   'swatch-book',
   'braces',
   'unlink',
+  // an orchestrator and its assignments (studio/features/chat.tsx)
+  'split',
   'clipboard-paste',
   'arrow-down-a-z',
   'timer',
@@ -164,6 +167,8 @@ export const ICONS = [
   'languages',
   'trending-up',
   'flame',
+  'square-dashed',
+  'lasso',
 ];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });

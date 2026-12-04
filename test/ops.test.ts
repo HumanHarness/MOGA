@@ -1,8 +1,8 @@
-// Fast operation tests: no browser, no ffmpeg. Rendering lives in render.test.ts (local only).
+// Fast operation tests: no browser, no ffmpeg. Rendering lives in render*.test.ts (local only).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MG } from '../ops/project.ts';
-import { geometry, registry } from '../ops/registry.ts';
+import { geometry, OPERATIONS, registry, validator } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
 
@@ -24,6 +24,8 @@ test('list_assets reports where each asset is used', async () => {
 test('inputs are validated against the schema', async () => {
   await assert.rejects(run('set_keyframe', { composition: 'teaser' }), /invalid input/);
   await assert.rejects(run('get_asset', { name: '../etc' }), /invalid input/);
+  // schemas compile on first use, so a schema Ajv cannot compile is caught here rather than when it is first called
+  for (const o of OPERATIONS) assert.equal(typeof validator(o), 'function', o.name);
 });
 
 test('a preset late in a scene trips motion/unsettled; moving it back clears it', async () => {
@@ -102,6 +104,14 @@ test('patch_composition applies JSON Patch and refuses a broken result', async (
   await assert.rejects(
     run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/elements', value: { a: {} } }] }),
     /\/elements is a list of elements/,
+  );
+  // what is drawn written beside id and start (it would draw nothing) says to put it under props
+  await assert.rejects(
+    run('patch_composition', {
+      name: 'teaser',
+      patch: [{ op: 'add', path: '/elements/0', value: { id: 'tag', type: 'text', start: 3, text: '上海', x: 175 } }],
+    }),
+    /\/elements\/0 \(tag\): text, x are props: put them under "props"/,
   );
 });
 

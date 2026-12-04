@@ -11,14 +11,14 @@ import { server, type Unit } from '../api';
 import { composition, lint } from '../store';
 import { openSide } from '../panels';
 import {
+  acceptAll,
+  rollbackAll,
   badgeOf,
-  batches,
   focused,
   unitIcon,
   loadPending,
   openCompare,
   pending,
-  pendingLoaded,
   queue,
   RejectCard,
   rejecting,
@@ -28,28 +28,19 @@ import {
   unitWhat,
   Verdict,
 } from './review';
-import { chipText, CompareControls, CompareSettings, comparing, stepBy, stepPlace, target, units } from './compare';
+import { chipText } from './compare-words';
+import { CompareControls, CompareSettings, comparing, stepBy, stepPlace, target, units } from './compare';
 import { locked } from './beta';
 import { HistoryScope } from './history';
 import { Tune, tunes } from './tune';
 import { t as tr } from 'nsh/i18n';
-import { perScope, scopeEffect } from '../scope';
+import { scopeEffect } from '../scope';
 
 /** Opens the 反馈与历史 panel, where what waits for a look is marked 待看. */
 export function showWaiting() {
   openSide('history');
 }
-// something new waits: the panel comes up on it, once per batch (what already waited at launch does not)
-const seen = perScope(() => ({ keys: null as Set<string> | null }));
-scopeEffect(() => {
-  if (!pendingLoaded()) return;
-  const keys = batches()
-    .filter((b) => b.pending.length)
-    .map((b) => `${b.from}..${b.to}`);
-  const was = seen().keys;
-  if (was && keys.some((k) => !was.has(k))) openSide('history');
-  seen().keys = new Set(keys);
-});
+// something new waiting does not open the panel: the rail's badge counts it, and the panel opens only when asked
 
 // what waits is asked again whenever the server changes: the first ask can go out before the saved server is read, and
 // fail. Not over the beta lock: the list is the slowest thing the Studio asks for on opening, and the invite code goes
@@ -81,6 +72,8 @@ export function HistoryCounts() {
           hint={tr('inbox.waiting', { n: queue().length })}
           testID="review-chip"
         />
+        <IconButton icon="check-check" label={tr('inbox.keep_all')} size="sm" onPress={() => void acceptAll()} testID="keep-all" />
+        <IconButton icon="undo-2" label={tr('inbox.reject_all')} size="sm" onPress={() => void rollbackAll()} testID="reject-all" />
       </If>
       <If when={composition() && checks()}>
         <Chip label={String(checks()!.n)} icon={checks()!.icon} tone={checks()!.tone} hint={checks()!.hint} testID="lint-status" />

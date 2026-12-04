@@ -3,20 +3,18 @@
 // by element; one step, or one element of it, can be taken back alone while everything after it stays (a person who
 // kept four steps and dislikes one takes back that one), and any version can be restored, or undone back to just before
 // it. Taking back and restoring are changes of their own, so they can be undone too. A snapshot names the version.
-import { LOOK } from '../ui/labels';
-import { compositionIcon, compositionLabel } from './labels';
 import { computed, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
-import { Button, IconButton } from '../ui/button';
+import { Button, Hint, IconButton, SplitButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
-import { Icon, type IconName, type Tone } from '../ui/icon';
+import { Icon, type IconName } from '../ui/icon';
 import { op, type Commit } from '../api';
 import { activeTab, asset, composition, loadVersions, restoreTo, versions } from '../store';
 import { openSide } from '../panels';
-import { badgeOf, batches, changes, focused, unitIcon, loadChanges, openCompare, rollback, sourceOf, unitName, unitState, Verdict } from './review';
+import { accept, badgeOf, batches, changes, focused, unitIcon, loadChanges, openCompare, rollback, sourceOf, unitName, unitState, Verdict } from './review';
 import { cornersOf } from '../ui/list';
-import { chipText } from './compare';
+import { chipText } from './compare-words';
 import { fieldName, Tune } from './tune';
 
 export { fieldName };
@@ -75,17 +73,6 @@ export function when(at: string) {
   return d.toDateString() === new Date().toDateString() ? hm : `${d.getMonth() + 1}/${d.getDate()} ${hm}`;
 }
 const fileName = (p: string) => p.replace(/^.*\//, '').replace(/\.json$/, '');
-const FILE_ICON = (p: string): IconName =>
-  p.startsWith('compositions/')
-    ? compositionIcon(fileName(p))
-    : p.startsWith('assets/')
-      ? 'shapes'
-      : p.startsWith('library/templates/')
-        ? 'layout-template'
-        : 'sticky-note';
-/** A changed composition's file in its colour label. */
-const fileInk = (p: string): Tone | undefined => (p.startsWith('compositions/') ? LOOK[compositionLabel(fileName(p))].ink : undefined);
-
 const onlyHere = scoped(true);
 /** The panel lists only what waits for the person (feedback still open, agent steps not looked at), not the history:
  * to tune values and keep or take back, one after another. */
@@ -130,6 +117,24 @@ export function waitsFor(c: Commit) {
     return true;
   }
   return own.units.some((u) => b.pending.some((p) => p.id === u.id));
+}
+/** A step's elements that wait for a decision, with the batch they wait in. */
+function waitingOf(c: Commit) {
+  const b = batches().find((x) => x.pending.length && x.commits.includes(c.id));
+  const own = c.parent ? changes()[`${c.parent}..${c.id}`] : undefined;
+  return b && own ? { b, units: b.pending.filter((p) => own.units.some((u) => u.id === p.id)) } : null;
+}
+/** Keeps, or takes back, all of one step's elements that wait, in one press. */
+export async function decideStep(c: Commit, how: 'accept' | 'rollback') {
+  const w = waitingOf(c);
+  if (!w?.units.length) return;
+  await (how === 'accept' ? accept(w.b.from, w.b.to, w.units) : rollback(w.b.from, w.b.to, w.units));
+}
+/** How many of a commit's elements wait for a decision (0 while its changes load). */
+export function waitingIn(c: Commit) {
+  const b = batches().find((x) => x.pending.length && x.commits.includes(c.id));
+  const own = c.parent ? changes()[`${c.parent}..${c.id}`] : undefined;
+  return b && own ? own.units.filter((u) => b.pending.some((p) => p.id === u.id)).length : 0;
 }
 /** An element no one has decided on yet and still as the agent left it. */
 const waiting = (u: { decision?: string; now: string }) => !u.decision && u.now === 'after';
@@ -239,7 +244,57 @@ function Detail(props: { c: Commit }) {
   );
 }
 
-/** One step, a row of its run's list card: the badge says who, the title what, then who · when and the files. */
+/** The elements a step changed, by name (its files while they load). */
+function namesOf(c: Commit) {
+  const own = c.parent ? changes()[`${c.parent}..${c.id}`] : undefined;
+  const all = own ? [...new Set(own.units.map(unitName))] : c.changes.map((x) => fileName(x.path));
+  return all.length > 2 ? `${all.slice(0, 2).join('、')} +${all.length - 2}` : all.join('、');
+}
+/** Keep or take back all of a step's waiting elements: one green and red pair, icons only, the count in their names. */
+function StepSplit(props: { c: Commit }) {
+  const n = () => waitingIn(props.c);
+  return (
+    <SplitButton
+      items={[
+        {
+          icon: 'check-check',
+          label: tr('history.accept_step_n', { n: n() }),
+          tone: 'good',
+          onPress: () => void decideStep(props.c, 'accept'),
+          testID: `accept-step-${props.c.id}`,
+        },
+        {
+          icon: 'x',
+          label: tr('history.reject_step_n', { n: n() }),
+          tone: 'bad',
+          onPress: () => void decideStep(props.c, 'rollback'),
+          testID: `reject-step-${props.c.id}`,
+        },
+      ]}
+    />
+  );
+}
+/** Who made a step, as its icon; a step that waits carries how many of its elements do, on its corner. */
+function Avatar(props: { c: Commit; count?: number }) {
+  const agent = props.c.author.kind === 'agent';
+  return (
+    <View class="relative">
+      <View class={`h-6 w-6 items-center justify-center rounded-(--radius-full) ${agent ? 'bg-primary-container' : 'bg-secondary-container'}`}>
+        <Icon name={icon(props.c)} size={14} tone={agent ? 'on-primary-container' : 'on-secondary-container'} />
+      </View>
+      {props.count ? (
+        <View class="absolute -right-(--space-2) -top-(--space-2) h-4 min-w-4 items-center justify-center rounded-(--radius-full) bg-primary px-(--space-1)">
+          <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium tabular-nums text-primary-foreground">
+            {String(props.count)}
+          </Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** One step, a row of its run's list card, on one line: who as the badge (with how many wait), what, the elements it
+ * changed, when, and keeping or taking back all that waits. Who and when in words are the row's name and tooltip. */
 export function Row(props: { c: Commit; latest: boolean; index: number; count: number }) {
   const c = props.c;
   const opened = () => open() === c.id;
@@ -248,11 +303,11 @@ export function Row(props: { c: Commit; latest: boolean; index: number; count: n
   const undoable = () => !!c.parent && c.op !== 'start' && !waits();
   return (
     <View
-      class={`gap-(--space-1) ${cornersOf(props.index, props.count)} ${opened() ? 'bg-secondary-container' : 'bg-surface-container-highest'} py-(--space-3) pr-(--space-3)`}
+      class={`${cornersOf(props.index, props.count)} ${opened() ? 'bg-secondary-container' : 'bg-surface-container-highest'} py-(--space-2) pr-(--space-2)`}
       onMouseEnter={() => hovered.set(c.id)}
       onMouseLeave={() => leave(c.id)}
     >
-      <View class="flex-row items-start gap-(--space-1)">
+      <View class="min-h-8 flex-row items-center gap-(--space-1)">
         <Press
           onPress={() => {
             open.set(opened() ? null : c.id);
@@ -263,52 +318,44 @@ export function Row(props: { c: Commit; latest: boolean; index: number; count: n
           selected={opened()}
           // the guide points at the newest step
           ref={spot(props.latest ? 'version-latest' : undefined)}
-          class="min-w-0 flex-1 flex-row items-start gap-(--space-4) py-(--space-1) pl-(--space-4) pr-(--space-2)"
+          class="min-w-0 flex-1 flex-row items-center gap-(--space-3) pl-(--space-3) pr-(--space-1)"
           accessibilityLabel={tr('history.row', { title: commitTitle(c), who: who(c), when: when(c.at) })}
+          tooltip={<Hint>{[who(c), when(c.at), props.latest ? tr('history.now') : ''].filter(Boolean).join(' · ')}</Hint>}
           testID={`version-${c.id}`}
         >
-          <View
-            class={`h-8 w-8 items-center justify-center rounded-(--radius-full) ${c.author.kind === 'agent' ? 'bg-primary-container' : 'bg-secondary-container'}`}
-          >
-            <Icon name={icon(c)} size={16} tone={c.author.kind === 'agent' ? 'on-primary-container' : 'on-secondary-container'} />
-          </View>
-          <View class="min-w-0 flex-1 gap-(--space-2)">
-            <View>
-              <Text class="line-clamp-2 text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{commitTitle(c)}</Text>
-              <Text class="truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                {[who(c), when(c.at), props.latest ? tr('history.now') : ''].filter(Boolean).join(' · ')}
-              </Text>
-            </View>
-            <If when={waits() || (c.changes.length && c.op !== 'start')}>
-              <View class="flex-row flex-wrap gap-(--space-1)">
-                {waits() ? <Chip label={tr('history.waiting')} icon="eye" tone="primary" size="sm" /> : null}
-                {c.op !== 'start'
-                  ? c.changes.slice(0, 3).map((x) => <Chip size="sm" label={fileName(x.path)} icon={FILE_ICON(x.path)} ink={fileInk(x.path)} />)
-                  : null}
-                {c.op !== 'start' && c.changes.length > 3 ? <Chip size="sm" label={`+${c.changes.length - 3}`} /> : null}
-              </View>
-            </If>
+          <Avatar c={c} count={waits() ? waitingIn(c) : undefined} />
+          <View class="min-w-0 flex-1 flex-row items-baseline gap-(--space-2)">
+            <Text class="min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
+              {commitTitle(c)}
+            </Text>
+            <Text class="min-w-0 flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+              {c.op !== 'start' ? namesOf(c) : ''}
+            </Text>
+            <Text class="shrink-0 tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{when(c.at)}</Text>
           </View>
         </Press>
+        <If when={waits()}>
+          <StepSplit c={c} />
+        </If>
         {/* taking back this step alone: shown while the pointer is over it (opened, the detail has it as a button) */}
-        <View class="w-10 items-center pt-(--space-1)">
-          <If when={undoable() && hovered() === c.id && !opened()}>
-            <IconButton
-              icon="undo-2"
-              label={tr('history.undo_step')}
-              size="sm"
-              onPress={async () => {
-                const w = here();
-                if (!changes()[`${c.parent}..${c.id}`]) await loadChanges(c.parent!, c.id);
-                await w.run(() => takeBack(c));
-              }}
-              testID={`undo-step-${c.id}`}
-            />
-          </If>
-        </View>
+        <If when={undoable() && hovered() === c.id && !opened()}>
+          <IconButton
+            icon="undo-2"
+            label={tr('history.undo_step')}
+            size="sm"
+            onPress={async () => {
+              const w = here();
+              if (!changes()[`${c.parent}..${c.id}`]) await loadChanges(c.parent!, c.id);
+              await w.run(() => takeBack(c));
+            }}
+            testID={`undo-step-${c.id}`}
+          />
+        </If>
       </View>
       <If when={opened()}>
-        <Detail c={c} />
+        <View class="pt-(--space-2)">
+          <Detail c={c} />
+        </View>
       </If>
     </View>
   );

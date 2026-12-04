@@ -6,11 +6,13 @@
 //   GET /v1/items?q=&kind=&sort=&limit=&offset=   in the order their packages rank (then by kind and name), each with
 //                                                 its package's card; kind narrows it; words match the item's name,
 //                                                 title or description, or its package's name or title
+//                                                 (a component also carries its install and module URLs, registry.ts)
 //   GET  /v1/items/<hash>/<kind>/<name>/<light|dark>.png   one item's cover (a component's frame, a colour look on a chart)
 //   POST /v1/items/<hash>/<kind>/<name>/<light|dark>.png   sets it: a PNG body up to 2 MB, x-moga-placeholder its
 //                                                 ThumbHash; the package's publisher or MOGA. Outside the hash, as a
 //                                                 package's covers are, so a version published before can get them
 import { BUNDLE_KINDS, type PackageItem } from '../ops/package-format.ts';
+import { itemUrl } from './registry.ts';
 import { cors, fail, json, MAX_COVER, OWNER, type Env, type Who } from './base.ts';
 import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 
@@ -46,7 +48,17 @@ export async function items(env: Env, u: URL): Promise<Response> {
       const pkg = card(row, u.origin);
       const whole = row.kind === 'component';
       const own = itemOut(it as Item, String(row.hash), u.origin);
-      return { ...own, ...(whole && !own.previews ? { previews: pkg.previews } : {}), whole, package: pkg };
+      // a component installs and imports outside MOGA too (registry.ts): its shadcn item and its ES module
+      const outside =
+        it.kind === 'component'
+          ? {
+              install: itemUrl(u.origin, String(row.name), String(row.kind), it.name),
+              module: itemUrl(u.origin, String(row.name), String(row.kind), it.name)
+                .replace('/r/', '/m/')
+                .replace(/\.json$/, '.js'),
+            }
+          : {};
+      return { ...own, ...(whole && !own.previews ? { previews: pkg.previews } : {}), ...outside, whole, package: pkg };
     }),
   });
 }

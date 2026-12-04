@@ -10,8 +10,19 @@ import path from 'node:path';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
 
-/** cover: a picture in dir for the Hub card (hub_cover), in place of the first component's packed covers */
-export type Pack = { dir: string; shared: string; folder: string; name: string; title: string; description: string; cover?: string };
+/** cover: a picture in dir for the Hub card (hub_cover), in place of the first component's packed covers. renders:
+ * media the pack carries that are made, not kept in Git: composition → the file under dir it renders to (rendered
+ * before packing when the file is not there yet). */
+export type Pack = {
+  dir: string;
+  shared: string;
+  folder: string;
+  name: string;
+  title: string;
+  description: string;
+  cover?: string;
+  renders?: Record<string, string>;
+};
 
 export const PACKS: Record<string, Pack> = {
   motion: {
@@ -87,7 +98,32 @@ export const PACKS: Record<string, Pack> = {
     description:
       "The ground a shot stands on and the texture over it: a mesh gradient that flows in the scheme's colours, a dot field that breathes and pulses on a beat, light falling across a wall with a sweep that catches it, halftone dots that move like print, and film grain over everything. Drawn on the GPU from time alone, so every render matches, with the guide that teaches an agent to keep the words readable on them.",
   },
+  launch: {
+    dir: 'examples/launch',
+    shared: 'launch.ts',
+    folder: 'launch',
+    name: '@moga/launch',
+    title: 'Launch',
+    description:
+      "The beats of a launch film as whole scenes: a split-flap countdown, a logo traced by a pen and flooded with colour, a claim slammed out phrase by phrase, a name landing like an airport board, and an address typed into a bar and clicked. In the scheme's own colours, with the guide that teaches an agent to order them and put them on the music.",
+  },
+  footage: {
+    dir: 'examples/footage',
+    shared: 'shader.ts',
+    folder: 'footage',
+    cover: 'cover.jpg',
+    name: '@moga/footage',
+    title: 'Footage',
+    description:
+      'Ten-second B-roll loops at 1080p that join without a seam: iridescent glass blobs, chrome rings turning through each other, leaf shadows swaying on a sunlit wall, sunlight on a pool floor, window light gliding over paper, and night bokeh. Rendered by MOGA, free to use anywhere, with the guide that teaches an agent which clip suits a shot and how to keep words readable on it.',
+    renders: Object.fromEntries(
+      ['glass-blobs', 'chrome-rings', 'leaf-shadows', 'water-caustics', 'paper-light', 'bokeh-night'].map((c) => [c, `media/footage/${c}.mp4`]),
+    ),
+  },
 };
+
+/** The settings the pack's footage renders with: H.264 at CRF 20, a keyframe every 2 s (so a cut into it decodes fast). */
+export const FOOTAGE_ENCODE = { crf: 20, preset: 'slow', keyframe: 2 };
 
 const REPO = path.resolve(import.meta.dirname, '..');
 
@@ -123,6 +159,11 @@ export async function officialPackage(id: string, argv: string[]) {
   const skip = path.join(SRC, 'out');
   fs.cpSync(SRC, scratch, { recursive: true, filter: (s) => s !== skip && !s.startsWith(skip + path.sep) });
   const packer = createContext(scratch);
+  for (const [composition, out] of Object.entries(pack.renders ?? {})) {
+    if (fs.existsSync(path.join(scratch, out))) continue;
+    console.log(`rendering ${composition} → ${out}`);
+    await registry.run('render', { composition, out, workers: 4, encode: FOOTAGE_ENCODE }, packer);
+  }
   let file: string;
   if (publish) {
     const cover = pack.cover ? { cover: path.join(SRC, pack.cover) } : {};

@@ -23,6 +23,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(300);
     expect(app.texts().some((t) => t.startsWith('glm-4.7-flash'))).toBe(true);
     expect(app.shows('id:chat-setup-free-note')).toBe(true);
+    // the model's mark follows it: GLM's, not the DeepSeek the card started on
+    expect(app.shows('id:brand-glm')).toBe(true);
     await app.screenshot(out(`free-setup-zhipu-${colorScheme}`));
     // a pasted key shows only its first and last four characters; pressing it shows it whole to fix
     await app.paste('id:chat-setup-key', { text: 'a1b2c3d4e5f6.Zz9Yy8Xx7Ww6Vv5' });
