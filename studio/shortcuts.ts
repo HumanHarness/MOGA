@@ -9,7 +9,7 @@ import { op } from './api';
 import { here } from './scope';
 import { newWindow } from './windows';
 import { opName } from './features/history';
-import { focusSay, pickFrame, sayAboutIt, quoteSelection, seek, setEnd, toggleFocus, toggleHide, writing } from './features/feedback';
+import { focusSay, pickWholeFrame, sayAboutIt, quoteSelection, seek, setEnd, toggleFocus, toggleHide, writing } from './features/feedback';
 import { t as tr } from 'nsh/i18n';
 import { resetZoom, zoomIn, zoomLabel, zoomOut, ZOOMS } from './ui/zoom';
 
@@ -185,7 +185,8 @@ export const ACTIONS: Action[] = [
     keys: 'm',
     run: () => {
       if (!composition()) return;
-      if (!selection()) pickFrame();
+      // nothing picked: the whole frame, as the preview's 批注 button
+      if (!selection()) return void pickWholeFrame().then(sayAboutIt);
       sayAboutIt();
     },
   },

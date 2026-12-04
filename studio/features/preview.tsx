@@ -35,7 +35,7 @@ import { Icon } from '../ui/icon';
 import { Panel, PanelHeader } from '../ui/panel';
 import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
-import { adds, clickLayer, pickedHere, pickLayer, openLayer, seek, picksOf } from './feedback';
+import { adds, clickLayer, pickedHere, pickLayer, pickWholeFrame, openLayer, sayAboutIt, seek, picksOf } from './feedback';
 import { docTitle, OpenTabs } from './tabs';
 import { ExportButton } from './export';
 import { CompareLabels, CompareStage, comparing } from './compare';
@@ -727,8 +727,19 @@ export function PreviewPane() {
             <If when={showing()}>
               <View class="gap-(--space-1) px-(--space-7) pb-(--space-3) pt-(--space-3)">
                 {/* the bar has the panel's whole width: it is the one place time is picked and what was said is marked */}
-                <View class="flex-row">
+                <View class="flex-row items-center gap-(--space-3)">
                   <PlayBar d={d()} />
+                  {/* feedback on the whole frame shown, nothing picked first: the same toolbar, about every element on it */}
+                  <If when={composition() && !layerFocus()}>
+                    <Button
+                      label={tr('common.comment')}
+                      icon="message-square-plus"
+                      variant="tonal"
+                      size="sm"
+                      onPress={() => void pickWholeFrame().then(sayAboutIt)}
+                      testID="comment-frame"
+                    />
+                  </If>
                 </View>
                 <View class="flex-row items-center gap-(--space-4)">
                   <IconButton
