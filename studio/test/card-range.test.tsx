@@ -2,6 +2,7 @@
 // slider, the picked part's time as a band, and two handles. Dragging a handle moves that end and the preview with it.
 // nsh test --target web test/card-range.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
+import { pickOnFrame, SEEDED } from './place';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -16,7 +17,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       colorScheme,
       network: 'live',
       locale: 'zh-CN',
-      storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     // a pick no longer opens the 反馈与历史 panel: the card is in it
@@ -52,13 +53,13 @@ test('the side panel holds what was said before about the picked element', async
     height: 900,
     network: 'live',
     locale: 'zh-CN',
-    storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor('id:stage-ready', { timeout: 20000 });
   // a pick no longer opens the 反馈与历史 panel: the card is in it
   if (!app.shows('id:history')) await app.press('id:rail-history');
-  // a tap on the element's block on the timeline picks it
-  await app.drag('id:part-action-cta', { x: 1 });
+  // a click on the element on the preview picks it
+  await pickOnFrame(app, SEEDED.cta);
   await app.waitFor('id:feedback-compose', { timeout: 5000 });
   await app.waitFor('id:history', { timeout: 5000 });
   // the picture keeps its room: the feedback panel comes up right of the preview, not inside it
@@ -77,12 +78,12 @@ for (const colorScheme of ['light', 'dark'] as const)
       colorScheme,
       network: 'live',
       locale: 'zh-CN',
-      storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     // a pick no longer opens the 反馈与历史 panel: the card is in it
     if (!app.shows('id:history')) await app.press('id:rail-history');
-    await app.drag('id:part-action-cta', { x: 1 });
+    await pickOnFrame(app, SEEDED.cta);
     await app.waitFor('id:feedback-compose', { timeout: 5000 });
     // no 批注 press first: the rating dimensions and the box to write in are in sight
     await app.waitFor('id:feedback-draft', { timeout: 3000 });

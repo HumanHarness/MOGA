@@ -5,6 +5,7 @@
 // nsh test --target web test/export-panel.test.tsx, against a running `moga serve` with a project whose teaser has a
 // component layer `score` (in scene action) drawing a project component, score-tile.
 import { open, test } from 'nsh/test';
+import { pickOnFrame } from './place';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -25,8 +26,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.wait(800);
     await app.screenshot(out(`export-panel-empty-${colorScheme}`));
 
-    // a component layer picked on the timeline: its component can be packed
-    await app.drag('id:part-action-score', { x: 0 });
+    // a component layer picked on the preview: its component can be packed
+    await pickOnFrame(app, 6.6);
     await app.waitFor('id:export-offer-component', { timeout: 5000 });
     await app.wait(600);
     await app.screenshot(out(`export-panel-picked-${colorScheme}`));

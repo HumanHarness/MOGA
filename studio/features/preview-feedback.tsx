@@ -1,6 +1,7 @@
 // The feedback card for what is picked on the preview: its range bar (the stretch it is about, by frames), and the
 // card itself with thumbs, words, tags and dimensions. Shown at the head of the feedback panel (features/comments.tsx).
 // Split from preview.tsx.
+import { spot } from '../ui/spot';
 import { inContent } from '../ui/zoom';
 import { computed, signal, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
@@ -77,6 +78,7 @@ export function RangeBar(props: { compact?: boolean; fill?: boolean; id?: string
   };
   const handle = (end: 'from' | 'to') => (
     <View
+      ref={spot(`${id}-${end}`)}
       class="absolute top-0 bottom-0 w-6 -ml-(--space-4) items-center justify-center"
       style={{ left: x(span()[end]) }}
       onStartShouldSetResponder={() => true}
@@ -103,12 +105,22 @@ export function RangeBar(props: { compact?: boolean; fill?: boolean; id?: string
       <View class={`${props.compact ? 'h-8' : 'h-11'} rounded-(--radius-full) bg-primary`} style={{ width: dragging() === end ? 2 : 4 }} />
     </View>
   );
-  // each end's time over its handle, kept inside the card; the one being dragged stands out, and says how it snaps
+  // each end's time over its handle, kept inside the card and clear of the other end's (a short stretch on a narrow
+  // card pushes them apart); the one being dragged stands out, and says how it snaps
+  const W = 120;
+  const places = () => {
+    const room = width() - W;
+    let from = Math.max(0, Math.min(room, x(span().from) - (W - 12)));
+    let to = Math.max(0, Math.min(room, x(span().to) - 12));
+    if (!both() && to < from + W) {
+      to = Math.min(room, from + W);
+      from = Math.max(0, Math.min(from, to - W));
+    }
+    return { from, to };
+  };
   const label = (end: 'from' | 'to') => {
-    const W = 120;
-    const at = () => Math.max(0, Math.min(width() - W, x(span()[end]) - (end === 'from' ? W - 12 : 12)));
     return (
-      <View class={`absolute top-0 w-30 ${end === 'from' ? 'items-end' : 'items-start'}`} style={{ left: at() }}>
+      <View class={`absolute top-0 w-30 ${end === 'from' ? 'items-end' : 'items-start'}`} style={{ left: places()[end] }}>
         <View class={`h-6 justify-center rounded-(--radius-sm) px-(--space-2) ${dragging() === end ? 'bg-inverse-surface' : ''}`}>
           <Text
             class={`tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) ${dragging() === end ? 'text-inverse-on-surface' : 'text-muted-foreground'}`}

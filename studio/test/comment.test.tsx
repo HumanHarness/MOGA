@@ -22,7 +22,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     if (!app.shows('id:history')) await app.press('id:rail-history');
     // a clean header: no 好 / 不好, no time text
     expect(app.shows('id:mark-good')).toBe(false);
-    expect(app.shows('id:timeline-selection')).toBe(false);
     await app.clear('id:clock');
     await app.type('id:clock', '6.2');
     await app.submit('id:clock');

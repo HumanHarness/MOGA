@@ -1,0 +1,73 @@
+// What sits next to a pick, offered on the selection toolbar: circle part of the frame, rest the pointer on the
+// toolbar, and its 附近 row lists the elements drawn nearest to what was circled; hovering one outlines it on the
+// preview, pressing it adds it to the pick. There is no timeline panel: a saved layout that had one opens without it.
+// nsh test --target web test/nearby.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
+import { expect, open, test } from 'nsh/test';
+
+const ZH = JSON.stringify({ ui: 'zh-CN' });
+const out = (name: string) => `../out/studio-nsh/${name}.png`;
+const INTRO = ['kicker', 'headline', 'sub', 'rec', 'frame-tl', 'frame-br', 'intro-glow', 'intro-shade', 'vignette', 'intro-footage', 'intro-grain'];
+const stack = (id: string, ...tabs: string[]) => ({ t: 'stack', id, tabs });
+// the layout every desktop window started with before: the preview over the timeline
+const saved = {
+  layout: {
+    t: 'split',
+    id: 'root',
+    axis: 'row',
+    kids: [stack('a', 'chat'), { t: 'split', id: 'main', axis: 'col', kids: [stack('b', 'preview'), stack('c', 'timeline')] }],
+  },
+};
+
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`the toolbar offers what is next to a pick, and adds it (${colorScheme})`, async () => {
+    const app = await open('../App.tsx', {
+      locale: 'zh-CN',
+      width: 1440,
+      height: 900,
+      colorScheme,
+      network: 'live',
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.layout.v2': JSON.stringify(saved) },
+    });
+    await app.waitFor('id:stage-ready', { timeout: 20000 });
+    // no timeline: not on the rail, not in the layout
+    expect(app.shows('id:rail-timeline')).toBe(false);
+    expect(app.shows('id:ruler')).toBe(false);
+    // the intro's title, where the kicker, headline and sub sit together
+    await app.clear('id:clock');
+    await app.type('id:clock', '1.2');
+    await app.submit('id:clock');
+    await app.wait(400);
+    await app.drag('id:inspector', { x: 60, y: 40 });
+    await app.waitFor('id:selection-toolbar', { timeout: 5000 });
+    await app.hover('id:toolbar-range');
+    await app.waitFor('id:toolbar-nearby', { timeout: 5000 });
+    await app.wait(400);
+    await app.screenshot(out(`nearby-${colorScheme}`));
+    // a long name shows whole, wrapped inside its chip (the seed names rec in Chinese and frame-tl in English), and
+    // every chip stays inside the toolbar
+    const bar = app.layout('id:toolbar-nearby')!;
+    for (const [id, name] of [
+      ['rec', '录制标记：左上角一闪一闪的红点和 REC 字样'],
+      ['frame-tl', 'Top-left corner bracket that frames the opening title card'],
+    ] as const) {
+      await app.waitFor(`id:toolbar-nearby-${id}`, { timeout: 5000 });
+      expect(app.shows(`id:toolbar-nearby-${id} >> text:${name}`)).toBe(true);
+      const chip = app.layout(`id:toolbar-nearby-${id}`)!;
+      expect(chip.height).toBeGreaterThan(30);
+      expect(chip.x + chip.width).toBeLessThanOrEqual(bar.x + bar.width + 1);
+    }
+    // one of the intro's elements is offered: outlined while hovered, then added
+    const id = INTRO.find((c) => app.shows(`id:toolbar-nearby-${c}`));
+    expect(id).toBeTruthy();
+    await app.hover(`id:toolbar-nearby-${id}`);
+    await app.waitFor('id:hovered-box', { timeout: 3000 });
+    await app.screenshot(out(`nearby-hover-${colorScheme}`));
+    const circled = INTRO.filter((c) => app.shows(`id:region-now-${c}`));
+    await app.press(`id:toolbar-nearby-${id}`);
+    await app.waitFor(`id:picked-box-${id}`, { timeout: 5000 });
+    // it is picked now with what was circled, so it is no longer offered
+    for (const c of circled) expect(app.shows(`id:picked-box-${c}`)).toBe(true);
+    await app.waitUntil(() => !app.shows(`id:toolbar-nearby-${id}`), { timeout: 5000 });
+    await app.wait(400);
+    await app.screenshot(out(`nearby-added-${colorScheme}`));
+  }, 60000);

@@ -29,9 +29,9 @@ test('tabs keep their order; a tab comes out beside a place, and a column goes a
     height: 900,
     network: 'live',
     platform: 'macos',
-    storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
-  await app.waitFor('id:part-intro-kicker', { timeout: 20000 });
+  await app.waitFor('id:stage-frame', { timeout: 20000 });
   await app.waitFor('id:panel-chat');
   // the library from the rail: a tab beside the conversation, after it, in front
   await app.press('id:rail-library');
@@ -70,11 +70,12 @@ test('tabs keep their order; a tab comes out beside a place, and a column goes a
   await app.drop();
   await app.wait(500);
   expect(box(app, 'id:stage-frame').x).toBeLessThan(box(app, 'id:panel-chat').x);
-  // the timeline over the top part of the library: stacked above it
+  // the exports over the top part of the library: stacked above it
   const lib = box(app, 'id:panel-library');
-  await dragTo(app, 'id:handle-timeline', { x: lib.x + lib.width / 2, y: lib.y + 60 });
-  expect(box(app, 'id:timeline').y).toBeLessThan(box(app, 'id:panel-library').y);
-  expect(Math.abs(box(app, 'id:timeline').x - box(app, 'id:panel-library').x)).toBeLessThan(2);
+  await dragTo(app, 'id:rail-exports', { x: lib.x + lib.width / 2, y: lib.y + 60 });
+  await app.waitFor('id:panel-exports');
+  expect(box(app, 'id:panel-exports').y).toBeLessThan(box(app, 'id:panel-library').y);
+  expect(Math.abs(box(app, 'id:panel-exports').x - box(app, 'id:panel-library').x)).toBeLessThan(2);
   // history dragged off the rail onto the conversation's header: a tab there
   const head = box(app, 'id:header-chat');
   await dragTo(app, 'id:rail-history', { x: head.x + head.width - 40, y: head.y + head.height / 2 });
@@ -106,22 +107,27 @@ test('one gap everywhere: between columns, between rows, by the rail and at the 
     width: 1440,
     height: 900,
     network: 'live',
-    storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
-  await app.waitFor('id:part-intro-kicker', { timeout: 20000 });
+  await app.waitFor('id:stage-frame', { timeout: 20000 });
   await app.waitFor('id:panel-chat');
   const rail = box(app, 'id:rail'),
     chat = box(app, 'id:panel-chat'),
     preview = box(app, 'id:panel-preview'),
-    timeline = box(app, 'id:timeline');
+    history = box(app, 'id:panel-history');
   const gap = rail.x;
   expect(gap).toBeGreaterThan(0);
   expect(rail.y).toBe(gap);
   expect(chat.x - (rail.x + rail.width)).toBe(gap);
   expect(preview.x - (chat.x + chat.width)).toBe(gap);
-  expect(timeline.y - (preview.y + preview.height)).toBe(gap);
-  expect(1440 - (preview.x + preview.width)).toBe(gap);
-  expect(900 - (timeline.y + timeline.height)).toBe(gap);
+  expect(history.x - (preview.x + preview.width)).toBe(gap);
+  expect(1440 - (history.x + history.width)).toBe(gap);
+  expect(900 - (preview.y + preview.height)).toBe(gap);
+  // a row: the library under the preview, one gap between them
+  const p = box(app, 'id:panel-preview');
+  await dragTo(app, 'id:rail-library', { x: p.x + p.width / 2, y: p.y + p.height - 40 });
+  await app.waitFor('id:panel-library');
+  expect(box(app, 'id:panel-library').y - (box(app, 'id:panel-preview').y + box(app, 'id:panel-preview').height)).toBe(gap);
   // with the conversation away (closed from its header), the rail and the preview are one gap apart too
   await closePanel(app, 'chat');
   expect(box(app, 'id:panel-preview').x - (rail.x + rail.width)).toBe(gap);
@@ -129,13 +135,14 @@ test('one gap everywhere: between columns, between rows, by the rail and at the 
 
 test('dropped where two places meet, a panel takes a new column (or row) right there', async () => {
   const app = await open('../App.tsx', {
+    platform: 'macos',
     locale: 'zh-CN',
     width: 1440,
     height: 900,
     network: 'live',
-    storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
-  await app.waitFor('id:part-intro-kicker', { timeout: 20000 });
+  await app.waitFor('id:stage-frame', { timeout: 20000 });
   await app.waitFor('id:panel-chat');
   // the gap between the conversation and the preview: a column between them
   const chat = box(app, 'id:panel-chat'),
@@ -151,14 +158,17 @@ test('dropped where two places meet, a panel takes a new column (or row) right t
   expect(box(app, 'id:panel-chat').x).toBeLessThan(box(app, 'id:panel-history').x);
   expect(box(app, 'id:panel-history').x).toBeLessThan(box(app, 'id:panel-preview').x);
   expect(box(app, 'id:panel-history').height).toBeGreaterThan(800);
-  // the gap between the preview and the timeline: a row between them, in that column
-  const p = box(app, 'id:panel-preview'),
-    t = box(app, 'id:timeline');
-  await dragTo(app, 'id:rail-history', { x: p.x + p.width / 2, y: (p.y + p.height + t.y) / 2 });
-  await app.waitFor('id:panel-comments');
+  // the library under the preview, then the gap between the two: a row between them, in that column
+  const p = box(app, 'id:panel-preview');
+  await dragTo(app, 'id:rail-library', { x: p.x + p.width / 2, y: p.y + p.height - 40 });
+  await app.waitFor('id:panel-library');
+  const q = box(app, 'id:panel-preview'),
+    l = box(app, 'id:panel-library');
+  await dragTo(app, 'id:rail-exports', { x: q.x + q.width / 2, y: (q.y + q.height + l.y) / 2 });
+  await app.waitFor('id:panel-exports');
   await app.wait(300);
-  const c = box(app, 'id:panel-comments');
+  const c = box(app, 'id:panel-exports');
   expect(c.y).toBeGreaterThan(box(app, 'id:panel-preview').y);
-  expect(c.y).toBeLessThan(box(app, 'id:timeline').y);
+  expect(c.y).toBeLessThan(box(app, 'id:panel-library').y);
   expect(Math.abs(c.x - box(app, 'id:panel-preview').x)).toBeLessThan(2);
 }, 90000);

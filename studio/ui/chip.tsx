@@ -4,6 +4,7 @@
 import { computed, Text, View, type JSX } from 'nsh';
 import { Button } from 'nsh/base';
 import { Icon, type IconName, type Tone } from './icon';
+import { LOOK, type Label } from './labels';
 import { spot } from './spot';
 import { Hint } from './button';
 import { scrubbing, type Scrub } from './scrub';
@@ -50,6 +51,8 @@ export function Chip(props: {
   tone?: ChipTone;
   /** The icon's colour on a neutral chip: what it names, in its colour label (ui/labels.ts). */
   ink?: Tone;
+  /** An element's chip: in its kind's colour label, as its box on the preview is, the icon by the label's first line. */
+  look?: Label;
   selected?: boolean;
   onPress?: () => void;
   onRemove?: () => void;
@@ -64,21 +67,22 @@ export function Chip(props: {
 }) {
   const tone = (): ChipTone => (props.selected ? 'primary' : (props.tone ?? 'neutral'));
   const gap = props.size === 'sm' ? 'gap-(--space-1)' : 'gap-(--space-2)';
+  const look = () => (props.look && !props.selected ? LOOK[props.look] : undefined);
   const box = () =>
-    `min-w-0 max-w-full flex-row items-center rounded-(--radius-sm) ${props.size === 'sm' ? 'min-h-6 px-(--space-3) py-(--space-1)' : 'min-h-7 px-(--space-3) py-(--space-1)'} ${gap} ${BOX[tone()]}`;
+    `min-w-0 max-w-full flex-row ${look() ? 'items-start' : 'items-center'} rounded-(--radius-sm) ${props.size === 'sm' ? 'min-h-6 px-(--space-3) py-(--space-1)' : 'min-h-7 px-(--space-3) py-(--space-1)'} ${gap} ${look()?.fill ?? BOX[tone()]}`;
   // whether there is an icon, not which: a chip whose icon changes (a sort's direction) keeps its nodes
   const hasIcon = computed(() => !!props.icon);
   const content = (
     <>
       {hasIcon() ? (
         <View class="shrink-0">
-          <Icon name={props.icon!} size={16} tone={tone() === 'neutral' && props.ink ? props.ink : ICON[tone()]} />
+          <Icon name={props.icon!} size={16} tone={look()?.onTone ?? (tone() === 'neutral' && props.ink ? props.ink : ICON[tone()])} />
         </View>
       ) : props.mark ? (
         <View class="shrink-0">{props.mark}</View>
       ) : null}
       <Text
-        class={`min-w-0 shrink ${props.size === 'sm' ? 'text-(length:--type-label-medium) leading-(--type-label-medium-line)' : 'text-(length:--type-body-small) leading-(--type-body-small-line)'} font-medium ${TEXT[tone()]}`}
+        class={`min-w-0 shrink ${props.size === 'sm' ? 'text-(length:--type-label-medium) leading-(--type-label-medium-line)' : 'text-(length:--type-body-small) leading-(--type-body-small-line)'} font-medium ${look()?.on ?? TEXT[tone()]}`}
       >
         {props.label}
       </Text>

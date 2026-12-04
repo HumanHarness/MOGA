@@ -52,3 +52,18 @@ export async function compareSetting(app: App, id: string) {
   await app.press('id:compare-settings');
   await app.waitUntil(() => !app.shows('id:compare-settings-menu'), { timeout: 3000 });
 }
+/** When the freshly seeded demo's teaser (node scripts/studio-seed.ts) draws an element over the middle of the frame. */
+export const SEEDED = { headline: 1.2, cta: 6.6 };
+/**
+ * Picks an element on the preview as a person does with the timeline gone: the playhead to `t`, then a click on the
+ * middle of the frame, which picks what is drawn there on top. With the pick mode on 添加 (`moga.pickMode`: `add`),
+ * each one adds to what is picked.
+ */
+export async function pickOnFrame(app: App, t: number) {
+  await app.clear('id:clock');
+  await app.type('id:clock', String(t));
+  await app.submit('id:clock');
+  await app.wait(400);
+  await app.drag('id:inspector', { x: 0, y: 0 });
+  await app.wait(400);
+}

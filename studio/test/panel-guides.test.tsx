@@ -56,28 +56,16 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.count('id:item-composition-guide-demo-teaser')).toBe(0);
     expect(app.value('id:browse-search') ?? '').toBe('');
 
-    // the timeline: a pinch, drawn as two fingertips, zooms the lanes
-    await play(app, 'timeline');
-    await app.waitFor('id:guide-fingers', { timeout: 30000 });
-    await app.wait(900);
-    await shot('5-timeline-pinch');
-    // then the mouse way: a mouse beside the pointer, its wheel rolling up over the ruler
-    await app.waitUntil(wheel, { timeout: 20000 });
-    await app.wait(1300);
-    await shot('5b-timeline-wheel');
-    await app.waitFor('id:guide-finish', { timeout: 60000 });
-    await app.press('id:guide-finish');
-
     // the preview: two fingers sideways run through the film
     await play(app, 'preview');
     await app.waitFor('id:guide-fingers', { timeout: 20000 });
     await app.wait(900);
-    await shot('6-preview-swipe');
+    await shot('5-preview-swipe');
     await app.waitUntil(wheel, { timeout: 20000 });
     await app.wait(1300);
-    await shot('6b-preview-wheel');
+    await shot('5b-preview-wheel');
     await app.waitFor('id:guide-finish', { timeout: 60000 });
-    await shot('7-preview-done');
+    await shot('6-preview-done');
     await app.press('id:guide-finish');
   }, 240000);
 
@@ -118,12 +106,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     await shot('9-chat-mention');
     await finish();
     expect((app.value('id:composer') ?? '').trim()).toBe('');
-
-    // feedback: the kind chips narrow the list
-    await play(app, 'comments');
-    await app.wait(2500);
-    await shot('10-comments');
-    await finish();
 
     // history: a version name typed, never saved
     await play(app, 'history');

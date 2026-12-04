@@ -13,9 +13,14 @@ const at = async (app: App, t: string) => {
   await app.submit('id:clock');
   await app.wait(700);
 };
-/** Adds an element to the picks by its name on the timeline. */
+/** Adds an element to the picks by its name, from the selection toolbar's 附近 row (a click on the frame's middle first
+ * when nothing is picked yet). */
 const pick = async (app: App, layer: string) => {
-  await app.drag(`id:part--${layer}`, { x: 0 });
+  if (!app.shows('id:selection-toolbar')) await app.drag('id:inspector', { x: 0, y: 0 });
+  await app.waitFor('id:selection-toolbar', { timeout: 5000 });
+  await app.hover('id:toolbar-range');
+  await app.waitFor(`id:toolbar-nearby-${layer}`, { timeout: 5000 });
+  await app.press(`id:toolbar-nearby-${layer}`);
   await app.wait(400);
 };
 
@@ -39,7 +44,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await at(app, '2.5');
     await shot(app, 'settled', colorScheme);
     // two that overlap, the nearer picked first: its box and name are still drawn over the farther one's
-    await app.drag('id:inspector', { x: 0 });
+    await app.press('id:toolbar-close');
     for (const l of ['near-badge', 'far-badge']) await pick(app, l);
     await at(app, '2.5');
     await shot(app, 'stacked', colorScheme);

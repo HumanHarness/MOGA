@@ -8,7 +8,7 @@ const storage = { 'moga.ask-analytics': 'off', 'moga.settings': JSON.stringify({
 for (const colorScheme of ['light', 'dark'] as const)
   test(`Settings › Notifications: all on by default, each kind turns off (${colorScheme})`, async () => {
     const app = await open('../App.tsx', { locale: 'zh-CN', width: 1440, height: 900, colorScheme, network: 'live', storage });
-    await app.waitFor('id:part-intro-kicker', { timeout: 20000 });
+    await app.waitFor('id:stage-ready', { timeout: 20000 });
     await app.press('id:rail-settings');
     await app.press('id:settings-nav-notifications');
     await app.waitFor('id:settings-notify-agentAsks');
@@ -26,7 +26,7 @@ for (const colorScheme of ['light', 'dark'] as const)
 
 test('on a short window the Settings sections and page both scroll', async () => {
   const app = await open('../App.tsx', { locale: 'zh-CN', width: 1280, height: 520, network: 'live', storage });
-  await app.waitFor('id:part-intro-kicker', { timeout: 20000 });
+  await app.waitFor('id:stage-ready', { timeout: 20000 });
   await app.press('id:rail-settings');
   // the last section is below the fold: pressing it scrolls the list to it
   expect(app.layout('id:settings-nav-about')!.clipped).toBe(true);

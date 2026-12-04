@@ -86,3 +86,23 @@ toolbar.send_mode:
   de: 'Was Senden tut'
   fr: "Ce que fait l'envoi"
   pt: 'O que enviar faz'
+toolbar.nearby:
+  en: 'Nearby'
+  zh: '附近'
+  zh-Hant: '附近'
+  ja: '近く'
+  ko: '근처'
+  es: 'Cerca'
+  de: 'In der Nähe'
+  fr: 'À côté'
+  pt: 'Perto'
+toolbar.nearby_add:
+  en: 'Add %{name} to the selection'
+  zh: '把 %{name} 加入选择'
+  zh-Hant: '把 %{name} 加入選擇'
+  ja: '%{name} を選択に追加'
+  ko: '%{name}을(를) 선택에 추가'
+  es: 'Añadir %{name} a la selección'
+  de: '%{name} zur Auswahl hinzufügen'
+  fr: 'Ajouter %{name} à la sélection'
+  pt: 'Adicionar %{name} à seleção'

@@ -9,12 +9,7 @@ const stack = (id: string, ...tabs: string[]) => ({ t: 'stack', id, tabs });
 const LAYOUTS = {
   chat: { t: 'split', id: 'root', axis: 'row', kids: [stack('a', 'chat'), stack('b', 'history')] },
   simple: { t: 'split', id: 'root', axis: 'row', kids: [stack('a', 'chat'), stack('b', 'preview')] },
-  default: {
-    t: 'split',
-    id: 'root',
-    axis: 'row',
-    kids: [stack('a', 'chat'), { t: 'split', id: 'main', axis: 'col', kids: [stack('b', 'preview'), stack('c', 'timeline')] }],
-  },
+  default: { t: 'split', id: 'root', axis: 'row', kids: [stack('a', 'chat'), stack('b', 'preview'), stack('c', 'history')] },
 };
 
 for (const colorScheme of ['light', 'dark'] as const)
