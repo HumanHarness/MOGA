@@ -1,6 +1,6 @@
 // A sound in the library is measured (ffprobe), so it sorts by duration with the compositions and videos. Needs
 // ffmpeg: part of test:render.
-import { test } from 'node:test';
+import { test } from './slow-test.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

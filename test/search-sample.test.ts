@@ -1,7 +1,7 @@
 // Search on the sample project, in a person's own words: a word of its group, a run of Chinese as its words, a colour
 // by its hue, and the library's things before what was said about them. The sample's clips are read with ffprobe, so
 // it runs with the render tests, before a push. pnpm bench:search measures the same on many more queries.
-import { test } from 'node:test';
+import { test } from './slow-test.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';

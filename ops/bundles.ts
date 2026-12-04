@@ -12,27 +12,27 @@
 // import unless replace. Imported copies are the project's own: a new version or a deleted package changes nothing.
 import fs from 'node:fs';
 import path from 'node:path';
-import { zipSync } from 'fflate';
 import type { TasteRule } from '../core/types.ts';
 import { componentsDir, moduleCode } from './components.ts';
 import { folderPath, itemsIn, moveTo, type Item } from './organize.ts';
 import { buildsAlone, folderFiles, hashesOf } from './packages.ts';
 import {
   BUNDLE_KINDS,
-  BUNDLE_PREFIX,
   checkFileType,
   checkTag,
   contentHash,
-  MANIFEST,
   MAX_BYTES,
   MAX_FILES,
   NAME,
-  PREVIEW,
   PREVIEWS,
   readAny,
   itemOfPath,
   checkTokenNode,
   LUT_NAME,
+  isMediaName,
+  MAX_MEDIA_BYTES,
+  MAX_MEDIA_FILE,
+  zipBundle,
   TOKEN_NAME,
   RULE_ID,
   SKILL_NAME,
@@ -63,7 +63,8 @@ type Files = Record<string, Uint8Array>;
 const keyOf = (i: { kind: string; name: string }) => `${i.kind}:${i.name}`;
 /** Where a colour look lives in a project, and in a bundle; a library files it as the media file it is. */
 const lutPath = (name: string) => `media/luts/${name}.cube`;
-const filedAs = (i: { kind: BundleKind; name: string }): Item => (i.kind === 'lut' ? { kind: 'media', name: lutPath(i.name) } : (i as Item));
+const filedAs = (i: { kind: BundleKind; name: string }): Item =>
+  i.kind === 'lut' ? { kind: 'media', name: lutPath(i.name) } : i.kind === 'media' ? { kind: 'media', name: `media/${i.name}` } : (i as Item);
 
 /** An item's files as they are in the project now, by the path each takes in a bundle (empty: it is not here). */
 export function itemFiles(dir: string, i: { kind: BundleKind; name: string }): Files {
@@ -74,6 +75,10 @@ export function itemFiles(dir: string, i: { kind: BundleKind; name: string }): F
   if (i.kind === 'token') {
     const n = TOKEN_NAME.test(i.name) ? tokenAt(readOwnAt(dir), i.name.split('.')) : undefined;
     return n ? { [`tokens/${i.name}.json`]: new TextEncoder().encode(JSON.stringify(n, null, 2) + '\n') } : {};
+  }
+  if (i.kind === 'media') {
+    const f = path.join(dir, 'media', ...i.name.split('/'));
+    return isMediaName(i.name) && fs.existsSync(f) ? { [`media/${i.name}`]: new Uint8Array(fs.readFileSync(f)) } : {};
   }
   if (i.kind === 'lut') {
     const f = path.join(dir, 'media', 'luts', `${i.name}.cube`);
@@ -112,7 +117,16 @@ export function folderContents(p: Project, folder: string): { items: { kind: Bun
       const it = { kind: 'lut' as const, name: itemOfPath(i.name)!.name };
       if (Object.keys(itemFiles(p.dir, it)).length) items.push(it);
       else skipped.push({ ...it, why: 'it is gone' });
-    } else skipped.push({ kind: i.kind, name: i.name, why: 'a bundle carries components, skills, rules, colour looks (media/luts/*.cube) and tokens' });
+    } else if (i.kind === 'media' && itemOfPath(i.name)?.kind === 'media') {
+      const it = { kind: 'media' as const, name: itemOfPath(i.name)!.name };
+      if (Object.keys(itemFiles(p.dir, it)).length) items.push(it);
+      else skipped.push({ ...it, why: 'it is gone' });
+    } else
+      skipped.push({
+        kind: i.kind,
+        name: i.name,
+        why: 'a bundle carries components, skills, rules, colour looks (media/luts/*.cube), tokens and media (footage, sounds, stills)',
+      });
   }
   return { items, skipped };
 }
@@ -129,7 +143,7 @@ export function packFolder(p: Project, folder: string, o: BundleOptions): { byte
     throw new Error(`invalid package name "${name}": give name (lowercase letters, digits and -, with an optional @scope/), e.g. motion-kit`);
   if (!VERSION.test(o.version || '')) throw new Error(`invalid version "${o.version}": use major.minor.patch, e.g. 1.0.0`);
   const { items, skipped } = folderContents(p, at);
-  if (!items.length) throw new Error(`folder "${at}" holds no components, skills, rules, colour looks or tokens of this project's to bundle`);
+  if (!items.length) throw new Error(`folder "${at}" holds no components, skills, rules, colour looks, tokens or media of this project's to bundle`);
   const files: Files = {};
   for (const i of items) {
     const f = itemFiles(p.dir, i);
@@ -137,10 +151,15 @@ export function packFolder(p: Project, folder: string, o: BundleOptions): { byte
     if (i.kind === 'skill' && !f[`skills/${i.name}/SKILL.md`]) throw new Error(`skill ${i.name}: no SKILL.md`);
     Object.assign(files, f);
   }
-  for (const rel of Object.keys(files)) checkFileType(rel);
-  const size = Object.values(files).reduce((n, b) => n + b.length, 0);
+  const isMedia = (rel: string) => itemOfPath(rel)?.kind === 'media';
+  for (const rel of Object.keys(files)) checkFileType(rel, isMedia(rel));
+  const size = Object.entries(files).reduce((n, [rel, b]) => n + (isMedia(rel) ? 0 : b.length), 0);
+  const media = Object.entries(files).filter(([rel]) => isMedia(rel));
   if (Object.keys(files).length > MAX_FILES) throw new Error(`${Object.keys(files).length} files; a package holds at most ${MAX_FILES}`);
   if (size > MAX_BYTES) throw new Error(`${(size / 1048576).toFixed(1)} MB; a package holds at most ${MAX_BYTES / 1048576} MB`);
+  for (const [rel, b] of media)
+    if (b.length > MAX_MEDIA_FILE) throw new Error(`${rel}: ${(b.length / 1048576).toFixed(1)} MB; a media file is at most ${MAX_MEDIA_FILE / 1048576} MB`);
+  if (media.reduce((n, [, b]) => n + b.length, 0) > MAX_MEDIA_BYTES) throw new Error(`a bundle's media are at most ${MAX_MEDIA_BYTES / 1048576} MB together`);
   const hashes = hashesOf(files);
   const manifest: BundleManifest = {
     format: 1,
@@ -155,13 +174,8 @@ export function packFolder(p: Project, folder: string, o: BundleOptions): { byte
     files: hashes,
     hash: contentHash(hashes),
   };
-  const entries: Files = { [MANIFEST]: new TextEncoder().encode(JSON.stringify(manifest, null, 2) + '\n') };
-  for (const rel of Object.keys(files).sort()) entries[BUNDLE_PREFIX + rel] = files[rel];
-  for (const [n, b] of Object.entries(o.previews ?? {})) {
-    if (!PREVIEWS.includes(n)) throw new Error(`unknown preview ${n}: give ${PREVIEWS.join(' and ')}`);
-    entries[PREVIEW + n] = b;
-  }
-  return { bytes: zipSync(entries, { level: 6, mtime: new Date(1980, 0, 2) }), manifest, skipped };
+  for (const n of Object.keys(o.previews ?? {})) if (!PREVIEWS.includes(n)) throw new Error(`unknown preview ${n}: give ${PREVIEWS.join(' and ')}`);
+  return { bytes: zipBundle(manifest, files, o.previews), manifest, skipped };
 }
 
 /** The bundles recorded in moga.json, by name. */
@@ -219,7 +233,7 @@ type ItemRef = { kind: BundleKind; name: string };
 /** The words of an item's text files, to find the tokens and items it names. */
 const textOf = (files: Files) =>
   Object.entries(files)
-    .filter(([rel]) => !/\.(png|jpe?g|webp|gif|avif|woff2?|ttf|otf)$/i.test(rel))
+    .filter(([rel]) => !/\.(png|jpe?g|webp|gif|avif|woff2?|ttf|otf|mp4|webm|mov|m4v|mp3|wav|m4a|aac|ogg|oga|flac|opus)$/i.test(rel))
     .map(([, b]) => new TextDecoder().decode(b))
     .join('\n');
 
@@ -257,8 +271,9 @@ export function withNeeds(m: BundleManifest, files: Files, picked: ItemRef[]): {
 
 /** Imports a bundle: every item checked first, then each put where it lives and filed in the bundle's folder. */
 export function importBundle(p: Project, bytes: Uint8Array, o: { replace?: boolean; url?: string; folder?: string; items?: string[] } = {}): BundleImport {
-  const { manifest: m, files } = readAny(bytes);
+  const { manifest: m, files, remote } = readAny(bytes);
   if (m.kind !== 'bundle') throw new Error('this package is one component; import it with import_package');
+  if (Object.keys(remote).length) throw new Error('this is the Hub copy, its video and sound kept apart; import it from the Hub (hub_import)');
   const rec = bundleRecords(p)[m.name];
   const out: BundleImport = {
     name: m.name,
@@ -307,7 +322,9 @@ export function importBundle(p: Project, bytes: Uint8Array, o: { replace?: boole
     const moved: Files = {};
     for (const [rel, b] of Object.entries(files)) {
       let r = rel;
-      let text = /\.(png|jpe?g|webp|gif|avif|woff2?|ttf|otf|cube)$/i.test(rel) ? null : new TextDecoder().decode(b);
+      let text = /\.(png|jpe?g|webp|gif|avif|woff2?|ttf|otf|cube|mp4|webm|mov|m4v|mp3|wav|m4a|aac|ogg|oga|flac|opus)$/i.test(rel)
+        ? null
+        : new TextDecoder().decode(b);
       for (const [from, to] of renames) {
         if (r.startsWith(`components/${from}/`)) r = `components/${to}/${r.slice(`components/${from}/`.length)}`;
         if (text !== null) text = text.replace(word(from), `$1${to}`);
@@ -340,6 +357,7 @@ export function importBundle(p: Project, bytes: Uint8Array, o: { replace?: boole
     if (item.kind === 'skill' && !SKILL_NAME.test(item.name)) throw new Error(`invalid skill name ${item.name}`);
     if (item.kind === 'rule' && !RULE_ID.test(item.name)) throw new Error(`invalid rule id ${item.name}`);
     if (item.kind === 'lut' && !LUT_NAME.test(item.name)) throw new Error(`invalid look name ${item.name}`);
+    if (item.kind === 'media' && !isMediaName(item.name)) throw new Error(`invalid media name ${item.name}`);
     if (item.kind === 'token') checkTokenNode(item.name, new TextDecoder().decode(mine[`tokens/${item.name}.json`] ?? new Uint8Array()));
     const state = now === null ? 'added' : now === hash ? 'already' : rec?.items[k] === now ? 'updated' : o.replace ? 'replaced' : null;
     if (!state) conflicts.push(k);
@@ -382,9 +400,11 @@ const belongs = (rel: string, i: { kind: BundleKind; name: string }) =>
       ? rel.startsWith(`skills/${i.name}/`)
       : i.kind === 'lut'
         ? rel === lutPath(i.name)
-        : i.kind === 'token'
-          ? rel === `tokens/${i.name}.json`
-          : rel === `lint/${i.name}.ts` || rel === `taste/${i.name}.json`;
+        : i.kind === 'media'
+          ? rel === `media/${i.name}`
+          : i.kind === 'token'
+            ? rel === `tokens/${i.name}.json`
+            : rel === `lint/${i.name}.ts` || rel === `taste/${i.name}.json`;
 
 function write(p: Project, i: { kind: BundleKind; name: string }, files: Files): void {
   if (i.kind === 'token') {

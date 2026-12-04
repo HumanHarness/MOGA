@@ -10,7 +10,7 @@ import { createContext } from '../ops/context.ts';
 import { ownTasteRule, putTasteRule } from '../ops/taste.ts';
 import { tmpProject } from './helpers.ts';
 import crypto from 'node:crypto';
-import { contentHash } from '../ops/package-format.ts';
+import { CHUNK, contentHash, joinMedia, readAny, splitMedia } from '../ops/package-format.ts';
 
 const from = createContext(tmpProject());
 const to = createContext(tmpProject());
@@ -181,6 +181,46 @@ test("a project's own tokens travel in a bundle: each one added to the importing
     run(b, 'import_package', { data: Buffer.from(zipSync(z)).toString('base64'), replace: true }),
     /token kit.type.body: its \$type is "gradient"/,
   );
+});
+
+test('footage and sound travel in a bundle as media items; the Hub copy keeps them apart in pieces, same hash', async () => {
+  const clip = crypto.randomBytes(CHUNK + 1000);
+  const hit = crypto.randomBytes(5000);
+  fs.mkdirSync(path.join(from.project.dir, 'media', 'clips'), { recursive: true });
+  fs.writeFileSync(path.join(from.project.dir, 'media', 'clips', 'city.mp4'), clip);
+  fs.writeFileSync(path.join(from.project.dir, 'media', 'hit.wav'), hit);
+  await run(from, 'move_to_folder', {
+    folder: '素材',
+    items: [
+      { kind: 'media', name: 'media/clips/city.mp4' },
+      { kind: 'media', name: 'media/hit.wav' },
+    ],
+  });
+  const r = await run(from, 'pack_folder', { folder: '素材', version: '1.0.0', name: 'footage', preview: false });
+  assert.deepEqual(
+    r.items.map((i: any) => `${i.kind}:${i.name}`),
+    ['media:clips/city.mp4', 'media:hit.wav'],
+  );
+  const fat = new Uint8Array(fs.readFileSync(r.file));
+  // the Hub copy: no media in the zip, each file listed by its pieces, the package hash unchanged
+  const slim = splitMedia(fat);
+  assert.ok(slim.bytes.length < 10_000);
+  const { manifest, remote, files } = readAny(slim.bytes);
+  assert.equal(manifest.hash, r.hash);
+  assert.deepEqual(Object.keys(files), []);
+  assert.deepEqual(Object.keys(remote).sort(), ['media/clips/city.mp4', 'media/hit.wav']);
+  assert.equal(remote['media/clips/city.mp4'].chunks.length, 2);
+  await assert.rejects(run(to, 'import_package', { data: Buffer.from(slim.bytes).toString('base64') }), /Hub copy/);
+  // put back from its pieces: the same package, and a wrong piece is refused
+  const piece = (rel: string, i: number) => slim.media[rel].subarray(i * CHUNK, (i + 1) * CHUNK);
+  const whole = joinMedia(slim.bytes, piece);
+  assert.equal(readAny(whole).manifest.hash, r.hash);
+  assert.throws(() => joinMedia(slim.bytes, (rel, i) => (i === 1 ? new Uint8Array(3) : piece(rel, i))), /a piece is not the one/);
+  const got = await run(to, 'import_package', { data: Buffer.from(whole).toString('base64') });
+  assert.deepEqual(got.added.sort(), ['media:clips/city.mp4', 'media:hit.wav']);
+  assert.ok(fs.readFileSync(path.join(to.project.dir, 'media', 'clips', 'city.mp4')).equals(clip));
+  assert.ok(fs.readFileSync(path.join(to.project.dir, 'media', 'hit.wav')).equals(hit));
+  assert.equal(got.folder, '素材');
 });
 
 test('a package is read only up to its limit: a small zip that would unpack past it is refused before inflating', async () => {
