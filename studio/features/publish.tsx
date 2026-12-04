@@ -35,8 +35,12 @@ const pubTagDraft = signal('');
 function startTags(target: { tag?: string; folder?: string; whole_project?: boolean }) {
   pubTags.set([]);
   pubTagDraft.set('');
-  op<{ tags: string[] }>('package_tags', target).then(
-    (r) => pubTags.set(r.tags),
+  op<{ tags: string[]; description?: string }>('package_tags', target).then(
+    (r) => {
+      pubTags.set(r.tags);
+      // what describe said of a component starts its description, unless one was typed already
+      if (r.description && !pubDescription().trim()) pubDescription.set(r.description);
+    },
     () => {},
   );
 }

@@ -125,12 +125,28 @@ async function search(env: Env, u: URL): Promise<Response> {
      ${r.join}
      WHERE p.latest IS NOT NULL AND p.listed = 1 AND (CASE WHEN ? = '' THEN p.kind != 'project' ELSE p.kind = ? END) AND (? = '' OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\'
        OR lower(p.description) LIKE ? ESCAPE '\\' OR lower(p.tag) LIKE ? ESCAPE '\\'
-       OR p.name IN (SELECT name FROM package_tags WHERE tag = ?))
+       OR p.name IN (SELECT name FROM package_tags WHERE tag = ?)
+       OR EXISTS (SELECT 1 FROM json_each(coalesce(v.items, '[]')) j WHERE lower(coalesce(json_extract(j.value, '$.description'), '')) LIKE ? ESCAPE '\\'))
        ${tagged.sql}
        ${sort === 'rising' ? 'AND coalesce(d.recent, 0) >= ? AND coalesce(d.recent, 0) > coalesce(d.earlier, 0)' : ''}
      ORDER BY ${ORDER[sort]} LIMIT ? OFFSET ?`,
   )
-    .bind(...r.binds, kind, kind, q, like, like, like, like, normaliseTag(q), ...tagged.binds, ...(sort === 'rising' ? [RISING_FLOOR] : []), limit, offset)
+    .bind(
+      ...r.binds,
+      kind,
+      kind,
+      q,
+      like,
+      like,
+      like,
+      like,
+      normaliseTag(q),
+      like,
+      ...tagged.binds,
+      ...(sort === 'rising' ? [RISING_FLOOR] : []),
+      limit,
+      offset,
+    )
     .all();
   return json({ sort, packages: results.map((r) => card(r, u.origin)) });
 }

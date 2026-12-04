@@ -15,7 +15,7 @@ import path from 'node:path';
 import type { TasteRule } from '../core/types.ts';
 import { componentsDir, moduleCode } from './components.ts';
 import { folderPath, itemsIn, moveTo, tag as tagItems, type Item } from './organize.ts';
-import { tagReader } from './item-tags.ts';
+import { describedOf, describeImported, tagReader } from './item-tags.ts';
 import { normaliseTags, packageTags } from './tags.ts';
 import { buildsAlone, folderFiles, hashesOf } from './packages.ts';
 import {
@@ -41,6 +41,7 @@ import {
   SKILL_NAME,
   VERSION,
   type BundleKind,
+  type Described,
   type BundleManifest,
 } from './package-format.ts';
 import type { Project } from './project.ts';
@@ -136,10 +137,18 @@ export function folderContents(p: Project, folder: string): { items: { kind: Bun
 
 export type BundleOptions = { name?: string; version: string; title?: string; description?: string; license?: string; tags?: string[]; previews?: Files };
 
-/** A bundle's items each with its tags here, and the tags they share most: the bundle's own unless it is given some. */
-export function bundleTags<I extends { kind: BundleKind; name: string }>(p: Project, items: I[]): { items: (I & { tags?: string[] })[]; tags: string[] } {
+/** A bundle's items each with its tags and description here, and the tags they share most: the bundle's own unless it is given some. */
+export function bundleTags<I extends { kind: BundleKind; name: string }>(
+  p: Project,
+  items: I[],
+): { items: (I & { tags?: string[]; described?: Described })[]; tags: string[] } {
   const tagsOf = tagReader(p);
-  const tagged = items.map((i) => ({ ...i, ...(tagsOf(filedAs(i)).length ? { tags: tagsOf(filedAs(i)) } : {}) }));
+  // each with what describe said of it too, so the Marketplace and an agent read what it is
+  const tagged = items.map((i) => {
+    const t = tagsOf(filedAs(i));
+    const d = describedOf(p, filedAs(i));
+    return { ...i, ...(t.length ? { tags: t } : {}), ...(d ? { described: d } : {}) };
+  });
   return {
     items: tagged,
     tags: packageTags(
@@ -399,7 +408,10 @@ export function importBundle(p: Project, bytes: Uint8Array, o: { replace?: boole
   const folder = folderPath(o.folder ?? m.folder);
   if (folder) moveTo(p, items.map(target).map(filedAs), folder);
   // each item's tags come with it, beside any it had here
-  for (const i of items) if (i.tags?.length) tagItems(p, [filedAs(target(i))], { add: i.tags });
+  for (const i of items) {
+    if (i.tags?.length) tagItems(p, [filedAs(target(i))], { add: i.tags });
+    describeImported(p, filedAs(target(i)), i.described);
+  }
   out.folder = folder;
   // a few items at a time add to what came from this bundle before; the whole bundle is all of it
   const kept = only && rec ? rec.items : {};

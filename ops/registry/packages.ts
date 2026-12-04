@@ -14,7 +14,7 @@ import * as hub from '../hub.ts';
 import { cancelDownload, listDownloads, reportTo } from '../download.ts';
 import { folders } from '../organize.ts';
 import { PACKAGE_TAGS, PACKAGE_TAGS_OPERATION } from './library-filing.ts';
-import { tagReader } from '../item-tags.ts';
+import { describedOf, tagReader } from '../item-tags.ts';
 import { CLOUD_OPERATIONS } from './cloud.ts';
 import { PROJECT_PACKAGE_OPERATIONS } from './project-packages.ts';
 
@@ -131,7 +131,9 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       const previews = i.preview !== false ? await coverOf(ctx, i.tag, warnings) : undefined;
       // its tags: as given, else the component's own
       const tags = i.tags ?? tagReader(ctx.project)({ kind: 'component', name: i.tag });
-      const { bytes, manifest } = packages.packComponent(ctx.project.dir, i.tag, { ...(i as packages.PackOptions), tags, previews });
+      // and what describe said of it, read on the Marketplace without downloading it
+      const described = describedOf(ctx.project, { kind: 'component', name: i.tag });
+      const { bytes, manifest } = packages.packComponent(ctx.project.dir, i.tag, { ...(i as packages.PackOptions), tags, described, previews });
       const dir = i.to ? path.resolve(ctx.project.dir, i.to) : path.join(ctx.outDir, 'packages');
       fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, packages.fileName(manifest));
@@ -226,7 +228,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "Search MOGA Hub, the online library of packages (no sign-in): words match a package's name, title, description or tag; with none, every package. kind narrows it: component, bundle, or project (whole projects, which hub_import opens as a new project); with no kind it lists components and bundles. sort orders them: updated (default, the newest first), new (first published), hot (most downloads in the last 7 days), rising (the biggest gain over the 7 days before, at least 3 downloads this week), downloads (all time) or favorites; a download is its package file or shadcn item, counted once per IP a day. Each result: name, tag, title, description, tags (what it is found by; tag narrows to one), version, size, imports (downloads), module_loads (loads of its components as ES modules from web pages, not downloads and in no ranking), favorites, recent (downloads this week, for hot and rising), preview pictures (light, dark) and, when this project has it, imported { tag, version }. Bring one in with hub_import. Fails when offline; nothing local depends on it.",
+      "Search MOGA Hub, the online library of packages (no sign-in): words match a package's name, title, description or tag; with none, every package. kind narrows it: component, bundle, or project (whole projects, which hub_import opens as a new project); with no kind it lists components and bundles. sort orders them: updated (default, the newest first), new (first published), hot (most downloads in the last 7 days), rising (the biggest gain over the 7 days before, at least 3 downloads this week), downloads (all time) or favorites; a download is its package file or shadcn item, counted once per IP a day. words also match what its items show (their descriptions). Each result: name, tag, title, description, described (a component's: what it shows), tags (what it is found by; tag narrows to one), version, size, imports (downloads), module_loads (loads of its components as ES modules from web pages, not downloads and in no ranking), favorites, recent (downloads this week, for hot and rising), preview pictures (light, dark) and, when this project has it, imported { tag, version }. Bring one in with hub_import. Fails when offline; nothing local depends on it.",
     input: {
       type: 'object',
       properties: {

@@ -34,11 +34,11 @@ export async function items(env: Env, u: URL): Promise<Response> {
      LEFT JOIN users u ON u.id = p.owner
      ${r.join}
      WHERE p.latest IS NOT NULL AND p.listed = 1 AND (? = '' OR json_extract(j.value, '$.kind') = ?)
-       AND (? = '' OR ${f('name')} OR ${f('title')} OR ${f('description')} OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\')
+       AND (? = '' OR ${f('name')} OR ${f('title')} OR ${f('description')} OR ${f('tags')} OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\')
        ${sort === 'rising' ? 'AND coalesce(d.recent, 0) >= ? AND coalesce(d.recent, 0) > coalesce(d.earlier, 0)' : ''}
      ORDER BY ${ORDER[sort]}, p.name, j.key LIMIT ? OFFSET ?`,
   )
-    .bind(...r.binds, kind, kind, q, like, like, like, like, like, ...(sort === 'rising' ? [RISING_FLOOR] : []), limit, offset)
+    .bind(...r.binds, kind, kind, q, like, like, like, like, like, like, ...(sort === 'rising' ? [RISING_FLOOR] : []), limit, offset)
     .all();
   return json({
     sort,

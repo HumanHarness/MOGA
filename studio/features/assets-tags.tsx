@@ -1,5 +1,6 @@
 // Tags in the library: a row's tags as a short muted line, and the editor that puts tags on the picked rows and takes
-// them off (the tag operation), with the project's other tags to pick from. Split from assets.tsx.
+// them off (the tag operation), with the project's other tags to pick from, and for one row what it shows in words
+// (describe), which a package it goes into carries to the Marketplace. Split from assets.tsx.
 import { signal, Text, View } from 'nsh';
 import { Popover } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
@@ -21,6 +22,25 @@ export const taggable = (r: Row) => !r.project && r.kind !== 'code';
 /** A row's tags as one short line: #intro #minimal. */
 export const tagLine = (r: Row) => r.tags.map((t) => '#' + t).join(' ');
 
+/** The ref describe takes for a row, for what can be described (a composition, asset, component, picture, clip or
+ * sound); none for the rest. */
+export const describedRef = (r: Row) =>
+  r.kind === 'composition' || r.kind === 'asset' || r.kind === 'component'
+    ? `${r.kind}:${r.name}`
+    : r.kind === 'reference' || (r.kind === 'media' && r.media !== 'lut' && r.media !== 'subtitle')
+      ? `media:${r.name}`
+      : '';
+
+/** Says what a row shows (describe; empty takes it away), then lists the library again. */
+async function describe(r: Row, text: string) {
+  try {
+    await op('describe', { ref: describedRef(r), text: text.trim() });
+    await browse();
+  } catch (e) {
+    tellError(tr('library.describe.error', { why: (e as Error).message }), e);
+  }
+}
+
 /** Puts tags on rows or takes them off, then lists the library again. */
 async function change(rows: Row[], c: { add?: string[]; remove?: string[] }) {
   try {
@@ -35,6 +55,9 @@ async function change(rows: Row[], c: { add?: string[]; remove?: string[] }) {
  * taken off with its ×; a field that adds what is typed on Enter (commas split it); the project's other tags. */
 export function TagButton(props: { rows: Row[]; id: string; label: string }) {
   const draft = signal('');
+  // one row that can be described: its description, read and changed here beside its tags
+  const one = () => (props.rows.length === 1 && describedRef(props.rows[0]!) ? props.rows[0]! : null);
+  const said = signal(props.rows[0]?.described ?? '');
   const own = () => [...new Set(props.rows.flatMap((r) => r.tags))];
   const others = () =>
     (listing()?.tags ?? [])
@@ -88,6 +111,22 @@ export function TagButton(props: { rows: Row[]; id: string; label: string }) {
           autoFocus
           testID={`tags-field-${props.id}`}
         />
+        {one() ? (
+          <FilterSection title={tr('library.describe.title')}>
+            <View class="w-full">
+              <TextField
+                value={said()}
+                onChange={said.set}
+                onSubmit={() => void describe(one()!, said())}
+                multiline
+                sendKey="enter"
+                label={tr('library.describe.title')}
+                placeholder={tr('library.describe.hint')}
+                testID={`describe-field-${props.id}`}
+              />
+            </View>
+          </FilterSection>
+        ) : null}
         {others().length ? (
           <FilterSection title={tr('library.tags.used')}>
             {others().map((t) => (

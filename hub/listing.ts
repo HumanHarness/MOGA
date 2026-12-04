@@ -35,6 +35,8 @@ export const card = (r: Row, base: string) => {
     license: r.license,
     // what the Marketplace finds it by (tags.ts)
     tags: r.manifest ? manifestTags(String(r.manifest)) : [],
+    // what a component shows, as describe said it where it was packed: an agent reads what it is without downloading it
+    ...describedOf(r.manifest),
     version: r.latest,
     hash: r.hash,
     size: r.size,
@@ -95,3 +97,13 @@ export const rankedJoin = (sort: Ranking) =>
         binds: [dayOf(6), dayOf(6), dayOf(13)],
       }
     : { cols: '', join: '', binds: [] as string[] };
+
+/** A component package's description from its manifest (ops/package-format.ts Described), as a card's `described`. */
+function describedOf(manifest: unknown): { described?: string } {
+  try {
+    const m = JSON.parse(String(manifest ?? '{}')) as { kind?: string; described?: { text?: unknown } };
+    return m.kind === 'component' && typeof m.described?.text === 'string' ? { described: m.described.text } : {};
+  } catch {
+    return {};
+  }
+}
