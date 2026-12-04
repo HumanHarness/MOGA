@@ -34,6 +34,7 @@ import {
   timelineOf,
 } from './api';
 import { streamTurn } from './chat-stream';
+import { assignmentsWorking, lookAgain, working } from './assignments';
 import { withRef } from './log';
 import { openSide } from './panels';
 import { askPermission, excerpt, LONG_TURN_MS, notify } from './notify';
@@ -640,13 +641,14 @@ export async function openChat(id: string) {
       chat.set(c);
       sessionsOpen.set(false);
     });
-    if (c.messages.at(-1)?.status === 'running') follow(id);
+    if (working(c) || c.orchestrator) follow(id);
   });
 }
-export async function newChat(engine: Engine['id'], pick: Pick = {}) {
+export async function newChat(engine: Engine['id'], pick: Pick = {}, orchestrate = false) {
   const w = here();
   const c = await op<Chat>('new_chat', {
     engine,
+    ...(orchestrate ? { mode: 'orchestrate' } : {}),
     ...(pick.model ? { model: pick.model } : {}),
     ...(engine === 'api' && pick.provider ? { provider: pick.provider } : {}),
     ...(composition() ? { composition: composition() } : {}),
@@ -657,26 +659,24 @@ export async function newChat(engine: Engine['id'], pick: Pick = {}) {
       sessionsOpen.set(false);
     }),
   );
-  const list = await op<ChatSummary[]>('list_chats', {}, w);
-  w.run(() => chats.set(list));
+  await reloadChats(w);
 }
 export async function renameChat(id: string, title: string) {
   const w = here();
   await op('rename_chat', { id, title });
-  const list = await op<ChatSummary[]>('list_chats', {}, w);
-  w.run(() => {
-    chats.set(list);
-    if (chat()?.id === id) chat.set({ ...chat()!, title });
-  });
+  await reloadChats(w);
+  w.run(() => chat()?.id === id && chat.set({ ...chat()!, title }));
 }
 export async function deleteChat(id: string) {
   const w = here();
   await op('delete_chat', { id });
+  await reloadChats(w);
+  w.run(() => chat()?.id === id && chat.set(null));
+}
+/** The chat list as the server has it now. */
+export async function reloadChats(w = here()) {
   const list = await op<ChatSummary[]>('list_chats', {}, w);
-  w.run(() => {
-    chats.set(list);
-    if (chat()?.id === id) chat.set(null);
-  });
+  w.run(() => chats.set(list));
 }
 // while the list shows a session the agent is still answering, keep the list current
 const watching = perScope(() => ({ on: false }));
@@ -795,7 +795,7 @@ async function sendIn(c: Chat, text: string, to: Engine['id'] | null, pick: Pick
   if (chat.of(w)()?.id === id) {
     const saved = await op<Chat>('get_chat', { id }, w);
     w.run(() => chat.set(saved));
-    if (saved.messages.at(-1)?.status === 'running') return w.run(() => follow(id));
+    if (working(saved) || saved.orchestrator) return w.run(() => follow(id));
     void turnEnded(saved, Date.now() - started);
   } else if (Date.now() - started >= LONG_TURN_MS)
     void notify(r.error ? 'replyFailed' : 'replyDone', {
@@ -803,24 +803,24 @@ async function sendIn(c: Chat, text: string, to: Engine['id'] | null, pick: Pick
       title: tr(r.error ? 'notify.turn_failed' : 'notify.turn_done'),
       body: r.error ?? c.title,
     });
-  const list = await op<ChatSummary[]>('list_chats', {}, w);
-  w.run(() => chats.set(list));
+  await reloadChats(w);
   await w.run(refresh);
 }
 // a turn started elsewhere (another window, the CLI) fills in on the server: read it until it is done
 function follow(id: string) {
   const w = here();
+  const again = lookAgain();
   const tick = async () => {
     if (chat.of(w)()?.id !== id) return;
     const c = await op<Chat>('get_chat', { id }, w);
     w.run(() => chat.set(c));
     if (c.messages.at(-1)?.role === 'agent') askedNow(c, c.messages.at(-1)!.asks);
-    if (c.messages.at(-1)?.status === 'running') setTimeout(tick, 700);
+    const busy = working(c) || (await assignmentsWorking(c, w, chats));
+    if (again(c, busy)) setTimeout(tick, 700);
     else {
       const last = c.messages.at(-1);
       void turnEnded(c, last?.usage?.ms ?? Date.now() - Date.parse(last?.at ?? ''));
-      const list = await op<ChatSummary[]>('list_chats', {}, w);
-      w.run(() => chats.set(list));
+      await reloadChats(w);
       await w.run(refresh);
     }
   };

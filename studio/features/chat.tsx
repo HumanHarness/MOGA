@@ -1,6 +1,5 @@
 // The conversation: messages with what they quote and the tools the agent used, and a composer that takes quotes,
 // @-mentions and /skills the way Tobs' composer does (the query after @ or / opens a list; picking one makes a chip).
-import { PrototypeSwitcher } from './chat-compare.prototype';
 import { batch, cleanup, computed, effect, Image, keymap, Scroll, signal, Text, untracked, Video, View, type ScrollRef, type Signal, type ViewRef } from 'nsh';
 import { Button as Press, command, RichEditor, setSuggestionOpen, type RichNodeJSON } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
@@ -9,7 +8,7 @@ import { Chip } from '../ui/chip';
 import { space } from '../ui/shape';
 import { Empty } from '../ui/surface';
 import { Icon } from '../ui/icon';
-import { base, fileUrl, op, outUrl, type Codebase } from '../api';
+import { base, fileUrl, op, outUrl, working, type Codebase } from '../api';
 import {
   chat,
   error,
@@ -45,7 +44,9 @@ import { chipOf, chipsIn, draftEditor, recallKeys, wordsOf, keyOf, lookOf, syncC
 import { importBytes, importFiles, importPaths, importPicked, refOfImport, type Imported } from './imports';
 import { imeGuard, sends } from '../ui/send-keys';
 import { Starters } from './starters';
+import { AssignmentBar } from './assignments';
 import { KeySetup } from './providers';
+import { SendButtons, sendDuring } from './held';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, perScope, scoped } from '../scope';
 import { Header, Sessions } from './chat-sessions';
@@ -103,7 +104,7 @@ function Composer() {
   const recall = recallKeys((older) => back(older));
   const ed = draftEditor((key) => {
     if (ed.composing || ime.active) return;
-    if (sends(key, sendKey())) void submit();
+    if (sends(key, sendKey()) || (key === 'Alt-Enter' && busy())) void submit(key === 'Alt-Enter');
     else ed.run(command('splitBlock'));
   }, recall);
   cleanup(() => {
@@ -113,7 +114,8 @@ function Composer() {
   // the words typed, and whether any were (chips alone can be sent: what they point at is the message)
   const words = signal(false);
   const skill = draftSkill;
-  const busy = computed(() => chat()?.messages.at(-1)?.status === 'running');
+  // an orchestrator takes the next message while it works: the server answers them in turn
+  const busy = computed(() => !!chat() && working(chat()!) && !chat()?.orchestrator);
   // everything that goes along, each a chip in the text
   const drafts = computed<Draft[]>(() => [...draftQuotes().map((q) => ({ quote: q })), ...draftRefs().map((r) => ({ ref: r }))]);
   const look = (d: Draft) => lookOf(d, untracked(examples), untracked(timeline)?.notes ?? []);
@@ -394,9 +396,9 @@ function Composer() {
     else if (st.lastKey === 'Enter' || st.lastKey === 'Tab') pick(options()[hi()]!);
   });
   const sendable = () => words() || !!skill() || drafts().length > 0;
-  const submit = async () => {
-    // what is typed stays while a model is set up above, and goes once one is
-    if (!sendable() || busy() || needsModel()) return;
+  const submit = async (queue = false) => {
+    // what is typed stays while a model is set up above, and goes once one is; while the agent answers it steers it
+    if (!sendable() || needsModel()) return;
     // faster than a person writes: held back, the words kept (send-throttle.ts)
     const wait = sendWait();
     if (wait) return error.set(tr('chat.too_fast', { s: Math.ceil(wait / 1000) }));
@@ -411,7 +413,7 @@ function Composer() {
     cursor = undefined;
     keepTyped(key(), null);
     skill.set('');
-    await send(t || (s ? `/${s}` : ''), s || undefined);
+    await (busy() ? sendDuring(t || `/${s}`, s || undefined, queue) : send(t || (s ? `/${s}` : ''), s || undefined));
     sayLimit();
   };
   const hasChips = () => !!(focusRef() || skill());
@@ -585,12 +587,7 @@ function Composer() {
           <View class="min-w-0 shrink">
             <ModelMenu compact={boxWidth() < MODEL_ICON_BELOW} label={tr('chat.model')} testID="engine-pick" />
           </View>
-          <If
-            when={busy()}
-            else={<IconButton icon="send" label={tr('chat.send')} variant="filled" onPress={submit} disabled={!sendable() || needsModel()} testID="send" />}
-          >
-            <IconButton icon="square" label={tr('chat.stop')} variant="tonal" onPress={stop} />
-          </If>
+          <SendButtons busy={busy()} disabled={!sendable() || needsModel()} onSend={() => void submit()} onStop={stop} />
         </View>
       </View>
     </View>
@@ -752,7 +749,7 @@ export function ChatPane() {
       testID="chat-pane"
     >
       <Header />
-      <PrototypeSwitcher />
+      <AssignmentBar />
       <If when={!sessionsOpen()} else={<Sessions />}>
         <View class="flex-1">
           <If

@@ -292,41 +292,6 @@ test('a turn that goes quiet (a long render) keeps its stream alive with transie
   }
 });
 
-test('the agent asks before what the person has not allowed, and goes on with their answer', async () => {
-  const { ENGINES } = await import('../agent/engines.ts');
-  const real = ENGINES.claude;
-  let got: boolean | undefined;
-  ENGINES.claude = {
-    ...real,
-    available: () => ({ ok: true, detail: 'stub' }),
-    async turn(i, on) {
-      got = await i.ask!({ tool: 'Bash', input: { command: 'ls' }, title: 'Bash: ls' });
-      on({ kind: 'text', text: got ? 'ran it' : 'did not' });
-      return { text: got ? 'ran it' : 'did not', tools: [] };
-    },
-  };
-  try {
-    const chat = await run('new_chat', { engine: 'claude' });
-    const sent = run('chat_send', { chat: chat.id, text: '看看文件夹里有什么' });
-    let asked: any;
-    for (let k = 0; k < 50 && !asked; k++) {
-      await new Promise((r) => setTimeout(r, 20));
-      asked = ctxRef.chats.get(chat.id).messages.at(-1).asks?.[0];
-    }
-    assert.equal(asked.title, 'Bash: ls');
-    assert.equal(asked.allow, undefined);
-    await assert.rejects(run('answer_agent', { chat: chat.id, ask: 'nope', allow: true }), /nothing asked/);
-    await run('answer_agent', { chat: chat.id, ask: asked.id, allow: true });
-    await sent;
-    assert.equal(got, true);
-    const after = await run('get_chat', { id: chat.id });
-    assert.equal(after.messages.at(-1).text, 'ran it');
-    assert.equal(after.messages.at(-1).asks[0].allow, true);
-  } finally {
-    ENGINES.claude = real;
-  }
-});
-
 test('the agent asks the person questions with options before it goes on, and reads back their picks', async () => {
   const { ENGINES } = await import('../agent/engines.ts');
   const { askTools, answersText } = await import('../agent/ask.ts');
@@ -570,5 +535,42 @@ test('while a turn runs, list_projects and working_projects mark its project; on
     assert.deepEqual(await run('working_projects', {}), []);
   } finally {
     ENGINES.claude = real;
+  }
+});
+
+test('a question no one answers does not hold the turn: it goes on with the recommendation, and a later answer comes as a message', async () => {
+  const { ENGINES } = await import('../agent/engines.ts');
+  const real = ENGINES.claude;
+  const was = process.env.MOGA_QUESTION_MS;
+  process.env.MOGA_QUESTION_MS = '50';
+  const heard: string[] = [];
+  let got: Record<string, string> | undefined;
+  ENGINES.claude = {
+    ...real,
+    available: () => ({ ok: true, detail: 'stub' }),
+    async turn(i, on) {
+      heard.push(i.prompt);
+      if (heard.length === 1) got = await i.question!([{ question: 'Which look?', options: [{ label: 'Paper' }, { label: 'Film' }] }]);
+      on({ kind: 'text', text: 'ok' });
+      return { text: 'ok', tools: [] };
+    },
+  };
+  try {
+    const chat = await run('new_chat', { engine: 'claude' });
+    await run('chat_send', { chat: chat.id, text: 'make a promo' });
+    assert.match(got!['Which look?']!, /^Paper \(your recommendation/);
+    // the card stays open after the turn, and an answer to it is the person's next message
+    const asked = ctxRef.chats.get(chat.id).messages.at(-1).asks[0];
+    assert.equal(asked.allow, undefined);
+    assert.equal(ctxRef.chats.list().find((c: any) => c.id === chat.id).asking[0].id, asked.id);
+    await run('answer_agent', { chat: chat.id, ask: asked.id, allow: true, answers: { 'Which look?': 'Film' } });
+    for (let k = 0; k < 100 && heard.length < 2; k++) await new Promise((r) => setTimeout(r, 20));
+    assert.match(heard[1]!, /earlier question[\s\S]*Which look\?\n→ Film/);
+    const msgs = ctxRef.chats.get(chat.id).messages;
+    assert.equal(msgs[1].asks[0].answers['Which look?'], 'Film');
+  } finally {
+    ENGINES.claude = real;
+    if (was === undefined) delete process.env.MOGA_QUESTION_MS;
+    else process.env.MOGA_QUESTION_MS = was;
   }
 });

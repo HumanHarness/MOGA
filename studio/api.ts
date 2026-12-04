@@ -269,7 +269,16 @@ export type Message = {
   ref?: string;
   /** The version the project was at when this reply started. */
   checkpoint?: string;
+  /** A message the person did not write: an orchestrator's instructions to its assignment, or its assignments' reports. */
+  from?: 'orchestrator' | 'report';
+  reports?: { chat: string; title: string; status: 'done' | 'error' }[];
+  /** A message of the person's to an orchestrator: the assignments it handed it to (started, or sent it on to). */
+  to?: { chat: string; title: string; how: 'started' | 'sent' }[];
+  /** Sent while a turn ran: waiting to steer it (pending), read by it (steered), or waiting for its own turn (queued). */
+  later?: 'pending' | 'steered' | 'queued';
 };
+/** Whether a conversation's agent is still at work: a reply coming, or a message sent meanwhile not yet answered. */
+export const working = (c: { messages: Message[] }) => c.messages.some((m) => m.status === 'running' || m.later === 'pending' || m.later === 'queued');
 /** What fills a conversation's context (chat_context, agent/context-usage.ts). */
 export type ContextSource =
   | 'system'
@@ -394,15 +403,21 @@ export type Batch = {
   pending: Unit[];
 };
 export type Diff = { from: string; to: string; files: { path: string; status: 'added' | 'removed' | 'changed'; changes: FieldChange[] }[] };
-export type Chat = { id: string; title: string; engine: EngineId; model?: string; provider?: string; composition?: string; messages: Message[] };
-export type ChatSummary = {
+/** An orchestrator reads the project and hands the work to assignments (agent/orchestrate.ts); an assignment names its
+ * orchestrator (parent) and works in a mode (compose, edit; none is design). */
+type ChatRole = { mode?: string; orchestrator?: boolean; parent?: string; brief?: string; owns?: string[]; resolved?: string };
+export type Chat = ChatRole & { id: string; title: string; engine: EngineId; model?: string; provider?: string; composition?: string; messages: Message[] };
+export type ChatSummary = ChatRole & {
   id: string;
+  createdAt: string;
   title: string;
   engine: EngineId;
   count: number;
   last: string;
   status: 'running' | 'done' | 'error' | 'empty';
   preview: string;
+  /** The questions its turn waits on the person for (asks of its last message, unanswered). */
+  asking?: { id: string; tool: string; questions?: NonNullable<Message['asks']>[number]['questions'] }[];
 };
 export type EngineId = 'api' | 'claude' | 'codex' | 'deepseek';
 export type Engine = { id: EngineId; label: string; ok: boolean; detail: string };

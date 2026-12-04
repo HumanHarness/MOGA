@@ -15,18 +15,23 @@ for (const colorScheme of ['light', 'dark'] as const) {
       height: 900,
       colorScheme,
       network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
+      storage: {
+        'moga.ask-analytics': 'off',
+        'moga.settings': ZH,
+        'moga.launcher': 'off',
+        'moga.library-view': 'list',
+      },
     });
     await app.waitFor('id:stage', { timeout: 15000 });
     await app.waitFor('id:export-video', { timeout: 15000 });
 
-    // the library: right-click a composition, Export…
+    // the library: right-click a composition, render it as video…
     await app.press('id:rail-library');
     await app.waitFor('id:item-composition-teaser-slash', { timeout: 10000 });
     await app.rightClick('id:item-composition-teaser-slash');
     await app.wait(400);
     await app.screenshot(out(`export-library-menu-${colorScheme}`));
-    await app.press('text:导出…');
+    await app.press('text:把这个合成导出为视频…');
     await app.waitFor('id:export-dialog', { timeout: 5000 });
     await app.wait(600);
     await app.screenshot(out(`export-library-dialog-${colorScheme}`));
