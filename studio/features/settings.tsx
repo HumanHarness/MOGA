@@ -7,6 +7,7 @@
 // open-source projects it is built on.
 import { CloudSyncRow } from './cloud-sync';
 import { effect, keymap, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
+import { phone } from './phone-mode';
 import { Segmented } from '../ui/tabs';
 import { Switch } from '../ui/switch';
 import { KINDS, kindsOff, notifyOn, notifyTest, permission, setKind, setNotify } from '../notify';
@@ -467,16 +468,19 @@ export function Page(props: { id: Section }) {
               <AssignmentThinking />
             </Row>
           </If>
-          <Row title={tr('settings.send_key')} body={tr('settings.send_key_body')}>
-            <Segmented
-              value={sendKey()}
-              items={[
-                { value: 'enter', label: keymap.label('enter') },
-                { value: 'mod-enter', label: keymap.label('mod+enter') },
-              ]}
-              onChange={(v) => saveSettings({ send: v })}
-            />
-          </Row>
+          {/* a phone's keyboard has no Ctrl or ⌘: its return key adds a line, the send button sends */}
+          <If when={!phone()}>
+            <Row title={tr('settings.send_key')} body={tr('settings.send_key_body')}>
+              <Segmented
+                value={sendKey()}
+                items={[
+                  { value: 'enter', label: keymap.label('enter') },
+                  { value: 'mod-enter', label: keymap.label('mod+enter') },
+                ]}
+                onChange={(v) => saveSettings({ send: v })}
+              />
+            </Row>
+          </If>
           <Row title={tr('settings.reply_steps')} body={tr('settings.reply_steps_body')}>
             <Segmented
               value={replySteps()}

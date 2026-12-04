@@ -19,6 +19,7 @@ import sizeUrl from '../engine/engine-size.txt?url';
 import { note } from '../log';
 import { server, WEB } from '../api';
 import { VERSION } from './changelog';
+import { engineReady, inApp } from '../in-app';
 
 export type EngineState = 'idle' | 'unpacking' | 'starting' | 'running' | 'failed';
 /** Where starting the app's own MOGA is: idle until it is needed, failed with `engineProblem` saying why. */
@@ -140,6 +141,23 @@ exit $LASTEXITCODE`);
   return [shell, ['-lc', 'exec "$0" "$@"', node, ...args]];
 }
 
+/** On a phone MOGA starts in the app's web view (../in-app.ts): the lock shows it starting until the page says so. */
+async function inAppStarted(): Promise<boolean> {
+  engineSince.set(Date.now());
+  engineStep.set({ step: 'boot', value: null, first: false });
+  engineState.set('starting');
+  try {
+    await engineReady;
+    engineState.set('running');
+    note('info', 'studio.engine.started', { data: { dir: 'in-app', ms: Date.now() - engineSince() } });
+    return true;
+  } catch (e) {
+    engineProblem.set((e as Error).message);
+    engineState.set('failed');
+    return false;
+  }
+}
+
 let starting: Promise<boolean> | null = null;
 /** Starts the app's own MOGA when nothing answers at the server's address and this app carries one. True once MOGA
  * answers (whoever started it). */
@@ -163,6 +181,7 @@ async function start(): Promise<boolean> {
     engineState.set(shown === 'files' ? 'unpacking' : shown);
     return false;
   }
+  if (inApp()) return inAppStarted();
   if (WEB || (await answers())) return true;
   const port = new URL(server()).port || '8790';
   if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(server())) return false;

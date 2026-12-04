@@ -1,7 +1,7 @@
 // The web view MOGA runs in on the phone app (in-app.ts): the engine page, out of sight and never touched, kept for as
 // long as the app runs. It is mounted once, beside the first window's content.
 import { View, WebView, type WebViewRef } from 'nsh';
-import { connect, enginePage, engineFailed, heard, inApp } from '../in-app';
+import { connect, enginePage, failEngine, heard, inApp } from '../in-app';
 import { note } from '../log';
 
 /** One point square and see-through: a web view laid out at no size never loads its page on some systems. */
@@ -17,7 +17,7 @@ export function InAppMoga() {
           ref={(r: WebViewRef) => connect((s) => r.postMessage(s))}
           onMessage={(e) => heard(e.data)}
           onError={(e) => {
-            engineFailed.set(e.message);
+            failEngine(e.message);
             note('error', 'studio.in_app.failed', { data: { message: e.message, code: e.code ?? null } });
           }}
         />

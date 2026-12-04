@@ -23,9 +23,16 @@ let next = 1;
 let send: ((s: string) => void) | null = null;
 const waiting: string[] = [];
 let readyNow: () => void = () => {};
-/** Resolves once the page has started MOGA. */
-export const engineReady = new Promise<void>((ok) => (readyNow = ok));
+let failNow: (e: Error) => void = () => {};
+/** Resolves once the page has started MOGA; fails when it could not (the page did not load, or MOGA did not start). */
+export const engineReady = new Promise<void>((ok, fail) => ((readyNow = ok), (failNow = fail)));
+engineReady.catch(() => {});
 export const engineFailed = signal('');
+/** MOGA in the app will not answer: why, for the lock and the log. */
+export function failEngine(why: string) {
+  engineFailed.set(why);
+  failNow(new Error(why));
+}
 
 /** The web view's way in, once it is mounted; messages sent before then wait for it. */
 export function connect(post: (s: string) => void) {
@@ -54,7 +61,7 @@ export function heard(data: string) {
     return;
   }
   if (m.ready) return readyNow();
-  if (m.failed) return engineFailed.set(m.failed);
+  if (m.failed) return failEngine(m.failed);
   const p = m.id === undefined ? undefined : pending.get(m.id);
   if (!p) return;
   if (m.head) p.head(m.head[0], m.head[1]);
@@ -112,3 +119,25 @@ export function inAppFetch(network: typeof fetch): typeof fetch {
     });
   };
 }
+
+/** A picture's address the system's image view can load. A file of MOGA in the app (IN_APP_ORIGIN) never reaches the
+ * network, so it is fetched through the page once and handed over as a data URL; '' until it has come. Others as given.
+ * Reactive: read it where the picture is drawn. */
+export function viewable(url: string | undefined): string {
+  if (!url || !url.startsWith(IN_APP_ORIGIN)) return url ?? '';
+  let got = pictures.get(url);
+  if (!got) {
+    got = signal<string>('');
+    pictures.set(url, got);
+    const keep = got;
+    void fetch(url)
+      .then(async (r) => {
+        if (!r.ok) return;
+        const type = r.headers.get('content-type') ?? 'application/octet-stream';
+        keep.set(`data:${type};base64,${b64(new Uint8Array(await r.arrayBuffer()))}`);
+      })
+      .catch(() => pictures.delete(url));
+  }
+  return got() ?? '';
+}
+const pictures = new Map<string, ReturnType<typeof signal<string>>>();

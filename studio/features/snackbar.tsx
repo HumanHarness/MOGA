@@ -46,7 +46,8 @@ function useSnack<T>(shown: () => T | null) {
 
 export function Snackbar() {
   return (
-    <View class="absolute inset-x-0 bottom-(--space-6) items-center gap-(--space-3) px-(--space-6)" style={{ pointerEvents: 'box-none' }}>
+    // over what it is laid on, raised cards too (Android draws a shadowed view above later siblings without one)
+    <View class="absolute inset-x-0 bottom-(--space-6) items-center gap-(--space-3) px-(--space-6)" style={{ pointerEvents: 'box-none', zIndex: 10 }}>
       <ErrorSnack />
       <OpeningSnack />
       <NoticeSnack />

@@ -1,6 +1,7 @@
 // A judged example (a good or bad mark) as media and as a card: the frame it was judged on, or its stretch playing in
 // place as it looked then. Split from assets.tsx.
 import { Image, signal, Text, Video, View } from 'nsh';
+import { viewable } from '../in-app';
 import { Button as Press } from 'nsh/base';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -30,7 +31,7 @@ export function ExampleMedia(props: { e: Example; class: string }) {
         {watching() && e.clip ? (
           <Video src={fileUrl(e.clip)} muted repeat class="absolute inset-0 h-full w-full" testID={`example-clip-${e.id}`} />
         ) : e.still ? (
-          <Image src={fileUrl(e.still)} class="absolute inset-0 h-full w-full object-cover" />
+          <Image src={viewable(fileUrl(e.still))} class="absolute inset-0 h-full w-full object-cover" />
         ) : (
           <Icon name="film" tone="muted-foreground" />
         )}
