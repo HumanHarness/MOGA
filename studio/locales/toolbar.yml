@@ -31,3 +31,58 @@ toolbar.say_hint:
   de: 'Ist etwas gewählt, bringt Enter dich hierher. Der Agent folgt dem Gesendeten'
   fr: 'Une sélection faite, Entrée vous amène ici. L’agent suit ce que vous envoyez'
   pt: 'Com algo selecionado, Enter traz você aqui. O agente segue o que você enviar'
+
+toolbar.send_quote:
+  en: 'Note + quote'
+  zh: '批注 + 引用'
+  zh-Hant: '批註 + 引用'
+  ja: 'メモ + 引用'
+  ko: '메모 + 인용'
+  es: 'Nota + cita'
+  de: 'Notiz + Zitat'
+  fr: 'Note + citation'
+  pt: 'Nota + citação'
+
+toolbar.send_send:
+  en: 'Note + quote + send'
+  zh: '批注 + 引用 + 发送'
+  zh-Hant: '批註 + 引用 + 傳送'
+  ja: 'メモ + 引用 + 送信'
+  ko: '메모 + 인용 + 보내기'
+  es: 'Nota + cita + enviar'
+  de: 'Notiz + Zitat + senden'
+  fr: 'Note + citation + envoyer'
+  pt: 'Nota + citação + enviar'
+
+toolbar.send_quote_button:
+  en: 'Quote'
+  zh: '引用'
+  zh-Hant: '引用'
+  ja: '引用'
+  ko: '인용'
+  es: 'Citar'
+  de: 'Zitieren'
+  fr: 'Citer'
+  pt: 'Citar'
+
+toolbar.send_send_button:
+  en: 'Send'
+  zh: '发送'
+  zh-Hant: '傳送'
+  ja: '送信'
+  ko: '보내기'
+  es: 'Enviar'
+  de: 'Senden'
+  fr: 'Envoyer'
+  pt: 'Enviar'
+
+toolbar.send_mode:
+  en: 'What sending does'
+  zh: '发送时做什么'
+  zh-Hant: '傳送時做什麼'
+  ja: '送信の動作'
+  ko: '보낼 때 동작'
+  es: 'Qué hace enviar'
+  de: 'Was Senden tut'
+  fr: "Ce que fait l'envoi"
+  pt: 'O que enviar faz'
