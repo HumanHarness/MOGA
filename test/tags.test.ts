@@ -9,7 +9,7 @@ import { createContext } from '../ops/context.ts';
 import { normaliseTag, normaliseTags, packageTags, TAG_MAX } from '../ops/tags.ts';
 import { tmpProject } from './helpers.ts';
 
-const dir = tmpProject('sample');
+const dir = tmpProject('components');
 const ctx = createContext(dir);
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 const rowOf = (b: any, kind: string, name: string) => b.items.find((r: any) => r.kind === kind && r.name === name);
