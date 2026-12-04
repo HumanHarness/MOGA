@@ -3,6 +3,7 @@
 // test/composer-ime.test.tsx; the card needs the stage, which only the web target has.) nsh test --target web
 // test/feedback-send-key.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
+import { pickOnFrame, SEEDED } from './place';
 
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 const settings = (send: 'enter' | 'mod-enter') => JSON.stringify({ ui: 'zh-CN', send });
@@ -14,12 +15,12 @@ async function card(send: 'enter' | 'mod-enter', colorScheme: 'light' | 'dark' =
     colorScheme,
     network: 'live',
     locale: 'zh-CN',
-    storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': settings(send), 'moga.launcher': 'off' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': settings(send), 'moga.launcher': 'off' },
   });
   await app.waitFor('id:stage-ready', { timeout: 20000 });
   // a pick no longer opens the 反馈与历史 panel: the card is in it
   if (!app.shows('id:history')) await app.press('id:rail-history');
-  await app.drag('id:part-action-cta', { x: 1 });
+  await pickOnFrame(app, SEEDED.cta);
   await app.waitFor('id:feedback-draft', { timeout: 5000 });
   return app;
 }

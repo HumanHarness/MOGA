@@ -1,5 +1,5 @@
-// A note opened on the timeline: its thread, what changed for it, and the person's answer (fixed, not yet with why, or
-// one more thing). Split from timeline.tsx, which shows it under the lanes.
+// A note opened in its row of 反馈与历史: its thread, what changed for it, and the person's answer (fixed, not yet with
+// why, or one more thing).
 import { computed, Scroll, Text, View } from 'nsh';
 import { Button, IconButton } from '../ui/button';
 import { Icon } from '../ui/icon';
@@ -16,8 +16,6 @@ import { here, scoped, scopedComputed, scopeEffect } from '../scope';
 /** A note still waiting for an answer. */
 export const waiting = (n: Note) => n.status === 'open';
 
-/** Whether the feedback lane shows resolved notes too. */
-export const showResolved = scoped(false);
 /**
  * A picked note opened in its row of the feedback panel (the row already says who, when and what): its thread, the
  * person's verdict on a fix, a follow-up.

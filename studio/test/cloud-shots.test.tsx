@@ -43,7 +43,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:project-menu');
     await app.wait(500);
     await app.screenshot(out(`cloud-project-menu-${colorScheme}`));
-    await app.press('text:公开到 Marketplace…');
+    await app.press('text:公开整个工程（云端快照）…');
     await app.waitFor('id:publish-project-dialog', { timeout: 10000 });
     await app.type('id:publish-project-description', '新品发布短片：开场的数字卡片和列表依次出现，可以看看节奏是怎么排的。');
     await app.press('id:publish-project-rights');

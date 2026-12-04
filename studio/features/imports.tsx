@@ -12,7 +12,7 @@ import { t as tr } from 'nsh/i18n';
 import { Icon, type IconName } from '../ui/icon';
 import { IconButton } from '../ui/button';
 import { LinearProgress } from '../ui/progress';
-import { op, type Ref } from '../api';
+import { op, type ProjectEntry, type Ref } from '../api';
 import { base64 } from '../file-url';
 import { here, scoped, type Win } from '../scope';
 import { tellError } from '../error-notice';
@@ -370,6 +370,17 @@ export function importFromHub(c: { name: string; title: string }) {
       // stopped says nothing; a failure says why (its card's bar is gone)
       if (!e.cancelled) w.run(() => tellError(e.message, e));
       return false;
+    },
+  );
+}
+/** Downloads a project package from MOGA Hub (hub_import), which opens as a new project of its own and never goes into
+ * this one: the new project, or null when it was stopped or failed (a failure says why). */
+export function openProjectFromHub(c: { name: string; title: string }) {
+  const w = here();
+  return downloading(`hub:${c.name}`, c.title, 0, () => op<ProjectEntry>('hub_import', { name: c.name }), undefined).catch(
+    (e: Error & { cancelled?: boolean }) => {
+      if (!e.cancelled) w.run(() => tellError(e.message, e));
+      return null;
     },
   );
 }

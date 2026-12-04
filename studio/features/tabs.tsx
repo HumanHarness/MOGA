@@ -1,5 +1,5 @@
-// The open tabs (compositions, assets, references, compare views, media and docs), browser style. They sit in one
-// header: the timeline's while the timeline is shown, else the preview's, so the strip stays where the playhead is.
+// The open tabs (compositions, assets, references, compare views, media and docs), browser style. They sit in the
+// preview's header, so the strip stays where the playhead is.
 import { batch, computed, effect, platform, Scroll, signal, Text, untracked, View, type JSX, type ScrollRef, type ViewRef } from 'nsh';
 import { Button as Press, ContextMenu, MenuItem as MenuRow } from 'nsh/base';
 import { Menu } from 'nsh/desktop';
@@ -11,13 +11,10 @@ import { Icon, type IconName, type Tone } from '../ui/icon';
 import { LOOK, kindLabel, type Label } from '../ui/labels';
 import { compositionIcon, compositionLabel } from './labels';
 import { active, closeOtherTabs, closeTab, closeTabsRight, info, openTab, references, switchTab, tabs, type Tab } from '../store';
-import { dragAt, draggingTab, dropAt, isShown } from '../panels';
+import { dragAt, draggingTab, dropAt } from '../panels';
 import { DragHandle, slotAmong, type DragMoves } from '../ui/panel';
 import { openFormat } from './format';
-import { bind, here, scoped, scopedComputed } from '../scope';
-
-/** The tabs go in the timeline's header while the timeline is shown (beside the preview or alone), else in the preview's. */
-export const tabsInTimeline = scopedComputed(() => isShown('timeline'));
+import { bind, here, scoped } from '../scope';
 
 const KIND_NAME = (k: Tab['kind']) => tr(`preview.kind.${k}`);
 const KIND_ICON: Record<Tab['kind'], IconName> = {
@@ -125,7 +122,7 @@ const DRAG_EDGE = 32;
 const DRAG_STEP = 16;
 
 // Browser-style tabs: compositions and assets open side by side; each keeps its own playhead and selection.
-/** `add: false` leaves out the + that opens another tab (the timeline's header keeps to its tabs). */
+/** `add: false` leaves out the + that opens another tab. */
 export function OpenTabs(props: { add?: boolean } = {}) {
   const items = computed(() => [
     { value: 'new:composition', title: tr('preview.new_composition') },

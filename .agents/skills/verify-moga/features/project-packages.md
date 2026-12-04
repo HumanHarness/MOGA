@@ -10,14 +10,18 @@
 
 ## How to get to it (user POV)
 
-From the CLI or an agent: `moga pack_project_package 1.0.0`, `moga hub_publish --whole_project --version 1.0.0`, `moga hub_search --kind project`, `moga hub_import <name>`. The Studio's 素材市场 panel and the market site (trymoga.app/market) show project cards once their parts land (the Studio part waits on the 素材市场 panel).
+Studio: the 素材市场 rail switch → 工程 (beside 素材): project cards with their covers and what they hold; 打开工程 opens one as a new project in this window. Publish the open project from the library's 工程 menu (发布到素材市场（工程包）…) or the 工程 view's 发布这个工程: the publish dialog says what goes along and picks the composition its cover shows. From the CLI or an agent: `moga pack_project_package 1.0.0`, `moga hub_publish --whole_project --version 1.0.0`, `moga hub_search --kind project`, `moga hub_import <name>`. trymoga.app/market shows project cards once moga-site adds them.
 
 ## Driving it with verify-moga
 
 - `node --test test/project-packages.test.ts`: packing the sample project, refusals, publishing to the Hub in this process, search by kind, `hub_import` and `open_pack` making new projects, media later.
+- Studio, light and dark: a local Hub signed in as Vain with two projects published (`pnpm hub:local --sign-in-as Vain`, then `hub_publish --whole_project` from copies of `examples/tobs` and `examples/launch` with `MOGA_HUB_TOKEN=local`), `moga serve --project <a copy of examples/sample>` with `MOGA_HUB_URL` set to it, then `cd studio && nsh test --target web test/market-projects.test.tsx`.
 - By hand against a local Hub: `pnpm hub:local`, then in a copy of `examples/sample` with `MOGA_HUB_URL=http://127.0.0.1:8788`: `moga hub_publish --whole_project --version 1.0.0 --name sample-film`, then `moga hub_search --kind project` and `moga hub_import sample-film` from another project; open the new project by the id it returns.
 
 ## Gotchas
+
+- A `MOGA_HUB_TOKEN` in the environment wins over the signed-in session: unset it for `moga serve` against a local Hub, or publishing from the Studio fails with "sign in first".
+- Two packages with byte-identical files share one content hash, and the Hub keeps covers by hash: publishing the same project under a second name replaces the first one's covers. Use different projects as fixtures.
 
 - A MOGA from before project packages refuses one when it reads it; the Hub keeps them out of searches with no kind for that reason. Do not make projects appear in a default search.
 - Only media a composition uses (`mediaUsed`) are packed: footage only a component's code loads by its own path is left out and listed in `skipped`.
