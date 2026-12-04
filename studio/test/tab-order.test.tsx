@@ -1,5 +1,6 @@
 // The open tabs move the way a panel's tabs move in their header: a tab dragged along the strip shows a bar where it
-// goes in and the chip under the pointer, and lands there, in the preview's header.
+// goes in and the chip under the pointer, and lands there, in the preview's header (tabs laid along it; the column
+// down its side drags the same way, tab-drag.test.tsx).
 // Real drags on the web target (the headless host's drag scrolls the strip instead); it cannot hold a drag, so
 // tab-drag-shot.tsx's keys hold one for the pictures. nsh test --target web test/tab-order.test.tsx
 import { expect, open, test } from 'nsh/test';
@@ -34,7 +35,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       height: 900,
       colorScheme,
       network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.tabs': JSON.stringify({ place: 'top' }) },
     });
     await app.waitFor('id:stage-ready', { timeout: 30000 });
     // in a headless browser the page's first click only wakes it: spend it on the conversation's switch

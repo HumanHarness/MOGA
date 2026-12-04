@@ -97,6 +97,9 @@ import settings from '../icons/settings.svg';
 import galleryVerticalEnd from '../icons/gallery-vertical-end.svg';
 import puzzle from '../icons/puzzle.svg';
 import panelBottom from '../icons/panel-bottom.svg';
+import panelLeft from '../icons/panel-left.svg';
+import panelRight from '../icons/panel-right.svg';
+import panelTop from '../icons/panel-top.svg';
 import video from '../icons/video.svg';
 import camera from '../icons/camera.svg';
 import chevronUp from '../icons/chevron-up.svg';
@@ -160,9 +163,9 @@ import trendingUp from '../icons/trending-up.svg';
 import flame from '../icons/flame.svg';
 import squareDashed from '../icons/square-dashed.svg';
 import lasso from '../icons/lasso.svg';
-import panelLeft from '../icons/panel-left.svg';
-import panelRight from '../icons/panel-right.svg';
-import panelTop from '../icons/panel-top.svg';
+import arrowLeft from '../icons/arrow-left.svg';
+import share2 from '../icons/share-2.svg';
+import link from '../icons/link.svg';
 import arrowLeftToLine from '../icons/arrow-left-to-line.svg';
 import arrowRightToLine from '../icons/arrow-right-to-line.svg';
 import arrowDownToLine from '../icons/arrow-down-to-line.svg';
@@ -266,6 +269,9 @@ export const ICONS = {
   'gallery-vertical-end': galleryVerticalEnd,
   puzzle: puzzle,
   'panel-bottom': panelBottom,
+  'panel-left': panelLeft,
+  'panel-right': panelRight,
+  'panel-top': panelTop,
   video: video,
   camera: camera,
   'chevron-up': chevronUp,
@@ -329,9 +335,9 @@ export const ICONS = {
   flame: flame,
   'square-dashed': squareDashed,
   lasso: lasso,
-  'panel-left': panelLeft,
-  'panel-right': panelRight,
-  'panel-top': panelTop,
+  'arrow-left': arrowLeft,
+  'share-2': share2,
+  link: link,
   'arrow-left-to-line': arrowLeftToLine,
   'arrow-right-to-line': arrowRightToLine,
   'arrow-down-to-line': arrowDownToLine,

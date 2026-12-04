@@ -15,7 +15,7 @@ import { InPanel } from './ui/spot';
 import { bind, focusScope, here, onScope, perScope, scoped, scopes, ScopeContext, settle, type Win } from './scope';
 import { closed, reopenWindows } from './windows';
 import { Head } from 'nsh/web';
-import { follow, Panel, PanelBody, PanelHeader, refs, windowSize } from './ui/panel';
+import { follow, H_HANDLE, Panel, PanelBody, PanelHeader, refs, V_HANDLE, windowSize } from './ui/panel';
 import { Icon } from './ui/icon';
 import { IconButton } from './ui/button';
 import { ChatPane } from './features/chat';
@@ -343,8 +343,6 @@ function DragChip() {
 
 /** The smallest a part of a split gets along its axis; dragged past it, it closes. */
 const MIN_SIZE = (axis: 'row' | 'col') => (axis === 'row' ? 280 : 160);
-const H_HANDLE = 'w-0.5 rounded-(--radius-full) group-hover:bg-primary/40 group-active:bg-primary';
-const V_HANDLE = 'h-0.5 rounded-(--radius-full) group-hover:bg-primary/40 group-active:bg-primary';
 
 /** Once, as the app starts: the keys, updates, the look, and the first window on the project it was on last (one the
  * server no longer has falls back to the one it started with), then the windows that were open beside it. */

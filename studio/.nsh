@@ -1,1 +1,0 @@
-/home/user/MOGA/studio/.nsh
