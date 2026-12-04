@@ -2,6 +2,7 @@
 // goes in and the chip follows the pointer; let go, it lands there and the tab in front stays in front; a press still
 // only switches tabs. The pictures are tab-order.test.tsx's (web target). nsh test test/tab-drag.test.tsx
 import { expect, open, test } from 'nsh/test';
+import { closePanel } from './place';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -37,14 +38,15 @@ async function dragTab(app: App, id: string, x: number) {
 test('a tab dragged along the strip lands where it is let go', async () => {
   const app = await open('../App.tsx', {
     locale: 'zh-CN',
-    // wide enough for the three tabs to show whole in the preview's header
-    width: 1920,
+    width: 1440,
     height: 900,
     network: 'live',
     platform: 'macos',
     storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor(`id:tab-${A}`, { timeout: 20000 });
+  // 反馈与历史 put away, so the three tabs show whole in the preview's header
+  await closePanel(app, 'history');
   await openFromPalette(app, 'ctaButton', 'asset:ctaButton');
   await app.waitFor(`id:tab-${B}`, { timeout: 10000 });
   await openFromPalette(app, 'teaser-slash', 'composition:teaser-slash');
@@ -66,7 +68,6 @@ test('a tab dragged along the strip lands where it is let go', async () => {
 
   // and to the end of the strip, back last
   const strip = box(app, 'id:tab-strip');
-  console.log('DBG', JSON.stringify([strip, box(app, `id:tab-${A}`), box(app, `id:tab-${B}`), box(app, `id:tab-${C}`)]));
   await dragTab(app, C, strip.x + strip.width - 8);
   expect(order(app, [A, B, C])).toEqual([A, B, C]);
 }, 90000);

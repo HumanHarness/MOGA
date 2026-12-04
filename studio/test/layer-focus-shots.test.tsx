@@ -34,7 +34,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     // the element plays: no code
     await app.waitFor('id:stage-ready', { timeout: 30000 });
     if (app.shows('id:doc-stage')) throw new Error('a code layer opened on its code');
-    await app.waitFor('id:select-element', { timeout: 5000 });
+    await app.waitFor('id:layer-source', { timeout: 5000 });
     // a moment in the middle of its stretch
     await app.clear('id:clock');
     await app.type('id:clock', '6');
@@ -62,14 +62,14 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`back-${colorScheme}`));
     // tabs side by side in the preview's header: the composition's and the element's, each shown whole when picked again
     await app.press('id:tab-handle-composition-code');
-    await app.waitFor('id:select-composition', { timeout: 10000 });
+    await app.waitUntil(() => !app.shows('id:layer-source'), { timeout: 10000 });
     await app.clear('id:clock');
     await app.type('id:clock', '2');
     await app.submit('id:clock');
     await app.wait(2000);
     await app.screenshot(out(`composition-${colorScheme}`));
     await app.press('id:tab-handle-doc-layer:code#particles#burst');
-    await app.waitFor('id:select-element', { timeout: 10000 });
+    await app.waitFor('id:layer-source', { timeout: 10000 });
     await app.wait(1500);
     await app.screenshot(out(`again-${colorScheme}`));
   }, 120000);
