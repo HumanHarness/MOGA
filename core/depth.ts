@@ -3,11 +3,11 @@
 // sets how big it is drawn,
 // where it sits, what is in front of it and how far out of focus it is. A group marked `space: "shared"` puts its
 // elements into the space it is in, so an element of the outer composition can pass between them.
-import { layerProps, layersOf, clamp } from './core.ts';
+import { layerProps, layersOf, clamp, layerLive, duration } from './core.ts';
 import type { Compiled, CompiledGroup, CompiledLayer, CompiledSegment, Value } from './types.ts';
 
 /** A camera at one moment. lens 0 is the flat camera (2D pan and zoom, z only orders and blurs). */
-export type Cam = { x: number; y: number; zoom: number; focus: number; aperture: number; z: number; lens: number };
+export type Cam = { x: number; y: number; zoom: number; focus: number; aperture: number; z: number; lens: number; roll?: number; shutter?: number };
 export const NO_CAM: Cam = { x: 0, y: 0, zoom: 1, focus: 0, aperture: 0, z: 0, lens: 0 };
 
 /** Where an element at (x, y, z) lands on a W × H frame: its distance from the eye, its scale, its centre on screen. */
@@ -15,7 +15,11 @@ export type Projected = { d: number; s: number; sx: number; sy: number };
 export function project(x: number, y: number, z: number, cam: Cam, W: number, H: number): Projected {
   const d = cam.lens + cam.z - z;
   const s = (cam.lens / d) * cam.zoom;
-  return { d, s, sx: W / 2 + (x - cam.x) * s, sy: H / 2 + (y - cam.y) * s };
+  // a camera rolled clockwise by roll degrees sees the world turned the other way about the frame's centre
+  const a = (-(cam.roll || 0) * Math.PI) / 180,
+    dx = (x - cam.x) * s,
+    dy = (y - cam.y) * s;
+  return { d, s, sx: W / 2 + dx * Math.cos(a) - dy * Math.sin(a), sy: H / 2 + dx * Math.sin(a) + dy * Math.cos(a) };
 }
 
 /** Nearer than this share of the lens an element has passed the camera and is not drawn; it fades out on the way. */
@@ -89,6 +93,8 @@ export const camOf = (p: Record<string, any>): Cam => ({
   aperture: +p.aperture || 0,
   z: +p.z || 0,
   lens: Math.max(0, +p.lens || 0),
+  ...(+p.roll ? { roll: +p.roll } : {}),
+  ...(+p.motionBlur ? { shutter: +p.motionBlur } : {}),
 });
 
 /** The group whose camera a group is seen through: itself, or for a shared group the space it shares. */
@@ -135,6 +141,56 @@ export function depthIssues(c: Compiled): { rule: string; layer?: string; messag
         message: `shares the space it is in, so its ${lost.join(', ')} ${lost.length > 1 ? 'are' : 'is'} not drawn`,
         fix: 'Move it to the composition whose space it shares, or give this one a frame of its own again (edit_elements space "flat").',
       });
+  }
+  return out;
+}
+
+/** The share of the frame an element must cover to count as content a viewer looks for, and the blur (screen px) past
+ * which it no longer reads. */
+const CONTENT_AREA = 0.02,
+  READABLE_BLUR = 4;
+/**
+ * Spans of a depth space with an aperture where everything on screen is out of focus: something large enough to be the
+ * subject is in the frame, and none of it is near the focus (a focus left on an element that has gone, or on one far
+ * from the shot). Sampled every quarter second, on the top-level camera.
+ */
+export function focusIssues(c: Compiled): { from: number; to: number; focus: number }[] {
+  const out: { from: number; to: number; focus: number }[] = [];
+  const W = c.meta.width,
+    H = c.meta.height,
+    len = duration(c);
+  for (const g of c.groups) {
+    if (!g.camera || g.parent !== null) continue;
+    let from = -1,
+      focus = 0;
+    const flush = (t: number) => {
+      if (from >= 0 && t - from >= 0.25) out.push({ from, to: t, focus });
+      from = -1;
+    };
+    for (let t = 0; t < len; t += 0.25) {
+      const cam = camOf(cameraProps(g.camera, t, t, c));
+      let seen = 0,
+        sharp = 0;
+      if (cam.lens && cam.aperture)
+        for (const l of g.layers) {
+          if (l.fixed || !layerLive(l, g, t)) continue;
+          const p = layerProps(l, t - l.start, c);
+          if (Number(p.opacity ?? 1) < 0.05 || p.points || !(Number(p.w) > 0)) continue;
+          const q = project(Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0, cam, W, H);
+          if (q.d <= cam.lens * 0.25) continue;
+          const k = q.s * (Number(p.scale) || 1),
+            w = Number(p.w) * k,
+            h = (Number(p.h) || 0) * k;
+          if (q.sx + w / 2 < 0 || q.sx - w / 2 > W || q.sy + h / 2 < 0 || q.sy - h / 2 > H) continue;
+          // anything sharp counts (the small thing the camera follows); only content of some size makes a shot to read
+          if (lensBlur(q.d, cam) <= READABLE_BLUR) sharp++;
+          if (w * h >= W * H * CONTENT_AREA) seen++;
+        }
+      if (seen && !sharp) {
+        if (from < 0) [from, focus] = [t, cam.focus];
+      } else flush(t);
+    }
+    flush(len);
   }
   return out;
 }
@@ -196,4 +252,91 @@ export function linePieces(pts: number[][], draw = 1, drawStart = 0): (number[][
     if (b - a < 1e-6) return null;
     return [point(a), ...all.filter((_, i) => at[i]! > a && at[i]! < b), point(b)];
   });
+}
+
+/** A layer passing this close to the camera (share of the lens) while it covers this much of the frame sweeps the lens. */
+const SWEEP_NEAR = 0.6,
+  SWEEP_COVER = 0.5;
+/**
+ * Spans where a layer the camera is about to pass still shows and fills much of the frame: it sweeps across the lens
+ * as one huge defocused blur and vanishes (a shot the camera flies through instead of leaving behind).
+ */
+export function lensSweeps(c: Compiled): { layer: string; from: number; to: number }[] {
+  const out: { layer: string; from: number; to: number }[] = [];
+  const W = c.meta.width,
+    H = c.meta.height,
+    len = duration(c),
+    dt = 1 / 30;
+  for (const g of c.groups) {
+    if (!g.camera || g.parent !== null) continue;
+    const open = new Map<string, number>();
+    const close = (id: string, t: number) => {
+      const from = open.get(id)!;
+      if (t - from >= 2 * dt - 1e-9) out.push({ layer: id, from, to: t });
+      open.delete(id);
+    };
+    for (let t = 0; t < len; t += dt) {
+      const cam = camOf(cameraProps(g.camera, t, t, c));
+      const now = new Set<string>();
+      if (cam.lens)
+        for (const l of g.layers) {
+          if (l.fixed || l.allow?.lens || !layerLive(l, g, t)) continue;
+          const p = layerProps(l, t - l.start, c);
+          if (Number(p.opacity ?? 1) < 0.3 || p.points || !(Number(p.w) > 0)) continue;
+          const q = project(Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0, cam, W, H);
+          if (q.d <= NEAR * cam.lens || q.d > SWEEP_NEAR * cam.lens) continue;
+          const k = q.s * (Number(p.scale) || 1),
+            w = Number(p.w) * k,
+            h = (Number(p.h) || 0) * k;
+          const ix = Math.max(0, Math.min(W, q.sx + w / 2) - Math.max(0, q.sx - w / 2)),
+            iy = Math.max(0, Math.min(H, q.sy + h / 2) - Math.max(0, q.sy - h / 2));
+          if (ix * iy * nearFade(q.d, cam.lens) < W * H * SWEEP_COVER) continue;
+          now.add(l.id);
+          if (!open.has(l.id)) open.set(l.id, t);
+        }
+      for (const id of open.keys()) if (!now.has(id)) close(id, t);
+    }
+    for (const id of open.keys()) close(id, len);
+  }
+  return out;
+}
+
+/**
+ * Spans where the element the camera follows (its focus names it, "@id") is visible and yet out of the frame, or past
+ * the camera: a follow that lags or pushes in too far loses its subject. A deliberate rush at the lens is allowed
+ * (allow.lens).
+ */
+export function subjectLost(c: Compiled): { layer: string; from: number; to: number }[] {
+  const out: { layer: string; from: number; to: number }[] = [];
+  const W = c.meta.width,
+    H = c.meta.height,
+    len = duration(c),
+    dt = 1 / 30;
+  for (const g of c.groups) {
+    if (!g.camera || g.parent !== null) continue;
+    for (const id of new Set(focusRefs(g.camera).map((r) => r.id))) {
+      const l = g.layers.find((m) => m.id === id || m.name === id);
+      if (!l || l.fixed || l.allow?.lens) continue;
+      let from = -1;
+      const close = (t: number) => {
+        if (from >= 0 && t - from >= 2 * dt - 1e-9) out.push({ layer: l.id, from, to: t });
+        from = -1;
+      };
+      for (let t = 0; t < len; t += dt) {
+        let lost = false;
+        if (layerLive(l, g, t)) {
+          const p = layerProps(l, t - l.start, c);
+          if (Number(p.opacity ?? 1) >= 0.5) {
+            const cam = camOf(cameraProps(g.camera, t, t, c));
+            const q = project(Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0, cam, W, H);
+            lost = q.d <= NEAR * cam.lens || q.sx < 0 || q.sx > W || q.sy < 0 || q.sy > H;
+          }
+        }
+        if (lost && from < 0) from = t;
+        if (!lost) close(t);
+      }
+      close(len);
+    }
+  }
+  return out;
 }

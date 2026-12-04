@@ -63,6 +63,12 @@ test('preview renders one nested composition small and fast, with a strip of fra
 test('render of a range is frame-exact and full size', async () => {
   const r = await run('render', { composition: 'teaser', from: '4b', to: '100f' });
   assert.deepEqual(probe(r.out), { w: 1920, h: 1080, frames: 20 });
+  // the answer says what the file holds, read back from it
+  assert.deepEqual(
+    { playable: r.check.playable, codec: r.check.codec, frames: r.check.frames, fps: r.check.fps },
+    { playable: true, codec: 'h264', frames: 20, fps: 30 },
+  );
+  assert.match(r.check.see, /^look \{ media: "out\/teaser-f\d+-\d+\.mp4"/);
 });
 
 test('compare: a render matches its own composition; a shifted one is called late', async () => {

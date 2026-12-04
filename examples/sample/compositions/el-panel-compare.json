@@ -1,773 +1,828 @@
 {
-  "version": 1,
+  "version": 2,
   "meta": {
     "title": "面板：前后对比",
     "width": 1920,
     "height": 1080,
     "fps": 60,
-    "theme": "light"
+    "theme": "light",
+    "duration": 6,
+    "background": "transparent"
   },
-  "scenes": [
+  "elements": [
     {
-      "id": "main",
-      "start": 0,
-      "end": 6,
-      "background": "{md.sys.color.surface}",
-      "layers": [
+      "id": "bef",
+      "type": "shape",
+      "props": {
+        "x": 520,
+        "y": 420,
+        "w": 760,
+        "h": 430,
+        "fill": "{md.sys.color.surface-container-high}",
+        "radius": 28
+      },
+      "motion": [
         {
-          "id": "bef",
-          "type": "rect",
-          "props": {
-            "x": 520,
-            "y": 420,
-            "w": 760,
-            "h": 430,
-            "fill": "{md.sys.color.surface-container-high}",
-            "radius": 28
-          },
-          "motion": [
-            {
-              "use": "tile-in",
-              "at": "6f"
-            }
-          ],
-          "anim": [
-            {
-              "prop": "x",
-              "to": 960,
-              "at": "198f",
-              "dur": 0.7,
-              "ease": "inOutCubic"
-            }
-          ],
-          "allow": {
-            "overlap": "the two versions merge into one frame for the wipe"
-          }
-        },
+          "use": "tile-in",
+          "at": "6f"
+        }
+      ],
+      "anim": [
         {
-          "id": "bef-m",
-          "type": "rect",
-          "props": {
-            "x": 320,
-            "y": 420,
-            "w": 150,
-            "h": 150,
-            "fill": "{md.sys.color.outline-variant}",
-            "radius": 12
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "18f"
-            }
-          ],
-          "allow": {
-            "overlap": "the two versions merge into one frame for the wipe"
-          },
-          "anim": [
-            {
-              "prop": "x",
-              "to": 760,
-              "at": "198f",
-              "dur": 0.7,
-              "ease": "inOutCubic"
-            }
-          ]
-        },
+          "prop": "x",
+          "to": 960,
+          "at": "198f",
+          "dur": 0.7,
+          "ease": "inOutCubic"
+        }
+      ],
+      "allow": {
+        "overlap": "the two versions merge into one frame for the wipe"
+      }
+    },
+    {
+      "id": "bef-m",
+      "type": "shape",
+      "props": {
+        "x": 320,
+        "y": 420,
+        "w": 150,
+        "h": 150,
+        "fill": "{md.sys.color.outline-variant}",
+        "radius": 12
+      },
+      "motion": [
         {
-          "id": "bef-a",
-          "type": "rect",
-          "props": {
-            "x": 630,
-            "y": 380,
-            "w": 340,
-            "h": 30,
-            "fill": "{md.sys.color.outline}",
-            "radius": "{md.sys.shape.corner.full}"
-          },
-          "motion": [
-            {
-              "use": "draw",
-              "at": "24f"
-            }
-          ],
-          "allow": {
-            "overlap": "the two versions merge into one frame for the wipe"
-          },
-          "anim": [
-            {
-              "prop": "x",
-              "to": 1070,
-              "at": "198f",
-              "dur": 0.7,
-              "ease": "inOutCubic"
-            }
-          ]
-        },
+          "use": "fade",
+          "at": "18f"
+        }
+      ],
+      "allow": {
+        "overlap": "the two versions merge into one frame for the wipe"
+      },
+      "anim": [
         {
-          "id": "bef-b",
-          "type": "rect",
-          "props": {
-            "x": 590,
-            "y": 450,
-            "w": 260,
-            "h": 22,
-            "fill": "{md.sys.color.outline-variant}",
-            "radius": "{md.sys.shape.corner.full}"
-          },
-          "motion": [
-            {
-              "use": "draw",
-              "at": "28f"
-            }
-          ],
-          "allow": {
-            "overlap": "the two versions merge into one frame for the wipe"
-          },
-          "anim": [
-            {
-              "prop": "x",
-              "to": 1030,
-              "at": "198f",
-              "dur": 0.7,
-              "ease": "inOutCubic"
-            }
-          ]
-        },
-        {
-          "id": "aft",
-          "type": "rect",
-          "props": {
-            "x": 1400,
-            "y": 420,
-            "w": 760,
-            "h": 430,
-            "fill": "{md.sys.color.surface-container-high}",
-            "radius": 28,
-            "clipX": 1150,
-            "clipY": 420,
-            "clipW": 1140,
-            "clipH": 440,
-            "clipR": 28
-          },
-          "motion": [
-            {
-              "use": "tile-in",
-              "at": "15f"
-            }
-          ],
-          "anim": [
-            {
-              "prop": "x",
-              "to": 960,
-              "at": "198f",
-              "dur": 0.7,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "clipX",
-              "to": 1150,
-              "at": "198f",
-              "dur": 0.01,
-              "ease": "linear"
-            },
-            {
-              "prop": "clipW",
-              "to": 380,
-              "at": "240f",
-              "dur": 0.01,
-              "ease": "linear"
-            },
-            {
-              "prop": "clipX",
-              "to": 1030,
-              "at": "252f",
-              "dur": 0.8,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "clipW",
-              "to": 620,
-              "at": "252f",
-              "dur": 0.8,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "clipX",
-              "to": 1270,
-              "at": "300f",
-              "dur": 0.8,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "clipW",
-              "to": 140,
-              "at": "300f",
-              "dur": 0.8,
-              "ease": "inOutCubic"
-            }
-          ],
-          "allow": {
-            "overlap": "the two versions merge into one frame for the wipe"
-          }
-        },
-        {
-          "id": "aft-m",
-          "type": "component",
-          "props": {
-            "tag": "m3e-shape",
-            "x": 1200,
-            "y": 420,
-            "w": 170,
-            "h": 170,
-            "attrs": {
-              "from": "circle",
-              "to": "soft-burst",
-              "width": 170,
-              "height": 170,
-              "color": "{md.sys.color.primary}"
-            },
-            "attr:morph": 0,
-            "attr:rotation": -60,
-            "clipX": 1150,
-            "clipY": 420,
-            "clipW": 1140,
-            "clipH": 440,
-            "clipR": 28
-          },
-          "anim": [
-            {
-              "prop": "attr:morph",
-              "to": 1,
-              "at": "33f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
-            {
-              "prop": "attr:rotation",
-              "to": 0,
-              "at": "33f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
-            },
-            {
-              "prop": "x",
-              "to": 760,
-              "at": "198f",
-              "dur": 0.7,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "clipX",
-              "to": 1150,
-              "at": "198f",
-              "dur": 0.01,
-              "ease": "linear"
-            },
-            {
-              "prop": "clipW",
-              "to": 380,
-              "at": "240f",
-              "dur": 0.01,
-              "ease": "linear"
-            },
-            {
-              "prop": "clipX",
-              "to": 1030,
-              "at": "252f",
-              "dur": 0.8,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "clipW",
-              "to": 620,
-              "at": "252f",
-              "dur": 0.8,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "clipX",
-              "to": 1270,
-              "at": "300f",
-              "dur": 0.8,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "clipW",
-              "to": 140,
-              "at": "300f",
-              "dur": 0.8,
-              "ease": "inOutCubic"
-            }
-          ],
-          "motion": [
-            {
-              "use": "grow",
-              "at": "27f"
-            }
-          ],
-          "allow": {
-            "overlap": "the two versions merge into one frame for the wipe"
-          }
-        },
-        {
-          "id": "aft-a",
-          "type": "rect",
-          "props": {
-            "x": 1510,
-            "y": 380,
-            "w": 340,
-            "h": 34,
-            "fill": "{md.sys.color.on-surface}",
-            "radius": "{md.sys.shape.corner.full}",
-            "clipX": 1150,
-            "clipY": 420,
-            "clipW": 1140,
-            "clipH": 440,
-            "clipR": 28
-          },
-          "motion": [
-            {
-              "use": "draw",
-              "at": "33f"
-            }
-          ],
-          "allow": {
-            "overlap": "the two versions merge into one frame for the wipe"
-          },
-          "anim": [
-            {
-              "prop": "x",
-              "to": 1070,
-              "at": "198f",
-              "dur": 0.7,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "clipX",
-              "to": 1150,
-              "at": "198f",
-              "dur": 0.01,
-              "ease": "linear"
-            },
-            {
-              "prop": "clipW",
-              "to": 380,
-              "at": "240f",
-              "dur": 0.01,
-              "ease": "linear"
-            },
-            {
-              "prop": "clipX",
-              "to": 1030,
-              "at": "252f",
-              "dur": 0.8,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "clipW",
-              "to": 620,
-              "at": "252f",
-              "dur": 0.8,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "clipX",
-              "to": 1270,
-              "at": "300f",
-              "dur": 0.8,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "clipW",
-              "to": 140,
-              "at": "300f",
-              "dur": 0.8,
-              "ease": "inOutCubic"
-            }
-          ]
-        },
-        {
-          "id": "aft-b",
-          "type": "rect",
-          "props": {
-            "x": 1470,
-            "y": 450,
-            "w": 260,
-            "h": 22,
-            "fill": "{md.sys.color.tertiary}",
-            "radius": "{md.sys.shape.corner.full}",
-            "clipX": 1150,
-            "clipY": 420,
-            "clipW": 1140,
-            "clipH": 440,
-            "clipR": 28
-          },
-          "motion": [
-            {
-              "use": "draw",
-              "at": "37f"
-            }
-          ],
-          "allow": {
-            "overlap": "the two versions merge into one frame for the wipe"
-          },
-          "anim": [
-            {
-              "prop": "x",
-              "to": 1030,
-              "at": "198f",
-              "dur": 0.7,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "clipX",
-              "to": 1150,
-              "at": "198f",
-              "dur": 0.01,
-              "ease": "linear"
-            },
-            {
-              "prop": "clipW",
-              "to": 380,
-              "at": "240f",
-              "dur": 0.01,
-              "ease": "linear"
-            },
-            {
-              "prop": "clipX",
-              "to": 1030,
-              "at": "252f",
-              "dur": 0.8,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "clipW",
-              "to": 620,
-              "at": "252f",
-              "dur": 0.8,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "clipX",
-              "to": 1270,
-              "at": "300f",
-              "dur": 0.8,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "clipW",
-              "to": 140,
-              "at": "300f",
-              "dur": 0.8,
-              "ease": "inOutCubic"
-            }
-          ]
-        },
-        {
-          "id": "tag1",
-          "type": "rect",
-          "props": {
-            "x": 240,
-            "y": 170,
-            "w": 130,
-            "h": 52,
-            "fill": "{md.sys.color.secondary-container}",
-            "radius": "{md.sys.shape.corner.full}"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "30f"
-            }
-          ],
-          "anim": [
-            {
-              "prop": "x",
-              "to": 640,
-              "at": "198f",
-              "dur": 0.7,
-              "ease": "inOutCubic"
-            }
-          ]
-        },
-        {
-          "id": "tag1-t",
-          "type": "text",
-          "props": {
-            "text": "之前",
-            "x": 240,
-            "y": 170,
-            "fontSize": 28,
-            "color": "{md.sys.color.on-secondary-container}",
-            "fontWeight": 600,
-            "font": "flex"
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "33f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          },
-          "anim": [
-            {
-              "prop": "x",
-              "to": 640,
-              "at": "198f",
-              "dur": 0.7,
-              "ease": "inOutCubic"
-            }
-          ]
-        },
-        {
-          "id": "tag2",
-          "type": "rect",
-          "props": {
-            "x": 1120,
-            "y": 170,
-            "w": 130,
-            "h": 52,
-            "fill": "{md.sys.color.primary-container}",
-            "radius": "{md.sys.shape.corner.full}"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "36f"
-            }
-          ],
-          "anim": [
-            {
-              "prop": "x",
-              "to": 1270,
-              "at": "198f",
-              "dur": 0.7,
-              "ease": "inOutCubic"
-            }
-          ]
-        },
-        {
-          "id": "tag2-t",
-          "type": "text",
-          "props": {
-            "text": "之后",
-            "x": 1120,
-            "y": 170,
-            "fontSize": 28,
-            "color": "{md.sys.color.on-primary-container}",
-            "fontWeight": 600,
-            "font": "flex"
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "39f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          },
-          "anim": [
-            {
-              "prop": "x",
-              "to": 1270,
-              "at": "198f",
-              "dur": 0.7,
-              "ease": "inOutCubic"
-            }
-          ]
-        },
-        {
-          "id": "track",
-          "type": "rect",
-          "props": {
-            "x": 960,
-            "y": 820,
-            "w": 1640,
-            "h": 64,
-            "fill": "{md.sys.color.surface-container}",
-            "radius": 20
-          },
-          "motion": [
-            {
-              "use": "tile-in",
-              "at": "42f"
-            }
-          ]
-        },
-        {
-          "id": "span0",
-          "type": "rect",
-          "props": {
-            "x": 420,
-            "y": 820,
-            "w": 260,
-            "h": 40,
-            "fill": "{md.sys.color.tertiary-container}",
-            "radius": 12
-          },
-          "motion": [
-            {
-              "use": "draw",
-              "at": "60f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "span1",
-          "type": "rect",
-          "props": {
-            "x": 900,
-            "y": 820,
-            "w": 380,
-            "h": 40,
-            "fill": "{md.sys.color.tertiary-container}",
-            "radius": 12
-          },
-          "motion": [
-            {
-              "use": "draw",
-              "at": "75f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "span2",
-          "type": "rect",
-          "props": {
-            "x": 1500,
-            "y": 820,
-            "w": 200,
-            "h": 40,
-            "fill": "{md.sys.color.tertiary-container}",
-            "radius": 12
-          },
-          "motion": [
-            {
-              "use": "draw",
-              "at": "90f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "play",
-          "type": "rect",
-          "props": {
-            "x": 160,
-            "y": 820,
-            "w": 8,
-            "h": 96,
-            "fill": "{md.sys.color.primary}",
-            "radius": 4
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "54f"
-            }
-          ],
-          "anim": [
-            {
-              "prop": "x",
-              "to": 1760,
-              "at": "54f",
-              "dur": 2.2,
-              "ease": "inOutSine"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "divider",
-          "type": "rect",
-          "props": {
-            "x": 960,
-            "y": 420,
-            "w": 8,
-            "h": 470,
-            "fill": "{md.sys.color.on-surface}",
-            "radius": 4,
-            "opacity": 0
-          },
-          "anim": [
-            {
-              "prop": "opacity",
-              "to": 1,
-              "at": "240f",
-              "dur": 0.2,
-              "ease": "outQuad"
-            },
-            {
-              "prop": "x",
-              "to": 720,
-              "at": "252f",
-              "dur": 0.8,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "x",
-              "to": 1200,
-              "at": "300f",
-              "dur": 0.8,
-              "ease": "inOutCubic"
-            }
-          ],
-          "allow": {
-            "overlap": "the divider sits on the frame"
-          }
-        },
-        {
-          "id": "knob",
-          "type": "rect",
-          "props": {
-            "x": 960,
-            "y": 420,
-            "w": 64,
-            "h": 64,
-            "fill": "{md.sys.color.on-surface}",
-            "radius": "{md.sys.shape.corner.full}",
-            "opacity": 0
-          },
-          "anim": [
-            {
-              "prop": "opacity",
-              "to": 1,
-              "at": "240f",
-              "dur": 0.2,
-              "ease": "outQuad"
-            },
-            {
-              "prop": "x",
-              "to": 720,
-              "at": "252f",
-              "dur": 0.8,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "x",
-              "to": 1200,
-              "at": "300f",
-              "dur": 0.8,
-              "ease": "inOutCubic"
-            }
-          ],
-          "allow": {
-            "overlap": "the knob sits on the divider"
-          }
+          "prop": "x",
+          "to": 760,
+          "at": "198f",
+          "dur": 0.7,
+          "ease": "inOutCubic"
         }
       ]
+    },
+    {
+      "id": "bef-a",
+      "type": "shape",
+      "props": {
+        "x": 630,
+        "y": 380,
+        "w": 340,
+        "h": 30,
+        "fill": "{md.sys.color.outline}",
+        "radius": "{md.sys.shape.corner.full}"
+      },
+      "motion": [
+        {
+          "use": "draw",
+          "at": "24f"
+        }
+      ],
+      "allow": {
+        "overlap": "the two versions merge into one frame for the wipe"
+      },
+      "anim": [
+        {
+          "prop": "x",
+          "to": 1070,
+          "at": "198f",
+          "dur": 0.7,
+          "ease": "inOutCubic"
+        }
+      ]
+    },
+    {
+      "id": "bef-b",
+      "type": "shape",
+      "props": {
+        "x": 590,
+        "y": 450,
+        "w": 260,
+        "h": 22,
+        "fill": "{md.sys.color.outline-variant}",
+        "radius": "{md.sys.shape.corner.full}"
+      },
+      "motion": [
+        {
+          "use": "draw",
+          "at": "28f"
+        }
+      ],
+      "allow": {
+        "overlap": "the two versions merge into one frame for the wipe"
+      },
+      "anim": [
+        {
+          "prop": "x",
+          "to": 1030,
+          "at": "198f",
+          "dur": 0.7,
+          "ease": "inOutCubic"
+        }
+      ]
+    },
+    {
+      "id": "aft",
+      "type": "shape",
+      "props": {
+        "x": 1400,
+        "y": 420,
+        "w": 760,
+        "h": 430,
+        "fill": "{md.sys.color.surface-container-high}",
+        "radius": 28,
+        "clipX": 1150,
+        "clipY": 420,
+        "clipW": 1140,
+        "clipH": 440,
+        "clipR": 28
+      },
+      "motion": [
+        {
+          "use": "tile-in",
+          "at": "15f"
+        }
+      ],
+      "anim": [
+        {
+          "prop": "x",
+          "to": 960,
+          "at": "198f",
+          "dur": 0.7,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "clipX",
+          "to": 1150,
+          "at": "198f",
+          "dur": 0.01,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipW",
+          "to": 380,
+          "at": "240f",
+          "dur": 0.01,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipX",
+          "to": 1030,
+          "at": "252f",
+          "dur": 0.8,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "clipW",
+          "to": 620,
+          "at": "252f",
+          "dur": 0.8,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "clipX",
+          "to": 1270,
+          "at": "300f",
+          "dur": 0.8,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "clipW",
+          "to": 140,
+          "at": "300f",
+          "dur": 0.8,
+          "ease": "inOutCubic"
+        }
+      ],
+      "allow": {
+        "overlap": "the two versions merge into one frame for the wipe"
+      }
+    },
+    {
+      "id": "aft-m",
+      "type": "component",
+      "props": {
+        "tag": "m3e-shape",
+        "x": 1200,
+        "y": 420,
+        "w": 170,
+        "h": 170,
+        "attrs": {
+          "from": "circle",
+          "to": "soft-burst",
+          "width": 170,
+          "height": 170,
+          "color": "{md.sys.color.primary}"
+        },
+        "attr:morph": 0,
+        "attr:rotation": -60,
+        "clipX": 1150,
+        "clipY": 420,
+        "clipW": 1140,
+        "clipH": 440,
+        "clipR": 28
+      },
+      "anim": [
+        {
+          "prop": "attr:morph",
+          "to": 1,
+          "at": "33f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        },
+        {
+          "prop": "attr:rotation",
+          "to": 0,
+          "at": "33f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
+        },
+        {
+          "prop": "x",
+          "to": 760,
+          "at": "198f",
+          "dur": 0.7,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "clipX",
+          "to": 1150,
+          "at": "198f",
+          "dur": 0.01,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipW",
+          "to": 380,
+          "at": "240f",
+          "dur": 0.01,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipX",
+          "to": 1030,
+          "at": "252f",
+          "dur": 0.8,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "clipW",
+          "to": 620,
+          "at": "252f",
+          "dur": 0.8,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "clipX",
+          "to": 1270,
+          "at": "300f",
+          "dur": 0.8,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "clipW",
+          "to": 140,
+          "at": "300f",
+          "dur": 0.8,
+          "ease": "inOutCubic"
+        }
+      ],
+      "motion": [
+        {
+          "use": "grow",
+          "at": "27f"
+        }
+      ],
+      "allow": {
+        "overlap": "the two versions merge into one frame for the wipe"
+      }
+    },
+    {
+      "id": "aft-a",
+      "type": "shape",
+      "props": {
+        "x": 1510,
+        "y": 380,
+        "w": 340,
+        "h": 34,
+        "fill": "{md.sys.color.on-surface}",
+        "radius": "{md.sys.shape.corner.full}",
+        "clipX": 1150,
+        "clipY": 420,
+        "clipW": 1140,
+        "clipH": 440,
+        "clipR": 28
+      },
+      "motion": [
+        {
+          "use": "draw",
+          "at": "33f"
+        }
+      ],
+      "allow": {
+        "overlap": "the two versions merge into one frame for the wipe"
+      },
+      "anim": [
+        {
+          "prop": "x",
+          "to": 1070,
+          "at": "198f",
+          "dur": 0.7,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "clipX",
+          "to": 1150,
+          "at": "198f",
+          "dur": 0.01,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipW",
+          "to": 380,
+          "at": "240f",
+          "dur": 0.01,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipX",
+          "to": 1030,
+          "at": "252f",
+          "dur": 0.8,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "clipW",
+          "to": 620,
+          "at": "252f",
+          "dur": 0.8,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "clipX",
+          "to": 1270,
+          "at": "300f",
+          "dur": 0.8,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "clipW",
+          "to": 140,
+          "at": "300f",
+          "dur": 0.8,
+          "ease": "inOutCubic"
+        }
+      ]
+    },
+    {
+      "id": "aft-b",
+      "type": "shape",
+      "props": {
+        "x": 1470,
+        "y": 450,
+        "w": 260,
+        "h": 22,
+        "fill": "{md.sys.color.tertiary}",
+        "radius": "{md.sys.shape.corner.full}",
+        "clipX": 1150,
+        "clipY": 420,
+        "clipW": 1140,
+        "clipH": 440,
+        "clipR": 28
+      },
+      "motion": [
+        {
+          "use": "draw",
+          "at": "37f"
+        }
+      ],
+      "allow": {
+        "overlap": "the two versions merge into one frame for the wipe"
+      },
+      "anim": [
+        {
+          "prop": "x",
+          "to": 1030,
+          "at": "198f",
+          "dur": 0.7,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "clipX",
+          "to": 1150,
+          "at": "198f",
+          "dur": 0.01,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipW",
+          "to": 380,
+          "at": "240f",
+          "dur": 0.01,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipX",
+          "to": 1030,
+          "at": "252f",
+          "dur": 0.8,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "clipW",
+          "to": 620,
+          "at": "252f",
+          "dur": 0.8,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "clipX",
+          "to": 1270,
+          "at": "300f",
+          "dur": 0.8,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "clipW",
+          "to": 140,
+          "at": "300f",
+          "dur": 0.8,
+          "ease": "inOutCubic"
+        }
+      ]
+    },
+    {
+      "id": "tag1",
+      "type": "shape",
+      "props": {
+        "x": 240,
+        "y": 170,
+        "w": 130,
+        "h": 52,
+        "fill": "{md.sys.color.secondary-container}",
+        "radius": "{md.sys.shape.corner.full}"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "30f"
+        }
+      ],
+      "anim": [
+        {
+          "prop": "x",
+          "to": 640,
+          "at": "198f",
+          "dur": 0.7,
+          "ease": "inOutCubic"
+        }
+      ]
+    },
+    {
+      "id": "tag1-t",
+      "type": "text",
+      "props": {
+        "text": "之前",
+        "x": 240,
+        "y": 170,
+        "fontSize": 28,
+        "color": "{md.sys.color.on-secondary-container}",
+        "fontWeight": 600,
+        "font": "flex"
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "33f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      },
+      "anim": [
+        {
+          "prop": "x",
+          "to": 640,
+          "at": "198f",
+          "dur": 0.7,
+          "ease": "inOutCubic"
+        }
+      ]
+    },
+    {
+      "id": "tag2",
+      "type": "shape",
+      "props": {
+        "x": 1120,
+        "y": 170,
+        "w": 130,
+        "h": 52,
+        "fill": "{md.sys.color.primary-container}",
+        "radius": "{md.sys.shape.corner.full}"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "36f"
+        }
+      ],
+      "anim": [
+        {
+          "prop": "x",
+          "to": 1270,
+          "at": "198f",
+          "dur": 0.7,
+          "ease": "inOutCubic"
+        }
+      ]
+    },
+    {
+      "id": "tag2-t",
+      "type": "text",
+      "props": {
+        "text": "之后",
+        "x": 1120,
+        "y": 170,
+        "fontSize": 28,
+        "color": "{md.sys.color.on-primary-container}",
+        "fontWeight": 600,
+        "font": "flex"
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "39f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      },
+      "anim": [
+        {
+          "prop": "x",
+          "to": 1270,
+          "at": "198f",
+          "dur": 0.7,
+          "ease": "inOutCubic"
+        }
+      ]
+    },
+    {
+      "id": "track",
+      "type": "shape",
+      "props": {
+        "x": 960,
+        "y": 820,
+        "w": 1640,
+        "h": 64,
+        "fill": "{md.sys.color.surface-container}",
+        "radius": 20,
+        "clipX": 140,
+        "clipY": 820,
+        "clipW": 0.01,
+        "clipH": 104
+      },
+      "motion": [
+        {
+          "use": "tile-in",
+          "at": "42f"
+        }
+      ],
+      "anim": [
+        {
+          "prop": "clipX",
+          "to": 960.0,
+          "at": "91f",
+          "dur": 0.5,
+          "ease": {
+            "bezier": [
+              0.3,
+              0,
+              0.2,
+              1
+            ],
+            "dur": 0.5
+          }
+        },
+        {
+          "prop": "clipW",
+          "to": 1720,
+          "at": "91f",
+          "dur": 0.5,
+          "ease": {
+            "bezier": [
+              0.3,
+              0,
+              0.2,
+              1
+            ],
+            "dur": 0.5
+          }
+        },
+        {
+          "prop": "clipW",
+          "to": 0,
+          "at": "122f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ]
+    },
+    {
+      "id": "span0",
+      "type": "shape",
+      "props": {
+        "x": 420,
+        "y": 820,
+        "w": 260,
+        "h": 40,
+        "fill": "{md.sys.color.tertiary-container}",
+        "radius": 12
+      },
+      "motion": [
+        {
+          "use": "draw",
+          "at": "94f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      }
+    },
+    {
+      "id": "span1",
+      "type": "shape",
+      "props": {
+        "x": 900,
+        "y": 820,
+        "w": 380,
+        "h": 40,
+        "fill": "{md.sys.color.tertiary-container}",
+        "radius": 12
+      },
+      "motion": [
+        {
+          "use": "draw",
+          "at": "94f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      }
+    },
+    {
+      "id": "span2",
+      "type": "shape",
+      "props": {
+        "x": 1500,
+        "y": 820,
+        "w": 200,
+        "h": 40,
+        "fill": "{md.sys.color.tertiary-container}",
+        "radius": 12
+      },
+      "motion": [
+        {
+          "use": "draw",
+          "at": "94f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      }
+    },
+    {
+      "id": "play",
+      "type": "shape",
+      "props": {
+        "x": 160,
+        "y": 820,
+        "w": 8,
+        "h": 96,
+        "fill": "{md.sys.color.primary}",
+        "radius": 4
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "94f"
+        }
+      ],
+      "anim": [
+        {
+          "prop": "x",
+          "to": 1760,
+          "at": "54f",
+          "dur": 2.2,
+          "ease": "inOutSine"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      }
+    },
+    {
+      "id": "divider",
+      "type": "shape",
+      "props": {
+        "x": 960,
+        "y": 420,
+        "w": 8,
+        "h": 470,
+        "fill": "{md.sys.color.on-surface}",
+        "radius": 4,
+        "opacity": 0
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 1,
+          "at": "240f",
+          "dur": 0.2,
+          "ease": "outQuad"
+        },
+        {
+          "prop": "x",
+          "to": 720,
+          "at": "252f",
+          "dur": 0.8,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "x",
+          "to": 1200,
+          "at": "300f",
+          "dur": 0.8,
+          "ease": "inOutCubic"
+        }
+      ],
+      "allow": {
+        "overlap": "the divider sits on the frame"
+      }
+    },
+    {
+      "id": "knob",
+      "type": "shape",
+      "props": {
+        "x": 960,
+        "y": 420,
+        "w": 64,
+        "h": 64,
+        "fill": "{md.sys.color.on-surface}",
+        "radius": "{md.sys.shape.corner.full}",
+        "opacity": 0,
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0,
+        "clipH": 0
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 1,
+          "at": "240f",
+          "dur": 0.2,
+          "ease": "outQuad"
+        },
+        {
+          "prop": "x",
+          "to": 720,
+          "at": "252f",
+          "dur": 0.8,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "x",
+          "to": 1200,
+          "at": "300f",
+          "dur": 0.8,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "clipW",
+          "to": 0.01,
+          "at": "333f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0.01,
+          "at": "333f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ],
+      "allow": {
+        "overlap": "the knob sits on the divider"
+      }
     }
   ]
 }

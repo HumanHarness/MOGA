@@ -16,6 +16,7 @@ import {
   siblingGroups,
 } from './core.ts';
 import { depthIssues } from './depth.ts';
+import { flightIssues } from './flight-lint.ts';
 import { COMPOSITION_ICONS, LABELS, inlineCompositions, isCompositionIcon, isLabel } from './labels.ts';
 import type { Compiled, CompiledLayer, Components, Issue, MotionLimits, MotionRole, PropSchema, Severity } from './types.ts';
 
@@ -50,8 +51,28 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
     sev: 'review',
     doc: "Nothing moves for longer than the taste's maxHold (3 s by default). Add a moving hold or cut sooner, or confirm the stillness is meant.",
   },
+  'depth/subject-lost': {
+    sev: 'warn',
+    doc: 'The element the camera follows (its focus names it) is on and yet out of the frame: the follow lags behind a fast take-off or pushes in so close that it loses what it follows. Aim the follow a little ahead, or keep the camera further back.',
+  },
+  'depth/lens-sweep': {
+    sev: 'review',
+    doc: 'Something still on screen passes right by the camera and fills much of the frame: it sweeps the lens as one huge blur and is gone (a shot the camera flies through). Fine as a brief whoosh; if it hides what the viewer follows, fade it out or move it aside before the camera reaches it.',
+  },
+  'motion/jolt': {
+    sev: 'warn',
+    doc: "A moving element's speed jumps from one frame to the next. Real things speed up and brake smoothly, like a car: ease the move, and change a path before its speed is laid along it, never after.",
+  },
+  'motion/inertia': {
+    sev: 'warn',
+    doc: 'Something appears over a moving element to carry on from it (a shape taking over a playhead, a line growing out of a progress bar) and leaves against that motion. It reads as a jump: leave the way the old one was going, and turn on an arc.',
+  },
   'motion/unknown-preset': { sev: 'error', doc: 'A layer uses a motion preset the style and TASTE.md do not define.' },
   'depth/focus-unknown': { sev: 'error', doc: 'A camera focus follows "@<element>", and no element of the composition has that id or name.' },
+  'depth/out-of-focus': {
+    sev: 'warn',
+    doc: 'For a while everything on screen in a depth space is out of focus: the camera focus sits on nothing the shot shows (often "@<element>" left on an element that has gone).',
+  },
   'depth/card-unknown': {
     sev: 'error',
     doc: 'An element is on a card (card) that names no other element of its group, or an element that is itself on a card.',
@@ -753,5 +774,6 @@ export function lintDoc(
       );
   });
   for (const d of depthIssues(c)) add(d.rule, d.layer ? { layer: d.layer } : {}, d.message, d.fix);
+  for (const f of flightIssues(c)) add(f.rule, { layer: f.layer, t: f.t }, f.message, f.fix);
   return issues;
 }
