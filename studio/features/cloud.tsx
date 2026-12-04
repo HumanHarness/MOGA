@@ -21,6 +21,7 @@ import { info, tell, tellError } from '../store';
 import { here } from '../scope';
 import { account, Avatar, CoverPicker, loadAccount, requireSignIn, type ChosenCover } from './account';
 import { exportProject, packProject } from './projects';
+import { startPublishWhole } from './publish';
 
 type License = 'CC-BY-4.0' | 'CC-BY-NC-4.0' | 'CC0-1.0' | 'view-only';
 export type ProjectCard = {
@@ -60,7 +61,8 @@ const busy = signal(false);
 const problem = signal('');
 
 /** The control bar's 工程 menu: what is done with the whole project, apart from what the library exports of its items.
- * A .moga file, a copy in a project folder, or a public project on the Marketplace. */
+ * A .moga file, a copy in a project folder, a public project, or a project package on the Marketplace that whoever
+ * imports it opens as a project of their own (publish.tsx). */
 export function ProjectMenu() {
   return (
     <Picker
@@ -73,8 +75,11 @@ export function ProjectMenu() {
         { value: 'pack', title: tr('cloud.project_pack'), icon: 'box' },
         { value: 'folder', title: tr('cloud.project_copy'), icon: 'folder-input' },
         { value: 'public', title: tr('cloud.publish'), icon: 'globe' },
+        { value: 'market', title: tr('publish.project_menu'), icon: 'store' },
       ]}
-      onChange={(v) => (v === 'pack' ? void packProject() : v === 'folder' ? void exportProject() : startPublishProject())}
+      onChange={(v) =>
+        v === 'pack' ? void packProject() : v === 'folder' ? void exportProject() : v === 'market' ? startPublishWhole() : startPublishProject()
+      }
       wide
       testID="project-menu"
     />

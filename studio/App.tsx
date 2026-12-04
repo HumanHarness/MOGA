@@ -66,6 +66,7 @@ import { AnalyticsDialog, askAnalytics } from './features/consent';
 import { FeedbackShareDialog } from './features/feedback-share';
 import { LayoutDialog } from './features/setup';
 import { AccountDialogs } from './features/account';
+import { PublishDialog } from './features/publish';
 import { BetaLock, untilUnlocked } from './features/beta';
 import { followProject } from './features/live';
 import { GuideLayer } from './features/guide';
@@ -468,6 +469,7 @@ function App() {
         <FeedbackShareDialog />
         <LayoutDialog />
         <AccountDialogs />
+        <PublishDialog />
         <PublishProjectDialog />
       </If>
       <GuideLayer />

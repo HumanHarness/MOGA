@@ -20,7 +20,8 @@ import { account, Avatar, contentsLine, loadAccount, requireSignIn } from './acc
 import { IconButton } from '../ui/button';
 import { section } from './settings';
 import { LinearProgress } from '../ui/progress';
-import { fraction, hubJob, importFromHub, status, stopJob } from './imports';
+import { fraction, hubJob, importFromHub, openProjectFromHub, status, stopJob } from './imports';
+import { goTo } from './projects';
 
 export type HubCard = {
   name: string;
@@ -31,7 +32,8 @@ export type HubCard = {
   imports: number;
   projects?: number;
   listed?: boolean;
-  /** component, or bundle: a library folder's components, skills and rules together */
+  /** component; bundle: a library folder's components, skills and rules together; project: a whole project, which
+   * opens as a new one */
   kind?: string;
   contents?: Record<string, number>;
   publisher?: { name: string; avatar?: string };
@@ -53,6 +55,8 @@ type Online = {
   /** 我的: what the signed-in person published, instead of the search. */
   mine: Signal<boolean>;
   sort: HubSort;
+  /** project: whole projects (asked for by name: a search with no kind lists components and bundles) */
+  kind: () => 'project' | undefined;
 };
 
 /** Asks the Hub for what matches the search words. */
@@ -60,9 +64,15 @@ async function searchOnline(o: Online, q: string) {
   try {
     const r = o.mine()
       ? await op<{ packages: HubCard[] }>('hub_mine')
-      : await op<{ packages: HubCard[] }>('hub_search', { query: q.trim(), limit: 60, ...(o.sort === 'updated' ? {} : { sort: o.sort }) });
+      : await op<{ packages: HubCard[] }>('hub_search', {
+          query: q.trim(),
+          limit: 60,
+          ...(o.sort === 'updated' ? {} : { sort: o.sort }),
+          ...(o.kind() ? { kind: o.kind() } : {}),
+        });
     o.failed.set('');
-    o.found.set(r.packages);
+    // 我的 lists every kind one published; the Marketplace's switch shows projects or the rest
+    o.found.set(o.mine() ? r.packages.filter((c) => (c.kind === 'project') === !!o.kind()) : r.packages);
   } catch (e) {
     o.found.set([]);
     o.failed.set((e as Error).message);
@@ -87,6 +97,21 @@ async function importCard(o: Online, c: HubCard, q: string) {
     o.importing.set('');
   }
 }
+
+/** Opens a project from the Marketplace as a new project of one's own and goes there; this one is left as it was. */
+async function openCard(o: Online, c: HubCard) {
+  const w = here();
+  o.importing.set(c.name);
+  try {
+    const p = await openProjectFromHub(c);
+    if (p) await w.run(() => goTo(p.id));
+  } finally {
+    w.run(() => o.importing.set(''));
+  }
+}
+
+/** A card's mark: a project, a bundle (a folder) or a component. */
+const iconOf = (c: HubCard) => (c.kind === 'project' ? 'clapperboard' : c.kind === 'bundle' ? 'folder' : 'component');
 
 /** The card's download: the import module's line for it (how far, what is happening) and stop. */
 function DownloadRow(props: { name: string }) {
@@ -125,14 +150,14 @@ function OnlineCard(props: { o: Online; c: HubCard; width: number; q: () => stri
         {picture() ? (
           <Picture src={picture()} placeholder={c.placeholders?.[mode()] ?? c.placeholders?.light} class="absolute inset-0 h-full w-full object-cover" />
         ) : (
-          <Icon name={c.kind === 'bundle' ? 'folder' : 'component'} size={24} tone="muted-foreground" />
+          <Icon name={iconOf(c)} size={24} tone="muted-foreground" />
         )}
       </View>
       <View class="flex-row items-center gap-(--space-2)">
-        <Icon name={c.kind === 'bundle' ? 'folder' : 'component'} size={16} tone="primary" />
+        <Icon name={iconOf(c)} size={16} tone="primary" />
         <Text class="flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{c.title}</Text>
       </View>
-      {c.kind === 'bundle' ? (
+      {c.kind === 'bundle' || c.kind === 'project' ? (
         <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground" testID={`online-contents-${c.name}`}>
           {contentsLine(c.contents)}
         </Text>
@@ -159,6 +184,16 @@ function OnlineCard(props: { o: Online; c: HubCard; width: number; q: () => stri
               {c.listed === false ? <Chip label={tr('account.unlisted')} icon="eye-off" testID={`online-unlisted-${c.name}`} /> : null}
               <Button label={tr('account.manage')} icon="settings" variant="text" size="sm" onPress={openAccount} testID={`online-manage-${c.name}`} />
             </>
+          ) : c.kind === 'project' ? (
+            <Button
+              label={tr('market.open_project')}
+              icon="folder-open"
+              variant="tonal"
+              size="sm"
+              disabled={!!props.o.importing()}
+              onPress={() => void openCard(props.o, c)}
+              testID={`online-open-${c.name}`}
+            />
           ) : c.imported && !newer() ? (
             <Chip label={tr('library.online.imported', { version: c.imported.version })} icon="check" testID={`online-imported-${c.name}`} />
           ) : (
@@ -212,13 +247,22 @@ function AccountBar(props: { o: Online; q: () => string }) {
   );
 }
 
-/** MOGA Hub's packages matching q (the library's field, or the Marketplace panel's), in `sort` order. */
-export function OnlinePane(props: { q: () => string; sort?: HubSort }) {
-  const o: Online = { found: signal<HubCard[] | null>(null), failed: signal(''), importing: signal(''), mine: signal(false), sort: props.sort ?? 'updated' };
+/** MOGA Hub's packages matching q (the library's field, or the Marketplace panel's), in `sort` order; whole projects
+ * when kind says so. */
+export function OnlinePane(props: { q: () => string; sort?: HubSort; kind?: () => 'project' | undefined }) {
+  const o: Online = {
+    found: signal<HubCard[] | null>(null),
+    failed: signal(''),
+    importing: signal(''),
+    mine: signal(false),
+    sort: props.sort ?? 'updated',
+    kind: () => props.kind?.(),
+  };
   const { found, failed, mine } = o;
   effect(() => {
     const q = props.q();
-    void untracked(() => searchOnline(o, q));
+    o.kind();
+    void untracked(() => (found.set(null), searchOnline(o, q)));
   });
   // signed out (in Settings, or elsewhere): 我的 has nobody to list
   effect(() => {
@@ -248,7 +292,11 @@ export function OnlinePane(props: { q: () => string; sort?: HubSort }) {
         mine() ? (
           <Empty icon="upload" title={tr('account.mine_empty_title')} body={tr('account.mine_empty_body')} />
         ) : (
-          <Empty icon="globe" title={tr('library.online.empty_title')} body={tr('library.online.empty_body')} />
+          <Empty
+            icon={o.kind() ? 'clapperboard' : 'globe'}
+            title={tr(o.kind() ? 'market.projects_empty_title' : 'library.online.empty_title')}
+            body={tr(o.kind() ? 'market.projects_empty_body' : 'library.online.empty_body')}
+          />
         )
       ) : (
         <View class="flex-row flex-wrap gap-(--space-3)" onLayout={bind((e) => width.set(e.bounds.size.width))} testID="online-grid">
