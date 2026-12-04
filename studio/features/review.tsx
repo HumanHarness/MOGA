@@ -7,7 +7,6 @@
 import { iconOfComposition } from '../ui/labels';
 import { compositionIcon } from './labels';
 import { computed, effect, signal, Storage, Text, View } from 'nsh';
-import { Picker } from '../ui/select';
 import { Button as Press } from 'nsh/base';
 import { Button, IconButton, SplitButton } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -18,7 +17,6 @@ import { BasisRow } from './basis';
 import { op, type Batch, type Changes, type FeedbackLink, type Message, type Unit } from '../api';
 import {
   active,
-  autoAccept,
   closeTab,
   composition as current,
   error,
@@ -30,13 +28,11 @@ import {
   refresh,
   revision,
   send,
-  setAutoAccept,
-  standsAlone,
-  type Threshold,
   tabs,
   tell,
   timeline,
   versions,
+  tellError,
 } from '../store';
 import { noteFocused, seek } from './feedback';
 import { isOpen, openSide, PREVIEW } from '../panels';
@@ -384,45 +380,21 @@ async function sendBack(from: string, to: string, units: Unit[], notes: Record<s
   await send(tr('review.send_back_prompt', { names, feedback }));
   // the reason is kept as a note either way; say plainly when the agent did not get it
   w.run(() => {
-    if (error()) tell(tr('review.toast_not_sent', { names, why: why(error()) }));
+    if (error()) tellError(tr('review.toast_not_sent', { names, why: why(error()) }), error());
     else tell(tr('review.toast_sent', { names }));
   });
 }
 
-// ---- keeping by default, by confidence (`autoAccept`, kept in the store beside the agent's questions 'all' answers)
+// ---- every change of the agent's is kept by itself (it still shows, and can still be taken back): agents outside too,
+// as soon as their batches are known (a reply here is kept when it finishes, in its own card)
 const outsideAsked = new Set<string>();
-// it covers agents outside too: what of their batches is sure enough stands as soon as it is known (a reply here
-// stands when it finishes, in its own card)
 scopeEffect(() => {
-  autoAccept();
   for (const b of batches()) {
-    const sure = b.by ? [] : b.pending.filter((u) => standsAlone(u) && !outsideAsked.has(`${b.to}/${u.id}`));
+    const sure = b.by ? [] : b.pending.filter((u) => !outsideAsked.has(`${b.to}/${u.id}`));
     for (const u of sure) outsideAsked.add(`${b.to}/${u.id}`);
     if (sure.length) void accept(b.from, b.to, sure);
   }
 });
-const THRESHOLDS: { value: Threshold; icon: IconName }[] = [
-  { value: 'none', icon: 'shield-check' },
-  { value: 'high', icon: 'signal-high' },
-  { value: 'medium', icon: 'signal-medium' },
-  { value: 'all', icon: 'check-check' },
-];
-/** Beside the model picker: which of the agent's changes wait for 同意, by how sure it was of them. Its icon alone,
- * one for each step (a shield: each waits; signal bars: what is that sure stands; a double check: all stand), its name
- * in the tooltip and the menu. */
-export function ApprovalPicker() {
-  return (
-    <Picker
-      items={THRESHOLDS.map((x) => ({ value: x.value, icon: x.icon, title: tr(`review.auto_${x.value}`) }))}
-      compact
-      align="end"
-      value={autoAccept()}
-      onChange={(v) => setAutoAccept(v as Threshold)}
-      label={tr('review.mode_label')}
-      testID="approval-pick"
-    />
-  );
-}
 
 /** Values the person is tuning on the element looked at, by path: the after side of the compare paints them, and
  * keeping the element keeps them (the agent hears what it set and what the person set instead). */
@@ -601,11 +573,11 @@ export function TurnChanges(props: { m: Message }) {
   const c = computed(() => (m.checkpoint && to() ? changes()[keyOf(m.checkpoint, to()!)] : undefined));
   const units = computed(() => c()?.units ?? []);
   const waiting = computed(() => units().filter(pending));
-  // a finished reply's changes that are sure enough for the person's threshold stand as soon as they are known
-  // (each once: the list of what waits is read again only after the answer)
+  // a finished reply's changes are kept as soon as they are known (each once: the list of what waits is read again
+  // only after the answer)
   const asked = new Set<string>();
   effect(() => {
-    const sure = m.status === 'done' ? waiting().filter((u) => standsAlone(u) && !asked.has(u.id)) : [];
+    const sure = m.status === 'done' ? waiting().filter((u) => !asked.has(u.id)) : [];
     for (const u of sure) asked.add(u.id);
     if (sure.length) void accept(m.checkpoint!, to()!, sure);
   });

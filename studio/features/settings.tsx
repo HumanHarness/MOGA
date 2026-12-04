@@ -40,10 +40,12 @@ import {
   type AfterSaying,
 } from '../store';
 import { launchStyle, setLaunchStyle, type LaunchStyle } from './splash';
+import { settingsOpen } from './settings-open';
 import { open, panels, subs, toggleSub } from '../panels';
 import { Button as Press } from 'nsh/base';
 import { ACTIONS, custom, keysOf, setKeys, shown, type Action } from '../shortcuts';
 import { UpdateRow } from './update';
+import { resetZoom, STEPS, uiZoom, zoomIn, zoomLabel, zoomOut, ZOOMS } from '../ui/zoom';
 import { CAMERA, cameraEnabled, setCameraEnabled } from './camera';
 import { ChangelogRow } from './changelog';
 import { AFTER } from './feedback';
@@ -260,8 +262,6 @@ function NotificationsPage() {
   );
 }
 
-/** Whether Settings is showing, over the panels. */
-export const settingsOpen = scoped(false);
 export type Section =
   | 'appearance'
   | 'general'
@@ -307,6 +307,25 @@ scopeEffect(() => {
   if (settingsOpen()) track('settings_opened', { section: section() });
 });
 
+/** An action's keys as this platform writes them (⌘+), for a sentence. */
+const keyLabel = (id: string) => {
+  const a = ACTIONS.find((x) => x.id === id);
+  return (a && shown(keysOf(a))) ?? '';
+};
+/** The interface zoom (the desktop): smaller, the level, bigger, and back to actual size. */
+function ZoomPick() {
+  return (
+    <View class="flex-row items-center gap-(--space-2)">
+      <IconButton icon="zoom-out" label={tr('shortcut.ui_zoom_out')} size="sm" disabled={uiZoom() <= STEPS[0]!} onPress={zoomOut} testID="settings-zoom-out" />
+      <Text class="w-12 text-center tabular-nums text-(length:--type-label-large) leading-(--type-label-large-line) text-foreground" testID="settings-zoom">
+        {zoomLabel()}
+      </Text>
+      <IconButton icon="zoom-in" label={tr('shortcut.ui_zoom_in')} size="sm" disabled={uiZoom() >= STEPS.at(-1)!} onPress={zoomIn} testID="settings-zoom-in" />
+      <Button label={tr('shortcut.ui_zoom_reset')} variant="text" size="sm" disabled={uiZoom() === 1} onPress={resetZoom} testID="settings-zoom-reset" />
+    </View>
+  );
+}
+
 const LAUNCHES: { value: LaunchStyle; label: string }[] = (['glide', 'zoom'] as const).map((value) => ({
   value,
   get label() {
@@ -340,6 +359,14 @@ function Page(props: { id: Section }) {
               items={VARIANTS}
             />
           </Row>
+          {ZOOMS ? (
+            <Row
+              title={tr('settings.zoom')}
+              body={tr('settings.zoom_body', { in: keyLabel('ui-zoom-in'), out: keyLabel('ui-zoom-out'), reset: keyLabel('ui-zoom-reset') })}
+            >
+              <ZoomPick />
+            </Row>
+          ) : null}
           <Row title={tr('settings.launch')} body={tr('settings.launch_body')}>
             <Segmented value={launchStyle()} onChange={setLaunchStyle} items={LAUNCHES} testID="settings-launch" />
           </Row>

@@ -1,6 +1,7 @@
 // The feedback card for what is picked on the preview: its range bar (the stretch it is about, by frames), and the
 // card itself with thumbs, words, tags and dimensions. Shown at the head of the feedback panel (features/comments.tsx).
 // Split from preview.tsx.
+import { inContent } from '../ui/zoom';
 import { computed, signal, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { SplitButton } from '../ui/select';
@@ -81,14 +82,14 @@ export function RangeBar(props: { compact?: boolean; fill?: boolean; id?: string
       onStartShouldSetResponder={() => true}
       onResponderGrant={(e) => {
         held.set(around());
-        x0 = e.pageX;
+        x0 = inContent(e).pageX;
         t0 = span()[end];
         which = end;
         mode.set(e.modifiers?.shift ? 'seconds' : e.modifiers?.alt ? 'fine' : 'frames');
         dragging.set(end);
       }}
       onResponderMove={(e) => {
-        const dt = tOf(e.pageX - x0) / (mode() === 'fine' ? 8 : 1);
+        const dt = tOf(inContent(e).pageX - x0) / (mode() === 'fine' ? 8 : 1);
         // from a moment both handles sit together: the drag's direction says which end it pulls out
         if (span().from === span().to && dt) which = dt < 0 ? 'from' : 'to';
         if (dragging() !== which) dragging.set(which);
@@ -448,12 +449,12 @@ export function DimensionChip(props: { id: string; name: string }) {
     <View
       onStartShouldSetResponder={() => true}
       onResponderGrant={(e) => {
-        x0 = e.pageX;
+        x0 = inContent(e).pageX;
         from = scores()[props.id] ?? 3;
         moved = false;
       }}
       onResponderMove={(e) => {
-        const dx = e.pageX - x0;
+        const dx = inContent(e).pageX - x0;
         if (!moved && Math.abs(dx) < 4) return;
         moved = true;
         live.set(Math.max(1, Math.min(5, from + Math.round(dx / STEP))));

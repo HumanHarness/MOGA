@@ -34,6 +34,9 @@ export type PickerRow = {
   hasKey?: boolean;
   /** Found by these too: a pasted id, the service's name. */
   keywords?: string[];
+  /** Its service refuses it for now: "Rate limited", "Until 21:45", "Quota used up" (model-limit.ts). It can still be
+   * taken: the limit may have lifted. */
+  limit?: string;
   /** Listed but not to be taken (a login that is not ready says why). */
   disabled?: boolean;
 };
@@ -174,13 +177,22 @@ export function ModelPicker(props: {
                 <Text class="min-w-0 flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground group-checked:font-semibold group-checked:text-primary">
                   {e.label}
                 </Text>
+                {r?.limit ? (
+                  <View class="shrink-0 flex-row items-center gap-(--space-1)" testID={`${props.testPrefix}-limit-${e.id}`}>
+                    <Icon name="timer" size={14} tone="destructive" />
+                    <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-destructive">{r.limit}</Text>
+                  </View>
+                ) : null}
                 {/* a service with a key here already says so, as Settings' list used to with （已填 key） */}
                 {r?.hasKey && !r.service ? <Icon name="key-round" size={16} tone="primary" /> : null}
                 {r?.service ? (
                   <View class="min-w-0 shrink flex-row items-center gap-(--space-1)">
                     {r.hasKey ? <Icon name="key-round" size={16} tone="primary" /> : null}
                     <BrandIcon brand={r.serviceBrand} size={16} />
-                    <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{r.service}</Text>
+                    {/* a model under a limit says that instead: who serves it is its mark, and its group's heading */}
+                    {r.limit ? null : (
+                      <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{r.service}</Text>
+                    )}
                   </View>
                 ) : null}
                 {e.checked ? <Icon name="check" size={18} tone="primary" /> : null}

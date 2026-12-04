@@ -9,7 +9,7 @@ import * as packages from '../packages.ts';
 import * as bundles from '../bundles.ts';
 import { readAny } from '../package-format.ts';
 import { previewHint } from '../component-build.ts';
-import { inkOf } from '../ink.ts';
+import { coverOf, itemCovers } from '../item-covers.ts';
 import * as hub from '../hub.ts';
 import { cancelDownload, listDownloads, reportTo } from '../download.ts';
 import { folders } from '../organize.ts';
@@ -165,6 +165,12 @@ export const PACKAGE_OPERATIONS: Operation[] = [
           default: false,
           description: 'Overwrite what is under the tag, changes made here included',
         },
+        items: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            "A bundle only: import just these of its items, each <kind>:<name> (component:price-ticker, skill:score-kit, lut:dim, token:kit.type.body, rule:score-max) or a name only one item has. The tokens they use come too (required); the bundle's other items they name are listed (related), not imported. Importing more items later adds to the same record.",
+        },
       },
     },
     positional: ['path'],
@@ -187,7 +193,9 @@ export const PACKAGE_OPERATIONS: Operation[] = [
           replace: i.replace,
           url: fromUrl ? i.url : undefined,
           folder: i.as,
+          items: i.items,
         });
+      if (i.items?.length) throw new Error('items picks from a bundle; this package is one component, import it whole');
       return packages.importPackage(ctx.project, bytes, {
         as: i.as,
         replace: i.replace,
@@ -214,11 +222,30 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       properties: {
         query: { type: 'string' },
         sort: { type: 'string', enum: [...hub.HUB_SORTS], default: 'updated' },
+        kind: { type: 'string', enum: ['component', 'bundle'], description: 'Only component packages, or only bundles' },
         limit: { type: 'integer', minimum: 1, maximum: 100, default: 30 },
       },
     },
     positional: ['query'],
-    run: (ctx, i) => hub.searchFor(ctx.project, i.query ?? '', i.limit ?? 30, i.sort ?? 'updated'),
+    run: (ctx, i) => hub.searchFor(ctx.project, i.query ?? '', i.limit ?? 30, i.sort ?? 'updated', i.kind),
+  },
+  {
+    name: 'hub_items',
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      "What MOGA Hub's packages hold, one by one (no sign-in): each component, skill, rule, colour look (lut) and token, the ones inside bundles too, so one can be brought in without the rest. kind narrows it to one kind; words match the item's name, title or description or its package's; sort as hub_search (by its package's ranking). Each: kind, name, title, description, whole (it is the whole package: a component package), package (its card: name, version, license, publisher…), import (the hub-import arguments for just this one: the package name, with --items <kind>:<name> for a bundle's item) and imported when this project has it. An item carries its package's license.",
+    input: {
+      type: 'object',
+      properties: {
+        query: { type: 'string' },
+        kind: { type: 'string', enum: ['component', 'skill', 'rule', 'lut', 'token'] },
+        sort: { type: 'string', enum: [...hub.HUB_SORTS], default: 'updated' },
+        limit: { type: 'integer', minimum: 1, maximum: 100, default: 30 },
+      },
+    },
+    positional: ['query'],
+    run: (ctx, i) => hub.itemsFor(ctx.project, { query: i.query, kind: i.kind, sort: i.sort, limit: i.limit }),
   },
   {
     name: 'hub_info',
@@ -240,7 +267,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "Import a package from MOGA Hub: <name> (its newest version) or <name>@<version>. It is downloaded, checked whole and copied into components/<tag>/ like import_package (as: another tag; replace: overwrite changes made here), pinned by its hash in moga.json packages. The copy is the project's own from then on.",
+      "Import a package from MOGA Hub: <name> (its newest version) or <name>@<version>. It is downloaded, checked whole and copied into components/<tag>/ like import_package (as: another tag; replace: overwrite changes made here), pinned by its hash in moga.json packages; a bundle puts each item in its place, or only the items asked for (items, as hub_items lists them). The copy is the project's own from then on.",
     mutates: true,
     input: {
       type: 'object',
@@ -249,11 +276,17 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         name: { type: 'string', description: '<name> or <name>@<version>' },
         as: { type: 'string' },
         replace: { type: 'boolean', default: false },
+        items: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            "A bundle only: import just these of its items, each <kind>:<name> (component:price-ticker, skill:score-kit, lut:dim, token:kit.type.body, rule:score-max) or a name only one item has. The tokens they use come too (required); the bundle's other items they name are listed (related), not imported. Importing more items later adds to the same record.",
+        },
       },
     },
     positional: ['name'],
     prepare: (ctx, i) => hub.fetchFromHub(ctx.project, i.name, reportTo(ctx)),
-    run: (ctx, i, fetched: hub.HubFetch) => hub.importFetched(ctx.project, fetched, { as: i.as, replace: i.replace }),
+    run: (ctx, i, fetched: hub.HubFetch) => hub.importFetched(ctx.project, fetched, { as: i.as, replace: i.replace, items: i.items }),
   },
   {
     name: 'downloads',
@@ -308,19 +341,37 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         description: { type: 'string' },
         license: { type: 'string', default: 'MIT' },
         preview: { type: 'boolean', default: true },
+        item_covers: {
+          type: 'boolean',
+          default: true,
+          description: "A bundle: give each component and colour look in it a cover of its own, so the market's card for it shows it",
+        },
       },
     },
     positional: ['tag', 'version'],
     run: async (ctx, i) => {
       if (!i.tag === !i.folder) throw new Error('give tag (a component) or folder (a bundle), one of them');
-      const packed = (await runOperation(i.folder ? 'pack_folder' : 'pack_component', i, ctx)) as { file: string; warnings?: string[]; skipped?: unknown[] };
+      const packed = (await runOperation(i.folder ? 'pack_folder' : 'pack_component', i, ctx)) as {
+        file: string;
+        items?: { kind: string; name: string }[];
+        warnings?: string[];
+        skipped?: unknown[];
+      };
       const r = await hub.publish(new Uint8Array(fs.readFileSync(packed.file)));
       const cover = i.cover || i.cover_data ? (await hub.setCover(r.name, coverBytes(ctx, { image: i.cover, image_data: i.cover_data }))).cover : undefined;
+      const warnings = [...(packed.warnings ?? [])];
+      let covered = 0;
+      if (i.folder && i.item_covers !== false && i.preview !== false)
+        for (const c of await itemCovers(ctx, packed.items ?? [], warnings)) {
+          await hub.setItemCover(r.hash, c.kind, c.name, c.theme, c.png);
+          covered++;
+        }
       return {
         ...r,
         file: packed.file,
         ...(cover ? { cover } : {}),
-        ...(packed.warnings ? { warnings: packed.warnings } : {}),
+        ...(i.folder ? { item_covers: covered } : {}),
+        ...(warnings.length ? { warnings } : {}),
         ...(packed.skipped ? { skipped: packed.skipped } : {}),
       };
     },
@@ -651,30 +702,6 @@ const pictureType = (b: Uint8Array) =>
 /** A chosen cover's bytes, from a file or base64. */
 const coverBytes = (ctx: Context, i: { image?: string; image_data?: string }) =>
   new Uint8Array(i.image_data ? Buffer.from(i.image_data, 'base64') : fs.readFileSync(path.resolve(ctx.project.dir, i.image!)));
-
-/** A component's light and dark covers: the frame of preview_component that shows the most of it (an entrance has
- * landed, an exit has not begun), so the card shows the component whole. A failure is a warning: the package goes
- * without a cover. So is a component with no x-moga-preview, which the Hub shows over the whole frame with its defaults. */
-async function coverOf(ctx: Context, tag: string, warnings: string[]): Promise<Record<string, Uint8Array> | undefined> {
-  try {
-    const pv = (await runOperation('preview_component', { tag, theme: 'both', frames: 6 }, ctx)) as {
-      frames: { file: string; theme: string }[];
-      errors: string[];
-    };
-    if (pv.errors.length) throw new Error(`it threw while drawing: ${pv.errors[0]}`);
-    const best = new Map<string, { file: Uint8Array; ink: number }>();
-    for (const f of pv.frames) {
-      const file = new Uint8Array(fs.readFileSync(path.resolve(ctx.project.dir, f.file)));
-      const { ink } = inkOf(file);
-      // ties go to the later frame, where its animation has settled
-      if (ink >= (best.get(f.theme)?.ink ?? -1)) best.set(f.theme, { file, ink });
-    }
-    return Object.fromEntries([...best].map(([theme, b]) => [`${theme}.png`, b.file]));
-  } catch (e) {
-    warnings.push(`packed without a preview: ${(e as Error).message}`);
-    return undefined;
-  }
-}
 
 /** A warning for each component its publisher has not framed (x-moga-preview), so the Hub's live preview shows it well. */
 function framingWarnings(ctx: Context, tags: string[], warnings: string[]) {

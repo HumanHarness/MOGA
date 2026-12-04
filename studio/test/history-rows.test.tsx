@@ -1,4 +1,4 @@
-// 历史's rows, one line each: who as the badge (how many wait on its corner), what, the elements, when, ✓✓ | ✕.
+// 历史's rows, one line each: who as the badge, what, the elements it changed, when.
 // nsh test --target web test/history-rows.test.tsx
 import { expect, open, test } from 'nsh/test';
 
@@ -17,8 +17,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     });
     await app.waitFor('id:stage', { timeout: 15000 });
     if (!app.shows('id:history')) await app.press('id:rail-history');
-    await app.waitFor('id:review-chip', { timeout: 15000 });
-    await app.waitFor('label:全部同意（1 处）', { timeout: 10000 });
+    await app.waitFor('id:history >> text:结尾 logo 放大到 260，看得清', { timeout: 15000 });
     await app.wait(1200);
     // the step names the elements it changed, and no confidence is shown
     expect(app.texts().includes('logo')).toBe(true);

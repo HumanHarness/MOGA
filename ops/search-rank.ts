@@ -1,15 +1,16 @@
-// What search finds and in which order (FR1): the hits of the library's kinds that are not documents (tokens, components,
-// skills, websites, codebases), and the ranking of every hit against the words asked. A word matches as itself or as
-// a word of its editing group (search-words.ts); when nothing holds every word whole, what holds most of them comes
-// back, a run of Chinese read as the words in it. A word in a name or title counts for more than one in the detail,
-// and that more than one inside (a composition's element text) or in a folder; the library's things come before what
-// was said or done about them. scripts/bench-search.ts measures it.
+// What search finds and in which order (FR1): the hits of the library's kinds that are not compositions or media (tokens,
+// components, skills, websites, documents, codebases), and the ranking of every hit against the words asked. A word
+// matches as itself or as a word of its editing group (search-words.ts); when nothing holds every word whole, what holds
+// most of them comes back, a run of Chinese read as the words in it. A word in a name or title counts for more than one
+// in the detail, and that more than one inside (a composition's element text) or in a folder; the library's things come
+// before what was said or done about them. scripts/bench-search.ts measures it.
 import type { Project } from './project.ts';
 import { codebases } from './codebases.ts';
 import { matching, partly } from './search-index.ts';
 import { textScore } from './search-text.ts';
 import { alternatives, colourWords, pieces } from './search-words.ts';
 import { listSites } from './sites.ts';
+import { listDocuments, wordsOf } from './documents.ts';
 import * as tokens from './tokens.ts';
 
 /** One thing search can find. */
@@ -65,6 +66,24 @@ export function libraryHits(
       title: w.title || w.name,
       address: `site:${w.name}`,
       detail: w.url,
+    })),
+    // a document by its title and outline, and by every word in it
+    ...(want('document') ? listDocuments(ctx.project.dir) : []).map((d) => ({
+      kind: 'document',
+      id: d.name,
+      title: d.title,
+      address: `document:${d.name}`,
+      detail: [
+        d.format.toUpperCase(),
+        d.pages ? `${d.pages} pages` : '',
+        d.outline
+          .slice(0, 8)
+          .map((h) => h.title)
+          .join(' · '),
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      words: [d.outline.map((h) => h.title).join('\n'), wordsOf(ctx.project.dir, d.name)],
     })),
     ...(want('codebase') ? codebases(ctx.project.config) : []).map((c) => ({
       kind: 'codebase',

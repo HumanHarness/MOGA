@@ -8,7 +8,7 @@ import { spot } from '../ui/spot';
 const small = 'tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground';
 
 /** One small offer: an icon, what it makes, and what goes in it. */
-export function Offer(props: { icon: 'file-code' | 'shapes'; title: string; body: string; onPress: () => void; testID: string }) {
+export function Offer(props: { icon: 'file-code' | 'shapes' | 'layers'; title: string; body: string; onPress: () => void; testID: string }) {
   return (
     <Press
       class="min-w-40 flex-1 gap-(--space-2) rounded-(--radius-lg) bg-surface-container-high p-(--space-4) hover:bg-surface-container-highest"

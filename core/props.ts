@@ -7,7 +7,24 @@ import { ADJUSTMENT_PROPS } from './grade.ts';
 export type PropType = Exclude<LayerType, 'rect'> | 'group';
 
 /** Props every element has. x and y are its centre. */
-export const COMMON_PROPS = ['x', 'y', 'w', 'h', 'scale', 'rotate', 'opacity', 'z', 'blur', 'clipX', 'clipY', 'clipW', 'clipH', 'clipR'] as const;
+export const COMMON_PROPS = [
+  'x',
+  'y',
+  'w',
+  'h',
+  'scale',
+  'rotate',
+  'tiltX',
+  'tiltY',
+  'opacity',
+  'z',
+  'blur',
+  'clipX',
+  'clipY',
+  'clipW',
+  'clipH',
+  'clipR',
+] as const;
 
 /** Props of each type, besides the common ones. A rect is a shape with no path. */
 export const TYPE_PROPS: Record<PropType, readonly string[]> = {
@@ -29,7 +46,7 @@ export const TYPE_PROPS: Record<PropType, readonly string[]> = {
     'staggerEase',
     'staggerSeed',
   ],
-  shape: ['fill', 'stroke', 'strokeWidth', 'radius', 'shadow', 'd', 'draw', 'drawStart'],
+  shape: ['fill', 'stroke', 'strokeWidth', 'radius', 'shadow', 'd', 'draw', 'drawStart', 'points'],
   image: ['src', 'fit', 'radius', 'fill', 'stroke', 'strokeWidth', 'shadow'],
   video: ['src', 'in', 'start', 'rate', 'fit', 'radius', 'fill', 'stroke', 'strokeWidth', 'shadow'],
   audio: ['src', 'in', 'volume', 'fadeIn', 'fadeOut'],
@@ -81,6 +98,8 @@ const FIELDS: Record<string, string> = {
   keyframes: 'edit_elements keyframes',
   name: 'edit_elements name',
   end: 'edit_elements end',
+  space: 'edit_elements { element: "<nested composition id>", space: "shared" } (beside props, not in them)',
+  card: 'edit_elements { element: "<id>", card: "<the card\'s element>" } (beside props, not in them)',
 };
 /** A colour prop, by the type that has it. */
 const COLOUR: Partial<Record<PropType, string>> = { text: 'color', shape: 'fill' };
@@ -126,12 +145,13 @@ export function unknownProp(t: PropType, prop: string, attrs?: string[]): string
 export function propsGuide(): string {
   const own = (t: PropType) => TYPE_PROPS[t].join(', ');
   return [
-    `every element: ${COMMON_PROPS.join(', ')} (x, y: its centre)`,
+    `every element: ${COMMON_PROPS.join(', ')} (x, y: its centre; tiltX, tiltY: degrees it turns about its horizontal or vertical axis, in perspective, for a flip; z: stacking, or with a camera lens its depth in px, higher nearer)`,
     ...(['text', 'shape', 'image', 'video', 'composition', 'html'] as const).map((t) => `${t === 'shape' ? 'shape (rect)' : t}: ${own(t)}`),
     `code: ${own('code')}; values for its page as "param:<name>" (keyframe them for a curve the page reads), each declared in params { <name>: { type, label, min, max, step, unit, options, default } } so a person can tune it`,
     `audio (no picture, none of the above): ${own('audio')}; keyframes on volume make its level curve (a duck under a voice, a swell), eased like any keyframe`,
     `component: ${own('component')}; its attrs in attrs{} (list_components tag), keyframed as "attr:<name>"`,
     `adjustment (grades everything under it; no box): opacity (how much of the grade), ${own('adjustment')}`,
-    'a group (a composition with elements): none of its own',
+    'a group (a composition with elements): none of its own; space "shared" puts its elements into the depth space it is in',
+    'the camera ("@camera", "<group>@camera"): x, y (the point at the frame centre), zoom, z (lower pushes in), lens (px; above 0 every element is drawn in perspective at its z, nearer over farther), focus (a z, or "@<element>" to follow that element: keyframe it from one element to another for a focus pull), aperture (depth-of-field blur); lens and aperture change every element, so keep them unless asked',
   ].join('; ');
 }

@@ -14,7 +14,7 @@ import { Dialog } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
-import { Picker, SplitButton } from '../ui/select';
+import { SplitButton } from '../ui/select';
 import { Segmented } from '../ui/tabs';
 import { dialogBox } from '../ui/dialog';
 import { Empty } from '../ui/surface';
@@ -28,6 +28,22 @@ import { here, perScope, scoped, scopedComputed } from '../scope';
 import { GuideLayer } from './guide';
 import { spot } from '../ui/spot';
 import { askPermission, notify } from '../notify';
+import { saveFile } from './save-file';
+import {
+  Advanced,
+  advanced,
+  enc,
+  encLine,
+  encodeInput,
+  format,
+  FormatPicker,
+  pickFormat,
+  pickQuality,
+  pickTransparent,
+  quality,
+  transparent,
+  typedOk,
+} from './export-encoding';
 
 export const EXPORTS = 'exports';
 
@@ -64,7 +80,7 @@ export type Entry = {
   out?: string;
   error?: string;
 };
-type Result = { out: string; frames?: number; seconds?: number };
+type Result = { out: string; width?: number; height?: number; frames?: number; seconds?: number };
 type Job = { id: string; status: Status; done: number; total: number; result?: Result[] | Result; error?: string };
 
 export const queue = scoped<Entry[]>([]);
@@ -107,58 +123,13 @@ const scope = scoped<'this' | 'tabs' | 'picked'>('this');
 /** Each target's size, frame rate and length, read as the dialog opens. */
 const dims = scoped<Record<string, Pick<Timeline, 'width' | 'height' | 'fps' | 'duration'>>>({});
 const file = scoped('');
-const range = scoped<'whole' | 'scene' | 'selection'>('whole');
+const range = scoped<'whole' | 'scene' | 'selection' | 'element'>('whole');
+/** The element the dialog can render alone: the one picked, as the dialog opens. */
+const alone = scoped('');
 /** Light or dark: the preview's, as the dialog opens. A video has one look; the tokens' light and dark values are not an export choice. */
 const theme = scoped<Theme>('light');
 /** The languages to export, '' for the source language; at least one. */
 const langs = scoped<string[]>(['']);
-const quality = scoped<'final' | 'draft'>('final');
-
-// ---- encoding: what final and draft are (ops/render.ts ENCODE_DEFAULTS), and the advanced settings that start from them
-type Codec = 'h264' | 'h265';
-type Enc = { codec: Codec; rate: 'crf' | 'bitrate'; crf: number; mbps: number; preset: string; keyframe: number; audio: number };
-const DEFAULTS: Record<'final' | 'draft', Enc> = {
-  final: { codec: 'h264', rate: 'crf', crf: 18, mbps: 8, preset: 'veryfast', keyframe: 2, audio: 192 },
-  draft: { codec: 'h264', rate: 'crf', crf: 26, mbps: 3, preset: 'ultrafast', keyframe: 2, audio: 128 },
-};
-const PRESETS = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium', 'slow', 'slower', 'veryslow'];
-const enc = scoped<Enc>({ ...DEFAULTS.final });
-const advanced = scoped(false);
-/** Text fields of the advanced settings, as typed (a number is read from them when it is one). */
-const typed = scoped({ crf: '18', mbps: '8', keyframe: '2' });
-const setEnc = (p: Partial<Enc>) => enc.update((e) => ({ ...e, ...p }));
-const pickQuality = (q: 'final' | 'draft') => {
-  quality.set(q);
-  enc.set({ ...DEFAULTS[q] });
-  typed.set({ crf: String(DEFAULTS[q].crf), mbps: String(DEFAULTS[q].mbps), keyframe: String(DEFAULTS[q].keyframe) });
-};
-const numberIn = (t: string, lo: number, hi: number) => {
-  const n = Number(t.trim());
-  return t.trim() && Number.isFinite(n) && n >= lo && n <= hi ? n : null;
-};
-const typedOk = () =>
-  (enc().rate === 'crf' ? numberIn(typed().crf, 0, 51) !== null : numberIn(typed().mbps, 0.1, 200) !== null) && numberIn(typed().keyframe, 0.1, 60) !== null;
-/** The encoding as render's `encode` takes it. */
-const encodeInput = () => {
-  const e = enc();
-  return {
-    codec: e.codec,
-    ...(e.rate === 'crf' ? { crf: e.crf } : { bitrate: Math.round(e.mbps * 1000) }),
-    preset: e.preset,
-    keyframe: e.keyframe,
-    audio: e.audio,
-  };
-};
-const codecName = (c: Codec) => (c === 'h265' ? 'H.265' : 'H.264');
-/** The encoding in a line: H.264 · CRF 18 · veryfast · 关键帧 2 秒 · 声音 192 kbps. */
-const encLine = (e: Enc) =>
-  [
-    codecName(e.codec),
-    e.rate === 'crf' ? `CRF ${e.crf}` : `${e.mbps} Mbps`,
-    ...(WEB ? [] : [e.preset]),
-    tr('export.keyframe_every', { secs: e.keyframe }),
-    tr('export.audio_kbps', { kbps: e.audio }),
-  ].join(' · ');
 const size = scoped<'full' | 'half'>('full');
 const problem = scoped('');
 
@@ -168,6 +139,13 @@ const sceneNow = () => timeline()?.scenes.find((s) => playhead() >= s.start && p
 const stretch = () => {
   const s = selection();
   return s && s.from !== undefined && s.to !== undefined && s.to > s.from ? { from: s.from, to: s.to } : null;
+};
+
+/** The one element picked on the timeline or the preview, any kind: what the dialog can render alone. */
+const pickedLayer = () => {
+  const s = selection();
+  if ((s?.picks?.length ?? 0) > 1) return '';
+  return (s?.picks?.length === 1 ? s.picks[0].layer : s?.layer) ?? '';
 };
 
 const openComps = () => [
@@ -203,6 +181,8 @@ function prepare(names?: string[]) {
   setTargets(list);
   file.set(list[0]);
   range.set(single() && stretch() ? 'selection' : 'whole');
+  alone.set(single() ? pickedLayer() : '');
+  pickFormat('mp4');
   theme.set(mode());
   advanced.set(false);
   langs.set(['']);
@@ -215,12 +195,22 @@ export function openExport(names?: string[]) {
   if (prepare(names)) exportDialog.set(true);
 }
 
+/** Opens the dialog on the element picked, by itself and transparent: a motion graphic for another editor. */
+export function openLayerExport() {
+  if (!prepare() || !alone()) return;
+  range.set('element');
+  file.set(`${composition()}-${alone()}`);
+  pickTransparent(true);
+  exportDialog.set(true);
+}
+
 /** Straight into the queue with the dialog's defaults (the whole composition, final quality, the source language,
  * the preview's look): the Exports panel's 渲染视频. Every open composition when `all`. */
 export function renderNow(all = false) {
   if (!prepare(all ? openComps() : undefined)) return;
   if (all) scope.set('tabs');
   range.set('whole');
+  pickFormat('mp4');
   pickQuality('final');
   size.set('full');
   void addToQueue();
@@ -235,11 +225,19 @@ const secondsOf = (name: string) => {
   if (!d) return 0;
   if (single() && range() === 'scene' && sceneNow()) return sceneNow()!.end - sceneNow()!.start;
   if (single() && range() === 'selection' && stretch()) return stretch()!.to - stretch()!.from;
+  if (single() && range() === 'element' && alone()) {
+    const p = timeline()
+      ?.tracks.flatMap((t) => t.parts)
+      .find((x) => x.layer === alone());
+    if (p) return p.end - p.start;
+  }
   return d.duration;
 };
 const seconds = scopedComputed(() => targets().reduce((a, n) => a + secondsOf(n), 0));
 /** The pixels at a scale, when every target is the same size; null when they differ. */
 const sizeOf = (k: number) => {
+  // one layer alone is its own size, which the render finds: the choice is the full or half of it
+  if (single() && range() === 'element') return null;
   const all = [
     ...new Set(
       targets()
@@ -265,8 +263,22 @@ async function addToQueue() {
   if (!names.length || (!many && !FILE.test(file().trim()))) return;
   void askPermission();
   const scene = single() && range() === 'scene' ? sceneNow() : undefined;
-  const where = scene?.id ? { element: scene.id } : single() && range() === 'selection' && stretch() ? { from: stretch()!.from, to: stretch()!.to } : {};
-  const part = scene ? tr('export.range_scene_of', { id: scene.id }) : 'from' in where ? tr('export.range_selection') : tr('export.range_whole');
+  const one = single() && range() === 'element' && alone() ? alone() : '';
+  const where = one
+    ? { element: one, alone: true }
+    : scene?.id
+      ? { element: scene.id }
+      : single() && range() === 'selection' && stretch()
+        ? { from: stretch()!.from, to: stretch()!.to }
+        : {};
+  const part = one
+    ? tr('export.range_element', { id: one })
+    : scene
+      ? tr('export.range_scene_of', { id: scene.id })
+      : 'from' in where
+        ? tr('export.range_selection')
+        : tr('export.range_whole');
+  const ext = format();
   const ls = langs().map((l) => l || undefined);
   const k = size() === 'half' ? 0.5 : 1;
   try {
@@ -281,7 +293,7 @@ async function addToQueue() {
         // one pin per video, taken now (a render releases its pin when it ends): what is edited from here on does not
         // reach these videos
         const pin = (await op<{ pin: string }>('pin', { composition: name, ...(l ? { lang: l } : {}) }, w)).pin;
-        const out = `out/${stem}${split && l ? '-' + l : ''}.mp4`;
+        const out = `out/${stem}${split && l ? '-' + l : ''}.${ext}`;
         added.push({
           key: ++seq,
           composition: name,
@@ -299,7 +311,17 @@ async function addToQueue() {
           height: even(d.height * k),
           fps: d.fps,
           at: clock(),
-          input: { composition: pin, theme: theme(), ...where, quality: quality(), encode: encodeInput(), scale: k, out, background: true },
+          input: {
+            composition: pin,
+            theme: theme(),
+            ...where,
+            ...(transparent() ? { transparent: true } : {}),
+            quality: quality(),
+            encode: encodeInput(),
+            scale: k,
+            out,
+            background: true,
+          },
           status: 'waiting',
           done: 0,
           total: 0,
@@ -369,7 +391,15 @@ async function runEntry(e: Entry): Promise<Entry> {
     } else {
       const r = Array.isArray(j.result) ? j.result[0] : j.result;
       const out = r?.out;
-      p({ status: 'done', done: j.total, out, took: r?.seconds, ...(r?.frames ? { frames: r.frames } : {}) });
+      p({
+        status: 'done',
+        done: j.total,
+        out,
+        took: r?.seconds,
+        ...(r?.frames ? { frames: r.frames } : {}),
+        // one element alone is its own size, not the composition's
+        ...(r?.width && r.height ? { width: r.width, height: r.height } : {}),
+      });
       if (out) await w.run(() => delivered(e, out));
     }
   } catch (err) {
@@ -432,23 +462,9 @@ export async function download(out: string, name: string) {
   const dir = info()?.dir ?? '';
   // the out/ folder is served at /files/
   const rel = (out.startsWith(dir) ? out.slice(dir.length) : name).replace(/^[\\/]*out[\\/]/, '').replace(/^[\\/]+/, '');
-  type Link = { href: string; download: string; click(): void; remove(): void };
-  type Win = {
-    document: { createElement(t: string): Link; body: { appendChild(n: unknown): void } };
-    URL: { createObjectURL(b: Blob): string; revokeObjectURL(u: string): void };
-  };
-  const g = globalThis as unknown as { top?: Win | null } & Win;
-  const win = g.top ?? g;
   const res = await fetch(fileUrl(`files/${rel}`));
   if (!res.ok) throw new Error(`${res.status}`);
-  const url = win.URL.createObjectURL(await res.blob());
-  const a = win.document.createElement('a');
-  a.href = url;
-  a.download = name;
-  win.document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => win.URL.revokeObjectURL(url), 60_000);
+  saveFile(name, await res.blob());
 }
 
 // ---------------------------------------------------------------- files
@@ -583,93 +599,6 @@ export function ExportButton() {
   );
 }
 
-/** The advanced encoding settings, under the quality row: each starts from final's or draft's value. */
-function Advanced(props: { label: string; note: string }) {
-  const field = (k: 'crf' | 'mbps' | 'keyframe', lo: number, hi: number, key: 'crf' | 'mbps' | 'keyframe') => (t: string) => {
-    typed.update((x) => ({ ...x, [k]: t }));
-    const n = numberIn(t, lo, hi);
-    if (n !== null) setEnc({ [key]: n });
-  };
-  return (
-    <View class="gap-(--space-4) rounded-(--radius) bg-surface-container p-(--space-4)" testID="export-advanced-body">
-      <View class="flex-row flex-wrap gap-(--space-6)">
-        <View class="gap-(--space-2)">
-          <Text class={props.label}>{tr('export.codec')}</Text>
-          <Segmented
-            value={enc().codec}
-            onChange={(c) => setEnc({ codec: c })}
-            items={[
-              { value: 'h264' as const, label: 'H.264' },
-              { value: 'h265' as const, label: 'H.265' },
-            ]}
-            testID="export-codec"
-          />
-        </View>
-        <View class="gap-(--space-2)">
-          <Text class={props.label}>{tr('export.rate')}</Text>
-          <Segmented
-            value={enc().rate}
-            onChange={(r) => setEnc({ rate: r })}
-            items={[
-              { value: 'crf' as const, label: tr('export.rate_crf') },
-              { value: 'bitrate' as const, label: tr('export.rate_bitrate') },
-            ]}
-            testID="export-rate"
-          />
-        </View>
-      </View>
-      <Text class={props.note}>{enc().codec === 'h265' ? tr('export.codec_h265_note') : tr('export.codec_h264_note')}</Text>
-      <View class="flex-row gap-(--space-4)">
-        <View class="flex-1 gap-(--space-2)">
-          <Text class={props.label}>{enc().rate === 'crf' ? tr('export.crf') : tr('export.mbps')}</Text>
-          {enc().rate === 'crf' ? (
-            <TextField value={typed().crf} onChange={field('crf', 0, 51, 'crf')} label={tr('export.crf')} placeholder="18" testID="export-crf" />
-          ) : (
-            <TextField value={typed().mbps} onChange={field('mbps', 0.1, 200, 'mbps')} label={tr('export.mbps')} placeholder="8" testID="export-mbps" />
-          )}
-        </View>
-        <View class="flex-1 gap-(--space-2)">
-          <Text class={props.label}>{tr('export.keyframe')}</Text>
-          <TextField
-            value={typed().keyframe}
-            onChange={field('keyframe', 0.1, 60, 'keyframe')}
-            label={tr('export.keyframe')}
-            placeholder="2"
-            testID="export-keyframe"
-          />
-        </View>
-      </View>
-      <Text class={props.note}>{enc().rate === 'crf' ? tr('export.crf_note') : tr('export.mbps_note')}</Text>
-      <If when={!WEB}>
-        <View class="gap-(--space-2)">
-          <Text class={props.label}>{tr('export.preset')}</Text>
-          <Picker
-            label={tr('export.preset')}
-            value={enc().preset}
-            items={PRESETS.map((p) => ({ value: p, title: p === DEFAULTS.final.preset ? `${p} · ${tr('export.preset_default')}` : p }))}
-            onChange={(p) => setEnc({ preset: p })}
-            outlined
-            testID="export-preset"
-          />
-          <Text class={props.note}>{tr('export.preset_note')}</Text>
-        </View>
-      </If>
-      <View class="gap-(--space-2)">
-        <Text class={props.label}>{tr('export.audio')}</Text>
-        <Segmented
-          value={String(enc().audio)}
-          onChange={(a) => setEnc({ audio: Number(a) })}
-          items={['96', '128', '192', '320'].map((a) => ({ value: a, label: `${a} kbps` }))}
-          testID="export-audio"
-        />
-      </View>
-      <If when={WEB}>
-        <Text class={props.note}>{tr('export.web_rate_note')}</Text>
-      </If>
-    </View>
-  );
-}
-
 export function ExportDialog() {
   const label = 'text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground';
   const note = 'text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground';
@@ -742,9 +671,14 @@ export function ExportDialog() {
               { value: 'whole' as const, label: tr('export.range_whole') },
               { value: 'scene' as const, label: tr('export.range_scene_of', { id: sceneNow()?.id ?? '' }) },
               ...(stretch() ? [{ value: 'selection' as const, label: tr('export.range_selection') }] : []),
+              ...(alone() ? [{ value: 'element' as const, label: tr('export.range_element', { id: alone() }) }] : []),
             ]}
           />
+          <If when={range() === 'element'}>
+            <Text class={note}>{tr('export.range_element_note')}</Text>
+          </If>
         </View>
+        <FormatPicker label={label} note={note} />
         <View class="gap-(--space-2)">
           <Text class={label}>{tr('export.quality')}</Text>
           <Segmented
@@ -802,7 +736,9 @@ export function ExportDialog() {
           <Text class="tabular-nums text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
             {tr('export.summary', { n: count(), secs: seconds().toFixed(1), size: pixels(), fps: fpsLabel() })}
           </Text>
-          <Text class={note}>{WEB ? tr('export.codec_web') : tr('export.codec_desktop')}</Text>
+          <If when={format() === 'mp4'}>
+            <Text class={note}>{WEB ? tr('export.codec_web') : tr('export.codec_desktop')}</Text>
+          </If>
           <Text class={note}>{tr('export.snapshot_note')}</Text>
         </View>
         {problem() ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{problem()}</Text> : null}
@@ -935,12 +871,19 @@ function Offers() {
             </View>
           </View>
         </If>
-        <If when={p() && (p()!.component || p()!.asset)}>
+        <If when={tl() && pickedLayer()}>
           <Text class="px-(--space-1) text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-muted-foreground">
-            {tr('export.picked', { name: p()!.name })}
+            {tr('export.picked', { name: pickedLayer() })}
           </Text>
           <View class="flex-row flex-wrap gap-(--space-2)">
-            <If when={p()!.component}>
+            <Offer
+              icon="layers"
+              title={tr('export.offer_layer')}
+              body={tr('export.offer_layer_body', { name: pickedLayer() })}
+              onPress={openLayerExport}
+              testID="export-offer-layer"
+            />
+            <If when={p()?.component}>
               <Offer
                 icon="file-code"
                 title={tr('export.offer_component')}
@@ -949,7 +892,7 @@ function Offers() {
                 testID="export-offer-component"
               />
             </If>
-            <If when={p()!.asset}>
+            <If when={p()?.asset}>
               <Offer
                 icon="shapes"
                 title={tr('export.offer_asset')}
@@ -972,6 +915,9 @@ function Shortcuts() {
     <View class="flex-row flex-wrap gap-(--space-2) px-(--space-4)" testID="export-shortcuts">
       <If when={composition()}>
         <Chip label={tr('export.quick_render', { name: titleOf(composition()) })} icon="film" onPress={() => renderNow()} testID="export-quick-render" />
+      </If>
+      <If when={composition() && pickedLayer()}>
+        <Chip label={tr('export.quick_layer', { name: pickedLayer() })} icon="layers" onPress={openLayerExport} testID="export-quick-layer" />
       </If>
       <If when={p()?.component}>
         <Chip

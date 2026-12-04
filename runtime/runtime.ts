@@ -20,8 +20,6 @@ import {
   mixValue,
   unitDelays,
   MOTION_DEFAULTS,
-  typeTimes,
-  TYPE_FADE_FRAMES,
   nestedTime,
 } from '../core/core.ts';
 import type { CompiledGroup } from '../core/types.ts';
@@ -35,6 +33,9 @@ import { loadCubes, makePass, splitWorlds, type Pass } from './adjust.ts';
 import { gradeOf, type Cube } from '../core/grade.ts';
 import { groupLook, sceneBlurrer, svgDefs } from './transitions.ts';
 import { seeded, settled } from './component-ctx.ts';
+import { cameraProps, camOf, spaceOf, NO_CAM, type Cam } from '../core/depth.ts';
+import { placeInDepth, flatGroupIndex, tilt, FLAT_EYE, onCard } from './depth.ts';
+import { paintTyping, typedText } from './typing.ts';
 const SVG = 'http://www.w3.org/2000/svg';
 
 /**
@@ -99,15 +100,6 @@ type Theme = 'light' | 'dark';
     return Array.from(text);
   }
 
-  type Cam = { x: number; y: number; zoom: number; focus: number; aperture: number };
-  const NO_CAM: Cam = { x: 0, y: 0, zoom: 1, focus: 0, aperture: 0 };
-  // the characters of a text typed so far (typed: 0–1), by grapheme so CJK and emoji never split
-  const graphemes = (t: string) => Array.from(t);
-  function typedText(text: string, typed: unknown): string {
-    if (typed === undefined || typed === null || typed === '') return text;
-    const g = graphemes(text);
-    return g.slice(0, Math.round(clamp(Number(typed)) * g.length)).join('');
-  }
   const FONTS: Record<string, string> = {
     sans: '',
     serif: "'Noto Serif', 'Noto Sans SC', serif",
@@ -259,7 +251,9 @@ type Theme = 'light' | 'dark';
     // camera moves it too. "fixed" elements stay on the frame: one listed before the world's elements sits behind them,
     // one listed after in front.
     function buildGroup(g: CompiledGroup, parent: HTMLElement) {
-      const se = document.createElement('div');
+      // a shared group has no frame of its own: its elements go into the world of the space it shares (core/depth.ts)
+      const se = g.shared ? (parent.parentElement as HTMLDivElement) : document.createElement('div');
+      if (g.shared) return buildElements(g, se, parent as HTMLDivElement);
       se.className = 'scene';
       // only the page's own composition names its groups and elements: hosts and checks find those, never a nested one's
       if (!depth && g.id) se.dataset.group = g.id;
@@ -270,6 +264,9 @@ type Theme = 'light' | 'dark';
       world.className = 'world';
       se.appendChild(world);
       worldEls.set(g.id, [world]);
+      buildElements(g, se, world);
+    }
+    function buildElements(g: CompiledGroup, se: HTMLDivElement, world: HTMLDivElement) {
       const byId = new Map(g.layers.map((l) => [l.id, l]));
       for (const ch of g.children) {
         if (ch.group !== undefined) {
@@ -330,6 +327,7 @@ type Theme = 'light' | 'dark';
         nodes.set(l.id, e);
       }
       const marks = g.children.flatMap((ch) => (ch.layer !== undefined && byId.get(ch.layer)?.type === 'adjustment' ? [ch.layer] : []));
+      if (g.shared) return;
       const ground = splitWorlds(se, worldEls.get(g.id)!, marks, nodes, passes, () => makePass(C.meta.width, C.meta.height, passes.size + depth * 1000));
       if (ground) grounds.set(g.id, ground);
     }
@@ -365,59 +363,14 @@ type Theme = 'light' | 'dark';
       }
     }
 
-    function cameraAt(scene: CompiledGroup, lt: number): Cam | null {
-      if (!scene.camera) return null;
-      const p = layerProps(scene.camera, lt, C, theme);
-      return { x: +p.x, y: +p.y, zoom: +p.zoom || 1, focus: +p.focus || 0, aperture: +p.aperture || 0 };
-    }
-
-    // cadenced typing (layer.typing): characters land on their own beats and fade in over a few frames; the caret is
-    // solid while typing and blinks once it waits. hold: true keeps the untyped rest's space.
-    function paintTyping(e: LayerEl, l: CompiledLayer, p: Record<string, any>, full: string, lt: number) {
-      const fps = C.meta.fps;
-      const g = graphemes(full);
-      const at = typeTimes(full, l.typing!, fps);
-      e.replaceChildren();
-      let solid = '';
-      const flush = () => {
-        if (solid) e.appendChild(document.createTextNode(solid));
-        solid = '';
-      };
-      let shown = 0;
-      g.forEach((ch, i) => {
-        const a = clamp(((lt - at[i]) * fps) / TYPE_FADE_FRAMES);
-        if (lt < at[i]) return;
-        shown = i + 1;
-        if (a >= 1) solid += ch;
-        else {
-          flush();
-          const s = document.createElement('span');
-          s.textContent = ch;
-          s.style.opacity = String(Math.max(a, 0.15));
-          e.appendChild(s);
-        }
-      });
-      flush();
-      const typing = shown > 0 && lt < at[g.length - 1] + 2 / fps;
-      if (p.caret) {
-        const c = document.createElement('span');
-        c.className = 'caret';
-        c.style.opacity = typing || Math.floor(lt * 2) % 2 === 0 ? '1' : '0';
-        e.appendChild(c);
-      }
-      if (p.hold === true && shown < g.length) {
-        const rest = document.createElement('span');
-        rest.style.visibility = 'hidden';
-        rest.textContent = g.slice(shown).join('');
-        e.appendChild(rest);
-      }
-    }
+    // a focus written "@<element>" follows that element's z (core/depth.ts)
+    const cameraAt = (scene: CompiledGroup, lt: number, t: number): Cam | null => (scene.camera ? camOf(cameraProps(scene.camera, lt, t, C, theme)) : null);
 
     function paintLayer(e: LayerEl, l: CompiledLayer, p: Record<string, any>, lt: number, cam: Cam) {
       const bob = l.idle ? Math.sin(lt * Math.PI * 2 * 0.3 + l.id.length) * 6 : 0;
       const w = p.w || 0,
         h = p.h || 0;
-      e.style.transform = `translate(${p.x}px,${p.y + bob}px) translate(-50%,-50%) rotate(${p.rotate || 0}deg) scale(${p.scale})`;
+      e.style.transform = `translate(${p.x}px,${p.y + bob}px) translate(-50%,-50%) ${tilt(p, FLAT_EYE)}rotate(${p.rotate || 0}deg) scale(${p.scale})`;
       e.style.opacity = String(clamp(p.opacity));
       // clip: the layer shows only inside a rounded box (clipX, clipY: its centre, clipW, clipH, clipR; world px), as a
       // ripple stays inside the button it spreads across. The box stays put while the layer itself moves or scales.
@@ -448,7 +401,7 @@ type Theme = 'light' | 'dark';
         // caret: solid while typing, blinking (0.5 s on, 0.5 s off) while it waits
         const caretOn = p.caret && (typing || Math.floor(lt * 2) % 2 === 0);
         // a split line enters unit by unit; typing (typed, caret) writes it out instead
-        if (l.typing) paintTyping(e, l, p, full, lt);
+        if (l.typing) paintTyping(e, l, p, full, lt, C.meta.fps);
         else if (p.split && !p.caret && p.typed === undefined) paintUnits(e, l, full, lt);
         else if (p.caret || p.typed !== undefined) {
           // a line types out from its alignment (a centred line grows from the centre); "hold": true keeps the untyped
@@ -737,7 +690,12 @@ type Theme = 'light' | 'dark';
       const live = groupsAt(C, t);
       const ids = new Set(live.map((x) => x.group.id));
       for (const [id, se] of sceneEls) if (!ids.has(id)) hideScene(id, se);
+      // a shared group out of its window: its elements, which sit in another group's world, go with it
+      for (const g of C.groups) if (g.shared && !ids.has(g.id)) for (const l of g.layers) hideScene(g.id, nodes.get(l.id)!);
+      const cams = new Map<string, Cam | null>();
       live.forEach(({ group: scene, lt, pin, inType, pout, outType }) => {
+        // a shared group is seen through the camera of the space it shares, and has no frame of its own to paint
+        if (scene.shared) return paintLayers(scene, cams.get(spaceOf(C, scene).id) ?? null, t);
         const se = sceneEls.get(scene.id)!;
         se.style.display = '';
         se.style.visibility = '';
@@ -769,34 +727,42 @@ type Theme = 'light' | 'dark';
           : scene.parent === null
             ? resolve(C.meta.background || '{md.sys.color.surface}', C.tokens, theme)
             : '';
-        const cam = cameraAt(scene, lt);
-        // the camera puts world point (x, y) at the frame centre, zoomed
+        const cam = cameraAt(scene, lt, t);
+        cams.set(scene.id, cam);
+        // a flat group inside a depth space is drawn at the depth of life size
+        const outer = scene.parent === null ? null : cams.get(scene.parent);
+        if (outer?.lens) se.style.zIndex = flatGroupIndex(outer, look.z);
+        // the camera puts world point (x, y) at the frame centre, zoomed; a lens places each element itself (paintLayers)
         const placed =
           (look.drift ? `translateX(${look.drift}px) ` : '') +
-          (cam ? `translate(${C.meta.width / 2}px,${C.meta.height / 2}px) scale(${cam.zoom}) translate(${-cam.x}px,${-cam.y}px)` : '');
+          (cam && !cam.lens ? `translate(${C.meta.width / 2}px,${C.meta.height / 2}px) scale(${cam.zoom}) translate(${-cam.x}px,${-cam.y}px)` : '');
         for (const w of worldEls.get(scene.id)!) w.style.transform = placed;
-        for (const l of scene.layers) {
-          const e = nodes.get(l.id)!;
-          if (l.type === 'adjustment') {
-            // outside its window the pass still draws what is under it, ungraded
-            e.style.display = 'none';
-            const live = layerLive(l, scene, t);
-            const p = live ? layerProps(l, t - l.start, C, theme) : {};
-            passes.get(l.id)?.set(gradeOf(p), live ? clamp(Number(p.opacity ?? 1)) : 0, live ? (cubes.get(String(p.lut ?? '')) ?? null) : null);
-            continue;
-          }
-          // outside its own window it is gone (a code layer stays in layout, see hideScene)
-          if (!layerLive(l, scene, t)) {
-            if (l.type === 'code') e.style.visibility = 'hidden';
-            else e.style.display = 'none';
-            continue;
-          }
-          const own = t - l.start;
-          const p = layerProps(l, own, C, theme);
-          paintLayer(e, l, p, own, cam || NO_CAM);
-          if (l.motionBlur) motionBlur(e, l, p, own, cam || NO_CAM);
-        }
+        paintLayers(scene, cam, t);
       });
+    }
+    function paintLayers(scene: CompiledGroup, cam: Cam | null, t: number) {
+      for (const l of scene.layers) {
+        const e = nodes.get(l.id)!;
+        if (l.type === 'adjustment') {
+          // outside its window the pass still draws what is under it, ungraded
+          e.style.display = 'none';
+          const live = layerLive(l, scene, t);
+          const p = live ? layerProps(l, t - l.start, C, theme) : {};
+          passes.get(l.id)?.set(gradeOf(p), live ? clamp(Number(p.opacity ?? 1)) : 0, live ? (cubes.get(String(p.lut ?? '')) ?? null) : null);
+          continue;
+        }
+        // outside its own window it is gone (a code layer stays in layout, see hideScene)
+        if (!layerLive(l, scene, t)) {
+          if (l.type === 'code') e.style.visibility = 'hidden';
+          else e.style.display = 'none';
+          continue;
+        }
+        const own = t - l.start;
+        const p = onCard(l, layerProps(l, own, C, theme), scene.layers, (m) => layerProps(m, t - m.start, C, theme));
+        paintLayer(e, l, p, own, cam || NO_CAM);
+        const s = cam?.lens && !l.fixed ? placeInDepth(e, l, p, cam, C.meta.width, C.meta.height) : 1;
+        if (l.motionBlur && s) motionBlur(e, l, p, own, cam?.lens ? { ...cam, zoom: s } : cam || NO_CAM);
+      }
     }
 
     build();

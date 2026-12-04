@@ -1,5 +1,5 @@
-// 用量 in Settings: a period's cost and tokens, a stacked bar per day by model, every model's tokens by kind, the official
-// prices and the latest calls. Serve with a MOGA home seeded by scripts/usage-seed.ts.
+// 用量 in Settings: a period's cost and tokens, a stacked bar per day by model, every model's tokens by kind, each project's
+// cost and models, the official prices and the latest calls. Serve with a MOGA home seeded by scripts/usage-seed.ts.
 import { expect, open, test } from 'nsh/test';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -26,6 +26,23 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:segment-tokens');
     await app.wait(300);
     await app.screenshot(out(`usage-tokens-${colorScheme}`));
+    // each project: the most recent first, the list filters as one types
+    await app.scroll('id:settings', 700);
+    await app.waitFor('id:usage-projects');
+    expect(app.shows('id:usage-project-list')).toBe(true);
+    await app.wait(300);
+    await app.screenshot(out(`usage-projects-${colorScheme}`));
+    await app.type('id:usage-project-filter', '品牌');
+    await app.wait(300);
+    await app.press('id:usage-project-row-品牌片 2027');
+    await app.wait(300);
+    expect(app.shows('id:usage-project-品牌片 2027')).toBe(true);
+    await app.screenshot(out(`usage-projects-filter-${colorScheme}`));
+    // cleared, the list keeps the chosen project though it is older than the latest few
+    await app.clear('id:usage-project-filter');
+    await app.wait(300);
+    expect(app.shows('id:usage-project-row-品牌片 2027')).toBe(true);
+    await app.screenshot(out(`usage-projects-chosen-${colorScheme}`));
     // the official prices: read only; a used model with none is listed first
     await app.press('id:segment-cost');
     await app.scroll('id:settings', 900);

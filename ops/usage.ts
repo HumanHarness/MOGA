@@ -131,6 +131,56 @@ export function fromCodex(model: string, last: unknown): Usage | null {
   };
 }
 
+// ---------------------------------------------------------------- the person's own time
+
+// Beside the model calls, a line per stretch of the person's time (activity.jsonl), read back by ops/activity.ts for
+// the start screen: editing (a project window in front and in use; the Studio sends it every few minutes) and
+// conversing with an agent (a turn, from the message sent to the reply done).
+export type ActivityKind = 'edit' | 'chat';
+export type ActivityRecord = { at: string; kind: ActivityKind; seconds: number; project?: string };
+
+const activityFile = () => path.join(home(), 'activity.jsonl');
+/** A stretch longer than this is not one sitting (a turn left waiting overnight on a question). */
+const MAX_SECONDS = 4 * 3600;
+
+export function recordActivity(r: { kind: ActivityKind; seconds: number; project?: string; at?: string }) {
+  const seconds = Math.min(MAX_SECONDS, Math.round(r.seconds));
+  if (!(seconds > 0)) return { recorded: false };
+  try {
+    fs.mkdirSync(home(), { recursive: true });
+    const line: ActivityRecord = { at: r.at ?? new Date().toISOString(), kind: r.kind, seconds, ...(r.project ? { project: r.project } : {}) };
+    fs.appendFileSync(activityFile(), JSON.stringify(line) + '\n');
+    return { recorded: true };
+  } catch {
+    // a full disk must not fail what was being timed
+    return { recorded: false };
+  }
+}
+
+export function readActivity(): ActivityRecord[] {
+  let raw = '';
+  try {
+    raw = fs.readFileSync(activityFile(), 'utf8');
+  } catch {
+    return [];
+  }
+  return raw.split('\n').flatMap((line) => {
+    try {
+      const r = line ? (JSON.parse(line) as ActivityRecord) : null;
+      return r && (r.kind === 'edit' || r.kind === 'chat') && r.seconds > 0 ? [r] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** A reply's totals with how long its turn took, which also goes to the activity log as time conversing. */
+export function timeTurn(u: ReplyUsage = {}, at: string, project?: string): ReplyUsage {
+  const ms = Date.now() - Date.parse(at);
+  recordActivity({ kind: 'chat', seconds: ms / 1000, project });
+  return { ...u, ms };
+}
+
 // ---------------------------------------------------------------- reading it back
 
 export type Period = 'today' | '7d' | '4w' | '12w';
@@ -187,6 +237,42 @@ export function costOfRecord(r: Usage): RecordCost {
   if (p && byKind) return { cost: atPrice, source: 'price', spend: byKind, cacheSaved: (r.cacheRead * (p.input - (p.cacheRead ?? p.input))) / 1e6 };
   return { cost: 0, source: 'none', spend: null, cacheSaved: 0 };
 }
+/** A reply's totals with one more model call: its tokens in (the cache's too) and out, and its cost as the usage page
+ * counts it (`price` once any call was worked out at the official price); once a call has no price, no cost. */
+export type ReplyUsage = { input?: number; output?: number; ms?: number; cost?: number; costSource?: 'reported' | 'price' };
+export function addToReply(u: ReplyUsage = {}, r: Usage): ReplyUsage {
+  const paid = costOfRecord(r);
+  const first = u.input === undefined && u.output === undefined;
+  const known = paid.source !== 'none' && (first || u.cost !== undefined);
+  const { cost: _cost, costSource: _source, ...rest } = u;
+  return {
+    ...rest,
+    input: (u.input ?? 0) + r.input + r.cacheRead + r.cacheWrite,
+    output: (u.output ?? 0) + r.output,
+    ...(known
+      ? { cost: (u.cost ?? 0) + paid.cost, costSource: paid.source === 'price' || u.costSource === 'price' ? ('price' as const) : ('reported' as const) }
+      : {}),
+  };
+}
+/** What some conversations cost so far, from the usage ledger: in US dollars, as the usage page counts it (what the
+ * service reported, else at the official price), with how many calls had no price (left out of it) and whether any
+ * ran on a subscription (its cost is what the same tokens would cost on a key). */
+export type ChatCost = { cost: number; calls: number; unpriced: number; atPrice: boolean; subscription: boolean };
+export function chatCost(chats: Iterable<string>, project?: string, records: UsageRecord[] = readUsage()): Record<string, ChatCost> {
+  const out: Record<string, ChatCost> = {};
+  for (const id of chats) out[id] = { cost: 0, calls: 0, unpriced: 0, atPrice: false, subscription: false };
+  for (const r of records) {
+    const t = r.chat ? out[r.chat] : undefined;
+    if (!t || (project && r.project && r.project !== project)) continue;
+    const c = costOfRecord(r);
+    t.calls++;
+    if (c.source === 'none') t.unpriced++;
+    else t.cost += c.cost;
+    if (c.source === 'price') t.atPrice = true;
+    if (r.billing === 'subscription') t.subscription = true;
+  }
+  return out;
+}
 const add = (t: Totals, r: Usage) => {
   const c = costOfRecord(r);
   t.input += r.input;
@@ -242,12 +328,60 @@ export type UsageReport = {
   series: string[];
   buckets: { key: string; label: string; parts: Record<string, { cost: number; tokens: number }> }[];
   models: (Totals & { provider: string; model: string; billing: UsageRecord['billing']; price: Price | null })[];
+  /** Each project's calls and cost, and the models it used with each one's share of the project's tokens. `project` is
+   * null for calls made outside any project. */
+  projects: ProjectUsage[];
   recent: (UsageRecord & { cost: number | null; costSource: RecordCost['source'] })[];
 };
 const SERIES = 6;
+export type ProjectUsage = Totals & {
+  project: string | null;
+  /** When its latest call in the period was. */
+  last: string;
+  models: { provider: string; model: string; calls: number; tokens: number; cost: number; unpriced: number; share: number }[];
+};
+const tokensOf = (r: Tokens) => r.input + r.output + r.cacheRead + r.cacheWrite;
 
-/** A period's usage: totals, a stacked bar per bucket by model (or service), every model's tokens and cost, the latest calls. */
-export function usageReport(i: { period?: Period; by?: 'model' | 'provider'; recent?: number; now?: Date } = {}): UsageReport {
+/** Each project's totals and its models, the most recently used first; a model's share is of the project's tokens. */
+function byProject(all: UsageRecord[]): ProjectUsage[] {
+  const projects = new Map<string | null, { t: Totals; last: string; models: Map<string, Totals & { provider: string; model: string }> }>();
+  for (const r of all) {
+    const key = r.project ?? null;
+    const p = projects.get(key) ?? { t: zero(), last: r.at, models: new Map() };
+    add(p.t, r);
+    if (r.at > p.last) p.last = r.at;
+    const k = `${r.provider}\n${r.model}`;
+    const m = p.models.get(k) ?? { ...zero(), provider: r.provider, model: r.model };
+    add(m, r);
+    p.models.set(k, m);
+    projects.set(key, p);
+  }
+  return [...projects.entries()]
+    .map(([project, p]) => {
+      const tokens = tokensOf(p.t);
+      return {
+        ...p.t,
+        project,
+        last: p.last,
+        models: [...p.models.values()]
+          .map((m) => ({
+            provider: m.provider,
+            model: m.model,
+            calls: m.calls,
+            tokens: tokensOf(m),
+            cost: m.cost,
+            unpriced: m.unpriced,
+            share: tokens ? tokensOf(m) / tokens : 0,
+          }))
+          .sort((a, b) => b.tokens - a.tokens || b.cost - a.cost),
+      };
+    })
+    .sort((a, b) => b.last.localeCompare(a.last) || b.cost - a.cost);
+}
+
+/** A period's usage: totals, a stacked bar per bucket by model (or service), every model's tokens and cost, each project's
+ * cost and models, the latest calls; with `project`, only that project's calls. */
+export function usageReport(i: { period?: Period; by?: 'model' | 'provider'; recent?: number; project?: string; now?: Date } = {}): UsageReport {
   const period = i.period ?? '7d';
   const now = i.now ?? new Date();
   const bs = buckets(period, now);
@@ -256,7 +390,7 @@ export function usageReport(i: { period?: Period; by?: 'model' | 'provider'; rec
   const all = readUsage()
     .filter((r) => {
       const t = Date.parse(r.at);
-      return t >= from && t < to;
+      return t >= from && t < to && (i.project === undefined || r.project === i.project);
     })
     .sort((a, b) => a.at.localeCompare(b.at));
   const keyOf = (r: UsageRecord) => (i.by === 'provider' ? r.provider : r.model);
@@ -292,6 +426,7 @@ export function usageReport(i: { period?: Period; by?: 'model' | 'provider'; rec
     series,
     buckets: out,
     models: [...models.values()].sort((a, b) => b.cost - a.cost || b.calls - a.calls),
+    projects: byProject(all),
     recent: all
       .slice(-(i.recent ?? 20))
       .reverse()

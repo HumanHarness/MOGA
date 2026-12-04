@@ -23,7 +23,7 @@ import { Enter } from '../ui/motion';
 import { refs, windowSize } from '../ui/panel';
 import { spots, type Point } from '../ui/spot';
 import { op } from '../api';
-import { info, switchProject, tell, timeline, uiLocale } from '../store';
+import { info, switchProject, timeline, uiLocale, tellError } from '../store';
 import { here, scoped, type Win } from '../scope';
 import { guideNamed, hasGuide, remember, type Beat, type Gesture, type Guide, type Target, type Task } from './guides';
 import { t as tr } from 'nsh/i18n';
@@ -152,7 +152,7 @@ export async function openSample(): Promise<boolean> {
     for (let k = 0; k < 100 && !(info.of(w)()?.id === p.id && timeline.of(w)()); k++) await wait(100);
     return true;
   } catch (e) {
-    w.run(() => tell(tr('guide.sample_failed', { why: (e as Error).message })));
+    w.run(() => tellError(tr('guide.sample_failed', { why: (e as Error).message }), e));
     return false;
   } finally {
     opening.set(false);

@@ -2,7 +2,7 @@
 // A person points at components, not pixels: hovering outlines the component under the pointer, a click picks it (a
 // second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
 // a stretch of time. Circling a region stays for what is not one component.
-import { elementLabel } from './labels';
+import { elementIcon, elementLabel } from './labels';
 import { computed, createMotion, effect, Image, Scroll, signal, Text, untracked, View, WebView, type InputRef } from 'nsh';
 import { Button as Press, Input, TextView, type TextViewBlock, type TextViewDocument } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
@@ -29,6 +29,7 @@ import {
   duration,
   refresh,
 } from '../store';
+import { layerFocus, layerSource, layerSpan } from './layer-focus';
 import { regionText } from './describe';
 import { Icon } from '../ui/icon';
 import { Panel, PanelHeader } from '../ui/panel';
@@ -261,6 +262,7 @@ function Canvas(props: { width: number; height: number }) {
  * and is gone while the element is off screen; until the stage answers, it is where it was picked. */
 function Outlines(props: { width: number }) {
   const k = computed(() => props.width / (timeline()?.width ?? 1920));
+  const frame = computed(() => ({ w: timeline()?.width ?? 1920, h: timeline()?.height ?? 1080 }));
   const picks = computed(() => picksOf(selection()));
   const live = computed(() => {
     const f = followed();
@@ -276,22 +278,41 @@ function Outlines(props: { width: number }) {
   return (
     <>
       <If when={hovered() && !picks().some((p) => p.layer === hovered()!.layer)}>
-        <Box box={hovered()!.box} name={hovered()!.layer} strong={false} k={k()} label={elementLabel(hovered()!.layer)} />
+        <Box
+          box={hovered()!.box}
+          name={hovered()!.layer}
+          icon={elementIcon(hovered()!.layer)}
+          strong={false}
+          k={k()}
+          frame={frame()}
+          label={elementLabel(hovered()!.layer)}
+          testID="hovered-box"
+        />
       </If>
       {shown().map((b) => (
-        <Box box={b.box} name={b.layer} strong k={k()} label={elementLabel(b.layer)} testID={`picked-box-${b.layer}`} />
+        <Box
+          box={b.box}
+          name={b.layer}
+          icon={elementIcon(b.layer)}
+          strong
+          k={k()}
+          frame={frame()}
+          label={elementLabel(b.layer)}
+          testID={`picked-box-${b.layer}`}
+        />
       ))}
       {/* a circled region: what is in it on the frame shown, which changes as the playhead moves through its stretch */}
       {Object.entries(regionNow()).map(([name, b]) => (
-        <Box box={b} name={name} strong k={k()} label={elementLabel(name)} testID={`region-now-${name}`} />
+        <Box box={b} name={name} icon={elementIcon(name)} strong k={k()} frame={frame()} label={elementLabel(name)} testID={`region-now-${name}`} />
       ))}
     </>
   );
 }
 
 const showing = scopedComputed(() => !!(composition() || asset() || reference() || mediaFile() || docItem()));
-/** A tab with nothing to play or check: a picture or sound, or a text. */
-const still = () => !!(mediaFile() || docItem());
+/** A tab with nothing to play or check: a picture or sound, or a text. A layer's tab plays its element unless its
+ * source is asked for. */
+const still = () => !!(mediaFile() || (docItem() && (!layerFocus() || layerSource())));
 
 /**
  * A copy taken from another project says so, and that changing it changes only this project's copy (the default).
@@ -351,7 +372,21 @@ function Toolbar() {
         <OpenTabs />
       </If>
       <CompareLabels />
-      <If when={composition() && !reference() && !still()}>
+      {/* a layer's tab plays its element; its source (a code layer's page, any other element's JSON) is one press away */}
+      <If when={layerFocus()}>
+        <IconButton
+          icon={layerSource() ? 'clapperboard' : 'file-code'}
+          label={layerSource() ? tr('preview.layer_preview') : tr('preview.layer_source')}
+          size="sm"
+          variant={layerSource() ? 'tonal' : 'standard'}
+          onPress={() => {
+            playing.set(false);
+            layerSource.set(!layerSource());
+          }}
+          testID="layer-source"
+        />
+      </If>
+      <If when={composition() && !reference() && !still() && !layerFocus()}>
         <ExportButton />
       </If>
     </PanelHeader>
@@ -524,12 +559,14 @@ function MediaStage(props: { path: string }) {
  * line handle, played time on the primary colour before it. A press anywhere on its row jumps there; held and dragged,
  * wherever it went down, it moves the playhead by the pointer's travel (a swipe across the bar is the whole film). */
 function PlayBar(props: { d: number }) {
-  const end = () => Math.max(props.d - 1 / 30, 0.01);
+  // a layer's tab: the bar runs over its element's stretch only
+  const from = () => layerSpan()?.from ?? 0;
+  const end = () => Math.max((layerSpan()?.to ?? props.d) - 1 / 30, from() + 0.01);
   const frame = (t: number) => Math.round(t * 30) / 30;
   return (
     <Slider
-      value={Math.min(playhead(), end())}
-      min={0}
+      value={Math.max(from(), Math.min(playhead(), end()))}
+      min={from()}
       max={end()}
       step={1 / 30}
       onStart={() => playing.set(false)}

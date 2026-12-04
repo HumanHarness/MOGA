@@ -10,11 +10,15 @@ import { Button } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { dialogBox } from '../ui/dialog';
 import { op, WEB } from '../api';
+import { noteError, onStudioError } from '../log';
 import { VERSION, whatsNewOpen } from './changelog';
 import { splashDone } from './splash';
 import { GuideLayer } from './guide';
 
-export type Analytics = { available: boolean; enabled: boolean | null };
+/** feedbackText: the person's feedback is shared with the MOGA team (Settings › Diagnostics; off unless they turn it
+ * on); share: what goes with each piece; shareAsked: whether they answered the question their first feedback brings. */
+export type Share = { session: boolean; screenshot: boolean };
+export type Analytics = { available: boolean; enabled: boolean | null; feedbackText?: boolean; share?: Share; shareAsked?: boolean };
 /** Whether analytics can run in this build, and the person's answer (null: not asked yet). */
 export const analytics = signal<Analytics | null>(null);
 const asking = signal(false);
@@ -30,10 +34,22 @@ export async function setAnalytics(enabled: boolean) {
   if (enabled) void track('app_opened', { platform: WEB ? 'web' : 'desktop', version: VERSION, web: WEB });
 }
 
+export async function setFeedbackText(enabled: boolean, share: Partial<Share> = {}) {
+  analytics.set(await op<Analytics>('set_feedback_text', { enabled, ...share }));
+}
+
 /** Records a usage event; MOGA drops it unless the person said yes. */
 export function track(event: string, props: Record<string, unknown> = {}) {
   void op('track', { event, props }).catch(() => {});
 }
+
+// errors only the Studio met (a request that never reached MOGA, a failure in the Studio's own code) are counted like
+// MOGA's: the step, the error's type, its reference and its stack's frames; never its message
+onStudioError((e, ev) => track('error_hit', { where: ev, surface: 'studio', src: 'studio', kind: e.name, ref: e.ref, version: VERSION, stack: e.stack }));
+// and what nothing caught, where the platform says so
+const g = globalThis as { addEventListener?: (type: string, fn: (e: { error?: unknown; reason?: unknown }) => void) => void };
+g.addEventListener?.('error', (e) => void (e.error && noteError('studio.uncaught', e.error)));
+g.addEventListener?.('unhandledrejection', (e) => void noteError('studio.unhandled', e.reason ?? 'unhandled rejection'));
 
 /** Called once the app is in: asks when this computer has not answered yet, else notes that the app opened. */
 export async function askAnalytics() {

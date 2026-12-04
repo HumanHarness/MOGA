@@ -1,7 +1,7 @@
 // The library's side of bringing files in (the import module, imports.tsx, moves the bytes): the lately-brought-in rows
 // shown first, and linking a codebase folder. Split from assets.tsx.
 import { op } from '../api';
-import { loadProject, tell } from '../store';
+import { loadProject, tell, tellError } from '../store';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
 import { browse, fresh } from './assets-library';
@@ -44,7 +44,7 @@ export async function linkCodebase() {
       codePath.set('');
     });
   } catch (e) {
-    at.run(() => tell((e as Error).message));
+    at.run(() => tellError((e as Error).message, e));
   }
   await at.run(browse);
 }

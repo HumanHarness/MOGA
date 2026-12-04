@@ -9,7 +9,7 @@ const out = (name: string) => `../out/studio-nsh/${name}.png`;
 /** Zooms the timeline in until the headline's block is wide enough to show its buttons. */
 async function wide(app: Awaited<ReturnType<typeof open>>) {
   for (let i = 0; i < 6 && (app.layout('id:part-intro-headline')?.width ?? 0) < 320; i++) {
-    await app.keyboard.press('mod+plus');
+    await app.keyboard.press('plus');
     await app.wait(300);
   }
 }

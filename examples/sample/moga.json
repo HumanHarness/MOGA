@@ -26,12 +26,12 @@
     "m3e-loading-indicator": {
       "name": "@m3e/loading-indicator",
       "version": "0.0.1",
-      "hash": "sha256-f25a9bc05a9f6d6abca22e8eb7d267900b0f51478194a51b22f83471409baa61"
+      "hash": "sha256-e2205f206c1b8a7769e71d4705eca774f1768d57afea12b96c04dac415c6795f"
     },
     "m3e-shape": {
       "name": "@m3e/shape",
       "version": "0.0.1",
-      "hash": "sha256-5b9b65b2f0320d016716924d024c45cbeda55341e9f1bac756f661e1d7f1bdcd"
+      "hash": "sha256-700e091c8c172b50d5bb93bb937775dddbf3be4f044709122fbb6090493ab88b"
     },
     "m3e-text-field": {
       "name": "@m3e/text-field",

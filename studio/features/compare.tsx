@@ -5,8 +5,9 @@
 // the frames, the change on the timeline: a bar for each element it touched (new, removed, changed), and for the one
 // looked at, what it did field by field and the buttons to keep it or take it back. With no preview on screen (the
 // chat-only layout), 反馈与历史 draws the same frames itself, with a play button and a bar of their own.
+import { inContent } from '../ui/zoom';
 import { LOOK } from '../ui/labels';
-import { compositionIcon, compositionLabel, elementLabel } from './labels';
+import { compositionIcon, compositionLabel, elementIcon, elementLabel } from './labels';
 import { computed, effect, keymap, signal, Storage, Text, View, WebView, type JSX, type WebViewRef } from 'nsh';
 import { Popover } from 'nsh/base';
 import { base, WEB, type Region, type Unit } from '../api';
@@ -146,8 +147,8 @@ function DragLayer(props: { width: number; left?: number }) {
       class="absolute inset-0"
       onWheel={bind((e) => scrub(e, props.width))}
       onStartShouldSetResponder={() => look() !== 'side'}
-      onResponderGrant={grant}
-      onResponderMove={move}
+      onResponderGrant={(e) => grant(inContent(e))}
+      onResponderMove={(e) => move(inContent(e))}
       accessibilityLabel={tr('compare.drag')}
       testID="compare-drag"
     />
@@ -371,7 +372,16 @@ function Marks(props: { side: 'before' | 'after'; width: number }) {
     <If when={marks()}>
       <View class="absolute inset-0 overflow-hidden" style={{ pointerEvents: 'none' }}>
         {shown().map((b) => (
-          <Box box={b.box} name={b.layer} strong k={k()} label={elementLabel(b.layer)} testID={`compare-mark-${props.side}`} />
+          <Box
+            box={b.box}
+            name={b.layer}
+            icon={elementIcon(b.layer)}
+            strong
+            k={k()}
+            frame={{ w: W(), h: H() }}
+            label={elementLabel(b.layer)}
+            testID={`compare-mark-${props.side}`}
+          />
         ))}
       </View>
     </If>

@@ -1,0 +1,80 @@
+// What the Hub lists (DP14): a package's card, as search, details and favorites show it, and the rankings that search
+// and the items list (items.ts) order packages by.
+import { avatarUrl, type Row } from './base.ts';
+
+/** A bundle's items counted by kind, and the folder it was packed from. */
+const bundleOf = (r: Row) => {
+  if (r.kind !== 'bundle' || !r.manifest) return {};
+  const m = JSON.parse(String(r.manifest)) as { folder?: string; items?: { kind: string }[] };
+  const contents: Record<string, number> = {};
+  for (const i of m.items ?? []) contents[i.kind] = (contents[i.kind] ?? 0) + 1;
+  return { contents, folder: m.folder };
+};
+
+export const card = (r: Row, base: string) => {
+  const previews = JSON.parse(String(r.previews ?? '[]')) as string[];
+  return {
+    ...bundleOf(r),
+    name: r.name,
+    tag: r.tag,
+    kind: r.kind,
+    title: r.title,
+    description: r.description,
+    license: r.license,
+    version: r.latest,
+    hash: r.hash,
+    size: r.size,
+    imports: r.imports,
+    projects: r.projects ?? 0,
+    favorites: r.favorites ?? 0,
+    // downloads in the last 7 days, on the hot and rising rankings
+    ...(r.recent !== undefined ? { recent: Number(r.recent ?? 0) } : {}),
+    listed: r.listed === undefined ? true : !!r.listed,
+    publisher: r.owner === 'moga' ? { name: 'MOGA' } : r.owner ? { name: r.owner_name || 'someone', avatar: avatarUrl(r, base) } : undefined,
+    updated: r.updated_at,
+    // a cover the publisher chose stands for both themes; otherwise the ones packed with the version
+    previews: r.cover
+      ? { light: `${base}/v1/${String(r.cover)}`, dark: `${base}/v1/${String(r.cover)}` }
+      : Object.fromEntries(previews.map((p) => [p.replace('.png', ''), `${base}/v1/previews/${r.hash}/${p}`])),
+    ...(r.cover ? { cover: true } : {}),
+    // each picture's blurred stand-in (a ThumbHash in base64), shown until the picture has loaded
+    ...placeholdersOf(r),
+  };
+};
+
+/** The card's placeholders: a chosen cover's for both themes (none when it has none), else the packed covers'. */
+const placeholdersOf = (r: Row): { placeholders?: Record<string, string> } => {
+  if (r.cover) return r.cover_placeholder ? { placeholders: { light: String(r.cover_placeholder), dark: String(r.cover_placeholder) } } : {};
+  const p = r.placeholders ? (JSON.parse(String(r.placeholders)) as Record<string, string>) : {};
+  return Object.keys(p).length ? { placeholders: p } : {};
+};
+
+const DAY = 86_400_000;
+/** The UTC day `back` days before now, as YYYY-MM-DD (the downloads table's day). */
+export const dayOf = (back = 0, at = Date.now()) => new Date(at - back * DAY).toISOString().slice(0, 10);
+
+/** How search may order packages. Hot and rising read the per-day downloads, as the Tobs Marketplace does with its
+ * install receipts: hot is downloads in the last 7 days (ties: favorites, then all downloads); rising is the gain over
+ * the 7 days before, for packages with at least RISING_FLOOR downloads this week and more than the week before. */
+export const RANKINGS = ['updated', 'new', 'hot', 'rising', 'downloads', 'favorites'] as const;
+export type Ranking = (typeof RANKINGS)[number];
+export const RISING_FLOOR = 3;
+export const ORDER: Record<Ranking, string> = {
+  updated: 'p.updated_at DESC',
+  new: 'p.created_at DESC',
+  hot: 'recent DESC, p.favorites DESC, p.imports DESC, p.name',
+  rising: 'recent - earlier DESC, recent DESC, p.name',
+  downloads: 'p.imports DESC, p.favorites DESC, p.name',
+  favorites: 'p.favorites DESC, p.imports DESC, p.name',
+};
+
+/** What hot and rising add to a search: the downloads of the last 7 days (recent) and the 7 before (earlier). */
+export const rankedJoin = (sort: Ranking) =>
+  sort === 'hot' || sort === 'rising'
+    ? {
+        cols: ', coalesce(d.recent, 0) AS recent, coalesce(d.earlier, 0) AS earlier',
+        join: `LEFT JOIN (SELECT name, sum(CASE WHEN day >= ? THEN count ELSE 0 END) AS recent, sum(CASE WHEN day < ? THEN count ELSE 0 END) AS earlier
+              FROM downloads WHERE day >= ? GROUP BY name) d ON d.name = p.name`,
+        binds: [dayOf(6), dayOf(6), dayOf(13)],
+      }
+    : { cols: '', join: '', binds: [] as string[] };

@@ -123,7 +123,7 @@ export function logError(ev: string, err: unknown, fields: Partial<Omit<Entry, '
     ok: false,
     ref,
     msg: e.message,
-    data: { ...fields.data, ...(e.stack ? { stack: e.stack.split('\n').slice(1, 6).join('\n') } : {}) },
+    data: { ...fields.data, kind: e.name, ...(e.stack ? { stack: e.stack.split('\n').slice(1, 6).join('\n') } : {}) },
   });
   try {
     e.ref = ref;

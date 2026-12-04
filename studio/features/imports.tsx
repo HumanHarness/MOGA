@@ -14,15 +14,19 @@ import { LinearProgress } from '../ui/progress';
 import { op, type Ref } from '../api';
 import { base64 } from '../file-url';
 import { here, scoped, type Win } from '../scope';
-import { tell } from '../store';
+import { tellError } from '../error-notice';
 
 /** What a file became in the project (import_file's answer): media of a kind, an asset, a skill. */
-export type Imported = { kind: 'video' | 'image' | 'audio' | 'subtitle' | 'lut' | 'asset' | 'composition' | 'component' | 'skill'; name: string; path: string };
+export type Imported = {
+  kind: 'video' | 'image' | 'audio' | 'subtitle' | 'lut' | 'asset' | 'composition' | 'component' | 'skill' | 'document';
+  name: string;
+  path: string;
+};
 /** What an imported file is, as a reference a message can take along (a skill goes as /name instead). */
 export const refOfImport = (x: Imported): Ref | null =>
   x.kind === 'component' || x.kind === 'skill'
     ? null
-    : x.kind === 'asset' || x.kind === 'composition'
+    : x.kind === 'asset' || x.kind === 'composition' || x.kind === 'document'
       ? { kind: x.kind, id: x.name, label: x.name }
       : x.kind === 'video'
         ? { kind: 'reference', id: x.path, label: x.name }
@@ -336,7 +340,7 @@ export function importFromHub(c: { name: string; title: string }) {
     () => true,
     (e: Error & { cancelled?: boolean }) => {
       // stopped says nothing; a failure says why (its card's bar is gone)
-      if (!e.cancelled) w.run(() => tell(e.message));
+      if (!e.cancelled) w.run(() => tellError(e.message, e));
       return false;
     },
   );
@@ -360,7 +364,7 @@ export async function importFromProject<T>(title: string, work: () => Promise<T>
 
 // ---- how it looks
 
-/** 340 KB, 1.2 MB, 2.4 GB. */
+/** 340 KB, 12 MB, 2 GB: whole numbers, a size to glance at. */
 export function size(n: number) {
   if (n < 1024) return `${n} B`;
   const units = ['KB', 'MB', 'GB'];
@@ -370,7 +374,7 @@ export function size(n: number) {
     v /= 1024;
     u++;
   }
-  return `${v >= 100 ? Math.round(v) : v.toFixed(1)} ${units[u]}`;
+  return `${Math.max(1, Math.round(v))} ${units[u]}`;
 }
 /** How far it has got, 0 to 1; null while there is nothing to count (saving, a size not known). */
 export const fraction = (j: Job): number | null =>
@@ -391,6 +395,7 @@ const ICON_OF: Record<NonNullable<Job['kind']>, IconName> = {
   composition: 'clapperboard',
   component: 'component',
   skill: 'slash',
+  document: 'file-text',
 };
 /** By what it became, or before that by the name's extension. */
 export function iconOf(j: Job): IconName {
@@ -403,6 +408,7 @@ export function iconOf(j: Job): IconName {
   if (/^(mp3|wav|m4a|aac|ogg|flac)$/.test(ext)) return 'mic';
   if (/^(srt|vtt|ass)$/.test(ext)) return 'type';
   if (ext === 'json') return 'shapes';
+  if (/^(pdf|docx|txt)$/.test(ext)) return 'file-text';
   if (ext === 'md') return 'slash';
   return 'upload';
 }

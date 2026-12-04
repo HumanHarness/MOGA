@@ -171,6 +171,16 @@ web.export_no_codec:
   de: 'Dieser Browser kann kein Video kodieren (kein WebCodecs-Encoder). Bitte nutze ein aktuelles Chrome, Edge oder Safari.'
   fr: "Ce navigateur ne peut pas encoder de vidéo (pas d'encodeur WebCodecs). Utilisez une version récente de Chrome, Edge ou Safari."
   pt: 'Este navegador não consegue codificar vídeo (sem codificador WebCodecs). Use uma versão recente do Chrome, Edge ou Safari.'
+web.export_no_prores:
+  en: 'ProRes is encoded by the MOGA desktop app. In the browser, a transparent video is a WebM (VP9).'
+  zh: 'ProRes 由 MOGA 桌面版编码。在浏览器里，透明视频导出为 WebM（VP9）。'
+  zh-Hant: 'ProRes 由 MOGA 桌面版編碼。在瀏覽器裡，透明影片匯出為 WebM（VP9）。'
+  ja: 'ProRes は MOGA デスクトップ版でエンコードします。ブラウザでは、透明な動画は WebM（VP9）になります。'
+  ko: 'ProRes는 MOGA 데스크톱 앱에서 인코딩합니다. 브라우저에서는 투명 동영상이 WebM(VP9)으로 저장됩니다.'
+  es: 'ProRes lo codifica la app de escritorio de MOGA. En el navegador, un video transparente es un WebM (VP9).'
+  de: 'ProRes kodiert die MOGA-Desktop-App. Im Browser wird ein transparentes Video ein WebM (VP9).'
+  fr: "ProRes est encodé par l'app de bureau MOGA. Dans le navigateur, une vidéo transparente est un WebM (VP9)."
+  pt: 'O ProRes é codificado pelo app desktop do MOGA. No navegador, um vídeo transparente é um WebM (VP9).'
 web.export_cancelled:
   en: 'Export cancelled'
   zh: '已取消导出'

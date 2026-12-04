@@ -14,6 +14,8 @@ import type { ComponentSchema } from '../core/types.ts';
 
 const PROJECTS = [
   'examples/callouts',
+  'examples/backgrounds',
+  'examples/launch',
   'examples/components',
   'examples/data-motion',
   'examples/kinetic-type',

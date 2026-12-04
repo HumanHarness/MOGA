@@ -218,9 +218,10 @@ export type Ref = {
     | 'codebase'
     | 'code'
     | 'site'
+    | 'document'
     | 'token'
     | 'rule';
-  /** A codebase by its name; a code file as "<codebase>/<path>"; a site by its name. */
+  /** A codebase by its name; a code file as "<codebase>/<path>"; a site or a document by its name. */
   id: string;
   scene?: string;
   composition?: string;
@@ -252,17 +253,55 @@ export type Message = {
   tools?: ToolCall[];
   /** What the model thought, each at the length of the text and the number of tools that came before it. */
   thinking?: { text: string; at: number; tools: number }[];
-  /** Once done: tokens in and out, and how long the reply took (ms). */
-  usage?: { input?: number; output?: number; ms?: number };
+  /** Once done: tokens in and out, how long the reply took (ms), and what it cost in US dollars (`price`: at the
+   * official prices, as the usage page estimates it). */
+  usage?: { input?: number; output?: number; ms?: number; cost?: number; costSource?: 'reported' | 'price' };
+  /** How much of the conversation the model read on the reply's latest request, and its window when the engine says. */
+  context?: { tokens: number; window?: number };
   /** What the agent asked before doing something the person's settings do not allow by themselves; `allow` once answered.
    * With questions, what it asked the person before going on, and their answers (question → picks or their words). */
   asks?: { id: string; tool: string; title?: string; allow?: boolean; questions?: Question[]; answers?: Record<string, string> }[];
   status?: 'running' | 'done' | 'error';
   error?: string;
+  /** The error was the model's service refusing for now (rate limited, quota used up): said plainly above the error. */
+  limit?: ModelLimit & { provider: string; model: string; detail?: string };
   /** The error's reference in the log (Settings › Diagnostics, `moga logs <ref>`). */
   ref?: string;
   /** The version the project was at when this reply started. */
   checkpoint?: string;
+};
+/** What fills a conversation's context (chat_context, agent/context-usage.ts). */
+export type ContextSource =
+  | 'system'
+  | 'tools'
+  | 'input'
+  | 'skills'
+  | 'quotes'
+  | 'references'
+  | 'composition'
+  | 'summary'
+  | 'replies'
+  | 'thinking'
+  | 'tool-calls';
+export type ContextUsage = {
+  engine: string;
+  model?: string;
+  used: number;
+  window: number;
+  windowFrom: 'engine' | 'model' | 'guess';
+  measured: boolean;
+  compactAt?: number;
+  parts: { source: ContextSource; tokens: number; tools?: { name: string; calls: number; tokens: number }[] }[];
+  /** What the conversation cost so far in US dollars: its own calls, and an orchestrator's assignments'. */
+  cost?: {
+    total: number;
+    own: number;
+    assignments: { count: number; cost: number };
+    calls: number;
+    unpriced: number;
+    atPrice: boolean;
+    subscription: boolean;
+  };
 };
 /** One change in the version history (op history). */
 export type Commit = {
@@ -276,11 +315,7 @@ export type Commit = {
   snapshot?: string;
   /** The feedback (note or mark ids) the agent said this change answers. */
   feedback?: string[];
-  /** How sure the agent said it was. */
-  confidence?: Confidence;
 };
-/** How sure an agent is of a change. */
-export type Confidence = 'high' | 'medium' | 'low';
 export type FieldChange = { path: string; before?: unknown; after?: unknown };
 /** Where an element is in a version: its scene's span, when it comes in, a moment it has landed. */
 /** clear: when the composition it is in has finished its transition in (ops/review.ts). */
@@ -310,8 +345,6 @@ export type Unit = {
   was?: { scene: string };
   /** The feedback this element's change answers, as the agent named it: keeping it resolves that feedback. */
   feedback?: FeedbackLink[];
-  /** How sure the agent was of it, the least sure of its commits that said. */
-  confidence?: Confidence;
 };
 export type FeedbackLink = { id: string; text: string; status: 'open' | 'resolved'; verdict?: 'good' | 'bad'; author: string; composition?: string };
 /** One change an agent made for a piece of feedback, and what the person made of it. */
@@ -375,7 +408,9 @@ export type EngineId = 'api' | 'claude' | 'codex' | 'deepseek';
 export type Engine = { id: EngineId; label: string; ok: boolean; detail: string };
 /** A model to answer with, picked in the composer: the engine's own (Claude Code's, Codex's) or a service's (api). */
 export type Pick = { model?: string; provider?: string };
-export type AgentModel = { id: string; name?: string; isDefault?: boolean };
+/** A model's service refusing it for now: too many requests, or its quota used up; `until` when to try again (ms). */
+export type ModelLimit = { kind: 'rate' | 'quota'; until?: number };
+export type AgentModel = { id: string; name?: string; isDefault?: boolean; limit?: ModelLimit };
 /** Who serves a set of models (list_agent_models): Claude Code or Codex on its login (a subscription or a key), or a
  * model service on its key. */
 export type ModelGroup = {

@@ -1,0 +1,54 @@
+{
+  "title": "Film grain",
+  "description": "The texture of film over everything under it: grain that boils at a film's 24 frames a second, a vignette darkening the corners and a faint flicker of exposure. Place it over the whole frame, above what it should touch (footage, titles).",
+  "properties": {
+    "amount": {
+      "type": "number",
+      "description": "How strong the grain is (0.4: felt more than seen; 1: heavy)",
+      "default": 0.4,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    },
+    "size": {
+      "type": "number",
+      "description": "The grain's size in px at 1080p (1.6: 35 mm; 3: 16 mm)",
+      "default": 1.6,
+      "minimum": 0.5,
+      "maximum": 6
+    },
+    "rate": {
+      "type": "number",
+      "description": "How many times a second the grain changes (24: film; 12: a home movie)",
+      "default": 24,
+      "minimum": 1,
+      "maximum": 60
+    },
+    "vignette": {
+      "type": "number",
+      "description": "How much the corners darken (0: none)",
+      "default": 0.35,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    },
+    "flicker": {
+      "type": "number",
+      "description": "How much the exposure flickers frame to frame (0: steady)",
+      "default": 0.3,
+      "minimum": 0,
+      "maximum": 1
+    },
+    "fade": {
+      "type": "number",
+      "description": "Seconds it fades in from its start and out before its end (0: none)",
+      "default": 0,
+      "minimum": 0
+    }
+  },
+  "x-moga-preview": {
+    "attrs": { "amount": 0.8, "size": 2.2, "vignette": 0.6 },
+    "dur": 3,
+    "under": "shot"
+  }
+}

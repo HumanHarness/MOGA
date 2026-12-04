@@ -1,0 +1,31 @@
+{
+  "title": "Logo draw",
+  "description": "A mark drawn the way it was designed: its outline traced by a pen, then flooded with the primary colour as the line lets go, settling with a small spring, and the name rising out of a mask beside it. Any SVG path, or a built-in spark. Place it over the whole frame.",
+  "properties": {
+    "d": {
+      "type": "string",
+      "description": "The mark as SVG path data (one path, any number of subpaths), in the view box below; empty: a four-pointed spark",
+      "default": ""
+    },
+    "view": { "type": "string", "description": "The path's view box, \"x y width height\"", "default": "0 0 100 100" },
+    "name": { "type": "string", "description": "The name beside the mark (empty: the mark alone, centred)", "default": "Lumen", "x-m3e-text": true },
+    "size": { "type": "number", "description": "The mark's height in px at 1080p (0: 260)", "default": 0, "minimum": 0 },
+    "start": { "type": "number", "description": "Seconds into the element the pen starts", "default": 0.2, "minimum": 0 },
+    "hold": {
+      "type": "number",
+      "description": "Seconds it stays settled before it leaves (0: it leaves so it is gone at the element's end)",
+      "default": 0,
+      "minimum": 0
+    },
+    "exit": { "type": "boolean", "description": "Leave at the end of the hold (false: stay to the element's end)", "default": true },
+    "focus": {
+      "type": "number",
+      "description": "1: the logo is what the eye is on; keyframe toward 0.3 to push it back",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    }
+  },
+  "x-moga-preview": { "attrs": { "name": "Lumen" }, "dur": 3.5 }
+}

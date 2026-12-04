@@ -10,7 +10,7 @@ import { CircularProgress } from '../ui/progress';
 import { Picker } from '../ui/select';
 import { Switch } from '../ui/switch';
 import { op } from '../api';
-import { launching, tell } from '../store';
+import { launching, tell, tellError } from '../store';
 import { here, onScope, scoped } from '../scope';
 import { account } from './account';
 import { when } from './history';
@@ -57,7 +57,7 @@ async function act(name: string, input: Record<string, unknown>, done?: (r: any)
     const r = await op<any>(name, input);
     w.run(() => done && tell(done(r)));
   } catch (e) {
-    w.run(() => tell((e as Error).message));
+    w.run(() => tellError((e as Error).message, e));
   } finally {
     w.run(() => busy.set(false));
     await load(w);

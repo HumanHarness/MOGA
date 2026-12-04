@@ -1,0 +1,63 @@
+{
+  "title": "Text field",
+  "description": "Filled and outlined fields; the label floats on focus, value types on.",
+  "properties": {
+    "variant": {
+      "type": "string",
+      "description": "Variant",
+      "default": "outlined",
+      "enum": ["filled", "outlined"]
+    },
+    "label": {
+      "type": "string",
+      "description": "Label",
+      "default": "Bot 名字",
+      "x-m3e-text": true
+    },
+    "value": {
+      "type": "string",
+      "description": "Value typed in",
+      "default": "测试工程师",
+      "x-m3e-text": true
+    },
+    "typed": {
+      "type": "number",
+      "description": "Typed fraction 0→1",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    },
+    "focused": {
+      "type": "number",
+      "description": "Focus 0→1",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    },
+    "phase": {
+      "type": "number",
+      "description": "Seconds; blinks the caret",
+      "default": 0,
+      "x-m3e-animatable": true,
+      "x-m3e-interaction": "clock"
+    },
+    "supporting": {
+      "type": "string",
+      "description": "Supporting text",
+      "default": "",
+      "x-m3e-text": true
+    },
+    "icon": {
+      "type": "string",
+      "description": "Lucide icon name, e.g. \"plus\", \"heart\", \"send\"",
+      "default": ""
+    },
+    "width": {
+      "type": "number",
+      "description": "Width (px)",
+      "default": 280
+    }
+  }
+}

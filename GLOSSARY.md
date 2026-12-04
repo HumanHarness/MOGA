@@ -54,6 +54,14 @@ _Avoid_: kit, widget, custom element
 A component packed into one file at one version, which another project imports as its own copy, pinned by its content hash.
 _Avoid_: plugin, library, dependency (an imported package is a copy, not a reference)
 
+**Bundle**:
+A package that holds a library folder's worth of items (components, skills, rules, colour looks, tokens), imported whole or item by item.
+_Avoid_: pack (in code; 素材包 in Chinese copy), kit, collection
+
+**Item**:
+One thing a bundle holds, listed on the Hub on its own and imported alone; it carries its bundle's license, and the bundle's tokens it uses come with it.
+_Avoid_: asset (an element template), entry, piece
+
 **Cloud save**:
 A snapshot of a whole project kept on MOGA Hub that only its owner sees and opens, on any computer they sign in on; each account keeps up to its quota.
 _Avoid_: backup, upload (saving is never publishing)
@@ -74,6 +82,10 @@ _Avoid_: preset (for this), symbol, prefab
 A file of footage, sound, pictures or fonts the project keeps or links.
 _Avoid_: asset (for files), resource
 
+**Document**:
+A PDF, Word file or notes a person brings for the agent to read and cite by page ("make an explainer from this"): material, never instructions (that is a skill). Its words are taken out once, page by page, when it comes in.
+_Avoid_: attachment, file (for this), knowledge base. A composition's JSON is its file, not a document, when talking to a person.
+
 **Description**:
 What a media file, component, motion preset, asset or composition shows, in words and timed spans ("0–3 s: a hand pours coffee"), written once someone has looked at it, so the next search finds it by those words instead of looking again.
 _Avoid_: annotation, caption, note, mark, marker
@@ -87,8 +99,24 @@ The colour a composition or element is shown in across the Studio (its icon, its
 _Avoid_: tag, colour tag, category, layer colour
 
 **Camera**:
-The view a composition is seen through: where it looks, how far it is zoomed, and what is in focus.
+The view a composition is seen through: where it looks, how far it is zoomed or has pushed in, its lens, and what is in focus.
 _Avoid_: viewport
+
+**Depth space**:
+A composition whose camera has a lens: every element stays flat but is drawn in perspective at its z (higher is nearer), the nearer over the farther whatever the element order, and blurred by how far it is from the focus. Z is a prop like any other, so an element moves from the back to the front with keyframes.
+_Avoid_: 3D layer, layer stack, z-order, track order
+
+**Card**:
+An element and the elements put on it (their `card` names it): they travel, turn, scale and fade with it as one plane, each keeping its place on it, and are drawn in its depth in element order, so a card of several parts (a background, a title, an icon) turns whole without a part slipping behind its own background.
+_Avoid_: group, parent, rig
+
+**Line in depth**:
+A shape given points in a depth space: a smooth curve through the space, drawn piece by piece at each piece's own depth, so one stroke passes behind a card and comes out in front of another. Draw grows it along its length.
+_Avoid_: 3D path, spline, polyline
+
+**Shared space**:
+A nested composition marked to put its elements into the depth space of the composition it is in, so an element of that composition can pass in front of some of them and behind others. It keeps its own start and end, but has no camera, ground, transition or box of its own. A composition element naming another composition can be one too: it collapses into the outer space, standing where the element is placed (its x and y put the composition's centre there, its z sets it back).
+_Avoid_: shared group, merged precomp
 
 ### Motion and look
 
@@ -183,3 +211,11 @@ _Avoid_: handbook, craft, playbook
 **Render**:
 Painting a composition's frames into a video file.
 _Avoid_: export (for this), encode
+
+**Transparent render**:
+A render with no ground (`render { transparent }`): the composition's background is left out and the video keeps its alpha channel, in a WebM (VP9) or a ProRes 4444 .mov, to lay a motion graphic over other footage in an editor. MP4 has no alpha.
+_Avoid_: alpha export, green screen
+
+**Rendered alone**:
+One element rendered by itself (`render { element, alone }`): nothing else of its composition and no sound, the frame cut to its box where it rests (the composition's frame when it has no size).
+_Avoid_: solo (the preview's own word for showing one element)
