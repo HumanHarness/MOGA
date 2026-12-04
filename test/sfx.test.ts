@@ -53,3 +53,18 @@ test('every recipe renders clean stereo: no NaN, peak at most -0.9 dBFS, 0.05-8 
     );
   }
 });
+
+test('the official packages: @moga/sfx with every category, and one package per category', async () => {
+  const { packagesOf, wordsOf } = await import('../scripts/sfx-package.ts');
+  const all = packagesOf();
+  assert.equal(all.length, 1 + Object.keys(CATEGORIES).length);
+  assert.equal(all[0].name, '@moga/sfx');
+  assert.deepEqual(all[0].categories, Object.keys(CATEGORIES));
+  assert.deepEqual(
+    packagesOf('pop').map((p) => [p.name, p.categories]),
+    [['@moga/sfx-pop', ['pop']]],
+  );
+  // a sound is found by its words in either language and by its tags
+  const words = wordsOf(RECIPES[0]);
+  assert.ok(words.includes(RECIPES[0].description.en) && words.includes(RECIPES[0].description.zh) && words.includes(`#${RECIPES[0].tags[0]}`));
+});
