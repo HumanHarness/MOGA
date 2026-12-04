@@ -40,6 +40,7 @@ export const ICONS = [
   'badge-check',
   'ruler',
   'arrow-up',
+  'arrow-up-left',
   'bot',
   'user',
   'log-in',

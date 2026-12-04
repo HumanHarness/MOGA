@@ -23,3 +23,4 @@ One file per user-facing feature. Each has four sections: `Sub-features`, `How t
 | The library's order (name, duration, created, modified) and opening items in the preview | CLI, HTTP, MCP, Studio | no | [library-order.md](library-order.md) |
 | Documents: a PDF, Word file or notes to read and cite by page | CLI, HTTP, MCP, Studio | no | [documents.md](documents.md) |
 | Right-click menus in the Studio: preview, library, messages, conversations, feedback, rail and panels | Studio | no | [context-menus.md](context-menus.md) |
+| Up a level: the compositions that use a composition, and the play bar's way back to one | CLI, HTTP, Studio | no | [used-in.md](used-in.md) |

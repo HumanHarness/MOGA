@@ -291,7 +291,8 @@ export function OpenTabs(props: { add?: boolean; vertical?: boolean } = {}) {
   );
   return (
     <View
-      class={v ? 'flex-1 gap-(--space-1)' : 'flex-1 flex-row items-center gap-(--space-1)'}
+      // down the column the list is as tall as its tabs, up to the room there is: the element list under it takes the rest
+      class={v ? 'min-h-0 shrink gap-(--space-1)' : 'flex-1 flex-row items-center gap-(--space-1)'}
       ref={(r: ViewRef) => {
         row = r;
         if (v) columnRefs().list = r;
@@ -303,7 +304,7 @@ export function OpenTabs(props: { add?: boolean; vertical?: boolean } = {}) {
       </If>
       <Scroll
         horizontal={!v}
-        class="flex-1"
+        class={v ? 'min-h-0 shrink grow-0' : 'flex-1'}
         testID="tab-strip"
         ref={(r) => (strip = r)}
         scrollEventThrottle={50}

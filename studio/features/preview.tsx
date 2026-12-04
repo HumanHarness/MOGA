@@ -44,6 +44,7 @@ import { TabSide } from './tab-column';
 import { ExportButton } from './export';
 import { CompareLabels, CompareStage, comparing } from './compare';
 import { dragTime, PlayBar } from './preview-time';
+import { UsedIn } from './used-in';
 import { ARROW, scrubCursor } from '../ui/cursors';
 import { SaidCard } from './playbar-ticks';
 import { double, LASSO_STEP, Outline, outlineBox, PickMode, pickTool, PickTool } from './preview-pick';
@@ -763,6 +764,10 @@ export function PreviewPane() {
                       onPress={() => looping.set(!looping())}
                       testID="loop"
                     />
+                    {/* the compositions that use this one: up a level, to the element that shows it */}
+                    <If when={composition() && !layerFocus()}>
+                      <UsedIn />
+                    </If>
                     {/* the tools for the frame keep to the row's right end; wrapped, Segmented's own self-start leaves the
                   row's centring alone */}
                     <View class="flex-1" />
