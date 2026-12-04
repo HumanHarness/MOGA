@@ -9,3 +9,6 @@ export const concentric = (outer: `radius${string}`, pad: `space-${string}`) => 
 
 /** A --space-* token in px, for a length computed in style={{ }}. */
 export const space = (token: `space-${string}`) => px(token);
+
+/** A --radius-* token in px, for a corner set in style={{ }}. */
+export const radius = (token: `radius${string}`) => px(token);

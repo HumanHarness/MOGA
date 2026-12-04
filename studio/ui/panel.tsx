@@ -263,6 +263,10 @@ export function DragHandle(props: { drag: DragMoves; movable?: () => boolean; cl
   );
 }
 
+/** A resize handle's line between two parts side by side (H) or one over another (V): the layout's and the tab column's. */
+export const H_HANDLE = 'w-0.5 rounded-(--radius-full) group-hover:bg-primary/40 group-active:bg-primary';
+export const V_HANDLE = 'h-0.5 rounded-(--radius-full) group-hover:bg-primary/40 group-active:bg-primary';
+
 /** Where something dropped at `x` goes in among a row of tabs (left to right): before the first whose middle is right
  * of it, with the bar drawn in the gap there. Panels in a header and preview tabs in their strip share it. */
 export function slotAmong(rects: { x: number; w: number }[], x: number, start = x) {

@@ -104,6 +104,9 @@ export const ICONS = [
   'gallery-vertical-end',
   'puzzle',
   'panel-bottom',
+  'panel-left',
+  'panel-right',
+  'panel-top',
   'video',
   'camera',
   'chevron-up',
@@ -170,6 +173,10 @@ export const ICONS = [
   'flame',
   'square-dashed',
   'lasso',
+  // the Marketplace's detail view and its links (studio/features/market-detail.tsx)
+  'arrow-left',
+  'share-2',
+  'link',
 ];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });
