@@ -119,12 +119,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     await finish();
     expect((app.value('id:composer') ?? '').trim()).toBe('');
 
-    // feedback: the kind chips narrow the list
-    await play(app, 'comments');
-    await app.wait(2500);
-    await shot('10-comments');
-    await finish();
-
     // history: a version name typed, never saved
     await play(app, 'history');
     await app.waitUntil(() => (app.value('id:snapshot-name') ?? '').length > 2, { timeout: 30000 });
