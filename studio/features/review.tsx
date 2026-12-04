@@ -16,7 +16,6 @@ import { ListCard, ListRow } from '../ui/list';
 import { BasisRow } from './basis';
 import { op, type Batch, type Changes, type FeedbackLink, type Message, type Unit } from '../api';
 import {
-  active,
   closeTab,
   composition as current,
   error,
@@ -35,6 +34,7 @@ import {
   tellError,
 } from '../store';
 import { noteFocused, seek } from './feedback';
+import { moveTab } from './tabs';
 import { isOpen, openSide, PREVIEW } from '../panels';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, onScope, scoped, scopedComputed, scopeEffect } from '../scope';
@@ -108,8 +108,6 @@ export type CompareTarget = {
   unit?: Unit;
   composition?: string;
   asset?: string;
-  /** Going through what waits: the compare tab in front gives way to this one, so tabs do not pile up. */
-  instead?: boolean;
   /** Opened from a reply's frames in the chat: they are drawn there, and 反馈与历史 does not come up. */
   chat?: boolean;
 };
@@ -190,16 +188,22 @@ export function openCompare(c: CompareTarget) {
   const composition = c.composition ?? u?.composition ?? (current() || undefined);
   const asset = c.asset ?? u?.asset;
   const on = composition ?? asset ?? '';
-  const was = active();
   const name = `${c.from}..${c.to}:${on}`;
-  const replace = c.instead && tabs()[was]?.kind === 'compare' && tabs()[was]!.name !== name;
+  // one compare tab at most, as an editor's preview tab: another change opens in its place (where it is, in front)
+  const was = tabs().findIndex((x) => x.kind === 'compare' && x.name !== name);
   // opened again from elsewhere (a reply's frames in the chat, or 反馈与历史): drawn where it was opened from
   tabs.set(tabs().map((x) => (x.kind === 'compare' && x.name === name && x.compare ? { ...x, compare: { ...x.compare, chat: c.chat } } : x)));
   openTab({ kind: 'compare', name, compare: { from: c.from, to: c.to, title: c.title, composition, asset, chat: c.chat } });
+  if (was >= 0) {
+    closeTab(was);
+    moveTab(
+      tabs().findIndex((x) => x.kind === 'compare' && x.name === name),
+      was,
+    );
+  }
   // how the two are looked at, and the verdicts, are in the 反馈与历史 panel: it comes up beside the preview, after
   // this (openCompare can run in an effect, and the panel's first render must not be read untracked or in that effect)
   if (!c.chat) queueMicrotask(bind(() => openSide('history')));
-  if (replace) closeTab(was);
   // an element given: that one, before and after; a whole step (from the history, or a batch): all of it at once
   focused.set(u?.id ?? null);
   rejecting.set(false);
@@ -278,7 +282,7 @@ export function skip(from: string, to: string, id: string | null) {
   const k = q.findIndex((x) => x.b === mine && x.u.id === id);
   const next = q[(k + 1) % q.length];
   if (!next || (next.b.from === from && next.b.to === to && next.u.id === id)) return;
-  openCompare({ from: next.b.from, to: next.b.to, title: sourceOf(next.b), unit: next.u, instead: true });
+  openCompare({ from: next.b.from, to: next.b.to, title: sourceOf(next.b), unit: next.u });
 }
 
 async function after(from: string, to: string) {
