@@ -23,7 +23,6 @@ const LANGS = {
     feedback: 'Squashes its shape when pressed',
     version: 'End logo up to 260, readable now',
     step: 'Live footage, textures and glows instead of flat colour, with a slow push in',
-    deselect: 'Clear selection',
   },
   zh: {
     server: 'http://127.0.0.1:8790',
@@ -37,7 +36,6 @@ const LANGS = {
     feedback: '按下时形状来回变形',
     version: '结尾 logo 放大到 260，看得清',
     step: '换成实拍素材、纹理和光效，镜头慢推',
-    deselect: '取消选中',
   },
   // Japanese words on the English project: the Studio's own text is what is checked, not the project's
   ja: {
@@ -52,7 +50,6 @@ const LANGS = {
     feedback: '押すと形がぐにゃっと変わる',
     version: 'End logo up to 260, readable now',
     step: 'Live footage, textures and glows instead of flat colour, with a slow push in',
-    deselect: '選択を解除',
   },
   'zh-Hant': {
     server: 'http://127.0.0.1:8791',
@@ -66,7 +63,6 @@ const LANGS = {
     feedback: '按下時形狀來回變形',
     version: 'End logo up to 260, readable now',
     step: 'Live footage, textures and glows instead of flat colour, with a slow push in',
-    deselect: '取消選中',
   },
   ko: {
     server: 'http://127.0.0.1:8791',
@@ -80,7 +76,6 @@ const LANGS = {
     feedback: '누르면 모양이 찌그러진다',
     version: 'End logo up to 260, readable now',
     step: 'Live footage, textures and glows instead of flat colour, with a slow push in',
-    deselect: '선택 해제',
   },
   es: {
     server: 'http://127.0.0.1:8791',
@@ -94,7 +89,6 @@ const LANGS = {
     feedback: 'Se deforma al pulsarlo',
     version: 'End logo up to 260, readable now',
     step: 'Live footage, textures and glows instead of flat colour, with a slow push in',
-    deselect: 'Quitar selección',
   },
   de: {
     server: 'http://127.0.0.1:8791',
@@ -108,7 +102,6 @@ const LANGS = {
     feedback: 'Verformt sich beim Drücken',
     version: 'End logo up to 260, readable now',
     step: 'Live footage, textures and glows instead of flat colour, with a slow push in',
-    deselect: 'Auswahl aufheben',
   },
   fr: {
     server: 'http://127.0.0.1:8791',
@@ -122,7 +115,6 @@ const LANGS = {
     feedback: 'Se déforme quand on appuie',
     version: 'End logo up to 260, readable now',
     step: 'Live footage, textures and glows instead of flat colour, with a slow push in',
-    deselect: 'Désélectionner',
   },
   pt: {
     server: 'http://127.0.0.1:8791',
@@ -136,7 +128,6 @@ const LANGS = {
     feedback: 'Deforma quando é pressionado',
     version: 'End logo up to 260, readable now',
     step: 'Live footage, textures and glows instead of flat colour, with a slow push in',
-    deselect: 'Limpar seleção',
   },
 } as const;
 type Lang = keyof typeof LANGS;
@@ -276,7 +267,7 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         await app.press('id:toolbar-focus');
 
         // the comments on a stretch gather on their lane; one opens on the frame
-        await app.press(`label:${L.deselect}`);
+        await app.press('id:toolbar-close');
         await app.press('id:feed-cluster-2.20');
         await app.press(`label:${L.note}`);
         await shot(app, 'comments-timeline', lang, scheme, 1500);
@@ -284,7 +275,7 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         // a region circled on the frame
         await app.drag('id:inspector', { x: 220, y: 120 });
         await shot(app, 'circle', lang, scheme, 600);
-        await app.press(`label:${L.deselect}`);
+        await app.press('id:toolbar-close');
 
         // one asset on its own tab, next to the composition
         await app.keyboard.press('mod+k');

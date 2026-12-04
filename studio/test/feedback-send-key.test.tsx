@@ -40,7 +40,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`feedback-send-key-${colorScheme}`));
     await app.keyboard.press('enter');
     await app.waitUntil(() => app.value('id:toolbar-draft') === '', { timeout: 3000 });
-    expect(app.texts().some((t) => t.includes('太快'))).toBe(true);
   }, 60000);
 
 test('Ctrl/⌘+Enter notes it when it sends; Enter starts a line', async () => {

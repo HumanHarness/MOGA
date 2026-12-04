@@ -61,7 +61,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.drop();
     await app.wait(200);
     expect(takesLower(app)).toBe(true);
-    await app.press('label:取消选中 >> nth=0');
+    await app.press('id:toolbar-close');
   }, 60000);
 
   test(`a brush past the bottom of the tracks scrolls them (${colorScheme})`, async () => {
@@ -77,6 +77,6 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.wait(400);
     expect(top(app)).toBe(after);
     await shot(app, `brush-edge-${colorScheme}`);
-    await app.press('label:取消选中 >> nth=0');
+    await app.press('id:toolbar-close');
   }, 60000);
 }
