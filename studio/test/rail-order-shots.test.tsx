@@ -53,9 +53,18 @@ for (const colorScheme of ['light', 'dark'] as const)
     // hovered, a switch says its keys
     await app.hover('id:rail-library');
     await app.waitFor('id:rail-tip-library', { timeout: 3000 });
-    expect(app.shows(`id:rail-tip-library >> text:Library · Ctrl+${order(app).indexOf('library') + 1}`)).toBe(true);
+    expect(app.shows(`id:rail-tip-library >> text:Library · Ctrl+Shift+${order(app).indexOf('library') + 1}`)).toBe(true);
     await app.wait(300);
     await app.screenshot(out(`rail-order-tooltip-${colorScheme}`));
+
+    // in a browser Ctrl/⌘ and a number stay the browser's (its tabs); with Shift they press the switch at that spot
+    const ex = order(app).indexOf('exports') + 1;
+    expect(app.shows('id:panel-exports')).toBe(false);
+    await app.keyboard.press(`mod+${ex}`);
+    await app.wait(400);
+    expect(app.shows('id:panel-exports')).toBe(false);
+    await app.keyboard.press(`mod+shift+${ex}`);
+    await app.waitFor('id:panel-exports', { timeout: 3000 });
 
     // its menu moves it a spot up or down
     await app.rightClick('id:rail-library');
