@@ -16,7 +16,7 @@ test(`media still coming, in the preview and the library (${scheme})`, async () 
     height: 900,
     colorScheme: scheme,
     network: 'live',
-    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'grid', 'moga.timeline.open': '*' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'grid' },
   });
   await app.waitFor('id:stage', { timeout: 20000 });
   await app.press('id:rail-library');

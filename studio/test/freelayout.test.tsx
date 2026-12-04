@@ -29,9 +29,9 @@ test('tabs keep their order; a tab comes out beside a place, and a column goes a
     height: 900,
     network: 'live',
     platform: 'macos',
-    storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
-  await app.waitFor('id:part-intro-kicker', { timeout: 20000 });
+  await app.waitFor('id:stage-ready', { timeout: 20000 });
   await app.waitFor('id:panel-chat');
   // the library from the rail: a tab beside the conversation, after it, in front
   await app.press('id:rail-library');
@@ -106,9 +106,9 @@ test('one gap everywhere: between columns, between rows, by the rail and at the 
     width: 1440,
     height: 900,
     network: 'live',
-    storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
-  await app.waitFor('id:part-intro-kicker', { timeout: 20000 });
+  await app.waitFor('id:stage-ready', { timeout: 20000 });
   await app.waitFor('id:panel-chat');
   const rail = box(app, 'id:rail'),
     chat = box(app, 'id:panel-chat'),
@@ -133,9 +133,9 @@ test('dropped where two places meet, a panel takes a new column (or row) right t
     width: 1440,
     height: 900,
     network: 'live',
-    storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
-  await app.waitFor('id:part-intro-kicker', { timeout: 20000 });
+  await app.waitFor('id:stage-ready', { timeout: 20000 });
   await app.waitFor('id:panel-chat');
   // the gap between the conversation and the preview: a column between them
   const chat = box(app, 'id:panel-chat'),

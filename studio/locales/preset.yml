@@ -2,25 +2,25 @@
 _version: 2
 
 preset.default:
-  en: 'With timeline'
-  zh: '带时间线'
-  zh-Hant: '帶時間線'
-  ja: 'タイムライン付き'
-  ko: '타임라인 포함'
-  es: 'Con línea de tiempo'
-  de: 'Mit Timeline'
-  fr: 'Avec timeline'
-  pt: 'Com timeline'
+  en: 'With feedback'
+  zh: '带反馈'
+  zh-Hant: '帶回饋'
+  ja: 'フィードバック付き'
+  ko: '피드백 포함'
+  es: 'Con comentarios'
+  de: 'Mit Feedback'
+  fr: 'Avec retours'
+  pt: 'Com feedback'
 preset.default_body:
-  en: 'The traditional way: chat and preview, with the timeline under them to fine-tune each clip'
-  zh: '传统方式：对话和预览，下方是时间线，可以逐段精调'
-  zh-Hant: '傳統方式：對話和預覽，下方是時間線，可以逐段精調'
-  ja: '従来の方法：チャットとプレビュー、その下にタイムラインがあり、クリップごとに細かく調整できます'
-  ko: '전통적인 방식: 채팅과 미리보기, 아래에 타임라인이 있어 클립별로 세밀하게 조정'
-  es: 'La forma tradicional: chat y vista previa, con la línea de tiempo debajo para ajustar cada clip'
-  de: 'Der klassische Weg: Chat und Vorschau, darunter die Timeline zum Feinschliff jedes Clips'
-  fr: 'La méthode classique : chat et aperçu, avec la timeline en dessous pour ajuster chaque clip'
-  pt: 'O jeito tradicional: chat e prévia, com a timeline embaixo para ajustar cada clipe'
+  en: 'Chat and preview, with feedback and history beside the preview to go through what was said'
+  zh: '对话和预览，预览右边是反馈与历史，逐条看说过的话'
+  zh-Hant: '對話和預覽，預覽右邊是回饋與歷史，逐條看說過的話'
+  ja: 'チャットとプレビュー、その横にフィードバックと履歴があり、言ったことを一つずつ確認できます'
+  ko: '채팅과 미리보기, 미리보기 옆에 피드백과 기록이 있어 남긴 의견을 하나씩 확인'
+  es: 'Chat y vista previa, con comentarios e historial al lado para repasar lo dicho'
+  de: 'Chat und Vorschau, daneben Feedback und Verlauf, um das Gesagte durchzugehen'
+  fr: 'Chat et aperçu, avec retours et historique à côté pour revoir ce qui a été dit'
+  pt: 'Chat e prévia, com feedback e histórico ao lado para rever o que foi dito'
 preset.simple:
   en: 'Chat + preview'
   zh: '对话 + 预览'
@@ -32,15 +32,15 @@ preset.simple:
   fr: 'Chat + aperçu'
   pt: 'Chat + prévia'
 preset.simple_body:
-  en: "Chat beside the film's preview; the timeline waits in the side bar until you open it"
-  zh: '对话旁边是成片预览，时间线收在侧边栏，要用时一点就开'
-  zh-Hant: '對話旁邊是成片預覽，時間線收在側邊欄，要用時一點就開'
-  ja: 'チャットの横に完成映像のプレビュー。タイムラインはサイドバーにあり、必要なときに開けます'
-  ko: '채팅 옆에 완성본 미리보기, 타임라인은 사이드바에 있어 필요할 때 열기'
-  es: 'Chat junto a la vista previa; la línea de tiempo espera en la barra lateral hasta que la abras'
-  de: 'Chat neben der Vorschau; die Timeline wartet in der Seitenleiste, bis du sie öffnest'
-  fr: "Le chat à côté de l'aperçu ; la timeline attend dans la barre latérale jusqu'à ce que vous l'ouvriez"
-  pt: 'Chat ao lado da prévia; a timeline fica na barra lateral até você abrir'
+  en: "Chat beside the film's preview; the other panels wait in the side bar until you open them"
+  zh: '对话旁边是成片预览，其他面板收在侧边栏，要用时一点就开'
+  zh-Hant: '對話旁邊是成片預覽，其他面板收在側邊欄，要用時一點就開'
+  ja: 'チャットの横に完成映像のプレビュー。他のパネルはサイドバーにあり、必要なときに開けます'
+  ko: '채팅 옆에 완성본 미리보기, 다른 패널은 사이드바에 있어 필요할 때 열기'
+  es: 'Chat junto a la vista previa; los demás paneles esperan en la barra lateral hasta que los abras'
+  de: 'Chat neben der Vorschau; die anderen Panels warten in der Seitenleiste, bis du sie öffnest'
+  fr: "Le chat à côté de l'aperçu ; les autres panneaux attendent dans la barre latérale jusqu'à ce que vous les ouvriez"
+  pt: 'Chat ao lado da prévia; os outros painéis ficam na barra lateral até você abrir'
 preset.chat:
   en: 'Chat only'
   zh: '仅对话'

@@ -28,6 +28,8 @@ import { note, noteError } from '../log';
 import { here, perScope, scoped, scopedComputed, scopeEffect } from '../scope';
 
 export type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
+/** An element drawn near what is picked, on the frame shown (core/near.ts): gap is edge to edge, composition pixels. */
+export type Near = { element: string; scene: string; box: Region; gap: number };
 export type Picked = { scene: string; layers: { layer: string; box: Region }[] };
 /** A window's stage: its page, the loads sent to it and the answers awaited from it. */
 export const st = perScope(() => ({
@@ -38,6 +40,7 @@ export const st = perScope(() => ({
   loadSeq: 0,
   hitWaiter: null as ((r: Hit) => void) | null,
   pickWaiter: null as ((r: Picked) => void) | null,
+  nearWaiter: null as ((r: Near[]) => void) | null,
   timer: undefined as ReturnType<typeof setInterval> | undefined,
   /** The hit questions in order: the stage answers in order, and each waits for the one before. */
   hits: Promise.resolve() as Promise<unknown>,
@@ -263,6 +266,7 @@ export function onMessage(data: string) {
     post({ type: 'play', t: from });
   } else if (m.type === 'hit')
     st().hitWaiter?.({ scene: m.scene ?? '', layers: (m.layers as string[]) ?? [], boxes: (m as { boxes?: Record<string, Region> }).boxes ?? {} });
+  else if (m.type === 'near') st().nearWaiter?.(((m as { near?: Near[] }).near ?? []) as Near[]);
   else if (m.type === 'pick') {
     const r = m as unknown as Picked & { hover: boolean };
     if (r.hover) hovered.set(r.layers[0] ?? null);
@@ -394,6 +398,23 @@ export function hit(t: number, region: Region, to?: number, path?: [number, numb
         st().hitWaiter = resolve;
         post({ type: 'hit', t, region, ...(to !== undefined && to > t ? { to } : {}), ...(path ? { path } : {}) });
         setTimeout(() => resolve({ scene: '', layers: [], boxes: {} }), 3000);
+      }),
+    );
+  const r = st().hits.then(ask, ask);
+  st().hits = r;
+  return r;
+}
+
+/** What the stage draws nearest to these elements on the frame shown, nearest first; asked in line with the hits. */
+export function near(layers: string[], max?: number) {
+  const w = here();
+  const ask = () =>
+    new Promise<Near[]>((resolve) =>
+      w.run(() => {
+        if (!untracked(ready)) return resolve([]);
+        st().nearWaiter = resolve;
+        post({ type: 'near', layers, ...(max ? { max } : {}) });
+        setTimeout(() => resolve([]), 3000);
       }),
     );
   const r = st().hits.then(ask, ask);

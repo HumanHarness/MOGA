@@ -1,5 +1,5 @@
 // Feedback on the open composition, the parts the 反馈与历史 panel (feedback-history.tsx) is made of: people's comments
-// and good / bad marks, each a row that takes the timeline to where it was said and opens it
+// and good / bad marks, each a row that takes the preview to where it was said and opens it
 // there; a person's open comment can be settled from its row. The card at the panel's head says something new about
 // what is picked.
 import { Text, View } from 'nsh';
@@ -12,9 +12,9 @@ import type { Example, Note } from '../api';
 import { dimensions, fmt, listedAsNote, quote, selection, send, settleNote, tell, timeline } from '../store';
 import { ExampleMedia } from './assets';
 import { SCOPE, where } from './describe';
-import { seek, writing } from './feedback';
+import { noteFocused as focused, seek, writing } from './feedback';
 import { FeedbackCard } from './preview';
-import { focused, NoteDetail, waiting } from './timeline';
+import { NoteDetail, waiting } from './note-detail';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
 import { spot } from '../ui/spot';

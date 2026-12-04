@@ -295,6 +295,15 @@ test('elements_at says what is on screen at a time and where; a region narrows i
   assert.equal(assets.find((a: any) => a.name === 'ctaButton').bad.length, 1);
   // the old name still runs it
   assert.deepEqual(await run('layers_at', { composition: 'teaser', t: 6.2 }), all);
+  // near: the others on that frame nearest to cta first, each with its gap, cta itself left out
+  const around = await run('elements_at', { composition: 'teaser', t: 6.2, near: ['cta'], max: 3 });
+  assert.ok(around.elements.length > 0 && around.elements.length <= 3);
+  assert.ok(!around.elements.some((l: any) => l.element === 'cta'));
+  const gaps = around.elements.map((l: any) => l.gap);
+  assert.deepEqual(
+    gaps,
+    [...gaps].sort((a: number, b: number) => a - b),
+  );
 });
 
 test('timeline at a time says where each element sits: center, corners, place in the frame, margins; element reads it in full', async () => {

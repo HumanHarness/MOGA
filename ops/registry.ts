@@ -92,6 +92,7 @@ import * as refs from './refs.ts';
 import { relPath } from './rel.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { describedLine, describedRef, describedWords, descriptionOf, readDescriptions, writeDescription } from './descriptions.ts';
+import { nearest } from '../core/near.ts';
 
 export type { In, Operation } from './operation.ts';
 export { UIStream } from './registry/inputs.ts';
@@ -1425,6 +1426,14 @@ export const OPERATIONS: Operation[] = [
           properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } },
           description: 'Only elements overlapping this rectangle, in composition pixels',
         },
+        near: {
+          type: 'array',
+          items: { type: 'string' },
+          minItems: 1,
+          description:
+            'Element ids: answer instead the other elements drawn nearest to them on that frame, nearest first, each with gap (edge to edge, composition pixels; 0 overlaps or touches). What covers nearly the whole frame is left out. Not with to.',
+        },
+        max: { type: 'integer', minimum: 1, maximum: 50, description: 'With near: how many at most (default 8)' },
       },
     },
     positional: ['composition', 't'],
@@ -3335,6 +3344,7 @@ export const OPERATIONS: Operation[] = [
       const last = Math.max(0, c.frames - 1);
       const clamp = (f: number) => Math.min(last, Math.max(0, f));
       if (i.to !== undefined) {
+        if (i.near) throw new Error('near is about one frame: give t without to');
         if (Array.isArray(i.t)) throw new Error('with to, t is one time: the start of the stretch');
         const [a, b] = [clamp(toFrame(ctx, i, i.t)), clamp(toFrame(ctx, i, i.to))].sort((x, y) => x - y);
         // every frame of a short stretch, at most 48 through a long one
@@ -3362,11 +3372,21 @@ export const OPERATIONS: Operation[] = [
         frames.map((f) => f / c.meta.fps),
         i.region,
       );
+      // near: the other elements drawn nearest to the named ones on that frame (core/near.ts, as the Studio offers them)
+      const ranked = (r: (typeof seen)[number]) => {
+        const by = new Map(r.layers.map((l) => [l.layer, l]));
+        return nearest(
+          r.layers.map((l) => ({ element: l.layer, box: l.box })),
+          i.near,
+          { w: c.meta.width, h: c.meta.height },
+          i.max,
+        ).map((n) => ({ ...judged(by.get(n.element)!), gap: n.gap }));
+      };
       const one = (f: number, r: (typeof seen)[number]) => ({
         t: +(f / c.meta.fps).toFixed(3),
         frame: f,
         compositions: r.groups,
-        elements: r.layers.map(judged),
+        elements: i.near ? ranked(r) : r.layers.map(judged),
       });
       return Array.isArray(i.t) ? frames.map((f, k) => one(f, seen[k])) : one(frames[0], seen[0]);
     },

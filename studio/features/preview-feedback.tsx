@@ -1,6 +1,7 @@
 // The feedback card for what is picked on the preview: its range bar (the stretch it is about, by frames), and the
 // card itself with thumbs, words, tags and dimensions. Shown at the head of the feedback panel (features/comments.tsx).
 // Split from preview.tsx.
+import { spot } from '../ui/spot';
 import { inContent } from '../ui/zoom';
 import { computed, signal, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
@@ -77,6 +78,7 @@ export function RangeBar(props: { compact?: boolean; fill?: boolean; id?: string
   };
   const handle = (end: 'from' | 'to') => (
     <View
+      ref={spot(`${id}-${end}`)}
       class="absolute top-0 bottom-0 w-6 -ml-(--space-4) items-center justify-center"
       style={{ left: x(span()[end]) }}
       onStartShouldSetResponder={() => true}

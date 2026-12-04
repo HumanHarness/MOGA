@@ -12,9 +12,9 @@ test('pick several library rows', async () => {
     width: 1440,
     height: 900,
     network: 'live',
-    storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
   });
-  await app.waitFor('id:part-intro-kicker', { timeout: 20000 });
+  await app.waitFor('id:stage-ready', { timeout: 20000 });
   await app.press('id:rail-library');
   await app.waitFor('id:item-composition-teaser', { timeout: 5000 });
   await app.press('id:item-composition-teaser');

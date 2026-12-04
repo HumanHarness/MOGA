@@ -36,11 +36,11 @@ import { Panel, PanelHeader } from '../ui/panel';
 import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
 import { adds, clickLayer, pickedHere, pickLayer, openLayer, seek, picksOf } from './feedback';
-import { docTitle, OpenTabs, tabsInTimeline } from './tabs';
+import { docTitle, OpenTabs } from './tabs';
 import { ExportButton } from './export';
 import { CompareLabels, CompareStage, comparing } from './compare';
 import { Slider } from '../ui/scrub';
-import { double, LASSO_STEP, Outline, outlineBox, pickTool, PickTool } from './preview-pick';
+import { double, LASSO_STEP, Outline, outlineBox, PickMode, pickTool, PickTool } from './preview-pick';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
 import { MediaNote, MediaStage, fileWaiting } from './preview-media';
@@ -417,9 +417,7 @@ function Toolbar() {
   // header: the preview's own header keeps its room for the tabs, and export as an icon
   return (
     <PanelHeader icon="video" title={tr('panel.preview')} handle={PREVIEW}>
-      <If when={!tabsInTimeline()} else={<View class="flex-1" />}>
-        <OpenTabs />
-      </If>
+      <OpenTabs />
       <CompareLabels />
       {/* a layer's tab plays its element; its source (a code layer's page, any other element's JSON) is one press away */}
       <If when={layerFocus()}>
@@ -743,7 +741,8 @@ export function PreviewPane() {
                   />
                   {/* the tools for the frame keep to the bar's right end; wrapped, Segmented's own self-start leaves the
                   row's centring alone */}
-                  <View>
+                  <View class="flex-row items-center gap-(--space-2)">
+                    <PickMode />
                     <PickTool />
                   </View>
                 </View>

@@ -1,7 +1,8 @@
-// The feedback card says what a stretch is about in one chip on one line: a bare stretch names its time alone; one
-// brushed across tracks names the elements it takes too, all of them in the path the chip opens. nsh test --target web test/feedback-levels.test.tsx, against a freshly seeded
-// demo (node scripts/studio-seed.ts).
+// The feedback card says what a stretch is about in one chip on one line: a bare stretch names its time alone; several
+// elements picked together name the elements too, all of them in the path the chip opens. nsh test --target web
+// test/feedback-levels.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
+import { pickOnFrame, SEEDED } from './place';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -14,11 +15,12 @@ for (const colorScheme of ['light', 'dark'] as const)
       height: 900,
       colorScheme,
       network: 'live',
-      storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.pickMode': 'add' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
-    // across tracks: from kicker down over the rows below it
-    await app.drag('id:part-intro-kicker', { x: 120, y: 110 });
+    // several elements picked together (the pick mode adds): the intro's headline and the action's button
+    await pickOnFrame(app, SEEDED.headline);
+    await pickOnFrame(app, SEEDED.cta);
     // a pick no longer opens the 反馈与历史 panel: the card is in it
     if (!app.shows('id:history')) await app.press('id:rail-history');
     await app.waitFor('id:card-path', { timeout: 5000 });
@@ -26,10 +28,9 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(400);
     await app.screenshot(out(`levels-chip-${colorScheme}`));
     await app.press('id:card-path');
-    expect(app.shows('id:level-range')).toBe(true);
     expect(app.shows('id:level-layers')).toBe(true);
     expect(app.shows('id:feedback-elements')).toBe(true);
-    expect(app.texts().some((t) => t.includes('kicker'))).toBe(true);
+    expect(app.texts().some((t) => t.includes('headline'))).toBe(true);
     await app.wait(400);
     await app.screenshot(out(`levels-elements-${colorScheme}`));
     await app.press('id:card-close');
