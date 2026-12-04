@@ -6,7 +6,7 @@ import { draftSkill, examples, mention, openTab, refresh, tell, tellError, unmen
 import { isOpen, openSide, PREVIEW } from '../panels';
 import { here } from '../scope';
 import type { MenuEntry } from '../ui/menu';
-import { startPublish, startPublishFolder } from './account';
+import { startPublish, startPublishFolder } from './publish';
 import { seek } from './assets-example';
 import { pickedRows } from './assets-folders';
 import { browse, importing, keyOf, picked, type Row } from './assets-library';

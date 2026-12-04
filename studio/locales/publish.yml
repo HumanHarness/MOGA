@@ -1,0 +1,43 @@
+# The Studio's words for publish, in every language the Studio speaks. Keys name what a text is for; edit both languages together.
+_version: 2
+
+publish.project_menu:
+  en: 'Publish to Marketplace (project package)…'
+  zh: '发布到素材市场（工程包）…'
+  zh-Hant: '發布到素材市場（專案包）…'
+  ja: 'マーケットに公開（プロジェクトパッケージ）…'
+  ko: '마켓에 게시(프로젝트 패키지)…'
+  es: 'Publicar en el Marketplace (paquete de proyecto)…'
+  de: 'Im Marketplace veröffentlichen (Projektpaket)…'
+  fr: 'Publier sur le Marketplace (paquet de projet)…'
+  pt: 'Publicar no Marketplace (pacote de projeto)…'
+publish.project_holds:
+  en: 'Its compositions go with what they use: components, tokens, skills, TASTE.md and media. Chats, history and renders stay here. Whoever opens it gets a new project of their own.'
+  zh: '合成和它们用到的组件、token、技能、TASTE.md 与媒体会一起发布；对话、版本历史和渲染留在这里。打开它的人会得到一个属于自己的新工程。'
+  zh-Hant: '合成和它們用到的元件、token、技能、TASTE.md 與媒體會一起發布；對話、版本歷史和算圖留在這裡。開啟它的人會得到一個屬於自己的新專案。'
+  ja: 'コンポジションと、それが使うコンポーネント、トークン、スキル、TASTE.md、メディアが一緒に公開されます。チャット、履歴、レンダーはここに残ります。開いた人には自分の新しいプロジェクトができます。'
+  ko: '컴포지션과 그것이 쓰는 컴포넌트, 토큰, 스킬, TASTE.md, 미디어가 함께 게시됩니다. 대화, 기록, 렌더는 여기에 남습니다. 여는 사람은 자신만의 새 프로젝트를 갖게 됩니다.'
+  es: 'Se publican sus composiciones con lo que usan: componentes, tokens, habilidades, TASTE.md y medios. Los chats, el historial y los renders se quedan aquí. Quien lo abra tendrá un proyecto nuevo y propio.'
+  de: 'Die Kompositionen gehen mit allem, was sie nutzen: Komponenten, Tokens, Skills, TASTE.md und Medien. Chats, Verlauf und Renderings bleiben hier. Wer es öffnet, bekommt ein eigenes neues Projekt.'
+  fr: 'Ses compositions partent avec ce qu’elles utilisent : composants, tokens, compétences, TASTE.md et médias. Les conversations, l’historique et les rendus restent ici. Qui l’ouvre obtient un nouveau projet à lui.'
+  pt: 'As composições vão com o que usam: componentes, tokens, habilidades, TASTE.md e mídia. Conversas, histórico e renderizações ficam aqui. Quem abrir ganha um projeto novo e próprio.'
+publish.cover_composition:
+  en: 'Cover composition'
+  zh: '封面合成'
+  zh-Hant: '封面合成'
+  ja: 'カバーのコンポジション'
+  ko: '표지 컴포지션'
+  es: 'Composición de portada'
+  de: 'Titelkomposition'
+  fr: 'Composition de couverture'
+  pt: 'Composição de capa'
+publish.cover_auto_project:
+  en: 'Without one, the card shows a frame of the cover composition, in light and dark.'
+  zh: '不设置的话，卡片用封面合成里的一帧，浅色和深色各一张。'
+  zh-Hant: '不設定的話，卡片用封面合成裡的一格，淺色和深色各一張。'
+  ja: '設定しない場合、カバーのコンポジションの 1 フレームをライトとダークで使います。'
+  ko: '설정하지 않으면 표지 컴포지션의 한 프레임을 라이트와 다크로 씁니다.'
+  es: 'Si no eliges una, la tarjeta muestra un fotograma de la composición de portada, en claro y oscuro.'
+  de: 'Ohne eigenes zeigt die Karte ein Bild der Titelkomposition, hell und dunkel.'
+  fr: 'Sans couverture choisie, la carte montre une image de la composition de couverture, en clair et en sombre.'
+  pt: 'Sem uma, o cartão mostra um quadro da composição de capa, no claro e no escuro.'

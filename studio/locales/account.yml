@@ -571,6 +571,16 @@ account.count_lut:
   de: '%{n} Farblooks'
   fr: '%{n} looks couleur'
   pt: '%{n} looks de cor'
+account.count_composition:
+  en: '%{n} compositions'
+  zh: '%{n} 合成'
+  zh-Hant: '%{n} 合成'
+  ja: 'コンポジション %{n}'
+  ko: '컴포지션 %{n}'
+  es: '%{n} composiciones'
+  de: '%{n} Kompositionen'
+  fr: '%{n} compositions'
+  pt: '%{n} composições'
 account.count_media:
   en: '%{n} media'
   zh: '%{n} 素材'

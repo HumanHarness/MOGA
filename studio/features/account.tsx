@@ -1,7 +1,7 @@
 // A MOGA Hub account, for publishing: browsing and importing need none. Signing in is a code confirmed in the browser
 // (Google or GitHub, through WorkOS: hub_sign_in, then hub_sign_in_check until it is confirmed); the session is kept in
-// the MOGA home, so the command line and agents are signed in too. A project component is published from its
-// right-click menu (startPublish): without an account the sign-in dialog comes first, then the publish dialog. The
+// the MOGA home, so the command line and agents are signed in too. Publishing (a component, a folder, the whole project)
+// asks to sign in first (requireSignIn), then shows its dialog (publish.tsx). The
 // name and picture shown on a person's packages are theirs to change in Settings → 账号 (AccountPage, hub_profile),
 // where they also manage what they published (hub_mine): publish a next version from this project (hub_update), take a
 // package off the Hub and put it back (hub_unlist, hub_relist), or delete it (hub_delete, after a confirmation).
@@ -17,7 +17,7 @@ import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
 import { dialogBox } from '../ui/dialog';
 import { op } from '../api';
-import { mode, refresh, tell, tellError } from '../store';
+import { mode, tell, tellError } from '../store';
 
 export type HubUser = { id: string; name: string; email?: string; avatar?: string };
 type SignIn = { device_code: string; user_code: string; verification_uri_complete: string; interval: number; expires_in: number };
@@ -85,7 +85,7 @@ export async function signOut() {
 }
 
 /** A field with its name above it. */
-function Labeled(props: { label: string; children: JSX.Element }) {
+export function Labeled(props: { label: string; children: JSX.Element }) {
   return (
     <View class="gap-(--space-1)">
       <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{props.label}</Text>
@@ -305,162 +305,12 @@ export function CoverPicker(props: {
   );
 }
 
-// ---- publishing a project component
-
-/** What is being published: a component (tag) or a library folder as a bundle (folder). */
-const publishing = signal<{ tag?: string; folder?: string; title: string } | null>(null);
-type BundleItem = { kind: 'component' | 'skill' | 'rule' | 'lut' | 'token' | 'media'; name: string };
-/** A folder's bundle as it would be packed: what goes in and what is left out, with why. */
-const bundled = signal<{ items: BundleItem[]; skipped: { kind: string; name: string; why: string }[] } | null>(null);
-const pubName = signal('');
-const pubVersion = signal('1.0.0');
-const pubDescription = signal('');
-const pubBusy = signal(false);
-const pubCover = signal<ChosenCover | null>(null);
-const pubError = signal('');
-
-/** From a project component's right-click menu: sign in if needed, then say how to publish it. */
-export function startPublish(tag: string, title: string) {
-  requireSignIn(() => {
-    pubName.set(tag);
-    pubCover.set(null);
-    pubVersion.set('1.0.0');
-    pubDescription.set('');
-    pubError.set('');
-    publishing.set({ tag, title });
-  });
-}
-
-/** From a library folder's right-click menu: publish what it holds (components, skills, rules) as one bundle. */
-export function startPublishFolder(folder: string, title: string) {
-  requireSignIn(() => {
-    pubName.set(/^[a-z0-9][a-z0-9-]*$/.test(title) ? title : '');
-    pubCover.set(null);
-    pubVersion.set('1.0.0');
-    pubDescription.set('');
-    pubError.set('');
-    bundled.set(null);
-    publishing.set({ folder, title });
-    op<{ items: BundleItem[]; skipped: { kind: string; name: string; why: string }[] }>('folder_bundle', { folder }).then(bundled.set, (e) =>
-      pubError.set((e as Error).message),
-    );
-  });
-}
-
-/** "3 组件 · 2 技能 · 1 规则": what a bundle holds, counted by kind. */
+/** "3 组件 · 2 技能 · 1 规则": what a bundle (or a project package: its compositions, components and media) holds, counted by kind. */
 export function contentsLine(c: Record<string, number> | undefined): string {
-  return (['component', 'skill', 'rule', 'lut', 'token', 'media'] as const)
+  return (['composition', 'component', 'skill', 'rule', 'lut', 'token', 'media'] as const)
     .filter((k) => c?.[k])
     .map((k) => tr(`account.count_${k}`, { n: c![k] }))
     .join(' · ');
-}
-const countOf = (items: BundleItem[]) => items.reduce<Record<string, number>>((n, i) => ({ ...n, [i.kind]: (n[i.kind] ?? 0) + 1 }), {});
-
-async function publish() {
-  const p = publishing();
-  if (!p) return;
-  pubBusy.set(true);
-  pubError.set('');
-  try {
-    const r = await op<{ name: string; version: string; already?: boolean }>('hub_publish', {
-      ...(p.folder ? { folder: p.folder } : { tag: p.tag }),
-      version: pubVersion().trim(),
-      ...(pubName().trim() || p.tag ? { name: pubName().trim() || p.tag } : {}),
-      ...(pubCover() ? { cover_data: pubCover()!.data } : {}),
-      ...(pubDescription().trim() ? { description: pubDescription().trim() } : {}),
-    });
-    publishing.set(null);
-    tell(tr('account.published', { name: r.name, version: r.version }));
-    void refresh();
-  } catch (e) {
-    pubError.set((e as Error).message);
-  } finally {
-    pubBusy.set(false);
-  }
-}
-
-function PublishDialog() {
-  return (
-    <Dialog
-      open={!!publishing()}
-      onOpenChange={({ open }) => !open && publishing.set(null)}
-      accessibilityLabel={tr('account.publish_title')}
-      style={dialogBox(480)}
-      class="m-auto gap-(--space-4) rounded-(--radius-xl) bg-surface-container-high p-(--space-6) shadow-lg"
-      backdropClass="absolute inset-0 bg-scrim/40"
-      testID="publish-dialog"
-    >
-      <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) text-foreground">
-        {tr('account.publish_title_of', { title: publishing()?.title ?? '' })}
-      </Text>
-      <View class="flex-row items-center gap-(--space-2)">
-        <Avatar user={account()} size={24} />
-        <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">
-          {tr('account.publish_as', { name: account()?.name ?? '' })}
-        </Text>
-      </View>
-      {publishing()?.folder ? (
-        <View class="gap-(--space-2) rounded-(--radius-lg) bg-surface-container-highest p-(--space-3)" testID="publish-bundle">
-          <View class="flex-row items-center gap-(--space-2)">
-            <Icon name="folder" size={16} tone="primary" />
-            <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
-              {bundled() ? contentsLine(countOf(bundled()!.items)) || tr('account.bundle_empty') : tr('account.bundle_reading')}
-            </Text>
-          </View>
-          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-            {(bundled()?.items ?? []).map((i) => (i.kind === 'skill' ? '/' + i.name : i.name)).join(', ')}
-          </Text>
-          {bundled()?.skipped.length ? (
-            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="publish-skipped">
-              {tr('account.bundle_skipped', {
-                items: bundled()!
-                  .skipped.map((x) => x.name)
-                  .join(', '),
-              })}
-            </Text>
-          ) : null}
-          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('account.bundle_limits')}</Text>
-        </View>
-      ) : null}
-      <Labeled label={tr('account.package_name')}>
-        <TextField
-          value={pubName()}
-          onChange={pubName.set}
-          label={tr('account.package_name')}
-          placeholder={publishing()?.tag ?? 'my-kit'}
-          testID="publish-name"
-        />
-      </Labeled>
-      <Labeled label={tr('account.version')}>
-        <TextField value={pubVersion()} onChange={pubVersion.set} label={tr('account.version')} placeholder="1.0.0" testID="publish-version" />
-      </Labeled>
-      <Labeled label={tr('account.description')}>
-        <TextField
-          value={pubDescription()}
-          onChange={pubDescription.set}
-          label={tr('account.description')}
-          placeholder={tr('account.description_hint')}
-          multiline
-          testID="publish-description"
-        />
-      </Labeled>
-      <Labeled label={tr('account.cover')}>
-        <CoverPicker chosen={pubCover()} auto={tr('account.cover_auto')} onChoose={pubCover.set} testID="publish-cover" />
-      </Labeled>
-      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('account.publish_note')}</Text>
-      {pubError() ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{pubError()}</Text> : null}
-      <View class="flex-row justify-end gap-(--space-2)">
-        <Button label={tr('common.cancel')} variant="text" onPress={() => publishing.set(null)} />
-        <Button
-          label={pubBusy() ? tr('account.publishing') : tr('account.publish')}
-          icon="upload"
-          disabled={pubBusy() || !pubVersion().trim() || (!!publishing()?.folder && (!pubName().trim() || !bundled()?.items.length))}
-          onPress={() => void publish()}
-          testID="publish-go"
-        />
-      </View>
-    </Dialog>
-  );
 }
 
 // ---- Settings → 账号: who is signed in, their name and picture, and the packages they published
@@ -792,7 +642,6 @@ export function AccountDialogs() {
   return (
     <>
       <SignInDialog />
-      <PublishDialog />
       <DeleteDialog />
       <CoverDialog />
     </>
