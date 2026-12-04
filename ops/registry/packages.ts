@@ -13,6 +13,8 @@ import { coverOf, itemCovers } from '../item-covers.ts';
 import * as hub from '../hub.ts';
 import { cancelDownload, listDownloads, reportTo } from '../download.ts';
 import { folders } from '../organize.ts';
+import { PACKAGE_TAGS, PACKAGE_TAGS_OPERATION } from './library-filing.ts';
+import { tagReader } from '../item-tags.ts';
 import { CLOUD_OPERATIONS } from './cloud.ts';
 import { PROJECT_PACKAGE_OPERATIONS } from './project-packages.ts';
 
@@ -38,6 +40,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         title: { type: 'string' },
         description: { type: 'string' },
         license: { type: 'string', default: 'MIT', enum: [...LICENSES], description: 'SPDX id. The Hub takes open licences only' },
+        tags: PACKAGE_TAGS,
         to: {
           type: 'string',
           description: 'The folder to write it in (default out/packages)',
@@ -109,6 +112,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         title: { type: 'string' },
         description: { type: 'string' },
         license: { type: 'string', default: 'MIT', enum: [...LICENSES], description: 'SPDX id. The Hub takes open licences only' },
+        tags: PACKAGE_TAGS,
         to: {
           type: 'string',
           description: 'The folder to write it in (default out/packages)',
@@ -125,7 +129,9 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       const warnings: string[] = [];
       framingWarnings(ctx, [i.tag], warnings);
       const previews = i.preview !== false ? await coverOf(ctx, i.tag, warnings) : undefined;
-      const { bytes, manifest } = packages.packComponent(ctx.project.dir, i.tag, { ...(i as packages.PackOptions), previews });
+      // its tags: as given, else the component's own
+      const tags = i.tags ?? tagReader(ctx.project)({ kind: 'component', name: i.tag });
+      const { bytes, manifest } = packages.packComponent(ctx.project.dir, i.tag, { ...(i as packages.PackOptions), tags, previews });
       const dir = i.to ? path.resolve(ctx.project.dir, i.to) : path.join(ctx.outDir, 'packages');
       fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, packages.fileName(manifest));
@@ -142,6 +148,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     },
   },
   ...PROJECT_PACKAGE_OPERATIONS,
+  PACKAGE_TAGS_OPERATION,
   {
     name: 'import_package',
     openWorld: true,
@@ -359,6 +366,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         title: { type: 'string' },
         description: { type: 'string' },
         license: { type: 'string', default: 'MIT', enum: [...LICENSES], description: 'SPDX id. The Hub takes open licences only' },
+        tags: PACKAGE_TAGS,
         preview: { type: 'boolean', default: true },
         item_covers: {
           type: 'boolean',

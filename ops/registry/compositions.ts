@@ -13,6 +13,7 @@ import { COMPOSITION_ICONS, LABELS } from '../../core/labels.ts';
 import { CLEAR } from '../../core/ground.ts';
 import type { Operation } from '../operation.ts';
 import { CODE_PARAMS, codeProps } from './code-params.ts';
+import { TAGS_INPUT, tagMade } from './library-filing.ts';
 
 const LABEL = { enum: [...LABELS], description: `Colour label: ${LABELS.join(', ')} (default blue)` };
 const ICON = { enum: [...COMPOSITION_ICONS], description: 'Icon the Studio shows for it (Lucide; default clapperboard)' };
@@ -28,12 +29,14 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     input: {
       type: 'object',
       required: ['name', 'asset'],
-      properties: { name: { ...S.name, description: 'Asset name' }, asset: { type: 'object', description: 'The whole asset' } },
+      properties: { name: { ...S.name, description: 'Asset name' }, asset: { type: 'object', description: 'The whole asset' }, tags: TAGS_INPUT },
     },
     positional: ['name'],
     run: (ctx, i) => {
       MG.compile({ meta: { duration: 1 }, elements: [{ id: 'a', use: i.name }], assets: { [i.name]: i.asset } } as Doc, ctx.project.tokens());
-      return ctx.project.put('assets', i.name, i.asset);
+      const put = ctx.project.put('assets', i.name, i.asset);
+      tagMade(ctx.project, 'asset', i.name, i.tags);
+      return put;
     },
   },
   {
@@ -46,10 +49,14 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     input: {
       type: 'object',
       required: ['name', 'composition'],
-      properties: { name: S.name, composition: { type: 'object', anyOf: [{ required: ['elements'] }, { required: ['scenes'] }] } },
+      properties: { name: S.name, composition: { type: 'object', anyOf: [{ required: ['elements'] }, { required: ['scenes'] }] }, tags: TAGS_INPUT },
     },
     positional: ['name'],
-    run: (ctx, i) => mutateComposition(ctx, i.name, () => i.composition, true),
+    run: (ctx, i) => {
+      const doc = mutateComposition(ctx, i.name, () => i.composition, true);
+      tagMade(ctx.project, 'composition', i.name, i.tags);
+      return doc;
+    },
   },
   {
     name: 'new_composition',
@@ -77,6 +84,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
         },
         label: LABEL,
         icon: ICON,
+        tags: TAGS_INPUT,
       },
     },
     positional: ['name'],
@@ -103,6 +111,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
         }),
         true,
       );
+      tagMade(ctx.project, 'composition', i.name, i.tags);
       return { name: i.name, meta: doc.meta };
     },
   },

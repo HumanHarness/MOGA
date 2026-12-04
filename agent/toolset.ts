@@ -139,6 +139,7 @@ export const AREAS: [string, string[]][] = [
       'read_document',
       'remove',
       'folder',
+      'tag',
       'import_item',
       'export_item',
       'update_original',
@@ -150,7 +151,7 @@ export const AREAS: [string, string[]][] = [
   ['Files on disk', ['write', 'edit', 'ls', 'find', 'grep', 'bash']],
   [
     'Packages and MOGA Hub',
-    ['pack_component', 'pack_folder', 'folder_bundle', 'pack_project_package', 'import_package', 'downloads', 'fetch_media', 'media_state'],
+    ['pack_component', 'pack_folder', 'folder_bundle', 'pack_project_package', 'package_tags', 'import_package', 'downloads', 'fetch_media', 'media_state'],
   ],
 ];
 

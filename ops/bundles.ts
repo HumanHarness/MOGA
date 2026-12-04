@@ -14,7 +14,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { TasteRule } from '../core/types.ts';
 import { componentsDir, moduleCode } from './components.ts';
-import { folderPath, itemsIn, moveTo, type Item } from './organize.ts';
+import { folderPath, itemsIn, moveTo, tag as tagItems, type Item } from './organize.ts';
+import { tagReader } from './item-tags.ts';
+import { normaliseTags, packageTags } from './tags.ts';
 import { buildsAlone, folderFiles, hashesOf } from './packages.ts';
 import {
   BUNDLE_KINDS,
@@ -132,7 +134,20 @@ export function folderContents(p: Project, folder: string): { items: { kind: Bun
   return { items, skipped };
 }
 
-export type BundleOptions = { name?: string; version: string; title?: string; description?: string; license?: string; previews?: Files };
+export type BundleOptions = { name?: string; version: string; title?: string; description?: string; license?: string; tags?: string[]; previews?: Files };
+
+/** A bundle's items each with its tags here, and the tags they share most: the bundle's own unless it is given some. */
+export function bundleTags<I extends { kind: BundleKind; name: string }>(p: Project, items: I[]): { items: (I & { tags?: string[] })[]; tags: string[] } {
+  const tagsOf = tagReader(p);
+  const tagged = items.map((i) => ({ ...i, ...(tagsOf(filedAs(i)).length ? { tags: tagsOf(filedAs(i)) } : {}) }));
+  return {
+    items: tagged,
+    tags: packageTags(
+      [],
+      tagged.map((i) => i.tags ?? []),
+    ),
+  };
+}
 
 /** Packs a library folder into one bundle (its bytes, manifest and what it left out), checked as an import checks it. */
 export function packFolder(p: Project, folder: string, o: BundleOptions): { bytes: Uint8Array; manifest: BundleManifest; skipped: Skipped[] } {
@@ -162,6 +177,8 @@ export function packFolder(p: Project, folder: string, o: BundleOptions): { byte
     if (b.length > MAX_MEDIA_FILE) throw new Error(`${rel}: ${(b.length / 1048576).toFixed(1)} MB; a media file is at most ${MAX_MEDIA_FILE / 1048576} MB`);
   if (media.reduce((n, [, b]) => n + b.length, 0) > MAX_MEDIA_BYTES) throw new Error(`a bundle's media are at most ${MAX_MEDIA_BYTES / 1048576} MB together`);
   const hashes = hashesOf(files);
+  const { items: tagged, tags: shared } = bundleTags(p, items);
+  const tags = o.tags !== undefined ? normaliseTags(o.tags) : shared;
   const manifest: BundleManifest = {
     format: 1,
     kind: 'bundle',
@@ -171,7 +188,9 @@ export function packFolder(p: Project, folder: string, o: BundleOptions): { byte
     description: o.description ?? '',
     license: checkLicense(o.license ?? 'MIT'),
     folder: at,
-    items,
+    items: tagged,
+    // given, its own; else what its items share most
+    ...(tags.length ? { tags } : {}),
     files: hashes,
     hash: contentHash(hashes),
   };
@@ -379,6 +398,8 @@ export function importBundle(p: Project, bytes: Uint8Array, o: { replace?: boole
   for (const x of plan) if (x.item.kind === 'component') moduleCode(p.dir, x.item.name);
   const folder = folderPath(o.folder ?? m.folder);
   if (folder) moveTo(p, items.map(target).map(filedAs), folder);
+  // each item's tags come with it, beside any it had here
+  for (const i of items) if (i.tags?.length) tagItems(p, [filedAs(target(i))], { add: i.tags });
   out.folder = folder;
   // a few items at a time add to what came from this bundle before; the whole bundle is all of it
   const kept = only && rec ? rec.items : {};

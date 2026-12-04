@@ -160,6 +160,7 @@ import trendingUp from '../icons/trending-up.svg';
 import flame from '../icons/flame.svg';
 import squareDashed from '../icons/square-dashed.svg';
 import lasso from '../icons/lasso.svg';
+import tag from '../icons/tag.svg';
 
 export const ICONS = {
   rocket: rocket,
@@ -323,5 +324,6 @@ export const ICONS = {
   flame: flame,
   'square-dashed': squareDashed,
   lasso: lasso,
+  tag: tag,
 };
 export type IconName = keyof typeof ICONS;

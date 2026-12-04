@@ -20,6 +20,7 @@ import { spot } from '../ui/spot';
 import { popMenu, RightMenu } from '../ui/menu';
 import { ExportPicked } from './library-export';
 import { cite, citeAll, folderMenu, importRow, menuOf, open, openComing, opens } from './assets-actions';
+import { TagButton, taggable, tagLine } from './assets-tags';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, perScope, scoped } from '../scope';
 import { allFolders, Crumbs, carried, dragProps, dropFill, dropProps, enter, makeFolder, moveRows, pickedRows, renameFolder } from './assets-folders';
@@ -149,6 +150,14 @@ function ItemRow(props: { r: Row }) {
             <Text class="tabular-nums truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
               {sortedDetail(r, query() || kinds().length ? `${r.folder ? r.folder + ' · ' : ''}${localDetail(r.detail)}` : localDetail(r.detail))}
             </Text>
+            <If when={r.tags.length && taggable(r)}>
+              <Text
+                class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground"
+                testID={`tagline-${r.kind}-${r.name}`}
+              >
+                {tagLine(r)}
+              </Text>
+            </If>
           </View>
         </View>
         <If when={isFresh(r)}>
@@ -180,6 +189,9 @@ function ItemRow(props: { r: Row }) {
             onChange={(to) => void moveRows([r], to)}
             testID={`move-${r.kind}-${r.name}`}
           />
+          <If when={taggable(r)}>
+            <TagButton rows={[r]} id={`${r.kind}-${r.name}`} label={tr('library.tags.edit_one', { title: r.title })} />
+          </If>
         </If>
         {r.project ? (
           <Button
@@ -360,6 +372,11 @@ function ItemCard(props: { r: Row; width: number }) {
         <Text class="tabular-nums truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
           {sortedDetail(r, localDetail(r.detail).replace(/^[^·]+ · /, ''))}
         </Text>
+        <If when={r.tags.length && taggable(r)}>
+          <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID={`tagline-${r.kind}-${r.name}`}>
+            {tagLine(r)}
+          </Text>
+        </If>
         <If when={r.good || r.bad || r.project}>
           <View class="flex-row flex-wrap gap-(--space-2)">
             <If when={r.good}>
@@ -462,6 +479,9 @@ function Picked() {
             onChange={(to) => void moveRows(rows(), to)}
             testID="picked-move"
           />
+          <If when={rows().every(taggable)}>
+            <TagButton rows={rows()} id="picked" label={tr('library.tags.edit_n', { n: rows().length })} />
+          </If>
           <IconButton icon="x" label={tr('library.unpick')} size="sm" onPress={() => picked.set([])} testID="picked-clear" />
         </View>
       </If>
