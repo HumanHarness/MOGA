@@ -1,0 +1,95 @@
+// The tab column's third part, on the web target: the composition in front's own elements (not those inside a nested
+// one), each with its kind's icon and colour. Resting on one outlines it on the preview; a press picks it as a click on
+// the preview does; a nested composition opens in a tab instead (switched to when it is already open, added when not).
+// Folded, only the heading shows; an asset's tab has no list. Pictures land in out/studio-nsh/tab-elements-*.png.
+// Against a running `moga serve` on its default port: nsh test --target web test/tab-elements.test.tsx
+import { expect, open, test } from 'nsh/test';
+
+const ZH = JSON.stringify({ ui: 'zh-CN' });
+const out = (name: string) => `../out/studio-nsh/${name}.png`;
+type App = Awaited<ReturnType<typeof open>>;
+const tabCount = (app: App) =>
+  ['composition-list-demo', 'composition-teaser-slash', 'doc-layer:list-demo##demo-inner'].filter((id) => app.shows(`id:tab-${id}`)).length;
+
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`the element list (${colorScheme})`, async () => {
+    const app = await open('./elements-entry.tsx', {
+      locale: 'zh-CN',
+      width: 1440,
+      height: 900,
+      colorScheme,
+      network: 'live',
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.tabs': JSON.stringify({ width: 240 }) },
+    });
+    await app.waitFor('id:stage-ready', { timeout: 30000 });
+    await app.drag('id:rail-chat', { x: 0, y: 0 });
+    await app.keyboard.press('f6');
+    await app.waitFor('id:tab-composition-list-demo', { timeout: 15000 });
+    await app.waitFor('id:element-row-demo-card', { timeout: 10000 });
+    await app.wait(2500);
+
+    // the composition's own elements, by when they start; nothing from inside a nested one
+    const ids = ['demo-title', 'demo-card', 'demo-shot', 'demo-inner'];
+    for (const id of ids) expect(app.shows(`id:element-row-${id}`)).toBe(true);
+    expect(app.shows('id:element-row-demo-inner-card')).toBe(false);
+    const ys = ids.map((id) => app.layout(`id:element-row-${id}`)!.y);
+    expect([...ys].sort((a, b) => a - b)).toEqual(ys);
+    expect(app.layout('id:element-list')!.y).toBeGreaterThan(app.layout('id:tab-strip')!.y);
+
+    // resting on one outlines it on the preview
+    await app.hover('id:element-row-demo-card');
+    await app.waitFor('id:hovered-box', { timeout: 3000 });
+    await app.screenshot(out(`tab-elements-hover-${colorScheme}`));
+
+    // a press picks it, as a click on the preview does: the selection toolbar comes up
+    await app.press('id:element-row-demo-card');
+    await app.waitFor('id:selection-toolbar', { timeout: 3000 });
+    await app.wait(500);
+    await app.screenshot(out(`tab-elements-picked-${colorScheme}`));
+    await app.keyboard.press('escape');
+    await app.wait(300);
+
+    // a nested composition not open yet: added to the tabs and in front
+    expect(app.shows('id:tab-composition-teaser-slash')).toBe(false);
+    await app.press('id:element-row-demo-shot');
+    await app.waitFor('id:tab-composition-teaser-slash', { timeout: 5000 });
+    await app.wait(500);
+    expect(app.shows('id:element-row-demo-card')).toBe(false);
+    const n = tabCount(app);
+    // already open: switched to, not added again
+    await app.press('id:tab-handle-composition-list-demo');
+    await app.waitFor('id:element-row-demo-shot', { timeout: 5000 });
+    await app.press('id:element-row-demo-shot');
+    await app.wait(800);
+    expect(tabCount(app)).toBe(n);
+    expect(app.shows('id:element-row-demo-card')).toBe(false);
+
+    // an inline nested composition opens in a tab of its own, once
+    await app.press('id:tab-handle-composition-list-demo');
+    await app.waitFor('id:element-row-demo-inner', { timeout: 5000 });
+    await app.press('id:element-row-demo-inner');
+    await app.waitFor('id:tab-doc-layer:list-demo##demo-inner', { timeout: 5000 });
+    await app.press('id:tab-handle-composition-list-demo');
+    await app.waitFor('id:element-row-demo-inner', { timeout: 5000 });
+    await app.press('id:element-row-demo-inner');
+    await app.wait(800);
+    expect(tabCount(app)).toBe(3);
+
+    // folded: only the heading; an asset's tab has no list
+    await app.press('id:tab-handle-composition-list-demo');
+    await app.waitFor('id:element-list-toggle', { timeout: 5000 });
+    await app.press('id:element-list-toggle');
+    await app.wait(300);
+    expect(app.shows('id:element-rows')).toBe(false);
+    await app.press('id:element-list-toggle');
+    await app.waitFor('id:element-rows', { timeout: 3000 });
+    await app.keyboard.press('mod+k');
+    await app.type('id:palette-input', 'ctaButton');
+    await app.press('id:palette-row-asset:ctaButton');
+    await app.waitFor('id:tab-asset-ctaButton', { timeout: 10000 });
+    await app.wait(500);
+    expect(app.shows('id:element-list')).toBe(false);
+    // the demo composition goes again (the other tests open the project's first composition)
+    await app.keyboard.press('f7');
+    await app.wait(1500);
+  }, 120000);

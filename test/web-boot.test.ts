@@ -306,3 +306,88 @@ test("a right click shows no browser menu on the Studio's page or the stage, but
   await stage.waitForLoadState('load');
   assert.equal(await browserMenu(stage, 'body'), false, 'the stage');
 });
+
+test('look at several times in the tab: one grid of those frames, each with its time under it, as the desktop makes it', { timeout: 120_000 }, async () => {
+  const page = await browser.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(base);
+  await page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 90_000 });
+  type Answer = { ok: boolean; result?: { file: string; frames: { t: number; frame: number }[] }; error?: string };
+  const r = (await page.evaluate(async () => {
+    const op = async (name: string, input: unknown) =>
+      (await fetch('/api/ops/' + name, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })).json();
+    // a code element, whose page is of another origin: it paints red before 1 s and blue after, in the left half
+    const page =
+      '<canvas id="c"></canvas><script>const c = document.getElementById("c"); c.width = 960; c.height = 1080; const g = c.getContext("2d");' +
+      'window.seek = (t) => { g.fillStyle = t < 1 ? "#ff0000" : "#0000ff"; g.fillRect(0, 0, 960, 1080); };</script>';
+    await op('put_composition', {
+      name: 'look-check',
+      composition: {
+        version: 2,
+        meta: { width: 1920, height: 1080, fps: 30, duration: 4, background: '#ffffff' },
+        elements: [{ id: 'page', type: 'code', start: 0, end: 4, props: { html: page, x: 480, y: 540, w: 960, h: 1080 } }],
+      },
+    });
+    // a list of times sent as its JSON text, as a model sometimes writes it
+    const look = await op('look', { composition: 'look-check', t: '[0.5, 2]' });
+    if (!look.ok) return { look };
+    // the picture as the tab wrote it (out/ is served at /files/), measured
+    const blob = await (await fetch('/files/' + look.result.file.replace(/^out\//, ''))).blob();
+    const bmp = await createImageBitmap(blob);
+    const c = new OffscreenCanvas(bmp.width, bmp.height);
+    const g = c.getContext('2d')!;
+    g.drawImage(bmp, 0, 0);
+    // the middle of each tile's left quarter: the code element's colour at that tile's time
+    const at = (x: number) => Array.from(g.getImageData(x, 90, 1, 1).data.slice(0, 3));
+    return { look, type: blob.type, w: bmp.width, h: bmp.height, colors: [at(160), at(800)] };
+  })) as { look: Answer; type?: string; w?: number; h?: number; colors?: number[][] };
+  assert.ok(r.look.ok, r.look.error);
+  assert.deepEqual(
+    r.look.result!.frames.map((f) => f.t),
+    [0.5, 2],
+  );
+  assert.match(r.look.result!.file, /\.jpg$/);
+  assert.equal(r.type, 'image/jpeg');
+  // 2x1 tiles of 16:9 with a band under each: wider than tall, the longer side the default 1280
+  assert.equal(r.w, 1280);
+  assert.ok(r.h! > 300 && r.h! < 500, `a 2x1 grid is about 1280x400, not ${r.w}x${r.h}`);
+  // the code element shows in each tile as it drew that time: red at 0.5 s, blue at 2 s
+  const near = (got: number[], want: number[]) => got.every((v, k) => Math.abs(v - want[k]) < 40);
+  assert.ok(near(r.colors![0], [255, 0, 0]) && near(r.colors![1], [0, 0, 255]), `code element colours: ${JSON.stringify(r.colors)}`);
+  assert.deepEqual(errors, []);
+});
+
+test('a model that calls look in the tab is shown the picture, as MCP shows it on the desktop', { timeout: 120_000 }, async () => {
+  const context = await browser.newContext();
+  // a stand-in model behind the site's relay: it looks once, then answers; each request it gets is kept
+  const asked: { messages: { role: string; content: unknown }[] }[] = [];
+  await context.route(/\/relay\/opencode-go\//, async (route) => {
+    const url = route.request().url();
+    if (url.endsWith('/models')) return route.fulfill({ json: { data: [{ id: 'deepseek-v4.1-flash' }] } });
+    const body = route.request().postDataJSON() as { messages: { role: string; content: unknown }[] };
+    asked.push(body);
+    const call = { id: 'c1', type: 'function', function: { name: 'look', arguments: JSON.stringify({ composition: 'seen', t: [0.5, 1] }) } };
+    const message = asked.length === 1 ? { role: 'assistant', content: null, tool_calls: [call] } : { role: 'assistant', content: 'seen' };
+    return route.fulfill({ json: { model: 'deepseek-v4.1-flash', choices: [{ message }] } });
+  });
+  const page = await context.newPage();
+  await page.goto(base);
+  await page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, { timeout: 90_000 });
+  const r = await page.evaluate(async () => {
+    const op = async (name: string, input: unknown) =>
+      (await fetch('/api/ops/' + name, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) })).json();
+    await op('new_composition', { name: 'seen', format: '720p', duration: 2, background: '#ffffff' });
+    await op('set_provider', { provider: 'opencode-go', key: 'k', model: 'deepseek-v4.1-flash' });
+    const chat = await op('new_chat', { engine: 'api', composition: 'seen' });
+    return op('chat_send', { chat: chat.result.id, text: 'look at it' });
+  });
+  assert.ok(r.ok, r.error);
+  assert.equal(asked.length, 2, 'the model was asked again after its look');
+  const parts = asked[1].messages.flatMap((m) => (Array.isArray(m.content) ? (m.content as { type: string; image_url?: { url: string } }[]) : []));
+  assert.ok(
+    parts.some((p) => p.type === 'image_url' && p.image_url!.url.startsWith('data:image/jpeg;base64,')),
+    `no picture after the look: ${JSON.stringify(asked[1].messages.map((m) => m.role))}`,
+  );
+  await context.close();
+});

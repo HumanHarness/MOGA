@@ -22,9 +22,10 @@ import { bind, here } from '../scope';
 import { account, Avatar, contentsLine, loadAccount, requireSignIn } from './account';
 import { IconButton } from '../ui/button';
 import { section } from './settings';
-import { LinearProgress } from '../ui/progress';
+import { CircularProgress, LinearProgress } from '../ui/progress';
 import { fraction, hubJob, importFromHub, openProjectFromHub, status, stopJob } from './imports';
 import { goTo } from './projects';
+import { kindIcon, kindInk, type PackageFilter } from './package-kinds';
 import { copyMarketLink } from './market-link';
 import { spot } from '../ui/spot';
 
@@ -55,8 +56,8 @@ export type HubCard = {
 /** How the Hub orders what it lists (hub_search sort): hot is the Marketplace's own, the most downloaded this week. */
 export type HubSort = 'updated' | 'hot';
 
-/** One list of the Hub's packages: the library's 在线 section and the Marketplace panel each keep their own, so both
- * can show at once with their own words. */
+/** One list of the Hub's packages: the library's 在线 section, the Marketplace panel and the empty conversation's
+ * 市场热门 each keep their own, so they can show at once with their own words. */
 export type Online = {
   found: Signal<HubCard[] | null>;
   failed: Signal<string>;
@@ -64,31 +65,66 @@ export type Online = {
   /** 我的: what the signed-in person published, instead of the search. */
   mine: Signal<boolean>;
   sort: HubSort;
-  /** project: whole projects (asked for by name: a search with no kind lists components and bundles) */
-  kind: () => 'project' | undefined;
+  /** The Marketplace's filter (全部 lists projects too); none is the library's: components and bundles. */
+  kind: () => PackageFilter | undefined;
+  /** How many a page holds. */
+  limit: number;
+  /** The Hub may have more after the cards shown (the last page came back full). */
+  more: Signal<boolean>;
+  /** The next page is on its way. */
+  loadingMore: Signal<boolean>;
   /** The package whose detail view shows (the Marketplace's): a press on a card's cover or title opens it. None where
-   * there is no detail view (the library's 在线). */
+   * there is no detail view. */
   open?: Signal<HubCard | null>;
+  /** After a package came in (the empty conversation then offers to use it). */
+  onImported?: (c: HubCard) => void;
   q: () => string;
+  /** Which search is the latest: an answer to an earlier one is dropped. */
+  asked: { n: number };
 };
 
-/** Asks the Hub for what matches the search words. */
-async function searchOnline(o: Online, q: string) {
+/** Whether a package is of the kind a filter shows (我的 lists every kind one published). */
+const shows = (f: PackageFilter | undefined, c: HubCard) => (f === 'all' ? true : f === undefined ? c.kind !== 'project' : (c.kind ?? 'component') === f);
+
+/** Asks the Hub for what matches the search words: the first page, or with `next` the page after the cards shown. */
+async function searchOnline(o: Online, q: string, next = false) {
+  const ask = next ? o.asked.n : ++o.asked.n;
+  const offset = next ? (o.found()?.length ?? 0) : 0;
   try {
     const r = o.mine()
       ? await op<{ packages: HubCard[] }>('hub_mine')
       : await op<{ packages: HubCard[] }>('hub_search', {
           query: q.trim(),
-          limit: 60,
+          limit: o.limit,
+          ...(offset ? { offset } : {}),
           ...(o.sort === 'updated' ? {} : { sort: o.sort }),
           ...(o.kind() ? { kind: o.kind() } : {}),
         });
+    if (ask !== o.asked.n) return;
     o.failed.set('');
-    // 我的 lists every kind one published; the Marketplace's switch shows projects or the rest
-    o.found.set(o.mine() ? r.packages.filter((c) => (c.kind === 'project') === !!o.kind()) : r.packages);
+    const got = o.mine() ? r.packages.filter((c) => shows(o.kind(), c)) : r.packages;
+    const had = next ? (o.found() ?? []) : [];
+    // a package that moved up the ranking between two pages is shown once
+    const seen = new Set(had.map((c) => c.name));
+    o.found.set([...had, ...got.filter((c) => !seen.has(c.name))]);
+    o.more.set(!o.mine() && r.packages.length === o.limit);
   } catch (e) {
+    if (ask !== o.asked.n) return;
+    if (next) return o.more.set(false);
     o.found.set([]);
+    o.more.set(false);
     o.failed.set((e as Error).message);
+  }
+}
+
+/** The next page, when there is one and none is on its way (the list scrolled near its end). */
+export async function loadMore(o: Online) {
+  if (!o.more() || o.loadingMore() || !o.found()?.length) return;
+  o.loadingMore.set(true);
+  try {
+    await searchOnline(o, o.q(), true);
+  } finally {
+    o.loadingMore.set(false);
   }
 }
 
@@ -102,12 +138,18 @@ export async function importHubCard(c: HubCard): Promise<boolean> {
   return true;
 }
 
-async function importCard(o: Online, c: HubCard, q: string) {
+/** Imports a card's package and marks it in on that card, the pages already loaded left as they are. */
+async function importCard(o: Online, c: HubCard) {
+  const w = here();
   o.importing.set(c.name);
   try {
-    if (await importHubCard(c)) await searchOnline(o, q);
+    if (!(await importHubCard(c))) return;
+    w.run(() => {
+      o.found.set((o.found() ?? []).map((x) => (x.name === c.name ? { ...x, imported: { tag: x.imported?.tag ?? x.tag, version: x.version } } : x)));
+      o.onImported?.(c);
+    });
   } finally {
-    o.importing.set('');
+    w.run(() => o.importing.set(''));
   }
 }
 
@@ -124,7 +166,7 @@ async function openCard(o: Online, c: HubCard) {
 }
 
 /** A card's mark: a project, a bundle (a folder) or a component. */
-export const iconOf = (c: HubCard) => (c.kind === 'project' ? 'clapperboard' : c.kind === 'bundle' ? 'folder' : 'component');
+export const iconOf = (c: HubCard) => kindIcon(c.kind);
 
 /** The card's download: the import module's line for it (how far, what is happening) and stop. */
 function DownloadRow(props: { name: string }) {
@@ -156,37 +198,43 @@ const CARD_MIN = 168;
 /** What a package's card and its detail view offer: 导入 (or 更新 to a newer version, or that it is in), 打开工程 for a
  * project, 管理 for one's own; while it downloads, that download's line and stop. */
 export function CardAction(props: { o: Online; c: HubCard; mine?: boolean }) {
-  const c = props.c;
-  const newer = () => !!c.imported && c.imported.version !== c.version;
-  return props.o.importing() === c.name ? (
-    <DownloadRow name={c.name} />
-  ) : props.mine ? (
+  // the card is read in the markup, so the detail view's button follows the list's newest answer, and a card made
+  // while its import is finishing follows it to 已导入
+  const c = () => props.c;
+  const newer = () => !!c().imported && c().imported!.version !== c().version;
+  return (
     <>
-      {c.listed === false ? <Chip label={tr('account.unlisted')} icon="eye-off" testID={`online-unlisted-${c.name}`} /> : null}
-      <Button label={tr('account.manage')} icon="settings" variant="text" size="sm" onPress={openAccount} testID={`online-manage-${c.name}`} />
+      {props.o.importing() === c().name ? (
+        <DownloadRow name={c().name} />
+      ) : props.mine ? (
+        <>
+          {c().listed === false ? <Chip label={tr('account.unlisted')} icon="eye-off" testID={`online-unlisted-${c().name}`} /> : null}
+          <Button label={tr('account.manage')} icon="settings" variant="text" size="sm" onPress={openAccount} testID={`online-manage-${c().name}`} />
+        </>
+      ) : c().kind === 'project' ? (
+        <Button
+          label={tr('market.open_project')}
+          icon="folder-open"
+          variant="tonal"
+          size="sm"
+          disabled={!!props.o.importing()}
+          onPress={() => void openCard(props.o, c())}
+          testID={`online-open-${c().name}`}
+        />
+      ) : c().imported && !newer() ? (
+        <Chip label={tr('library.online.imported', { version: c().imported!.version })} icon="check" testID={`online-imported-${c().name}`} />
+      ) : (
+        <Button
+          label={newer() ? tr('library.online.update', { version: c().version }) : tr('library.import')}
+          icon={newer() ? 'refresh-cw' : 'download'}
+          variant="tonal"
+          size="sm"
+          disabled={!!props.o.importing()}
+          onPress={() => void importCard(props.o, c())}
+          testID={`online-import-${c().name}`}
+        />
+      )}
     </>
-  ) : c.kind === 'project' ? (
-    <Button
-      label={tr('market.open_project')}
-      icon="folder-open"
-      variant="tonal"
-      size="sm"
-      disabled={!!props.o.importing()}
-      onPress={() => void openCard(props.o, c)}
-      testID={`online-open-${c.name}`}
-    />
-  ) : c.imported && !newer() ? (
-    <Chip label={tr('library.online.imported', { version: c.imported.version })} icon="check" testID={`online-imported-${c.name}`} />
-  ) : (
-    <Button
-      label={newer() ? tr('library.online.update', { version: c.version }) : tr('library.import')}
-      icon={newer() ? 'refresh-cw' : 'download'}
-      variant="tonal"
-      size="sm"
-      disabled={!!props.o.importing()}
-      onPress={() => void importCard(props.o, c, props.o.q())}
-      testID={`online-import-${c.name}`}
-    />
   );
 }
 
@@ -205,20 +253,26 @@ export function Cover(props: { c: HubCard; radius: number }) {
   );
 }
 
-function OnlineCard(props: { o: Online; c: HubCard; width: number; mine?: boolean }) {
+/** A package's card: its cover, title, contents and publisher, its button and its link. `fill: low` sets it on a raised
+ * surface (the empty conversation's starter row). */
+export function OnlineCard(props: { o: Online; c: HubCard; width: number; mine?: boolean; fill?: 'low' }) {
   const c = props.c;
   const open = props.o.open;
   const top = (
     <>
       <Cover c={c} radius={PICTURE_RADIUS} />
       <View class="flex-row items-center gap-(--space-2)">
-        <Icon name={iconOf(c)} size={16} tone="primary" />
+        <Icon name={iconOf(c)} size={16} tone={kindInk(c.kind) ?? 'primary'} />
         <Text class="flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{c.title}</Text>
       </View>
     </>
   );
   return (
-    <View class="gap-(--space-2) rounded-(--radius-lg) bg-surface-container-high p-(--space-3)" style={{ width: props.width }} testID={`online-${c.name}`}>
+    <View
+      class={`gap-(--space-2) rounded-(--radius-lg) ${props.fill === 'low' ? 'bg-surface-container-low' : 'bg-surface-container-high'} p-(--space-3)`}
+      style={{ width: props.width }}
+      testID={`online-${c.name}`}
+    >
       {open ? (
         // the cover and the title open the package's detail view; the buttons below keep their own presses
         <Press
@@ -298,10 +352,19 @@ function AccountBar(props: { o: Online; q: () => string }) {
   );
 }
 
-/** One list of the Hub's packages matching q (the library's field, or the Marketplace panel's), in `sort` order; whole
- * projects when kind says so. It searches again when the words or the kind change. `open` gives its cards a detail
- * view to open. */
-export function useOnline(props: { q: () => string; sort?: HubSort; kind?: () => 'project' | undefined; open?: Signal<HubCard | null> }): Online {
+type OnlineProps = {
+  q: () => string;
+  sort?: HubSort;
+  kind?: () => PackageFilter | undefined;
+  limit?: number;
+  open?: Signal<HubCard | null>;
+  onImported?: (c: HubCard) => void;
+};
+
+/** One list of the Hub's packages matching q (the words searched for: the Marketplace's and the library's fields search
+ * on Enter), in `sort` order, of the kind the filter shows, a page at a time (`loadMore`). It searches again when the
+ * words or the filter change. `open` gives its cards a detail view to open. */
+export function useOnline(props: OnlineProps): Online {
   const o: Online = {
     found: signal<HubCard[] | null>(null),
     failed: signal(''),
@@ -309,8 +372,13 @@ export function useOnline(props: { q: () => string; sort?: HubSort; kind?: () =>
     mine: signal(false),
     sort: props.sort ?? 'updated',
     kind: () => props.kind?.(),
+    limit: props.limit ?? 30,
+    more: signal(false),
+    loadingMore: signal(false),
     open: props.open,
+    onImported: props.onImported,
     q: props.q,
+    asked: { n: 0 },
   };
   const { found, mine } = o;
   effect(() => {
@@ -327,7 +395,7 @@ export function useOnline(props: { q: () => string; sort?: HubSort; kind?: () =>
 }
 
 /** MOGA Hub's packages matching q, as the library's 在线 section shows them. */
-export function OnlinePane(props: { q: () => string; sort?: HubSort; kind?: () => 'project' | undefined }) {
+export function OnlinePane(props: OnlineProps) {
   return <OnlineList o={useOnline(props)} />;
 }
 
@@ -359,9 +427,9 @@ export function OnlineList(props: { o: Online }) {
           <Empty icon="upload" title={tr('account.mine_empty_title')} body={tr('account.mine_empty_body')} />
         ) : (
           <Empty
-            icon={o.kind() ? 'clapperboard' : 'globe'}
-            title={tr(o.kind() ? 'market.projects_empty_title' : 'library.online.empty_title')}
-            body={tr(o.kind() ? 'market.projects_empty_body' : 'library.online.empty_body')}
+            icon={o.kind() === 'project' ? 'clapperboard' : 'globe'}
+            title={tr(o.kind() === 'project' ? 'market.projects_empty_title' : 'library.online.empty_title')}
+            body={tr(o.kind() === 'project' ? 'market.projects_empty_body' : 'library.online.empty_body')}
           />
         )
       ) : (
@@ -369,6 +437,12 @@ export function OnlineList(props: { o: Online }) {
           {width() ? (found() ?? []).map((c) => <OnlineCard o={o} c={c} width={w()} mine={mine()} />) : null}
         </View>
       )}
+      {/* the next page on its way, under the cards */}
+      {o.loadingMore() ? (
+        <View class="items-center py-(--space-2)" testID="online-loading-more">
+          <CircularProgress size={24} />
+        </View>
+      ) : null}
     </View>
   );
 }
