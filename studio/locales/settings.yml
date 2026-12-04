@@ -971,16 +971,6 @@ settings.ui_lang_body:
   de: 'Die Sprache von MOGA Studio selbst. Standardmäßig folgt sie deinem Gerät.'
   fr: 'La langue de MOGA Studio lui-même. Par défaut, elle suit votre appareil.'
   pt: 'O idioma do próprio MOGA Studio. Por padrão segue o do seu dispositivo.'
-settings.ui_lang_device:
-  en: 'Follow device'
-  zh: '跟随设备'
-  zh-Hant: '跟隨裝置'
-  ja: 'デバイスに合わせる'
-  ko: '기기 설정 따르기'
-  es: 'Igual que el dispositivo'
-  de: 'Wie das Gerät'
-  fr: "Comme l'appareil"
-  pt: 'Igual ao dispositivo'
 settings.unavailable:
   en: '%{name} (unavailable)'
   zh: '%{name}（不可用）'
