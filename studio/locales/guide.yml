@@ -242,15 +242,15 @@ guide.chat.why:
   fr: "Dites à l'IA ce que vous voulez ; elle modifie le projet et l'aperçu suit."
   pt: 'Diga à IA o que você quer; ela edita o projeto e a prévia acompanha.'
 guide.comment.say1:
-  en: 'Click Comment at the right end of the play bar (or press M with nothing picked): it is about the whole frame.'
-  zh: '点播放条右边的「批注」（什么都没选时也可以按 M），说的是整个画面。'
-  zh-Hant: '點播放條右邊的「批註」（什麼都沒選時也可以按 M），說的是整個畫面。'
-  ja: '再生バーの右端の「コメント」を押します（何も選んでいなければ M でも）。画面全体についてのコメントです。'
-  ko: "재생 막대 오른쪽 끝의 '코멘트'를 누릅니다(아무것도 안 골랐으면 M). 화면 전체에 대한 말입니다."
-  es: 'Haz clic en Comentario al final de la barra de reproducción (o pulsa M sin nada elegido): trata del cuadro entero.'
-  de: 'Klick auf Kommentar am rechten Ende der Abspielleiste (oder M, wenn nichts ausgewählt ist): Er gilt dem ganzen Bild.'
-  fr: "Cliquez sur Commentaire au bout de la barre de lecture (ou M si rien n'est choisi) : il porte sur toute l'image."
-  pt: 'Clique em Comentário no fim da barra de reprodução (ou M sem nada escolhido): ele trata do quadro inteiro.'
+  en: 'Click Comment at the right end of the play bar (or press C): it is about the whole frame.'
+  zh: '点播放条右边的「批注」（或按 C），说的是整个画面。'
+  zh-Hant: '點播放條右邊的「批註」（或按 C），說的是整個畫面。'
+  ja: '再生バーの右端の「コメント」を押します（C キーでも）。画面全体についてのコメントです。'
+  ko: "재생 막대 오른쪽 끝의 '코멘트'를 누릅니다(또는 C 키). 화면 전체에 대한 말입니다."
+  es: 'Haz clic en Comentario al final de la barra de reproducción (o pulsa C): trata del cuadro entero.'
+  de: 'Klick auf Kommentar am rechten Ende der Abspielleiste (oder drück C): Er gilt dem ganzen Bild.'
+  fr: "Cliquez sur Commentaire au bout de la barre de lecture (ou appuyez sur C) : il porte sur toute l'image."
+  pt: 'Clique em Comentário no fim da barra de reprodução (ou aperte C): ele trata do quadro inteiro.'
 guide.comment.say2:
   en: 'If it is bad, click 👎.'
   zh: '觉得不好，点 👎。'
