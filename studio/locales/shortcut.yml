@@ -351,3 +351,13 @@ shortcut.rail:
   de: 'Panel %{n} der Leiste öffnen'
   fr: 'Ouvrir le panneau %{n} de la barre latérale'
   pt: 'Abrir o painel %{n} da barra lateral'
+shortcut.up_level:
+  en: 'Up to the composition that uses this one'
+  zh: '回到用到这个合成的上一级'
+  zh-Hant: '回到用到這個合成的上一層'
+  ja: 'これを使う上のコンポジションへ'
+  ko: '이 컴포지션을 쓰는 상위로'
+  es: 'Subir a la composición que usa esta'
+  de: 'Hoch zur Komposition, die diese verwendet'
+  fr: 'Remonter à la composition qui utilise celle-ci'
+  pt: 'Subir para a composição que usa esta'
