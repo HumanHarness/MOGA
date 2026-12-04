@@ -1,16 +1,21 @@
-// Under a tool call in the conversation, the elements it touched (call-touches.ts) as chips, each in its kind's colour
-// and icon as the selection toolbar's nearby chips are. Pressed, a chip shows that element in the preview: its
-// composition in a tab, the element picked and the playhead in its stretch (open-element.ts). An element the call
-// removed, or one gone since with its composition or on its own, is a muted chip that cannot be pressed.
+// Under a tool call in the conversation, what it worked on (call-touches.ts) as chips, each in its kind's colour and
+// icon as the selection toolbar's nearby chips are: the composition (one chip per moment a look asked for), an asset, a
+// reference video, a skill or a rule, then the elements it read, added, changed or removed. Pressed, a chip opens it
+// where the library does; an element is picked in its composition's tab with the playhead in its stretch, a moment is
+// sought (open-element.ts). What the call removed, or what is gone since, is a muted chip that cannot be pressed.
 import { computed, effect, untracked, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { op, type Message, type ToolCall } from '../api';
-import { info, versions } from '../store';
+import { info, openTab, references, versions, type Tab } from '../store';
+import { openSide, PREVIEW } from '../panels';
+import { seek } from './feedback';
+import { KIND_ICON } from './assets-library';
+import type { IconName } from '../ui/icon';
 import { here, scoped } from '../scope';
 import { Chip } from '../ui/chip';
-import { labelOf } from '../ui/labels';
-import { iconOfTrack, trackLabel } from './labels';
-import { touchesOf, type Touch } from './call-touches';
+import { labelOf, type Label } from '../ui/labels';
+import { compositionIcon, compositionLabel, iconOfTrack, trackLabel } from './labels';
+import { itemsOf, touchesOf, type Item, type Touch, type TouchKind } from './call-touches';
 import { openElement } from './open-element';
 import { unitsOf } from './review';
 
@@ -47,17 +52,79 @@ function ask(composition: string) {
   );
 }
 
-/** A touched element as a chip shows it: its name, kind, and whether it is still there to show. */
-function shown(t: Touch) {
+/** A chip as it is drawn: what it says and shows, whether it is gone, and what a press opens. */
+type Shown = { key: string; name: string; icon: IconName; look?: Label; gone: boolean; change: TouchKind; testID: string; open: () => void };
+
+/** A touched element: its name and kind as the composition has them, and whether it is still there. */
+function elementChip(t: Touch): Shown {
   const there = isComposition(t.composition);
   const els = elementsIn(t.composition);
   const hit = els?.find((e) => e.id === t.id);
   // while its composition's elements are on their way, an element not removed is taken to be there
   const gone = t.kind === 'removed' || !there || (els !== null && !hit);
-  const name = hit?.name ?? t.id;
   const track = { type: hit?.type ?? '' };
-  return { name, gone, in: hit?.in, icon: iconOfTrack(track), look: trackLabel(track) ?? labelOf(undefined) };
+  return {
+    key: `e:${t.composition}#${t.id}`,
+    name: hit?.name ?? t.id,
+    icon: iconOfTrack(track),
+    look: trackLabel(track) ?? labelOf(undefined),
+    gone,
+    change: t.kind,
+    testID: `tool-call-element-${t.kind}-${t.id}`,
+    open: () => openElement({ composition: t.composition, id: t.id, ...(hit?.in ? { in: hit.in } : {}), seek: 'outside' }),
+  };
 }
+
+/** Seconds as a call's row says them (2 → 2s). */
+const secs = (t: number) => `${+t.toFixed(2)}s`;
+/** A composition, a moment of it, an asset, a reference video, a skill or a rule a call named. */
+function itemChip(it: Item): Shown {
+  const at = it.t === undefined ? '' : ` · ${secs(it.t)}`;
+  const base = {
+    key: `${it.kind}:${it.name}@${it.t ?? ''}`,
+    change: it.change,
+    testID: `tool-call-item-${it.kind}-${it.name}${it.t === undefined ? '' : `-${it.t}`}`,
+  };
+  if (it.kind === 'composition') {
+    const c = info()?.compositions.find((x) => x.name === it.name);
+    return {
+      ...base,
+      name: `${c?.title || it.name}${at}`,
+      icon: compositionIcon(it.name),
+      look: compositionLabel(it.name),
+      gone: it.change === 'removed' || !c,
+      open: () => openElement({ composition: it.name, ...(it.t === undefined ? {} : { t: it.t }) }),
+    };
+  }
+  if (it.kind === 'asset')
+    return {
+      ...base,
+      name: it.name,
+      icon: KIND_ICON.asset,
+      gone: it.change === 'removed' || !info()?.assets.includes(it.name),
+      open: () => show({ kind: 'asset', name: it.name }),
+    };
+  if (it.kind === 'reference') {
+    const r = references().find((x) => x.path === it.name || x.name === it.name);
+    return {
+      ...base,
+      name: `${r?.name ?? it.name.replace(/^.*\//, '')}${at}`,
+      icon: KIND_ICON.reference,
+      look: 'clay',
+      gone: !r,
+      open: () => {
+        show({ kind: 'reference', name: r?.path ?? it.name });
+        if (it.t !== undefined) seek(it.t);
+      },
+    };
+  }
+  // a skill or a rule opens to be read
+  return { ...base, name: it.name, icon: KIND_ICON[it.kind], gone: false, open: () => show({ kind: 'doc', name: `${it.kind}:${it.name}` }) };
+}
+const show = (t: Tab) => {
+  openTab(t);
+  openSide(PREVIEW);
+};
 
 const namesOf = (xs: { name: string }[]) => xs.map((x) => x.name).join(tr('common.list_sep'));
 
@@ -78,7 +145,13 @@ export function CallChips(props: { c: ToolCall; m: Message; inset: string }) {
   effect(() => {
     for (const c of new Set(touches().map((t) => t.composition))) untracked(() => ask(c));
   });
-  const chips = computed(() => touches().map((t) => ({ t, ...shown(t) })));
+  const items = computed(() => {
+    const tools = props.m.tools ?? [];
+    const k = tools.findIndex((x) => x === props.c || (x.name === props.c.name && x.input === props.c.input));
+    return k < 0 ? [] : (itemsOf(tools)[k] ?? []);
+  });
+  // what it worked on first (a composition, a moment of it), then the elements in it
+  const chips = computed(() => [...items().map(itemChip), ...touches().map(elementChip)]);
   return (
     <If when={chips().length}>
       <View
@@ -96,9 +169,9 @@ export function CallChips(props: { c: ToolCall; m: Message; inset: string }) {
                 icon={x.icon}
                 look={x.look}
                 gone={x.gone}
-                hint={x.gone && x.t.kind !== 'removed' ? tr('call.element.gone', { name: x.name }) : tr(`call.element.${x.t.kind}`, { name: x.name })}
-                onPress={() => openElement({ composition: x.t.composition, id: x.t.id, ...(x.in ? { in: x.in } : {}), seek: 'outside' })}
-                testID={`tool-call-element-${x.t.kind}-${x.t.id}`}
+                hint={x.gone && x.change !== 'removed' ? tr('call.element.gone', { name: x.name }) : tr(`call.element.${x.change}`, { name: x.name })}
+                onPress={x.open}
+                testID={x.testID}
               />
             </View>
           ))}

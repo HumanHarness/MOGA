@@ -140,3 +140,77 @@ export function touchesOf(calls: ToolCall[], units: Unit[] = [], nameOf: (compos
   }
   return sure;
 }
+
+// ---- what else a call names that has a place of its own: a composition (at a moment, for a look), an asset, a reference
+// video, a skill or a rule. Pressed, each opens where the library opens it.
+export type ItemKind = 'composition' | 'asset' | 'reference' | 'skill' | 'rule';
+export type Item = { kind: ItemKind; name: string; change: TouchKind; t?: number };
+
+/** Operations that make, take away or change a composition (any other that names one reads it). */
+const MAKES = new Set(['new_composition']);
+const DROPS = new Set(['delete_composition']);
+const CHANGES = new Set(
+  'set_props set_motion set_keyframe stagger_layers move_element edit_elements patch_composition put_composition set_format nest_composition add_code add_sound add_adjustment paste_elements set_label'.split(
+    ' ',
+  ),
+);
+/** Operations that look at a moment: the moments they asked for. */
+const MOMENTS = new Set(['look', 'still', 'elements_at', 'preview', 'render', 'sheet', 'mark_example', 'add_note']);
+/** A time as an operation takes it: seconds, or "80f"/"4b" (left to the composition: only seconds are read here). */
+const seconds = (v: unknown): number | undefined =>
+  typeof v === 'number' && isFinite(v) ? v : typeof v === 'string' && /^\d+(\.\d+)?s?$/.test(v.trim()) ? parseFloat(v) : undefined;
+/** The moments a call asked for: t (one, a list, or a list sent as text), or the start of from..to. */
+function momentsOf(i: In): number[] {
+  let t = i.t;
+  if (typeof t === 'string' && t.trim().startsWith('['))
+    try {
+      t = JSON.parse(t);
+    } catch {
+      /* read as one */
+    }
+  const ts = (Array.isArray(t) ? t : t === undefined ? [] : [t]).map(seconds).filter((x): x is number => x !== undefined);
+  if (ts.length) return ts;
+  const from = seconds(i.from);
+  return from === undefined ? [] : [from];
+}
+/** A ref as lookup and read_item name one: "skill:brief", { kind, id }. */
+const REF_KINDS: Record<string, ItemKind> = { composition: 'composition', asset: 'asset', reference: 'reference', skill: 'skill', rule: 'rule' };
+function refItem(r: unknown): Item | undefined {
+  const [kind, ...rest] = typeof r === 'string' ? r.split(':') : [str(rec(r).kind), str(rec(r).id)];
+  const name = rest.join(':');
+  const k = REF_KINDS[kind ?? ''];
+  return k && name ? { kind: k, name, change: 'read' } : undefined;
+}
+
+function itemsNamed(c: ToolCall): Item[] {
+  const name = opName(c.name);
+  const i = rec(c.input);
+  const out: Item[] = [];
+  const add = (it: Item | undefined) => {
+    if (it?.name && !out.some((x) => x.kind === it.kind && x.name === it.name && x.t === it.t)) out.push(it);
+  };
+  const comp = compositionOf(name, i);
+  if (comp) {
+    const change: TouchKind = MAKES.has(name) ? 'added' : DROPS.has(name) ? 'removed' : CHANGES.has(name) ? 'edited' : 'read';
+    const ts = MOMENTS.has(name) ? momentsOf(i) : [];
+    if (ts.length) for (const t of ts) add({ kind: 'composition', name: comp, change, t });
+    else add({ kind: 'composition', name: comp, change });
+  }
+  if (name === 'look' || name === 'compare') {
+    const ts = momentsOf(i);
+    for (const t of ts.length ? ts : [undefined])
+      add(str(i.reference) ? { kind: 'reference', name: str(i.reference), change: 'read', ...(t === undefined ? {} : { t }) } : undefined);
+  }
+  if (!comp && str(i.asset)) add({ kind: 'asset', name: str(i.asset), change: name === 'delete_asset' ? 'removed' : name === 'put_asset' ? 'edited' : 'read' });
+  if (name === 'get_asset' || name === 'put_asset' || name === 'delete_asset')
+    add({ kind: 'asset', name: str(i.name), change: name === 'delete_asset' ? 'removed' : name === 'put_asset' ? 'edited' : 'read' });
+  if (name === 'lookup') for (const r of [i.ref].flat()) add(refItem(r));
+  if (name === 'read_item' && REF_KINDS[str(i.kind)] && str(i.kind) !== 'composition')
+    add({ kind: REF_KINDS[str(i.kind)]!, name: str(i.name), change: 'read' });
+  if (name === 'read_item' && str(i.kind) === 'composition') add({ kind: 'composition', name: str(i.name), change: 'read' });
+  if (name === 'Skill' && str(i.skill)) add({ kind: 'skill', name: str(i.skill), change: 'read' });
+  return out;
+}
+
+/** What each of a reply's calls named that has a place of its own, in the order of the calls. */
+export const itemsOf = (calls: ToolCall[]): Item[][] => calls.map((c) => (c.ok === false ? [] : callsOf(c).flatMap(itemsNamed)));

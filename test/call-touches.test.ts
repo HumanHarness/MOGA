@@ -1,7 +1,7 @@
 // The elements a reply's calls touched, for the chips under each call in the conversation.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { touchesOf, type ToolCall, type Unit } from '../studio/features/call-touches.ts';
+import { itemsOf, touchesOf, type ToolCall, type Unit } from '../studio/features/call-touches.ts';
 
 const unit = (layer: string, status: Unit['status'], composition = 'teaser'): Unit => ({ kind: 'layer', composition, layer, status });
 const call = (name: string, input: unknown, ok = true): ToolCall => ({ name, input, ok });
@@ -77,4 +77,35 @@ test('an element named by its name is the element of that name', () => {
     id === 'Title' ? 'headline' : id,
   );
   assert.deepEqual(got, [[{ composition: 'teaser', id: 'headline', kind: 'edited' }]]);
+});
+
+test('a call names the compositions, moments, assets, references, skills and rules it worked on', () => {
+  const got = itemsOf([
+    call('look', { composition: 'teaser', t: [1, '2.5'], element: 'cta' }),
+    call('look', { composition: 'teaser', t: '[3]' }),
+    call('new_composition', { name: 'outro', format: '1080p' }),
+    call('set_props', { composition: 'teaser', element: 'cta' }),
+    call('lint', { composition: 'teaser' }),
+    call('look', { reference: 'refs/ad.mp4', t: 4 }),
+    call('lookup', { ref: ['skill:brief', 'rule:layout/collision', 'feedback:x'] }),
+    call('get_asset', { name: 'card' }),
+    call('delete_composition', { name: 'old' }),
+  ]);
+  assert.deepEqual(got, [
+    [
+      { kind: 'composition', name: 'teaser', change: 'read', t: 1 },
+      { kind: 'composition', name: 'teaser', change: 'read', t: 2.5 },
+    ],
+    [{ kind: 'composition', name: 'teaser', change: 'read', t: 3 }],
+    [{ kind: 'composition', name: 'outro', change: 'added' }],
+    [{ kind: 'composition', name: 'teaser', change: 'edited' }],
+    [{ kind: 'composition', name: 'teaser', change: 'read' }],
+    [{ kind: 'reference', name: 'refs/ad.mp4', change: 'read', t: 4 }],
+    [
+      { kind: 'skill', name: 'brief', change: 'read' },
+      { kind: 'rule', name: 'layout/collision', change: 'read' },
+    ],
+    [{ kind: 'asset', name: 'card', change: 'read' }],
+    [{ kind: 'composition', name: 'old', change: 'removed' }],
+  ]);
 });
