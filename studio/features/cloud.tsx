@@ -20,6 +20,7 @@ import { account, Avatar, contentsLine } from './account';
 import { exportProject, packProject } from './projects';
 import { startPublishWhole } from './publish';
 import type { HubCard } from './online';
+import { OFFICIAL_SAMPLES, officialSample } from './sample';
 
 type License = 'CC-BY-4.0' | 'CC-BY-NC-4.0' | 'CC0-1.0' | 'view-only';
 export type ProjectCard = {
@@ -129,7 +130,7 @@ function PublicCard(props: { c: HubCard; onOpen: (c: HubCard) => void }) {
           disabled={!!opening()}
           onPress={() => props.onOpen(c)}
           onCancel={() => hubJob(c.name) && stopJob(hubJob(c.name)!.id)}
-          testID={`explore-open-${c.name}`}
+          testID={OFFICIAL_SAMPLES.includes(c.name) ? 'explore-open-sample' : `explore-open-${c.name}`}
         />
       </View>
     </View>
@@ -169,9 +170,15 @@ let asked = 0;
 
 function loadExplore(by: Discover) {
   const ask = ++asked;
-  const list = (sort: string, limit: number) => op<{ packages: HubCard[] }>('hub_search', { kind: 'project', sort, limit }).then((r) => r.packages);
-  const got =
-    by === 'picks' ? list('downloads', 30).then((all) => [...all.filter(official), ...all.filter((c) => !official(c))].slice(0, 8)) : list(SORT[by], 8);
+  // the official samples are not in the list: the one in the Studio's language is pinned first, whatever the filter
+  const list = (sort: string, limit: number) =>
+    op<{ packages: HubCard[] }>('hub_search', { kind: 'project', sort, limit }).then((r) => r.packages.filter((c) => !OFFICIAL_SAMPLES.includes(c.name)));
+  const pinned = op<HubCard>('hub_info', { name: officialSample() }).then(
+    (c) => [c],
+    () => [] as HubCard[],
+  );
+  const ranked = by === 'picks' ? list('downloads', 30).then((all) => [...all.filter(official), ...all.filter((c) => !official(c))]) : list(SORT[by], 8);
+  const got = Promise.all([pinned, ranked]).then(([a, b]) => [...a, ...b].slice(0, 8));
   void got.then(
     (projects) => {
       if (ask !== asked) return;
@@ -192,7 +199,14 @@ export function loadShelves() {
 /** The person's cloud projects, then the Marketplace's projects to explore; enter goes into a project once it is here.
  * only shows one of the two: the start screen puts the person's own beside the projects opened lately, and the Hub's
  * below. */
-export function ProjectShelves(props: { enter: (id: string) => unknown; only?: 'mine' | 'explore' }) {
+export function ProjectShelves(props: {
+  enter: (id: string) => unknown;
+  only?: 'mine' | 'explore';
+  /** opens the official sample, where the onboarding tour runs (the start screen's own way: guide.tsx openSample) */
+  sample?: () => unknown;
+  /** how many of the Marketplace's projects to show (default 8) */
+  max?: number;
+}) {
   const open = async (id: string, c?: HubCard) => {
     const w = here();
     morphNext();
@@ -207,6 +221,15 @@ export function ProjectShelves(props: { enter: (id: string) => unknown; only?: '
       w.run(() => tellError((e as Error).message, e));
     } finally {
       w.run(() => (morphNext(), opening.set('')));
+    }
+  };
+  // the official sample opens the start screen's way, where the tour runs; its card shows the download meanwhile
+  const openSample = async (c: HubCard) => {
+    opening.set(c.name);
+    try {
+      await props.sample!();
+    } finally {
+      opening.set('');
     }
   };
   const openMine = (p: OwnCard) => {
@@ -277,11 +300,13 @@ export function ProjectShelves(props: { enter: (id: string) => unknown; only?: '
         >
           {explore().length ? (
             <View class="flex-row flex-wrap gap-(--space-3)" onLayout={(e) => shelfWidth.set(e.bounds.size.width)}>
-              {explore().map((c) => (
-                <PublicCard c={c} onOpen={(x) => void open(x.name, x)} />
-              ))}
+              {explore()
+                .slice(0, props.max ?? 8)
+                .map((c) => (
+                  <PublicCard c={c} onOpen={(x) => void (OFFICIAL_SAMPLES.includes(x.name) && props.sample ? openSample(x) : open(x.name, x))} />
+                ))}
               {/* a short last row keeps the cards' width: empty cards fill it, as many as its row has room for */}
-              {Array.from({ length: (perRow() - (explore().length % perRow())) % perRow() }, () => (
+              {Array.from({ length: (perRow() - (Math.min(explore().length, props.max ?? 8) % perRow())) % perRow() }, () => (
                 <View class="min-w-0 grow basis-56" />
               ))}
             </View>

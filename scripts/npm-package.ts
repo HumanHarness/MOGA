@@ -2,7 +2,8 @@
 // Node strips no types inside node_modules, so the CLI (and the MCP server it starts) is bundled into one JavaScript
 // file, dist/moga.js; its dependencies stay npm dependencies. Beside it go the files MOGA reads from its own folder at
 // run time (REPO in ops/project.ts): the stage page and its TypeScript (the stage server strips types itself), tokens,
-// styles, skills, the sample project and the Studio packaged for the browser (studio-web/), which `moga serve` opens.
+// styles, skills and the Studio packaged for the browser (studio-web/), which `moga serve` opens. The sample project is
+// not shipped: it is the official project package @moga/sample(-en) on the Marketplace.
 //   pnpm npm:package                     builds out/npm/, the folder `npm publish` sends
 //   pnpm npm:package --check             ...then packs it, installs the tarball in a temporary folder and runs it there:
 //                                        `moga help`, and the MCP server listing its tools over stdio
@@ -20,7 +21,7 @@ const NAME = 'moga';
 const MCP_NAME = 'io.github.HumanHarness/moga';
 
 /** Read from REPO at run time, so shipped as they are. */
-const FILES = ['runtime', 'core', 'tokens', 'styles', 'skills', 'examples/sample', 'examples/sample-en', 'studio-web', 'LICENSE'];
+const FILES = ['runtime', 'core', 'tokens', 'styles', 'skills', 'studio-web', 'LICENSE'];
 
 const read = (f: string) => JSON.parse(fs.readFileSync(path.join(ROOT, f), 'utf8'));
 const run = (cmd: string, args: string[], cwd = ROOT) => execFileSync(cmd, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' });

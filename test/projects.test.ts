@@ -101,32 +101,6 @@ test('a new project holds its main composition, empty, titled in its language, m
   assert.equal(log[0].message, '新项目的主合成');
   const en = await run('new_project', { name: 'Main project' });
   assert.equal(JSON.parse(fs.readFileSync(path.join(en.dir, 'compositions', 'main.json'), 'utf8')).meta.title, 'Main');
-  // a sample and a packed project come as they are
-  const s = await run('new_project', { name: '样例不变', sample: true, lang: 'zh' });
-  assert.ok(!fs.existsSync(path.join(s.dir, 'compositions', 'main.json')));
-  assert.equal(s.composition, undefined);
-});
-
-test('the sample project is copied, never opened in place, and a second ask opens the same copy', async () => {
-  const a = await run('new_project', { name: 'MOGA 样例工程', sample: true });
-  assert.notEqual(path.resolve(a.dir), path.resolve('examples/sample'));
-  assert.ok(fs.existsSync(path.join(a.dir, 'compositions', 'promo.json')));
-  assert.ok(fs.existsSync(path.join(a.dir, 'media', 'postcard.webp')));
-  assert.equal(JSON.parse(fs.readFileSync(path.join(a.dir, 'moga.json'), 'utf8')).name, 'MOGA 样例工程');
-  // the copy is the person's: a change there stays there
-  fs.writeFileSync(path.join(a.dir, 'compositions', 'promo.json'), '{}');
-  const b = await run('new_project', { name: 'MOGA 样例工程', sample: true });
-  assert.equal(b.id, a.id);
-  assert.notEqual(fs.readFileSync('examples/sample/compositions/promo.json', 'utf8'), '{}');
-});
-
-test('the sample comes in the language asked for: Chinese for zh, English otherwise', async () => {
-  const en = await run('new_project', { name: 'MOGA sample project', sample: true, lang: 'en-US' });
-  assert.ok(fs.existsSync(path.join(en.dir, 'compositions', 'moga-promo.json')));
-  assert.ok(!fs.existsSync(path.join(en.dir, 'compositions', 'promo.json')));
-  assert.equal(JSON.parse(fs.readFileSync(path.join(en.dir, 'moga.json'), 'utf8')).lang, 'en');
-  const zh = await run('new_project', { name: 'MOGA 樣例專案', sample: true, lang: 'zh-Hant' });
-  assert.ok(fs.existsSync(path.join(zh.dir, 'compositions', 'promo.json')));
 });
 
 test('a project packed as one .moga file opens as a new project, the same either way between desktop and web', async () => {
