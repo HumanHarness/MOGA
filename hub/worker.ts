@@ -44,6 +44,7 @@
 //   GET  /v1/avatars/<user id>               a picture someone chose
 // Whole projects (cloud saves, and the ones made public) are projects.ts's: /v1/projects…, /v1/chunks…, /v1/me/projects.
 // Feedback people chose to share with the MOGA team is feedback.ts's: /v1/feedback/<key>/….
+import { motioncnHome } from './motioncn-home.ts';
 import { CHUNK, checkLicense, itemsOf, MAX_PACKAGE_BYTES, NAME, readAny, VERSION, type PackageItem } from '../ops/package-format.ts';
 import { avatarUrl, cors, fail, hex, hexBytes, imageType, json, MAX_COVER, now, OWNER, whoIs, type Ctx, type Env, type Row, type Who } from './base.ts';
 import { feedbackRoute } from './feedback.ts';
@@ -625,16 +626,16 @@ function packagePath(rest: string): { name: string; version?: string; action?: s
   return { name, version, action };
 }
 
-/** Motioncn's own domain, a second name for this Worker, and where a visit to its home goes */
+/** Motioncn's own domain, a second name for this Worker (its home page: motioncn-home.ts) */
 export const MOTIONCN_HOST = 'motioncn.dev';
-const MOTIONCN_HOME = 'https://trymoga.app/market';
 
 const hub = {
   async fetch(req: Request, env: Env, ctx: Ctx): Promise<Response> {
     const u = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
-    // motioncn.dev serves the same Hub (its components outside MOGA, docs/decisions/hub.md#agents); its home is the market
-    if (u.pathname === '/' && u.hostname === MOTIONCN_HOST) return Response.redirect(MOTIONCN_HOME, 302);
+    // motioncn.dev serves the same Hub (its components outside MOGA, docs/decisions/hub.md#agents) and its own home page
+    if (u.pathname === '/' && (u.hostname === MOTIONCN_HOST || u.searchParams.has('motioncn')))
+      return new Response(motioncnHome(u.origin), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=300' } });
     if (u.pathname === '/' || u.pathname === '/v1') return json({ name: 'MOGA Hub', api: '/v1/packages' });
     // a chunk or a blob is read by its hash, so opening or pulling a project reads one per file and saving one sends one
     // per changed file: those count against READS, which allows a whole project at once, and everything else against RATE
