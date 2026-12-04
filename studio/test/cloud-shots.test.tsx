@@ -1,5 +1,6 @@
-// Whole projects on MOGA Hub, light and dark: the start screen with the person's cloud projects and the public ones to
-// explore, then the library's 导出 menu and the dialog that makes this project public. Against a running
+// Whole projects on MOGA Hub, light and dark: the start screen with the person's cloud projects and the Marketplace's
+// projects to explore, then the library's 工程 menu and the dialog that publishes this project to the Marketplace as a
+// project package. Against a running
 // `moga serve --project <a project saved to the cloud>` whose MOGA_HUB_URL is
 // `node scripts/hub-local.ts --sign-in-as Vain --projects`, signed in (hub_sign_in), MOGA_HUB_TOKEN unset.
 // nsh test --target web test/cloud-shots.test.tsx
@@ -43,11 +44,11 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:project-menu');
     await app.wait(500);
     await app.screenshot(out(`cloud-project-menu-${colorScheme}`));
-    await app.press('text:公开整个工程（云端快照）…');
-    await app.waitFor('id:publish-project-dialog', { timeout: 10000 });
-    await app.type('id:publish-project-description', '新品发布短片：开场的数字卡片和列表依次出现，可以看看节奏是怎么排的。');
-    await app.press('id:publish-project-rights');
+    await app.press('text:发布到素材市场（工程包）…');
+    await app.waitFor('id:publish-dialog', { timeout: 10000 });
+    await app.waitFor('id:publish-project', { timeout: 5000 });
+    await app.type('id:publish-description', '新品发布短片：开场的数字卡片和列表依次出现，可以看看节奏是怎么排的。');
     await app.wait(500);
     await app.screenshot(out(`cloud-publish-${colorScheme}`));
-    expect(app.shows('id:publish-project-go')).toBe(true);
+    expect(app.shows('id:publish-go')).toBe(true);
   }, 90000);

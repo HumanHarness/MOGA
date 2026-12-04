@@ -1,4 +1,4 @@
-// Whole projects on MOGA Hub: cloud saves, and the ones made public (DP14). Two acts on one upload:
+// Whole projects on MOGA Hub: cloud saves, and the ones made public before projects were packages (DP14). Two acts on one upload:
 //   - saving to the cloud keeps a snapshot of the project's files that only its owner sees and opens, on any computer
 //     they sign in on. Each person may keep up to their quota (users.quota, else HUB_QUOTA, else 1 GB), counted over
 //     the distinct chunks of all their snapshots, so a video kept in ten snapshots counts once.
@@ -21,7 +21,8 @@
 //   POST   /v1/projects/<id>/snapshots { manifest, public? }  save a snapshot (its chunks all on the Hub)  (owner)
 //   GET    /v1/projects/<id>/snapshots/<sid>[?open=1]  a manifest: the public one (anyone), any (owner); open=1
 //                                                  counts an opened copy
-//   POST   /v1/projects/<id>/publish { snapshot, title, description?, tags?, license, rights: true }       (owner)
+//   POST   /v1/projects/<id>/publish            gone (410): a project is published as a package of kind project, and
+//                                        the public projects moved there (move-projects.ts)
 //   POST   /v1/projects/<id>/unpublish          private again                                          (owner)
 //   POST   /v1/projects/<id>/cover              its cover: a PNG, JPEG or WebP as the body, up to 2 MB  (owner)
 //   DELETE /v1/projects/<id>/cover
@@ -35,8 +36,6 @@ export const MAX_FILES = 20_000;
 /** How many snapshots a project keeps besides the published one. */
 export const KEEP = 10;
 export const DEFAULT_QUOTA = 1024 ** 3;
-/** What others may do with a public project: CC BY, CC BY-NC, CC0, or only open it to learn from (view-only). */
-export const LICENSES = ['CC-BY-4.0', 'CC-BY-NC-4.0', 'CC0-1.0', 'view-only'] as const;
 export const PROJECT_SORTS = ['updated', 'hot', 'rising', 'opens'] as const;
 type ProjectSort = (typeof PROJECT_SORTS)[number];
 /** Hot and rising read the opens per day, as the packages' rankings read their downloads (docs/decisions/hub.md#popularity). */
@@ -372,35 +371,6 @@ async function info(env: Env, req: Request, u: URL, p: Row): Promise<Response> {
   return json(card(p, u.origin));
 }
 
-async function publish(env: Env, req: Request, u: URL, p: Row): Promise<Response> {
-  const b = (await req.json().catch(() => ({}))) as {
-    snapshot?: string;
-    title?: string;
-    description?: string;
-    tags?: unknown;
-    license?: string;
-    rights?: boolean;
-  };
-  const sid = String(b.snapshot ?? p.latest ?? '');
-  const s = SNAPSHOT_ID.test(sid) ? await env.DB.prepare(`SELECT id FROM snapshots WHERE id = ? AND project = ?`).bind(sid, p.id).first() : null;
-  if (!s) return fail(400, 'save the project to the cloud first, then publish one of its snapshots');
-  if (!LICENSES.includes(b.license as (typeof LICENSES)[number])) return fail(400, `license is one of ${LICENSES.join(', ')}`);
-  if (b.rights !== true) return fail(400, 'confirm you may share everything in it (its media, music and fonts): rights: true');
-  const title = String(b.title ?? p.title ?? '').trim() || String(p.name);
-  if (title.length > 80) return fail(400, 'a title is at most 80 characters');
-  const description = String(b.description ?? p.description ?? '').trim();
-  if (description.length > 2000) return fail(400, 'a description is at most 2000 characters');
-  const tags = (Array.isArray(b.tags) ? b.tags : String(b.tags ?? p.tags ?? '').split(','))
-    .map((t) => String(t).trim().toLowerCase())
-    .filter(Boolean)
-    .slice(0, 8);
-  const t = now();
-  await env.DB.prepare(`UPDATE projects SET published = ?, title = ?, description = ?, tags = ?, license = ?, published_at = ?, updated_at = ? WHERE id = ?`)
-    .bind(sid, title, description, tags.join(','), b.license, t, t, p.id)
-    .run();
-  return json(own((await load(env, String(p.id)))!, u.origin), 200, 'no-store');
-}
-
 async function search(env: Env, u: URL): Promise<Response> {
   const q = (u.searchParams.get('q') ?? '').trim().toLowerCase();
   const sort = (u.searchParams.get('sort') ?? 'updated') as ProjectSort;
@@ -512,7 +482,9 @@ export async function projectRoute(req: Request, env: Env, ctx: Ctx, u: URL): Pr
   const who = (await whoIs(req, env))!;
   if (m === 'DELETE' && !action) return remove(env, ctx, p);
   if (m === 'POST' && action === 'snapshots' && !sid) return save(env, ctx, req, u, who, p);
-  if (m === 'POST' && action === 'publish' && !sid) return publish(env, req, u, p);
+  // a project goes public as a package now (kind project): one library, docs/decisions/hub.md#project-packages
+  if (m === 'POST' && action === 'publish' && !sid)
+    return fail(410, 'publish the project to the Marketplace as a project package (hub_publish { whole_project: true }); public projects moved there');
   if (m === 'POST' && action === 'unpublish' && !sid) {
     await env.DB.prepare(`UPDATE projects SET published = NULL, updated_at = ? WHERE id = ?`).bind(now(), p.id).run();
     return json(own((await load(env, id))!, u.origin), 200, 'no-store');

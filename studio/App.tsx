@@ -20,7 +20,7 @@ import { Icon } from './ui/icon';
 import { IconButton } from './ui/button';
 import { ChatPane } from './features/chat';
 import { AssetsPane, LibraryViewSwitch } from './features/assets';
-import { ProjectMenu, PublishProjectDialog } from './features/cloud';
+import { ProjectMenu } from './features/cloud';
 import { CloudStatus } from './features/cloud-sync';
 import { FeedbackHistoryPane } from './features/feedback-history';
 import { HistoryCounts } from './features/inbox';
@@ -470,7 +470,6 @@ function App() {
         <LayoutDialog />
         <AccountDialogs />
         <PublishDialog />
-        <PublishProjectDialog />
       </If>
       <GuideLayer />
       {/* what is picked, said about right there: over where the snack bar shows */}

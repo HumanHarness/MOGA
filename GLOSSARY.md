@@ -64,7 +64,7 @@ _Avoid_: pack (in code; 素材包 in Chinese copy), kit, collection
 
 **Project package**:
 A package that holds a whole project's compositions and what they need (its components, tokens, skills, taste and the media its compositions use), listed on the Hub beside components and bundles; importing one always opens it as a new project, never into an open one.
-_Avoid_: template, project bundle, public project (a cloud save made public: the whole folder, under any license, one snapshot, on the start screen rather than the market)
+_Avoid_: template, project bundle, public project (the older way to share a project, moved into the Marketplace as project packages)
 
 **Item**:
 One thing a bundle holds, listed on the Hub on its own and imported alone; it carries its bundle's license, and the bundle's tokens it uses come with it.
@@ -95,8 +95,8 @@ A setting of a computer that keeps every project MOGA works on in step with its 
 _Avoid_: merge, live collaboration (two computers never edit one copy at once, and nothing is merged but the version history)
 
 **Public project**:
-One cloud save its owner published, under a license, for anyone to find and open a copy of; later saves stay private until published again.
-_Avoid_: template, shared project, fork (an opened copy is the opener's own), project package (a versioned package of a project's compositions and what they need, in the market)
+A cloud save its owner made public before projects were packages. The ones under an open license moved into the Marketplace as project packages; the others can still be opened by their id, and no new one is made.
+_Avoid_: for anything new (a project is shared as a project package), shared project, fork (an opened copy is the opener's own)
 
 **Asset**:
 A reusable element template that elements in any composition start from.

@@ -18,7 +18,7 @@ Search takes `sort`, modelled on the Tobs Marketplace's rankings (BotHarness/Dee
 - `rising`: downloads in the last 7 days minus the 7 days before, for packages with at least `RISING_FLOOR` (3) downloads this week and more than the week before.
 - `new`: first published. `downloads` and `favorites`: all-time counts.
 
-Public projects rank the same way from their opens: opening a copy adds one to the project's all-time `opens` and to its row for the UTC day in `project_opens` (not when the owner opens it), and `GET /v1/projects` takes `sort` `updated` (newest published, the default), `hot`, `rising` (the same `RISING_FLOOR`) or `opens`. The start screen's 发现项目 offers them as filters.
+Projects rank the same way: they are packages (kind `project`, [below](#project-packages)), opening one is a download, and the start screen's 发现项目 offers the rankings as filters. The public projects that moved there brought their opens with them (`project_opens` as `downloads`).
 
 Unlike Tobs, which snapshots its rankings once a day from a cron job, the Hub computes them in the search query (the `downloads` table is small, and search answers are cached for 30 seconds). Counting once per IP and day stops one page's views or one client's retries from raising a package, but not someone with many addresses: revisit before a ranking decides anything of value.
 
@@ -26,17 +26,17 @@ A signed-in person keeps favorites (`favorites`, one row per person and package;
 
 Why: the website and the Studio need a "what is good right now" view that is not just "newest", and people asked to keep packages they like. Counting per day is the least data that supports a week-over-week ranking. Module loads were counted as downloads at first, which ranked the packages on busy web pages by those pages' traffic; they are kept apart because how much a component is used on the web is still worth knowing. A salted hash that lives 2 days is the least that tells today's repeat from a new visitor without keeping who anyone is. Keeping a removed favorite tells the person what happened instead of making it vanish.
 
-Enforced by: [rankings and favorites](../../test/hub.test.ts), [once per visitor and day](../../test/hub-counts.test.ts), [registry items and module loads](../../test/registry.test.ts), [project rankings](../../test/cloud.test.ts).
+Enforced by: [rankings and favorites](../../test/hub.test.ts), [once per visitor and day](../../test/hub-counts.test.ts), [registry items and module loads](../../test/registry.test.ts), [moved projects' rankings](../../test/move-projects.test.ts).
 
-## Whole projects: cloud saves and public projects, one upload in chunks
+## Whole projects: cloud saves, one upload in chunks
 
-A whole project goes to the Hub as a snapshot: a manifest of its files (path, size, sha256) over chunks of at most 32 MB, each kept once in R2 by its hash (`hub/projects.ts`, `ops/cloud.ts`). Saving to the cloud and publishing are two acts on it. A cloud save is private to its owner and counts toward their quota (`users.quota`, else `HUB_QUOTA`, else 1 GB) over the distinct chunks of all their snapshots. Publishing makes one snapshot public under a license (`CC-BY-4.0`, `CC-BY-NC-4.0`, `CC0-1.0`, `view-only`) after the owner confirms they may share its media; that snapshot leaves out `chats/` (unless asked) and the paths of the owner's computer in `moga.json`. Opening a public project makes a copy that is the opener's own, its `moga.json` `from` naming the source and its license: a copy of a view-only project cannot be published, a copy of anyone's credits them.
+A whole project goes to the Hub as a snapshot: a manifest of its files (path, size, sha256) over chunks of at most 32 MB, each kept once in R2 by its hash (`hub/projects.ts`, `ops/cloud.ts`). A cloud save is private to its owner and counts toward their quota (`users.quota`, else `HUB_QUOTA`, else 1 GB) over the distinct chunks of all their snapshots. Sharing a project with others is not done here any more: it is published to the Marketplace as a project package ([below](#project-packages)). Public projects made before that moved there; the ones that could not (a licence the Marketplace refuses) still open by their id, as a copy whose `moga.json` `from` names the source and its license.
 
 Two computers saving one project are kept simple: each folder remembers the snapshot it last matched (base). A save over a newer cloud save is refused unless forced, and a forced one leaves the other in the history (the newest 10 snapshots and the published one are kept). A pull updates a folder with no changes of its own since base; otherwise it opens the cloud's newest as a project beside it. No file is merged and nothing is ever overwritten silently.
 
 Why chunks and not the one-file `.moga` pack: a Worker request carries at most 100 MB, footage makes projects large, and a save after a small edit should send only what changed. Chunks are also exactly what `ops/download.ts` already fetches with resume and a hash check.
 
-Enforced by: [cloud saves and public projects](../../test/cloud.test.ts).
+Enforced by: [cloud saves](../../test/cloud.test.ts).
 
 <a id="package-media"></a>
 
@@ -68,19 +68,20 @@ Importing one (`hub_import`, `open_pack`, the market's open link) always makes a
 
 The Hub lists projects only when asked (`kind=project` on `/v1/packages`, `hub_search { kind: "project" }`); a search with no kind keeps listing components and bundles, the packages one imports into a project. A MOGA from before this change refuses a project package ("this MOGA imports components, bundles and projects" names what it reads), so it must never be offered one. A project is listed whole: it has no items (`/v1/items`), no live preview of its own and no registry items.
 
-Decided (2026-12): project packages and public projects both stay, side by side; `hub_publish_project` and public projects are unchanged. They differ in what they are for:
+### One library: public projects moved into the Marketplace
 
-|                | Public project (`hub_publish_project`)                                  | Project package (`hub_publish { whole_project }`)                                                    |
-| -------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| What goes      | the whole folder as a cloud snapshot (history included, chats if asked) | the compositions and what they need; chats, history, documents, judgements and unused media left out |
-| Licence        | any of `CC-BY-4.0`, `CC-BY-NC-4.0`, `CC0-1.0`, `view-only`              | open licences only (`LICENSES`), as every package                                                    |
-| Versions       | one public snapshot, replaced when published again                      | versions that never change, checked by hash, yanked one by one                                       |
-| Where it shows | the start screen's 发现项目 (`/v1/projects`)                            | the market beside components and bundles (`/v1/packages?kind=project`)                               |
-| Opening        | a copy linked to the cloud project it came from                         | a new project of the opener's own, moga.json `from` naming the package                               |
+Decided (2026-12, superseding an earlier "both stay"): a project is one more kind of thing on the Marketplace, so there is one place a project is shared, found and ranked. Before, a public project was a cloud snapshot made public in the projects table (`/v1/projects`, the start screen's 发现项目) while the Marketplace's packages lived in the packages table: two lists of projects with their own rankings, two ways to publish one, and the same project could be in either. Now:
 
-Why both: a public project shares one's work as it is, to look at or learn from; a project package gives others something to build from, with the market's promise that it is free to copy and change and never changes under them.
+- Publishing a project is `hub_publish { whole_project: true }` (the 工程 menu's 发布到素材市场（工程包）…, the Marketplace's 发布这个工程). `hub_publish_project`, `hub_unpublish_project`, `hub_projects`, `hub_project` and `hub_project_cover` are gone, and the Hub answers 410 to `POST /v1/projects/<id>/publish`.
+- The start screen's 发现项目 lists the Marketplace's projects (`hub_search { kind: "project" }`; 精选 puts MOGA's own first, 打开最多 is all-time downloads) and opens one with `hub_import`, as the Marketplace's 工程 view does.
+- The projects table keeps private cloud saves only (and the public projects that could not move).
+- Licences are the Marketplace's open ones; a project under `CC-BY-NC-4.0` or `view-only` cannot be published there.
 
-Enforced by: [project packages](../../test/project-packages.test.ts).
+The public projects already on the Hub moved with `POST /v1/admin/move-projects` (MOGA only, `hub/move-projects.ts`; `node scripts/hub-move-projects.ts [--apply]` after migration 0010). Each one under an open licence became a project package built from its public snapshot where it is: its video and sound stay in the chunks they are in (a snapshot's chunks are a package's pieces: both are 32 MB, named by sha256) and are listed in the package's `remote`, its other files are read into the package, and it takes the project's title, description, licence, owner, chosen cover, opens (as imports) and opens per day (as downloads). The project then stops being public and names its package (`projects.package`). One under another licence, or one a package cannot hold, stays as it was and is reported with why.
+
+Why one library: a project shared two ways is two places to look and two sets of numbers that never agree; the Marketplace already had what sharing needs (versions, hashes, favorites, rankings, covers, an owner per name). Why not the other way round, packages into the projects table: a package's promise (it never changes, it is checked by hash, it is free to copy and change) is what someone building on a project needs, and a snapshot made none of it.
+
+Enforced by: [project packages](../../test/project-packages.test.ts), [moving public projects](../../test/move-projects.test.ts), [no publishing in the projects table](../../test/cloud.test.ts).
 
 <a id="live-preview"></a>
 
