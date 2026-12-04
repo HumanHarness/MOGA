@@ -3,7 +3,7 @@
 // second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
 // a stretch of time. Circling a region stays for what is not one component.
 import { elementIcon, elementLabel } from './labels';
-import { computed, createMotion, effect, Scroll, signal, Text, untracked, View, WebView, type InputRef } from 'nsh';
+import { computed, createMotion, effect, Scroll, signal, Text, untracked, View, WebView, type InputRef, type ViewRef } from 'nsh';
 import { Button as Press, Input, TextView, type TextViewBlock, type TextViewDocument } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { spot, type Point } from '../ui/spot';
@@ -170,7 +170,7 @@ function hover(at: { x: number; y: number }, k: number) {
  * on the one component picked takes it out, a click on nothing lets everything go. Option (Alt) picks the one component
  * alone instead, and again the one beneath it.
  */
-function Canvas(props: { width: number; height: number }) {
+function Canvas(props: { width: number; height: number; onDown?: () => void }) {
   const w = here();
   const k = computed(() => props.width / (timeline()?.width ?? 1920));
   const from = signal<{ x: number; y: number } | null>(null);
@@ -226,6 +226,7 @@ function Canvas(props: { width: number; height: number }) {
   // the guide draws a box whichever tool is on, so its demo looks as it says
   let lassoing = false;
   const grant = (e: Point, guided = false) => {
+    if (!guided) props.onDown?.();
     playing.set(false);
     lassoing = !guided && pickTool() === 'lasso';
     alone = !!e.modifiers?.alt;
@@ -656,9 +657,15 @@ export function PreviewPane() {
     return { width: Math.floor(w * k), height: Math.floor(h * k) };
   });
   const d = computed(() => duration() || 1);
+  // the preview's own stop for the keyboard focus: a press on the frame, around it or on the play bar takes the focus
+  // off the button or field that had it (a header's menu button, the composer), so the keys are the preview's: Space
+  // plays, as in an editor, even after Tab had focused a control
+  let keys: ViewRef | undefined;
+  const takeKeys = () => keys?.focus();
   const around = dragTime(
     () => size().width,
     () => showing() && !comparing(),
+    takeKeys,
   );
   return (
     <Panel id={PREVIEW} testID="panel-preview">
@@ -673,7 +680,7 @@ export function PreviewPane() {
             when={!still() && !fileWaiting()}
             else={docItem().startsWith('tokens:') ? <TokensPane /> : docItem() ? <DocStage item={docItem()} /> : <MediaStage path={mediaFile()} />}
           >
-            <View class="flex-1">
+            <View ref={(r: ViewRef) => (keys = r)} focusable class="flex-1">
               {/* held and dragged sideways on the empty space around the frame, time moves (a drag across the frame's width
             is the whole film, as the wheel); on the frame itself a press picks and a drag boxes or circles */}
               <View
@@ -706,7 +713,7 @@ export function PreviewPane() {
                         </If>
                         <PickedRegion width={size().width} />
                       </View>
-                      <Canvas width={size().width} height={size().height} />
+                      <Canvas width={size().width} height={size().height} onDown={takeKeys} />
                       <Outlines width={size().width} />
                       {/* until then, the frame at its own size: what is coming, and when it is slow or fails, why, with a retry
                     and the details to report; above the canvas so its buttons take presses */}
@@ -725,7 +732,7 @@ export function PreviewPane() {
                 <View class="gap-(--space-1) px-(--space-7) pb-(--space-3) pt-(--space-3)">
                   {/* the bar has the panel's whole width: it is the one place time is picked and what was said is marked */}
                   <View class="flex-row items-center gap-(--space-3)">
-                    <PlayBar d={d()} />
+                    <PlayBar d={d()} onDown={takeKeys} />
                     {/* feedback on the whole frame shown, nothing picked first: the same toolbar, about every element on it */}
                     <If when={composition() && !layerFocus()}>
                       <Button
