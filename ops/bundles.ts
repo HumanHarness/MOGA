@@ -273,7 +273,6 @@ export function withNeeds(m: BundleManifest, files: Files, picked: ItemRef[]): {
 export function importBundle(p: Project, bytes: Uint8Array, o: { replace?: boolean; url?: string; folder?: string; items?: string[] } = {}): BundleImport {
   const { manifest: m, files, remote } = readAny(bytes);
   if (m.kind !== 'bundle') throw new Error('this package is one component; import it with import_package');
-  if (Object.keys(remote).length) throw new Error('this is the Hub copy, its video and sound kept apart; import it from the Hub (hub_import)');
   const rec = bundleRecords(p)[m.name];
   const out: BundleImport = {
     name: m.name,
@@ -290,6 +289,10 @@ export function importBundle(p: Project, bytes: Uint8Array, o: { replace?: boole
   const only = o.items?.length ? withNeeds(m, files, pickItems(m, o.items)) : null;
   if (only) Object.assign(out, { required: only.required, related: only.related });
   const items = only ? m.items.filter((i) => only.items.some((x) => keyOf(x) === keyOf(i))) : m.items;
+  // the Hub copy keeps video and sound apart: an item of them comes only with its pieces (hub_import), but the rest of
+  // the bundle can come alone (a project opened from the Hub brings its media after it: media-later.ts)
+  if (items.some((i) => Object.keys(remote).some((rel) => belongs(rel, i))))
+    throw new Error('this is the Hub copy, its video and sound kept apart; import it from the Hub (hub_import)');
   // A component whose tag the project already uses for something else (its own, or another bundle's) comes in under
   // the tag plus the bundle's name, and every file of this bundle that names it says the new tag: two packs that both
   // hold a light-sweep both import, side by side

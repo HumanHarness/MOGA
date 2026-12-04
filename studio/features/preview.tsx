@@ -47,6 +47,7 @@ import { TokensPane } from './tokens';
 import { bind, here, scoped, scopedComputed, scopeEffect } from '../scope';
 import {
   SLOW_MS,
+  attachStage,
   copyDiagnosis,
   failed,
   followed,
@@ -721,7 +722,7 @@ export function PreviewPane() {
                     <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden bg-surface-container-lowest" testID="stage-frame">
                       <If when={stageHtml()}>
                         <WebView
-                          ref={bind((r) => (st().web = r))}
+                          ref={bind(attachStage)}
                           html={stageHtml()}
                           baseUrl={`${base()}/runtime/stage.html`}
                           scrollable={false}

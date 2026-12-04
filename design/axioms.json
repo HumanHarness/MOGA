@@ -77,6 +77,8 @@
         "ops/cloud.ts",
         "ops/cloud-sync.ts",
         "ops/download.ts",
+        "ops/media-later.ts",
+        "ops/open-link.ts",
         "ops/review.ts",
         "ops/search-text.ts",
         "ops/search-index.ts",

@@ -90,6 +90,7 @@ export function linkedPack(href: string): string | null {
 
 /** A Hub package's components built (its live preview, GET /v1/stage/<hash>), by tag: this tab cannot bundle, so a
  * package opened from the Hub (the market's "Open in MOGA Studio") draws with these. None for any other link. */
+const isHubBlob = (url: string) => /^\/v1\/blobs\/sha256-[0-9a-f]{64}$/.test(new URL(url).pathname);
 async function hubBuilds(url: string): Promise<Record<string, string> | undefined> {
   const u = new URL(url);
   const hash = /^\/v1\/blobs\/(sha256-[0-9a-f]{64})$/.exec(u.pathname)?.[1];
@@ -148,7 +149,9 @@ export async function readAll(r: Response, at: (done: number, total: number) => 
  * that project opens here (a package as a project of its own, with a composition per component), the first time as a
  * new project, after that the copy made then, with what the person changed in it. The link leaves the
  * address bar either way, so a reload stays on the project. While it comes, the snack bar says so, with its bytes as
- * they download, so a person who arrived from the site sees why they are not in it yet. True once it is open. */
+ * they download, so a person who arrived from the site sees why they are not in it yet. A project file opens as soon as
+ * its documents are in: its large media come after it, each with its bar in the library (importLater). True once it
+ * is open. */
 export async function openLinked(): Promise<boolean> {
   if (!WEB) return false;
   // NSH runs the Studio in a frame of the page: the address is the page's
@@ -171,6 +174,12 @@ export async function openLinked(): Promise<boolean> {
     const kept = await Storage.getItem(key).catch(() => null);
     const list = await op<ProjectEntry[]>('list_projects', {}, w);
     let id = kept && list.some((p) => p.id === kept && !p.missing) ? kept : '';
+    if (!id && !isHubBlob(url)) {
+      // a project file: opened as soon as its documents are in; its video and sound come after it, in the library
+      show({ name, phase: 'downloading', done: 0, total: 0 });
+      id = (await op<ProjectEntry>('open_pack', { url }, w)).id;
+      await Storage.setItem(key, id).catch(() => {});
+    }
     if (!id) {
       show({ name, phase: 'downloading', done: 0, total: 0 });
       const [r, builds] = await Promise.all([fetch(url), hubBuilds(url)]);

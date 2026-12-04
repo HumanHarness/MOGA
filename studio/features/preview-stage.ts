@@ -58,6 +58,16 @@ export const post = (m: object) => {
 };
 export const ready = scoped(false);
 export const stageHtml = scoped('');
+/** The stage's WebView, mounted again when the preview comes back from a text, a picture or a compare: a new page,
+ * which has drawn nothing yet. Until it says hello and loads, the preview waits on it (its skeleton) instead of taking
+ * it for the page before it. */
+export function attachStage(web: WebViewRef | null) {
+  const own = st();
+  if (!web || web === own.web) return;
+  own.web = web;
+  own.helloAt = 0;
+  ready.set(false);
+}
 
 /** How the last load went, step by step: the preview's own state (loading, slow, failed) and the diagnosis a person
  * copies to report it. `document` is the web version reading the document to hand over; `sent` is the load reaching
@@ -202,6 +212,9 @@ export function onMessage(data: string) {
   }
   if (m.type === 'hello') {
     st().helloAt = now();
+    // a page that says hello is a new one, with nothing drawn and nothing soloed or followed: the effects that tell it
+    // so run again once it has loaded (a layer's tab whose stage came back after its source was shown drew everything)
+    ready.set(false);
     load();
   } else if (m.type === 'loaded') {
     // a late answer to a load that a newer one replaced: the newer one answers for itself
