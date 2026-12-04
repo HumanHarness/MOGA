@@ -134,7 +134,8 @@ export class Renderer extends EventEmitter {
   }
   private jobs = new Map<string, Job & { stop: AbortController; finishedP: Promise<void> }>();
   private seq = 0;
-  start<A>(kind: string, input: unknown, make: (progress: Progress) => Task<A>): Job {
+  // shape makes the result an answer, end runs once the job has ended (as the desktop's JobRunner)
+  start<A>(kind: string, input: unknown, make: (progress: Progress) => Task<A>, o: { shape?: (a: A) => unknown; end?: () => void } = {}): Job {
     const id = `${kind}-${++this.seq}`;
     const stop = new AbortController();
     const job: Job = { id, kind, input, status: 'running', done: 0, total: 0, started: new Date().toISOString() };
@@ -146,11 +147,14 @@ export class Renderer extends EventEmitter {
     });
     const finishedP = task(stop.signal)
       .then(
-        (result) => void Object.assign(job, { status: 'done', result }),
+        (result) => void Object.assign(job, { status: 'done', result: o.shape ? o.shape(result) : result }),
         (e: unknown) =>
           void Object.assign(job, stop.signal.aborted ? { status: 'cancelled' } : { status: 'failed', error: (e as Error)?.message ?? String(e) }),
       )
       .then(() => {
+        try {
+          o.end?.();
+        } catch {}
         job.finished = new Date().toISOString();
         emit();
       });
