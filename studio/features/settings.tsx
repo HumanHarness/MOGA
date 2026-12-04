@@ -10,7 +10,7 @@ import { effect, keymap, Scroll, signal, Storage, Text, View, type JSX } from 'n
 import { phone } from './phone-mode';
 import { Segmented } from '../ui/tabs';
 import { Switch } from '../ui/switch';
-import { setTabs, tabNames, tabsLayout } from './tab-layout';
+import { setTabs, tabNames, tabsPlace } from './tab-layout';
 import { KINDS, kindsOff, notifyOn, notifyTest, permission, setKind, setNotify } from '../notify';
 import { Picker } from '../ui/select';
 import { AssignmentModel, AssignmentThinking, orchestratorOn, OrchestratorSwitch } from './orchestration';
@@ -622,12 +622,13 @@ export function Page(props: { id: Section }) {
           </Row>
           <Row title={tr('settings.tabs')} body={tr('settings.tabs_body')}>
             <Segmented
-              value={tabsLayout()}
+              value={tabsPlace()}
               items={[
-                { value: 'vertical', label: tr('settings.tabs_vertical') },
-                { value: 'horizontal', label: tr('settings.tabs_horizontal') },
+                { value: 'left', label: tr('settings.tabs_left') },
+                { value: 'right', label: tr('settings.tabs_right') },
+                { value: 'top', label: tr('settings.tabs_top') },
               ]}
-              onChange={(v) => setTabs({ layout: v })}
+              onChange={(v) => setTabs({ place: v })}
               testID="settings-tabs"
             />
           </Row>

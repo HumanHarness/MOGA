@@ -44,7 +44,7 @@ test('a tab dragged along the strip lands where it is let go', async () => {
     height: 900,
     network: 'live',
     platform: 'macos',
-    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.tabs': JSON.stringify({ layout: 'horizontal' }) },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.tabs': JSON.stringify({ place: 'top' }) },
   });
   await app.waitFor(`id:tab-${A}`, { timeout: 20000 });
   // 反馈与历史 put away, so the three tabs show whole in the preview's header

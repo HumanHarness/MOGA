@@ -105,6 +105,7 @@ export const ICONS = [
   'puzzle',
   'panel-bottom',
   'panel-left',
+  'panel-right',
   'panel-top',
   'video',
   'camera',

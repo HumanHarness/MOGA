@@ -1,5 +1,5 @@
 // Where the open tabs sit: by default in a column down the preview's left side, every tab with its icon and name; the
-// tab bar's own button (or Settings › 面板) moves them along the preview's header, where a tab not in front shows only
+// tab bar's own menu (or Settings › 面板) moves them along the preview's header, where a tab not in front shows only
 // its icon and its name on hover, and Settings' 横向标签始终显示全名 shows every name. The choice is kept on this
 // device. Light and dark pictures land in out/studio-nsh/tabs-*.png.
 // Against a running `moga serve` on its default port: nsh test --target web test/tabs-place.test.tsx
@@ -12,7 +12,7 @@ const A = 'composition-teaser';
 const B = 'asset-ctaButton';
 
 type App = Awaited<ReturnType<typeof open>>;
-const launch = (colorScheme: 'light' | 'dark', tabs?: { layout: string; names?: boolean }) =>
+const launch = (colorScheme: 'light' | 'dark', tabs?: { place: string; names?: boolean }) =>
   open('../App.tsx', {
     locale: 'zh-CN',
     width: 1440,
@@ -63,8 +63,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     expect(app.shows(`id:tab-name-${B}`)).toBe(true);
     await app.screenshot(out(`tabs-vertical-${colorScheme}`));
 
-    // the column's own button lays them along the header
+    // the column's own menu lays them along the header
     await app.press('id:tabs-layout');
+    await app.press('text:标签横排在顶栏');
     await app.waitFor('id:tabs-horizontal', { timeout: 5000 });
     await app.wait(800);
     expect(app.shows('id:tab-column')).toBe(false);
@@ -79,6 +80,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     expect(app.shows('text:Tobs teaser')).toBe(false);
     await app.hover(`id:tab-handle-${A}`);
     await app.waitFor('text:Tobs teaser', { timeout: 3000 });
+    // a card, as a browser's tab preview: the name over a picture of it
+    await app.waitFor(`id:peek-${A}`, { timeout: 3000 });
+    await app.wait(1500);
     await app.wait(300);
     await app.screenshot(out(`tabs-horizontal-hover-${colorScheme}`));
 
@@ -92,7 +96,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.press('id:rail-settings');
     await app.press('id:settings-nav-panels');
     await app.waitFor('id:settings-tab-names', { timeout: 5000 });
-    expect(app.shows('id:settings-tabs-horizontal')).toBe(true);
+    expect(app.shows('id:settings-tabs-top')).toBe(true);
     await app.wait(500);
     await app.screenshot(out(`tabs-settings-${colorScheme}`));
     await app.press('id:settings-tab-names');
@@ -105,7 +109,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
     await app.press('id:rail-settings');
     await app.press('id:settings-nav-panels');
-    await app.press('id:settings-tabs-vertical');
+    await app.press('id:settings-tabs-left');
     await app.press('id:settings-close');
     await app.waitFor('id:tab-column', { timeout: 5000 });
   }, 90000);
@@ -113,7 +117,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
 test('the choice is kept on this device', async () => {
   // along the header with every name, as a person left it
-  const app = await launch('light', { layout: 'horizontal', names: true });
+  const app = await launch('light', { place: 'top', names: true });
   await twoTabs(app);
   expect(app.shows('id:tab-column')).toBe(false);
   expect(header(app)).toBe(true);
@@ -121,6 +125,6 @@ test('the choice is kept on this device', async () => {
   // the tab's right-click menu offers the same move back to the column
   await app.rightClick(`id:tab-handle-${A}`);
   await app.wait(300);
-  await app.press('text:标签竖排在侧边');
+  await app.press('text:标签竖排在左侧');
   await app.waitFor('id:tab-column', { timeout: 5000 });
 }, 60000);
