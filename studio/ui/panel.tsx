@@ -18,16 +18,17 @@ import {
   hide,
   isFloating,
   isOpen,
+  moveOnRail,
   open,
   panelGuide,
   panels,
   place,
   placeOf,
   popOut,
+  railPanels,
   shownPlaces,
   type Drop,
   type Edge,
-  type Target,
 } from '../panels';
 import { Icon, type IconName } from './icon';
 import { bind, here, perScope, scoped } from '../scope';
@@ -198,6 +199,14 @@ export function DrawnMenu(props: { id: string; title?: string; trigger: JSX.Elem
           <Text class={word}>{tr('layout.hide')}</Text>
         </DrawnItem>
       )}
+      {props.rail
+        ? railMoves(props.id).map((m) => (
+            <DrawnItem onSelect={m.run} class={row} testID={`rail-move-${m.key}-${props.id}`}>
+              <Icon name={m.key === 'up' ? 'arrow-up' : 'arrow-down'} size={18} tone="foreground" />
+              <Text class={word}>{m.label}</Text>
+            </DrawnItem>
+          ))
+        : null}
     </ContextMenu>
   );
 }
@@ -285,8 +294,20 @@ export function placeMenu(id: string): MenuItem[] {
  * Settings no panel shows, and opening one leaves Settings). */
 export function railMenu(id: string, shown: () => boolean = () => isOpen(id), onOpen: () => void = () => open(id)): MenuItem[] {
   const toggle = shown() ? closeItem(id) : { label: tr('layout.open'), onSelect: onOpen };
-  if (isFloating(id)) return [...guideItems(id), toggle, dockItem(id)] as MenuItem[];
-  return [...guideItems(id), toggle, ...popItems(id), { type: 'separator' }, ...moveItems(id)] as MenuItem[];
+  const along = railMoves(id).map((m) => ({ label: m.label, onSelect: m.run }));
+  const order = along.length ? [{ type: 'separator' }, ...along] : [];
+  if (isFloating(id)) return [...guideItems(id), toggle, dockItem(id), ...order] as MenuItem[];
+  return [...guideItems(id), toggle, ...popItems(id), ...order, { type: 'separator' }, ...moveItems(id)] as MenuItem[];
+}
+
+/** A rail switch's moves along the rail, a spot up or down: what a keyboard or a screen reader has where a hand drags. */
+export function railMoves(id: string): { key: 'up' | 'down'; label: string; run: () => void }[] {
+  const at = railPanels().findIndex((p) => p.id === id);
+  if (at < 0) return [];
+  return [
+    ...(at > 0 ? [{ key: 'up' as const, label: tr('rail.move_up'), run: () => moveOnRail(id, at - 1) }] : []),
+    ...(at < railPanels().length - 1 ? [{ key: 'down' as const, label: tr('rail.move_down'), run: () => moveOnRail(id, at + 1) }] : []),
+  ];
 }
 
 const closeItem = (id: string): MenuItem => ({ label: tr('layout.hide'), onSelect: () => hide(id) });
@@ -315,7 +336,8 @@ function moveItems(id: string): MenuItem[] {
 // ---------------------------------------------------------------- where a drop lands
 // measured when a drag starts: every header (by its first tab), every tab's handle, every place's body, the layout's
 // area. A drop over a header goes in as a tab between the tabs it is between; over a body, on the side it is nearest
-// (its middle: a tab); within EDGE of the layout's edge, a whole column or row there.
+// (its middle: a tab); within EDGE of the layout's edge, a whole column or row there. Over the rail, a panel's switch
+// goes in between the switches it is between.
 type Rect = { id: string; x: number; y: number; w: number; h: number };
 /** A window's layout as drawn: its headers (by first tab), its tabs' handles, where each place is drawn (its first tab
  * → its view), each part of a split (`<split id>:<index>` → its view, so where two meet can take a drop) and the
@@ -326,14 +348,12 @@ export const refs = perScope(() => ({
   bodies: new Map<string, ViewRef>(),
   parts: new Map<string, ViewRef>(),
   area: null as ViewRef | null,
+  /** The rail, and each switch on it a person can move (by panel id). */
+  rail: null as ViewRef | null,
+  switches: new Map<string, ViewRef>(),
 }));
-const seen = scoped<{ headers: Rect[]; handles: Rect[]; bodies: Rect[]; parts: Rect[]; area: Rect | null }>({
-  headers: [],
-  handles: [],
-  bodies: [],
-  parts: [],
-  area: null,
-});
+type Seen = { headers: Rect[]; handles: Rect[]; bodies: Rect[]; parts: Rect[]; area: Rect | null; rail: Rect | null; switches: Rect[] };
+const seen = scoped<Seen>({ headers: [], handles: [], bodies: [], parts: [], area: null, rail: null, switches: [] });
 async function rect(id: string, r: ViewRef): Promise<Rect | null> {
   const m = await r.measure().catch(() => null);
   return m && m.bounds.size.width > 0 ? { id, x: m.pagePosition.x, y: m.pagePosition.y, w: m.bounds.size.width, h: m.bounds.size.height } : null;
@@ -341,9 +361,17 @@ async function rect(id: string, r: ViewRef): Promise<Rect | null> {
 const all = async (of: Map<string, ViewRef>) => (await Promise.all([...of].map(([id, r]) => rect(id, r)))).filter((x): x is Rect => !!x);
 async function measure() {
   const w = here();
-  const { headers, handles, bodies, parts, area } = refs();
-  const [h, t, b, p, a] = await Promise.all([all(headers), all(handles), all(bodies), all(parts), area ? rect('area', area) : null]);
-  w.run(() => seen.set({ headers: h, handles: t, bodies: b, parts: p, area: a }));
+  const { headers, handles, bodies, parts, area, rail, switches } = refs();
+  const [h, t, b, p, a, r, s] = await Promise.all([
+    all(headers),
+    all(handles),
+    all(bodies),
+    all(parts),
+    area ? rect('area', area) : null,
+    rail ? rect('rail', rail) : null,
+    all(switches),
+  ]);
+  w.run(() => seen.set({ headers: h, handles: t, bodies: b, parts: p, area: a, rail: r, switches: s }));
 }
 const inside = (r: Rect, p: { x: number; y: number }) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
 const titleOf = (id: string) => panels().find((p) => p.id === id)?.title ?? '';
@@ -355,7 +383,20 @@ export const windowSize = scoped({ width: 1440, height: 900 });
 export function dropFor(id: string, p: { x: number; y: number }): Drop | null {
   const me = titleOf(id);
   const own = placeOf(id);
-  const { headers: hs, handles: ts, bodies: bs, parts: ps, area: a } = seen();
+  const { headers: hs, handles: ts, bodies: bs, parts: ps, area: a, rail, switches } = seen();
+  // the rail: its switch goes in between the switches the pointer is between
+  if (rail && inside(rail, p) && railPanels().some((x) => x.id === id)) {
+    const others = railPanels()
+      .filter((x) => x.id !== id)
+      .map((x) => switches.find((r) => r.id === x.id))
+      .filter((r): r is Rect => !!r);
+    const { index, bar } = slotAmong(
+      others.map((r) => ({ x: r.y, w: r.h })),
+      p.y,
+      rail.y + 16,
+    );
+    return { ...rail, label: tr('layout.drop_move', { me }), bar: { x: rail.x + 8, y: bar - 2, w: rail.w - 16, h: 4 }, rail: index };
+  }
   // a header: a tab there, between the tabs the pointer is between
   const h = hs.find((r) => inside(r, p));
   if (h) {
@@ -462,11 +503,12 @@ export function follow(at: { x: number; y: number }) {
   dropAt.set(id ? dropFor(id, at) : null);
 }
 function drop(id: string, at: { x: number; y: number }, cancelled: boolean) {
-  const to: Target | undefined = cancelled ? undefined : dropFor(id, at)?.to;
+  const d = cancelled ? null : dropFor(id, at);
   draggingPanel.set(null);
   dropAt.set(null);
   dragAt.set(null);
-  if (to) place(id, to);
+  if (d?.rail !== undefined) moveOnRail(id, d.rail);
+  else if (d?.to) place(id, d.to);
 }
 
 export function PanelBody(props: { children?: JSX.Element; testID?: string }) {
