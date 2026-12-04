@@ -17,6 +17,8 @@ import { logError, type LoggedError } from '../core/log.ts';
 import { APP_ONLY, CORE, LOAD, REPLACED, RUN, STUDIO_ONLY, catalog } from '../agent/toolset.ts';
 import type { Operation } from '../ops/registry.ts';
 import { compositionNow, pickLists } from '../agent/chat.ts';
+import { compactEdit } from './compact.ts';
+import type { Doc } from '../core/types.ts';
 
 type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string };
 
@@ -168,7 +170,14 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
       if (STUDIO_ONLY.has(name)) throw new Error(`${name} is for the person, in the Studio or with the moga command line, not for an agent`);
       if (!ctx && !ANY_PROJECT.has(name)) throw new Error('no project picked yet: search kind project then use_project, or new_project to make one');
       // the project operations read no project of their own
-      const result = await registry.run(name, args || {}, {
+      // an edit answers with what changed (compactEdit): the composition as it was before it
+      const edits = !!OPS[name]?.mutates && !!ctx;
+      const named = edits ? (((args as Record<string, unknown>)?.composition ?? (args as Record<string, unknown>)?.name) as string | undefined) : undefined;
+      const before =
+        edits && ctx && typeof named === 'string' && ctx.project.list('compositions').includes(named)
+          ? structuredClone(ctx.project.get('compositions', named) as Doc)
+          : undefined;
+      const raw = await registry.run(name, args || {}, {
         ...(ctx ?? ({} as Context)),
         surface: 'mcp',
         session,
@@ -176,6 +185,7 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
         ...progressOf(req.params._meta?.progressToken, extra),
         ...(server.getClientVersion()?.name ? { client: server.getClientVersion()!.name } : {}),
       });
+      const result = edits ? compactEdit(raw, named, before) : raw;
       if (SWITCHES.has(name)) await use((result as { dir: string }).dir);
       // compact: an agent reads every answer again on each later step of its turn
       const content: Content[] = [{ type: 'text', text: JSON.stringify(result) }];

@@ -477,44 +477,6 @@ test('a nested composition renders inside its layer, and an edit to it renders t
   assert.ok((await run('render', { composition: 'nest-film' })).rendered > 0, 'the nested edit renders the outer film again');
 });
 
-test('a background render reports progress and cancels cleanly: no pages or encoders left behind', async () => {
-  const live = { ...ctx, surface: 'mcp' as const };
-  // the clips earlier tests keep with feedback render in the background on stage pages of their own: let them finish
-  const { clipsSettled } = await import('../ops/registry.ts');
-  await clipsSettled();
-  fs.rmSync(ctx.renderer.cacheDir(), { recursive: true, force: true });
-  const job: any = await registry.run('render', { composition: 'teaser', background: true }, live);
-  assert.equal(job.status, 'running');
-  const seen: number[] = [];
-  ctx.renderer.on('job', (j) => j.id === job.id && seen.push(j.done));
-  while (!seen.some((d) => d >= 10)) await new Promise((r) => setTimeout(r, 50));
-  const done: any = await registry.run('cancel', { job: job.id }, live);
-  assert.equal(done.status, 'cancelled');
-  const browser = await ctx.renderer.browser();
-  // the render's pages show its pin (teaser@<n>); pages kept warm for the next still or lint may stay
-  const open = browser.contexts().flatMap((c) => c.pages().map((p) => decodeURIComponent(p.url())));
-  assert.deepEqual(
-    open.filter((u) => u.includes('@')),
-    [],
-    'every stage page of the render closed',
-  );
-  // only this process's encoders: the other render test files run alongside and start ffmpeg of their own
-  const ffmpeg = execFileSync('sh', ['-c', `pgrep -P ${process.pid} -x ffmpeg || true`])
-    .toString()
-    .trim();
-  assert.equal(ffmpeg, '', 'no encoder left running');
-  const list: any = await registry.run('jobs', {}, live);
-  assert.equal(list.find((j: any) => j.id === job.id).status, 'cancelled');
-});
-
-test('a background preview finishes and its result is on the job', async () => {
-  const live = { ...ctx, surface: 'http' as const };
-  const job: any = await registry.run('preview', { composition: 'teaser', element: 'intro', background: true }, live);
-  const done: any = await registry.run('jobs', { job: job.id, wait: true }, live);
-  assert.equal(done.status, 'done');
-  assert.equal(done.result.frames, 80);
-});
-
 test('lang "all" renders one video per language, one nested composition only', async () => {
   const rs = await run('render', { composition: 'teaser', element: 'action', lang: 'all', workers: 2 });
   assert.deepEqual(

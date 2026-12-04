@@ -141,3 +141,51 @@ test('the CLI makes a new project from a folder that is not one', () => {
   // an operation on one project still needs one
   assert.throws(() => execFileSync(process.execPath, [path.join(REPO, 'cli/moga.ts'), 'info'], { cwd: nowhere, env, stdio: 'pipe' }));
 });
+
+test('an edit answers an outside agent with what changed, not the whole composition, and leaves long pages out', async () => {
+  const { compactEdit } = await import('../mcp/compact.ts');
+  const page = '<canvas></canvas>'.repeat(200);
+  const before = {
+    version: 2,
+    meta: { width: 1920 },
+    elements: [
+      { id: 'a', type: 'text', props: { text: 'hi' } },
+      { id: 'g', type: 'composition', elements: [{ id: 'b', type: 'code', props: { html: page } }] },
+    ],
+  };
+  const after = structuredClone(before) as typeof before & { lint: unknown };
+  after.elements[0].props!.text = 'hello';
+  after.elements.push({ id: 'c', type: 'text', props: { text: 'new' } });
+  after.lint = { errors: 0 };
+  const r = compactEdit(after, 'film', before as never) as Record<string, unknown>;
+  assert.deepEqual(r, {
+    composition: 'film',
+    added: [{ id: 'c', type: 'text', props: { text: 'new' } }],
+    changed: [{ id: 'a', type: 'text', props: { text: 'hello' } }],
+    lint: { errors: 0 },
+  });
+  // what is not a document keeps its shape; a page the agent wrote is not sent back to it
+  const edited = compactEdit({ elements: [{ element: 'b', props: { html: page } }] }, 'film', before as never) as any;
+  assert.match(edited.elements[0].props.html, /^\[3400 characters, not repeated: get_composition \{ name: "film", element \} reads it\]$/);
+
+  // through the server
+  const client = new Client({ name: 'moga-test', version: '0' });
+  await client.connect(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: [path.join(REPO, 'cli/moga.ts'), 'mcp', '--project', tmpProject()],
+      env: { ...(process.env as Record<string, string>), MOGA_MCP_TOOLS: 'all' },
+    }),
+  );
+  try {
+    const res = await client.callTool({
+      name: 'patch_composition',
+      arguments: { name: 'teaser', patch: [{ op: 'replace', path: '/meta/background', value: '#000000' }] },
+    });
+    const answer = JSON.parse((res.content as { text: string }[])[0].text);
+    assert.equal(answer.elements, undefined);
+    assert.equal(answer.meta.background, '#000000');
+  } finally {
+    await client.close();
+  }
+});
