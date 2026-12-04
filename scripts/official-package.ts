@@ -87,6 +87,15 @@ export const PACKS: Record<string, Pack> = {
     description:
       "The ground a shot stands on and the texture over it: a mesh gradient that flows in the scheme's colours, a dot field that breathes and pulses on a beat, light falling across a wall with a sweep that catches it, halftone dots that move like print, and film grain over everything. Drawn on the GPU from time alone, so every render matches, with the guide that teaches an agent to keep the words readable on them.",
   },
+  launch: {
+    dir: 'examples/launch',
+    shared: 'launch.ts',
+    folder: 'launch',
+    name: '@moga/launch',
+    title: 'Launch',
+    description:
+      "The beats of a launch film as whole scenes: a split-flap countdown, a logo traced by a pen and flooded with colour, a claim slammed out phrase by phrase, a name landing like an airport board, and an address typed into a bar and clicked. In the scheme's own colours, with the guide that teaches an agent to order them and put them on the music.",
+  },
 };
 
 const REPO = path.resolve(import.meta.dirname, '..');
