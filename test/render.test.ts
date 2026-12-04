@@ -65,10 +65,10 @@ test('render of a range is frame-exact and full size', async () => {
   assert.deepEqual(probe(r.out), { w: 1920, h: 1080, frames: 20 });
   // the answer says what the file holds, read back from it
   assert.deepEqual(
-    { playable: r.file.playable, codec: r.file.codec, frames: r.file.frames, fps: r.file.fps },
+    { playable: r.check.playable, codec: r.check.codec, frames: r.check.frames, fps: r.check.fps },
     { playable: true, codec: 'h264', frames: 20, fps: 30 },
   );
-  assert.match(r.file.see, /^look \{ media: "out\/teaser-f\d+-\d+\.mp4"/);
+  assert.match(r.check.see, /^look \{ media: "out\/teaser-f\d+-\d+\.mp4"/);
 });
 
 test('compare: a render matches its own composition; a shifted one is called late', async () => {

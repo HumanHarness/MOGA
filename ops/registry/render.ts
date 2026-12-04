@@ -141,7 +141,7 @@ export const RENDER_OPERATIONS: Operation[] = [
           out: rel(ctx, r.out),
           from: +items[k].rg.from.toFixed(3),
           to: +items[k].rg.to.toFixed(3),
-          file: fileCheck(r.out, rel(ctx, r.out)),
+          check: fileCheck(r.out, rel(ctx, r.out)),
         }));
         return all ? out : out[0];
       };
