@@ -188,9 +188,11 @@ const cliJs = (
     legalComments: 'none',
   })
 ).outputFiles[0].text;
+// npm refuses the bare name motioncn as too close to motion, so the package is scoped; the command it installs is motioncn
+export const CLI_PACKAGE = '@motioncn/cli';
 const cliPkg = JSON.stringify(
   {
-    name: 'motioncn',
+    name: CLI_PACKAGE,
     version: PLAYER_VERSION,
     description: "MOGA Hub's motion components and design tokens from any terminal: search, show, add, tokens.",
     type: 'module',
@@ -213,10 +215,16 @@ code that plays the same in a page, React, Remotion and HyperFrames. Free, no ac
 [motioncn.dev](https://motioncn.dev).
 
 \`\`\`sh
-npx motioncn search title          # find components
-npx motioncn show moga/launch/name-reveal
-npx motioncn add moga/launch/name-reveal [--react | --remotion]
-npx motioncn tokens --format css   # the design tokens they are drawn in (css, tailwind, json)
+npx ${CLI_PACKAGE} add moga/launch/name-reveal [--react | --remotion]
+\`\`\`
+
+Installed (\`npm i -g ${CLI_PACKAGE}\`), the command is \`motioncn\`:
+
+\`\`\`sh
+motioncn search title          # find components
+motioncn show moga/launch/name-reveal
+motioncn add moga/launch/name-reveal [--react | --remotion]
+motioncn tokens --format css   # the design tokens they are drawn in (css, tailwind, json)
 \`\`\`
 
 \`add\` writes a component's source and the player into your components folder (\`components.json\`'s alias when there is

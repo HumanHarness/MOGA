@@ -1,5 +1,5 @@
 {
-  "name": "motioncn",
+  "name": "@motioncn/cli",
   "version": "0.1.0",
   "description": "MOGA Hub's motion components and design tokens from any terminal: search, show, add, tokens.",
   "type": "module",
