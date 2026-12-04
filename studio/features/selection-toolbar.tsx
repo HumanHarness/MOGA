@@ -291,7 +291,12 @@ export function SelectionToolbar() {
                     testID="toolbar-send"
                     menuTestID="toolbar-send-mode"
                   />
-                  <VerdictSplit value={verdict()} onChange={judge} labels={{ good: tr('common.good'), bad: tr('common.bad') }} />
+                  <VerdictSplit
+                    value={verdict()}
+                    onChange={judge}
+                    labels={{ good: tr('common.good'), bad: tr('common.bad') }}
+                    testIDs={{ good: 'toolbar-good', bad: 'toolbar-bad' }}
+                  />
                 </View>
               </View>
             </View>

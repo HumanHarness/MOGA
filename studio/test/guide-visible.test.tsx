@@ -52,7 +52,7 @@ for (const colorScheme of ['light', 'dark'] as const)
 
     // again from a later step, going back
     await app.press('id:guide-step-chat');
-    await app.waitFor('id:guide-step-chat', { timeout: 5000 });
+    await app.waitFor('id:guide-step-chat >> text:让 AI 来改', { timeout: 5000 });
     await app.press('id:rail-settings');
     await app.waitFor('id:settings-close', { timeout: 5000 });
     await app.press('id:guide-step-pick');
