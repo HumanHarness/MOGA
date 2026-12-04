@@ -14,8 +14,25 @@ The Studio has no timeline panel. Its jobs moved onto the preview:
 - **Seeing what was said.** The play bar under the preview carries a tick over the moment of each comment and good/bad mark of the composition shown, coloured by kind (settled ones quiet); a press takes the playhead there and opens it in a card on the preview with its whole thread (_changed 2026-12-04, replacing "opens its row in 反馈与历史", whose comment list #379 removes_).
 - **Feedback on the whole frame.** 批注, at the play bar's right end, needs no pick: it is about the playhead's frame (not the bar's stretch) and every element shown on it, grounds included, none left out (`elements_at` at that time); the note or mark stores them all, and the agent's message names them all (the first ten in full, the rest by id).
 - **Moving time.** Besides the play bar and the wheel gestures over the frame, a held sideways drag on the empty space around the frame moves time (across the frame's width is the whole film; vertical travel ignored; a grab / grabbing cursor there); on the frame a press still picks and a drag still boxes or circles.
-- **Tabs.** The composition and asset tabs sit in the preview's header.
+- **Tabs.** The composition and asset tabs sit in a column down the preview's left side by default (or its right), each with its icon and name, under the tabs a person pinned (a grid that keeps them, as a browser's pinned tabs); the column is as wide as they drag it, and narrow it shows icons only. A person who wants the room for the frame lays them along the preview's header, where a tab not in front folds to its icon unless they ask for every name. Resting on a tab shows a card with a picture of it. The choices are kept on the device.
 
 Why: the timeline was thin (a row per element) and picking one layer among many on it was awkward, while what a person points at is on the frame. With the preview as the one place to pick, the timeline's rows, lanes and zoom go, and so does a second scrub surface beside the play bar. A saved layout that still names the timeline opens without it (`RETIRED` in `studio/panels.tsx`).
 
 Costs: an element that is not drawn at the playhead cannot be picked until the playhead is where it shows (seek there, or pick it from the history or the chat); the order of elements and their stretches are no longer seen at a glance in the Studio (`get_composition`, `look` at a stretch, or `motion` say them).
+
+## 2. Space plays everywhere but in a field, a menu or a button the keyboard reached
+
+<a id="space-plays"></a>
+_Accepted 2026-12-04._
+
+Space is play/pause wherever the person last clicked, as in an editor (NLEs, Figma), with three exceptions where Space is the focused thing's own key:
+
+- **Typing.** A text field, the composer or any other editor keeps Space (`when: 'notEditing'`).
+- **An open menu or dialog.** Space acts on its focused item.
+- **A button the keyboard focused** (Tab, the arrows, `:focus-visible`): Space presses it, as accessibility expects.
+
+A button a click focused does not keep Space: after a header's menu closes (the 工程 menu, a picker, an icon button's menu), its trigger has the focus back, and Space plays instead of opening the menu again. Return stays every button's own press, however it got the focus, so a keyboard user always has a key that activates the focused button.
+
+A press on the preview (the frame, the empty space around it, the play bar) moves the keyboard focus to the preview itself, off the field or the button Tab had reached, so Space plays there too.
+
+Enforced by: the play action's `overClicked` in `studio/shortcuts.ts`, bound with NSH's `keymap.bind(…, { overFocused: 'pointer' })` (one rule for every button, not one per trigger); the preview's focusable body in `studio/features/preview.tsx`, focused by `takeKeys` from the frame's, the empty space's and the play bar's press. `studio/test/space-play.test.tsx` (web target) and `space-play-around.test.tsx` (headless, a click at a point) hold each case.

@@ -106,6 +106,9 @@ export async function boot(): Promise<{ fresh: boolean }> {
   const root = await opfs();
   let any = false;
   for await (const [rel, file] of walk(root)) {
+    // a file is made empty before its bytes are written (writeOpfs), so a reload in between leaves an empty one: no
+    // JSON file is empty, so one is a write that never finished, and is treated as never written
+    if (!file.size && rel.endsWith('.json')) continue;
     if (rel.startsWith('project/')) any = true;
     put(`${ROOT}/${rel}`, new Uint8Array(await file.arrayBuffer()));
   }
