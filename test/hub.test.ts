@@ -149,18 +149,24 @@ test('a package downloads in ranges: the rest of a cut download, counted once; h
   await Promise.all(pending);
   const before = (await run(user, 'hub_info', { name: '@moga/price-tag' })).imports;
   const url = `${base}/v1/blobs/${v.hash}`;
-  const whole = await fetch(url);
+  // from an address that has not downloaded it today
+  const ip = { 'cf-connecting-ip': '198.51.100.20' };
+  const whole = await fetch(url, { headers: ip });
   assert.equal(whole.headers.get('accept-ranges'), 'bytes');
   assert.equal(whole.headers.get('etag'), `"${v.hash}"`);
   const all = new Uint8Array(await whole.arrayBuffer());
   assert.equal(all.length, v.size);
-  const rest = await fetch(url, { headers: { range: 'bytes=100-', 'if-range': `"${v.hash}"` } });
+  const rest = await fetch(url, { headers: { ...ip, range: 'bytes=100-', 'if-range': `"${v.hash}"` } });
   assert.equal(rest.status, 206);
   assert.equal(rest.headers.get('content-range'), `bytes 100-${v.size - 1}/${v.size}`);
   assert.deepEqual(new Uint8Array(await rest.arrayBuffer()), all.subarray(100));
   assert.equal((await fetch(url, { headers: { range: `bytes=${v.size}-` } })).status, 416);
   await Promise.all(pending);
   assert.equal((await run(user, 'hub_info', { name: '@moga/price-tag' })).imports, before + 1, 'the rest of a download is not another import');
+  // the rest of it from another address (the connection changed mid-download) is not one either
+  assert.equal((await fetch(url, { headers: { 'cf-connecting-ip': '198.51.100.21', range: 'bytes=100-' } })).status, 206);
+  await Promise.all(pending);
+  assert.equal((await run(user, 'hub_info', { name: '@moga/price-tag' })).imports, before + 1);
 
   const heard: { done: number; total: number | null; message: string }[] = [];
   const fresh = createContext(tmpProject());
@@ -221,7 +227,7 @@ test('people sign in to publish; a name is theirs; the card shows who made it an
     assert.match(card.publisher.avatar, /\/v1\/avatars\/user_ana\?v=/);
     assert.equal((await fetch(card.publisher.avatar)).headers.get('content-type'), 'image/png');
 
-    // two projects import it, one of them twice: three imports, two projects
+    // two projects on this computer import it, one of them twice: one download (one IP, one day), two projects
     const other = createContext(tmpProject());
     await run(user, 'hub_import', { name: 'ana-price', as: 'ana-tag' });
     await run(other, 'hub_import', { name: 'ana-price' });
@@ -229,7 +235,7 @@ test('people sign in to publish; a name is theirs; the card shows who made it an
     await Promise.all(pending);
     const [mine] = (await run(user, 'hub_mine')).packages;
     assert.equal(mine.name, 'ana-price');
-    assert.equal(mine.imports, 3);
+    assert.equal(mine.imports, 1);
     assert.equal(mine.projects, 2);
 
     // someone else can neither publish under that name nor take it down
@@ -641,6 +647,45 @@ const downloadedOn = (name: string, back: number, count: number) =>
   env.DB.prepare(`INSERT INTO downloads (name, day, count) VALUES (?, ?, ?) ON CONFLICT (name, day) DO UPDATE SET count = count + excluded.count`)
     .bind(name, dayOf(back), count)
     .run();
+
+test('a download counts once per IP, package and UTC day; the IP is kept only as a salted hash, for 2 days', async () => {
+  const ctx = createContext(tmpProject());
+  writeTile(ctx.project.dir, 'once');
+  const { hash } = await run(ctx, 'hub_publish', { tag: 'price-tag', version: '1.0.0', name: 'once-a-day', preview: false });
+  const from = (ip: string) => fetch(`${base}/v1/blobs/${hash}`, { headers: { 'cf-connecting-ip': ip } }).then((r) => r.arrayBuffer());
+  const counts = async () => {
+    await Promise.all(pending);
+    const p = await env.DB.prepare(`SELECT imports FROM packages WHERE name = 'once-a-day'`).first<{ imports: number }>();
+    const { results } = await env.DB.prepare(`SELECT day, count FROM downloads WHERE name = 'once-a-day' ORDER BY day`).all<{ day: string; count: number }>();
+    return { imports: p!.imports, days: Object.fromEntries(results.map((r) => [r.day, r.count])) };
+  };
+  const day0 = dayOf();
+  await from('203.0.113.1');
+  await from('203.0.113.1');
+  assert.deepEqual(await counts(), { imports: 1, days: { [day0]: 1 } }, 'the same IP again the same day is not another download');
+  await from('203.0.113.2');
+  assert.deepEqual(await counts(), { imports: 2, days: { [day0]: 2 } }, 'another IP is');
+  const kept = JSON.stringify((await env.DB.prepare(`SELECT * FROM download_visitors`).all()).results);
+  assert.ok(!kept.includes('203.0.113'), 'no IP is kept as it is');
+
+  const real = Date.now;
+  try {
+    Date.now = () => real() + 86_400_000;
+    const day1 = dayOf();
+    await from('203.0.113.1');
+    assert.deepEqual(await counts(), { imports: 3, days: { [day0]: 2, [day1]: 1 } }, 'the same IP counts again the next day');
+    const salts = async () => (await env.DB.prepare(`SELECT day FROM download_salts ORDER BY day`).all<{ day: string }>()).results.map((r) => r.day);
+    assert.deepEqual(await salts(), [day0, day1], 'yesterday is kept');
+    Date.now = () => real() + 3 * 86_400_000;
+    await from('203.0.113.1');
+    await Promise.all(pending);
+    assert.deepEqual(await salts(), [dayOf()], 'older days go, salts and visitors with them');
+    const old = await env.DB.prepare(`SELECT count(*) AS n FROM download_visitors WHERE day < ?`).bind(dayOf(1)).first<{ n: number }>();
+    assert.equal(old!.n, 0);
+  } finally {
+    Date.now = real;
+  }
+});
 
 test('downloads count per day; hot, rising and new rank packages from them', async () => {
   const ctx = createContext(tmpProject());

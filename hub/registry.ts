@@ -15,7 +15,8 @@
 // The same components as ES modules a page imports with no build (/m/, esm below), and design tokens as CSS, Tailwind or
 // DTCG (/t/, tokens-export.ts).
 // Items are built from the package's bytes and kept in R2 by hash (registry/<FORMAT>/<hash>/<tag>.json), as a live
-// preview is (stage.ts). An item counts a download of its package, like /v1/blobs.
+// preview is (stage.ts). An item counts a download of its package, like /v1/blobs; a module counts a module load, not a download
+// (counts.ts: it is fetched on every view of the page that imports it).
 import { buildComponent } from '../ops/component-build.ts';
 import { componentFolders, COPYLEFT, readAny } from '../ops/package-format.ts';
 import { flattenTokens } from '../core/core.ts';
@@ -379,7 +380,10 @@ async function kept(env: Env, key: string, type: string, make: () => Promise<str
 const JS = 'text/javascript; charset=utf-8';
 const CSS = 'text/css; charset=utf-8';
 
-export async function registryRoute(req: Request, env: Env, u: URL, count: (name: string) => Promise<void>): Promise<Response | null> {
+/** What a registry request counts toward its package: a download (/r/) or a module load (/m/). */
+export type Count = 'download' | 'module';
+
+export async function registryRoute(req: Request, env: Env, u: URL, count: (name: string, as: Count) => Promise<void>): Promise<Response | null> {
   if (req.method !== 'GET') return null;
   if (u.pathname.startsWith('/r/')) return await item(env, u, u.pathname.slice(3), count);
   if (u.pathname.startsWith('/m/')) return await esm(env, u, u.pathname.slice(3), count);
@@ -387,7 +391,7 @@ export async function registryRoute(req: Request, env: Env, u: URL, count: (name
   return null;
 }
 
-async function item(env: Env, u: URL, rest: string, count: (name: string) => Promise<void>): Promise<Response> {
+async function item(env: Env, u: URL, rest: string, count: (name: string, as: Count) => Promise<void>): Promise<Response> {
   const lib = libItems(u.origin)[rest.replace(/\.json$/, '')];
   if (lib) return json(lib, 200, 'public, max-age=300');
   if (rest === 'registry.json') return await index(env, u);
@@ -405,7 +409,7 @@ async function item(env: Env, u: URL, rest: string, count: (name: string) => Pro
       return JSON.stringify(bundleItem(pkg, tags, flat, u.origin));
     });
   }
-  await count(pkg.name);
+  await count(pkg.name, 'download');
   return await kept(env, `registry/${REGISTRY_FORMAT}/${pkg.hash}/${tag}.json`, 'application/json; charset=utf-8', async () => {
     const b = await bytesOf(env, pkg);
     if (!b) return fail(404, 'no such package');
@@ -425,7 +429,7 @@ async function item(env: Env, u: URL, rest: string, count: (name: string) => Pro
  *   /m/<name>/<tag>.js                               the component, defined with the player: import it, mount it
  *   /m/<name>/<tag>/component.js                     its code, built into one module as MOGA builds it
  */
-async function esm(env: Env, u: URL, rest: string, count: (name: string) => Promise<void>): Promise<Response> {
+async function esm(env: Env, u: URL, rest: string, count: (name: string, as: Count) => Promise<void>): Promise<Response> {
   if (/^(player|theme|hyperframes)\.js$/.test(rest))
     return new Response(PLAYER_FILES[rest], { headers: { 'content-type': JS, 'cache-control': 'public, max-age=300', ...cors } });
   const m = /^(.+?)(\/component)?\.js$/.exec(rest);
@@ -435,7 +439,7 @@ async function esm(env: Env, u: URL, rest: string, count: (name: string) => Prom
   const { pkg, tag } = f;
   if (!tag) return fail(404, 'name a component: /m/<package>/<component>.js');
   if (!m[2]) {
-    await count(pkg.name);
+    await count(pkg.name, 'module');
     return await kept(env, `registry/${REGISTRY_FORMAT}/${pkg.hash}/${tag}.index.js`, JS, async () => {
       const b = await bytesOf(env, pkg);
       if (!b) return fail(404, 'no such package');
