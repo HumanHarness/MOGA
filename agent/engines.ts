@@ -299,9 +299,27 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
   let session: string | undefined;
   let model: string | undefined;
   const tools: ToolCall[] = [];
+  // background tasks of the session still running, and whether its latest turn has ended (a result came)
+  let running = 0;
+  let ended = false;
+  const finish = () => {
+    clearTimeout(finishing);
+    finishing = setTimeout(close, held.size ? 15_000 : 1500);
+  };
   for await (const m of q) {
     const msg = rec(m);
-    clearTimeout(finishing);
+    // only the model starting again (a steer it took) keeps the stream open: Claude Code also sends system messages
+    // after a result (a post-turn summary, session state, persisted files …), and one of those must not hold it forever
+    if (msg.type === 'assistant' || msg.type === 'stream_event' || msg.type === 'user') {
+      clearTimeout(finishing);
+      ended = false;
+    }
+    // a background task (a render, a command left running) answers in a turn of its own once it ends: the stream stays
+    // open while any runs, and closes after the turn that follows the last one
+    if (msg.type === 'system' && msg.subtype === 'background_tasks_changed') {
+      running = (msg.tasks ?? []).filter((t: Record<string, unknown>) => !t.ambient).length;
+      if (ended && !running) finish();
+    }
     if (msg.type === 'system' && msg.subtype === 'init') {
       session = msg.session_id;
       model = msg.model;
@@ -337,8 +355,10 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
         throw new Error(`Claude Code: ${msg.subtype}${msg.errors ? ': ' + msg.errors.join('; ') : ''}`);
       }
       if (!text && msg.result) text = msg.result;
-      // a message sent as it ended starts another turn; otherwise the conversation's turn is over
-      finishing = setTimeout(close, held.size ? 15_000 : 1500);
+      // a message sent as it ended starts another turn, and so does a background task still running; otherwise the
+      // conversation's turn is over
+      ended = true;
+      if (!running) finish();
     }
   }
   return { text, session, tools, model };
