@@ -29,4 +29,11 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`launcher-search-${colorScheme}`));
     await app.type('id:launch-search', '没有这个');
     await app.waitFor('id:launch-no-match');
+    // 打开工程 is one way in that offers a project folder or a .moga file under it
+    await app.press('id:launch-open');
+    await app.waitFor('id:launch-open-pack');
+    expect(app.shows('id:launch-open-folder')).toBe(true);
+    await app.screenshot(out(`launcher-open-${colorScheme}`));
+    await app.press('id:launch-open');
+    expect(app.shows('id:launch-open-choice')).toBe(false);
   }, 60000);

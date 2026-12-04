@@ -112,6 +112,8 @@ scopeEffect(() => {
 const asking = scoped<'new' | 'open' | null>(null);
 /** The folder picker is open, or the folder picked is being read. */
 const picking = scoped(false);
+/** 打开工程 pressed: its two kinds, a folder or a .moga file, offered under it */
+const choosing = scoped(false);
 const text = scoped('');
 const problem = scoped('');
 const everything = scoped(false);
@@ -258,6 +260,7 @@ function Page() {
     }
   };
   const ask = (a: 'new' | 'open') => {
+    choosing.set(false);
     problem.set('');
     text.set('');
     asking.set(asking() === a ? null : a);
@@ -378,29 +381,46 @@ function Page() {
                 <If when={asking() === 'new'}>
                   <Ask go={go} />
                 </If>
+                {/* 打开工程: a project folder or a .moga file, one way in that offers both; the folder is the system's
+                    picker, the path typed only where no picker can be asked; a .moga file opens, on the desktop, in a
+                    window of its own while this one stays on the start screen */}
                 <Way
                   id="open"
                   icon="folder-input"
                   title={tr('launcher.open')}
-                  body={WEB ? tr('launcher.open_body_web') : tr('launcher.open_body')}
-                  open={asking() === 'open' || picking()}
-                  onPress={() => void pickFolder()}
+                  body={WEB ? tr('launcher.open_any_body_web') : tr('launcher.open_any_body')}
+                  open={choosing() || asking() === 'open' || picking()}
+                  onPress={() => (asking.set(null), choosing.set(!choosing()))}
                 />
+                <If when={choosing()}>
+                  {/* its corners are the buttons' half height (16) plus its --space-4 (12) padding: --radius-xl (28) */}
+                  <View class="flex-row flex-wrap gap-(--space-2) rounded-(--radius-xl) bg-surface-container p-(--space-4)" testID="launch-open-choice">
+                    <Button
+                      label={tr('launcher.open_folder')}
+                      icon="folder-open"
+                      variant="tonal"
+                      size="sm"
+                      disabled={picking()}
+                      onPress={() => (choosing.set(false), void pickFolder())}
+                      testID="launch-open-folder"
+                    />
+                    <Button
+                      label={tr('launcher.open_pack')}
+                      icon="box"
+                      variant="tonal"
+                      size="sm"
+                      onPress={() => {
+                        const w = here();
+                        choosing.set(false);
+                        void openPackFile().then((done) => done && WEB && w.run(leave));
+                      }}
+                      testID="launch-open-pack"
+                    />
+                  </View>
+                </If>
                 <If when={asking() === 'open'}>
                   <Ask go={go} />
                 </If>
-                {/* a project can also come as one .moga file; on the desktop it opens in a window of its own and this
-                      one stays on the start screen */}
-                <Way
-                  id="pack"
-                  icon="box"
-                  title={tr('launcher.pack')}
-                  body={tr('launcher.pack_body')}
-                  onPress={() => {
-                    const w = here();
-                    void openPackFile().then((done) => done && WEB && w.run(leave));
-                  }}
-                />
                 <If when={!asking() && problem()}>
                   <Text class="px-(--space-1) text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive" testID="launch-problem">
                     {problem()}
@@ -411,6 +431,8 @@ function Page() {
                   <DoctorNotice />
                 </If>
               </View>
+              {/* how the person has been doing: under the ways in, as it matters less than the projects beside them */}
+              <HomeCard />
             </View>
 
             {/* right: the projects to go back to */}
@@ -421,7 +443,6 @@ function Page() {
               testID="launch-side"
             >
               <>
-                <HomeCard />
                 <Section title={tr('launcher.recent')}>
                   <If
                     when={all().length > 0}
