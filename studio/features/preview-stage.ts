@@ -348,15 +348,15 @@ scopeEffect(() => {
   }
 });
 
-/** What is in the region at t (each layer with its box), or with \`to\`, on any frame from t to it. One question at a
- * time: the stage answers in order, and each waits for the one before. */
-export function hit(t: number, region: Region, to?: number) {
+/** What lies wholly inside the region at t (each layer with its box), or with \`to\`, on any frame from t to it; with a
+ * lasso, inside its outline. One question at a time: the stage answers in order, and each waits for the one before. */
+export function hit(t: number, region: Region, to?: number, lasso?: [number, number][]) {
   const w = here();
   const ask = () =>
     new Promise<Hit>((resolve) =>
       w.run(() => {
         st().hitWaiter = resolve;
-        post({ type: 'hit', t, region, ...(to !== undefined && to > t ? { to } : {}) });
+        post({ type: 'hit', t, region, ...(to !== undefined && to > t ? { to } : {}), ...(lasso ? { lasso } : {}) });
         setTimeout(() => resolve({ scene: '', layers: [], boxes: {} }), 3000);
       }),
     );
