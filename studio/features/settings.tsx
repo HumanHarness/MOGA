@@ -10,6 +10,7 @@ import { effect, keymap, Scroll, signal, Storage, Text, View, type JSX } from 'n
 import { phone } from './phone-mode';
 import { Segmented } from '../ui/tabs';
 import { Switch } from '../ui/switch';
+import { setTabs, tabNames, tabsPlace } from './tab-layout';
 import { KINDS, kindsOff, notifyOn, notifyTest, permission, setKind, setNotify } from '../notify';
 import { Picker } from '../ui/select';
 import { AssignmentModel, AssignmentThinking, orchestratorOn, OrchestratorSwitch } from './orchestration';
@@ -45,7 +46,7 @@ import { launchStyle, setLaunchStyle, type LaunchStyle } from './splash';
 import { settingsOpen } from './settings-open';
 import { open, panels, subs, toggleSub } from '../panels';
 import { Button as Press } from 'nsh/base';
-import { ACTIONS, custom, keysOf, setKeys, shown, type Action } from '../shortcuts';
+import { ACTIONS, custom, keyLabel, keysOf, setKeys, shown, type Action } from '../shortcuts';
 import { UpdateRow } from './update';
 import { resetZoom, STEPS, uiZoom, zoomIn, zoomLabel, zoomOut, ZOOMS } from '../ui/zoom';
 import { CAMERA, cameraEnabled, setCameraEnabled } from './camera';
@@ -309,11 +310,6 @@ scopeEffect(() => {
   if (settingsOpen()) track('settings_opened', { section: section() });
 });
 
-/** An action's keys as this platform writes them (⌘+), for a sentence. */
-const keyLabel = (id: string) => {
-  const a = ACTIONS.find((x) => x.id === id);
-  return (a && shown(keysOf(a))) ?? '';
-};
 /** The interface zoom (the desktop): smaller, the level, bigger, and back to actual size. */
 function ZoomPick() {
   return (
@@ -624,6 +620,21 @@ export function Page(props: { id: Section }) {
         <>
           <Row title={tr('settings.layout')} body={tr('settings.layout_body')}>
             <PresetPick />
+          </Row>
+          <Row title={tr('settings.tabs')} body={tr('settings.tabs_body')}>
+            <Segmented
+              value={tabsPlace()}
+              items={[
+                { value: 'left', label: tr('settings.tabs_left') },
+                { value: 'right', label: tr('settings.tabs_right') },
+                { value: 'top', label: tr('settings.tabs_top') },
+              ]}
+              onChange={(v) => setTabs({ place: v })}
+              testID="settings-tabs"
+            />
+          </Row>
+          <Row title={tr('settings.tab_names')} body={tr('settings.tab_names_body')}>
+            <Switch checked={tabNames()} onChange={(on) => setTabs({ names: on })} label={tr('settings.tab_names')} testID="settings-tab-names" />
           </Row>
           <Row title={tr('settings.camera')} body={tr('settings.camera_body')}>
             <Segmented
