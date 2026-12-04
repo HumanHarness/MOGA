@@ -23,11 +23,12 @@ import { SETUP_OPERATIONS } from './registry/setup.ts';
 import { FILE_OPERATIONS, takeUpload } from './registry/files.ts';
 import { MATERIAL_OPERATIONS } from './registry/material.ts';
 import { DOCUMENT_EXTS, importDocument, listDocuments } from './documents.ts';
+import { GRIDS, look } from './registry/look.ts';
 import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
 import { MG, Project, type Target } from './project.ts';
 import { searchElements } from './element-search.ts';
 import { motionPresets } from './motion-presets.ts';
-import { contactSheet, lookSheet, type PreviewResult, type Progress, type Still } from './render.ts';
+import { contactSheet, type PreviewResult, type Progress } from './render.ts';
 import { JOB_OPERATIONS, RENDER_OPERATIONS, asJob } from './registry/render.ts';
 import { check as lint, ci, keyFrames, layersAt, overStretch, proveGuard } from './verify.ts';
 import { codeRules, describeRules, fileOf as ruleFile, loadRule, runCodeRules } from './code-rules.ts';
@@ -223,78 +224,6 @@ function sameBytes(a: string, b: string) {
 function allCases(ctx: Context): Case[] {
   // the cases are what was said at an element with a verdict: comments, findings and good/bad marks alike
   return ctx.project.list('compositions').flatMap((n) => casesOf(ctx.project.compiled({ composition: n }), n, notesOf(ctx.project, n)));
-}
-
-const GRIDS = ['1x1', '2x1', '2x2', '3x2', '3x3'];
-/** n frames spread over from..to (both ends in), or its middle for one. */
-const spread = (from: number, to: number, n: number) =>
-  n === 1 ? [Math.round((from + to) / 2)] : [...new Set(Array.from({ length: n }, (_, k) => Math.round(from + ((to - from) * k) / (n - 1))))];
-/** look: what is asked for as one image (lookSheet), and the frames in it. */
-async function look(ctx: Context, i: In): Promise<{ file: string; frames: { t: number; frame: number }[] }> {
-  const [cols, rows] = String(i.grid ?? '2x2')
-    .split('x')
-    .map(Number);
-  const n = cols * rows;
-  const one = i.t !== undefined;
-  const e = i.example ? new Library(ctx.project).example(i.example) : undefined;
-  // a file under media/: a video is looked at as a reference is, a picture as it is
-  const media = i.media === undefined ? undefined : filePath(ctx.project.dir, String(i.media));
-  if (media && !fs.existsSync(path.join(ctx.project.dir, media))) throw new Error(`no media file "${media}" (search kind media)`);
-  const ref: string | undefined =
-    (i.reference && filePath(ctx.project.dir, String(i.reference))) ?? (media && mediaKind(media) === 'video' ? media : undefined) ?? e?.reference;
-  let files: Still[];
-  let name: string;
-  if (media && !ref) {
-    if (mediaKind(media) !== 'image') throw new Error(`look shows pictures and videos; "${media}" is ${mediaKind(media) ?? 'neither'}`);
-    name = path.basename(media);
-    const file = path.join(ctx.outDir, 'tmp', 'look', `${name}.png`);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    const r = spawnSync(ffmpeg(), ['-y', '-v', 'error', '-i', path.join(ctx.project.dir, media), '-frames:v', '1', file]);
-    if (r.status) throw new Error(r.stderr.toString());
-    files = [{ frame: 0, t: 0, file }];
-  } else if (ref) {
-    // a reference: its own seconds (or frames), at t, across from/to, or across all of it
-    const r = probeReference(ctx.project.dir, ref);
-    const sec = (v: number | string) => MG.toFrames(v, r.fps) / r.fps;
-    const region = e?.region;
-    const at = one
-      ? [sec(i.t)]
-      : i.from !== undefined || i.to !== undefined || e?.from !== undefined || e?.t !== undefined
-        ? (() => {
-            const a = i.from !== undefined ? sec(i.from) : (e?.from ?? e?.t ?? 0);
-            const b = i.to !== undefined ? sec(i.to) : (e?.to ?? e?.t ?? r.duration);
-            return a === b ? [a] : spread(a * r.fps, Math.min(b, r.duration) * r.fps - 1, n).map((f) => f / r.fps);
-          })()
-        : spread(0, r.duration * r.fps - 1, n).map((f) => f / r.fps);
-    name = path.basename(ref);
-    files = at.map((t) => {
-      const file = path.join(ctx.outDir, 'tmp', 'look', `${name}-${t.toFixed(3)}.png`);
-      referenceFrame(ctx.project.dir, ref, t, file, { region });
-      return { frame: Math.round(t * r.fps), t, file };
-    });
-  } else if (i.component) {
-    const p = (await OPS.preview_component.run(ctx, { tag: i.component, frames: one ? 1 : n, theme: i.theme ?? 'light' })) as {
-      frames: { frame: number; t: number; file: string }[];
-    };
-    name = i.component;
-    files = p.frames.map((f) => ({ ...f, file: path.resolve(ctx.project.dir, f.file) }));
-  } else {
-    // a composition or an asset, or the one an example judged
-    const tg: In = { ...i, composition: i.composition ?? e?.composition, asset: i.asset ?? e?.asset };
-    if (e && !one && i.from === undefined && i.to === undefined) {
-      if (e.t !== undefined) tg.t = e.t;
-      else if (e.from !== undefined) Object.assign(tg, { from: e.from, to: e.to ?? e.from });
-    }
-    needTarget(tg);
-    const rg = range(ctx, tg);
-    const frames = tg.t !== undefined ? [toFrame(ctx, tg, tg.t)] : spread(rg.fromFrame, rg.toFrame - 1, n);
-    name = (tg.asset || tg.composition) + langSuffix(i);
-    files = await ctx.renderer.stills(target(tg), frames, { theme: i.theme, outDir: path.join(ctx.outDir, 'tmp', 'look', name) });
-  }
-  const span = files.length === 1 ? `f${files[0].frame}` : `f${files[0].frame}-${files.at(-1)!.frame}-${cols}x${rows}`;
-  const out = path.join(ctx.outDir, 'tmp', 'look', `${name}-${span}${i.theme ? '-' + i.theme : ''}.jpg`);
-  const file = lookSheet(files, out, { cols, rows, maxEdge: i.max_edge ?? 1280 });
-  return { file: rel(ctx, file), frames: files.map((f) => ({ t: +f.t.toFixed(3), frame: f.frame })) };
 }
 
 /** Bytes under a file or folder. */
@@ -3469,7 +3398,7 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR4',
     description:
-      'See a composition, asset, reference video, picture or video under media/, component or judged example as one image: at t one frame; over a stretch (from/to, an element, or neither: the whole) a grid of frames, each with its time under it. The finished video: render.',
+      'See a composition, asset, reference video, picture or video under media/, component or judged example as one image: at t one frame; at a list of times (t: [1, 4.5, "80f", …], up to 16) a contact sheet of exactly those frames; over a stretch (from/to, an element, or neither: the whole) a grid of frames, each with its time under it. One call with every time you want to check costs far less than one call per time. To see a stretch move (and hear it), render only it: render { composition, from, to, quality: "draft", scale: 0.5 }.',
     input: {
       type: 'object',
       properties: {
@@ -3479,11 +3408,14 @@ export const OPERATIONS: Operation[] = [
         media: { type: 'string', description: 'A picture or video under media/, e.g. media/photo.webp (search kind media)' },
         component: { type: 'string', description: 'Component tag' },
         example: { type: 'string', description: 'Judged example id' },
-        t: S.time,
+        t: {
+          anyOf: [S.time, { type: 'array', items: S.time, minItems: 1, maxItems: 16 }],
+          description: 'A time, or a list of times for a contact sheet of those frames',
+        },
         from: S.time,
         to: S.time,
         element: S.element,
-        grid: { enum: GRIDS, default: '2x2', description: 'Columns x rows' },
+        grid: { enum: GRIDS, default: '2x2', description: 'Columns x rows, over a stretch (a list of times lays itself out)' },
         max_edge: { type: 'integer', minimum: 256, maximum: 2048, default: 1280, description: 'Longer side of the image, px' },
         theme: S.theme,
         lang: S.lang,

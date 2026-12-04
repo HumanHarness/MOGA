@@ -230,7 +230,11 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
         html: { type: 'string', description: 'The page: markup, <style> and <script> (module scripts work)' },
         file: { type: 'string', description: 'Or an .html file on disk (absolute, or relative to the project) whose text becomes html' },
         into: { type: 'string', description: 'A composition nested inline in this one to put it in (default: this composition itself)' },
-        id: { type: 'string', description: 'Element id (default: "code")' },
+        id: {
+          type: 'string',
+          description:
+            'Element id (default: "code"). A code element of that id already there gets this page instead (its box stays unless given): edit the .html file, then add_code { file, id } again',
+        },
         x: { type: 'number', description: 'Centre x in px (default: the frame centre)' },
         y: { type: 'number', description: 'Centre y in px (default: the frame centre)' },
         w: { type: 'number', exclusiveMinimum: 0, description: 'Box width in px (default: the frame width)' },
@@ -248,13 +252,29 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
       const html = i.html ?? fs.readFileSync(path.resolve(ctx.project.dir, i.file), 'utf8');
       const meta = ctx.project.compiled({ composition: i.composition }).meta;
       const id = i.id ?? 'code';
-      const props = { html, x: i.x ?? meta.width / 2, y: i.y ?? meta.height / 2, w: i.w ?? meta.width, h: i.h ?? meta.height, ...codeProps(i) };
+      const box = { x: i.x ?? meta.width / 2, y: i.y ?? meta.height / 2, w: i.w ?? meta.width, h: i.h ?? meta.height };
+      let updated = false;
       mutateComposition(ctx, i.composition, (d) => {
-        if (MG.findElement(d, id)) throw new Error(`${i.composition} has an element "${id}" already: pass another id`);
-        listOf(d, i.into).push({ id, type: 'code', props: props as Layer['props'] });
+        const had = MG.findElement(d, id)?.el;
+        if (had && had.type !== 'code') throw new Error(`${i.composition} has a ${had.type} element "${id}" already: pass another id`);
+        if (had) {
+          // the same code element again (a file edited and added again): its page is replaced, with anything else
+          // given; its box stays unless given
+          const given = Object.fromEntries((['x', 'y', 'w', 'h'] as const).filter((k) => i[k] !== undefined).map((k) => [k, i[k]]));
+          had.props = { ...had.props, ...given, html, ...codeProps(i) } as Layer['props'];
+          updated = true;
+          return;
+        }
+        listOf(d, i.into).push({ id, type: 'code', props: { html, ...box, ...codeProps(i) } as Layer['props'] });
       });
       const l = MG.layerOf(ctx.project.compiled({ composition: i.composition }), id)!;
-      return { composition: i.composition, element: id, box: { x: l.props.x, y: l.props.y, w: l.props.w, h: l.props.h }, bytes: html.length };
+      return {
+        composition: i.composition,
+        element: id,
+        ...(updated ? { updated: true } : {}),
+        box: { x: l.props.x, y: l.props.y, w: l.props.w, h: l.props.h },
+        bytes: html.length,
+      };
     },
   },
   ...GRADE_OPERATIONS,
