@@ -73,6 +73,7 @@
         "ops/exchange.ts",
         "ops/packages.ts",
         "ops/bundles.ts",
+        "ops/bundle-compositions.ts",
         "ops/project-package.ts",
         "ops/package-format.ts",
         "ops/hub.ts",

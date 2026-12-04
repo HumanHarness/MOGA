@@ -36,7 +36,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     name: 'pack_folder',
     fr: 'FR1',
     description:
-      "Pack a library folder (or the library items picked, items) into one bundle anyone can import with import_package: what is filed in it and every folder below that is this project's own, its components (components/<tag>/), skills (skills/<name>/), code rules (lint/<id>.ts), the rules written in TASTE.md and colour looks (.cube LUTs under media/luts/, which an adjustment element's lut names) and media (footage, sound and stills filed under media/: mp4, webm, mov, m4v, mp3, wav, m4a, aac, ogg, oga, flac, opus and pictures), at out/packages/<name>-<version>.mogapkg (or in `to`). Media files are at most 256 MB each and 1 GB together; everything else is code, text, data, fonts and pictures only (video and sound only as media), up to 32 MB and 500 files, and each component must build on its own. name defaults to the folder's name (give one when that is not lowercase letters, digits and -), title to the folder's name, license to MIT; the cover is the first component's (preview_component's last frame). Returns the file, the manifest (items) and skipped: what the folder holds that a bundle leaves out, with why.",
+      "Pack a library folder (or the library items picked, items) into one bundle anyone can import with import_package: what is filed in it and every folder below that is this project's own, its compositions (each as export_item writes it, with the components, media and nested compositions it needs as items beside it: importing one copies it in as import_item does), components (components/<tag>/), skills (skills/<name>/), code rules (lint/<id>.ts), the rules written in TASTE.md and colour looks (.cube LUTs under media/luts/, which an adjustment element's lut names) and media (footage, sound and stills filed under media/: mp4, webm, mov, m4v, mp3, wav, m4a, aac, ogg, oga, flac, opus and pictures), at out/packages/<name>-<version>.mogapkg (or in `to`). Media files are at most 256 MB each and 1 GB together; everything else is code, text, data, fonts and pictures only (video and sound only as media), up to 32 MB and 500 files, and each component must build on its own. name defaults to the folder's name (give one when that is not lowercase letters, digits and -), title to the folder's name, license to MIT; the cover is the first component's (preview_component's last frame). Returns the file, the manifest (items) and skipped: what the folder holds that a bundle leaves out, with why.",
     input: {
       type: 'object',
       required: ['version'],
@@ -97,7 +97,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     name: 'folder_bundle',
     fr: 'FR1',
     description:
-      "What pack_folder would put in a bundle of a library folder (items: this project's own components, skills, rules, colour looks, tokens and media, from that folder and every folder below), or of the library items picked (items), and what it leaves out (skipped, with why). Reads only.",
+      "What pack_folder would put in a bundle of a library folder (items: this project's own compositions, components, skills, rules, colour looks, tokens and media, from that folder and every folder below), or of the library items picked (items), and what it leaves out (skipped, with why). A composition brings what it needs as items beside it (the components it draws, the media and colour looks it points at, the compositions nested in it), named in brought when they were not picked. Reads only.",
     input: {
       type: 'object',
       properties: { folder: { type: 'string' }, items: ITEMS },
@@ -257,12 +257,12 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "What MOGA Hub's packages hold, one by one (no sign-in): each component, skill, rule, colour look (lut) and token, the ones inside bundles too, so one can be brought in without the rest. kind narrows it to one kind; words match the item's name, title or description or its package's; sort as hub_search (by its package's ranking). Each: kind, name, title, description, whole (it is the whole package: a component package), package (its card: name, version, license, publisher…), import (the hub-import arguments for just this one: the package name, with --items <kind>:<name> for a bundle's item) and imported when this project has it. An item carries its package's license.",
+      "What MOGA Hub's packages hold, one by one (no sign-in): each component, skill, rule, colour look (lut), token, media file and composition, the ones inside bundles too, so one can be brought in without the rest. kind narrows it to one kind; words match the item's name, title or description or its package's; sort as hub_search (by its package's ranking). Each: kind, name, title, description, whole (it is the whole package: a component package), package (its card: name, version, license, publisher…), import (the hub-import arguments for just this one: the package name, with --items <kind>:<name> for a bundle's item) and imported when this project has it. An item carries its package's license.",
     input: {
       type: 'object',
       properties: {
         query: { type: 'string' },
-        kind: { type: 'string', enum: ['component', 'skill', 'rule', 'lut', 'token'] },
+        kind: { type: 'string', enum: ['component', 'skill', 'rule', 'lut', 'token', 'media', 'composition'] },
         sort: { type: 'string', enum: [...hub.HUB_SORTS], default: 'updated' },
         limit: { type: 'integer', minimum: 1, maximum: 100, default: 30 },
       },
@@ -350,7 +350,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      'Publish a project component (tag), a library folder as a bundle (folder: its components, skills, rules, colour looks, tokens and media), the library items picked as a bundle (items, with name) or the whole project (whole_project: true, as pack_project_package: its compositions and what they need, its cover from composition) to MOGA Hub: packs it (pack_component, pack_folder or pack_project_package: version, name, title, description, license, with light and dark previews) and sends it, the video and sound of a bundle first, in pieces the Hub keeps apart from the package (hub_import fetches and checks them); it is listed at once for anyone to import, under the name of whoever signed in. A name belongs to whoever published it first; a version once published never changes: publish a new version instead. Needs an account (hub_sign_in), or MOGA_HUB_TOKEN.',
+      'Publish a project component (tag), a library folder as a bundle (folder: its compositions, components, skills, rules, colour looks, tokens and media), the library items picked as a bundle (items, with name) or the whole project (whole_project: true, as pack_project_package: its compositions and what they need, its cover from composition) to MOGA Hub: packs it (pack_component, pack_folder or pack_project_package: version, name, title, description, license, with light and dark previews) and sends it, the video and sound of a bundle first, in pieces the Hub keeps apart from the package (hub_import fetches and checks them); it is listed at once for anyone to import, under the name of whoever signed in. A name belongs to whoever published it first; a version once published never changes: publish a new version instead. Needs an account (hub_sign_in), or MOGA_HUB_TOKEN.',
     input: {
       type: 'object',
       required: ['version'],

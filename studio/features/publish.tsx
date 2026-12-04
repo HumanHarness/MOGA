@@ -19,9 +19,9 @@ import { descriptionOf, leftOutGroups, nameOf, publishable, type Picked as Picke
 /** What is being published: a component (tag), library items picked (items) or a library folder (folder) as a bundle,
  * or the whole project (whole). */
 const publishing = signal<{ tag?: string; folder?: string; items?: { kind: string; name: string }[]; whole?: boolean; title: string } | null>(null);
-type BundleItem = { kind: 'component' | 'skill' | 'rule' | 'lut' | 'token' | 'media'; name: string };
+type BundleItem = { kind: 'composition' | 'component' | 'skill' | 'rule' | 'lut' | 'token' | 'media'; name: string };
 /** A folder's bundle as it would be packed: what goes in and what is left out, with why. */
-const bundled = signal<{ items: BundleItem[]; skipped: { kind: string; name: string; why: string }[] } | null>(null);
+const bundled = signal<{ items: BundleItem[]; skipped: { kind: string; name: string; why: string }[]; brought?: string[] } | null>(null);
 const pubName = signal('');
 /** The package's title on its card (and the folder an import files a bundle of picked items in). */
 const pubTitle = signal('');
@@ -82,7 +82,7 @@ export function startPublishItems(rows: PickedRow[]) {
     pubError.set('');
     bundled.set(null);
     publishing.set({ items, title });
-    op<{ items: BundleItem[]; skipped: { kind: string; name: string; why: string }[] }>('folder_bundle', { items }).then(bundled.set, (e) =>
+    op<{ items: BundleItem[]; skipped: { kind: string; name: string; why: string }[]; brought?: string[] }>('folder_bundle', { items }).then(bundled.set, (e) =>
       pubError.set((e as Error).message),
     );
   });
@@ -197,6 +197,15 @@ export function PublishDialog() {
             <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
               {(bundled()?.items ?? []).map((i) => (i.kind === 'skill' ? '/' + i.name : i.name)).join(', ')}
             </Text>
+            {bundled()?.brought?.length ? (
+              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="publish-brought">
+                {tr('publish.brought_line', {
+                  items: bundled()!
+                    .brought!.map((k) => k.slice(k.indexOf(':') + 1))
+                    .join(tr('publish.items_join')),
+                })}
+              </Text>
+            ) : null}
             {bundled()?.skipped.length ? (
               <View class="gap-(--space-1)" testID="publish-skipped">
                 {leftOutGroups(bundled()!.skipped).map((g) => (
