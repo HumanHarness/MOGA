@@ -1,0 +1,206 @@
+// What the palette found, as the library shows things: a grid of cards with their pictures (the default), or rows with
+// the picture at their end. Cards and rows are the library's own (library-tile.tsx, library-cover.tsx); a picture is
+// drawn only once its card comes near the part of the list on screen, and a frame asked for once is kept, so typing
+// never waits on pictures. The arrows move in two directions in the grid: across a row, and up and down a column
+// within a kind's group of cards.
+import { effect, Scroll, signal, Text, View, type ViewRef } from 'nsh';
+import { Button as Press } from 'nsh/base';
+import { Icon, type IconName, type Tone } from '../ui/icon';
+import { LOOK, kindLabel, labelOf } from '../ui/labels';
+import { bind } from '../scope';
+import { iconOf, inkOf, type Kind, type Row } from './assets-library';
+import { iconOfTrack } from './labels';
+import { CARD_IDLE, CARD_MIN, IconCover, TileCard } from './library-tile';
+import { Cover, Thumb } from './library-cover';
+
+/** An element as the search operation finds it (search kind element). */
+export type El = { composition: string; id: string; name?: string; type?: string; in?: string; time?: string; text?: string };
+/** What the chips narrow by: the library's kinds, and elements. */
+export type ChipKind = Kind | 'element';
+export type Entry = { key: string; chip: ChipKind; title: string; detail: string; fields: string[]; row?: Row; el?: El };
+export type Group = ChipKind | 'open' | 'recent';
+export type Item = { entry: Entry; group: Group };
+export type Layout = 'grid' | 'list';
+
+/** An entry's icon and its colour: a library row's as the library draws it, an element's as the timeline draws its track. */
+export const iconOfEntry = (e: Entry): IconName => (e.row ? iconOf(e.row) : iconOfTrack({ type: e.el?.type ?? '' }));
+export const inkOfEntry = (e: Entry): Tone => (e.row ? inkOf(e.row) : LOOK[(e.el?.type && kindLabel(e.el.type)) || labelOf(undefined)].ink);
+
+/** The gap between cards (--space-3), as the library's grid has it. */
+const GAP = 8;
+/** How far beyond what is on screen a card counts as near enough to draw its picture. */
+const NEAR = 240;
+
+// ---- moving the highlight
+/** The lines the items are drawn in: a group's cards in rows of `cols` (one per line in the list), each group anew. */
+export function linesOf(items: Item[], cols: number): number[][] {
+  const lines: number[][] = [];
+  items.forEach((it, i) => {
+    const last = lines[lines.length - 1];
+    const sameGroup = i > 0 && items[i - 1]!.group === it.group;
+    if (last && sameGroup && last.length < cols) last.push(i);
+    else lines.push([i]);
+  });
+  return lines;
+}
+/** Where an arrow takes the highlight from `i`: in a list up and down go round; in a grid left and right step along,
+ * up and down go to the line above or below, to the same column or the last card of a shorter line, and stop at the
+ * ends. */
+export function step(items: Item[], cols: number, i: number, key: 'up' | 'down' | 'left' | 'right'): number {
+  const n = items.length;
+  if (!n) return 0;
+  if (cols <= 1) return key === 'up' ? (i - 1 + n) % n : key === 'down' ? (i + 1) % n : i;
+  if (key === 'left') return Math.max(0, i - 1);
+  if (key === 'right') return Math.min(n - 1, i + 1);
+  const lines = linesOf(items, cols);
+  const at = lines.findIndex((l) => l.includes(i));
+  const to = lines[at + (key === 'up' ? -1 : 1)];
+  if (!to) return i;
+  return to[Math.min(lines[at]!.indexOf(i), to.length - 1)]!;
+}
+
+// ---- drawing it
+type Cell = { key: string; head?: Group; i?: number };
+
+export function Results(props: {
+  items: Item[];
+  hi: number;
+  layout: Layout;
+  groupTitle: (g: Group) => string;
+  onChoose: (i: number) => void;
+  /** How many cards a line of the grid holds, as laid out now. */
+  onColumns: (n: number) => void;
+  refs: ViewRef[];
+  empty?: string;
+}) {
+  const width = signal(0);
+  const offset = signal(0);
+  const height = signal(0);
+  const grid = () => props.layout === 'grid';
+  const cols = () => (grid() ? Math.max(1, Math.floor((width() + GAP) / (CARD_MIN + GAP))) : 1);
+  // a pixel spare, so rounding never pushes the last card of a line onto the next
+  const cardWidth = () => Math.floor((width() - GAP * (cols() - 1)) / cols()) - 1;
+  effect(() => props.onColumns(cols()));
+  // the headers and the items, each kept by its key while the words change, so a card's picture is not made again
+  // (a switch between grid and list makes them anew)
+  const cells = (): Cell[] =>
+    props.items.flatMap((it, i) => [
+      ...(it.group !== props.items[i - 1]?.group ? [{ key: `${props.layout}|head:${it.group}:${i}`, head: it.group }] : []),
+      { key: `${props.layout}|${it.group}|${it.entry.key}`, i },
+    ]);
+  return (
+    <Scroll class="shrink" onScroll={bind((e) => offset.set(e.offset.y))} onLayout={bind((e) => height.set(e.bounds.size.height))} testID="palette-results">
+      {props.empty ? (
+        <Text
+          class="px-(--space-4) py-(--space-6) text-center text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground"
+          testID="palette-empty"
+        >
+          {props.empty}
+        </Text>
+      ) : null}
+      <View
+        class={grid() ? 'flex-row flex-wrap gap-(--space-3)' : 'gap-(--space-1)'}
+        onLayout={bind((e) => width.set(e.bounds.size.width))}
+        testID={grid() ? 'palette-grid' : 'palette-list'}
+      >
+        {width() ? (
+          <Each of={cells()} key={(c) => c.key}>
+            {(c) =>
+              c().head !== undefined ? (
+                <Text
+                  class="w-full px-(--space-4) pb-(--space-1) pt-(--space-3) text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground"
+                  testID={`palette-group-${c().head}`}
+                >
+                  {props.groupTitle(c().head!)}
+                </Text>
+              ) : (
+                <Found
+                  item={() => props.items[c().i!]!}
+                  index={() => c().i!}
+                  selected={() => c().i === props.hi}
+                  grid={grid()}
+                  width={cardWidth()}
+                  near={(y, h) => y < offset() + height() + NEAR && y + h > offset() - NEAR}
+                  onChoose={props.onChoose}
+                  refs={props.refs}
+                />
+              )
+            }
+          </Each>
+        ) : null}
+      </View>
+    </Scroll>
+  );
+}
+
+/** One thing found: a card in the grid, a row in the list. Its picture is drawn once it has come near the screen, and
+ * stays. */
+function Found(props: {
+  item: () => Item;
+  index: () => number;
+  selected: () => boolean;
+  grid: boolean;
+  width: number;
+  near: (y: number, h: number) => boolean;
+  onChoose: (i: number) => void;
+  refs: ViewRef[];
+}) {
+  const box = signal<{ y: number; h: number } | null>(null);
+  const shown = signal(false);
+  effect(() => {
+    const b = box();
+    if (!shown() && b && props.near(b.y, b.h)) shown.set(true);
+  });
+  const e = () => props.item().entry;
+  const tone = (): Tone => (props.selected() ? 'on-secondary-container' : inkOfEntry(e()));
+  const label = () => `${e().title} · ${e().detail}`;
+  const place = bind((ev: { bounds: { origin: { y: number }; size: { height: number } } }) => box.set({ y: ev.bounds.origin.y, h: ev.bounds.size.height }));
+  if (props.grid)
+    return (
+      <View ref={(r: ViewRef) => (props.refs[props.index()] = r)} onLayout={place} style={{ width: props.width }}>
+        <TileCard
+          fill={props.selected() ? 'bg-secondary-container' : CARD_IDLE}
+          width={props.width}
+          testID={`palette-row-${e().key}`}
+          onPress={() => props.onChoose(props.index())}
+          label={label()}
+          cover={
+            e().row ? (
+              <Cover r={e().row!} shown={shown()} testID={shown() ? `palette-cover-${e().key}` : undefined} />
+            ) : (
+              <IconCover icon={iconOfEntry(e())} tone={inkOfEntry(e())} />
+            )
+          }
+          icon={iconOfEntry(e())}
+          tone={tone()}
+          title={e().title}
+          detail={e().detail}
+        />
+      </View>
+    );
+  return (
+    <View onLayout={place}>
+      <Press
+        ref={(r: ViewRef) => (props.refs[props.index()] = r)}
+        onPress={() => props.onChoose(props.index())}
+        selected={props.selected()}
+        class="h-14 flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-4) hover:bg-accent selected:bg-secondary-container"
+        accessibilityLabel={label()}
+        testID={`palette-row-${e().key}`}
+      >
+        <View class="w-8 items-center">
+          <Icon name={iconOfEntry(e())} size={20} tone={tone()} />
+        </View>
+        <View class="flex-1">
+          <Text
+            class={`truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium ${props.selected() ? 'text-on-secondary-container' : 'text-foreground'}`}
+          >
+            {e().title}
+          </Text>
+          <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{e().detail}</Text>
+        </View>
+        {e().row ? <Thumb r={e().row!} shown={shown()} testID={shown() ? `palette-thumb-${e().key}` : undefined} /> : null}
+      </Press>
+    </View>
+  );
+}
