@@ -11,7 +11,7 @@ import type { Project, Target } from '../../ops/project.ts';
 import type { SiteCapture, SiteStyle } from '../../ops/sites.ts';
 import { StagePage, canvasPng, inlineCode, type Theme } from './stage.ts';
 import { exportVideo } from './export.ts';
-import { mediaStill } from './media.ts';
+import { mediaStill, probe } from './media.ts';
 
 export type { Theme };
 export type Still = { frame: number; t: number; file: string };
@@ -103,7 +103,7 @@ export class Renderer extends EventEmitter {
     }
   }
   /** A picture or a video's frame at t for look, decoded in the tab where the desktop asks ffmpeg (ops/registry/look.ts). */
-  mediaStill(file: string, out: string, o: { t?: number; region?: { x: number; y: number; w: number; h: number } } = {}): Promise<string> {
+  mediaStill(file: string, out: string, o: { t?: number; region?: { x: number; y: number; w: number; h: number }; crop?: boolean } = {}): Promise<string> {
     return mediaStill(file, out, o);
   }
   /** Done with a page from page() (lint's render checks, ops/verify.ts): the tab keeps no warm pages, so it closes. */
@@ -141,6 +141,8 @@ export class Renderer extends EventEmitter {
         const file = it.options.out.replace(/\.(mp4|webm|mov)$/, '') + '.' + r.ext;
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, Buffer.from(await r.blob.arrayBuffer()));
+        // read once, so render's check of the file (ffprobe on the desktop) answers what it holds
+        await probe(file);
         out.push({
           out: file,
           width: r.width,

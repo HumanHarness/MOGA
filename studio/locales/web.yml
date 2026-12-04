@@ -221,3 +221,33 @@ web.boot.not_loaded:
   de: '%{file} konnte nicht geladen werden'
   fr: 'impossible de télécharger %{file}'
   pt: 'não foi possível baixar %{file}'
+web.desktop_only:
+  en: 'Needs the desktop app'
+  zh: '需要桌面版'
+  zh-Hant: '需要桌面版'
+  ja: 'デスクトップ版が必要'
+  ko: '데스크톱 앱 필요'
+  es: 'Requiere la app de escritorio'
+  de: 'Braucht die Desktop-App'
+  fr: "Nécessite l'app de bureau"
+  pt: 'Requer o app desktop'
+web.folders_desktop_only:
+  en: 'Needs the MOGA desktop app: a browser tab cannot reach the folders on your computer.'
+  zh: '需要 MOGA 桌面版：浏览器标签页无法访问你电脑上的文件夹。'
+  zh-Hant: '需要 MOGA 桌面版：瀏覽器分頁無法存取你電腦上的資料夾。'
+  ja: 'MOGA デスクトップ版が必要です。ブラウザのタブからはコンピュータ上のフォルダにアクセスできません。'
+  ko: 'MOGA 데스크톱 앱이 필요합니다. 브라우저 탭에서는 내 컴퓨터의 폴더에 접근할 수 없습니다.'
+  es: 'Requiere la app de escritorio de MOGA: una pestaña del navegador no puede acceder a las carpetas de tu computadora.'
+  de: 'Braucht die MOGA-Desktop-App: Ein Browser-Tab erreicht die Ordner auf deinem Computer nicht.'
+  fr: "Nécessite l'app de bureau MOGA : un onglet du navigateur ne peut pas accéder aux dossiers de votre ordinateur."
+  pt: 'Requer o app desktop do MOGA: uma aba do navegador não acessa as pastas do seu computador.'
+web.repo_desktop_only:
+  en: 'Linking a Git repository needs the MOGA desktop app (it runs git on your computer).'
+  zh: '链接 Git 仓库需要 MOGA 桌面版（它在你的电脑上运行 git）。'
+  zh-Hant: '連結 Git 儲存庫需要 MOGA 桌面版（它在你的電腦上執行 git）。'
+  ja: 'Git リポジトリのリンクには MOGA デスクトップ版が必要です（コンピュータ上で git を実行します）。'
+  ko: 'Git 저장소 연결에는 MOGA 데스크톱 앱이 필요합니다(내 컴퓨터에서 git을 실행합니다).'
+  es: 'Vincular un repositorio Git requiere la app de escritorio de MOGA (ejecuta git en tu computadora).'
+  de: 'Ein Git-Repository verknüpfen braucht die MOGA-Desktop-App (sie führt git auf deinem Computer aus).'
+  fr: "Lier un dépôt Git nécessite l'app de bureau MOGA (elle exécute git sur votre ordinateur)."
+  pt: 'Vincular um repositório Git requer o app desktop do MOGA (ele executa o git no seu computador).'
