@@ -361,8 +361,8 @@ scopeEffect(() => {
   }
 });
 
-/** What lies wholly inside the region at t (each layer with its box), or with \`to\`, on any frame from t to it; with a
- * lasso, inside its outline. One question at a time: the stage answers in order, and each waits for the one before. */
+/** What the region picks at t (each layer with its box), or with \`to\`, on any frame from t to it: what it touches, but
+ * not what covers all of it; with a lasso, by its outline. One question at a time: the stage answers in order, and each waits for the one before. */
 export function hit(t: number, region: Region, to?: number, lasso?: [number, number][]) {
   const w = here();
   const ask = () =>

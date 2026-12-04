@@ -132,23 +132,23 @@ test('a picked element is outlined as drawn, and followed as it changes shape', 
   const hit = await page.evaluate(() => (window as any).__got.find((m: any) => m.type === 'hit'));
   assert.deepEqual(Object.keys(hit.boxes), ['far', 'near']);
 
-  // only what lies wholly inside counts: a box over half of the pair takes neither, nor the ground it covers
+  // what a region touches counts, but not the ground that covers all of it: a box over half of the pair takes both
   const ask = async (m: object) => {
     await page.evaluate(() => ((window as any).__got.length = 0));
     await send({ type: 'hit', t: 0, ...m });
     await page.waitForFunction(() => (window as any).__got.some((m: any) => m.type === 'hit'));
     return (await page.evaluate(() => (window as any).__got.find((m: any) => m.type === 'hit'))).layers as string[];
   };
-  assert.deepEqual(await ask({ region: { x: 270, y: 240, w: 40, h: 40 } }), []);
+  assert.deepEqual((await ask({ region: { x: 270, y: 240, w: 40, h: 40 } })).sort(), ['far', 'near']);
   // a box around the whole frame takes everything, the ground too
   assert.deepEqual((await ask({ region: { x: 0, y: 0, w: 400, h: 300 } })).sort(), ['bar', 'far', 'near', 'plain', 'ground'].sort());
-  // a lasso around the plain square and the near one, leaving the far one out though it is inside the lasso's box
+  // a lasso over the plain square and the near one, leaving the far one out though it is inside the lasso's box
   const lasso = [
     [260, 110],
     [340, 110],
     [340, 230],
-    [325, 240],
-    [325, 285],
+    [295, 240],
+    [295, 285],
     [270, 285],
   ];
   assert.deepEqual((await ask({ region: { x: 260, y: 110, w: 80, h: 175 }, lasso })).sort(), ['near', 'plain']);

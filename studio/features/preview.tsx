@@ -157,8 +157,7 @@ function hover(at: { x: number; y: number }, k: number) {
 /**
  * The frame is a canvas, as in Figma: hover shows the component under the pointer; a click picks it (again: the one
  * beneath; a double click opens it in a tab); a drag draws a marquee, or with the lasso tool a freehand outline, and
- * picks every component that lies wholly inside it (one that only touches it, such as a background filling the frame, is
- * left out), with the region. Picking adds by default, by click or by marquee, so feedback can be about several components and how they
+ * picks every component it touches but one that covers all of it (a background filling the frame), with the region. Picking adds by default, by click or by marquee, so feedback can be about several components and how they
  * relate: a click on a picked component takes it out, a click on nothing lets everything go. Option (Alt) picks the
  * one component alone instead, and again the one beneath it.
  */

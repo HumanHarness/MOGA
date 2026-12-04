@@ -1,6 +1,7 @@
-// What a circled region holds (runtime/host.ts `hit`): an element counts only when the part of it on the frame lies wholly
-// inside what was drawn, a box (the marquee) or a freehand outline (the lasso). An element that only touches the region,
-// such as a background that fills the frame, is not in it.
+// What a circled region holds (runtime/host.ts `hit`), as Figma's marquee picks: an element counts when the part of it on
+// the frame touches what was drawn, a box (the marquee) or a freehand outline (the lasso), unless that part covers the
+// whole region, as a background filling the frame covers any region drawn on part of it (Figma leaves a frame the drag
+// starts inside alone the same way). A region drawn around such an element whole takes it.
 
 export type Box = { x: number; y: number; w: number; h: number };
 /** A lasso: the outline as drawn, in composition pixels, closed from its last point back to its first. */
@@ -40,16 +41,37 @@ function cross(p1: [number, number], p2: [number, number], p3: [number, number],
 export function within(b: Box, r: Box, o?: Outline | null): boolean {
   if (b.x < r.x || b.y < r.y || b.x + b.w > r.x + r.w || b.y + b.h > r.y + r.h) return false;
   if (!o || o.length < 3) return true;
-  const c: [number, number][] = [
-    [b.x, b.y],
-    [b.x + b.w, b.y],
-    [b.x + b.w, b.y + b.h],
-    [b.x, b.y + b.h],
-  ];
+  const c = corners(b);
   if (!c.every(([x, y]) => insideOutline(x, y, o))) return false;
   // every corner inside and no stretch of the outline cutting across an edge: a bite taken out of the box is outside
-  for (let i = 0, j = o.length - 1; i < o.length; j = i++) for (let e = 0; e < 4; e++) if (cross(o[j]!, o[i]!, c[e]!, c[(e + 1) % 4]!)) return false;
-  return true;
+  return !edgesCross(c, o);
+}
+
+/** Whether box `b` touches the region: the box `r`, or the outline `o` when there is one. */
+export function touches(b: Box, r: Box, o?: Outline | null): boolean {
+  if (!(b.x <= r.x + r.w && b.x + b.w >= r.x && b.y <= r.y + r.h && b.y + b.h >= r.y)) return false;
+  if (!o || o.length < 3) return true;
+  const c = corners(b);
+  // a corner of the box inside the outline, a point of the outline inside the box, or their edges crossing
+  return c.some(([x, y]) => insideOutline(x, y, o)) || o.some(([x, y]) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) || edgesCross(c, o);
+}
+
+/** Whether the region picks box `b`: it touches it and `b` does not cover the whole region (unless the region holds `b`
+ * whole too, the same box). */
+export function picks(b: Box, r: Box, o?: Outline | null): boolean {
+  const covers = b.x <= r.x && b.y <= r.y && b.x + b.w >= r.x + r.w && b.y + b.h >= r.y + r.h;
+  return touches(b, r, o) && (!covers || within(b, r, o));
+}
+
+const corners = (b: Box): [number, number][] => [
+  [b.x, b.y],
+  [b.x + b.w, b.y],
+  [b.x + b.w, b.y + b.h],
+  [b.x, b.y + b.h],
+];
+function edgesCross(c: [number, number][], o: Outline) {
+  for (let i = 0, j = o.length - 1; i < o.length; j = i++) for (let e = 0; e < 4; e++) if (cross(o[j]!, o[i]!, c[e]!, c[(e + 1) % 4]!)) return true;
+  return false;
 }
 
 /** The box around an outline. */

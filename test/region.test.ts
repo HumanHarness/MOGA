@@ -1,27 +1,33 @@
-// What a circled region holds (runtime/region.ts): only what lies wholly inside the box or the lasso drawn.
+// What a circled region picks (runtime/region.ts): what it touches, as in Figma, but not what covers all of it (a
+// background filling the frame), unless the region holds that whole too.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { onFrame, outlineBox, within, type Outline } from '../runtime/region.ts';
+import { onFrame, outlineBox, picks, within, type Outline } from '../runtime/region.ts';
 
 const frame = { x: 0, y: 0, w: 1920, h: 1080 };
 
-test('a box holds what lies wholly inside it, not what only touches it', () => {
+test('a box picks what it touches, not a background that covers it', () => {
   const r = { x: 100, y: 100, w: 400, h: 300 };
-  assert.equal(within({ x: 150, y: 150, w: 100, h: 100 }, r), true);
-  assert.equal(within({ x: 100, y: 100, w: 400, h: 300 }, r), true);
-  assert.equal(within({ x: 450, y: 150, w: 100, h: 100 }, r), false);
-  // a background that fills the frame is not in a box drawn on part of it
-  assert.equal(within(frame, r), false);
-  // only a box around the whole frame takes it
-  assert.equal(within(frame, frame), true);
+  assert.equal(picks({ x: 150, y: 150, w: 100, h: 100 }, r), true);
+  // half in: touched, picked
+  assert.equal(picks({ x: 450, y: 150, w: 100, h: 100 }, r), true);
+  assert.equal(picks({ x: 600, y: 150, w: 100, h: 100 }, r), false);
+  // a background that fills the frame covers a box drawn on part of it
+  assert.equal(picks(frame, r), false);
+  // a big card the box was drawn inside is left alone too
+  assert.equal(picks({ x: 50, y: 50, w: 600, h: 500 }, r), false);
+  // a box around the whole frame takes the background
+  assert.equal(picks(frame, frame), true);
+  // what reaches past one edge of the region does not cover it
+  assert.equal(picks({ x: 0, y: 0, w: 1920, h: 200 }, r), true);
 });
 
-test('what of an element is off the frame does not count against it', () => {
+test('what of an element is off the frame does not count', () => {
   assert.deepEqual(onFrame({ x: -50, y: 900, w: 200, h: 400 }, 1920, 1080), { x: 0, y: 900, w: 150, h: 180 });
   assert.equal(onFrame({ x: 2000, y: 0, w: 100, h: 100 }, 1920, 1080), null);
 });
 
-test('a lasso holds what lies wholly inside its outline', () => {
+test('a lasso picks what its outline touches', () => {
   // an L: a tall arm on the left and a long foot at the bottom
   const L: Outline = [
     [0, 0],
@@ -33,15 +39,18 @@ test('a lasso holds what lies wholly inside its outline', () => {
   ];
   const r = outlineBox(L);
   assert.deepEqual(r, { x: 0, y: 0, w: 300, h: 300 });
-  assert.equal(within({ x: 20, y: 20, w: 60, h: 160 }, r, L), true);
-  assert.equal(within({ x: 150, y: 220, w: 100, h: 60 }, r, L), true);
+  assert.equal(picks({ x: 20, y: 20, w: 60, h: 160 }, r, L), true);
+  // half over the inner edge of the arm
+  assert.equal(picks({ x: 80, y: 50, w: 60, h: 60 }, r, L), true);
   // in the box around the lasso, but in the corner the L leaves out
-  assert.equal(within({ x: 150, y: 50, w: 100, h: 100 }, r, L), false);
-  // every corner inside, but the L's inner corner bites into it
-  assert.equal(within({ x: 50, y: 150, w: 200, h: 100 }, r, L), false);
+  assert.equal(picks({ x: 150, y: 50, w: 100, h: 100 }, r, L), false);
+  // the L reaches into a box that holds none of its corners
+  assert.equal(picks({ x: 90, y: 190, w: 20, h: 20 }, r, L), true);
+  // a background under the whole lasso
+  assert.equal(picks(frame, r, L), false);
 });
 
-test('a lasso drawn over itself leaves its crossed part out', () => {
+test('within: wholly inside a lasso drawn over itself', () => {
   // a bow tie: two triangles meeting at the middle
   const bow: Outline = [
     [0, 0],

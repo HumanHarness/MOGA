@@ -12,8 +12,8 @@
 //   → { type: "pause" }                                      ← { type: "paused", t } the frame it stopped on
 //   → { type: "theme", theme }                               light or dark
 //   → { type: "hit", t, region: { x, y, w, h }, to?, lasso? } ← { type: "hit", scene (the group on screen, "" for none), layers, boxes } (composition pixels):
-//                                                            the layers drawn wholly inside the region at t (inside the
-//                                                            lasso, [[x, y], …], when there is one), and where each is; with
+//                                                            the layers the region picks at t (touched, unless covering
+//                                                            all of it; by the lasso, [[x, y], …], when there is one), and where each is; with
 //                                                            `to`, every layer in it on any frame from t to to (no boxes),
 //                                                            the stage left on the frame it showed
 //   → { type: "pick", x, y, hover? }                        ← { type: "pick", hover, scene, layers: [{ layer, box }] }
@@ -27,7 +27,7 @@
 // Answers go through window.nsh.postMessage (NSH's web view) or, in a plain iframe, to the parent window.
 import './protocol.ts';
 import * as diag from './diag.ts';
-import { onFrame, within, type Outline } from './region.ts';
+import { onFrame, picks, type Outline } from './region.ts';
 
 type Msg = {
   type: string;
@@ -47,7 +47,7 @@ type Msg = {
   /** A hit's last frame: the layers in the region on any frame from `t` to it. */
   to?: number;
   region?: { x: number; y: number; w: number; h: number };
-  /** A hit's freehand outline (composition pixels) inside `region`, its box: only what lies wholly inside it counts. */
+  /** A hit's freehand outline (composition pixels) inside `region`, its box: what it touches counts. */
   lasso?: Outline;
   x?: number;
   y?: number;
@@ -445,7 +445,7 @@ async function handle(m: Msg) {
     const lasso = Array.isArray(m.lasso) ? m.lasso : null;
     const meta = window.MOGA.compiled.meta;
     const k = innerWidth / meta.width;
-    /** The layers drawn wholly inside the region on the frame shown now (what of them is on the frame), each with its box. */
+    /** The layers the region picks on the frame shown now (runtime/region.ts), each with its box. */
     const inRegion = () => {
       const found: { layer: string; box: Box; el: HTMLElement }[] = [];
       let scene = '';
@@ -458,7 +458,7 @@ async function handle(m: Msg) {
           const b = drawnBox(l, k);
           if (!b) continue;
           const seen = onFrame(b, meta.width, meta.height);
-          if (seen && within(seen, r, lasso) && l.dataset.layer && !found.some((f) => f.layer === l.dataset.layer))
+          if (seen && picks(seen, r, lasso) && l.dataset.layer && !found.some((f) => f.layer === l.dataset.layer))
             found.push({ layer: l.dataset.layer, box: b, el: l });
         }
       }

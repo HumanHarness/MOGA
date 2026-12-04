@@ -1,5 +1,5 @@
 // How a drag on the preview circles what to pick: a box (the marquee) or freehand (the lasso), for elements whose shape
-// a box cannot follow. Either way the stage takes only what lies wholly inside (runtime/region.ts).
+// a box cannot follow. Either way the stage takes what it touches, but not what covers all of it (runtime/region.ts).
 import { Canvas, signal, Storage, token } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { Region } from '../api';
