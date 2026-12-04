@@ -35,8 +35,11 @@ export const card = (r: Row, base: string) => {
     version: r.latest,
     hash: r.hash,
     size: r.size,
+    // downloads: a package file or a shadcn item, once per IP a day (counts.ts)
     imports: r.imports,
     projects: r.projects ?? 0,
+    // loads of its components as ES modules (/m/): every view of a page that imports one; no ranking reads it
+    module_loads: Number(r.module_loads ?? 0),
     favorites: r.favorites ?? 0,
     // downloads in the last 7 days, on the hot and rising rankings
     ...(r.recent !== undefined ? { recent: Number(r.recent ?? 0) } : {}),
