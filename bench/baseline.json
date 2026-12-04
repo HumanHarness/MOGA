@@ -48,7 +48,15 @@
       "playback.2160p60.4.mean.fps": 10,
       "playback.2160p60.4.worst.fps": 10,
       "playback.2160p60.4.lagFrames": 4,
-      "playback.2160p60.4.cores": 2.87
+      "playback.2160p60.4.cores": 2.87,
+      "edit.tobs.p50ms": 8.8,
+      "edit.tobs.p95ms": 33.8,
+      "edit.tobs.taskms": 9,
+      "edit.tobs.heapMB": 2,
+      "edit.product-ui.p50ms": 45.8,
+      "edit.product-ui.p95ms": 78.7,
+      "edit.product-ui.taskms": 36.2,
+      "edit.product-ui.heapMB": 6
     }
   }
 }
