@@ -8,19 +8,17 @@ import { FloatingToolbar, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { cornersOf } from '../ui/list';
 import { Icon, type IconName, type Tone } from '../ui/icon';
-import type { Example, Note } from '../api';
-import { dimensions, fmt, listedAsNote, quote, selection, send, settleNote, tell, timeline } from '../store';
+import { dimensions, fmt, quote, selection, send, settleNote, tell, timeline } from '../store';
 import { ExampleMedia } from './assets';
 import { SCOPE, where } from './describe';
 import { noteFocused as focused, seek, writing } from './feedback';
 import { FeedbackCard } from './preview';
-import { NoteDetail, waiting } from './note-detail';
+import { NoteDetail } from './note-detail';
+import { type Item, type Kind } from './said';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
 import { spot } from '../ui/spot';
 
-type Kind = 'comment' | 'good' | 'bad';
-export type Item = { key: string; kind: Kind; t: number; to?: number; text: string; where: string; open: boolean; at: string; note?: Note; example?: Example };
 const KINDS: { kind: Kind; label: string; icon: IconName; tone: Tone }[] = (
   [
     ['comment', 'message-square', 'on-primary-container'],
@@ -43,49 +41,8 @@ const BADGE: Record<Kind, { box: string; ink: Tone }> = {
 };
 const ICON = Object.fromEntries(KINDS.map((k) => [k.kind, k])) as Record<Kind, (typeof KINDS)[number]>;
 
-const whereOf = (x: { scene?: string; layer?: string; layers?: string[]; track?: string; scope?: string }) =>
-  x.layers && x.layers.length > 1
-    ? tr('comments.at_layer', { name: x.layers.join(tr('common.list_sep')) })
-    : x.layer
-      ? tr('comments.at_layer', { name: x.layer })
-      : x.track
-        ? tr('comments.at_track', { name: x.track })
-        : x.scene
-          ? tr('comments.at_scene', { name: x.scene })
-          : '';
-
-export function items(): Item[] {
-  const tl = timeline();
-  if (!tl) return [];
-  const notes: Item[] = tl.notes
-    .filter((n) => !n.lost && listedAsNote(n))
-    .map((n) => ({
-      key: `note-${n.id}`,
-      kind: 'comment' as const,
-      t: n.t,
-      to: n.to,
-      text: n.text,
-      where: whereOf(n),
-      open: waiting(n) || n.review === 'waiting',
-      at: n.thread?.[n.thread.length - 1]?.at ?? n.id,
-      note: n,
-    }));
-  const marks: Item[] = tl.examples.map((e) => ({
-    key: `example-${e.id}`,
-    kind: e.verdict === 'good' ? 'good' : 'bad',
-    t: e.from ?? e.t ?? tl.scenes.find((s) => s.id === e.scene)?.start ?? 0,
-    to: e.to,
-    text: e.note,
-    where: e.scope === 'composition' ? tr('scope.composition') : whereOf(e),
-    open: !e.gone && e.status !== 'resolved',
-    at: e.createdAt,
-    example: e,
-  }));
-  return [...notes, ...marks];
-}
-
 /** The head of the panel, while something is picked: the card to say something about it. Nothing picked, the panel is
- * the history alone (a pick on the preview or the timeline, or the toolbar's words, start a comment). */
+ * the history alone (a pick on the preview, or the toolbar's words, start a comment). */
 export function Compose() {
   return (
     <View>
@@ -107,7 +64,7 @@ const hovered = scoped<string | null>(null);
  * fixed column at the end. What was said leads, where and when under it, then its tags. What one does with it (make
  * it a rule, quote it, mark it resolved) is a floating toolbar over the row's top right while the pointer is on it (or
  * while it is the one picked, for touch). Resolved, it is one line, with the change that fixed it. Pressed, the
- * timeline goes there.
+ * preview goes there.
  */
 export function FeedbackRow(props: { it: Item; fps: number; index: number; count: number; first?: boolean }) {
   const it = props.it;
@@ -270,7 +227,7 @@ export function FeedbackRow(props: { it: Item; fps: number; index: number; count
           every row start and end at the same edges */}
         {media ? <ExampleMedia e={e!} class="w-12" /> : null}
       </View>
-      {/* picked (here or on the timeline), a comment opens in its row: its thread, the verdict on a fix, a follow-up */}
+      {/* picked (here or on the play bar), a comment opens in its row: its thread, the verdict on a fix, a follow-up */}
       <If when={picked() && !!it.note}>
         <View class="pt-(--space-2) pr-(--space-2)" style={{ paddingLeft: 48 }}>
           <NoteDetail />

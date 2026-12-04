@@ -1,0 +1,19 @@
+# Studio
+
+Decisions about how the Studio shows a composition and takes a person's picks. Terms are in [GLOSSARY.md](../../GLOSSARY.md).
+
+## 1. No timeline: elements and time are picked on the preview
+
+<a id="no-timeline"></a>
+_Accepted 2026-12-04 (#382)._
+
+The Studio has no timeline panel. Its jobs moved onto the preview:
+
+- **Picking elements.** A click picks what is drawn on top at that point; elements that cover nearly the whole frame (a ground, grain, a vignette) come after what else is drawn there, so a click on a title picks the title. A box or a lasso picks what it covers. The selection toolbar's opened part lists the elements drawn **nearest** the pick (附近): on the frame shown, by the edge-to-edge gap between each element's drawn box and the box around the picked ones (overlapping is 0, ties go to the smaller area), leaving out elements that cover 90 % or more of the frame, eight at most (`core/near.ts`). Hovering one outlines it; pressing it adds it to the pick. `elements_at { near, max }` answers the same ranking, so an agent sees what a person is offered.
+- **Picking time.** The selection toolbar's range bar sets the stretch a comment or a judgement is about.
+- **Seeing what was said.** The play bar under the preview carries a tick over the moment of each comment and good/bad mark of the composition shown, coloured by kind (settled ones quiet); a press takes the playhead there and opens it in its row of 反馈与历史.
+- **Tabs.** The composition and asset tabs sit in the preview's header.
+
+Why: the timeline was thin (a row per element) and picking one layer among many on it was awkward, while what a person points at is on the frame. With the preview as the one place to pick, the timeline's rows, lanes and zoom go, and so does a second scrub surface beside the play bar. A saved layout that still names the timeline opens without it (`RETIRED` in `studio/panels.tsx`).
+
+Costs: an element that is not drawn at the playhead cannot be picked until the playhead is where it shows (seek there, or pick it from the history or the chat); the order of elements and their stretches are no longer seen at a glance in the Studio (`get_composition`, `look` at a stretch, or `motion` say them).

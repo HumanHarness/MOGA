@@ -40,6 +40,7 @@ import { docTitle, OpenTabs } from './tabs';
 import { ExportButton } from './export';
 import { CompareLabels, CompareStage, comparing } from './compare';
 import { Slider } from '../ui/scrub';
+import { Ticks } from './playbar-ticks';
 import { double, LASSO_STEP, Outline, outlineBox, PickMode, pickTool, PickTool } from './preview-pick';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
@@ -560,26 +561,30 @@ function DocStage(props: { item: string }) {
 
 /** The playhead's bar under the preview, drawn as the card's range slider is (M3 Expressive): a thick track cut around a
  * line handle, played time on the primary colour before it. A press anywhere on its row jumps there; held and dragged,
- * wherever it went down, it moves the playhead by the pointer's travel (a swipe across the bar is the whole film). */
+ * wherever it went down, it moves the playhead by the pointer's travel (a swipe across the bar is the whole film). Over
+ * the track, a tick marks each comment and good / bad mark where it was said (`Ticks`). */
 function PlayBar(props: { d: number }) {
   // a layer's tab: the bar runs over its element's stretch only
   const from = () => layerSpan()?.from ?? 0;
   const end = () => Math.max((layerSpan()?.to ?? props.d) - 1 / 30, from() + 0.01);
   const frame = (t: number) => Math.round(t * 30) / 30;
   return (
-    <Slider
-      value={Math.max(from(), Math.min(playhead(), end()))}
-      min={from()}
-      max={end()}
-      step={1 / 30}
-      onStart={() => playing.set(false)}
-      onChange={(t) => playhead.set(frame(t))}
-      label={tr('preview.time')}
-      text={stamp(playhead())}
-      size="lg"
-      testID="playbar"
-      handleTestID="playbar-handle"
-    />
+    <View class="min-w-0 flex-1 flex-row items-center">
+      <Slider
+        value={Math.max(from(), Math.min(playhead(), end()))}
+        min={from()}
+        max={end()}
+        step={1 / 30}
+        onStart={() => playing.set(false)}
+        onChange={(t) => playhead.set(frame(t))}
+        label={tr('preview.time')}
+        text={stamp(playhead())}
+        size="lg"
+        testID="playbar"
+        handleTestID="playbar-handle"
+      />
+      <Ticks from={from()} to={end()} />
+    </View>
   );
 }
 
@@ -720,7 +725,11 @@ export function PreviewPane() {
               </If>
             </View>
             <If when={showing()}>
-              <View class="gap-(--space-3) px-(--space-7) pb-(--space-3) pt-(--space-3)">
+              <View class="gap-(--space-1) px-(--space-7) pb-(--space-3) pt-(--space-3)">
+                {/* the bar has the panel's whole width: it is the one place time is picked and what was said is marked */}
+                <View class="flex-row">
+                  <PlayBar d={d()} />
+                </View>
                 <View class="flex-row items-center gap-(--space-4)">
                   <IconButton
                     icon={playing() ? 'pause' : 'play'}
@@ -729,7 +738,6 @@ export function PreviewPane() {
                     onPress={() => playing.set(!playing())}
                     testID="play"
                   />
-                  <PlayBar d={d()} />
                   <Clock jump={jump()} onJump={jump.set} />
                   {/* off: playing stops at the end; on: it starts again from the beginning */}
                   <IconButton
@@ -739,8 +747,9 @@ export function PreviewPane() {
                     onPress={() => looping.set(!looping())}
                     testID="loop"
                   />
-                  {/* the tools for the frame keep to the bar's right end; wrapped, Segmented's own self-start leaves the
+                  {/* the tools for the frame keep to the row's right end; wrapped, Segmented's own self-start leaves the
                   row's centring alone */}
+                  <View class="flex-1" />
                   <View class="flex-row items-center gap-(--space-2)">
                     <PickMode />
                     <PickTool />

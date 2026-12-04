@@ -9,7 +9,7 @@
 
 ## How to get to it (user POV)
 
-Every edit an agent makes answers with lint. A person sees lint issues on the timeline. `pnpm scene-ci` runs `ci` on `examples/tobs` and `examples/components`.
+Every edit an agent makes answers with lint. A person sees lint issues in the Studio's 反馈与历史. `pnpm scene-ci` runs `ci` on `examples/tobs` and `examples/components`.
 
 ## Driving it with verify-moga
 
