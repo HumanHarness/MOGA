@@ -26,6 +26,29 @@ test('a new project is said to be empty, with nothing to read and where to start
   assert.match(s, /new_composition, then add its elements with patch_composition/);
 });
 
+test('a new project with only its empty main composition: build there, no new composition, nothing to explore', async () => {
+  process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
+  const { registry } = await import('../ops/registry.ts');
+  const e = (await registry.run('new_project', { name: '新项目', lang: 'zh' }, { surface: 'http' } as never)) as { dir: string };
+  const p = new Project(e.dir);
+  const s = projectNow(p);
+  assert.match(
+    s,
+    /^<project-now compositions="1" assets="0" media="0">\nThis project is new: its one composition is its main composition, named main \(the person sees its title "主合成"; tools take the name main\)\./,
+  );
+  // all of it is in the message, so there is nothing to read first
+  assert.ok(
+    s.includes('this is all of it: {"version":2,"meta":{"title":"主合成","width":1920,"height":1080,"fps":30,"duration":10,"theme":"light"},"elements":[]}.'),
+  );
+  assert.match(s, /do not call get_composition, search or look before you build\./);
+  assert.match(s, /build it in main: add its elements with patch_composition name main/);
+  assert.match(s, /Do not call new_composition\./);
+  // once main has an element, or something else is in the project, it is listed as any composition
+  const doc = p.get('compositions', 'main') as { elements: unknown[] };
+  p.put('compositions', 'main', { ...doc, elements: [{ id: 't', type: 'text', start: 0, end: 1, props: { text: '你好' } }] });
+  assert.match(projectNow(p), /\n- main "主合成" 10s 1920x1080\n/);
+});
+
 test('a project with compositions names them, with length and size', () => {
   const s = projectNow(new Project(tmpProject()));
   assert.match(s, /^<project-now compositions="\d+" assets="\d+" media="\d+">\n- /);
