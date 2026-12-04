@@ -969,41 +969,20 @@
       "id": "made",
       "type": "text",
       "props": {
-        "text": "这支片子就是用 MOGA 做的：1 个人，3 小时。",
+        "text": "在 MOGA，用嘴说、拿笔画，让创作跟上思路",
         "x": 960,
-        "y": 410,
-        "fontSize": 44,
+        "y": 450,
+        "fontSize": 64,
         "color": "{md.sys.color.on-surface}",
-        "fontWeight": 700,
+        "fontWeight": 800,
         "font": "flex",
         "split": "char",
-        "stagger": 0.018
+        "stagger": 0.03
       },
       "motion": [
         {
           "use": "chars-in",
           "at": "474f"
-        }
-      ]
-    },
-    {
-      "id": "sample",
-      "type": "text",
-      "props": {
-        "text": "它现在就是 MOGA 的样例工程，打开就能看、能改、能复用。",
-        "x": 960,
-        "y": 480,
-        "fontSize": 32,
-        "color": "{md.sys.color.on-surface-variant}",
-        "fontWeight": 500,
-        "font": "flex",
-        "split": "char",
-        "stagger": 0.012
-      },
-      "motion": [
-        {
-          "use": "chars-in",
-          "at": "492f"
         }
       ]
     },

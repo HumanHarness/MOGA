@@ -40,7 +40,11 @@
         "w": 268,
         "h": 92,
         "fill": "{md.sys.color.error-container}",
-        "radius": "{md.sys.shape.corner.full}"
+        "radius": "{md.sys.shape.corner.full}",
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0.01,
+        "clipH": 0.01
       },
       "motion": [
         {
@@ -50,6 +54,22 @@
         {
           "use": "squish",
           "at": "192f"
+        }
+      ],
+      "anim": [
+        {
+          "prop": "clipW",
+          "to": 0,
+          "at": "121f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0,
+          "at": "121f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
         }
       ]
     },
@@ -128,32 +148,12 @@
         "w": 513.5999999999999,
         "h": 92,
         "fill": "{md.sys.color.primary-container}",
-        "radius": "{md.sys.shape.corner.full}",
-        "clipX": -99999,
-        "clipY": -99999,
-        "clipW": 0.01,
-        "clipH": 0.01
+        "radius": "{md.sys.shape.corner.full}"
       },
       "motion": [
         {
           "use": "tile-in",
           "at": "105f"
-        }
-      ],
-      "anim": [
-        {
-          "prop": "clipW",
-          "to": 0,
-          "at": "154f",
-          "dur": 0.016666666666666666,
-          "ease": "linear"
-        },
-        {
-          "prop": "clipH",
-          "to": 0,
-          "at": "154f",
-          "dur": 0.016666666666666666,
-          "ease": "linear"
         }
       ]
     },
