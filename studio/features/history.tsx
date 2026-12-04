@@ -13,7 +13,7 @@ import { Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
 import { cornersOf, ListCard } from '../ui/list';
 import { op, type Commit } from '../api';
-import { active, closeTab, loadVersions, restoreTo, timeline, versions } from '../store';
+import { active, closeTab, composition, loadVersions, restoreTo, timeline, versions } from '../store';
 import { asked, openSide } from '../panels';
 import { accept, batches, changes, loadChanges, openCompare, rollback, sourceOf, unitName } from './review';
 import { CompareBar, comparing, inChat, inline, InlineCompare, target } from './compare';
@@ -85,7 +85,15 @@ const comparable = (c: Commit) => !!c.parent && c.op !== 'start';
 /** Opens a version before and after in the preview. */
 export function lookAt(c: Commit, instead = true) {
   if (!comparable(c)) return;
-  openCompare({ from: c.parent!, to: c.id, title: commitTitle(c), instead });
+  openCompare({ from: c.parent!, to: c.id, title: commitTitle(c), composition: shownIn(c), instead });
+}
+/** The composition a version is looked at in: the one open when the version changed it (or changed no composition),
+ * else the first one it changed, so a version is never shown on a composition it did not touch (or on none, before
+ * any is open). */
+function shownIn(c: Commit) {
+  const touched = c.changes.flatMap((x) => /^compositions\/(.+)\.json$/.exec(x.path)?.[1] ?? []);
+  const open = composition();
+  return open && (!touched.length || touched.includes(open)) ? undefined : touched[0];
 }
 /** Opens the history on one version (from a note's thread): before and after in the preview. */
 export function showVersion(id: string) {
