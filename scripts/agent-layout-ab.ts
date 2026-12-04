@@ -3,6 +3,7 @@
 // examples/motion, with the newest DeepSeek on OpenCode Go. Arm "before" is main's skills; arm "after" adds the
 // responsive-layout guide and the component skill's layout bullet (copied into the project's skills/ from the branch
 // that has them, BENCH_SKILLS_REF, default origin/claude/project-thread-mjgu3i).
+// Run it from a checkout without the guide in skills/ (main before it lands), or arm "before" sees it too.
 // Each result is then stressed: locales/en.json gives every source string a long English translation, and lint runs in
 // Chinese and in English (layout/overflow inside components, text/too-small, i18n/missing).
 //   node scripts/agent-layout-ab.ts [reps] [arms]     (OPENCODE_GO_API_KEY; behind a proxy NODE_USE_ENV_PROXY=1)
