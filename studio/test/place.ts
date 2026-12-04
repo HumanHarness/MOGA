@@ -65,3 +65,8 @@ export async function pickOnFrame(app: App, t: number) {
   await app.drag('id:inspector', { x: 0, y: 0 });
   await app.wait(400);
 }
+/** Waits out a snack bar shown at launch (a fresh demo's reply, kept, says so for 3 s): it sits over the play bar's
+ * clock. */
+export async function quiet(app: App) {
+  await app.waitUntil(() => !app.shows('id:notice-text'), { timeout: 10000 });
+}

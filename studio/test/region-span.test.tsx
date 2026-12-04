@@ -2,6 +2,7 @@
 // region stays drawn while the playhead is inside the stretch, and on the frame shown what is in it now is outlined.
 // nsh test --target web test/region-span.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
+import { quiet } from './place';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -17,6 +18,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
+    await quiet(app);
     await app.clear('id:clock');
     await app.type('id:clock', '0.6');
     await app.submit('id:clock');

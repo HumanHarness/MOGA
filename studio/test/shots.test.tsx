@@ -2,7 +2,7 @@
 // with a project that has a chat, examples, notes and a template (see "Desktop app" in AGENTS.md).
 // nsh test --target web test/shots.test.tsx
 import { open, test } from 'nsh/test';
-import { pickFilter, pickOnFrame, SEEDED } from './place';
+import { pickFilter, pickOnFrame, SEEDED, quiet } from './place';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -100,6 +100,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.press('label:打开素材 reference');
     await app.press('label:打开素材 reference');
     await app.waitFor('label:视频 reference', { timeout: 10000 });
+    await quiet(app);
     await app.clear('id:clock');
     await app.type('id:clock', '12');
     await app.wait(1500);

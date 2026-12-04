@@ -2,7 +2,7 @@
 // picked together name the elements too. nsh test --target web test/feedback-levels.test.tsx, against a freshly seeded
 // demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
-import { pickOnFrame, SEEDED } from './place';
+import { pickOnFrame, SEEDED, quiet } from './place';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -31,6 +31,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`levels-elements-${colorScheme}`));
     await app.press('id:toolbar-close');
     // a bare stretch: a moment, its end pulled out on the toolbar
+    await quiet(app);
     await app.clear('id:clock');
     await app.type('id:clock', '2');
     await app.submit('id:clock');

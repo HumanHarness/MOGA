@@ -2,6 +2,7 @@
 // slider, the picked part's time as a band, and two handles. Dragging a handle moves that end and the preview with it.
 // nsh test --target web test/card-range.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
+import { quiet } from './place';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -19,6 +20,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
+    await quiet(app);
     await app.clear('id:clock');
     await app.type('id:clock', '6.2');
     await app.submit('id:clock');

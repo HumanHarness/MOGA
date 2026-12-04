@@ -1,6 +1,7 @@
 // M (the comment key) says something about the frame at the playhead: it opens the selection toolbar already scoped to that
 // frame of the open film, and the note lands at that time.
 import { expect, open, test } from 'nsh/test';
+import { quiet } from './place';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -20,6 +21,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     // a clean header: no 好 / 不好, no time text
     expect(app.shows('id:mark-good')).toBe(false);
+    await quiet(app);
     await app.clear('id:clock');
     await app.type('id:clock', '6.2');
     await app.submit('id:clock');
