@@ -13,6 +13,7 @@ import { focusSay, pickWholeFrame, sayAboutIt, quoteSelection, seek, setEnd, tog
 import { t as tr } from 'nsh/i18n';
 import { resetZoom, zoomIn, zoomLabel, zoomOut, ZOOMS } from './ui/zoom';
 import { pressSwitch, railPanels } from './panels';
+import { upOneLevel } from './features/used-in';
 
 /** `repeat`: a held key keeps doing it (stepping), else once per press. `always`: in a text field too (Escape).
  * `over`: before the focused control's own binding of the keys (a text field's Ctrl+= and Ctrl+−). */
@@ -227,6 +228,15 @@ export const ACTIONS: Action[] = [
     },
     keys: 'c',
     run: () => composition() && selection() && quoteSelection(selection()),
+  },
+  {
+    // a nested composition's way back to the one that uses it, as a file browser's ⌘↑ goes to the enclosing folder
+    id: 'up-level',
+    get label() {
+      return tr('shortcut.up_level');
+    },
+    keys: 'mod+up',
+    run: () => composition() && upOneLevel(),
   },
   {
     id: 'clear',

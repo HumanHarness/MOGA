@@ -54,6 +54,8 @@ export const STUDIO_ONLY = new Set(
  * agent names one, but neither MCP's tool list nor load_tools offers them. */
 export const REPLACED: Record<string, string> = {
   elements_at: 'timeline',
+  // the preview's way up a level; list_compositions says what each composition nests
+  used_in: 'list_compositions',
   diff: 'history',
   changes: 'history',
   show: 'history',
