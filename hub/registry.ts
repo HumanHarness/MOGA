@@ -17,7 +17,7 @@
 // Items are built from the package's bytes and kept in R2 by hash (registry/<FORMAT>/<hash>/<tag>.json), as a live
 // preview is (stage.ts). An item counts a download of its package, like /v1/blobs.
 import { buildComponent } from '../ops/component-build.ts';
-import { COPYLEFT, readAny } from '../ops/package-format.ts';
+import { componentFolders, COPYLEFT, readAny } from '../ops/package-format.ts';
 import { flattenTokens } from '../core/core.ts';
 import { PLAYER_FILES, PLAYER_VERSION } from '../packages/player/dist/files.gen.ts';
 import THEME from '../packages/player/dist/theme.js';
@@ -295,8 +295,7 @@ export function componentsOf(bytes: Uint8Array): {
 } {
   const { manifest: m, files } = readAny(bytes);
   const text = new TextDecoder();
-  const folders: [string, string][] =
-    m.kind === 'component' ? [[m.tag, '']] : m.items.filter((i) => i.kind === 'component').map((i) => [i.name, `components/${i.name}/`]);
+  const folders = componentFolders(m);
   const components: Record<string, Record<string, string>> = {};
   for (const [tag, prefix] of folders) {
     const own: Record<string, string> = {};

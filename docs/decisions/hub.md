@@ -52,6 +52,30 @@ Why not merge files: compositions are JSON a person and an agent edit freely, an
 
 Enforced by: [auto sync](../../test/cloud-sync.test.ts).
 
+<a id="project-packages"></a>
+
+## Project packages: a whole project in the market, opened as a new project
+
+A project goes to the market as a package of its own kind (`kind: "project"` in the same `.mogapkg` format, `ops/project-package.ts`), so it is listed, ranked, favorited, versioned, yanked and imported exactly as components and bundles are, under the same open licences. It holds the project's documents and what its compositions need: moga.json without this computer's paths (linked codebases, references outside it), TASTE.md, its tokens, compositions, assets and locales, its own components, skills, code rules and colour looks, how its library files them (`library/folders.json`, `library/media.json`), and the media its compositions use. Media no composition uses, renders, chats, the version history, golden frames, documents, feedback and judgements stay with the project, and packing lists them (`skipped`, with why). Media have the bundle's limits (256 MB a file, 1 GB together) and travel the same way: in the zip when packed by hand, as chunks beside a slim package on the Hub. The cover is a still of one composition (the first unless `composition` names another), the frame of four across it that shows the most, light and dark.
+
+Importing one (`hub_import`, `open_pack`, the market's open link) always makes a new project under the MOGA home, named after it, and never touches the open one; moga.json `from` names the package, version, hash and licence. Every file is checked against its hash first, and the package is never read again.
+
+The Hub lists projects only when asked (`kind=project` on `/v1/packages`, `hub_search { kind: "project" }`); a search with no kind keeps listing components and bundles, the packages one imports into a project. A MOGA from before this change refuses a project package ("this MOGA imports components, bundles and projects" names what it reads), so it must never be offered one. A project is listed whole: it has no items (`/v1/items`), no live preview of its own and no registry items.
+
+Decided (2026-12): project packages and public projects both stay, side by side; `hub_publish_project` and public projects are unchanged. They differ in what they are for:
+
+|                | Public project (`hub_publish_project`)                                  | Project package (`hub_publish { whole_project }`)                                                    |
+| -------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| What goes      | the whole folder as a cloud snapshot (history included, chats if asked) | the compositions and what they need; chats, history, documents, judgements and unused media left out |
+| Licence        | any of `CC-BY-4.0`, `CC-BY-NC-4.0`, `CC0-1.0`, `view-only`              | open licences only (`LICENSES`), as every package                                                    |
+| Versions       | one public snapshot, replaced when published again                      | versions that never change, checked by hash, yanked one by one                                       |
+| Where it shows | the start screen's 发现项目 (`/v1/projects`)                            | the market beside components and bundles (`/v1/packages?kind=project`)                               |
+| Opening        | a copy linked to the cloud project it came from                         | a new project of the opener's own, moga.json `from` naming the package                               |
+
+Why both: a public project shares one's work as it is, to look at or learn from; a project package gives others something to build from, with the market's promise that it is free to copy and change and never changes under them.
+
+Enforced by: [project packages](../../test/project-packages.test.ts).
+
 <a id="live-preview"></a>
 
 ## Live preview: the Hub builds each package's components, nothing asked of the publisher

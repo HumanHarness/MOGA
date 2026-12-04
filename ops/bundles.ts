@@ -33,7 +33,7 @@ import {
   isMediaName,
   MAX_MEDIA_BYTES,
   MAX_MEDIA_FILE,
-  zipBundle,
+  zipPackage,
   TOKEN_NAME,
   RULE_ID,
   SKILL_NAME,
@@ -176,7 +176,7 @@ export function packFolder(p: Project, folder: string, o: BundleOptions): { byte
     hash: contentHash(hashes),
   };
   for (const n of Object.keys(o.previews ?? {})) if (!PREVIEWS.includes(n)) throw new Error(`unknown preview ${n}: give ${PREVIEWS.join(' and ')}`);
-  return { bytes: zipBundle(manifest, files, o.previews), manifest, skipped };
+  return { bytes: zipPackage(manifest, files, o.previews), manifest, skipped };
 }
 
 /** The bundles recorded in moga.json, by name. */

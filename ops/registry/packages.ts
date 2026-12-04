@@ -14,6 +14,7 @@ import * as hub from '../hub.ts';
 import { cancelDownload, listDownloads, reportTo } from '../download.ts';
 import { folders } from '../organize.ts';
 import { CLOUD_OPERATIONS } from './cloud.ts';
+import { PROJECT_PACKAGE_OPERATIONS } from './project-packages.ts';
 
 export const PACKAGE_OPERATIONS: Operation[] = [
   {
@@ -140,6 +141,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       };
     },
   },
+  ...PROJECT_PACKAGE_OPERATIONS,
   {
     name: 'import_package',
     openWorld: true,
@@ -188,6 +190,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     run: (ctx, i, fetched?: Uint8Array) => {
       const fromUrl = !!fetched;
       const bytes = i.data ? Buffer.from(i.data, 'base64') : fetched ? fetched : fs.readFileSync(path.resolve(ctx.project.dir, i.path ?? i.url));
+      if (readAny(bytes).manifest.kind === 'project') throw new Error('this package is a whole project: open it as a new project with open_pack');
       if (readAny(bytes).manifest.kind === 'bundle')
         return bundles.importBundle(ctx.project, bytes, {
           replace: i.replace,
@@ -216,13 +219,17 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "Search MOGA Hub, the online library of component packages (no sign-in): words match a package's name, title, description or tag; with none, every package. sort orders them: updated (default, the newest first), new (first published), hot (most downloads in the last 7 days), rising (the biggest gain over the 7 days before, at least 3 downloads this week), downloads (all time) or favorites. Each result: name, tag, title, description, version, size, imports (every download), favorites, recent (downloads this week, for hot and rising), preview pictures (light, dark) and, when this project has it, imported { tag, version }. Bring one in with hub_import. Fails when offline; nothing local depends on it.",
+      "Search MOGA Hub, the online library of packages (no sign-in): words match a package's name, title, description or tag; with none, every package. kind narrows it: component, bundle, or project (whole projects, which hub_import opens as a new project); with no kind it lists components and bundles. sort orders them: updated (default, the newest first), new (first published), hot (most downloads in the last 7 days), rising (the biggest gain over the 7 days before, at least 3 downloads this week), downloads (all time) or favorites. Each result: name, tag, title, description, version, size, imports (every download), favorites, recent (downloads this week, for hot and rising), preview pictures (light, dark) and, when this project has it, imported { tag, version }. Bring one in with hub_import. Fails when offline; nothing local depends on it.",
     input: {
       type: 'object',
       properties: {
         query: { type: 'string' },
         sort: { type: 'string', enum: [...hub.HUB_SORTS], default: 'updated' },
-        kind: { type: 'string', enum: ['component', 'bundle'], description: 'Only component packages, or only bundles' },
+        kind: {
+          type: 'string',
+          enum: ['component', 'bundle', 'project'],
+          description: 'Only component packages, bundles or projects (none: components and bundles)',
+        },
         limit: { type: 'integer', minimum: 1, maximum: 100, default: 30 },
       },
     },
@@ -267,7 +274,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "Import a package from MOGA Hub: <name> (its newest version) or <name>@<version>. It is downloaded, checked whole and copied into components/<tag>/ like import_package (as: another tag; replace: overwrite changes made here), pinned by its hash in moga.json packages; a bundle puts each item in its place, or only the items asked for (items, as hub_items lists them). The copy is the project's own from then on.",
+      "Import a package from MOGA Hub: <name> (its newest version) or <name>@<version>. It is downloaded, checked whole and copied into components/<tag>/ like import_package (as: another tag; replace: overwrite changes made here), pinned by its hash in moga.json packages; a bundle puts each item in its place, or only the items asked for (items, as hub_items lists them). The copy is the project's own from then on. A project package (kind project) is never merged in: it opens as a new project of its own (as: its name), every file checked first, and the answer is that project (opened: true, its id to open it by), this one unchanged.",
     mutates: true,
     input: {
       type: 'object',
@@ -327,7 +334,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      'Publish a project component (tag) or a library folder as a bundle (folder: its components, skills, rules, colour looks and media) to MOGA Hub: packs it (pack_component or pack_folder: version, name, title, description, license, with light and dark previews) and sends it, the video and sound of a bundle first, in pieces the Hub keeps apart from the package (hub_import fetches and checks them); it is listed at once for anyone to import, under the name of whoever signed in. A name belongs to whoever published it first; a version once published never changes: publish a new version instead. Needs an account (hub_sign_in), or MOGA_HUB_TOKEN.',
+      'Publish a project component (tag), a library folder as a bundle (folder: its components, skills, rules, colour looks and media) or the whole project (whole_project: true, as pack_project_package: its compositions and what they need, its cover from composition) to MOGA Hub: packs it (pack_component, pack_folder or pack_project_package: version, name, title, description, license, with light and dark previews) and sends it, the video and sound of a bundle first, in pieces the Hub keeps apart from the package (hub_import fetches and checks them); it is listed at once for anyone to import, under the name of whoever signed in. A name belongs to whoever published it first; a version once published never changes: publish a new version instead. Needs an account (hub_sign_in), or MOGA_HUB_TOKEN.',
     input: {
       type: 'object',
       required: ['version'],
@@ -337,6 +344,8 @@ export const PACKAGE_OPERATIONS: Operation[] = [
           type: 'string',
           description: 'A library folder to publish as a bundle, instead of tag',
         },
+        whole_project: { type: 'boolean', description: 'Publish the whole project (pack_project_package), instead of tag or folder' },
+        composition: { type: 'string', description: 'whole_project: the composition its cover shows (default the first)' },
         cover: {
           type: 'string',
           description: 'A picture file for its card, in place of the packed covers (as hub_cover)',
@@ -360,8 +369,9 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     },
     positional: ['tag', 'version'],
     run: async (ctx, i) => {
-      if (!i.tag === !i.folder) throw new Error('give tag (a component) or folder (a bundle), one of them');
-      const packed = (await runOperation(i.folder ? 'pack_folder' : 'pack_component', i, ctx)) as {
+      if ([i.tag, i.folder, i.whole_project].filter(Boolean).length !== 1)
+        throw new Error('give tag (a component), folder (a bundle) or whole_project: true, one of them');
+      const packed = (await runOperation(i.whole_project ? 'pack_project_package' : i.folder ? 'pack_folder' : 'pack_component', i, ctx)) as {
         file: string;
         items?: { kind: string; name: string }[];
         warnings?: string[];
