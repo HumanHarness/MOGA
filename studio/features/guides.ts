@@ -5,7 +5,9 @@
 // same thing to happen again (`yours.done` changes). A recording script or an agent (show_in_studio { guide }) can play
 // the same tasks.
 import { chat, composition, engines, examples, info, media, openTab, selection, timeline, type Selection } from '../store';
-import { hide, isShown, panels } from '../panels';
+import { hide, isShown, open, panels } from '../panels';
+import { settingsOpen } from './settings-open';
+import { batch } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { perScope } from '../scope';
 
@@ -104,6 +106,14 @@ export const showFilm = () => {
   const f = kept().film;
   if (f && composition() !== f) openTab({ kind: 'composition', name: f });
 };
+/** Puts on screen what a beat or a turn needs (`Needs`), before each one, so it holds however the person came to it
+ * (back, skip, the stepper, Settings opened by hand in their turn). */
+export const prepare = (n: Needs) =>
+  batch(() => {
+    if (settingsOpen() !== !!n.settings) settingsOpen.set(!!n.settings);
+    if (n.open) open(n.open);
+    if (n.film) showFilm();
+  });
 const title = () => info()?.compositions.find((c) => c.name === kept().film)?.title ?? kept().film;
 const back: Beat = {
   do: 'choose',

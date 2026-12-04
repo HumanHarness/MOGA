@@ -25,8 +25,7 @@ import { spots, type Point } from '../ui/spot';
 import { isSample, openSample, sampling } from './sample';
 import { info } from '../store';
 import { here, scoped, type Win } from '../scope';
-import { guideNamed, hasGuide, remember, showFilm, type Beat, type Gesture, type Guide, type Needs, type Target, type Task } from './guides';
-import { settingsOpen } from './settings-open';
+import { guideNamed, hasGuide, prepare, remember, type Beat, type Gesture, type Guide, type Target, type Task } from './guides';
 import { t as tr } from 'nsh/i18n';
 
 type Phase = 'intro' | 'demo' | 'yours' | 'done' | 'blocked' | 'finished';
@@ -276,23 +275,10 @@ const reading = (s: string | (() => string)) => Math.max(900, (typeof s === 'fun
 
 // ---- playing
 
-/** Puts on screen what a beat or a turn needs (types `Needs`): Settings closed unless it is in Settings, its panel in
- * front, the film in the preview. Done before each one, so it holds however the person came to it (back, skip, the
- * stepper, Settings opened by hand in their turn). */
-function prepare(n: Needs) {
-  inG(() =>
-    batch(() => {
-      if (settingsOpen() !== !!n.settings) settingsOpen.set(!!n.settings);
-      if (n.open) open(n.open);
-      if (n.film) showFilm();
-    }),
-  );
-}
-
 /** Plays one beat on the real Studio. A beat whose target never shows is passed over. */
 async function beat(b: Beat, t: number) {
   if (inG(() => b.skip?.())) return;
-  prepare(b);
+  inG(() => prepare(b));
   caption.set(b.say);
   const target = inG(() => resolve(b.do === 'drag' ? b.on : b.target));
   const g = untracked(guide);
@@ -470,14 +456,12 @@ async function playTask() {
   finish(t);
 }
 
-/** The person's turn: the place is lit, the pointer steps aside, and the guide watches for the change. A turn whose
- * place cannot be shown is passed over (the task stays not done) rather than lighting nothing. */
+/** The person's turn: the place is lit, the pointer steps aside, the guide watches for the change (no place: skipped). */
 async function yours(t: number) {
   const k = task()!;
   const y = k.yours!;
-  prepare(y);
-  // the place is measured first, so the stepper and the caption come up where they stay (they ride high while it is
-  // low) and their buttons do not jump away from a press
+  inG(() => prepare(y));
+  // measured first, so the stepper and caption come up where they stay (high while the place is low), not under a press
   const id = inG(() => resolve(y.target));
   const g = untracked(guide);
   const r = id ? ((await locate(id, y.open ?? (g?.guide.panel ? g.guide.id : null)))?.seen ?? null) : null;
