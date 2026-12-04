@@ -6,7 +6,8 @@ import type { Project, Target } from '../../ops/project.ts';
 export type Theme = 'light' | 'dark';
 export type StageMeta = { duration: number; fps: number; width: number; height: number };
 type StageWindow = Window & {
-  renderFrameIndex(n: number): void;
+  /** A promise while a video layer is still loading the frame (runtime/protocol.ts). */
+  renderFrameIndex(n: number): void | Promise<void>;
   renderFrame(t: number): void;
   mogaCapture(scale: number, alpha?: boolean): Promise<HTMLCanvasElement>;
   mogaSettled(): Promise<void>;
@@ -105,7 +106,8 @@ export class StagePage {
 
   /** Paints frame n and takes a picture of it at the page's size (with alpha: what is see-through stays so). */
   async capture(n: number, scale = this.scale, alpha = false): Promise<HTMLCanvasElement> {
-    this.window.renderFrameIndex(n);
+    // a video layer still loading its frame answers with a promise: the picture waits for it, as the desktop's does
+    await this.window.renderFrameIndex(n);
     await this.window.mogaSettled();
     return this.window.mogaCapture(scale, alpha);
   }
