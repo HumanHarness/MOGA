@@ -13,7 +13,6 @@ import { ExampleMedia } from './assets';
 import { SCOPE, where } from './describe';
 import { noteFocused as focused, seek, writing } from './feedback';
 import { FeedbackCard } from './preview';
-import { NoteDetail } from './note-detail';
 import { type Item, type Kind } from './said';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
@@ -227,12 +226,6 @@ export function FeedbackRow(props: { it: Item; fps: number; index: number; count
           every row start and end at the same edges */}
         {media ? <ExampleMedia e={e!} class="w-12" /> : null}
       </View>
-      {/* picked (here or on the play bar), a comment opens in its row: its thread, the verdict on a fix, a follow-up */}
-      <If when={picked() && !!it.note}>
-        <View class="pt-(--space-2) pr-(--space-2)" style={{ paddingLeft: 48 }}>
-          <NoteDetail />
-        </View>
-      </If>
       {/* what one does with it floats on the row's top edge, at the right, while the pointer is on it (or it is picked,
           for touch): a toolbar mounted on the row, over the row above and the row's own top padding (36 px tall, 28 up), so it hides neither the words nor the picture */}
       <If when={tools() && actions.length}>

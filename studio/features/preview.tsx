@@ -40,6 +40,7 @@ import { docTitle, OpenTabs } from './tabs';
 import { ExportButton } from './export';
 import { CompareLabels, CompareStage, comparing } from './compare';
 import { dragTime, PlayBar } from './preview-time';
+import { SaidCard } from './playbar-ticks';
 import { double, LASSO_STEP, Outline, outlineBox, PickMode, pickTool, PickTool } from './preview-pick';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
@@ -702,6 +703,10 @@ export function PreviewPane() {
                   </View>
                 </If>
               </If>
+              {/* what was said, opened from its tick on the play bar (or its row in 历史): its thread, over the frame's foot */}
+              <View class="absolute inset-x-0 bottom-(--space-3) items-center px-(--space-7)" style={{ pointerEvents: 'box-none', cursor: 'default' }}>
+                <SaidCard />
+              </View>
             </View>
             <If when={showing()}>
               <View class="gap-(--space-1) px-(--space-7) pb-(--space-3) pt-(--space-3)">

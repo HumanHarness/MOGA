@@ -1,10 +1,13 @@
 // Where something was said, on the preview's play bar: a tick over the track for each comment and good / bad mark
-// about a moment or a stretch of the composition shown. A press goes there and opens it in the feedback panel.
-import { computed, signal, View } from 'nsh';
+// about a moment or a stretch of the composition shown. A press goes there and opens it on the preview, in a card over
+// the frame with its whole thread (NoteDetail): what the agent changed for it, fixed or not yet, a follow-up, handled.
+import { computed, signal, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
-import { Hint } from '../ui/button';
-import { timeline } from '../store';
-import { openSide } from '../panels';
+import { Hint, IconButton } from '../ui/button';
+import { Icon, type IconName, type Tone } from '../ui/icon';
+import { t as tr } from 'nsh/i18n';
+import { NoteDetail } from './note-detail';
+import { fmt, timeline } from '../store';
 import { noteFocused, seek } from './feedback';
 import { inTime, items, type Item, type Kind } from './said';
 
@@ -13,13 +16,47 @@ const DOT: Record<Kind, string> = { comment: 'bg-secondary', good: 'bg-good-stro
 /** The pressable square a tick sits in, centred on its moment (px). */
 const HIT = 16;
 
-/** Opens what a tick marks: the playhead goes to it and its row opens in 反馈与历史 (a mark is a note too). */
+/** Opens what a tick marks: the playhead goes to it and its card opens over the frame (a mark is a note too). */
 export function openSaid(it: Item) {
   seek(it.t);
-  const e = it.example;
-  const id = it.note?.id ?? (e && timeline()?.notes.some((n) => n.id === e.id) ? e.id : null);
-  if (id) noteFocused.set(id);
-  openSide('history');
+  noteFocused.set(it.note?.id ?? it.example?.id ?? null);
+}
+
+const KIND: Record<Kind, { icon: IconName; box: string; ink: Tone }> = {
+  comment: { icon: 'message-square', box: 'bg-secondary-container', ink: 'on-secondary-container' },
+  good: { icon: 'thumbs-up', box: 'bg-good', ink: 'good-foreground' },
+  bad: { icon: 'thumbs-down', box: 'bg-bad', ink: 'bad-foreground' },
+};
+
+/**
+ * What was said, opened on the preview (from its tick, or its row in 历史): a card over the bottom of the frame with
+ * its kind, words, moment and where, then its thread and what the person does with it (NoteDetail). ✕ closes it.
+ */
+export function SaidCard() {
+  const it = computed(() => {
+    const id = noteFocused();
+    return id ? (items().find((x) => x.note?.id === id || x.example?.id === id) ?? null) : null;
+  });
+  const fps = () => timeline()?.fps ?? 30;
+  return (
+    <If when={it()}>
+      <View class="w-120 max-w-full gap-(--space-3) rounded-(--radius-xl) bg-surface-container-high p-(--space-5) shadow-lg" testID="said-card">
+        <View class="flex-row items-start gap-(--space-3)">
+          <View class={`h-6 w-6 items-center justify-center rounded-(--radius-full) ${KIND[it()!.kind].box}`}>
+            <Icon name={KIND[it()!.kind].icon} size={14} tone={KIND[it()!.kind].ink} />
+          </View>
+          <View class="min-w-0 flex-1 gap-(--space-1)">
+            <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{it()!.text}</Text>
+            <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+              {[`${fmt(it()!.t, fps())}${it()!.to !== undefined ? ` – ${fmt(it()!.to!, fps())}` : ''}`, it()!.where].filter(Boolean).join(' · ')}
+            </Text>
+          </View>
+          <IconButton icon="x" label={tr('comments.close')} size="sm" onPress={() => noteFocused.set(null)} testID="said-close" />
+        </View>
+        <NoteDetail />
+      </View>
+    </If>
+  );
 }
 
 /**

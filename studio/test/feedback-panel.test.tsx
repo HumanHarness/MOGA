@@ -45,7 +45,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     // a comment on the timeline opens in its row
     await app.press('id:history >> label:批注：标题出现太慢');
     await app.waitFor('id:note-focus', { timeout: 5000 });
-    expect(app.shows('id:history >> id:note-focus')).toBe(true);
+    expect(app.shows('id:said-card >> id:note-focus')).toBe(true);
     await app.wait(400);
     await app.screenshot(out(`panel-note-${colorScheme}`));
   }, 90000);

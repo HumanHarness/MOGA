@@ -1,5 +1,5 @@
 // Where something was said, on the play bar: a tick over the track for each comment and good / bad mark of the
-// composition shown; pressing one takes the playhead there and opens it in 反馈与历史.
+// composition shown; pressing one takes the playhead there and opens it on the preview, with its thread.
 // nsh test --target web test/playbar-ticks.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
 
@@ -37,8 +37,13 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.type('id:clock', '5');
     await app.submit('id:clock');
     await app.press(`id:playbar-ticks >> ${NOTE}`);
-    await app.waitFor('id:note-focus', { timeout: 5000 });
+    await app.waitFor('id:said-card >> id:note-focus', { timeout: 5000 });
+    // on the preview, above the play bar, not in a panel
+    const card = app.layout('id:said-card')!;
+    expect(card.y + card.height).toBeLessThanOrEqual(app.layout('id:playbar')!.y);
     await app.waitUntil(() => parseFloat(app.value('id:clock') ?? '9') < 0.05, { timeout: 3000 });
     await app.wait(300);
     await app.screenshot(out(`playbar-ticks-open-${colorScheme}`));
+    await app.press('id:said-close');
+    await app.waitUntil(() => !app.shows('id:said-card'), { timeout: 3000 });
   }, 60000);
