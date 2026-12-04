@@ -345,7 +345,7 @@ test('the Hub takes open licences only, so anything on it is free to use outside
   assert.equal(item.cssVars.light['brand-red'], '#ff0000', 'a bundle of tokens is an item too');
 });
 
-test("motioncn.dev is the same Hub: its registry answers under that name", async () => {
+test('motioncn.dev is the same Hub: its registry answers under that name', async () => {
   const http = await import('node:http');
   const get = (p: string) =>
     new Promise<{ status: number; location?: string; body: string }>((ok, no) => {

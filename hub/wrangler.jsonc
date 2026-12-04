@@ -15,9 +15,7 @@
     { "name": "READS", "namespace_id": "1003", "simple": { "limit": 6000, "period": 60 } },
   ],
   // motioncn.dev reaches this Worker through motioncn-site's service binding (moga-site wrangler.motioncn.jsonc)
-  "routes": [
-    { "pattern": "hub.trymoga.app", "custom_domain": true },
-  ],
+  "routes": [{ "pattern": "hub.trymoga.app", "custom_domain": true }],
   // secrets: HUB_ADMIN_TOKEN (publish and take down as MOGA itself). WORKOS_CLIENT_ID is the AuthKit client people sign
   // in with: WorkOS project MOGA, environment Production (public; the device flow needs no WorkOS secret key). Without
   // it, signing in answers 503.
