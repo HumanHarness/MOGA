@@ -3,12 +3,18 @@
 // a stub server speaking the OpenAI chat API; the assignments' MCP servers are the real ones.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { tmpProject } from './helpers.ts';
 import { elementsNamed } from '../agent/claims.ts';
 import { toolset } from '../agent/toolset.ts';
 import { orchestratorTools } from '../agent/orchestrate.ts';
+
+// a MOGA home of its own: tests running beside it write settings (models, providers) to theirs
+process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 
 const seen: any[] = [];
 let srv: http.Server;
@@ -96,7 +102,10 @@ before(async () => {
   run = (name, input) => registry.run(name, input, ctx);
   chats = ctx.chats;
 });
-after(() => srv?.close());
+after(() => {
+  srv?.closeAllConnections();
+  srv?.close();
+});
 
 test('an operation names its elements: element, elements, layer, and the ids in a patch path', () => {
   assert.deepEqual(elementsNamed({ composition: 'm', elements: [{ element: 'a' }, { element: 'b' }] }).sort(), ['a', 'b']);
