@@ -157,6 +157,7 @@
         "runtime/depth.ts",
         "runtime/typing.ts",
         "runtime/component-ctx.ts",
+        "runtime/own-components.ts",
         "runtime/code.ts",
         "runtime/adjust.ts",
         "runtime/sound.ts",
