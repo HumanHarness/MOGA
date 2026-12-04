@@ -1,0 +1,68 @@
+// How a tab (or a pin) looks: its kind's name, its icon and the icon's colour (the library's own for each kind:
+// ui/labels.ts), and what it is called. The tab strip, the tab column, the pinned grid and the hover card share it.
+import { t as tr } from 'nsh/i18n';
+import type { IconName, Tone } from '../ui/icon';
+import { LOOK, kindLabel, type Label } from '../ui/labels';
+import { info, references, type Tab } from '../store';
+import { compositionIcon, compositionLabel } from './labels';
+
+export const KIND_NAME = (k: Tab['kind']) => tr(`preview.kind.${k}`);
+const KIND_ICON: Record<Tab['kind'], IconName> = {
+  composition: 'clapperboard',
+  asset: 'shapes',
+  reference: 'video',
+  compare: 'git-compare',
+  media: 'image',
+  doc: 'file-code',
+};
+/** A doc tab's icon, by what it shows: a rule, a skill, a code file, a layer's source. */
+const DOC_ICON: Record<string, IconName> = { rule: 'ruler', skill: 'slash', code: 'file-code', layer: 'component', tokens: 'swatch-book' };
+/** A picture or a sound under media/, by its file's extension. */
+export const isSound = (path: string) => /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.test(path);
+export const tabIcon = (t: Pick<Tab, 'kind' | 'name'>): IconName =>
+  t.kind === 'composition'
+    ? compositionIcon(t.name)
+    : t.kind === 'media'
+      ? isSound(t.name)
+        ? 'mic'
+        : 'image'
+      : t.kind === 'doc'
+        ? (DOC_ICON[t.name.split(':')[0]] ?? 'file-code')
+        : KIND_ICON[t.kind];
+
+/** A tab's icon colour: a composition's label, a video, picture or sound's kind (ui/labels.ts). */
+const tabLabel = (t: Pick<Tab, 'kind' | 'name'>): Label | undefined =>
+  t.kind === 'composition'
+    ? compositionLabel(t.name)
+    : t.kind === 'reference'
+      ? kindLabel('video')
+      : t.kind === 'media'
+        ? kindLabel(isSound(t.name) ? 'audio' : 'image')
+        : undefined;
+export const tabTone = (t: Pick<Tab, 'kind' | 'name'>, active: boolean): Tone => {
+  const l = tabLabel(t);
+  return l ? LOOK[l].ink : active ? 'primary' : 'muted-foreground';
+};
+
+/** What a tab (or a pin) is called: a composition by its title, a file by its name. */
+export const tabTitle = (t: Pick<Tab, 'kind' | 'name' | 'compare'>) =>
+  t.kind === 'composition'
+    ? (info()?.compositions.find((c) => c.name === t.name)?.title ?? t.name)
+    : t.kind === 'reference'
+      ? (references().find((r) => r.path === t.name)?.name ?? t.name)
+      : t.kind === 'compare'
+        ? (t.compare?.title ?? tr('preview.kind.compare'))
+        : t.kind === 'media'
+          ? t.name.slice(t.name.lastIndexOf('/') + 1)
+          : t.kind === 'doc'
+            ? docTitle(t.name)
+            : t.name;
+
+/** A doc tab's title: a skill as its /name, a code file by its file name, a rule by its id. */
+export const docTitle = (item: string) => {
+  const [kind, ...rest] = item.split(':');
+  const name = rest.join(':');
+  if (kind === 'layer') return name.slice(name.lastIndexOf('#') + 1);
+  if (kind === 'tokens') return tr('tokens.own_set');
+  return kind === 'skill' ? '/' + name : kind === 'code' ? name.slice(name.lastIndexOf('/') + 1) : name;
+};

@@ -16,8 +16,18 @@ import { resetZoom, zoomIn, zoomLabel, zoomOut, ZOOMS } from './ui/zoom';
 import { pressSwitch, railPanels } from './panels';
 
 /** `repeat`: a held key keeps doing it (stepping), else once per press. `always`: in a text field too (Escape).
- * `over`: before the focused control's own binding of the keys (a text field's Ctrl+= and Ctrl+−). */
-export type Action = { id: string; label: string; keys: string; run: () => void; repeat?: boolean; always?: boolean; over?: boolean };
+ * `over`: before the focused control's own binding of the keys (a text field's Ctrl+= and Ctrl+−). `overClicked`:
+ * before the press of a button a click focused (Space plays after a click on a menu button), not one Tab focused. */
+export type Action = {
+  id: string;
+  label: string;
+  keys: string;
+  run: () => void;
+  repeat?: boolean;
+  always?: boolean;
+  over?: boolean;
+  overClicked?: boolean;
+};
 
 const fps = () => timeline()?.fps ?? 30;
 const end = () => timeline()?.duration ?? 0;
@@ -107,6 +117,7 @@ export const ACTIONS: Action[] = [
       return tr('shortcut.play');
     },
     keys: 'space',
+    overClicked: true,
     run: () => playing.set(!playing()),
   },
   {
@@ -377,21 +388,26 @@ export function setKeys(id: string, keys: string): string | null {
   return null;
 }
 
-/** Binds every action in the window; bound again when the person changes a key. Not while typing in a field. */
+/** Binds every action in the window; bound again when the person changes a key. Not while typing in a field. Space
+ * plays as in an editor, also over a button a click focused (a header's menu button, an icon button, the trigger a
+ * closed menu gives the focus back to) rather than pressing it again; a button Tab or the arrows focused keeps Space,
+ * and every button keeps Return, as its own press ([decision](../docs/decisions/studio.md#space-plays)). */
 export function bindShortcuts() {
   effect(() => {
     const once: Record<string, () => void> = {};
     const held: Record<string, () => void> = {};
     const anywhere: Record<string, () => void> = {};
     const over: Record<string, () => void> = {};
+    const clicked: Record<string, () => void> = {};
     const menu = menuTakesKeys();
     for (const a of ACTIONS) {
       if (menu && MENU_ACTIONS.includes(a.id)) continue;
       const k = keysOf(a);
-      if (shown(k)) (a.over ? over : a.always ? anywhere : a.repeat ? held : once)[k] = a.run;
+      if (shown(k)) (a.over ? over : a.always ? anywhere : a.repeat ? held : a.overClicked ? clicked : once)[k] = a.run;
     }
     const off = [
       keymap.bind(once, { when: 'notEditing' }),
+      keymap.bind(clicked, { when: 'notEditing', overFocused: 'pointer' }),
       keymap.bind(held, { when: 'notEditing', repeat: true }),
       keymap.bind(anywhere, { when: 'always' }),
       keymap.bind(over, { when: 'always', overFocused: true }),

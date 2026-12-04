@@ -508,8 +508,10 @@ export function toggleHide() {
 export const looking = scopedComputed(() => {
   const tl = timeline();
   const layersOf = (tracks: string[]) => (tl?.tracks ?? []).filter((t) => tracks.includes(t.track)).flatMap((t) => t.parts.map((p) => p.layer));
-  // a layer's tab draws its element alone, whatever else is soloed
+  // a layer's tab draws its element alone, whatever else is soloed; a nested composition's tab draws what is in it
   const f = layerFocus();
+  if (f && tl?.scenes.some((s) => s.id === f.layer))
+    return { layers: tl.tracks.flatMap((t) => t.parts.filter((p) => p.scene === f.layer).map((p) => p.layer)), hidden: [] };
   if (f) return { layers: [f.layer], hidden: [] };
   return { layers: [...(solo() ? [solo()!] : []), ...layersOf(soloTracks())], hidden: layersOf(hiddenTracks()) };
 });
