@@ -625,16 +625,10 @@ function packagePath(rest: string): { name: string; version?: string; action?: s
   return { name, version, action };
 }
 
-/** Motioncn's own domain, a second name for this Worker, and where a visit to its home goes */
-export const MOTIONCN_HOST = 'motioncn.dev';
-const MOTIONCN_HOME = 'https://trymoga.app/market';
-
 const hub = {
   async fetch(req: Request, env: Env, ctx: Ctx): Promise<Response> {
     const u = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
-    // motioncn.dev serves the same Hub (its components outside MOGA, docs/decisions/hub.md#agents); its home is the market
-    if (u.pathname === '/' && u.hostname === MOTIONCN_HOST) return Response.redirect(MOTIONCN_HOME, 302);
     if (u.pathname === '/' || u.pathname === '/v1') return json({ name: 'MOGA Hub', api: '/v1/packages' });
     // a chunk or a blob is read by its hash, so opening or pulling a project reads one per file and saving one sends one
     // per changed file: those count against READS, which allows a whole project at once, and everything else against RATE
