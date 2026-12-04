@@ -293,7 +293,7 @@ Drag a line across both versions, or lay the old one over the new.
 
 ### Compare a whole step
 
-From the history, a whole step of agent changes before and after: both versions whole, each at its own length, with where the changes lie marked on the timeline.
+From the history, a whole step of agent changes before and after: both versions whole, each at its own length.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/compare-step-en-dark.webp">

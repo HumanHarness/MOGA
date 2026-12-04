@@ -293,7 +293,7 @@ Studio 是人看片和评判的地方。播放视频，在画面上点选或圈�
 
 ### 对比一整步
 
-从历史里打开 agent 的一整步改动：前后两个版本完整播放，各按各的时长，改动落在哪里在时间线上标出来。
+从历史里打开 agent 的一整步改动：前后两个版本完整播放，各按各的时长。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/compare-step-zh-dark.webp">

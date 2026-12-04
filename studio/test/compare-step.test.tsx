@@ -26,9 +26,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.press('id:rail-history');
     await app.waitFor('id:history', { timeout: 10000 });
     await app.press(`text:${STEP}`);
-    // the whole step: both versions whole, the changes' stretches on the timeline
+    // the whole step: both versions whole
     await app.waitFor('id:stage-before', { timeout: 10000 });
-    await app.waitFor('id:compare-span-after', { timeout: 10000 });
     await app.wait(3000);
     await app.screenshot(out(`compare-step-${colorScheme}`));
     // the corner labels turn off, to see the frames' corners, and back on
@@ -46,6 +45,6 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.wait(2500);
     await app.screenshot(out(`compare-step-element-${colorScheme}`));
     await app.press(`id:review-unit-${HEADLINE}`);
-    await app.waitFor('id:compare-span-after', { timeout: 10000 });
+    await app.waitFor('id:stage-before', { timeout: 10000 });
   }, 90000);
 }

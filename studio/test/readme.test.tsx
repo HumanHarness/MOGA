@@ -263,7 +263,7 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         await app.press('id:rail-history');
         await app.waitFor('id:history', { timeout: 10000 });
         await app.press(`text:${L.step}`);
-        await app.waitFor('id:compare-span-after', { timeout: 10000 });
+        await app.waitFor('id:stage-before', { timeout: 10000 });
         await shot(app, 'compare-step', lang, scheme, 3000);
       },
       120000,
