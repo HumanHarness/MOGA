@@ -756,4 +756,4 @@ export function PreviewPane() {
   );
 }
 
-export { quote };
+export { DocStage, PlayBar, StageSkeleton, quote, showing, still };
