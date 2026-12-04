@@ -496,14 +496,14 @@
         {
           "prop": "clipW",
           "to": 0.01,
-          "at": "431f",
+          "at": "396f",
           "dur": 0.016666666666666666,
           "ease": "linear"
         },
         {
           "prop": "clipH",
           "to": 0.01,
-          "at": "431f",
+          "at": "396f",
           "dur": 0.016666666666666666,
           "ease": "linear"
         }
@@ -540,14 +540,14 @@
         {
           "prop": "clipW",
           "to": 0.01,
-          "at": "431f",
+          "at": "396f",
           "dur": 0.016666666666666666,
           "ease": "linear"
         },
         {
           "prop": "clipH",
           "to": 0.01,
-          "at": "431f",
+          "at": "396f",
           "dur": 0.016666666666666666,
           "ease": "linear"
         }
@@ -700,6 +700,75 @@
           "ease": "linear"
         }
       ]
+    },
+    {
+      "id": "ripple-0",
+      "type": "shape",
+      "start": 1.2667,
+      "end": 2.0067,
+      "props": {
+        "x": 1220,
+        "y": 350,
+        "w": 0,
+        "h": 0,
+        "radius": 9999,
+        "fill": "{md.sys.color.primary}",
+        "opacity": 0.27,
+        "clipX": 1220,
+        "clipY": 350,
+        "clipW": 150,
+        "clipH": 150
+      },
+      "anim": [
+        {
+          "prop": "w",
+          "to": 212,
+          "at": 0,
+          "dur": 0.6900000000000001,
+          "ease": {
+            "bezier": [
+              0.2,
+              0,
+              0,
+              1
+            ],
+            "dur": 0.6900000000000001
+          }
+        },
+        {
+          "prop": "h",
+          "to": 212,
+          "at": 0,
+          "dur": 0.6900000000000001,
+          "ease": {
+            "bezier": [
+              0.2,
+              0,
+              0,
+              1
+            ],
+            "dur": 0.6900000000000001
+          }
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": 0.241,
+          "dur": 0.449,
+          "ease": {
+            "bezier": [
+              0.4,
+              0,
+              1,
+              1
+            ],
+            "dur": 0.449
+          }
+        }
+      ],
+      "allow": {
+        "overlap": "the ripple where the shape struck this element"
+      }
     },
     {
       "id": "lg-m",

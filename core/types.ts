@@ -118,6 +118,8 @@ export type LayoutAllow = {
   overlap?: string;
   crowded?: string;
   together?: string;
+  /** Why it may sweep right past the camera (depth/lens-sweep): a shape that rushes at the lens on purpose. */
+  lens?: string;
 };
 /** Where a copy came from: the project (its id and name then), the item's name there, and its version when copied. */
 export type Origin = {

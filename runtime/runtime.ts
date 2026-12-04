@@ -34,7 +34,7 @@ import { gradeOf, type Cube } from '../core/grade.ts';
 import { groupLook, sceneBlurrer, svgDefs } from './transitions.ts';
 import { seeded, settled } from './component-ctx.ts';
 import { cameraProps, camOf, spaceOf, NO_CAM, type Cam } from '../core/depth.ts';
-import { placeInDepth, flatGroupIndex, tilt, FLAT_EYE, onCard, flatCamera, streak } from './depth.ts';
+import { placeInDepth, flatGroupIndex, tilt, FLAT_EYE, onCard, flatCamera, streak, streakFilter } from './depth.ts';
 import { paintTyping, typedText } from './typing.ts';
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -558,27 +558,21 @@ type Theme = 'light' | 'dark';
     // motion blur, as a camera shutter draws it (After Effects' layer motion blur): the layer is smeared along the way
     // it moved while the shutter was open, so the faster it moves the longer the streak, and at rest it is sharp. The
     // shutter is open for motionBlur degrees of the frame (180 by default) ending on this frame; the streak is a
-    // directional blur (an SVG Gaussian stretched along x and y) on top of any blur the layer already has.
+    // directional blur (the layer averaged along its move, runtime/depth.ts streakFilter) on top of any blur it already has.
     let defs: SVGSVGElement | null = null;
     function motionBlur(e: LayerEl, l: CompiledLayer, p: Record<string, any>, lt: number, cam: Cam, prev: Cam | null) {
       const angle = prev ? cam.shutter! : l.motionBlur === true ? 180 : Number(l.motionBlur) || 0;
-      const [sx, sy] = streak(l, p, layerProps(l, lt - angle / 360 / C.meta.fps, C, theme), cam, prev, C.meta.width, C.meta.height);
-      if (sx < 0.3 && sy < 0.3) return;
+      const [dx, dy] = streak(l, p, layerProps(l, lt - angle / 360 / C.meta.fps, C, theme), cam, prev, C.meta.width, C.meta.height);
+      if (Math.hypot(dx, dy) < 1) return;
       defs ??= svgDefs(root);
       const id = `mb-${depth}-${l.id}`.replace(/[^\w-]/g, '_');
       let f = defs.querySelector<SVGFilterElement>('#' + id);
       if (!f) {
         f = document.createElementNS('http://www.w3.org/2000/svg', 'filter');
         f.id = id;
-        // room for the streak: a fast small layer (one letter) smears many times its own size past its box
-        f.setAttribute('x', '-400%');
-        f.setAttribute('y', '-400%');
-        f.setAttribute('width', '900%');
-        f.setAttribute('height', '900%');
-        f.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'feGaussianBlur'));
         defs.appendChild(f);
       }
-      f.firstElementChild!.setAttribute('stdDeviation', `${sx.toFixed(2)} ${sy.toFixed(2)}`);
+      streakFilter(f, dx, dy, Number(p.w) || 0, Number(p.h) || 0);
       e.style.filter = `url(#${id}) ${e.style.filter}`.trim();
     }
 

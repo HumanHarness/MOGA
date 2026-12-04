@@ -584,10 +584,11 @@
         "h": 64,
         "fill": "{md.sys.color.surface-container}",
         "radius": 20,
-        "clipX": 140,
+        "clipX": 1780,
         "clipY": 820,
         "clipW": 0.01,
-        "clipH": 104
+        "clipH": 104,
+        "scale": 1
       },
       "motion": [
         {
@@ -598,9 +599,9 @@
       "anim": [
         {
           "prop": "clipX",
-          "to": 960.0,
+          "to": 960,
           "at": "90f",
-          "dur": 0.5,
+          "dur": 0.6,
           "ease": {
             "bezier": [
               0.3,
@@ -608,14 +609,14 @@
               0.2,
               1
             ],
-            "dur": 0.5
+            "dur": 0.6
           }
         },
         {
           "prop": "clipW",
           "to": 1720,
           "at": "90f",
-          "dur": 0.5,
+          "dur": 0.6,
           "ease": {
             "bezier": [
               0.3,
@@ -623,17 +624,116 @@
               0.2,
               1
             ],
-            "dur": 0.5
+            "dur": 0.6
           }
         },
         {
           "prop": "clipW",
           "to": 0,
-          "at": "121f",
+          "at": "127f",
           "dur": 0.016666666666666666,
           "ease": "linear"
+        },
+        {
+          "prop": "scale",
+          "to": 0.96,
+          "at": "90f",
+          "dur": 0.07,
+          "ease": {
+            "bezier": [
+              0.3,
+              0,
+              0.7,
+              1
+            ],
+            "dur": 0.07
+          }
+        },
+        {
+          "prop": "scale",
+          "to": 1,
+          "at": "95f",
+          "dur": 0.5,
+          "ease": {
+            "bezier": [
+              0.3,
+              0,
+              0.2,
+              1.5
+            ],
+            "dur": 0.5
+          }
         }
       ]
+    },
+    {
+      "id": "ripple-6",
+      "type": "shape",
+      "start": 1.5231,
+      "end": 2.4731,
+      "props": {
+        "x": 1748,
+        "y": 820,
+        "w": 0,
+        "h": 0,
+        "radius": 9999,
+        "fill": "{md.sys.color.primary}",
+        "opacity": 0.4,
+        "clipX": 960,
+        "clipY": 820,
+        "clipW": 1640,
+        "clipH": 64
+      },
+      "anim": [
+        {
+          "prop": "w",
+          "to": 3217,
+          "at": 0,
+          "dur": 0.9,
+          "ease": {
+            "bezier": [
+              0.2,
+              0,
+              0,
+              1
+            ],
+            "dur": 0.9
+          }
+        },
+        {
+          "prop": "h",
+          "to": 3217,
+          "at": 0,
+          "dur": 0.9,
+          "ease": {
+            "bezier": [
+              0.2,
+              0,
+              0,
+              1
+            ],
+            "dur": 0.9
+          }
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": 0.315,
+          "dur": 0.585,
+          "ease": {
+            "bezier": [
+              0.4,
+              0,
+              1,
+              1
+            ],
+            "dur": 0.585
+          }
+        }
+      ],
+      "allow": {
+        "overlap": "the ripple where the shape struck this element"
+      }
     },
     {
       "id": "span0",
@@ -808,14 +908,14 @@
         {
           "prop": "clipW",
           "to": 0.01,
-          "at": "342f",
+          "at": "304f",
           "dur": 0.016666666666666666,
           "ease": "linear"
         },
         {
           "prop": "clipH",
           "to": 0.01,
-          "at": "342f",
+          "at": "304f",
           "dur": 0.016666666666666666,
           "ease": "linear"
         }

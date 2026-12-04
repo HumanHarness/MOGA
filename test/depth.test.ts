@@ -313,8 +313,9 @@ test('a camera with a shutter streaks what it pans past and leaves what it follo
   const l = { id: 'a' } as any;
   const cam = { x: 100, y: 0, zoom: 1, focus: 0, aperture: 0, z: 0, lens: 1600, shutter: 180 };
   const prev = { ...cam, x: 0 };
-  const [sx, sy] = streak(l, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, cam, prev, 1920, 1080);
-  assert.ok(Math.abs(sx - 30) < 1e-9 && sy === 0);
+  // the camera moved 100 px right while the shutter was open: what stood still crossed the frame 100 px to the left
+  const [dx, dy] = streak(l, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, cam, prev, 1920, 1080);
+  assert.ok(Math.abs(dx + 100) < 1e-9 && dy === 0);
   assert.deepEqual(streak(l, { x: 100, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, cam, prev, 1920, 1080), [0, 0]);
 });
 
@@ -332,4 +333,25 @@ test('lint: a focus left far from everything on screen is out of focus; on the c
   const far = at(2400);
   assert.equal(far.length, 1);
   assert.match(far[0].message, /0\.00–2\.00 s/);
+});
+
+test('lint: a card the camera flies right past while it fills the frame sweeps the lens; one that fades first does not', () => {
+  const at = (fade: boolean) => {
+    const d: Doc = {
+      version: 2,
+      meta: { width: 1920, height: 1080, fps: 30, duration: 2 },
+      camera: { props: { lens: 1600, z: 0 }, anim: [{ prop: 'z', at: 0, dur: 2, to: -3000, ease: 'linear' }] },
+      elements: [
+        {
+          id: 'card',
+          type: 'shape',
+          props: { x: 960, y: 540, w: 1600, h: 900, z: -2000, fill: '#eee', opacity: 1 },
+          ...(fade ? { anim: [{ prop: 'opacity', at: 0.2, dur: 0.3, to: 0, ease: 'linear' }] } : {}),
+        },
+      ],
+    };
+    return lintDoc(MG.compile(d, {})).filter((i) => i.rule === 'depth/lens-sweep');
+  };
+  assert.equal(at(false).length, 1);
+  assert.equal(at(true).length, 0);
 });

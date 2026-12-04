@@ -15,7 +15,7 @@ import {
   inGroupTime,
   siblingGroups,
 } from './core.ts';
-import { depthIssues, focusIssues } from './depth.ts';
+import { depthIssues, focusIssues, lensSweeps } from './depth.ts';
 import { inertiaIssues } from './inertia.ts';
 import { COMPOSITION_ICONS, LABELS, inlineCompositions, isCompositionIcon, isLabel } from './labels.ts';
 import type { Compiled, CompiledLayer, Components, Issue, MotionLimits, MotionRole, PropSchema, Severity } from './types.ts';
@@ -50,6 +50,10 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
   'motion/dead-hold': {
     sev: 'review',
     doc: "Nothing moves for longer than the taste's maxHold (3 s by default). Add a moving hold or cut sooner, or confirm the stillness is meant.",
+  },
+  'depth/lens-sweep': {
+    sev: 'warn',
+    doc: 'Something still on screen passes right by the camera and fills much of the frame: it sweeps the lens as one huge blur and is gone (a shot the camera flies through). Fade it out, or move it aside, before the camera reaches it.',
   },
   'motion/inertia': {
     sev: 'warn',
@@ -762,6 +766,13 @@ export function lintDoc(
       );
   });
   for (const d of depthIssues(c)) add(d.rule, d.layer ? { layer: d.layer } : {}, d.message, d.fix);
+  for (const f of lensSweeps(c))
+    add(
+      'depth/lens-sweep',
+      { layer: f.layer, t: f.from },
+      `${f.from.toFixed(2)}–${f.to.toFixed(2)} s: it passes right by the camera while it fills the frame`,
+      'Fade it out (or move it aside) before the camera reaches it.',
+    );
   for (const f of inertiaIssues(c))
     add(
       'motion/inertia',

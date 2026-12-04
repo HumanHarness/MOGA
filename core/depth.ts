@@ -181,9 +181,10 @@ export function focusIssues(c: Compiled): { from: number; to: number; focus: num
           const k = q.s * (Number(p.scale) || 1),
             w = Number(p.w) * k,
             h = (Number(p.h) || 0) * k;
-          if (w * h < W * H * CONTENT_AREA || q.sx + w / 2 < 0 || q.sx - w / 2 > W || q.sy + h / 2 < 0 || q.sy - h / 2 > H) continue;
-          seen++;
+          if (q.sx + w / 2 < 0 || q.sx - w / 2 > W || q.sy + h / 2 < 0 || q.sy - h / 2 > H) continue;
+          // anything sharp counts (the small thing the camera follows); only content of some size makes a shot to read
           if (lensBlur(q.d, cam) <= READABLE_BLUR) sharp++;
+          if (w * h >= W * H * CONTENT_AREA) seen++;
         }
       if (seen && !sharp) {
         if (from < 0) [from, focus] = [t, cam.focus];
@@ -251,4 +252,51 @@ export function linePieces(pts: number[][], draw = 1, drawStart = 0): (number[][
     if (b - a < 1e-6) return null;
     return [point(a), ...all.filter((_, i) => at[i]! > a && at[i]! < b), point(b)];
   });
+}
+
+/** A layer passing this close to the camera (share of the lens) while it covers this much of the frame sweeps the lens. */
+const SWEEP_NEAR = 0.6,
+  SWEEP_COVER = 0.5;
+/**
+ * Spans where a layer the camera is about to pass still shows and fills much of the frame: it sweeps across the lens
+ * as one huge defocused blur and vanishes (a shot the camera flies through instead of leaving behind).
+ */
+export function lensSweeps(c: Compiled): { layer: string; from: number; to: number }[] {
+  const out: { layer: string; from: number; to: number }[] = [];
+  const W = c.meta.width,
+    H = c.meta.height,
+    len = duration(c),
+    dt = 1 / 30;
+  for (const g of c.groups) {
+    if (!g.camera || g.parent !== null) continue;
+    const open = new Map<string, number>();
+    const close = (id: string, t: number) => {
+      const from = open.get(id)!;
+      if (t - from >= 2 * dt - 1e-9) out.push({ layer: id, from, to: t });
+      open.delete(id);
+    };
+    for (let t = 0; t < len; t += dt) {
+      const cam = camOf(cameraProps(g.camera, t, t, c));
+      const now = new Set<string>();
+      if (cam.lens)
+        for (const l of g.layers) {
+          if (l.fixed || l.allow?.lens || !layerLive(l, g, t)) continue;
+          const p = layerProps(l, t - l.start, c);
+          if (Number(p.opacity ?? 1) < 0.3 || p.points || !(Number(p.w) > 0)) continue;
+          const q = project(Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0, cam, W, H);
+          if (q.d <= NEAR * cam.lens || q.d > SWEEP_NEAR * cam.lens) continue;
+          const k = q.s * (Number(p.scale) || 1),
+            w = Number(p.w) * k,
+            h = (Number(p.h) || 0) * k;
+          const ix = Math.max(0, Math.min(W, q.sx + w / 2) - Math.max(0, q.sx - w / 2)),
+            iy = Math.max(0, Math.min(H, q.sy + h / 2) - Math.max(0, q.sy - h / 2));
+          if (ix * iy * nearFade(q.d, cam.lens) < W * H * SWEEP_COVER) continue;
+          now.add(l.id);
+          if (!open.has(l.id)) open.set(l.id, t);
+        }
+      for (const id of open.keys()) if (!now.has(id)) close(id, t);
+    }
+    for (const id of open.keys()) close(id, len);
+  }
+  return out;
 }

@@ -37,6 +37,8 @@ export function placeInDepth(e: HTMLElement, l: CompiledLayer, p: Record<string,
 }
 
 const SVG = 'http://www.w3.org/2000/svg';
+/** Above this box area (px²) a layer's streak is one stretched Gaussian, not many copies. */
+const BIG = 640 * 360;
 /**
  * A line in depth (a shape with points): each piece of it a frame-sized SVG of its own, projected, as thick as its
  * distance draws it, blurred and faded by it, at its own z-index. The element itself is left without a transform,
@@ -108,20 +110,73 @@ export function flatCamera(cam: Cam, W: number, H: number): string {
   return `translate(${W / 2}px,${H / 2}px) scale(${cam.zoom}) rotate(${-(cam.roll || 0)}deg) translate(${-cam.x}px,${-cam.y}px)`;
 }
 
-/** How far a layer streaks while the shutter is open, as Gaussian standard deviations along x and y on screen (a box of
- * length L has one of about 0.3 L): its own move, or, through a camera with a shutter (prev: the camera when it opened),
- * the way its projection crossed the frame, so a fast pan smears the whole space and the thing it follows stays sharp. */
+/** How far a layer moved on screen while the shutter was open, as a signed [dx, dy] in px: its own move, or, through a
+ * camera with a shutter (prev: the camera when it opened), the way its projection crossed the frame, so a fast pan
+ * smears the whole space and the thing it follows stays sharp. */
 export function streak(l: CompiledLayer, p: Record<string, any>, q: Record<string, any>, cam: Cam, prev: Cam | null, W: number, H: number): [number, number] {
+  let dx: number, dy: number;
   if (!prev) {
-    const k = (l.fixed ? 1 : cam.zoom) * 0.3;
-    return [Math.abs((Number(p.x) || 0) - (Number(q.x) || 0)) * k, Math.abs((Number(p.y) || 0) - (Number(q.y) || 0)) * k];
+    const k = l.fixed ? 1 : cam.zoom;
+    [dx, dy] = [((Number(p.x) || 0) - (Number(q.x) || 0)) * k, ((Number(p.y) || 0) - (Number(q.y) || 0)) * k];
+  } else {
+    const a = project(Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0, cam, W, H),
+      b = project(Number(q.x) || 0, Number(q.y) || 0, Number(q.z) || 0, prev, W, H);
+    if (a.d <= 0 || b.d <= 0) return [0, 0];
+    [dx, dy] = [a.sx - b.sx, a.sy - b.sy];
   }
-  const a = project(Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0, cam, W, H),
-    b = project(Number(q.x) || 0, Number(q.y) || 0, Number(q.z) || 0, prev, W, H);
-  if (a.d <= 0 || b.d <= 0) return [0, 0];
-  return [Math.min(MAX_STREAK, Math.abs(a.sx - b.sx) * 0.3), Math.min(MAX_STREAK, Math.abs(a.sy - b.sy) * 0.3)];
+  const len = Math.hypot(dx, dy),
+    k = len > MAX_STREAK ? MAX_STREAK / len : 1;
+  return [dx * k, dy * k];
 }
-const MAX_STREAK = 90;
+const MAX_STREAK = 300;
+
+/**
+ * Fill an SVG filter with a streak of [dx, dy] px, as a shutter sees a moving thing: the layer drawn at several points
+ * along the way it moved and averaged (After Effects' samples per frame), each copy softened by a blur of the step
+ * between them. It smears only along the motion, whatever its angle; a Gaussian stretched along x and y smears a
+ * diagonal move every way at once. More samples the longer the streak (a few px need three), and the filter covers only
+ * the layer's box (w × h, 0 when unknown) and the streak's reach, so a long streak on many layers stays cheap.
+ */
+export function streakFilter(f: SVGFilterElement, dx: number, dy: number, w: number, h: number): void {
+  // a big layer (a whole shot, a panel) is too costly to draw many times over: it gets one copy, a Gaussian stretched
+  // along x and y, which is close enough on something that fills much of the frame
+  const taps = w * h > BIG ? 1 : Math.max(3, Math.min(13, Math.round(Math.hypot(dx, dy) / 10) + 2));
+  if (f.childElementCount !== taps * 2 + 1) {
+    f.replaceChildren();
+    f.setAttribute('color-interpolation-filters', 'sRGB'); // average the colours as they are drawn, or a streak shifts hue
+    for (let i = 0; i < taps; i++) {
+      const o = document.createElementNS(SVG, 'feOffset');
+      o.setAttribute('in', 'SourceGraphic');
+      o.setAttribute('result', `t${i}`);
+      const c = document.createElementNS(SVG, 'feComposite');
+      c.setAttribute('operator', 'arithmetic');
+      c.setAttribute('in', `t${i}`);
+      c.setAttribute('in2', i ? `a${i - 1}` : `t${i}`);
+      c.setAttribute('k2', String(1 / taps));
+      c.setAttribute('k3', i ? '1' : '0');
+      c.setAttribute('result', `a${i}`);
+      f.append(o, c);
+    }
+    f.append(document.createElementNS(SVG, 'feGaussianBlur'));
+  }
+  const kids = f.children;
+  for (let i = 0; i < taps; i++) {
+    const u = taps > 1 ? i / (taps - 1) - 0.5 : 0;
+    kids[i * 2]!.setAttribute('dx', (dx * u).toFixed(2));
+    kids[i * 2]!.setAttribute('dy', (dy * u).toFixed(2));
+  }
+  const sx = taps > 1 ? (Math.abs(dx) / (taps - 1)) * 0.7 : Math.abs(dx) * 0.3,
+    sy = taps > 1 ? (Math.abs(dy) / (taps - 1)) * 0.7 : Math.abs(dy) * 0.3;
+  kids[taps * 2]!.setAttribute('stdDeviation', `${sx.toFixed(2)} ${sy.toFixed(2)}`);
+  // the region: the box and the reach of the streak each way (a fraction of the box; generous when the box is unknown)
+  const reach = (d: number, s_: number, box: number) => (box > 0 ? Math.min(40, (Math.abs(d) / 2 + 3 * s_ + 4) / box) : 4);
+  const rx = reach(dx, sx, w),
+    ry = reach(dy, sy, h);
+  f.setAttribute('x', `${(-rx * 100).toFixed(1)}%`);
+  f.setAttribute('y', `${(-ry * 100).toFixed(1)}%`);
+  f.setAttribute('width', `${((1 + 2 * rx) * 100).toFixed(1)}%`);
+  f.setAttribute('height', `${((1 + 2 * ry) * 100).toFixed(1)}%`);
+}
 
 export function tilt(p: Record<string, any>, eye: number): string {
   const x = Number(p.tiltX) || 0,
