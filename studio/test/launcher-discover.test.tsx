@@ -13,9 +13,10 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:launch-explore', { timeout: 20000 });
     await app.wait(3000); // the launch's zoom
     // the shelf follows the projects opened lately as closely as the first screen's rows follow each other
-    const side = await app.layout('id:launch-side');
-    const shelf = await app.layout('id:launch-explore');
-    expect(shelf.y - (side.y + side.height)).toBeLessThan(40);
+    const left = (await app.layout('id:launch-start'))!;
+    const side = (await app.layout('id:launch-side'))!;
+    const shelf = (await app.layout('id:launch-explore'))!;
+    expect(shelf.y - Math.max(left.y + left.height, side.y + side.height)).toBeLessThan(40);
     await app.screenshot(out(`discover-first-${colorScheme}`));
     await app.press('id:explore-by-hot');
     await app.waitFor('text:林小满 · 13 MB · 本周打开 19 次', { timeout: 10000 });
