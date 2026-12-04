@@ -5,7 +5,8 @@
 import { elementIcon, elementLabel } from './labels';
 import { computed, createMotion, effect, Scroll, signal, Text, untracked, View, WebView, type InputRef, type ViewRef } from 'nsh';
 import { Button as Press, Input, TextView, type TextViewBlock, type TextViewDocument } from 'nsh/base';
-import { Button, IconButton } from '../ui/button';
+import { Button, Hint, IconButton } from '../ui/button';
+import { keyLabel } from '../shortcuts';
 import { spot, type Point } from '../ui/spot';
 import { wheelScrub } from './wheel-scrub';
 import type { Region } from '../api';
@@ -42,6 +43,7 @@ import { TabSide } from './tab-column';
 import { ExportButton } from './export';
 import { CompareLabels, CompareStage, comparing } from './compare';
 import { dragTime, PlayBar } from './preview-time';
+import { UsedIn } from './used-in';
 import { ARROW, scrubCursor } from '../ui/cursors';
 import { SaidCard } from './playbar-ticks';
 import { double, LASSO_STEP, Outline, outlineBox, PickMode, pickTool, PickTool } from './preview-pick';
@@ -720,9 +722,7 @@ export function PreviewPane() {
                   </If>
                 </If>
                 {/* what was said, opened from its tick on the play bar (or its row in 历史): its thread, over the frame's foot */}
-                <View class="absolute inset-x-0 bottom-(--space-3) items-center px-(--space-7)" style={{ pointerEvents: 'box-none', cursor: ARROW }}>
-                  <SaidCard />
-                </View>
+                <SaidCard />
               </View>
               <If when={showing()}>
                 <View class="gap-(--space-1) px-(--space-7) pb-(--space-3) pt-(--space-3)">
@@ -731,14 +731,17 @@ export function PreviewPane() {
                     <PlayBar d={d()} onDown={takeKeys} />
                     {/* feedback on the whole frame shown, nothing picked first: the same toolbar, about every element on it */}
                     <If when={composition() && !layerFocus()}>
-                      <Button
-                        label={tr('common.comment')}
-                        icon="message-square-plus"
-                        variant="tonal"
-                        size="sm"
-                        onPress={() => void pickWholeFrame().then(sayAboutIt)}
-                        testID="comment-frame"
-                      />
+                      {/* its hint names its key (C, or what the person set in Settings) */}
+                      <View tooltip={<Hint>{tr('preview.comment_frame_hint', { keys: keyLabel('comment') })}</Hint>} testID="comment-frame-hint">
+                        <Button
+                          label={tr('common.comment')}
+                          icon="message-square-plus"
+                          variant="tonal"
+                          size="sm"
+                          onPress={() => void pickWholeFrame().then(sayAboutIt)}
+                          testID="comment-frame"
+                        />
+                      </View>
                     </If>
                   </View>
                   {/* in a narrow preview (the tab column beside it) the frame's tools wrap under the play controls */}
@@ -759,6 +762,10 @@ export function PreviewPane() {
                       onPress={() => looping.set(!looping())}
                       testID="loop"
                     />
+                    {/* the compositions that use this one: up a level, to the element that shows it */}
+                    <If when={composition() && !layerFocus()}>
+                      <UsedIn />
+                    </If>
                     {/* the tools for the frame keep to the row's right end; wrapped, Segmented's own self-start leaves the
                   row's centring alone */}
                     <View class="flex-1" />

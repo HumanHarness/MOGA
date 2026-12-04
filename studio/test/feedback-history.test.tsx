@@ -58,9 +58,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage', { timeout: 15000 });
-    // M comments on the frame at the playhead: with the panel open, its card is there to write in
+    // C comments on the frame at the playhead: with the panel open, its card is there to write in
     if (!app.shows('id:history')) await app.press('id:rail-history');
-    await app.keyboard.press('m');
+    await app.keyboard.press('c');
     await app.waitFor('id:feedback-draft', { timeout: 5000 });
     // apart from the ones offered, a tag picked is in the primary colour
     await app.press('id:create-open');
