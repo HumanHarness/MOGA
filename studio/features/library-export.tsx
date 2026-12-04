@@ -9,14 +9,14 @@ type Picked = { kind: string; name: string; project?: unknown };
 
 /** What of the picked rows can go out: compositions as video, and compositions, 素材 and components each as a file
  * (a component packed as a package). The project's own only; what another project has goes out from there. */
-const outOf = (rows: Picked[]) => {
+export const outOf = (rows: Picked[]) => {
   const own = rows.filter((r) => !r.project);
   return {
     comps: own.filter((r) => r.kind === 'composition').map((r) => r.name),
     files: own.filter((r) => r.kind === 'composition' || r.kind === 'asset' || r.kind === 'component'),
   };
 };
-function exportVia(rows: Picked[], v: string) {
+export function exportVia(rows: Picked[], v: string) {
   const o = outOf(rows);
   if (v === 'video') return openExport(o.comps);
   for (const r of o.files) void exportFile(r.kind as 'composition' | 'asset' | 'component', r.name);
@@ -38,7 +38,11 @@ export function ExportPicked(props: { rows: Picked[] }) {
         value={null}
         items={[
           ...(o().comps.length ? [{ value: 'video', title: video(), icon: 'film' as const }] : []),
-          { value: 'files', title: n() > 1 ? tr('library.export_as_files', { n: n() }) : tr('library.export_as_file_one'), icon: 'box' as const },
+          {
+            value: 'files',
+            title: n() > 1 ? tr('library.export_as_files', { n: n() }) : tr('library.export_as_file_one'),
+            icon: 'box' as const,
+          },
         ]}
         onChange={(v) => exportVia(props.rows, v)}
         wide
