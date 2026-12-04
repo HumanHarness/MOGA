@@ -138,11 +138,11 @@ import messageCircleQuestionMark from '../icons/message-circle-question-mark.svg
 import circle from '../icons/circle.svg';
 import circleDot from '../icons/circle-dot.svg';
 import squareCheck from '../icons/square-check.svg';
-import split from '../icons/split.svg';
 import pipette from '../icons/pipette.svg';
 import swatchBook from '../icons/swatch-book.svg';
 import braces from '../icons/braces.svg';
 import unlink from '../icons/unlink.svg';
+import split from '../icons/split.svg';
 import clipboardPaste from '../icons/clipboard-paste.svg';
 import arrowDownAZ from '../icons/arrow-down-a-z.svg';
 import timer from '../icons/timer.svg';
@@ -159,6 +159,8 @@ import trendingUp from '../icons/trending-up.svg';
 import flame from '../icons/flame.svg';
 import squareDashed from '../icons/square-dashed.svg';
 import lasso from '../icons/lasso.svg';
+import mousePointer2 from '../icons/mouse-pointer-2.svg';
+import layersPlus from '../icons/layers-plus.svg';
 
 export const ICONS = {
   rocket: rocket,
@@ -300,11 +302,11 @@ export const ICONS = {
   circle: circle,
   'circle-dot': circleDot,
   'square-check': squareCheck,
-  split,
   pipette: pipette,
   'swatch-book': swatchBook,
   braces: braces,
   unlink: unlink,
+  split: split,
   'clipboard-paste': clipboardPaste,
   'arrow-down-a-z': arrowDownAZ,
   timer: timer,
@@ -321,5 +323,7 @@ export const ICONS = {
   flame: flame,
   'square-dashed': squareDashed,
   lasso: lasso,
+  'mouse-pointer-2': mousePointer2,
+  'layers-plus': layersPlus,
 };
 export type IconName = keyof typeof ICONS;

@@ -169,6 +169,8 @@ export const ICONS = [
   'flame',
   'square-dashed',
   'lasso',
+  'mouse-pointer-2',
+  'layers-plus',
 ];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });

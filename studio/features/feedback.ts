@@ -75,9 +75,9 @@ export function openLayer(scene: string, layer: string) {
 }
 /** Whether this press is the second of a double click on the same thing (a responder has no click count of its own). */
 let lastPress = { on: '', at: 0 };
-export function secondPress(on: string) {
+export function secondPress(on: string, within = 500) {
   const now = Date.now();
-  const twice = lastPress.on === on && now - lastPress.at < 500;
+  const twice = lastPress.on === on && now - lastPress.at < within;
   lastPress = twice ? { on: '', at: 0 } : { on, at: now };
   return twice;
 }

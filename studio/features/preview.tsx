@@ -1,6 +1,6 @@
 // The preview: MOGA's own stage in a web view (the renderer's page, so what shows is what renders) and a scrubber.
 // A person points at components, not pixels: hovering outlines the component under the pointer, a click picks it (a
-// second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
+// second click lets it go; Option picks the one beneath), and a card by it takes a comment or a judgement on it over
 // a stretch of time. Circling a region stays for what is not one component.
 import { elementIcon, elementLabel } from './labels';
 import { computed, createMotion, effect, Image, Scroll, signal, Text, untracked, View, WebView, type InputRef } from 'nsh';
@@ -36,12 +36,12 @@ import { Panel, PanelHeader } from '../ui/panel';
 import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
 import { heard, held, seekSound, sounding, toggleSound } from './listen';
-import { pickLayer, openLayer, secondPress, toggleLayer, seek, picksOf } from './feedback';
+import { pickLayer, openLayer, secondPress, seek, picksOf } from './feedback';
 import { docTitle, isSound, OpenTabs, tabsInTimeline } from './tabs';
 import { ExportButton } from './export';
 import { CompareLabels, CompareStage, comparing } from './compare';
 import { Slider } from '../ui/scrub';
-import { LASSO_STEP, Outline, outlineBox, pickTool, PickTool } from './preview-pick';
+import { adds, LASSO_STEP, Outline, outlineBox, pickTool, PickTool, pressLayer } from './preview-pick';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
 import { bind, here, scoped, scopedComputed, scopeEffect } from '../scope';
@@ -140,6 +140,10 @@ function PickedRegion(props: { width: number }) {
   );
 }
 
+/** Two clicks this close are a double click (which opens what was clicked in a tab); slower, the second is a click of
+ * its own, which lets go of what the first picked. */
+const DOUBLE_MS = 300;
+
 function pickAt(x: number, y: number) {
   return new Promise<Picked>((resolve) => {
     st().pickWaiter = resolve;
@@ -156,11 +160,11 @@ function hover(at: { x: number; y: number }, k: number) {
 }
 
 /**
- * The frame is a canvas, as in Figma: hover shows the component under the pointer; a click picks it (again: the one
- * beneath; a double click opens it in a tab); a drag draws a marquee, or with the lasso tool a freehand outline, and
- * picks every component it touches but one that covers all of it (a background filling the frame), with the region. Picking adds by default, by click or by marquee, so feedback can be about several components and how they
- * relate: a click on a picked component takes it out, a click on nothing lets everything go. Option (Alt) picks the
- * one component alone instead, and again the one beneath it.
+ * The frame is a canvas, as in Figma: hover shows the component under the pointer; a click picks it (a double click opens
+ * it in a tab); a drag draws a marquee, or with the lasso tool a freehand outline, and picks every component it touches
+ * but the one it began on unless it holds it whole (runtime/region.ts), with the region. A click or a drag replaces what
+ * is picked, or in add mode (or with Shift) adds to it, so feedback can be about several components and how they relate;
+ * a click on a picked component lets it go, a click on nothing lets everything go. Option (Alt) picks the one beneath.
  */
 function Canvas(props: { width: number; height: number }) {
   const w = here();
@@ -169,7 +173,9 @@ function Canvas(props: { width: number; height: number }) {
   const to = signal<{ x: number; y: number } | null>(null);
   // the lasso's outline as it is drawn, in frame pixels
   const trail = signal<[number, number][]>([]);
+  // Shift (or add mode) adds to what is picked; Option (Alt) picks the one beneath the one picked
   let adding = false;
+  let beneath = false;
   const box = computed(() => {
     const a = from(),
       b = to();
@@ -186,7 +192,7 @@ function Canvas(props: { width: number; height: number }) {
     w.run(() => {
       if (!r.layers.length) return selection.set(null);
       const s = selection();
-      if (adding) return toggleLayer(r.scene, r.layers[0]!.layer, r.layers[0]!.box);
+      if (!beneath) return pressLayer(r.scene, r.layers[0]!.layer, r.layers[0]!.box, adding);
       const at = s?.scope === 'layer' ? r.layers.findIndex((l) => l.layer === s.layer) : -1;
       const next = r.layers[(at + 1) % r.layers.length]!;
       pickLayer(r.scene, next.layer, next.box);
@@ -217,7 +223,8 @@ function Canvas(props: { width: number; height: number }) {
   const grant = (e: Point, guided = false) => {
     playing.set(false);
     lassoing = !guided && pickTool() === 'lasso';
-    adding = !e.modifiers?.alt;
+    beneath = !!e.modifiers?.alt;
+    adding = !beneath && adds(e.modifiers?.shift);
     from.set({ x: e.locationX, y: e.locationY });
     to.set({ x: e.locationX, y: e.locationY });
     trail.set(lassoing ? [[e.locationX, e.locationY]] : []);
@@ -250,7 +257,7 @@ function Canvas(props: { width: number; height: number }) {
     if (!a) return;
     // a double click opens the component the first click picked (once that pick is back) in a tab; a second click
     // later picks the one beneath
-    if (secondPress('canvas')) return void picking.then(() => w.run(() => clicked && openLayer(clicked.scene, clicked.layer)));
+    if (secondPress('canvas', DOUBLE_MS)) return void picking.then(() => w.run(() => clicked && openLayer(clicked.scene, clicked.layer)));
     picking = click(a.x, a.y);
   };
   return (
@@ -768,7 +775,6 @@ export function PreviewPane() {
                     testID="play"
                   />
                   <PlayBar d={d()} />
-                  <PickTool />
                   <Clock jump={jump()} onJump={jump.set} />
                   {/* off: playing stops at the end; on: it starts again from the beginning */}
                   <IconButton
@@ -778,6 +784,7 @@ export function PreviewPane() {
                     onPress={() => looping.set(!looping())}
                     testID="loop"
                   />
+                  <PickTool />
                 </View>
               </View>
             </If>

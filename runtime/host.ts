@@ -454,7 +454,8 @@ async function handle(m: Msg) {
         scene = el.dataset.group || scene;
         // the elements of this group itself, not of a group inside it (that one is visited on its own)
         for (const l of [...el.querySelectorAll<HTMLElement>('[data-layer]')].filter((x) => x.closest('.scene') === el)) {
-          if (getComputedStyle(l).opacity === '0') continue;
+          // hidden (opacity 0, or left out of a tab that shows one element alone: solo) is not picked
+          if (!visible(l)) continue;
           const b = drawnBox(l, k);
           if (!b) continue;
           const seen = onFrame(b, meta.width, meta.height);

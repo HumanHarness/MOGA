@@ -7,7 +7,8 @@ import { type Timeline } from '../api';
 import { playhead, selection, timeline, duration, type ElementPick } from '../store';
 import { beforeShift, spans } from './compare';
 import { spot, type Point } from '../ui/spot';
-import { openLayer, secondPress, seek, setEnd, span, toggleLayer, picksOf } from './feedback';
+import { openLayer, secondPress, seek, setEnd, span, picksOf } from './feedback';
+import { pressLayer } from './preview-pick';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, perScope, scoped } from '../scope';
 import { partsOf, shownRows } from './timeline-rows';
@@ -180,10 +181,10 @@ export function brushEnd() {
   if (raf !== undefined) stopFrame(raf);
   drawn().edgeRaf = undefined;
   if (!b || b.moved) return;
-  // a tap: on an element, add it to what is picked or take it out (twice, open it in a tab); anywhere else, let the
+  // a tap: on an element, pick it as the pick mode says, or let it go (twice, open it in a tab); anywhere else, let the
   // selection go; either way, see that frame
   if (b.part && secondPress(`part:${b.part.scene}/${b.part.layer}`)) return openLayer(b.part.scene, b.part.layer);
-  else if (b.part) toggleLayer(b.part.scene, b.part.layer);
+  else if (b.part) pressLayer(b.part.scene, b.part.layer);
   else selection.set(null);
   seek(b.t0);
 }

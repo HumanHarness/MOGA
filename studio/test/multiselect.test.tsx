@@ -1,4 +1,4 @@
-// Pointing at several things at once: a click on the timeline's blocks (and on the frame) adds to what is picked, no
+// Pointing at several things at once: in add mode (moga.pickMode) a click on the timeline's blocks (and on the frame) adds to what is picked, no
 // Shift needed, so feedback names every component it is about and the seconds they span together; a click on empty
 // space or Escape lets it go. nsh test test/multiselect.test.tsx (no --target), against a freshly seeded demo.
 import { expect, open, test } from 'nsh/test';
@@ -12,7 +12,7 @@ test('a click adds to what is picked, Escape lets it go', async () => {
     width: 1440,
     height: 900,
     network: 'live',
-    storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.pickMode': 'add', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor('id:part-intro-kicker', { timeout: 20000 });
   // the frame is a canvas: no button to start circling
@@ -38,7 +38,7 @@ test('clicks pick elements on several tracks and in several scenes', async () =>
     width: 1440,
     height: 900,
     network: 'live',
-    storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.pickMode': 'add', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor('id:part-intro-kicker', { timeout: 20000 });
   await app.drag('id:part-intro-kicker', { x: 0 });

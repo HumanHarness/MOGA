@@ -34,12 +34,12 @@ import {
   soloTracks,
   span,
   toggleHidden,
-  toggleLayer,
   picksOf,
   pickMany,
   toggleSolo,
 } from './feedback';
 import { t as tr } from 'nsh/i18n';
+import { pressLayer } from './preview-pick';
 import { bind, here, scoped } from '../scope';
 import { ACTIONS_MIN, ACTIONS_WIDE, Chooser, ClipActions, ClipFeedback, Feedback, exampleSpan, hoverPart, type FeedItem } from './timeline-feedback';
 import { Lane, Ruler, Span, brushEnd, brushMove, brushStart, brushing, drawn, onTracksScroll } from './timeline-brush';
@@ -189,7 +189,7 @@ const partName = scoped('');
 const renaming = (p: Block) => renamingPart()?.scene === p.scene && renamingPart()?.layer === p.layer;
 /** A tap on a block's name picks the element, as one on the block does; a second one types a new name. */
 function nameTap(p: Block) {
-  if (!secondPress(`name:${p.scene}/${p.layer}`)) return toggleLayer(p.scene, p.layer);
+  if (!secondPress(`name:${p.scene}/${p.layer}`)) return pressLayer(p.scene, p.layer);
   partName.set(p.name ?? p.layer);
   renamingPart.set({ scene: p.scene, layer: p.layer });
 }

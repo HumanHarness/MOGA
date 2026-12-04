@@ -160,5 +160,9 @@ test('a picked element is outlined as drawn, and followed as it changes shape', 
     [300, 280],
   ];
   assert.deepEqual((await ask({ region: { x: 300, y: 150, w: 45, h: 130 }, path: begun })).sort(), ['far', 'near']);
+  // a layer's tab shows one element alone (solo): what is hidden around it is not picked
+  await send({ type: 'solo', layers: ['plain'] });
+  assert.deepEqual(await ask({ region: { x: 0, y: 0, w: 400, h: 300 } }), ['plain']);
+  await send({ type: 'solo', layers: [] });
   await page.close();
 });

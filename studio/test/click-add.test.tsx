@@ -1,4 +1,4 @@
-// With the mouse, a click on a timeline block adds it to what is picked, no Shift. Hovering a block shows its buttons
+// With the mouse, in add mode (moga.pickMode), a click on a timeline block adds it to what is picked, no Shift. Hovering a block shows its buttons
 // (打开, 引用, 批注) only when it is wide enough to keep its middle free: on a narrow block they would sit under the
 // pointer, and a click meant to pick it would open it in a tab instead.
 // nsh test --target web test/click-add.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
@@ -15,7 +15,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       colorScheme,
       network: 'live',
       locale: 'zh-CN',
-      storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.pickMode': 'add', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:part-intro-kicker', { timeout: 20000 });
     for (const l of ['kicker', 'headline', 'sub']) {
