@@ -78,6 +78,7 @@ import { noteActive } from './features/home';
 import { openLinked } from './features/projects';
 import { Splash, splashReady } from './features/splash';
 import { ensureEngine } from './features/engine';
+import { decided, phone, PhoneApp } from './features/phone.prototype';
 import { t as tr } from 'nsh/i18n';
 
 // every window has MOGA's own panels; a project's plugins add theirs to its window (features/plugins.tsx)
@@ -534,7 +535,16 @@ function ProjectWindow(props: { s: Win }) {
         <Head title={s.run(windowTitle)} lang={uiLangTag()} />
         {/* Ctrl/⌘ + and − (the desktop): the whole window, zoomed */}
         <Zoomed>
-          <App />
+          {/* PROTOTYPE: a phone gets one section at a time and a tab bar (features/phone.prototype.tsx) */}
+          <If when={decided()}>
+            <If when={phone()} else={<App />}>
+              <View class="flex-1" onLayout={bind((e) => windowSize.set({ width: e.bounds.size.width, height: e.bounds.size.height }))}>
+                <PhoneApp />
+                <ExportDialog />
+                <Snackbar />
+              </View>
+            </If>
+          </If>
         </Zoomed>
       </Window>
       {/* panels popped out into windows of their own (the desktop only) */}

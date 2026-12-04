@@ -1,6 +1,7 @@
 // The conversation: messages with what they quote and the tools the agent used, and a composer that takes quotes,
 // @-mentions and /skills the way Tobs' composer does (the query after @ or / opens a list; picking one makes a chip).
 import { PrototypeSwitcher } from './chat-compare.prototype';
+import { phone } from './phone-mode.prototype';
 import { batch, cleanup, computed, effect, Image, keymap, Scroll, signal, Text, untracked, Video, View, type ScrollRef, type Signal, type ViewRef } from 'nsh';
 import { Button as Press, command, RichEditor, setSuggestionOpen, type RichNodeJSON } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
@@ -752,7 +753,9 @@ export function ChatPane() {
       testID="chat-pane"
     >
       <Header />
-      <PrototypeSwitcher />
+      <If when={!phone()}>
+        <PrototypeSwitcher />
+      </If>
       <If when={!sessionsOpen()} else={<Sessions />}>
         <View class="flex-1">
           <If
