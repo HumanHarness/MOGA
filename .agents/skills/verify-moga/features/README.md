@@ -17,6 +17,7 @@ One file per user-facing feature. Each has four sections: `Sub-features`, `How t
 | Depth space: elements at a z, a camera with a lens (element "@camera"), focus pulls, shared nested compositions | CLI, HTTP, MCP, Studio | no | [depth-space.md](depth-space.md) |
 | Downloads from MOGA Hub: progress, resume, retries, integrity, cancel | CLI, HTTP, MCP, Studio | no | [hub-downloads.md](hub-downloads.md) |
 | Project packages: a whole project in the market (kind project), published, found and opened as a new project | CLI, HTTP, MCP | no | [project-packages.md](project-packages.md) |
+| Publishing any library item (or several picked) to the Marketplace from its own menu | CLI, HTTP, MCP, Studio | no | [publish-items.md](publish-items.md) |
 | Browsing the Marketplace (kind chips, next page on scroll, search on Enter, the starter's cards), a package's detail view and its link on trymoga.app | Studio, CLI, HTTP, MCP | no | [marketplace-detail.md](marketplace-detail.md) |
 | App icon: follow the theme, vivid, fixed looks (Dock and taskbar) | Studio (macOS, Windows) | no | [app-icon.md](app-icon.md) |
 | Whole projects on MOGA Hub: cloud saves, auto sync across computers, 发现项目 on the start screen | CLI, HTTP, MCP, Studio | no (yes for the Agent journey) | [cloud-projects.md](cloud-projects.md) |
