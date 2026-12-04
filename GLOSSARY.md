@@ -94,6 +94,10 @@ _Avoid_: backup, upload (saving is never publishing)
 A setting of a computer that keeps every project MOGA works on in step with its cloud save: it saves what changed here and takes in another computer's save, and when both changed it stops at a conflict for the person to settle.
 _Avoid_: merge, live collaboration (two computers never edit one copy at once, and nothing is merged but the version history)
 
+**Sample project**:
+MOGA's own short film with its footage, pictures and music, to try things on and where the onboarding tour runs: the official project package @moga/sample (or @moga/sample-en), opened from the Marketplace as a copy of one's own; MOGA does not ship it.
+_Avoid_: demo project, template, starter
+
 **Public project**:
 A cloud save its owner made public before projects were packages. The ones under an open license moved into the Marketplace as project packages; the others can still be opened by their id, and no new one is made.
 _Avoid_: for anything new (a project is shared as a project package), shared project, fork (an opened copy is the opener's own)

@@ -18,7 +18,8 @@ for (const colorScheme of ['light', 'dark'] as const)
       network: 'live',
     });
     await app.waitFor('id:launcher', { timeout: 20000 });
-    await app.press('id:launch-sample');
+    await app.waitFor('id:explore-open-sample', { timeout: 20000 });
+    await app.press('id:explore-open-sample');
     await app.waitFor('id:guide-intro', { timeout: 20000 });
     await app.press('id:guide-start');
     await app.waitFor('id:guide-step-panels >> text:认识左边的面板', { timeout: 10000 });

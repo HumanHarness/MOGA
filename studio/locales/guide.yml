@@ -1711,6 +1711,16 @@ guide.sample_failed:
   de: 'Das Beispielprojekt ließ sich nicht öffnen: %{why}'
   fr: "Le projet d'exemple ne s'est pas ouvert : %{why}"
   pt: 'O projeto de exemplo não abriu: %{why}'
+guide.sample_offline:
+  en: 'The sample project comes from the Marketplace: connect to the internet and try again.'
+  zh: '官方样例需要联网下载：连上网后再试。'
+  zh-Hant: '官方樣例需要連網下載：連上網後再試。'
+  ja: 'サンプルプロジェクトはマーケットからダウンロードします。インターネットに接続してもう一度お試しください。'
+  ko: '샘플 프로젝트는 마켓에서 내려받습니다. 인터넷에 연결한 뒤 다시 시도하세요.'
+  es: 'El proyecto de ejemplo se descarga del Marketplace: conéctate a internet y vuelve a intentarlo.'
+  de: 'Das Beispielprojekt kommt aus dem Marketplace: Verbinde dich mit dem Internet und versuche es erneut.'
+  fr: "Le projet d'exemple se télécharge depuis le Marketplace : connectez-vous à internet et réessayez."
+  pt: 'O projeto de exemplo vem do Marketplace: conecte-se à internet e tente de novo.'
 guide.sample_name:
   en: 'MOGA sample project'
   zh: 'MOGA 样例工程'

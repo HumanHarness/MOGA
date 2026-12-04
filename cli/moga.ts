@@ -7,7 +7,7 @@ import { findProject } from '../ops/project.ts';
 import type { Context } from '../ops/context.ts';
 import { createContext } from '../ops/context.ts';
 import { createHandler, listen, withProjects } from '../server/http.ts';
-import { listProjects, newProject, openProject, projectById, sampleName } from '../ops/projects.ts';
+import { listProjects, newProject, openProject, projectById } from '../ops/projects.ts';
 import type { RequestListener } from 'node:http';
 import path from 'node:path';
 import type { CheckResult } from '../ops/verify.ts';
@@ -82,13 +82,14 @@ function printDoctor(r: Doctor) {
   console.log(`\n${r.summary}${auto ? ' `moga doctor --fix` downloads Chromium for you.' : ''}`);
 }
 
-/** Where `moga serve` starts when it is not run in a project: the project opened last, else the sample project in the
- * language of this computer (LANG), copied into the MOGA home once. */
+/** Where `moga serve` starts when it is not run in a project: the project opened last, else a new empty one named in
+ * the language of this computer (LANG); the start screen offers the sample from the Marketplace. */
 function serveStart(): string {
   const last = listProjects().find((p) => !p.missing);
   if (last) return last.dir;
   const lang = (process.env.LC_ALL || process.env.LANG || Intl.DateTimeFormat().resolvedOptions().locale || 'en').replace('_', '-');
-  return newProject(sampleName(lang), undefined, true, lang).dir;
+  const name = lang.startsWith('zh') ? '我的工程' : 'My project';
+  return newProject(name).dir;
 }
 
 (async () => {

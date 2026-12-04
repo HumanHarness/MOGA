@@ -85,6 +85,14 @@ Why one library: a project shared two ways is two places to look and two sets of
 
 Enforced by: [project packages](../../test/project-packages.test.ts), [moving public projects](../../test/move-projects.test.ts), [no publishing in the projects table](../../test/cloud.test.ts).
 
+<a id="sample"></a>
+
+### The sample project is an official project package, not part of MOGA
+
+Decided (2026-12): MOGA ships no sample project. The sample is the official project package `@moga/sample` (Chinese, made from `examples/sample`) or `@moga/sample-en` (any other language, from `examples/sample-en`), published by MOGA with `node scripts/sample-package.ts --publish` (MOGA_HUB_TOKEN as `@moga/`). The start screen's 发现项目 pins the one in the Studio's language first, whatever the filter (the other one is not listed), and its 打开副本 opens it the start screen's way (`studio/features/sample.ts` `openSample`): a copy already on this computer opens again with the person's changes, otherwise it comes from the Marketplace as a copy named as the sample is (`hub_import { as }`), and the onboarding tour starts there as it did. Offline it says the sample needs the internet. `new_project` no longer copies a sample; `moga serve` with no project starts an empty one, and so does the web version's first visit (the sample's components' builds stay in the web build, since a tab cannot bundle them).
+
+Why: a sample in every download is footage and music nobody asked for twice, and an old copy of it once it improves; the Marketplace already shows, versions and opens projects. Why pinned and not a button of its own: it is one of the projects to explore, the first a new person should open.
+
 <a id="live-preview"></a>
 
 ## Live preview: the Hub builds each package's components, nothing asked of the publisher
