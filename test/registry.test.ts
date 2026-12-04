@@ -12,7 +12,7 @@ import type { Env } from '../hub/worker.ts';
 import crypto from 'node:crypto';
 import { npmImports, plainImports, tokensOf, type RegistryItem } from '../hub/registry.ts';
 import { shadcnCssVars, toCss } from '../hub/tokens-export.ts';
-import { contentHash, zipBundle } from '../ops/package-format.ts';
+import { contentHash, zipPackage } from '../ops/package-format.ts';
 import { PLAYER_FILES } from '../packages/player/dist/files.gen.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
@@ -204,7 +204,7 @@ test('a bundle’s own tokens come out flattened as MOGA reads them, with their 
     'tokens/brand.gap.json': enc({ $type: 'dimension', $value: '24px' }),
   };
   const hashes = Object.fromEntries(Object.entries(files).map(([k, b]) => [k, crypto.createHash('sha256').update(b).digest('hex')]));
-  const bytes = zipBundle(
+  const bytes = zipPackage(
     {
       format: 1,
       kind: 'bundle',
@@ -319,7 +319,7 @@ test('the Hub takes open licences only, so anything on it is free to use outside
   const files = { 'tokens/brand.red.json': enc({ $type: 'color', $value: '#ff0000' }) };
   const hashes = Object.fromEntries(Object.entries(files).map(([k, b]) => [k, crypto.createHash('sha256').update(b).digest('hex')]));
   const bundle = (license: string) =>
-    zipBundle(
+    zipPackage(
       {
         format: 1,
         kind: 'bundle',

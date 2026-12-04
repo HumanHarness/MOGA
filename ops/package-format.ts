@@ -16,6 +16,10 @@
 // video or sound (MEDIA_TYPES). A media file is either in the zip (a package file passed by hand) or, as the Hub keeps
 // it, outside: the manifest's remote lists it by its size and its CHUNK-sized pieces' hashes, fetched apart and checked
 // against its hash in files (which the package hash covers, so where the bytes travel never changes the package).
+// A project package is a whole project's compositions and what they need: { format: 1, kind: "project", name, version,
+// title, description, license, compositions: [<name>, …] (the cover's first), files, remote?, hash }, its files under
+// project/ at the paths they take in a project (moga.json, TASTE.md, compositions/…, components/…, media/…). It is
+// never imported into a project: it opens as a new one (project-package.ts).
 import crypto from 'node:crypto';
 import { unzipSync, zipSync, type Zippable } from 'fflate';
 import { parseCube } from '../core/grade.ts';
@@ -24,12 +28,17 @@ export const EXT = '.mogapkg';
 export const MANIFEST = 'moga-package.json';
 export const PREFIX = 'component/';
 export const BUNDLE_PREFIX = 'bundle/';
+export const PROJECT_PREFIX = 'project/';
+/** The kinds of package, and the folder of the zip each keeps its files in. */
+export const PACKAGE_KINDS = ['component', 'bundle', 'project'] as const;
+export type PackageKind = (typeof PACKAGE_KINDS)[number];
+const prefixOf = (kind: PackageKind) => (kind === 'component' ? PREFIX : kind === 'bundle' ? BUNDLE_PREFIX : PROJECT_PREFIX);
 /** What a package may hold, by extension: code, text, data, fonts and pictures. Video and sound never. */
 // code and text, pictures, fonts
 export const FILE_TYPES = ['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'json', 'css', 'html', 'md', 'txt', 'yml', 'yaml', 'glsl', 'vert', 'frag', 'wgsl', 'cube']
   .concat(['svg', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'avif'])
   .concat(['woff', 'woff2', 'ttf', 'otf']);
-/** Video and sound a bundle's media item may be (besides a picture). */
+/** Video and sound a bundle's media item or a project's media may be (besides a picture). */
 export const MEDIA_TYPES = ['mp4', 'webm', 'mov', 'm4v', 'mp3', 'wav', 'm4a', 'aac', 'ogg', 'oga', 'flac', 'opus'];
 const PICTURES = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'svg'];
 const extOf = (rel: string) => /\.([^./]+)$/.exec(rel)?.[1]?.toLowerCase() ?? '';
@@ -165,6 +174,33 @@ export type BundleManifest = {
   hash: string;
 };
 
+export type ProjectManifest = {
+  format: 1;
+  kind: 'project';
+  name: string;
+  version: string;
+  title: string;
+  description: string;
+  license: string;
+  /** Its compositions by name, the one its cover shows first. */
+  compositions: string[];
+  /** Each file by its path in the project, with the sha256 of its bytes. */
+  files: Record<string, string>;
+  /** Media files kept outside the zip (on the Hub), as a bundle's. */
+  remote?: Remote;
+  hash: string;
+};
+/** A composition's name, as its file is compositions/<name>.json. */
+export const COMPOSITION_NAME = /^[\w-][\w .-]{0,119}$/;
+/** What a project package never holds, by its first folder: renders, chats, the version history, golden frames, the
+ * documents a person brought, and anything hidden. Its library holds only how things are filed and media ids. */
+export function projectPathKept(rel: string): boolean {
+  const s = rel.split('/');
+  if (['out', 'chats', 'history', 'golden', 'documents', 'node_modules'].includes(s[0])) return false;
+  if (s[0] === 'library') return s.length === 2 && (s[1] === 'folders.json' || s[1] === 'media.json');
+  return true;
+}
+
 export type Manifest = {
   format: 1;
   kind: 'component';
@@ -201,13 +237,14 @@ export const fileName = (m: Pick<Manifest, 'name' | 'version'>) => `${m.name.rep
  * content hash as written. Anything else is refused before a byte reaches a project. */
 export function readPackage(bytes: Uint8Array): { manifest: Manifest; files: Record<string, Uint8Array>; previews: Record<string, Uint8Array> } {
   const r = readAny(bytes);
+  if (r.manifest.kind === 'project') throw new Error('this package is a whole project; open it as a new project with open_pack or hub_import');
   if (r.manifest.kind !== 'component') throw new Error('this package is a bundle (several things from a folder); import it with import_package or hub_import');
   return r as { manifest: Manifest; files: Record<string, Uint8Array>; previews: Record<string, Uint8Array> };
 }
 
 /** Reads a component package or a bundle, checked whole as readPackage says. */
 export function readAny(bytes: Uint8Array): {
-  manifest: Manifest | BundleManifest;
+  manifest: Manifest | BundleManifest | ProjectManifest;
   files: Record<string, Uint8Array>;
   previews: Record<string, Uint8Array>;
   /** The media files its manifest lists that are outside the zip, to fetch by their pieces (fillRemote). */
@@ -221,8 +258,8 @@ export function readAny(bytes: Uint8Array): {
   try {
     entries = unzipSync(bytes, {
       filter: (f) => {
-        // a bundle's video and sound have a budget of their own; everything else, the package's
-        const media = f.name.startsWith(`${BUNDLE_PREFIX}media/`) && MEDIA_TYPES.includes(extOf(f.name));
+        // a bundle's or a project's video and sound have a budget of their own; everything else, the package's
+        const media = (f.name.startsWith(`${BUNDLE_PREFIX}media/`) || f.name.startsWith(`${PROJECT_PREFIX}media/`)) && MEDIA_TYPES.includes(extOf(f.name));
         if (media) declaredMedia += f.originalSize;
         else declared += f.originalSize;
         count++;
@@ -236,18 +273,18 @@ export function readAny(bytes: Uint8Array): {
   }
   const raw = entries[MANIFEST];
   if (!raw) throw new Error(`not a MOGA package: it has no ${MANIFEST}`);
-  let m: Manifest | BundleManifest;
+  let m: Manifest | BundleManifest | ProjectManifest;
   try {
     m = JSON.parse(new TextDecoder().decode(raw));
   } catch {
     throw new Error(`not a MOGA package: ${MANIFEST} is not JSON`);
   }
   if (m.format !== 1) throw new Error(`this package is format ${JSON.stringify(m.format)}; this MOGA reads format 1 (update MOGA)`);
-  if (m.kind !== 'component' && m.kind !== 'bundle')
-    throw new Error(`this package holds a ${JSON.stringify((m as { kind: unknown }).kind)}; this MOGA imports components and bundles`);
+  if (!(PACKAGE_KINDS as readonly unknown[]).includes(m.kind))
+    throw new Error(`this package holds a ${JSON.stringify((m as { kind: unknown }).kind)}; this MOGA imports components, bundles and projects`);
   if (!NAME.test(m.name || '') || !VERSION.test(m.version || '')) throw new Error('the package has no valid name and version');
   if (m.kind === 'component') checkTag(m.tag);
-  const prefix = m.kind === 'component' ? PREFIX : BUNDLE_PREFIX;
+  const prefix = prefixOf(m.kind);
   if (!m.files || typeof m.files !== 'object') throw new Error('the package lists no files');
   const files: Record<string, Uint8Array> = {};
   const previews: Record<string, Uint8Array> = {};
@@ -264,14 +301,14 @@ export function readAny(bytes: Uint8Array): {
     if (!rel || rel.startsWith('/') || rel.split('/').some((s) => s === '..' || s === '' || s.startsWith('.')) || rel.includes('\\'))
       throw new Error(`the package holds a file with an unsafe path: ${key}`);
     if (!(rel in m.files)) throw new Error(`the package holds ${rel}, which its manifest does not list`);
-    checkFileType(rel, m.kind === 'bundle' && rel.startsWith('media/'));
+    checkFileType(rel, m.kind !== 'component' && rel.startsWith('media/'));
     if (sha(b) !== m.files[rel]) throw new Error(`${rel} is not the file the package was made with (its hash differs)`);
     files[rel] = b;
   }
   const remote: Remote = {};
   for (const rel of Object.keys(m.files)) {
     if (files[rel]) continue;
-    const r = m.kind === 'bundle' ? m.remote?.[rel] : undefined;
+    const r = m.kind !== 'component' ? m.remote?.[rel] : undefined;
     if (!r) throw new Error(`the package lists ${rel} but does not hold it`);
     checkFileType(rel, rel.startsWith('media/'));
     if (!rel.startsWith('media/') || !Number.isSafeInteger(r.size) || r.size <= 0 || !Array.isArray(r.chunks))
@@ -280,7 +317,7 @@ export function readAny(bytes: Uint8Array): {
       throw new Error(`${rel}: its pieces do not match its size`);
     remote[rel] = { size: r.size, chunks: [...r.chunks] };
   }
-  const isMedia = (rel: string) => m.kind === 'bundle' && rel.startsWith('media/') && !rel.startsWith('media/luts/');
+  const isMedia = (rel: string) => m.kind !== 'component' && rel.startsWith('media/') && !rel.startsWith('media/luts/');
   const code = Object.entries(files).reduce((n, [rel, b]) => n + (isMedia(rel) ? 0 : b.length), 0);
   if (code > MAX_BYTES || Object.keys(m.files).length > MAX_FILES)
     throw new Error(`the package holds more than ${MAX_BYTES / 1048576} MB or ${MAX_FILES} files`);
@@ -288,8 +325,12 @@ export function readAny(bytes: Uint8Array): {
     .filter(isMedia)
     .map((rel) => files[rel]?.length ?? remote[rel]!.size);
   if (media.some((n) => n > MAX_MEDIA_FILE)) throw new Error(`a media file is at most ${MAX_MEDIA_FILE / 1048576} MB`);
-  if (media.reduce((a, b) => a + b, 0) > MAX_MEDIA_BYTES) throw new Error(`a bundle's media are at most ${MAX_MEDIA_BYTES / 1048576} MB together`);
+  if (media.reduce((a, b) => a + b, 0) > MAX_MEDIA_BYTES) throw new Error(`a package's media are at most ${MAX_MEDIA_BYTES / 1048576} MB together`);
   if (contentHash(m.files) !== m.hash) throw new Error('the package hash does not match its files');
+  if (m.kind === 'project') {
+    checkProject(m, files);
+    return { manifest: m, files, previews, remote };
+  }
   if (m.kind === 'bundle') {
     checkBundle(m, files, remote);
     return { manifest: m, files, previews, remote };
@@ -299,6 +340,13 @@ export function readAny(bytes: Uint8Array): {
   return { manifest: m, files, previews, remote };
 }
 
+/** Each component a package holds as its own [tag, the prefix of its files]: a component package's one, a bundle's
+ * components; a project's none (it is listed whole: no live preview or registry item of its own). */
+export function componentFolders(m: Manifest | BundleManifest | ProjectManifest): [string, string][] {
+  if (m.kind === 'component') return [[m.tag, '']];
+  return m.kind === 'bundle' ? m.items.filter((i) => i.kind === 'component').map((i) => [i.name, `components/${i.name}/`]) : [];
+}
+
 /** A media file's pieces' hashes, CHUNK bytes each (the last shorter), as the Hub's chunks are named. */
 export function piecesOf(b: Uint8Array): string[] {
   const out: string[] = [];
@@ -306,32 +354,33 @@ export function piecesOf(b: Uint8Array): string[] {
   return out;
 }
 
-/** A bundle zipped as packing writes it: the manifest, its files under bundle/ (media stored, not deflated: they are
- * compressed already) and its covers. */
-export function zipBundle(m: BundleManifest, files: Record<string, Uint8Array>, previews: Record<string, Uint8Array> = {}): Uint8Array {
+/** A bundle or a project package zipped as packing writes it: the manifest, its files under bundle/ or project/ (media
+ * stored, not deflated: they are compressed already) and its covers. */
+export function zipPackage(m: BundleManifest | ProjectManifest, files: Record<string, Uint8Array>, previews: Record<string, Uint8Array> = {}): Uint8Array {
   const entries: Zippable = { [MANIFEST]: new TextEncoder().encode(JSON.stringify(m, null, 2) + '\n') };
-  for (const rel of Object.keys(files).sort()) entries[BUNDLE_PREFIX + rel] = MEDIA_TYPES.includes(extOf(rel)) ? [files[rel], { level: 0 }] : files[rel];
+  const prefix = prefixOf(m.kind);
+  for (const rel of Object.keys(files).sort()) entries[prefix + rel] = MEDIA_TYPES.includes(extOf(rel)) ? [files[rel], { level: 0 }] : files[rel];
   for (const [n, b] of Object.entries(previews)) entries[PREVIEW + n] = b;
   return zipSync(entries, { level: 6, mtime: new Date(1980, 0, 2) });
 }
 
-/** A bundle as the Hub keeps it: its media files out of the zip, listed in remote by their pieces, and those files
- * apart, to send as chunks. The package hash is the same. A component package, or a bundle with no media in its zip,
- * comes back as it was. */
+/** A bundle or a project package as the Hub keeps it: its media files out of the zip, listed in remote by their pieces,
+ * and those files apart, to send as chunks. The package hash is the same. A component package, or one with no media in
+ * its zip, comes back as it was. */
 export function splitMedia(bytes: Uint8Array): { bytes: Uint8Array; media: Record<string, Uint8Array> } {
   const { manifest: m, files, previews, remote } = readAny(bytes);
-  if (m.kind !== 'bundle') return { bytes, media: {} };
+  if (m.kind === 'component') return { bytes, media: {} };
   const media = Object.fromEntries(Object.entries(files).filter(([rel]) => rel.startsWith('media/') && MEDIA_TYPES.includes(extOf(rel))));
   if (!Object.keys(media).length) return { bytes, media };
   const kept = Object.fromEntries(Object.entries(files).filter(([rel]) => !media[rel]));
   const all: Remote = { ...remote, ...Object.fromEntries(Object.entries(media).map(([rel, b]) => [rel, { size: b.length, chunks: piecesOf(b) }])) };
-  return { bytes: zipBundle({ ...m, remote: all }, kept, previews), media };
+  return { bytes: zipPackage({ ...m, remote: all }, kept, previews), media };
 }
 
-/** A bundle whose remote media were fetched, whole again: each piece and each file checked against its hash. */
+/** A bundle or project package whose remote media were fetched, whole again: each piece and each file checked against its hash. */
 export function joinMedia(bytes: Uint8Array, pieces: (rel: string, i: number, hash: string) => Uint8Array): Uint8Array {
   const { manifest: m, files, previews, remote } = readAny(bytes);
-  if (m.kind !== 'bundle' || !Object.keys(remote).length) return bytes;
+  if (m.kind === 'component' || !Object.keys(remote).length) return bytes;
   const all = { ...files };
   for (const [rel, r] of Object.entries(remote)) {
     const parts = r.chunks.map((h, i) => {
@@ -345,7 +394,25 @@ export function joinMedia(bytes: Uint8Array, pieces: (rel: string, i: number, ha
     all[rel] = b;
   }
   const { remote: _gone, ...rest } = m;
-  return zipBundle(rest, all, previews);
+  return zipPackage(rest, all, previews);
+}
+
+/** A project package holds a project: its moga.json, the compositions it lists, and nothing a project package leaves out. */
+function checkProject(m: ProjectManifest, files: Record<string, Uint8Array>): void {
+  if (!files['moga.json']) throw new Error('the project package has no moga.json');
+  try {
+    const c = JSON.parse(new TextDecoder().decode(files['moga.json']));
+    if (!c || typeof c !== 'object' || Array.isArray(c)) throw new Error();
+  } catch {
+    throw new Error("the project package's moga.json is not a JSON object");
+  }
+  if (!Array.isArray(m.compositions) || !m.compositions.length) throw new Error('the project package lists no compositions');
+  if (new Set(m.compositions).size !== m.compositions.length) throw new Error('the project package lists a composition twice');
+  for (const c of m.compositions) {
+    if (typeof c !== 'string' || !COMPOSITION_NAME.test(c)) throw new Error(`invalid composition name ${JSON.stringify(c)}`);
+    if (!(`compositions/${c}.json` in m.files)) throw new Error(`the project package lists composition ${c} but has no compositions/${c}.json`);
+  }
+  for (const rel of Object.keys(m.files)) if (!projectPathKept(rel)) throw new Error(`a project package never holds ${rel}`);
 }
 
 /** A bundle's items and files agree: each file belongs to a listed item, each item has what it needs. */
@@ -401,7 +468,9 @@ export type PackageItem = {
 
 /** What a package holds, item by item, with the title and description each gives itself: a component's schema.json,
  * a skill's SKILL.md front matter, a rule's reason, a token's $description. Read from the checked files, no disk. */
-export function itemsOf(m: Manifest | BundleManifest, files: Record<string, Uint8Array>): PackageItem[] {
+export function itemsOf(m: Manifest | BundleManifest | ProjectManifest, files: Record<string, Uint8Array>): PackageItem[] {
+  // a project is listed whole, never item by item
+  if (m.kind === 'project') return [];
   const text = (rel: string) => (files[rel] ? new TextDecoder().decode(files[rel]) : '');
   const json = (rel: string): Record<string, unknown> => {
     try {

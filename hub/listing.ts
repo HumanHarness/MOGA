@@ -2,8 +2,19 @@
 // and the items list (items.ts) order packages by.
 import { avatarUrl, type Row } from './base.ts';
 
-/** A bundle's items counted by kind, and the folder it was packed from. */
+/** A bundle's items counted by kind, and the folder it was packed from; a project's compositions, components and media
+ * counted, with its compositions' names (the cover's first). */
 const bundleOf = (r: Row) => {
+  if (r.kind === 'project' && r.manifest) {
+    const m = JSON.parse(String(r.manifest)) as { compositions?: string[]; files?: Record<string, string> };
+    const paths = Object.keys(m.files ?? {});
+    const components = new Set(paths.flatMap((p) => /^components\/([^/]+)\//.exec(p)?.slice(1) ?? []));
+    const media = paths.filter((p) => p.startsWith('media/') && !p.startsWith('media/luts/')).length;
+    const contents: Record<string, number> = { composition: m.compositions?.length ?? 0 };
+    if (components.size) contents.component = components.size;
+    if (media) contents.media = media;
+    return { contents, compositions: m.compositions ?? [] };
+  }
   if (r.kind !== 'bundle' || !r.manifest) return {};
   const m = JSON.parse(String(r.manifest)) as { folder?: string; items?: { kind: string }[] };
   const contents: Record<string, number> = {};

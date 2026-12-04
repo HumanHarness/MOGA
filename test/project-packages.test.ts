@@ -1,0 +1,165 @@
+// Project packages (ops/project-package.ts, kind "project"): a whole project packed for MOGA Hub's market, published,
+// found with hub_search kind project, and opened as a new project, never merged into one. Against the Hub running in
+// this process (hub/local.ts). No network beyond this computer, no browser.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { unzipSync, zipSync } from 'fflate';
+import { d1, r2, serve } from '../hub/local.ts';
+import type { Env } from '../hub/worker.ts';
+import { registry } from '../ops/registry.ts';
+import { createContext } from '../ops/context.ts';
+import { contentHash, readAny, readPackage, sha, zipPackage, type ProjectManifest } from '../ops/package-format.ts';
+import { tmpProject } from './helpers.ts';
+
+process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
+const bucket = r2();
+const env: Env = { DB: d1(), BLOBS: bucket, HUB_ADMIN_TOKEN: 'secret' };
+const { server, url: base } = await serve(env);
+process.env.MOGA_HUB_URL = base;
+process.env.MOGA_HUB_TOKEN = 'secret';
+after(() => server.close());
+
+const run = (ctx: ReturnType<typeof createContext>, name: string, input: Record<string, unknown> = {}): Promise<any> => registry.run(name, input, ctx);
+
+/** The sample project with what a project package leaves out added: a chat, a render, judgements, unused footage and a
+ * linked codebase on this computer. */
+function sample() {
+  const ctx = createContext(tmpProject('sample'));
+  const d = ctx.project.dir;
+  for (const [rel, text] of [
+    ['chats/c1.json', '{}'],
+    ['out/promo.mp4', 'x'],
+    ['library/examples/e1.json', '{}'],
+    ['library/folders.json', '{"folders":[]}'],
+    ['media/unused.mp4', 'not used'],
+    ['notes.psd', 'x'],
+  ]) {
+    fs.mkdirSync(path.dirname(path.join(d, rel)), { recursive: true });
+    fs.writeFileSync(path.join(d, rel), text);
+  }
+  const m = JSON.parse(fs.readFileSync(path.join(d, 'moga.json'), 'utf8'));
+  fs.writeFileSync(path.join(d, 'moga.json'), JSON.stringify({ ...m, codebases: [{ name: 'app', path: '/Users/someone/app' }] }));
+  return ctx;
+}
+
+test('pack_project_package takes the compositions and what they need, and says what it leaves out', async () => {
+  const ctx = sample();
+  const r = await run(ctx, 'pack_project_package', { version: '1.0.0', name: 'moga-sample', composition: 'promo', preview: false });
+  assert.equal(r.kind, 'project');
+  assert.equal(r.title, ctx.project.name);
+  assert.equal(r.compositions[0], 'promo');
+  assert.deepEqual([...r.compositions].sort(), ctx.project.list('compositions'));
+  for (const f of [
+    'moga.json',
+    'TASTE.md',
+    'compositions/promo.json',
+    'components/m3e-button/schema.json',
+    'media/app.webm',
+    'media/coffee.webp',
+    'library/folders.json',
+  ])
+    assert.ok(r.files.includes(f), f);
+  assert.ok(!r.files.some((f: string) => /^(chats|out|history|golden)\//.test(f) || f === 'library/examples/e1.json' || f === 'media/unused.mp4'));
+  const why = Object.fromEntries(r.skipped.map((s: { path: string; why: string }) => [s.path, s.why]));
+  assert.equal(why['media/unused.mp4'], 'no composition uses it');
+  assert.match(why['chats/'], /chats stay/);
+  assert.match(why['history/'], /version history/);
+  assert.match(why['library/examples/e1.json'], /judgements/);
+  assert.match(why['notes.psd'], /not \.psd/);
+  // the paths of this computer stay on it
+  const { files } = readAny(new Uint8Array(fs.readFileSync(r.file)));
+  assert.equal(JSON.parse(new TextDecoder().decode(files['moga.json'])).codebases, undefined);
+  // the same project packs to the same hash
+  assert.equal((await run(ctx, 'pack_project_package', { version: '1.0.0', name: 'moga-sample', composition: 'promo', preview: false })).hash, r.hash);
+  await assert.rejects(run(ctx, 'pack_project_package', { version: '1.0.0', composition: 'nope', preview: false }), /no composition "nope"/);
+});
+
+test('a project package opens as a new project; it never goes into an open one', async () => {
+  const ctx = sample();
+  const r = await run(ctx, 'pack_project_package', { version: '1.0.0', name: 'moga-sample', preview: false });
+  const data = Buffer.from(fs.readFileSync(r.file)).toString('base64');
+  const other = createContext(tmpProject());
+  await assert.rejects(run(other, 'import_package', { data }), /whole project: open it as a new project/);
+  assert.throws(() => readPackage(new Uint8Array(fs.readFileSync(r.file))), /whole project/);
+  const opened = await run(other, 'open_pack', { data, name: 'From the market' });
+  assert.notEqual(opened.dir, ctx.project.dir);
+  assert.equal(path.basename(opened.dir), 'From the market');
+  const there = createContext(opened.dir);
+  assert.deepEqual(there.project.list('compositions'), ctx.project.list('compositions'));
+  assert.ok(fs.readFileSync(path.join(opened.dir, 'media', 'app.webm')).equals(fs.readFileSync(path.join(ctx.project.dir, 'media', 'app.webm'))));
+  const config = JSON.parse(fs.readFileSync(path.join(opened.dir, 'moga.json'), 'utf8'));
+  assert.deepEqual(config.from, { package: 'moga-sample', version: '1.0.0', hash: r.hash, title: r.title, license: 'MIT' });
+  assert.ok(!fs.existsSync(path.join(opened.dir, 'chats')));
+  // its compositions still read where it opened
+  assert.ok(there.project.compiled({ composition: 'promo' }));
+});
+
+test('a project package is checked whole: a changed file or a path a project package never holds is refused', async () => {
+  const ctx = sample();
+  const bytes = new Uint8Array(fs.readFileSync((await run(ctx, 'pack_project_package', { version: '1.0.0', name: 'moga-sample', preview: false })).file));
+  const entries = unzipSync(bytes);
+  entries['project/TASTE.md'] = new TextEncoder().encode('changed');
+  assert.throws(() => readAny(zipSync(entries)), /TASTE.md is not the file the package was made with/);
+
+  const files = { 'moga.json': new TextEncoder().encode('{"name":"x"}'), 'compositions/a.json': new TextEncoder().encode('{}') };
+  const hashes = (f: Record<string, Uint8Array>) => Object.fromEntries(Object.entries(f).map(([k, b]) => [k, sha(b)]));
+  const manifest = (f: Record<string, Uint8Array>, compositions = ['a']): ProjectManifest => ({
+    format: 1,
+    kind: 'project',
+    name: 'x',
+    version: '1.0.0',
+    title: 'x',
+    description: '',
+    license: 'MIT',
+    compositions,
+    files: hashes(f),
+    hash: contentHash(hashes(f)),
+  });
+  assert.equal(readAny(zipPackage(manifest(files), files)).manifest.kind, 'project');
+  const chats = { ...files, 'chats/c.json': new TextEncoder().encode('{}') };
+  assert.throws(() => readAny(zipPackage(manifest(chats), chats)), /never holds chats\/c.json/);
+  assert.throws(() => readAny(zipPackage(manifest(files, ['b']), files)), /lists composition b but has no compositions\/b.json/);
+  const { 'moga.json': _, ...bare } = files;
+  assert.throws(() => readAny(zipPackage(manifest(bare), bare)), /no moga.json/);
+});
+
+test('a project goes to the Hub: listed under kind project only, its card counts what it holds, hub_import opens it new', async () => {
+  const ctx = sample();
+  const r = await run(ctx, 'hub_publish', { whole_project: true, version: '1.0.0', name: 'moga-sample', description: 'A launch film', preview: false });
+  assert.equal(r.version, '1.0.0');
+  // its video and sound went as pieces apart from the package; its pictures stayed in it
+  const slim = readAny(new Uint8Array(await (await bucket.get(`blobs/${r.hash}.mogapkg`))!.arrayBuffer()));
+  assert.deepEqual(Object.keys(slim.remote).sort(), ['media/app.webm', 'media/launch-sequence.mp3', 'media/music.mp3', 'media/studio-take.webm']);
+  assert.ok(slim.files['media/coffee.webp']);
+
+  const user = createContext(tmpProject());
+  // a search with no kind lists what one imports into a project, so a MOGA from before never sees a project
+  assert.deepEqual((await run(user, 'hub_search', { query: 'moga-sample' })).packages, []);
+  const [card] = (await run(user, 'hub_search', { query: 'launch film', kind: 'project' })).packages;
+  assert.equal(card.kind, 'project');
+  assert.equal(card.compositions.length, ctx.project.list('compositions').length);
+  assert.deepEqual(card.contents, { composition: ctx.project.list('compositions').length, component: 7, media: 8 });
+  assert.equal((await fetch(`${base}/v1/packages?kind=nope`)).status, 400);
+  // a project is listed whole, never item by item
+  assert.ok(!(await run(user, 'hub_items', { query: 'moga-sample' })).items.length);
+
+  const before = fs.readdirSync(path.join(user.project.dir, 'compositions')).sort();
+  const got = await run(user, 'hub_import', { name: 'moga-sample' });
+  assert.equal(got.opened, true);
+  assert.equal(got.from.package, 'moga-sample');
+  assert.equal(got.later, undefined);
+  assert.deepEqual(fs.readdirSync(path.join(user.project.dir, 'compositions')).sort(), before);
+  assert.ok(fs.readFileSync(path.join(got.dir, 'media', 'music.mp3')).equals(fs.readFileSync(path.join(ctx.project.dir, 'media', 'music.mp3'))));
+  // opened from the market's link, it opens with the slim package and its video and sound come after (fetch_media)
+  const opened = await run(user, 'open_pack', { url: `${base}/v1/blobs/${r.hash}` });
+  assert.equal(opened.later, 4);
+  assert.ok(!fs.existsSync(path.join(opened.dir, 'media', 'music.mp3')));
+  await run(createContext(opened.dir), 'fetch_media', {});
+  assert.ok(fs.readFileSync(path.join(opened.dir, 'media', 'music.mp3')).equals(fs.readFileSync(path.join(ctx.project.dir, 'media', 'music.mp3'))));
+  await assert.rejects(run(user, 'hub_import', { name: 'moga-sample', items: ['component:m3e-button'] }), /opens whole/);
+  // a name stays one kind
+  await assert.rejects(run(ctx, 'hub_publish', { tag: 'm3e-button', version: '9.0.0', name: 'moga-sample', preview: false }), /is a project/);
+});

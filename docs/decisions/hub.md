@@ -52,6 +52,20 @@ Why not merge files: compositions are JSON a person and an agent edit freely, an
 
 Enforced by: [auto sync](../../test/cloud-sync.test.ts).
 
+<a id="project-packages"></a>
+
+## Project packages: a whole project in the market, opened as a new project
+
+A project goes to the market as a package of its own kind (`kind: "project"` in the same `.mogapkg` format, `ops/project-package.ts`), so it is listed, ranked, favorited, versioned, yanked and imported exactly as components and bundles are, under the same open licences. It holds the project's documents and what its compositions need: moga.json without this computer's paths (linked codebases, references outside it), TASTE.md, its tokens, compositions, assets and locales, its own components, skills, code rules and colour looks, how its library files them (`library/folders.json`, `library/media.json`), and the media its compositions use. Media no composition uses, renders, chats, the version history, golden frames, documents, feedback and judgements stay with the project, and packing lists them (`skipped`, with why). Media have the bundle's limits (256 MB a file, 1 GB together) and travel the same way: in the zip when packed by hand, as chunks beside a slim package on the Hub. The cover is a still of one composition (the first unless `composition` names another), the frame of four across it that shows the most, light and dark.
+
+Importing one (`hub_import`, `open_pack`, the market's open link) always makes a new project under the MOGA home, named after it, and never touches the open one; moga.json `from` names the package, version, hash and licence. Every file is checked against its hash first, and the package is never read again.
+
+The Hub lists projects only when asked (`kind=project` on `/v1/packages`, `hub_search { kind: "project" }`); a search with no kind keeps listing components and bundles, the packages one imports into a project. A MOGA from before this change refuses a project package ("this MOGA imports components, bundles and projects" names what it reads), so it must never be offered one. A project is listed whole: it has no items (`/v1/items`), no live preview of its own and no registry items.
+
+Why a package and not a public project (above): a public project is a cloud save made public, the whole folder under any licence (view-only included), with one snapshot and no versions, opened from the start screen. The market promises what every package promises: a version that never changes, checked by hash, free to copy and change. Both stay: a public project to share one's work as it is, a project package to give others something to build from.
+
+Enforced by: [project packages](../../test/project-packages.test.ts).
+
 <a id="live-preview"></a>
 
 ## Live preview: the Hub builds each package's components, nothing asked of the publisher

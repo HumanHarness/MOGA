@@ -14,7 +14,8 @@ import { previewDoc, previewHint } from './component-build.ts';
 import type { ComponentSchema } from '../core/types.ts';
 import { importPackage, records, packageStatus, type ImportResult } from './packages.ts';
 import { bundleRecords, bundleStatus, importBundle, type BundleImport } from './bundles.ts';
-import { CHUNK, joinMedia, readAny, splitMedia } from './package-format.ts';
+import { CHUNK, componentFolders, joinMedia, readAny, splitMedia, type PackageKind } from './package-format.ts';
+import { openProjectPackage, type PackageOrigin } from './project-package.ts';
 import { placeholderOf } from './placeholder.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 import { download, type Download } from './download.ts';
@@ -69,8 +70,10 @@ export type HubCard = {
   cover?: boolean;
   /** a bundle's library folder, where it was packed from */
   folder?: string;
-  /** what a bundle holds, by kind (component, skill, rule) */
+  /** what a bundle holds, by kind (component, skill, rule); a project's compositions, components and media */
   contents?: Record<string, number>;
+  /** a project's compositions by name, the one its cover shows first */
+  compositions?: string[];
   /** false once its publisher took it off the Hub (hub_unlist) */
   listed?: boolean;
   publisher?: { name: string; avatar?: string };
@@ -109,18 +112,20 @@ const enc = (name: string) => name.split('/').map(encodeURIComponent).join('/');
 export const HUB_SORTS = ['updated', 'new', 'hot', 'rising', 'downloads', 'favorites'] as const;
 export type HubSort = (typeof HUB_SORTS)[number];
 
-/** Listed packages matching words in their name, title, description or tag; with none, every one, in `sort` order. */
+/** Listed packages matching words in their name, title, description or tag; with none, every one, in `sort` order.
+ * With no kind the Hub lists components and bundles, the packages one imports into a project; projects only when asked
+ * (kind project), so a MOGA that cannot open one never sees it. */
 export async function search(
   query = '',
   limit = 30,
   sort: HubSort = 'updated',
-  kind?: 'component' | 'bundle',
+  kind?: PackageKind,
 ): Promise<{ packages: (HubCard & { imported?: { tag: string; version: string } })[] }> {
   return call(`/v1/packages?q=${encodeURIComponent(query)}&limit=${limit}${sort === 'updated' ? '' : `&sort=${sort}`}${kind ? `&kind=${kind}` : ''}`);
 }
 
 /** Search, marking what this project already imported (and under which tag, at which version). */
-export async function searchFor(p: Project, query = '', limit = 30, sort: HubSort = 'updated', kind?: 'component' | 'bundle') {
+export async function searchFor(p: Project, query = '', limit = 30, sort: HubSort = 'updated', kind?: PackageKind) {
   const mine = new Map([
     ...Object.entries(records(p)).map(([tag, r]) => [r.name, { tag, version: r.version }] as const),
     ...Object.values(bundleRecords(p)).map((r) => [r.name, { tag: r.folder, version: r.version }] as const),
@@ -208,8 +213,19 @@ export async function fetchFromHub(p: Project, ref: string, o: { onProgress?: (d
         );
   return { bytes: pieces.size ? joinMedia(bytes, (_rel, _i, h) => pieces.get(h)!) : bytes, url };
 }
-export function importFetched(p: Project, { bytes, url }: HubFetch, o: { as?: string; replace?: boolean; items?: string[] } = {}): ImportResult | BundleImport {
-  if (readAny(bytes).manifest.kind === 'bundle') return importBundle(p, bytes, { replace: o.replace, url, folder: o.as, items: o.items });
+/** What importing a project package gives: a new project, opened from it (the open one is never changed). */
+export type ProjectOpened = ProjectEntry & { later?: number; from: PackageOrigin; opened: true };
+export function importFetched(
+  p: Project,
+  { bytes, url }: HubFetch,
+  o: { as?: string; replace?: boolean; items?: string[] } = {},
+): ImportResult | BundleImport | ProjectOpened {
+  const kind = readAny(bytes).manifest.kind;
+  if (kind === 'project') {
+    if (o.items?.length || o.replace) throw new Error('a project opens whole as a new project; items and replace pick from a bundle');
+    return { ...openProjectPackage(bytes, { url, name: o.as }), opened: true };
+  }
+  if (kind === 'bundle') return importBundle(p, bytes, { replace: o.replace, url, folder: o.as, items: o.items });
   if (o.items?.length) throw new Error('items picks from a bundle; this package is one component, import it whole');
   return importPackage(p, bytes, { as: o.as, replace: o.replace, url });
 }
@@ -217,7 +233,7 @@ export async function importFromHub(
   p: Project,
   ref: string,
   o: { as?: string; replace?: boolean; items?: string[] } = {},
-): Promise<ImportResult | BundleImport> {
+): Promise<ImportResult | BundleImport | ProjectOpened> {
   return importFetched(p, await fetchFromHub(p, ref), o);
 }
 
@@ -230,8 +246,9 @@ export async function importFromHub(
  */
 export function openPackage(bytes: Uint8Array, o: { url?: string; builds?: Record<string, string>; name?: string } = {}): ProjectEntry & { later?: number } {
   const { manifest: m, files, remote } = readAny(bytes);
-  const folders: [string, string][] =
-    m.kind === 'component' ? [[m.tag, '']] : m.items.filter((i) => i.kind === 'component').map((i) => [i.name, `components/${i.name}/`]);
+  // a project package is a project already: it opens as itself
+  if (m.kind === 'project') return openProjectPackage(bytes, o);
+  const folders = componentFolders(m);
   const built: [string, string, string][] = [];
   for (const [tag, prefix] of folders) {
     const code = o.builds?.[tag];
