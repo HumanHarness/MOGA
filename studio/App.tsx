@@ -49,7 +49,7 @@ import {
   windowId,
   type Node,
   type Stack,
-  type Target,
+  type Drop,
 } from './panels';
 import { failures, overall, railNote } from './features/imports';
 import { error, info, launching, loadChats, loadProject, mode, uiLangTag } from './store';
@@ -279,7 +279,11 @@ function Part(props: { n: Node }) {
   );
 }
 
-const dropId = (t?: Target) => (!t ? 'drop-tab' : 'edge' in t ? `drop-window-${t.edge}` : 'split' in t ? 'drop-gap' : `drop-${t.where}`);
+const dropId = (d: Drop) => {
+  const t = d.to;
+  if (d.rail !== undefined) return 'drop-rail';
+  return !t ? 'drop-tab' : 'edge' in t ? `drop-window-${t.edge}` : 'split' in t ? 'drop-gap' : `drop-${t.where}`;
+};
 /** Where a dragged panel would land: the room it would take there, filled in, saying what happens; in a header, a
  * bar between the tabs where it goes in. */
 function DropHint() {
@@ -290,7 +294,7 @@ function DropHint() {
       <View
         class="absolute items-center justify-center rounded-(--radius-lg) bg-primary/30"
         style={{ pointerEvents: 'none', left: d()!.x, top: d()!.y, width: d()!.w, height: d()!.h }}
-        testID={dropId(d()!.to)}
+        testID={dropId(d()!)}
       >
         <If when={!d()!.bar}>
           <View class="flex-row items-center gap-(--space-2) rounded-(--radius-full) bg-primary px-(--space-4) py-(--space-2)">
