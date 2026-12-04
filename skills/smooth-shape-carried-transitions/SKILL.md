@@ -1,5 +1,5 @@
 ---
-name: carried-transitions
+name: smooth-shape-carried-transitions
 kind: guide
 description: A film whose every cut is carried by one primary shape that takes an element of the ending shot, flies with the camera through a depth space and becomes an element of the next shot. Read before building a promo or sequence joined this way, after the depth guide.
 ---
