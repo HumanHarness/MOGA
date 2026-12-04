@@ -3,7 +3,8 @@
 // inlined. A video clip on the frame shown that cannot play (bytes that do
 // not decode) or never arrives (a browser that defers media in a background tab, simulated by a MediaSource that never
 // gets data) used to hold the answer back for good. Needs Chromium, so it runs in local `pnpm check`, not on GitHub.
-import { test, after } from 'node:test';
+import { after } from 'node:test';
+import { test } from './slow-test.ts';
 import assert from 'node:assert/strict';
 import { chromium, type Page } from 'playwright';
 import { createContext } from '../ops/context.ts';
