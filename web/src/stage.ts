@@ -79,7 +79,8 @@ export class StagePage {
         ok({ duration: m.duration, fps: m.fps, width: m.width, height: m.height });
       };
       addEventListener('message', on);
-      win.postMessage(JSON.stringify({ type: 'load', ...payload }), '*');
+      // flat: frames are pictured one at a time, so the layers need no compositing layers of their own (memory)
+      win.postMessage(JSON.stringify({ type: 'load', ...payload, flat: true }), '*');
     });
   }
 
