@@ -18,6 +18,7 @@ import { readAny } from './package-format.ts';
 import { placeholderOf } from './placeholder.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 import { download, type Download } from './download.ts';
+import { openRemotePack } from './open-link.ts';
 
 const env = () => (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
 export const hubUrl = () => (env().MOGA_HUB_URL ?? 'https://hub.trymoga.app').replace(/\/$/, '');
@@ -253,15 +254,40 @@ export const OPEN_PACK_INPUT = {
     data: { type: 'string', description: 'The file, base64' },
     path: { type: 'string' },
     name: { type: 'string', maxLength: 80 },
-    url: { type: 'string', description: 'A package: where it came from, kept in its record' },
+    url: {
+      type: 'string',
+      description:
+        "Where it is on the web. Alone (no data or path), it is downloaded from there: a .moga file on a server that sends parts of files opens once its documents are in, and its large media come after it (fetch_media); a package is downloaded whole. With data, a package's record keeps it.",
+    },
     builds: { type: 'object', description: "A package: its components' modules by tag (the Hub's live preview has them)" },
   },
 } as const;
 
-/** What open_pack opens: a package as a project of its own (openPackage), anything else as a packed project. */
-export function openFile(i: { data?: string; path?: string; name?: string; url?: string; builds?: Record<string, string> }): ProjectEntry {
-  if (!i.data && !i.path) throw new Error('give the bytes (data) or where the file is (path)');
-  const bytes = new Uint8Array(i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path!));
+/** What open_pack opens: a package as a project of its own (openPackage), anything else as a packed project. Given only a
+ * url, it is downloaded from there: a .moga file is read in pieces where the server can (open-link.ts), so it opens
+ * before its large media are in. */
+export async function openFile(i: {
+  data?: string;
+  path?: string;
+  name?: string;
+  url?: string;
+  builds?: Record<string, string>;
+  signal?: AbortSignal;
+}): Promise<ProjectEntry & { later?: number }> {
+  if (!i.data && !i.path && !i.url) throw new Error('give the bytes (data), where the file is (path) or its web address (url)');
+  if (!i.data && !i.path) {
+    const u = new URL(i.url!);
+    if (!/^https?:$/.test(u.protocol)) throw new Error('url must be a web address (http or https)');
+    // a Hub package is one file to import whole; a project file is read in pieces when the server allows
+    if (!/\/v1\/blobs\//.test(u.pathname)) {
+      const opened = await openRemotePack(i.url!, { name: i.name, signal: i.signal });
+      if (opened) return opened;
+    }
+    return openBytes(await download(i.url!, { label: decodeURIComponent(u.pathname.split('/').pop() || u.hostname), signal: i.signal }), i);
+  }
+  return openBytes(new Uint8Array(i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path!)), i);
+}
+function openBytes(bytes: Uint8Array, i: { name?: string; url?: string; builds?: Record<string, string> }): ProjectEntry {
   try {
     readAny(bytes);
   } catch {

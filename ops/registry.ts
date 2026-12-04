@@ -74,6 +74,8 @@ import * as review from './review.ts';
 import * as projects from './projects.ts';
 import { labelRows, labelsOf, nestedOf, type Labelled } from './labels.ts';
 import { OPEN_PACK_INPUT, openFile } from './hub.ts';
+import { fetchLater, kindOf, mediaLater } from './media-later.ts';
+import { reportTo } from './download.ts';
 import * as exchange from './exchange.ts';
 import * as packages from './packages.ts';
 import { systemFonts } from './fonts.ts';
@@ -568,6 +570,8 @@ export const OPERATIONS: Operation[] = [
       assets: ctx.project.list('assets'),
       langs: ctx.project.langs(),
       tokens: Object.keys(MG.flattenTokens(ctx.project.tokens())).length,
+      // media still to come from the web the project was opened from (fetch_media brings them)
+      ...(mediaLater(ctx.project.dir).length ? { later: mediaLater(ctx.project.dir).length } : {}),
     }),
   },
   {
@@ -3793,9 +3797,30 @@ export const OPERATIONS: Operation[] = [
     writes: true,
     fr: 'FR1',
     description:
-      "Open a .moga project file (pack_project, from the desktop app or trymoga.app) as a new project in the MOGA home: data is its bytes in base64, or path where it is. name names the copy (default: the name it was packed with; a taken name gets -2). A package (.mogapkg: a component or a bundle, as trymoga.app/market opens one) opens as a new project named after it, imported as hub_import would (url: where it came from) with a composition per component showing it as its live preview does; builds are its components' modules by tag, for where esbuild is not. Returns the project; open it in the Studio by its id.",
+      "Open a .moga project file (pack_project, from the desktop app or trymoga.app) as a new project in the MOGA home: data is its bytes in base64, path where it is, or url its web address. name names the copy (default: the name it was packed with; a taken name gets -2). From a url the project opens as soon as its documents are in: its large media files (video, sound, big pictures) come after it, listed by fetch_media and downloaded by it (later in the answer counts them). A package (.mogapkg: a component or a bundle, as trymoga.app/market opens one) opens as a new project named after it, imported as hub_import would (url: where it came from) with a composition per component showing it as its live preview does; builds are its components' modules by tag, for where esbuild is not. Returns the project; open it in the Studio by its id.",
+    openWorld: true,
     input: OPEN_PACK_INPUT,
-    run: (_ctx, i) => openFile(i),
+    run: (ctx, i) => openFile({ ...i, signal: ctx.signal }),
+  },
+  {
+    name: 'fetch_media',
+    writes: true,
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      "The media files still to come into this project (one opened from the web: open_pack url, cloud_open later): with list, each with path and size, downloading nothing; else downloads them (only path, when given) one after another, each resumed, retried and checked, listed in downloads as later:<path> while it comes. Answers what came in (kind, name, path). Until a file is in, the elements that show it are blank.",
+    input: {
+      type: 'object',
+      properties: {
+        list: { type: 'boolean', description: 'Only list what is still to come' },
+        path: { type: 'string', description: 'Only this file (media/…)' },
+      },
+    },
+    positional: ['path'],
+    run: (ctx, i) =>
+      i.list
+        ? mediaLater(ctx.project.dir).map((x) => ({ path: x.path, size: x.size, kind: kindOf(x.path) }))
+        : fetchLater(ctx.project.dir, { only: i.path, ...reportTo(ctx) }).then((got) => (got.length && ctx.onChange?.({ op: 'fetch_media', input: i }), got)),
   },
   {
     name: 'new_project',

@@ -226,6 +226,9 @@ export function setMode(m: Appearance) {
   saveSettings({ appearance: m });
 }
 
+/** Told each time a window has read its project's summary (a feature that follows the project hears it here). */
+const loaded = new Set<(i: Info) => unknown>();
+export const onProjectLoaded = (f: (i: Info) => unknown) => loaded.add(f);
 export async function loadProject() {
   const s = here();
   try {
@@ -235,6 +238,7 @@ export async function loadProject() {
         info.set(i);
         error.set('');
       });
+      for (const f of loaded) void f(i);
       if (!tabs().length && i.compositions[0]) openTab({ kind: 'composition', name: i.compositions[0].name });
       else return refresh();
     });

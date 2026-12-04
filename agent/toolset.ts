@@ -146,7 +146,7 @@ export const AREAS: [string, string[]][] = [
   ],
   ['Output', ['render', 'pin', 'doctor']],
   ['Files on disk', ['write', 'edit', 'ls', 'find', 'grep', 'bash']],
-  ['Packages and MOGA Hub', ['pack_component', 'pack_folder', 'folder_bundle', 'import_package', 'downloads']],
+  ['Packages and MOGA Hub', ['pack_component', 'pack_folder', 'folder_bundle', 'import_package', 'downloads', 'fetch_media']],
 ];
 
 /** The names, by area; hub_ and cloud_ operations go with the packages. */
