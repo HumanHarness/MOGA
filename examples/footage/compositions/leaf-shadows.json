@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "meta": { "title": "leaf-shadows", "width": 1920, "height": 1080, "fps": 30, "theme": "light", "background": "#000000" },
+  "elements": [
+    {
+      "id": "shot",
+      "type": "component",
+      "start": 0,
+      "end": 10,
+      "props": { "tag": "footage-shot", "x": 960, "y": 540, "w": 1920, "h": 1080, "attrs": { "shot": "leaf-shadows", "loop": 10 } }
+    }
+  ]
+}
