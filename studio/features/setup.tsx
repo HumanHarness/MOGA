@@ -14,7 +14,7 @@ import { Button } from '../ui/button';
 import { dialogBox } from '../ui/dialog';
 import { Segmented } from '../ui/tabs';
 import { Picker } from '../ui/select';
-import { appearance, mode, saveSettings, scheme, setMode, uiLang, UI_LANGUAGES, type Appearance } from '../store';
+import { appearance, mode, saveSettings, scheme, setMode, uiLangTag, UI_LANGUAGES, type Appearance } from '../store';
 import themes from '../themes.json';
 import { PRESETS, applyPreset, preset, type Preset } from '../panels';
 import { t as tr } from 'nsh/i18n';
@@ -40,13 +40,14 @@ export const APPEARANCES: { value: Appearance; label: string }[] = [
   },
 ];
 
-/** The language the Studio speaks: the device's, or one picked. */
+/** The language the Studio speaks. Until one is picked it is the device's, shown by its name (简体中文), not as
+ * "follow device"; picking one keeps it. */
 export function LanguagePick(props: { testID: string }) {
   return (
     <Picker
-      items={[{ value: '', title: tr('settings.ui_lang_device') }, ...UI_LANGUAGES]}
-      value={uiLang() ?? ''}
-      onChange={(v) => saveSettings({ ui: v || null })}
+      items={[...UI_LANGUAGES]}
+      value={uiLangTag()}
+      onChange={(v) => saveSettings({ ui: v })}
       label={tr('settings.ui_lang')}
       outlined
       testID={props.testID}
