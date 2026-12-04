@@ -1,7 +1,7 @@
 # Publishes the npm package (`npx -y moga mcp`, scripts/npm-package.ts) and lists it on the official MCP Registry
-# as io.github.humanharness/moga (server.json). Run by hand from the Actions tab once a release's version is in
-# studio/nsh.json and server.json. npm needs the repository secret NPM_TOKEN (a granular token that may publish
-# `moga`); the MCP Registry signs in with this workflow's GitHub OIDC token, which proves the humanharness namespace.
+# as io.github.HumanHarness/moga (server.json). Run by hand from the Actions tab once a release's version is in
+# studio/nsh.json and server.json. It runs in the npm-release environment, whose secret NPM_TOKEN (a granular token that
+# may publish `moga`) npm needs; the MCP Registry signs in with this workflow's GitHub OIDC token, which proves the humanharness namespace.
 name: Publish to npm and the MCP Registry
 
 on:
@@ -14,6 +14,7 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    environment: npm-release # NPM_TOKEN is the environment's secret, as for motioncn-release.yml
     env:
       MCP_PUBLISHER_VERSION: v1.8.1
     steps:

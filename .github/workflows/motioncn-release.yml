@@ -7,7 +7,7 @@
 # environment npm-release), so no token is stored and every version carries provenance. Until that is set up on
 # npmjs.com, the repository secret NPM_TOKEN publishes instead. The npm-release environment can require a reviewer.
 #
-# The same version lists motioncn.dev's MCP server on the official MCP Registry as io.github.humanharness/motioncn
+# The same version lists motioncn.dev's MCP server on the official MCP Registry as io.github.HumanHarness/motioncn
 # (motioncn.server.json, a remote server), signed in by this workflow's GitHub OIDC token; a version the Registry
 # already has is skipped.
 name: motioncn release
@@ -109,8 +109,8 @@ jobs:
       - name: Whether the Registry has this version
         id: listed
         run: |
-          has=$(curl -fsSL "https://registry.modelcontextprotocol.io/v0/servers?search=io.github.humanharness/motioncn" |
-            jq --arg v "$VERSION" '[.servers[] | select(.server.name == "io.github.humanharness/motioncn" and .server.version == $v)] | length')
+          has=$(curl -fsSL "https://registry.modelcontextprotocol.io/v0/servers?search=io.github.HumanHarness/motioncn" |
+            jq --arg v "$VERSION" '[.servers[] | select(.server.name == "io.github.HumanHarness/motioncn" and .server.version == $v)] | length')
           echo "has=$has" >> "$GITHUB_OUTPUT"
       - name: The server.json for this version
         if: steps.listed.outputs.has == '0'
