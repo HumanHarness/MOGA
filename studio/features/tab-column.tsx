@@ -1,5 +1,5 @@
 // The tab column at the preview's left or right side, as a browser's vertical tabs: the pinned tabs in a grid at the
-// top, then the open tabs (tabs.tsx). It is a part of the preview's own: a handle beside it (the layout's handle) makes
+// top, then the open tabs (tabs.tsx), then the elements of the composition in front (tab-elements.tsx). It is a part of the preview's own: a handle beside it (the layout's handle) makes
 // it wider or narrower within TAB_MIN..TAB_MAX, narrow it folds its tabs to their icons, and a double click on the
 // handle puts it back to TAB_WIDTH. Along the header (tabsPlace 'top') there is no column, and the preview has the room.
 import { batch, platform, signal, Text, untracked, View, type JSX, type ViewRef } from 'nsh';
@@ -13,6 +13,7 @@ import { bind, here } from '../scope';
 import { active, openTab, tabs } from '../store';
 import { boxOf, columnRefs, gridSlot, inside, openIndex, pin, pinKey, pins, unpin, type Box, type Pin } from './pins';
 import { TabPeek } from './tab-card';
+import { ElementList } from './tab-elements';
 import { iconsOnly, liveWidth, setTabs, TAB_MAX, TAB_MIN, TAB_WIDTH, tabsPlace, tabWidth } from './tab-layout';
 import { moveTab, OpenTabs, pinAndPlaces, popTabMenu, TabMenu, tabMenuOpen, tabIcon, tabTitle, tabTone, type TabMenuItem } from './tabs';
 
@@ -100,6 +101,7 @@ function TabColumn(props: { side: 'left' | 'right' }) {
     >
       <PinGrid />
       <OpenTabs vertical />
+      <ElementList />
     </View>
   );
 }

@@ -26,6 +26,10 @@
 //                                                            pixels), a layer not on screen left out; [] stops following
 //   → { type: "solo", layer | null, layers?, hidden? }      shows only that layer, or those layers (null / []: all of them
 //                                                            again); hidden layers stay hidden either way
+//   → { type: "near", layers, max? }                        ← { type: "near", near: [{ element, scene, box, gap }] }: what is
+//                                                            drawn nearest to those layers on the frame shown (core/near.ts)
+//   → { type: "drawn" }                                     ← { type: "drawn", drawn: [{ element, scene, box }] }: every layer
+//                                                            and nested composition drawn on the frame shown, with its box
 // Answers go through window.nsh.postMessage (NSH's web view) or, in a plain iframe, to the parent window.
 import './protocol.ts';
 import * as diag from './diag.ts';
@@ -251,6 +255,19 @@ function drawnBox(l: HTMLElement, k: number): Box | null {
 }
 /** Whether a layer is left out of what is drawn (a layer's tab draws only its element; the eye hides one): picking
  * never finds it, whatever the frame's own styles say just now. */
+/** Every element drawn on the frame shown (in a nested composition that shows), with its box and where it is. */
+function drawnNow() {
+  const k = innerWidth / window.MOGA.compiled.meta.width;
+  const drawn: { element: string; scene: string; box: Box }[] = [];
+  for (const l of document.querySelectorAll<HTMLElement>('[data-layer]')) {
+    const name = l.dataset.layer;
+    if (!name || soloedOut(name) || !visible(l) || drawn.some((d) => d.element === name)) continue;
+    if (l.closest<HTMLElement>('.scene')?.style.display === 'none') continue;
+    const box = drawnBox(l, k);
+    if (box) drawn.push({ element: name, scene: l.closest<HTMLElement>('[data-group]')?.dataset.group ?? '', box });
+  }
+  return drawn;
+}
 const soloedOut = (name: string) => (solo.length > 0 && !solo.includes(name)) || hidden.includes(name);
 function applySolo() {
   for (const l of document.querySelectorAll<HTMLElement>('[data-layer]')) {
@@ -405,8 +422,9 @@ async function handle(m: Msg) {
     return;
   }
   // what is under a point or a region is read off the latest frame
-  if (drawing && (m.type === 'pick' || m.type === 'hit' || m.type === 'near')) draw();
+  if (drawing && (m.type === 'pick' || m.type === 'hit' || m.type === 'near' || m.type === 'drawn')) draw();
   if (video && m.type === 'near') return reply({ type: 'near', near: [] });
+  if (video && m.type === 'drawn') return reply({ type: 'drawn', drawn: [] });
   if (video && (m.type === 'pick' || m.type === 'hit'))
     return reply(m.type === 'pick' ? { type: 'pick', hover: !!m.hover, scene: '', layers: [] } : { type: 'hit', scene: '', layers: [] });
   if (video && m.type !== 'load') return;
@@ -492,17 +510,21 @@ async function handle(m: Msg) {
   } else if (m.type === 'near') {
     // what is drawn on the frame shown nearest to the picked elements (core/near.ts): the selection toolbar offers it
     const meta = window.MOGA.compiled.meta;
-    const k = innerWidth / meta.width;
-    const drawn: { element: string; scene: string; box: Box }[] = [];
-    for (const l of document.querySelectorAll<HTMLElement>('[data-layer]')) {
-      const name = l.dataset.layer;
-      if (!name || soloedOut(name) || !visible(l) || drawn.some((d) => d.element === name)) continue;
-      if (l.closest<HTMLElement>('.scene')?.style.display === 'none') continue;
-      const box = drawnBox(l, k);
-      if (box) drawn.push({ element: name, scene: l.closest<HTMLElement>('[data-group]')?.dataset.group ?? '', box });
-    }
+    const drawn = drawnNow();
     const near = nearest(drawn, m.layers ?? [], { w: meta.width, h: meta.height }, m.max);
     reply({ type: 'near', near: near.map((n) => ({ ...n, scene: drawn.find((d) => d.element === n.element)!.scene })) });
+  } else if (m.type === 'drawn') {
+    // every element and nested composition drawn on the frame shown, with its box: the Studio's element list outlines
+    // the one under the pointer
+    const k = innerWidth / window.MOGA.compiled.meta.width;
+    const groups: { element: string; scene: string; box: Box }[] = [];
+    for (const g of document.querySelectorAll<HTMLElement>('[data-group]')) {
+      const id = g.dataset.group;
+      if (!id || soloedOut(id) || g.style.display === 'none' || !visible(g) || groups.some((d) => d.element === id)) continue;
+      const box = drawnBox(g, k);
+      if (box) groups.push({ element: id, scene: g.parentElement?.closest<HTMLElement>('[data-group]')?.dataset.group ?? '', box });
+    }
+    reply({ type: 'drawn', drawn: [...drawnNow(), ...groups] });
   } else if (m.type === 'hit' && m.region) {
     const r = m.region;
     const path = Array.isArray(m.path) ? m.path : null;

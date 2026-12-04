@@ -10,6 +10,8 @@ export type TabsLayout = 'vertical' | 'horizontal';
 export const tabsLayout = computed((): TabsLayout => (tabsPlace() === 'top' ? 'horizontal' : 'vertical'));
 /** Horizontal tabs show every tab's name, not only the one in front's. */
 export const tabNames = signal(false);
+/** The column's list of the elements of the composition in front is open (folded, only its heading shows). */
+export const elementsOpen = signal(true);
 
 /** The column's width: where it starts (and a double click on its handle goes back to), and how far it goes. */
 export const TAB_WIDTH = 192;
@@ -28,16 +30,18 @@ const clamp = (w: number) => Math.round(Math.max(TAB_MIN, Math.min(TAB_MAX, w)))
 void Storage.getItem('moga.tabs')
   .then((v) => {
     if (!v) return;
-    const s = JSON.parse(v) as { place?: TabsPlace; names?: boolean; width?: number };
+    const s = JSON.parse(v) as { place?: TabsPlace; names?: boolean; width?: number; elements?: boolean };
     if (s.place && PLACES.includes(s.place)) tabsPlace.set(s.place);
     tabNames.set(s.names === true);
     if (typeof s.width === 'number') tabWidth.set(clamp(s.width));
+    elementsOpen.set(s.elements !== false);
   })
   .catch(() => {});
 
-export function setTabs(s: { place?: TabsPlace; names?: boolean; width?: number }) {
+export function setTabs(s: { place?: TabsPlace; names?: boolean; width?: number; elements?: boolean }) {
   if (s.place !== undefined) tabsPlace.set(s.place);
   if (s.names !== undefined) tabNames.set(s.names);
   if (s.width !== undefined) tabWidth.set(clamp(s.width));
-  void Storage.setItem('moga.tabs', JSON.stringify({ place: tabsPlace(), names: tabNames(), width: tabWidth() })).catch(() => {});
+  if (s.elements !== undefined) elementsOpen.set(s.elements);
+  void Storage.setItem('moga.tabs', JSON.stringify({ place: tabsPlace(), names: tabNames(), width: tabWidth(), elements: elementsOpen() })).catch(() => {});
 }
