@@ -46,7 +46,7 @@ export const FILE_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "The media files still to come into this project (one opened from the web: open_pack url, cloud_open later): with list, each with path and size, downloading nothing; else downloads them (only path, when given) one after another, each resumed, retried and checked, listed in downloads as later:<path> while it comes. Answers what came in (kind, name, path). Until a file is in, the elements that show it are blank.",
+      'The media files still to come into this project (one opened from the web: open_pack url, cloud_open later): with list, each with path and size, downloading nothing; else downloads them (only path, when given) one after another, each resumed, retried and checked, listed in downloads as later:<path> while it comes. Answers what came in (kind, name, path). Until a file is in, the elements that show it are blank.',
     input: {
       type: 'object',
       properties: {

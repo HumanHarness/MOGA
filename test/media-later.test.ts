@@ -53,7 +53,10 @@ test('a .moga on a server that sends parts opens with its documents; its clip co
   const opened = await run('open_pack', { url: `${base}/sample.moga` });
   assert.equal(opened.later, 1);
   // no request asked for the whole file
-  assert.ok(asked.every((a) => a.startsWith('HEAD') || /bytes=\d+-\d+$/.test(a)), asked.join('\n'));
+  assert.ok(
+    asked.every((a) => a.startsWith('HEAD') || /bytes=\d+-\d+$/.test(a)),
+    asked.join('\n'),
+  );
   assert.ok(fs.existsSync(path.join(opened.dir, 'moga.json')));
   assert.deepEqual(fs.readFileSync(path.join(opened.dir, 'media', 'icon.png')), icon);
   assert.ok(!fs.existsSync(path.join(opened.dir, 'media', 'clip.mp4')));

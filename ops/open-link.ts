@@ -57,7 +57,8 @@ export async function remoteZip(url: string, signal?: AbortSignal): Promise<{ en
   const cdSize = u32(tv, eocd + 12);
   const cdOffset = u32(tv, eocd + 16);
   if (count === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff || cdOffset + cdSize > size) return null;
-  const cd = cdOffset >= tailFrom ? tail.subarray(cdOffset - tailFrom, cdOffset - tailFrom + cdSize) : await stretch(url, cdOffset, cdOffset + cdSize - 1, signal);
+  const cd =
+    cdOffset >= tailFrom ? tail.subarray(cdOffset - tailFrom, cdOffset - tailFrom + cdSize) : await stretch(url, cdOffset, cdOffset + cdSize - 1, signal);
   if (!cd) return null;
   const v = new DataView(cd.buffer, cd.byteOffset, cd.byteLength);
   const out: Omit<RemoteEntry, 'length'>[] = [];
@@ -116,9 +117,11 @@ export async function openRemotePack(url: string, o: { name?: string; signal?: A
   const opened = openFiles(got, o.name, (dir) =>
     addLater(
       dir,
-      later.map(
-        (e): Later => ({ path: e.name, size: e.size, from: { zip: url, start: e.start, length: e.length, method: e.method, compressed: e.compressed, crc: e.crc } }),
-      ),
+      later.map((e): Later => ({
+        path: e.name,
+        size: e.size,
+        from: { zip: url, start: e.start, length: e.length, method: e.method, compressed: e.compressed, crc: e.crc },
+      })),
     ),
   );
   return { ...opened, later: later.length };
