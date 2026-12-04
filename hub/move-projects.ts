@@ -6,7 +6,8 @@
 // (32 MB pieces named by their sha256), so its video and sound stay where they are and are only listed in the package's
 // remote; its other files are read from their chunks into the package. The package takes the project's title,
 // description, licence, owner, chosen cover, opens (as imports) and opens per day (as downloads, so hot and rising carry
-// over), and the project stops being public (projects.package names where it went). A project under a licence the
+// over), and the project leaves the list of public projects (projects.package names where it went; its public snapshot
+// is kept, so the Worker before this one lists it again). A project under a licence the
 // Marketplace refuses (CC-BY-NC-4.0, view-only), or one a package cannot hold, stays as it was and is said with why.
 import {
   checkFileType,
@@ -174,7 +175,8 @@ export async function moveProjects(env: Env, dry = false): Promise<{ moved: Move
       ).bind(name, m.version, m.hash, got.bytes.length, JSON.stringify(m), JSON.stringify(itemsOf(m, {})), p.owner, t),
       ...pieces.map((h) => env.DB.prepare(`INSERT INTO package_chunks (package, hash) VALUES (?, ?) ON CONFLICT DO NOTHING`).bind(m.hash, h)),
       env.DB.prepare(`INSERT INTO downloads (name, day, count) SELECT ?, day, count FROM project_opens WHERE project = ?`).bind(name, p.id),
-      env.DB.prepare(`UPDATE projects SET published = NULL, package = ?, updated_at = ? WHERE id = ?`).bind(name, t, p.id),
+      // published stays: the list leaves it out (package set), and going back is redeploying the Worker before this
+      env.DB.prepare(`UPDATE projects SET package = ?, updated_at = ? WHERE id = ?`).bind(name, t, p.id),
     ]);
   }
   return { moved, skipped };

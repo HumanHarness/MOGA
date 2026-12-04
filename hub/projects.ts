@@ -145,7 +145,9 @@ const card = (r: Row, base: string) => ({
 /** A project as its owner sees it: public or not, its newest snapshot and its size. */
 const own = (r: Row, base: string) => ({
   ...card(r, base),
-  public: !!r.published,
+  // one that moved into the Marketplace is shared there, as its package
+  public: !!r.published && !r.package,
+  ...(r.package ? { package: r.package } : {}),
   latest: r.latest,
   latestSize: r.size,
   updated: r.updated_at,
@@ -390,7 +392,7 @@ async function search(env: Env, u: URL): Promise<Response> {
               FROM project_opens WHERE day >= ? GROUP BY project) d ON d.project = p.id`
          : ''
      }
-     WHERE p.published IS NOT NULL ${official ? `AND p.owner = 'moga'` : ''}
+     WHERE p.published IS NOT NULL AND p.package IS NULL ${official ? `AND p.owner = 'moga'` : ''}
        AND (? = '' OR lower(p.title) LIKE ? ESCAPE '\\' OR lower(p.description) LIKE ? ESCAPE '\\' OR lower(p.tags) LIKE ? ESCAPE '\\' OR lower(p.name) LIKE ? ESCAPE '\\')
        ${sort === 'rising' ? 'AND coalesce(d.recent, 0) >= ? AND coalesce(d.recent, 0) > coalesce(d.earlier, 0)' : ''}
      ORDER BY ${ORDER[sort]} LIMIT ? OFFSET ?`,

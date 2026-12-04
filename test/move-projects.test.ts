@@ -86,8 +86,20 @@ test('a public project becomes a project package: its title, cover, opens and me
   const hot = (await (await fetch(`${url}/v1/packages?kind=project&sort=hot`)).json()).packages[0];
   assert.equal(hot.recent, 5, 'its opens per day carry over, so hot and rising rank it');
   // it is one library now: the old list no longer shows it, and the projects that could not move stay as they were
-  const old = (await (await fetch(`${url}/v1/projects`)).json()).projects.map((p: { id: string }) => p.id);
-  assert.deepEqual(old, [lesson]);
+  // an older app's 发现项目 still gets a list, just without the moved ones
+  const list = await fetch(`${url}/v1/projects?sort=hot`);
+  assert.equal(list.status, 200);
+  assert.deepEqual(
+    (await list.json()).projects.map((p: { id: string }) => p.id),
+    [lesson],
+  );
+  // its public snapshot stays (an older copy's media can still come; going back is redeploying the Worker before),
+  // and its owner sees where it went
+  const row = await env.DB.prepare(`SELECT published, package FROM projects WHERE id = ?`).bind(filmId).first<{ published: string; package: string }>();
+  assert.ok(row?.published);
+  assert.equal(row?.package, 'launch-film');
+  const own = await (await fetch(`${url}/v1/projects/${filmId}`, { headers: { authorization: `Bearer ${ana}` } })).json();
+  assert.deepEqual([own.public, own.package], [false, 'launch-film']);
   // nothing moves twice
   const again = await move();
   assert.deepEqual(again.moved, []);
