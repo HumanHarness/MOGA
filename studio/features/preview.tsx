@@ -36,12 +36,12 @@ import { Panel, PanelHeader } from '../ui/panel';
 import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
 import { heard, held, seekSound, sounding, toggleSound } from './listen';
-import { pickLayer, openLayer, secondPress, toggleLayer, seek, picksOf } from './feedback';
+import { adds, clickLayer, pickedHere, pickLayer, openLayer, seek, picksOf } from './feedback';
 import { docTitle, isSound, OpenTabs, tabsInTimeline } from './tabs';
 import { ExportButton } from './export';
 import { CompareLabels, CompareStage, comparing } from './compare';
 import { Slider } from '../ui/scrub';
-import { LASSO_STEP, Outline, outlineBox, pickTool, PickTool } from './preview-pick';
+import { double, LASSO_STEP, Outline, outlineBox, pickTool, PickTool } from './preview-pick';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
 import { bind, here, scoped, scopedComputed, scopeEffect } from '../scope';
@@ -158,9 +158,10 @@ function hover(at: { x: number; y: number }, k: number) {
 /**
  * The frame is a canvas, as in Figma: hover shows the component under the pointer; a click picks it (again: the one
  * beneath; a double click opens it in a tab); a drag draws a marquee, or with the lasso tool a freehand outline, and
- * picks every component it touches but one that covers all of it (a background filling the frame), with the region. Picking adds by default, by click or by marquee, so feedback can be about several components and how they
- * relate: a click on a picked component takes it out, a click on nothing lets everything go. Option (Alt) picks the
- * one component alone instead, and again the one beneath it.
+ * picks every component it touches but one that covers all of it (a background filling the frame), with the region. A
+ * click or a marquee picks anew or adds, as the pick mode says (`pickMode`, feedback.ts; Shift adds either way); a click
+ * on the one component picked takes it out, a click on nothing lets everything go. Option (Alt) picks the one component
+ * alone instead, and again the one beneath it.
  */
 function Canvas(props: { width: number; height: number }) {
   const w = here();
@@ -169,6 +170,8 @@ function Canvas(props: { width: number; height: number }) {
   const to = signal<{ x: number; y: number } | null>(null);
   // the lasso's outline as it is drawn, in frame pixels
   const trail = signal<[number, number][]>([]);
+  // with Option (Alt) a click picks the one element alone, and again the one beneath it
+  let alone = false;
   let adding = false;
   const box = computed(() => {
     const a = from(),
@@ -186,7 +189,7 @@ function Canvas(props: { width: number; height: number }) {
     w.run(() => {
       if (!r.layers.length) return selection.set(null);
       const s = selection();
-      if (adding) return toggleLayer(r.scene, r.layers[0]!.layer, r.layers[0]!.box);
+      if (!alone) return clickLayer(r.scene, r.layers[0]!.layer, r.layers[0]!.box, adding);
       const at = s?.scope === 'layer' ? r.layers.findIndex((l) => l.layer === s.layer) : -1;
       const next = r.layers[(at + 1) % r.layers.length]!;
       pickLayer(r.scene, next.layer, next.box);
@@ -199,7 +202,8 @@ function Canvas(props: { width: number; height: number }) {
     const t = +playhead().toFixed(3);
     const r = await hit(t, region, undefined, path);
     w.run(() => {
-      const before = adding ? (selection()?.layers ?? (selection()?.layer ? [selection()!.layer!] : [])) : [];
+      // what was picked in another tab is left behind: a region here adds only to what this tab shows
+      const before = adding ? pickedHere().map((p) => p.layer) : [];
       const layers = [...new Set([...before, ...r.layers])];
       selection.set({
         scope: 'frame',
@@ -217,7 +221,8 @@ function Canvas(props: { width: number; height: number }) {
   const grant = (e: Point, guided = false) => {
     playing.set(false);
     lassoing = !guided && pickTool() === 'lasso';
-    adding = !e.modifiers?.alt;
+    alone = !!e.modifiers?.alt;
+    adding = !alone && adds(e.modifiers);
     from.set({ x: e.locationX, y: e.locationY });
     to.set({ x: e.locationX, y: e.locationY });
     trail.set(lassoing ? [[e.locationX, e.locationY]] : []);
@@ -250,7 +255,7 @@ function Canvas(props: { width: number; height: number }) {
     if (!a) return;
     // a double click opens the component the first click picked (once that pick is back) in a tab; a second click
     // later picks the one beneath
-    if (secondPress('canvas')) return void picking.then(() => w.run(() => clicked && openLayer(clicked.scene, clicked.layer)));
+    if (double(a)) return void picking.then(() => w.run(() => clicked && openLayer(clicked.scene, clicked.layer)));
     picking = click(a.x, a.y);
   };
   return (
@@ -768,7 +773,6 @@ export function PreviewPane() {
                     testID="play"
                   />
                   <PlayBar d={d()} />
-                  <PickTool />
                   <Clock jump={jump()} onJump={jump.set} />
                   {/* off: playing stops at the end; on: it starts again from the beginning */}
                   <IconButton
@@ -778,6 +782,11 @@ export function PreviewPane() {
                     onPress={() => looping.set(!looping())}
                     testID="loop"
                   />
+                  {/* the tools for the frame keep to the bar's right end; wrapped, Segmented's own self-start leaves the
+                  row's centring alone */}
+                  <View>
+                    <PickTool />
+                  </View>
                 </View>
               </View>
             </If>

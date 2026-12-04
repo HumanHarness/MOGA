@@ -4,6 +4,7 @@ import { Canvas, signal, Storage, token } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { Region } from '../api';
 import { Segmented } from '../ui/tabs';
+import { DOUBLE_MS } from './feedback';
 
 export type PickToolName = 'box' | 'lasso';
 export const pickTool = signal<PickToolName>('box');
@@ -68,4 +69,14 @@ export function PickTool() {
       testID="pick-tool"
     />
   );
+}
+
+/** A double click on the frame is two presses close in time and in place: a second click elsewhere, or a moment later,
+ * is a click of its own (it picks, or lets go of the one element picked). */
+let lastPress = { x: 0, y: 0, at: 0 };
+export function double(p: { x: number; y: number }) {
+  const now = Date.now();
+  const twice = now - lastPress.at < DOUBLE_MS && Math.hypot(p.x - lastPress.x, p.y - lastPress.y) < 6;
+  lastPress = twice ? { x: 0, y: 0, at: 0 } : { ...p, at: now };
+  return twice;
 }
