@@ -744,7 +744,7 @@
       "motion": [
         {
           "use": "grow",
-          "at": "30f"
+          "at": "78f"
         }
       ],
       "allow": {

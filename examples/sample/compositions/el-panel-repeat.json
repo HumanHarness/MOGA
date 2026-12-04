@@ -2591,7 +2591,7 @@
       "motion": [
         {
           "use": "fade",
-          "at": "27f"
+          "at": "75f"
         }
       ],
       "allow": {

@@ -649,7 +649,7 @@
       "motion": [
         {
           "use": "draw",
-          "at": "60f"
+          "at": "94f"
         }
       ],
       "allow": {
@@ -670,7 +670,7 @@
       "motion": [
         {
           "use": "draw",
-          "at": "75f"
+          "at": "94f"
         }
       ],
       "allow": {
@@ -691,7 +691,7 @@
       "motion": [
         {
           "use": "draw",
-          "at": "90f"
+          "at": "94f"
         }
       ],
       "allow": {
@@ -712,7 +712,7 @@
       "motion": [
         {
           "use": "fade",
-          "at": "54f"
+          "at": "94f"
         }
       ],
       "anim": [
