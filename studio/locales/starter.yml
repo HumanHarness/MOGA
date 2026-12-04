@@ -51,6 +51,16 @@ starter.market.body:
   de: 'Wähl eines: Es kommt ins Projekt, und die KI baut es in einen Film ein.'
   fr: "Choisissez-en un : il arrive dans le projet, et l'IA l'utilise dans un film."
   pt: 'Escolha um: ele entra no projeto e a IA o usa num filme.'
+starter.market.more:
+  en: 'More'
+  zh: '更多'
+  zh-Hant: '更多'
+  ja: 'もっと見る'
+  ko: '더 보기'
+  es: 'Más'
+  de: 'Mehr'
+  fr: 'Plus'
+  pt: 'Mais'
 starter.market.prefill:
   en: 'Use “%{title}” from the library in a short film, and adapt it to this project: '
   zh: '用素材库里的「%{title}」做一支短片，按这个工程改一改：'
