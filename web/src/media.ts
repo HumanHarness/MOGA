@@ -22,7 +22,8 @@ function open(f: string): Input {
   return input;
 }
 
-async function probe(f: string) {
+/** Reads one file's facts for the ffprobe stand-in (a video the tab just exported, which ready() never saw). */
+export async function probe(f: string) {
   const mtime = fs.statSync(f).mtimeMs;
   if (probed.get(f)?.mtime === mtime) return;
   let json: string;
@@ -32,9 +33,16 @@ async function probe(f: string) {
     const duration = await input.computeDuration();
     const rate = v ? (await v.computePacketStats(120)).averagePacketRate : 0;
     const fps = Math.round((rate || 30) * 1000);
+    const a = v ? await input.getPrimaryAudioTrack() : null;
     json = JSON.stringify({
-      streams: v ? [{ width: v.displayWidth, height: v.displayHeight, r_frame_rate: `${fps}/1000` }] : [],
-      format: { duration: String(duration) },
+      // the video first, as -select_streams v:0 answers; its sound after it, for a check of a whole file (render)
+      streams: v
+        ? [
+            { codec_type: 'video', codec_name: v.codec ?? undefined, width: v.displayWidth, height: v.displayHeight, r_frame_rate: `${fps}/1000` },
+            ...(a ? [{ codec_type: 'audio', codec_name: a.codec ?? undefined }] : []),
+          ]
+        : [],
+      format: { duration: String(duration), size: String(fs.statSync(f).size) },
     });
   } catch {
     json = JSON.stringify({ streams: [], format: {} });

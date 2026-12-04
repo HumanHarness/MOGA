@@ -121,5 +121,7 @@ export const ENGINES: Record<EngineId, Engine> = {
   api,
   claude: desktop('Claude Code', 'claude'),
   codex: desktop('Codex', 'codex'),
-  deepseek: desktop('DeepSeek（OPENCODE_GO_API_KEY）', 'deepseek'),
+  // a chat that fell back to DeepSeek (no model service set when it began, ops/registry/chats.ts) runs on the one set
+  // since, or says what is missing: in a tab DeepSeek is reached as a model service (OpenCode Go)
+  deepseek: { ...desktop('DeepSeek（OPENCODE_GO_API_KEY）', 'deepseek'), turn: (i, on) => api.turn(i, on) },
 };
