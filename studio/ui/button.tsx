@@ -2,6 +2,7 @@
 // Pill shaped (M3 Expressive), 40 pt tall, label-large type. Pages pick a variant; they never style a button.
 import { LayoutAnimation, signal, Text, View, type Accessor } from 'nsh';
 import { Button as BaseButton, Tooltip } from 'nsh/base';
+import { menuShowing } from './menu';
 import { Icon, type IconName, type Tone } from './icon';
 import { spot } from './spot';
 
@@ -125,7 +126,7 @@ type IconVariant = 'standard' | 'tonal' | 'filled';
 /** The bubble an icon button names itself in; `off` keeps it away (a menu is open over it). */
 export function Hint(props: { children: string; off?: boolean }) {
   return (
-    <Tooltip class="max-w-72 rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)" delay={400} disabled={props.off}>
+    <Tooltip class="max-w-72 rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)" delay={400} disabled={props.off || menuShowing()}>
       <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-inverse-on-surface">{props.children}</Text>
     </Tooltip>
   );

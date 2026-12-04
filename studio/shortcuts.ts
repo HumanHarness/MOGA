@@ -313,6 +313,11 @@ void Storage.getItem('moga.keys').then((v) => {
   }
 });
 export const keysOf = (a: Action) => custom()[a.id] ?? a.keys;
+/** The keys action `id` is on now (a menu shows them beside what does the same). */
+export const keysFor = (id: string) => {
+  const a = ACTIONS.find((x) => x.id === id);
+  return a ? keysOf(a) : undefined;
+};
 
 /** The keys as this platform writes them (⇧→ on a Mac), or null for one that is not a keystroke. */
 export function shown(keys: string): string | null {

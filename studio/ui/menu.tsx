@@ -1,33 +1,163 @@
-// A right-click menu: the desktop's own (Menu.popup at the pointer), and on the web, where that does nothing, the same
-// items drawn by the app around what was right-clicked.
-import { platform, Text, type JSX } from 'nsh';
-import { ContextMenu, MenuItem as MenuRow } from 'nsh/base';
-import { Menu } from 'nsh/desktop';
+// A right-click menu, one list of items for every platform: the desktop's own menu (Menu.popup at the pointer), and on
+// the web, where that does nothing, the same items drawn by the app around what was right-clicked, with the same
+// separators, submenus and shortcuts. A view gets one with `RightMenu` (around it) or `menuOn` (its onContextMenu, the
+// desktop's only: pair it with RightMenu on the web).
+import { keymap, platform, signal, Text, View, type JSX, type ViewStyle } from 'nsh';
+import { ContextMenu, MenuItem as MenuRow, MenuSeparator, Submenu } from 'nsh/base';
+import { Menu, type MenuItem } from 'nsh/desktop';
+import { Icon } from './icon';
 
-export type MenuEntry = { label: string; disabled?: boolean; onSelect: () => void };
+/** One item: a separator, a submenu, or something to do. `testID` names its drawn row on the web (the desktop's menu
+ * is the system's, which tests cannot press). `shortcut` is the key that does the same, as `nsh/keymap` writes it. */
+export type MenuEntry =
+  | { type: 'separator' }
+  | {
+      label: string;
+      onSelect?: () => void;
+      disabled?: boolean;
+      /** What the same thing is on the keyboard, shown at the row's end (it does not bind the key: the app has). */
+      shortcut?: string;
+      /** It deletes or takes something back: it asks first, and is last in its menu, after a separator. */
+      destructive?: boolean;
+      submenu?: MenuEntries;
+      testID?: string;
+    };
+/** A menu's items; `false`, `null` and `undefined` are left out (`cond && { … }`), and so are separators at either end or
+ * next to each other, so a menu builds its groups with conditions and never shows an empty one. */
+export type MenuEntries = readonly (MenuEntry | false | null | undefined | '' | 0)[];
+
+const WEB = platform.os === 'web';
+
+/** A right-click menu is open: tooltips keep away meanwhile (Hint), or they cover it. */
+export const menuShowing = signal(false);
+
+/** The items that show: the left-out ones gone, and no separator first, last or after another. */
+export function tidy(items: MenuEntries): MenuEntry[] {
+  const out: MenuEntry[] = [];
+  for (const m of items) {
+    if (!m) continue;
+    if ('type' in m) {
+      if (out.length && !('type' in out[out.length - 1]!)) out.push(m);
+      continue;
+    }
+    out.push(m);
+  }
+  while (out.length && 'type' in out[out.length - 1]!) out.pop();
+  return out;
+}
+
+/** The desktop's items: a shortcut shown (the app binds its keys itself, so the menu must not take them). */
+function native(items: MenuEntries): MenuItem[] {
+  return tidy(items).map((m) =>
+    'type' in m
+      ? m
+      : {
+          label: m.label,
+          disabled: m.disabled,
+          onSelect: m.onSelect,
+          destructive: m.destructive,
+          ...(m.submenu ? { submenu: native(m.submenu) } : {}),
+          ...(m.shortcut ? { shortcut: m.shortcut, when: 'notEditing' as const } : {}),
+        },
+  );
+}
+
+/** Opens `items` at `at` (the window's points) on the desktop; resolves when the menu closes. */
+export const popup = (items: MenuEntries, at?: { x: number; y: number }) => Promise.resolve(Menu.popup(native(items), at));
 
 /** What a view's onContextMenu takes: the desktop's menu at the pointer (nothing on the web, where RightMenu draws it). */
-export const popMenu = (items: () => MenuEntry[]) =>
-  platform.os === 'web' ? undefined : (e: { pagePosition: { x: number; y: number } }) => void Menu.popup(items(), e.pagePosition);
+export const menuOn = (items: () => MenuEntries) => (WEB ? undefined : (e: { pagePosition: { x: number; y: number } }) => void popup(items(), e.pagePosition));
+/** The old name of `menuOn`. */
+export const popMenu = menuOn;
 
-/** Wraps what is right-clicked: on the web, its menu drawn by the app; elsewhere the child as it is. */
-export function RightMenu(props: { items: () => MenuEntry[]; children: JSX.Element; class?: string }) {
-  if (platform.os !== 'web') return props.children;
+/** A shortcut as this keyboard shows it (⌘K on a Mac, Ctrl+K elsewhere). */
+function keyLabel(s: string): string {
+  try {
+    return keymap.label(s);
+  } catch {
+    return s;
+  }
+}
+
+const POPUP = 'min-w-48 rounded-(--radius) bg-surface-container-highest p-(--space-2) shadow-lg';
+const ROW = 'h-10 flex-row items-center gap-(--space-4) rounded-(--radius-sm) px-(--space-4) hover:bg-accent focus:bg-accent disabled:opacity-40';
+const WORD = 'flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line)';
+const KEY = 'text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground';
+
+/** The web's rows of `items`, nested as the desktop's are. */
+function Rows(props: { items: MenuEntries }) {
+  return (
+    <>
+      {tidy(props.items).map((m) =>
+        'type' in m ? (
+          <MenuSeparator class="h-(--space-2)" />
+        ) : m.submenu ? (
+          <Submenu
+            trigger={
+              <MenuRow disabled={m.disabled} class={ROW} testID={m.testID}>
+                <Text class={`${WORD} text-foreground`}>{m.label}</Text>
+                <Icon name="chevron-right" size={16} tone="muted-foreground" />
+              </MenuRow>
+            }
+          >
+            <Rows items={m.submenu} />
+          </Submenu>
+        ) : (
+          <MenuRow disabled={m.disabled} onSelect={m.onSelect} class={ROW} testID={m.testID}>
+            <Text class={`${WORD} ${m.destructive ? 'text-destructive' : 'text-foreground'}`}>{m.label}</Text>
+            {m.shortcut ? <Text class={KEY}>{keyLabel(m.shortcut)}</Text> : null}
+          </MenuRow>
+        ),
+      )}
+    </>
+  );
+}
+
+/** Wraps what is right-clicked: its menu, the system's on the desktop and drawn by the app on the web. `onOpenChange`
+ * hears it open and close (a tooltip keeps away meanwhile). An empty menu opens nothing. */
+export function RightMenu(props: {
+  items: () => MenuEntries;
+  children: JSX.Element;
+  class?: string;
+  /** Where it sits, for one placed by hand (a tick on the play bar). */
+  style?: ViewStyle;
+  onOpenChange?: (open: boolean) => void;
+  testID?: string;
+}) {
+  if (!WEB)
+    return (
+      <View
+        class={props.class ?? 'min-w-0'}
+        style={props.style}
+        onContextMenu={(e) => {
+          // told first, so a menu about what is under the pointer can pick it before its items are read
+          props.onOpenChange?.(true);
+          const items = props.items();
+          if (!tidy(items).length) return props.onOpenChange?.(false);
+          menuShowing.set(true);
+          void popup(items, e.pagePosition).finally(() => {
+            menuShowing.set(false);
+            props.onOpenChange?.(false);
+          });
+        }}
+        testID={props.testID}
+      >
+        {props.children}
+      </View>
+    );
   return (
     <ContextMenu
       class={props.class ?? 'min-w-0'}
-      popupClass="min-w-48 rounded-(--radius) bg-surface-container-highest p-(--space-2) shadow-lg"
+      style={props.style}
+      popupClass={POPUP}
       trigger={props.children}
+      onOpenChange={(e) => {
+        menuShowing.set(e.open);
+        props.onOpenChange?.(e.open);
+      }}
+      testID={props.testID}
     >
-      {props.items().map((m) => (
-        <MenuRow
-          disabled={m.disabled}
-          onSelect={m.onSelect}
-          class="rounded-(--radius-sm) px-(--space-4) py-(--space-3) hover:bg-accent focus:bg-accent disabled:opacity-40"
-        >
-          <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{m.label}</Text>
-        </MenuRow>
-      ))}
+      <Rows items={props.items()} />
     </ContextMenu>
   );
 }

@@ -8,7 +8,9 @@ import { Icon, type IconName, type Tone } from '../ui/icon';
 import { t as tr } from 'nsh/i18n';
 import { NoteDetail } from './note-detail';
 import { fmt, timeline } from '../store';
-import { noteFocused, seek } from './feedback';
+import { noteFocused } from './feedback';
+import { RightMenu } from '../ui/menu';
+import { openSaid, saidMenu } from './said-menu';
 import { inTime, items, type Item, type Kind } from './said';
 
 /** A tick's colour: the kind's, as the feedback panel's badges say it. */
@@ -16,11 +18,7 @@ const DOT: Record<Kind, string> = { comment: 'bg-secondary', good: 'bg-good-stro
 /** The pressable square a tick sits in, centred on its moment (px). */
 const HIT = 16;
 
-/** Opens what a tick marks: the playhead goes to it and its card opens over the frame (a mark is a note too). */
-export function openSaid(it: Item) {
-  seek(it.t);
-  noteFocused.set(it.note?.id ?? it.example?.id ?? null);
-}
+export { openSaid };
 
 const KIND: Record<Kind, { icon: IconName; box: string; ink: Tone }> = {
   comment: { icon: 'message-square', box: 'bg-secondary-container', ink: 'on-secondary-container' },
@@ -81,17 +79,24 @@ export function Ticks(props: { from: number; to: number }) {
       testID="playbar-ticks"
     >
       {shown().map((it) => (
-        <Press
-          onPress={() => openSaid(it)}
-          selected={picked(it)}
-          class="absolute items-center justify-center"
-          style={{ left: x(it.t) - HIT / 2, top: 0, width: HIT, height: HIT, cursor: 'pointer' }}
-          accessibilityLabel={it.text}
-          tooltip={<Hint>{it.text}</Hint>}
-          testID={`tick-${it.key}`}
+        <RightMenu
+          items={() => saidMenu(it)}
+          class="absolute"
+          style={{ left: x(it.t) - HIT / 2, top: 0, width: HIT, height: HIT }}
+          testID={`tick-menu-${it.key}`}
         >
-          <View class={`${picked(it) ? 'h-3 w-3' : 'h-2 w-2'} rounded-(--radius-full) ${DOT[it.kind]} ${it.open ? '' : 'opacity-40'}`} />
-        </Press>
+          <Press
+            onPress={() => openSaid(it)}
+            selected={picked(it)}
+            class="flex-1 items-center justify-center"
+            style={{ cursor: 'pointer' }}
+            accessibilityLabel={it.text}
+            tooltip={<Hint>{it.text}</Hint>}
+            testID={`tick-${it.key}`}
+          >
+            <View class={`${picked(it) ? 'h-3 w-3' : 'h-2 w-2'} rounded-(--radius-full) ${DOT[it.kind]} ${it.open ? '' : 'opacity-40'}`} />
+          </Press>
+        </RightMenu>
       ))}
     </View>
   );

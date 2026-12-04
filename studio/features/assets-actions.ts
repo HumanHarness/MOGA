@@ -5,10 +5,12 @@ import { op, type Ref } from '../api';
 import { draftSkill, examples, mention, openTab, refresh, tell, tellError, unmention } from '../store';
 import { isOpen, openSide, PREVIEW } from '../panels';
 import { here } from '../scope';
-import type { MenuEntry } from '../ui/menu';
+import type { MenuEntries, MenuEntry } from '../ui/menu';
+import { afterYes, askName } from '../ui/ask';
+import { copy } from './copy';
 import { startPublish, startPublishFolder } from './publish';
 import { seek } from './assets-example';
-import { pickedRows } from './assets-folders';
+import { allFolders, moveRows, pickedRows } from './assets-folders';
 import { browse, importing, keyOf, picked, type Row } from './assets-library';
 import { importTokens } from './assets-tokens';
 import { openExport } from './export';
@@ -113,7 +115,7 @@ export const refOf = (r: Row): Ref | null =>
 
 /** The menu a right click (or a held finger on a touch screen) opens on a row or a card: what its buttons do and more.
  * It acts on everything picked when the row is among them (as Finder's does), else on the row alone. */
-export const menuOf = (r: Row) => (): MenuEntry[] => {
+export const menuOf = (r: Row) => (): MenuEntries => {
   if (r.project)
     return [
       {
@@ -124,7 +126,7 @@ export const menuOf = (r: Row) => (): MenuEntry[] => {
     ];
   const rows = picked().includes(keyOf(r)) ? pickedRows().filter((x) => !x.project) : [r];
   const many = rows.length > 1;
-  const out: MenuEntry[] = [];
+  const out: (MenuEntry | false)[] = [];
   if (!many && opens(r)) out.push({ label: tr('library.menu_open'), onSelect: () => open(r) });
   const cited = rows.filter((x) => x.kind === 'skill' || refOf(x));
   if (cited.length)
@@ -148,8 +150,83 @@ export const menuOf = (r: Row) => (): MenuEntry[] => {
       label: tr('account.publish_menu'),
       onSelect: () => void startPublish(r.name, r.title),
     });
+  // filing, naming and deleting: what the library's operations already do, from the menu
+  const filed = rows.filter((x) => FILED.has(x.kind));
+  out.push(
+    { type: 'separator' },
+    filed.length > 0 && {
+      label: tr('menu.library.move'),
+      submenu: [
+        { label: tr('library.top'), onSelect: () => void moveRows(filed, '') },
+        ...allFolders().map((f) => ({ label: f, onSelect: () => void moveRows(filed, f) })),
+      ],
+      testID: `menu-move-${r.kind}-${r.name}`,
+    },
+    !many && RENAMED.has(r.kind) && { label: tr('menu.library.rename'), onSelect: () => void renameRow(r), testID: `menu-rename-${r.kind}-${r.name}` },
+    !many && { label: tr('menu.copy_name'), onSelect: () => void copy(r.name, r.title), testID: `menu-copy-${r.kind}-${r.name}` },
+  );
+  const gone = rows.filter((x) => DELETE[x.kind]);
+  if (gone.length && gone.length === rows.length)
+    out.push(
+      { type: 'separator' },
+      {
+        label: tr('menu.library.delete'),
+        destructive: true,
+        onSelect: afterYes(
+          {
+            title: many ? tr('menu.library.delete_ask_n', { n: gone.length }) : tr('menu.library.delete_ask', { name: r.title }),
+            body: tr('menu.library.delete_body'),
+            action: tr('menu.delete'),
+          },
+          () => deleteRows(gone),
+        ),
+        testID: `menu-delete-${r.kind}-${r.name}`,
+      },
+    );
   return out;
 };
+
+/** What a library folder can hold (move_to_folder's kinds). */
+const FILED = new Set(['composition', 'asset', 'reference', 'template', 'example']);
+/** What `rename` renames, with every use of it. */
+const RENAMED = new Set(['composition', 'asset', 'component']);
+/** How each kind the library can delete is deleted (a commit each, which History brings back). */
+const DELETE: Partial<Record<string, (r: Row) => Promise<unknown>>> = {
+  composition: (r) => op('delete_composition', { name: r.name }),
+  asset: (r) => op('delete_asset', { name: r.name }),
+  reference: (r) => op('delete_reference', { path: r.name }),
+  example: (r) => op('remove_example', { id: r.name }),
+};
+async function deleteRows(rows: Row[]) {
+  const w = here();
+  try {
+    for (const r of rows) await DELETE[r.kind]!(r);
+    w.run(() => tell(rows.length > 1 ? tr('menu.library.deleted_n', { n: rows.length }) : tr('menu.library.deleted', { name: rows[0]!.title })));
+  } catch (e) {
+    w.run(() => tellError((e as Error).message, e));
+  }
+  await w.run(refresh);
+  await w.run(browse);
+}
+/** Asks for a new name and renames it everywhere it is used (`rename`). */
+async function renameRow(r: Row) {
+  const to = await askName({
+    title: tr('menu.library.rename_ask', { name: r.title }),
+    body: tr('menu.library.rename_body'),
+    name: r.name,
+    action: tr('menu.rename'),
+  });
+  if (!to) return;
+  const w = here();
+  try {
+    await op('rename', { kind: r.kind, from: r.name, to });
+    w.run(() => tell(tr('menu.library.renamed', { name: to })));
+  } catch (e) {
+    w.run(() => tellError((e as Error).message, e));
+  }
+  await w.run(refresh);
+  await w.run(browse);
+}
 export const folderMenu = (f: { path: string; name: string }) => (): MenuEntry[] => [
   {
     label: tr('account.publish_folder_menu'),

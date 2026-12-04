@@ -17,7 +17,7 @@ import { openTokens } from './tokens';
 import { OnlinePane } from './online';
 
 import { spot } from '../ui/spot';
-import { popMenu, RightMenu } from '../ui/menu';
+import { RightMenu } from '../ui/menu';
 import { ExportPicked } from './library-export';
 import { cite, citeAll, folderMenu, importRow, menuOf, open, openComing, opens } from './assets-actions';
 import { t as tr } from 'nsh/i18n';
@@ -121,7 +121,6 @@ function ItemRow(props: { r: Row }) {
   return (
     <WithMenu r={r}>
       <View
-        onContextMenu={popMenu(menuOf(r))}
         class={`flex-row items-center gap-(--space-2) rounded-(--radius-lg) pr-(--space-2) ${carried(r) ? 'bg-primary/25' : here() ? 'bg-secondary-container' : 'hover:bg-accent'}`}
         {...dragProps(r)}
         testID={`row-${r.kind}-${r.name}`}
@@ -271,7 +270,6 @@ function ItemCard(props: { r: Row; width: number }) {
   return (
     <WithMenu r={r}>
       <View
-        onContextMenu={popMenu(menuOf(r))}
         class={`gap-(--space-2) rounded-(--radius-lg) p-(--space-3) ${carried(r) ? 'bg-primary/25' : here() ? 'bg-secondary-container' : 'bg-surface-container-high hover:bg-surface-container-highest'}`}
         style={{ width: props.width }}
         {...dragProps(r)}
@@ -639,7 +637,7 @@ export function AssetsPane() {
           ) : (
             // a folder's right-click menu publishes it as a bundle: its components, skills and rules together
             <RightMenu items={folderMenu(f)}>
-              <View onContextMenu={popMenu(folderMenu(f))}>
+              <View>
                 <Press
                   onPress={() => enter(f.path)}
                   {...dropProps(f.path)}
