@@ -27,9 +27,9 @@ for (const colorScheme of ['light', 'dark'] as const)
     // at the start, the region holds the title, nothing of the cards
     expect(app.shows('id:picked-region')).toBe(true);
     expect(app.shows('id:part-team-card3 >> id:picked')).toBe(false);
-    // the end four seconds on: the cards of the next scene come through the region; on that frame they are outlined,
+    // the end four seconds on, by its handle on the timeline: the cards of the next scene come through the region; on that frame they are outlined,
     // and on the timeline they are marked with the title, the region still drawn
-    await app.drag('id:toolbar-range-to', { x: 160 });
+    await app.drag('id:range-to', { x: 330 });
     await app.waitFor('id:region-now-card3', { timeout: 5000 });
     expect(app.shows('id:picked-region')).toBe(true);
     await app.waitUntil(() => app.shows('id:part-team-card3 >> id:picked') && app.shows('id:part-intro-headline >> id:picked'), { timeout: 5000 });

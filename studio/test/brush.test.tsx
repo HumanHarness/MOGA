@@ -25,12 +25,12 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
     await app.wait(600);
     await app.screenshot(out(`brush-part-${colorScheme}`));
-    await app.press('label:取消选中 >> nth=0');
+    await app.press('id:toolbar-close');
     // across tracks: from kicker down over the rows below it
     await app.drag('id:part-intro-kicker', { x: 120, y: 110 });
     await app.wait(600);
     await app.press('id:toolbar-bad');
     await app.wait(400);
     await app.screenshot(out(`brush-tracks-${colorScheme}`));
-    await app.press('label:取消选中 >> nth=0');
+    await app.press('id:toolbar-close');
   }, 60000);

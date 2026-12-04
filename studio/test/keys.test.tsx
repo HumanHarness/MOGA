@@ -47,7 +47,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     // M comments on the frame
     await app.keyboard.press('m');
     await app.waitFor('id:selection-toolbar', { timeout: 3000 });
-    await app.keyboard.press('escape');
+    await app.press('id:toolbar-close');
     await app.wait(300);
     expect(app.shows('id:selection-toolbar')).toBe(false);
 
