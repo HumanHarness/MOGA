@@ -20,7 +20,7 @@ import { tmpProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const env: Env = { DB: d1(), BLOBS: r2(), HUB_ADMIN_TOKEN: 'secret' };
-const { server, url: base } = await serve(env);
+const { server, pending, url: base } = await serve(env);
 process.env.MOGA_HUB_URL = base;
 process.env.MOGA_HUB_TOKEN = 'secret';
 after(() => server.close());
@@ -173,6 +173,40 @@ test('/m/ serves a component as ES modules a page imports with no build', async 
   assert.equal((await fetch(`${base}/m/hyperframes.js`)).status, 200);
   assert.equal((await fetch(`${base}/m/new-badge.js`)).status, 200);
   assert.equal((await fetch(`${base}/m/moga/nothing.js`)).status, 404);
+});
+
+test('/r/ counts a download of its package (once per IP a day, with /v1/blobs); /m/ counts a module load, not a download', async () => {
+  const card = async () => {
+    await Promise.all(pending);
+    return (await get('/v1/packages/new-badge')).body as { imports: number; module_loads: number; hash: string };
+  };
+  const today = new Date().toISOString().slice(0, 10);
+  const downloadsToday = async () =>
+    (await env.DB.prepare(`SELECT count FROM downloads WHERE name = 'new-badge' AND day = ?`).bind(today).first<{ count: number }>())?.count ?? 0;
+  const as = (ip: string) => ({ headers: { 'cf-connecting-ip': ip } });
+  const start = await card();
+  const startToday = await downloadsToday();
+  // a page that imports the component, viewed three times: three module loads, no download, nothing for hot
+  for (let i = 0; i < 3; i++) assert.equal((await fetch(`${base}/m/new-badge.js`, as('192.0.2.1'))).status, 200);
+  assert.equal((await fetch(`${base}/m/new-badge/component.js`, as('192.0.2.1'))).status, 200, 'its code, which the module imports, counts nothing more');
+  let c = await card();
+  assert.equal(c.imports, start.imports);
+  assert.equal(c.module_loads, start.module_loads + 3);
+  const day = await env.DB.prepare(`SELECT count FROM module_loads WHERE name = 'new-badge' AND day = ?`).bind(today).first<{ count: number }>();
+  assert.equal(day!.count, c.module_loads, 'module loads count per UTC day too');
+  assert.equal(await downloadsToday(), startToday, 'nothing in downloads, which hot and rising read');
+
+  // a shadcn install is a download, once per IP a day, the package file from the same IP included
+  await fetch(`${base}/r/new-badge.json`, as('192.0.2.2'));
+  await fetch(`${base}/r/new-badge.json`, as('192.0.2.2'));
+  c = await card();
+  assert.equal(c.imports, start.imports + 1);
+  await fetch(`${base}/v1/blobs/${c.hash}`, as('192.0.2.2'));
+  assert.equal((await card()).imports, start.imports + 1, 'the same IP took it as a shadcn item today');
+  await fetch(`${base}/v1/blobs/${c.hash}`, as('192.0.2.3'));
+  assert.equal((await card()).imports, start.imports + 2, 'another IP downloading the package file counts');
+  assert.equal((await card()).module_loads, start.module_loads + 3);
+  assert.equal(await downloadsToday(), startToday + 2);
 });
 
 test('/t/ serves the default preset as CSS variables, Tailwind and DTCG, and /r/theme.json as a shadcn theme', async () => {

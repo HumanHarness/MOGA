@@ -1,6 +1,6 @@
 // Ways to begin, on the chat panel while a conversation is empty and a model can answer: 试试案例 opens two starters,
 // and 查看演示教程 starts the tour. One starter lists what is hot on the Marketplace (MOGA Hub): a package pressed comes
-// into the project and the composer is handed the start of a message that uses it; the other hands the composer the
+// into the project and the composer is handed the start of a message that uses it, and 更多 opens the Marketplace panel; the other hands the composer the
 // start of a message and a place to drop or pick the person's own files (documents, pictures, audio, video), which
 // come into the project and go along as chips. The work after that is an ordinary conversation, so the agent does it
 // with the same operations as from the CLI or MCP.
@@ -14,6 +14,7 @@ import { op } from '../api';
 import { asking, prefill } from '../store';
 import { startGuide } from './guide';
 import { scoped } from '../scope';
+import { reveal } from '../panels';
 import { importHubCard, type HubCard } from './online';
 
 /** How many of the Marketplace's packages the starter shows. */
@@ -60,6 +61,9 @@ function MarketChips() {
   );
 }
 
+/** 更多: the Marketplace panel, every package with its own search. */
+const openMarket = () => reveal('market');
+
 const useFiles = () => {
   prefill.set(tr('starter.assets.prefill'));
   asking.set(tr('starter.assets.asking'));
@@ -95,6 +99,8 @@ export function Starters() {
               supporting={tr('starter.market.body')}
               wrap
               chips={<MarketChips />}
+              trailing={<Button label={tr('starter.market.more')} variant="text" size="sm" onPress={openMarket} testID="starter-market-more" />}
+              onPress={openMarket}
               testID="starter-row-market"
               pressID="starter-market"
             />

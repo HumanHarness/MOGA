@@ -43,10 +43,12 @@ export async function serve(env: Env, port = 0) {
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
+    // the client's address, as Cloudflare hands it over (a download counts once per IP a day); a test may name another
+    const headers = { 'cf-connecting-ip': req.socket.remoteAddress ?? 'local', ...(req.headers as Record<string, string>) };
     const r = await worker.fetch(
       new Request(`http://${req.headers.host}${req.url}`, {
         method: req.method,
-        headers: req.headers as Record<string, string>,
+        headers,
         body: req.method === 'GET' || req.method === 'HEAD' || !chunks.length ? undefined : Buffer.concat(chunks),
       }),
       { BUILD: esbuild, ...env },

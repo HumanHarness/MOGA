@@ -53,6 +53,9 @@ export const st = perScope(() => ({
   slowTimer: undefined as ReturnType<typeof setTimeout> | undefined,
   /** How many times the stage page was started again for not saying hello. */
   restarts: 0,
+  /** Frames reported by the stage during the current playback run, and when the first landed (ms). */
+  playFrames: 0,
+  playAt: 0,
 }));
 
 // a compare tab has stages of its own (features/compare.tsx); this one is not on screen then
@@ -61,6 +64,8 @@ export const post = (m: object) => {
 };
 export const ready = scoped(false);
 export const stageHtml = scoped('');
+/** Measured playback frame rate from the stage's own `time` messages (null until a run has played). */
+export const playbackFps = scoped<number | null>(null);
 /** The stage's page by its address, for MOGA in the phone app (in-app.ts): a page the service worker controls. */
 export const stageSrc = () => inAppStage(base());
 /** The stage's WebView, mounted again when the preview comes back from a text, a picture or a compare: a new page,
@@ -70,6 +75,15 @@ export function attachStage(web: WebViewRef | null) {
   const own = st();
   if (!web || web === own.web) return;
   own.web = web;
+  own.helloAt = 0;
+  ready.set(false);
+}
+/** Releases the stage's WebView when a transient preview (such as the phone's) closes. */
+export function detachStage() {
+  const own = st();
+  playing.set(false);
+  clearTimeout(own.slowTimer);
+  own.web = null;
   own.helloAt = 0;
   ready.set(false);
 }
@@ -167,7 +181,7 @@ scopeEffect(() => {
   const t = setTimeout(
     () =>
       w.run(() => {
-        if (own.helloAt || own.restarts >= 2) return;
+        if (!own.web || own.helloAt || own.restarts >= 2) return;
         own.restarts++;
         note('warn', 'stage.restart', { data: { restarts: own.restarts, after: HELLO_MS } });
         retry();
@@ -242,6 +256,16 @@ export function onMessage(data: string) {
   } else if (m.type === 'error' && m.seq !== undefined) {
     if (m.seq === st().loadSeq) fail(m.seq, 'stage', (m as { message?: string }).message ?? '');
   } else if (m.type === 'time' && playing()) {
+    const own = st();
+    const at = performance.now();
+    if (!own.playAt) {
+      own.playAt = at;
+      own.playFrames = 0;
+    } else {
+      own.playFrames++;
+      const dt = (at - own.playAt) / 1000;
+      if (dt >= 0.5) playbackFps.set(+(own.playFrames / dt).toFixed(1));
+    }
     const t = (m as unknown as { t: number }).t;
     // a layer's tab plays its element's stretch over and over
     const span = layerSpan();
@@ -353,7 +377,20 @@ const lastFrame = scopedComputed(() => Math.max(0, duration() - 1 / (reference()
 // stepped from here
 scopeEffect(() => {
   clearInterval(st().timer);
-  if (!playing()) return;
+  const own = st();
+  if (!playing()) {
+    if (own.playAt && own.playFrames >= 5) {
+      const ms = Math.round(performance.now() - own.playAt);
+      const fps = ms > 0 ? +(own.playFrames / (ms / 1000)).toFixed(1) : 0;
+      playbackFps.set(fps);
+      note('info', 'stage.playback', { ok: true, ms, data: { frames: own.playFrames, fps, composition: untracked(composition) || null } });
+    }
+    own.playAt = 0;
+    own.playFrames = 0;
+    return;
+  }
+  own.playAt = 0;
+  own.playFrames = 0;
   // played again where it stopped at the end, it starts from the beginning, as a video player does
   if (!untracked(layerSpan) && untracked(playhead) >= untracked(lastFrame) - 1e-3) playhead.set(0);
   // a compare tab's two stages follow the playhead: it is stepped from here too, up to the longer version's end

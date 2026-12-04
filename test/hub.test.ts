@@ -149,18 +149,24 @@ test('a package downloads in ranges: the rest of a cut download, counted once; h
   await Promise.all(pending);
   const before = (await run(user, 'hub_info', { name: '@moga/price-tag' })).imports;
   const url = `${base}/v1/blobs/${v.hash}`;
-  const whole = await fetch(url);
+  // from an address that has not downloaded it today
+  const ip = { 'cf-connecting-ip': '198.51.100.20' };
+  const whole = await fetch(url, { headers: ip });
   assert.equal(whole.headers.get('accept-ranges'), 'bytes');
   assert.equal(whole.headers.get('etag'), `"${v.hash}"`);
   const all = new Uint8Array(await whole.arrayBuffer());
   assert.equal(all.length, v.size);
-  const rest = await fetch(url, { headers: { range: 'bytes=100-', 'if-range': `"${v.hash}"` } });
+  const rest = await fetch(url, { headers: { ...ip, range: 'bytes=100-', 'if-range': `"${v.hash}"` } });
   assert.equal(rest.status, 206);
   assert.equal(rest.headers.get('content-range'), `bytes 100-${v.size - 1}/${v.size}`);
   assert.deepEqual(new Uint8Array(await rest.arrayBuffer()), all.subarray(100));
   assert.equal((await fetch(url, { headers: { range: `bytes=${v.size}-` } })).status, 416);
   await Promise.all(pending);
   assert.equal((await run(user, 'hub_info', { name: '@moga/price-tag' })).imports, before + 1, 'the rest of a download is not another import');
+  // the rest of it from another address (the connection changed mid-download) is not one either
+  assert.equal((await fetch(url, { headers: { 'cf-connecting-ip': '198.51.100.21', range: 'bytes=100-' } })).status, 206);
+  await Promise.all(pending);
+  assert.equal((await run(user, 'hub_info', { name: '@moga/price-tag' })).imports, before + 1);
 
   const heard: { done: number; total: number | null; message: string }[] = [];
   const fresh = createContext(tmpProject());
@@ -221,7 +227,7 @@ test('people sign in to publish; a name is theirs; the card shows who made it an
     assert.match(card.publisher.avatar, /\/v1\/avatars\/user_ana\?v=/);
     assert.equal((await fetch(card.publisher.avatar)).headers.get('content-type'), 'image/png');
 
-    // two projects import it, one of them twice: three imports, two projects
+    // two projects on this computer import it, one of them twice: one download (one IP, one day), two projects
     const other = createContext(tmpProject());
     await run(user, 'hub_import', { name: 'ana-price', as: 'ana-tag' });
     await run(other, 'hub_import', { name: 'ana-price' });
@@ -229,7 +235,7 @@ test('people sign in to publish; a name is theirs; the card shows who made it an
     await Promise.all(pending);
     const [mine] = (await run(user, 'hub_mine')).packages;
     assert.equal(mine.name, 'ana-price');
-    assert.equal(mine.imports, 3);
+    assert.equal(mine.imports, 1);
     assert.equal(mine.projects, 2);
 
     // someone else can neither publish under that name nor take it down
