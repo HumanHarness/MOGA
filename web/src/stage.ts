@@ -2,6 +2,7 @@
 // document directly. It stands in for the Playwright page the renderer and the checks drive: evaluate a function in
 // the page, wait for one to be true, and take a picture of a frame.
 import type { Project, Target } from '../../ops/project.ts';
+import { inlineMedia } from './inline.ts';
 
 export type Theme = 'light' | 'dark';
 export type StageMeta = { duration: number; fps: number; width: number; height: number };
@@ -15,9 +16,19 @@ type StageWindow = Window & {
 
 export const STAGE_URL = new URL('stage.html', document.baseURI).href;
 
+/** A code element's page in a document with the files it names under /media/ as data: URLs: the page is of no origin
+ * (sandboxed), so the service worker that serves this origin's /media/ never sees what it asks for. */
+export function inlineCode<T>(v: T, dir: string): T {
+  if (Array.isArray(v)) return v.map((x) => inlineCode(x, dir)) as T;
+  if (!v || typeof v !== 'object') return v;
+  const o = v as { type?: unknown; props?: { html?: unknown } };
+  if (o.type === 'code' && typeof o.props?.html === 'string') return { ...o, props: { ...o.props, html: inlineMedia(o.props.html, dir) } } as T;
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, inlineCode(x, dir)])) as T;
+}
+
 /** The document and tokens the stage needs for a target, the way the desktop stage server answers /api/stage. */
 export function stagePayload(project: Project, tg: Target, theme?: Theme) {
-  const doc = tg.asset ? project.assetDoc(tg.asset, tg.lang) : project.stageDoc(tg.composition || '', tg.lang);
+  const doc = inlineCode(tg.asset ? project.assetDoc(tg.asset, tg.lang) : project.stageDoc(tg.composition || '', tg.lang), project.dir);
   if (theme) doc.meta = { ...doc.meta, theme };
   return { doc, tokens: tg.asset ? project.tokens() : project.tokensFor(tg.composition) };
 }
@@ -32,8 +43,15 @@ export class StagePage {
   }
 
   /** Opens a stage off screen at the composition's size times scale, loaded with the target. */
-  static async open(project: Project, tg: Target, theme?: Theme, { scale = 1 }: { scale?: number } = {}): Promise<StagePage> {
-    const payload = stagePayload(project, tg, theme);
+  static open(project: Project, tg: Target, theme?: Theme, o: { scale?: number } = {}): Promise<StagePage> {
+    return StagePage.show(stagePayload(project, tg, theme), o);
+  }
+
+  /** Opens a stage loaded with a document and its tokens (a target's, or one made on the spot). */
+  static async show(
+    payload: { doc: { meta?: { width?: number; height?: number } }; tokens: unknown },
+    { scale = 1 }: { scale?: number } = {},
+  ): Promise<StagePage> {
     // laid out at full size, so text wraps and the checks measure exactly as in a render; pictures are scaled
     const w = payload.doc.meta?.width ?? 1920;
     const h = payload.doc.meta?.height ?? 1080;
@@ -64,6 +82,8 @@ export class StagePage {
     await loaded;
     const win = frame.contentWindow!;
     win.addEventListener('error', (e) => page.errors.push(e.message));
+    // a code element's page is of another origin, which a picture of the stage cannot see into: it sends its own
+    (win as { mogaPictures?: boolean }).mogaPictures = true;
     page.meta = await page.load(payload);
     return page;
   }
