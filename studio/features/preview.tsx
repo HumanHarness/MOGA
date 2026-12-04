@@ -5,7 +5,8 @@
 import { elementIcon, elementLabel } from './labels';
 import { computed, createMotion, effect, Scroll, signal, Text, untracked, View, WebView, type InputRef, type ViewRef } from 'nsh';
 import { Button as Press, Input, TextView, type TextViewBlock, type TextViewDocument } from 'nsh/base';
-import { Button, IconButton } from '../ui/button';
+import { Button, Hint, IconButton } from '../ui/button';
+import { keyLabel } from '../shortcuts';
 import { spot, type Point } from '../ui/spot';
 import { wheelScrub } from './wheel-scrub';
 import type { Region } from '../api';
@@ -731,14 +732,17 @@ export function PreviewPane() {
                     <PlayBar d={d()} onDown={takeKeys} />
                     {/* feedback on the whole frame shown, nothing picked first: the same toolbar, about every element on it */}
                     <If when={composition() && !layerFocus()}>
-                      <Button
-                        label={tr('common.comment')}
-                        icon="message-square-plus"
-                        variant="tonal"
-                        size="sm"
-                        onPress={() => void pickWholeFrame().then(sayAboutIt)}
-                        testID="comment-frame"
-                      />
+                      {/* its hint names its key (C, or what the person set in Settings) */}
+                      <View tooltip={<Hint>{tr('preview.comment_frame_hint', { keys: keyLabel('comment') })}</Hint>} testID="comment-frame-hint">
+                        <Button
+                          label={tr('common.comment')}
+                          icon="message-square-plus"
+                          variant="tonal"
+                          size="sm"
+                          onPress={() => void pickWholeFrame().then(sayAboutIt)}
+                          testID="comment-frame"
+                        />
+                      </View>
                     </If>
                   </View>
                   {/* in a narrow preview (the tab column beside it) the frame's tools wrap under the play controls */}
