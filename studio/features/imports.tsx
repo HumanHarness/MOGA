@@ -371,11 +371,15 @@ export const cloudJob = (id: string) => downloadJob(`cloud:${id}`);
 export type Later = { path: string; size: number; kind: 'video' | 'audio' | 'image' };
 /** Brings in the media a project opened from the web still lacks: all of them listed at once in the library, each with
  * its own bar, then downloaded one after another (fetch_media path). A file that did not come stays, with a retry. */
-export async function importLater(files: Later[]): Promise<Imported[]> {
+export async function importLater(all: Later[]): Promise<Imported[]> {
   const w = here();
+  // one already here as a job (failed, waiting on its retry) is not listed twice
+  const name = (f: Later) => f.path.split('/').pop() ?? f.path;
+  const files = all.filter((f) => !w.run(jobs).some((j) => j.via === 'later' && j.name === name(f)));
+  if (!files.length) return [];
   const ids = queue(
     w,
-    files.map((f) => ({ name: f.path.split('/').pop() ?? f.path, via: 'later' as const, bytes: f.size })),
+    files.map((f) => ({ name: name(f), via: 'later' as const, bytes: f.size })),
   );
   const got: Imported[] = [];
   for (const [n, f] of files.entries())

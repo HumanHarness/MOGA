@@ -1,9 +1,10 @@
 // The library's side of bringing files in (the import module, imports.tsx, moves the bytes): the lately-brought-in rows
 // shown first, and linking a codebase folder. Split from assets.tsx.
 import { op } from '../api';
-import { loadProject, onProjectLoaded, tell, tellError } from '../store';
+import { untracked } from 'nsh';
+import { info, loadProject, tell, tellError } from '../store';
 import { t as tr } from 'nsh/i18n';
-import { here, scoped } from '../scope';
+import { here, scopeEffect, scoped } from '../scope';
 import { browse, fresh } from './assets-library';
 import { importLater, onImported, type Later } from './imports';
 
@@ -18,10 +19,14 @@ onImported(async (got) => {
 /** A project opened from the web (a sample, a public project) opens before its large media are in: they come now, each
  * a placeholder with its bar in the library and the rail's ring counting them all. Once per project in each window. */
 const bringing = new Set<string>();
-onProjectLoaded(async (i) => {
+scopeEffect(() => {
+  const i = info();
+  if (i?.later) untracked(() => void bringLater(i.id));
+});
+async function bringLater(id: string) {
   const w = here();
-  const key = `${w.key}:${i.id}`;
-  if (!i.later || bringing.has(key)) return;
+  const key = `${w.key}:${id}`;
+  if (bringing.has(key)) return;
   bringing.add(key);
   try {
     await importLater(await op<Later[]>('fetch_media', { list: true }));
@@ -30,7 +35,7 @@ onProjectLoaded(async (i) => {
   } finally {
     bringing.delete(key);
   }
-});
+}
 /** The product's source, a folder linked where it is (never copied) or a Git repository cloned: @ then reaches its
  * files and folders, its components and design tokens.
  * A folder dropped on the library is linked the same way. */

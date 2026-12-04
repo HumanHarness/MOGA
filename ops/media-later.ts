@@ -18,10 +18,11 @@ export const LATER_MIN = 256 * 1024;
 export const comesLater = (rel: string, size: number) => rel.startsWith('media/') && size >= LATER_MIN;
 
 /** Where a file's bytes are: a stored or deflated entry of a zip on the web (its local header and data, start and
- * length in the zip), or a MOGA Hub project file (its chunks). */
+ * length in the zip), a MOGA Hub project's file, or a media file of a bundle on the Hub (their pieces). */
 export type LaterSource =
   | { zip: string; start: number; length: number; method: number; compressed: number; crc: number }
-  | { cloud: string; hub: string; sha256: string; chunks: string[] };
+  | { cloud: string; hub: string; sha256: string; chunks: string[] }
+  | { package: string; hub: string; sha256: string; chunks: string[] };
 export type Later = { path: string; size: number; from: LaterSource };
 
 const listFile = (dir: string) => path.join(dir, 'library', 'media-later.json');
@@ -115,11 +116,11 @@ async function bytesOf(x: Later, label: string, project: string, signal: AbortSi
   for (const c of s.chunks) {
     let seen = 0;
     parts.push(
-      await download(`${s.hub}/v1/chunks/${c}?project=${encodeURIComponent(s.cloud)}`, {
+      await download(`${s.hub}/v1/chunks/${c}?${'cloud' in s ? `project=${encodeURIComponent(s.cloud)}` : `package=${encodeURIComponent(s.package)}`}`, {
         label,
         project,
         sha256: c,
-        key: `cloud-${c.slice(7, 39)}`,
+        key: `${'cloud' in s ? 'cloud' : 'hub'}-${c.slice(7, 39)}`,
         onProgress: (d) => {
           if (d.received > seen) add(d.received - seen);
           seen = Math.max(seen, d.received);

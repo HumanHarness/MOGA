@@ -19,6 +19,7 @@ import { placeholderOf } from './placeholder.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 import { download, type Download } from './download.ts';
 import { openRemotePack } from './open-link.ts';
+import { addLater } from './media-later.ts';
 
 const env = () => (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
 export const hubUrl = () => (env().MOGA_HUB_URL ?? 'https://hub.trymoga.app').replace(/\/$/, '');
@@ -227,8 +228,8 @@ export async function importFromHub(
  * to see it has it on a timeline at once. builds are its components' modules by tag, made where esbuild is (the Hub's
  * live preview): kept by the content of each folder, so the web version, which cannot bundle, draws them.
  */
-export function openPackage(bytes: Uint8Array, o: { url?: string; builds?: Record<string, string>; name?: string } = {}): ProjectEntry {
-  const { manifest: m, files } = readAny(bytes);
+export function openPackage(bytes: Uint8Array, o: { url?: string; builds?: Record<string, string>; name?: string } = {}): ProjectEntry & { later?: number } {
+  const { manifest: m, files, remote } = readAny(bytes);
   const folders: [string, string][] =
     m.kind === 'component' ? [[m.tag, '']] : m.items.filter((i) => i.kind === 'component').map((i) => [i.name, `components/${i.name}/`]);
   const built: [string, string, string][] = [];
@@ -246,7 +247,18 @@ export function openPackage(bytes: Uint8Array, o: { url?: string; builds?: Recor
   for (let n = 2; fs.existsSync(dir); n++) dir = path.join(root, `${base}-${n}`);
   newProject(base, dir);
   const p = new Project(dir);
-  if (m.kind === 'bundle') importBundle(p, bytes, { url: o.url });
+  // the Hub's copy of a bundle keeps its video and sound apart: the project opens with the rest, and they come after it
+  // (fetch_media), each from its pieces on the Hub it was opened from
+  const hub = o.url && /^https?:/.test(o.url) ? new URL(o.url).origin : '';
+  const later = m.kind === 'bundle' && hub ? Object.keys(remote) : [];
+  if (m.kind === 'bundle' && later.length) {
+    const rest = m.items.filter((i) => !later.some((rel) => rel === `media/${i.name}`));
+    if (rest.length) importBundle(p, bytes, { url: o.url, items: rest.map((i) => `${i.kind}:${i.name}`) });
+    addLater(
+      dir,
+      later.map((rel) => ({ path: rel, size: remote[rel].size, from: { hub, package: m.hash, sha256: m.files[rel], chunks: remote[rel].chunks } })),
+    );
+  } else if (m.kind === 'bundle') importBundle(p, bytes, { url: o.url });
   else importPackage(p, bytes, { url: o.url });
   // kept beside each component (a dot folder: not part of it), so it still draws after a reload (moduleCode)
   for (const [tag, key, code] of built) {
@@ -261,7 +273,7 @@ export function openPackage(bytes: Uint8Array, o: { url?: string; builds?: Recor
     const doc = previewDoc(tag, schema, { dur: previewHint(schema).dur ?? 3 });
     fs.writeFileSync(path.join(dir, 'compositions', `${tag}.json`), JSON.stringify(doc, null, 2) + '\n');
   }
-  return openProject(dir);
+  return { ...openProject(dir), ...(later.length ? { later: later.length } : {}) };
 }
 
 /** open_pack's input: a packed project or a package, by its bytes or where it is. */

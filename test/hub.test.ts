@@ -355,6 +355,19 @@ test("a bundle's video goes to the Hub in pieces apart from the package; importi
   assert.deepEqual(got.added, ['media:city.mp4']);
   assert.ok(fs.readFileSync(path.join(other.project.dir, 'media', 'city.mp4')).equals(clip));
 
+  // opened as a project from the market's link, it opens with the slim package; the video comes after (fetch_media)
+  const link = `${base}/v1/blobs/${r.hash}`;
+  const slim = new Uint8Array(await (await fetch(link)).arrayBuffer());
+  const opened = await run(other, 'open_pack', { data: Buffer.from(slim).toString('base64'), url: link });
+  assert.equal(opened.later, 1);
+  assert.ok(!fs.existsSync(path.join(opened.dir, 'media', 'city.mp4')));
+  const there = createContext(opened.dir);
+  assert.deepEqual(await run(there, 'fetch_media', { list: true }), [{ path: 'media/city.mp4', size: clip.length, kind: 'video' }]);
+  assert.deepEqual(await run(there, 'fetch_media', {}), [{ kind: 'video', name: 'city.mp4', path: 'media/city.mp4' }]);
+  assert.ok(fs.readFileSync(path.join(opened.dir, 'media', 'city.mp4')).equals(clip));
+  // without where it came from, the slim copy cannot bring its video
+  await assert.rejects(run(other, 'open_pack', { data: Buffer.from(slim).toString('base64') }), /Hub copy/);
+
   // a package that lists pieces the Hub lacks is refused, saying which
   const fake = crypto.randomBytes(4096);
   fs.writeFileSync(path.join(kit.project.dir, 'media', 'city.mp4'), fake);
