@@ -17,7 +17,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     });
     await app.waitFor('id:launcher', { timeout: 20000 });
     await app.wait(2500);
-    await app.press('id:launch-sample');
+    await app.waitFor('id:explore-open-sample', { timeout: 20000 });
+    await app.press('id:explore-open-sample');
     await app.waitFor('id:guide-intro', { timeout: 20000 });
     await app.press('id:guide-start');
     // the pointer opens 新建合成 and types a name into it

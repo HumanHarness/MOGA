@@ -12,9 +12,10 @@ for (const colorScheme of ['light', 'dark'] as const)
       network: 'live',
       storage: { 'moga.ask-analytics': 'off', 'moga.setup': 'done' },
     });
-    await app.waitFor('id:launch-sample', { timeout: 20000 });
+    await app.waitFor('id:launch-new', { timeout: 20000 });
     await app.wait(2500);
-    await app.press('id:launch-sample');
+    await app.waitFor('id:explore-open-sample', { timeout: 20000 });
+    await app.press('id:explore-open-sample');
     await app.waitFor('id:guide-intro', { timeout: 20000 });
     await app.press('id:guide-start');
     await app.waitFor('id:format-name', { timeout: 20000 });

@@ -53,6 +53,7 @@ import { feedbackRoute } from './feedback.ts';
 import { itemOut, itemPreview, itemPreviewKeys, itemPreviewPath, items, setItemPreview } from './items.ts';
 import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { chunkSizes, projectRoute } from './projects.ts';
+import { moveRoute } from './move-projects.ts';
 import { registryRoute } from './registry.ts';
 import { agentRoute } from './mcp.ts';
 
@@ -638,6 +639,7 @@ const hub = {
       const pr =
         (await feedbackRoute(req, env, u)) ??
         (await projectRoute(req, env, ctx, u)) ??
+        (await moveRoute(req, env, u)) ??
         (await registryRoute(req, env, u, (name, as) => (as === 'download' ? countDownload(env, name, ipOf(req), null) : countModuleLoad(env, name)))) ??
         // the agent routes answer from the public ones above, as a request from outside would
         (await agentRoute(req, u, (p) => hub.fetch(new Request(new URL(p, u.origin), { headers: { 'cf-connecting-ip': ipOf(req) } }), env, ctx)));

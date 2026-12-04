@@ -3,7 +3,7 @@
 // Split from preview.tsx.
 import { spot } from '../ui/spot';
 import { inContent } from '../ui/zoom';
-import { scrubCursor } from '../ui/scrub';
+import { scrubCursor } from '../ui/cursors';
 import { computed, signal, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { SplitButton } from '../ui/select';

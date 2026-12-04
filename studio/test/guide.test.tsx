@@ -39,7 +39,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(2500); // the launch's zoom
     await app.screenshot(out(`onboarding-launcher-${colorScheme}`));
     // the tasks run in a copy of the sample project, opened in this window
-    await app.press('id:launch-sample');
+    await app.waitFor('id:explore-open-sample', { timeout: 20000 });
+    await app.press('id:explore-open-sample');
     await app.waitFor('id:tab-composition-promo', { timeout: 20000 });
     await app.waitFor('id:guide-intro');
     expect(app.shows('id:launcher')).toBe(false);
