@@ -323,9 +323,10 @@ export function ProjectShelves(props: { enter: (id: string) => unknown; only?: '
     morphNext();
     opening.set(id);
     try {
-      // a public project downloads as a job of the import module, its bar following the whole project's files
+      // a public project downloads as a job of the import module, its bar following the project's files; its large
+      // media come after it is open, each with its bar in the library (importLater)
       const p = c
-        ? await openFromHub({ id, title: c.title, size: c.size }, () => op<ProjectEntry>('cloud_open', { id }))
+        ? await openFromHub({ id, title: c.title, size: c.size }, () => op<ProjectEntry>('cloud_open', { id, later: true }))
         : await op<ProjectEntry>('cloud_open', { id });
       await w.run(() => props.enter(p.id));
     } catch (e) {

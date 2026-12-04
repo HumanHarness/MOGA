@@ -10,6 +10,7 @@ import { Dot } from '../ui/surface';
 import { Icon } from '../ui/icon';
 import { op, type Chat, type ChatSummary, type Message } from '../api';
 import { here } from '../scope';
+import { orchestratorOn } from './orchestration';
 import { chat, chats, engines, newChat, openChat, reloadChats, sessionsOpen } from '../store';
 
 /** A chat's name; a new one is named on the server in Chinese (or not at all), so it shows in the language of the Studio. */
@@ -138,8 +139,8 @@ export function nested(hit: ChatSummary[]): ChatSummary[] {
   return hit.filter((c) => !c.parent || !hit.some((p) => p.id === c.parent)).flatMap((c) => [c, ...kids(c.id)]);
 }
 
-/** A new orchestrator, in the chat's header. It plans with DeepSeek or a model service: the one the composer is on
- * when it is one, else the first ready; none ready, no button. */
+/** A new orchestrator, in the chat's header, once orchestrators are turned on in Settings (experimental). It plans with
+ * DeepSeek or a model service: the one the composer is on when it is one, else the first ready; none ready, no button. */
 export function NewOrchestrator(props: { engine: () => string }) {
   const on = () =>
     [props.engine(), 'deepseek', 'api'].find((id) => (id === 'deepseek' || id === 'api') && engines().some((e) => e.id === id && e.ok)) as
@@ -147,7 +148,7 @@ export function NewOrchestrator(props: { engine: () => string }) {
       | 'api'
       | undefined;
   return (
-    <If when={on()}>
+    <If when={orchestratorOn() && on()}>
       <IconButton icon="split" label={tr('chat.new_orchestrator')} onPress={() => newChat(on()!, {}, true)} testID="new-orchestrator" />
     </If>
   );

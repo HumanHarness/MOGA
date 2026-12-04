@@ -14,7 +14,7 @@ import { activeTab, asset, composition, loadVersions, restoreTo, versions } from
 import { openSide } from '../panels';
 import { accept, badgeOf, batches, changes, focused, unitIcon, loadChanges, openCompare, rollback, sourceOf, unitName, unitState, Verdict } from './review';
 import { cornersOf } from '../ui/list';
-import { chipText } from './compare';
+import { chipText } from './compare-words';
 import { fieldName, Tune } from './tune';
 
 export { fieldName };

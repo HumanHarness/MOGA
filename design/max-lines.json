@@ -2,11 +2,11 @@
   "$comment": "No source file over max lines: past it, split the file into cohesive modules. Files already over the limit are listed with their length and may only shrink; `pnpm design` lowers these numbers and drops files back within the limit. Never add a file here or raise a number.",
   "max": 800,
   "over": {
-    "ops/registry.ts": 4668,
+    "ops/registry.ts": 4661,
     "runtime/runtime.ts": 1112,
-    "agent/chat.ts": 1073,
+    "agent/chat.ts": 1064,
     "studio/features/export.tsx": 1036,
-    "ops/render.ts": 952,
+    "ops/render.ts": 951,
     "studio/store.ts": 865,
     "core/core.ts": 880,
     "studio/features/guide.tsx": 878

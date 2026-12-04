@@ -33,19 +33,23 @@ export const orchestratorReads = () => process.env.MOGA_ORCHESTRATOR_READS === '
 /** The model assignments answer with, and how much it thinks: none is the orchestrator's own (Settings). */
 export type AssignModel = { engine?: 'deepseek' | 'api' | 'claude' | 'codex'; model?: string; provider?: string; thinking?: Thinking };
 const settingsFile = () => path.join(home(), 'orchestration.json');
-export function readOrchestration(): { assignments?: AssignModel } {
+/** Settings of orchestration: whether the Studio offers it (an experimental mode, off by default) and the assignments' model. */
+export type Orchestration = { on?: boolean; assignments?: AssignModel };
+export function readOrchestration(): Orchestration {
   try {
     return JSON.parse(fs.readFileSync(settingsFile(), 'utf8'));
   } catch {
     return {};
   }
 }
-export function writeOrchestration(s: { assignments?: AssignModel }) {
+export function writeOrchestration(s: Orchestration) {
   fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
   writeFileAtomic(settingsFile(), JSON.stringify(s, null, 2) + '\n');
 }
 /** The orchestrator's own tools, run in the process that runs the conversations (Chats.assignmentTools). */
 export const ORCH_TOOLS = ['create_assignment', 'send_to_assignment', 'read_assignment', 'resolve_assignment'];
+/** Handing work out: a call that says its reply ends the orchestrator's turn, as an edit's does (api-chat.ts). */
+export const HANDOUTS = /^(create_assignment|send_to_assignment)$/;
 
 const modeProp = {
   enum: Object.keys(MODE_INFO),
@@ -77,6 +81,11 @@ export function orchestratorTools(claims: boolean) {
             description:
               "What it needs beyond the person's message, in their language: which part is its own when the message holds several, what another assignment reported. Without forward, its whole instructions.",
           },
+          next: {
+            type: 'string',
+            description:
+              "The step of the person's request that waits for this one's report (the export once the cut is in). Its reports then come to you to hand it out; without next, they go to the person as they are.",
+          },
           composition: { type: 'string', description: 'The composition it works on (default: the one the person is on)' },
           ...(claims
             ? {
@@ -102,6 +111,11 @@ export function orchestratorTools(claims: boolean) {
           chat: { type: 'string' },
           forward: { type: 'boolean', description: "Pass the person's message on as they wrote it, with what they quoted and @-mentioned" },
           text: { type: 'string', description: 'What it needs beyond that; without forward, its whole instructions' },
+          next: {
+            type: 'string',
+            description:
+              "The step of the person's request that waits for this one's report (the export once the cut is in). Its reports then come to you to hand it out; without next, they go to the person as they are.",
+          },
         },
       },
     },
@@ -129,18 +143,20 @@ export function orchestratorSystem(project: string, claims: boolean, reads = orc
 - A follow-up on what an assignment did goes to that assignment (send_to_assignment): the message lists your open assignments.${claims ? '\n- Give each assignment the existing elements it changes (owns), each element to one assignment. A part that needs an element another open one owns goes to that one, or waits for it.' : ''}
 - A new film or a new composition: one assignment builds it first; split the rest once its elements exist.
 - Pick the mode by what the part touches: a plain text, picture, video or sound is edit; a motion component is compose; anything new or unusual is design.
-- When reports come in (<assignment-report>), tell the person in a few sentences what was done and anything that failed or still needs them. Send a fix where a report shows a mistake. Resolve assignments whose part is done and will not be followed up.
+- Reports (<assignment-report>) come to you like this: one that failed, is blocked or asks you (expects-reply) at once; finished ones together once the others are done too, when you named a next step (next); progress with your next message. Hand out at once the parts that were waiting on them (the next step: the voice-over once the cut is in, the export at the end); answer an assignment that asks (send_to_assignment); send a fix where a report shows a mistake. Once every part of the person's request is done, tell them in a few sentences what was done and anything that failed or still needs them. Keep assignments open after their report: the next request about the same composition or element goes to the one that did it (send_to_assignment), which keeps what it read. Resolve one only when its work will not come up again.
 - A question about the film that needs no change, answer yourself.
+- Do what the person asked and no more: no checks, fixes or additions they did not ask for, in your handouts or after a report.
+- Say your line to the person with the handout (reply on create_assignment or send_to_assignment): one short sentence of what goes where. That call ends your turn. When a step of the request waits for this one (the voice-over once the cut is in, the export at the end), name it in next: the reports bring you back for it. Without next, finished reports go to the person as they are, and you read them with the next message.
 Write to the person in their language, briefly.`;
 }
 
-export type Report = { chat: string; title: string; status: 'done' | 'error'; text: string; error?: string };
+export type Report = { chat: string; title: string; status: 'done' | 'error'; text: string; error?: string; state?: string; expectsReply?: boolean };
 /** Reports as the orchestrator reads them, one block each. */
 export const reportText = (rs: Report[]) =>
   rs
     .map(
       (r) =>
-        `<assignment-report chat="${r.chat}" title="${r.title.replace(/"/g, "'")}" status="${r.status}">\n${r.status === 'error' ? `failed: ${r.error ?? ''}\n` : ''}${r.text.trim() || '(said nothing)'}\n</assignment-report>`,
+        `<assignment-report chat="${r.chat}" title="${r.title.replace(/"/g, "'")}" status="${r.state ?? r.status}"${r.expectsReply ? ' expects-reply="true"' : ''}>\n${r.status === 'error' ? `failed: ${r.error ?? ''}\n` : ''}${r.text.trim() || '(said nothing)'}\n</assignment-report>`,
     )
     .join('\n');
 

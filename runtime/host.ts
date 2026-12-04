@@ -11,8 +11,9 @@
 //                                                            frame painted, { type: "ended" } at the end
 //   → { type: "pause" }                                      ← { type: "paused", t } the frame it stopped on
 //   → { type: "theme", theme }                               light or dark
-//   → { type: "hit", t, region: { x, y, w, h }, to? }        ← { type: "hit", scene (the group on screen, "" for none), layers, boxes } (composition pixels):
-//                                                            the layers drawn in the region at t, and where each is; with
+//   → { type: "hit", t, region: { x, y, w, h }, to?, path? } ← { type: "hit", scene (the group on screen, "" for none), layers, boxes } (composition pixels):
+//                                                            the layers the region picks at t (touched; whole, for one the
+//                                                            drag began on: path [[x, y], …] as drawn from there), and where each is; with
 //                                                            `to`, every layer in it on any frame from t to to (no boxes),
 //                                                            the stage left on the frame it showed
 //   → { type: "pick", x, y, hover? }                        ← { type: "pick", hover, scene, layers: [{ layer, box }] }
@@ -26,6 +27,7 @@
 // Answers go through window.nsh.postMessage (NSH's web view) or, in a plain iframe, to the parent window.
 import './protocol.ts';
 import * as diag from './diag.ts';
+import { onFrame, picks, type Outline } from './region.ts';
 
 type Msg = {
   type: string;
@@ -45,6 +47,8 @@ type Msg = {
   /** A hit's last frame: the layers in the region on any frame from `t` to it. */
   to?: number;
   region?: { x: number; y: number; w: number; h: number };
+  /** A hit's outline as drawn from where the drag began (composition pixels; `region` is its box): runtime/region.ts. */
+  path?: Outline;
   x?: number;
   y?: number;
   hover?: boolean;
@@ -438,8 +442,10 @@ async function handle(m: Msg) {
     reply({ type: 'pick', hover: !!m.hover, scene, layers });
   } else if (m.type === 'hit' && m.region) {
     const r = m.region;
-    const k = innerWidth / window.MOGA.compiled.meta.width;
-    /** The layers drawn in the region on the frame shown now, each with its box. */
+    const path = Array.isArray(m.path) ? m.path : null;
+    const meta = window.MOGA.compiled.meta;
+    const k = innerWidth / meta.width;
+    /** The layers the region picks on the frame shown now (runtime/region.ts), each with its box. */
     const inRegion = () => {
       const found: { layer: string; box: Box; el: HTMLElement }[] = [];
       let scene = '';
@@ -451,9 +457,9 @@ async function handle(m: Msg) {
           if (getComputedStyle(l).opacity === '0') continue;
           const b = drawnBox(l, k);
           if (!b) continue;
-          const { x, y, w, h } = b;
-          if (x < r.x + r.w && x + w > r.x && y < r.y + r.h && y + h > r.y && l.dataset.layer && !found.some((f) => f.layer === l.dataset.layer))
-            found.push({ layer: l.dataset.layer, box: { x, y, w, h }, el: l });
+          const seen = onFrame(b, meta.width, meta.height);
+          if (seen && picks(seen, r, path) && l.dataset.layer && !found.some((f) => f.layer === l.dataset.layer))
+            found.push({ layer: l.dataset.layer, box: b, el: l });
         }
       }
       // back to front, as the stage stacks them: the Studio draws each box (and its name) in this order

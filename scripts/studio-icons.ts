@@ -167,6 +167,8 @@ export const ICONS = [
   'languages',
   'trending-up',
   'flame',
+  'square-dashed',
+  'lasso',
 ];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });

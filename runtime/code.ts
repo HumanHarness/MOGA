@@ -245,7 +245,10 @@ export class CodeFrame {
     this.frame = document.createElement('iframe');
     this.frame.setAttribute('sandbox', 'allow-scripts');
     this.frame.setAttribute('scrolling', 'no');
-    this.frame.style.cssText = 'width:100%;height:100%;border:0;display:block;background:transparent;color-scheme:normal';
+    // the frame's colour scheme is the page's own (its meta says "light dark"): a frame and a page whose schemes differ
+    // get an opaque backdrop from the browser, a grey box behind the drawing in a dark preview that the render, whose
+    // browser prefers light, never shows
+    this.frame.style.cssText = 'width:100%;height:100%;border:0;display:block;background:transparent;color-scheme:light dark';
     host.appendChild(this.frame);
     window.addEventListener('message', (e) => {
       if (e.source !== this.frame.contentWindow || e.data?.moga !== 'code') return;

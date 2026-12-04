@@ -19,7 +19,7 @@ import { composition, error, loadVersions, mention, playhead, refresh, send, tel
 import { Compose, FeedbackRow, items, type Item } from './comments';
 import { commitTitle, HistoryTools, onlyWaiting, Row, runsOf, shown, waitsFor, writingOn } from './history';
 import { Comparing } from './inbox';
-import { inline, InlineCompare } from './compare';
+import { inChat, inline, InlineCompare } from './compare';
 import { changes, clip } from './review';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped, scopedComputed } from '../scope';
@@ -165,7 +165,7 @@ export function FeedbackHistoryPane() {
   return (
     <View class="flex-1">
       {/* no preview on screen: the change before and after, held in view over the list while it scrolls */}
-      <If when={inline()}>
+      <If when={inline() && !inChat()}>
         <View class="px-(--space-4) pb-(--space-2) pt-(--space-1)">
           <InlineCompare />
         </View>
