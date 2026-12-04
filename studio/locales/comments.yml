@@ -311,3 +311,13 @@ comments.close:
   de: 'Schließen'
   fr: 'Fermer'
   pt: 'Fechar'
+comments.move:
+  en: 'Drag to move this card'
+  zh: '拖动以移动这张卡片'
+  zh-Hant: '拖動以移動這張卡片'
+  ja: 'ドラッグしてこのカードを移動'
+  ko: '드래그해 이 카드 이동'
+  es: 'Arrastra para mover esta tarjeta'
+  de: 'Ziehen, um diese Karte zu verschieben'
+  fr: 'Faites glisser pour déplacer cette carte'
+  pt: 'Arraste para mover este cartão'

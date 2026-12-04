@@ -85,7 +85,7 @@ export function Chip(props: {
         <View class="shrink-0">{props.mark}</View>
       ) : null}
       <Text
-        class={`min-w-0 shrink ${props.size === 'sm' ? 'text-(length:--type-label-medium) leading-(--type-label-medium-line)' : 'text-(length:--type-body-small) leading-(--type-body-small-line)'} font-medium ${look()?.on ?? TEXT[tone()]} ${props.gone ? 'line-through' : ''}`}
+        class={`min-w-0 shrink tabular-nums ${props.size === 'sm' ? 'text-(length:--type-label-medium) leading-(--type-label-medium-line)' : 'text-(length:--type-body-small) leading-(--type-body-small-line)'} font-medium ${look()?.on ?? TEXT[tone()]} ${props.gone ? 'line-through' : ''}`}
       >
         {props.label}
       </Text>
