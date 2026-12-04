@@ -59,7 +59,7 @@ test('going back to before a version, then naming one (light)', async () => {
   // going back to before the logo version: the project restored to just before it, as a version of its own
   await app.press(`id:history >> text:${LOGO}`);
   await app.waitFor(`id:history-looking >> text:${LOGO}`, { timeout: 10000 });
-  const restores = () => app.texts().filter((t) => t.startsWith('恢复版本')).length;
+  const restores = () => app.texts().filter((t) => t.startsWith(`回到「${LOGO}」之前`)).length;
   const before = restores();
   await app.press('id:compare-revert');
   await app.waitUntil(() => restores() > before, { timeout: 10000 });
