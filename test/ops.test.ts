@@ -105,6 +105,14 @@ test('patch_composition applies JSON Patch and refuses a broken result', async (
     run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/elements', value: { a: {} } }] }),
     /\/elements is a list of elements/,
   );
+  // what is drawn written beside id and start (it would draw nothing) says to put it under props
+  await assert.rejects(
+    run('patch_composition', {
+      name: 'teaser',
+      patch: [{ op: 'add', path: '/elements/0', value: { id: 'tag', type: 'text', start: 3, text: '上海', x: 175 } }],
+    }),
+    /\/elements\/0 \(tag\): text, x are props: put them under "props"/,
+  );
 });
 
 test('notes round-trip: add, list open, resolve', async () => {

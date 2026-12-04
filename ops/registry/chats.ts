@@ -258,7 +258,8 @@ export const CHAT_OPERATIONS: Operation[] = [
   {
     name: 'orchestration',
     fr: 'FR8',
-    description: "The model an orchestrator's assignments answer with and how much it thinks (Settings): none is the orchestrator's own model.",
+    description:
+      "Whether the Studio offers orchestrators (on: an experimental mode, off by default), and the model an orchestrator's assignments answer with and how much it thinks (Settings): none is the orchestrator's own model.",
     input: { type: 'object', properties: {} },
     run: () => readOrchestration(),
   },
@@ -268,10 +269,11 @@ export const CHAT_OPERATIONS: Operation[] = [
     writes: true,
     idempotent: true,
     description:
-      "Set the model new assignments answer with (engine deepseek, api, claude or codex; model; provider for api) and how much it thinks (off, low, medium, high); same: true goes back to the orchestrator's own model. Kept in the MOGA home, not the project.",
+      "Turn orchestrators on or off in the Studio (on; an experimental mode, off by default: a conversation is one chat), and set the model new assignments answer with (engine deepseek, api, claude or codex; model; provider for api) and how much it thinks (off, low, medium, high); same: true goes back to the orchestrator's own model. Kept in the MOGA home, not the project.",
     input: {
       type: 'object',
       properties: {
+        on: { type: 'boolean' },
         same: { type: 'boolean' },
         engine: { enum: ['deepseek', 'api', 'claude', 'codex'] },
         model: { type: 'string' },
@@ -280,11 +282,14 @@ export const CHAT_OPERATIONS: Operation[] = [
       },
     },
     run: (_ctx, i) => {
-      const was = readOrchestration().assignments ?? {};
+      const kept = readOrchestration();
+      const offered = (i.on ?? kept.on) ? { on: true } : {};
+      const was = kept.assignments ?? {};
       const thinking = i.thinking === undefined ? was.thinking : i.thinking === 'default' ? undefined : i.thinking;
-      const on = i.same ? {} : { engine: i.engine ?? was.engine, model: i.model ?? was.model, provider: i.provider ?? was.provider };
-      const assignments = Object.fromEntries(Object.entries({ ...on, thinking }).filter(([, v]) => v !== undefined));
-      writeOrchestration(Object.keys(assignments).length ? { assignments } : {});
+      const model = i.same ? {} : { engine: i.engine ?? was.engine, model: i.model ?? was.model, provider: i.provider ?? was.provider };
+      const assignments = Object.fromEntries(Object.entries({ ...model, thinking }).filter(([, v]) => v !== undefined));
+      // only what was given changes: turning it on keeps the model, setting the model keeps it on
+      writeOrchestration({ ...offered, ...(Object.keys(assignments).length ? { assignments } : {}) });
       return readOrchestration();
     },
   },
