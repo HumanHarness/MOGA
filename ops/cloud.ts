@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { home, idOf, openProject, type ProjectEntry } from './projects.ts';
 import { authed, call, hubUrl, token, type HubUser } from './hub.ts';
-import { download, type Download } from './download.ts';
+import { download, downloadGroup, type Download } from './download.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 
 export const CHUNK = 32 * 1024 * 1024;
@@ -243,7 +243,8 @@ async function sendChunks(entries: Entry[], manifest: Manifest, o: Progress): Pr
   }
   let bytes = 0;
   const total = lacking.reduce((n, c) => n + piece(...where.get(c)!).length, 0);
-  for (const c of lacking) {
+  // several at once, as opening does: one after another, each small file waits a whole round trip
+  await inParallel(lacking, openTuning.upAtOnce, async (c) => {
     if (o.signal?.aborted) throw new Error('cancelled');
     const [e, i] = where.get(c)!;
     const b = piece(e, i);
@@ -258,7 +259,7 @@ async function sendChunks(entries: Entry[], manifest: Manifest, o: Progress): Pr
     }
     bytes += b.length;
     o.progress?.({ done: bytes, total, message: `${e.rel}: uploading` });
-  }
+  });
   return { sent: lacking.length, bytes };
 }
 
@@ -347,10 +348,50 @@ type Info = (CloudCard | OwnCard) & { snapshots?: { id: string; size: number; fi
 const info = (id: string) => call<Info>(`/v1/projects/${encodeURIComponent(id)}`, { headers: authed() });
 export const projectInfo = info;
 
+/** How many files a project opens with at once. Opening the 224-file sample (12.4 MB) took 7.7 s at 6, 4.6 s at 12,
+ * 2.5 s at 24, 1.7 s at 48 and 2.4 s at 96; with 150 ms more latency 12.2 s at 6, 2.8 s at 48. A setting, so a
+ * benchmark can try others. */
+export const openTuning = { atOnce: 48, upAtOnce: 8, budget: 256 * 1024 * 1024 };
+/** Runs work on every item, at most n at a time and, past the first, at most `budget` of their sizes at once (a few
+ * large files do not all sit in memory together); the first failure stops what has not started and is thrown. */
+async function inParallel<T>(items: T[], n: number, work: (x: T) => Promise<void>, size: (x: T) => number = () => 0, budget = Infinity) {
+  let next = 0;
+  let failed: unknown = null;
+  let held = 0;
+  let freed: (() => void)[] = [];
+  const worker = async () => {
+    while (failed === null && next < items.length) {
+      const x = items[next++];
+      const w = size(x);
+      while (held > 0 && held + w > budget) await new Promise<void>((r) => freed.push(r));
+      held += w;
+      try {
+        await work(x);
+      } catch (e) {
+        failed ??= e;
+      } finally {
+        held -= w;
+        const wake = freed;
+        freed = [];
+        for (const r of wake) r();
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, worker));
+  if (failed !== null) throw failed;
+}
 /** Downloads one file of a snapshot, chunk by chunk, and checks it whole. */
-async function fetchFile(project: string, rel: string, f: ManifestFile, o: Progress): Promise<Uint8Array> {
+/** A file of a snapshot, its chunks one after another; onBytes hears each new byte of them as it comes (a large file
+ * moves a bar while it downloads, not only once it is in). */
+async function fetchFile(project: string, rel: string, f: ManifestFile, o: Progress & { onBytes?: (n: number) => void }): Promise<Uint8Array> {
   const parts: Uint8Array[] = [];
-  for (const c of f.chunks)
+  for (const c of f.chunks) {
+    let seen = 0;
+    const heard = (d: Download) => {
+      o.onProgress?.(d);
+      if (d.received > seen) o.onBytes?.(d.received - seen);
+      seen = Math.max(seen, d.received);
+    };
     parts.push(
       await download(`${hubUrl()}/v1/chunks/${c}?project=${project}`, {
         label: rel,
@@ -358,10 +399,11 @@ async function fetchFile(project: string, rel: string, f: ManifestFile, o: Progr
         sha256: c,
         key: `cloud-${c.slice(7, 39)}`,
         maxBytes: CHUNK,
-        ...(o.onProgress ? { onProgress: o.onProgress } : {}),
+        ...(o.onProgress || o.onBytes ? { onProgress: heard } : {}),
         ...(o.signal ? { signal: o.signal } : {}),
       }),
     );
+  }
   const bytes = Buffer.concat(parts);
   if (bytes.length !== f.size || h(bytes) !== f.sha256) throw new Error(`${rel} did not arrive whole; open it again`);
   return bytes;
@@ -395,14 +437,32 @@ export async function cloudOpen(id: string, o: Progress & { snapshot?: string; n
   const manifest = await call<Manifest>(`/v1/projects/${encodeURIComponent(id)}/snapshots/${sid}${own ? '' : '?open=1'}`, { headers: authed() });
   const dir = freeDir(o.name || (own ? p.name : p.title || p.name));
   const total = Object.values(manifest.files).reduce((n, f) => n + f.size, 0);
+  // one entry for the whole project (downloads lists it, the Studio follows it): its files are many small requests
+  const all = downloadGroup(`cloud:${id}`, own ? p.name : p.title || p.name, total, { signal: o.signal, onProgress: o.onProgress });
   let done = 0;
   try {
-    for (const [rel, f] of Object.entries(manifest.files)) {
-      writeInto(dir, rel, f.size ? await fetchFile(id, rel, f, o) : new Uint8Array());
-      done += f.size;
-      o.progress?.({ done, total, message: rel });
-    }
+    // several files at once: one after another, each small file waits a whole round trip (224 files took a minute)
+    await inParallel(
+      Object.entries(manifest.files),
+      openTuning.atOnce,
+      async ([rel, f]) => {
+        let counted = 0;
+        const count = (n: number) => {
+          n = Math.min(n, f.size - counted);
+          counted += n;
+          all.add(n);
+        };
+        writeInto(dir, rel, f.size ? await fetchFile(id, rel, f, { signal: all.signal, onBytes: count }) : new Uint8Array());
+        done += f.size;
+        all.add(f.size - counted);
+        o.progress?.({ done, total, message: rel });
+      },
+      ([, f]) => f.size,
+      openTuning.budget,
+    );
+    all.end();
   } catch (e) {
+    all.end(e);
     fs.rmSync(dir, { recursive: true, force: true });
     throw e;
   }
@@ -454,12 +514,19 @@ export async function cloudPull(
       : { conflict: true, theirs: p.latest, opened: await cloudOpen(s.project, { ...o, snapshot: p.latest, name: `${p.name} (cloud)` }) };
   const theirs = await call<Manifest>(`/v1/projects/${s.project}/snapshots/${p.latest}`, { headers: authed() });
   const updated: string[] = [];
-  for (const [rel, f] of Object.entries(theirs.files)) {
-    if (mine[rel] === f.sha256) continue;
-    const bytes = f.size ? await fetchFile(s.project, rel, f, o) : new Uint8Array();
-    writeInto(d, rel, rel === COMMITS && mine[rel] ? bothLogs(fs.readFileSync(path.join(d, rel)), bytes) : bytes);
-    updated.push(rel);
-  }
+  // fetched together like an open; a file is written as it arrives, so a failure leaves base as it was and pulls again
+  await inParallel(
+    Object.entries(theirs.files).filter(([rel, f]) => mine[rel] !== f.sha256),
+    openTuning.atOnce,
+    async ([rel, f]) => {
+      const bytes = f.size ? await fetchFile(s.project, rel, f, o) : new Uint8Array();
+      writeInto(d, rel, rel === COMMITS && mine[rel] ? bothLogs(fs.readFileSync(path.join(d, rel)), bytes) : bytes);
+      updated.push(rel);
+    },
+    ([, f]) => f.size,
+    openTuning.budget,
+  );
+  updated.sort();
   const removed = Object.keys(mine).filter((r) => !theirs.files[r] && !r.startsWith('history/'));
   for (const r of removed) fs.rmSync(path.join(d, ...r.split('/')), { force: true });
   s.base = p.latest;
@@ -534,7 +601,7 @@ export const setProjectCover = (id: string, image: Uint8Array | null): Promise<{
       })
     : ownerCall(id, 'resetting a cover', '/cover', { method: 'DELETE' });
 
-export const PROJECT_SORTS = ['updated', 'opens'] as const;
+export const PROJECT_SORTS = ['updated', 'hot', 'rising', 'opens'] as const;
 /** Public projects matching words in their title, description, tags or name; official: MOGA's own only. */
 export function searchProjects(
   q = '',

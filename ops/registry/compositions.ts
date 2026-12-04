@@ -5,12 +5,16 @@ import { MEDIA_REF, pathOf } from '../media-ids.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { GRADE_OPERATIONS } from './grade.ts';
-import { elementOf, evenSides, formatSize, listOf, mediaRef, mutateComposition } from './editing.ts';
+import { CAMERA, cameraEdit, elementOf, evenSides, formatSize, listOf, mediaRef, mutateComposition } from './editing.ts';
 import { S } from './inputs.ts';
 import { MG, applyPatch, type PatchOp } from '../project.ts';
 import type { Doc, Layer } from '../../core/types.ts';
+import { COMPOSITION_ICONS, LABELS } from '../../core/labels.ts';
 import type { Operation } from '../operation.ts';
 import { CODE_PARAMS, codeProps } from './code-params.ts';
+
+const LABEL = { enum: [...LABELS], description: `Colour label: ${LABELS.join(', ')} (default blue)` };
+const ICON = { enum: [...COMPOSITION_ICONS], description: 'Icon the Studio shows for it (Lucide; default clapperboard)' };
 
 export const COMPOSITION_OPERATIONS: Operation[] = [
   {
@@ -65,6 +69,8 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
         fps: { ...S.fps, default: 30 },
         duration: { type: 'number', exclusiveMinimum: 0, maximum: 3600, default: 5 },
         theme: { enum: ['light', 'dark'], default: 'light' },
+        label: LABEL,
+        icon: ICON,
       },
     },
     positional: ['name'],
@@ -77,7 +83,15 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
         i.name,
         () => ({
           version: MG.DOC_VERSION,
-          meta: { ...(i.title ? { title: i.title } : {}), ...size, fps: i.fps ?? 30, duration: i.duration ?? 5, theme: i.theme ?? 'light' },
+          meta: {
+            ...(i.title ? { title: i.title } : {}),
+            ...size,
+            fps: i.fps ?? 30,
+            duration: i.duration ?? 5,
+            theme: i.theme ?? 'light',
+            ...(i.label ? { label: i.label } : {}),
+            ...(i.icon ? { icon: i.icon } : {}),
+          },
           elements: [],
         }),
         true,
@@ -106,6 +120,51 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
         d.meta = { ...d.meta, ...size, ...(i.fps ? { fps: i.fps } : {}) };
       });
       return { composition: i.composition, meta: doc.meta };
+    },
+  },
+  {
+    name: 'set_label',
+    idempotent: true,
+    fr: 'FR1',
+    description:
+      'Give a composition its colour label and icon, as After Effects labels its layers: the Studio colours it with them wherever it shows (library, tabs, timeline bars, the pick box, chat), so compositions are told apart at a glance. Pick a label per composition when you make several (new_composition takes label and icon too); every kind of element already has its own fixed colour. `element` labels a composition nested inline in this one instead (a group). null takes one away (default: blue, clapperboard).',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['composition'],
+      properties: {
+        composition: S.composition,
+        element: { type: 'string', description: 'A composition nested inline in this one (its element id or name) to label instead' },
+        label: { anyOf: [LABEL, { type: 'null' }] },
+        icon: { anyOf: [ICON, { type: 'null' }] },
+      },
+    },
+    positional: ['composition', 'label', 'icon'],
+    run: (ctx, i) => {
+      if (i.label === undefined && i.icon === undefined) throw new Error('give a label, an icon or both');
+      const set = (o: { label?: unknown; icon?: unknown }) => {
+        for (const k of ['label', 'icon'] as const) {
+          if (i[k] === null) delete o[k];
+          else if (i[k] !== undefined) o[k] = i[k];
+        }
+      };
+      let out: { label?: unknown; icon?: unknown } = {};
+      mutateComposition(ctx, i.composition, (d) => {
+        if (!i.element) {
+          d.meta = { ...d.meta };
+          set(d.meta);
+          out = d.meta;
+          return;
+        }
+        const f = MG.findElement(d, i.element);
+        if (!f || !Array.isArray(f.el.elements))
+          throw new Error(
+            `no composition nested inline as "${i.element}" in ${i.composition} (a composition referenced by name takes its own label: set_label on it)`,
+          );
+        set(f.el);
+        out = f.el;
+      });
+      return { composition: i.composition, ...(i.element ? { element: i.element } : {}), label: out.label ?? null, icon: out.icon ?? null };
     },
   },
   {
@@ -368,6 +427,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
       return mutateComposition(ctx, i.composition, (d) => {
         for (const x of each) {
           const l = elementOf(d, x.element);
+          if (CAMERA.test(x.element)) cameraEdit(x, d);
           l.props = { ...l.props, ...x.props };
         }
       });

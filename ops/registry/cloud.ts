@@ -100,7 +100,7 @@ export const CLOUD_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "Public projects on MOGA Hub, whole projects people chose to share (MOGA's own marked official): matching words in their title, description, tags or name, newest first (sort opens: most opened). Each with title, description, tags, license, size and files of what opening it downloads, publisher, opens and cover. Open one as your own copy with cloud_open <id>.",
+      "Public projects on MOGA Hub, whole projects people chose to share (MOGA's own marked official): matching words in their title, description, tags or name, newest first; sort hot: most opened in the last 7 days, rising: opened more this week than the week before (at least 3), opens: most opened of all time. Each with title, description, tags, license, size and files of what opening it downloads, publisher, opens and cover. Open one as your own copy with cloud_open <id>.",
     input: {
       type: 'object',
       properties: {

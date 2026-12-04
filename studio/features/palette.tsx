@@ -4,16 +4,19 @@
 // server, Chinese names found by pinyin too); panels and Settings' pages are matched here the same way. The arrows move
 // the highlight; Enter opens it (an asset or a composition in a preview tab, a panel where it is, a Settings page);
 // Shift+Enter puts an asset or a composition into the message being written, as @ does.
+import { LOOK, kindLabel } from '../ui/labels';
+import { compositionIcon, compositionLabel } from './labels';
 import { effect, keymap, Scroll, Text, untracked, View, type ViewRef } from 'nsh';
 import { Button as Press, Dialog } from 'nsh/base';
 import { pinyin } from 'pinyin-pro';
 import { TextField } from '../ui/field';
 import { dialogBox } from '../ui/dialog';
-import { Icon, type IconName } from '../ui/icon';
+import { Icon, type IconName, type Tone } from '../ui/icon';
 import { op, type Ref } from '../api';
 import { citing, openTab, paletteOpen, sessionsOpen, tell } from '../store';
+import { settingsOpen } from './settings-open';
 import { open as showPanel, panels, PREVIEW } from '../panels';
-import { section, SECTIONS, settingsOpen } from './settings';
+import { section, SECTIONS } from './settings';
 import { windowSize } from '../ui/panel';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped, scopedComputed } from '../scope';
@@ -75,6 +78,8 @@ type Item = {
   title: string;
   detail: string;
   icon: IconName;
+  /** The icon's colour: a composition's label, or a video, picture or sound's kind (ui/labels.ts). */
+  ink?: Tone;
   score: number;
   open: () => void;
   /** Into the message being written (Shift+Enter); only what a message can point at. */
@@ -90,6 +95,11 @@ const ICON: Record<string, IconName> = {
   image: 'image',
   audio: 'mic',
   subtitle: 'type',
+};
+
+const hitInk = (h: Hit): Tone | undefined => {
+  const l = h.kind === 'composition' ? compositionLabel(h.id) : kindLabel(h.kind === 'reference' ? 'video' : h.kind === 'media' ? mediaKind(h) : undefined);
+  return l ? LOOK[l].ink : undefined;
 };
 
 /** Opens a search result in a preview tab; subtitles have no tab, they go into the message instead. */
@@ -119,7 +129,8 @@ const items = scopedComputed<Item[]>(() => {
     group: h.kind === 'composition' ? 'compositions' : 'assets',
     title: h.title,
     detail: h.kind === 'composition' && h.title !== h.id ? `${tr('palette.kind.composition')} · ${h.id}` : tr(`palette.kind.${mediaKind(h)}`),
-    icon: ICON[mediaKind(h)] ?? 'shapes',
+    icon: h.kind === 'composition' ? compositionIcon(h.id) : (ICON[mediaKind(h)] ?? 'shapes'),
+    ...(hitInk(h) ? { ink: hitInk(h) } : {}),
     score: h.score,
     open: () => openHit(h),
     cite: () => citeHit(h),
@@ -286,7 +297,7 @@ export function Palette() {
               testID={`palette-row-${it.key}`}
             >
               <View class="w-8 items-center">
-                <Icon name={it.icon} size={20} tone={i === hi() ? 'on-secondary-container' : 'muted-foreground'} />
+                <Icon name={it.icon} size={20} tone={i === hi() ? 'on-secondary-container' : (it.ink ?? 'muted-foreground')} />
               </View>
               <View class="flex-1">
                 <Text

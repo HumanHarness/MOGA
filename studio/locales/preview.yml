@@ -281,6 +281,26 @@ preview.failed_toast:
   de: 'Die Vorschau ließ sich nicht öffnen: %{why}'
   fr: "L'aperçu n'a pas pu s'ouvrir : %{why}"
   pt: 'A prévia não abriu ao %{why}'
+preview.layer_preview:
+  en: 'Show the preview'
+  zh: '查看预览'
+  zh-Hant: '查看預覽'
+  ja: 'プレビューを見る'
+  ko: '미리보기 보기'
+  es: 'Ver la vista previa'
+  de: 'Vorschau zeigen'
+  fr: "Voir l'aperçu"
+  pt: 'Ver a prévia'
+preview.layer_source:
+  en: 'View its code'
+  zh: '查看原始代码'
+  zh-Hant: '查看原始程式碼'
+  ja: '元のコードを見る'
+  ko: '원본 코드 보기'
+  es: 'Ver su código'
+  de: 'Code ansehen'
+  fr: 'Voir son code'
+  pt: 'Ver o código'
 preview.retry:
   en: 'Retry'
   zh: '重试'

@@ -42,7 +42,7 @@ test('a file comes in as what it is, and shows in the library', async () => {
     data: b64('---\nname: slow-down\ndescription: Make every motion calmer\n---\nHalve the speeds.\n'),
   });
   assert.deepEqual(skill, { kind: 'skill', name: 'slow-down', path: 'skills/slow-down/SKILL.md' });
-  await assert.rejects(run('import_file', { name: 'notes.docx', data: b64('x') }), /does not know/);
+  await assert.rejects(run('import_file', { name: 'notes.pages', data: b64('x') }), /does not know/);
   // a name is only a name: folders in it are dropped
   assert.equal((await run('import_file', { name: '../evil.png', data: b64('x') })).path, 'media/evil.png');
 
@@ -208,4 +208,17 @@ test('a picture or video in the library carries a blurred placeholder, worked ou
   // a file that is not a picture has none, and the library still lists it
   const broken = (await run('browse', { deep: true })).items.find((r: { name: string }) => r.name === 'media/logo.png');
   assert.equal(broken.placeholder, undefined);
+});
+
+test('a large file comes in parts, then import_file takes it whole', async () => {
+  const bytes = Buffer.from(Array.from({ length: 1000 }, (_, n) => n % 256));
+  assert.deepEqual(await run('upload_part', { upload: 'clip1', data: b64(bytes.subarray(0, 400)), offset: 0 }), { upload: 'clip1', bytes: 400 });
+  // a part out of place is refused, so a lost or repeated part never makes a wrong file
+  await assert.rejects(run('upload_part', { upload: 'clip1', data: b64(bytes.subarray(600)), offset: 600 }), /has 400 bytes/);
+  assert.equal((await run('upload_part', { upload: 'clip1', data: b64(bytes.subarray(400)), offset: 400 })).bytes, 1000);
+  const got = await run('import_file', { name: 'big.png', upload: 'clip1' });
+  assert.equal(got.path, 'media/big.png');
+  assert.ok(fs.readFileSync(path.join(ctx.project.dir, 'media/big.png')).equals(bytes));
+  // taken once: the parts are gone
+  await assert.rejects(run('import_file', { name: 'big.png', upload: 'clip1' }), /no upload clip1/);
 });

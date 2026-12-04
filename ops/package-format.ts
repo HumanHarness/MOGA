@@ -7,10 +7,12 @@
 //     preview/<theme>.png     how it looks, light and dark (optional; not part of the hash: a picture of the code, not
 //                             the code, so a new picture never makes a new version)
 // A bundle is a library folder's worth of things in one package: { format: 1, kind: "bundle", name, version, title,
-// description, license, folder, items: [{ kind: component | skill | rule, name }], files: { "<path in the project>":
-// "<sha256 hex>" }, hash }, its files under bundle/ at the paths they take in a project (components/<tag>/…,
-// skills/<name>/…, a code rule as lint/<id>.ts, a TASTE.md rule as taste/<id>.json, a colour look as media/luts/<name>.cube). Either kind holds only code, text, data, fonts and pictures (FILE_TYPES): never video
-// or sound.
+// description, license, folder, items: [{ kind: component | skill | rule | lut | token, name }], files: { "<path in
+// the project>": "<sha256 hex>" }, hash }, its files under bundle/ at the paths they take in a project
+// (components/<tag>/…, skills/<name>/…, a code rule as lint/<id>.ts, a TASTE.md rule as taste/<id>.json, a colour look
+// as media/luts/<name>.cube, a design token as tokens/<path>.json: its DTCG node, { $type, $value, … }, which an
+// import adds to the project's own tokens file). Either kind holds only code, text, data, fonts and pictures
+// (FILE_TYPES): never video or sound.
 import crypto from 'node:crypto';
 import { unzipSync } from 'fflate';
 import { parseCube } from '../core/grade.ts';
@@ -35,12 +37,31 @@ export function checkFileType(rel: string): void {
     );
 }
 /** The kinds of thing a bundle carries, and where each lives in a project. */
-export const BUNDLE_KINDS = ['component', 'skill', 'rule', 'lut'] as const;
+export const BUNDLE_KINDS = ['component', 'skill', 'rule', 'lut', 'token'] as const;
 export type BundleKind = (typeof BUNDLE_KINDS)[number];
 export const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const RULE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 /** A colour look's name: its file is media/luts/<name>.cube. */
 export const LUT_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
+/** A design token's name, its path in the tokens tree (iu.type.body): its file is tokens/<name>.json. */
+export const TOKEN_NAME = /^(?=.{1,160}$)[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9][A-Za-z0-9_-]*)*$/;
+/** The token types a bundle may carry: the ones a project's tokens file holds (ops/tokens.ts). */
+export const TOKEN_TYPES = ['color', 'dimension', 'number', 'fontFamily', 'duration', 'spring', 'cubicBezier'] as const;
+/** Refuses a token file that is not one DTCG token of a known type, naming it. */
+export function checkTokenNode(name: string, text: string): Record<string, unknown> {
+  let n: unknown;
+  try {
+    n = JSON.parse(text);
+  } catch {
+    throw new Error(`token ${name}: tokens/${name}.json is not JSON`);
+  }
+  if (!n || typeof n !== 'object' || Array.isArray(n) || !('$value' in n))
+    throw new Error(`token ${name}: tokens/${name}.json is not a token ({ $type, $value })`);
+  const t = (n as { $type?: unknown }).$type;
+  if (!(TOKEN_TYPES as readonly unknown[]).includes(t))
+    throw new Error(`token ${name}: its $type is ${JSON.stringify(t)}, not one of ${TOKEN_TYPES.join(', ')}`);
+  return n as Record<string, unknown>;
+}
 /** Which item a file of a bundle belongs to, from its path, or null when it belongs to none. */
 export function itemOfPath(rel: string): { kind: BundleKind; name: string } | null {
   const s = rel.split('/');
@@ -49,14 +70,19 @@ export function itemOfPath(rel: string): { kind: BundleKind; name: string } | nu
   if (s[0] === 'taste' && s.length === 2 && s[1].endsWith('.json') && RULE_ID.test(s[1].slice(0, -5))) return { kind: 'rule', name: s[1].slice(0, -5) };
   if (s[0] === 'media' && s[1] === 'luts' && s.length === 3 && s[2].endsWith('.cube') && LUT_NAME.test(s[2].slice(0, -5)))
     return { kind: 'lut', name: s[2].slice(0, -5) };
+  if (s[0] === 'tokens' && s.length === 2 && s[1].endsWith('.json') && TOKEN_NAME.test(s[1].slice(0, -5))) return { kind: 'token', name: s[1].slice(0, -5) };
   if (s[0] === 'lint' && s.length === 2 && s[1].endsWith('.ts') && RULE_ID.test(s[1].slice(0, -3))) return { kind: 'rule', name: s[1].slice(0, -3) };
   return null;
 }
 export const PREVIEW = 'preview/';
 export const PREVIEWS = ['light.png', 'dark.png'];
-/** Big enough for a component with its own modules and a few pictures, small enough to read in one go. */
-export const MAX_BYTES = 8 * 1024 * 1024;
-export const MAX_FILES = 200;
+/** Big enough for a kit with a full CJK font, high-precision colour looks or many full-size pictures, small enough for
+ * the Hub to read a package in one go inside its Worker's memory. */
+export const MAX_BYTES = 32 * 1024 * 1024;
+export const MAX_FILES = 500;
+/** The most a package file itself may be: its files barely compress (fonts and pictures are compressed already), plus
+ * its two covers. */
+export const MAX_PACKAGE_BYTES = MAX_BYTES + 8 * 1024 * 1024;
 export const NAME = /^(@[a-z0-9][a-z0-9-]{0,38}\/)?[a-z0-9][a-z0-9-]{0,63}$/;
 export const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?$/;
 /** A custom element name: lowercase, at least one hyphen; moga- is MOGA's own. */
@@ -133,9 +159,20 @@ export function readAny(bytes: Uint8Array): {
   previews: Record<string, Uint8Array>;
 } {
   let entries: Record<string, Uint8Array>;
+  // the sizes a zip declares are checked before anything is inflated, so a small file cannot unpack into a huge one
+  let declared = 0,
+    count = 0;
   try {
-    entries = unzipSync(bytes);
-  } catch {
+    entries = unzipSync(bytes, {
+      filter: (f) => {
+        declared += f.originalSize;
+        count++;
+        if (declared > MAX_PACKAGE_BYTES || count > MAX_FILES + 3) throw new Error('too large');
+        return true;
+      },
+    });
+  } catch (e) {
+    if ((e as Error).message === 'too large') throw new Error(`the package holds more than ${MAX_BYTES / 1048576} MB or ${MAX_FILES} files`);
     throw new Error('not a MOGA package: it is not a zip file');
   }
   const raw = entries[MANIFEST];
@@ -211,7 +248,61 @@ function checkBundle(m: BundleManifest, files: Record<string, Uint8Array>): void
       } catch (e) {
         throw new Error(`look ${i.name}: ${(e as Error).message}`);
       }
+    } else if (i.kind === 'token') {
+      if (!TOKEN_NAME.test(i.name)) throw new Error(`invalid token name ${i.name}`);
+      if (!has(`tokens/${i.name}.json`)) throw new Error(`token ${i.name}: the bundle has no tokens/${i.name}.json for it`);
+      checkTokenNode(i.name, new TextDecoder().decode(files[`tokens/${i.name}.json`]));
     } else if (has(`lint/${i.name}.ts`) === has(`taste/${i.name}.json`))
       throw new Error(`rule ${i.name}: the bundle holds it as neither or both of lint/${i.name}.ts (code) and taste/${i.name}.json (TASTE.md)`);
   }
+}
+
+/** One thing a package holds, as the Hub lists it on its own: a bundle's item, or a component package's component. */
+export type PackageItem = {
+  kind: BundleKind;
+  name: string;
+  title: string;
+  description: string;
+  /** a token's $type and $value (a plain value only), so a listing can draw it: a colour as a swatch */
+  type?: string;
+  value?: string;
+  /** the covers the Hub keeps for it beside the package (hub/items.ts), by theme: light, dark */
+  previews?: string[];
+};
+
+/** What a package holds, item by item, with the title and description each gives itself: a component's schema.json,
+ * a skill's SKILL.md front matter, a rule's reason, a token's $description. Read from the checked files, no disk. */
+export function itemsOf(m: Manifest | BundleManifest, files: Record<string, Uint8Array>): PackageItem[] {
+  const text = (rel: string) => (files[rel] ? new TextDecoder().decode(files[rel]) : '');
+  const json = (rel: string): Record<string, unknown> => {
+    try {
+      const v = JSON.parse(text(rel));
+      return v && typeof v === 'object' ? v : {};
+    } catch {
+      return {};
+    }
+  };
+  const str = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, 500) : '');
+  const list = m.kind === 'component' ? [{ kind: 'component' as const, name: m.tag }] : m.items;
+  return list.map((i) => {
+    let title = '',
+      description = '',
+      token: { type?: string; value?: string } = {};
+    if (i.kind === 'component') {
+      const s = json(m.kind === 'component' ? 'schema.json' : `components/${i.name}/schema.json`);
+      [title, description] = [str(s.title), str(s.description)];
+    } else if (i.kind === 'skill') {
+      const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text(`skills/${i.name}/SKILL.md`))?.[1] ?? '';
+      description = str(/^description:\s*(.*)$/m.exec(front)?.[1]?.replace(/^["']|["']$/g, ''));
+    } else if (i.kind === 'rule') {
+      const r = json(`taste/${i.name}.json`);
+      description = str(r.because) || str(/description:\s*(['"`])(.*?)\1/.exec(text(`lint/${i.name}.ts`))?.[2]);
+    } else if (i.kind === 'token') {
+      const t = json(`tokens/${i.name}.json`);
+      const value = typeof t.$value === 'string' || typeof t.$value === 'number' ? String(t.$value).slice(0, 200) : '';
+      description = str(t.$description) || [str(t.$type), value].filter(Boolean).join(' · ');
+      token = { ...(str(t.$type) ? { type: str(t.$type) } : {}), ...(value ? { value } : {}) };
+    }
+    return { kind: i.kind, name: i.name, title: title || i.name, description, ...token };
+  });
 }

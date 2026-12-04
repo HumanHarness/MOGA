@@ -1,0 +1,68 @@
+{
+  "title": "Dot field",
+  "description": "A grid of dots that breathes: a slow wave runs through it (rings from a point, a slant across, or drifting clouds) and the dots it passes swell into the primary colour. Transparent between the dots, so the scene's surface shows. Place it over the whole frame, under everything else.",
+  "properties": {
+    "wave": {
+      "type": "string",
+      "description": "ripple: rings out from (x, y); diagonal: bands across on a slant; clouds: soft patches drifting",
+      "enum": ["ripple", "diagonal", "clouds"],
+      "default": "ripple"
+    },
+    "spacing": {
+      "type": "number",
+      "description": "Px between dots at 1080p",
+      "default": 36,
+      "minimum": 8,
+      "maximum": 160
+    },
+    "speed": {
+      "type": "number",
+      "description": "How fast the wave runs (1: a slow breath; 0: still)",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 4
+    },
+    "x": {
+      "type": "number",
+      "description": "Where ripples and pulses start, across the box (0 left, 1 right)",
+      "default": 0.5,
+      "minimum": 0,
+      "maximum": 1
+    },
+    "y": {
+      "type": "number",
+      "description": "Where ripples and pulses start, down the box (0 top, 1 bottom)",
+      "default": 0.5,
+      "minimum": 0,
+      "maximum": 1
+    },
+    "pulse": {
+      "type": "string",
+      "description": "Seconds from the element's start when a bright ring runs out from (x, y), comma separated (\"2, 4.5\"); each takes 2.2 s. Empty: none",
+      "default": ""
+    },
+    "clear": {
+      "type": "number",
+      "description": "Keep the middle clear for a title: 1 empties a wide oval round the centre, 0 fills the frame",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    },
+    "fade": {
+      "type": "number",
+      "description": "Seconds it fades in from its start and out before its end (0: none)",
+      "default": 0,
+      "minimum": 0
+    }
+  },
+  "x-moga-preview": {
+    "attrs": {
+      "wave": "ripple",
+      "x": 0.3,
+      "y": 0.6,
+      "pulse": "1.5"
+    },
+    "dur": 5
+  }
+}

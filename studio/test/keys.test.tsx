@@ -17,6 +17,8 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
+    // a pick no longer opens the 反馈与历史 panel: the card is in it
+    if (!app.shows('id:history')) await app.press('id:rail-history');
     const clock = () => app.value('id:clock');
     await app.clear('id:clock');
     await app.type('id:clock', '2');
@@ -50,6 +52,12 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.keyboard.press('escape');
     await app.wait(300);
     expect(app.shows('id:feedback-card')).toBe(false);
+
+    // ⌘, (Ctrl+, off a Mac) opens Settings, and again goes back to the panels
+    await app.keyboard.press('mod+,');
+    await app.waitFor('id:settings-nav-keys', { timeout: 3000 });
+    await app.keyboard.press('mod+,');
+    await app.waitUntil(() => !app.shows('id:settings-nav-keys'), { timeout: 3000 });
 
     // a key of one's own, in Settings
     await app.press('id:rail-settings');

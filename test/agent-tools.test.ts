@@ -44,7 +44,7 @@ test('a 4xx other than 429 fails at once, and retries stop after RETRY.tries', a
   const turn = { system: '', prompt: 'hi', conversation: 'c1', projectDir: '', repo: '' };
   await assert.rejects(
     apiTurn({ url: 'https://x', key: 'k', model: 'm', provider: 'p' }, tools, turn, () => {}),
-    /429/,
+    /m is rate limited on p/,
   );
   assert.equal(calls, RETRY.tries);
   calls = 0;

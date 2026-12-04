@@ -1,4 +1,5 @@
 // The MOGA document model (DP1). These types describe the JSON files in a project and what compile() makes of them.
+import type { CompositionIcon, Label } from './labels.ts';
 
 /** Seconds (2.5), frames ("75f") or beats ("4b", needs meta.bpm). */
 export type Time = number | string;
@@ -94,7 +95,7 @@ export const TRANSITIONS: Record<TransitionType, string> = {
   'zoom-through': 'the camera flies through the last shot (it swells and blurs out) into the next, which settles from small out of a blur',
 };
 /** video: a clip from media/ or a linked video by its absolute path (props src, in = clip seconds at start, start = element seconds it begins, rate, fit). To fast-forward a wait, key in linearly (to: in + extra seconds, ease linear, dur): the clip then plays 1 + extra / dur times as fast. */
-/** shape: an SVG path (props d, in a w × h box) stroked with stroke / strokeWidth and filled with fill; draw (0–1) is how much of the stroke shows from drawStart (0–1), as Anime.js createDrawable: key draw from 0 with the draw-in preset to draw a line on. */
+/** shape: an SVG path (props d, in a w × h box) stroked with stroke / strokeWidth and filled with fill; draw (0–1) is how much of the stroke shows from drawStart (0–1), as Anime.js createDrawable: key draw from 0 with the draw-in preset to draw a line on. In a depth space, points ([x, y, z] each, from the element's x, y, z) make it a line through the space instead, a smooth curve through them drawn piece by piece at each piece's own depth, so it passes behind one element and in front of another; draw and drawStart grow it along its length or send a stroke down it (runtime/depth.ts). */
 /**
  * composition: another composition of the project, nested as one layer (a precomp). props composition = its name;
  * w, h = the box it is drawn in (default: its own size, so scale 1 shows it pixel for pixel); fit = contain (default),
@@ -178,12 +179,26 @@ export type Layer = {
   hotspot?: [number, number];
   on?: string;
   path?: PathStop[];
+  /** The element whose card this one is part of (runtime/depth.ts onCard): it turns, travels, scales and fades with
+   * that element as one plane (that element's x, y, z, tiltX, tiltY, rotate, scale and opacity, as moved from where it
+   * rests), keeping its own place on it, and is drawn in that element's depth, in element order. */
+  card?: string;
   /** A group (type composition): the elements it holds, drawn in order (the last on top). */
   elements?: Layer[];
   /** A group's ground, painted under its elements (default: none, what is under it shows). */
   background?: string;
   /** A group's camera. */
   camera?: Camera;
+  /** A nested composition's space (inline, or a composition element naming another composition: core/collapse.ts):
+   * "shared" puts its elements into the space of the composition it is in (one depth order, that composition's camera),
+   * so an element outside it can pass between them; its own camera, ground, transition and box are not drawn. A
+   * composition element's resting x/y put the named composition's centre at that spot and its z sets it back, so each
+   * shot stands at its own place in one world. Default
+   * "flat": it is a frame of its own, one flat card in the outer space. */
+  space?: 'flat' | 'shared';
+  /** An inline composition's colour label and icon, as a named one's meta.label and meta.icon. */
+  label?: Label;
+  icon?: CompositionIcon;
   /** How a group replaces the group before it among its siblings (the one before keeps playing under it for dur). */
   transition?: Transition;
   /** A group whose parts play one after another (core/sequence.ts): their start and end follow from their order and
@@ -208,7 +223,11 @@ export type PathStop = { at: Time; x: number; y: number };
 export type Typing = { at?: Time; cps?: number };
 /**
  * A composition's or a group's camera. x, y: the world point at the centre of the frame (default: the frame centre); zoom (1);
- * focus: the z that is sharp; aperture: px of blur per unit of z away from focus (0: everything sharp).
+ * focus: the z that is sharp, or "@<element>" to follow that element's z; aperture: blur (0: everything sharp).
+ * lens (px, default 0): with a lens the composition is a depth space (core/depth.ts): every element is drawn in
+ * perspective at its z (px, 0 = life size, larger = nearer, as in CSS), scale lens / (lens + camera z − z), nearer over farther,
+ * and aperture is the blur of something infinitely far, growing as a lens blurs. Lowering the camera's z pushes it in.
+ * Without a lens (0) the camera is flat: it pans and zooms, z orders (higher on top) and blurs by aperture px per unit away from focus.
  * Keyframed like a layer (anim, motion).
  */
 export type Camera = { props?: Props; anim?: Segment[]; motion?: MotionUse[] };
@@ -339,6 +358,10 @@ export type Meta = {
   background?: string;
   seed?: string;
   variant?: string;
+  /** Its colour label (core/labels.ts): how the Studio tells it apart from other compositions. Default blue. */
+  label?: Label;
+  /** Its icon in the Studio (core/labels.ts COMPOSITION_ICONS). Default clapperboard. */
+  icon?: CompositionIcon;
   /** Set on a copy taken from another project (ops/exchange.ts). */
   from?: Origin;
   /**
@@ -456,6 +479,8 @@ export type CompiledGroup = {
   background?: string;
   /** Its camera as a layer with id "@camera" (type rect, never painted); absent when it has none. */
   camera?: CompiledLayer;
+  /** Its elements share the space of the group it is in (Layer.space). */
+  shared?: boolean;
   layers: CompiledLayer[];
   children: { group?: string; layer?: string }[];
 };
@@ -547,6 +572,10 @@ export type ComponentSchema = {
   'x-moga-source'?: 'project';
   /** How it is shown on its own (preview_component, the Hub's live preview, its cover), in a 1920×1080 frame. */
   'x-moga-preview'?: PreviewHint;
+  /** Its colour label (core/labels.ts LABELS): how the library and the Hub's chips colour it. Default teal. */
+  'x-moga-label'?: Label;
+  /** Its icon (core/labels.ts COMPONENT_ICONS). Default the component mark. */
+  'x-moga-icon'?: string;
 };
 /**
  * A component's preview, as its publisher shows it: its box (w, h; centred, or at x, y), the props it is shown with,

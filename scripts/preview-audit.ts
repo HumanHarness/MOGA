@@ -39,9 +39,11 @@ export async function auditPreviews(dirs: string[], out: string) {
   for (const src of dirs) {
     // a copy, so the frames it renders land outside the project
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-preview-audit-'));
+    // (only the project's own out folder: a component named outline-… still goes)
+    const skip = path.join(path.resolve(src), 'out');
     fs.cpSync(path.resolve(src), dir, {
       recursive: true,
-      filter: (s) => !s.includes(`${path.sep}out`),
+      filter: (s) => s !== skip && !s.startsWith(skip + path.sep),
     });
     const ctx = createContext(dir);
     try {

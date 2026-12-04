@@ -1,10 +1,11 @@
 // The library's folders: going into one, making, renaming and moving rows between them, the breadcrumbs, and dragging
 // rows onto a folder or a crumb. Split from assets.tsx.
+import { unzoom } from '../ui/zoom';
 import { computed, untracked, platform, Text, View, type PanEvent, type ViewRef } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Icon } from '../ui/icon';
 import { op } from '../api';
-import { info, tell } from '../store';
+import { info, tell, tellError } from '../store';
 import { t as tr } from 'nsh/i18n';
 import { here, perScope, scoped, scopeEffect } from '../scope';
 import { browse, folder, items, keyOf, listing, newName, picked, renaming, scope, type Listing, type Row } from './assets-library';
@@ -52,7 +53,7 @@ export async function renameFolder() {
   try {
     await op('rename_folder', { folder: from, to: parent ? `${parent}/${name}` : name });
   } catch (e) {
-    w.run(() => tell(tr('library.rename_error', { why: (e as Error).message })));
+    w.run(() => tellError(tr('library.rename_error', { why: (e as Error).message }), e));
   }
   await w.run(() => browse());
 }
@@ -172,7 +173,7 @@ export const dragProps = (r: Row) => ({
     dropOn.set(null);
     if (!rows || e.cancelled) return;
     const w = here();
-    void dropAt({ x: e.origin.x + e.translation.x, y: e.origin.y + e.translation.y }).then((to) => {
+    void dropAt(unzoom({ x: e.origin.x + e.translation.x, y: e.origin.y + e.translation.y })).then((to) => {
       const moving = to === null ? [] : rows.filter((x) => x.folder !== to);
       if (to !== null && moving.length) w.run(() => void moveRows(moving, to));
     });

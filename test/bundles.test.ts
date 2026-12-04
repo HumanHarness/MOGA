@@ -130,3 +130,108 @@ test('a colour look (media/luts/<name>.cube) travels in a bundle, filed where th
   z['moga-package.json'] = new TextEncoder().encode(JSON.stringify(m));
   await assert.rejects(run(to, 'import_package', { data: Buffer.from(zipSync(z)).toString('base64'), replace: true }), /look dim: a 2³ LUT has 8 rows/);
 });
+
+test("a project's own tokens travel in a bundle: each one added to the importing project's tokens, updated by a new version", async () => {
+  const a = createContext(tmpProject());
+  const b = createContext(tmpProject());
+  await run(a, 'put_token', { ref: '{kit.type.body}', type: 'dimension', value: '32px', description: 'body text' });
+  await run(a, 'put_token', { ref: '{kit.weight.heavy}', type: 'number', value: 800 });
+  await run(a, 'move_to_folder', {
+    folder: '套件',
+    items: [
+      { kind: 'token', name: 'kit.type.body' },
+      { kind: 'token', name: 'kit.weight.heavy' },
+      { kind: 'token', name: 'md.sys.color.primary' },
+    ],
+  });
+  const r = await run(a, 'pack_folder', { folder: '套件', version: '1.0.0', name: 'type-kit', preview: false });
+  assert.deepEqual(
+    r.items.map((i: any) => `${i.kind}:${i.name}`),
+    ['token:kit.type.body', 'token:kit.weight.heavy'],
+  );
+  assert.ok(r.files.includes('tokens/kit.type.body.json'));
+  assert.equal(r.skipped[0].name, 'md.sys.color.primary');
+  // the importing project keeps its own tokens and gains these, filed in the bundle's folder
+  await run(b, 'put_token', { ref: '{brand.red}', type: 'color', value: '#ff0000' });
+  const got = await run(b, 'import_package', { path: r.file });
+  assert.deepEqual(got.added, ['token:kit.type.body', 'token:kit.weight.heavy']);
+  const own = JSON.parse(fs.readFileSync(path.join(b.project.dir, 'tokens.json'), 'utf8'));
+  assert.equal(own.brand.red.$value, '#ff0000');
+  assert.deepEqual(own.kit.type.body, { $type: 'dimension', $value: '32px', $description: 'body text' });
+  assert.equal(own.kit.weight.heavy.$value, 800);
+  assert.ok(JSON.stringify(await run(b, 'browse', { folder: '套件' })).includes('kit.type.body'));
+  // a new version updates a token not changed here; one changed here stops it unless replace
+  await run(a, 'put_token', { ref: '{kit.weight.heavy}', value: 900 });
+  const v2 = await run(a, 'pack_folder', { folder: '套件', version: '1.1.0', name: 'type-kit', preview: false });
+  const up = await run(b, 'import_package', { path: v2.file });
+  assert.deepEqual(up.updated, ['token:kit.weight.heavy']);
+  await run(b, 'put_token', { ref: '{kit.type.body}', value: '36px' });
+  await run(a, 'put_token', { ref: '{kit.type.body}', value: '30px' });
+  const v3 = await run(a, 'pack_folder', { folder: '套件', version: '1.2.0', name: 'type-kit', preview: false });
+  await assert.rejects(run(b, 'import_package', { path: v3.file }), /token:kit.type.body/);
+  // a token file that is not a token does not get in
+  const z = unzipSync(fs.readFileSync(r.file));
+  const m = JSON.parse(new TextDecoder().decode(z['moga-package.json']));
+  const bad = new TextEncoder().encode(JSON.stringify({ $type: 'gradient', $value: 1 }));
+  z['bundle/tokens/kit.type.body.json'] = bad;
+  m.files['tokens/kit.type.body.json'] = crypto.createHash('sha256').update(bad).digest('hex');
+  m.hash = contentHash(m.files);
+  z['moga-package.json'] = new TextEncoder().encode(JSON.stringify(m));
+  await assert.rejects(
+    run(b, 'import_package', { data: Buffer.from(zipSync(z)).toString('base64'), replace: true }),
+    /token kit.type.body: its \$type is "gradient"/,
+  );
+});
+
+test('a package is read only up to its limit: a small zip that would unpack past it is refused before inflating', async () => {
+  const { readAny, MAX_BYTES, MAX_FILES } = await import('../ops/package-format.ts');
+  assert.equal(MAX_BYTES, 32 * 1024 * 1024);
+  assert.equal(MAX_FILES, 500);
+  const bomb = zipSync({ 'moga-package.json': new TextEncoder().encode('{}'), 'bundle/a.json': new Uint8Array(48 * 1024 * 1024) }, { level: 9 });
+  assert.ok(bomb.length < 1024 * 1024);
+  assert.throws(() => readAny(bomb), /more than 32 MB or 500 files/);
+});
+
+test('import_package items brings one item of a bundle, with the tokens it uses, and adds to the record later', async () => {
+  const a = createContext(tmpProject());
+  const b = createContext(tmpProject());
+  writeKit(a.project.dir, 'A');
+  // the component reads a token of the kit's; the skill names the component
+  const schema = { ...SCHEMA, properties: { ...SCHEMA.properties, size: { type: 'string', default: '{kit.type.body}' } } };
+  fs.writeFileSync(path.join(a.project.dir, 'components', 'score-tile', 'schema.json'), JSON.stringify(schema));
+  await run(a, 'put_token', { ref: '{kit.type.body}', type: 'dimension', value: '32px' });
+  await run(a, 'put_token', { ref: '{kit.weight.heavy}', type: 'number', value: 800 });
+  await run(a, 'move_to_folder', {
+    folder: '记分',
+    items: [
+      { kind: 'component', name: 'score-tile' },
+      { kind: 'skill', name: 'score-kit' },
+      { kind: 'rule', name: 'score-max' },
+      { kind: 'token', name: 'kit.type.body' },
+      { kind: 'token', name: 'kit.weight.heavy' },
+    ],
+  });
+  const { file } = await run(a, 'pack_folder', { folder: '记分', version: '1.0.0', name: 'score-kit', preview: false });
+  await assert.rejects(run(b, 'import_package', { path: file, items: ['nope'] }), /no item nope; it holds component:score-tile/);
+  const r = await run(b, 'import_package', { path: file, items: ['score-tile'] });
+  assert.deepEqual(r.added.sort(), ['component:score-tile', 'token:kit.type.body']);
+  assert.deepEqual(r.required, ['token:kit.type.body']);
+  assert.deepEqual(r.related, []);
+  assert.equal(r.license, 'MIT');
+  assert.ok(fs.existsSync(path.join(b.project.dir, 'components/score-tile/schema.json')));
+  assert.ok(!fs.existsSync(path.join(b.project.dir, 'skills/score-kit')), 'the skill stays out');
+  const own = JSON.parse(fs.readFileSync(path.join(b.project.dir, 'tokens.json'), 'utf8'));
+  assert.equal(own.kit.type.body.$value, '32px');
+  assert.equal(own.kit.weight?.heavy, undefined, 'a token nothing asked for stays out');
+  const cfg = () => JSON.parse(fs.readFileSync(path.join(b.project.dir, 'moga.json'), 'utf8')).bundles['score-kit'];
+  assert.deepEqual(Object.keys(cfg().items), ['component:score-tile', 'token:kit.type.body']);
+  assert.equal(cfg().license, 'MIT');
+  // the skill names the component it teaches: related, not brought in again
+  const s = await run(b, 'import_package', { path: file, items: ['skill:score-kit'] });
+  assert.deepEqual(s.added, ['skill:score-kit']);
+  assert.deepEqual(s.related, ['component:score-tile']);
+  assert.deepEqual(Object.keys(cfg().items), ['component:score-tile', 'skill:score-kit', 'token:kit.type.body']);
+  // a component package has no items to pick
+  const one = await run(a, 'pack_component', { tag: 'score-tile', version: '1.0.0', preview: false });
+  await assert.rejects(run(b, 'import_package', { path: one.file, items: ['x'] }), /items picks from a bundle/);
+});

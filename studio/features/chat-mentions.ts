@@ -1,5 +1,5 @@
 // What @ in the composer can point at, and how a query ranks it: open tabs, feedback already given, assets, the
-// parts of what is on screen, templates, skills, and the product's codebases, sites and lint rules. Split from chat.tsx.
+// parts of what is on screen, templates, skills, and the product's codebases, sites, documents and lint rules. Split from chat.tsx.
 import { type IconName } from '../ui/icon';
 import { fileUrl, type Codebase, type Example, type Ref } from '../api';
 import { composition, info, tabs, playhead, examples, references, media, timeline, listedAsNote } from '../store';
@@ -32,6 +32,8 @@ export type Option = {
 export const codebases = scoped<Codebase[]>([]);
 /** Websites kept for their look (list_sites). */
 export const sites = scoped<{ name: string; url: string; title: string }[]>([]);
+/** Documents brought to read (a PDF, a Word file, notes), as browse lists them. */
+export const documents = scoped<{ name: string; title: string }[]>([]);
 /** The project's lint rules (taste rules), as browse lists them: @ one to talk about it. */
 export const rules = scoped<{ name: string; detail: string }[]>([]);
 /** A file or folder of a codebase, as browse lists it for @. */
@@ -63,6 +65,17 @@ export function codeOptions(query: string): Option[] {
         icon: 'globe',
         search: w.url,
         ref: { kind: 'site', id: w.name, label: w.name },
+      });
+  for (const d of documents())
+    if (words.every((x) => `${d.name} ${d.title} 文档 document pdf word`.toLowerCase().includes(x)))
+      out.push({
+        key: 'document:' + d.name,
+        label: d.name,
+        detail: tr('chat.document_detail', { title: d.title }),
+        group: tr('chat.g.assets'),
+        icon: 'file-text',
+        search: d.title,
+        ref: { kind: 'document', id: d.name, label: d.name },
       });
   for (const r of rules())
     if (words.every((x) => `${r.name} ${r.detail} 规则 lint rule`.toLowerCase().includes(x)))

@@ -4,13 +4,15 @@
 // combo box that typing narrows and the arrows and Return pick from.
 // The same panel on the desktop and on the web; the onboarding guide points at its testIDs.
 import { batch, computed, effect, openUrl, signal, Text, untracked, View } from 'nsh';
+import { Button as Press } from 'nsh/base';
 import { TextField } from '../ui/field';
+import { KeyField } from '../ui/key-field';
 import { Button } from '../ui/button';
 import { BrandIcon, brandOf, providerBrand, type Brand } from '../ui/brand';
 import { bareModel, bareName, ModelPicker, OTHER, type PickerRow } from './model-picker';
 import { op, WEB } from '../api';
 import { Icon } from '../ui/icon';
-import { engines, loadAgentModels } from '../store';
+import { engines, loadAgentModels, uiLocale } from '../store';
 import type { Engine } from '../api';
 import { t as tr } from 'nsh/i18n';
 
@@ -28,6 +30,8 @@ export type ProviderRow = {
   keyFrom?: 'saved' | 'env' | null;
   /** It runs on this computer and needs no key. */
   local?: boolean;
+  /** A model it serves free on a key anyone can make (agent/providers.ts): offered first in the setup card. */
+  free?: { model: string; limits: string };
 };
 type ModelInfo = { id: string; name?: string };
 type ModelList = { live: boolean; models: ModelInfo[] };
@@ -87,15 +91,8 @@ function providerForm() {
           ? tr('providers.env_key', { env: row()!.env ?? '' })
           : tr('providers.key_kept')
         : tr('providers.key_paste');
-  return { chosen, key, url, model, status, busy, id, row, pick, save, empty, keyHint };
-}
-
-export function ProviderSettings() {
-  const { key, url, model, status, busy, id, row, pick, save, empty, keyHint } = providerForm();
   const models = signal<ModelList | null>(null);
   const loading = signal(false);
-  void loadProviders();
-
   // the service's whole list, with the key typed (once it looks whole), else the saved one; the last asked wins
   let asked = 0;
   const read = async () => {
@@ -129,14 +126,21 @@ export function ProviderSettings() {
     id();
     untracked(() => models.set(null));
   });
-
-  const current = () => model() ?? row()?.model ?? null;
+  /** Under the model list: how many the service has, or that they are still being read. */
   const footer = (shown: number) =>
     loading() && !models()
       ? tr('providers.loading_models')
       : models()?.live
         ? tr('providers.n_models', { n: shown, name: row()?.label ?? '' })
         : tr('providers.suggested');
+  const live = () => (models()?.live ? { provider: id(), models: models()!.models } : null);
+  return { chosen, key, url, model, status, busy, id, row, pick, save, empty, keyHint, models, footer, live };
+}
+
+export function ProviderSettings() {
+  const { key, url, model, status, busy, id, row, pick, save, empty, keyHint, models, footer, live } = providerForm();
+  void loadProviders();
+  const current = () => model() ?? row()?.model ?? null;
   return (
     <View class="gap-(--space-3)">
       {/* the same picker as the composer's setup: makers on the left, their models (and the service each comes
@@ -146,7 +150,7 @@ export function ProviderSettings() {
         testPrefix="settings"
         provider={id()}
         model={current() ?? row()?.models[0] ?? null}
-        live={models()?.live ? { provider: id(), models: models()!.models } : null}
+        live={live()}
         footer={footer(models()?.models.length ?? row()?.models.length ?? 0)}
         onPick={(p, m) => {
           if (p !== id()) pick(p);
@@ -157,7 +161,7 @@ export function ProviderSettings() {
         <TextField value={url()} onChange={url.set} label={tr('providers.url')} placeholder={tr('providers.url_hint')} testID="settings-url" />
       </If>
       <If when={!row()?.local} else={<Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{keyHint()}</Text>}>
-        <TextField value={key()} onChange={key.set} onSubmit={() => void save()} label="API key" placeholder={keyHint()} testID="settings-key" />
+        <KeyField value={key()} onChange={key.set} onSubmit={() => void save()} label="API key" placeholder={keyHint()} testID="settings-key" />
       </If>
       <View class="flex-row flex-wrap items-center gap-(--space-2)">
         <Button
@@ -204,9 +208,12 @@ export function OfferPicker(props: {
   footer?: string;
   /** The testIDs' prefix: `<prefix>-provider` is the button, `<prefix>-family-<maker>` a maker. */
   testPrefix: string;
+  /** Only this service's models (the setup's last step, once the service is picked): the button says the model alone. */
+  only?: string;
 }) {
   const offers = computed<Offer[]>(() =>
     (providers()?.providers ?? []).flatMap((p): Offer[] => {
+      if (props.only && p.id !== props.only) return [];
       const read: ModelInfo[] = props.live?.provider === p.id && props.live.models.length ? props.live.models : p.models.map((id) => ({ id }));
       // the model chosen stays in its service's list, listed there or not
       const kept = p.id === props.provider && props.model && !read.some((m) => m.id === props.model);
@@ -269,7 +276,7 @@ export function OfferPicker(props: {
           <Text class="min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
             {current()
               ? current()!.model
-                ? `${current()!.name ? bareName(current()!.name!) : bareModel(current()!.model!)} · ${current()!.service}`
+                ? `${current()!.name ? bareName(current()!.name!) : bareModel(current()!.model!)}${props.only ? '' : ` · ${current()!.service}`}`
                 : current()!.service
               : tr('chat.setup.pick')}
           </Text>
@@ -293,14 +300,89 @@ function Step(props: { n: number; label: string }) {
   );
 }
 
+/** The services with a model free on a key anyone can make in a minute (no card), offered first as chips; picking one
+ * takes that model too, and one short line says what the free use is limited by. */
+const FREE = {
+  gemini: { name: 'providers.free_name_gemini', note: 'providers.free_gemini' },
+  zhipu: { name: 'providers.free_name_zhipu', note: 'providers.free_zhipu' },
+  openrouter: { name: 'providers.free_name_openrouter', note: 'providers.free_openrouter' },
+} as const;
+const freeOf = (id: string) => FREE[id as keyof typeof FREE];
+const CHIP = 'h-8 flex-row items-center gap-(--space-1) rounded-(--radius-full) px-(--space-3)';
+/** A chip's fill: the chosen one stays filled under the pointer. */
+const chipFill = (on: boolean) => (on ? 'bg-secondary-container' : 'bg-muted hover:bg-secondary-container');
+const chipText = (on: boolean) =>
+  `text-(length:--type-label-medium) leading-(--type-label-medium-line) ${on ? 'text-on-secondary-container' : 'text-foreground'}`;
+
+/** The setup's first step: the recommended services as chips (GLM first in Chinese: reachable from mainland China
+ * without Google or a card), then every other service in the same two-pane picker as the models. */
+function ServiceStep(props: { id: string; onPick: (p: ProviderRow) => void }) {
+  const all = () => providers()?.providers ?? [];
+  const offers = () =>
+    all()
+      .filter((p) => p.free && freeOf(p.id))
+      .sort((a, b) => (uiLocale().startsWith('zh') ? Number(b.id === 'zhipu') - Number(a.id === 'zhipu') : 0));
+  const recommended = () => offers().some((p) => p.id === props.id);
+  const rows = computed<PickerRow[]>(() =>
+    all()
+      .filter((p) => !freeOf(p.id))
+      .map((p) => ({ id: p.id, label: p.label, family: providerBrand(p.id) ?? OTHER, brand: providerBrand(p.id), hasKey: p.hasKey && !p.local })),
+  );
+  const other = () => all().find((p) => p.id === props.id && !recommended());
+  return (
+    <View class="gap-(--space-2)" testID="chat-setup-free">
+      <View class="flex-row flex-wrap gap-(--space-2)">
+        {offers().map((p) => (
+          <Press
+            onPress={() => props.onPick(p)}
+            selected={props.id === p.id}
+            class={`${CHIP} ${chipFill(props.id === p.id)}`}
+            accessibilityLabel={tr(freeOf(p.id).name)}
+            testID={`chat-setup-free-${p.id}`}
+          >
+            {props.id === p.id ? <Icon name="check" size={16} tone="on-secondary-container" /> : <BrandIcon brand={providerBrand(p.id)} size={16} />}
+            <Text class={chipText(props.id === p.id)}>{tr(freeOf(p.id).name)}</Text>
+          </Press>
+        ))}
+        <ModelPicker
+          rows={rows()}
+          chosen={other()?.id ?? null}
+          onPick={(id) => {
+            const p = all().find((x) => x.id === id);
+            if (p) props.onPick(p);
+          }}
+          placement="bottom"
+          align="start"
+          label={tr('chat.setup.more')}
+          placeholder={tr('chat.setup.search')}
+          empty={tr('providers.no_match')}
+          testPrefix="chat-setup-service"
+          trigger={
+            <View class={`${CHIP} ${chipFill(!!other())}`} accessibilityLabel={tr('chat.setup.more')} testID="chat-setup-more">
+              {other() ? <BrandIcon brand={providerBrand(other()!.id)} size={16} /> : null}
+              <Text class={chipText(!!other())}>{other()?.label ?? tr('chat.setup.more')}</Text>
+              <Icon name="chevron-down" size={16} tone="muted-foreground" />
+            </View>
+          }
+        />
+      </View>
+      <If when={recommended()}>
+        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="chat-setup-free-note">
+          {tr(freeOf(props.id).note)}
+        </Text>
+      </If>
+    </View>
+  );
+}
+
 /**
- * The composer's own way to a first answer while nothing can answer yet: pick a model service, paste its key,
- * connect, all where the message is being typed, without going to Settings. The service's suggested model is taken;
- * the composer's model menu changes it once there is a key. On the desktop, a login to Claude Code or Codex made
- * outside the Studio is found again with 再检查一次. Gone as soon as something can answer.
+ * The composer's own way to a first answer while nothing can answer yet, in three steps where the message is typed:
+ * pick a service (the free ones as chips), get and paste its key, pick a model (the service's whole list once the key
+ * reads it), connect. On the desktop, a login to Claude Code or Codex made outside the Studio is found again with
+ * 再检查一次. Gone as soon as something can answer.
  */
 export function KeySetup() {
-  const { key, url, model, status, busy, id, row, pick, save, empty, keyHint } = providerForm();
+  const { key, url, model, status, busy, id, row, pick, save, empty, keyHint, models, footer, live } = providerForm();
   const rechecking = signal(false);
   void loadProviders();
   const recheck = async () => {
@@ -317,39 +399,28 @@ export function KeySetup() {
   };
   return (
     <View class="gap-(--space-4) rounded-(--radius-lg) bg-surface-container-high p-(--space-4)" testID="chat-setup">
-      <View class="flex-row items-start gap-(--space-3)">
-        <View class="h-10 w-10 items-center justify-center rounded-(--radius-full) bg-primary-container">
-          <Icon name="key-round" size={20} tone="on-primary-container" />
+      <View class="flex-row items-center gap-(--space-3)">
+        <View class="h-8 w-8 items-center justify-center rounded-(--radius-full) bg-primary-container">
+          <Icon name="key-round" size={16} tone="on-primary-container" />
         </View>
-        <View class="flex-1 gap-(--space-1)">
-          <Text class="text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">{tr('chat.setup.title')}</Text>
-          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-            {WEB ? tr('chat.setup.body_web') : tr('chat.setup.body')}
-          </Text>
-        </View>
+        <Text class="flex-1 text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">{tr('chat.setup.title')}</Text>
       </View>
       <View class="gap-(--space-2)">
-        <View class="flex-row items-center justify-between gap-(--space-2)">
-          <View class="shrink-0">
-            <Step n={1} label={tr('chat.setup.service')} />
-          </View>
-          <OfferPicker
-            testPrefix="chat-setup"
-            provider={id()}
-            model={model() ?? row()?.model ?? row()?.models[0] ?? null}
-            onPick={(p, m) => {
-              pick(p);
-              model.set(m);
-            }}
-          />
-        </View>
+        <Step n={1} label={tr('chat.setup.step_service')} />
+        <ServiceStep
+          id={id()}
+          onPick={(p) => {
+            pick(p.id);
+            if (p.free) model.set(p.free.model);
+          }}
+        />
         <If when={id() === 'custom'}>
           <TextField value={url()} onChange={url.set} label={tr('providers.url')} placeholder={tr('providers.url_hint')} testID="chat-setup-url" />
         </If>
       </View>
       <View class="gap-(--space-2)">
         <View class="h-8 flex-row items-center justify-between gap-(--space-2)">
-          <Step n={2} label={row()?.local ? tr('chat.setup.local') : tr('chat.setup.key')} />
+          <Step n={2} label={row()?.local ? tr('chat.setup.local') : tr('chat.setup.step_key')} />
           <If when={row()?.keyUrl}>
             <Button
               label={tr('providers.get_key')}
@@ -361,21 +432,24 @@ export function KeySetup() {
             />
           </If>
         </View>
+        <If when={!row()?.local} else={<Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{keyHint()}</Text>}>
+          <KeyField value={key()} onChange={key.set} onSubmit={() => !empty() && void save()} label="API key" placeholder={keyHint()} testID="chat-setup-key" />
+        </If>
+      </View>
+      <View class="gap-(--space-2)">
+        <Step n={3} label={tr('chat.setup.step_model')} />
         <View class="flex-row items-center gap-(--space-2)">
           <View class="min-w-0 flex-1">
-            <If
-              when={!row()?.local}
-              else={<Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{keyHint()}</Text>}
-            >
-              <TextField
-                value={key()}
-                onChange={key.set}
-                onSubmit={() => !empty() && void save()}
-                label="API key"
-                placeholder={keyHint()}
-                testID="chat-setup-key"
-              />
-            </If>
+            <OfferPicker
+              field
+              only={id()}
+              testPrefix="chat-setup"
+              provider={id()}
+              model={model() ?? row()?.model ?? row()?.models[0] ?? null}
+              live={live()}
+              footer={footer(models()?.models.length ?? row()?.models.length ?? 0)}
+              onPick={(_, m) => model.set(m)}
+            />
           </View>
           <Button
             label={busy() ? tr('providers.checking') : tr('chat.setup.connect')}

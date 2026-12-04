@@ -43,15 +43,20 @@ async function run() {
     );
   });
   navigator.serviceWorker.startMessages();
-  // the Studio's requests must pass the service worker: on a first visit it takes over this page (clients.claim)
+  // the Studio's requests must pass the service worker: on a first visit it takes over this page as it activates
+  // (clients.claim); a hard reload (Shift+F5) loads the page past a worker already active, which never claims it on
+  // its own, so the page asks it to
   if (!navigator.serviceWorker.controller) {
     progress?.step('worker');
-    await new Promise<void>((ok) => navigator.serviceWorker.addEventListener('controllerchange', () => ok(), { once: true }));
+    const claimed = new Promise<void>((ok) => navigator.serviceWorker.addEventListener('controllerchange', () => ok(), { once: true }));
+    (await navigator.serviceWorker.ready).active?.postMessage('claim');
+    await claimed;
   }
   (globalThis as { mogaInPage?: boolean }).mogaInPage = true;
   // the web version is open to anyone: only a production build made with VITE_MOGA_BETA=1 asks for an invite code
   // (studio/features/beta.tsx); the released desktop app stays in the beta
   (globalThis as { mogaBeta?: boolean }).mogaBeta = import.meta.env.PROD && import.meta.env.VITE_MOGA_BETA === '1';
+  hearStage();
   // the Studio's own start script, named by the packaged page
   progress?.step('studio');
   const nsh = document.querySelector<HTMLScriptElement>('script[data-nsh-start]')!.dataset.nshStart!;
@@ -59,6 +64,19 @@ async function run() {
   handOver();
   followGround();
   steadyComposition();
+}
+
+/** The stage is a web view, which NSH draws as a sandboxed frame with an origin of its own. The browser lets such a frame
+ * start sound (the composition's music, runtime/sound.ts) only when the page grants it autoplay; without it the stage's
+ * AudioContext never runs and every composition plays silent here, while the desktop app plays its sound. Each frame
+ * gets the grant as it is made, before NSH loads anything into it. */
+function hearStage() {
+  const make = document.createElement.bind(document) as (tag: string, o?: ElementCreationOptions) => HTMLElement;
+  document.createElement = ((tag: string, o?: ElementCreationOptions) => {
+    const el = make(tag, o);
+    if (el instanceof HTMLIFrameElement) el.allow = 'autoplay *';
+    return el;
+  }) as typeof document.createElement;
 }
 
 /** The tile shown while the Studio loaded (vite.config.ts bootTile) stays on top until the launch animation has drawn

@@ -17,21 +17,23 @@ import * as versions from '../ops/history.ts';
 import { mediaKind, probeReference } from '../ops/references.ts';
 import { describedLine, descriptionOf, readDescriptions, shownIn } from '../ops/descriptions.ts';
 import { codebases, inside, roleOf, splitCodeId, summarize } from '../ops/codebases.ts';
-import { getSite, siteTokens } from '../ops/sites.ts';
+import { documentRef, siteRef } from './ref-material.ts';
 import { at, pathOf, readOwn, usesOf } from '../ops/tokens.ts';
 import { boundOf, describeRules } from '../ops/taste.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
-import { recordUsage } from '../ops/usage.ts';
+import { timeTurn } from '../ops/usage.ts';
+import { turnUsage } from './turn-usage.ts';
 import { log, logError, withScope } from '../core/log.ts';
 import { docLayers, findElement, flattenTokens, groupAtTime, isGroup, layersOf, migrate, toFrames } from '../core/core.ts';
 import type { Doc, Layer, Time } from '../core/types.ts';
-
 /** How often a silent turn's stream says it is still alive (a test may shorten it). */
 export const HEARTBEAT = { ms: 15_000 };
 import { ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
 import type { Answers, Question, Transcript } from './turn.ts';
 import { modeSystem, type ChatMode, modeOf } from './modes.ts';
-
+import { failure, type Failure } from './limits.ts';
+import { projectNow } from './project-now.ts';
+import { startWorking, stopWorking } from './working.ts';
 export type Region = { x: number; y: number; w: number; h: number };
 /** Where a judged example sits: what, when and where on screen, so an agent can go straight to it. */
 const exampleAttrs = (e: Example) =>
@@ -72,6 +74,7 @@ export type Ref = {
     | 'codebase'
     | 'code'
     | 'site'
+    | 'document'
     | 'token'
     | 'rule';
   /** A codebase by its name; a code file as "<codebase>/<path>"; a site by its name. */
@@ -88,7 +91,7 @@ export type Quote =
   | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[] }
   | { kind: 'example'; id: string }
   | { kind: 'note'; composition: string; id: string };
-export type Message = {
+export type Message = Failure & {
   id: string;
   role: 'user' | 'agent';
   text: string;
@@ -103,8 +106,11 @@ export type Message = {
   tools?: ToolCall[];
   /** What the model thought, each at the length of the text and the number of tools that came before it. */
   thinking?: { text: string; at: number; tools: number }[];
-  /** Once done: tokens in and out, and how long the reply took (ms). */
-  usage?: { input?: number; output?: number; ms?: number };
+  /** Once done: tokens in and out, how long the reply took (ms), and what it cost in US dollars (`costSource`: what the
+   * service reported, else at the models' official prices; none when a call had no price). */
+  usage?: { input?: number; output?: number; ms?: number; cost?: number; costSource?: 'reported' | 'price' };
+  /** What the model read on the reply's latest request, and its window when the engine says (chat_context). */
+  context?: { tokens: number; window?: number };
   /** What the agent asked the person before doing something their settings do not allow by themselves; `allow` once answered. */
   asks?: { id: string; tool: string; title?: string; allow?: boolean; questions?: Question[]; answers?: Answers }[];
   status?: 'running' | 'done' | 'error';
@@ -137,9 +143,9 @@ export type Skill = { name: string; description: string; body: string; source: '
 
 const ID = /^c[a-z0-9]{4,24}$/;
 /** The engines that run the API loop (api-chat.ts): their conversation is kept here, message for message. */
-const APPEND_ONLY = new Set<EngineId>(['deepseek', 'api']);
+export const APPEND_ONLY = new Set<EngineId>(['deepseek', 'api']);
 /** A conversation the model reads more than this many tokens of is compacted before the next turn. */
-const COMPACT_AT = Number(process.env.MOGA_COMPACT_AT) || 48_000;
+export const COMPACT_AT = Number(process.env.MOGA_COMPACT_AT) || 48_000;
 /** How many elements a pointed moment or note brings in full; the rest are named. */
 const POINTED_MAX = 10;
 /** An api conversation as the model last read it, how big it was, and the composition's index the agent last had. */
@@ -154,20 +160,8 @@ const GUIDE = {
   rule: `A <mention kind="rule"> is one of the project's lint rules (taste/<id>): to change it, accept_rule with the same id (it must still agree with its cases). One from lint/<id>.ts is code: edit it at its path, then check_lint_rule.`,
 };
 
-// turns in flight in this process, by project folder: the start screen marks the projects the AI is still working in
-const working = new Map<string, number>();
-const folderKey = (dir: string) => path.resolve(dir);
-/** True while a chat turn runs in this project in this process (a window left for the start screen goes on with it). */
-export function workingIn(dir: string): boolean {
-  return (working.get(folderKey(dir)) ?? 0) > 0;
-}
-/** The folders of the projects a chat turn runs in, in this process. */
-export function workingFolders(): string[] {
-  return [...working.keys()];
-}
-
 export class Chats {
-  private project: Project;
+  readonly project: Project;
   private repo: string;
   // turns in flight, so a person can stop one
   private running = new Map<string, AbortController>();
@@ -184,7 +178,7 @@ export class Chats {
     return path.join(this.project.dir, 'chats', id + '.json');
   }
   /** An api conversation's context (chats/<id>.context), if it has one. */
-  private context(id: string): Context | undefined {
+  context(id: string): Context | undefined {
     try {
       return JSON.parse(fs.readFileSync(this.file(id).replace(/\.json$/, '.context'), 'utf8'));
     } catch {
@@ -366,9 +360,9 @@ export class Chats {
     }
     for (const r of m.refs ?? [])
       parts.push(brief ? `<mention kind="${r.kind}" id="${r.scene ? r.scene + '/' : ''}${r.id}"/>` : this.describeRef(r, c.composition));
-    // the composition the person is on, as it is now, so a turn starts editing instead of reading it
+    // the composition the person is on, as it is now, so a turn starts editing instead of reading it; on none, the project
     const on = m.refs?.find((r) => r.kind === 'composition' && r.focus)?.id ?? c.composition;
-    if (!brief && on) parts.push(now ?? this.current(on) + (APPEND_ONLY.has(c.engine) && !c.mode ? '\n' + this.catalog() : ''));
+    if (!brief) parts.push(on ? (now ?? this.current(on) + (APPEND_ONLY.has(c.engine) && !c.mode ? '\n' + this.catalog() : '')) : projectNow(this.project));
     parts.push(m.text);
     return parts.join('\n\n');
   }
@@ -547,47 +541,9 @@ export class Chats {
         const folder = fs.statSync(f).isDirectory();
         return `<${tag} kind="${folder ? 'code-folder' : 'code'}" codebase="${codebase.name}" path="${esc(f)}"${folder ? '' : ` role="${roleOf(rel)}"`}/>`;
       }
-      if (r.kind === 'site') {
-        // a website to make a promo of: its pictures (to look at, and to show: src is what an image element takes), its
-        // parts with their words, and the values it uses, so the film shows what it says in its own look
-        const w = getSite(this.project.dir, r.id);
-        const st = w.style;
-        const tokens = siteTokens(w) as Record<string, { $value: string; $extensions?: { dark: string } }>;
-        const size = (k: string) => (k === 'full' && w.full ? ` w="${w.full.w}" h="${w.full.h}"` : k === 'full' ? '' : ' w="1440" h="900"');
-        // with the page's own elements kept, the pictures are only to look at: the film is built from the elements
-        const live = (w.parts ?? []).length > 0;
-        const shots = Object.entries(w.shots).map(
-          ([k, v]) => `\n  <picture theme="${k}" path="${esc(path.join(this.project.dir, v))}"${live ? '' : ` src="/${esc(v)}"`}${size(k)}/>`,
-        );
-        const sections = live
-          ? (w.parts ?? []).map(
-              (x) =>
-                `\n  <part html="${esc(x.html)}" w="${x.w}" h="${x.h}" heading="${esc(x.heading)}">${esc(x.text.slice(0, 300))}${x.elements
-                  .map(
-                    (e) =>
-                      `\n    <element kind="${e.kind}" html="${esc(e.html)}" x="${e.x}" y="${e.y}" w="${e.w}" h="${e.h}">${esc(e.text.slice(0, 120))}</element>`,
-                  )
-                  .join('')}\n  </part>`,
-            )
-          : (w.sections ?? []).map(
-              (x) => `\n  <section src="/${esc(x.shot)}" y="${x.y}" w="${x.w}" h="${x.h}" heading="${esc(x.heading)}">${esc(x.text)}</section>`,
-            );
-        return `<${tag} kind="site" name="${w.name}" url="${esc(w.url)}" title="${esc(w.title)}">
-  <description>${esc(st.description)}</description>${shots.join('')}${sections.join('')}
-  <colors>${st.colors.map((c) => `${c.as} ${c.color} ${Math.round(c.share * 100)}%`).join('; ')}</colors>
-  <fonts${w.fonts ? ' loaded="true"' : ''}>${st.fonts.map((f) => `${f.family} ${Math.round(f.share * 100)}%`).join('; ')}</fonts>
-  <radii>${st.radii.map((x) => `${x.radius} ×${x.count}`).join('; ')}</radii>${
-    Object.keys(tokens).length
-      ? `\n  <tokens>${Object.entries(tokens)
-          .slice(0, 60)
-          .map(([k, t]) => `{site.${w.name}.${k}} ${t.$value}${t.$extensions ? ` / dark ${t.$extensions.dark}` : ''}`)
-          .join('; ')}</tokens>`
-      : ''
-  }
-  <headings>${esc(st.headings.join(' | '))}</headings>
-  <buttons>${esc(st.buttons.join(' | '))}</buttons>
-</${tag}>`;
-      }
+      // the person's material: a website for its look, a document to read
+      if (r.kind === 'site') return siteRef(this.project.dir, r.id, tag);
+      if (r.kind === 'document') return documentRef(this.project.dir, r.id, tag);
       if (r.kind === 'token') {
         // one of the project's own design tokens: layers take it by its ref, and changing it changes every one of them
         const n = at(readOwn(this.project), pathOf(r.id));
@@ -688,7 +644,7 @@ export class Chats {
 1. Find it. <composition-now> indexes the composition as it is now: the compositions nested in it with their times (each is an element of this composition: pass composition = this one, element = its id), one line per element as a tree, front to back (id, asset, patch path, when it shows, text, own props, motion, keyed props, open feedback), then <assets-used> and <tokens-used> values. Trust it, and read a part in full only for what it leaves out (get_composition { name, element }: keyframes, long props; timeline { composition, t }: what is on screen at a time, each element with its box, center, corners and place in the frame, at a list of times, or over a stretch with t and to, such as a transition). <moment>, <note> and <mention> tags say where the person pointed, with each pointed layer in full. <motion-presets> and <color-roles> list what you can pick from: call search (kind preset or token) only for a preset's steps or another kind of token. Do not call search, taste or features unless the request needs them. To find a picture, clip, sound or component by what it shows, search with words first: one someone looked at before says what it shows (and what happens when, for a clip), and <media-used> says it for those in the composition; look only at what is not described yet, then describe it in the same step as your next call (spans for a clip), so no one looks at it again. Call reads that do not depend on each other together, in one step.
 2. Change it. One edit_elements call for every element you change: props (it sets props an element takes from its asset too), start and end, motion presets, keyframes, order; align and distribute line elements up instead of computing pixels. Anything else (adding, removing, transitions): patch_composition, every change in one call; something new reuses an asset judged good (search kind asset). When your turn ends, lint renders what you changed (overflow, overlap, safe area) and sends back any errors: fix them; no separate lint call.
 3. Check. Lint is the check. Do not check again with timeline or look unless the person asked about placement or the change moved something lint cannot see. Then reply in the person's language in a line or two: what you changed where (and at which moment), and the idea behind the change. When the edit finishes the request, pass that reply with the call (reply): if the edit succeeds and lint finds nothing the turn ends there, otherwise you see why and go on.`,
-      `Feedback. When the index shows feedback on what you change (feedback:N), read the trail first (every note's thread, each earlier fix and whether it was accepted); with none, skip it. A <note> or <moment> brings the trail of what it points at (<trail>, or trail="none" when there is nothing to read): do not call trail for those elements. Build on it: do not undo an accepted fix or bring back what the person moved away from (an edit that does gets a reminder in its result); when they ask for an older value or version, set it or restore. When a change answers a note or mark, pass feedback: [its id] on every operation that makes it. Pass confidence on every change: high when the person asked for exactly this or you measured it, medium when you inferred it from the taste, a rule or earlier feedback, low when you are guessing or change something they did not mention. Changes below the person's threshold wait for them, so say it honestly rather than high by habit. Never resolve feedback yourself. When the person says something is good or bad, record it with mark_example (scope and region exactly as pointed) before changing anything. Leave basis out of most edits. Only when a ref a tool answer gave you (a rule:, feedback: or commit: from search, lookup or the trail, or taste) shaped the change, pass basis: [those refs]; a made-up ref fails the edit. Search for them only when the request is about taste or earlier feedback.`,
+      `Feedback. When the index shows feedback on what you change (feedback:N), read the trail first (every note's thread, each earlier fix and whether it was accepted); with none, skip it. A <note> or <moment> brings the trail of what it points at (<trail>, or trail="none" when there is nothing to read): do not call trail for those elements. Build on it: do not undo an accepted fix or bring back what the person moved away from (an edit that does gets a reminder in its result); when they ask for an older value or version, set it or restore. When a change answers a note or mark, pass feedback: [its id] on every operation that makes it. Never resolve feedback yourself. When the person says something is good or bad, record it with mark_example (scope and region exactly as pointed) before changing anything. Leave basis out of most edits. Only when a ref a tool answer gave you (a rule:, feedback: or commit: from search, lookup or the trail, or taste) shaped the change, pass basis: [those refs]; a made-up ref fails the edit. Search for them only when the request is about taste or earlier feedback.`,
       `Vague taste ("颜色有点土", "太挤了") can be measured: search kind feature with their words, ask which feature they mean (offer the two or three likeliest), make two or three variants that change only it, record their choice with pick_variant; after a few picks offer distill's top proposal as a rule in their words, and accept_rule only when they agree. A standard one bound cannot say is code: write lint/<id>.ts, then check_lint_rule { id }.`,
       `Asking. When a request to make something is a sentence or two and leaves open what would change the whole film (length, aspect, look, language, a voice or music) and the project, its taste and its references do not tell you, ask before you build: one question call (AskUserQuestion in Claude Code, ask_person otherwise) with up to four questions, each two to four options with the one you recommend first. Decide everything else yourself (palette, easing, layout, timing) and say what you chose. Do not ask when the request already says it, or about an edit to something that exists; when they skip, decide and go on.`,
       this.guidesNote(),
@@ -777,14 +733,13 @@ export class Chats {
     this.save(c);
     const abort = new AbortController();
     this.running.set(c.id, abort);
-    const here = folderKey(this.project.dir);
-    working.set(here, (working.get(here) ?? 0) + 1);
+    const here = startWorking(this.project.dir);
     const live = { reply: reply.id, events: [] as TurnEvent[], end: undefined as Message | undefined, listeners: new Set<() => void>() };
     this.live.set(c.id, live);
     const tell = () => live.listeners.forEach((f) => f());
     let last = 0;
-    // how much the model read on the turn's last request: how big the conversation has grown
-    let read = 0;
+    // what the turn's model calls used; `read`: how much the model read on its last request, how big the conversation has grown
+    const used = turnUsage(c.engine, { chat: c.id, turn: reply.id }, this.project.name);
     const flush = (force = false) => {
       if (!force && Date.now() - last < 250) return;
       last = Date.now();
@@ -837,10 +792,13 @@ export class Chats {
           (e) => {
             // what a model call used goes to the usage ledger; the reply keeps only its totals, to show under it once done
             if (e.kind === 'usage') {
-              read = e.usage.input + e.usage.cacheRead + e.usage.cacheWrite;
-              const u = reply.usage ?? {};
-              reply.usage = { input: (u.input ?? 0) + e.usage.input + e.usage.cacheRead + e.usage.cacheWrite, output: (u.output ?? 0) + e.usage.output };
-              return recordUsage({ ...e.usage, engine: c.engine, purpose: 'chat', billing: e.billing, project: this.project.name, chat: c.id });
+              reply.usage = used.call(reply.usage, e.usage, e.billing);
+              if (api) reply.context = { ...reply.context, tokens: used.read }; // the api loop's size: what its latest request read
+              return;
+            }
+            if (e.kind === 'context') {
+              reply.context = { ...reply.context, tokens: e.tokens || reply.context?.tokens || 0, ...(e.window ? { window: e.window } : {}) };
+              return;
             }
             if (e.kind === 'tool')
               log(e.call.ok === false ? 'warn' : 'info', 'agent.tool', { ...scope, ok: e.call.ok !== false, data: { tool: e.call.name, input: e.call.input } });
@@ -857,20 +815,20 @@ export class Chats {
           // where each call fell in the text, as it streamed (the engine's list is the same calls, in the same order)
           reply.tools = r.tools.map((t, k) => ({ ...t, at: t.at ?? reply.tools?.[k]?.at }));
           reply.status = 'done';
-          reply.usage = { ...reply.usage, ms: Date.now() - Date.parse(reply.at) };
+          reply.usage = timeTurn(reply.usage, reply.at, this.project.name);
           if (r.model) reply.model = r.model;
           if (r.session) c.session = r.session;
           if (api && r.transcript)
-            this.keep(c.id, { transcript: r.transcript, tokens: read, ...(on ? { seen: { composition: on, index: this.current(on) } } : {}) });
-          log('info', 'agent.turn_end', { ...scope, ok: true, ms: reply.usage.ms, data: { model: r.model, tools: r.tools.length, ...reply.usage } });
+            this.keep(c.id, { transcript: r.transcript, tokens: used.read, ...(on ? { seen: { composition: on, index: this.current(on) } } : {}) });
+          log('info', 'agent.turn_end', { ...scope, ok: true, ms: reply.usage.ms, data: { ...used.totals(r.model), tools: r.tools.length, ...reply.usage } });
         })
         .catch((e: Error) => {
           reply.status = 'error';
-          reply.error = e.message;
+          Object.assign(reply, failure(e));
           reply.ref = logError('agent.turn_end', e, {
             ...scope,
             ms: Date.now() - Date.parse(reply.at),
-            data: { engine: c.engine, tools: reply.tools?.length ?? 0 },
+            data: { ...used.totals(), tools: reply.tools?.length ?? 0 },
           });
         })
         .finally(() => {
@@ -881,8 +839,7 @@ export class Chats {
             // history that cannot be written does not end the turn badly; the next change records it
           }
           this.running.delete(c.id);
-          if ((working.get(here) ?? 0) > 1) working.set(here, working.get(here)! - 1);
-          else working.delete(here);
+          stopWorking(here);
           flush(true);
           live.end = reply;
           tell();

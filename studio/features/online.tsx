@@ -3,8 +3,8 @@
 // any other. Offline, the section says so and nothing else changes: the project never reads the Hub to work. Above the
 // cards, the account: who is signed in (their name and picture) and 我的, what they published with how
 // often it was imported, and the way to Settings → 账号 to edit the profile or manage the packages; or, signed out, a line
-// saying signing in is for publishing (account.tsx). While a package downloads, its card shows how far it got (the
-// server's download events, live.ts), a dropped connection being retried, and a button that stops it (downloads cancel).
+// saying signing in is for publishing (account.tsx). A package downloads as a job of the import module (imports.tsx):
+// its card shows that job's line (how far, a dropped connection being retried) and a button that stops it.
 import { computed, signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
@@ -14,11 +14,13 @@ import { Icon } from '../ui/icon';
 import { concentric } from '../ui/shape';
 import { op } from '../api';
 import { mode, refresh, tell } from '../store';
+import { settingsOpen } from './settings-open';
 import { bind, here, scoped, scopeEffect } from '../scope';
 import { account, Avatar, contentsLine, loadAccount, requireSignIn } from './account';
 import { IconButton } from '../ui/button';
-import { section, settingsOpen } from './settings';
+import { section } from './settings';
 import { LinearProgress } from '../ui/progress';
+import { fraction, hubJob, importFromHub, status, stopJob } from './imports';
 
 export type HubCard = {
   name: string;
@@ -62,76 +64,36 @@ export async function searchOnline(q: string) {
   }
 }
 
-/** A download as the server tells it (ops/download.ts). */
-export type DownloadState = {
-  id: string;
-  label: string;
-  status: 'downloading' | 'retrying' | 'checking' | 'done' | 'failed' | 'cancelled';
-  received: number;
-  total: number | null;
-  attempt: number;
-};
-/** The download of the package being imported here. */
-const downloading = scoped<DownloadState | null>(null);
-/** From the event stream: a download of this project's; the card of the package being imported follows it. */
-export function downloadHeard(d: DownloadState) {
-  if (importing() && d.label.startsWith(`${importing()}@`)) downloading.set(d);
-}
-
 async function importCard(c: HubCard, q: string) {
   const w = here();
   importing.set(c.name);
-  downloading.set(null);
   try {
-    await op('hub_import', { name: c.name });
+    // a job of the import module: its bar here and on the imports card follow the download
+    if (!(await importFromHub(c))) return;
     await w.run(refresh);
     w.run(() => tell(tr('library.online.imported_now', { title: c.title })));
     await searchOnline(q);
-  } catch (e) {
-    w.run(() => tell(w.run(downloading)?.status === 'cancelled' ? tr('library.online.download_stopped', { title: c.title }) : (e as Error).message));
   } finally {
-    w.run(() => {
-      importing.set('');
-      downloading.set(null);
-    });
+    w.run(() => importing.set(''));
   }
 }
 
-/** 24 KB, 1.4 MB, 23 MB */
-const size = (n: number) => (n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(n < 10 * 1048576 ? 1 : 0)} MB`);
-/** How far the download got, in a few words. */
-function progressLine(d: DownloadState | null): string {
-  if (!d) return tr('library.online.download_starting');
-  if (d.status === 'retrying') return tr('library.online.download_retrying', { n: d.attempt });
-  if (d.status === 'checking' || d.status === 'done') return tr('library.online.download_checking');
-  if (!d.total) return tr('library.online.download_received', { done: size(d.received) });
-  return tr('library.online.download_progress', { done: size(d.received), total: size(d.total), pct: Math.floor((d.received / d.total) * 100) });
-}
-
-/** The card's download: a determinate bar once the size is known, what is happening, and stop. */
+/** The card's download: the import module's line for it (how far, what is happening) and stop. */
 function DownloadRow(props: { name: string }) {
-  const value = () => {
-    const d = downloading();
-    // kept while it reconnects: what arrived stays, and the next try continues from there
-    return d?.total ? Math.min(1, d.received / d.total) : null;
-  };
-  const stop = () => {
-    const d = downloading();
-    if (d) void op('downloads', { cancel: d.id }).catch(() => {});
-  };
+  const j = () => hubJob(props.name);
   return (
     <View class="gap-(--space-1)" testID={`online-download-${props.name}`}>
-      <LinearProgress value={value} testID={`online-progress-${props.name}`} />
+      <LinearProgress value={() => (j() ? fraction(j()!) : null)} testID={`online-progress-${props.name}`} />
       <View class="flex-row items-center gap-(--space-2)">
         <Text class="flex-1 truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-          {progressLine(downloading())}
+          {j() ? status(j()!) : tr('imports.starting')}
         </Text>
         <IconButton
           icon="x"
           label={tr('library.online.download_stop')}
           size="sm"
-          disabled={!downloading()}
-          onPress={stop}
+          disabled={!j()}
+          onPress={() => stopJob(j()!.id)}
           testID={`online-stop-${props.name}`}
         />
       </View>

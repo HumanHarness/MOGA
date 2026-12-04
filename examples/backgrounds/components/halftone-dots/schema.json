@@ -1,0 +1,74 @@
+{
+  "title": "Halftone dots",
+  "description": "Printed-looking halftone: a slanted screen of ink dots whose sizes follow a moving tone (drifting clouds, a rolling gradient, or rings), dark where the dots grow and touch, light where they shrink to specks. Transparent between the dots. Place it over the whole frame, under everything else, or in a box as a texture.",
+  "properties": {
+    "field": {
+      "type": "string",
+      "description": "clouds: soft patches drifting; gradient: dark to light across, rolling; ripple: rings from the centre",
+      "enum": ["clouds", "gradient", "ripple"],
+      "default": "clouds"
+    },
+    "cell": {
+      "type": "number",
+      "description": "Px between dots at 1080p (a print's screen)",
+      "default": 22,
+      "minimum": 6,
+      "maximum": 120
+    },
+    "angle": {
+      "type": "number",
+      "description": "The screen's slant in degrees (15 and 45 read as print)",
+      "default": 15,
+      "minimum": -90,
+      "maximum": 90
+    },
+    "speed": {
+      "type": "number",
+      "description": "How fast the tone moves (1: slow; 0: still)",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 4
+    },
+    "level": {
+      "type": "number",
+      "description": "How much ink: 0.5 as the field gives it; keyframe toward 1 to flood it, toward 0 to empty it",
+      "default": 0.5,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    },
+    "ink": {
+      "type": "string",
+      "description": "The ink: a scheme role (\"primary\", \"tertiary\", \"on-surface\") or a hex colour",
+      "default": "primary"
+    },
+    "clear": {
+      "type": "number",
+      "description": "Keep the middle clear for a title: 1 empties a wide oval round the centre, 0 fills the frame",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    },
+    "fade": {
+      "type": "number",
+      "description": "Seconds it fades in from its start and out before its end (0: none)",
+      "default": 0,
+      "minimum": 0
+    }
+  },
+  "x-moga-preview": {
+    "attrs": { "field": "clouds", "speed": 2 },
+    "dur": 5,
+    "anim": [
+      {
+        "prop": "attr:level",
+        "from": 0.5,
+        "to": 0.75,
+        "at": 2.5,
+        "dur": 1.5,
+        "ease": "{md.sys.motion.spring.standard.spatial.slow}"
+      }
+    ]
+  }
+}

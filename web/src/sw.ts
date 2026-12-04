@@ -6,6 +6,11 @@ const sw = globalThis as unknown as ServiceWorkerGlobalScope;
 
 sw.addEventListener('install', () => void sw.skipWaiting());
 sw.addEventListener('activate', (e: ExtendableEvent) => e.waitUntil(sw.clients.claim()));
+// a page loaded past the worker (a hard reload, Shift+F5) has no controller and no activate is coming to claim it: it
+// asks (boot.ts), so its requests reach MOGA without a second reload
+sw.addEventListener('message', (e: ExtendableMessageEvent) => {
+  if (e.data === 'claim') e.waitUntil(sw.clients.claim());
+});
 
 const FORWARD = ['/api/', '/media/', '/files/', '/library/', '/plugins/', '/reference', '/footage', '/p/'];
 

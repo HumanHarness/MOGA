@@ -1,7 +1,7 @@
 // The app's state: signals read by the panes, and the functions that change them (through operations).
 import { batch, computed, effect, localeSettings, setColorScheme, setTheme, signal, Storage } from 'nsh';
 import type { RichNodeJSON } from 'nsh/base';
-import { here, perScope, scoped, scopedComputed, scopeEffect } from './scope';
+import { here, perScope, scoped, scopedComputed } from './scope';
 import { langTag, pickLanguage } from './languages';
 import base from './theme.json';
 import themes from './themes.json';
@@ -10,7 +10,6 @@ import {
   projectId,
   type Chat,
   type Commit,
-  type Confidence,
   type ChatSummary,
   type Engine,
   type ModelGroup,
@@ -33,7 +32,6 @@ import {
   type Timeline,
   type TimelineAnswer,
   timelineOf,
-  type Unit,
 } from './api';
 import { streamTurn } from './chat-stream';
 import { withRef } from './log';
@@ -60,7 +58,7 @@ export const setTimeUnit = (u: 'time' | 'frame') => {
 export const info = scoped<Info | null>(null);
 export type Tab = {
   kind: 'composition' | 'asset' | 'reference' | 'compare' | 'media' | 'doc';
-  /** A doc tab: "<kind>:<name>" of what it shows as text (a rule, a skill, a code file; a layer's source, layer:<composition>#<scene>#<layer>). */
+  /** A doc tab: "<kind>:<name>" of what it shows as text (a rule, a skill, a code file); a layer's tab, layer:<composition>#<scene>#<layer>, plays the element. */
   name: string;
   /** A compare tab: the change it shows (from..to, to "now" or a commit) and what it shows it on. */
   compare?: { from: string; to: string; title: string; composition?: string; asset?: string };
@@ -126,6 +124,7 @@ export function tell(text: string, action?: Notice['action']) {
   clearTimeout(noticeTimer().id);
   noticeTimer().id = setTimeout(() => s.run(() => notice.set(null)), action ? 6000 : 3000);
 }
+export { tellError } from './error-notice';
 export const mode = signal<'light' | 'dark'>('light');
 // settings, kept on this device: the language the preview shows (null: the source language) and the agent new
 // conversations start with
@@ -267,6 +266,9 @@ export async function switchProject(id: string) {
   if (here().win === 'main') void Storage.setItem('moga.project', id);
   const s = here();
   await loadProject();
+  // marked opened now, so the start screen's 最近 lists it first
+  const dir = s.run(() => info()?.dir);
+  if (dir) void op('open_project', { dir }, s).catch(() => {});
   await s.run(loadChats);
 }
 
@@ -327,8 +329,8 @@ function show(i: number) {
     playing.set(false);
     timeline.set(null);
     lint.set(null);
-    // a compare tab shows its change on a composition or an asset: the timeline and the playhead are that one's
-    composition.set(t.kind === 'composition' ? t.name : (t.compare?.composition ?? ''));
+    // a compare tab shows its change on a composition or an asset, a layer's tab (features/layer-focus.ts) its element
+    composition.set(t.kind === 'composition' ? t.name : (t.kind === 'doc' && /^layer:([^#]+)#/.exec(t.name)?.[1]) || (t.compare?.composition ?? ''));
     asset.set(t.kind === 'asset' ? t.name : t.kind === 'compare' && !t.compare?.composition ? (t.compare?.asset ?? '') : '');
     reference.set(t.kind === 'reference' ? t.name : '');
     mediaFile.set(t.kind === 'media' ? t.name : '');
@@ -824,68 +826,16 @@ function follow(id: string) {
   };
   setTimeout(tick, 500);
 }
-// ---- keeping by default, by how sure the agent was: each change carries the agent's own confidence (high, medium,
-// low), and the person picks the least sure one that still stands by itself. Below it, a change waits for 同意; at or
-// above it, it is kept as its reply finishes (it still shows, and can still be taken back). A project's text files
-// (TASTE.md, skills, notes) are kept under any threshold but 'none'. Only 'all' also lets the
-// agent go on with what it asks first (a command, a read outside the project): a question has no confidence. Kept on
-// this device; the old on/off setting reads as 'all' or 'none'.
-export type Threshold = 'none' | 'high' | 'medium' | 'all';
-export const autoAccept = signal<Threshold>('high');
-void Storage.getItem('moga.review').then((v) => {
-  if (!v) return;
-  const saved = JSON.parse(v) as { auto?: boolean | Threshold };
-  autoAccept.set(saved.auto === true ? 'all' : saved.auto === false ? 'none' : (saved.auto ?? 'high'));
-});
-export function setAutoAccept(t: Threshold) {
-  autoAccept.set(t);
-  void Storage.setItem('moga.review', JSON.stringify({ auto: t }));
-}
-/** Whether a change this sure stands by itself under the person's threshold; one that said nothing counts as medium. */
-export function stands(c: Confidence | undefined, t: Threshold = autoAccept()) {
-  if (t === 'all') return true;
-  if (t === 'none') return false;
-  const sure = c ?? 'medium';
-  return sure === 'high' || (t === 'medium' && sure === 'medium');
-}
-/** A project's text files (TASTE.md, a skill, notes): a change to one stands by itself unless nothing does. */
-const DOC = /\.(md|markdown|txt)$/i;
-/** Whether a change to this element stands by itself: a text file's under any threshold but 'none', else as sure as
- * the agent said it was. */
-export function standsAlone(u: { kind: Unit['kind']; file: string; confidence?: Unit['confidence'] }, t: Threshold = autoAccept()) {
-  return u.kind === 'file' && DOC.test(u.file) ? t !== 'none' : stands(u.confidence, t);
-}
 // the agent's questions already notified about or answered, by id: each asks once
 const asked = new Set<string>();
-/** The agent asks before doing something its settings do not allow by themselves: agreeing by default answers it,
- * otherwise it waits on the person, so say so. */
+/** The agent asks the person something: it waits on them, so say so. */
 function askedNow(c: Chat, asks: Message['asks']) {
   for (const a of asks ?? []) {
     if (a.allow !== undefined || asked.has(a.id)) continue;
     asked.add(a.id);
-    // questions are the person's to answer: agreeing by default says yes to commands and edits, not to what they want
-    if (autoAccept() === 'all' && !a.questions) {
-      allowNow(c.id, a.id);
-      continue;
-    }
     void notify('agentAsks', { id: `ask:${a.id}`, title: tr('notify.agent_asks'), body: a.questions?.[0]?.question ?? a.title ?? a.tool ?? c.title });
   }
 }
-// the questions agreeing by default answered, by id: each once (again if the answer did not go through)
-const allowed = new Set<string>();
-function allowNow(id: string, ask: string) {
-  if (allowed.has(ask)) return;
-  allowed.add(ask);
-  void op('answer_agent', { chat: id, ask, allow: true }).catch(() => allowed.delete(ask));
-}
-// turned on while the agent waits on a question: it goes on at once
-scopeEffect(() => {
-  if (autoAccept() !== 'all') return;
-  const c = chat();
-  const last = c?.messages.at(-1);
-  if (!c || last?.role !== 'agent' || last.status !== 'running') return;
-  for (const a of last.asks ?? []) if (a.allow === undefined && !a.questions) allowNow(c.id, a.id);
-});
 /** A reply that took a while and ended while MOGA was not in front: the system says it is done (or failed), with its
  * first line. */
 function turnEnded(c: Chat, ms: number) {
@@ -903,14 +853,9 @@ export async function stop() {
   if (c) await op('stop_chat', { id: c.id });
 }
 
-/** The start screen is showing (null until the launch has read whether it may: `moga.launcher` = `off` keeps it away,
- * as the tests do). It shows on every launch, and again from the rail's 全部工程 (or the projects panel). */
+/** The start screen is showing (null until launch.ts has read whether it may). It shows on every launch, and again from
+ * the rail's 全部工程 (or the projects panel). */
 export const launching = scoped<boolean | null>(null);
-// the first window's: a project window opened later starts on its project
-const first = here();
-void Storage.getItem('moga.launcher')
-  .catch(() => null)
-  .then((v) => launching.of(first).set(v !== 'off'));
 /** The start screen was opened from the project this window works on: it offers the way back to it. */
 export const leftProject = scoped(false);
 export const showLauncher = () =>

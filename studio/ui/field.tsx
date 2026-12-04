@@ -1,5 +1,5 @@
 // Text entry: an M3 filled text field look over nsh/base Input.
-import { cleanup, keymap, View, type PasteEvent } from 'nsh';
+import { cleanup, keymap, View, type InputRef, type PasteEvent } from 'nsh';
 import { Input } from 'nsh/base';
 import { imeGuard, type SendSetting } from './send-keys';
 import { Icon, type IconName } from './icon';
@@ -33,6 +33,8 @@ export function TextField(props: {
   /** What was pasted into it (files too: a screenshot, a copied image); with pasteReport, the paste inserts no text. */
   onPaste?: (e: PasteEvent) => void;
   pasteReport?: boolean;
+  /** The input itself, to give it the focus from elsewhere (a key). */
+  inputRef?: (r: InputRef) => void;
 }) {
   const ime = imeGuard();
   // Enter submits natively where the setting says Enter; Ctrl/⌘+Enter is the field's key while it has the focus
@@ -51,6 +53,7 @@ export function TextField(props: {
   });
   const input = (
     <Input
+      ref={props.inputRef}
       value={props.value}
       onChange={({ value }) => props.onChange(value)}
       onSubmit={submit}

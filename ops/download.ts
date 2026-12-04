@@ -89,6 +89,62 @@ export function listDownloads(project?: string): Download[] {
   return project ? all.filter((d) => !d.project || d.project === project) : all;
 }
 
+/** A download made of many (a whole project's files): one entry for all of them, listed and told as one, so a person
+ * sees how far the whole has got. Its signal is aborted when it is cancelled (cancelDownload); pass it to each part. */
+export function downloadGroup(
+  url: string,
+  label: string,
+  total: number,
+  o: { project?: string; signal?: AbortSignal; onProgress?: (d: Download) => void } = {},
+) {
+  const abort = new AbortController();
+  if (o.signal?.aborted) abort.abort(o.signal.reason);
+  else o.signal?.addEventListener('abort', () => abort.abort(o.signal!.reason ?? new CancelledError()), { once: true });
+  const d = {
+    id: `d-${crypto.randomBytes(4).toString('hex')}`,
+    url,
+    label,
+    ...(o.project ? { project: o.project } : {}),
+    status: 'downloading',
+    received: 0,
+    total,
+    attempt: 1,
+    rate: 0,
+    resumedFrom: 0,
+    started: new Date().toISOString(),
+    abort,
+    done: Promise.resolve(new Uint8Array()),
+  } as Live;
+  live.set(d.id, d);
+  const t0 = Date.now();
+  let last = 0;
+  const opts = { onProgress: o.onProgress };
+  emit(d, opts);
+  return {
+    id: d.id,
+    signal: abort.signal,
+    /** n more bytes are in */
+    add(n: number) {
+      d.received += n;
+      const now = Date.now();
+      d.rate = now > t0 ? Math.round((d.received * 1000) / (now - t0)) : 0;
+      if (now - last >= tuning.progressMs || d.received >= total) {
+        last = now;
+        emit(d, opts);
+      }
+    },
+    /** it ended: done, or failed (cancelled when its signal was aborted) */
+    end(e?: unknown) {
+      d.status = !e ? 'done' : abort.signal.aborted ? 'cancelled' : 'failed';
+      if (e) d.error = (e as Error).message;
+      live.delete(d.id);
+      ended.unshift(pub(d));
+      ended.length = Math.min(ended.length, 10);
+      emit(d, opts);
+    },
+  };
+}
+
 /** Stops a download: it fails with "cancelled" and what it had is removed. */
 export function cancelDownload(id: string): Download {
   const d = live.get(id);

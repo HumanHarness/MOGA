@@ -1,0 +1,62 @@
+{
+  "title": "Boot readout",
+  "description": "A start-up readout: a // heading, then numbered rows printing one after another (an ink index tag, a wide English label over its Chinese name, a large value decoding from scrambled glyphs into place, a hairline under each). Anchored at the top left.",
+  "properties": {
+    "heading": {
+      "type": "string",
+      "description": "The heading",
+      "default": "// BOOT SEQUENCE  进程 · 冷启动",
+      "x-m3e-text": true
+    },
+    "rows": {
+      "type": "string",
+      "description": "Rows, one per line: LABEL|中文|value",
+      "default": "NAME|名称|industrial-ui\nVERSION|版本|1.0.0\nDATE|日期|2026.12.04\nPARTS|部件|16 个",
+      "x-m3e-text": true
+    },
+    "step": {
+      "type": "number",
+      "description": "Seconds between rows",
+      "default": 0.9,
+      "minimum": 0.1,
+      "maximum": 5
+    },
+    "scale": {
+      "type": "number",
+      "description": "Scales every size (1 is drawn for a 1920×1080 frame)",
+      "default": 1,
+      "minimum": 0.3,
+      "maximum": 3
+    },
+    "theme": {
+      "type": "string",
+      "description": "Draw in this theme instead of the film's (auto: the film's)",
+      "enum": ["auto", "light", "dark"],
+      "default": "auto"
+    },
+    "accent": {
+      "type": "string",
+      "description": "The one accent colour: yellow, lime, ice, amber, or any hex",
+      "default": "yellow"
+    },
+    "paper": {
+      "type": "string",
+      "description": "The paper's tint",
+      "enum": ["neutral", "warm", "cool"],
+      "default": "neutral"
+    },
+    "exit": {
+      "type": "string",
+      "description": "How it leaves over its last 0.45 s: wipe (clipped away to the left), fade, or none (stays whole until the shot ends, under a transition or at a cut)",
+      "enum": ["wipe", "fade", "none"],
+      "default": "none"
+    }
+  },
+  "x-moga-preview": {
+    "w": 760,
+    "h": 560,
+    "x": 620,
+    "y": 540,
+    "dur": 4.5
+  }
+}

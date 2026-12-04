@@ -6,10 +6,13 @@ import path from 'node:path';
 import type { Entry } from '../../core/log.ts';
 import type { Operation } from '../operation.ts';
 import * as projects from '../projects.ts';
-import { PERIODS, usageReport } from '../usage.ts';
+import { PERIODS, recordActivity, usageReport } from '../usage.ts';
+import { activityReport } from '../activity.ts';
 import { PRICES_AS_OF, prices, setPrice } from '../pricing.ts';
-import { logBundle, queryLog } from '../log-store.ts';
-import { analyticsStatus, EVENTS, setAnalytics, track } from '../analytics.ts';
+import { logBundle, queryLog, scrubHome } from '../log-store.ts';
+import { tracesOf } from '../log-traces.ts';
+import { analyticsStatus, EVENTS, setAnalytics, setFeedbackText, track } from '../analytics.ts';
+import { shareFeedback } from './feedback-share.ts';
 import {
   apply as betaApply,
   betaStatus,
@@ -25,17 +28,46 @@ export const HOME_OPERATIONS: Operation[] = [
     name: 'usage',
     fr: 'FR10',
     description:
-      "What the agents' model calls used and cost over a period (today by hour, 7d and 4w by day, 12w by week, in local time): totals; one bar per hour, day or week split by model (or by service with by: provider); each service and model with its calls, input, cache read, cache write and output tokens, its price and its cost in US dollars; and the latest calls. Covers conversations on every engine, in every project. Each call's cost is what its service reported (OpenRouter, OpenCode Go at list price, Claude Code), else its model's official price from list_prices, else nothing (unpriced); costs are split by kind (spend: input, cacheRead, cacheWrite, output) in the price's proportions, with cacheSaved, what the cache saved against full input price. A plan (Claude Code, Codex, OpenCode Go) shows what the same tokens cost at list price.",
+      "What the agents' model calls used and cost over a period (today by hour, 7d and 4w by day, 12w by week, in local time): totals; one bar per hour, day or week split by model (or by service with by: provider); each service and model with its calls, input, cache read, cache write and output tokens, its price and its cost in US dollars; each project (null: outside any project), the most recently used first, with its last call, calls, tokens and cost, and the models it used with each one's calls, tokens, cost and share of the project's tokens; and the latest calls. Covers conversations on every engine, in every project, or in one with project. Each call's cost is what its service reported (OpenRouter, OpenCode Go at list price, Claude Code), else its model's official price from list_prices, else nothing (unpriced); costs are split by kind (spend: input, cacheRead, cacheWrite, output) in the price's proportions, with cacheSaved, what the cache saved against full input price. A plan (Claude Code, Codex, OpenCode Go) shows what the same tokens cost at list price.",
     input: {
       type: 'object',
       properties: {
         period: { enum: PERIODS, default: '7d' },
         by: { enum: ['model', 'provider'], default: 'model' },
         recent: { type: 'integer', minimum: 0, maximum: 200, default: 20, description: 'How many of the latest calls to list' },
+        project: { type: 'string', description: "Only this project's calls (its name, as projects lists it)" },
       },
     },
     positional: ['period'],
-    run: (_ctx, i) => usageReport({ period: i.period, by: i.by, recent: i.recent }),
+    run: (_ctx, i) => usageReport({ period: i.period, by: i.by, recent: i.recent, project: i.project }),
+  },
+  {
+    name: 'activity',
+    fr: 'FR10',
+    description:
+      'How the person has been spending their time making films, for the start screen: a day per square over the last weeks (starting on a Monday, ending today, local time) with the seconds spent editing (a project open in front of them, in use), the seconds spent conversing with an agent (each turn, sent to done) and the tokens its model calls used; the last 7 days against the 7 before; the days in a row with something done; the project most time went into this week; and a greeting (key, n) picked from those numbers: first, away (n days since), late, tokens, busy, streak (n days), quiet, or the time of day (morning, afternoon, evening).',
+    input: {
+      type: 'object',
+      properties: { weeks: { type: 'integer', minimum: 1, maximum: 53, default: 26, description: 'How many weeks of squares' } },
+    },
+    positional: ['weeks'],
+    run: (_ctx, i) => activityReport({ weeks: i.weeks }),
+  },
+  {
+    name: 'record_activity',
+    writes: true,
+    fr: 'FR10',
+    description:
+      'Record time the person spent editing in a project (the app sends it every few minutes while a project window is in front and in use). Time conversing with an agent is recorded by the conversation itself. Kept in the MOGA home (activity.jsonl); a stretch is at most four hours.',
+    input: {
+      type: 'object',
+      required: ['seconds'],
+      properties: {
+        seconds: { type: 'number', exclusiveMinimum: 0, maximum: 14400 },
+        project: { type: 'string', description: "The project's name" },
+      },
+    },
+    run: (_ctx, i) => recordActivity({ kind: 'edit', seconds: i.seconds, project: i.project }),
   },
   {
     name: 'logs',
@@ -59,7 +91,7 @@ export const HOME_OPERATIONS: Operation[] = [
     writes: true,
     fr: 'FR11',
     description:
-      "Pack the log into one file to attach to a bug report: the steps of the last hours (or of one error's call or turn, with ref), the system and MOGA's version, with secrets and the home folder taken out. entries adds the app's own steps (the Studio and the stage send theirs). Returns the file's path and, in a project, its URL under /files/.",
+      "Pack the log into one file to attach to a bug report: the steps of the last hours (or of one error's call or turn, with ref), the system and MOGA's version, with secrets and the home folder taken out. entries adds the app's own steps (the Studio and the stage send theirs). In a project it also carries the agent conversations those steps belong to (the latest five; chat names one to put first): each message with the tools it called, and for the conversations MOGA runs itself what the model was sent, request by request (system prompt, messages, tool answers), so a report shows why the agent did what it did; conversations: false leaves them out. Returns the file's path, in a project its URL under /files/, and with inline its contents.",
     input: {
       type: 'object',
       properties: {
@@ -68,17 +100,30 @@ export const HOME_OPERATIONS: Operation[] = [
         hours: { type: 'number', minimum: 0, maximum: 168, default: 24 },
         version: { type: 'string', description: "The app's version, as the app knows it" },
         entries: { type: 'array', items: { type: 'object' }, maxItems: 5000, description: "The app's own log entries" },
+        chat: { type: 'string', pattern: '^c[a-z0-9]{4,24}$', description: 'A conversation to carry first, whether or not its steps are in the log' },
+        conversations: { type: 'boolean', default: true, description: 'Carry the agent conversations (default true)' },
+        inline: { type: 'boolean', default: false, description: "Also return the file's contents (the web app saves them as a download)" },
       },
     },
     positional: ['ref'],
     run: (ctx, i) => {
-      const bundle = logBundle({ hours: i.hours, level: i.level, ref: i.ref, version: i.version, extra: i.entries as Entry[] | undefined });
+      const base = logBundle({ hours: i.hours, level: i.level, ref: i.ref, version: i.version, extra: i.entries as Entry[] | undefined });
+      // the conversations its steps belong to, from the project the export is made in
+      let at: string | undefined;
+      try {
+        at = ctx.project?.dir;
+      } catch {
+        // made outside a project: the log alone
+      }
+      const traces = at && i.conversations !== false ? scrubHome(tracesOf(at, base.entries, i.chat)) : [];
+      const bundle = traces.length ? { ...base, conversations: traces, counts: { ...base.counts, conversations: traces.length } } : base;
       const name = `moga-log-${bundle.exportedAt.replace(/[:.]/g, '-')}${i.ref ? '-' + String(i.ref).toUpperCase() : ''}.json`;
       const dir = ctx.outDir ? path.join(ctx.outDir, 'logs') : path.join(projects.home(), 'logs', 'exports');
       fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, name);
-      fs.writeFileSync(file, JSON.stringify(bundle, null, 2));
-      return { path: file, ...(ctx.outDir ? { url: `/files/logs/${name}` } : {}), counts: bundle.counts };
+      const content = JSON.stringify(bundle, null, 2);
+      fs.writeFileSync(file, content);
+      return { path: file, ...(ctx.outDir ? { url: `/files/logs/${name}` } : {}), ...(i.inline ? { content } : {}), counts: bundle.counts };
     },
   },
   {
@@ -99,6 +144,47 @@ export const HOME_OPERATIONS: Operation[] = [
     input: { type: 'object', required: ['enabled'], properties: { enabled: { type: 'boolean' } } },
     positional: ['enabled'],
     run: (_ctx, i) => setAnalytics(i.enabled),
+  },
+  {
+    name: 'set_feedback_text',
+    writes: true,
+    idempotent: true,
+    fr: 'FR12',
+    description:
+      "Turn on or off sharing this person's feedback with the MOGA team, with usage analytics (which must be on): the words of a comment or a good or bad mark (at most 1,000 characters), the reusable phrases it used, why a change was rolled back and why a fix is not fixed, each with the feedback's id, so the MOGA team can see where the agent's first pass went wrong. With it on, session adds the conversation before each new piece of feedback and screenshot the frame it was given on with what was framed (share_feedback). Off unless the person turns it on; turning analytics off turns it off. Either answer is the answer to the question the Studio asks at a person's first feedback. Only a person's own answer sets it: an agent never turns it on.",
+    input: {
+      type: 'object',
+      required: ['enabled'],
+      properties: {
+        enabled: { type: 'boolean' },
+        session: { type: 'boolean', description: 'Also share the conversation before each piece of feedback' },
+        screenshot: { type: 'boolean', description: 'Also share the frame it was given on, with what was framed boxed' },
+      },
+    },
+    positional: ['enabled'],
+    run: (_ctx, i) =>
+      setFeedbackText(i.enabled, {
+        ...(i.session !== undefined ? { session: i.session } : {}),
+        ...(i.screenshot !== undefined ? { screenshot: i.screenshot } : {}),
+      }),
+  },
+  {
+    name: 'share_feedback',
+    writes: true,
+    fr: 'FR12',
+    description:
+      'Share one piece of feedback (a comment or a good or bad mark, by id) with the MOGA team, as the person chose in set_feedback_text: kept as out/feedback/shared/<id>.zip with the feedback as given, the conversation before it (session) and its frame with what was framed boxed (screenshot). The Studio calls it for the feedback that brought the question, once the person said yes; later feedback is shared as it is given. Nothing happens while sharing is off.',
+    input: {
+      type: 'object',
+      required: ['id'],
+      properties: { id: { type: 'string' }, session: { type: 'boolean' }, screenshot: { type: 'boolean' } },
+    },
+    positional: ['id'],
+    run: (ctx, i) =>
+      shareFeedback(ctx, i.id, {
+        ...(i.session !== undefined ? { session: i.session } : {}),
+        ...(i.screenshot !== undefined ? { screenshot: i.screenshot } : {}),
+      }),
   },
   {
     name: 'track',

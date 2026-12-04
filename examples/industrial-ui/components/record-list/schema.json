@@ -1,0 +1,96 @@
+{
+  "title": "Record list",
+  "description": "A ledger of numbered records, decorated with real numbers: a counter at the top right counting from → to, records stepping in on their own rows (an ink number tag with a cut corner, a date, a name, a count; the current one's tag in the accent with a bar at its left), then a row of totals counting up. Anchored at the top left; fills the box's width.",
+  "properties": {
+    "label": {
+      "type": "string",
+      "description": "The small label at the top left",
+      "default": "// RECORDS  记录",
+      "x-m3e-text": true
+    },
+    "from": {
+      "type": "number",
+      "description": "Where the counter starts",
+      "default": 2600,
+      "minimum": 0,
+      "maximum": 99999999
+    },
+    "to": {
+      "type": "number",
+      "description": "Where the counter lands",
+      "default": 2780,
+      "minimum": 0,
+      "maximum": 99999999
+    },
+    "digits": {
+      "type": "number",
+      "description": "Digits the counter is padded to",
+      "default": 6,
+      "minimum": 1,
+      "maximum": 10
+    },
+    "rows": {
+      "type": "string",
+      "description": "Records, one per line: number|date|name|count",
+      "default": "No.024|2026.10.17|仓储节点的布线记录|6,380 字\nNo.023|2026.10.10|第二阶段的设备清单|9,102 字\nNo.022|2026.10.08|夜班巡检路线的调整|4,577 字\nNo.021|2026.09.29|写给新成员的工具说明|3,214 字",
+      "x-m3e-text": true
+    },
+    "current": {
+      "type": "number",
+      "description": "Which record is current (from 0)",
+      "default": 0,
+      "minimum": -1,
+      "maximum": 99
+    },
+    "totals": {
+      "type": "string",
+      "description": "Totals, one per line: value|unit|LABEL; values count up",
+      "default": "24|篇|RECORDS\n48,210|字|WORDS\n214|天|DAYS\n63|%|DONE",
+      "x-m3e-text": true
+    },
+    "step": {
+      "type": "number",
+      "description": "Seconds between records",
+      "default": 0.38,
+      "minimum": 0.038,
+      "maximum": 2
+    },
+    "scale": {
+      "type": "number",
+      "description": "Scales every size (1 is drawn for a 1920×1080 frame)",
+      "default": 1,
+      "minimum": 0.3,
+      "maximum": 3
+    },
+    "theme": {
+      "type": "string",
+      "description": "Draw in this theme instead of the film's (auto: the film's)",
+      "enum": ["auto", "light", "dark"],
+      "default": "auto"
+    },
+    "accent": {
+      "type": "string",
+      "description": "The one accent colour: yellow, lime, ice, amber, or any hex",
+      "default": "yellow"
+    },
+    "paper": {
+      "type": "string",
+      "description": "The paper's tint",
+      "enum": ["neutral", "warm", "cool"],
+      "default": "neutral"
+    },
+    "exit": {
+      "type": "string",
+      "description": "How it leaves over its last 0.45 s: wipe (clipped away to the left), fade, or none (stays whole until the shot ends, under a transition or at a cut)",
+      "enum": ["wipe", "fade", "none"],
+      "default": "none"
+    }
+  },
+  "x-moga-preview": {
+    "w": 820,
+    "h": 520,
+    "x": 960,
+    "y": 540,
+    "dur": 3.5
+  }
+}

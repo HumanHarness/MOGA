@@ -5,7 +5,7 @@ import { Project, REPO } from '../../ops/project.ts';
 import { Renderer } from '../../ops/render.ts';
 import { Chats } from '../../agent/chat.ts';
 import { registry } from '../../ops/registry.ts';
-import { openProject } from '../../ops/projects.ts';
+import { idOf, listProjects, openProject } from '../../ops/projects.ts';
 import type { Context } from '../../ops/context.ts';
 // the tab's engine module (agent/engines.ts is swapped for it in the bundle, so this is the same instance)
 import { bindEngine } from './engines.ts';
@@ -28,8 +28,9 @@ export async function start(step: (s: 'worker' | 'project') => void = () => {}):
   // writes that no operation reports (a conversation's turn as it streams) reach browser storage within a second
   setInterval(() => void flush(), 1000);
   ctx = contextOf(PROJECT);
-  // listed with the others the person makes, so the Studio's project list switches back to it (as `moga serve` does)
-  openProject(PROJECT);
+  // listed with the others the person makes, so the Studio's project list switches back to it (as `moga serve` does);
+  // once only: marked opened on every load, it went to the top of 最近 over the project the person was really in
+  if (!listProjects().some((p) => p.id === idOf(PROJECT))) openProject(PROJECT);
   bindEngine({ registry, ctx: (dir) => (dir ? contextOf(dir) : ctx!) });
   return r;
 }

@@ -10,9 +10,10 @@ import type { Engine, ModelGroup, Pick } from '../api';
 import { BrandIcon, brandOf, engineBrand, shortModelName, type Brand } from '../ui/brand';
 import { Hint } from '../ui/button';
 import { spot } from '../ui/spot';
-import { agentModels, engineLabel, engines, loadAgentModels, nextEngine, nextPick, sendingPick, sendingTo } from '../store';
+import { agentModels, engineLabel, uiLocale, engines, loadAgentModels, nextEngine, nextPick, sendingPick, sendingTo } from '../store';
 import { scopedComputed } from '../scope';
 import { bareModel, bareName, ModelPicker, OTHER, type PickerRow } from './model-picker';
+import { holding, limitTag } from './model-limit';
 
 const SEP = '\u0001';
 /** A row's id: the engine, the service (api), the model. */
@@ -69,6 +70,25 @@ export const answering = scopedComputed(() => {
   };
 });
 
+/** What answered a reply, said as the composer's model button says it: the model's maker's mark and its short name, the
+ * model in full and who served it in the tooltip. A reply that names no model says its engine (DeepSeek on OpenCode
+ * Go names the model in its label). */
+export function repliedWith(m: { engine?: string; model?: string; provider?: string }, engineName: string) {
+  const e = engines().find((x) => x.id === m.engine);
+  const model = m.model ?? (m.engine === 'deepseek' ? /\(([^)]+)\)/.exec(e?.label ?? '')?.[1] : undefined);
+  const engineMark = engineBrand({ id: m.engine ?? '', label: e?.label ?? engineName });
+  if (!model) return { brand: engineMark, short: engineName, full: engineName };
+  const g = (agentModels() ?? []).find((x) => x.engine === m.engine && (m.engine !== 'api' || !m.provider || x.provider === m.provider));
+  const listed = g?.models.find((x) => x.id === model);
+  const name = listed?.name ?? model;
+  return {
+    brand: (g ? modelBrand(g, model, listed?.name) : undefined) ?? brandOf({ model: name, provider: m.provider }) ?? engineMark,
+    // Claude Code's and Codex's own names for their models are short already, as the composer shows them
+    short: listed?.name && m.engine !== 'api' ? listed.name : shortModelName(bareName(name)),
+    full: `${name} · ${g ? groupHeading(g) : engineName}`,
+  };
+}
+
 export function ModelMenu(props: { compact?: boolean; label: string; testID?: string }) {
   const take = (id: string) => {
     const { engine, pick } = fromRow(id);
@@ -105,6 +125,7 @@ export function ModelMenu(props: { compact?: boolean; label: string; testID?: st
           serviceBrand,
           // a pasted id and the service's own name for it find it too
           keywords: [m.id, m.name ?? '', g.label],
+          ...(holding(m.limit) ? { limit: limitTag(m.limit!, uiLocale()) } : {}),
         };
       });
     }),

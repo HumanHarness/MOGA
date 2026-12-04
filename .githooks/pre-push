@@ -1,4 +1,13 @@
 #!/bin/sh
 # Heavy checks run here, not on GitHub: render tests, scene CI with golden frames, headless Studio.
 # Installed by `pnpm install` (prepare sets core.hooksPath). Skip once with `git push --no-verify`.
+# A push that changes only Markdown runs the fast checks alone; anything else runs all of `pnpm check`, which downloads
+# Playwright's Chromium first when it is missing (on a fresh machine or a cloud sandbox the render tests used to hang
+# without it).
+set -e
+base=$(git merge-base HEAD origin/main 2>/dev/null || true)
+if [ -n "$base" ] && [ -z "$(git diff --name-only "$base" HEAD -- . ':(exclude)*.md')" ]; then
+  echo "pre-push: only Markdown changed, running pnpm check:fast"
+  exec pnpm check:fast
+fi
 exec pnpm check

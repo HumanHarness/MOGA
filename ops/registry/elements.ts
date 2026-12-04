@@ -1,10 +1,11 @@
 // Changing the elements of a composition (FR1): edit many in one call, keyframes, motion presets, a stagger, and a
 // variant picked. Part of the operation registry (DP6): ops/registry.ts lists these in OPERATIONS at their place, so the
 // order every surface shows stays the same.
-import { elementOf, listOf, mutateComposition } from './editing.ts';
+import { CAMERA, cameraEdit, elementOf, listOf, mutateComposition } from './editing.ts';
 import { MOTION_LIST, S, UNIT, type Unit, oneOrMany, target, toFrame } from './inputs.ts';
 import { MG } from '../project.ts';
-import type { Layer } from '../../core/types.ts';
+import { cannotCollapse } from '../../core/collapse.ts';
+import type { Doc, Layer } from '../../core/types.ts';
 import { propsGuide } from '../../core/props.ts';
 import { runScript } from '../script.ts';
 import { operation, type In, type Operation } from '../operation.ts';
@@ -30,7 +31,11 @@ export const ELEMENT_OPERATIONS: Operation[] = [
             type: 'object',
             required: ['element'],
             properties: {
-              element: { type: 'string', description: 'Element id or name (timeline lists them)' },
+              element: {
+                type: 'string',
+                description:
+                  'Element id or name (timeline lists them); "@camera" is the composition\'s camera, "<nested composition>@camera" that one\'s (props and keyframes only)',
+              },
               name: { type: ['string', 'null'], description: 'A new name for it, unique in the composition; null removes it' },
               props: { type: 'object', description: 'Props to set, e.g. { x: 120, opacity: 0.8, text: "Hi" }' },
               start: S.time,
@@ -44,6 +49,12 @@ export const ELEMENT_OPERATIONS: Operation[] = [
               },
               order: { enum: ['front', 'forward', 'backward', 'back'] },
               into: { type: 'string', description: 'Nested composition id to move it into ("" the top)' },
+              space: { enum: ['flat', 'shared', null], description: 'A nested composition only: "shared" puts its elements into the depth space it is in' },
+              card: {
+                type: ['string', 'null'],
+                description:
+                  "The element whose card this one is part of (an element of the same group, most often the card's background): it travels, turns (rotate, tiltX, tiltY), scales and fades with that element as one plane, keeping its own place on it; null takes it off",
+              },
             },
           },
         },
@@ -170,6 +181,32 @@ export const ELEMENT_OPERATIONS: Operation[] = [
         if (before && script) ran = runScript(d, before, ctx.project.assets() as Record<string, { motion?: unknown[] }>, script);
         for (const x of each) {
           const l = elementOf(d, x.element);
+          if (CAMERA.test(x.element)) cameraEdit(x, d);
+          if (x.space !== undefined) {
+            if (!MG.isGroup(l) && l.type !== 'composition') throw new Error(`"${x.element}" is not a nested composition: only one has a space`);
+            if (!MG.isGroup(l) && x.space === 'shared') {
+              const name = String(l.props?.composition ?? '');
+              let child: Doc | undefined;
+              try {
+                child = ctx.project.get('compositions', name) as Doc;
+              } catch {}
+              const why = cannotCollapse(l, child ? { [name]: child } : {});
+              if (why) throw new Error(`"${x.element}" cannot share the space it is in: ${why}`);
+            }
+            if (x.space === 'shared') l.space = 'shared';
+            else delete l.space;
+          }
+          if (x.card !== undefined) {
+            if (x.card === null) delete l.card;
+            else {
+              const card = elementOf(d, String(x.card));
+              const group = siblingsOf(d.elements ?? [], l.id);
+              if (card === l) throw new Error(`"${x.element}" cannot be on its own card`);
+              if (!group?.includes(card)) throw new Error(`"${x.card}" is not in the same group as "${x.element}": a card is an element beside it`);
+              if (card.card) throw new Error(`"${x.card}" is on a card itself ("${card.card}"): put "${x.element}" on "${card.card}"`);
+              l.card = card.id;
+            }
+          }
           if (x.name === null) delete l.name;
           else if (x.name !== undefined) l.name = x.name;
           if (x.props)
@@ -240,6 +277,7 @@ export const ELEMENT_OPERATIONS: Operation[] = [
       });
       return {
         elements: each.map((x) => {
+          if (CAMERA.test(x.element)) return { element: x.element, props: elementOf(doc, x.element).props, anim: elementOf(doc, x.element).anim };
           const f = MG.findElement(doc, x.element);
           return {
             element: x.element,
@@ -448,3 +486,13 @@ export const ELEMENT_OPERATIONS: Operation[] = [
     },
   },
 ];
+
+/** The elements beside the one with this id (its group's), or undefined when it is not there. */
+function siblingsOf(els: Layer[], id: string): Layer[] | undefined {
+  if (els.some((e) => e.id === id)) return els;
+  for (const e of els) {
+    const found = e.elements && siblingsOf(e.elements, id);
+    if (found) return found;
+  }
+  return undefined;
+}

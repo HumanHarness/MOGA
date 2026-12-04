@@ -5,6 +5,17 @@ import path from 'node:path';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 export const ICONS = [
+  // composition icons (core/labels.ts)
+  'rocket',
+  'party-popper',
+  'megaphone',
+  'presentation',
+  'smartphone',
+  'heart',
+  'zap',
+  'gift',
+  'trophy',
+  'lightbulb',
   'message-square',
   'hash',
   'folder',
@@ -52,8 +63,6 @@ export const ICONS = [
   'component',
   'check-check',
   'signal-low',
-  'signal-medium',
-  'signal-high',
   'skip-forward',
   'chevron-left',
   'search',
@@ -147,6 +156,14 @@ export const ICONS = [
   'calendar-clock',
   'arrow-up-narrow-wide',
   'arrow-down-wide-narrow',
+  'grip-vertical',
+  // the product site's (trymoga.app) icons, which it copies from here so both draw the same marks
+  'arrow-right',
+  'arrow-down',
+  'gauge',
+  'languages',
+  'trending-up',
+  'flame',
 ];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });

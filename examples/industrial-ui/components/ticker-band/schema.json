@@ -1,0 +1,49 @@
+{
+  "title": "Ticker band",
+  "description": "A dark band (dark in both themes) running //-separated items right to left at a steady pace, as a machine's status ticker; it wipes in from the left. Fills its box (a strip about 40 px high).",
+  "properties": {
+    "items": {
+      "type": "string",
+      "description": "Items, one per line",
+      "default": "ONE ACCENT COLOUR\nCUT CORNER = CLICKABLE\nWIDE ENGLISH, BOLD CHINESE\nDECORATE WITH NUMBERS\nTHIN LINES\nSHORT, CRISP MOTION",
+      "x-m3e-text": true
+    },
+    "speed": {
+      "type": "number",
+      "description": "Pixels a second",
+      "default": 90,
+      "minimum": 0,
+      "maximum": 1200
+    },
+    "theme": {
+      "type": "string",
+      "description": "Draw in this theme instead of the film's (auto: the film's)",
+      "enum": ["auto", "light", "dark"],
+      "default": "auto"
+    },
+    "accent": {
+      "type": "string",
+      "description": "The one accent colour: yellow, lime, ice, amber, or any hex",
+      "default": "yellow"
+    },
+    "paper": {
+      "type": "string",
+      "description": "The paper's tint",
+      "enum": ["neutral", "warm", "cool"],
+      "default": "neutral"
+    },
+    "exit": {
+      "type": "string",
+      "description": "How it leaves over its last 0.45 s: wipe (clipped away to the left), fade, or none (stays whole until the shot ends, under a transition or at a cut)",
+      "enum": ["wipe", "fade", "none"],
+      "default": "none"
+    }
+  },
+  "x-moga-preview": {
+    "w": 1920,
+    "h": 40,
+    "x": 960,
+    "y": 540,
+    "dur": 3
+  }
+}

@@ -88,9 +88,15 @@ export function LinearProgress(props: { value?: Accessor<number | null>; testID?
   );
 }
 
-/** The M3 circular progress indicator, indeterminate and small (an icon's size): an arc on a faint track that turns
- * and grows and shrinks as it goes, for a short wait that has no measure, as a sync. */
-export function CircularProgress(props: { size?: number; testID?: string }) {
+/** The M3 circular progress indicator, small (an icon's size). Without a value, or while it is null, an arc on a faint
+ * track that turns and grows and shrinks as it goes, for a wait that has no measure, as a sync; with one (0..1), the
+ * arc runs clockwise from the top that far, the track after it past a gap, as M3's determinate ring. */
+export function CircularProgress(props: {
+  size?: number;
+  value?: Accessor<number | null>;
+  track?: Accessor<'secondary-container' | 'surface-container-lowest'>;
+  testID?: string;
+}) {
   const size = props.size ?? 16;
   const now = signal(0);
   let raf = 0;
@@ -112,7 +118,27 @@ export function CircularProgress(props: { size?: number; testID?: string }) {
         cx.clearRect(0, 0, box.width, box.height);
         cx.lineCap = 'round';
         cx.lineWidth = line;
-        cx.strokeStyle = token('secondary-container') as string;
+        const v = props.value?.();
+        if (v != null) {
+          // determinate: the active arc from twelve o'clock, then a gap, the track, a gap
+          const top = -Math.PI / 2;
+          const end = top + Math.PI * 2 * Math.max(0, Math.min(1, v));
+          const gap = (line + 2) / r;
+          if (v < 1) {
+            cx.strokeStyle = token(props.track?.() ?? 'secondary-container') as string;
+            cx.beginPath();
+            cx.arc(c.x, c.y, r, end + (v > 0 ? gap : 0), top + Math.PI * 2 - gap);
+            cx.stroke();
+          }
+          if (v > 0) {
+            cx.strokeStyle = token('primary') as string;
+            cx.beginPath();
+            cx.arc(c.x, c.y, r, top, end);
+            cx.stroke();
+          }
+          return;
+        }
+        cx.strokeStyle = token(props.track?.() ?? 'secondary-container') as string;
         cx.beginPath();
         cx.arc(c.x, c.y, r, 0, Math.PI * 2);
         cx.stroke();

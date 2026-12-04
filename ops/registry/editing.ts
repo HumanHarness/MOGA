@@ -71,6 +71,31 @@ export function newPropsCheck(ctx: Context, was: Doc, next: Doc): void {
   if (bad.length) throw new Error(bad.join('\n'));
 }
 
+// The lists of a document are lists: a single object where a list goes (motion: { use } for [{ use }], elements as a
+// map by id) would otherwise fail deep in migrate or compile as "x.some is not a function", which says nothing to fix.
+const LISTS = ['elements', 'motion', 'anim', 'path'] as const;
+export function shapeCheck(d: unknown): void {
+  const walk = (ls: unknown, at: string) => {
+    if (!Array.isArray(ls)) throw new Error(`${at} is a list of elements ([{ "id": … }, …]), not ${ls === null ? 'null' : typeof ls}`);
+    ls.forEach((l, k) => {
+      const here = `${at}/${k}`;
+      if (!l || typeof l !== 'object' || Array.isArray(l)) throw new Error(`${here} is an element: an object with an id`);
+      const el = l as Record<string, unknown>;
+      for (const key of LISTS) {
+        const v = el[key];
+        if (v === undefined || Array.isArray(v)) continue;
+        const id = typeof el.id === 'string' ? ` (${el.id})` : '';
+        throw new Error(
+          `${here}/${key}${id} is a list, not ${v === null ? 'null' : typeof v}: e.g. "${key}": [${key === 'motion' ? '{ "use": "pop", "at": 0.5 }' : '…'}]`,
+        );
+      }
+      if (el.elements !== undefined) walk(el.elements, `${here}/elements`);
+    });
+  };
+  const doc = d as { elements?: unknown };
+  if (doc && doc.elements !== undefined) walk(doc.elements, '/elements');
+}
+
 // A name stands for its element wherever an id goes, so it names one element: no other has it as its name or its id.
 export function namesCheck(d: Doc, ids: string[]): void {
   const taken = new Map<string, string>();
@@ -107,7 +132,9 @@ export function mutateComposition(ctx: Context, name: string, fn: (d: Doc) => Do
   }
   const draft: Doc = have.includes(name) ? structuredClone(ctx.project.get('compositions', name)) : { version: MG.DOC_VERSION, elements: [] };
   const was = MG.migrate(structuredClone(draft));
-  const next = MG.migrate(fn(draft) || draft);
+  const edited = fn(draft) || draft;
+  shapeCheck(edited);
+  const next = MG.migrate(edited);
   next.version = MG.DOC_VERSION;
   newPropsCheck(ctx, was, next);
   // element ids name an element anywhere in the composition, so two may not share one
@@ -119,8 +146,31 @@ export function mutateComposition(ctx: Context, name: string, fn: (d: Doc) => Do
   MG.compile(ctx.project.withPrecomps({ ...next, assets: ctx.project.assets() }, ctx.project.assets(), undefined, name), ctx.project.tokens());
   return ctx.project.put('compositions', name, next);
 }
+/** A camera edited as an element ("@camera", "<nested composition>@camera"): only its props and keyframes. */
+export const CAMERA = /@camera$/;
+const CAMERA_PROPS = ['x', 'y', 'zoom', 'z', 'lens', 'focus', 'aperture'];
+export function cameraEdit(x: { [k: string]: any }, d: Doc): void {
+  for (const k of ['name', 'start', 'end', 'dur', 'order', 'into', 'space'] as const)
+    if (x[k] !== undefined) throw new Error(`${x.element}: a camera has no ${k}; it has props and keyframes (${CAMERA_PROPS.join(', ')})`);
+  for (const k of [...Object.keys(x.props ?? {}), ...Object.keys(x.keyframes ?? {})])
+    if (!CAMERA_PROPS.includes(k)) throw new Error(`${x.element}: a camera has no ${k}; its props are ${CAMERA_PROPS.join(', ')}`);
+  // a focus that follows an element ("@hero") must name one
+  const focus = [x.props?.focus, ...((x.keyframes?.focus as { v: unknown }[] | null) ?? []).map((s) => s.v)];
+  for (const v of focus)
+    if (typeof v === 'string' && v.startsWith('@') && !MG.findElement(d, v.slice(1)))
+      throw new Error(`${x.element}: focus "${v}" names no element (elements: ${MG.elementIds(d).slice(0, 30).join(', ')}); give a z or "@<element id>"`);
+}
+
 /** An element of a document by its id (unique in a composition), to edit in place. */
 export const elementOf = (doc: Doc, id: string): Layer => {
+  // a camera is edited as an element: "@camera" is the composition's, "<nested composition>@camera" that one's
+  const cam = /^(.*)@camera$/.exec(id);
+  if (cam) {
+    const owner = cam[1] ? elementOf(doc, cam[1]) : doc;
+    if (cam[1] && !MG.isGroup(owner as Layer)) throw new Error(`"${cam[1]}" is not a composition nested inline in this one: only a composition has a camera`);
+    if ((owner as Layer).space === 'shared') throw new Error(`"${cam[1]}" shares the space it is in and is seen through that camera: edit that one`);
+    return (owner.camera ??= {}) as Layer;
+  }
   const f = MG.findElement(doc, id);
   if (!f) throw new Error(`element "${id}" not found (elements: ${MG.elementIds(doc).slice(0, 30).join(', ')})`);
   return f.el;

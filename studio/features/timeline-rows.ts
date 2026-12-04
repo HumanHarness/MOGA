@@ -1,9 +1,11 @@
 // The timeline's rows and what of them is picked: one row per nested composition (a group), open or closed, a row per
 // element in an open one, then the tracks; whether a block is the selection (whole or part of its time), and the block
 // a note about an element sits on. Split from timeline.tsx.
+import { iconOfComposition, labelOf, type CompositionIcon, type Label } from '../ui/labels';
 import { Storage, untracked } from 'nsh';
 import { type Timeline } from '../api';
 import { selection, timeline } from '../store';
+import { layerFocus } from './layer-focus';
 import { picksOf } from './feedback';
 import { here, scoped, scopedComputed, scopeEffect } from '../scope';
 
@@ -54,7 +56,7 @@ export function homeOf(tl: Timeline, scene: string | undefined, layer: string | 
 // ---- groups: one row per composition nested in this one (a group), closed until opened; open, a row per element in
 // it under it, as tall as the group's. Elements outside every group have rows of their own at the top.
 export type Row =
-  | { kind: 'group'; id: string; start: number; end: number; parts: Block[]; open: boolean }
+  | { kind: 'group'; id: string; start: number; end: number; parts: Block[]; open: boolean; label: Label; icon: CompositionIcon }
   | { kind: 'track'; t: Timeline['tracks'][number]; group: string };
 /** The groups shown open (ids), or every one (`*`: `moga.timeline.open` = `*` opens them all, as the tests do). */
 export const openGroups = scoped<ReadonlySet<string> | '*'>(new Set<string>());
@@ -82,7 +84,16 @@ export function rowsOf(tl: Timeline, open: (g: string) => boolean): Row[] {
   const out: Row[] = inGroup('').map((t) => ({ kind: 'track', t, group: '' }));
   for (const g of groups) {
     const ts = inGroup(g.id);
-    out.push({ kind: 'group', id: g.id, start: g.start, end: g.end, parts: ts.flatMap((t) => t.parts), open: open(g.id) });
+    out.push({
+      kind: 'group',
+      id: g.id,
+      start: g.start,
+      end: g.end,
+      parts: ts.flatMap((t) => t.parts),
+      open: open(g.id),
+      label: labelOf(g.label),
+      icon: iconOfComposition(g.icon),
+    });
     if (open(g.id)) for (const t of ts) out.push({ kind: 'track', t, group: g.id });
   }
   return out;
@@ -91,8 +102,19 @@ export const partsOf = (r: Row) => (r.kind === 'group' ? r.parts : r.t.parts);
 /** The rows drawn now, in order: what a brush across rows takes elements from. */
 export const shownRows = scopedComputed(() => {
   const t = timeline();
-  return t ? rowsOf(t, isOpen) : [];
+  if (!t) return [];
+  // a layer's tab: the one row of its element, nothing else
+  const f = layerFocus();
+  if (f) return focusRows(t, f.scene, f.layer);
+  return rowsOf(t, isOpen);
 });
+/** The row of one element alone: its track, holding only its own block (the same block, so what was said sits on it). */
+export function focusRows(tl: Timeline, scene: string, layer: string): Row[] {
+  return tl.tracks
+    .map((t) => ({ ...t, parts: t.parts.filter((p) => p.layer === layer && (!scene || p.scene === scene)) }))
+    .filter((t) => t.parts.length)
+    .map((t) => ({ kind: 'track', t, group: '' }));
+}
 // what is picked from the preview (or anywhere) opens its group, so the timeline shows it
 scopeEffect(() => {
   const ps = picksOf(selection());

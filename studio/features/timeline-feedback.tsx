@@ -7,13 +7,14 @@ import { Icon, type IconName, type Tone } from '../ui/icon';
 import { type Example, type Note, type Timeline } from '../api';
 import { selection, timeline } from '../store';
 import { openSide } from '../panels';
-import { noteFocused, openLayer, pickLayer, quoteSelection, seek, writing } from './feedback';
+import { noteFocused, openLayer, pickLayer, quoteSelection, sayAboutIt, seek } from './feedback';
 import { t as tr } from 'nsh/i18n';
 import { scoped } from '../scope';
 import { Lane } from './timeline-brush';
 import { type Block } from './timeline-rows';
 import { HEAD_W, LANE, ROW, RULER, frameStretch, left, pps, width, zoom } from './timeline-view';
 import { waiting } from './timeline-note';
+import { layerFocus } from './layer-focus';
 
 /** An open note stands out; resolved ones go quiet. */
 export const tint = (n: Note) => (!waiting(n) ? 'bg-muted opacity-60' : 'bg-primary-container');
@@ -296,8 +297,11 @@ export function ClipActions(props: { p: Block; wide: boolean }) {
   return (
     // claims the press before the block under it does, so a press on a button is the button's, not a tap on the block
     <View class="absolute inset-y-0 right-(--space-2) flex-row items-center gap-(--space-2)" onStartShouldSetResponder={() => true}>
-      {/* what a double click does: the asset it shows, the composition it nests, or its source, in a tab */}
-      {act('external-link', tr('timeline.open_clip'), () => openLayer(props.p.scene, props.p.layer), `part-open-${props.p.scene}-${props.p.layer}`)}
+      {/* what a double click does: the asset it shows, the composition it nests, or the element alone, in a tab; not on
+       * that element's own tab, which is already it */}
+      {layerFocus()?.layer === props.p.layer
+        ? null
+        : act('external-link', tr('timeline.open_clip'), () => openLayer(props.p.scene, props.p.layer), `part-open-${props.p.scene}-${props.p.layer}`)}
       {act(
         'quote',
         tr('common.quote'),
@@ -312,7 +316,7 @@ export function ClipActions(props: { p: Block; wide: boolean }) {
         tr('common.comment'),
         () => {
           take();
-          writing.set('note');
+          sayAboutIt();
         },
         `part-comment-${props.p.scene}-${props.p.layer}`,
       )}

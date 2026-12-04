@@ -15,6 +15,8 @@ import { promptForUpdate, shellInfo } from 'nsh/updater';
 import { Button } from '../ui/button';
 import { t as tr } from 'nsh/i18n';
 import { newWindow } from '../windows';
+import { ACTIONS, keysOf, menuTakesKeys, shown, zoomAndSay } from '../shortcuts';
+import { resetZoom, zoomIn, zoomOut } from '../ui/zoom';
 
 const EVERY = 6 * 60 * 60 * 1000;
 
@@ -37,7 +39,14 @@ export async function checkNow() {
   }
 }
 
-/** The app menu with 检查更新… under About, the standard Edit menu, and the Window menu with New Window (a start screen
+/** An action's keys for a menu item, or none when they are not a keystroke the menu can show. */
+const keyFor = (id: string) => {
+  const a = ACTIONS.find((x) => x.id === id);
+  const k = a && keysOf(a);
+  return k && shown(k) ? k : undefined;
+};
+
+/** The app menu with 检查更新… under About, the standard Edit menu, the View menu with the interface zoom, and the Window menu with New Window (a start screen
  * in a window of its own) above the standard items. */
 function setMenu() {
   Menu.setApplicationMenu([
@@ -59,6 +68,15 @@ function setMenu() {
       submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }],
     },
     {
+      // the interface zoom, with the keys Settings › Shortcuts gives it (the menu takes them while it is set)
+      label: tr('update.menu_view'),
+      submenu: [
+        { label: tr('shortcut.ui_zoom_reset'), shortcut: keyFor('ui-zoom-reset'), onSelect: () => zoomAndSay(resetZoom) },
+        { label: tr('shortcut.ui_zoom_in'), shortcut: keyFor('ui-zoom-in'), onSelect: () => zoomAndSay(zoomIn) },
+        { label: tr('shortcut.ui_zoom_out'), shortcut: keyFor('ui-zoom-out'), onSelect: () => zoomAndSay(zoomOut) },
+      ],
+    },
+    {
       label: tr('update.menu_window'),
       submenu: [
         { label: tr('update.menu_new_window'), onSelect: () => void newWindow() },
@@ -77,7 +95,10 @@ function setMenu() {
 export function watchForUpdates() {
   if (!installed()) return;
   // the menu is native: set it again when the language changes (macOS only, see above)
-  if (platform.os === 'macos') effect(() => setMenu());
+  if (platform.os === 'macos') {
+    effect(() => setMenu());
+    menuTakesKeys.set(true);
+  }
   const quiet = () => void promptForUpdate({ quiet: true, locale: locale() });
   quiet();
   setInterval(quiet, EVERY);

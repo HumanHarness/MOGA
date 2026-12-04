@@ -3,30 +3,18 @@
 // by element; one step, or one element of it, can be taken back alone while everything after it stays (a person who
 // kept four steps and dislikes one takes back that one), and any version can be restored, or undone back to just before
 // it. Taking back and restoring are changes of their own, so they can be undone too. A snapshot names the version.
+import { LOOK } from '../ui/labels';
+import { compositionIcon, compositionLabel } from './labels';
 import { computed, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
-import { Icon, type IconName } from '../ui/icon';
+import { Icon, type IconName, type Tone } from '../ui/icon';
 import { op, type Commit } from '../api';
 import { activeTab, asset, composition, loadVersions, restoreTo, versions } from '../store';
 import { openSide } from '../panels';
-import {
-  badgeOf,
-  batches,
-  changes,
-  ConfidenceChip,
-  focused,
-  KIND_ICON,
-  loadChanges,
-  openCompare,
-  rollback,
-  sourceOf,
-  unitName,
-  unitState,
-  Verdict,
-} from './review';
+import { badgeOf, batches, changes, focused, unitIcon, loadChanges, openCompare, rollback, sourceOf, unitName, unitState, Verdict } from './review';
 import { cornersOf } from '../ui/list';
 import { chipText } from './compare';
 import { fieldName, Tune } from './tune';
@@ -88,7 +76,15 @@ export function when(at: string) {
 }
 const fileName = (p: string) => p.replace(/^.*\//, '').replace(/\.json$/, '');
 const FILE_ICON = (p: string): IconName =>
-  p.startsWith('compositions/') ? 'clapperboard' : p.startsWith('assets/') ? 'shapes' : p.startsWith('library/templates/') ? 'layout-template' : 'sticky-note';
+  p.startsWith('compositions/')
+    ? compositionIcon(fileName(p))
+    : p.startsWith('assets/')
+      ? 'shapes'
+      : p.startsWith('library/templates/')
+        ? 'layout-template'
+        : 'sticky-note';
+/** A changed composition's file in its colour label. */
+const fileInk = (p: string): Tone | undefined => (p.startsWith('compositions/') ? LOOK[compositionLabel(fileName(p))].ink : undefined);
 
 const onlyHere = scoped(true);
 /** The panel lists only what waits for the person (feedback still open, agent steps not looked at), not the history:
@@ -166,7 +162,7 @@ function Detail(props: { c: Commit }) {
                   testID={`version-unit-${u.id}`}
                 >
                   <View class={`h-6 w-6 items-center justify-center rounded-(--radius-full) ${badgeOf(u).box}`}>
-                    <Icon name={KIND_ICON[u.kind]} size={16} tone={badgeOf(u).ink} />
+                    <Icon name={unitIcon(u)} size={16} tone={badgeOf(u).ink} />
                   </View>
                   <Text class="flex-1 truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground">
                     {chipText(u)}
@@ -283,11 +279,12 @@ export function Row(props: { c: Commit; latest: boolean; index: number; count: n
                 {[who(c), when(c.at), props.latest ? tr('history.now') : ''].filter(Boolean).join(' · ')}
               </Text>
             </View>
-            <If when={waits() || c.confidence || (c.changes.length && c.op !== 'start')}>
+            <If when={waits() || (c.changes.length && c.op !== 'start')}>
               <View class="flex-row flex-wrap gap-(--space-1)">
                 {waits() ? <Chip label={tr('history.waiting')} icon="eye" tone="primary" size="sm" /> : null}
-                <ConfidenceChip c={c.confidence} />
-                {c.op !== 'start' ? c.changes.slice(0, 3).map((x) => <Chip size="sm" label={fileName(x.path)} icon={FILE_ICON(x.path)} />) : null}
+                {c.op !== 'start'
+                  ? c.changes.slice(0, 3).map((x) => <Chip size="sm" label={fileName(x.path)} icon={FILE_ICON(x.path)} ink={fileInk(x.path)} />)
+                  : null}
                 {c.op !== 'start' && c.changes.length > 3 ? <Chip size="sm" label={`+${c.changes.length - 3}`} /> : null}
               </View>
             </If>

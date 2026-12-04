@@ -1,0 +1,83 @@
+# The Studio's words for the question a person's first feedback brings: share feedback with the MOGA team, and what goes with it. Keys name what a text is for; edit all languages together.
+_version: 2
+
+share.body:
+  en: 'Your comments and good or bad marks show us where the agent did well and where it went wrong. If you share them, the words go to the MOGA team with each piece of feedback, and you choose what else goes with them. Nothing else from your project is sent.'
+  zh: '你的批注和好评、差评，能让我们看到 Agent 哪里做得好、哪里没做好。分享后，每条反馈的文字会发给 MOGA 团队，下面两项由你决定是否一起发送。工程里的其他内容不会发送。'
+  zh-Hant: '你的註解和好評、負評，能讓我們看到 Agent 哪裡做得好、哪裡沒做好。分享後，每則回饋的文字會傳給 MOGA 團隊，下面兩項由你決定是否一起傳送。專案裡的其他內容不會傳送。'
+  ja: 'コメントや良い・悪いの評価から、エージェントがどこでうまくいき、どこで間違えたのかがわかります。共有すると、各フィードバックの言葉が MOGA チームに送られます。下の 2 つを一緒に送るかどうかは選べます。プロジェクトのほかの内容は送りません。'
+  ko: '댓글과 좋음·나쁨 평가로 에이전트가 어디서 잘했고 어디서 틀렸는지 알 수 있습니다. 공유하면 각 피드백의 글이 MOGA 팀에 전송되며, 아래 두 가지를 함께 보낼지는 직접 고릅니다. 프로젝트의 다른 내용은 보내지 않습니다.'
+  es: 'Tus comentarios y marcas de bien o mal nos muestran dónde acertó el agente y dónde falló. Si los compartes, las palabras de cada opinión llegan al equipo de MOGA, y tú eliges qué más va con ellas. No se envía nada más de tu proyecto.'
+  de: 'Deine Kommentare und Gut-/Schlecht-Markierungen zeigen uns, wo der Agent gut war und wo er danebenlag. Wenn du sie teilst, gehen die Worte jedes Feedbacks an das MOGA-Team, und du wählst, was noch mitgeht. Sonst wird nichts aus deinem Projekt gesendet.'
+  fr: "Vos commentaires et vos marques bon ou mauvais nous montrent où l'agent a bien fait et où il s'est trompé. Si vous les partagez, les mots de chaque retour vont à l'équipe MOGA, et vous choisissez ce qui les accompagne. Rien d'autre de votre projet n'est envoyé."
+  pt: 'Seus comentários e marcas de bom ou ruim nos mostram onde o agente acertou e onde errou. Se você compartilhar, as palavras de cada feedback vão para a equipe do MOGA, e você escolhe o que mais vai junto. Nada mais do seu projeto é enviado.'
+share.no:
+  en: "Don't share"
+  zh: '不分享'
+  zh-Hant: '不分享'
+  ja: '共有しない'
+  ko: '공유 안 함'
+  es: 'No compartir'
+  de: 'Nicht teilen'
+  fr: 'Ne pas partager'
+  pt: 'Não compartilhar'
+share.screenshot:
+  en: 'The frame it was given on'
+  zh: '反馈时的画面截图'
+  zh-Hant: '回饋時的畫面截圖'
+  ja: 'フィードバックした時点の画面'
+  ko: '피드백할 때의 화면'
+  es: 'El fotograma en que la diste'
+  de: 'Das Bild, zu dem du es gegeben hast'
+  fr: "L'image sur laquelle vous l'avez donné"
+  pt: 'O quadro em que você deu o feedback'
+share.screenshot_body:
+  en: 'With the part you framed boxed.'
+  zh: '框选的区域会标出来。'
+  zh-Hant: '框選的區域會標出來。'
+  ja: '囲んだ範囲に枠がつきます。'
+  ko: '선택한 영역이 표시됩니다.'
+  es: 'Con la parte que enmarcaste recuadrada.'
+  de: 'Mit dem markierten Bereich eingerahmt.'
+  fr: 'Avec la zone encadrée mise en évidence.'
+  pt: 'Com a área que você marcou destacada.'
+share.session:
+  en: 'The conversation before it'
+  zh: '反馈前的对话记录'
+  zh-Hant: '回饋前的對話紀錄'
+  ja: 'フィードバック前の会話'
+  ko: '피드백 전의 대화'
+  es: 'La conversación anterior'
+  de: 'Das Gespräch davor'
+  fr: 'La conversation qui précède'
+  pt: 'A conversa anterior'
+share.session_body:
+  en: 'What you asked the agent in this composition and what it did, up to this feedback.'
+  zh: '在这个合成里你对 Agent 说的话和它做的事，到这条反馈为止。'
+  zh-Hant: '在這個合成裡你對 Agent 說的話和它做的事，到這則回饋為止。'
+  ja: 'このコンポジションでエージェントに頼んだことと、その作業。このフィードバックまで。'
+  ko: '이 컴포지션에서 에이전트에게 요청한 내용과 에이전트가 한 작업, 이 피드백까지.'
+  es: 'Lo que le pediste al agente en esta composición y lo que hizo, hasta esta opinión.'
+  de: 'Was du den Agenten in dieser Komposition gefragt hast und was er getan hat, bis zu diesem Feedback.'
+  fr: "Ce que vous avez demandé à l'agent dans cette composition et ce qu'il a fait, jusqu'à ce retour."
+  pt: 'O que você pediu ao agente nesta composição e o que ele fez, até este feedback.'
+share.title:
+  en: 'Share your feedback with the MOGA team?'
+  zh: '把你的反馈分享给 MOGA 团队？'
+  zh-Hant: '把你的回饋分享給 MOGA 團隊？'
+  ja: 'フィードバックを MOGA チームと共有しますか？'
+  ko: '피드백을 MOGA 팀과 공유할까요?'
+  es: '¿Compartir tus opiniones con el equipo de MOGA?'
+  de: 'Dein Feedback mit dem MOGA-Team teilen?'
+  fr: "Partager vos retours avec l'équipe MOGA ?"
+  pt: 'Compartilhar seu feedback com a equipe do MOGA?'
+share.yes:
+  en: 'Share'
+  zh: '分享'
+  zh-Hant: '分享'
+  ja: '共有する'
+  ko: '공유'
+  es: 'Compartir'
+  de: 'Teilen'
+  fr: 'Partager'
+  pt: 'Compartilhar'

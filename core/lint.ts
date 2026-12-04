@@ -15,6 +15,8 @@ import {
   inGroupTime,
   siblingGroups,
 } from './core.ts';
+import { depthIssues } from './depth.ts';
+import { COMPOSITION_ICONS, LABELS, inlineCompositions, isCompositionIcon, isLabel } from './labels.ts';
 import type { Compiled, CompiledLayer, Components, Issue, MotionLimits, MotionRole, PropSchema, Severity } from './types.ts';
 
 export type { Issue, Severity };
@@ -33,6 +35,10 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
   },
   'token/raw-ease': { sev: 'warn', doc: 'Inline spring or easing instead of a {md.sys.motion.spring.*} token.' },
   'timeline/gap': { sev: 'error', doc: 'Scenes must tile the timeline with no gap or overlap.' },
+  'composition/label': {
+    sev: 'error',
+    doc: "A composition's label or icon (meta.label, meta.icon, or an inline one's label and icon) is not one of core/labels.ts: the Studio cannot colour it.",
+  },
   'timeline/off-frame': { sev: 'warn', doc: 'A time falls between frames; it was snapped to the nearest frame.' },
   'timeline/beat': { sev: 'warn', doc: 'Scene boundary is not on the beat grid (meta.bpm).' },
   'continuity/hard-cut': {
@@ -45,6 +51,15 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
     doc: "Nothing moves for longer than the taste's maxHold (3 s by default). Add a moving hold or cut sooner, or confirm the stillness is meant.",
   },
   'motion/unknown-preset': { sev: 'error', doc: 'A layer uses a motion preset the style and TASTE.md do not define.' },
+  'depth/focus-unknown': { sev: 'error', doc: 'A camera focus follows "@<element>", and no element of the composition has that id or name.' },
+  'depth/card-unknown': {
+    sev: 'error',
+    doc: 'An element is on a card (card) that names no other element of its group, or an element that is itself on a card.',
+  },
+  'depth/shared-look': {
+    sev: 'warn',
+    doc: 'A nested composition that shares the space it is in (space "shared") has its own camera, ground, transition or adjustment element, which it does not draw.',
+  },
   'motion/hand-keyed': {
     sev: 'review',
     doc: "Keyframes written by hand instead of a motion preset, so the style's rules know less about them. Confirm, or use a preset (list_motion).",
@@ -299,6 +314,16 @@ export function lintDoc(
         "Use one {token} ref whose dark value is the dark colour (a site's colours are {site.<name>.*}).",
       );
   };
+  // a composition's label and icon are names from a short list (core/labels.ts)
+  for (const [where, label, icon] of [
+    [{}, c.meta.label, c.meta.icon] as const,
+    ...inlineCompositions(c.doc).map((l) => [{ layer: l.id }, l.label, l.icon] as const),
+  ]) {
+    if (label !== undefined && !isLabel(label))
+      add('composition/label', where, `label ${JSON.stringify(label)} is not a colour label`, `Use one of ${LABELS.join(', ')}.`);
+    if (icon !== undefined && !isCompositionIcon(icon))
+      add('composition/label', where, `icon ${JSON.stringify(icon)} is not a composition icon`, `Use one of ${COMPOSITION_ICONS.join(', ')}.`);
+  }
   for (const o of c.offFrame || [])
     add(
       'timeline/off-frame',
@@ -727,5 +752,6 @@ export function lintDoc(
         'Add an idle drift ("idle": true) or a slow push, or shorten it.',
       );
   });
+  for (const d of depthIssues(c)) add(d.rule, d.layer ? { layer: d.layer } : {}, d.message, d.fix);
   return issues;
 }

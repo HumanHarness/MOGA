@@ -1,0 +1,150 @@
+// Colour labels and composition icons (core/labels.ts, which the server checks; test/labels.test.ts keeps this copy
+// the same): every kind of element and asset has a fixed colour, and a composition the label and icon it was given.
+// The colours are theme tokens (`label-*`, scripts/studio-theme.ts), so each reads in light and dark.
+import type { IconName } from './icons';
+
+export const LABELS = ['blue', 'purple', 'pink', 'red', 'clay', 'amber', 'green', 'teal'] as const;
+export type Label = (typeof LABELS)[number];
+export const COMPOSITION_ICONS = [
+  'clapperboard',
+  'film',
+  'sparkles',
+  'rocket',
+  'megaphone',
+  'presentation',
+  'smartphone',
+  'users',
+  'mouse-pointer-click',
+  'party-popper',
+  'star',
+  'heart',
+  'zap',
+  'gift',
+  'trophy',
+  'lightbulb',
+] as const satisfies readonly IconName[];
+export type CompositionIcon = (typeof COMPOSITION_ICONS)[number];
+export const DEFAULT_LABEL: Label = 'blue';
+export const DEFAULT_ICON: CompositionIcon = 'clapperboard';
+/** Each kind of element or asset's own colour. */
+export const KIND_LABEL: Record<string, Label> = {
+  text: 'purple',
+  rect: 'amber',
+  shape: 'amber',
+  component: 'teal',
+  code: 'teal',
+  html: 'teal',
+  motion: 'teal',
+  image: 'green',
+  video: 'clay',
+  audio: 'pink',
+  composition: DEFAULT_LABEL,
+};
+
+/**
+ * A label as it is drawn: its ink (an icon) and the words on its container as tones; as classes, its container (a
+ * bar, a tile, a pick box's name tab), the words on it, a wash of it behind words in the foreground colour, and its ink
+ * thinly over a picture (a pick box: picked, or only under the pointer).
+ */
+export type Look = {
+  ink: `label-${Label}`;
+  onTone: `on-label-${Label}-container`;
+  fill: string;
+  fillSoft: string;
+  on: string;
+  wash: string;
+  box: string;
+  boxSoft: string;
+};
+export const LOOK: Record<Label, Look> = {
+  blue: {
+    ink: 'label-blue',
+    onTone: 'on-label-blue-container',
+    fill: 'bg-label-blue-container',
+    fillSoft: 'bg-label-blue-container/70',
+    on: 'text-on-label-blue-container',
+    wash: 'bg-label-blue-container/40',
+    box: 'bg-label-blue/25',
+    boxSoft: 'bg-label-blue/12',
+  },
+  purple: {
+    ink: 'label-purple',
+    onTone: 'on-label-purple-container',
+    fill: 'bg-label-purple-container',
+    fillSoft: 'bg-label-purple-container/70',
+    on: 'text-on-label-purple-container',
+    wash: 'bg-label-purple-container/40',
+    box: 'bg-label-purple/25',
+    boxSoft: 'bg-label-purple/12',
+  },
+  pink: {
+    ink: 'label-pink',
+    onTone: 'on-label-pink-container',
+    fill: 'bg-label-pink-container',
+    fillSoft: 'bg-label-pink-container/70',
+    on: 'text-on-label-pink-container',
+    wash: 'bg-label-pink-container/40',
+    box: 'bg-label-pink/25',
+    boxSoft: 'bg-label-pink/12',
+  },
+  red: {
+    ink: 'label-red',
+    onTone: 'on-label-red-container',
+    fill: 'bg-label-red-container',
+    fillSoft: 'bg-label-red-container/70',
+    on: 'text-on-label-red-container',
+    wash: 'bg-label-red-container/40',
+    box: 'bg-label-red/25',
+    boxSoft: 'bg-label-red/12',
+  },
+  clay: {
+    ink: 'label-clay',
+    onTone: 'on-label-clay-container',
+    fill: 'bg-label-clay-container',
+    fillSoft: 'bg-label-clay-container/70',
+    on: 'text-on-label-clay-container',
+    wash: 'bg-label-clay-container/40',
+    box: 'bg-label-clay/25',
+    boxSoft: 'bg-label-clay/12',
+  },
+  amber: {
+    ink: 'label-amber',
+    onTone: 'on-label-amber-container',
+    fill: 'bg-label-amber-container',
+    fillSoft: 'bg-label-amber-container/70',
+    on: 'text-on-label-amber-container',
+    wash: 'bg-label-amber-container/40',
+    box: 'bg-label-amber/25',
+    boxSoft: 'bg-label-amber/12',
+  },
+  green: {
+    ink: 'label-green',
+    onTone: 'on-label-green-container',
+    fill: 'bg-label-green-container',
+    fillSoft: 'bg-label-green-container/70',
+    on: 'text-on-label-green-container',
+    wash: 'bg-label-green-container/40',
+    box: 'bg-label-green/25',
+    boxSoft: 'bg-label-green/12',
+  },
+  teal: {
+    ink: 'label-teal',
+    onTone: 'on-label-teal-container',
+    fill: 'bg-label-teal-container',
+    fillSoft: 'bg-label-teal-container/70',
+    on: 'text-on-label-teal-container',
+    wash: 'bg-label-teal-container/40',
+    box: 'bg-label-teal/25',
+    boxSoft: 'bg-label-teal/12',
+  },
+};
+
+const isLabel = (v: unknown): v is Label => typeof v === 'string' && (LABELS as readonly string[]).includes(v);
+const isIcon = (v: unknown): v is CompositionIcon => typeof v === 'string' && (COMPOSITION_ICONS as readonly string[]).includes(v);
+/** A composition's label and icon as the server gave them, or the defaults. */
+export const labelOf = (v: unknown): Label => (isLabel(v) ? v : DEFAULT_LABEL);
+export const iconOfComposition = (v: unknown): CompositionIcon => (isIcon(v) ? v : DEFAULT_ICON);
+/** A component's own icon (its schema's x-moga-icon, core/labels.ts COMPONENT_ICONS): the component mark or a composition's. */
+export const isComponentIcon = (v: unknown): v is 'component' | CompositionIcon => v === 'component' || isIcon(v);
+/** A kind of element or asset's colour (undefined: one with no colour of its own, drawn as before). */
+export const kindLabel = (kind: string | undefined): Label | undefined => (kind ? KIND_LABEL[kind] : undefined);

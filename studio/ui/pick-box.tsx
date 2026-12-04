@@ -1,19 +1,78 @@
-// A picked component's box on a frame: a tinted box where the stage draws it, its name on a tab above. The preview
-// draws the hovered and picked ones; a compare tab draws the changed ones on both sides.
+// A picked component's box on a frame: a tinted, square-cornered box where the stage draws it, its icon and name on a tab above. The
+// preview draws the hovered and picked ones; a compare tab draws the changed ones on both sides.
 import { Text, View } from 'nsh';
 import type { Region } from '../api';
+import { Icon, type IconName, type Tone } from './icon';
+import { LOOK, type Label } from './labels';
 
-/** `box` in composition pixels, `k` the frame's pixels per composition pixel; `strong` is picked, else hovered. */
-export function Box(p: { box: Region; name: string; strong: boolean; k: number; testID?: string }) {
+const PRIMARY = {
+  box: 'bg-primary/25',
+  boxSoft: 'bg-primary/12',
+  fill: 'bg-primary',
+  fillSoft: 'bg-primary/70',
+  on: 'text-primary-foreground',
+  onTone: 'primary-foreground' as Tone,
+};
+/** The tab's height (h-5), and the most it takes across: a longer name ends in an ellipsis. */
+const TAB_H = 20;
+const TAB_MAX = 240;
+/** Narrower than this, the tab shows the icon alone: a name cut to a letter or two says nothing. */
+const ICON_ONLY = 56;
+
+/** `box` in composition pixels, `k` the frame's pixels per composition pixel, `frame` the frame's size in composition
+ * pixels; `strong` is picked, else hovered. In `label`'s colour when given (the element's kind, or its composition's),
+ * as After Effects outlines a layer in its label colour, so elements on top of each other are told apart.
+ * The box is the part of it on the frame. The tab, square-cornered, sits on its top edge, inside the box when there is no room above
+ * it, on one line: as wide as its name up to TAB_MAX, moved left rather than past the frame's right edge. */
+export function Box(p: {
+  box: Region;
+  name: string;
+  icon?: IconName;
+  strong: boolean;
+  k: number;
+  frame: { w: number; h: number };
+  label?: Label;
+  testID?: string;
+}) {
+  const look = () => (p.label ? LOOK[p.label] : PRIMARY);
+  const W = () => p.frame.w * p.k;
+  // the part of the box on the frame, in its pixels
+  const shown = () => {
+    const x0 = Math.max(0, p.box.x * p.k),
+      y0 = Math.max(0, p.box.y * p.k),
+      x1 = Math.min(W(), (p.box.x + p.box.w) * p.k),
+      y1 = Math.min(p.frame.h * p.k, (p.box.y + p.box.h) * p.k);
+    return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+  };
+  const above = () => shown()!.y >= TAB_H;
+  const room = () => Math.min(TAB_MAX, W());
   return (
-    <View
-      class={`absolute rounded-(--radius-sm) ${p.strong ? 'bg-primary/25' : 'bg-primary/12'}`}
-      style={{ left: p.box.x * p.k, top: p.box.y * p.k, width: p.box.w * p.k, height: p.box.h * p.k, pointerEvents: 'none' }}
-      testID={p.testID}
-    >
-      <View class={`absolute -top-(--space-6) left-0 h-5 justify-center rounded-t-(--radius-sm) px-(--space-2) ${p.strong ? 'bg-primary' : 'bg-primary/70'}`}>
-        <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-primary-foreground">{p.name}</Text>
-      </View>
-    </View>
+    <If when={shown()}>
+      <>
+        <View
+          class={`absolute ${p.strong ? look().box : look().boxSoft}`}
+          style={{ left: shown()!.x, top: shown()!.y, width: shown()!.w, height: shown()!.h, pointerEvents: 'none' }}
+          testID={p.testID}
+        />
+        {/* across the whole frame: the gap before the tab gives way first, so a tab near the right edge moves left */}
+        <View class="absolute left-0 flex-row" style={{ top: above() ? shown()!.y - TAB_H : shown()!.y, width: W(), pointerEvents: 'none' }}>
+          <View style={{ width: shown()!.x, flexShrink: 1, minWidth: 0 }} />
+          <View
+            class={`h-5 shrink-0 flex-row items-center gap-(--space-1) px-(--space-2) ${p.strong ? look().fill : look().fillSoft}`}
+            style={{ maxWidth: room() }}
+            testID={p.testID ? `${p.testID}-tab` : undefined}
+          >
+            <If when={p.icon}>
+              <Icon name={p.icon!} size={14} tone={look().onTone} />
+            </If>
+            <If when={!p.icon || room() >= ICON_ONLY}>
+              <Text class={`min-w-0 shrink truncate text-(length:--type-label-small) leading-(--type-label-small-line) font-medium ${look().on}`}>
+                {p.name}
+              </Text>
+            </If>
+          </View>
+        </View>
+      </>
+    </If>
   );
 }

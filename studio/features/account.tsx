@@ -17,7 +17,7 @@ import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
 import { dialogBox } from '../ui/dialog';
 import { op } from '../api';
-import { mode, refresh, tell } from '../store';
+import { mode, refresh, tell, tellError } from '../store';
 
 export type HubUser = { id: string; name: string; email?: string; avatar?: string };
 type SignIn = { device_code: string; user_code: string; verification_uri_complete: string; interval: number; expires_in: number };
@@ -309,7 +309,7 @@ export function CoverPicker(props: {
 
 /** What is being published: a component (tag) or a library folder as a bundle (folder). */
 const publishing = signal<{ tag?: string; folder?: string; title: string } | null>(null);
-type BundleItem = { kind: 'component' | 'skill' | 'rule' | 'lut'; name: string };
+type BundleItem = { kind: 'component' | 'skill' | 'rule' | 'lut' | 'token'; name: string };
 /** A folder's bundle as it would be packed: what goes in and what is left out, with why. */
 const bundled = signal<{ items: BundleItem[]; skipped: { kind: string; name: string; why: string }[] } | null>(null);
 const pubName = signal('');
@@ -349,7 +349,7 @@ export function startPublishFolder(folder: string, title: string) {
 
 /** "3 组件 · 2 技能 · 1 规则": what a bundle holds, counted by kind. */
 export function contentsLine(c: Record<string, number> | undefined): string {
-  return (['component', 'skill', 'rule', 'lut'] as const)
+  return (['component', 'skill', 'rule', 'lut', 'token'] as const)
     .filter((k) => c?.[k])
     .map((k) => tr(`account.count_${k}`, { n: c![k] }))
     .join(' · ');
@@ -562,7 +562,7 @@ async function act(c: MyPackage, opName: string, said: (r: Record<string, unknow
     tell(said(r));
     await loadMine();
   } catch (e) {
-    tell((e as Error).message);
+    tellError((e as Error).message, e);
   } finally {
     busy.set('');
   }

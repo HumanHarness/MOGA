@@ -1,0 +1,11 @@
+{
+  "folders": ["callouts"],
+  "items": {
+    "component:arrow-note": "callouts",
+    "component:chapter-card": "callouts",
+    "component:hub-spokes": "callouts",
+    "component:marker-text": "callouts",
+    "component:step-flow": "callouts",
+    "skill:callouts": "callouts"
+  }
+}

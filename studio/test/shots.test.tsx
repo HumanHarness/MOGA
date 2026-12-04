@@ -50,7 +50,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.press('id:solo');
 
     // a comment on a stretch, opened from its lane: the overlapping ones gather; pressing them zooms in
-    await app.press('label:取消选中');
+    await app.press('label:取消选中 >> nth=0');
     await app.press('id:feed-cluster-2.20');
     await app.press('id:feed-chooser >> label:批注：标题停太久，最后半秒画面是死的，提前接下一个动作');
     await app.wait(1500);
@@ -109,7 +109,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.drag('id:inspector', { x: 300, y: 160 });
     await app.wait(800);
     await app.screenshot(out(`reference-${colorScheme}`));
-    await app.press('label:取消选中');
+    await app.press('label:取消选中 >> nth=0');
 
     // settings
     await app.press('id:rail-settings');

@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as MG from '../core/core.ts';
 import { translate, type Messages } from '../core/i18n.ts';
+import { isolate, withoutGround } from '../core/isolate.ts';
 import { listSites, sitesTokens } from './sites.ts';
 import { readTaste, styleFiles, type Taste } from './taste.ts';
 import { fileMemo, stamp } from './memo.ts';
@@ -127,9 +128,15 @@ export class Project {
    * after, so an export renders what was there when it was asked for. Kept in memory until released. */
   private pins = new Map<string, { doc: Doc; tokens: TokenTree }>();
   private pinSeq = 0;
-  pin(composition: string, lang?: string): string {
-    const name = `${composition}@${++this.pinSeq}${lang ? '.' + lang : ''}`;
-    this.pins.set(name, { doc: structuredClone(this.stageDoc(composition, lang)), tokens: structuredClone(this.tokens()) });
+  /** `only` keeps one element of it alone (core/isolate.ts); `transparent` leaves out its ground. */
+  pin(composition: string, lang?: string, o: { only?: string; transparent?: boolean } = {}): string {
+    let doc = structuredClone(this.stageDoc(composition, lang));
+    if (o.only) doc = isolate(doc, o.only);
+    if (o.transparent) doc = withoutGround(doc);
+    // a pin pinned again (an export's, made alone or transparent) keeps its language
+    const l = lang ?? (this.isPinned(composition) ? Project.pinLang(composition) : undefined);
+    const name = `${Project.unpinned(composition)}@${++this.pinSeq}${l ? '.' + l : ''}`;
+    this.pins.set(name, { doc, tokens: structuredClone(this.tokensFor(composition)) });
     return name;
   }
   unpin(name: string): boolean {

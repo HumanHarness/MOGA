@@ -1,0 +1,68 @@
+// Finding files to bring in, and sending large ones (FR1): find_media looks on this computer; the Studio sends a file a
+// few MB at a time (upload_part), so the person sees its bytes go in and no request holds a whole video as text, then
+// import_file (upload=<id>) takes the whole file. Part of the operation registry (DP6): ops/registry.ts lists these in
+// OPERATIONS at their place.
+import os from 'node:os';
+import type { Operation } from '../operation.ts';
+import { findMedia } from '../references.ts';
+
+/** Files sent in parts, until import_file takes them. */
+const uploads = new Map<string, { parts: Buffer[]; bytes: number; at: number }>();
+/** An upload nobody finished is dropped after this long. */
+const UPLOAD_TTL = 10 * 60 * 1000;
+
+/** A file sent in parts, whole, taken out of what is waiting. */
+export function takeUpload(id: string, name?: string): Buffer {
+  const u = uploads.get(id);
+  if (!u) throw new Error(`no upload ${id}: send it with upload_part first`);
+  if (!name) throw new Error('name the file sent in parts (name)');
+  uploads.delete(id);
+  return Buffer.concat(u.parts);
+}
+
+export const FILE_OPERATIONS: Operation[] = [
+  {
+    name: 'find_media',
+    fr: 'FR1',
+    description:
+      'Look for footage, pictures, music or voice files on this computer, to bring in with import_file (path). Searches a folder (default: the home folder) and its subfolders, newest first; query keeps files whose name or folder holds every word; kind keeps one kind. Each result has its absolute path, size in bytes, when it changed, and for videos and sounds their length in seconds, for videos and pictures their width and height.',
+    input: {
+      type: 'object',
+      properties: {
+        dir: { type: 'string', description: 'Absolute path of the folder to search (default: the home folder)' },
+        query: { type: 'string', description: 'Words the file name or its folders must contain, e.g. "beach drone"' },
+        kind: { type: 'string', enum: ['video', 'image', 'audio', 'subtitle'] },
+        limit: { type: 'integer', minimum: 1, maximum: 500, default: 50 },
+      },
+    },
+    positional: ['query'],
+    run: (_ctx, i) => findMedia(i.dir || os.homedir(), { query: i.query, kind: i.kind, limit: i.limit }),
+  },
+  {
+    name: 'upload_part',
+    fr: 'FR1',
+    description:
+      'Send a large file in parts before import_file takes it, so the sender can show how far it has got: each part is the next bytes in base64 at offset (the bytes sent so far), under an id the sender picks; then import_file with upload=<id> and name brings the whole file in. Parts are kept in memory until then (an upload left for 10 minutes is dropped). Returns { upload, bytes } (bytes received so far).',
+    input: {
+      type: 'object',
+      required: ['upload', 'data', 'offset'],
+      properties: {
+        upload: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$', description: 'An id for this file, the same on every part' },
+        data: { type: 'string', description: 'The next bytes, base64' },
+        offset: { type: 'integer', minimum: 0, description: 'Where these bytes start in the file: the bytes sent before them' },
+      },
+    },
+    run: (_ctx, i) => {
+      const now = Date.now();
+      for (const [id, u] of uploads) if (now - u.at > UPLOAD_TTL) uploads.delete(id);
+      const u = uploads.get(i.upload) ?? { parts: [], bytes: 0, at: now };
+      if (i.offset !== u.bytes) throw new Error(`upload ${i.upload} has ${u.bytes} bytes; this part starts at ${i.offset}`);
+      const part = Buffer.from(i.data, 'base64');
+      u.parts.push(part);
+      u.bytes += part.length;
+      u.at = now;
+      uploads.set(i.upload, u);
+      return { upload: i.upload, bytes: u.bytes };
+    },
+  },
+];

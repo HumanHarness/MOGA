@@ -6,8 +6,9 @@
 //
 // Each project open is a window of its own (windows.ts), all drawn here from one engine: each window's components work
 // in its scope (scope.ts), so its project, tabs, conversation and layout are its own.
-import { cleanup, colorScheme, computed, createMotion, effect, Image, mount, signal, Storage, Text, token, untracked, View, type ViewRef } from 'nsh';
-import { Button as Press, ResizablePanel, ResizablePanelGroup, type ResizeHandleContext } from 'nsh/base';
+import { SelectionToolbar } from './features/selection-toolbar';
+import { cleanup, colorScheme, computed, effect, mount, Storage, Text, untracked, View, type ViewRef } from 'nsh';
+import { ResizablePanel, ResizablePanelGroup, type ResizeHandleContext } from 'nsh/base';
 import { ClosingHint, handleState } from './ui/collapse';
 import { Window } from 'nsh/desktop';
 import { InPanel } from './ui/spot';
@@ -17,8 +18,6 @@ import { Head } from 'nsh/web';
 import { follow, Panel, PanelBody, PanelHeader, refs, windowSize } from './ui/panel';
 import { Icon } from './ui/icon';
 import { IconButton } from './ui/button';
-import { SPRING } from './ui/motion';
-import mark from './art/moga-mark.svg';
 import { ChatPane } from './features/chat';
 import { AssetsPane, LibraryViewSwitch } from './features/assets';
 import { ProjectMenu, PublishProjectDialog } from './features/cloud';
@@ -28,7 +27,7 @@ import { HistoryCounts } from './features/inbox';
 import { queue } from './features/review';
 import { PreviewPane } from './features/preview';
 import { TimelinePanel } from './features/timeline';
-import { SettingsScreen, settingsOpen } from './features/settings';
+import { SettingsScreen } from './features/settings';
 import { watchForUpdates } from './features/update';
 import { Rail } from './features/rail';
 import { loadPlugins } from './features/plugins';
@@ -53,13 +52,18 @@ import {
   type Stack,
   type Target,
 } from './panels';
-import { error, info, launching, loadChats, loadProject, mode, notice, type Notice, uiLangTag } from './store';
+import { failures, overall, railNote } from './features/imports';
+import { error, info, launching, loadChats, loadProject, mode, uiLangTag } from './store';
+import { settingsOpen } from './features/settings-open';
+import './launch';
 import { op, projectId, WEB, type ProjectEntry } from './api';
 import { bindShortcuts } from './shortcuts';
+import { unzoom, Zoomed } from './ui/zoom';
 import { FormatDialog } from './features/format';
 import { ExportDialog, ExportsPane, EXPORTS } from './features/export';
 import { ChangelogDialog, showWhatsNew } from './features/changelog';
 import { AnalyticsDialog, askAnalytics } from './features/consent';
+import { FeedbackShareDialog } from './features/feedback-share';
 import { LayoutDialog } from './features/setup';
 import { AccountDialogs } from './features/account';
 import { BetaLock, untilUnlocked } from './features/beta';
@@ -68,7 +72,9 @@ import { GuideLayer } from './features/guide';
 // every panel's own guide, offered by the right-click menu of its tab
 import './features/panel-guides';
 import { Palette } from './features/palette';
+import { Snackbar } from './features/snackbar';
 import { aiWorking, Launcher } from './features/launcher';
+import { noteActive } from './features/home';
 import { openLinked } from './features/projects';
 import { Splash, splashReady } from './features/splash';
 import { ensureEngine } from './features/engine';
@@ -95,6 +101,10 @@ onScope(() => {
     place: 'side',
     order: 20,
     render: () => <AssetsPane />,
+    // files coming in: the switch is a ring of how far all of them have got, and marks one that did not come in
+    progress: overall,
+    alert: () => failures() > 0,
+    note: railNote,
     // the control bar: this project's cloud sync, what is done with the whole project, and how the library lists
     actions: () => (
       <View class="flex-row items-center gap-(--space-1)">
@@ -399,7 +409,10 @@ function App() {
     <View
       class="flex-1 flex-row gap-(--panel-gap) bg-surface-container-highest p-(--panel-gap)"
       onLayout={bind((e) => windowSize.set({ width: e.bounds.size.width, height: e.bounds.size.height }))}
-      onMouseMove={bind((e) => draggingPanel() && follow(e.pagePosition))}
+      onMouseMove={bind((e) => {
+        noteActive();
+        if (draggingPanel()) follow(unzoom(e.pagePosition));
+      })}
     >
       <Rail />
       <View class="flex-1" ref={bind((r: ViewRef) => (refs().area = r))} testID="layout">
@@ -432,68 +445,22 @@ function App() {
       <If when={first()}>
         <ChangelogDialog />
         <AnalyticsDialog />
+        <FeedbackShareDialog />
         <LayoutDialog />
         <AccountDialogs />
         <PublishProjectDialog />
       </If>
       <GuideLayer />
-      {/* what a shortcut just did (撤回了…), for a moment, over the bottom of the window */}
+      {/* what is picked, said about right there: over where the snack bar shows */}
+      <SelectionToolbar />
+      {/* what a shortcut just did (撤回了…), for a moment, and an error until it is closed, over the bottom of the window */}
       <Snackbar />
+      {/* everything coming in (files, Hub downloads), each with how far it has got, until the last one is in */}
       {/* the launch, over everything: the mark, then a zoom through it into the app */}
       <If when={first()}>
         <Splash />
       </If>
     </View>
-  );
-}
-
-/** What just happened, for a moment over the bottom of the window, with one step on from it: a tertiary-container pill
- * (like the videos' step chip) that grows in on the spatial spring and fades out on the fast effects spring. */
-function Snackbar() {
-  const kept = signal<Notice | null>(null);
-  const m = createMotion({ initial: { opacity: 0, scale: 0.9, translateY: 12 } });
-  // a motion's promise may not settle where frames do not run; the snack bar never waits on it past its length
-  const play = (spec: Parameters<typeof m.play>[0]) =>
-    Promise.race([m.play(spec), new Promise<{ finished: boolean }>((r) => setTimeout(() => r({ finished: true }), 400))]);
-  effect(() => {
-    const n = notice();
-    if (n) {
-      kept.set(n);
-      void play({ keyframes: { opacity: [0, 1], scale: [0.9, 1], translateY: [12, 0] }, spring: SPRING.spatial });
-    } else if (untracked(kept)) {
-      void play({ keyframes: { opacity: [1, 0], scale: [1, 0.9], translateY: [0, 12] }, spring: SPRING.effectsFast }).then(() => !notice() && kept.set(null));
-    }
-  });
-  const n = () => kept();
-  return (
-    <If when={n()}>
-      <View class="absolute inset-x-0 bottom-(--space-6) items-center" style={{ pointerEvents: 'box-none' }}>
-        <View
-          class={`min-h-12 flex-row items-center gap-(--space-3) rounded-(--radius-full) bg-tertiary-container py-(--space-2) pl-(--space-4) shadow-lg ${n()!.action ? 'pr-(--space-2)' : 'pr-(--space-5)'}`}
-          style={m.style}
-          testID="notice"
-        >
-          <Image src={mark} style={{ width: 20, height: 20, tintColor: token('on-tertiary-container') }} />
-          <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-on-tertiary-container" testID="notice-text">
-            {n()!.text}
-          </Text>
-          <If when={n()!.action}>
-            <Press
-              onPress={() => {
-                const a = n()?.action;
-                notice.set(null);
-                a?.run();
-              }}
-              class="h-10 justify-center rounded-(--radius-full) bg-on-tertiary-container px-(--space-4) hover:bg-on-tertiary-container/90"
-              accessibilityLabel={n()!.action!.label}
-              testID="notice-action"
-            >
-              <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-semibold text-tertiary-container">{n()!.action!.label}</Text>
-            </Press>
-          </If>
-        </View>
-      </View>
-    </If>
   );
 }
 
@@ -529,20 +496,22 @@ function FloatingPanel(props: { id: string; s: Win }) {
         if (!e.open && e.reason !== 'parentClose') s.run(() => dockBack(props.id));
       }}
     >
-      <View class="flex-1 bg-surface-container-highest p-(--panel-gap)" testID={`window-${props.id}`}>
-        {!p ? null : p.chrome === false ? (
-          p.render()
-        ) : (
-          <Panel testID={`panel-${p.id}`}>
-            <PanelHeader icon={p.icon} title={p.title} handle={p.id}>
-              <View class="flex-1" />
-              {p.actions?.()}
-              <IconButton icon="panels-top-left" label={tr('layout.dock_back')} size="sm" onPress={() => dockBack(props.id)} testID={`dock-${p.id}`} />
-            </PanelHeader>
-            <PanelBody>{p.render()}</PanelBody>
-          </Panel>
-        )}
-      </View>
+      <Zoomed>
+        <View class="flex-1 bg-surface-container-highest p-(--panel-gap)" testID={`window-${props.id}`}>
+          {!p ? null : p.chrome === false ? (
+            p.render()
+          ) : (
+            <Panel testID={`panel-${p.id}`}>
+              <PanelHeader icon={p.icon} title={p.title} handle={p.id}>
+                <View class="flex-1" />
+                {p.actions?.()}
+                <IconButton icon="panels-top-left" label={tr('layout.dock_back')} size="sm" onPress={() => dockBack(props.id)} testID={`dock-${p.id}`} />
+              </PanelHeader>
+              <PanelBody>{p.render()}</PanelBody>
+            </Panel>
+          )}
+        </View>
+      </Zoomed>
     </Window>
   );
 }
@@ -563,7 +532,10 @@ function ProjectWindow(props: { s: Win }) {
       >
         {/* on the web the window is the browser tab: its title */}
         <Head title={s.run(windowTitle)} lang={uiLangTag()} />
-        <App />
+        {/* Ctrl/⌘ + and − (the desktop): the whole window, zoomed */}
+        <Zoomed>
+          <App />
+        </Zoomed>
       </Window>
       {/* panels popped out into windows of their own (the desktop only) */}
       <Each of={WEB ? [] : s.run(floating)}>{(id) => <FloatingPanel id={id()} s={s} />}</Each>

@@ -1,6 +1,8 @@
 // Feedback on what a person points at: a component picked on the preview, a block or lane on the timeline, a circled
 // region. One selection, the stretch of time it is about (set by dragging the range on the ruler while the preview
 // follows), and what the person says about it: a comment, or good or bad.
+import { track } from './consent';
+import { askShare } from './feedback-share';
 import { untracked } from 'nsh';
 import { op, type Region, type Timeline } from '../api';
 import {
@@ -25,6 +27,7 @@ import {
   type ElementPick,
   type Selection,
 } from '../store';
+import { layerFocus, layerSpan } from './layer-focus';
 import { t as tr } from 'nsh/i18n';
 import type { IconName } from '../ui/icon';
 import { here, scoped, scopedComputed, scopeEffect } from '../scope';
@@ -58,8 +61,9 @@ export function pickLayer(scene: string, layer: string, box?: Region) {
 }
 /**
  * A double click on a component, on the timeline or on the preview, opens what it is in a tab of its own: the asset it
- * shows (played on its own), the composition it nests, or else the layer as the composition writes it (a code layer's
- * page, any other layer's JSON), to read.
+ * shows (played on its own), the composition it nests, or else the element alone in a layer's tab (layer-focus.ts): it
+ * plays over its own stretch with a timeline of its own, and its source (a code layer's page, any other layer's JSON)
+ * is a press away.
  */
 export function openLayer(scene: string, layer: string) {
   const tl = timeline();
@@ -334,26 +338,30 @@ export async function submit(how: AfterSaying = afterSaying()) {
   const at = here();
   // every element picked, or the track, goes with the note: the agent gets each of them as it is now
   const layers = [...new Set(picksOf(s).map((k) => k.layer))];
-  if (w === 'note')
-    await addNote(
-      {
-        t: span().from,
-        ...(span().to > span().from ? { to: span().to } : {}),
-        scene: s.scene,
-        layer: s.layer,
-        ...(layers.length > 1 || (layers.length && !s.layer) ? { layers } : {}),
-        ...(s.scope === 'track' && s.track ? { track: s.track } : {}),
-      },
-      text,
-      rating,
-    );
-  else await markExample(s, w, text, rating);
+  const given =
+    w === 'note'
+      ? await addNote(
+          {
+            t: span().from,
+            ...(span().to > span().from ? { to: span().to } : {}),
+            scene: s.scene,
+            layer: s.layer,
+            ...(layers.length > 1 || (layers.length && !s.layer) ? { layers } : {}),
+            ...(s.scope === 'track' && s.track ? { track: s.track } : {}),
+          },
+          text,
+          rating,
+        )
+      : await markExample(s, w, text, rating);
+  track('feedback_after', { after: how, kind: w === 'note' ? 'comment' : 'mark', verdict: w === 'note' ? 'none' : w });
   await at.run(() => {
     reset();
     // the card stays open on what is picked, ready for the next thing to say about it
     if (selection()) writing.set('note');
     return followUp(text, how);
   });
+  // the first feedback asks once whether to share it with the MOGA team
+  askShare(given?.id);
 }
 // something picked is something to say about: the card opens ready to write, its dimensions and tags in sight
 scopeEffect(() => {
@@ -377,17 +385,65 @@ export function quoteSelection(s: Selection | null) {
 
 // ---- looking at one component alone: the preview shows only it, the timeline zooms to its stretch
 export const solo = scoped<string | null>(null);
+/** Shows the picked component alone, or everything again (F). */
+export function toggleFocus() {
+  const l = selection()?.layer;
+  if (l) solo.set(solo() === l ? null : l);
+}
+/** The selection toolbar's words, given the focus by Enter once something is picked. */
+let sayInput: { focus(): void } | null = null;
+export const setSayInput = (r: { focus(): void } | null) => (sayInput = r);
+export function focusSay() {
+  if (!selection() || !sayInput) return false;
+  sayInput.focus();
+  return true;
+}
+/** Comment on what was just picked: the toolbar shows for the pick a turn later, then its words take the focus. */
+export function sayAboutIt() {
+  writing.set('note');
+  setTimeout(() => void focusSay(), 0);
+}
 /** Tracks hidden on the preview, and tracks shown alone (several may be), by name: a way of looking, not an edit. */
 export const hiddenTracks = scoped<string[]>([]);
 export const soloTracks = scoped<string[]>([]);
 const flip = (list: string[], x: string) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
 export const toggleHidden = (track: string) => hiddenTracks.set(flip(hiddenTracks(), track));
 export const toggleSolo = (track: string) => soloTracks.set(flip(soloTracks(), track));
+/** The tracks what is picked sits on: a track itself, or the tracks of its elements. */
+export function pickedTracks() {
+  const s = selection();
+  if (s?.scope === 'track' && s.track) return [s.track];
+  const ls = s?.layer ? [s.layer] : (s?.layers ?? []);
+  return (timeline()?.tracks ?? []).filter((t) => t.parts.some((p) => ls.includes(p.layer))).map((t) => t.track);
+}
+/** Whether every track of what is picked is hidden on the preview. */
+export const pickedHidden = () => {
+  const ts = pickedTracks();
+  return ts.length > 0 && ts.every((t) => hiddenTracks().includes(t));
+};
+/** Hides what is picked on the preview, or shows it again (H). */
+export function toggleHide() {
+  const ts = pickedTracks();
+  if (!ts.length) return;
+  hiddenTracks.set(pickedHidden() ? hiddenTracks().filter((t) => !ts.includes(t)) : [...new Set([...hiddenTracks(), ...ts])]);
+}
 /** What the preview shows: the components alone (a soloed one, the soloed tracks'), and the hidden tracks'. */
 export const looking = scopedComputed(() => {
   const tl = timeline();
   const layersOf = (tracks: string[]) => (tl?.tracks ?? []).filter((t) => tracks.includes(t.track)).flatMap((t) => t.parts.map((p) => p.layer));
+  // a layer's tab draws its element alone, whatever else is soloed
+  const f = layerFocus();
+  if (f) return { layers: [f.layer], hidden: [] };
   return { layers: [...(solo() ? [solo()!] : []), ...layersOf(soloTracks())], hidden: layersOf(hiddenTracks()) };
+});
+// a layer's tab keeps the playhead inside its element's stretch
+scopeEffect(() => {
+  const s = layerSpan();
+  if (!s) return;
+  untracked(() => {
+    const t = playhead();
+    if (t < s.from - 1e-6 || t >= s.to) playhead.set(s.from);
+  });
 });
 
 /** What 发表 does once it is saved, as the split button's menu and its own label say it. */

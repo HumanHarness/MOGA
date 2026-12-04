@@ -1,0 +1,40 @@
+{
+  "title": "Count up",
+  "description": "One big number that lands on its value: each digit spins like a slot reel and settles left to right (or counts on a long decelerating curve), with a prefix, a suffix and a label; plain on the frame or on a tile with a filling bar. Give it its own box (about 1200 × 600 plain, 640 × 560 as a tile).",
+  "properties": {
+    "target": { "type": "number", "description": "The number it lands on", "default": 12480 },
+    "places": { "type": "number", "description": "Decimal places (-1: as many as target is written with)", "default": -1, "minimum": -1, "maximum": 4 },
+    "prefix": { "type": "string", "description": "Before the number ($, €, ×…)", "default": "" },
+    "suffix": { "type": "string", "description": "After the number (%, k, +…)", "default": "+" },
+    "label": { "type": "string", "description": "What the number is, under it (empty: none)", "default": "videos rendered this week", "x-m3e-text": true },
+    "look": {
+      "type": "string",
+      "description": "plain: the number on the frame; tile: on a card with a bar that fills with it",
+      "enum": ["plain", "tile"],
+      "default": "plain"
+    },
+    "roll": { "type": "boolean", "description": "Spin each digit like a slot reel (false: count up)", "default": true },
+    "start": { "type": "number", "description": "Seconds into the element it springs in", "default": 0.2, "minimum": 0 },
+    "hold": {
+      "type": "number",
+      "description": "Seconds it stays settled before it leaves (0: it leaves so it is gone at the element's end)",
+      "default": 0,
+      "minimum": 0
+    },
+    "exit": { "type": "boolean", "description": "Leave at the end of the hold (false: stay to the element's end)", "default": true },
+    "focus": {
+      "type": "number",
+      "description": "1: the number is what the eye is on; keyframe toward 0.3 to push it back (dimmer, softer, smaller)",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    }
+  },
+  "x-moga-preview": {
+    "w": 1200,
+    "h": 600,
+    "attrs": { "target": 12480, "suffix": "+", "label": "videos rendered this week" },
+    "dur": 4
+  }
+}

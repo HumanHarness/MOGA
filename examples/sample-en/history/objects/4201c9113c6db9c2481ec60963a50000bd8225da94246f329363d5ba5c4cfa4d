@@ -1,0 +1,42 @@
+{
+  "name": "MOGA sample project",
+  "lang": "en",
+  "forbiddenNames": ["Studio", "MOGA Studio"],
+  "packages": {
+    "m3e-button": {
+      "name": "@m3e/button",
+      "version": "0.0.1",
+      "hash": "sha256-ba7f81f652441a092a56b58aa2eab83182cc13674ff6aeb243049e8125079a6a"
+    },
+    "m3e-chip": {
+      "name": "@m3e/chip",
+      "version": "0.0.1",
+      "hash": "sha256-5ad47c520b7355bffd44dbb19299c4befddd939edc9077ff99a21f308437c5df"
+    },
+    "m3e-icon-button": {
+      "name": "@m3e/icon-button",
+      "version": "0.0.1",
+      "hash": "sha256-642472a4d8d061624584a4769f05f67e756d66291bb5e54b284e31c11a7e8e12"
+    },
+    "m3e-list": {
+      "name": "@m3e/list",
+      "version": "0.0.1",
+      "hash": "sha256-b1d7fc7634c5375daf5230ee6787d8badf4891f1270fc65674a410efd2e19d4b"
+    },
+    "m3e-loading-indicator": {
+      "name": "@m3e/loading-indicator",
+      "version": "0.0.1",
+      "hash": "sha256-f25a9bc05a9f6d6abca22e8eb7d267900b0f51478194a51b22f83471409baa61"
+    },
+    "m3e-shape": {
+      "name": "@m3e/shape",
+      "version": "0.0.1",
+      "hash": "sha256-5b9b65b2f0320d016716924d024c45cbeda55341e9f1bac756f661e1d7f1bdcd"
+    },
+    "m3e-text-field": {
+      "name": "@m3e/text-field",
+      "version": "0.0.1",
+      "hash": "sha256-526716c0ed33a060488a8f633f6856c059f253c079c12e7de04eca59f9a6d3f4"
+    }
+  }
+}

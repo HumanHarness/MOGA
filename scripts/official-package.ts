@@ -10,7 +10,8 @@ import path from 'node:path';
 import { createContext } from '../ops/context.ts';
 import { registry } from '../ops/registry.ts';
 
-export type Pack = { dir: string; shared: string; folder: string; name: string; title: string; description: string };
+/** cover: a picture in dir for the Hub card (hub_cover), in place of the first component's packed covers */
+export type Pack = { dir: string; shared: string; folder: string; name: string; title: string; description: string; cover?: string };
 
 export const PACKS: Record<string, Pack> = {
   motion: {
@@ -49,6 +50,52 @@ export const PACKS: Record<string, Pack> = {
     description:
       "Show a product the way launch films do: a screenshot on a realistic phone, laptop or browser window, or on a phone or laptop in real 3D that turns and floats (three.js), plus a pointer that clicks, a notification, a callout and a spotlight. Devices modelled from scratch, in the scheme's colours, each arriving on its own, with the guide that teaches an agent to frame a screenshot and time the gestures on it.",
   },
+  'industrial-ui': {
+    dir: 'examples/industrial-ui',
+    shared: 'kit.ts',
+    folder: 'industrial-ui',
+    cover: 'cover.jpg',
+    name: '@moga/industrial-ui',
+    title: 'Industrial UI',
+    description:
+      'A clean industrial sci-fi look for whole films: the screen frame with a running timecode and bar counter, section heads with wide English over bold Chinese, a wordmark, decoding readouts, numbered records and specification rows, hairline tables, cut-corner tiles and buttons, a typed terminal, screenshots as figures, one word as large as the frame, and shutter transitions. Paper and ink with one acid accent in four looks, short mechanical motion, with the guide that teaches an agent to lay out and time a film in it.',
+  },
+  'data-motion': {
+    dir: 'examples/data-motion',
+    shared: 'data.ts',
+    folder: 'data-motion',
+    name: '@moga/data-motion',
+    title: 'Data motion',
+    description:
+      "Numbers and charts that move: bars growing one after another, a line drawing itself with a marker reading its tip, a ring filling to a share, a number whose digits spin like slot reels, a before-and-after dumbbell, and a waffle of cells filling in. Each counts to its value as the mark that carries it lands, in the scheme's own colours, with the guide that teaches an agent to pick the chart and time it.",
+  },
+  callouts: {
+    dir: 'examples/callouts',
+    shared: 'note.ts',
+    folder: 'callouts',
+    name: '@moga/callouts',
+    title: 'Callouts',
+    description:
+      "The moments an explainer is built from: a chapter card whose number hits hard, a line whose key words are marked by hand (highlight, underline, circle or strike), a note with a hand-drawn arrow to its target, steps that light up one by one, and a hub with spokes drawing out to what connects to it. In the scheme's own colours, with the guide that teaches an agent to time them against the voice.",
+  },
+  backgrounds: {
+    dir: 'examples/backgrounds',
+    shared: 'bg.ts',
+    folder: 'backgrounds',
+    name: '@moga/backgrounds',
+    title: 'Backgrounds',
+    description:
+      "The ground a shot stands on and the texture over it: a mesh gradient that flows in the scheme's colours, a dot field that breathes and pulses on a beat, light falling across a wall with a sweep that catches it, halftone dots that move like print, and film grain over everything. Drawn on the GPU from time alone, so every render matches, with the guide that teaches an agent to keep the words readable on them.",
+  },
+  launch: {
+    dir: 'examples/launch',
+    shared: 'launch.ts',
+    folder: 'launch',
+    name: '@moga/launch',
+    title: 'Launch',
+    description:
+      "The beats of a launch film as whole scenes: a split-flap countdown, a logo traced by a pen and flooded with colour, a claim slammed out phrase by phrase, a name landing like an airport board, and an address typed into a bar and clicked. In the scheme's own colours, with the guide that teaches an agent to order them and put them on the music.",
+  },
 };
 
 const REPO = path.resolve(import.meta.dirname, '..');
@@ -81,11 +128,14 @@ export async function officialPackage(id: string, argv: string[]) {
   const OUT = path.join(REPO, 'out/packages');
   // pack from a copy, so the covers it renders land outside the example
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), `moga-${id}-`));
-  fs.cpSync(SRC, scratch, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+  // (only the example's own out folder: a component named out-… or outline-… still goes)
+  const skip = path.join(SRC, 'out');
+  fs.cpSync(SRC, scratch, { recursive: true, filter: (s) => s !== skip && !s.startsWith(skip + path.sep) });
   const packer = createContext(scratch);
   let file: string;
   if (publish) {
-    const r = (await registry.run('hub_publish', meta, packer)) as { name: string; version: string; file: string };
+    const cover = pack.cover ? { cover: path.join(SRC, pack.cover) } : {};
+    const r = (await registry.run('hub_publish', { ...meta, ...cover }, packer)) as { name: string; version: string; file: string };
     file = path.resolve(scratch, r.file);
     console.log(`published ${r.name}@${r.version}`);
   } else file = path.resolve(scratch, ((await registry.run('pack_folder', meta, packer)) as { file: string }).file);

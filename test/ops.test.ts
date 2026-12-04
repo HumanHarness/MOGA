@@ -94,6 +94,15 @@ test('patch_composition applies JSON Patch and refuses a broken result', async (
   const intro = (await run('get_composition', { name: 'teaser' })).elements.find((e: any) => e.elements?.some((x: any) => x.id === 'headline'));
   assert.equal(intro.elements.find((x: any) => x.id === 'headline').props.y, 470);
   await assert.rejects(run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/elements/nobody/props/y', value: 1 }] }), /does not exist/);
+  // a single object where a list goes says which list, not "e.some is not a function" from deep in compile
+  await assert.rejects(
+    run('patch_composition', { name: 'teaser', patch: [{ op: 'add', path: '/elements/-', value: { id: 'x1', type: 'text', motion: { use: 'pop' } } }] }),
+    /^Error: \/elements\/4\/motion \(x1\) is a list, not object: e\.g\. "motion": \[\{ "use": "pop", "at": 0\.5 \}\]/,
+  );
+  await assert.rejects(
+    run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/elements', value: { a: {} } }] }),
+    /\/elements is a list of elements/,
+  );
 });
 
 test('notes round-trip: add, list open, resolve', async () => {

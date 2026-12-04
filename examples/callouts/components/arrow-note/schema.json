@@ -1,0 +1,84 @@
+{
+  "title": "Arrow note",
+  "description": "A note and a hand-drawn arrow to what it is about: the note pops in where it is placed, a curved arrow draws from its edge toward the target, stopping just short, and its head flicks on. Points are frame pixels at 1080p; place it over the whole frame, above what it points at.",
+  "properties": {
+    "text": {
+      "type": "string",
+      "description": "The note, a few words",
+      "default": "New in 2.0",
+      "x-m3e-text": true
+    },
+    "tx": {
+      "type": "number",
+      "description": "The target's x in frame pixels at 1080p",
+      "default": 1200,
+      "x-m3e-animatable": true
+    },
+    "ty": {
+      "type": "number",
+      "description": "The target's y in frame pixels at 1080p",
+      "default": 790,
+      "x-m3e-animatable": true
+    },
+    "lx": {
+      "type": "number",
+      "description": "The note's centre x in frame pixels at 1080p",
+      "default": 1500
+    },
+    "ly": {
+      "type": "number",
+      "description": "The note's centre y in frame pixels at 1080p",
+      "default": 420
+    },
+    "bend": {
+      "type": "number",
+      "description": "How much the arrow curves, -1 to 1 (0: straight; the sign picks the side)",
+      "default": 0.4,
+      "minimum": -1,
+      "maximum": 1
+    },
+    "look": {
+      "type": "string",
+      "description": "plain: the note as bold text; pill: on a pill in the primary colour",
+      "enum": ["plain", "pill"],
+      "default": "plain"
+    },
+    "start": {
+      "type": "number",
+      "description": "Seconds into the element the note pops in",
+      "default": 0.2,
+      "minimum": 0
+    },
+    "hold": {
+      "type": "number",
+      "description": "Seconds it stays settled before it leaves (0: it leaves so it is gone at the element's end)",
+      "default": 0,
+      "minimum": 0
+    },
+    "exit": {
+      "type": "boolean",
+      "description": "Leave at the end of the hold (false: stay to the element's end)",
+      "default": true
+    },
+    "focus": {
+      "type": "number",
+      "description": "1: the note is what the eye is on; keyframe toward 0.3 to push it back",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    }
+  },
+  "x-moga-preview": {
+    "attrs": {
+      "text": "New in 2.0",
+      "tx": 1200,
+      "ty": 790,
+      "lx": 1500,
+      "ly": 420,
+      "bend": -0.45
+    },
+    "dur": 3,
+    "under": "shot"
+  }
+}
