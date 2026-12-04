@@ -1,6 +1,7 @@
 // The first turn in a new, empty project (DP8), measured live: what the agent calls before it starts, with the newest
 // DeepSeek on OpenCode Go (OPENCODE_GO_API_KEY), as the web version runs it (MOGA's operations and the file tools, no
-// shell). An empty project has nothing to look at or list, so a good first turn reads nothing about it.
+// shell). A new project holds only its empty main composition: nothing to look at or list, so a good first turn reads
+// nothing about it, and builds in main rather than starting another composition.
 //   pnpm bench:empty [runs] [--web]     prints each first message's calls, writes out/bench/agent-empty.json or BENCH_OUT
 // --web: with what the web version adds (its note on the system prompt, no desktop-only operations).
 import fs from 'node:fs';
@@ -13,8 +14,12 @@ import { fileTools, joinTools } from '../agent/files.ts';
 import { askTools } from '../agent/ask.ts';
 import { DESKTOP_ONLY, WEB_NOTE } from '../agent/web-note.ts';
 import { Project } from '../ops/project.ts';
+import { registry } from '../ops/registry.ts';
+import type { Context } from '../ops/context.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
+// the projects it makes are listed in a MOGA home of its own, not the person's
+process.env.MOGA_HOME ??= fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const key = process.env.OPENCODE_GO_API_KEY;
 if (!key) throw new Error('set OPENCODE_GO_API_KEY');
 /** First messages a person writes in a new project: a greeting, a question, a request to make something. */
@@ -65,9 +70,9 @@ ENGINES.deepseek.turn = (i, on) => {
 
 /** One first message in a new, empty project; a question the agent asks is skipped, as a person may, so it goes on. */
 async function first(text: string) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-agent-empty-'));
-  for (const sub of ['compositions', 'assets', 'media']) fs.mkdirSync(path.join(dir, sub), { recursive: true });
-  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ name: '新项目' }, null, 2) + '\n');
+  // made as the Studio makes one: with its empty main composition
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-agent-empty-')), 'p');
+  await registry.run('new_project', { name: '新项目', dir, lang: 'zh' }, { surface: 'http' } as Context);
   const m: Run = { calls: [], input: 0 };
   runs.set(dir, m);
   const project = new Project(dir);
@@ -104,7 +109,7 @@ async function first(text: string) {
   console.log(
     `${text.slice(0, 22).padEnd(24)} ${String(m.calls.length).padStart(2)} calls  ${String(probes.length).padStart(2)} probes  ${asked ? 'asked  ' : ''}${String(m.input).padStart(7)} input  ${t.s}s  ${reply.status}  ${m.calls.map((c) => c.tool).join(' ')}`,
   );
-  fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(path.dirname(dir), { recursive: true, force: true });
   return t;
 }
 const report = (await Promise.all(Array.from({ length: RUNS }, () => FIRST.map(first)).flat())).sort((a, b) => FIRST.indexOf(a.text) - FIRST.indexOf(b.text));
@@ -113,6 +118,6 @@ fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, JSON.stringify({ model: DEEPSEEK.model, web: WEB, turns: report }, null, 2));
 const all = report.length;
 console.log(
-  `probes per first turn: ${(report.reduce((a, t) => a + t.probes, 0) / all).toFixed(2)}  calls: ${(report.reduce((a, t) => a + t.calls.length, 0) / all).toFixed(2)}  input: ${Math.round(report.reduce((a, t) => a + t.input, 0) / all)}`,
+  `probes per first turn: ${(report.reduce((a, t) => a + t.probes, 0) / all).toFixed(2)}  calls: ${(report.reduce((a, t) => a + t.calls.length, 0) / all).toFixed(2)}  input: ${Math.round(report.reduce((a, t) => a + t.input, 0) / all)}  compositions besides main: ${report.reduce((a, t) => a + t.made.filter((n) => n !== 'main').length, 0)}`,
 );
 process.exit(0);

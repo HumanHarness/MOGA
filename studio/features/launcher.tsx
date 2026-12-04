@@ -16,7 +16,7 @@ import { TextField } from '../ui/field';
 import { Icon, type IconName } from '../ui/icon';
 import { LogoMark } from '../ui/logo';
 import { op, SERVED, WEB, type ChatSummary, type ProjectEntry } from '../api';
-import { chat, chats, info, launching, leftProject, openChat } from '../store';
+import { chat, chats, info, launching, leftProject, openChat, uiLocale } from '../store';
 import { goTo, openPackFile } from './projects';
 import { pickProjectFolder } from './folder';
 import { reachable } from './beta';
@@ -248,7 +248,7 @@ function Page() {
     if (!v) return;
     const w = here();
     try {
-      const p = asking() === 'new' ? await op<ProjectEntry>('new_project', { name: v }) : await op<ProjectEntry>('open_project', { dir: v });
+      const p = asking() === 'new' ? await op<ProjectEntry>('new_project', { name: v, lang: uiLocale() }) : await op<ProjectEntry>('open_project', { dir: v });
       await w.run(() => {
         asking.set(null);
         text.set('');

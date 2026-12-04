@@ -1,10 +1,12 @@
 // What a message says of the project when the person is on no composition (DP8): how much it holds, and the
-// compositions by name, so a first turn starts from what is there instead of looking for it. A new project holds
-// nothing, and the agent is told so: with no word on it, a model looks at the frame, lists the files and searches
-// before it answers "hello" (live, deepseek-v4.1-flash on the web version).
+// compositions by name, so a first turn starts from what is there instead of looking for it. A new project holds only
+// its main composition with nothing in it, and the agent is told so and to build there: with no word on it, a model
+// looks at the frame, lists the files and searches before it answers "hello" (live, deepseek-v4.1-flash on the web
+// version), or starts a second composition beside the one the person sees.
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Project } from '../ops/project.ts';
+import { MAIN_COMPOSITION } from '../ops/projects.ts';
 import { mediaKind } from '../ops/references.ts';
 
 /** How many compositions a message names; the rest are counted. */
@@ -22,6 +24,16 @@ function mediaCount(dir: string): number {
   return n;
 }
 
+/** The main composition's document, while it has no element. */
+function emptyMain(project: Project): { meta?: { title?: string } } | null {
+  try {
+    const d = project.get('compositions', MAIN_COMPOSITION.name) as { meta?: { title?: string }; elements?: unknown[]; scenes?: unknown[] };
+    return d.elements?.length || d.scenes?.length ? null : d;
+  } catch {
+    return null;
+  }
+}
+
 /** <project-now>: the project's compositions (name, length, size), how many assets and media files it has, and for an
  * empty one that there is nothing to read yet and where to start. */
 export function projectNow(project: Project): string {
@@ -29,6 +41,13 @@ export function projectNow(project: Project): string {
   const assets = project.list('assets').length;
   const media = mediaCount(project.dir);
   const head = `<project-now compositions="${comps.length}" assets="${assets}" media="${media}">`;
+  // a new project: its main composition with nothing in it yet, where the agent builds, as the person sees it open
+  const main = comps.length === 1 && comps[0] === MAIN_COMPOSITION.name && !assets && !media ? emptyMain(project) : null;
+  if (main)
+    return `${head}
+This project is new: its one composition is its main composition, named ${MAIN_COMPOSITION.name}${main.meta?.title ? ` (the person sees its title "${main.meta.title}"; tools take the name ${MAIN_COMPOSITION.name})` : ''}. It is empty and this is all of it: ${JSON.stringify(main)}. There is no asset, media file or frame either, so there is nothing to look at, list, search or read, ${MAIN_COMPOSITION.name} included: do not call get_composition, search or look before you build.
+Answer a greeting or a question in words. To make something, ask what is open (ask_person) or build it in ${MAIN_COMPOSITION.name}: add its elements with patch_composition name ${MAIN_COMPOSITION.name} (path /elements/-; replace /meta/duration for another length, set_format for another size), or write it whole with put_composition name ${MAIN_COMPOSITION.name}. Do not call new_composition.
+</project-now>`;
   if (!comps.length && !assets && !media)
     return `${head}
 This project is new and empty: no composition, asset, media file or frame yet, so there is nothing to look at, list, search or read. Do not explore it.

@@ -14,6 +14,10 @@ _Avoid_: workspace, repo
 A video with its own size, frame rate and length, made of elements and other compositions. A composition placed inside another is still a composition, written inline or referenced by name.
 _Avoid_: scene, group, precomp, sub-composition, clip, shot
 
+**Main composition**:
+The composition a new project starts with, `main` (主合成, Main in English): empty, 1920×1080 at 30 fps for 10 seconds, open in the preview as the project opens, so the person and the Agent build there instead of starting another. It is an ordinary composition, renamed, resized or deleted like any; the sample project and an opened project file have none of their own.
+_Avoid_: default composition, root composition, entry composition, 默认合成
+
 **Element**:
 One thing a composition shows or plays, with its own start and end in that composition: a video, audio, text, image, code, shape or adjustment.
 _Avoid_: layer, track, item, node
