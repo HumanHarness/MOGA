@@ -21,6 +21,10 @@ test('vp9 and prores: the codecs that keep alpha, in their own files', () => {
   // a constant quality in libvpx needs the bitrate cap off
   assert.deepEqual(vp9.slice(vp9.indexOf('-crf'), vp9.indexOf('-crf') + 4), ['-crf', '30', '-b:v', '0']);
   assert.ok(vp9.includes('-auto-alt-ref'));
+  // libvpx's speeds past good mode's last (5) are its realtime mode
+  assert.equal(vp9[vp9.indexOf('-deadline') + 1], 'realtime');
+  const slow = encodeArgs(30, false, { codec: 'vp9', preset: 'fast' });
+  assert.deepEqual(slow.slice(slow.indexOf('-deadline'), slow.indexOf('-deadline') + 4), ['-deadline', 'good', '-cpu-used', '4']);
   assert.equal(pixelFormat('vp9', true), 'yuva420p');
   assert.equal(pixelFormat('vp9', false), 'yuv420p');
   const prores = encodeArgs(30, false, { codec: 'prores' }, true);
