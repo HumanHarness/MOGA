@@ -12,7 +12,7 @@ import * as diag from '../runtime/diag.ts';
 import { launchChromium } from './chromium.ts';
 
 export type Grabber = {
-  /** Paints frame n and returns its picture (JPEG at quality). */
+  /** Paints frame n and returns its picture (JPEG at quality; a PNG with its transparency for a grabber opened with alpha). */
   frame(n: number, quality: number): Promise<Buffer>;
   errors: string[];
   close(): Promise<void>;
@@ -31,8 +31,9 @@ const freePort = () =>
 /** How long one DevTools call may take; a frame of a heavy page takes well under a second. */
 const ANSWER_MS = Number(process.env.MOGA_GRAB_ANSWER_MS) || 30000;
 
-/** A grabber on `url` (a stage page), width × height. Throws where begin-frame control is not offered. */
-export async function openGrabber(url: string, width: number, height: number): Promise<Grabber> {
+/** A grabber on `url` (a stage page), width × height. Throws where begin-frame control is not offered. With alpha,
+ * the page has no white behind it and each picture is a PNG that keeps what is transparent. */
+export async function openGrabber(url: string, width: number, height: number, alpha = false): Promise<Grabber> {
   const port = await freePort();
   // one process per grabber (browser, renderer and compositor together): three grabbers then take about the memory
   // of the one browser with three pages they replace, instead of half as much again
@@ -78,6 +79,7 @@ export async function openGrabber(url: string, width: number, height: number): P
     const call = (method: string, params: object = {}) => send(method, params, sessionId);
     await call('Runtime.enable');
     await call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    if (alpha) await call('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
     await call('Page.navigate', { url });
     const evaluate = async (expression: string) => {
       const r = await call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
@@ -106,7 +108,7 @@ export async function openGrabber(url: string, width: number, height: number): P
         let pic: Buffer | null = null;
         for (let k = 0; k < 5 + settle; k++) {
           const r = await diag.span('render.grab', () =>
-            call('HeadlessExperimental.beginFrame', { interval: 1000 / 60, screenshot: { format: 'jpeg', quality } }),
+            call('HeadlessExperimental.beginFrame', { interval: 1000 / 60, screenshot: alpha ? { format: 'png' } : { format: 'jpeg', quality } }),
           );
           if (r.screenshotData) pic = Buffer.from(r.screenshotData, 'base64');
           if (k < settle) continue;

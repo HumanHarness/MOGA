@@ -1,0 +1,99 @@
+// How a render's frames become a video file (FR4): the codecs (H.264 and H.265 in MP4, VP9 in WebM, ProRes in .mov),
+// what final and draft encode with, ffmpeg's arguments for each, and the part of the frame a render of one element
+// keeps. ops/render.ts runs the encoder; the web version's export (web/src/export.ts) reads the same settings.
+/** How a video is encoded, beyond final or draft: the codec, quality (CRF) or a target bitrate, the encoder's speed, the
+ * keyframe interval and the sound's bitrate. Each one left out takes final's (or draft's) value. */
+export type Encode = {
+  /** h264 and h265 write an MP4; vp9 a WebM and prores (ProRes: 4444 when transparent, 422 HQ otherwise) a .mov,
+   * the two that keep a transparent render's alpha. */
+  codec?: Codec;
+  /** Constant quality, 0 (lossless) to 51; lower is better and larger. ProRes has none. */
+  crf?: number;
+  /** A target bitrate in kbps instead of a constant quality. */
+  bitrate?: number;
+  preset?: (typeof PRESETS)[number];
+  /** Seconds between keyframes. */
+  keyframe?: number;
+  /** The sound's bitrate in kbps. */
+  audio?: number;
+};
+export const CODECS = ['h264', 'h265', 'vp9', 'prores'] as const;
+export type Codec = (typeof CODECS)[number];
+/** The codecs that keep an alpha channel. */
+export const ALPHA_CODECS: readonly Codec[] = ['vp9', 'prores'];
+/** The file a codec writes into. */
+export const videoExt = (codec: Codec | undefined): 'mp4' | 'webm' | 'mov' => (codec === 'vp9' ? 'webm' : codec === 'prores' ? 'mov' : 'mp4');
+export const PRESETS = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium', 'slow', 'slower', 'veryslow'] as const;
+/** What final and draft are, so the Studio can show them and a person start from one. */
+export const ENCODE_DEFAULTS = {
+  final: { codec: 'h264', crf: 18, preset: 'veryfast', keyframe: 2, audio: 192 },
+  draft: { codec: 'h264', crf: 26, preset: 'ultrafast', keyframe: 2, audio: 128 },
+} as const;
+/** x264's speeds as libvpx's cpu-used (0 slowest, 8 fastest). */
+const VPX_SPEED: Record<(typeof PRESETS)[number], number> = {
+  ultrafast: 8,
+  superfast: 7,
+  veryfast: 6,
+  faster: 5,
+  fast: 4,
+  medium: 3,
+  slow: 2,
+  slower: 1,
+  veryslow: 0,
+};
+/** ffmpeg's video arguments for an encode (with alpha: the codec keeps the frames' transparency). */
+export function encodeArgs(fps: number, fast: boolean, e: Encode = {}, alpha = false): string[] {
+  const d = ENCODE_DEFAULTS[fast ? 'draft' : 'final'];
+  const codec = e.codec ?? d.codec;
+  const g = ['-g', String(Math.max(1, Math.round(fps * (e.keyframe ?? d.keyframe))))];
+  if (codec === 'prores')
+    // ProRes is intra-only and has no CRF: the profile sets the quality (4444 carries alpha), draft is the lighter 422 LT
+    return ['-c:v', 'prores_ks', '-profile:v', alpha ? '4444' : fast ? 'lt' : 'hq', '-vendor', 'apl0', ...(alpha ? ['-alpha_bits', '16'] : [])];
+  const rate = e.bitrate
+    ? ['-b:v', `${Math.round(e.bitrate)}k`, '-maxrate', `${Math.round(e.bitrate * 1.5)}k`, '-bufsize', `${Math.round(e.bitrate * 2)}k`]
+    : ['-crf', String(e.crf ?? d.crf)];
+  if (codec === 'vp9')
+    return [
+      '-c:v',
+      'libvpx-vp9',
+      '-deadline',
+      'good',
+      '-cpu-used',
+      String(VPX_SPEED[e.preset ?? d.preset]),
+      '-row-mt',
+      '1',
+      // a constant quality in libvpx is a CRF with no bitrate cap
+      ...(e.bitrate ? rate : [...rate, '-b:v', '0']),
+      ...g,
+      ...(alpha ? ['-auto-alt-ref', '0'] : []),
+    ];
+  const h265 = codec === 'h265';
+  return [
+    '-c:v',
+    h265 ? 'libx265' : 'libx264',
+    '-preset',
+    e.preset ?? d.preset,
+    ...rate,
+    ...g,
+    ...(h265 ? ['-tag:v', 'hvc1', '-x265-params', 'log-level=error'] : []),
+  ];
+}
+/** The pixel format a codec is written in: 4:2:0 for delivery, ProRes' own, and each with alpha when it keeps it. */
+export function pixelFormat(codec: Codec | undefined, alpha: boolean): string {
+  if (codec === 'prores') return alpha ? 'yuva444p10le' : 'yuv422p10le';
+  return alpha && codec === 'vp9' ? 'yuva420p' : 'yuv420p';
+}
+/** A rectangle of the frame, in its pixels: what a render of one element keeps. */
+export type Crop = { x: number; y: number; w: number; h: number };
+/** A crop in composition pixels as the pixels of a render at scale: even sides (as 4:2:0 wants), inside the frame. */
+export function scaleCrop(c: Crop, scale: number, W: number, H: number): Crop {
+  const fw = Math.round(W * scale),
+    fh = Math.round(H * scale);
+  const even = (n: number) => Math.max(2, Math.floor(n / 2) * 2);
+  // the part of the box inside the frame
+  const x = Math.min(fw - 2, Math.max(0, Math.round(c.x * scale))),
+    y = Math.min(fh - 2, Math.max(0, Math.round(c.y * scale)));
+  const w = even(Math.min(fw, Math.round((c.x + c.w) * scale)) - x),
+    h = even(Math.min(fh, Math.round((c.y + c.h) * scale)) - y);
+  return { x, y, w, h };
+}

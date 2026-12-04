@@ -3,6 +3,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
@@ -70,4 +71,42 @@ test('add_code adds a page from a file; lint names a network load and a page on 
   const issues = (await run('lint', { composition: 'code', render: false })).issues.filter((x: any) => x.element === 'spin');
   assert.deepEqual(issues.map((x: any) => x.rule).sort(), ['code/clock', 'code/network']);
   await assert.rejects(run('add_code', { composition: 'code', html: '<p>x</p>', file: 'spin.html' }), /one of the two/);
+});
+
+test('a code layer renders alone and transparent: cut to its box, its ground left out, alpha kept', async () => {
+  const frameAt = (file: string, codec: string[], t: number) => {
+    const out = path.join(ctx.project.dir, 'out', `alpha-${t}.png`);
+    execFileSync('ffmpeg', ['-v', 'error', '-y', ...codec, '-ss', String(t), '-i', path.join(ctx.project.dir, file), '-frames:v', '1', out]);
+    return PNG.sync.read(fs.readFileSync(out));
+  };
+  // what share of a frame is see-through, and what share solid
+  const alpha = (p: { data: Buffer; width: number; height: number }) => {
+    let clear = 0,
+      solid = 0;
+    for (let i = 3; i < p.data.length; i += 4) {
+      if (p.data[i] === 0) clear++;
+      else if (p.data[i] === 255) solid++;
+    }
+    const n = p.width * p.height;
+    return { clear: clear / n, solid: solid / n };
+  };
+  const webm = await run('render', { composition: 'code', element: 'knot', alone: true, transparent: true, quality: 'draft' });
+  assert.equal(webm.out, 'out/code-knot.webm');
+  assert.deepEqual([webm.from, webm.to], [0, 4]);
+  const w = frameAt(webm.out, ['-c:v', 'libvpx-vp9'], 2);
+  // the knot's box (1600 × 800), not the composition's 1920 × 1080; the title beside it is not in the picture
+  assert.deepEqual([w.width, w.height], [1600, 800]);
+  const a = alpha(w);
+  assert.ok(a.clear > 0.5 && a.solid > 0.05, `the knot over nothing: ${JSON.stringify(a)}`);
+
+  const mov = await run('render', { composition: 'code', element: 'knot', alone: true, transparent: true, encode: { codec: 'prores' }, quality: 'draft' });
+  assert.equal(mov.out, 'out/code-knot.mov');
+  const m = frameAt(mov.out, [], 2);
+  assert.deepEqual([m.width, m.height], [1600, 800]);
+  assert.ok(alpha(m).clear > 0.5);
+
+  // an H.264 video has no alpha channel to keep transparency in
+  await assert.rejects(run('render', { composition: 'code', transparent: true, encode: { codec: 'h264' } }), /keeps no transparency/);
+  await assert.rejects(run('render', { composition: 'code', alone: true }), /name it with element/);
+  await assert.rejects(run('render', { composition: 'code', transparent: true, out: 'out/x.mp4' }), /\.webm file/);
 });

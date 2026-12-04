@@ -89,7 +89,7 @@ const change = (now: number, before: number) => {
 
 function Stat(props: { label: string; value: string; note?: string; testID?: string }) {
   return (
-    <View class="min-w-24 flex-1 gap-(--space-1)" testID={props.testID}>
+    <View class="min-w-36 flex-1 gap-(--space-1)" testID={props.testID}>
       <Text class={`${SMALL} text-muted-foreground`}>{props.label}</Text>
       <Text class="text-(length:--type-title-medium) leading-(--type-title-medium-line) tabular-nums font-medium text-foreground">{props.value}</Text>
       <Text class={`${SMALL} tabular-nums text-muted-foreground`}>{props.note ?? ' '}</Text>
@@ -102,9 +102,14 @@ function Stat(props: { label: string; value: string; note?: string; testID?: str
 function Heatmap(props: { days: Day[] }) {
   const picked = signal<string | null>(null);
   const width = signal(0);
+  // as many of the latest weeks as fit at CELL or larger (a narrow card shows fewer weeks, not smaller squares)
+  const shown = () => {
+    const all = Math.ceil(props.days.length / 7);
+    return width() ? Math.max(1, Math.min(all, Math.floor((width() + GAP) / (CELL + GAP)))) : all;
+  };
   const cell = () => {
-    const n = Math.ceil(props.days.length / 7);
-    return Math.max(8, Math.min(MAX_CELL, Math.floor((width() - (n - 1) * GAP) / n)));
+    const n = shown();
+    return Math.max(CELL, Math.min(MAX_CELL, Math.floor((width() - (n - 1) * GAP) / n)));
   };
   const levelOf = () => {
     // the shades split the days that had anything into quarters, so a heavy week does not wash out the rest
@@ -121,7 +126,7 @@ function Heatmap(props: { days: Day[] }) {
   const weeks = () => {
     const out: Day[][] = [];
     for (let k = 0; k < props.days.length; k += 7) out.push(props.days.slice(k, k + 7));
-    return out;
+    return out.slice(-shown());
   };
   const focus = () => props.days.find((d) => d.date === picked()) ?? props.days.at(-1)!;
   const said = () => {
@@ -149,8 +154,9 @@ function Heatmap(props: { days: Day[] }) {
           </View>
         ))}
       </View>
-      <View class="flex-row items-center gap-(--space-3)">
-        <Text class={`${SMALL} flex-1 tabular-nums text-foreground line-clamp-1`} testID="home-day">
+      {/* the day, and the legend beside it, or under it when the card is narrow */}
+      <View class="flex-row flex-wrap items-center justify-between gap-x-(--space-3) gap-y-(--space-1)">
+        <Text class={`${SMALL} min-w-0 tabular-nums text-foreground`} testID="home-day">
           {said()}
         </Text>
         <View class="flex-row items-center" style={{ gap: GAP }}>
