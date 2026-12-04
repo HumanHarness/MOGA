@@ -2,7 +2,7 @@
 // for watching and commenting, not for moving things, so the keys play, step, jump, pick a stretch and comment on it
 // (an editor's cut, trim and move keys have nothing to do here). Defaults follow common editors: Space plays, the
 // arrows step a frame, Shift and an arrow a second, I and O set where a stretch starts and ends, M comments.
-import { effect, keymap, signal, Storage } from 'nsh';
+import { effect, keymap, platform, signal, Storage } from 'nsh';
 import { composition, loadProject, paletteOpen, playhead, playing, selection, tell, timeline, tellError } from './store';
 import { settingsOpen } from './features/settings-open';
 import { op } from './api';
@@ -12,10 +12,21 @@ import { opName } from './features/history';
 import { focusSay, pickWholeFrame, sayAboutIt, quoteSelection, seek, setEnd, toggleFocus, toggleHide, writing } from './features/feedback';
 import { t as tr } from 'nsh/i18n';
 import { resetZoom, zoomIn, zoomLabel, zoomOut, ZOOMS } from './ui/zoom';
+import { pressSwitch, railPanels } from './panels';
 
 /** `repeat`: a held key keeps doing it (stepping), else once per press. `always`: in a text field too (Escape).
- * `over`: before the focused control's own binding of the keys (a text field's Ctrl+= and Ctrl+−). */
-export type Action = { id: string; label: string; keys: string; run: () => void; repeat?: boolean; always?: boolean; over?: boolean };
+ * `over`: before the focused control's own binding of the keys (a text field's Ctrl+= and Ctrl+−). `overClicked`:
+ * before the press of a button a click focused (Space plays after a click on a menu button), not one Tab focused. */
+export type Action = {
+  id: string;
+  label: string;
+  keys: string;
+  run: () => void;
+  repeat?: boolean;
+  always?: boolean;
+  over?: boolean;
+  overClicked?: boolean;
+};
 
 const fps = () => timeline()?.fps ?? 30;
 const end = () => timeline()?.duration ?? 0;
@@ -50,6 +61,11 @@ export function zoomAndSay(how: () => void) {
 /** Actions the app menu carries with their keys (macOS's View menu): while it is set, the menu takes those keys. */
 export const MENU_ACTIONS = ['ui-zoom-in', 'ui-zoom-out', 'ui-zoom-reset'];
 export const menuTakesKeys = signal(false);
+
+/** The rail's first nine switches each have a number. */
+const RAIL_KEYS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+/** The action that presses the rail's switch at `index` (from 0), if it has one. */
+export const railAction = (index: number) => ACTIONS.find((a) => a.id === `rail-${index + 1}`);
 
 export const ACTIONS: Action[] = [
   {
@@ -91,6 +107,7 @@ export const ACTIONS: Action[] = [
       return tr('shortcut.play');
     },
     keys: 'space',
+    overClicked: true,
     run: () => playing.set(!playing()),
   },
   {
@@ -291,6 +308,23 @@ export const ACTIONS: Action[] = [
     keys: 'mod+shift+n',
     run: () => void newWindow(),
   },
+  // Ctrl/⌘ and a number press the rail's switch at that spot, as a click does (a panel showing flashes). In a browser
+  // those keys switch its tabs, so there it is Ctrl+Shift and a number, Ctrl on a Mac too (⌘⇧3, 4 and 5 are macOS's
+  // screenshots)
+  ...RAIL_KEYS.map((n): Action => ({
+    id: `rail-${n}`,
+    // in a text field too, before its own keys: a field has no use for them
+    always: true,
+    over: true,
+    get label() {
+      return tr('shortcut.rail', { n });
+    },
+    keys: platform.os === 'web' ? `ctrl+shift+${n}` : `mod+${n}`,
+    run: () => {
+      const p = railPanels()[n - 1];
+      if (p) pressSwitch(p.id);
+    },
+  })),
   {
     // ⌘, on a Mac, Ctrl+, elsewhere, as in most apps; again (like the rail's button) goes back to the panels
     id: 'settings',
@@ -340,21 +374,26 @@ export function setKeys(id: string, keys: string): string | null {
   return null;
 }
 
-/** Binds every action in the window; bound again when the person changes a key. Not while typing in a field. */
+/** Binds every action in the window; bound again when the person changes a key. Not while typing in a field. Space
+ * plays as in an editor, also over a button a click focused (a header's menu button, an icon button, the trigger a
+ * closed menu gives the focus back to) rather than pressing it again; a button Tab or the arrows focused keeps Space,
+ * and every button keeps Return, as its own press ([decision](../docs/decisions/studio.md#space-plays)). */
 export function bindShortcuts() {
   effect(() => {
     const once: Record<string, () => void> = {};
     const held: Record<string, () => void> = {};
     const anywhere: Record<string, () => void> = {};
     const over: Record<string, () => void> = {};
+    const clicked: Record<string, () => void> = {};
     const menu = menuTakesKeys();
     for (const a of ACTIONS) {
       if (menu && MENU_ACTIONS.includes(a.id)) continue;
       const k = keysOf(a);
-      if (shown(k)) (a.over ? over : a.always ? anywhere : a.repeat ? held : once)[k] = a.run;
+      if (shown(k)) (a.over ? over : a.always ? anywhere : a.repeat ? held : a.overClicked ? clicked : once)[k] = a.run;
     }
     const off = [
       keymap.bind(once, { when: 'notEditing' }),
+      keymap.bind(clicked, { when: 'notEditing', overFocused: 'pointer' }),
       keymap.bind(held, { when: 'notEditing', repeat: true }),
       keymap.bind(anywhere, { when: 'always' }),
       keymap.bind(over, { when: 'always', overFocused: true }),

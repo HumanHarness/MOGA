@@ -391,6 +391,16 @@ library.files_filter:
   de: 'Medien und Skills'
   fr: 'Médias et compétences'
   pt: 'Mídias e habilidades'
+library.folder_detail:
+  en: 'Folder · Items: %{n}'
+  zh: '文件夹 · %{n} 项'
+  zh-Hant: '資料夾 · %{n} 項'
+  ja: 'フォルダ · %{n} 項目'
+  ko: '폴더 · 항목 %{n}개'
+  es: 'Carpeta · Elementos: %{n}'
+  de: 'Ordner · Einträge: %{n}'
+  fr: 'Dossier · Éléments : %{n}'
+  pt: 'Pasta · Itens: %{n}'
 library.folder_name:
   en: 'Folder name'
   zh: '文件夹名'
@@ -411,16 +421,6 @@ library.frame_then:
   de: 'Das Bild von damals'
   fr: "L'image d'alors"
   pt: 'O quadro da época'
-library.from:
-  en: 'From %{project}'
-  zh: '来自 %{project}'
-  zh-Hant: '來自 %{project}'
-  ja: '%{project} から'
-  ko: '%{project}에서'
-  es: 'De %{project}'
-  de: 'Aus %{project}'
-  fr: 'De %{project}'
-  pt: 'De %{project}'
 library.go_to:
   en: 'Go to'
   zh: '跳到'
