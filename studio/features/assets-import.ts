@@ -1,12 +1,13 @@
 // The library's side of bringing files in (the import module, imports.tsx, moves the bytes): the lately-brought-in rows
 // shown first, and linking a codebase folder. Split from assets.tsx.
 import { op } from '../api';
-import { untracked } from 'nsh';
-import { info, loadProject, tell, tellError } from '../store';
+import { loadProject, tell, tellError } from '../store';
 import { t as tr } from 'nsh/i18n';
-import { here, scopeEffect, scoped } from '../scope';
+import { here, scoped } from '../scope';
 import { browse, fresh } from './assets-library';
-import { importLater, onImported, type Later } from './imports';
+import { onImported } from './imports';
+// the media a project opened from the web still lacks come in through media-state.ts
+import './media-state';
 
 /** What came in shows first in the library, marked new; the project's summary is read again too (an imported
  * composition's tab is named by its title, as its row is). Told by the import module once a batch is in. */
@@ -16,26 +17,6 @@ onImported(async (got) => {
   await loadProject();
   await w.run(browse);
 });
-/** A project opened from the web (a sample, a public project) opens before its large media are in: they come now, each
- * a placeholder with its bar in the library and the rail's ring counting them all. Once per project in each window. */
-const bringing = new Set<string>();
-scopeEffect(() => {
-  const i = info();
-  if (i?.later) untracked(() => void bringLater(i.id));
-});
-async function bringLater(id: string) {
-  const w = here();
-  const key = `${w.key}:${id}`;
-  if (bringing.has(key)) return;
-  bringing.add(key);
-  try {
-    await importLater(await op<Later[]>('fetch_media', { list: true }));
-  } catch {
-    // listed again the next time the project is read
-  } finally {
-    bringing.delete(key);
-  }
-}
 /** The product's source, a folder linked where it is (never copied) or a Git repository cloned: @ then reaches its
  * files and folders, its components and design tokens.
  * A folder dropped on the library is linked the same way. */
