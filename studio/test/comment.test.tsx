@@ -25,7 +25,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.clear('id:clock');
     await app.type('id:clock', '6.2');
     await app.submit('id:clock');
-    await app.keyboard.press('m');
+    await app.keyboard.press('c');
     // the scope is there at once: this frame, of this film
     await app.waitFor('id:card-path', { timeout: 5000 });
     expect(app.shows('label:画面 6.20 s')).toBe(true);

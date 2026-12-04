@@ -4,6 +4,9 @@
 // called in the tab, with the names, descriptions and schemas the MCP server gives, and the file tools (read, write,
 // edit, ls, find, grep) over the project in browser storage; no bash, as a tab has no shell. Services a page cannot call
 // directly go through this site's relay (worker.ts).
+import fs from 'node:fs';
+import path from 'node:path';
+import { Buffer } from 'buffer';
 import type { Context } from '../../ops/context.ts';
 import { apiTurn, type Tools } from '../../agent/api-chat.ts';
 import { fileTools, joinTools } from '../../agent/files.ts';
@@ -12,7 +15,7 @@ import { active, listModels, readProviders, route } from '../../agent/providers.
 
 export type EngineId = 'api' | 'claude' | 'codex' | 'deepseek';
 export type { Ask, ToolCall, TurnEvent, TurnInput, TurnResult } from '../../agent/turn.ts';
-import type { TurnEvent, TurnInput, TurnResult } from '../../agent/turn.ts';
+import type { Image, TurnEvent, TurnInput, TurnResult } from '../../agent/turn.ts';
 import { say } from './words.ts';
 import { DESKTOP_ONLY, WEB_NOTE } from '../../agent/web-note.ts';
 export type EngineModel = { id: string; name: string; description?: string; isDefault?: boolean };
@@ -26,7 +29,7 @@ export type Engine = {
 };
 
 type Registry = {
-  operations: { name: string; description: string; input: object }[];
+  operations: { name: string; description: string; input: object; image?: boolean }[];
   run(name: string, input: unknown, ctx: Context): Promise<unknown>;
 };
 let bound: { registry: Registry; ctx: (projectDir?: string) => Context } | null = null;
@@ -37,6 +40,19 @@ export function bindEngine(b: typeof bound) {
 
 route.via = (p) => (p.browser ? null : `${location.origin}/relay/${p.id}`);
 
+/** The pictures an operation that shows something answers with (look), as mcp/server.ts sends them: without them a
+ * model that can see is told only where the picture was written. */
+function pictures(result: unknown, dir: string): Image[] {
+  return (Array.isArray(result) ? result : [result])
+    .map((r) => (r as { file?: string } | null)?.file)
+    .filter((f): f is string => !!f && fs.existsSync(path.resolve(dir, f)))
+    .slice(0, 4)
+    .map((f) => ({
+      mimeType: /\.jpe?g$/i.test(f) ? 'image/jpeg' : 'image/png',
+      data: Buffer.from(fs.readFileSync(path.resolve(dir, f)) as Uint8Array).toString('base64'),
+    }));
+}
+
 function registryTools(projectDir: string): Tools {
   if (!bound) throw new Error('MOGA has not started in this tab yet');
   const { registry, ctx } = bound;
@@ -46,7 +62,13 @@ function registryTools(projectDir: string): Tools {
     async call(name, input) {
       if (DESKTOP_ONLY.has(name)) return { ok: false, text: `${name} is not available in MOGA's web version` };
       try {
-        return { ok: true, text: JSON.stringify(await registry.run(name, input, { ...ctx(projectDir), surface: 'mcp', lintAtEnd: true })) };
+        const c = ctx(projectDir);
+        const result = await registry.run(name, input, { ...c, surface: 'mcp', lintAtEnd: true });
+        return {
+          ok: true,
+          text: JSON.stringify(result),
+          images: registry.operations.find((o) => o.name === name)?.image ? pictures(result, c.project.dir) : undefined,
+        };
       } catch (e) {
         return { ok: false, text: (e as Error).message };
       }
