@@ -12,8 +12,8 @@ import { spots } from '../ui/spot';
 import { registerGuide, type Guide } from './guides';
 import { hideDemoRows, libraryView, setView, showDemoRows } from './assets';
 import { frameAll, panTo, timeLeft, zoom, zoomTo } from './timeline';
-import { noteFocused, seek } from './feedback';
-import { historyHere, resetHistory } from './history';
+import { seek } from './feedback';
+import { resetHistory } from './history';
 import { hideDemoExports, showDemoExports, exportDialog } from './export';
 
 /** What the person had before a guide's demos moved it, put back when it ends. */
@@ -421,67 +421,19 @@ const CHAT: Guide = {
   ],
 };
 
-// ---- feedback and history: what was said about the film, and every change it led to, by a person or an agent
-let historyWasHere = true;
+// ---- history: every version, by a person or an agent, looked at before and after and gone back to
 const HISTORY: Guide = {
   id: 'history',
   panel: true,
   get title() {
     return tr('guide.history.title');
   },
-  enter: () => {
-    keep();
-    historyWasHere = historyHere();
-  },
+  enter: () => keep(),
   leave: () => {
-    resetHistory(historyWasHere);
-    noteFocused.set(null);
+    resetHistory();
     putBack();
   },
   tasks: [
-    {
-      id: 'say',
-      get title() {
-        return tr('guide.comments.say.title');
-      },
-      get why() {
-        return tr('guide.comments.say.title');
-      },
-      blocked: noFilm,
-      demo: [{ do: 'point', target: 'feedback-hint', say: () => tr('guide.comments.say.say1'), skip: () => !!selection() }],
-    },
-    {
-      id: 'go',
-      get title() {
-        return tr('guide.comments.go.title');
-      },
-      get why() {
-        return tr('guide.comments.go.title');
-      },
-      blocked: () => noFilm(),
-      demo: [
-        { do: 'press', target: 'comment-first', say: () => tr('guide.comments.go.say1') },
-        { do: 'point', target: 'comment-first', say: () => tr('guide.comments.go.say2') },
-      ],
-      reset: () => {
-        noteFocused.set(null);
-        putBack();
-      },
-    },
-    {
-      id: 'read',
-      get title() {
-        return tr('guide.history.read.title');
-      },
-      get why() {
-        return tr('guide.history.read.title');
-      },
-      demo: [
-        { do: 'press', target: 'history-scope', say: () => tr('guide.history.read.say1') },
-        { do: 'press', target: 'history-scope', say: () => tr('guide.history.read.say2') },
-      ],
-      reset: () => resetHistory(historyWasHere),
-    },
     {
       id: 'back',
       get title() {
@@ -508,7 +460,7 @@ const HISTORY: Guide = {
         { do: 'type', target: 'snapshot-name', text: () => tr('guide.history.demo_name'), say: () => tr('guide.history.snapshot.say1') },
         { do: 'point', target: 'snapshot-save', say: () => tr('guide.history.snapshot.say2') },
       ],
-      reset: () => resetHistory(historyWasHere),
+      reset: () => resetHistory(),
     },
   ],
 };

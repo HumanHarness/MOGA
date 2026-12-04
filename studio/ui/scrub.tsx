@@ -123,7 +123,18 @@ function adjustable(s: () => Scrub, label: string, text?: string) {
  * colour. A press anywhere on it jumps there; held and dragged, wherever it went down, it moves the value by the
  * pointer's travel (a swipe across the track is the whole range). lg is the play bar's height, sm a row in a list.
  */
-export function Slider(props: Scrub & { label: string; text?: string; size?: 'sm' | 'lg'; onStart?: () => void; testID?: string; handleTestID?: string }) {
+export function Slider(
+  props: Scrub & {
+    label: string;
+    text?: string;
+    size?: 'sm' | 'lg';
+    onStart?: () => void;
+    /** Stretches of the range to light up on the track (where a compared version changed something), cut around the handle. */
+    ranges?: { from: number; to: number }[];
+    testID?: string;
+    handleTestID?: string;
+  },
+) {
   const width = signal(0);
   const held = signal(false);
   const lg = props.size === 'lg';
@@ -148,6 +159,21 @@ export function Slider(props: Scrub & { label: string; text?: string; size?: 'sm
         style={{ left: a, width: w }}
       />
     );
+  };
+  /** A lit stretch, as the track's parts are drawn, less the gap around the handle. */
+  const lit = (a: number, b: number) => {
+    const h = x(props.value);
+    const parts = [
+      [a, Math.min(b, h - gap)],
+      [Math.max(a, h + gap), b],
+    ].filter(([l, r]) => r! - l! >= 1);
+    return parts.map(([l, r]) => (
+      <View
+        class={`absolute ${lg ? 'h-4' : 'h-2'} rounded-(--radius-xs) bg-tertiary`}
+        style={{ left: l!, width: r! - l!, opacity: 0.85, pointerEvents: 'none' }}
+        testID={props.testID ? `${props.testID}-range` : undefined}
+      />
+    ));
   };
   const s = (): Scrub => props;
   return (
@@ -187,6 +213,7 @@ export function Slider(props: Scrub & { label: string; text?: string; size?: 'sm
     >
       {seg(0, x(props.value) - gap, true)}
       {seg(x(props.value) + gap, width(), false)}
+      {(props.ranges ?? []).flatMap((r) => lit(x(r.from), x(r.to)))}
       <View
         class="absolute top-0 bottom-0 w-6 -ml-(--space-4) items-center justify-center"
         style={{ left: x(props.value), pointerEvents: 'none' }}

@@ -38,7 +38,8 @@ import { PREVIEW } from '../panels';
 import { adds, clickLayer, pickedHere, pickLayer, openLayer, seek, picksOf } from './feedback';
 import { docTitle, OpenTabs, tabsInTimeline } from './tabs';
 import { ExportButton } from './export';
-import { CompareLabels, CompareStage, comparing } from './compare';
+import { CompareBar, CompareStage, changedRanges, comparing } from './compare';
+import { RevertButton } from './history';
 import { Slider } from '../ui/scrub';
 import { double, LASSO_STEP, Outline, outlineBox, pickTool, PickTool } from './preview-pick';
 import { t as tr } from 'nsh/i18n';
@@ -420,7 +421,6 @@ function Toolbar() {
       <If when={!tabsInTimeline()} else={<View class="flex-1" />}>
         <OpenTabs />
       </If>
-      <CompareLabels />
       {/* a layer's tab plays its element; its source (a code layer's page, any other element's JSON) is one press away */}
       <If when={layerFocus()}>
         <IconButton
@@ -579,6 +579,8 @@ function PlayBar(props: { d: number }) {
       label={tr('preview.time')}
       text={stamp(playhead())}
       size="lg"
+      // a compare tab: where the version looked at changed something lights up on the bar
+      ranges={changedRanges()}
       testID="playbar"
       handleTestID="playbar-handle"
     />
@@ -723,6 +725,8 @@ export function PreviewPane() {
             </View>
             <If when={showing()}>
               <View class="gap-(--space-3) px-(--space-7) pb-(--space-3) pt-(--space-3)">
+                {/* a compare tab: how the two versions are looked at, over the bar they play on, and going back to before */}
+                <CompareBar end={<RevertButton />} />
                 <View class="flex-row items-center gap-(--space-4)">
                   <IconButton
                     icon={playing() ? 'pause' : 'play'}

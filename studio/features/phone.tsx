@@ -10,7 +10,7 @@ import { t as tr } from 'nsh/i18n';
 import { AssetsPane } from './assets';
 import { ChatPane } from './chat';
 import { ExportsPane } from './export';
-import { FeedbackHistoryPane } from './feedback-history';
+import { HistoryPane } from './history';
 import { PhoneSettings } from './phone-settings';
 import { Snackbar } from './snackbar';
 import { queue } from './review';
@@ -26,7 +26,7 @@ const SECTIONS: Section[] = [
     title: () => tr('panel.history'),
     icon: 'rotate-ccw-clock',
     sf: 'clock.arrow.circlepath',
-    render: () => <FeedbackHistoryPane />,
+    render: () => <HistoryPane />,
     badge: () => queue().length,
   },
   { id: 'exports', title: () => tr('panel.exports'), icon: 'download', sf: 'square.and.arrow.down', render: () => <ExportsPane /> },
