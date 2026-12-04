@@ -3,6 +3,7 @@
 // the frame with its whole thread (NoteDetail): what the agent changed for it, fixed or not yet, a follow-up, handled.
 import { computed, signal, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
+import { POINTER } from '../ui/cursors';
 import { Hint, IconButton } from '../ui/button';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import { t as tr } from 'nsh/i18n';
@@ -85,7 +86,7 @@ export function Ticks(props: { from: number; to: number }) {
           onPress={() => openSaid(it)}
           selected={picked(it)}
           class="absolute items-center justify-center"
-          style={{ left: x(it.t) - HIT / 2, top: 0, width: HIT, height: HIT, cursor: 'pointer' }}
+          style={{ left: x(it.t) - HIT / 2, top: 0, width: HIT, height: HIT, cursor: POINTER }}
           accessibilityLabel={it.text}
           tooltip={<Hint>{it.text}</Hint>}
           testID={`tick-${it.key}`}

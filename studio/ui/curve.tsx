@@ -2,6 +2,7 @@
 // right) whose two handles are dragged in the square, with the four numbers (x1, y1, x2, y2) under it and a few curves to
 // start from. Time runs across, the value up; a handle above the top or below the bottom swings past or pulls back first.
 // Drawn on a canvas, as ui/progress.tsx draws.
+import { dragCursor, PRECISE } from './cursors';
 import { Canvas, signal, Text, token, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Chip } from './chip';
@@ -65,7 +66,8 @@ export function CurveEditor(props: { value: Bezier; onChange: (p: Bezier) => voi
       <View class="gap-(--space-1)">
         <View
           class="rounded-(--radius-sm) bg-surface-container-highest"
-          style={{ width: W, height: H }}
+          // points are set precisely here; one held moves under the closed hand
+          style={{ width: W, height: H, cursor: held() === null ? PRECISE : dragCursor(true) }}
           onStartShouldSetResponder={() => true}
           onResponderGrant={grant}
           onResponderMove={move}
