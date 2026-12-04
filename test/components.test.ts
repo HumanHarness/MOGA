@@ -111,15 +111,21 @@ test('the stage doc carries the project components it uses, and no others', asyn
   assert.equal(ctx.project.assetDoc('botCard').components, undefined);
 });
 
-test('a frame drawn by a project component is drawn again once its code changes', async () => {
-  const keys = () => frameKeys(ctx.project.compiled({ composition: 'teaser' }), [0, 30], { scale: 1, quality: 90, dir: ctx.project.dir });
+test('a frame drawn by a project component is drawn again once its code changes, and only such a frame', async () => {
+  const keys = () => {
+    const c = ctx.project.compiled({ composition: 'teaser' });
+    return frameKeys(
+      c,
+      Array.from({ length: c.frames }, (_, n) => n),
+      { scale: 1, quality: 90, dir: ctx.project.dir },
+    );
+  };
   const before = keys();
   assert.deepEqual(keys(), before);
   const { code } = ctx.project.stageDoc('teaser').components!['progress-ring'];
   await run('put_component', { tag: 'progress-ring', code: code + '// edited\n' });
-  const after = keys();
-  assert.notEqual(after[0], before[0]);
-  assert.notEqual(after[1], before[1]);
+  const changed = keys().filter((k, n) => k !== before[n]).length;
+  assert.ok(changed > 0 && changed < before.length, `${changed} of ${before.length} frames`);
   await run('put_component', { tag: 'progress-ring', code });
   assert.deepEqual(keys(), before);
 });

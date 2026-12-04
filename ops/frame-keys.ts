@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { MG, REPO } from './project.ts';
 import type { Compiled, CompiledGroup } from '../core/types.ts';
 
-const CACHE_VERSION = 3;
+const CACHE_VERSION = 4;
 const STAGE_FILES = ['stage.html', 'runtime.ts', 'protocol.ts', 'adjust.ts', 'm3e.css', '../core/core.ts', '../core/grade.ts'].map((f) => `runtime/${f}`);
 let stageHash: string | undefined;
 const stageCodeHash = () =>
@@ -60,6 +60,11 @@ export function frameKeys(
     }
     return stats.get(f);
   };
+  // the project's own components a group draws: their code's version and their props' types and defaults, so an edited
+  // component renders again where it shows and nowhere else
+  const own = c.doc.components || {};
+  const drawn = (s: CompiledGroup) =>
+    [...new Set(s.layers.filter((l) => l.type === 'component').map((l) => String(l.props.tag)))].map((tag) => [tag, own[tag]?.v, own[tag]?.props]);
   const scene = (s: CompiledGroup) => [
     sceneKey(s),
     fileStamps(
@@ -67,6 +72,7 @@ export function frameKeys(
       s.layers.map((l) => l.props),
       stat,
     ),
+    drawn(s),
   ];
   const global = sha1({
     v: CACHE_VERSION,
@@ -74,8 +80,6 @@ export function frameKeys(
     meta: { w: c.meta.width, h: c.meta.height, fps, bg: c.meta.background, fonts: fileStamps(o.dir, c.meta.fonts, stat) },
     // what nested compositions paint (their documents and files); which of their frames shows follows the outer time
     nested: Object.entries(c.nested || {}).map(([name, n]) => [name, n.meta, n.groups.map(scene)]),
-    // the project's own components it draws: their code's version and their props' types and defaults
-    components: Object.entries(c.doc.components || {}).map(([tag, x]) => [tag, x.v, x.props]),
     tokens: c.tokens,
     theme: o.theme || c.meta.theme,
     scale: o.scale,

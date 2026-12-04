@@ -26,8 +26,8 @@ TypeScript, and most of MOGA was plain JavaScript.
      or jobs.
 3. **Frame cache.** Each frame's key hashes what is on screen at that frame: the live scenes' content, scene-local
    frame, transition state, theme, pixel scale and the stage code, plus each file a layer names (picture, clip, LUT,
-   a kept site's page or fonts) by its size and age, and each project component by its built code and its props'
-   defaults (ops/frame-keys.ts). Editing one scene re-renders only the frames
+   a kept site's page or fonts) by its size and age, and each project component a scene draws by its built code and
+   its props' defaults (ops/frame-keys.ts): editing a component re-renders only the frames it shows on. Editing one scene re-renders only the frames
    where it is visible; moving a scene in time reuses its frames; a hold is rendered once.
 4. **Background jobs.** `render` and `preview` take `background: true` over MCP and HTTP and return a job.
    `jobs` lists or waits, `cancel` interrupts (pages close, the encoder is killed, cached frames stay).
