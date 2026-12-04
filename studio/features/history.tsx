@@ -303,13 +303,16 @@ export function HistoryPane() {
   const latest = () => versions()[0]?.id;
   return (
     <View class="flex-1" testID="history-pane">
-      <View class="gap-(--space-2) px-(--space-4) pb-(--space-2) pt-(--space-1)">
-        <Looking />
-        {/* no preview on screen: the version before and after, held in view over the list while it scrolls */}
-        <If when={inline() && !inChat()}>
-          <InlineCompare bar={<CompareBar end={<RevertButton />} />} />
-        </If>
-      </View>
+      {/* held over the list only while a version is compared: nothing, and no room, otherwise */}
+      <If when={looked() || (inline() && !inChat())}>
+        <View class="gap-(--space-2) px-(--space-4) pb-(--space-2) pt-(--space-1)">
+          <Looking />
+          {/* no preview on screen: the version before and after, held in view over the list while it scrolls */}
+          <If when={inline() && !inChat()}>
+            <InlineCompare bar={<CompareBar end={<RevertButton />} />} />
+          </If>
+        </View>
+      </If>
       <Scroll class="flex-1" contentClass="gap-(--space-2) px-(--space-4) pt-(--space-1) pb-(--space-6)" testID="history">
         <HistoryTools />
         <ListCard>
