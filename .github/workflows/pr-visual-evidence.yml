@@ -24,7 +24,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: scripts/check-pr-visual-evidence.ts
           sparse-checkout-cone-mode: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with: { node-version: 22 }
       - env:
           GH_TOKEN: ${{ github.token }}
