@@ -32,6 +32,18 @@ Why chunks and not the one-file `.moga` pack: a Worker request carries at most 1
 
 Enforced by: [cloud saves and public projects](../../test/cloud.test.ts).
 
+<a id="package-media"></a>
+
+### Package media: a bundle's video and sound, kept in the same chunks
+
+A bundle can carry media items: footage, sound and stills filed under `media/` (`ops/package-format.ts` `MEDIA_TYPES`), each at most 256 MB and 1 GB together. A `.mogapkg` made locally holds them in its zip, stored uncompressed. The Hub keeps them apart: before publishing, `ops/hub.ts` takes them out of the zip (`splitMedia`), lists each file's pieces in the manifest's `remote` (size and the sha256 of each 32 MB chunk) and sends the pieces the Hub lacks to `/v1/chunks`, then the slim package. The Hub refuses a package whose pieces are not all there (409 with `missing`), records them in `package_chunks`, hands them out with `GET /v1/chunks/<hash>?package=<hash>` while that version and its package are listed, and the sweep leaves them alone. `hub_import` fetches the pieces, checks each and the whole file against the package's hashes, and puts the full package back together (`joinMedia`) before importing it.
+
+The package hash covers each file's sha256, not the zip, so the slim and full copies are the same version. A slim copy imported by hand is refused, so a bundle never comes in without its media.
+
+Why the project chunks: a Worker request carries at most 100 MB, the same footage in a project and a package is stored once, and `ops/download.ts` already fetches chunks with resume and a hash check.
+
+Enforced by: [package media](../../test/hub.test.ts), [media in a bundle](../../test/bundles.test.ts).
+
 ### Auto sync: save and take in, never merge
 
 A signed-in person can turn on auto sync for their computer (`set_cloud_sync`, `cloud/sync.json` in the MOGA home; `ops/cloud-sync.ts`). `moga serve` and `moga mcp` then look at their projects every 30 seconds by file size and time only, and save a project when it changed; they ask the Hub for another computer's save every 5 minutes. A command-line operation that writes syncs its project before it ends, so a headless agent's work reaches the cloud too. A sync takes in the other computer's save only when nothing changed here; when both changed it changes nothing and records a conflict, which the person settles by opening the cloud's beside this one (`cloud_pull`) or keeping this one (`cloud_save` force). The version history is the one thing joined: its log only grows, so a pull keeps this folder's lines and adds the cloud's, and a change to the history alone is never a conflict.

@@ -12,6 +12,7 @@
 //   POST   /v1/chunks/missing { hashes }        which of these chunks the Hub lacks                    (signed in)
 //   PUT    /v1/chunks/<sha256-hex>              one chunk, at most CHUNK bytes, checked against its hash (signed in)
 //   GET    /v1/chunks/<sha256-hex>?project=<id> a chunk of a public snapshot (anyone) or of your own project; Range
+//   GET    /v1/chunks/<sha256-hex>?package=<hash>  a piece of a listed package's media file (anyone); Range
 //   POST   /v1/projects { name }                a new cloud project                                    (signed in)
 //   GET    /v1/projects?q=&sort=&official=&limit=&offset=  public projects: sort updated (default, newest published),
 //                                        hot (opens in the last 7 days), rising (the gain over the week before) or opens
@@ -86,7 +87,7 @@ export function readManifest(m: unknown): { error: string } | { manifest: Manife
 }
 
 /** Sizes of the chunks the Hub has, among these. */
-async function chunkSizes(env: Env, hashes: string[]): Promise<Map<string, number>> {
+export async function chunkSizes(env: Env, hashes: string[]): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   for (let i = 0; i < hashes.length; i += 90) {
     const part = hashes.slice(i, i + 90);
@@ -189,6 +190,18 @@ async function putChunk(env: Env, req: Request, who: Who, hash: string): Promise
 }
 
 async function getChunk(env: Env, req: Request, u: URL, hash: string): Promise<Response> {
+  // a piece of a bundle's media file: anyone's, while a listed version with that content is on the Hub
+  const pkg = u.searchParams.get('package');
+  if (pkg !== null) {
+    const ok = await env.DB.prepare(
+      `SELECT 1 AS ok FROM package_chunks pc JOIN versions v ON v.hash = pc.package JOIN packages p ON p.name = v.name
+       WHERE pc.package = ? AND pc.hash = ? AND v.state = 'listed' AND p.listed LIMIT 1`,
+    )
+      .bind(pkg, hash)
+      .first();
+    if (!ok) return fail(404, 'no such chunk');
+    return serveImmutable(env, req, `chunks/${hash.slice(7)}`, `"${hash}"`, 'application/octet-stream');
+  }
   const id = u.searchParams.get('project') ?? '';
   if (!PROJECT_ID.test(id)) return fail(400, 'name the project the chunk is for (?project=<id>)');
   const open = await env.DB.prepare(`SELECT 1 AS ok FROM projects p JOIN snapshot_chunks sc ON sc.snapshot = p.published WHERE p.id = ? AND sc.hash = ?`)
@@ -216,9 +229,12 @@ async function create(env: Env, req: Request, u: URL, who: Who): Promise<Respons
   return json(own((await load(env, id))!, u.origin), 201, 'no-store');
 }
 
-/** Deletes chunks no snapshot uses, an hour after they were uploaded (a save may still be sending its manifest). */
+/** Deletes chunks no snapshot or package uses, an hour after they were uploaded (a save may still be sending its
+ * manifest, a publish its package). */
 async function sweep(env: Env) {
-  const { results } = await env.DB.prepare(`SELECT hash FROM chunks WHERE created_at < ? AND hash NOT IN (SELECT hash FROM snapshot_chunks) LIMIT 500`)
+  const { results } = await env.DB.prepare(
+    `SELECT hash FROM chunks WHERE created_at < ? AND hash NOT IN (SELECT hash FROM snapshot_chunks) AND hash NOT IN (SELECT hash FROM package_chunks) LIMIT 500`,
+  )
     .bind(new Date(Date.now() - 3_600_000).toISOString())
     .all<{ hash: string }>();
   if (!results.length) return;
