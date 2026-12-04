@@ -14,7 +14,7 @@ test('the gap is edge to edge: 0 when boxes touch or overlap, straight across or
   assert.deepEqual(around([box(0, 0), box(200, 300)]), { x: 0, y: 0, w: 300, h: 400 });
 });
 
-test('nearest ranks the others by their gap to the picked ones, leaves out the picked and the ground, and stops at max', () => {
+test('nearest ranks the others by their gap to the picked ones, the ground after them all, leaves out the picked, and stops at max', () => {
   const drawn = [
     { element: 'bg', box: box(0, 0, 1920, 1080) },
     { element: 'title', box: box(100, 100, 400, 80) },
@@ -31,6 +31,8 @@ test('nearest ranks the others by their gap to the picked ones, leaves out the p
       ['sub', 20],
       ['logo', 60],
       ['far', Math.round(Math.hypot(1500 - 500, 900 - 180))],
+      // the ground overlaps everything: listed, after every other element
+      ['bg', 0],
     ],
   );
   assert.deepEqual(

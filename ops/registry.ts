@@ -92,10 +92,11 @@ import * as refs from './refs.ts';
 import { relPath } from './rel.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { describedLine, describedRef, describedWords, descriptionOf, readDescriptions, writeDescription } from './descriptions.ts';
-import { nearest } from '../core/near.ts';
+import { nearIn, withPlace } from './registry/place.ts';
 
 export type { In, Operation } from './operation.ts';
 export { UIStream } from './registry/inputs.ts';
+export { geometry } from './registry/place.ts';
 
 /** What search finds. */
 const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'document', 'example', 'template', 'phrase', 'rule', 'commit'] as const;
@@ -183,27 +184,6 @@ async function listKind(ctx: Context, kind: string, i: In): Promise<unknown[]> {
   const tagged = i.tag ? rows.filter((row) => Array.isArray(row.tags) && row.tags.some((t) => String(t).toLowerCase() === String(i.tag).toLowerCase())) : rows;
   const limited = q || i.limit ? tagged.slice(0, i.limit ?? 20) : tagged;
   return limited.map((row) => ({ ...row, kind, ...(row.kind !== undefined && row.kind !== kind && row.type === undefined ? { type: row.kind } : {}) }));
-}
-
-/** Where a box sits in a frame of width × height: its center and four corners, the ninth of the frame it is in (place:
- * top-left … center … bottom-right) and its distance to each edge, so moving it "to the top right" is arithmetic. */
-export function geometry(b: { x: number; y: number; w: number; h: number }, width: number, height: number) {
-  const cx = Math.round(b.x + b.w / 2);
-  const cy = Math.round(b.y + b.h / 2);
-  const col = cx < width / 3 ? 'left' : cx > (2 * width) / 3 ? 'right' : 'center';
-  const row = cy < height / 3 ? 'top' : cy > (2 * height) / 3 ? 'bottom' : 'middle';
-  const place = row === 'middle' ? col : col === 'center' ? row : `${row}-${col}`;
-  return {
-    center: [cx, cy],
-    corners: { tl: [b.x, b.y], tr: [b.x + b.w, b.y], bl: [b.x, b.y + b.h], br: [b.x + b.w, b.y + b.h] },
-    place,
-    margin: { left: b.x, right: width - b.x - b.w, top: b.y, bottom: height - b.y - b.h },
-  };
-}
-/** An element as elements_at answers it, with where its box sits (and, over a stretch, where it went). */
-function withPlace(e: Record<string, any>, width: number, height: number) {
-  const to = e.boxTo ? geometry(e.boxTo, width, height) : undefined;
-  return { ...e, ...(e.box ? geometry(e.box, width, height) : {}), ...(to ? { placeTo: to.place, centerTo: to.center } : {}) };
 }
 
 function sameBytes(a: string, b: string) {
@@ -1426,8 +1406,7 @@ export const OPERATIONS: Operation[] = [
           properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } },
           description: 'Only elements overlapping this rectangle, in composition pixels',
         },
-        near: S.near,
-        max: S.nearMax,
+        ...S.near,
       },
     },
     positional: ['composition', 't'],
@@ -3314,8 +3293,7 @@ export const OPERATIONS: Operation[] = [
           properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } },
           description: 'Only elements overlapping this rectangle, in composition pixels',
         },
-        near: S.near,
-        max: S.nearMax,
+        ...S.near,
       },
     },
     positional: ['composition', 't'],
@@ -3369,21 +3347,11 @@ export const OPERATIONS: Operation[] = [
         frames.map((f) => f / c.meta.fps),
         i.region,
       );
-      // near: the other elements drawn nearest to the named ones on that frame (core/near.ts, as the Studio offers them)
-      const ranked = (r: (typeof seen)[number]) => {
-        const by = new Map(r.layers.map((l) => [l.layer, l]));
-        return nearest(
-          r.layers.map((l) => ({ element: l.layer, box: l.box })),
-          i.near,
-          { w: c.meta.width, h: c.meta.height },
-          i.max,
-        ).map((n) => ({ ...judged(by.get(n.element)!), gap: n.gap }));
-      };
       const one = (f: number, r: (typeof seen)[number]) => ({
         t: +(f / c.meta.fps).toFixed(3),
         frame: f,
         compositions: r.groups,
-        elements: i.near ? ranked(r) : r.layers.map(judged),
+        elements: i.near ? nearIn(r.layers, i.near, c.meta, i.max).map(({ l, gap }) => ({ ...judged(l), gap })) : r.layers.map(judged),
       });
       return Array.isArray(i.t) ? frames.map((f, k) => one(f, seen[k])) : one(frames[0], seen[0]);
     },

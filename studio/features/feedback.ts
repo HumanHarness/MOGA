@@ -188,7 +188,7 @@ export const levels = scopedComputed(() => {
   const s = selection();
   const tl = timeline();
   if (!s || !tl) return [];
-  const out: { key: string; label: string; detail: string; active: boolean; go: () => void }[] = [];
+  const out: { key: string; label: string; detail: string; active: boolean; go: () => void; element?: string }[] = [];
   // a frame (not a circled part of one) or a stretch picked on the ruler is its own innermost level
   if (s.scope === 'frame' && !s.region)
     out.push({ key: 'frame', label: `${(s.t ?? playhead()).toFixed(2)} s`, detail: tr('scope.frame'), active: true, go: () => pickFrame(s.t) });
@@ -207,7 +207,14 @@ export const levels = scopedComputed(() => {
   const layer = s.scope === 'layer' && !(s.layers && s.layers.length > 1) ? s.layer : undefined;
   const track = s.track ?? (layer && s.scene ? partOf(tl, s.scene, layer)?.track : undefined);
   if (layer && s.scene)
-    out.push({ key: 'layer', label: layer, detail: tr('pick.component'), active: s.scope === 'layer', go: () => pickLayer(s.scene!, layer, s.box) });
+    out.push({
+      key: 'layer',
+      label: layer,
+      detail: tr('pick.component'),
+      active: s.scope === 'layer',
+      go: () => pickLayer(s.scene!, layer, s.box),
+      element: layer,
+    });
   if (track && track !== layer) out.push({ key: 'track', label: track, detail: tr('scope.asset'), active: s.scope === 'track', go: () => pickTrack(track) });
   const scenes = new Set(picksOf(s).map((k) => k.scene));
   if (s.scene && scenes.size <= 1)

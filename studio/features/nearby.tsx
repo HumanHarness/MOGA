@@ -11,7 +11,7 @@ import { Chip } from '../ui/chip';
 import { here } from '../scope';
 import { inView, pickMany, picksOf } from './feedback';
 import { hovered, near, type Near } from './preview-stage';
-import { elementIcon } from './labels';
+import { elementIcon, elementLabel } from './labels';
 
 /** The element's name as the Studio shows it: its own name when it has one, else its id. */
 const nameOf = (layer: string) => {
@@ -72,15 +72,16 @@ export function NearbyRow() {
       <View class="flex-row flex-wrap items-center gap-(--space-2)" testID="toolbar-nearby">
         <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{tr('toolbar.nearby')}</Text>
         {found().map((n) => (
+          // a long name wraps inside its chip, which keeps to a width a short name never needs
           <View
-            class="min-w-0 max-w-full"
+            class="min-w-0 max-w-56"
             onMouseEnter={() => hovered.set({ layer: n.element, box: n.box })}
             onMouseLeave={() => hovered()?.layer === n.element && hovered.set(null)}
           >
             <Chip
               label={nameOf(n.element)}
               icon={elementIcon(n.element)}
-              tone="raised"
+              look={elementLabel(n.element)}
               hint={tr('toolbar.nearby_add', { name: nameOf(n.element) })}
               onPress={() => {
                 hovered.set(null);

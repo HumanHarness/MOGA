@@ -1,7 +1,9 @@
 // What is near what is picked, as a person sees it on the frame: every other element drawn there, ranked by the gap
 // between its box and the picked ones' box (edge to edge, so one that overlaps or touches is 0 and comes first), the
-// smaller one first when two are as near. What covers nearly the whole frame (a ground, a full-bleed picture) is near
-// everything and so tells nothing: it is left out. The Studio's selection toolbar offers these to add to a pick, and
+// smaller one first when two are as near. What covers nearly the whole frame (a ground, a grain, a vignette) is listed
+// too, after every other element: it overlaps everything, so by its gap alone it would crowd out the real neighbours.
+// A click on the frame still picks what is drawn at the point before such a layer (groundsLast). The Studio's
+// selection toolbar offers these to add to a pick, and
 // elements_at answers them with `near`, so an agent and a person mean the same "the ones next to it".
 
 export type NearBox = { x: number; y: number; w: number; h: number };
@@ -9,7 +11,7 @@ export type NearOne = { element: string; box: NearBox; gap: number };
 
 /** At most this many, by default: enough to reach what sits around a pick without listing the whole frame. */
 export const NEAR_MAX = 8;
-/** A box over this share of the frame is a ground, not a neighbour. */
+/** A box over this share of the frame is a ground: a click picks what else is drawn there first. */
 export const GROUND_SHARE = 0.9;
 
 /** The box around several boxes; null when there are none. */
@@ -59,10 +61,10 @@ export function nearest(drawn: { element: string; box: NearBox }[], picked: stri
     .filter((d) => {
       if (on.has(d.element) || seen.has(d.element)) return false;
       seen.add(d.element);
-      const s = share(d.box, frame.w, frame.h);
-      return s > 0 && s < GROUND_SHARE;
+      return share(d.box, frame.w, frame.h) > 0;
     })
-    .map((d) => ({ element: d.element, box: d.box, gap: Math.round(gap(at, d.box)) }))
-    .sort((a, b) => a.gap - b.gap || a.box.w * a.box.h - b.box.w * b.box.h)
+    .map((d) => ({ element: d.element, box: d.box, gap: Math.round(gap(at, d.box)), ground: isGround(d.box, frame) }))
+    .sort((a, b) => +a.ground - +b.ground || a.gap - b.gap || a.box.w * a.box.h - b.box.w * b.box.h)
+    .map((n) => ({ element: n.element, box: n.box, gap: n.gap }))
     .slice(0, Math.max(0, max));
 }

@@ -43,6 +43,19 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:toolbar-nearby', { timeout: 5000 });
     await app.wait(400);
     await app.screenshot(out(`nearby-${colorScheme}`));
+    // a long name shows whole, wrapped inside its chip (the seed names rec in Chinese and frame-tl in English), and
+    // every chip stays inside the toolbar
+    const bar = app.layout('id:toolbar-nearby')!;
+    for (const [id, name] of [
+      ['rec', '录制标记：左上角一闪一闪的红点和 REC 字样'],
+      ['frame-tl', 'Top-left corner bracket that frames the opening title card'],
+    ] as const) {
+      await app.waitFor(`id:toolbar-nearby-${id}`, { timeout: 5000 });
+      expect(app.shows(`id:toolbar-nearby-${id} >> text:${name}`)).toBe(true);
+      const chip = app.layout(`id:toolbar-nearby-${id}`)!;
+      expect(chip.height).toBeGreaterThan(30);
+      expect(chip.x + chip.width).toBeLessThanOrEqual(bar.x + bar.width + 1);
+    }
     // one of the intro's elements is offered: outlined while hovered, then added
     const id = INTRO.find((c) => app.shows(`id:toolbar-nearby-${c}`));
     expect(id).toBeTruthy();

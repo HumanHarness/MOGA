@@ -37,6 +37,8 @@ import {
 } from './feedback';
 import { CreateChip, DimensionChip, RangeBar } from './preview-feedback';
 import { NearbyRow } from './nearby';
+import { elementIcon, elementLabel } from './labels';
+import { LOOK } from '../ui/labels';
 import { comparing } from './compare';
 import { settingsOpen } from './settings-open';
 import { t as tr } from 'nsh/i18n';
@@ -157,6 +159,8 @@ export function SelectionToolbar() {
                         accessibilityLabel={`${l.detail} ${l.label}`}
                       >
                         <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{l.detail}</Text>
+                        {/* the picked element in its kind's icon and colour, as its box and the nearby chips show it */}
+                        {l.element ? <Icon name={elementIcon(l.element)} size={16} tone={LOOK[elementLabel(l.element)].ink} /> : null}
                         <Text class="min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
                           {l.label}
                         </Text>
