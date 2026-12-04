@@ -40,13 +40,13 @@ before(async () => {
       if (last.role === 'user' && user.includes('谢谢')) message = { role: 'assistant', content: '不客气。' };
       // a request in two steps: the export is handed out once the cut reports
       else if (last.role === 'user' && user.includes('title="做片子"'))
-        message = call('create_assignment', { title: '导出', mode: 'design', text: 'move url down: y 1000', owns: ['url'] });
+        message = call('create_assignment', { title: '导出', mode: 'design', text: 'move url down: y 1000', owns: ['url'], last: true });
       else if (last.role === 'user' && user.includes('title="导出"')) message = { role: 'assistant', content: '片子做好了，也导出了。' };
       else if (last.role === 'user' && user.includes('title="进度"')) message = { role: 'assistant', content: '进度收到了。' };
       else if (last.role === 'user' && user.includes('边做边报'))
         message = call('create_assignment', { title: '进度', mode: 'design', text: 'report progress then finish', owns: ['cta'] });
       else if (last.role === 'user' && user.includes('先做片子再导出'))
-        message = call('create_assignment', { title: '做片子', mode: 'design', text: 'move cta up: y 600', owns: ['cta'], next: '导出' });
+        message = call('create_assignment', { title: '做片子', mode: 'design', text: 'move cta up: y 600', owns: ['cta'] });
       else if (last.role === 'user' && user.includes('<assignment-report')) message = { role: 'assistant', content: '两件都做完了：按钮上移，标语改了位置。' };
       else if (last.role === 'user')
         message = {
@@ -58,7 +58,7 @@ before(async () => {
               type: 'function',
               function: {
                 name: 'create_assignment',
-                arguments: JSON.stringify({ title: '按钮上移', mode: 'design', text: 'move cta up: y 600', owns: ['cta'] }),
+                arguments: JSON.stringify({ title: '按钮上移', mode: 'design', text: 'move cta up: y 600', owns: ['cta'], last: true }),
               },
             },
             {
@@ -66,7 +66,7 @@ before(async () => {
               type: 'function',
               function: {
                 name: 'create_assignment',
-                arguments: JSON.stringify({ title: '标语下移', mode: 'design', text: 'move url down: y 1000', owns: ['url'] }),
+                arguments: JSON.stringify({ title: '标语下移', mode: 'design', text: 'move url down: y 1000', owns: ['url'], last: true }),
               },
             },
           ],
@@ -170,7 +170,7 @@ test('an orchestrator hands out, its assignments run at once and report back, an
     ['按钮上移', 'done'],
     ['标语下移', 'done'],
   ]);
-  // the first one done waits for the other, still working; with no next step named, both reach the person as they
+  // the first one done waits for the other, still working; handed out as the last, both reach the person as they
   // are, without an orchestrator turn
   assert.equal(reports.length, 1);
   assert.equal(reports[0].quick, true);
@@ -221,7 +221,7 @@ test('an orchestrator hands out, its assignments run at once and report back, an
   for (const a of await run('list_assignments', { orchestrator: o.id })) await run('resolve_assignment', { orchestrator: o.id, chat: a.chat });
 });
 
-test('a report wakes the orchestrator for the step it named, which it hands out; the last report goes to the person as it is', async () => {
+test('work that does not finish the request wakes the orchestrator to hand out what is missing; the last handout reports to the person as it is', async () => {
   const o = await run('new_chat', { engine: 'deepseek', composition: 'teaser', mode: 'orchestrate' });
   await run('chat_send', { chat: o.id, text: '先做片子再导出' });
   const done = () => chats.get(o.id).messages.at(-1)?.text?.startsWith('**导出**: ');
@@ -238,7 +238,7 @@ test('a report wakes the orchestrator for the step it named, which it hands out;
   );
   assert.equal(msgs[2].quick, undefined, 'the cut woke the orchestrator for the export it named');
   assert.equal(msgs[4].quick, true, 'the export finished the request: no orchestrator turn');
-  assert.equal(chats.get(o.id).next, undefined);
+  assert.equal(chats.get(o.id).more, undefined);
   assert.deepEqual((await run('list_assignments', { orchestrator: o.id })).map((a: any) => a.title).sort(), ['做片子', '导出'].sort(), 'both still open');
   // the person's message keeps where it went, the step handed out on a report too
   assert.deepEqual(
