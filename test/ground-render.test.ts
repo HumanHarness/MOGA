@@ -79,14 +79,23 @@ test('an MP4 shows black where the composition is transparent; a WebM keeps the 
   );
 });
 
-test('contrast over a transparent ground is judged against the black an MP4 shows', async () => {
-  const text = { id: 'line', type: 'text', start: 0, end: 2, props: { text: 'Hello', x: 960, y: 300, fontSize: 96, color: '#202020' } };
+test('contrast over a transparent ground is not judged: the backdrop is not known until it is nested or exported', async () => {
+  const text = { id: 'line', type: 'text', start: 0, end: 2, props: { text: 'Hello', x: 960, y: 300, fontSize: 96, color: '#f0f0f0' } };
   await run('patch_composition', { name: 'clear', patch: [{ op: 'add', path: '/elements/-', value: text }] });
-  const issues = (await run('lint', { composition: 'clear' })).issues.filter((x: any) => x.rule === 'a11y/contrast' && x.element === 'line');
-  assert.ok(issues.length, 'dark text over nothing is unreadable in the MP4');
-  assert.match(issues[0].message, /on #000000/);
-  // with a ground of its own, it is judged against that
-  await run('patch_composition', { name: 'clear', patch: [{ op: 'replace', path: '/meta/background', value: '#ffffff' }] });
-  const now = (await run('lint', { composition: 'clear' })).issues.filter((x: any) => x.rule === 'a11y/contrast' && x.element === 'line');
-  assert.deepEqual(now, []);
+  const contrast = async () => (await run('lint', { composition: 'clear' })).issues.filter((x: any) => x.rule === 'a11y/contrast' && x.element === 'line');
+  // nothing opaque under it all the way up: no error and no review, whatever an export lays it over
+  assert.deepEqual(await contrast(), []);
+  // something opaque under it in its own composition is judged as before
+  const plate = { id: 'plate', type: 'shape', start: 0, end: 2, props: { x: 960, y: 300, w: 600, h: 160, fill: '#ffffff' } };
+  await run('patch_composition', { name: 'clear', patch: [{ op: 'add', path: '/elements/0', value: plate }] });
+  assert.match((await contrast())[0]?.message ?? '', /on #ffffff/);
+  // and so is a ground of its own
+  await run('patch_composition', {
+    name: 'clear',
+    patch: [
+      { op: 'remove', path: '/elements/plate' },
+      { op: 'replace', path: '/meta/background', value: '#ffffff' },
+    ],
+  });
+  assert.match((await contrast())[0]?.message ?? '', /on #ffffff/);
 });

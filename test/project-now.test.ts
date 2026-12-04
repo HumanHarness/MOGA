@@ -43,7 +43,7 @@ test('a new project with only its empty main composition: build there, no new co
     ),
   );
   // its ground is transparent: the agent knows to give the film one
-  assert.match(s, /Its background "transparent" paints nothing behind its elements \(black in an MP4\)/);
+  assert.match(s, /Its background "transparent" paints nothing behind its elements \(an MP4 shows black there\)/);
   assert.match(s, /do not call get_composition, search or look before you build\./);
   assert.match(s, /build it in main: add its elements with patch_composition name main/);
   assert.match(s, /Do not call new_composition\./);

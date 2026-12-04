@@ -5,7 +5,7 @@ import { layerProps, groupsAt, layerLive, contrast, isColor, resolve, easeSpec }
 import type { CompiledLayer, Compiled, Issue } from '../core/types.ts';
 import { pressAt } from '../core/lint.ts';
 import './protocol.ts';
-import { MATTE, isClear, seenGround } from '../core/ground.ts';
+import { knownGround } from '../core/ground.ts';
 
 type Box = { x: number; y: number; w: number; h: number };
 type Run = { text: string; box: Box; size: number; color: string | null; bg: string | null; spill?: string };
@@ -284,8 +284,9 @@ const SEEN = 0.2,
     const toBox = (r: DOMRect): Box => ({ x: (r.left - sr.left) / k, y: (r.top - sr.top) / k, w: r.width / k, h: r.height / k });
     for (const { group: scene, lt } of groupsAt(C, t)) {
       // what shows through: the group's own ground, else the composition's (a group over another group shows the
-      // one under it, which this does not see); where nothing is painted, the black an MP4 fills in
-      const bg = resolve(scene.background && !isClear(scene.background) ? scene.background : seenGround(C.meta.background), C.tokens, theme) ?? MATTE;
+      // one under it, which this does not see); where neither paints one, nothing: contrast is not judged there
+      const ground = knownGround(scene.background, C.meta.background);
+      const bg = ground && resolve(ground, C.tokens, theme);
       const rects: { box: Box; fill: string }[] = [],
         texts: { id: string; box: Box }[] = [],
         placed: Placed[] = [],

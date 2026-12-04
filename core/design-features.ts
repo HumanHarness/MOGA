@@ -12,7 +12,7 @@
 // Text boxes are estimated from the text (CJK one em a character, Latin about half), so they are close, not exact;
 // the render-time layout rules (layout/collision, layout/crowded) measure real boxes.
 import { isColor, resolve } from './core.ts';
-import { isClear, seenGround } from './ground.ts';
+import { knownGround } from './ground.ts';
 import type { Compiled, CompiledLayer, CompiledGroup } from './types.ts';
 
 export type Oklch = { l: number; c: number; h: number };
@@ -108,8 +108,9 @@ export function layerColor(c: Compiled, l: CompiledLayer): string | undefined {
   return undefined;
 }
 export function sceneBackground(c: Compiled, s: CompiledGroup): string | undefined {
-  // a group that paints nothing shows the composition's ground; one that paints nothing either, the matte
-  return color(s.background && !isClear(s.background) ? s.background : seenGround(c.meta.background), c);
+  // a group that paints nothing shows the composition's ground; when that is transparent too, none is known
+  const ground = knownGround(s.background, c.meta.background);
+  return ground && color(ground, c);
 }
 /** The brand's key colours: the scheme's primary, secondary and tertiary, and the project's own colour tokens. */
 export function brandColors(c: Compiled): string[] {
