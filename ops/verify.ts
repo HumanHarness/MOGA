@@ -248,7 +248,7 @@ export async function ci(ctx: VerifyContext, i: { update?: boolean; composition?
           diffs.push({ frame: f.frame, t: +f.t.toFixed(3), theme, ratio: +ratio.toFixed(4), diff: rel(ctx, df) });
         }
       }
-      if (!tg.asset) sheets.push(rel(ctx, contactSheet(files, path.join(ciDir, `${tg.composition}${tg.lang ? '@' + tg.lang : ''}-sheet-${theme}.png`))));
+      if (!tg.asset) sheets.push(rel(ctx, await contactSheet(files, path.join(ciDir, `${tg.composition}${tg.lang ? '@' + tg.lang : ''}-sheet-${theme}.png`))));
     }
     results.push({
       target: tg,

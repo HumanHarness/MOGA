@@ -5,11 +5,13 @@ import { EventEmitter } from 'events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Buffer } from 'buffer';
+import type { Doc } from '../../core/types.ts';
 import type { Crop, Encode } from '../../ops/encode.ts';
 import type { Project, Target } from '../../ops/project.ts';
 import type { SiteCapture, SiteStyle } from '../../ops/sites.ts';
-import { StagePage, canvasPng, type Theme } from './stage.ts';
+import { StagePage, canvasPng, inlineCode, type Theme } from './stage.ts';
 import { exportVideo } from './export.ts';
+import { mediaStill } from './media.ts';
 
 export type { Theme };
 export type Still = { frame: number; t: number; file: string };
@@ -55,8 +57,6 @@ type VideoItem = {
 };
 export class RenderError extends Error {}
 
-const desktopOnly = (what: string) => new Error(`${what} runs in the MOGA desktop app; on the web, use Export in the Studio`);
-
 export class Renderer extends EventEmitter {
   readonly project: Project;
   readonly baseUrl = '';
@@ -83,6 +83,29 @@ export class Renderer extends EventEmitter {
       await p.close();
     }
   }
+  /** Frames of a document made on the spot (a component previewed on its own), with the script errors its page threw. */
+  async docStills(doc: Doc, frames: number[], o: { theme?: Theme; outDir: string }): Promise<{ files: Still[]; errors: string[] }> {
+    const themed = { ...doc, meta: { ...doc.meta, ...(o.theme ? { theme: o.theme } : {}) } };
+    const p = await StagePage.show({ doc: inlineCode(themed, this.project.dir), tokens: this.project.tokens() }, { scale: 0.5 });
+    try {
+      fs.mkdirSync(o.outDir, { recursive: true });
+      const files: Still[] = [];
+      for (const n of frames) {
+        const file = path.join(o.outDir, `f${String(n).padStart(5, '0')}.png`);
+        fs.writeFileSync(file, Buffer.from(await canvasPng(await p.capture(n))));
+        files.push({ frame: n, t: n / p.meta.fps, file });
+      }
+      // an error thrown from renderAt reaches the page a moment after the frame
+      await new Promise((ok) => setTimeout(ok, 50));
+      return { files, errors: [...p.errors] };
+    } finally {
+      await p.close();
+    }
+  }
+  /** A picture or a video's frame at t for look, decoded in the tab where the desktop asks ffmpeg (ops/registry/look.ts). */
+  mediaStill(file: string, out: string, o: { t?: number; region?: { x: number; y: number; w: number; h: number } } = {}): Promise<string> {
+    return mediaStill(file, out, o);
+  }
   /** Done with a page from page() (lint's render checks, ops/verify.ts): the tab keeps no warm pages, so it closes. */
   async release(p: StagePage): Promise<void> {
     await p.close();
@@ -91,7 +114,9 @@ export class Renderer extends EventEmitter {
     return task();
   }
   previewE(): never {
-    throw desktopOnly('A ranged preview video');
+    throw new Error(
+      'preview (a draft video and strip of a stretch) is not available on the web. To see a stretch, call look with from/to (a grid of its frames) or t: [a list of times]; to watch it move, render { composition, from, to, quality: "draft" }',
+    );
   }
   /** Each item's video, one after another, written where the desktop would write it (.webm where the browser cannot
    * encode H.264). Progress counts frames across all of them. */
@@ -200,12 +225,4 @@ export class Renderer extends EventEmitter {
   }
 }
 
-export function contactSheet(): string {
-  throw desktopOnly('A contact sheet');
-}
-
-/** One frame is that frame as it is; a grid of several needs the desktop. */
-export function lookSheet(files: Still[], _out: string, _o: { cols: number; rows: number; maxEdge: number }): string {
-  if (files.length === 1) return files[0].file;
-  throw desktopOnly('A grid of frames (look with from/to)');
-}
+export { contactSheet, lookSheet } from './sheet.ts';

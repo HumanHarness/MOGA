@@ -22,10 +22,34 @@ w.mogaSettled = async () => {
   await frame();
 };
 
+/** Each code element's page (another origin, which neither snapdom nor the browser paints into a picture of this
+ * page) shown by the picture it sent of itself (runtime/code.ts CodeConfig.pictures) until undone. */
+function codePictures(stage: HTMLElement): () => void {
+  const undo: (() => void)[] = [];
+  for (const f of stage.querySelectorAll<HTMLIFrameElement>('iframe')) {
+    const pic = (f.parentElement as { _code?: { picture: ImageBitmap | null } } | null)?._code?.picture;
+    if (!pic) continue;
+    const c = document.createElement('canvas');
+    c.width = pic.width;
+    c.height = pic.height;
+    c.style.cssText = 'width:100%;height:100%;display:block';
+    c.getContext('2d')!.drawImage(pic, 0, 0);
+    const was = f.style.display;
+    f.style.display = 'none';
+    f.after(c);
+    undo.push(() => {
+      c.remove();
+      f.style.display = was;
+    });
+  }
+  return () => undo.forEach((u) => u());
+}
+
 w.mogaCapture = async (scale: number, alpha = false) => {
   const stage = document.getElementById('stage')!;
   const was = stage.style.transform;
   stage.style.transform = 'none';
+  const restore = codePictures(stage);
   try {
     // dpr 1: the picture is the export's own size (snapdom multiplies by devicePixelRatio by default, which on a 3x
     // phone drew a 720p frame at 2160p, nine times the pixels, and ran Safari out of memory on a 1080p film).
@@ -46,6 +70,7 @@ w.mogaCapture = async (scale: number, alpha = false) => {
     g.drawImage(pic, 0, 0);
     return out;
   } finally {
+    restore();
     stage.style.transform = was;
   }
 };
