@@ -15,13 +15,13 @@ export type Ctx = {
 export type ComponentClass = CustomElementConstructor;
 export type MountOptions = {
   props?: Record<string, unknown>; width?: number; height?: number; duration?: number; fps?: number;
-  theme?: Theme; preset?: ThemePreset; seed?: number; loop?: boolean;
+  theme?: Theme; preset?: ThemePreset; seed?: number; loop?: boolean; fit?: boolean;
 };
 export type Player = {
   readonly element: HTMLElement;
   seek(t: number): void; frame(n: number): void; play(): void; pause(): void;
-  set(o: Pick<MountOptions, 'props' | 'theme' | 'preset' | 'duration'>): void;
-  readonly time: number; destroy(): void;
+  set(o: Pick<MountOptions, 'props' | 'theme' | 'preset' | 'duration' | 'fit'>): void;
+  readonly time: number; ready(): Promise<void>; destroy(): void;
 };
 export declare function defineMotion(tag: string, component: ComponentClass, schema: Schema): {
   tag: string; schema: Schema; mount(host: HTMLElement, o?: MountOptions): Player;

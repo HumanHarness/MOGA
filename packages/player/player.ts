@@ -60,6 +60,8 @@ export type MountOptions = {
   seed?: number;
   /** play() starts over at the end. Default true. */
   loop?: boolean;
+  /** Scales the box to the host's width (keeping its aspect), as a video player does. Default false: drawn at its own size. */
+  fit?: boolean;
 };
 export type Player = {
   readonly element: HTMLElement;
@@ -71,8 +73,11 @@ export type Player = {
   play(): void;
   pause(): void;
   /** Changes props (or the theme) and draws the same time again. */
-  set(o: Pick<MountOptions, 'props' | 'theme' | 'preset' | 'duration'>): void;
+  set(o: Pick<MountOptions, 'props' | 'theme' | 'preset' | 'duration' | 'fit'>): void;
   readonly time: number;
+  /** Settles once what the frame drawn waits on (its fonts, the pictures it called ctx.wait with) has loaded: a renderer
+   * (Remotion, HyperFrames) captures after it. */
+  ready(): Promise<void>;
   destroy(): void;
 };
 
@@ -104,6 +109,19 @@ export function mount(host: HTMLElement, tag: string, component: ComponentClass,
   el.style.cssText = `position:absolute;left:0;top:0;width:${opts.width}px;height:${opts.height}px`;
   if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
   host.append(el);
+  let fitting: ResizeObserver | undefined;
+  const fit = () => {
+    if (!opts.fit) {
+      el.style.transform = '';
+      return;
+    }
+    if (!fitting && typeof ResizeObserver !== 'undefined') (fitting = new ResizeObserver(fit)).observe(host);
+    const s = host.clientWidth / opts.width;
+    el.style.transformOrigin = '0 0';
+    el.style.transform = `scale(${s})`;
+    host.style.height = opts.height * s + 'px';
+  };
+  const waits = new Set<Promise<void>>();
 
   const theme = (): Theme => opts.theme ?? (matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   let tokens: Record<string, Token> = {};
@@ -162,7 +180,10 @@ export function mount(host: HTMLElement, tag: string, component: ComponentClass,
         return typeof x === 'number' || isColor(x) ? mixValue(x as never, y as never, progress(ease, s, dur), {}, th) : progress(ease, s, dur) < 0.5 ? x : y;
       },
       token,
-      wait: (w) => void settled(w),
+      wait: (w) => {
+        const p = settled(w).then(() => void waits.delete(p));
+        waits.add(p);
+      },
     };
     // every prop typed, defaults filled in and tokens resolved, as the stage gives them
     props = {};
@@ -195,6 +216,7 @@ export function mount(host: HTMLElement, tag: string, component: ComponentClass,
     raf = requestAnimationFrame(tick);
   };
   setup();
+  fit();
   draw();
   return {
     element: el,
@@ -213,13 +235,20 @@ export function mount(host: HTMLElement, tag: string, component: ComponentClass,
       opts = { ...opts, ...o };
       specs.clear();
       setup();
+      fit();
       draw();
     },
     get time() {
       return t;
     },
+    async ready() {
+      // a wait added while the fonts load (a component waiting on a picture it just asked for) is waited on too
+      do await Promise.all([...waits, document.fonts?.ready]);
+      while (waits.size);
+    },
     destroy() {
       cancelAnimationFrame(raf);
+      fitting?.disconnect();
       el.remove();
     },
   };

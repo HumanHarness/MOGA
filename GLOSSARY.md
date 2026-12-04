@@ -74,6 +74,10 @@ _Avoid_: runtime (MOGA's stage), SDK, engine
 One set of colour, shape and type tokens, light and dark, that a player draws components in; swapping it restyles them without touching their code.
 _Avoid_: skin, theme alone (light or dark), taste (a project's rules)
 
+**Host glue**:
+The few lines beside the player that make a component follow another tool's clock: React's props, Remotion's current frame, HyperFrames' seek.
+_Avoid_: adapter (HyperFrames' own word for its runtime plugins), integration, plugin (MOGA's are project plugins)
+
 **Cloud save**:
 A snapshot of a whole project kept on MOGA Hub that only its owner sees and opens, on any computer they sign in on; each account keeps up to its quota.
 _Avoid_: backup, upload (saving is never publishing)

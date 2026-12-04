@@ -8,7 +8,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { d1, r2, serve } from '../hub/local.ts';
 import type { Env } from '../hub/worker.ts';
-import { npmImports, plainImports, type RegistryItem } from '../hub/registry.ts';
+import crypto from 'node:crypto';
+import { npmImports, plainImports, tokensOf, type RegistryItem } from '../hub/registry.ts';
+import { shadcnCssVars, toCss } from '../hub/tokens-export.ts';
+import { contentHash, zipBundle } from '../ops/package-format.ts';
 import { PLAYER_FILES } from '../packages/player/dist/files.gen.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
@@ -75,7 +78,14 @@ test('registry.json lists the player and every listed component, each at its ite
   const { status, body } = await get('/r/registry.json');
   assert.equal(status, 200);
   const urls = body.items.map((i: { url: string }) => i.url.slice(base.length));
-  assert.deepEqual(urls.sort(), ['/r/moga/title-card.json', '/r/new-badge.json', '/r/player.json']);
+  assert.deepEqual(urls.sort(), [
+    '/r/moga/title-card.json',
+    '/r/new-badge.json',
+    '/r/player-react.json',
+    '/r/player-remotion.json',
+    '/r/player.json',
+    '/r/theme.json',
+  ]);
 });
 
 test('a component item copies its source and an index that defines it with the player', async () => {
@@ -118,18 +128,105 @@ test('a JSX component ships as MOGA builds it, with types', async () => {
   assert.equal(byPath['moga/new-badge/component.js'].type, 'registry:component');
 });
 
-test('the player item ships the built player and its theme preset; unknown items are 404', async () => {
+test('the player item ships the built player, its theme preset and the HyperFrames glue; unknown items are 404', async () => {
   const { body } = (await get('/r/player.json')) as { body: RegistryItem };
   assert.deepEqual(
     body.files.map((f) => f.target).sort(),
-    Object.keys(PLAYER_FILES)
-      .map((f) => `@components/moga/${f}`)
-      .sort(),
+    ['hyperframes.d.ts', 'hyperframes.js', 'player.d.ts', 'player.js', 'theme.d.ts', 'theme.js'].map((f) => `@components/moga/${f}`),
   );
+  for (const f of body.files) assert.equal(f.content, PLAYER_FILES[f.path.slice('moga/'.length)]);
   const player = body.files.find((f) => f.path === 'moga/player.js')!.content!;
   assert.match(player, /export \{[^}]*defineMotion/);
   assert.doesNotMatch(player, /md\.sys\.color\./, 'no colours in the player: they are the preset’s');
   assert.match(body.files.find((f) => f.path === 'moga/theme.js')!.content!, /md\.sys\.color\.primary/);
   assert.equal((await get('/r/moga/nothing.json')).status, 404);
   assert.equal((await get('/r/moga/title-card/other.json')).status, 404);
+});
+
+test('React and Remotion glue are items of their own, each bringing in what it builds on', async () => {
+  const react = (await get('/r/player-react.json')).body as RegistryItem;
+  assert.deepEqual(react.dependencies, ['react']);
+  assert.deepEqual(react.registryDependencies, [`${base}/r/player.json`]);
+  assert.match(react.files.find((f) => f.path === 'moga/react.js')!.content!, /export \{\s*Motion\s*\}/);
+  const remotion = (await get('/r/player-remotion.json')).body as RegistryItem;
+  assert.deepEqual(remotion.dependencies, ['remotion']);
+  assert.deepEqual(remotion.registryDependencies, [`${base}/r/player-react.json`]);
+  const code = remotion.files.find((f) => f.path === 'moga/remotion.js')!.content!;
+  assert.match(code, /from "\.\/react\.js"/, 'it imports the React glue beside it');
+  assert.match(code, /delayRender/, 'the render waits for the frame to load');
+});
+
+test('/m/ serves a component as ES modules a page imports with no build', async () => {
+  const index = await fetch(`${base}/m/moga/title-card.js`);
+  assert.equal(index.status, 200);
+  assert.match(index.headers.get('content-type')!, /javascript/);
+  const text = await index.text();
+  assert.match(text, /import \{ defineMotion \} from '\/m\/player\.js';/);
+  assert.match(text, /import Component from '\.\/title-card\/component\.js';/);
+  assert.match(text, /export default defineMotion\("title-card", Component, schema\);/);
+  // the relative import lands on the built component: one module, no imports left
+  const component = await (await fetch(new URL('./title-card/component.js', `${base}/m/moga/title-card.js`))).text();
+  assert.doesNotMatch(component, /^\s*import /m);
+  assert.match(component, /export \{[^}]*as default/);
+  assert.equal(await (await fetch(`${base}/m/player.js`)).text(), PLAYER_FILES['player.js']);
+  assert.equal((await fetch(`${base}/m/hyperframes.js`)).status, 200);
+  assert.equal((await fetch(`${base}/m/new-badge.js`)).status, 200);
+  assert.equal((await fetch(`${base}/m/moga/nothing.js`)).status, 404);
+});
+
+test('/t/ serves the default preset as CSS variables, Tailwind and DTCG, and /r/theme.json as a shadcn theme', async () => {
+  const css = await (await fetch(`${base}/t/m3-expressive.css`)).text();
+  assert.match(css, /:root \{\n[^}]*--md-sys-color-primary: #/);
+  assert.match(css, /:root\.dark, :root\[data-theme="dark"\] \{\n[^}]*--md-sys-color-primary: #/);
+  assert.match(css, /@media \(prefers-color-scheme: dark\)/);
+  assert.match(css, /--md-sys-shape-corner-large: 16px;/);
+  assert.doesNotMatch(css, /\[object Object\]/);
+  const tw = await (await fetch(`${base}/t/m3-expressive.tailwind.css`)).text();
+  assert.match(tw, /@theme inline \{[^}]*--color-primary: var\(--md-sys-color-primary\);/);
+  assert.match(tw, /--radius-large: var\(--md-sys-shape-corner-large\);/);
+  const dtcg = (await get('/t/m3-expressive.json')).body;
+  assert.equal(dtcg.md.sys.color.primary.$type, 'color');
+  assert.ok(dtcg.md.sys.color.primary.$extensions.dark, 'the dark scheme travels as MOGA writes it');
+  const theme = (await get('/r/theme.json')).body;
+  assert.equal(theme.type, 'registry:theme');
+  assert.match(theme.cssVars.light['md-sys-color-primary'], /^#/);
+  assert.match(theme.cssVars.dark['md-sys-color-primary'], /^#/);
+  assert.equal(theme.cssVars.theme['color-primary'], 'var(--md-sys-color-primary)');
+  assert.equal((await fetch(`${base}/t/m3-expressive.scss`)).status, 404);
+  assert.equal((await fetch(`${base}/t/moga/title-card.css`)).status, 404, 'a package with no tokens has none to serve');
+});
+
+test('a bundle’s own tokens come out flattened as MOGA reads them, with their dark values', () => {
+  const enc = (v: unknown) => new TextEncoder().encode(JSON.stringify(v));
+  const files = {
+    'tokens/brand.red.json': enc({ $type: 'color', $value: '#ff0000', $extensions: { dark: '#ff8888' } }),
+    'tokens/brand.gap.json': enc({ $type: 'dimension', $value: '24px' }),
+  };
+  const hashes = Object.fromEntries(Object.entries(files).map(([k, b]) => [k, crypto.createHash('sha256').update(b).digest('hex')]));
+  const bytes = zipBundle(
+    {
+      format: 1,
+      kind: 'bundle',
+      name: 'brand-kit',
+      version: '1.0.0',
+      title: 'Brand',
+      description: '',
+      license: 'MIT',
+      folder: 'Brand',
+      items: [
+        { kind: 'token', name: 'brand.red' },
+        { kind: 'token', name: 'brand.gap' },
+      ],
+      files: hashes,
+      hash: contentHash(hashes),
+    },
+    files,
+  );
+  const flat = tokensOf(bytes);
+  assert.deepEqual(flat['brand.red'], { type: 'color', value: '#ff0000', dark: '#ff8888' });
+  const vars = shadcnCssVars(flat);
+  assert.equal(vars.light['brand-red'], '#ff0000');
+  assert.equal(vars.dark['brand-red'], '#ff8888');
+  assert.equal(vars.theme['color-red'], undefined, 'only md.sys colour roles and color.* paths get Tailwind names');
+  assert.match(toCss(flat, 'brand-kit'), /--brand-gap: 24px;/);
 });

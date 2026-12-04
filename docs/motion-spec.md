@@ -70,6 +70,13 @@ of those tokens (colours light and dark, shapes, type scale); a host draws with 
 component restyles with no change to its code. MOGA's default is M3 Expressive's classic-blue scheme
 (`packages/player/dist/theme.js`); a preset is a plain object `{ name, tokens: { "<path>": { type, value, dark? } }, css? }`.
 
+The Hub serves a preset's tokens, and the tokens a bundle carries, for a project that wants the look without the
+components: `/t/m3-expressive.css` (CSS variables, light on `:root`, dark under `.dark`, `[data-theme="dark"]` or the
+system's dark mode), `/t/m3-expressive.tailwind.css` (the same, then Tailwind v4 names for them: `bg-primary`,
+`rounded-large`, `font-brand`), `/t/m3-expressive.json` (DTCG, a dark value under `$extensions.dark` as MOGA writes it),
+and `/r/theme.json` (a shadcn theme item: `npx shadcn add` writes its `cssVars`). A bundle's: `/t/<package>.css` and so
+on, and its `/r/<package>.json` carries them as `cssVars`.
+
 ## 6. Hosts
 
 A host does four things: defines the element under its tag, fills its props (section 4), sets its box and the preset's
@@ -90,6 +97,30 @@ player.frame(n); // Remotion's useCurrentFrame(), HyperFrames' seek
 
 `node scripts/player-check.ts` proves the player draws what MOGA renders: the motion pack's title card, ten frames light
 and dark, pixel for pixel.
+
+Each host has a few lines of glue beside the player, so the component follows that host's clock:
+
+| Host        | Glue                                      | How                                                                                                                                                                  |
+| ----------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A web page  | none                                      | `mount(...).play()`, or `seek(t)` from a scrubber; `fit: true` scales the box to the element's width                                                                 |
+| React       | `react.js` (`/r/player-react.json`)       | `<Motion motion={TitleCard} preset={preset} time={t} fit />`; with no `time` or `frame` it plays                                                                     |
+| Remotion    | `remotion.js` (`/r/player-remotion.json`) | `<MotionClip motion={TitleCard} preset={preset} />` draws `useCurrentFrame()`, sized to the composition, and holds the render (`delayRender`) until `player.ready()` |
+| HyperFrames | `hyperframes.js` (in `/r/player.json`)    | `follow(player, { start })`: draws the time of every `hf-seek` HyperFrames sends, and makes the capture wait for `player.ready()`                                    |
+
+`player.ready()` settles when what the frame drawn waits on (its fonts, the pictures it passed to `ctx.wait`) has
+loaded; a renderer captures after it.
+
+A page with no build (a HyperFrames composition, a CodePen) imports from the Hub directly; the component's code comes
+built into one module, as MOGA builds it:
+
+```html
+<script type="module">
+  import TitleCard from 'https://hub.trymoga.app/m/moga/motion/title-card.js';
+  import preset from 'https://hub.trymoga.app/m/theme.js';
+  import { follow } from 'https://hub.trymoga.app/m/hyperframes.js';
+  follow(TitleCard.mount(document.querySelector('#title'), { preset, duration: 5 }), { start: 1 });
+</script>
+```
 
 ## 7. Getting one
 

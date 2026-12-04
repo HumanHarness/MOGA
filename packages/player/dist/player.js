@@ -518,6 +518,19 @@ function mount(host, tag, component, schema, o = {}) {
   el.style.cssText = `position:absolute;left:0;top:0;width:${opts.width}px;height:${opts.height}px`;
   if (getComputedStyle(host).position === "static") host.style.position = "relative";
   host.append(el);
+  let fitting;
+  const fit = () => {
+    if (!opts.fit) {
+      el.style.transform = "";
+      return;
+    }
+    if (!fitting && typeof ResizeObserver !== "undefined") (fitting = new ResizeObserver(fit)).observe(host);
+    const s = host.clientWidth / opts.width;
+    el.style.transformOrigin = "0 0";
+    el.style.transform = `scale(${s})`;
+    host.style.height = opts.height * s + "px";
+  };
+  const waits = /* @__PURE__ */ new Set();
   const theme = () => opts.theme ?? (matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   let tokens = {};
   let ctx;
@@ -569,7 +582,10 @@ function mount(host, tag, component, schema, o = {}) {
         return typeof x === "number" || isColor(x) ? mixValue(x, y, progress(ease, s, dur), {}, th) : progress(ease, s, dur) < 0.5 ? x : y;
       },
       token,
-      wait: (w) => void settled(w)
+      wait: (w) => {
+        const p = settled(w).then(() => void waits.delete(p));
+        waits.add(p);
+      }
     };
     props = {};
     for (const [k, s] of Object.entries(schema.properties)) props[k] = s.default;
@@ -598,6 +614,7 @@ function mount(host, tag, component, schema, o = {}) {
     raf = requestAnimationFrame(tick);
   };
   setup();
+  fit();
   draw();
   return {
     element: el,
@@ -616,13 +633,20 @@ function mount(host, tag, component, schema, o = {}) {
       opts = { ...opts, ...o2 };
       specs.clear();
       setup();
+      fit();
       draw();
     },
     get time() {
       return t;
     },
+    async ready() {
+      do
+        await Promise.all([...waits, document.fonts?.ready]);
+      while (waits.size);
+    },
     destroy() {
       cancelAnimationFrame(raf);
+      fitting?.disconnect();
       el.remove();
     }
   };

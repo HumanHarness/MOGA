@@ -15,6 +15,8 @@
 //   GET  /v1/blobs/<hash>                    the .mogapkg (counts an import; a version taken down is gone)
 //   GET  /v1/previews/<hash>/<light|dark>.png
 //   GET  /r/registry.json, /r/player.json, /r/<name>[/<tag>].json   the components as shadcn registry items (registry.ts)
+//   GET  /m/player.js, /m/<name>[/<tag>].js                          the same components as ES modules, imported with no build
+//   GET  /t/m3-expressive.css, /t/<name>(.tailwind.css|.css|.json)  design tokens as CSS variables, Tailwind or DTCG
 //   GET  /v1/stage/<hash>                    its live preview: each component built and set in a document a stage loads
 //                                            (hub/stage.ts); counts no import, kept once built
 //   POST /v1/packages                        publish: the .mogapkg as the body              (signed in)
