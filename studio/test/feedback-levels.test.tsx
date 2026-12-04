@@ -38,7 +38,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.clear('id:clock');
     await app.type('id:clock', '2');
     await app.submit('id:clock');
-    await app.keyboard.press('m');
+    await app.keyboard.press('c');
     await app.waitFor('id:card-range', { timeout: 5000 });
     await app.drag('id:card-range-to', { x: 60 });
     await app.waitFor('id:level-range', { timeout: 3000 });
