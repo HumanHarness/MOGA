@@ -31,7 +31,11 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.shows('id:region-now-card3')).toBe(false);
     // the end some three seconds on: the cards of the next scene come through the region; on that frame they are outlined,
     // the region still drawn
-    await app.drag('id:toolbar-range-to', { x: 100 });
+    // the toolbar's bar spans the stretch and as much again either side: pulled out a few times to reach the next scene
+    for (let i = 0; i < 5 && !app.shows('id:region-now-card3'); i++) {
+      await app.drag('id:toolbar-range-to', { x: 100 });
+      await app.wait(600);
+    }
     await app.waitFor('id:region-now-card3', { timeout: 5000 });
     expect(app.shows('id:picked-region')).toBe(true);
     await app.wait(400);

@@ -58,6 +58,7 @@ export const SEEDED = { headline: 1.2, cta: 6.6 };
  * each one adds to what is picked.
  */
 export async function pickOnFrame(app: App, t: number) {
+  await quiet(app);
   await app.clear('id:clock');
   await app.type('id:clock', String(t));
   await app.submit('id:clock');

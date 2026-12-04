@@ -1,7 +1,7 @@
 // A person's feedback is marked handled and taken back from the card its tick on the play bar opens over the frame
 // (a mark is a note too); its tick stays on the bar, faded once handled.
 // nsh test --target web test/feedback-settle.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
-import { open, test } from 'nsh/test';
+import { expect, open, test } from 'nsh/test';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
