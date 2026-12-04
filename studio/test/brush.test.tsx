@@ -29,8 +29,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     // across tracks: from kicker down over the rows below it
     await app.drag('id:part-intro-kicker', { x: 120, y: 110 });
     await app.wait(600);
-    if (!app.shows('id:history')) await app.press('id:rail-history');
-    await app.press('id:card-bad');
+    await app.press('id:toolbar-bad');
     await app.wait(400);
     await app.screenshot(out(`brush-tracks-${colorScheme}`));
     await app.press('label:取消选中 >> nth=0');

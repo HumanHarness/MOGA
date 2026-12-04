@@ -28,9 +28,10 @@ test('mark a part of a reference video', async () => {
   await app.drag('id:inspector', { x: 300, y: 160 });
   await app.wait(800);
   await app.screenshot(out('reference-circle'));
-  await app.press('id:card-good');
-  await app.type('id:feedback-draft', '@agent 这里卡片进场的节奏可以照着做');
-  await app.press('id:feedback-submit');
+  await app.press('id:toolbar-good');
+  await app.type('id:toolbar-draft', '@agent 这里卡片进场的节奏可以照着做');
+  // Alt+Enter: a note, quoted in the composer (Enter would also send it)
+  await app.keyboard.press('alt+enter');
   await app.wait(1500);
   await app.screenshot(out('reference-marked'));
 }, 90000);

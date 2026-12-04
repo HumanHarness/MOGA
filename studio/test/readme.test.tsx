@@ -268,12 +268,12 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         await app.drag('id:inspector', { x: 0 });
         await shot(app, 'pick', lang, scheme, 1500);
         await app.drag('id:range-to', { x: -60 });
-        await app.press('id:card-bad');
-        await app.type('id:feedback-draft', L.feedback);
+        await app.press('id:toolbar-bad');
+        await app.type('id:toolbar-draft', L.feedback);
         await shot(app, 'feedback', lang, scheme, 600);
-        await app.press('id:solo');
+        await app.press('id:toolbar-focus');
         await shot(app, 'solo', lang, scheme, 1200);
-        await app.press('id:solo');
+        await app.press('id:toolbar-focus');
 
         // the comments on a stretch gather on their lane; one opens on the frame
         await app.press(`label:${L.deselect}`);

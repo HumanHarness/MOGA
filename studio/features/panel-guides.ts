@@ -349,7 +349,7 @@ const PREVIEW: Guide = {
       blocked: noFilm,
       demo: [
         { do: 'drag', on: 'stage-frame', via: 'inspector', from: [0.25, 0.25], to: [0.7, 0.7], say: () => tr('guide.preview.circle.say1') },
-        { do: 'wait', target: 'feedback-card', until: () => selection()?.scope === 'frame', say: () => tr('guide.preview.circle.say2') },
+        { do: 'wait', target: 'toolbar-draft', until: () => selection()?.scope === 'frame', say: () => tr('guide.preview.circle.say2') },
       ],
       reset: putBack,
     },

@@ -18,8 +18,6 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
-    // a pick no longer opens the 反馈与历史 panel: the card is in it
-    if (!app.shows('id:history')) await app.press('id:rail-history');
     // only the intro open: other nested compositions have tracks by the same names
     await app.press('id:group-toggle-intro');
     await app.press('id:hide-title');

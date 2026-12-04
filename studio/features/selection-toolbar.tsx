@@ -10,6 +10,7 @@ import { cleanup, computed, effect, keymap, reduceMotion, signal, Storage, Text,
 import { Hint, IconButton, VerdictSplit } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { SplitButton } from '../ui/select';
+import { spot } from '../ui/spot';
 import { SPRING } from '../ui/motion';
 import { Icon } from '../ui/icon';
 import { TextField } from '../ui/field';
@@ -152,6 +153,7 @@ export function SelectionToolbar() {
                         selected={l.active}
                         class="h-8 min-w-0 max-w-full flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) hover:bg-accent selected:bg-secondary-container"
                         accessibilityLabel={`${l.detail} ${l.label}`}
+                        testID={`level-${l.key}`}
                       >
                         <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{l.detail}</Text>
                         <Text class="min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
@@ -164,7 +166,7 @@ export function SelectionToolbar() {
                 <View class="flex-row flex-wrap items-center gap-(--space-2)">
                   <CreateChip />
                   {tagged().map((t) => (
-                    <Chip label={t} icon="hash" tone="primary" onRemove={() => tagged.set(tagged().filter((x) => x !== t))} />
+                    <Chip label={t} icon="hash" tone="primary" onRemove={() => tagged.set(tagged().filter((x) => x !== t))} testID={`tagged-${t}`} />
                   ))}
                   {dimensions().map((d) => (
                     <DimensionChip id={d.id} name={d.name} />
@@ -263,25 +265,33 @@ export function SelectionToolbar() {
                   />
                 </View>
                 <View class="flex-row items-end justify-end gap-(--space-2)" testID="toolbar-actions">
-                  {/* send: what it does is chosen on its menu half, the keys named there */}
-                  <SplitButton
-                    label={sendMode() === 'quote' ? tr('toolbar.send_quote_button') : tr('toolbar.send_send_button')}
-                    icon={sendMode() === 'quote' ? 'quote' : 'send'}
-                    disabled={!canSubmit()}
-                    onPress={() => void say(sendMode())}
-                    items={(['quote', 'send'] as SendMode[]).map((m) => ({
-                      value: m,
-                      title: `${tr(m === 'quote' ? 'toolbar.send_quote' : 'toolbar.send_send')} · ${keyName(m === sendMode() ? 'enter' : 'alt+enter')}`,
-                      icon: m === 'quote' ? 'quote' : 'send',
-                    }))}
-                    value={sendMode()}
-                    onChange={(v) => setSendMode(v as SendMode)}
-                    menuLabel={tr('toolbar.send_mode')}
-                    align="end"
-                    testID="toolbar-send"
-                    menuTestID="toolbar-send-mode"
+                  {/* send: what it does is chosen on its menu half, the keys named there. The guide presses it as 记下 (a
+                      note quoted in the composer), whatever is chosen, so its demo never starts an agent */}
+                  <View ref={spot('toolbar-note', () => () => void say('quote'))}>
+                    <SplitButton
+                      label={sendMode() === 'quote' ? tr('toolbar.send_quote_button') : tr('toolbar.send_send_button')}
+                      icon={sendMode() === 'quote' ? 'quote' : 'send'}
+                      disabled={!canSubmit()}
+                      onPress={() => void say(sendMode())}
+                      items={(['quote', 'send'] as SendMode[]).map((m) => ({
+                        value: m,
+                        title: `${tr(m === 'quote' ? 'toolbar.send_quote' : 'toolbar.send_send')} · ${keyName(m === sendMode() ? 'enter' : 'alt+enter')}`,
+                        icon: m === 'quote' ? 'quote' : 'send',
+                      }))}
+                      value={sendMode()}
+                      onChange={(v) => setSendMode(v as SendMode)}
+                      menuLabel={tr('toolbar.send_mode')}
+                      align="end"
+                      testID="toolbar-send"
+                      menuTestID="toolbar-send-mode"
+                    />
+                  </View>
+                  <VerdictSplit
+                    value={verdict()}
+                    onChange={judge}
+                    labels={{ good: tr('common.good'), bad: tr('common.bad') }}
+                    testIDs={{ good: 'toolbar-good', bad: 'toolbar-bad' }}
                   />
-                  <VerdictSplit value={verdict()} onChange={judge} labels={{ good: tr('common.good'), bad: tr('common.bad') }} />
                 </View>
               </View>
             </View>

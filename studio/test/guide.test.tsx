@@ -83,7 +83,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     // 4: a box on the frame, 👎, a sentence, saved
     await app.waitFor('id:marquee', { timeout: 20000 });
     await app.screenshot(out(`onboarding-4-marquee-${colorScheme}`));
-    await app.waitFor('id:feedback-draft', { timeout: 20000 });
+    await app.waitFor('id:toolbar-draft', { timeout: 20000 });
     await turn(app, 'feedback');
     await app.press('id:guide-next');
 

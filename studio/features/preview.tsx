@@ -67,7 +67,6 @@ import {
   looping,
   type Picked,
 } from './preview-stage';
-export { FeedbackCard } from './preview-feedback';
 const regionNow = scoped<Record<string, Region>>({});
 scopeEffect(() => {
   const s = selection();

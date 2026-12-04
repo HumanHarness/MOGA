@@ -40,14 +40,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.wait(1500);
     await app.screenshot(out(`pick-${colorScheme}`));
     await app.drag('id:range-to', { x: -60 });
-    await app.press('id:card-bad');
-    await app.type('id:feedback-draft', '按下时形状来回变形');
+    await app.press('id:toolbar-bad');
+    await app.type('id:toolbar-draft', '按下时形状来回变形');
     await app.wait(600);
     await app.screenshot(out(`feedback-${colorScheme}`));
-    await app.press('id:solo');
+    await app.press('id:toolbar-focus');
     await app.wait(1200);
     await app.screenshot(out(`solo-${colorScheme}`));
-    await app.press('id:solo');
+    await app.press('id:toolbar-focus');
 
     // a comment on a stretch, opened from its lane: the overlapping ones gather; pressing them zooms in
     await app.press('label:取消选中 >> nth=0');

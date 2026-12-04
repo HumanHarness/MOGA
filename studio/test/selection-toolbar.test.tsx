@@ -21,8 +21,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     // a stretch of kicker alone, along its own row
     await app.drag('id:part-intro-kicker', { x: 60, y: 0 });
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
-    // the panel stays shut: the toolbar is where it is said
-    expect(app.shows('id:card-path')).toBe(false);
+    // the toolbar is where it is said
     expect(app.shows('id:toolbar-range')).toBe(true);
     expect(app.shows('id:selection-toolbar-more')).toBe(false);
     await app.wait(400);

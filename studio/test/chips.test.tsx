@@ -20,16 +20,15 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
-    // a pick no longer opens the 反馈与历史 panel: the card is in it
-    if (!app.shows('id:history')) await app.press('id:rail-history');
     // a comment made on the timeline goes into the composer as a chip of what and when
     await app.clear('id:clock');
     await app.type('id:clock', '6.2');
     await app.submit('id:clock');
     await app.keyboard.press('m');
-    await app.waitFor('id:feedback-draft', { timeout: 5000 });
-    await app.type('id:feedback-draft', `按钮太挤 ${colorScheme}`);
-    await app.press('id:feedback-submit');
+    await app.waitFor('id:toolbar-draft', { timeout: 5000 });
+    await app.type('id:toolbar-draft', `按钮太挤 ${colorScheme}`);
+    // Alt+Enter: a note, quoted in the composer (Enter would also send it)
+    await app.keyboard.press('alt+enter');
     await app.waitFor('label:引用 teaser · 0:06.2', { timeout: 10000 });
     // a thing one can see shows its frame over the words too
     await app.waitFor('id:draft-previews >> id:draft-preview', { timeout: 15000 });
