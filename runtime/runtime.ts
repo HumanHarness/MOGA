@@ -34,7 +34,7 @@ import { gradeOf, type Cube } from '../core/grade.ts';
 import { groupLook, sceneBlurrer, svgDefs } from './transitions.ts';
 import { seeded, settled } from './component-ctx.ts';
 import { cameraProps, camOf, spaceOf, NO_CAM, type Cam } from '../core/depth.ts';
-import { placeInDepth, flatGroupIndex, tilt, FLAT_EYE } from './depth.ts';
+import { placeInDepth, flatGroupIndex, tilt, FLAT_EYE, onCard } from './depth.ts';
 import { paintTyping, typedText } from './typing.ts';
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -758,7 +758,7 @@ type Theme = 'light' | 'dark';
           continue;
         }
         const own = t - l.start;
-        const p = layerProps(l, own, C, theme);
+        const p = onCard(l, layerProps(l, own, C, theme), scene.layers, (m) => layerProps(m, t - m.start, C, theme));
         paintLayer(e, l, p, own, cam || NO_CAM);
         const s = cam?.lens && !l.fixed ? placeInDepth(e, l, p, cam, C.meta.width, C.meta.height) : 1;
         if (l.motionBlur && s) motionBlur(e, l, p, own, cam?.lens ? { ...cam, zoom: s } : cam || NO_CAM);

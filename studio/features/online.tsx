@@ -14,10 +14,11 @@ import { Icon } from '../ui/icon';
 import { concentric } from '../ui/shape';
 import { op } from '../api';
 import { mode, refresh, tell } from '../store';
+import { settingsOpen } from './settings-open';
 import { bind, here, scoped, scopeEffect } from '../scope';
 import { account, Avatar, contentsLine, loadAccount, requireSignIn } from './account';
 import { IconButton } from '../ui/button';
-import { section, settingsOpen } from './settings';
+import { section } from './settings';
 import { LinearProgress } from '../ui/progress';
 import { fraction, hubJob, importFromHub, status, stopJob } from './imports';
 

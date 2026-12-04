@@ -4,17 +4,19 @@
 // has one. Built once per package hash and kept (the same bytes always build to the same preview).
 import { buildComponent, previewDoc, previewHint, stageComponent, type Builder } from '../ops/component-build.ts';
 import { readAny } from '../ops/package-format.ts';
+import { componentLook, type ComponentIcon, type Label } from '../core/labels.ts';
 import { mergeTokens } from '../core/core.ts';
 import type { ComponentSchema, Doc, TokenTree } from '../core/types.ts';
 import kit from '../tokens/m3e.json' with { type: 'json' };
 import video from '../tokens/tokens.json' with { type: 'json' };
 
 /** Bumped when what a preview holds changes, so previews kept under the old one are built again. */
-export const STAGE_FORMAT = 2;
+export const STAGE_FORMAT = 3;
 /** How long a preview runs, in seconds: long enough for an entrance and a settle, short enough to scrub. */
 export const PREVIEW_SECONDS = 3;
 
-export type StageItem = { tag: string; title: string; description: string; doc?: Doc; error?: string };
+/** One component's preview, with the label and icon its chip shows (core/labels.ts componentLook). */
+export type StageItem = { tag: string; title: string; description: string; label: Label; icon: ComponentIcon; doc?: Doc; error?: string };
 export type Stage = { format: number; name: string; version: string; hash: string; items: StageItem[]; tokens: TokenTree };
 
 let tokens: TokenTree | undefined;
@@ -34,10 +36,10 @@ export async function stageOf(bytes: Uint8Array, es: Builder): Promise<Stage> {
       schema = JSON.parse(own['schema.json']);
       if (!schema?.properties || typeof schema.properties !== 'object') throw new Error('no properties');
     } catch {
-      items.push({ tag, title: tag, description: '', error: 'its schema.json does not read' });
+      items.push({ tag, title: tag, description: '', ...componentLook(undefined, items.length), error: 'its schema.json does not read' });
       continue;
     }
-    const item: StageItem = { tag, title: schema.title || tag, description: schema.description || '' };
+    const item: StageItem = { tag, title: schema.title || tag, description: schema.description || '', ...componentLook(schema, items.length) };
     try {
       const code = await buildComponent(es, own);
       // framed as preview_component frames it (its x-moga-preview, else the whole 16:9 frame), playing on its own clock

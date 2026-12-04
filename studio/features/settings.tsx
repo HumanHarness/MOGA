@@ -40,6 +40,7 @@ import {
   type AfterSaying,
 } from '../store';
 import { launchStyle, setLaunchStyle, type LaunchStyle } from './splash';
+import { settingsOpen } from './settings-open';
 import { open, panels, subs, toggleSub } from '../panels';
 import { Button as Press } from 'nsh/base';
 import { ACTIONS, custom, keysOf, setKeys, shown, type Action } from '../shortcuts';
@@ -260,8 +261,6 @@ function NotificationsPage() {
   );
 }
 
-/** Whether Settings is showing, over the panels. */
-export const settingsOpen = scoped(false);
 export type Section =
   | 'appearance'
   | 'general'

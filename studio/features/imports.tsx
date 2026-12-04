@@ -364,7 +364,7 @@ export async function importFromProject<T>(title: string, work: () => Promise<T>
 
 // ---- how it looks
 
-/** 340 KB, 1.2 MB, 2.4 GB. */
+/** 340 KB, 12 MB, 2 GB: whole numbers, a size to glance at. */
 export function size(n: number) {
   if (n < 1024) return `${n} B`;
   const units = ['KB', 'MB', 'GB'];
@@ -374,7 +374,7 @@ export function size(n: number) {
     v /= 1024;
     u++;
   }
-  return `${v >= 100 ? Math.round(v) : v.toFixed(1)} ${units[u]}`;
+  return `${Math.max(1, Math.round(v))} ${units[u]}`;
 }
 /** How far it has got, 0 to 1; null while there is nothing to count (saving, a size not known). */
 export const fraction = (j: Job): number | null =>

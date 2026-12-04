@@ -118,3 +118,25 @@ test('studio classes take spacing, type sizes and corners only from tokens', () 
   const good = `<View class="p-(--space-3) hover:gap-(--space-2) inset-0 h-10 w-40 text-(length:--type-body-small) leading-(--type-body-small-line) rounded-(--radius-lg) rounded-t-(--radius-sm)" />`;
   assert.deepEqual(checkStudioStyle('studio/X.tsx', good), []);
 });
+
+test('nested corners are concentric: inner radius = outer radius - padding', async () => {
+  const { checkConcentric, checkCorners } = await import('../scripts/concentric.ts');
+  // the palette: --radius-xl 28 = --radius-lg 16 + --space-4 12
+  const good = `function A() { return (<View class="rounded-(--radius-xl) p-(--space-4)"><TextField large label="x" /><View class="rounded-(--radius-lg)" /></View>); }`;
+  assert.deepEqual(checkConcentric(good), []);
+  // a field (--radius 12) and a row (--radius-lg 16) in a --radius-xl card with --space-2 (4) padding: neither is 24
+  const bad = `function Row() { return (<Press onPress={() => go()} class="rounded-(--radius-lg) px-(--space-3)" />); }
+function B() { return (<View class="rounded-(--radius-xl) p-(--space-2)"><TextField label="x" /><View class="gap-(--space-1)">{list.map((p) => <Row />)}</View></View>); }`;
+  const found = checkConcentric(bad);
+  assert.equal(found.length, 2);
+  assert.match(found[0]!.message, /TextField has --radius \(12 px\) inside --radius-xl \(28 px\) with --space-2 \(4 px\)/);
+  assert.match(found[1]!.message, /Row has --radius-lg/);
+  // pills, a box with no padding all round, and a roomy dialog (20 px) are left alone
+  assert.deepEqual(checkConcentric(`<View class="rounded-(--radius-xl) p-(--space-2)"><View class="rounded-(--radius-full)" /></View>`), []);
+  assert.deepEqual(checkConcentric(`<View class="rounded-(--radius-xl) px-(--space-2)"><View class="rounded-(--radius-lg)" /></View>`), []);
+  assert.deepEqual(checkConcentric(`<View class="rounded-(--radius-xl) p-(--space-6)"><TextField label="x" /></View>`), []);
+  // a file from before the rule keeps its count, and no more
+  const files = [{ rel: 'studio/features/x.tsx', text: bad }];
+  assert.deepEqual(checkCorners(files, { 'studio/features/x.tsx': 2 }), []);
+  assert.equal(checkCorners(files, { 'studio/features/x.tsx': 1 }).length, 2);
+});

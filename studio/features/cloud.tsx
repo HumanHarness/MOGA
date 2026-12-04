@@ -6,14 +6,14 @@
 import { computed, Image, signal, Text, View, type JSX } from 'nsh';
 import { Dialog } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { Button, IconButton } from '../ui/button';
-import { Chip } from '../ui/chip';
+import { Button, morphNext, ProgressButton } from '../ui/button';
+import { Chip, ChipGroup } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
 import { Picker } from '../ui/select';
 import { Switch } from '../ui/switch';
 import { LinearProgress } from '../ui/progress';
-import { cloudJob, fraction, openFromHub, status, stopJob } from './imports';
+import { cloudJob, fraction, openFromHub, size, status, stopJob, type Job } from './imports';
 import { dialogBox } from '../ui/dialog';
 import { concentric } from '../ui/shape';
 import { op, type ProjectEntry } from '../api';
@@ -33,19 +33,16 @@ export type ProjectCard = {
   size: number;
   files: number;
   opens: number;
+  /** Opens in the last 7 days, on the hot and rising rankings. */
+  recent?: number;
   publisher?: { name: string; avatar?: string; official?: boolean };
   official?: boolean;
   cover?: string;
 };
 type OwnCard = ProjectCard & { public: boolean; latest: string | null; latestSize: number; updated: string; dir?: string };
 
-/** 840 KB, 1.4 MB, 2.1 GB */
-export const bytes = (n: number) =>
-  n < 1048576
-    ? `${Math.max(1, Math.round(n / 1024))} KB`
-    : n < 1024 ** 3
-      ? `${(n / 1048576).toFixed(n < 10 * 1048576 ? 1 : 0)} MB`
-      : `${(n / 1024 ** 3).toFixed(1)} GB`;
+/** 840 KB, 14 MB, 2 GB: as the import module writes sizes. */
+export const bytes = (n: number) => (n < 1024 ? '1 KB' : size(n));
 
 /** requireSignIn, after asking MOGA who is signed in when this run has not asked yet (the library never does). */
 const signedIn = (next: () => void) => (account() === undefined ? void loadAccount().then(() => requireSignIn(next)) : requireSignIn(next));
@@ -224,6 +221,9 @@ function Cover(props: { c: ProjectCard }) {
   );
 }
 
+/** How far a download is, short enough for the bar it is on (12 MB / 37 MB · 32%): the bar says it is downloading. */
+const onBar = (j: Job) => (j.state === 'downloading' && j.bytes ? `${size(j.done)} / ${size(j.bytes)} · ${Math.floor((j.done / j.bytes) * 100)}%` : status(j));
+
 function PublicCard(props: { c: ProjectCard; onOpen: (c: ProjectCard) => void }) {
   const c = props.c;
   return (
@@ -236,68 +236,81 @@ function PublicCard(props: { c: ProjectCard; onOpen: (c: ProjectCard) => void })
       <View class="flex-row items-center gap-(--space-2)">
         <Avatar user={c.publisher ?? { name: '?' }} size={16} />
         <Text class="flex-1 truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-          {`${c.publisher?.name ?? ''} · ${bytes(c.size)}`}
+          {[c.publisher?.name ?? '', bytes(c.size), ...(c.recent ? [tr('cloud.week_opens', { n: c.recent })] : [])].join(' · ')}
         </Text>
       </View>
-      {opening() === c.id ? (
-        // the import module's line for its download: how far the whole project has got, and stop
-        <View class="gap-(--space-1)">
-          <LinearProgress value={() => (cloudJob(c.id) ? fraction(cloudJob(c.id)!) : null)} testID={`explore-progress-${c.id}`} />
-          <View class="flex-row items-center gap-(--space-2)">
-            <Text
-              class="flex-1 truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground"
-              testID={`explore-status-${c.id}`}
-            >
-              {cloudJob(c.id) ? status(cloudJob(c.id)!) : tr('cloud.opening', { size: bytes(c.size) })}
-            </Text>
-            <IconButton
-              icon="x"
-              label={tr('imports.stop', { name: c.title })}
-              size="sm"
-              disabled={!cloudJob(c.id)}
-              onPress={() => stopJob(cloudJob(c.id)!.id)}
-              testID={`explore-stop-${c.id}`}
-            />
-          </View>
-        </View>
-      ) : (
-        <View class="flex-row">
-          <Button
-            label={tr('cloud.open_copy')}
-            icon="download"
-            variant="tonal"
-            size="sm"
-            disabled={!!opening()}
-            onPress={() => props.onOpen(c)}
-            testID={`explore-open-${c.id}`}
-          />
-        </View>
-      )}
+      {/* at the card's foot: 打开副本 on the right, which then becomes the download's bar across the card (the import
+          module's job: how far the whole project has got), a press on it stopping the download */}
+      <View class="mt-auto">
+        <ProgressButton
+          label={tr('cloud.open_copy')}
+          icon="download"
+          running={opening() === c.id}
+          value={() => (cloudJob(c.id) ? fraction(cloudJob(c.id)!) : null)}
+          status={cloudJob(c.id) ? onBar(cloudJob(c.id)!) : tr('cloud.opening', { size: bytes(c.size) })}
+          cancelLabel={tr('imports.stop', { name: c.title })}
+          disabled={!!opening()}
+          onPress={() => props.onOpen(c)}
+          onCancel={() => cloudJob(c.id) && stopJob(cloudJob(c.id)!.id)}
+          testID={`explore-open-${c.id}`}
+        />
+      </View>
     </View>
   );
 }
 
-function Shelf(props: { title: string; body: string; testID: string; children: JSX.Element }) {
+function Shelf(props: { title: string; body: string; testID: string; tools?: JSX.Element; children: JSX.Element }) {
   return (
     <View class="gap-(--space-2)" testID={props.testID}>
       <View class="gap-(--space-1) px-(--space-1)">
         <Text class="text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">{props.title}</Text>
         <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{props.body}</Text>
       </View>
+      {props.tools}
       {props.children}
     </View>
   );
 }
 
+/** How 发现项目 is filtered: picks (MOGA's own, then the most opened), or one of the Hub's rankings (hub_projects sort),
+ * as the marketplace ranks packages. */
+const DISCOVER = [
+  { id: 'picks', icon: 'badge-check' },
+  { id: 'hot', icon: 'flame' },
+  { id: 'rising', icon: 'trending-up' },
+  { id: 'updated', icon: 'clock' },
+  { id: 'opens', icon: 'download' },
+] as const;
+type Discover = (typeof DISCOVER)[number]['id'];
+const discover = signal<Discover>('picks');
 const explore = signal<ProjectCard[]>([]);
+/** The Hub answered with something to show: the shelf, its filters with it, is there (offline, it is not). */
+const hubHas = signal(false);
 const mine = signal<{ projects: OwnCard[]; used: number; quota: number | null } | null>(null);
+let asked = 0;
+
+function loadExplore(by: Discover) {
+  const ask = ++asked;
+  const list = (input: Record<string, unknown>) => op<{ projects: ProjectCard[] }>('hub_projects', input).then((r) => r.projects);
+  const got =
+    by === 'picks'
+      ? Promise.all([list({ official: true, limit: 6 }), list({ sort: 'opens', limit: 16 }).catch(() => [])]).then(([a, b]) =>
+          [...a, ...b.filter((p) => !a.some((x) => x.id === p.id))].slice(0, 8),
+        )
+      : list({ sort: by, limit: 8 });
+  void got.then(
+    (projects) => {
+      if (ask !== asked) return;
+      explore.set(projects);
+      if (projects.length) hubHas.set(true);
+    },
+    () => ask === asked && explore.set([]),
+  );
+}
 
 /** Asks the Hub again (the start screen does, each time it shows). */
 export function loadShelves() {
-  void Promise.all([
-    op<{ projects: ProjectCard[] }>('hub_projects', { official: true, limit: 6 }).catch(() => ({ projects: [] })),
-    op<{ projects: ProjectCard[] }>('hub_projects', { sort: 'opens', limit: 12 }).catch(() => ({ projects: [] })),
-  ]).then(([a, b]) => explore.set([...a.projects, ...b.projects.filter((p) => !a.projects.some((x) => x.id === p.id))].slice(0, 6)));
+  loadExplore(discover());
   if (account()) void op<{ projects: OwnCard[]; used: number; quota: number | null }>('cloud_projects').then(mine.set, () => mine.set(null));
   else mine.set(null);
 }
@@ -307,6 +320,7 @@ export function loadShelves() {
 export function ProjectShelves(props: { enter: (id: string) => unknown; only?: 'mine' | 'explore' }) {
   const open = async (id: string, c?: ProjectCard) => {
     const w = here();
+    morphNext();
     opening.set(id);
     try {
       // a public project downloads as a job of the import module, its bar following the whole project's files
@@ -317,7 +331,7 @@ export function ProjectShelves(props: { enter: (id: string) => unknown; only?: '
     } catch (e) {
       w.run(() => tellError((e as Error).message, e));
     } finally {
-      w.run(() => opening.set(''));
+      w.run(() => (morphNext(), opening.set('')));
     }
   };
   const openMine = (p: OwnCard) => {
@@ -328,6 +342,9 @@ export function ProjectShelves(props: { enter: (id: string) => unknown; only?: '
     );
   };
   const mineShown = computed(() => mine()?.projects ?? []);
+  // how many cards of at least basis-56 (224) a row holds, its gap --space-3 (8) between them
+  const shelfWidth = signal(0);
+  const perRow = computed(() => Math.max(1, Math.floor((shelfWidth() + 8) / (224 + 8))));
   return (
     <>
       {props.only !== 'explore' && mineShown().length ? (
@@ -361,13 +378,43 @@ export function ProjectShelves(props: { enter: (id: string) => unknown; only?: '
           </View>
         </Shelf>
       ) : null}
-      {props.only !== 'mine' && explore().length ? (
-        <Shelf title={tr('cloud.discover')} body={tr('cloud.discover_body')} testID="launch-explore">
-          <View class="flex-row flex-wrap gap-(--space-3)">
-            {explore().map((c) => (
-              <PublicCard c={c} onOpen={(x) => void open(x.id, x)} />
-            ))}
-          </View>
+      {props.only !== 'mine' && hubHas() ? (
+        <Shelf
+          title={tr('cloud.discover')}
+          body={tr('cloud.discover_body')}
+          testID="launch-explore"
+          tools={
+            <ChipGroup testID="explore-filters">
+              {DISCOVER.map((d) => (
+                <Chip
+                  label={tr(`cloud.sort.${d.id}`)}
+                  icon={d.icon}
+                  selected={discover() === d.id}
+                  onPress={() => {
+                    discover.set(d.id);
+                    loadExplore(d.id);
+                  }}
+                  testID={`explore-by-${d.id}`}
+                />
+              ))}
+            </ChipGroup>
+          }
+        >
+          {explore().length ? (
+            <View class="flex-row flex-wrap gap-(--space-3)" onLayout={(e) => shelfWidth.set(e.bounds.size.width)}>
+              {explore().map((c) => (
+                <PublicCard c={c} onOpen={(x) => void open(x.id, x)} />
+              ))}
+              {/* a short last row keeps the cards' width: empty cards fill it, as many as its row has room for */}
+              {Array.from({ length: (perRow() - (explore().length % perRow())) % perRow() }, () => (
+                <View class="min-w-0 grow basis-56" />
+              ))}
+            </View>
+          ) : (
+            <Text class="px-(--space-1) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground" testID="explore-none">
+              {tr(discover() === 'rising' ? 'cloud.none_rising' : 'cloud.none_here')}
+            </Text>
+          )}
         </Shelf>
       ) : null}
     </>

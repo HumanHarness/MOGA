@@ -10,9 +10,10 @@ import type { Engine, ModelGroup, Pick } from '../api';
 import { BrandIcon, brandOf, engineBrand, shortModelName, type Brand } from '../ui/brand';
 import { Hint } from '../ui/button';
 import { spot } from '../ui/spot';
-import { agentModels, engineLabel, engines, loadAgentModels, nextEngine, nextPick, sendingPick, sendingTo } from '../store';
+import { agentModels, engineLabel, uiLocale, engines, loadAgentModels, nextEngine, nextPick, sendingPick, sendingTo } from '../store';
 import { scopedComputed } from '../scope';
 import { bareModel, bareName, ModelPicker, OTHER, type PickerRow } from './model-picker';
+import { holding, limitTag } from './model-limit';
 
 const SEP = '\u0001';
 /** A row's id: the engine, the service (api), the model. */
@@ -124,6 +125,7 @@ export function ModelMenu(props: { compact?: boolean; label: string; testID?: st
           serviceBrand,
           // a pasted id and the service's own name for it find it too
           keywords: [m.id, m.name ?? '', g.label],
+          ...(holding(m.limit) ? { limit: limitTag(m.limit!, uiLocale()) } : {}),
         };
       });
     }),

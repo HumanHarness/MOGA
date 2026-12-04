@@ -154,6 +154,7 @@ import arrowDown from '../icons/arrow-down.svg';
 import gauge from '../icons/gauge.svg';
 import languages from '../icons/languages.svg';
 import trendingUp from '../icons/trending-up.svg';
+import flame from '../icons/flame.svg';
 
 export const ICONS = {
   rocket: rocket,
@@ -311,5 +312,6 @@ export const ICONS = {
   gauge: gauge,
   languages: languages,
   'trending-up': trendingUp,
+  flame: flame,
 };
 export type IconName = keyof typeof ICONS;

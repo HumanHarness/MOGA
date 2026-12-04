@@ -17,24 +17,29 @@ for (const lang of ['zh-CN', 'en'] as const)
         storage: { 'moga.ask-analytics': 'off', 'moga.settings': JSON.stringify({ ui: lang }), 'moga.launcher': 'off' },
       });
       await app.waitFor('id:chat-setup', { timeout: 20000 });
-      expect(app.shows('id:chat-setup-provider')).toBe(true);
+      // 1 the service (the free ones as chips, the rest under More), 2 its key, 3 its model
+      expect(app.shows('id:chat-setup-more')).toBe(true);
       expect(app.shows('id:chat-setup-key')).toBe(true);
+      expect(app.shows('id:chat-setup-provider')).toBe(true);
       // nothing to send to yet: what is typed waits
       await app.type('id:composer', 'hello');
       expect(app.enabled('id:send')).toBe(false);
       // a key is needed before Connect does anything
       expect(app.enabled('id:chat-setup-connect')).toBe(false);
       await app.screenshot(out(`chat-setup-${lang}-${colorScheme}`));
-      // the models by maker on the left, as Tobs' model menu: GPT's, each saying the service it comes through
+      // every other service under More; picking xAI makes step 3 list xAI's models alone
+      await app.press('id:chat-setup-more');
+      await app.waitFor('id:chat-setup-service-families', { timeout: 3000 });
+      await app.screenshot(out(`chat-setup-picker-all-${lang}-${colorScheme}`));
+      await app.press('text:xAI (Grok)');
+      await app.wait(300);
+      expect(app.shows('id:chat-setup-service-families')).toBe(false);
       await app.press('id:chat-setup-provider');
       await app.waitFor('id:chat-setup-families', { timeout: 3000 });
-      await app.screenshot(out(`chat-setup-picker-all-${lang}-${colorScheme}`));
-      await app.press('id:chat-setup-family-openai');
-      await app.wait(300);
-      await app.screenshot(out(`chat-setup-picker-gpt-${lang}-${colorScheme}`));
-      await app.press('text:gpt-5.5 >> nth=0');
+      await app.screenshot(out(`chat-setup-picker-xai-${lang}-${colorScheme}`));
+      await app.press('text:grok-4 >> nth=1');
       await app.wait(300);
       expect(app.shows('id:chat-setup-families')).toBe(false);
-      expect(app.texts().some((t) => t.startsWith('gpt-5.5 · '))).toBe(true);
+      expect(app.texts().some((t) => t === 'grok-4')).toBe(true);
       await app.screenshot(out(`chat-setup-picked-${lang}-${colorScheme}`));
     }, 60000);
