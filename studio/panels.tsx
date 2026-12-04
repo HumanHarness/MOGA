@@ -19,6 +19,7 @@ import { projectId, WEB } from './api';
 import { here, onScope, scoped, scopedComputed } from './scope';
 import type { IconName } from './ui/icon';
 import { openPhonePreview, phone, phonePreviewOpen, phoneSectionId, showSection } from './features/phone-mode';
+import { settingsOpen } from './features/settings-open';
 import { t as tr } from 'nsh/i18n';
 
 export type PanelDef = {
@@ -64,6 +65,47 @@ export function unregisterPanel(id: string) {
   panels.update((all) => all.filter((p) => p.id !== id));
 }
 const def = (id: string) => panels().find((p) => p.id === id);
+
+// ---------------------------------------------------------------- the rail's order
+// The rail lists the panels beside the conversation, then the preview and those under it; a switch dragged along the
+// rail goes in where it is let go, and that order is kept on this computer for every window. The panels pinned to the
+// bottom stay there. A panel the saved order does not name (a plugin added since) keeps its place after the one before
+// it in the first order.
+const RAIL_KEY = 'moga.rail-order';
+const railOrder = signal<string[]>([]);
+void Storage.getItem(RAIL_KEY).then((v) => {
+  try {
+    const ids = v ? (JSON.parse(v) as unknown) : null;
+    if (Array.isArray(ids)) railOrder.set(ids.filter((x): x is string => typeof x === 'string'));
+  } catch {
+    /* a broken entry: the first order */
+  }
+});
+/** `first` in the order `saved` names, the rest each after the panel before it in `first`. */
+export function inRailOrder<T extends { id: string }>(first: T[], saved: string[]): T[] {
+  const rank = new Map(saved.map((id, i) => [id, i]));
+  const out = first.filter((p) => rank.has(p.id)).sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
+  first.forEach((p, i) => {
+    if (rank.has(p.id)) return;
+    const before = first.slice(0, i).findLast((q) => out.includes(q));
+    out.splice(before ? out.indexOf(before) + 1 : 0, 0, p);
+  });
+  return out;
+}
+/** The rail's switches a person can move, top to bottom: the ones Ctrl/⌘ 1 to 9 press. */
+export const railPanels = () =>
+  inRailOrder([...panels().filter((p) => p.place === 'side' && !p.bottom), ...panels().filter((p) => p.place === 'sub' && !p.bottom)], railOrder());
+/** Puts panel `id` at `index` among the rail's other switches, and keeps the order. */
+export function moveOnRail(id: string, index: number) {
+  const rest = railPanels()
+    .map((p) => p.id)
+    .filter((x) => x !== id);
+  rest.splice(Math.max(0, Math.min(index, rest.length)), 0, id);
+  // panels not here now (a plugin of another project) keep their spot after the ones saved
+  const next = [...rest, ...railOrder().filter((x) => !rest.includes(x))];
+  railOrder.set(next);
+  void Storage.setItem(RAIL_KEY, JSON.stringify(next));
+}
 
 /** A panel's own guide (features/panel-guides.ts): whether there is one, and playing it. The guide fills these in, so
  * a header can offer it without depending on the guide. */
@@ -406,6 +448,13 @@ export function reveal(id: string) {
   if (isOpen(id)) return flash(id);
   open(id);
 }
+/** A rail switch pressed (or its Ctrl/⌘ and number): from Settings, back to the panels with this one showing; else
+ * `reveal`. */
+export function pressSwitch(id: string) {
+  if (!settingsOpen()) return reveal(id);
+  settingsOpen.set(false);
+  open(id);
+}
 /** Shows a panel, or hides the one showing (Settings' shown/hidden chips). */
 export function toggle(id: string) {
   if (isFloating(id)) return open(id);
@@ -451,7 +500,8 @@ export const draggingPanel = scoped<string | null>(null);
 export const dragAt = scoped<{ x: number; y: number } | null>(null);
 /** A preview tab being dragged along its strip to another spot: its icon and title, for the chip under the pointer. */
 export const draggingTab = scoped<{ icon: IconName; title: string } | null>(null);
-/** Where a drag lands: a panel's target, or (with no `to`) a spot in the preview's tab strip. */
+/** Where a drag lands: a panel's target, its switch's spot on the rail (`rail`), or (with neither) a spot in the
+ * preview's tab strip. */
 export type Drop = {
   to?: Target;
   x: number;
@@ -461,5 +511,7 @@ export type Drop = {
   label: string;
   bar?: { x: number; y: number; w: number; h: number };
   header?: string;
+  /** On the rail: the spot among its other switches. */
+  rail?: number;
 };
 export const dropAt = scoped<Drop | null>(null);

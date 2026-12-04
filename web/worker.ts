@@ -99,6 +99,22 @@ export async function capture(req: Request, browser: BrowserWorker): Promise<Res
   }
 }
 
+/**
+ * The pages the Studio puts in frames or web views of its own: the stage (runtime/stage.html, in the Studio's sandboxed
+ * web views and the tab's render frames) and the phone app's engine page. Cloudflare's Web Analytics adds its beacon to
+ * every HTML page it serves; in these it counted each frame as a visit and, from a sandboxed frame (origin null),
+ * failed its report on CORS. `no-transform` tells Cloudflare to leave the page as it is; the Studio's own page keeps
+ * the beacon.
+ */
+export const UNMEASURED = /^\/(stage|engine)(\.html)?$/;
+export async function page(req: Request, assets: Env['ASSETS']): Promise<Response> {
+  const res = await assets.fetch(req);
+  if (!UNMEASURED.test(new URL(req.url).pathname) || !(res.headers.get('content-type') ?? '').startsWith('text/html')) return res;
+  const out = new Response(res.body, res);
+  out.headers.set('cache-control', `${res.headers.get('cache-control') || 'public, max-age=0, must-revalidate'}, no-transform`);
+  return out;
+}
+
 type Env = { ASSETS: { fetch(req: Request): Promise<Response> }; BROWSER: BrowserWorker };
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
@@ -106,6 +122,6 @@ export default {
     if (u.hostname.startsWith('www.')) return Response.redirect(`${u.protocol}//${u.hostname.slice(4)}${u.pathname}${u.search}`, 301);
     if (u.pathname.startsWith('/relay/')) return relay(req);
     if (u.pathname === '/capture') return capture(req, env.BROWSER);
-    return env.ASSETS.fetch(req);
+    return page(req, env.ASSETS);
   },
 };

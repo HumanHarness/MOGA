@@ -5,6 +5,7 @@
 // the frames, the change on the timeline: a bar for each element it touched (new, removed, changed), and for the one
 // looked at, what it did field by field and the buttons to keep it or take it back. With no preview on screen (the
 // chat-only layout), 反馈与历史 draws the same frames itself, with a play button and a bar of their own.
+import { ARROW, DIVIDER, VALUE_DRAG } from '../ui/cursors';
 import { inContent } from '../ui/zoom';
 import { LOOK } from '../ui/labels';
 import { compositionIcon, compositionLabel, elementIcon, elementLabel } from './labels';
@@ -119,6 +120,8 @@ function DragLayer(props: { width: number; left?: number }) {
       class="absolute inset-0"
       onWheel={bind((e) => scrub(e, props.width))}
       onStartShouldSetResponder={() => look() === 'onion'}
+      // laid over each other, a sideways drag sets how much of the old one shows: a value, so the sideways arrows
+      style={{ cursor: look() === 'onion' ? VALUE_DRAG : ARROW }}
       onResponderGrant={(e) => grant(inContent(e))}
       onResponderMove={(e) => move(inContent(e))}
       accessibilityLabel={tr('compare.drag')}
@@ -439,6 +442,8 @@ function Both(props: { width: number; height: number; stacked?: boolean; drag: (
           {/* drag anywhere on the frame to move the wipe */}
           <View
             class="absolute inset-0"
+            // the wipe's line follows a sideways drag anywhere on the frame
+            style={{ cursor: DIVIDER }}
             onStartShouldSetResponder={() => true}
             onResponderGrant={(e) => {
               playing.set(false);
@@ -660,6 +665,7 @@ export function InlineCompare(props: { bar?: JSX.Element }) {
             label={tr('preview.time')}
             text={stamp(playhead())}
             ranges={changedRanges()}
+            time
             testID="compare-inline-bar"
           />
         </View>

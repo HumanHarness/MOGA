@@ -1,5 +1,6 @@
 // M3 buttons on nsh/base Button: filled, tonal, outlined and text; icon buttons standard, tonal and filled.
 // Pill shaped (M3 Expressive), 40 pt tall, label-large type. Pages pick a variant; they never style a button.
+import { DISABLED } from './cursors';
 import { LayoutAnimation, signal, Text, View, type Accessor } from 'nsh';
 import { Button as BaseButton, Tooltip } from 'nsh/base';
 import { Icon, type IconName, type Tone } from './icon';
@@ -58,6 +59,8 @@ export function Button(props: {
       ref={spot(props.testID, () => (props.disabled ? undefined : props.onPress))}
       onPress={props.onPress}
       disabled={props.disabled}
+      // it takes no press now: say so before the press
+      style={props.disabled ? { cursor: DISABLED } : undefined}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       testID={props.testID}
       class={`flex-row items-center justify-center gap-(--space-3) ${corners()} ${sm ? 'h-8 px-(--space-4)' : 'h-10 px-(--space-6)'} ${SURFACE[v()]} disabled:opacity-40`}
@@ -98,6 +101,7 @@ export function ProgressButton(props: {
         ref={spot(props.testID, () => (props.disabled ? undefined : props.running ? props.onCancel : props.onPress))}
         onPress={() => (props.running ? props.onCancel() : props.onPress())}
         disabled={props.disabled && !props.running}
+        style={props.disabled && !props.running ? { cursor: DISABLED } : undefined}
         accessibilityLabel={props.running ? props.cancelLabel : props.label}
         testID={props.testID}
         class={`h-8 flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-full) px-(--space-4) ${props.running ? 'flex-1 bg-secondary' : SURFACE.tonal} disabled:opacity-40`}
@@ -157,6 +161,8 @@ export function IconButton(props: {
       ref={spot(props.testID, () => (props.disabled ? undefined : props.onPress))}
       onPress={props.onPress}
       disabled={props.disabled}
+      // it takes no press now: say so before the press
+      style={props.disabled ? { cursor: DISABLED } : undefined}
       selected={props.selected}
       accessibilityLabel={props.label}
       testID={props.testID}

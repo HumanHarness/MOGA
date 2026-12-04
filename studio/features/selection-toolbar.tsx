@@ -10,6 +10,7 @@ import { inContent } from '../ui/zoom';
 import { cleanup, computed, effect, keymap, reduceMotion, signal, Storage, Text, untracked, View, type ViewRef } from 'nsh';
 import { Hint, IconButton, VerdictSplit } from '../ui/button';
 import { Chip } from '../ui/chip';
+import { dragCursor } from '../ui/cursors';
 import { SplitButton } from '../ui/select';
 import { spot } from '../ui/spot';
 import { SPRING } from '../ui/motion';
@@ -198,7 +199,7 @@ export function SelectionToolbar() {
                 {/* the grip: pressed and dragged, the toolbar follows, inside the window */}
                 <View
                   class={`h-10 w-6 items-center justify-center rounded-(--radius-sm) ${dragging() ? 'bg-secondary-container' : 'hover:bg-accent'}`}
-                  style={{ cursor: dragging() ? 'grabbing' : 'grab' }}
+                  style={{ cursor: dragCursor(dragging()) }}
                   onStartShouldSetResponder={() => true}
                   onResponderGrant={(raw) => {
                     const e = inContent(raw);

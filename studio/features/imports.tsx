@@ -16,6 +16,7 @@ import { op, type ProjectEntry, type Ref } from '../api';
 import { base64 } from '../file-url';
 import { here, scoped, type Win } from '../scope';
 import { tellError } from '../error-notice';
+import { tell } from '../store';
 
 /** What a file became in the project (import_file's answer): media of a kind, an asset, a skill. */
 export type Imported = {
@@ -374,12 +375,15 @@ export function importFromHub(c: { name: string; title: string }) {
   );
 }
 /** Downloads a project package from MOGA Hub (hub_import), which opens as a new project of its own and never goes into
- * this one: the new project, or null when it was stopped or failed (a failure says why). */
-export function openProjectFromHub(c: { name: string; title: string }) {
+ * this one (named `as`, else after the package): the new project, or null when it was stopped or failed (a failure says
+ * why; offline, `offline` says it instead of the error). */
+export function openProjectFromHub(c: { name: string; title: string }, o: { as?: string; offline?: string } = {}) {
   const w = here();
-  return downloading(`hub:${c.name}`, c.title, 0, () => op<ProjectEntry>('hub_import', { name: c.name }), undefined).catch(
+  return downloading(`hub:${c.name}`, c.title, 0, () => op<ProjectEntry>('hub_import', { name: c.name, ...(o.as ? { as: o.as } : {}) }), undefined).catch(
     (e: Error & { cancelled?: boolean }) => {
-      if (!e.cancelled) w.run(() => tellError(e.message, e));
+      if (e.cancelled) return null;
+      if (o.offline && /unreachable|offline|fetch failed|network/i.test(e.message)) w.run(() => tell(o.offline!));
+      else w.run(() => tellError(e.message, e));
       return null;
     },
   );

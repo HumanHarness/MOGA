@@ -3,12 +3,12 @@
   "max": 800,
   "over": {
     "ops/registry.ts": 4561,
-    "runtime/runtime.ts": 1049,
+    "runtime/runtime.ts": 1047,
     "agent/chat.ts": 1060,
     "studio/features/export.tsx": 1036,
     "ops/render.ts": 896,
     "studio/store.ts": 865,
     "core/core.ts": 880,
-    "studio/features/guide.tsx": 878
+    "studio/features/guide.tsx": 846
   }
 }

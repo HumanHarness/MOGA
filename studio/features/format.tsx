@@ -1,7 +1,9 @@
 // A composition's format: its size and frame rate. Chosen when a composition is made (the tab bar's + → 新建合成) and
 // changed from the chip in the preview's header. Sizes come by shape (16:9, 9:16 for short video, 1:1, 4:5, 4:3) and
 // resolution (720p to 4K), or any width × height; the frame rate is a common one or any from 1 to 120. The frame rate
-// is how the preview steps and what a render writes.
+// is how the preview steps and what a render writes. Its background is transparent (the preview shows its own panel
+// through; an MP4 shows black there) or any colour token or colour; a composition made before says none and paints the
+// surface, shown as that token here.
 import { computed, Scroll, Text, View } from 'nsh';
 import { Dialog } from 'nsh/base';
 import { Button } from '../ui/button';
@@ -64,6 +66,11 @@ const SHAPES: { value: Shape; ratio?: string; sizes: { w: number; h: number; nam
   { value: 'custom', sizes: [] },
 ];
 const RATE_VALUES = ['24', '25', '30', '50', '60'];
+/** What a composition paints behind its elements (core/ground.ts): nothing, or the surface when it names none. */
+const CLEAR = 'transparent';
+const OLD_GROUND = '{md.sys.color.surface}';
+/** The fill colours offered first; any token or colour can be typed. */
+const GROUNDS = ['surface', 'surface-container', 'surface-container-high', 'inverse-surface', 'primary-container'].map((k) => `{md.sys.color.${k}}`);
 const DIALOG_WIDTH = 560;
 
 const shapeOf = (wh: string): Shape => SHAPES.find((s) => s.sizes.some((z) => `${z.w}x${z.h}` === wh))?.value ?? 'custom';
@@ -86,6 +93,9 @@ const h = scoped('1080');
 const fps = scoped('30');
 const ownFps = scoped('');
 const problem = scoped('');
+/** The background chosen, and the one the composition had (edit). */
+const ground = scoped(CLEAR);
+const hadGround = scoped(CLEAR);
 
 export function openFormat(mode: 'new' | 'edit') {
   const tl = timeline();
@@ -99,7 +109,16 @@ export function openFormat(mode: 'new' | 'edit') {
   fps.set(RATE_VALUES.includes(rate) ? rate : 'custom');
   ownFps.set(rate);
   problem.set('');
+  ground.set(CLEAR);
+  hadGround.set(CLEAR);
   formatDialog.set(mode);
+  if (mode === 'edit' && composition()) {
+    const w = here();
+    void op<{ meta?: { background?: string } }>('get_composition', { name: composition() }).then(
+      (d) => w.run(() => [ground, hadGround].forEach((x) => x.set(d.meta?.background || OLD_GROUND))),
+      () => {},
+    );
+  }
 }
 
 export function FormatDialog() {
@@ -132,7 +151,7 @@ export function FormatDialog() {
     const w = here();
     try {
       if (formatDialog() === 'new') {
-        await op('new_composition', { name: name(), width, height, fps: f });
+        await op('new_composition', { name: name(), width, height, fps: f, background: ground().trim() || CLEAR });
         await w.run(loadProject);
         w.run(() => {
           openTab({ kind: 'composition', name: name() });
@@ -140,6 +159,8 @@ export function FormatDialog() {
         });
       } else {
         await op('set_format', { composition: composition(), width, height, fps: f });
+        if (ground().trim() && ground().trim() !== hadGround())
+          await op('patch_composition', { name: composition(), patch: [{ op: 'add', path: '/meta/background', value: ground().trim() }] });
         await w.run(refresh);
         w.run(() => tell(tr('format.changed', { name: composition(), size: `${width}×${height}`, fps: String(f) })));
       }
@@ -228,6 +249,31 @@ export function FormatDialog() {
             </View>
           ) : null}
           <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('format.fps_body')}</Text>
+        </View>
+        <View class="gap-(--space-2)">
+          <Text class={label}>{tr('format.background')}</Text>
+          <Segmented
+            value={ground() === CLEAR ? 'clear' : 'colour'}
+            onChange={(v) => ground.set(v === 'clear' ? CLEAR : hadGround() !== CLEAR ? hadGround() : OLD_GROUND)}
+            testID="ground"
+            items={[
+              { value: 'clear', label: tr('format.transparent') },
+              { value: 'colour', label: tr('format.colour') },
+            ]}
+          />
+          {ground() === CLEAR ? null : (
+            <>
+              <View class="flex-row flex-wrap gap-(--space-2)">
+                {GROUNDS.map((g) => (
+                  <Chip label={g.slice(14, -1)} selected={ground() === g} onPress={() => ground.set(g)} testID={`ground-${g.slice(14, -1)}`} />
+                ))}
+              </View>
+              <TextField value={ground()} onChange={ground.set} label={tr('format.colour_label')} placeholder="{md.sys.color.surface}" testID="format-ground" />
+            </>
+          )}
+          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="format-ground-body">
+            {ground() === CLEAR ? tr('format.transparent_body') : tr('format.colour_body')}
+          </Text>
         </View>
         {problem() ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{problem()}</Text> : null}
       </Scroll>

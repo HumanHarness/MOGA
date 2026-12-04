@@ -13,7 +13,7 @@ for (const colorScheme of ['light', 'dark'] as const)
   ] as const)
     test(`start screen home ${width} (${colorScheme})`, async () => {
       const app = await open('../App.tsx', { locale: 'zh-CN', width, height, colorScheme, network: 'live', storage: READY });
-      await app.waitFor('id:launch-sample', { timeout: 20000 });
+      await app.waitFor('id:launch-new', { timeout: 20000 });
       for (const id of ['sample', 'new', 'open', 'pack']) expect(app.shows(`id:launch-${id}`)).toBe(true);
       await app.wait(3000); // the launch's zoom, the projects and the Hub's answers
       await app.screenshot(out(`home-${width}-${colorScheme}`));

@@ -2,6 +2,7 @@
 // it is about, by frames), and the chips that make a tag or a dimension and score one. Split from preview.tsx.
 import { spot } from '../ui/spot';
 import { inContent } from '../ui/zoom';
+import { scrubCursor } from '../ui/cursors';
 import { signal, Text, View } from 'nsh';
 import { Button, Hint, IconButton } from '../ui/button';
 import { timeline, duration } from '../store';
@@ -53,7 +54,8 @@ export function RangeBar(props: { compact?: boolean; fill?: boolean; id?: string
     <View
       ref={spot(`${id}-${end}`)}
       class="absolute top-0 bottom-0 w-6 -ml-(--space-4) items-center justify-center"
-      style={{ left: x(span()[end]) }}
+      // dragged, an end moves time (the preview follows it): the hand, as on the play bar
+      style={{ left: x(span()[end]), cursor: scrubCursor(dragging() === end) }}
       onStartShouldSetResponder={() => true}
       onResponderGrant={(e) => {
         held.set(around());

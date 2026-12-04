@@ -32,6 +32,7 @@ export function PlayBar(props: { d: number }) {
         onChange={(t) => playhead.set(frame(t))}
         label={tr('preview.time')}
         text={stamp(playhead())}
+        time
         size="lg"
         // a compare tab: where the version looked at changed something lights up on the bar
         ranges={changedRanges()}

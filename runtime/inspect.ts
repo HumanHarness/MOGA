@@ -1,10 +1,11 @@
 // MOGA rules, render level (DP3): checks that need real layout (text boxes, safe area, contrast against
 // what is actually behind). Not part of the stage: the checker injects this script into a stage page.
 // Loaded as a module next to runtime.ts (same core.ts instance), so it shares the stage's window contract.
-import { layerProps, groupsAt, layerLive, contrast, isColor, resolve, easeSpec } from '../core/core.ts';
+import { layerProps, groupsAt, layerLive, contrast, isColor, resolve, easeSpec, nestedTime } from '../core/core.ts';
 import type { CompiledLayer, Compiled, Issue } from '../core/types.ts';
 import { pressAt } from '../core/lint.ts';
 import './protocol.ts';
+import { behindText, knownGround } from '../core/ground.ts';
 
 type Box = { x: number; y: number; w: number; h: number };
 type Run = { text: string; box: Box; size: number; color: string | null; bg: string | null; spill?: string };
@@ -281,10 +282,50 @@ const SEEN = 0.2,
     const sr = stage.getBoundingClientRect(),
       k = sr.width / W;
     const toBox = (r: DOMRect): Box => ({ x: (r.left - sr.left) / k, y: (r.top - sr.top) / k, w: r.width / k, h: r.height / k });
+    type Surface = { box: Box; fill: string };
+    const topmost = (list: Surface[], x: number, y: number) =>
+      list.filter((q) => x >= q.box.x && x <= q.box.x + q.box.w && y >= q.box.y && y <= q.box.y + q.box.h).pop();
+    // the text of a composition element (another composition of the project, drawn in its own root): judged against
+    // what is under it at its own level, else what the composition holding it draws there (core/ground.ts behindText)
+    const nestedText = (root: HTMLElement, N: Compiled, nt: number, outer: (x: number, y: number) => string | undefined, host: string, depth: number) => {
+      for (const { group: g } of groupsAt(N, nt)) {
+        const ground = knownGround(g.background, N.meta.background);
+        const own: Surface[] = [];
+        for (const l of g.layers) {
+          if (!layerLive(l, g, nt)) continue;
+          const e = [...root.querySelectorAll<HTMLElement>(`[data-nested="${CSS.escape(l.id)}"]`)].find((x) => x.closest('.precomp') === root);
+          if (!e || e.style.display === 'none') continue;
+          const box = toBox(e.getBoundingClientRect());
+          const p = layerProps(l, nt - l.start, N, theme);
+          if (p.opacity <= 0.9) continue;
+          const at = (x: number, y: number) => behindText(topmost(own, x, y)?.fill, ground && resolve(ground, N.tokens, theme), () => outer(x, y));
+          if (l.type === 'text' && isColor(p.color) && !(l.props.split && Number(p['char:opacity'] ?? 1) < 0.1)) {
+            const behind = at(box.x + box.w / 2, box.y + box.h / 2);
+            const c = isColor(behind) ? contrast(p.color, behind) : 99;
+            if (c < 4.5)
+              out.push({
+                rule: 'a11y/contrast',
+                severity: 'warn',
+                layer: host,
+                t: +t.toFixed(3),
+                message: `"${l.id}" inside it: contrast ${c.toFixed(2)}:1 (${p.color} on ${behind})`,
+                fix: 'Use the matching on-* colour token for the surface it is drawn on here, or give it a plate of its own.',
+              });
+          }
+          const child = l.type === 'composition' ? N.nested?.[String(l.props.composition)] : undefined;
+          const ct = child && nestedTime(p, nt - l.start, child);
+          const inner = e.querySelector<HTMLElement>(':scope > .precomp');
+          if (child && ct !== null && ct !== undefined && inner && depth < 8) nestedText(inner, child, ct, at, host, depth + 1);
+          if (l.type === 'shape' && !p.d && isColor(p.fill)) own.push({ box, fill: p.fill });
+          if (l.type === 'video' || l.type === 'image' || l.type === 'composition') own.push({ box, fill: '' });
+        }
+      }
+    };
     for (const { group: scene, lt } of groupsAt(C, t)) {
       // what shows through: the group's own ground, else the composition's (a group over another group shows the
-      // one under it, which this does not see)
-      const bg = resolve(scene.background || C.meta.background || '{md.sys.color.surface}', C.tokens, theme);
+      // one under it, which this does not see); where neither paints one, nothing: contrast is not judged there
+      const ground = knownGround(scene.background, C.meta.background);
+      const bg = ground && resolve(ground, C.tokens, theme);
       const rects: { box: Box; fill: string }[] = [],
         texts: { id: string; box: Box }[] = [],
         placed: Placed[] = [],
@@ -325,8 +366,7 @@ const SEEN = 0.2,
             });
           const cx = box.x + box.w / 2,
             cy = box.y + box.h / 2;
-          const under = rects.filter((q) => cx >= q.box.x && cx <= q.box.x + q.box.w && cy >= q.box.y && cy <= q.box.y + q.box.h).pop();
-          const behind = under ? under.fill : bg;
+          const behind = behindText(topmost(rects, cx, cy)?.fill, bg, () => undefined);
           if (isColor(p.color) && isColor(behind) && p.opacity > 0.9) {
             const c = contrast(p.color, behind);
             if (c < 4.5)
@@ -341,6 +381,12 @@ const SEEN = 0.2,
         }
         // a box (a shape with no path) filled with a colour is a surface
         if (l.type === 'shape' && !p.d && isColor(p.fill) && p.opacity > 0.9) rects.push({ box, fill: p.fill });
+        // a composition element's own text, over what this group drew under it (a group's inline elements are its own)
+        const nested = l.type === 'composition' ? C.nested?.[String(l.props.composition)] : undefined;
+        const nt = nested && p.opacity > 0.9 ? nestedTime(p, t - l.start, nested) : null;
+        const root = e.querySelector<HTMLElement>(':scope > .precomp');
+        if (nested && nt !== null && root)
+          nestedText(root, nested, nt, (x, y) => behindText(topmost(rects, x, y)?.fill, bg || undefined, () => undefined), l.id, 1);
         // footage, a picture or a nested composition under text: its colours are not tokens, so contrast against it is not judged from them
         if ((l.type === 'video' || l.type === 'image' || l.type === 'composition') && p.opacity > 0.9) rects.push({ box, fill: '' });
         // a filled M3E shape is a surface too (a number on a cookie badge)

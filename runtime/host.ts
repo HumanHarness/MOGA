@@ -31,6 +31,7 @@ import './protocol.ts';
 import * as diag from './diag.ts';
 import { onFrame, picks, type Outline } from './region.ts';
 import { groundsLast, nearest } from '../core/near.ts';
+import { quietMenu } from './quiet-menu.ts';
 
 type Msg = {
   type: string;
@@ -515,6 +516,9 @@ async function handle(m: Msg) {
     reply({ type: 'hit', scene, layers: Object.keys(boxes), boxes });
   }
 }
+// a right click on the preview shows MOGA's menus or none, never the web view's own (Reload, Inspect…)
+quietMenu(window);
+
 addEventListener('message', (e) => {
   if (typeof e.data !== 'string' || !e.data.startsWith('{')) return;
   let m: Msg;

@@ -15,12 +15,12 @@ import { InPanel } from './ui/spot';
 import { bind, focusScope, here, onScope, perScope, scoped, scopes, ScopeContext, settle, type Win } from './scope';
 import { closed, reopenWindows } from './windows';
 import { Head } from 'nsh/web';
-import { follow, Panel, PanelBody, PanelHeader, refs, windowSize } from './ui/panel';
+import { follow, H_HANDLE, Panel, PanelBody, PanelHeader, refs, V_HANDLE, windowSize } from './ui/panel';
 import { Icon } from './ui/icon';
 import { IconButton } from './ui/button';
 import { ChatPane } from './features/chat';
 import { AssetsPane, LibraryViewSwitch } from './features/assets';
-import { ProjectMenu, PublishProjectDialog } from './features/cloud';
+import { ProjectMenu } from './features/cloud';
 import { CloudStatus } from './features/cloud-sync';
 import { HistoryPane } from './features/history';
 import { HistoryCounts } from './features/inbox';
@@ -49,7 +49,7 @@ import {
   windowId,
   type Node,
   type Stack,
-  type Target,
+  type Drop,
 } from './panels';
 import { failures, overall, railNote } from './features/imports';
 import { error, info, launching, loadChats, loadProject, mode, uiLangTag } from './store';
@@ -278,7 +278,11 @@ function Part(props: { n: Node }) {
   );
 }
 
-const dropId = (t?: Target) => (!t ? 'drop-tab' : 'edge' in t ? `drop-window-${t.edge}` : 'split' in t ? 'drop-gap' : `drop-${t.where}`);
+const dropId = (d: Drop) => {
+  const t = d.to;
+  if (d.rail !== undefined) return 'drop-rail';
+  return !t ? 'drop-tab' : 'edge' in t ? `drop-window-${t.edge}` : 'split' in t ? 'drop-gap' : `drop-${t.where}`;
+};
 /** Where a dragged panel would land: the room it would take there, filled in, saying what happens; in a header, a
  * bar between the tabs where it goes in. */
 function DropHint() {
@@ -289,7 +293,7 @@ function DropHint() {
       <View
         class="absolute items-center justify-center rounded-(--radius-lg) bg-primary/30"
         style={{ pointerEvents: 'none', left: d()!.x, top: d()!.y, width: d()!.w, height: d()!.h }}
-        testID={dropId(d()!.to)}
+        testID={dropId(d()!)}
       >
         <If when={!d()!.bar}>
           <View class="flex-row items-center gap-(--space-2) rounded-(--radius-full) bg-primary px-(--space-4) py-(--space-2)">
@@ -338,8 +342,6 @@ function DragChip() {
 
 /** The smallest a part of a split gets along its axis; dragged past it, it closes. */
 const MIN_SIZE = (axis: 'row' | 'col') => (axis === 'row' ? 280 : 160);
-const H_HANDLE = 'w-0.5 rounded-(--radius-full) group-hover:bg-primary/40 group-active:bg-primary';
-const V_HANDLE = 'h-0.5 rounded-(--radius-full) group-hover:bg-primary/40 group-active:bg-primary';
 
 /** Once, as the app starts: the keys, updates, the look, and the first window on the project it was on last (one the
  * server no longer has falls back to the one it started with), then the windows that were open beside it. */
@@ -457,7 +459,6 @@ function App() {
         <LayoutDialog />
         <AccountDialogs />
         <PublishDialog />
-        <PublishProjectDialog />
       </If>
       <GuideLayer />
       {/* what is picked, said about right there: over where the snack bar shows */}

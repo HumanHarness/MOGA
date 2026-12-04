@@ -37,6 +37,7 @@ import { own, componentError, loadComponents, keepComponents, componentElement, 
 import { cameraProps, camOf, spaceOf, NO_CAM, type Cam } from '../core/depth.ts';
 import { placeInDepth, flatGroupIndex, tilt, FLAT_EYE, onCard, flatCamera, streak, streakFilter } from './depth.ts';
 import { paintTyping, typedText } from './typing.ts';
+import { groundOf } from '../core/ground.ts';
 const SVG = 'http://www.w3.org/2000/svg';
 
 /**
@@ -235,7 +236,7 @@ type Theme = 'light' | 'dark';
           e.appendChild(e._c);
         }
         e.classList.add('layer', l.type);
-        if (!depth) e.dataset.layer = l.id;
+        e.dataset[depth ? 'nested' : 'layer'] = l.id;
         if (l.type === 'composition') {
           // a nested composition draws into its own root; one that nests too deep (a cycle the server let through) is empty
           const child = C.nested?.[String(l.props.composition)];
@@ -660,12 +661,9 @@ type Theme = 'light' | 'dark';
         sceneBlur(se, scene.id, look.sx, look.round);
         se.style.transform = look.tr;
         se.style.opacity = String(look.op);
-        // the composition paints its ground; a group only the one it names
-        (grounds.get(scene.id) ?? se).style.background = scene.background
-          ? resolve(scene.background, C.tokens, theme)
-          : scene.parent === null
-            ? resolve(C.meta.background || '{md.sys.color.surface}', C.tokens, theme)
-            : '';
+        // the composition paints its ground ("transparent" paints none); a group only the one it names
+        const ground = scene.background || (scene.parent === null ? groundOf(C.meta.background) : '');
+        (grounds.get(scene.id) ?? se).style.background = ground && resolve(ground, C.tokens, theme);
         const cam = cameraAt(scene, lt, t);
         cams.set(scene.id, cam);
         // a flat group inside a depth space is drawn at the depth of life size

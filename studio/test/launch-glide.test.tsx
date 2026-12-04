@@ -8,7 +8,7 @@ const READY = { 'moga.ask-analytics': 'off', 'moga.onboarded': '1', 'moga.seen-v
 for (const launch of ['glide', 'zoom'] as const)
   test(`the launch ends on the start screen (${launch})`, async () => {
     const app = await open('../App.tsx', { locale: 'zh-CN', width: 1440, height: 900, network: 'live', storage: { ...READY, 'moga.launch': launch } });
-    await app.waitFor('id:launch-sample', { timeout: 20000 });
+    await app.waitFor('id:launch-new', { timeout: 20000 });
     await app.waitUntil(() => !app.shows('id:splash'), { timeout: 10000 });
     const logo = app.layout('id:launch-logo')!;
     expect(Math.round(logo.width)).toBe(80);
@@ -20,7 +20,7 @@ for (const launch of ['glide', 'zoom'] as const)
 // over the title. (Following the page scrolled mid-flight shows in the recordings: headless views report no transforms.)
 test('a glide hands over to the start screen the moment it lands', async () => {
   const app = await open('../App.tsx', { locale: 'zh-CN', width: 1440, height: 900, network: 'live', storage: { ...READY, 'moga.launch': 'glide' } });
-  await app.waitFor('id:launch-sample', { timeout: 20000 });
+  await app.waitFor('id:launch-new', { timeout: 20000 });
   const start = Date.now();
   await app.waitUntil(() => !app.shows('id:splash'), { timeout: 10000 });
   expect(Date.now() - start).toBeLessThan(800);

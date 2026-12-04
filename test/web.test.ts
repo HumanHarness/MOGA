@@ -42,6 +42,19 @@ test('pages come from the assets, and www goes to the apex', async () => {
   assert.equal(www.headers.get('location'), 'https://trymoga.app/a?b=1');
 });
 
+test('the stage and engine pages are marked no-transform, so Cloudflare adds no analytics beacon to them; the Studio page keeps it', async () => {
+  const html = {
+    fetch: async (req: Request) =>
+      new Response('<!doctype html>', {
+        headers: { 'content-type': 'text/html', 'cache-control': 'public, max-age=0, must-revalidate', 'x-path': new URL(req.url).pathname },
+      }),
+  };
+  const get = async (p: string) =>
+    (await worker.fetch(new Request(`https://app.trymoga.app${p}`), { ASSETS: html, BROWSER: {} as never })).headers.get('cache-control');
+  for (const p of ['/stage', '/stage.html', '/engine', '/engine.html']) assert.equal(await get(p), 'public, max-age=0, must-revalidate, no-transform', p);
+  for (const p of ['/', '/index.html', '/stages']) assert.equal(await get(p), 'public, max-age=0, must-revalidate', p);
+});
+
 test('capture opens only http(s) sites, only for pages on its own origin', async () => {
   const post = (body: unknown, origin = 'https://trymoga.app') =>
     worker.fetch(new Request('https://trymoga.app/capture', { method: 'POST', headers: { origin }, body: JSON.stringify(body) }), {

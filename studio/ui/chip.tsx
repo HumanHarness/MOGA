@@ -5,6 +5,7 @@ import { computed, Text, View, type JSX } from 'nsh';
 import { Button } from 'nsh/base';
 import { Icon, type IconName, type Tone } from './icon';
 import { LOOK, type Label } from './labels';
+import { VALUE_DRAG } from './cursors';
 import { spot } from './spot';
 import { Hint } from './button';
 import { scrubbing, type Scrub } from './scrub';
@@ -148,6 +149,8 @@ export function Chip(props: {
         }}
         testID={props.testID}
         class={`max-w-full min-w-0 rounded-(--radius-sm) select-none ${drag.held() ? 'opacity-80' : ''}`}
+        // dragged sideways, its value steps: the sideways arrows
+        style={{ cursor: VALUE_DRAG }}
       >
         {body}
       </View>
