@@ -111,6 +111,7 @@ export const ICONS = [
   'camera',
   'chevron-up',
   'camera-off',
+  'switch-camera',
   'carets-to-axis-dashed-horizontal',
   'chevron-right',
   'mouse-pointer-click',

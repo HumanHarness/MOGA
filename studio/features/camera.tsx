@@ -4,20 +4,41 @@
 // NSH has no camera view of its own, so the picture comes from a web view's getUserMedia (granted by
 // `capabilities.webview.media` in nsh.json, which also writes the macOS camera usage string and entitlement), on a page
 // the server serves (runtime/camera.html) so it has a real origin. The page shows the picture and nothing else; the
-// choice of camera, mirroring and every message are native. Desktop only: the web version's web views are frames
-// without the camera. The picture keeps
-// its own aspect: its tile is fitted to the room the panel has, by width and by height, so it is always whole and
-// never letterboxed, however the panel is sized.
+// choice of camera, mirroring, zoom and every message are native, the controls in the panel's header. Desktop only:
+// the web version's web views are frames without the camera. At 1× the picture keeps its own aspect: its tile is
+// fitted to the room the panel has, by width and by height, so it is always whole and never letterboxed, however the
+// panel is sized. Zoomed in, it is cut to the whole body and dragged to choose the part shown (camera-view.ts); zoom and
+// pan are kept per camera. They change only what the panel shows: MOGA records nothing from the camera.
 //   Studio → page  { type: "start", device } | { type: "stop" } | { type: "mirror", on }
 //   page → Studio  { type: "ready" } | { type: "devices", devices: [{ id, label }] } | { type: "live", width, height, device }
 //                  | { type: "error", name }
-import { cleanup, computed, platform, signal, Storage, Text, Video, View, WebView, type WebViewRef } from 'nsh';
+import {
+  cleanup,
+  computed,
+  effect,
+  platform,
+  signal,
+  Storage,
+  Text,
+  untracked,
+  Video,
+  View,
+  WebView,
+  type GestureResponderEvent,
+  type PinchEvent,
+  type WebViewRef,
+  type WheelEvent,
+} from 'nsh';
 import { base } from '../api';
 import { hide, registerPanel, unregisterPanel } from '../panels';
 import { Picker } from '../ui/select';
 import { Button, IconButton } from '../ui/button';
 import { Icon } from '../ui/icon';
+import { dragCursor } from '../ui/cursors';
+import { inContent } from '../ui/zoom';
+import { LINE } from './wheel-scrub';
 import { t as tr } from 'nsh/i18n';
+import { clampZoom, dragPan, frame, MAX_ZOOM, readView, stepZoom, WHOLE, zoomAt, type View as CameraView } from './camera-view';
 
 export const CAMERA = 'camera';
 
@@ -26,9 +47,23 @@ export const cameraEnabled = signal(false);
 /** The camera chosen (null: the system's default) and whether the picture shows mirrored, as in a mirror. */
 const device = signal<string | null>(null);
 const mirror = signal(true);
+/** How far in and where, per camera ('' the system's default). */
+const views = signal<Record<string, CameraView>>({});
+/** The cameras the page found. */
+const devices = signal<Device[]>([]);
+/** The picture's own size once it shows (until then 16:9), and the room the panel's body has for it. */
+const live = signal<{ width: number; height: number } | null>(null);
+const room = signal({ width: 0, height: 0 });
+
+const viewOf = () => views()[device() ?? ''] ?? WHOLE;
+const setView = (v: CameraView) => {
+  views.set({ ...views(), [device() ?? '']: v });
+  save();
+};
+const picture = () => live() ?? { width: 16, height: 9 };
 
 const KEY = 'moga.camera';
-const save = () => void Storage.setItem(KEY, JSON.stringify({ enabled: cameraEnabled(), device: device(), mirror: mirror() }));
+const save = () => void Storage.setItem(KEY, JSON.stringify({ enabled: cameraEnabled(), device: device(), mirror: mirror(), views: views() }));
 
 const PANEL = {
   id: CAMERA,
@@ -39,6 +74,7 @@ const PANEL = {
   place: 'side' as const,
   order: 40,
   render: () => <CameraPane />,
+  actions: () => <CameraActions />,
 };
 
 /** Turns the camera panel on (it opens) or off (it closes and leaves the rail). */
@@ -57,10 +93,11 @@ export async function loadCamera() {
   const v = await Storage.getItem(KEY).catch(() => null);
   if (v) {
     try {
-      const s = JSON.parse(v) as { enabled?: boolean; device?: string | null; mirror?: boolean };
+      const s = JSON.parse(v) as { enabled?: boolean; device?: string | null; mirror?: boolean; views?: Record<string, unknown> };
       cameraEnabled.set(!!s.enabled);
       device.set(s.device ?? null);
       mirror.set(s.mirror ?? true);
+      views.set(Object.fromEntries(Object.entries(s.views ?? {}).map(([k, x]) => [k, readView(x)])));
     } catch {
       /* a saved value from elsewhere: the defaults */
     }
@@ -199,13 +236,75 @@ function pageCamera(send: (m: Msg) => void, testID: string) {
   };
 }
 
+/** The header's controls: zoom out, how far in, zoom in, the mirror and the choice of camera. */
+function CameraActions() {
+  const zoom = () => viewOf().zoom;
+  const to = (z: number) => setView(zoomAt(room(), picture(), viewOf(), clampZoom(z), mirror()));
+  const items = () => [
+    { value: '', title: tr('camera.default'), icon: 'camera' as const },
+    ...devices()
+      .filter((d) => d.id)
+      .map((d, i) => ({ value: d.id, title: d.label || tr('camera.unnamed', { n: i + 1 }), icon: 'camera' as const })),
+  ];
+  return (
+    <View class="flex-row items-center gap-(--space-1)">
+      <IconButton
+        icon="zoom-out"
+        label={tr('camera.zoom_out')}
+        size="sm"
+        disabled={zoom() <= 1}
+        onPress={() => to(stepZoom(zoom(), -1))}
+        testID="camera-zoom-out"
+      />
+      <Text
+        class="min-w-8 text-center text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground"
+        accessibilityLabel={tr('camera.zoom_level', { n: zoomWord(zoom()) })}
+        testID="camera-zoom-level"
+      >
+        {tr('camera.zoom_level', { n: zoomWord(zoom()) })}
+      </Text>
+      <IconButton
+        icon="zoom-in"
+        label={tr('camera.zoom_in')}
+        size="sm"
+        disabled={zoom() >= MAX_ZOOM}
+        onPress={() => to(stepZoom(zoom(), 1))}
+        testID="camera-zoom-in"
+      />
+      <IconButton
+        icon="carets-to-axis-dashed-horizontal"
+        label={tr('camera.mirror')}
+        selected={mirror()}
+        size="sm"
+        onPress={() => {
+          mirror.set(!mirror());
+          save();
+        }}
+        testID="camera-mirror"
+      />
+      <Picker
+        icon="switch-camera"
+        items={items()}
+        value={device() ?? ''}
+        onChange={(v) => {
+          device.set(v || null);
+          save();
+        }}
+        label={tr('camera.switch')}
+        align="end"
+        testID="camera-device"
+      />
+    </View>
+  );
+}
+/** How fast a wheel zooms, per point it turns. */
+const WHEEL_ZOOM = 0.004;
+/** A zoom as a person reads it: 1, 1.5, 2.3. */
+const zoomWord = (z: number) => String(Math.round(z * 10) / 10);
+
 function CameraPane() {
   let web: WebViewRef | undefined;
-  const devices = signal<Device[]>([]);
-  /** The picture's own size once it shows; until then the tile holds 16:9. */
-  const live = signal<{ width: number; height: number } | null>(null);
   const problem = signal<Problem | null>(null);
-  const room = signal({ width: 0, height: 0 });
   let started = false;
   const inPage = IN_BROWSER ? pageCamera((m) => onMessage(JSON.stringify(m)), 'camera-video') : null;
   const tell = (m: { type: string; device?: string | null; on?: boolean }) => (inPage ? inPage(m) : web?.postMessage(JSON.stringify(m)));
@@ -216,6 +315,15 @@ function CameraPane() {
     tell({ type: 'mirror', on: mirror() });
     tell({ type: 'start', device: device() });
   };
+  // another camera chosen in the header: start it; the mirror turned there: tell the page
+  effect(() => {
+    device();
+    untracked(() => started && start());
+  });
+  effect(() => {
+    const on = mirror();
+    untracked(() => started && tell({ type: 'mirror', on }));
+  });
   // the camera's light goes off with the panel: closed, moved behind a tab, or turned off in Settings
   cleanup(() => tell({ type: 'stop' }));
   const onMessage = (data: string) => {
@@ -226,74 +334,94 @@ function CameraPane() {
       problem.set(null);
       live.set({ width: m.width, height: m.height });
     } else if (m.type === 'error') {
-      // the camera chosen last time is gone: the system's default instead
+      // the camera chosen last time is gone: the system's default instead (the effect above starts it)
       if (device() && (m.name === 'NotFoundError' || m.name === 'OverconstrainedError')) {
         device.set(null);
         save();
-        return start();
+        return;
       }
       live.set(null);
       problem.set(PROBLEMS[m.name] ?? 'failed');
     }
   };
-  const fit = computed(() => {
-    const a = live() ?? { width: 16, height: 9 };
-    const k = Math.max(0, Math.min(room().width / a.width, room().height / a.height));
-    return { width: Math.floor(a.width * k), height: Math.floor(a.height * k) };
-  });
-  const items = () => [
-    { value: '', title: tr('camera.default') },
-    ...devices()
-      .filter((d) => d.id)
-      .map((d, i) => ({ value: d.id, title: d.label || tr('camera.unnamed', { n: i + 1 }) })),
-  ];
+  const shown = computed(() => frame(room(), picture(), viewOf(), mirror()));
+  // a drag moves the picture with the pointer, from where it was when the press went down
+  const held = signal(false);
+  let x0 = 0,
+    y0 = 0,
+    from: CameraView = WHOLE;
+  const pan = {
+    onStartShouldSetResponder: () => shown().pannable,
+    onResponderGrant: (e: GestureResponderEvent) => {
+      const p = inContent(e);
+      x0 = p.pageX;
+      y0 = p.pageY;
+      from = { zoom: viewOf().zoom, pan: shown().pan };
+      held.set(true);
+    },
+    onResponderMove: (e: GestureResponderEvent) => {
+      const p = inContent(e);
+      setView({ zoom: from.zoom, pan: dragPan(room(), picture(), from, p.pageX - x0, p.pageY - y0, mirror()) });
+    },
+    onResponderRelease: () => held.set(false),
+    onResponderTerminate: () => held.set(false),
+  };
+  // zoomed about the pointer: the picture's point under it stays there
+  const zoomBy = (k: number, at: { x: number; y: number }) => {
+    const v = viewOf();
+    setView(zoomAt(room(), picture(), { zoom: v.zoom, pan: shown().pan }, v.zoom * k, mirror(), at));
+  };
+  const wheel = (e: WheelEvent) => {
+    // a mouse wheel, or Ctrl/⌘ with a touchpad (a browser's pinch), zooms: a notch (three lines) about 1.2×
+    if (e.deltaMode === 'lines' || e.modifiers.control || e.modifiers.platform) {
+      const d = e.deltaMode === 'lines' ? e.delta.y * LINE : e.delta.y;
+      if (d) zoomBy(Math.exp(-d * WHEEL_ZOOM), e.position);
+    } else if (shown().pannable) {
+      // two fingers on a touchpad move the picture the way they move, as a page scrolls under them
+      const v = viewOf();
+      setView({ zoom: v.zoom, pan: dragPan(room(), picture(), { zoom: v.zoom, pan: shown().pan }, -e.delta.x, -e.delta.y, mirror()) });
+    }
+  };
   return (
-    <View class="flex-1 gap-(--space-2) px-(--space-3) pb-(--space-3)">
-      <View class="flex-row items-center gap-(--space-2)">
-        <View class="min-w-0 flex-1">
-          <Picker
-            items={items()}
-            value={device() ?? ''}
-            onChange={(v) => {
-              device.set(v || null);
-              save();
-              start();
-            }}
-            label={tr('camera.device')}
-            grow
-            testID="camera-device"
-          />
-        </View>
-        <IconButton
-          icon="carets-to-axis-dashed-horizontal"
-          label={tr('camera.mirror')}
-          selected={mirror()}
-          size="sm"
-          onPress={() => {
-            mirror.set(!mirror());
-            save();
-            tell({ type: 'mirror', on: mirror() });
-          }}
-          testID="camera-mirror"
-        />
-      </View>
+    <View class="flex-1 px-(--space-3) pb-(--space-3)">
       <View class="flex-1 items-center justify-center" onLayout={(e) => room.set({ width: e.bounds.size.width, height: e.bounds.size.height })}>
-        <View class="overflow-hidden rounded-(--radius-lg) bg-surface-container" style={{ width: fit().width, height: fit().height }} testID="camera-feed">
-          <If
-            when={!IN_BROWSER}
-            else={<Video src="" muted paused={false} class="absolute inset-0" accessibilityLabel={tr('camera.device')} testID="camera-video" />}
+        <View
+          class="overflow-hidden rounded-(--radius-lg) bg-surface-container"
+          style={{ width: shown().mask.width, height: shown().mask.height }}
+          testID="camera-feed"
+        >
+          <View
+            class="absolute"
+            style={{ left: shown().image.x, top: shown().image.y, width: shown().image.width, height: shown().image.height }}
+            testID="camera-picture"
           >
-            <WebView
-              ref={(r) => (web = r)}
-              // a page of the server's own: a real origin on localhost, the secure context getUserMedia needs
-              src={`${base()}/runtime/camera.html`}
-              scrollable={false}
-              onLoad={() => !started && start()}
-              onMessage={(e) => onMessage(e.data)}
-              class="absolute inset-0"
-              testID="camera-page"
-            />
-          </If>
+            <If
+              when={!IN_BROWSER}
+              else={<Video src="" muted paused={false} class="absolute inset-0" accessibilityLabel={tr('camera.device')} testID="camera-video" />}
+            >
+              <WebView
+                ref={(r) => (web = r)}
+                // a page of the server's own: a real origin on localhost, the secure context getUserMedia needs
+                src={`${base()}/runtime/camera.html`}
+                scrollable={false}
+                onLoad={() => !started && start()}
+                onMessage={(e) => onMessage(e.data)}
+                class="absolute inset-0"
+                testID="camera-page"
+              />
+            </If>
+          </View>
+          {/* over the picture (a web view takes no drag of the Studio's): zoomed in, a drag moves it; a wheel or a pinch
+              zooms about the pointer, two fingers on a touchpad move it */}
+          <View
+            class="absolute inset-0"
+            style={{ cursor: shown().pannable ? dragCursor(held()) : undefined }}
+            {...pan}
+            onWheel={wheel}
+            onPinch={(e: PinchEvent) => zoomBy(1 + e.delta, e.position)}
+            accessibilityLabel={tr('camera.pan')}
+            testID="camera-pan"
+          />
           <If when={!live()}>
             <View
               class="absolute inset-0 items-center justify-center gap-(--space-3) bg-surface-container p-(--space-4)"

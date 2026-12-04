@@ -19,6 +19,7 @@ One file per user-facing feature. Each has four sections: `Sub-features`, `How t
 | Project packages: a whole project in the market (kind project), published, found and opened as a new project | CLI, HTTP, MCP | no | [project-packages.md](project-packages.md) |
 | A Marketplace package's detail view and its link on trymoga.app (分享, copy link) | Studio | no | [marketplace-detail.md](marketplace-detail.md) |
 | App icon: follow the theme, vivid, fixed looks (Dock and taskbar) | Studio (macOS, Windows) | no | [app-icon.md](app-icon.md) |
+| Camera panel: a live camera picture, zoomed and dragged in its panel, mirror, choice of camera | Studio | no | [camera-panel.md](camera-panel.md) |
 | Whole projects on MOGA Hub: cloud saves, auto sync across computers, 发现项目 on the start screen | CLI, HTTP, MCP, Studio | no (yes for the Agent journey) | [cloud-projects.md](cloud-projects.md) |
 | The library's order (name, duration, created, modified) and opening items in the preview | CLI, HTTP, MCP, Studio | no | [library-order.md](library-order.md) |
 | Documents: a PDF, Word file or notes to read and cite by page | CLI, HTTP, MCP, Studio | no | [documents.md](documents.md) |
