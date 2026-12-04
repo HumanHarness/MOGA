@@ -137,3 +137,36 @@ test("the phone app's engine page starts MOGA and answers what the app asks, in 
   );
   assert.deepEqual(errors, []);
 });
+
+test("the phone app's stage, a web view of its own, reaches MOGA on the engine page through the service worker", { timeout: 120_000 }, async () => {
+  const context = await browser.newContext();
+  const engine = await context.newPage();
+  await engine.addInitScript(() => {
+    const heard: Record<string, unknown>[] = [];
+    Object.assign(globalThis, { heard, nsh: { postMessage: (s: string) => heard.push(JSON.parse(s) as Record<string, unknown>) } });
+  });
+  await engine.goto(new URL('engine.html', base).href);
+  type Heard = { heard: { ready?: true; id?: number; chunk?: string; end?: true }[] };
+  await engine.waitForFunction(() => (globalThis as unknown as Heard).heard.some((m) => m.ready), null, { timeout: 90_000 });
+  const projects = await engine.evaluate(async () => {
+    const { heard } = globalThis as unknown as Heard;
+    postMessage(
+      JSON.stringify({ id: 1, method: 'POST', url: '/api/ops/list_projects', headers: { 'content-type': 'application/json' }, body: btoa('{}') }),
+      '*',
+    );
+    while (!heard.some((m) => m.id === 1 && m.end)) await new Promise((r) => setTimeout(r, 20));
+    const bytes = Uint8Array.from(heard.flatMap((m) => (m.id === 1 && m.chunk ? [...atob(m.chunk)].map((c) => c.charCodeAt(0)) : [])));
+    return (JSON.parse(new TextDecoder().decode(bytes)) as { result: { id: string }[] }).result;
+  });
+  // the stage opened as the app opens it: a top-level page at the project's stage address, beside the engine page
+  const stage = await context.newPage();
+  await stage.goto(new URL(`p/${projects[0]!.id}/runtime/stage.html`, base).href);
+  const answer = await stage.evaluate(async () => {
+    const r = await fetch('../api/stage?composition=missing');
+    return { status: r.status, text: await r.text() };
+  });
+  // MOGA answered (a composition that is not there), not the worker saying no page runs it (503)
+  assert.equal(answer.status, 404, answer.text);
+  assert.match(answer.text, /not found/);
+  await context.close();
+});

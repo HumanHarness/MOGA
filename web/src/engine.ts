@@ -5,7 +5,8 @@
 //   ← { id, head: [status, headers] }, { id, chunk }…, { id, end: true }    chunk as base64
 //   → { id, close: true }                                  the app stopped listening (an event stream it left)
 //   ← { ready: true, ms } once MOGA has started, or { failed: message }
-// A service worker is not needed here: nothing in this page asks this origin for MOGA's surface.
+// The stage is a web view of its own on this origin (/p/<id>/runtime/stage.html): what it asks for (/api/stage, the
+// media) goes through the service worker (sw.ts) to this page, as the web version's stage reaches its tab.
 import { start, contextOf, registry } from './moga.ts';
 import { server } from './serve.ts';
 import { flush, PROJECT } from './store.ts';
@@ -41,6 +42,32 @@ const b64 = (b: Uint8Array) => {
 };
 const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer;
 
+type WorkerAsk = { moga: 'request'; method: string; url: string; headers: Record<string, string>; body?: ArrayBuffer };
+/** Requests the service worker forwards from the stage's web view, answered over the port that comes with each. */
+function hearWorker(handle: ReturnType<typeof server>) {
+  if (!('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.addEventListener('message', (e: MessageEvent) => {
+    const d = e.data as WorkerAsk;
+    if (d?.moga !== 'request') return;
+    const port = e.ports[0]!;
+    const closed = new AbortController();
+    port.onmessage = (m) => m.data === 'close' && closed.abort();
+    handle(
+      d,
+      {
+        head: (status, headers) => port.postMessage({ head: [status, headers] }),
+        chunk: (b) => port.postMessage({ chunk: b }),
+        end: () => {
+          port.postMessage({ end: true });
+          void flush();
+        },
+      },
+      closed.signal,
+    );
+  });
+  navigator.serviceWorker.startMessages();
+}
+
 async function run() {
   const t0 = performance.now();
   await start();
@@ -74,6 +101,7 @@ async function run() {
       closed.signal,
     );
   });
+  hearWorker(handle);
   tell({ ready: true, ms: Math.round(performance.now() - t0) });
 }
 

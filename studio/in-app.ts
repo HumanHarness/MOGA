@@ -141,3 +141,10 @@ export function viewable(url: string | undefined): string {
   return got() ?? '';
 }
 const pictures = new Map<string, ReturnType<typeof signal<string>>>();
+
+/** The stage page of MOGA in the app, for a project's base (`${IN_APP_ORIGIN}/p/<id>`): on the engine page's site, where
+ * the service worker hands what the stage asks for (/api/stage, the media) to the engine page. '' when not in the app. */
+export function inAppStage(base: string): string {
+  if (!inApp() || !base.startsWith(IN_APP_ORIGIN)) return '';
+  return `${new URL(enginePage()).origin}${base.slice(IN_APP_ORIGIN.length)}/runtime/stage.html`;
+}
