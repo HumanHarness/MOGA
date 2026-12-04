@@ -31,10 +31,7 @@ async function load() {
   });
   await page.waitForFunction(() => typeof (window as any).TOTAL === 'number', null, { timeout: 60_000 });
 }
-// a frame as it settles: the 3D device's first frame on a new page is drawn before its screen's picture has arrived
 async function frame(t: number) {
-  await page.evaluate((t) => (window as any).renderFrame(t), t);
-  await page.waitForTimeout(500);
   await page.evaluate((t) => (window as any).renderFrame(t), t);
   return PNG.sync.read(await page.screenshot());
 }
@@ -43,10 +40,18 @@ const diff = (a: PNG, b: PNG) => pixelmatch(a.data, b.data, null, a.width, a.hei
 const mark = () => page.evaluate(() => document.querySelectorAll('[data-own]').forEach((e, k) => ((e as any).__mark = k + 1)));
 const marked = () => page.evaluate(() => [...document.querySelectorAll('device-3d,[data-own*="device-3d"]')].map((e) => (e as any).__mark ?? 0));
 
+test('window.TOTAL comes once a load has painted, so the first frame asked for after it is that frame', async () => {
+  // a new page: its load paints the start while the 3D device's screen picture decodes
+  await page.goto(page.url());
+  await load();
+  await page.evaluate(() => (window as any).renderFrame(10));
+  const first = PNG.sync.read(await page.screenshot());
+  await page.evaluate(() => (window as any).renderFrame(10));
+  assert.equal(diff(first, PNG.sync.read(await page.screenshot())), 0);
+});
+
 test('a load of the same composition keeps its components and paints what a fresh one paints', async () => {
   await load();
-  await frame(3);
-  await frame(10);
   const fresh = [await frame(3), await frame(10)];
   await mark();
   await load();

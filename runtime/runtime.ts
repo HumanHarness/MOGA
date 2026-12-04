@@ -968,9 +968,6 @@ type Theme = 'light' | 'dark';
     C = next;
     theme = C.meta.theme || theme;
     view = makeView(stage, C);
-    window.TOTAL = duration(C);
-    window.FRAMES = C.frames;
-    window.SETTLE = stage.querySelector('canvas.adjust') ? 1 : 0;
     const docs = [C, ...Object.values(C.nested || {})];
     // a kept site's own fonts, then its frozen pieces
     for (const href of new Set(docs.flatMap((c) => c.meta.fonts ?? []))) {
@@ -1007,12 +1004,14 @@ type Theme = 'light' | 'dark';
     await Promise.all([...families].flatMap((f) => ['400', '700'].map((w) => document.fonts.load(`${w} 40px "${f}"`, text).catch(() => []))));
     await document.fonts.ready;
     await Promise.all([...stage.querySelectorAll('img')].map((i) => i.decode().catch(() => {})));
-    if (at !== undefined) lastT = Math.min(at, window.TOTAL);
+    if (at !== undefined) lastT = Math.min(at, duration(C));
     // the preview (live) shows its first frame as the playhead does when dragged: decoded in the page; unless
     // playing began while the document loaded, which paints it
-    if (live) return playGen === loading ? show(lastT, wait ?? 3000) : undefined;
-    const first = renderFrame(lastT);
-    if (first) await (wait === undefined ? first : Promise.race([first, new Promise((r) => setTimeout(r, wait))]));
+    const first = live ? playGen === loading && show(lastT, wait ?? 3000) : renderFrame(lastT);
+    if (first) await (wait === undefined || live ? first : Promise.race([first, new Promise((r) => setTimeout(r, wait))]));
+    // the duration says the load is done: a host that waits for it paints after the load's own first frame, not before
+    if (C !== next) return;
+    [window.TOTAL, window.FRAMES, window.SETTLE] = [duration(C), C.frames, stage.querySelector('canvas.adjust') ? 1 : 0];
   }
   function setTheme(th: Theme) {
     theme = th;

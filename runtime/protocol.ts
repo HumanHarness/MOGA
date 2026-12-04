@@ -1,6 +1,6 @@
 // The stage page's window contract (DP2), shared by the renderer, the checks and the Studio preview.
 //   window.ready             resolves once the document, fonts and images are loaded
-//   window.TOTAL / FRAMES    duration in seconds / whole frames
+//   window.TOTAL / FRAMES    duration in seconds / whole frames, set once a load has painted its first frame
 //   window.renderFrame(t)    paint time t (seconds); window.renderFrameIndex(n) paints frame n exactly; both return a
 //                            promise when a video layer is still loading its frame
 //   window.SETTLE            compositor frames a picture needs after a paint before it shows it all: 1 when an
