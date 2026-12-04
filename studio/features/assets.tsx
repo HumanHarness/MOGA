@@ -19,7 +19,7 @@ import { OnlinePane } from './online';
 import { spot } from '../ui/spot';
 import { popMenu, RightMenu } from '../ui/menu';
 import { ExportPicked } from './library-export';
-import { cite, citeAll, folderMenu, importRow, menuOf, open, opens } from './assets-actions';
+import { cite, citeAll, folderMenu, importRow, menuOf, open, openComing, opens } from './assets-actions';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, perScope, scoped } from '../scope';
 import { allFolders, Crumbs, carried, dragProps, dropFill, dropProps, enter, makeFolder, moveRows, pickedRows, renameFolder } from './assets-folders';
@@ -406,7 +406,9 @@ function Grid(props: { rows: Row[]; coming?: Job[] }) {
   return (
     <View class="flex-row flex-wrap gap-(--space-3)" onLayout={bind((e) => width.set(e.bounds.size.width))} testID="library-grid">
       {/* files still coming in first, where they will land */}
-      {width() ? (props.coming ?? []).map((j) => <ImportPlaceholder j={j} width={w()} radius={PICTURE_RADIUS} />) : null}
+      {width()
+        ? (props.coming ?? []).map((j) => <ImportPlaceholder j={j} width={w()} radius={PICTURE_RADIUS} onPress={j.path ? () => openComing(j) : undefined} />)
+        : null}
       {width() ? props.rows.map((r) => <ItemCard r={r} width={w()} />) : null}
     </View>
   );
@@ -680,7 +682,7 @@ export function AssetsPane() {
                   ) : (
                     <>
                       {coming().map((j) => (
-                        <ImportingRow j={j} />
+                        <ImportingRow j={j} onPress={j.path ? () => openComing(j) : undefined} />
                       ))}
                       {rest.map((r) => (
                         <ItemRow r={r} />

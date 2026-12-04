@@ -52,6 +52,12 @@ function openPreview(t: Parameters<typeof openTab>[0]) {
   openTab(t);
   openSide(PREVIEW);
 }
+/** A file still coming into the project (its placeholder in the library): its tab shows how far it has got, then the
+ * file itself once it is in (preview-media.tsx). */
+export function openComing(j: { path?: string }) {
+  if (!j.path) return;
+  openPreview({ kind: /\.(mp4|mov|webm|m4v|mkv)$/i.test(j.path) ? 'reference' : 'media', name: j.path });
+}
 export function open(r: Row) {
   if (r.project) return void importRow(r);
   if (!opens(r)) return cite(r);

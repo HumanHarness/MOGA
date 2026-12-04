@@ -11,6 +11,7 @@ import { startGuide } from './guide';
 import { loadPending } from './review';
 import { reloadTokens } from './choices';
 import { downloadHeard, type DownloadState } from './imports';
+import { mediaDownloadHeard } from './media-state';
 
 type Show = { composition?: string; asset?: string; t?: number; element?: string; guide?: string; task?: string; auto?: boolean; at: string };
 
@@ -81,7 +82,9 @@ export function followProject() {
                 .join('\n');
               if (!data) continue;
               const e = JSON.parse(data) as { file?: string; show?: Show; download?: DownloadState };
-              w.run(() => (e.show ? void show(e.show) : e.file ? changed(e.file) : e.download ? downloadHeard(e.download) : undefined));
+              w.run(() =>
+                e.show ? void show(e.show) : e.file ? changed(e.file) : e.download ? (downloadHeard(e.download), mediaDownloadHeard(e.download)) : undefined,
+              );
             }
           }
         } catch {
