@@ -22,7 +22,6 @@ const LANGS = {
     format: 'Size and frame rate',
     feedback: 'Squashes its shape when pressed',
     version: 'End logo up to 260, readable now',
-    reason: 'Too big, it covers the tagline under it',
     step: 'Live footage, textures and glows instead of flat colour, with a slow push in',
     deselect: 'Clear selection',
   },
@@ -37,7 +36,6 @@ const LANGS = {
     format: '画幅和帧率',
     feedback: '按下时形状来回变形',
     version: '结尾 logo 放大到 260，看得清',
-    reason: '太大了，压住了下面的标语',
     step: '换成实拍素材、纹理和光效，镜头慢推',
     deselect: '取消选中',
   },
@@ -53,7 +51,6 @@ const LANGS = {
     format: '画面サイズとフレームレート',
     feedback: '押すと形がぐにゃっと変わる',
     version: 'End logo up to 260, readable now',
-    reason: '大きすぎて下のキャッチコピーを隠している',
     step: 'Live footage, textures and glows instead of flat colour, with a slow push in',
     deselect: '選択を解除',
   },
@@ -68,7 +65,6 @@ const LANGS = {
     format: '畫幅和幀率',
     feedback: '按下時形狀來回變形',
     version: 'End logo up to 260, readable now',
-    reason: '太大了，壓住了下面的標語',
     step: 'Live footage, textures and glows instead of flat colour, with a slow push in',
     deselect: '取消選中',
   },
@@ -83,7 +79,6 @@ const LANGS = {
     format: '화면 크기와 프레임 레이트',
     feedback: '누르면 모양이 찌그러진다',
     version: 'End logo up to 260, readable now',
-    reason: '너무 커서 아래 문구를 가린다',
     step: 'Live footage, textures and glows instead of flat colour, with a slow push in',
     deselect: '선택 해제',
   },
@@ -98,7 +93,6 @@ const LANGS = {
     format: 'Tamaño y fotogramas por segundo',
     feedback: 'Se deforma al pulsarlo',
     version: 'End logo up to 260, readable now',
-    reason: 'Demasiado grande, tapa el eslogan de abajo',
     step: 'Live footage, textures and glows instead of flat colour, with a slow push in',
     deselect: 'Quitar selección',
   },
@@ -113,7 +107,6 @@ const LANGS = {
     format: 'Größe und Bildrate',
     feedback: 'Verformt sich beim Drücken',
     version: 'End logo up to 260, readable now',
-    reason: 'Zu groß, verdeckt den Slogan darunter',
     step: 'Live footage, textures and glows instead of flat colour, with a slow push in',
     deselect: 'Auswahl aufheben',
   },
@@ -128,7 +121,6 @@ const LANGS = {
     format: "Taille et fréquence d'images",
     feedback: 'Se déforme quand on appuie',
     version: 'End logo up to 260, readable now',
-    reason: 'Trop grand, il cache le slogan dessous',
     step: 'Live footage, textures and glows instead of flat colour, with a slow push in',
     deselect: 'Désélectionner',
   },
@@ -143,7 +135,6 @@ const LANGS = {
     format: 'Tamanho e taxa de quadros',
     feedback: 'Deforma quando é pressionado',
     version: 'End logo up to 260, readable now',
-    reason: 'Grande demais, cobre o slogan embaixo',
     step: 'Live footage, textures and glows instead of flat colour, with a slow push in',
     deselect: 'Limpar seleção',
   },
@@ -254,8 +245,6 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         await compareSetting(app, 'look-wipe');
         await shot(app, 'compare-wipe', lang, scheme, 1500);
         await compareSetting(app, 'look-side');
-        await app.press('id:focus-reject-c:teaser/endcard/logo');
-        await app.type('id:reject-reason', L.reason);
         await shot(app, 'review', lang, scheme, 800);
 
         // a whole step from the history: the flat teaser and the live-footage remake, side by side
@@ -334,7 +323,7 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         await app.press('id:rail-history');
         await app.waitFor('id:history', { timeout: 10000 });
         await app.press(`text:${L.version}`);
-        await app.waitFor('id:version-restore', { timeout: 5000 });
+        await app.waitFor('id:history-looking', { timeout: 5000 });
         await shot(app, 'history', lang, scheme, 800);
 
         await app.press('id:rail-home');

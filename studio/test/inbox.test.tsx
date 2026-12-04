@@ -1,16 +1,17 @@
-// What agents changed waits for a look in a side panel beside the preview, an agent outside MOGA (Claude Code over MCP)
-// too: a row per element opens it before and after, ⏭ goes on to the next one waiting, and a step in the
-// history opens the same way.
+// What an agent outside MOGA changed (Claude Code over MCP) waits for a look in History as one version: kept or taken
+// back whole from its row, never element by element.
 // nsh test --target web test/inbox.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
-import { open, test } from 'nsh/test';
+import { expect, open, test } from 'nsh/test';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
+// Claude Code's step over MCP
+const STEP = '标题往上挪一点，给副标题留气口';
 
 for (const colorScheme of ['light', 'dark'] as const) {
-  test(`changes waiting for a look, from any agent (${colorScheme})`, async () => {
+  test(`a version waiting for a look, from any agent, taken back whole (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1440,
@@ -20,27 +21,20 @@ for (const colorScheme of ['light', 'dark'] as const) {
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage', { timeout: 15000 });
-    // what waits is counted in the 反馈与历史 panel's header
     if (!app.shows('id:history')) await app.press('id:rail-history');
-    await app.waitFor('id:review-chip', { timeout: 15000 });
-    await app.wait(2000);
-    // what waits for a look, counted in the preview's toolbar; the chip opens the side panel, one row per element
-    await app.press('id:review-chip');
     await app.waitFor('id:history', { timeout: 5000 });
-    await app.wait(800);
-    await app.screenshot(out(`inbox-${colorScheme}`));
-    // Claude Code's batch over MCP: its step opens before and after, then its first element, the panel still beside it
-    await app.press('id:history >> text:标题往上挪一点，给副标题留气口');
-    await app.waitFor('id:review-current', { timeout: 10000 });
-    await app.press('id:review-unit-c:teaser/intro/headline');
-    await app.waitFor('id:compare', { timeout: 10000 });
+    // the step waits: its row carries keep and take back, the per-element list and the header's review chip are gone
+    await app.waitFor('label:撤回这个版本', { timeout: 15000 });
+    expect(app.shows('id:review-chip')).toBe(false);
+    await app.press(`id:history >> text:${STEP}`);
+    await app.waitFor(`id:history-looking >> text:${STEP}`, { timeout: 10000 });
     await app.waitFor('id:stage-before', { timeout: 10000 });
     await app.wait(2500);
-    await app.screenshot(out(`inbox-compare-${colorScheme}`));
-    // on to the next element waiting without deciding (each theme starts from the same demo): the subtitle
-    await app.press('id:compare-next');
-    await app.wait(2500);
-    await app.screenshot(out(`inbox-next-${colorScheme}`));
-    // a step opened from the history, and its elements: test/feedback-history.test.tsx, test/compare-step.test.tsx
+    await app.screenshot(out(`inbox-${colorScheme}`));
+    // taken back whole: nothing waits any more
+    await app.press('label:撤回这个版本');
+    await app.waitUntil(() => !app.shows('label:撤回这个版本'), { timeout: 10000 });
+    await app.wait(800);
+    await app.screenshot(out(`inbox-rejected-${colorScheme}`));
   }, 90000);
 }

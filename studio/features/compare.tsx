@@ -8,7 +8,7 @@
 import { inContent } from '../ui/zoom';
 import { LOOK } from '../ui/labels';
 import { compositionIcon, compositionLabel, elementIcon, elementLabel } from './labels';
-import { computed, effect, keymap, signal, Storage, Text, View, WebView, type JSX, type WebViewRef } from 'nsh';
+import { computed, effect, signal, Storage, Text, View, WebView, type JSX, type WebViewRef } from 'nsh';
 import { base, WEB, type Region } from '../api';
 import { Box } from '../ui/pick-box';
 import { activeTab, compareLength, duration, lang, mode, playhead, playing, revision, stamp, timeline } from '../store';
@@ -16,11 +16,10 @@ import { Slider } from '../ui/scrub';
 import { Chip } from '../ui/chip';
 import { Icon } from '../ui/icon';
 import { IconButton } from '../ui/button';
-import { changedSpan, changes, focused, loopOf, looping, openCompare, setLooping, tuning, unitName, whole } from './review';
+import { changedSpan, changes, focused, loopOf, looping, openCompare, setLooping, unitName, whole } from './review';
 import { wheelScrub, type Wheel } from './wheel-scrub';
 import { clock, moved } from './compare-words';
 import { t as tr } from 'nsh/i18n';
-import { drawn } from './choices';
 import { bind, onScope, perScope, scoped, scopeEffect } from '../scope';
 import { isOpen, PREVIEW } from '../panels';
 
@@ -43,26 +42,6 @@ const stepUnits = () => {
 export const spans = () => ({ before: changedSpan(stepUnits(), 'before'), after: changedSpan(stepUnits(), 'after') });
 /** The compositions the step changed: a step that reached several is looked at one composition at a time. */
 const touched = () => [...new Set(units().flatMap((u) => (u.composition ? [u.composition] : [])))];
-
-/** The elements of the step in order, gone through one at a time: ↑ ↓, or the arrows beside its title. */
-export function stepBy(by: 1 | -1) {
-  const list = stepUnits();
-  const t = target();
-  if (!t || !list.length) return;
-  const k = list.findIndex((u) => u.id === focused());
-  const next = list[k < 0 ? (by > 0 ? 0 : list.length - 1) : k + by];
-  if (next) openCompare({ from: t.from, to: t.to, title: t.title, unit: next, instead: true });
-}
-/** Where the element looked at is among the step's (from 0, -1 for the whole step), and how many there are. */
-export const stepPlace = () => {
-  const list = stepUnits();
-  return { k: list.findIndex((u) => u.id === focused()), n: list.length };
-};
-// ↑ ↓ go through the step's elements while a step is compared (a text field keeps its own arrows)
-scopeEffect(() => {
-  if (!comparing() || stepUnits().length < 2) return;
-  return keymap.bind({ up: () => stepBy(-1), down: () => stepBy(1) });
-});
 
 /** Side by side, a wipe, the old one over the new, or one side alone (the chat's frames offer all five). */
 export type Look = 'side' | 'wipe' | 'onion' | 'before' | 'after';
@@ -277,17 +256,6 @@ function Stage(props: { version: string; side: 'before' | 'after'; testID: strin
     const picks = marks() && look() === 'side' ? marked() : [];
     if (!picks.length) markBoxes[props.side].set([]);
     if (ready()) post({ type: 'follow', picks });
-  });
-  // the person's tuned values over the agent's version; let go, the agent's again
-  let tuned = false;
-  effect(() => {
-    const v = props.side === 'after' ? tuning() : null;
-    // a token's value, so one made while tuning draws before the stage has it
-    const where = target()?.composition;
-    const values = Object.entries(v?.values ?? {}).map(([path, value]) => ({ path, value: drawn(value, where, mode() === 'dark') }));
-    if (!ready() || (!values.length && !tuned)) return;
-    tuned = values.length > 0;
-    post({ type: 'tune', values });
   });
   const message = (data: string) => {
     let m: { type: string; duration?: number; message?: string; boxes?: Mark[] };

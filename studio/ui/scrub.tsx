@@ -308,26 +308,3 @@ export function ScrollBar(props: { value: number; max: number; onChange: (v: num
     />
   );
 }
-
-/** A text or a token to set by hand (a font, a colour token): it takes effect as it is typed, Escape puts it back. A
- * colour shows its swatch before it. */
-export function TextValue(props: { value: string; onChange: (v: string) => void; label: string; testID?: string }) {
-  let before = props.value;
-  const colour = () => /^(#[0-9a-f]{3,8}|rgba?\(|hsla?\(|oklch\()/i.test(props.value.trim());
-  return (
-    <View class="min-w-0 flex-1 flex-row items-center gap-(--space-2)">
-      <If when={colour()}>
-        <View class="h-5 w-5 shrink-0 rounded-(--radius-xs)" style={{ backgroundColor: props.value }} />
-      </If>
-      <Input
-        value={props.value}
-        onChange={({ value }) => props.onChange(value)}
-        onFocus={() => (before = props.value)}
-        onKeyPress={({ key }) => key === 'Escape' && props.onChange(before)}
-        accessibilityLabel={props.label}
-        testID={props.testID}
-        class="h-7 min-w-0 flex-1 rounded-(--radius-xs) bg-muted px-(--space-2) text-(length:--type-label-large) leading-(--type-label-large-line) text-foreground focus:bg-surface-container-highest"
-      />
-    </View>
-  );
-}

@@ -1,7 +1,8 @@
 // Reviewing an agent's reply element by element: the card under the reply lists what it touched, the compare tab
-// shows it before and after (side by side, a wipe, onion skin), and an element is kept or taken back with a reason.
+// shows it before and after (side by side, a wipe, onion skin), and an element is kept or taken back
+// at once (✕ asks no reason).
 // nsh test --target web test/review.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
-import { open, test } from 'nsh/test';
+import { expect, open, test } from 'nsh/test';
 import { compareSetting } from './place';
 
 // the Studio in Chinese: on the web target the browser's language would win
@@ -43,12 +44,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.screenshot(out(`review-onion-${colorScheme}`));
     await compareSetting(app, 'look-side');
     await compareSetting(app, 'compare-scope-frame');
-    // take the logo back with a reason, from the compare tab (writing it changes nothing until it is sent, so each
-    // theme starts from the same demo)
-    await app.press('id:focus-reject-c:teaser/endcard/logo');
-    await app.type('id:reject-reason', '太大了，压住了下面的标语');
+    // ✕ takes the logo back at once, with no reason asked
+    await app.press('id:reject-c:teaser/endcard/logo');
+    await app.waitUntil(() => app.texts().some((t) => t.startsWith('撤回了 ')), { timeout: 10000 });
+    expect(app.shows('id:reject-reason')).toBe(false);
     await app.wait(400);
-    await app.screenshot(out(`review-reason-${colorScheme}`));
-    // a step opened from the history: test/feedback-history.test.tsx
+    await app.screenshot(out(`review-rolled-back-${colorScheme}`));
   }, 90000);
 }
