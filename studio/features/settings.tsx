@@ -23,7 +23,7 @@ import { DiagnosticsPage } from './diagnostics';
 import { BetaPage } from './beta';
 import { track } from './consent';
 import { spot } from '../ui/spot';
-import { op, server, DEFAULT_SERVER } from '../api';
+import { op, server, DEFAULT_SERVER, WEB } from '../api';
 import {
   afterSaying,
   defaultEngine,
@@ -592,7 +592,13 @@ export function Page(props: { id: Section }) {
       return (
         <>
           <Row title={tr('settings.folders')} body={tr('settings.folders_body')}>
-            <Folders />
+            {WEB ? (
+              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="folders-desktop-only">
+                {tr('web.folders_desktop_only')}
+              </Text>
+            ) : (
+              <Folders />
+            )}
           </Row>
           <Row title={tr('settings.server')} body={tr('settings.server_body', { server: DEFAULT_SERVER })}>
             <TextField
