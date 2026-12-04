@@ -6,7 +6,9 @@
 //   export   a stretch encoded to MP4 at 720p and 1080p (WebCodecs, web/src/export.ts), as the web Studio exports
 // Query: ?c=<composition> (default moga-promo), ?secs=<export stretch> (default 4), ?play=<seconds> (default 8).
 // Results show on the page, in document.title (BENCH DONE / BENCH FAILED) and as JSON in #json.
-import { start, context } from './moga.ts';
+import { start, context, contextOf, registry } from './moga.ts';
+import { server } from './serve.ts';
+import { flush, PROJECT } from './store.ts';
 import { exportVideo } from './export.ts';
 import { StagePage, STAGE_URL, stagePayload } from './stage.ts';
 
@@ -78,6 +80,14 @@ async function preview() {
   const deltas: number[] = [];
   let last = 0;
   let on = true;
+  // the frames the stage really painted while playing (each answers { type: 'time' })
+  const painted: number[] = [];
+  const hear = (e: MessageEvent) => {
+    if (e.source !== win || typeof e.data !== 'string') return;
+    const m = JSON.parse(e.data);
+    if (m.type === 'time') painted.push(performance.now());
+  };
+  addEventListener('message', hear);
   const tick = (now: number) => {
     if (last) deltas.push(now - last);
     last = now;
@@ -88,12 +98,21 @@ async function preview() {
   await sleep(PLAY * 1000);
   on = false;
   win.postMessage(JSON.stringify({ type: 'pause' }), '*');
+  removeEventListener('message', hear);
+  const gaps = painted.slice(1).map((t, i) => t - painted[i]!);
+  const span = painted.length > 1 ? painted.at(-1)! - painted[0]! : 0;
+  result.painted = { frames: painted.length, fps: span ? ((painted.length - 1) * 1000) / span : 0, p95: pct(gaps, 95), max: gaps.length ? Math.max(...gaps) : 0, startMs: painted.length ? painted[0]! - (performance.now() - PLAY * 1000) : null };
+  add(
+    '实际画出的帧',
+    painted.length ? `${(result.painted as { fps: number }).fps.toFixed(1)} fps` : '0（没有开始播放）',
+    painted.length ? `合成是 ${meta.fps} fps；画帧间隔 p95 ${pct(gaps, 95).toFixed(0)} ms，最长 ${(gaps.length ? Math.max(...gaps) : 0).toFixed(0)} ms` : '',
+  );
   const avg = deltas.reduce((a, b) => a + b, 0) / Math.max(1, deltas.length);
   // the display's own interval: the shortest steady gap (60 Hz, or 120 Hz on ProMotion)
   const vsync = pct(deltas, 10);
   const dropped = deltas.filter((d) => d > vsync * 1.5).length;
   result.play = { frames: deltas.length, fps: 1000 / avg, p50: pct(deltas, 50), p95: pct(deltas, 95), p99: pct(deltas, 99), max: Math.max(...deltas), vsync, dropped };
-  add('实时播放', `${(1000 / avg).toFixed(1)} fps`, `${PLAY} 秒，屏幕刷新约 ${(1000 / vsync).toFixed(0)} Hz`);
+  add('页面刷新', `${(1000 / avg).toFixed(1)} fps`, `${PLAY} 秒，屏幕刷新约 ${(1000 / vsync).toFixed(0)} Hz（主线程是否被卡住）`);
   add('帧间隔 p50 / p95 / p99', `${pct(deltas, 50).toFixed(1)} / ${pct(deltas, 95).toFixed(1)} / ${pct(deltas, 99).toFixed(1)} ms`, `最长 ${Math.max(...deltas).toFixed(0)} ms`);
   add('掉帧', `${dropped} / ${deltas.length}`, `间隔超过 1.5 个刷新周期 (${((dropped / Math.max(1, deltas.length)) * 100).toFixed(1)}%)`);
 
@@ -157,6 +176,33 @@ async function run() {
   const t0 = performance.now();
   say('启动 MOGA…');
   await start();
+  // the service worker hands the stage's requests (media, footage, code layers) to MOGA in this page, as boot.ts does
+  const handle = server({ registry, projectDir: PROJECT, contextOf });
+  navigator.serviceWorker.addEventListener('message', (e: MessageEvent) => {
+    const d = e.data as { moga?: string; method: string; url: string; headers: Record<string, string>; body?: ArrayBuffer };
+    if (d?.moga !== 'request') return;
+    const port = e.ports[0]!;
+    const closed = new AbortController();
+    port.onmessage = (m) => m.data === 'close' && closed.abort();
+    handle(
+      d,
+      {
+        head: (status, headers) => port.postMessage({ head: [status, headers] }),
+        chunk: (b) => port.postMessage({ chunk: b }),
+        end: () => {
+          port.postMessage({ end: true });
+          void flush();
+        },
+      },
+      closed.signal,
+    );
+  });
+  navigator.serviceWorker.startMessages();
+  if (!navigator.serviceWorker.controller) {
+    const claimed = new Promise<void>((ok) => navigator.serviceWorker.addEventListener('controllerchange', () => ok(), { once: true }));
+    (await navigator.serviceWorker.ready).active?.postMessage('claim');
+    await claimed;
+  }
   result.bootMs = performance.now() - t0;
   add('设备', `${screen.width}×${screen.height} @${devicePixelRatio}x`, navigator.userAgent.replace(/^Mozilla\/5\.0 /, ''));
   add('启动引擎', ms(performance.now() - t0), '工程、注册表、service worker');
