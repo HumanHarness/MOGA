@@ -19,6 +19,7 @@ const CASES: Record<string, Record<string, unknown>> = {
   'webm-alpha': { transparent: true, encode: { codec: 'vp9' } },
   'prores-alpha': { transparent: true, encode: { codec: 'prores' } },
   prores: { encode: { codec: 'prores' } },
+  webm: { encode: { codec: 'vp9' } },
 };
 const cases = arg('cases', 'mp4,webm-alpha,prores-alpha').split(',');
 
