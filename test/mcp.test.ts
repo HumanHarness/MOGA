@@ -83,6 +83,8 @@ test("by default MCP lists the core tools, with load_tools and run for the rest,
     assert.equal((await client.callTool({ name: 'run', arguments: { name: 'run', input: {} } })).isError, true);
     // how to work comes first in the instructions, with the guides to read by name
     assert.match(client.getInstructions()!, /^How to work with MOGA[\s\S]*Guides: [\s\S]*\belements\b/);
+    // the same advice for every agent: the project opens in the Studio, so tunable values are params and reusable parts their own component
+    assert.match(client.getInstructions()!, /opens in the Studio later[\s\S]*as params[\s\S]*its own component or asset/);
     // an input wrapped as run takes it, or sent as JSON text, is read as the input itself
     for (const args of [{ input: { kind: 'composition' } }, { input: '{"kind": "composition"}' }]) {
       const found = JSON.parse(text(await client.callTool({ name: 'search', arguments: args as never })));
