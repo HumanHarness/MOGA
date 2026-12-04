@@ -1,5 +1,5 @@
 // Text entry: an M3 filled text field look over nsh/base Input.
-import { cleanup, keymap, View, type InputRef, type PasteEvent } from 'nsh';
+import { cleanup, keymap, Text, View, type InputRef, type PasteEvent } from 'nsh';
 import { Input } from 'nsh/base';
 import { imeGuard, type SendSetting } from './send-keys';
 import { Icon, type IconName } from './icon';
@@ -9,6 +9,9 @@ export function TextField(props: {
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
+  /** The placeholder on one line, cut with an ellipsis, however narrow the field: a multiline field that shares a row
+   * (the selection toolbar's) stays one line tall until something is typed. */
+  placeholderOneLine?: boolean;
   multiline?: boolean;
   onSubmit?: () => void;
   /** Several lines that submit as the chat's composer sends (the setting: Enter, or Ctrl/⌘+Enter), the rest of the
@@ -59,7 +62,7 @@ export function TextField(props: {
       onSubmit={submit}
       onCompositionChange={(e) => ime.change(e.composing)}
       onSelectionChange={({ end }) => props.onSelectionChange?.(end)}
-      placeholder={props.placeholder}
+      placeholder={props.placeholderOneLine ? undefined : props.placeholder}
       multiline={props.multiline}
       submitBehavior={sendsOnEnter() ? 'submit' : 'newline'}
       autoFocus={props.autoFocus}
@@ -83,10 +86,29 @@ export function TextField(props: {
   );
   // the guide types into a field the way a person does: through its onChange, a character at a time
   const at = spot(props.testID, undefined, { value: () => props.value, type: (t) => props.onChange(t) });
-  if (!props.icon) return at ? <View ref={at}>{input}</View> : input;
+  // an Input's own placeholder wraps with the field; drawn over it instead, it keeps to one line
+  const hint = props.placeholderOneLine ? (
+    <If when={!props.value && props.placeholder}>
+      <View
+        class={`absolute inset-x-0 top-0 px-(--space-4) ${props.multiline ? 'pt-(--space-4)' : 'h-full justify-center'} ${props.icon ? 'pl-(--space-9)' : ''}`}
+        style={{ pointerEvents: 'none' }}
+      >
+        <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{props.placeholder}</Text>
+      </View>
+    </If>
+  ) : null;
+  if (!props.icon && !hint) return at ? <View ref={at}>{input}</View> : input;
+  if (!props.icon)
+    return (
+      <View ref={at} class="relative">
+        {input}
+        {hint}
+      </View>
+    );
   return (
     <View ref={at} class="relative justify-center">
       {input}
+      {hint}
       <View class="absolute left-(--space-4)" style={{ pointerEvents: 'none' }}>
         <Icon name={props.icon} size={16} tone="muted-foreground" />
       </View>
