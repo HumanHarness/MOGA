@@ -54,6 +54,10 @@ export type BundleRecord = {
   items: Record<string, string>;
   /** The bundle's license, which each item imported from it carries. */
   license?: string;
+  /** Components imported under another tag because the project already had one by that tag (its own, or another
+   * bundle's): the bundle's key to the project's (`component:light-sweep` → `component:light-sweep-backgrounds`).
+   * A later version goes to the same place. */
+  as?: Record<string, string>;
 };
 type Files = Record<string, Uint8Array>;
 const keyOf = (i: { kind: string; name: string }) => `${i.kind}:${i.name}`;
@@ -200,6 +204,9 @@ export type BundleImport = {
   updated: string[];
   replaced: string[];
   already: string[];
+  /** Components that came in under another tag, as the project already had one by theirs: the bundle's tag → the tag
+   * to use here. */
+  renamed?: Record<string, string>;
   /** When only some items were asked for: the bundle's tokens they use, brought in with them though not asked for. */
   required?: string[];
   /** When only some items were asked for: the bundle's other items they name (a skill teaching a component, a rule
@@ -268,6 +275,52 @@ export function importBundle(p: Project, bytes: Uint8Array, o: { replace?: boole
   const only = o.items?.length ? withNeeds(m, files, pickItems(m, o.items)) : null;
   if (only) Object.assign(out, { required: only.required, related: only.related });
   const items = only ? m.items.filter((i) => only.items.some((x) => keyOf(x) === keyOf(i))) : m.items;
+  // A component whose tag the project already uses for something else (its own, or another bundle's) comes in under
+  // the tag plus the bundle's name, and every file of this bundle that names it says the new tag: two packs that both
+  // hold a light-sweep both import, side by side
+  const as: Record<string, string> = { ...rec?.as };
+  const owned = new Set(Object.values(bundleRecords(p)).flatMap((r) => (r.name === m.name ? [] : Object.keys(r.items))));
+  const filesOf = (i: ItemRef) => Object.fromEntries(Object.entries(files).filter(([rel]) => belongs(rel, i)));
+  for (const item of items) {
+    const k = keyOf(item);
+    if (item.kind !== 'component' || as[k] || rec?.items[k]) continue;
+    const now = hashOf(itemFiles(p.dir, item));
+    if (now === null || now === contentHash(hashesOf(filesOf(item)))) continue;
+    const base = `${item.name}-${m.name
+      .split('/')
+      .at(-1)!
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')}`;
+    const free = (t: string) => !owned.has(`component:${t}`) && hashOf(itemFiles(p.dir, { kind: 'component', name: t })) === null;
+    let tag = base;
+    for (let n = 2; !free(tag); n++) tag = `${base}-${n}`;
+    as[k] = `component:${tag}`;
+  }
+  const renames = Object.entries(as)
+    .filter(([from]) => items.some((i) => keyOf(i) === from))
+    .map(([from, to]) => [from.slice('component:'.length), to.slice('component:'.length)] as const);
+  if (renames.length) {
+    out.renamed = Object.fromEntries(renames);
+    // tags are lowercase letters, digits and hyphens, so a tag is a word that no letter, digit or hyphen touches
+    const word = (t: string) => new RegExp(`(^|[^a-z0-9-])${t}(?![a-z0-9-])`, 'g');
+    const moved: Files = {};
+    for (const [rel, b] of Object.entries(files)) {
+      let r = rel;
+      let text = /\.(png|jpe?g|webp|gif|avif|woff2?|ttf|otf|cube)$/i.test(rel) ? null : new TextDecoder().decode(b);
+      for (const [from, to] of renames) {
+        if (r.startsWith(`components/${from}/`)) r = `components/${to}/${r.slice(`components/${from}/`.length)}`;
+        if (text !== null) text = text.replace(word(from), `$1${to}`);
+      }
+      moved[r] = text === null ? b : new TextEncoder().encode(text);
+    }
+    for (const k of Object.keys(files)) delete files[k];
+    Object.assign(files, moved);
+  }
+  const target = (i: ItemRef): ItemRef => {
+    const to = as[keyOf(i)];
+    return to ? { kind: i.kind, name: to.slice(to.indexOf(':') + 1) } : i;
+  };
   const plan: {
     item: { kind: BundleKind; name: string };
     files: Files;
@@ -275,8 +328,8 @@ export function importBundle(p: Project, bytes: Uint8Array, o: { replace?: boole
     state: 'added' | 'updated' | 'replaced' | 'already';
   }[] = [];
   const conflicts: string[] = [];
-  for (const item of items) {
-    const mine = Object.fromEntries(Object.entries(files).filter(([rel]) => belongs(rel, item)));
+  for (const item of items.map(target)) {
+    const mine = filesOf(item);
     const hash = contentHash(hashesOf(mine));
     const now = hashOf(itemFiles(p.dir, item));
     const k = keyOf(item);
@@ -303,10 +356,11 @@ export function importBundle(p: Project, bytes: Uint8Array, o: { replace?: boole
   }
   for (const x of plan) if (x.item.kind === 'component') moduleCode(p.dir, x.item.name);
   const folder = folderPath(o.folder ?? m.folder);
-  if (folder) moveTo(p, items.map(filedAs), folder);
+  if (folder) moveTo(p, items.map(target).map(filedAs), folder);
   out.folder = folder;
   // a few items at a time add to what came from this bundle before; the whole bundle is all of it
   const kept = only && rec ? rec.items : {};
+  const asKept = Object.fromEntries(Object.entries(as).filter(([from]) => (only && rec?.as?.[from]) || items.some((i) => keyOf(i) === from)));
   const now = { ...kept, ...Object.fromEntries(plan.map((x) => [keyOf(x.item), x.hash])) };
   setBundleRecord(p, {
     name: m.name,
@@ -316,6 +370,7 @@ export function importBundle(p: Project, bytes: Uint8Array, o: { replace?: boole
     folder,
     items: Object.fromEntries(Object.entries(now).sort(([a], [b]) => a.localeCompare(b))),
     ...(m.license ? { license: m.license } : {}),
+    ...(Object.keys(asKept).length ? { as: asKept } : {}),
   });
   return out;
 }

@@ -235,3 +235,55 @@ test('import_package items brings one item of a bundle, with the tokens it uses,
   const one = await run(a, 'pack_component', { tag: 'score-tile', version: '1.0.0', preview: false });
   await assert.rejects(run(b, 'import_package', { path: one.file, items: ['x'] }), /items picks from a bundle/);
 });
+
+test('two bundles with a component of the same tag both import: the second comes in under its own tag, everywhere', async () => {
+  const pack = async (bundle: string, label: string, version = '1.0.0') => {
+    const ctx = createContext(tmpProject());
+    const c = path.join(ctx.project.dir, 'components', 'light-sweep');
+    fs.mkdirSync(c, { recursive: true });
+    fs.writeFileSync(
+      path.join(c, 'component.js'),
+      `export default class extends HTMLElement { renderAt() { this.innerHTML = '<style>light-sweep { display: block }</style>${label}'; } }\n`,
+    );
+    fs.writeFileSync(path.join(c, 'schema.json'), JSON.stringify(SCHEMA));
+    fs.mkdirSync(path.join(ctx.project.dir, 'skills', bundle), { recursive: true });
+    fs.writeFileSync(
+      path.join(ctx.project.dir, 'skills', bundle, 'SKILL.md'),
+      `---\nname: ${bundle}\ndescription: ${label}\n---\nPut a light-sweep over the shot (not a light-sweeper).\n`,
+    );
+    await run(ctx, 'move_to_folder', {
+      folder: bundle,
+      items: [
+        { kind: 'component', name: 'light-sweep' },
+        { kind: 'skill', name: bundle },
+      ],
+    });
+    return (await run(ctx, 'pack_folder', { folder: bundle, version, name: `@moga/${bundle}`, preview: false })).file as string;
+  };
+  const p = createContext(tmpProject());
+  const at = (rel: string) => fs.readFileSync(path.join(p.project.dir, rel), 'utf8');
+  await run(p, 'import_package', { path: await pack('transitions', 'Cut') });
+  const r = await run(p, 'import_package', { path: await pack('backgrounds', 'Glow') });
+  assert.deepEqual(r.renamed, { 'light-sweep': 'light-sweep-backgrounds' });
+  assert.deepEqual(r.added.sort(), ['component:light-sweep-backgrounds', 'skill:backgrounds']);
+  assert.match(at('components/light-sweep/component.js'), /Cut/, "the first pack's stays as it was");
+  assert.match(at('components/light-sweep-backgrounds/component.js'), /<style>light-sweep-backgrounds \{ display: block \}<\/style>Glow/);
+  assert.match(at('skills/backgrounds/SKILL.md'), /Put a light-sweep-backgrounds over the shot \(not a light-sweeper\)/);
+  const rec = JSON.parse(at('moga.json')).bundles['@moga/backgrounds'];
+  assert.deepEqual(rec.as, { 'component:light-sweep': 'component:light-sweep-backgrounds' });
+  assert.ok(rec.items['component:light-sweep-backgrounds']);
+  // again: nothing new; a new version goes to the same place
+  assert.deepEqual((await run(p, 'import_package', { path: await pack('backgrounds', 'Glow') })).already.sort(), [
+    'component:light-sweep-backgrounds',
+    'skill:backgrounds',
+  ]);
+  const up = await run(p, 'import_package', { path: await pack('backgrounds', 'Glow 2', '1.1.0') });
+  assert.deepEqual(up.updated.sort(), ['component:light-sweep-backgrounds', 'skill:backgrounds']);
+  assert.match(at('components/light-sweep-backgrounds/component.js'), /Glow 2/);
+  // the project's own component by that tag is never overwritten either
+  const q = createContext(tmpProject());
+  fs.mkdirSync(path.join(q.project.dir, 'components', 'light-sweep'), { recursive: true });
+  fs.writeFileSync(path.join(q.project.dir, 'components', 'light-sweep', 'component.js'), 'export default class extends HTMLElement { renderAt() {} }\n');
+  fs.writeFileSync(path.join(q.project.dir, 'components', 'light-sweep', 'schema.json'), JSON.stringify(SCHEMA));
+  assert.deepEqual((await run(q, 'import_package', { path: await pack('transitions', 'Cut') })).renamed, { 'light-sweep': 'light-sweep-transitions' });
+});

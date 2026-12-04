@@ -138,7 +138,10 @@ export async function itemsFor(p: Project, o: { query?: string; kind?: string; l
   const tags = new Set(Object.values(records(p)).map((rec) => rec.name));
   return {
     items: r.items.map((i) => {
-      const here = i.whole ? tags.has(i.package.name) : !!bundles[i.package.name]?.items[`${i.kind}:${i.name}`];
+      const rec = bundles[i.package.name];
+      const key = `${i.kind}:${i.name}`;
+      // an item imported under another tag (its own was taken here) is filed by that tag
+      const here = i.whole ? tags.has(i.package.name) : !!rec?.items[rec.as?.[key] ?? key];
       // what hub_import takes to bring just this one in
       const ref = i.whole ? i.package.name : `${i.package.name} --items ${i.kind}:${i.name}`;
       return { ...i, import: ref, ...(here ? { imported: true } : {}) };
