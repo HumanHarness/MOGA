@@ -33,15 +33,15 @@ const start = (colorScheme: 'light' | 'dark') =>
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`the compare bar over the frames' play bar; outlined to start with, side by side keeps when dragged (${colorScheme})`, async () => {
     const app = await start(colorScheme);
-    await app.waitFor('id:history', { timeout: 20000 });
+    await app.waitFor(`id:history >> text:${MANY}`, { timeout: 20000 });
     await app.press(`id:history >> text:${MANY}`);
     await app.waitFor('id:compare-side', { timeout: 10000 });
     await app.waitFor('id:compare-bar', { timeout: 10000 });
     // the changed elements are outlined on both frames from the start, as a picked one is on the preview
-    await app.waitUntil(() => app.count('id:compare-mark-after') > 0, { timeout: 8000 });
-    await app.waitUntil(() => app.count('id:compare-inline-bar-range') > 0, { timeout: 8000 });
     await app.wait(2500);
     await app.screenshot(out(`compare-bar-${colorScheme}`));
+    await app.waitUntil(() => app.count('id:compare-inline-bar-range') > 0, { timeout: 8000 });
+    await app.waitUntil(() => app.count('id:compare-mark-after') > 0, { timeout: 8000 });
     // outlining off, and back on
     await app.press('id:compare-marks');
     await app.waitUntil(() => app.count('id:compare-mark-after') === 0, { timeout: 5000 });
