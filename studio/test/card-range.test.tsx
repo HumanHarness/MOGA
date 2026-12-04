@@ -25,7 +25,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.clear('id:clock');
     await app.type('id:clock', '6.2');
     await app.submit('id:clock');
-    await app.keyboard.press('m');
+    await app.keyboard.press('c');
     await app.waitFor('id:card-range', { timeout: 5000 });
     // the card's one-line chip: 画面 6.20 s, then 一段 6.20 – 6.53 s
     const span = () => app.texts().find((t) => /^(画面|一段) \d+\.\d\d( – \d+\.\d\d)? s$/.test(t)) ?? '';

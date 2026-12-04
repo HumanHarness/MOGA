@@ -26,6 +26,9 @@ scopeEffect(() => {
 export const layerSpan = scopedComputed(
   () => {
     const f = layerFocus();
+    // a nested composition's tab plays its own stretch
+    const scene = f && timeline()?.scenes.find((s) => s.id === f.layer);
+    if (scene) return { from: scene.start, to: scene.end };
     const p =
       f &&
       timeline()

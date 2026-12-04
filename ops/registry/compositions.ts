@@ -8,7 +8,7 @@ import { GRADE_OPERATIONS } from './grade.ts';
 import { CAMERA, cameraEdit, elementOf, evenSides, formatSize, listOf, mediaRef, mutateComposition } from './editing.ts';
 import { S } from './inputs.ts';
 import { MG, applyPatch, type PatchOp } from '../project.ts';
-import type { Doc, Layer } from '../../core/types.ts';
+import type { Compiled, Doc, Layer } from '../../core/types.ts';
 import { COMPOSITION_ICONS, LABELS } from '../../core/labels.ts';
 import { CLEAR } from '../../core/ground.ts';
 import type { Operation } from '../operation.ts';
@@ -16,6 +16,20 @@ import { CODE_PARAMS, codeProps } from './code-params.ts';
 
 const LABEL = { enum: [...LABELS], description: `Colour label: ${LABELS.join(', ')} (default blue)` };
 const ICON = { enum: [...COMPOSITION_ICONS], description: 'Icon the Studio shows for it (Lucide; default clapperboard)' };
+
+/**
+ * Where time t of a nested composition plays in the composition holding it, through the element from `from` to `to`
+ * that shows it: MG.nestedTime taken back (its in, start and rate; a loop's t before its in is on its next pass), on a
+ * whole frame of the outer composition and held inside the element's stretch.
+ */
+export function outerTime(p: Record<string, unknown>, from: number, to: number, t: number, fps: number, child?: Compiled): number {
+  const rate = Number(p.rate) > 0 ? Number(p.rate) : 1;
+  const len = child ? MG.duration(child) : 0;
+  let into = t - (Number(p.in) || 0);
+  if (into < 0 && p.loop && len > 0) into += len;
+  const at = Math.round((from + (Number(p.start) || 0) + Math.max(0, into) / rate) * fps) / fps;
+  return Math.max(from, Math.min(at, Math.max(from, to - 1 / fps)));
+}
 
 export const COMPOSITION_OPERATIONS: Operation[] = [
   {
@@ -222,6 +236,36 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
         nested: { name: i.nested, width: n.width, height: n.height, fps: n.fps },
         box: { x: l.props.x, y: l.props.y, w: l.props.w, h: l.props.h },
       };
+    },
+  },
+  {
+    name: 'used_in',
+    fr: 'FR1',
+    idempotent: true,
+    description:
+      'The compositions that nest this one: one row per element that shows it (composition, element, the nested composition it sits in, its start and end in seconds). With t (seconds into this composition), each row also gives at: the time in that composition where t of this one plays (in, start and rate of the element taken back, held inside its start and end). Empty for a composition nothing nests.',
+    input: {
+      type: 'object',
+      required: ['composition'],
+      properties: {
+        composition: S.composition,
+        t: { type: 'number', minimum: 0, description: 'A time in this composition (s): each row gives where it plays there' },
+      },
+    },
+    positional: ['composition', 't'],
+    run: (ctx, i) => {
+      const uses: { composition: string; element: string; name?: string; in: string; start: number; end: number; at?: number }[] = [];
+      for (const n of ctx.project.list('compositions')) {
+        if (n === i.composition || !MG.nestedNames(ctx.project.get('compositions', n)).includes(i.composition)) continue;
+        const c = ctx.project.compiled({ composition: n });
+        for (const l of MG.layersOf(c)) {
+          if (l.type !== 'composition' || l.props.composition !== i.composition) continue;
+          const use: (typeof uses)[number] = { composition: n, element: l.id, ...(l.name ? { name: l.name } : {}), in: l.group, start: l.start, end: l.end };
+          if (typeof i.t === 'number') use.at = outerTime(l.props, l.start, l.end, i.t, c.meta.fps, c.nested?.[i.composition]);
+          uses.push(use);
+        }
+      }
+      return uses;
     },
   },
   {
