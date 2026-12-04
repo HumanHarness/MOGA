@@ -5,10 +5,10 @@ code that plays the same in a page, React, Remotion and HyperFrames. Free, no ac
 [motioncn.dev](https://motioncn.dev).
 
 ```sh
-npx @motioncn/cli add moga/launch/name-reveal [--react | --remotion]
+npx motioncn-cli add moga/launch/name-reveal [--react | --remotion]
 ```
 
-Installed (`npm i -g @motioncn/cli`), the command is `motioncn`:
+Installed (`npm i -g motioncn-cli`), the command is `motioncn`:
 
 ```sh
 motioncn search title          # find components

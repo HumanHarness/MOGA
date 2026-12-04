@@ -188,8 +188,8 @@ const cliJs = (
     legalComments: 'none',
   })
 ).outputFiles[0].text;
-// npm refuses the bare name motioncn as too close to motion, so the package is scoped; the command it installs is motioncn
-export const CLI_PACKAGE = '@motioncn/cli';
+// npm refuses the bare name motioncn as too close to motion; the command the package installs is still motioncn
+export const CLI_PACKAGE = 'motioncn-cli';
 const cliPkg = JSON.stringify(
   {
     name: CLI_PACKAGE,
