@@ -3,19 +3,25 @@
 // 素材 (the library: bring files in, see what the project holds), 历史 (each change, kept or taken back), 导出 and
 // 设置 (keys, the agent, how it looks). On iOS the bar is the system's (nsh/mobile TabBar: UITabBar, Liquid Glass);
 // elsewhere it is drawn as Material 3's navigation bar, with the rail's icons.
-import { platform, safeArea, Text, View, type JSX } from 'nsh';
-import { Button as Press } from 'nsh/base';
-import { TabBar } from 'nsh/mobile';
+import { cleanup, platform, safeArea, Text, View, type JSX } from 'nsh';
+import { Button as Press, NavPage, NavStack } from 'nsh/base';
+import { BackHandler, TabBar } from 'nsh/mobile';
 import { t as tr } from 'nsh/i18n';
 import { AssetsPane } from './assets';
+import { enter } from './assets-folders';
+import { folder, parentOf } from './assets-library';
 import { ChatPane } from './chat';
 import { ExportsPane } from './export';
 import { HistoryPane } from './history';
 import { PhonePreview } from './phone-preview';
-import { PhoneSettings } from './phone-settings';
-import { phonePreviewOpen, phoneSection, showSection } from './phone-mode';
+import { PhoneSettings, PhoneSettingsPage } from './phone-settings';
+import { phoneSection, phoneSectionId, phoneStack, showSection } from './phone-mode';
+import { detachStage } from './preview-stage';
+import type { Section as SettingsSection } from './settings';
 import { Snackbar } from './snackbar';
 import { queue } from './review';
+import { sessionsOpen } from '../store';
+import { bind } from '../scope';
 import { Icon, type IconName } from '../ui/icon';
 
 export { phoneSection, showSection };
@@ -70,8 +76,8 @@ function DrawnBar() {
   );
 }
 
-/** A project's window on a phone: the section, and the bar that switches it. */
-export function PhoneApp() {
+/** The root screen of the phone's NavStack: one section at a time with the bottom bar. */
+function PhoneTabs() {
   return (
     <View class="flex-1 bg-surface-container-low" testID="phone">
       <View class="flex-1" style={{ paddingTop: safeArea().top }}>
@@ -93,9 +99,53 @@ export function PhoneApp() {
       ) : (
         <DrawnBar />
       )}
-      <If when={phonePreviewOpen()}>
-        <PhonePreview />
-      </If>
     </View>
+  );
+}
+
+/** A project's window on a phone: a native NavStack shell with the bottom-bar tabs at the root and secondary pages
+ * (full-screen preview, Settings detail pages) pushed with native iOS/Android transitions and predictive back. */
+export function PhoneApp() {
+  const stack = phoneStack();
+  // Android back runs after modals (Dialog/Sheet) and before stacks: let the NavStack pop natively when a secondary
+  // page is pushed, and handle in-tab hierarchy (chat sessions, library subfolders, non-home tabs) before exiting.
+  const off = BackHandler.on(
+    'press',
+    bind(() => {
+      if (stack.routes().length > 1) return false;
+      if (phoneSectionId() === 'chat' && sessionsOpen()) {
+        sessionsOpen.set(false);
+        return true;
+      }
+      if (phoneSectionId() === 'library' && folder()) {
+        enter(parentOf(folder()));
+        return true;
+      }
+      if (phoneSection() !== 0) {
+        phoneSection.set(0);
+        return true;
+      }
+      return false;
+    }),
+  );
+  cleanup(off);
+  return (
+    <NavStack state={stack} class="flex-1 bg-surface-container-low" testID="phone-stack">
+      {(route) =>
+        route.kind === 'tabs' ? (
+          <NavPage headerVisible={false} class="flex-1 bg-surface-container-low">
+            <PhoneTabs />
+          </NavPage>
+        ) : route.kind === 'preview' ? (
+          <NavPage headerVisible={false} hidesBottomBarWhenPushed popOnBack popOnSwipe onDismiss={bind(detachStage)} class="flex-1 bg-surface-container-low">
+            <PhonePreview />
+          </NavPage>
+        ) : (
+          <NavPage headerVisible={false} hidesBottomBarWhenPushed popOnBack popOnSwipe class="flex-1 bg-surface-container-low">
+            <PhoneSettingsPage id={route.section as SettingsSection} />
+          </NavPage>
+        )
+      }
+    </NavStack>
   );
 }

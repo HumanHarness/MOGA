@@ -49,7 +49,7 @@ export function PhonePreview() {
   cleanup(bind(detachStage));
 
   return (
-    <View class="absolute inset-0 bg-surface-container-low" style={{ paddingTop: safeArea().top }} testID="phone-preview">
+    <View class="flex-1 bg-surface-container-low" style={{ paddingTop: safeArea().top }} testID="phone-preview">
       <View class="h-(--panel-header) shrink-0 flex-row items-center gap-(--space-1) px-(--space-2)">
         <IconButton icon="chevron-left" label={tr('settings.back')} onPress={close} testID="phone-preview-back" />
         <View class="min-w-0 flex-1 px-(--space-1)">
