@@ -538,6 +538,13 @@
       },
       "anim": [
         {
+          "prop": "opacity",
+          "to": 0,
+          "at": "407f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
           "prop": "clipW",
           "to": 0.01,
           "at": "422f",
@@ -688,14 +695,14 @@
         {
           "prop": "clipW",
           "to": 0,
-          "at": "75f",
+          "at": "73f",
           "dur": 0.016666666666666666,
           "ease": "linear"
         },
         {
           "prop": "clipH",
           "to": 0,
-          "at": "75f",
+          "at": "73f",
           "dur": 0.016666666666666666,
           "ease": "linear"
         }

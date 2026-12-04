@@ -53,34 +53,6 @@
           "to": 0,
           "at": "25f",
           "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
-        },
-        {
-          "prop": "clipW",
-          "to": 0.01,
-          "at": "200f",
-          "dur": 0.016666666666666666,
-          "ease": "linear"
-        },
-        {
-          "prop": "clipH",
-          "to": 0.01,
-          "at": "200f",
-          "dur": 0.016666666666666666,
-          "ease": "linear"
-        },
-        {
-          "prop": "clipW",
-          "to": 0,
-          "at": "73f",
-          "dur": 0.016666666666666666,
-          "ease": "linear"
-        },
-        {
-          "prop": "clipH",
-          "to": 0,
-          "at": "73f",
-          "dur": 0.016666666666666666,
-          "ease": "linear"
         }
       ],
       "motion": [
@@ -120,6 +92,13 @@
         "overlap": "part of one element"
       },
       "anim": [
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "180f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
         {
           "prop": "clipW",
           "to": 0.01,

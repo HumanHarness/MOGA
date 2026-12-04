@@ -695,14 +695,14 @@
         {
           "prop": "clipW",
           "to": 0,
-          "at": "101f",
+          "at": "99f",
           "dur": 0.016666666666666666,
           "ease": "linear"
         },
         {
           "prop": "clipH",
           "to": 0,
-          "at": "101f",
+          "at": "99f",
           "dur": 0.016666666666666666,
           "ease": "linear"
         }
@@ -2524,6 +2524,13 @@
       },
       "anim": [
         {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
           "prop": "clipW",
           "to": 0.01,
           "at": "719f",
@@ -2570,6 +2577,13 @@
       },
       "anim": [
         {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
           "prop": "clipW",
           "to": 0.01,
           "at": "719f",
@@ -2614,6 +2628,13 @@
       },
       "anim": [
         {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
           "prop": "clipW",
           "to": 0.01,
           "at": "719f",
@@ -2655,6 +2676,13 @@
         "overlap": "part of one element"
       },
       "anim": [
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
         {
           "prop": "clipW",
           "to": 0.01,
@@ -2699,6 +2727,13 @@
         "overlap": "part of one element"
       },
       "anim": [
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
         {
           "prop": "clipW",
           "to": 0.01,
@@ -2753,6 +2788,13 @@
           "ease": "linear"
         },
         {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
           "prop": "clipW",
           "to": 0.01,
           "at": "719f",
@@ -2797,6 +2839,13 @@
       },
       "anim": [
         {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
           "prop": "clipW",
           "to": 0.01,
           "at": "719f",
@@ -2837,6 +2886,13 @@
           "at": "429f",
           "dur": 0.25,
           "ease": "outQuad"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
         },
         {
           "prop": "clipW",
@@ -2880,6 +2936,13 @@
           "to": 0.7,
           "at": "432f",
           "ease": "{md.sys.motion.spring.standard.effects.default}"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
         },
         {
           "prop": "clipW",
@@ -2928,6 +2991,13 @@
         "overlap": "part of one element"
       },
       "anim": [
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
         {
           "prop": "clipW",
           "to": 0.01,
@@ -2982,6 +3052,13 @@
           "ease": "linear"
         },
         {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
           "prop": "clipW",
           "to": 0.01,
           "at": "719f",
@@ -3026,6 +3103,13 @@
       },
       "anim": [
         {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
           "prop": "clipW",
           "to": 0.01,
           "at": "719f",
@@ -3066,6 +3150,13 @@
           "at": "504f",
           "dur": 0.25,
           "ease": "outQuad"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
         },
         {
           "prop": "clipW",
@@ -3109,6 +3200,13 @@
           "to": 0.7,
           "at": "507f",
           "ease": "{md.sys.motion.spring.standard.effects.default}"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
         },
         {
           "prop": "clipW",
@@ -3157,6 +3255,13 @@
         "overlap": "part of one element"
       },
       "anim": [
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
         {
           "prop": "clipW",
           "to": 0.01,
@@ -3211,6 +3316,13 @@
           "ease": "linear"
         },
         {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
           "prop": "clipW",
           "to": 0.01,
           "at": "719f",
@@ -3255,6 +3367,13 @@
       },
       "anim": [
         {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
           "prop": "clipW",
           "to": 0.01,
           "at": "719f",
@@ -3295,6 +3414,13 @@
           "at": "576f",
           "dur": 0.25,
           "ease": "outQuad"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
         },
         {
           "prop": "clipW",
@@ -3338,6 +3464,13 @@
           "to": 0.7,
           "at": "579f",
           "ease": "{md.sys.motion.spring.standard.effects.default}"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
         },
         {
           "prop": "clipW",
@@ -3386,6 +3519,13 @@
         "overlap": "part of one element"
       },
       "anim": [
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
         {
           "prop": "clipW",
           "to": 0.01,
@@ -3440,6 +3580,13 @@
           "ease": "linear"
         },
         {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
           "prop": "clipW",
           "to": 0.01,
           "at": "719f",
@@ -3484,6 +3631,13 @@
       },
       "anim": [
         {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
           "prop": "clipW",
           "to": 0.01,
           "at": "719f",
@@ -3524,6 +3678,13 @@
           "at": "648f",
           "dur": 0.25,
           "ease": "outQuad"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
         },
         {
           "prop": "clipW",
@@ -3567,6 +3728,13 @@
           "to": 0.7,
           "at": "651f",
           "ease": "{md.sys.motion.spring.standard.effects.default}"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
         },
         {
           "prop": "clipW",

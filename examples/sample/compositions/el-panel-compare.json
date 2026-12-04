@@ -599,7 +599,7 @@
         {
           "prop": "clipX",
           "to": 960.0,
-          "at": "90f",
+          "at": "91f",
           "dur": 0.5,
           "ease": {
             "bezier": [
@@ -614,7 +614,7 @@
         {
           "prop": "clipW",
           "to": 1720,
-          "at": "90f",
+          "at": "91f",
           "dur": 0.5,
           "ease": {
             "bezier": [
@@ -629,7 +629,7 @@
         {
           "prop": "clipW",
           "to": 0,
-          "at": "121f",
+          "at": "122f",
           "dur": 0.016666666666666666,
           "ease": "linear"
         }

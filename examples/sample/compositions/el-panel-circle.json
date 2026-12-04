@@ -80,14 +80,14 @@
         {
           "prop": "clipW",
           "to": 0,
-          "at": "86f",
+          "at": "83f",
           "dur": 0.016666666666666666,
           "ease": "linear"
         },
         {
           "prop": "clipH",
           "to": 0,
-          "at": "86f",
+          "at": "83f",
           "dur": 0.016666666666666666,
           "ease": "linear"
         }
