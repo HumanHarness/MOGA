@@ -260,6 +260,17 @@ export async function importPicked(): Promise<Imported[]> {
   const files = await chooseFiles();
   return files.length ? w.run(() => importFiles(files)) : [];
 }
+/** Photos picked from the device's photo library (iOS and Android, no permission required) come into the project. */
+export async function importPickedPhotos(): Promise<Imported[]> {
+  const w = here();
+  const photos = await choosePhotos();
+  return photos.length ? w.run(() => importFiles(photos)) : [];
+}
+/** Picks photos from the system photo library; HEIC and other non-web formats are converted to JPEG natively. */
+export async function choosePhotos() {
+  const got = await Files.pickImages({ multiple: true, format: 'compatible' });
+  return got.map((x, i) => ({ name: x.file.name || `photo-${i + 1}.jpg`, file: x.file }));
+}
 /** Picks files MOGA can bring in (media, assets, packages), not yet brought in: the start screen holds them until the
  * project they go into is made. */
 export function chooseFiles() {

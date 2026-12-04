@@ -52,7 +52,7 @@ import { KeySetup } from './providers';
 import { SendButtons, sendDuring } from './held';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, perScope, scoped } from '../scope';
-import { Header, Sessions } from './chat-sessions';
+import { AddFilesButton, Header, Sessions } from './chat-sessions';
 import { FADE, fade, Messages, type Pane } from './chat-list';
 import { codeHits, codebases, documents, mentionOptions, rank, rules, sites, tabTitle, type CodeRow, type Option } from './chat-mentions';
 
@@ -587,7 +587,7 @@ function Composer() {
         <View class="flex-row items-center gap-(--space-1)">
           {/* files come in here as they do dropped anywhere on the conversation or pasted: into the project's library,
               and along with the message as chips */}
-          <IconButton icon="plus" label={tr('chat.add_files')} size="sm" onPress={() => void bring(importPicked())} testID="composer-add" />
+          <AddFilesButton onPick={(got) => void bring(got)} />
           <IconButton icon="at-sign" label={tr('chat.mention')} size="sm" onPress={() => insert('@')} testID="composer-at" />
           <IconButton icon="slash" label={tr('chat.use_skill')} size="sm" onPress={() => insert('/')} testID="composer-slash" />
           <View class="flex-1" />
