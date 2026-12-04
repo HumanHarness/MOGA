@@ -20,6 +20,7 @@ import {
   type ElementPick,
   tellError,
 } from '../store';
+import { layerSpan } from './layer-focus';
 import { looking, picksOf } from './feedback';
 import { comparing, loopSpan } from './compare';
 import { t as tr } from 'nsh/i18n';
@@ -216,12 +217,24 @@ export function onMessage(data: string) {
   } else if (m.type === 'error' && m.seq !== undefined) {
     if (m.seq === st().loadSeq) fail(m.seq, 'stage', (m as { message?: string }).message ?? '');
   } else if (m.type === 'time' && playing()) {
-    playhead.set((m as unknown as { t: number }).t);
+    const t = (m as unknown as { t: number }).t;
+    // a layer's tab plays its element's stretch over and over
+    const span = layerSpan();
+    if (span && t >= span.to - 1e-6) {
+      playhead.set(span.from);
+      post({ type: 'play', t: span.from });
+      return;
+    }
+    playhead.set(t);
     const b = (m as { boxes?: FollowedBox[] }).boxes;
     if (b) onBoxes(b);
   } else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? []);
-  else if (m.type === 'ended') playing.set(false);
-  else if (m.type === 'hit')
+  else if (m.type === 'ended') {
+    const span = layerSpan();
+    if (!span) return playing.set(false);
+    playhead.set(span.from);
+    post({ type: 'play', t: span.from });
+  } else if (m.type === 'hit')
     st().hitWaiter?.({ scene: m.scene ?? '', layers: (m.layers as string[]) ?? [], boxes: (m as { boxes?: Record<string, Region> }).boxes ?? {} });
   else if (m.type === 'pick') {
     const r = m as unknown as Picked & { hover: boolean };
@@ -308,6 +321,9 @@ scopeEffect(() => {
   if (!playing()) return;
   // a compare tab's two stages follow the playhead: it is stepped from here too, up to the longer version's end
   if (!reference() && !comparing()) {
+    // a layer's tab played from the end of its stretch starts it again
+    const span = untracked(layerSpan);
+    if (span && untracked(playhead) >= span.to - 1 / (untracked(timeline)?.fps ?? 30)) playhead.set(span.from);
     if (untracked(ready)) post({ type: 'play', t: untracked(playhead) });
     return;
   }

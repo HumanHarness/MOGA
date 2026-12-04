@@ -58,7 +58,7 @@ export const setTimeUnit = (u: 'time' | 'frame') => {
 export const info = scoped<Info | null>(null);
 export type Tab = {
   kind: 'composition' | 'asset' | 'reference' | 'compare' | 'media' | 'doc';
-  /** A doc tab: "<kind>:<name>" of what it shows as text (a rule, a skill, a code file; a layer's source, layer:<composition>#<scene>#<layer>). */
+  /** A doc tab: "<kind>:<name>" of what it shows as text (a rule, a skill, a code file); a layer's tab, layer:<composition>#<scene>#<layer>, plays the element. */
   name: string;
   /** A compare tab: the change it shows (from..to, to "now" or a commit) and what it shows it on. */
   compare?: { from: string; to: string; title: string; composition?: string; asset?: string };
@@ -329,8 +329,8 @@ function show(i: number) {
     playing.set(false);
     timeline.set(null);
     lint.set(null);
-    // a compare tab shows its change on a composition or an asset: the timeline and the playhead are that one's
-    composition.set(t.kind === 'composition' ? t.name : (t.compare?.composition ?? ''));
+    // a compare tab shows its change on a composition or an asset, a layer's tab (features/layer-focus.ts) its element
+    composition.set(t.kind === 'composition' ? t.name : (t.kind === 'doc' && /^layer:([^#]+)#/.exec(t.name)?.[1]) || (t.compare?.composition ?? ''));
     asset.set(t.kind === 'asset' ? t.name : t.kind === 'compare' && !t.compare?.composition ? (t.compare?.asset ?? '') : '');
     reference.set(t.kind === 'reference' ? t.name : '');
     mediaFile.set(t.kind === 'media' ? t.name : '');

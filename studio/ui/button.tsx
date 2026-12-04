@@ -1,6 +1,6 @@
 // M3 buttons on nsh/base Button: filled, tonal, outlined and text; icon buttons standard, tonal and filled.
 // Pill shaped (M3 Expressive), 40 pt tall, label-large type. Pages pick a variant; they never style a button.
-import { signal, Text, View } from 'nsh';
+import { LayoutAnimation, signal, Text, View, type Accessor } from 'nsh';
 import { Button as BaseButton, Tooltip } from 'nsh/base';
 import { Icon, type IconName, type Tone } from './icon';
 import { spot } from './spot';
@@ -62,6 +62,55 @@ export function Button(props: {
         {props.label}
       </Text>
     </BaseButton>
+  );
+}
+
+/** The next change of a button that turns into a progress bar, or back, moves on a spring instead of a cut. */
+export const morphNext = () =>
+  LayoutAnimation.configureNext({ duration: 320, update: { type: 'spring', springDamping: 0.85 }, create: { type: 'easeInEaseOut', property: 'opacity' } });
+
+/** A tonal button that becomes its own progress bar while what it started runs (opening a copy of a project): the same
+ * pill grows across the row, fills from the left as `value` (0..1; null: not known yet) goes, says how far on its
+ * right, and a press then cancels. Call morphNext() before `running` changes, so the pill grows rather than jumps. */
+export function ProgressButton(props: {
+  label: string;
+  icon: IconName;
+  running: boolean;
+  value: Accessor<number | null>;
+  /** How far it has got, on the bar's right (12 MB / 37 MB · 32%). */
+  status: string;
+  cancelLabel: string;
+  disabled?: boolean;
+  onPress: () => void;
+  onCancel: () => void;
+  testID?: string;
+}) {
+  return (
+    <View class={`flex-row ${props.running ? '' : 'justify-end'}`}>
+      <BaseButton
+        ref={spot(props.testID, () => (props.disabled ? undefined : props.running ? props.onCancel : props.onPress))}
+        onPress={() => (props.running ? props.onCancel() : props.onPress())}
+        disabled={props.disabled && !props.running}
+        accessibilityLabel={props.running ? props.cancelLabel : props.label}
+        testID={props.testID}
+        class={`h-8 flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-full) px-(--space-4) ${props.running ? 'flex-1 bg-secondary' : SURFACE.tonal} disabled:opacity-40`}
+      >
+        {props.running ? (
+          <View
+            class="absolute inset-y-0 left-0 bg-primary/25"
+            style={{ width: `${Math.round((props.value() ?? 0) * 100)}%` }}
+            testID={props.testID && `${props.testID}-fill`}
+          />
+        ) : null}
+        <Icon name={props.running ? 'x' : props.icon} size={16} tone="secondary-foreground" />
+        <Text
+          class={`${props.running ? 'flex-1 truncate text-right tabular-nums' : ''} text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-secondary-foreground`}
+          testID={props.testID && `${props.testID}-label`}
+        >
+          {props.running ? props.status : props.label}
+        </Text>
+      </BaseButton>
+    </View>
   );
 }
 

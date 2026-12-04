@@ -27,6 +27,7 @@ import {
   type ElementPick,
   type Selection,
 } from '../store';
+import { layerFocus, layerSpan } from './layer-focus';
 import { t as tr } from 'nsh/i18n';
 import type { IconName } from '../ui/icon';
 import { here, scoped, scopedComputed, scopeEffect } from '../scope';
@@ -60,8 +61,9 @@ export function pickLayer(scene: string, layer: string, box?: Region) {
 }
 /**
  * A double click on a component, on the timeline or on the preview, opens what it is in a tab of its own: the asset it
- * shows (played on its own), the composition it nests, or else the layer as the composition writes it (a code layer's
- * page, any other layer's JSON), to read.
+ * shows (played on its own), the composition it nests, or else the element alone in a layer's tab (layer-focus.ts): it
+ * plays over its own stretch with a timeline of its own, and its source (a code layer's page, any other layer's JSON)
+ * is a press away.
  */
 export function openLayer(scene: string, layer: string) {
   const tl = timeline();
@@ -429,7 +431,19 @@ export function toggleHide() {
 export const looking = scopedComputed(() => {
   const tl = timeline();
   const layersOf = (tracks: string[]) => (tl?.tracks ?? []).filter((t) => tracks.includes(t.track)).flatMap((t) => t.parts.map((p) => p.layer));
+  // a layer's tab draws its element alone, whatever else is soloed
+  const f = layerFocus();
+  if (f) return { layers: [f.layer], hidden: [] };
   return { layers: [...(solo() ? [solo()!] : []), ...layersOf(soloTracks())], hidden: layersOf(hiddenTracks()) };
+});
+// a layer's tab keeps the playhead inside its element's stretch
+scopeEffect(() => {
+  const s = layerSpan();
+  if (!s) return;
+  untracked(() => {
+    const t = playhead();
+    if (t < s.from - 1e-6 || t >= s.to) playhead.set(s.from);
+  });
 });
 
 /** What 发表 does once it is saved, as the split button's menu and its own label say it. */
