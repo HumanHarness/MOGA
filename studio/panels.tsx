@@ -18,6 +18,7 @@ import { Window } from 'nsh/desktop';
 import { projectId, WEB } from './api';
 import { here, onScope, scoped, scopedComputed } from './scope';
 import type { IconName } from './ui/icon';
+import { phone } from './features/phone-mode';
 import { t as tr } from 'nsh/i18n';
 
 export type PanelDef = {
@@ -229,6 +230,8 @@ export const frontOf = (s: Stack) => {
 export const isShown = (id: string) => !!placeOf(id);
 /** Showing: in front of its place, or in a window of its own. */
 export const isOpen = (id: string): boolean => {
+  // a phone has no preview panel: a reply and a change carry their own before and after (features/phone.tsx)
+  if (id === PREVIEW && phone()) return false;
   if (floating().includes(id)) return true;
   const s = placeOf(id);
   return !!s && frontOf(s) === id;

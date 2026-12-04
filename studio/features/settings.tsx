@@ -339,7 +339,7 @@ const VARIANTS: { value: string; label: string }[] = ['tonal-spot', 'vibrant', '
     return tr(`settings.variant.${value}`);
   },
 }));
-function Page(props: { id: Section }) {
+export function Page(props: { id: Section }) {
   const address = signal(server());
   const dimension = signal('');
   const editingKey = signal<string | null>(null);

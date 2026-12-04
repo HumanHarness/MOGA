@@ -14,10 +14,13 @@ import { packLog } from './diagnostics';
 import { size } from './imports';
 import { opening } from './projects';
 import { LinearProgress } from '../ui/progress';
+import { windowSize } from '../ui/panel';
 import mark from '../art/moga-mark.svg';
 
 /** The snack bar's widest, so a long message wraps rather than running off the window. */
 const SNACK_MAX = 720;
+/** The widest a pill is here: SNACK_MAX, or the window less its margins (a phone). */
+const snackMax = () => Math.min(SNACK_MAX, Math.max(0, windowSize().width - 48));
 /** How long a button says it is done (已复制) before it reads as itself again. */
 const DONE_MS = 2000;
 const LABEL = 'text-(length:--type-label-large) leading-(--type-label-large-line)';
@@ -60,7 +63,7 @@ function NoticeSnack() {
       <View
         class={`min-h-12 flex-row items-center gap-(--space-3) rounded-(--radius-full) bg-tertiary-container py-(--space-2) pl-(--space-4) shadow-lg ${n()!.action ? 'pr-(--space-2)' : 'pr-(--space-5)'}`}
         // a long message (an import's why) wraps to two lines inside the window, never under its action
-        style={{ ...style, maxWidth: SNACK_MAX }}
+        style={{ ...style, maxWidth: snackMax() }}
         testID="notice"
       >
         <Image src={mark} style={{ width: 20, height: 20, tintColor: token('on-tertiary-container') }} />
@@ -169,7 +172,7 @@ function ErrorSnack() {
       <View
         class="min-h-12 flex-row items-center gap-(--space-3) rounded-(--radius-full) bg-bad py-(--space-2) pr-(--space-2) pl-(--space-4) shadow-lg"
         // the notice's pill in the error's colours: a long error wraps to two lines, never under its buttons
-        style={{ ...style, maxWidth: SNACK_MAX }}
+        style={{ ...style, maxWidth: snackMax() }}
         testID="error-notice"
       >
         <Icon name="circle-exclamation-point" size={20} tone="bad-foreground" />

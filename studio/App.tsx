@@ -78,6 +78,8 @@ import { noteActive } from './features/home';
 import { openLinked } from './features/projects';
 import { Splash, splashReady } from './features/splash';
 import { ensureEngine } from './features/engine';
+import { PhoneApp } from './features/phone';
+import { decided, phone } from './features/phone-mode';
 import { t as tr } from 'nsh/i18n';
 
 // every window has MOGA's own panels; a project's plugins add theirs to its window (features/plugins.tsx)
@@ -414,16 +416,31 @@ function App() {
         if (draggingPanel()) follow(unzoom(e.pagePosition));
       })}
     >
-      <Rail />
-      <View class="flex-1" ref={bind((r: ViewRef) => (refs().area = r))} testID="layout">
-        {/* drawn again as a whole when the layout changes: a part's kids are fixed for as long as it is drawn */}
-        {layout() ? <Part n={layout()!} /> : null}
-        <KeptPreview />
-        {/* Settings is a screen of its own over the panels, which stay as they were behind it */}
-        <If when={settingsOpen()}>
-          <SettingsScreen />
+      {/* a phone: one section at a time and a bar at the foot, no rail or panels (features/phone.tsx); decided before
+          the first draw, so a live composer is never swapped for another layout */}
+      <If when={decided()}>
+        <If
+          when={phone()}
+          else={
+            <>
+              <Rail />
+              <View class="flex-1" ref={bind((r: ViewRef) => (refs().area = r))} testID="layout">
+                {/* drawn again as a whole when the layout changes: a part's kids are fixed for as long as it is drawn */}
+                {layout() ? <Part n={layout()!} /> : null}
+                <KeptPreview />
+                {/* Settings is a screen of its own over the panels, which stay as they were behind it */}
+                <If when={settingsOpen()}>
+                  <SettingsScreen />
+                </If>
+              </View>
+            </>
+          }
+        >
+          <View class="-m-(--panel-gap) flex-1">
+            <PhoneApp />
+          </View>
         </If>
-      </View>
+      </If>
       <View class="absolute inset-0" style={{ pointerEvents: 'none' }}>
         <ClosingHint />
       </View>
@@ -454,7 +471,10 @@ function App() {
       {/* what is picked, said about right there: over where the snack bar shows */}
       <SelectionToolbar />
       {/* what a shortcut just did (撤回了…), for a moment, and an error until it is closed, over the bottom of the window */}
-      <Snackbar />
+      {/* a phone shows it over its section, above the bar (features/phone.tsx) */}
+      <If when={!phone()}>
+        <Snackbar />
+      </If>
       {/* everything coming in (files, Hub downloads), each with how far it has got, until the last one is in */}
       {/* the launch, over everything: the mark, then a zoom through it into the app */}
       <If when={first()}>
