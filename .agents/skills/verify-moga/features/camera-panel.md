@@ -1,12 +1,13 @@
 # Camera panel
 
-A panel that shows a camera's live picture, so a screen recording of MOGA can show the person explaining it. Off until Settings turns it on; it only shows the picture and records nothing (`studio/features/camera.tsx`, the framing in `camera-view.ts`). What is kept on this device (`moga.camera` in the Studio's storage): on or off, the camera chosen, the mirror, and each camera's zoom and pan.
+A panel that shows a camera's live picture, so a screen recording of MOGA can show the person explaining it. Off until Settings turns it on; it only shows the picture and records nothing (`studio/features/camera.tsx`, the framing in `camera-view.ts`). What is kept on this device (`moga.camera` in the Studio's storage): on or off, the camera chosen, the mirror, fill, and each camera's zoom and pan.
 
 ## Sub-features
 
-- **Header controls**: zoom out, the zoom (`1×` … `4×`), zoom in, the mirror, and the choice of camera (a menu of the system's default and each camera found, each an icon and its name). The body is the picture alone.
+- **Header controls**: zoom out, the zoom (`1×` … `4×`), zoom in, fill, the mirror, and the choice of camera (a menu of the system's default and each camera found, each an icon and its name). The body is the picture alone.
 - **1×**: the whole picture at its own aspect, as large as the body allows.
-- **Zoomed in**: the picture is cut to the whole body and covers it; dragging it moves the part shown (grab cursor, closed while held), and it stops at the picture's edge. A mouse wheel, Ctrl/⌘ + touchpad wheel or a touchpad pinch zooms about the pointer; two fingers on a touchpad move it.
+- **Fill**: off, the picture at 1× is whole (letterboxed); on, it is cropped to the body's aspect and fills it, and the crop is dragged to choose the part shown.
+- **Zoomed in**: the zoom scales either fit; wherever the picture is larger than the body it is cut to it, and dragging moves the part shown (grab cursor, closed while held), stopping at the picture's edge. A mouse wheel, Ctrl/⌘ + touchpad wheel or a touchpad pinch zooms about the pointer; two fingers on a touchpad move it.
 - **Mirror**: the picture shows mirrored (the default); a drag still moves it with the pointer.
 - **Per camera**: each camera keeps its own zoom and pan.
 
@@ -16,7 +17,7 @@ Settings → 面板 → 摄像头面板 → 开. The panel opens and gets a rail
 
 ## Driving it with verify-moga
 
-`nsh test --target web test/camera.test.tsx` in `studio/` against `moga serve` on its default port. Headless Chrome has no camera: put a `google-chrome` wrapper first on the PATH that adds `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream`, or the panel shows 没有找到摄像头. Controls: `id:camera-zoom-in`, `id:camera-zoom-out`, `id:camera-mirror`, `id:camera-device`; the picture `id:camera-picture` inside the mask `id:camera-feed`, dragged on `id:camera-pan`.
+`nsh test --target web test/camera.test.tsx` in `studio/` against `moga serve` on its default port. Headless Chrome has no camera: put a `google-chrome` wrapper first on the PATH that adds `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream`, or the panel shows 没有找到摄像头. Controls: `id:camera-zoom-in`, `id:camera-zoom-out`, `id:camera-fit`, `id:camera-mirror`, `id:camera-device`; the picture `id:camera-picture` inside the mask `id:camera-feed`, dragged on `id:camera-pan`.
 
 ## Gotchas
 

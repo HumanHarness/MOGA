@@ -16,20 +16,39 @@ test('at 1× the picture is whole at its own aspect, and nothing pans', () => {
   assert.deepEqual(dragPan(room, cam, WHOLE, 50, 50, false), { x: 0, y: 0 });
 });
 
-test('zoomed in, the picture is cut to the whole body and covers it', () => {
-  // 1.25× of 400×300 is 500×375, shorter than the body: it grows to cover it
-  const f = frame(room, cam, { zoom: 1.25, pan: { x: 0, y: 0 } }, false);
-  assert.deepEqual(f.mask, room);
-  near(f.image.height, 400);
-  near(f.image.x, (400 - f.image.width) / 2);
+test('zoomed in, the picture is cut to the body where it is larger, and pans only there', () => {
+  // 1.25× of 400×300 is 500×375: as wide as the body, still shorter, so it pans sideways only
+  const f = frame(room, cam, { zoom: 1.25, pan: { x: 0, y: 0.3 } }, false);
+  assert.deepEqual(f.mask, { width: 400, height: 375 });
+  near(f.image.x, -50);
+  assert.equal(f.pan.y, 0);
+  assert.equal(f.pannable, true);
   const g = frame(room, cam, { zoom: 2, pan: { x: 0, y: 0 } }, false);
+  assert.deepEqual(g.mask, room);
   assert.deepEqual([g.image.width, g.image.height], [800, 600]);
-  assert.equal(g.pannable, true);
+});
+
+test('fill crops the picture to the body at 1× and pans across the crop; zoom adds to it', () => {
+  const f = frame(room, cam, WHOLE, false, 'cover');
+  assert.deepEqual(f.mask, room);
+  near(f.image.width, 400 * (4 / 3));
+  near(f.image.height, 400);
+  assert.equal(f.pannable, true);
+  const pan = dragPan(room, cam, WHOLE, 1000, 0, false, 'cover');
+  near(frame(room, cam, { zoom: 1, pan }, false, 'cover').image.x, 0);
+  const g = frame(room, cam, { zoom: 2, pan: { x: 0, y: 0 } }, false, 'cover');
+  near(g.image.height, 800);
+  // a body of the picture's own aspect has nothing to crop
+  assert.equal(frame({ width: 400, height: 300 }, cam, WHOLE, false, 'cover').pannable, false);
 });
 
 test('a pan is kept inside the picture: the body is always covered', () => {
-  for (const mirror of [false, true]) {
-    const f = frame(room, cam, { zoom: 2, pan: { x: 9, y: -9 } }, mirror);
+  for (const [mirror, fit] of [
+    [false, 'contain'],
+    [true, 'contain'],
+    [true, 'cover'],
+  ] as const) {
+    const f = frame(room, cam, { zoom: 2, pan: { x: 9, y: -9 } }, mirror, fit);
     assert.ok(f.image.x <= 0 && f.image.x + f.image.width >= room.width, `x ${f.image.x}`);
     assert.ok(f.image.y <= 0 && f.image.y + f.image.height >= room.height, `y ${f.image.y}`);
     near(Math.abs(f.image.x), mirror ? 0 : 400);
@@ -61,7 +80,7 @@ test('zooming about the pointer keeps the point under it in place', () => {
     near((at.x - a.x) / a.width, (at.x - b.x) / b.width);
     near((at.y - a.y) / a.height, (at.y - b.y) / b.height);
   }
-  assert.deepEqual(zoomAt(room, cam, from, 0.5, false), WHOLE);
+  assert.deepEqual(zoomAt(room, cam, from, 0.5, false).zoom, 1);
 });
 
 test('the zoom buttons step through their stops and stop at the ends', () => {

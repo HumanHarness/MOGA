@@ -7,8 +7,10 @@
 // choice of camera, mirroring, zoom and every message are native, the controls in the panel's header. Desktop only:
 // the web version's web views are frames without the camera. At 1× the picture keeps its own aspect: its tile is
 // fitted to the room the panel has, by width and by height, so it is always whole and never letterboxed, however the
-// panel is sized. Zoomed in, it is cut to the whole body and dragged to choose the part shown (camera-view.ts); zoom and
-// pan are kept per camera. They change only what the panel shows: MOGA records nothing from the camera.
+// panel is sized; or, with fill on, it is cropped to the body's own aspect and fills it. Zoom scales either, and wherever
+// the picture is larger than the body it is cut to it and dragged to choose the part shown (camera-view.ts). Fill is
+// kept with the mirror, zoom and pan per camera. They change only what the panel shows: MOGA records nothing from the
+// camera.
 //   Studio → page  { type: "start", device } | { type: "stop" } | { type: "mirror", on }
 //   page → Studio  { type: "ready" } | { type: "devices", devices: [{ id, label }] } | { type: "live", width, height, device }
 //                  | { type: "error", name }
@@ -38,7 +40,7 @@ import { dragCursor } from '../ui/cursors';
 import { inContent } from '../ui/zoom';
 import { LINE } from './wheel-scrub';
 import { t as tr } from 'nsh/i18n';
-import { clampZoom, dragPan, frame, MAX_ZOOM, readView, stepZoom, WHOLE, zoomAt, type View as CameraView } from './camera-view';
+import { clampZoom, dragPan, frame, MAX_ZOOM, readView, stepZoom, WHOLE, zoomAt, type Fit, type View as CameraView } from './camera-view';
 
 export const CAMERA = 'camera';
 
@@ -47,6 +49,8 @@ export const cameraEnabled = signal(false);
 /** The camera chosen (null: the system's default) and whether the picture shows mirrored, as in a mirror. */
 const device = signal<string | null>(null);
 const mirror = signal(true);
+/** Whether the picture at 1× is whole (`contain`) or cropped to fill the body (`cover`). */
+const fit = signal<Fit>('contain');
 /** How far in and where, per camera ('' the system's default). */
 const views = signal<Record<string, CameraView>>({});
 /** The cameras the page found. */
@@ -63,7 +67,7 @@ const setView = (v: CameraView) => {
 const picture = () => live() ?? { width: 16, height: 9 };
 
 const KEY = 'moga.camera';
-const save = () => void Storage.setItem(KEY, JSON.stringify({ enabled: cameraEnabled(), device: device(), mirror: mirror(), views: views() }));
+const save = () => void Storage.setItem(KEY, JSON.stringify({ enabled: cameraEnabled(), device: device(), mirror: mirror(), fit: fit(), views: views() }));
 
 const PANEL = {
   id: CAMERA,
@@ -93,10 +97,11 @@ export async function loadCamera() {
   const v = await Storage.getItem(KEY).catch(() => null);
   if (v) {
     try {
-      const s = JSON.parse(v) as { enabled?: boolean; device?: string | null; mirror?: boolean; views?: Record<string, unknown> };
+      const s = JSON.parse(v) as { enabled?: boolean; device?: string | null; mirror?: boolean; fit?: string; views?: Record<string, unknown> };
       cameraEnabled.set(!!s.enabled);
       device.set(s.device ?? null);
       mirror.set(s.mirror ?? true);
+      fit.set(s.fit === 'cover' ? 'cover' : 'contain');
       views.set(Object.fromEntries(Object.entries(s.views ?? {}).map(([k, x]) => [k, readView(x)])));
     } catch {
       /* a saved value from elsewhere: the defaults */
@@ -236,10 +241,10 @@ function pageCamera(send: (m: Msg) => void, testID: string) {
   };
 }
 
-/** The header's controls: zoom out, how far in, zoom in, the mirror and the choice of camera. */
+/** The header's controls: zoom out, how far in, zoom in, fill, the mirror and the choice of camera. */
 function CameraActions() {
   const zoom = () => viewOf().zoom;
-  const to = (z: number) => setView(zoomAt(room(), picture(), viewOf(), clampZoom(z), mirror()));
+  const to = (z: number) => setView(zoomAt(room(), picture(), viewOf(), clampZoom(z), mirror(), undefined, fit()));
   const items = () => [
     { value: '', title: tr('camera.default'), icon: 'camera' as const },
     ...devices()
@@ -270,6 +275,17 @@ function CameraActions() {
         disabled={zoom() >= MAX_ZOOM}
         onPress={() => to(stepZoom(zoom(), 1))}
         testID="camera-zoom-in"
+      />
+      <IconButton
+        icon="scan"
+        label={tr('camera.fill')}
+        selected={fit() === 'cover'}
+        size="sm"
+        onPress={() => {
+          fit.set(fit() === 'cover' ? 'contain' : 'cover');
+          save();
+        }}
+        testID="camera-fit"
       />
       <IconButton
         icon="carets-to-axis-dashed-horizontal"
@@ -344,7 +360,7 @@ function CameraPane() {
       problem.set(PROBLEMS[m.name] ?? 'failed');
     }
   };
-  const shown = computed(() => frame(room(), picture(), viewOf(), mirror()));
+  const shown = computed(() => frame(room(), picture(), viewOf(), mirror(), fit()));
   // a drag moves the picture with the pointer, from where it was when the press went down
   const held = signal(false);
   let x0 = 0,
@@ -361,7 +377,7 @@ function CameraPane() {
     },
     onResponderMove: (e: GestureResponderEvent) => {
       const p = inContent(e);
-      setView({ zoom: from.zoom, pan: dragPan(room(), picture(), from, p.pageX - x0, p.pageY - y0, mirror()) });
+      setView({ zoom: from.zoom, pan: dragPan(room(), picture(), from, p.pageX - x0, p.pageY - y0, mirror(), fit()) });
     },
     onResponderRelease: () => held.set(false),
     onResponderTerminate: () => held.set(false),
@@ -369,7 +385,7 @@ function CameraPane() {
   // zoomed about the pointer: the picture's point under it stays there
   const zoomBy = (k: number, at: { x: number; y: number }) => {
     const v = viewOf();
-    setView(zoomAt(room(), picture(), { zoom: v.zoom, pan: shown().pan }, v.zoom * k, mirror(), at));
+    setView(zoomAt(room(), picture(), { zoom: v.zoom, pan: shown().pan }, v.zoom * k, mirror(), at, fit()));
   };
   const wheel = (e: WheelEvent) => {
     // a mouse wheel, or Ctrl/⌘ with a touchpad (a browser's pinch), zooms: a notch (three lines) about 1.2×
@@ -379,7 +395,7 @@ function CameraPane() {
     } else if (shown().pannable) {
       // two fingers on a touchpad move the picture the way they move, as a page scrolls under them
       const v = viewOf();
-      setView({ zoom: v.zoom, pan: dragPan(room(), picture(), { zoom: v.zoom, pan: shown().pan }, -e.delta.x, -e.delta.y, mirror()) });
+      setView({ zoom: v.zoom, pan: dragPan(room(), picture(), { zoom: v.zoom, pan: shown().pan }, -e.delta.x, -e.delta.y, mirror(), fit()) });
     }
   };
   return (

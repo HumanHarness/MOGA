@@ -61,6 +61,16 @@ camera.failed_body:
   de: 'Vielleicht nutzt eine andere App sie. Schließe diese App und versuche es erneut.'
   fr: 'Une autre app est peut-être en train de l’utiliser. Fermez-la, puis réessayez.'
   pt: 'Outro app pode estar usando a câmera. Feche esse app e tente de novo.'
+camera.fill:
+  en: 'Fill the panel'
+  zh: '填满面板'
+  zh-Hant: '填滿面板'
+  ja: 'パネルいっぱいに表示'
+  ko: '패널 채우기'
+  es: 'Llenar el panel'
+  de: 'Panel füllen'
+  fr: 'Remplir le panneau'
+  pt: 'Preencher o painel'
 camera.mirror:
   en: 'Mirror'
   zh: '镜像'

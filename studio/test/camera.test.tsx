@@ -1,5 +1,5 @@
 // The camera panel on the web target: off until Settings turns it on, then a panel with the camera's live picture,
-// fitted to the panel whole at its own aspect, its controls in the header (zoom, mirror, the choice of camera).
+// fitted to the panel whole at its own aspect, its controls in the header (zoom, fill, mirror, the choice of camera). With fill on, it is cropped to the body.
 // Zoomed in, the picture fills the panel's body and a drag moves it with the pointer, mirrored or not, never past its
 // edge. Light and dark pictures land in out/studio-nsh/camera-*.png.
 // Against a running `moga serve` on its default port: nsh test --target web test/camera.test.tsx, with a `google-chrome`
@@ -98,6 +98,24 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.wait(300);
     expect(app.shows('label:1×')).toBe(true);
     expect(Math.round((app.layout('id:camera-feed')!.width / app.layout('id:camera-feed')!.height) * 3)).toBe(4);
+
+    // fill: at 1× the picture is cropped to the tall column and fills it; the crop pans sideways, never past an edge
+    const tile1 = app.layout('id:camera-feed')!;
+    await app.press('id:camera-fit');
+    await app.wait(300);
+    const body = app.layout('id:camera-feed')!;
+    expect(body.height).toBeGreaterThan(tile1.height + 1);
+    const p0 = app.layout('id:camera-picture')!;
+    expect(Math.round(p0.height)).toBe(Math.round(body.height));
+    expect(p0.width).toBeGreaterThan(body.width + 1);
+    await app.screenshot(out(`camera-fill-${colorScheme}`));
+    await app.drag('id:camera-pan', { x: -3000, y: 0 });
+    await app.wait(200);
+    const p1 = app.layout('id:camera-picture')!;
+    expect(Math.round(p1.x + p1.width)).toBe(Math.round(body.x + body.width));
+    await app.press('id:camera-fit');
+    await app.wait(300);
+    expect(Math.round(app.layout('id:camera-feed')!.height)).toBe(Math.round(tile1.height));
 
     // the choice of camera is a menu of the header's switch, each camera an icon and its name
     await app.press('id:camera-device');
