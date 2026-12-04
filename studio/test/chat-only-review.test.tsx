@@ -2,7 +2,8 @@
 // (stopped with the play button, a drag on the bar or a wheel over the frames); a step of one element opens on that
 // element. The composer has a + for files, and says so while the conversation is empty.
 // nsh test --target web test/chat-only-review.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts, on 8790)
-// with the steps chat-only-tune.test.tsx adds.
+// given one step over HTTP: patch_composition teaser, message "结尾 logo 缓出放大进场" (the end logo's scale keyframed
+// 0.6 → 1 on the ease bezier 0.05, 0.7, 0.1, 1).
 import { open, test } from 'nsh/test';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
