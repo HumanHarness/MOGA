@@ -27,14 +27,14 @@ const run = (ctx: ReturnType<typeof createContext>, name: string, input: Record<
 
 const peaks = encodePeaks(Array.from({ length: 256 }, (_, k) => [-Math.sin(k / 40), Math.sin(k / 40)] as [number, number]));
 /** A media package of these files, each with its info, as pack_media would make it. */
-function mediaPackage(o: { name: string; license?: string; items: (ManifestItem & { bytes: Uint8Array })[] }): Uint8Array {
+function mediaPackage(o: { name: string; version?: string; license?: string; items: (ManifestItem & { bytes: Uint8Array })[] }): Uint8Array {
   const files = Object.fromEntries(o.items.map((i) => [`media/${i.name}`, i.bytes]));
   const hashes = Object.fromEntries(Object.entries(files).map(([k, b]) => [k, sha(b)]));
   const m: MediaManifest = {
     format: 1,
     kind: 'media',
     name: o.name,
-    version: '1.0.0',
+    version: o.version ?? '1.0.0',
     title: o.name,
     description: '',
     license: o.license ?? 'CC0-1.0',
@@ -162,8 +162,8 @@ test('the Hub lists media packages only when asked; their items are found by typ
   await assert.rejects(setItemMedia(sounds.hash, 'sfx/whoosh/whoosh-fast-01.ogg', 'sprite', new Uint8Array([0xff, 0xd8, 0xff, 1])), /JPEG/);
   await assert.rejects(setItemMedia(sounds.hash, 'sfx/whoosh/whoosh-fast-01.ogg', 'audio', new Uint8Array(600 * 1024)), /at most/);
 
-  // republished with the same files and new words: the item says them, and keeps its sound
-  await hubPublish(mediaPackage({ name: 'ui-sounds', items: [{ ...whooshNow, description: 'A softer word for it' }, bedNow] }));
+  // new words for the same files are a new version (nothing stored twice): the item says them, and keeps its sound
+  await hubPublish(mediaPackage({ name: 'ui-sounds', version: '1.0.1', items: [{ ...whooshNow, description: 'A softer word for it' }, bedNow] }));
   const reworded = (await run(ctx, 'hub_items', { kind: 'media', use: 'sfx' })).items[0];
   assert.equal(reworded.description, 'A softer word for it');
   assert.equal(reworded.audio, heard.audio);

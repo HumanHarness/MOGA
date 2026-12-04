@@ -22,5 +22,5 @@ From the CLI or an agent: `moga set_media_info media/sfx/whoosh.ogg --use sfx`, 
 ## Gotchas
 
 - A MOGA from before media packages refuses one ("this MOGA imports components, bundles and projects"); the Hub keeps them out of searches and item lists with no kind for that reason. Do not make them appear there.
-- `media` on an item is outside the content hash: republishing the same files with new words or credit updates the Hub's items and keeps their previews; it is not a new version.
+- `media` on an item is outside the content hash: new words or credit for the same files go out as a new version (same content hash, nothing stored twice), which keeps the previews the Hub has for that content.
 - An SVG is a picture ffmpeg cannot read: it is packed with its type only and gets no cover.

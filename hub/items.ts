@@ -195,8 +195,8 @@ export async function setItemPreview(env: Env, req: Request, who: Who, p: NonNul
   return json({ package: v.name, version: v.version, ...itemOut(it, p.hash, new URL(req.url).origin) }, 200, 'no-store');
 }
 
-/** The items a version holds now (republished with the same content), keeping the previews the Hub already has for
- * each: its title, description and media info are outside the hash and may have changed. */
+/** The items a new version holds, keeping the previews the Hub already has for each when an earlier version had the
+ * same content: its title, description and media info are outside the hash and may have changed. */
 export function refreshedItems(before: string | null, now: PackageItem[]): Item[] {
   const had = new Map((JSON.parse(before ?? '[]') as Item[]).map((it) => [`${it.kind}:${it.name}`, it]));
   return now.map((it) => {

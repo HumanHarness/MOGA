@@ -276,11 +276,9 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
   if (had && had.hash !== m.hash) return fail(409, `${m.name}@${m.version} is already published with other content; publish a new version`);
   if (had) {
     if (keepPieces.length) await env.DB.batch(keepPieces);
-    // the same content again: what it holds is listed now if it was published before items were, and what its items
-    // say of themselves outside the hash (a media item's title, description, credit) is as this copy says, previews kept
-    const before = await env.DB.prepare(`SELECT items FROM versions WHERE name = ? AND version = ?`).bind(m.name, m.version).first<{ items: string | null }>();
-    await env.DB.prepare(`UPDATE versions SET items = ? WHERE hash = ?`)
-      .bind(JSON.stringify(refreshedItems(before?.items ?? null, itemsOf(m, pkg.files))), m.hash)
+    // the same content again: what it holds is listed now if it was published before items were
+    await env.DB.prepare(`UPDATE versions SET items = ? WHERE name = ? AND version = ? AND items IS NULL`)
+      .bind(JSON.stringify(itemsOf(m, pkg.files)), m.name, m.version)
       .run();
     // the same content again: its covers (outside the hash) may be new, so they replace the old ones
     for (const [file, b] of Object.entries(pkg.previews)) await env.BLOBS.put(`previews/${m.hash}/${file}`, b, { httpMetadata: { contentType: 'image/png' } });
@@ -292,6 +290,9 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
   }
   await env.BLOBS.put(`blobs/${m.hash}.mogapkg`, bytes, { httpMetadata: { contentType: 'application/zip' } });
   for (const [file, b] of Object.entries(pkg.previews)) await env.BLOBS.put(`previews/${m.hash}/${file}`, b, { httpMetadata: { contentType: 'image/png' } });
+  // a new version of the same files (new words or credit for a media item, which are outside the hash) keeps the item
+  // previews the Hub has for that content
+  const same = await env.DB.prepare(`SELECT items FROM versions WHERE hash = ? AND items IS NOT NULL LIMIT 1`).bind(m.hash).first<{ items: string }>();
   const t = now();
   const scope = m.name.startsWith('@') ? m.name.split('/')[0] : null;
   await env.DB.batch([
@@ -317,7 +318,7 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
       JSON.stringify(m),
       JSON.stringify(Object.keys(pkg.previews)),
       placeholdersJson(req, pkg.previews),
-      JSON.stringify(itemsOf(m, pkg.files)),
+      JSON.stringify(refreshedItems(same?.items ?? null, itemsOf(m, pkg.files))),
       who.id,
       t,
     ),
