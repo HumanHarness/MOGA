@@ -79,7 +79,10 @@ before(async () => {
   run = (name, input) => registry.run(name, input, ctx);
   chats = ctx.chats;
 });
-after(() => srv?.close());
+after(() => {
+  srv?.closeAllConnections();
+  srv?.close();
+});
 
 test('an operation names its elements: element, elements, layer, and the ids in a patch path', () => {
   assert.deepEqual(elementsNamed({ composition: 'm', elements: [{ element: 'a' }, { element: 'b' }] }).sort(), ['a', 'b']);
