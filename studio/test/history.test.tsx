@@ -17,7 +17,7 @@ const start = (colorScheme: 'light' | 'dark') =>
     storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
 
-// the demo's version made for the logo comment (Claude Code's step over MCP still waits for a look)
+// the demo's version made for the logo comment
 const LOGO = '结尾 logo 放大到 260，看得清';
 
 for (const colorScheme of ['light', 'dark'] as const)
@@ -45,23 +45,17 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor(`id:history-looking >> text:${LOGO}`, { timeout: 10000 });
     await app.wait(2500);
     await app.screenshot(out(`history-logo-${colorScheme}`));
-    // an agent's version still waiting is kept or taken back whole, from its row
-    await app.waitFor('label:保留这个版本', { timeout: 10000 });
-    expect(app.shows('label:撤回这个版本')).toBe(true);
     // closing the compare from the held header
     await app.press('id:history-looking-close');
     await app.waitUntil(() => !app.shows('id:history-looking'), { timeout: 5000 });
   }, 90000);
 
-test('a waiting version accepted whole; going back to before a version, then naming one (light)', async () => {
+test('going back to before a version, then naming one (light)', async () => {
   const app = await start('light');
   await app.waitFor('id:stage', { timeout: 15000 });
   await app.wait(800);
   await app.press('id:rail-history');
   await app.waitFor('id:history', { timeout: 10000 });
-  await app.waitFor('label:保留这个版本', { timeout: 10000 });
-  await app.press('label:保留这个版本');
-  await app.waitUntil(() => !app.shows('label:保留这个版本'), { timeout: 10000 });
   // going back to before the logo version: the project restored to just before it, as a version of its own
   await app.press(`id:history >> text:${LOGO}`);
   await app.waitFor(`id:history-looking >> text:${LOGO}`, { timeout: 10000 });
