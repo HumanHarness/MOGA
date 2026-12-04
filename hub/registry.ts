@@ -1,0 +1,343 @@
+// The Hub as a shadcn registry (docs/motion-spec.md, docs/decisions/hub.md#registry): every component of a listed
+// package, as a registry item anyone installs into their own project with no account and no MOGA:
+//   npx shadcn@latest add https://hub.trymoga.app/r/moga/motion/title-card.json
+// An item copies the component's own source (its files as published, imports without .ts) and an index.ts that defines
+// it with @moga/player, which comes in as an item of its own (/r/player.json). The code is theirs from then on. A
+// component written in JSX ships as MOGA builds it (one component.js, its JSX made into DOM calls, with a .d.ts): MOGA's
+// JSX makes real DOM elements, which no project's own JSX setting does.
+//
+//   GET /r/registry.json                  every item, without its files (shadcn's registry index)
+//   GET /r/player.json                    @moga/player and its default theme preset (packages/player/dist)
+//   GET /r/<name>/<tag>.json              one component of a package, <name> without its @ (moga/motion, stat-tile)
+//   GET /r/<name>.json                    a whole package: each of its components as a dependency
+// Items are built from the package's bytes and kept in R2 by hash (registry/<FORMAT>/<hash>/<tag>.json), as a live
+// preview is (stage.ts). An item counts a download of its package, like /v1/blobs.
+import { buildComponent } from '../ops/component-build.ts';
+import { readAny } from '../ops/package-format.ts';
+import { PLAYER_FILES, PLAYER_VERSION } from '../packages/player/dist/files.gen.ts';
+import { cors, fail, json, type Env, type Row } from './base.ts';
+
+/** Bumped when what an item holds changes, so items kept under the old one are built again. */
+export const REGISTRY_FORMAT = 1;
+const SCHEMA = 'https://ui.shadcn.com/schema/registry-item.json';
+/** Where installed files go in the project: under its components alias, one folder for MOGA's, a folder per component. */
+const DIR = '@components/moga';
+const CODE = /\.(tsx?|jsx?|mjs)$/;
+/** What a registry item may carry of a component folder: its code and the data and text it reads. Pictures and fonts stay on the Hub. */
+const TEXT = /\.(tsx?|jsx?|mjs|json|css|md|txt|glsl|frag|vert|svg)$/;
+
+export type RegistryFile = {
+  path: string;
+  type: string;
+  target: string;
+  content?: string;
+};
+export type RegistryItem = {
+  $schema: string;
+  name: string;
+  type: string;
+  title: string;
+  description: string;
+  author?: string;
+  dependencies?: string[];
+  registryDependencies?: string[];
+  files: RegistryFile[];
+  docs?: string;
+  meta?: Record<string, unknown>;
+};
+
+/** The URL path of a package's items: @moga/motion -> moga/motion. */
+export const itemPath = (name: string) => name.replace(/^@/, '');
+
+/** Imports between a component's own files, without the .ts / .tsx a bundler-resolved project leaves off. */
+export const plainImports = (code: string) => code.replace(/(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(['"])(\.{1,2}\/[^'"]+?)\.tsx?\2/g, '$1$2$3$2');
+
+/** The npm packages a component's code imports (bare specifiers), which the project must install. */
+export function npmImports(code: string): string[] {
+  const out = new Set<string>();
+  for (const m of code.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"]([^'".][^'"]*)['"]/g)) {
+    const s = m[1];
+    if (s.startsWith('node:') || s.startsWith('/')) continue;
+    out.add(s.startsWith('@') ? s.split('/').slice(0, 2).join('/') : s.split('/')[0]);
+  }
+  return [...out].sort();
+}
+
+/** @moga/player as an item: the player, its types, and the default theme preset. */
+export function playerItem(origin: string): RegistryItem {
+  return {
+    $schema: SCHEMA,
+    name: 'player',
+    type: 'registry:lib',
+    title: 'MOGA player',
+    description: `Plays MOGA components in any web page: defines the element, fills its props, keeps the clock and moves it with M3 Expressive's springs. Version ${PLAYER_VERSION}.`,
+    files: Object.entries(PLAYER_FILES).map(([f, content]) => ({
+      path: `moga/${f}`,
+      type: 'registry:lib',
+      target: `${DIR}/${f}`,
+      content,
+    })),
+    docs: `Mount a component with its index: import TitleCard from "@/components/moga/title-card"; TitleCard.mount(el, { preset, duration: 5 }).play(). The preset (@/components/moga/theme.js) holds the colours and type; its font is Google Sans Flex (Google Fonts). ${origin}/r/registry.json lists every component.`,
+    meta: { player: PLAYER_VERSION, license: 'MIT' },
+  };
+}
+
+type Pkg = {
+  name: string;
+  kind: string;
+  version: string;
+  hash: string;
+  license: string;
+  title: string;
+  description: string;
+  owner?: string;
+};
+
+/** Where a component's item is: a component package's at its name, a bundle's component under the bundle's. */
+export const itemUrl = (origin: string, name: string, kind: string, tag: string) =>
+  `${origin}/r/${itemPath(name)}${kind === 'component' ? '' : `/${tag}`}.json`;
+
+/** Whether a component is written in JSX, so its item ships MOGA's build of it (built) rather than its source. */
+export const usesJsx = (own: Record<string, string>) => Object.keys(own).some((f) => /\.(tsx|jsx)$/.test(f));
+
+/** One component of a package as a registry item: its files (or, for JSX, MOGA's build of them), and index.ts defining it with the player. */
+export function componentItem(pkg: Pkg, tag: string, own: Record<string, string>, origin: string, built?: string): RegistryItem {
+  let schema: {
+    title?: string;
+    description?: string;
+    properties?: Record<string, unknown>;
+  } = {};
+  try {
+    schema = JSON.parse(own['schema.json'] ?? '{}');
+  } catch {
+    // an unreadable schema: the item says so in its index rather than refusing
+  }
+  const url = itemUrl(origin, pkg.name, pkg.kind, tag);
+  if (built !== undefined)
+    own = {
+      'component.js': `// ${tag} from ${pkg.name}@${pkg.version}, built by MOGA from its JSX source (${origin}/v1/packages/${pkg.name}), ${pkg.license || 'no licence stated'}.\n${built}`,
+      'component.d.ts': `declare const Component: CustomElementConstructor;\nexport default Component;\n`,
+      ...(own['schema.json'] ? { 'schema.json': own['schema.json'] } : {}),
+    };
+  const entry = Object.keys(own).find((f) => /^component\.(tsx?|jsx?)$/.test(f));
+  if (!entry) throw new Error(`${tag} has no component file`);
+  const files: RegistryFile[] = [];
+  const deps = new Set<string>();
+  for (const [rel, text] of Object.entries(own).sort(([a], [b]) => a.localeCompare(b))) {
+    if (!TEXT.test(rel) || rel.startsWith('preview/')) continue;
+    const code = CODE.test(rel);
+    if (code) for (const d of npmImports(text)) deps.add(d);
+    files.push({
+      path: `moga/${tag}/${rel}`,
+      type: rel === entry ? 'registry:component' : 'registry:lib',
+      target: `${DIR}/${tag}/${rel}`,
+      content: code ? plainImports(text) : text,
+    });
+  }
+  const title = schema.title || tag;
+  const index = `// ${title}: ${schema.description ?? ''}
+// ${pkg.name}@${pkg.version} from MOGA Hub (${url}), ${pkg.license || 'no licence stated'}. It plays with @moga/player (../player.js).
+import { defineMotion } from '../player.js';
+import Component from './${entry.replace(/\.(tsx?|jsx?)$/, '')}';
+
+export const schema = ${JSON.stringify({ title, description: schema.description, properties: schema.properties ?? {} }, null, 2)};
+
+export default defineMotion(${JSON.stringify(tag)}, Component, schema);
+`;
+  files.push({
+    path: `moga/${tag}/index.ts`,
+    type: 'registry:lib',
+    target: `${DIR}/${tag}/index.ts`,
+    content: index,
+  });
+  return {
+    $schema: SCHEMA,
+    name: tag,
+    type: 'registry:component',
+    title,
+    description: schema.description ?? pkg.description,
+    ...(pkg.owner ? { author: pkg.owner } : {}),
+    ...(deps.size ? { dependencies: [...deps] } : {}),
+    registryDependencies: [`${origin}/r/player.json`],
+    files,
+    docs: `${title} from ${pkg.name}. Mount it: import ${pascal(tag)} from "@/components/moga/${tag}"; import preset from "@/components/moga/theme.js"; ${pascal(tag)}.mount(element, { preset, duration: 5, props: { … } }).play(). Its props are in schema.properties.`,
+    meta: {
+      moga: {
+        package: pkg.name,
+        version: pkg.version,
+        hash: pkg.hash,
+        license: pkg.license,
+        hub: `${origin}/v1/packages/${pkg.name}`,
+      },
+    },
+  };
+}
+
+const pascal = (tag: string) => tag.replace(/(^|-)(\w)/g, (_, __, c: string) => c.toUpperCase());
+
+/** The component folders of a package's files: a component package's own files, or each of a bundle's components. */
+export function componentsOf(bytes: Uint8Array): {
+  manifest: ReturnType<typeof readAny>['manifest'];
+  components: Record<string, Record<string, string>>;
+} {
+  const { manifest: m, files } = readAny(bytes);
+  const text = new TextDecoder();
+  const folders: [string, string][] =
+    m.kind === 'component' ? [[m.tag, '']] : m.items.filter((i) => i.kind === 'component').map((i) => [i.name, `components/${i.name}/`]);
+  const components: Record<string, Record<string, string>> = {};
+  for (const [tag, prefix] of folders) {
+    const own: Record<string, string> = {};
+    for (const [rel, b] of Object.entries(files)) if (rel.startsWith(prefix) && TEXT.test(rel)) own[rel.slice(prefix.length)] = text.decode(b);
+    components[tag] = own;
+  }
+  return { manifest: m, components };
+}
+
+const LISTED = `SELECT p.name, p.kind, p.tag, p.title, p.description, p.license, p.latest AS version, v.hash, v.items, CASE WHEN p.owner = 'moga' THEN 'MOGA' ELSE u.name END AS owner
+  FROM packages p JOIN versions v ON v.name = p.name AND v.version = p.latest LEFT JOIN users u ON u.id = p.owner
+  WHERE p.listed = 1 AND v.state = 'listed'`;
+
+/** /r/<rest>: the package name and the component, from a path. */
+function parse(rest: string): { name: string; tag?: string } | null {
+  const s = rest
+    .replace(/\.json$/, '')
+    .split('/')
+    .map(decodeURIComponent);
+  if (!s[0]) return null;
+  // moga/motion/title-card: scope, name, tag; moga/motion: a scoped package (or name/tag of an unscoped one: tried too)
+  return s.length === 3
+    ? { name: `@${s[0]}/${s[1]}`, tag: s[2] }
+    : s.length === 2
+      ? { name: `@${s[0]}/${s[1]}`, tag: undefined }
+      : s.length === 1
+        ? { name: s[0] }
+        : null;
+}
+
+export async function registryRoute(req: Request, env: Env, u: URL, count: (name: string) => Promise<void>): Promise<Response | null> {
+  if (!u.pathname.startsWith('/r/') || req.method !== 'GET') return null;
+  const rest = u.pathname.slice('/r/'.length);
+  const headers = {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'public, max-age=300',
+    ...cors,
+  };
+  if (rest === 'player.json') return json(playerItem(u.origin), 200, 'public, max-age=300');
+  if (rest === 'registry.json') return await index(env, u);
+  if (!rest.endsWith('.json')) return fail(404, 'not found');
+  const p = parse(rest);
+  if (!p) return fail(404, 'not found');
+  // an unscoped package's component: <name>/<tag>.json
+  let row = (await env.DB.prepare(`${LISTED} AND p.name = ?`).bind(p.name).first()) as Row | null;
+  if (!row && p.tag === undefined && p.name.startsWith('@')) {
+    const [n, t] = p.name.slice(1).split('/');
+    row = (await env.DB.prepare(`${LISTED} AND p.name = ?`).bind(n).first()) as Row | null;
+    if (row) {
+      p.name = n;
+      p.tag = t;
+    }
+  }
+  if (!row) return fail(404, 'no such package on the Hub');
+  const pkg: Pkg = {
+    name: String(row.name),
+    kind: String(row.kind),
+    version: String(row.version),
+    hash: String(row.hash),
+    license: String(row.license ?? ''),
+    title: String(row.title ?? ''),
+    description: String(row.description ?? ''),
+    owner: row.owner ? String(row.owner) : undefined,
+  };
+  const tags = componentTags(row);
+  const tag = p.tag ?? (row.kind === 'component' ? String(row.tag) : undefined);
+  if (!tag) {
+    // a whole bundle: one item that brings in each of its components
+    if (!tags.length) return fail(404, 'this package holds no components');
+    return json(
+      {
+        $schema: SCHEMA,
+        name: itemPath(pkg.name).replace('/', '-'),
+        type: 'registry:item',
+        title: pkg.title || pkg.name,
+        description: pkg.description,
+        registryDependencies: tags.map((t) => itemUrl(u.origin, pkg.name, pkg.kind, t)),
+        files: [],
+        meta: {
+          moga: {
+            package: pkg.name,
+            version: pkg.version,
+            hash: pkg.hash,
+            license: pkg.license,
+          },
+        },
+      },
+      200,
+      'public, max-age=300',
+    );
+  }
+  if (!tags.includes(tag)) return fail(404, `${pkg.name} has no component ${tag}`);
+  const key = `registry/${REGISTRY_FORMAT}/${pkg.hash}/${tag}.json`;
+  await count(pkg.name);
+  const kept = await env.BLOBS.get(key);
+  if (kept) return new Response(await kept.arrayBuffer(), { headers });
+  const o = await env.BLOBS.get(`blobs/${pkg.hash}.mogapkg`);
+  if (!o) return fail(404, 'no such package');
+  const { components } = componentsOf(new Uint8Array(await o.arrayBuffer()));
+  const own = components[tag] ?? {};
+  let built: string | undefined;
+  if (usesJsx(own)) {
+    if (!env.BUILD) return fail(503, 'this hub has no esbuild to build a JSX component with');
+    built = await buildComponent(env.BUILD, own);
+  }
+  const body = new TextEncoder().encode(JSON.stringify(componentItem(pkg, tag, own, u.origin, built)));
+  await env.BLOBS.put(key, body, {
+    httpMetadata: { contentType: 'application/json' },
+  });
+  return new Response(body, { headers });
+}
+
+/** The components a listed version holds, from its items (a component package: its own tag). */
+function componentTags(row: Row): string[] {
+  if (row.kind === 'component') return [String(row.tag)];
+  try {
+    return (JSON.parse(String(row.items ?? '[]')) as { kind: string; name: string }[]).filter((i) => i.kind === 'component').map((i) => i.name);
+  } catch {
+    return [];
+  }
+}
+
+async function index(env: Env, u: URL): Promise<Response> {
+  const { results } = (await env.DB.prepare(`${LISTED} ORDER BY p.name`).all()) as { results: Row[] };
+  const items = [
+    {
+      name: 'player',
+      type: 'registry:lib',
+      title: 'MOGA player',
+      description: 'Plays MOGA components in any web page.',
+      url: `${u.origin}/r/player.json`,
+    },
+  ] as Record<string, unknown>[];
+  for (const r of results)
+    for (const tag of componentTags(r)) {
+      items.push({
+        name: tag,
+        type: 'registry:component',
+        title: tag,
+        description: String(r.description ?? ''),
+        url: itemUrl(u.origin, String(r.name), String(r.kind), tag),
+        meta: {
+          moga: { package: r.name, version: r.version, license: r.license },
+        },
+      });
+    }
+  return json(
+    {
+      $schema: 'https://ui.shadcn.com/schema/registry.json',
+      name: 'moga',
+      homepage: 'https://trymoga.app/market',
+      items,
+    },
+    200,
+    'public, max-age=300',
+  );
+}

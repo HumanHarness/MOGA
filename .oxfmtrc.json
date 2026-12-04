@@ -5,6 +5,8 @@
     "examples/**/golden/**",
     "examples/**/media/**",
     "examples/**/*.min.js",
+    "packages/player/dist/**",
+    "packages/player/motion-tokens.json",
     "out/**",
     "pnpm-lock.yaml",
     "docs/design.md",

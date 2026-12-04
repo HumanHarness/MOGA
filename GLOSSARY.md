@@ -62,6 +62,18 @@ _Avoid_: pack (in code; 素材包 in Chinese copy), kit, collection
 One thing a bundle holds, listed on the Hub on its own and imported alone; it carries its bundle's license, and the bundle's tokens it uses come with it.
 _Avoid_: asset (an element template), entry, piece
 
+**Registry item**:
+One component of a Hub package in shadcn's registry format, which any web project installs as its own source with `npx shadcn add`, with no account and no MOGA.
+_Avoid_: export, download (a package download is the .mogapkg), item alone (an item is what a bundle holds)
+
+**Player**:
+The small script that plays a component outside MOGA: it defines the element, fills its props, keeps the clock and moves it with MOGA's springs, so it draws the frames MOGA renders.
+_Avoid_: runtime (MOGA's stage), SDK, engine
+
+**Theme preset**:
+One set of colour, shape and type tokens, light and dark, that a player draws components in; swapping it restyles them without touching their code.
+_Avoid_: skin, theme alone (light or dark), taste (a project's rules)
+
 **Cloud save**:
 A snapshot of a whole project kept on MOGA Hub that only its owner sees and opens, on any computer they sign in on; each account keeps up to its quota.
 _Avoid_: backup, upload (saving is never publishing)

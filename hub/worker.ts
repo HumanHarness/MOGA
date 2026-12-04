@@ -14,6 +14,7 @@
 //   GET  /v1/packages/<name>/<version>       one version's manifest
 //   GET  /v1/blobs/<hash>                    the .mogapkg (counts an import; a version taken down is gone)
 //   GET  /v1/previews/<hash>/<light|dark>.png
+//   GET  /r/registry.json, /r/player.json, /r/<name>[/<tag>].json   the components as shadcn registry items (registry.ts)
 //   GET  /v1/stage/<hash>                    its live preview: each component built and set in a document a stage loads
 //                                            (hub/stage.ts); counts no import, kept once built
 //   POST /v1/packages                        publish: the .mogapkg as the body              (signed in)
@@ -46,6 +47,7 @@ import { feedbackRoute } from './feedback.ts';
 import { itemOut, itemPreview, itemPreviewKeys, itemPreviewPath, items, setItemPreview } from './items.ts';
 import { card, dayOf, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { chunkSizes, projectRoute } from './projects.ts';
+import { registryRoute } from './registry.ts';
 
 export { dayOf, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { STAGE_FORMAT, stageOf } from './stage.ts';
@@ -631,7 +633,10 @@ export default {
       }
     }
     try {
-      const pr = (await feedbackRoute(req, env, u)) ?? (await projectRoute(req, env, ctx, u));
+      const pr =
+        (await feedbackRoute(req, env, u)) ??
+        (await projectRoute(req, env, ctx, u)) ??
+        (await registryRoute(req, env, u, (name) => countImport(env, name, null)));
       if (pr) return pr;
       if (req.method === 'GET') {
         if (u.pathname === '/v1/packages') return await search(env, u);

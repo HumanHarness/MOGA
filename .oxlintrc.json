@@ -15,6 +15,7 @@
     "examples/**/media/**",
     "examples/**/*.min.js",
     "web/dist/**",
+    "packages/player/dist/**",
     "out/**",
     "node_modules/**",
     "vendor/**",
