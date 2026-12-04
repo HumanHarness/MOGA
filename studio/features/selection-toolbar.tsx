@@ -61,7 +61,7 @@ const setSendMode = (v: SendMode) => {
 };
 const other = (m: SendMode): SendMode => (m === 'quote' ? 'send' : 'quote');
 /** quote keeps the note (its quote waits in the composer); send also sends it into the open conversation. */
-const say = (m: SendMode) => submit(m === 'quote' ? 'note' : 'chat');
+const say = (m: SendMode) => submit(m === 'send');
 // Alt+Enter: the mode not chosen. The field's own Enter may come with it, so that one waits a turn and gives way
 let altAt = 0;
 function onAltEnter() {

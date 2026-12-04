@@ -500,27 +500,10 @@ export async function addNote(
   w.run(() => refer({ kind: 'note', composition: on, id: n.id }));
   return n;
 }
-/**
- * What happens once a comment or a mark is said (the feedback card's split button, and Settings › 通用):
- * - `fix`: the agent is asked to fix it at once, in a new conversation;
- * - `chat`: it is sent into the conversation that is open (a new one if none is);
- * - `note`: it is only kept, waiting in the composer as a chip to talk about later (the chat is not opened).
- */
-export type AfterSaying = 'fix' | 'chat' | 'note';
-export const afterSaying = signal<AfterSaying>('note');
-void Storage.getItem('moga.after-saying').then((v) => (v === 'fix' || v === 'chat' || v === 'note') && afterSaying.set(v));
-export function setAfterSaying(v: AfterSaying) {
-  afterSaying.set(v);
-  void Storage.setItem('moga.after-saying', v);
-}
-/** Does what `afterSaying` says with what was just said (its record already waits in the composer as a chip). */
-export async function followUp(text: string, how: AfterSaying = afterSaying()) {
-  if (how === 'note') return;
+/** Sends what was just said into the conversation that is open (a new one if none is): the selection toolbar's
+ * 引用并发送. Its record already waits in the composer as a chip. */
+export async function sendSaid(text: string) {
   const w = here();
-  if (how === 'fix') {
-    const ready = engines().find((e) => e.ok && e.id === sendingTo()) ?? engines().find((e) => e.ok);
-    if (ready) await newChat(ready.id);
-  }
   await w.run(() => {
     openSide('chat');
     return send(text || tr('feedback.fix_this'));

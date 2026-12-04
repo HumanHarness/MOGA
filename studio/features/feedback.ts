@@ -8,12 +8,11 @@ import { op, type Region, type Timeline } from '../api';
 import {
   active,
   addNote,
-  afterSaying,
   asset,
   composition,
   dimensions,
   examples,
-  followUp,
+  sendSaid,
   markExample,
   openTab,
   phrases,
@@ -23,13 +22,11 @@ import {
   refresh,
   selection,
   timeline,
-  type AfterSaying,
   type ElementPick,
   type Selection,
 } from '../store';
 import { layerFocus, layerSpan } from './layer-focus';
 import { t as tr } from 'nsh/i18n';
-import type { IconName } from '../ui/icon';
 import { here, scoped, scopedComputed, scopeEffect } from '../scope';
 
 /** The note open on the timeline, under its lane. */
@@ -334,9 +331,9 @@ export async function create(kind: 'tag' | 'dimension', name: string) {
   }
 }
 
-/** Saves what is being said, then does what the split button (or Settings) says with it: only keep it, send it into
- * the open conversation, or have the agent fix it at once. */
-export async function submit(how: AfterSaying = afterSaying()) {
+/** Saves what is being said; `send`: it also goes into the open conversation (the toolbar's 引用并发送), else it only
+ * waits in the composer as a quote. */
+export async function submit(send = false) {
   const w = writing();
   if (!w || !canSubmit()) return;
   const text = said();
@@ -360,12 +357,12 @@ export async function submit(how: AfterSaying = afterSaying()) {
           rating,
         )
       : await markExample(s, w, text, rating);
-  track('feedback_after', { after: how, kind: w === 'note' ? 'comment' : 'mark', verdict: w === 'note' ? 'none' : w });
+  track('feedback_after', { after: send ? 'chat' : 'note', kind: w === 'note' ? 'comment' : 'mark', verdict: w === 'note' ? 'none' : w });
   await at.run(() => {
     reset();
     // the card stays open on what is picked, ready for the next thing to say about it
     if (selection()) writing.set('note');
-    return followUp(text, how);
+    if (send) return sendSaid(text);
   });
   // the first feedback asks once whether to share it with the MOGA team
   askShare(given?.id);
@@ -461,34 +458,3 @@ scopeEffect(() => {
     if (t < s.from - 1e-6 || t >= s.to) playhead.set(s.from);
   });
 });
-
-/** What 发表 does once it is saved, as the split button's menu and its own label say it. */
-export const AFTER: Record<AfterSaying, { title: string; button: string; icon: IconName }> = {
-  note: {
-    get title() {
-      return tr('after.note');
-    },
-    get button() {
-      return tr('after.note_button');
-    },
-    icon: 'check',
-  },
-  chat: {
-    get title() {
-      return tr('after.chat');
-    },
-    get button() {
-      return tr('after.chat_button');
-    },
-    icon: 'send',
-  },
-  fix: {
-    get title() {
-      return tr('after.fix');
-    },
-    get button() {
-      return tr('after.fix_button');
-    },
-    icon: 'sparkles',
-  },
-};

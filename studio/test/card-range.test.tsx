@@ -45,32 +45,3 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(300);
     await app.screenshot(out(`card-range-${colorScheme}`));
   }, 60000);
-
-for (const colorScheme of ['light', 'dark'] as const)
-  test(`dimensions and tags are there at once; the arrow beside 发表 picks what it does (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', {
-      width: 1440,
-      height: 900,
-      colorScheme,
-      network: 'live',
-      locale: 'zh-CN',
-      storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
-    });
-    await app.waitFor('id:stage-ready', { timeout: 20000 });
-    await app.drag('id:part-action-cta', { x: 1 });
-    await app.waitFor('id:feedback-compose', { timeout: 5000 });
-    // no 批注 press first: the rating dimensions and the box to write in are in sight
-    await app.waitFor('id:feedback-draft', { timeout: 3000 });
-    expect(app.shows('id:rate-可读性')).toBe(true);
-    // 发表 shows once there is something to post
-    await app.type('id:feedback-draft', '节奏');
-    expect(app.texts()).toContain('记下');
-    await app.press('id:feedback-after');
-    await app.wait(300);
-    await app.screenshot(out(`feedback-after-${colorScheme}`));
-    await app.press('label:发到当前对话（没有就新开）');
-    await app.waitUntil(() => app.texts().includes('发到对话'), { timeout: 3000 });
-    // back to the default for the next run
-    await app.press('id:feedback-after');
-    await app.press('label:只记下，在对话框里引用');
-  }, 60000);
