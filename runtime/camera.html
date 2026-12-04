@@ -29,6 +29,8 @@
     <video id="v" autoplay muted playsinline></video>
     <script>
       const v = document.getElementById('v');
+      // a live picture and nothing else: no browser or web view menu (Save video as, Picture in picture) on a right click
+      addEventListener('contextmenu', (e) => e.preventDefault());
       const md = navigator.mediaDevices;
       let stream = null,
         want = null;

@@ -167,6 +167,7 @@
         "runtime/diag.ts",
         "runtime/protocol.ts",
         "runtime/host.ts",
+        "runtime/quiet-menu.ts",
         "runtime/region.ts",
         "core/near.ts",
         "ops/stage-server.ts"
