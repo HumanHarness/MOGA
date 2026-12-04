@@ -7,7 +7,7 @@
 // Operations that belong to the app rather than to the work (chats, engines, beta, analytics, projects) are left out.
 /** A tool as a source lists it (the same shape as api-chat.ts's Tool). */
 import { EDITS } from './endlint.ts';
-import { ORCH_READS, ORCH_TOOLS, orchestratorReads } from './orchestrate.ts';
+import { HANDOUTS, ORCH_READS, ORCH_TOOLS, orchestratorReads } from './orchestrate.ts';
 import { MODE_TOOLS, modeFunction, type ChatMode } from './modes.ts';
 
 type Tool = { name: string; description?: string; inputSchema: unknown };
@@ -333,7 +333,10 @@ function orchestratorToolset(all: Tool[]): Toolset {
     functions: () =>
       on.map((name) => {
         const t = all.find((x) => x.name === name)!;
-        return { type: 'function' as const, function: { name, description: t.description, parameters: t.inputSchema } };
+        return {
+          type: 'function' as const,
+          function: { name, description: t.description, parameters: HANDOUTS.test(name) ? withReply(t.inputSchema) : t.inputSchema },
+        };
       }),
     has: (name) => on.includes(name),
     load: (names) => `an orchestrator has only ${on.join(', ')}${names.length ? `: no ${names.join(', ')}` : ''}`,

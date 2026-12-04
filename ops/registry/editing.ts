@@ -74,6 +74,28 @@ export function newPropsCheck(ctx: Context, was: Doc, next: Doc): void {
 // The lists of a document are lists: a single object where a list goes (motion: { use } for [{ use }], elements as a
 // map by id) would otherwise fail deep in migrate or compile as "x.some is not a function", which says nothing to fix.
 const LISTS = ['elements', 'motion', 'anim', 'path'] as const;
+/** Props an element does not have as fields of its own (core/types.ts Layer). */
+const PROPS_NOT_FIELDS = [
+  'text',
+  'x',
+  'y',
+  'w',
+  'h',
+  'z',
+  'opacity',
+  'scale',
+  'rotate',
+  'color',
+  'fontSize',
+  'fontWeight',
+  'fontFamily',
+  'src',
+  'fit',
+  'in',
+  'volume',
+  'tag',
+  'attrs',
+] as const;
 export function shapeCheck(d: unknown): void {
   const walk = (ls: unknown, at: string) => {
     if (!Array.isArray(ls)) throw new Error(`${at} is a list of elements ([{ "id": … }, …]), not ${ls === null ? 'null' : typeof ls}`);
@@ -87,6 +109,14 @@ export function shapeCheck(d: unknown): void {
         const id = typeof el.id === 'string' ? ` (${el.id})` : '';
         throw new Error(
           `${here}/${key}${id} is a list, not ${v === null ? 'null' : typeof v}: e.g. "${key}": [${key === 'motion' ? '{ "use": "pop", "at": 0.5 }' : '…'}]`,
+        );
+      }
+      // what is drawn goes under props: a text, place or source written beside id and start would be dropped unseen
+      const loose = PROPS_NOT_FIELDS.filter((k) => el[k] !== undefined);
+      if (loose.length) {
+        const id = typeof el.id === 'string' ? ` (${el.id})` : '';
+        throw new Error(
+          `${here}${id}: ${loose.join(', ')} ${loose.length > 1 ? 'are props' : 'is a prop'}: put ${loose.length > 1 ? 'them' : 'it'} under "props" ({ "id": …, "type": …, "start": …, "props": { ${loose.map((k) => `"${k}": …`).join(', ')} } })`,
         );
       }
       if (el.elements !== undefined) walk(el.elements, `${here}/elements`);

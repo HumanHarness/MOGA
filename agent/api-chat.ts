@@ -5,6 +5,7 @@ import type { Image, ToolCall, Tools, TurnEvent, TurnInput, TurnResult } from '.
 import { fromCompletion } from '../ops/usage.ts';
 import { LOAD, REPLY, RUN, toolset } from './toolset.ts';
 import { compactResult } from './results.ts';
+import { HANDOUTS } from './orchestrate.ts';
 import { EDITS, LINT_ROUNDS, lintReport, touch, type Touched } from './endlint.ts';
 import { clearLimit, LimitError, noteLimit, readLimit } from './limits.ts';
 
@@ -238,7 +239,7 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         if (viaRun && !r.ok && set.has(name)) r.text += `\n\n${set.load([name])}`;
         const call = { name, input, ok: r.ok };
         calls.push(call);
-        if (!r.ok || !EDITS.test(name)) final = false;
+        if (!r.ok || !(EDITS.test(name) || HANDOUTS.test(name))) final = false;
         if (r.ok && touch(touched, name, input)) edited = true;
         on({ kind: 'tool', call });
         messages.push({ role: 'tool', tool_call_id: tc.id, content: compactResult(name, r.text) || '(no output)' });

@@ -48,6 +48,8 @@ export function writeOrchestration(s: Orchestration) {
 }
 /** The orchestrator's own tools, run in the process that runs the conversations (Chats.assignmentTools). */
 export const ORCH_TOOLS = ['create_assignment', 'send_to_assignment', 'read_assignment', 'resolve_assignment'];
+/** Handing work out: a call that says its reply ends the orchestrator's turn, as an edit's does (api-chat.ts). */
+export const HANDOUTS = /^(create_assignment|send_to_assignment)$/;
 
 const modeProp = {
   enum: Object.keys(MODE_INFO),
@@ -133,6 +135,8 @@ export function orchestratorSystem(project: string, claims: boolean, reads = orc
 - Pick the mode by what the part touches: a plain text, picture, video or sound is edit; a motion component is compose; anything new or unusual is design.
 - Reports (<assignment-report>) come like this: one that failed, is blocked or asks you (expects-reply) at once; finished ones together once the others are done too; progress with your next message. Hand out at once the parts that were waiting on them (the next step: the voice-over once the cut is in, the export at the end); answer an assignment that asks (send_to_assignment); send a fix where a report shows a mistake. Once every part of the person's request is done, tell them in a few sentences what was done and anything that failed or still needs them. Keep assignments open after their report: the next request about the same composition or element goes to the one that did it (send_to_assignment), which keeps what it read. Resolve one only when its work will not come up again.
 - A question about the film that needs no change, answer yourself.
+- Do what the person asked and no more: no checks, fixes or additions they did not ask for, in your handouts or after a report.
+- Say your line to the person with the handout (reply on create_assignment or send_to_assignment): one short sentence of what goes where. That call ends your turn; the reports bring you back.
 Write to the person in their language, briefly.`;
 }
 
