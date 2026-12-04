@@ -24,10 +24,11 @@ test('vp9 and prores: the codecs that keep alpha, in their own files', () => {
   assert.equal(pixelFormat('vp9', true), 'yuva420p');
   assert.equal(pixelFormat('vp9', false), 'yuv420p');
   const prores = encodeArgs(30, false, { codec: 'prores' }, true);
-  assert.deepEqual(prores.slice(0, 4), ['-c:v', 'prores_ks', '-profile:v', '4444']);
+  assert.deepEqual(prores.slice(0, 4), ['-c:v', 'prores_aw', '-profile:v', '4']);
   assert.ok(!prores.includes('-crf'));
   assert.equal(pixelFormat('prores', true), 'yuva444p10le');
-  assert.equal(encodeArgs(30, false, { codec: 'prores' })[3], 'hq');
+  assert.equal(encodeArgs(30, false, { codec: 'prores' })[3], '3');
+  assert.equal(encodeArgs(30, true, { codec: 'prores' })[3], '1');
   assert.deepEqual([videoExt('h264'), videoExt('h265'), videoExt('vp9'), videoExt('prores')], ['mp4', 'mp4', 'webm', 'mov']);
 });
 

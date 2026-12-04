@@ -17,6 +17,7 @@
     "bench:code": "node scripts/bench-code.ts",
     "bench:grade": "node scripts/bench-grade.ts",
     "bench:components": "node scripts/bench-components.ts",
+    "bench:export": "node scripts/bench-export.ts",
     "bench:agent": "node scripts/agent-tokens.ts",
     "bench:empty": "node scripts/agent-empty.ts",
     "bench:usage": "node scripts/agent-usage.ts",
