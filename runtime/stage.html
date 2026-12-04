@@ -25,6 +25,12 @@
         margin: 0;
         padding: 0;
       }
+      /* the page takes the scheme of what embeds it: a frame whose scheme differs from its page's gets an opaque backdrop
+         from the browser, white behind a transparent composition in a dark Studio. What is drawn keeps its own scheme
+         (the stage's data-m3e-mode) and the text colour a light page gives it. */
+      :root {
+        color-scheme: light dark;
+      }
       html,
       body {
         width: 100%;
@@ -35,6 +41,7 @@
         text-size-adjust: none;
       }
       #stage {
+        color: #000;
         position: absolute;
         left: 0;
         top: 0;

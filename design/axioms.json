@@ -65,6 +65,7 @@
         "ops/revert.ts",
         "core/sequence.ts",
         "core/isolate.ts",
+        "core/ground.ts",
         "ops/trail.ts",
         "ops/projects.ts",
         "ops/write-atomic.ts",

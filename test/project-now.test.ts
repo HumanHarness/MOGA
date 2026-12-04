@@ -38,8 +38,12 @@ test('a new project with only its empty main composition: build there, no new co
   );
   // all of it is in the message, so there is nothing to read first
   assert.ok(
-    s.includes('this is all of it: {"version":2,"meta":{"title":"主合成","width":1920,"height":1080,"fps":30,"duration":10,"theme":"light"},"elements":[]}.'),
+    s.includes(
+      'this is all of it: {"version":2,"meta":{"title":"主合成","width":1920,"height":1080,"fps":30,"duration":10,"theme":"light","background":"transparent"},"elements":[]}.',
+    ),
   );
+  // its ground is transparent: the agent knows to give the film one
+  assert.match(s, /Its background "transparent" paints nothing behind its elements \(black in an MP4\)/);
   assert.match(s, /do not call get_composition, search or look before you build\./);
   assert.match(s, /build it in main: add its elements with patch_composition name main/);
   assert.match(s, /Do not call new_composition\./);

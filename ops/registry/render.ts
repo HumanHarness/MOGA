@@ -7,6 +7,7 @@ import type { Context } from '../context.ts';
 import { MG, Project, type Target } from '../project.ts';
 import { layerBox } from '../../core/design-features.ts';
 import { ALPHA_CODECS, CODECS, PRESETS, videoExt, type Codec, type Crop } from '../encode.ts';
+import { groundOf, isClear } from '../../core/ground.ts';
 import type { Job, Progress, VideoResult } from '../render.ts';
 import { S, background, range, rel, target } from './inputs.ts';
 import { claimOutputs, writerOf } from '../render-outputs.ts';
@@ -27,7 +28,7 @@ export const RENDER_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR4',
     description:
-      'Render a composition, or one part of it (the time of an element, or from/to), to a video: MP4 (H.264, or H.265), WebM (VP9) or .mov (ProRes), frame-exact, parallel workers. alone=true with element renders that element by itself (a code layer, a component, a nested composition): nothing else of the composition, no sound, the frame cut to its box (its w × h where it rests); one with no size keeps the composition\'s frame. transparent=true leaves out the composition\'s ground and keeps the alpha channel, for motion graphics laid over other footage in an editor: it needs codec vp9 (WebM, the default then; browsers, OBS) or prores (ProRes 4444 .mov; After Effects, Premiere, Final Cut, DaVinci). lang picks the language; lang="all" writes one video per language (<name>-<lang>.<ext>). quality "draft" encodes fast at a lower quality; scale renders fewer pixels (0.5: 960×540 for 1080p). What is rendered is the composition as it was when render was called: edits made while it runs do not change it (a pin from `pin` freezes it earlier). For a quick look use preview. Over MCP a render that takes longer than 45 s answers with its job, still running: follow it with jobs { job, wait: true }, never render it again; a second render of a file being written gets that job (same settings) or is refused.',
+      'Render a composition, or one part of it (the time of an element, or from/to), to a video: MP4 (H.264, or H.265), WebM (VP9) or .mov (ProRes), frame-exact, parallel workers. alone=true with element renders that element by itself (a code layer, a component, a nested composition): nothing else of the composition, no sound, the frame cut to its box (its w × h where it rests); one with no size keeps the composition\'s frame. transparent=true leaves out the composition\'s ground and keeps the alpha channel, for motion graphics laid over other footage in an editor: it needs codec vp9 (WebM, the default then; browsers, OBS) or prores (ProRes 4444 .mov; After Effects, Premiere, Final Cut, DaVinci). A composition whose background is "transparent" keeps its alpha in vp9 or prores on its own, and shows black where it is transparent in an MP4. lang picks the language; lang="all" writes one video per language (<name>-<lang>.<ext>). quality "draft" encodes fast at a lower quality; scale renders fewer pixels (0.5: 960×540 for 1080p). What is rendered is the composition as it was when render was called: edits made while it runs do not change it (a pin from `pin` freezes it earlier). For a quick look use preview. Over MCP a render that takes longer than 45 s answers with its job, still running: follow it with jobs { job, wait: true }, never render it again; a second render of a file being written gets that job (same settings) or is refused.',
     input: {
       type: 'object',
       required: ['composition'],
@@ -61,7 +62,8 @@ export const RENDER_OPERATIONS: Operation[] = [
         transparent: {
           type: 'boolean',
           default: false,
-          description: 'No ground: the video keeps its alpha channel (codec vp9, the default then, or prores)',
+          description:
+            'No ground: the video keeps its alpha channel (codec vp9, the default then, or prores). A composition whose background is "transparent" keeps it in vp9 or prores without this; in an MP4 it is black',
         },
         scale: { type: 'number', minimum: 0.25, maximum: 1, default: 1, description: 'Pixel scale of the video' },
         workers: { type: 'integer', minimum: 1, maximum: 8, default: 3 },
@@ -78,6 +80,9 @@ export const RENDER_OPERATIONS: Operation[] = [
       const ext = videoExt(codec);
       if (i.out && path.extname(i.out).toLowerCase() !== '.' + ext) throw new Error(`a ${codec} video is a .${ext} file: name out <name>.${ext}`);
       const encode = i.encode || i.transparent ? { ...i.encode, codec } : undefined;
+      // a composition with no ground keeps its transparency in a video that can hold it; an MP4 shows black there
+      const alpha =
+        !!i.transparent || (ALPHA_CODECS.includes(codec) && isClear(groundOf(ctx.project.compiled({ composition: i.composition }).meta.background)));
       const all = i.lang === 'all';
       if (all && i.out) throw new Error(`out names one file; with lang "all" the videos go to out/<name>-<lang>.${ext}`);
       const pinned = ctx.project.isPinned(i.composition);
@@ -110,7 +115,7 @@ export const RENDER_OPERATIONS: Operation[] = [
             scale: i.scale ?? 1,
             fast: i.quality === 'draft',
             encode,
-            alpha: !!i.transparent,
+            alpha,
             crop: i.alone ? boxOf(ctx, target(one), i.element!) : undefined,
           },
         };

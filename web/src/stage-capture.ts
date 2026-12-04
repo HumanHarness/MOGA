@@ -4,6 +4,7 @@
 // small ways; layout, colours and motion are the same document painted by the same runtime. Where the browser can paint
 // an element into a canvas itself (HTML-in-Canvas, Chromium 157+), snapdom uses that instead of the SVG image.
 import { snapdom } from '@zumer/snapdom';
+import { MATTE } from '../../core/ground.ts';
 
 type W = Window & { mogaCapture(scale: number, alpha?: boolean): Promise<HTMLCanvasElement>; mogaSettled(): Promise<void> };
 const w = window as unknown as W;
@@ -34,13 +35,13 @@ w.mogaCapture = async (scale: number, alpha = false) => {
     const pic = await shot.toCanvas();
     // a transparent render keeps what is see-through as it is
     if (alpha) return pic;
-    // what shows through a scene that is fading (opacity < 1 in a transition) is the page behind it: white, as in the
-    // desktop's Chromium screenshot of the transparent page, not the black a transparent pixel encodes to
+    // what shows through a composition with no ground, or a scene that is fading (opacity < 1 in a transition), is
+    // what the desktop's render puts behind the page: black, as an MP4 shows transparency (core/ground.ts)
     const out = document.createElement('canvas');
     out.width = pic.width;
     out.height = pic.height;
     const g = out.getContext('2d')!;
-    g.fillStyle = '#fff';
+    g.fillStyle = MATTE;
     g.fillRect(0, 0, out.width, out.height);
     g.drawImage(pic, 0, 0);
     return out;
