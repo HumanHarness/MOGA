@@ -9,7 +9,7 @@
 
 ## How to get to it (user POV)
 
-In the Studio, pick something on the preview (a click, a box or a lasso; the selection toolbar's opened part sets the stretch and adds the elements drawn nearest the pick, 附近); the feedback card takes the comment or the good/bad judgement. Each comment and mark shows as a tick on the play bar; pressing one goes there and opens it in 反馈与历史 (`studio/test/playbar-ticks.test.tsx`, `studio/test/nearby.test.tsx`). An agent reads `trail` before it changes a composition and answers with `resolve-note`.
+In the Studio, pick something on the preview (a click, a box or a lasso; the selection toolbar's opened part sets the stretch and adds the elements drawn nearest the pick, 附近); the feedback card takes the comment or the good/bad judgement. Each comment and mark shows as a tick on the play bar; pressing one goes there and opens it with its thread in a card on the preview. 批注 beside the play bar comments on the whole frame, naming every element on it (`studio/test/playbar-ticks.test.tsx`, `nearby.test.tsx`, `comment-frame.test.tsx`, `feedback-settle.test.tsx`). An agent reads `trail` before it changes a composition and answers with `resolve-note`.
 
 ## Driving it with verify-moga
 
