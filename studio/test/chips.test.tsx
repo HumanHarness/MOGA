@@ -26,7 +26,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.clear('id:clock');
     await app.type('id:clock', '6.2');
     await app.submit('id:clock');
-    await app.keyboard.press('m');
+    await app.keyboard.press('c');
     await app.waitFor('id:feedback-draft', { timeout: 5000 });
     await app.type('id:feedback-draft', `按钮太挤 ${colorScheme}`);
     await app.press('id:feedback-submit');

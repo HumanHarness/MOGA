@@ -38,6 +38,7 @@ import {
 } from './feedback';
 import { CreateChip, DimensionChip, RangeBar } from './preview-feedback';
 import { NearbyRow } from './nearby';
+import { keyLabel } from '../shortcuts';
 import { elementIcon, elementLabel } from './labels';
 import { LOOK } from '../ui/labels';
 import { comparing } from './compare';
@@ -239,7 +240,7 @@ export function SelectionToolbar() {
                 <If when={composition()}>
                   <IconButton
                     icon="quote"
-                    label={`${tr('preview.quote_to_chat')} (C)`}
+                    label={`${tr('preview.quote_to_chat')} (${keyLabel('cite')})`}
                     size="sm"
                     onPress={() => quoteSelection(selection())}
                     testID="toolbar-quote"
