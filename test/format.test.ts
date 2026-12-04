@@ -74,6 +74,7 @@ test('a composition nests in another as a layer, at its own size and time; never
   assert.equal(nestedTime({ start: 1 }, 2.5, c.nested!.card), 1.5);
   assert.equal(nestedTime({ start: 1 }, 3.5, c.nested!.card), null);
   assert.equal(nestedTime({ start: 1, loop: true }, 3.5, c.nested!.card), 0.5);
+  assert.ok(nestedTime({ start: 1, hold: true }, 9, c.nested!.card)! > 1.9, 'held, it stays on its last frame');
   assert.equal(nestedTime({ rate: 2 }, 0.5, c.nested!.card), 1);
   // a cycle is refused, directly or through another composition
   await assert.rejects(run('nest_composition', { composition: 'card', nested: 'film' }), /nests itself/);

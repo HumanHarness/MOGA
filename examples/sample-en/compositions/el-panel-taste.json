@@ -1,3298 +1,3956 @@
 {
-  "version": 1,
+  "version": 2,
   "meta": {
     "title": "Panel: notes become a rule",
     "width": 1920,
     "height": 1080,
     "fps": 60,
-    "theme": "light"
+    "theme": "light",
+    "duration": 12.5,
+    "background": "transparent"
   },
-  "scenes": [
+  "elements": [
     {
-      "id": "main",
-      "start": 0,
-      "end": 12.5,
-      "background": "{md.sys.color.surface}",
-      "layers": [
+      "id": "f3",
+      "type": "composition",
+      "props": {
+        "composition": "el-reel-promo",
+        "x": 830,
+        "y": 155,
+        "w": 780,
+        "h": 440,
+        "scale": 0.468,
+        "blur": 9,
+        "opacity": 0
+      },
+      "anim": [
         {
-          "id": "f3",
-          "type": "composition",
-          "props": {
-            "composition": "el-reel-promo",
-            "x": 830,
-            "y": 155,
-            "w": 780,
-            "h": 440,
-            "scale": 0.468,
-            "blur": 9,
-            "opacity": 0
-          },
-          "anim": [
-            {
-              "prop": "opacity",
-              "to": 0.45,
-              "at": "400f",
-              "ease": "{md.sys.motion.spring.standard.effects.default}"
-            },
-            {
-              "prop": "scale",
-              "to": 0.52,
-              "at": "400f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
-            {
-              "prop": "x",
-              "to": 790,
-              "at": "400f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
-            {
-              "prop": "y",
-              "to": 195,
-              "at": "400f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
-            {
-              "prop": "x",
-              "to": 735,
-              "at": "462f",
-              "dur": 0.5,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "y",
-              "to": 290,
-              "at": "462f",
-              "dur": 0.5,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "scale",
-              "to": 0.64,
-              "at": "462f",
-              "dur": 0.5,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "blur",
-              "to": 6,
-              "at": "462f",
-              "dur": 0.5,
-              "ease": "inOutSine"
-            },
-            {
-              "prop": "opacity",
-              "to": 0.65,
-              "at": "462f",
-              "dur": 0.5,
-              "ease": "inOutSine"
-            },
-            {
-              "prop": "x",
-              "to": 660,
-              "at": "534f",
-              "dur": 0.5,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "y",
-              "to": 410,
-              "at": "534f",
-              "dur": 0.5,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "scale",
-              "to": 0.8,
-              "at": "534f",
-              "dur": 0.5,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "blur",
-              "to": 3,
-              "at": "534f",
-              "dur": 0.5,
-              "ease": "inOutSine"
-            },
-            {
-              "prop": "opacity",
-              "to": 0.85,
-              "at": "534f",
-              "dur": 0.5,
-              "ease": "inOutSine"
-            },
-            {
-              "prop": "x",
-              "to": 560,
-              "at": "606f",
-              "dur": 0.5,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "y",
-              "to": 560,
-              "at": "606f",
-              "dur": 0.5,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "scale",
-              "to": 1,
-              "at": "606f",
-              "dur": 0.5,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "blur",
-              "to": 0,
-              "at": "606f",
-              "dur": 0.5,
-              "ease": "inOutSine"
-            },
-            {
-              "prop": "opacity",
-              "to": 1,
-              "at": "606f",
-              "dur": 0.5,
-              "ease": "inOutSine"
-            }
-          ],
-          "motionBlur": 360,
-          "allow": {
-            "overlap": "a card of the deck"
-          }
+          "prop": "opacity",
+          "to": 0.45,
+          "at": "400f",
+          "ease": "{md.sys.motion.spring.standard.effects.default}"
         },
         {
-          "id": "f2",
-          "type": "composition",
-          "props": {
-            "composition": "el-reel-endcard",
-            "x": 775,
-            "y": 250,
-            "w": 780,
-            "h": 440,
-            "scale": 0.576,
-            "blur": 6,
-            "opacity": 0
-          },
-          "anim": [
-            {
-              "prop": "opacity",
-              "to": 0.65,
-              "at": "392f",
-              "ease": "{md.sys.motion.spring.standard.effects.default}"
-            },
-            {
-              "prop": "scale",
-              "to": 0.64,
-              "at": "392f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
-            {
-              "prop": "x",
-              "to": 735,
-              "at": "392f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
-            {
-              "prop": "y",
-              "to": 290,
-              "at": "392f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
-            {
-              "prop": "x",
-              "to": 660,
-              "at": "462f",
-              "dur": 0.5,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "y",
-              "to": 410,
-              "at": "462f",
-              "dur": 0.5,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "scale",
-              "to": 0.8,
-              "at": "462f",
-              "dur": 0.5,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "blur",
-              "to": 3,
-              "at": "462f",
-              "dur": 0.5,
-              "ease": "inOutSine"
-            },
-            {
-              "prop": "opacity",
-              "to": 0.85,
-              "at": "462f",
-              "dur": 0.5,
-              "ease": "inOutSine"
-            },
-            {
-              "prop": "x",
-              "to": 560,
-              "at": "534f",
-              "dur": 0.5,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "y",
-              "to": 560,
-              "at": "534f",
-              "dur": 0.5,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "scale",
-              "to": 1,
-              "at": "534f",
-              "dur": 0.5,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "blur",
-              "to": 0,
-              "at": "534f",
-              "dur": 0.5,
-              "ease": "inOutSine"
-            },
-            {
-              "prop": "opacity",
-              "to": 1,
-              "at": "534f",
-              "dur": 0.5,
-              "ease": "inOutSine"
-            },
-            {
-              "prop": "x",
-              "to": 300,
-              "at": "606f",
-              "dur": 0.5,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "y",
-              "to": 600,
-              "at": "606f",
-              "dur": 0.5,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "scale",
-              "to": 0.86,
-              "at": "606f",
-              "dur": 0.5,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "opacity",
-              "to": 0,
-              "at": "606f",
-              "dur": 0.5,
-              "ease": "inOutSine"
-            }
-          ],
-          "motionBlur": 360,
-          "allow": {
-            "overlap": "a card of the deck"
-          }
+          "prop": "scale",
+          "to": 0.52,
+          "at": "400f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
         },
         {
-          "id": "f1",
-          "type": "composition",
-          "props": {
-            "composition": "el-reel-intro",
-            "x": 700,
-            "y": 370,
-            "w": 780,
-            "h": 440,
-            "scale": 0.72,
-            "blur": 3,
-            "opacity": 0
-          },
-          "anim": [
-            {
-              "prop": "opacity",
-              "to": 0.85,
-              "at": "385f",
-              "ease": "{md.sys.motion.spring.standard.effects.default}"
-            },
-            {
-              "prop": "scale",
-              "to": 0.8,
-              "at": "385f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
-            {
-              "prop": "x",
-              "to": 660,
-              "at": "385f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
-            {
-              "prop": "y",
-              "to": 410,
-              "at": "385f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
-            {
-              "prop": "x",
-              "to": 560,
-              "at": "462f",
-              "dur": 0.5,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "y",
-              "to": 560,
-              "at": "462f",
-              "dur": 0.5,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "scale",
-              "to": 1,
-              "at": "462f",
-              "dur": 0.5,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "blur",
-              "to": 0,
-              "at": "462f",
-              "dur": 0.5,
-              "ease": "inOutSine"
-            },
-            {
-              "prop": "opacity",
-              "to": 1,
-              "at": "462f",
-              "dur": 0.5,
-              "ease": "inOutSine"
-            },
-            {
-              "prop": "x",
-              "to": 300,
-              "at": "534f",
-              "dur": 0.5,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "y",
-              "to": 600,
-              "at": "534f",
-              "dur": 0.5,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "scale",
-              "to": 0.86,
-              "at": "534f",
-              "dur": 0.5,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "opacity",
-              "to": 0,
-              "at": "534f",
-              "dur": 0.5,
-              "ease": "inOutSine"
-            }
-          ],
-          "motionBlur": 360,
-          "allow": {
-            "overlap": "a card of the deck"
-          }
+          "prop": "x",
+          "to": 790,
+          "at": "400f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
         },
         {
-          "id": "f0",
-          "type": "composition",
-          "props": {
-            "composition": "el-reel-teaser",
-            "x": 560,
-            "y": 560,
-            "w": 780,
-            "h": 440,
-            "scale": 1,
-            "blur": 0
-          },
-          "anim": [
-            {
-              "prop": "x",
-              "to": 300,
-              "at": "462f",
-              "dur": 0.5,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "y",
-              "to": 600,
-              "at": "462f",
-              "dur": 0.5,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "scale",
-              "to": 0.86,
-              "at": "462f",
-              "dur": 0.5,
-              "ease": "inOutCubic"
-            },
-            {
-              "prop": "opacity",
-              "to": 0,
-              "at": "462f",
-              "dur": 0.5,
-              "ease": "inOutSine"
-            }
-          ],
-          "motionBlur": 360,
-          "allow": {
-            "overlap": "a card of the deck"
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "6f"
-            }
-          ]
+          "prop": "y",
+          "to": 195,
+          "at": "400f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
         },
         {
-          "id": "slot",
-          "type": "rect",
-          "props": {
-            "x": 136,
-            "y": 540,
-            "w": 12,
-            "h": 140,
-            "fill": "{md.sys.color.primary}",
-            "radius": "{md.sys.shape.corner.full}"
-          },
-          "motion": [
-            {
-              "use": "grow",
-              "at": "378f"
-            }
-          ],
-          "allow": {
-            "overlap": "the slot marker sits by the reel"
-          }
+          "prop": "x",
+          "to": 735,
+          "at": "462f",
+          "dur": 0.5,
+          "ease": "inOutCubic"
         },
         {
-          "id": "fb-card",
-          "type": "rect",
-          "props": {
-            "x": 1400,
-            "y": 540,
-            "w": 760,
-            "h": 780,
-            "fill": "{md.sys.color.surface-container-low}",
-            "radius": 32
-          },
-          "motion": [
-            {
-              "use": "tile-in",
-              "at": "30f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ]
+          "prop": "y",
+          "to": 290,
+          "at": "462f",
+          "dur": 0.5,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "scale",
+          "to": 0.64,
+          "at": "462f",
+          "dur": 0.5,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "blur",
+          "to": 6,
+          "at": "462f",
+          "dur": 0.5,
+          "ease": "inOutSine"
+        },
+        {
+          "prop": "opacity",
+          "to": 0.65,
+          "at": "462f",
+          "dur": 0.5,
+          "ease": "inOutSine"
+        },
+        {
+          "prop": "x",
+          "to": 660,
+          "at": "534f",
+          "dur": 0.5,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "y",
+          "to": 410,
+          "at": "534f",
+          "dur": 0.5,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "scale",
+          "to": 0.8,
+          "at": "534f",
+          "dur": 0.5,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "blur",
+          "to": 3,
+          "at": "534f",
+          "dur": 0.5,
+          "ease": "inOutSine"
+        },
+        {
+          "prop": "opacity",
+          "to": 0.85,
+          "at": "534f",
+          "dur": 0.5,
+          "ease": "inOutSine"
+        },
+        {
+          "prop": "x",
+          "to": 560,
+          "at": "606f",
+          "dur": 0.5,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "y",
+          "to": 560,
+          "at": "606f",
+          "dur": 0.5,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "scale",
+          "to": 1,
+          "at": "606f",
+          "dur": 0.5,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "blur",
+          "to": 0,
+          "at": "606f",
+          "dur": 0.5,
+          "ease": "inOutSine"
+        },
+        {
+          "prop": "opacity",
+          "to": 1,
+          "at": "606f",
+          "dur": 0.5,
+          "ease": "inOutSine"
+        }
+      ],
+      "motionBlur": 360,
+      "allow": {
+        "overlap": "a card of the deck"
+      }
+    },
+    {
+      "id": "f2",
+      "type": "composition",
+      "props": {
+        "composition": "el-reel-endcard",
+        "x": 775,
+        "y": 250,
+        "w": 780,
+        "h": 440,
+        "scale": 0.576,
+        "blur": 6,
+        "opacity": 0
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 0.65,
+          "at": "392f",
+          "ease": "{md.sys.motion.spring.standard.effects.default}"
         },
         {
-          "id": "fb-c0",
-          "type": "rect",
-          "props": {
-            "x": 1167.5,
-            "y": 206,
-            "w": 223,
-            "h": 48,
-            "fill": "{md.sys.color.secondary-container}",
-            "radius": 14
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "37f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          }
+          "prop": "scale",
+          "to": 0.64,
+          "at": "392f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
         },
         {
-          "id": "fb-c0t",
-          "type": "text",
-          "props": {
-            "text": "layer headline",
-            "x": 1167.5,
-            "y": 206,
-            "fontSize": 26,
-            "color": "{md.sys.color.on-secondary-container}",
-            "fontWeight": 600,
-            "font": "flex"
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "37f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          }
+          "prop": "x",
+          "to": 735,
+          "at": "392f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
         },
         {
-          "id": "fb-c1",
-          "type": "text",
-          "props": {
-            "text": "›  scene team  ›  teaser",
-            "x": 1497.5,
-            "y": 206,
-            "fontSize": 26,
-            "color": "{md.sys.color.on-surface-variant}",
-            "fontWeight": 500,
-            "font": "flex",
-            "w": 405,
-            "align": "left"
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "41f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          }
-        },
-        {
-          "id": "fb-x",
-          "type": "shape",
-          "props": {
-            "x": 1732,
-            "y": 206,
-            "w": 28,
-            "h": 28,
-            "fill": "none",
-            "stroke": "{md.sys.color.on-surface-variant}",
-            "strokeWidth": 4,
-            "d": "M6 6 L22 22 M22 6 L6 22"
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "41f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          }
-        },
-        {
-          "id": "fb-t",
-          "type": "text",
-          "props": {
-            "text": "▣  4.10 s · f123",
-            "x": 1216,
-            "y": 268,
-            "fontSize": 32,
-            "color": "{md.sys.color.on-surface}",
-            "fontWeight": 600,
-            "font": "flex",
-            "w": 320,
-            "align": "left"
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "44f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          }
-        },
-        {
-          "id": "fb-tr",
-          "type": "rect",
-          "props": {
-            "x": 1400,
-            "y": 326,
-            "w": 688,
-            "h": 24,
-            "fill": "{md.sys.color.surface-container-highest}",
-            "radius": 12
-          },
-          "motion": [
-            {
-              "use": "draw",
-              "at": "48f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          }
-        },
-        {
-          "id": "fb-tr2",
-          "type": "rect",
-          "props": {
-            "x": 1339.2,
-            "y": 326,
-            "w": 90,
-            "h": 24,
-            "fill": "{md.sys.color.primary}",
-            "radius": 12
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "52f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          }
-        },
-        {
-          "id": "fb-hd",
-          "type": "rect",
-          "props": {
-            "x": 1285.2,
-            "y": 326,
-            "w": 8,
-            "h": 52,
-            "fill": "{md.sys.color.primary}",
-            "radius": 4
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "52f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          }
-        },
-        {
-          "id": "fb-b0",
-          "type": "rect",
-          "props": {
-            "x": 1133.5,
-            "y": 400,
-            "w": 155,
-            "h": 64,
-            "fill": "{md.sys.color.surface-container-high}",
-            "radius": "{md.sys.shape.corner.full}"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "55f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          }
-        },
-        {
-          "id": "fb-b0i",
-          "type": "shape",
-          "props": {
-            "x": 1098,
-            "y": 400,
-            "w": 28,
-            "h": 28,
-            "fill": "none",
-            "stroke": "{md.sys.color.on-surface}",
-            "strokeWidth": 3,
-            "d": "M4 10 V4 H10 M18 4 H24 V10 M24 18 V24 H18 M10 24 H4 V18"
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "55f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          }
-        },
-        {
-          "id": "fb-b0t",
-          "type": "text",
-          "props": {
-            "text": "Solo",
-            "x": 1152.52,
-            "y": 400,
-            "fontSize": 26,
-            "color": "{md.sys.color.on-surface}",
-            "fontWeight": 500,
-            "font": "flex"
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "55f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          }
-        },
-        {
-          "id": "fb-b1",
-          "type": "rect",
-          "props": {
-            "x": 1616,
-            "y": 400,
-            "w": 256,
-            "h": 64,
-            "fill": "{md.sys.color.surface-container-high}",
-            "radius": "{md.sys.shape.corner.full}"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "59f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          }
-        },
-        {
-          "id": "fb-b1i",
-          "type": "shape",
-          "props": {
-            "x": 1530,
-            "y": 400,
-            "w": 28,
-            "h": 28,
-            "fill": "none",
-            "stroke": "{md.sys.color.on-surface}",
-            "strokeWidth": 3,
-            "d": "M4 8 H12 V16 L8 22 M16 8 H24 V16 L20 22"
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "59f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          }
-        },
-        {
-          "id": "fb-b1t",
-          "type": "text",
-          "props": {
-            "text": "Quote in chat",
-            "x": 1635.22,
-            "y": 400,
-            "fontSize": 26,
-            "color": "{md.sys.color.on-surface}",
-            "fontWeight": 500,
-            "font": "flex"
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "59f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          }
-        },
-        {
-          "id": "fb-up",
-          "type": "component",
-          "props": {
-            "tag": "m3e-icon-button",
-            "x": 1096,
-            "y": 490,
-            "w": 80,
-            "h": 80,
-            "scale": 1.7,
-            "attrs": {
-              "icon": "thumbs-up",
-              "variant": "tonal",
-              "size": "s",
-              "shape": "square",
-              "toggle": true
-            },
-            "attr:selected": 0
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "62f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          }
-        },
-        {
-          "id": "fb-down",
-          "type": "component",
-          "props": {
-            "tag": "m3e-icon-button",
-            "x": 1188,
-            "y": 490,
-            "w": 80,
-            "h": 80,
-            "scale": 1.7,
-            "attrs": {
-              "icon": "thumbs-down",
-              "variant": "tonal",
-              "size": "s",
-              "shape": "square",
-              "toggle": true
-            },
-            "attr:selected": 0
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "66f"
-            },
-            {
-              "use": "press",
-              "at": "90f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "anim": [
-            {
-              "prop": "attr:selected",
-              "to": 1,
-              "at": "96f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          }
-        },
-        {
-          "id": "fb-fo",
-          "type": "rect",
-          "props": {
-            "x": 1400,
-            "y": 582,
-            "w": 694,
-            "h": 78,
-            "fill": "{md.sys.color.primary}",
-            "radius": 22,
-            "opacity": 0
-          },
-          "anim": [
-            {
-              "prop": "opacity",
-              "to": 1,
-              "at": "102f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ]
-        },
-        {
-          "id": "fb-f",
-          "type": "rect",
-          "props": {
-            "x": 1400,
-            "y": 582,
-            "w": 688,
-            "h": 72,
-            "fill": "{md.sys.color.surface-container-high}",
-            "radius": 20
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "70f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          }
-        },
-        {
-          "id": "fb-fph",
-          "type": "text",
-          "props": {
-            "text": "What works, what doesn't",
-            "x": 1230,
-            "y": 582,
-            "fontSize": 26,
-            "color": "{md.sys.color.on-surface-variant}",
-            "fontWeight": 400,
-            "font": "flex",
-            "w": 300,
-            "align": "left"
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "70f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "anim": [
-            {
-              "prop": "opacity",
-              "to": 0,
-              "at": "111f",
-              "dur": 0.1,
-              "ease": "outQuad"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          }
-        },
-        {
-          "id": "fb-fn",
-          "type": "text",
-          "props": {
-            "text": "The title broke onto two lines",
-            "x": 1400,
-            "y": 582,
-            "fontSize": 28,
-            "color": "{md.sys.color.on-surface}",
-            "fontWeight": 500,
-            "font": "flex",
-            "w": 640,
-            "align": "left",
-            "caret": true,
-            "opacity": 0
-          },
-          "anim": [
-            {
-              "prop": "opacity",
-              "to": 1,
-              "at": "108f",
-              "dur": 0.03,
-              "ease": "linear"
-            }
-          ],
-          "typing": {
-            "at": "114f",
-            "cps": 13.6
-          },
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ]
-        },
-        {
-          "id": "fb-save",
-          "type": "rect",
-          "props": {
-            "x": 1674,
-            "y": 490,
-            "w": 140,
-            "h": 72,
-            "fill": "{md.sys.color.primary}",
-            "radius": "{md.sys.shape.corner.full}"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "73f"
-            },
-            {
-              "use": "squish",
-              "at": "264f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          }
-        },
-        {
-          "id": "fb-save-r",
-          "type": "rect",
-          "props": {
-            "x": 1694,
-            "y": 495,
-            "w": 320,
-            "h": 320,
-            "fill": "{md.sys.color.on-primary}",
-            "radius": 160,
-            "opacity": 0,
-            "clipX": 1674,
-            "clipY": 490,
-            "clipW": 140,
-            "clipH": 72,
-            "clipR": 36
-          },
-          "motion": [
-            {
-              "use": "press-ripple",
-              "at": "264f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          }
-        },
-        {
-          "id": "fb-save-i",
-          "type": "shape",
-          "props": {
-            "x": 1636,
-            "y": 490,
-            "w": 28,
-            "h": 28,
-            "fill": "none",
-            "stroke": "{md.sys.color.on-primary}",
-            "strokeWidth": 4,
-            "d": "M4 15 L11 22 L24 7"
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "73f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          }
-        },
-        {
-          "id": "fb-save-t",
-          "type": "text",
-          "props": {
-            "text": "Save",
-            "x": 1688,
-            "y": 490,
-            "fontSize": 28,
-            "color": "{md.sys.color.on-primary}",
-            "fontWeight": 600,
-            "font": "flex"
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "73f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          }
-        },
-        {
-          "id": "fb-dr0",
-          "type": "rect",
-          "props": {
-            "x": 1084,
-            "y": 676,
-            "w": 56,
-            "h": 56,
-            "fill": "{md.sys.color.surface-container-high}",
-            "radius": 16,
-            "opacity": 1
-          },
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "77f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "anim": []
-        },
-        {
-          "id": "fb-dr0i",
-          "type": "shape",
-          "props": {
-            "y": 676,
-            "w": 24,
-            "h": 24,
-            "fill": "none",
-            "stroke": "{md.sys.color.on-surface}",
-            "strokeWidth": 3.5,
-            "d": "M12 2 V22 M2 12 H22",
-            "x": 1084
-          },
-          "anim": [],
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "77f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ]
-        },
-        {
-          "id": "fb-dr1",
-          "type": "rect",
-          "props": {
-            "x": 1217.5,
-            "y": 676,
-            "w": 187,
-            "h": 56,
-            "fill": "{md.sys.color.surface-container-highest}",
-            "radius": 16,
-            "opacity": 1
-          },
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "80f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "anim": [
-            {
-              "prop": "x",
-              "to": 1270.5,
-              "at": "182f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
-            {
-              "prop": "x",
-              "to": 1234.5,
-              "at": "224f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
-            {
-              "prop": "w",
-              "to": 293,
-              "at": "182f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
-            {
-              "prop": "w",
-              "to": 221,
-              "at": "224f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            }
-          ]
-        },
-        {
-          "id": "fb-dr1t",
-          "type": "text",
-          "props": {
-            "text": "Legibility",
-            "x": 1217.5,
-            "y": 676,
-            "fontSize": 26,
-            "color": "{md.sys.color.on-surface}",
-            "fontWeight": 500,
-            "font": "flex"
-          },
-          "anim": [
-            {
-              "prop": "opacity",
-              "to": 0,
-              "at": "182f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "80f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ]
-        },
-        {
-          "id": "fb-dr1d",
-          "type": "rect",
-          "props": {
-            "x": 1217.5,
-            "y": 676,
-            "w": 187,
-            "h": 56,
-            "fill": "{md.sys.color.primary}",
-            "radius": 16,
-            "opacity": 0
-          },
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "80f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "anim": [
-            {
-              "prop": "x",
-              "to": 1270.5,
-              "at": "182f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
-            {
-              "prop": "x",
-              "to": 1234.5,
-              "at": "224f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
-            {
-              "prop": "w",
-              "to": 293,
-              "at": "182f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
-            {
-              "prop": "w",
-              "to": 221,
-              "at": "224f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
-            {
-              "prop": "opacity",
-              "to": 1,
-              "at": "182f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            },
-            {
-              "prop": "opacity",
-              "to": 0,
-              "at": "224f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            }
-          ]
-        },
-        {
-          "id": "fb-dr1s",
-          "type": "rect",
-          "props": {
-            "x": 1217.5,
-            "y": 676,
-            "w": 187,
-            "h": 56,
-            "fill": "{md.sys.color.primary-container}",
-            "radius": 16,
-            "opacity": 0
-          },
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "80f"
-            },
-            {
-              "use": "squish",
-              "at": "224f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "anim": [
-            {
-              "prop": "x",
-              "to": 1270.5,
-              "at": "182f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
-            {
-              "prop": "x",
-              "to": 1234.5,
-              "at": "224f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
-            {
-              "prop": "w",
-              "to": 293,
-              "at": "182f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
-            {
-              "prop": "w",
-              "to": 221,
-              "at": "224f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
-            {
-              "prop": "opacity",
-              "to": 1,
-              "at": "224f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            }
-          ]
-        },
-        {
-          "id": "fb-dr1td",
-          "type": "text",
-          "props": {
-            "text": "Legibility",
-            "x": 1217.5,
-            "y": 676,
-            "fontSize": 26,
-            "color": "{md.sys.color.on-primary}",
-            "fontWeight": 500,
-            "font": "flex",
-            "opacity": 0
-          },
-          "anim": [
-            {
-              "prop": "opacity",
-              "to": 1,
-              "at": "182f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            },
-            {
-              "prop": "opacity",
-              "to": 0,
-              "at": "224f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "80f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ]
-        },
-        {
-          "id": "fb-dr1ts",
-          "type": "text",
-          "props": {
-            "text": "Legibility",
-            "x": 1217.5,
-            "y": 676,
-            "fontSize": 26,
-            "color": "{md.sys.color.on-primary-container}",
-            "fontWeight": 500,
-            "font": "flex",
-            "opacity": 0
-          },
-          "anim": [
-            {
-              "prop": "opacity",
-              "to": 1,
-              "at": "224f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "80f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ]
-        },
-        {
-          "id": "fb-dr1k0",
-          "type": "rect",
-          "props": {
-            "y": 676,
-            "w": 6,
-            "h": 22,
-            "fill": "{md.sys.color.on-primary}",
-            "radius": 3,
-            "opacity": 0,
-            "x": 1312
-          },
-          "anim": [
-            {
-              "prop": "opacity",
-              "to": 0.3,
-              "at": "184f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            },
-            {
-              "prop": "opacity",
-              "to": 1,
-              "at": "187f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            },
-            {
-              "prop": "opacity",
-              "to": 1,
-              "at": "197f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            },
-            {
-              "prop": "opacity",
-              "to": 1,
-              "at": "206f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            },
-            {
-              "prop": "opacity",
-              "to": 0,
-              "at": "224f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "80f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ]
-        },
-        {
-          "id": "fb-dr1k1",
-          "type": "rect",
-          "props": {
-            "y": 676,
-            "w": 6,
-            "h": 22,
-            "fill": "{md.sys.color.on-primary}",
-            "radius": 3,
-            "opacity": 0,
-            "x": 1324
-          },
-          "anim": [
-            {
-              "prop": "opacity",
-              "to": 0.3,
-              "at": "184f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            },
-            {
-              "prop": "opacity",
-              "to": 1,
-              "at": "187f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            },
-            {
-              "prop": "opacity",
-              "to": 1,
-              "at": "197f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            },
-            {
-              "prop": "opacity",
-              "to": 0.3,
-              "at": "206f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            },
-            {
-              "prop": "opacity",
-              "to": 0,
-              "at": "224f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "80f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ]
-        },
-        {
-          "id": "fb-dr1k2",
-          "type": "rect",
-          "props": {
-            "y": 676,
-            "w": 6,
-            "h": 22,
-            "fill": "{md.sys.color.on-primary}",
-            "radius": 3,
-            "opacity": 0,
-            "x": 1336
-          },
-          "anim": [
-            {
-              "prop": "opacity",
-              "to": 0.3,
-              "at": "184f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            },
-            {
-              "prop": "opacity",
-              "to": 1,
-              "at": "187f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            },
-            {
-              "prop": "opacity",
-              "to": 0.3,
-              "at": "197f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            },
-            {
-              "prop": "opacity",
-              "to": 0.3,
-              "at": "206f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            },
-            {
-              "prop": "opacity",
-              "to": 0,
-              "at": "224f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "80f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ]
-        },
-        {
-          "id": "fb-dr1k3",
-          "type": "rect",
-          "props": {
-            "y": 676,
-            "w": 6,
-            "h": 22,
-            "fill": "{md.sys.color.on-primary}",
-            "radius": 3,
-            "opacity": 0,
-            "x": 1348
-          },
-          "anim": [
-            {
-              "prop": "opacity",
-              "to": 0.3,
-              "at": "184f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            },
-            {
-              "prop": "opacity",
-              "to": 0.3,
-              "at": "187f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            },
-            {
-              "prop": "opacity",
-              "to": 0.3,
-              "at": "197f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            },
-            {
-              "prop": "opacity",
-              "to": 0.3,
-              "at": "206f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            },
-            {
-              "prop": "opacity",
-              "to": 0,
-              "at": "224f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "80f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ]
-        },
-        {
-          "id": "fb-dr1k4",
-          "type": "rect",
-          "props": {
-            "y": 676,
-            "w": 6,
-            "h": 22,
-            "fill": "{md.sys.color.on-primary}",
-            "radius": 3,
-            "opacity": 0,
-            "x": 1360
-          },
-          "anim": [
-            {
-              "prop": "opacity",
-              "to": 0.3,
-              "at": "184f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            },
-            {
-              "prop": "opacity",
-              "to": 0.3,
-              "at": "187f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            },
-            {
-              "prop": "opacity",
-              "to": 0.3,
-              "at": "197f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            },
-            {
-              "prop": "opacity",
-              "to": 0.3,
-              "at": "206f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            },
-            {
-              "prop": "opacity",
-              "to": 0,
-              "at": "224f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "80f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ]
-        },
-        {
-          "id": "fb-dr1n0",
-          "type": "text",
-          "props": {
-            "text": "3",
-            "x": 1381,
-            "y": 676,
-            "fontSize": 28,
-            "color": "{md.sys.color.on-primary}",
-            "fontWeight": 700,
-            "font": "flex",
-            "opacity": 0
-          },
-          "anim": [
-            {
-              "prop": "opacity",
-              "to": 1,
-              "at": "187f",
-              "dur": 0.03,
-              "ease": "linear"
-            },
-            {
-              "prop": "opacity",
-              "to": 0,
-              "at": "197f",
-              "dur": 0.03,
-              "ease": "linear"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "80f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ]
-        },
-        {
-          "id": "fb-dr1n1",
-          "type": "text",
-          "props": {
-            "text": "2",
-            "x": 1381,
-            "y": 676,
-            "fontSize": 28,
-            "color": "{md.sys.color.on-primary}",
-            "fontWeight": 700,
-            "font": "flex",
-            "opacity": 0
-          },
-          "anim": [
-            {
-              "prop": "opacity",
-              "to": 1,
-              "at": "197f",
-              "dur": 0.03,
-              "ease": "linear"
-            },
-            {
-              "prop": "opacity",
-              "to": 0,
-              "at": "206f",
-              "dur": 0.03,
-              "ease": "linear"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "80f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ]
-        },
-        {
-          "id": "fb-dr1n2",
-          "type": "text",
-          "props": {
-            "text": "1",
-            "x": 1381,
-            "y": 676,
-            "fontSize": 28,
-            "color": "{md.sys.color.on-primary}",
-            "fontWeight": 700,
-            "font": "flex",
-            "opacity": 0
-          },
-          "anim": [
-            {
-              "prop": "opacity",
-              "to": 1,
-              "at": "206f",
-              "dur": 0.03,
-              "ease": "linear"
-            },
-            {
-              "prop": "opacity",
-              "to": 0,
-              "at": "224f",
-              "dur": 0.03,
-              "ease": "linear"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "80f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ]
-        },
-        {
-          "id": "fb-dr1nf",
-          "type": "text",
-          "props": {
-            "text": "1",
-            "x": 1317,
-            "y": 676,
-            "fontSize": 28,
-            "color": "{md.sys.color.on-primary-container}",
-            "fontWeight": 700,
-            "font": "flex",
-            "opacity": 0
-          },
-          "anim": [
-            {
-              "prop": "opacity",
-              "to": 1,
-              "at": "224f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "80f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ]
-        },
-        {
-          "id": "fb-dr2",
-          "type": "rect",
-          "props": {
-            "x": 1385.5,
-            "y": 676,
-            "w": 125,
-            "h": 56,
-            "fill": "{md.sys.color.surface-container-highest}",
-            "radius": 16,
-            "opacity": 1
-          },
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "83f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "anim": [
-            {
-              "prop": "x",
-              "to": 1491.5,
-              "at": "182f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
-            {
-              "prop": "x",
-              "to": 1419.5,
-              "at": "224f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            }
-          ]
-        },
-        {
-          "id": "fb-dr2t",
-          "type": "text",
-          "props": {
-            "text": "Rhythm",
-            "x": 1385.5,
-            "y": 676,
-            "fontSize": 26,
-            "color": "{md.sys.color.on-surface}",
-            "fontWeight": 500,
-            "font": "flex"
-          },
-          "anim": [
-            {
-              "prop": "x",
-              "to": 1491.5,
-              "at": "182f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
-            {
-              "prop": "x",
-              "to": 1419.5,
-              "at": "224f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "83f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ]
-        },
-        {
-          "id": "fb-dr3",
-          "type": "rect",
-          "props": {
-            "x": 1514.8,
-            "y": 676,
-            "w": 109.5,
-            "h": 56,
-            "fill": "{md.sys.color.surface-container-highest}",
-            "radius": 16,
-            "opacity": 1
-          },
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "86f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "anim": [
-            {
-              "prop": "x",
-              "to": 1620.8,
-              "at": "182f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
-            {
-              "prop": "x",
-              "to": 1548.8,
-              "at": "224f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            }
-          ]
-        },
-        {
-          "id": "fb-dr3t",
-          "type": "text",
-          "props": {
-            "text": "Brand",
-            "x": 1514.8,
-            "y": 676,
-            "fontSize": 26,
-            "color": "{md.sys.color.on-surface}",
-            "fontWeight": 500,
-            "font": "flex"
-          },
-          "anim": [
-            {
-              "prop": "x",
-              "to": 1620.8,
-              "at": "182f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
-            {
-              "prop": "x",
-              "to": 1548.8,
-              "at": "224f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "86f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ]
-        },
-        {
-          "id": "fb-gr0",
-          "type": "rect",
-          "props": {
-            "x": 1121.8,
-            "y": 746,
-            "w": 131.5,
-            "h": 56,
-            "fill": "{md.sys.color.surface-container-high}",
-            "radius": 16,
-            "opacity": 1
-          },
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "84f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "anim": [
-            {
-              "prop": "x",
-              "to": 1136.8,
-              "at": "240f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
-            {
-              "prop": "w",
-              "to": 161.5,
-              "at": "240f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            }
-          ]
-        },
-        {
-          "id": "fb-gr0on",
-          "type": "rect",
-          "props": {
-            "x": 1121.8,
-            "y": 746,
-            "w": 131.5,
-            "h": 56,
-            "fill": "{md.sys.color.secondary-container}",
-            "radius": 16,
-            "opacity": 0
-          },
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "84f"
-            },
-            {
-              "use": "squish",
-              "at": "237f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "anim": [
-            {
-              "prop": "x",
-              "to": 1136.8,
-              "at": "240f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
-            {
-              "prop": "w",
-              "to": 161.5,
-              "at": "240f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            },
-            {
-              "prop": "opacity",
-              "to": 1,
-              "at": "240f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            }
-          ]
-        },
-        {
-          "id": "fb-gr0t",
-          "type": "text",
-          "props": {
-            "text": "# title",
-            "x": 1126.2,
-            "y": 746,
-            "fontSize": 26,
-            "color": "{md.sys.color.on-surface}",
-            "fontWeight": 500,
-            "font": "flex"
-          },
-          "anim": [],
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "84f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ]
-        },
-        {
-          "id": "fb-gr0x",
-          "type": "shape",
-          "props": {
-            "y": 746,
-            "w": 18,
-            "h": 18,
-            "fill": "none",
-            "stroke": "{md.sys.color.on-secondary-container}",
-            "strokeWidth": 3,
-            "d": "M3 3 L15 15 M15 3 L3 15",
-            "opacity": 0,
-            "x": 1195.5
-          },
-          "anim": [
-            {
-              "prop": "opacity",
-              "to": 1,
-              "at": "243f",
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "84f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ]
-        },
-        {
-          "id": "fb-gr1",
-          "type": "rect",
-          "props": {
-            "x": 1257.5,
-            "y": 746,
-            "w": 116,
-            "h": 56,
-            "fill": "{md.sys.color.surface-container-high}",
-            "radius": 16,
-            "opacity": 1
-          },
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "87f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "anim": [
-            {
-              "prop": "x",
-              "to": 1287.5,
-              "at": "240f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            }
-          ]
-        },
-        {
-          "id": "fb-gr1t",
-          "type": "text",
-          "props": {
-            "text": "# logo",
-            "x": 1262,
-            "y": 746,
-            "fontSize": 26,
-            "color": "{md.sys.color.on-surface}",
-            "fontWeight": 500,
-            "font": "flex"
-          },
-          "anim": [
-            {
-              "prop": "x",
-              "to": 1292,
-              "at": "240f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "87f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ]
-        },
-        {
-          "id": "fb-gr2",
-          "type": "rect",
-          "props": {
-            "x": 1393.2,
-            "y": 746,
-            "w": 131.5,
-            "h": 56,
-            "fill": "{md.sys.color.surface-container-high}",
-            "radius": 16,
-            "opacity": 1
-          },
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "90f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ],
-          "anim": [
-            {
-              "prop": "x",
-              "to": 1423.2,
-              "at": "240f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            }
-          ]
-        },
-        {
-          "id": "fb-gr2t",
-          "type": "text",
-          "props": {
-            "text": "# cards",
-            "x": 1397.8,
-            "y": 746,
-            "fontSize": 26,
-            "color": "{md.sys.color.on-surface}",
-            "fontWeight": 500,
-            "font": "flex"
-          },
-          "anim": [
-            {
-              "prop": "x",
-              "to": 1427.8,
-              "at": "240f",
-              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
-            }
-          ],
-          "allow": {
-            "overlap": "part of the feedback card"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "90f"
-            },
-            {
-              "use": "sink",
-              "at": "300f"
-            }
-          ]
-        },
-        {
-          "id": "rule",
-          "type": "rect",
-          "props": {
-            "x": 1400,
-            "y": 540,
-            "w": 720,
-            "h": 640,
-            "fill": "{md.sys.color.primary-container}",
-            "radius": 36
-          },
-          "motion": [
-            {
-              "use": "tile-in",
-              "at": "318f"
-            }
-          ]
-        },
-        {
-          "id": "rule-k",
-          "type": "text",
-          "props": {
-            "text": "Taste rule · from 3 notes",
-            "x": 1400,
-            "y": 280,
-            "fontSize": 26,
-            "color": "{md.sys.color.on-primary-container}",
-            "fontWeight": 500,
-            "font": "flex",
-            "w": 640,
-            "align": "left"
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "327f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "rule-t",
-          "type": "text",
-          "props": {
-            "text": "Titles stay on one line",
-            "x": 1400,
-            "y": 350,
-            "fontSize": 60,
-            "color": "{md.sys.color.on-primary-container}",
-            "fontWeight": 700,
-            "font": "flex",
-            "split": "char",
-            "stagger": 0.04,
-            "w": 640,
-            "align": "left"
-          },
-          "motion": [
-            {
-              "use": "chars-rise",
-              "at": "333f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "rule-d",
-          "type": "text",
-          "props": {
-            "text": "Checks every composition in the project",
-            "x": 1400,
-            "y": 420,
-            "fontSize": 28,
-            "color": "{md.sys.color.on-primary-container}",
-            "fontWeight": 400,
-            "font": "flex",
-            "w": 640,
-            "align": "left"
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "348f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "rule-l",
-          "type": "rect",
-          "props": {
-            "x": 1400,
-            "y": 470,
-            "w": 640,
-            "h": 3,
-            "fill": "{md.sys.color.on-primary-container}",
-            "radius": "{md.sys.shape.corner.full}"
-          },
-          "opacity": 0.3,
-          "motion": [
-            {
-              "use": "draw",
-              "at": "354f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "rr0",
-          "type": "text",
-          "props": {
-            "text": "teaser",
-            "x": 1240,
-            "y": 530,
-            "fontSize": 30,
-            "color": "{md.sys.color.on-primary-container}",
-            "fontWeight": 500,
-            "font": "flex",
-            "w": 320,
-            "align": "left"
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "366f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "rl0",
-          "type": "component",
-          "props": {
-            "tag": "m3e-loading-indicator",
-            "x": 1700,
-            "y": 530,
-            "w": 52,
-            "h": 52,
-            "attrs": {
-              "size": 52,
-              "color": "{md.sys.color.primary}"
-            },
-            "attr:phase": 0
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "366f"
-            },
-            {
-              "use": "fade-out",
-              "at": "420f"
-            }
-          ],
-          "anim": [
-            {
-              "prop": "attr:phase",
-              "to": 0.9,
-              "at": "366f",
-              "dur": 0.9,
-              "ease": "linear"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "rc0",
-          "type": "rect",
-          "props": {
-            "x": 1700,
-            "y": 530,
-            "w": 52,
-            "h": 52,
-            "fill": "{md.sys.color.primary}",
-            "radius": "{md.sys.shape.corner.full}"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "423f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "rk0",
-          "type": "shape",
-          "props": {
-            "x": 1700,
-            "y": 530,
-            "w": 52,
-            "h": 52,
-            "fill": "none",
-            "stroke": "{md.sys.color.on-primary}",
-            "strokeWidth": 6,
-            "draw": 0,
-            "d": "M13 27 L23 37 L40 17"
-          },
-          "anim": [
-            {
-              "prop": "draw",
-              "to": 1,
-              "at": "429f",
-              "dur": 0.25,
-              "ease": "outQuad"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "rf0",
-          "type": "text",
-          "props": {
-            "text": "1 fix",
-            "x": 1560,
-            "y": 530,
-            "fontSize": 24,
-            "color": "{md.sys.color.on-primary-container}",
-            "fontWeight": 500,
-            "font": "flex",
-            "opacity": 0
-          },
-          "anim": [
-            {
-              "prop": "opacity",
-              "to": 0.7,
-              "at": "432f",
-              "ease": "{md.sys.motion.spring.standard.effects.default}"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "rr1",
-          "type": "text",
-          "props": {
-            "text": "intro",
-            "x": 1240,
-            "y": 602,
-            "fontSize": 30,
-            "color": "{md.sys.color.on-primary-container}",
-            "fontWeight": 500,
-            "font": "flex",
-            "w": 320,
-            "align": "left"
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "373f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "rl1",
-          "type": "component",
-          "props": {
-            "tag": "m3e-loading-indicator",
-            "x": 1700,
-            "y": 602,
-            "w": 52,
-            "h": 52,
-            "attrs": {
-              "size": 52,
-              "color": "{md.sys.color.primary}"
-            },
-            "attr:phase": 0
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "373f"
-            },
-            {
-              "use": "fade-out",
-              "at": "495f"
-            }
-          ],
-          "anim": [
-            {
-              "prop": "attr:phase",
-              "to": 2.03,
-              "at": "373f",
-              "dur": 2.03,
-              "ease": "linear"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "rc1",
-          "type": "rect",
-          "props": {
-            "x": 1700,
-            "y": 602,
-            "w": 52,
-            "h": 52,
-            "fill": "{md.sys.color.primary}",
-            "radius": "{md.sys.shape.corner.full}"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "498f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "rk1",
-          "type": "shape",
-          "props": {
-            "x": 1700,
-            "y": 602,
-            "w": 52,
-            "h": 52,
-            "fill": "none",
-            "stroke": "{md.sys.color.on-primary}",
-            "strokeWidth": 6,
-            "draw": 0,
-            "d": "M13 27 L23 37 L40 17"
-          },
-          "anim": [
-            {
-              "prop": "draw",
-              "to": 1,
-              "at": "504f",
-              "dur": 0.25,
-              "ease": "outQuad"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "rf1",
-          "type": "text",
-          "props": {
-            "text": "1 fix",
-            "x": 1560,
-            "y": 602,
-            "fontSize": 24,
-            "color": "{md.sys.color.on-primary-container}",
-            "fontWeight": 500,
-            "font": "flex",
-            "opacity": 0
-          },
-          "anim": [
-            {
-              "prop": "opacity",
-              "to": 0.7,
-              "at": "507f",
-              "ease": "{md.sys.motion.spring.standard.effects.default}"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "rr2",
-          "type": "text",
-          "props": {
-            "text": "endcard",
-            "x": 1240,
-            "y": 674,
-            "fontSize": 30,
-            "color": "{md.sys.color.on-primary-container}",
-            "fontWeight": 500,
-            "font": "flex",
-            "w": 320,
-            "align": "left"
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "380f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "rl2",
-          "type": "component",
-          "props": {
-            "tag": "m3e-loading-indicator",
-            "x": 1700,
-            "y": 674,
-            "w": 52,
-            "h": 52,
-            "attrs": {
-              "size": 52,
-              "color": "{md.sys.color.primary}"
-            },
-            "attr:phase": 0
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "380f"
-            },
-            {
-              "use": "fade-out",
-              "at": "567f"
-            }
-          ],
-          "anim": [
-            {
-              "prop": "attr:phase",
-              "to": 3.11,
-              "at": "380f",
-              "dur": 3.11,
-              "ease": "linear"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "rc2",
-          "type": "rect",
-          "props": {
-            "x": 1700,
-            "y": 674,
-            "w": 52,
-            "h": 52,
-            "fill": "{md.sys.color.primary}",
-            "radius": "{md.sys.shape.corner.full}"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "570f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "rk2",
-          "type": "shape",
-          "props": {
-            "x": 1700,
-            "y": 674,
-            "w": 52,
-            "h": 52,
-            "fill": "none",
-            "stroke": "{md.sys.color.on-primary}",
-            "strokeWidth": 6,
-            "draw": 0,
-            "d": "M13 27 L23 37 L40 17"
-          },
-          "anim": [
-            {
-              "prop": "draw",
-              "to": 1,
-              "at": "576f",
-              "dur": 0.25,
-              "ease": "outQuad"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "rf2",
-          "type": "text",
-          "props": {
-            "text": "1 fix",
-            "x": 1560,
-            "y": 674,
-            "fontSize": 24,
-            "color": "{md.sys.color.on-primary-container}",
-            "fontWeight": 500,
-            "font": "flex",
-            "opacity": 0
-          },
-          "anim": [
-            {
-              "prop": "opacity",
-              "to": 0.7,
-              "at": "579f",
-              "ease": "{md.sys.motion.spring.standard.effects.default}"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "rr3",
-          "type": "text",
-          "props": {
-            "text": "promo",
-            "x": 1240,
-            "y": 746,
-            "fontSize": 30,
-            "color": "{md.sys.color.on-primary-container}",
-            "fontWeight": 500,
-            "font": "flex",
-            "w": 320,
-            "align": "left"
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "388f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "rl3",
-          "type": "component",
-          "props": {
-            "tag": "m3e-loading-indicator",
-            "x": 1700,
-            "y": 746,
-            "w": 52,
-            "h": 52,
-            "attrs": {
-              "size": 52,
-              "color": "{md.sys.color.primary}"
-            },
-            "attr:phase": 0
-          },
-          "motion": [
-            {
-              "use": "fade",
-              "at": "388f"
-            },
-            {
-              "use": "fade-out",
-              "at": "639f"
-            }
-          ],
-          "anim": [
-            {
-              "prop": "attr:phase",
-              "to": 4.19,
-              "at": "388f",
-              "dur": 4.19,
-              "ease": "linear"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "rc3",
-          "type": "rect",
-          "props": {
-            "x": 1700,
-            "y": 746,
-            "w": 52,
-            "h": 52,
-            "fill": "{md.sys.color.primary}",
-            "radius": "{md.sys.shape.corner.full}"
-          },
-          "motion": [
-            {
-              "use": "pop",
-              "at": "642f"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "rk3",
-          "type": "shape",
-          "props": {
-            "x": 1700,
-            "y": 746,
-            "w": 52,
-            "h": 52,
-            "fill": "none",
-            "stroke": "{md.sys.color.on-primary}",
-            "strokeWidth": 6,
-            "draw": 0,
-            "d": "M13 27 L23 37 L40 17"
-          },
-          "anim": [
-            {
-              "prop": "draw",
-              "to": 1,
-              "at": "648f",
-              "dur": 0.25,
-              "ease": "outQuad"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "rf3",
-          "type": "text",
-          "props": {
-            "text": "1 fix",
-            "x": 1560,
-            "y": 746,
-            "fontSize": 24,
-            "color": "{md.sys.color.on-primary-container}",
-            "fontWeight": 500,
-            "font": "flex",
-            "opacity": 0
-          },
-          "anim": [
-            {
-              "prop": "opacity",
-              "to": 0.7,
-              "at": "651f",
-              "ease": "{md.sys.motion.spring.standard.effects.default}"
-            }
-          ],
-          "allow": {
-            "overlap": "part of one element"
-          }
-        },
-        {
-          "id": "ptr",
-          "type": "shape",
-          "props": {
-            "d": "M10 6 L10 74 L27 59 L39 86 L52 80 L41 54 L63 54 Z",
-            "w": 76,
-            "h": 94,
-            "fill": "{md.sys.color.on-surface}",
-            "stroke": "{md.sys.color.surface}",
-            "strokeWidth": 5
-          },
-          "path": [
-            {
-              "at": 0,
-              "x": 926.6,
-              "y": 1059.5
-            },
-            {
-              "at": "90f",
-              "x": 1214.6,
-              "y": 529.5
-            },
-            {
-              "at": "108f",
-              "x": 1142.6,
-              "y": 621.5
-            },
-            {
-              "at": "180f",
-              "x": 1244.1,
-              "y": 715.5
-            },
-            {
-              "at": "206f",
-              "x": 1164.1,
-              "y": 715.5
-            },
-            {
-              "at": "237f",
-              "x": 1148.3,
-              "y": 785.5
-            },
-            {
-              "at": "264f",
-              "x": 1700.6,
-              "y": 529.5
-            }
-          ],
-          "hotspot": [
-            0.15,
-            0.08
-          ],
-          "motion": [
-            {
-              "use": "fade",
-              "at": "12f"
-            },
-            {
-              "use": "tap",
-              "at": "90f"
-            },
-            {
-              "use": "tap",
-              "at": "108f"
-            },
-            {
-              "use": "tap",
-              "at": "180f"
-            },
-            {
-              "use": "tap",
-              "at": "237f"
-            },
-            {
-              "use": "tap",
-              "at": "264f"
-            }
-          ],
-          "allow": {
-            "overlap": "the pointer works on the panel"
-          }
-        },
-        {
-          "id": "ptr-tag",
-          "type": "rect",
-          "props": {
-            "w": 82,
-            "h": 46,
-            "fill": "{md.sys.color.primary}",
-            "radius": 14
-          },
-          "path": [
-            {
-              "at": 0,
-              "x": 993.6,
-              "y": 1117.5
-            },
-            {
-              "at": "90f",
-              "x": 1281.6,
-              "y": 587.5
-            },
-            {
-              "at": "108f",
-              "x": 1209.6,
-              "y": 679.5
-            },
-            {
-              "at": "180f",
-              "x": 1311.1,
-              "y": 773.5
-            },
-            {
-              "at": "206f",
-              "x": 1231.1,
-              "y": 773.5
-            },
-            {
-              "at": "237f",
-              "x": 1215.3,
-              "y": 843.5
-            },
-            {
-              "at": "264f",
-              "x": 1767.6,
-              "y": 587.5
-            }
-          ],
-          "motion": [
-            {
-              "use": "fade",
-              "at": "12f"
-            }
-          ],
-          "allow": {
-            "overlap": "the pointer's name tag"
-          }
-        },
-        {
-          "id": "ptr-tagt",
-          "type": "text",
-          "props": {
-            "text": "You",
-            "x": 0,
-            "y": 0,
-            "fontSize": 28,
-            "color": "{md.sys.color.on-primary}",
-            "fontWeight": 600,
-            "font": "flex"
-          },
-          "path": [
-            {
-              "at": 0,
-              "x": 993.6,
-              "y": 1117.5
-            },
-            {
-              "at": "90f",
-              "x": 1281.6,
-              "y": 587.5
-            },
-            {
-              "at": "108f",
-              "x": 1209.6,
-              "y": 679.5
-            },
-            {
-              "at": "180f",
-              "x": 1311.1,
-              "y": 773.5
-            },
-            {
-              "at": "206f",
-              "x": 1231.1,
-              "y": 773.5
-            },
-            {
-              "at": "237f",
-              "x": 1215.3,
-              "y": 843.5
-            },
-            {
-              "at": "264f",
-              "x": 1767.6,
-              "y": 587.5
-            }
-          ],
-          "motion": [
-            {
-              "use": "fade",
-              "at": "12f"
-            }
-          ],
-          "allow": {
-            "overlap": "the pointer's name tag"
-          }
+          "prop": "y",
+          "to": 290,
+          "at": "392f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        },
+        {
+          "prop": "x",
+          "to": 660,
+          "at": "462f",
+          "dur": 0.5,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "y",
+          "to": 410,
+          "at": "462f",
+          "dur": 0.5,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "scale",
+          "to": 0.8,
+          "at": "462f",
+          "dur": 0.5,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "blur",
+          "to": 3,
+          "at": "462f",
+          "dur": 0.5,
+          "ease": "inOutSine"
+        },
+        {
+          "prop": "opacity",
+          "to": 0.85,
+          "at": "462f",
+          "dur": 0.5,
+          "ease": "inOutSine"
+        },
+        {
+          "prop": "x",
+          "to": 560,
+          "at": "534f",
+          "dur": 0.5,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "y",
+          "to": 560,
+          "at": "534f",
+          "dur": 0.5,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "scale",
+          "to": 1,
+          "at": "534f",
+          "dur": 0.5,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "blur",
+          "to": 0,
+          "at": "534f",
+          "dur": 0.5,
+          "ease": "inOutSine"
+        },
+        {
+          "prop": "opacity",
+          "to": 1,
+          "at": "534f",
+          "dur": 0.5,
+          "ease": "inOutSine"
+        },
+        {
+          "prop": "x",
+          "to": 300,
+          "at": "606f",
+          "dur": 0.5,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "y",
+          "to": 600,
+          "at": "606f",
+          "dur": 0.5,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "scale",
+          "to": 0.86,
+          "at": "606f",
+          "dur": 0.5,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "606f",
+          "dur": 0.5,
+          "ease": "inOutSine"
+        }
+      ],
+      "motionBlur": 360,
+      "allow": {
+        "overlap": "a card of the deck"
+      }
+    },
+    {
+      "id": "f1",
+      "type": "composition",
+      "props": {
+        "composition": "el-reel-intro",
+        "x": 700,
+        "y": 370,
+        "w": 780,
+        "h": 440,
+        "scale": 0.72,
+        "blur": 3,
+        "opacity": 0
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 0.85,
+          "at": "385f",
+          "ease": "{md.sys.motion.spring.standard.effects.default}"
+        },
+        {
+          "prop": "scale",
+          "to": 0.8,
+          "at": "385f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        },
+        {
+          "prop": "x",
+          "to": 660,
+          "at": "385f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        },
+        {
+          "prop": "y",
+          "to": 410,
+          "at": "385f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        },
+        {
+          "prop": "x",
+          "to": 560,
+          "at": "462f",
+          "dur": 0.5,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "y",
+          "to": 560,
+          "at": "462f",
+          "dur": 0.5,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "scale",
+          "to": 1,
+          "at": "462f",
+          "dur": 0.5,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "blur",
+          "to": 0,
+          "at": "462f",
+          "dur": 0.5,
+          "ease": "inOutSine"
+        },
+        {
+          "prop": "opacity",
+          "to": 1,
+          "at": "462f",
+          "dur": 0.5,
+          "ease": "inOutSine"
+        },
+        {
+          "prop": "x",
+          "to": 300,
+          "at": "534f",
+          "dur": 0.5,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "y",
+          "to": 600,
+          "at": "534f",
+          "dur": 0.5,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "scale",
+          "to": 0.86,
+          "at": "534f",
+          "dur": 0.5,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "534f",
+          "dur": 0.5,
+          "ease": "inOutSine"
+        }
+      ],
+      "motionBlur": 360,
+      "allow": {
+        "overlap": "a card of the deck"
+      }
+    },
+    {
+      "id": "f0",
+      "type": "composition",
+      "props": {
+        "composition": "el-reel-teaser",
+        "x": 560,
+        "y": 560,
+        "w": 780,
+        "h": 440,
+        "scale": 1,
+        "blur": 0
+      },
+      "anim": [
+        {
+          "prop": "x",
+          "to": 300,
+          "at": "462f",
+          "dur": 0.5,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "y",
+          "to": 600,
+          "at": "462f",
+          "dur": 0.5,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "scale",
+          "to": 0.86,
+          "at": "462f",
+          "dur": 0.5,
+          "ease": "inOutCubic"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "462f",
+          "dur": 0.5,
+          "ease": "inOutSine"
+        }
+      ],
+      "motionBlur": 360,
+      "allow": {
+        "overlap": "a card of the deck"
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "6f"
         }
       ]
+    },
+    {
+      "id": "slot",
+      "type": "shape",
+      "props": {
+        "x": 136,
+        "y": 540,
+        "w": 12,
+        "h": 140,
+        "fill": "{md.sys.color.primary}",
+        "radius": "{md.sys.shape.corner.full}"
+      },
+      "motion": [
+        {
+          "use": "grow",
+          "at": "378f"
+        }
+      ],
+      "allow": {
+        "overlap": "the slot marker sits by the reel"
+      }
+    },
+    {
+      "id": "fb-card",
+      "type": "shape",
+      "props": {
+        "x": 1400,
+        "y": 540,
+        "w": 760,
+        "h": 780,
+        "fill": "{md.sys.color.surface-container-low}",
+        "radius": 32
+      },
+      "motion": [
+        {
+          "use": "tile-in",
+          "at": "30f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ]
+    },
+    {
+      "id": "fb-c0",
+      "type": "shape",
+      "props": {
+        "x": 1167.5,
+        "y": 206,
+        "w": 223,
+        "h": 48,
+        "fill": "{md.sys.color.secondary-container}",
+        "radius": 14
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "37f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      }
+    },
+    {
+      "id": "fb-c0t",
+      "type": "text",
+      "props": {
+        "text": "layer headline",
+        "x": 1167.5,
+        "y": 206,
+        "fontSize": 26,
+        "color": "{md.sys.color.on-secondary-container}",
+        "fontWeight": 600,
+        "font": "flex"
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "37f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      }
+    },
+    {
+      "id": "fb-c1",
+      "type": "text",
+      "props": {
+        "text": "›  scene team  ›  teaser",
+        "x": 1497.5,
+        "y": 206,
+        "fontSize": 26,
+        "color": "{md.sys.color.on-surface-variant}",
+        "fontWeight": 500,
+        "font": "flex",
+        "w": 405,
+        "align": "left"
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "41f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      }
+    },
+    {
+      "id": "fb-x",
+      "type": "shape",
+      "props": {
+        "x": 1732,
+        "y": 206,
+        "w": 28,
+        "h": 28,
+        "fill": "none",
+        "stroke": "{md.sys.color.on-surface-variant}",
+        "strokeWidth": 4,
+        "d": "M6 6 L22 22 M22 6 L6 22"
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "41f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      }
+    },
+    {
+      "id": "fb-t",
+      "type": "text",
+      "props": {
+        "text": "▣  4.10 s · f123",
+        "x": 1216,
+        "y": 268,
+        "fontSize": 32,
+        "color": "{md.sys.color.on-surface}",
+        "fontWeight": 600,
+        "font": "flex",
+        "w": 320,
+        "align": "left"
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "44f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      }
+    },
+    {
+      "id": "fb-tr",
+      "type": "shape",
+      "props": {
+        "x": 1400,
+        "y": 326,
+        "w": 688,
+        "h": 24,
+        "fill": "{md.sys.color.surface-container-highest}",
+        "radius": 12
+      },
+      "motion": [
+        {
+          "use": "draw",
+          "at": "48f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      }
+    },
+    {
+      "id": "fb-tr2",
+      "type": "shape",
+      "props": {
+        "x": 1339.2,
+        "y": 326,
+        "w": 90,
+        "h": 24,
+        "fill": "{md.sys.color.primary}",
+        "radius": 12,
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0.01,
+        "clipH": 0.01
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "52f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "anim": [
+        {
+          "prop": "clipW",
+          "to": 0,
+          "at": "99f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0,
+          "at": "99f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ]
+    },
+    {
+      "id": "fb-hd",
+      "type": "shape",
+      "props": {
+        "x": 1285.2,
+        "y": 326,
+        "w": 8,
+        "h": 52,
+        "fill": "{md.sys.color.primary}",
+        "radius": 4
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "52f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      }
+    },
+    {
+      "id": "fb-b0",
+      "type": "shape",
+      "props": {
+        "x": 1133.5,
+        "y": 400,
+        "w": 155,
+        "h": 64,
+        "fill": "{md.sys.color.surface-container-high}",
+        "radius": "{md.sys.shape.corner.full}"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "55f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      }
+    },
+    {
+      "id": "fb-b0i",
+      "type": "shape",
+      "props": {
+        "x": 1098,
+        "y": 400,
+        "w": 28,
+        "h": 28,
+        "fill": "none",
+        "stroke": "{md.sys.color.on-surface}",
+        "strokeWidth": 3,
+        "d": "M4 10 V4 H10 M18 4 H24 V10 M24 18 V24 H18 M10 24 H4 V18"
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "55f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      }
+    },
+    {
+      "id": "fb-b0t",
+      "type": "text",
+      "props": {
+        "text": "Solo",
+        "x": 1152.52,
+        "y": 400,
+        "fontSize": 26,
+        "color": "{md.sys.color.on-surface}",
+        "fontWeight": 500,
+        "font": "flex"
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "55f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      }
+    },
+    {
+      "id": "fb-b1",
+      "type": "shape",
+      "props": {
+        "x": 1616,
+        "y": 400,
+        "w": 256,
+        "h": 64,
+        "fill": "{md.sys.color.surface-container-high}",
+        "radius": "{md.sys.shape.corner.full}"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "59f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      }
+    },
+    {
+      "id": "fb-b1i",
+      "type": "shape",
+      "props": {
+        "x": 1530,
+        "y": 400,
+        "w": 28,
+        "h": 28,
+        "fill": "none",
+        "stroke": "{md.sys.color.on-surface}",
+        "strokeWidth": 3,
+        "d": "M4 8 H12 V16 L8 22 M16 8 H24 V16 L20 22"
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "59f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      }
+    },
+    {
+      "id": "fb-b1t",
+      "type": "text",
+      "props": {
+        "text": "Quote in chat",
+        "x": 1635.22,
+        "y": 400,
+        "fontSize": 26,
+        "color": "{md.sys.color.on-surface}",
+        "fontWeight": 500,
+        "font": "flex"
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "59f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      }
+    },
+    {
+      "id": "fb-up",
+      "type": "component",
+      "props": {
+        "tag": "m3e-icon-button",
+        "x": 1096,
+        "y": 490,
+        "w": 80,
+        "h": 80,
+        "scale": 1.7,
+        "attrs": {
+          "icon": "thumbs-up",
+          "variant": "tonal",
+          "size": "s",
+          "shape": "square",
+          "toggle": true
+        },
+        "attr:selected": 0
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "62f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      }
+    },
+    {
+      "id": "fb-down",
+      "type": "component",
+      "props": {
+        "tag": "m3e-icon-button",
+        "x": 1188,
+        "y": 490,
+        "w": 80,
+        "h": 80,
+        "scale": 1.7,
+        "attrs": {
+          "icon": "thumbs-down",
+          "variant": "tonal",
+          "size": "s",
+          "shape": "square",
+          "toggle": true
+        },
+        "attr:selected": 0
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "66f"
+        },
+        {
+          "use": "press",
+          "at": "90f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "anim": [
+        {
+          "prop": "attr:selected",
+          "to": 1,
+          "at": "96f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      }
+    },
+    {
+      "id": "fb-fo",
+      "type": "shape",
+      "props": {
+        "x": 1400,
+        "y": 582,
+        "w": 694,
+        "h": 78,
+        "fill": "{md.sys.color.primary}",
+        "radius": 22,
+        "opacity": 0
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 1,
+          "at": "102f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ]
+    },
+    {
+      "id": "fb-f",
+      "type": "shape",
+      "props": {
+        "x": 1400,
+        "y": 582,
+        "w": 688,
+        "h": 72,
+        "fill": "{md.sys.color.surface-container-high}",
+        "radius": 20
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "70f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      }
+    },
+    {
+      "id": "fb-fph",
+      "type": "text",
+      "props": {
+        "text": "What works, what doesn't",
+        "x": 1230,
+        "y": 582,
+        "fontSize": 26,
+        "color": "{md.sys.color.on-surface-variant}",
+        "fontWeight": 400,
+        "font": "flex",
+        "w": 300,
+        "align": "left"
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "70f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "111f",
+          "dur": 0.1,
+          "ease": "outQuad"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      }
+    },
+    {
+      "id": "fb-fn",
+      "type": "text",
+      "props": {
+        "text": "The title broke onto two lines",
+        "x": 1400,
+        "y": 582,
+        "fontSize": 28,
+        "color": "{md.sys.color.on-surface}",
+        "fontWeight": 500,
+        "font": "flex",
+        "w": 640,
+        "align": "left",
+        "caret": true,
+        "opacity": 0
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 1,
+          "at": "108f",
+          "dur": 0.03,
+          "ease": "linear"
+        }
+      ],
+      "typing": {
+        "at": "114f",
+        "cps": 13.6
+      },
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ]
+    },
+    {
+      "id": "fb-save",
+      "type": "shape",
+      "props": {
+        "x": 1674,
+        "y": 490,
+        "w": 140,
+        "h": 72,
+        "fill": "{md.sys.color.primary}",
+        "radius": "{md.sys.shape.corner.full}"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "73f"
+        },
+        {
+          "use": "squish",
+          "at": "264f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      }
+    },
+    {
+      "id": "fb-save-r",
+      "type": "shape",
+      "props": {
+        "x": 1694,
+        "y": 495,
+        "w": 320,
+        "h": 320,
+        "fill": "{md.sys.color.on-primary}",
+        "radius": 160,
+        "opacity": 0,
+        "clipX": 1674,
+        "clipY": 490,
+        "clipW": 140,
+        "clipH": 72,
+        "clipR": 36
+      },
+      "motion": [
+        {
+          "use": "press-ripple",
+          "at": "264f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      }
+    },
+    {
+      "id": "fb-save-i",
+      "type": "shape",
+      "props": {
+        "x": 1636,
+        "y": 490,
+        "w": 28,
+        "h": 28,
+        "fill": "none",
+        "stroke": "{md.sys.color.on-primary}",
+        "strokeWidth": 4,
+        "d": "M4 15 L11 22 L24 7"
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "73f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      }
+    },
+    {
+      "id": "fb-save-t",
+      "type": "text",
+      "props": {
+        "text": "Save",
+        "x": 1688,
+        "y": 490,
+        "fontSize": 28,
+        "color": "{md.sys.color.on-primary}",
+        "fontWeight": 600,
+        "font": "flex"
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "73f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      }
+    },
+    {
+      "id": "fb-dr0",
+      "type": "shape",
+      "props": {
+        "x": 1084,
+        "y": 676,
+        "w": 56,
+        "h": 56,
+        "fill": "{md.sys.color.surface-container-high}",
+        "radius": 16,
+        "opacity": 1
+      },
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "77f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "anim": []
+    },
+    {
+      "id": "fb-dr0i",
+      "type": "shape",
+      "props": {
+        "y": 676,
+        "w": 24,
+        "h": 24,
+        "fill": "none",
+        "stroke": "{md.sys.color.on-surface}",
+        "strokeWidth": 3.5,
+        "d": "M12 2 V22 M2 12 H22",
+        "x": 1084
+      },
+      "anim": [],
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "77f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ]
+    },
+    {
+      "id": "fb-dr1",
+      "type": "shape",
+      "props": {
+        "x": 1217.5,
+        "y": 676,
+        "w": 187,
+        "h": 56,
+        "fill": "{md.sys.color.surface-container-highest}",
+        "radius": 16,
+        "opacity": 1
+      },
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "80f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "anim": [
+        {
+          "prop": "x",
+          "to": 1270.5,
+          "at": "182f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        },
+        {
+          "prop": "x",
+          "to": 1234.5,
+          "at": "224f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        },
+        {
+          "prop": "w",
+          "to": 293,
+          "at": "182f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        },
+        {
+          "prop": "w",
+          "to": 221,
+          "at": "224f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        }
+      ]
+    },
+    {
+      "id": "fb-dr1t",
+      "type": "text",
+      "props": {
+        "text": "Legibility",
+        "x": 1217.5,
+        "y": 676,
+        "fontSize": 26,
+        "color": "{md.sys.color.on-surface}",
+        "fontWeight": 500,
+        "font": "flex"
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "182f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "80f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ]
+    },
+    {
+      "id": "fb-dr1d",
+      "type": "shape",
+      "props": {
+        "x": 1217.5,
+        "y": 676,
+        "w": 187,
+        "h": 56,
+        "fill": "{md.sys.color.primary}",
+        "radius": 16,
+        "opacity": 0
+      },
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "80f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "anim": [
+        {
+          "prop": "x",
+          "to": 1270.5,
+          "at": "182f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        },
+        {
+          "prop": "x",
+          "to": 1234.5,
+          "at": "224f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        },
+        {
+          "prop": "w",
+          "to": 293,
+          "at": "182f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        },
+        {
+          "prop": "w",
+          "to": 221,
+          "at": "224f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        },
+        {
+          "prop": "opacity",
+          "to": 1,
+          "at": "182f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "224f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        }
+      ]
+    },
+    {
+      "id": "fb-dr1s",
+      "type": "shape",
+      "props": {
+        "x": 1217.5,
+        "y": 676,
+        "w": 187,
+        "h": 56,
+        "fill": "{md.sys.color.primary-container}",
+        "radius": 16,
+        "opacity": 0
+      },
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "80f"
+        },
+        {
+          "use": "squish",
+          "at": "224f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "anim": [
+        {
+          "prop": "x",
+          "to": 1270.5,
+          "at": "182f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        },
+        {
+          "prop": "x",
+          "to": 1234.5,
+          "at": "224f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        },
+        {
+          "prop": "w",
+          "to": 293,
+          "at": "182f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        },
+        {
+          "prop": "w",
+          "to": 221,
+          "at": "224f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        },
+        {
+          "prop": "opacity",
+          "to": 1,
+          "at": "224f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        }
+      ]
+    },
+    {
+      "id": "fb-dr1td",
+      "type": "text",
+      "props": {
+        "text": "Legibility",
+        "x": 1217.5,
+        "y": 676,
+        "fontSize": 26,
+        "color": "{md.sys.color.on-primary}",
+        "fontWeight": 500,
+        "font": "flex",
+        "opacity": 0
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 1,
+          "at": "182f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "224f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "80f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ]
+    },
+    {
+      "id": "fb-dr1ts",
+      "type": "text",
+      "props": {
+        "text": "Legibility",
+        "x": 1217.5,
+        "y": 676,
+        "fontSize": 26,
+        "color": "{md.sys.color.on-primary-container}",
+        "fontWeight": 500,
+        "font": "flex",
+        "opacity": 0
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 1,
+          "at": "224f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "80f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ]
+    },
+    {
+      "id": "fb-dr1k0",
+      "type": "shape",
+      "props": {
+        "y": 676,
+        "w": 6,
+        "h": 22,
+        "fill": "{md.sys.color.on-primary}",
+        "radius": 3,
+        "opacity": 0,
+        "x": 1312
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 0.3,
+          "at": "184f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        },
+        {
+          "prop": "opacity",
+          "to": 1,
+          "at": "187f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        },
+        {
+          "prop": "opacity",
+          "to": 1,
+          "at": "197f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        },
+        {
+          "prop": "opacity",
+          "to": 1,
+          "at": "206f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "224f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "80f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ]
+    },
+    {
+      "id": "fb-dr1k1",
+      "type": "shape",
+      "props": {
+        "y": 676,
+        "w": 6,
+        "h": 22,
+        "fill": "{md.sys.color.on-primary}",
+        "radius": 3,
+        "opacity": 0,
+        "x": 1324
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 0.3,
+          "at": "184f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        },
+        {
+          "prop": "opacity",
+          "to": 1,
+          "at": "187f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        },
+        {
+          "prop": "opacity",
+          "to": 1,
+          "at": "197f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        },
+        {
+          "prop": "opacity",
+          "to": 0.3,
+          "at": "206f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "224f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "80f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ]
+    },
+    {
+      "id": "fb-dr1k2",
+      "type": "shape",
+      "props": {
+        "y": 676,
+        "w": 6,
+        "h": 22,
+        "fill": "{md.sys.color.on-primary}",
+        "radius": 3,
+        "opacity": 0,
+        "x": 1336
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 0.3,
+          "at": "184f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        },
+        {
+          "prop": "opacity",
+          "to": 1,
+          "at": "187f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        },
+        {
+          "prop": "opacity",
+          "to": 0.3,
+          "at": "197f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        },
+        {
+          "prop": "opacity",
+          "to": 0.3,
+          "at": "206f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "224f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "80f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ]
+    },
+    {
+      "id": "fb-dr1k3",
+      "type": "shape",
+      "props": {
+        "y": 676,
+        "w": 6,
+        "h": 22,
+        "fill": "{md.sys.color.on-primary}",
+        "radius": 3,
+        "opacity": 0,
+        "x": 1348
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 0.3,
+          "at": "184f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        },
+        {
+          "prop": "opacity",
+          "to": 0.3,
+          "at": "187f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        },
+        {
+          "prop": "opacity",
+          "to": 0.3,
+          "at": "197f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        },
+        {
+          "prop": "opacity",
+          "to": 0.3,
+          "at": "206f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "224f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "80f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ]
+    },
+    {
+      "id": "fb-dr1k4",
+      "type": "shape",
+      "props": {
+        "y": 676,
+        "w": 6,
+        "h": 22,
+        "fill": "{md.sys.color.on-primary}",
+        "radius": 3,
+        "opacity": 0,
+        "x": 1360
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 0.3,
+          "at": "184f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        },
+        {
+          "prop": "opacity",
+          "to": 0.3,
+          "at": "187f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        },
+        {
+          "prop": "opacity",
+          "to": 0.3,
+          "at": "197f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        },
+        {
+          "prop": "opacity",
+          "to": 0.3,
+          "at": "206f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "224f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "80f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ]
+    },
+    {
+      "id": "fb-dr1n0",
+      "type": "text",
+      "props": {
+        "text": "3",
+        "x": 1381,
+        "y": 676,
+        "fontSize": 28,
+        "color": "{md.sys.color.on-primary}",
+        "fontWeight": 700,
+        "font": "flex",
+        "opacity": 0
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 1,
+          "at": "187f",
+          "dur": 0.03,
+          "ease": "linear"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "197f",
+          "dur": 0.03,
+          "ease": "linear"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "80f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ]
+    },
+    {
+      "id": "fb-dr1n1",
+      "type": "text",
+      "props": {
+        "text": "2",
+        "x": 1381,
+        "y": 676,
+        "fontSize": 28,
+        "color": "{md.sys.color.on-primary}",
+        "fontWeight": 700,
+        "font": "flex",
+        "opacity": 0
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 1,
+          "at": "197f",
+          "dur": 0.03,
+          "ease": "linear"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "206f",
+          "dur": 0.03,
+          "ease": "linear"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "80f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ]
+    },
+    {
+      "id": "fb-dr1n2",
+      "type": "text",
+      "props": {
+        "text": "1",
+        "x": 1381,
+        "y": 676,
+        "fontSize": 28,
+        "color": "{md.sys.color.on-primary}",
+        "fontWeight": 700,
+        "font": "flex",
+        "opacity": 0
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 1,
+          "at": "206f",
+          "dur": 0.03,
+          "ease": "linear"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "224f",
+          "dur": 0.03,
+          "ease": "linear"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "80f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ]
+    },
+    {
+      "id": "fb-dr1nf",
+      "type": "text",
+      "props": {
+        "text": "1",
+        "x": 1317,
+        "y": 676,
+        "fontSize": 28,
+        "color": "{md.sys.color.on-primary-container}",
+        "fontWeight": 700,
+        "font": "flex",
+        "opacity": 0
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 1,
+          "at": "224f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "80f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ]
+    },
+    {
+      "id": "fb-dr2",
+      "type": "shape",
+      "props": {
+        "x": 1385.5,
+        "y": 676,
+        "w": 125,
+        "h": 56,
+        "fill": "{md.sys.color.surface-container-highest}",
+        "radius": 16,
+        "opacity": 1
+      },
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "83f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "anim": [
+        {
+          "prop": "x",
+          "to": 1491.5,
+          "at": "182f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        },
+        {
+          "prop": "x",
+          "to": 1419.5,
+          "at": "224f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        }
+      ]
+    },
+    {
+      "id": "fb-dr2t",
+      "type": "text",
+      "props": {
+        "text": "Rhythm",
+        "x": 1385.5,
+        "y": 676,
+        "fontSize": 26,
+        "color": "{md.sys.color.on-surface}",
+        "fontWeight": 500,
+        "font": "flex"
+      },
+      "anim": [
+        {
+          "prop": "x",
+          "to": 1491.5,
+          "at": "182f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        },
+        {
+          "prop": "x",
+          "to": 1419.5,
+          "at": "224f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "83f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ]
+    },
+    {
+      "id": "fb-dr3",
+      "type": "shape",
+      "props": {
+        "x": 1514.8,
+        "y": 676,
+        "w": 109.5,
+        "h": 56,
+        "fill": "{md.sys.color.surface-container-highest}",
+        "radius": 16,
+        "opacity": 1
+      },
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "86f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "anim": [
+        {
+          "prop": "x",
+          "to": 1620.8,
+          "at": "182f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        },
+        {
+          "prop": "x",
+          "to": 1548.8,
+          "at": "224f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        }
+      ]
+    },
+    {
+      "id": "fb-dr3t",
+      "type": "text",
+      "props": {
+        "text": "Brand",
+        "x": 1514.8,
+        "y": 676,
+        "fontSize": 26,
+        "color": "{md.sys.color.on-surface}",
+        "fontWeight": 500,
+        "font": "flex"
+      },
+      "anim": [
+        {
+          "prop": "x",
+          "to": 1620.8,
+          "at": "182f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        },
+        {
+          "prop": "x",
+          "to": 1548.8,
+          "at": "224f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "86f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ]
+    },
+    {
+      "id": "fb-gr0",
+      "type": "shape",
+      "props": {
+        "x": 1121.8,
+        "y": 746,
+        "w": 131.5,
+        "h": 56,
+        "fill": "{md.sys.color.surface-container-high}",
+        "radius": 16,
+        "opacity": 1
+      },
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "84f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "anim": [
+        {
+          "prop": "x",
+          "to": 1136.8,
+          "at": "240f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        },
+        {
+          "prop": "w",
+          "to": 161.5,
+          "at": "240f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        }
+      ]
+    },
+    {
+      "id": "fb-gr0on",
+      "type": "shape",
+      "props": {
+        "x": 1121.8,
+        "y": 746,
+        "w": 131.5,
+        "h": 56,
+        "fill": "{md.sys.color.secondary-container}",
+        "radius": 16,
+        "opacity": 0
+      },
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "84f"
+        },
+        {
+          "use": "squish",
+          "at": "237f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "anim": [
+        {
+          "prop": "x",
+          "to": 1136.8,
+          "at": "240f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        },
+        {
+          "prop": "w",
+          "to": 161.5,
+          "at": "240f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        },
+        {
+          "prop": "opacity",
+          "to": 1,
+          "at": "240f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        }
+      ]
+    },
+    {
+      "id": "fb-gr0t",
+      "type": "text",
+      "props": {
+        "text": "# title",
+        "x": 1126.2,
+        "y": 746,
+        "fontSize": 26,
+        "color": "{md.sys.color.on-surface}",
+        "fontWeight": 500,
+        "font": "flex"
+      },
+      "anim": [],
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "84f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ]
+    },
+    {
+      "id": "fb-gr0x",
+      "type": "shape",
+      "props": {
+        "y": 746,
+        "w": 18,
+        "h": 18,
+        "fill": "none",
+        "stroke": "{md.sys.color.on-secondary-container}",
+        "strokeWidth": 3,
+        "d": "M3 3 L15 15 M15 3 L3 15",
+        "opacity": 0,
+        "x": 1195.5
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 1,
+          "at": "243f",
+          "ease": "{md.sys.motion.spring.standard.effects.fast}"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "84f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ]
+    },
+    {
+      "id": "fb-gr1",
+      "type": "shape",
+      "props": {
+        "x": 1257.5,
+        "y": 746,
+        "w": 116,
+        "h": 56,
+        "fill": "{md.sys.color.surface-container-high}",
+        "radius": 16,
+        "opacity": 1
+      },
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "87f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "anim": [
+        {
+          "prop": "x",
+          "to": 1287.5,
+          "at": "240f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        }
+      ]
+    },
+    {
+      "id": "fb-gr1t",
+      "type": "text",
+      "props": {
+        "text": "# logo",
+        "x": 1262,
+        "y": 746,
+        "fontSize": 26,
+        "color": "{md.sys.color.on-surface}",
+        "fontWeight": 500,
+        "font": "flex"
+      },
+      "anim": [
+        {
+          "prop": "x",
+          "to": 1292,
+          "at": "240f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "87f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ]
+    },
+    {
+      "id": "fb-gr2",
+      "type": "shape",
+      "props": {
+        "x": 1393.2,
+        "y": 746,
+        "w": 131.5,
+        "h": 56,
+        "fill": "{md.sys.color.surface-container-high}",
+        "radius": 16,
+        "opacity": 1
+      },
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "90f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ],
+      "anim": [
+        {
+          "prop": "x",
+          "to": 1423.2,
+          "at": "240f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        }
+      ]
+    },
+    {
+      "id": "fb-gr2t",
+      "type": "text",
+      "props": {
+        "text": "# cards",
+        "x": 1397.8,
+        "y": 746,
+        "fontSize": 26,
+        "color": "{md.sys.color.on-surface}",
+        "fontWeight": 500,
+        "font": "flex"
+      },
+      "anim": [
+        {
+          "prop": "x",
+          "to": 1427.8,
+          "at": "240f",
+          "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+        }
+      ],
+      "allow": {
+        "overlap": "part of the feedback card"
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "90f"
+        },
+        {
+          "use": "sink",
+          "at": "300f"
+        }
+      ]
+    },
+    {
+      "id": "rule",
+      "type": "shape",
+      "props": {
+        "x": 1400,
+        "y": 540,
+        "w": 720,
+        "h": 640,
+        "fill": "{md.sys.color.primary-container}",
+        "radius": 36,
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0,
+        "clipH": 0
+      },
+      "motion": [
+        {
+          "use": "tile-in",
+          "at": "318f"
+        }
+      ],
+      "anim": [
+        {
+          "prop": "clipW",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ]
+    },
+    {
+      "id": "rule-k",
+      "type": "text",
+      "props": {
+        "text": "Taste rule · from 3 notes",
+        "x": 1400,
+        "y": 280,
+        "fontSize": 26,
+        "color": "{md.sys.color.on-primary-container}",
+        "fontWeight": 500,
+        "font": "flex",
+        "w": 640,
+        "align": "left",
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0,
+        "clipH": 0
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "327f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipW",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ]
+    },
+    {
+      "id": "rule-t",
+      "type": "text",
+      "props": {
+        "text": "Titles stay on one line",
+        "x": 1400,
+        "y": 350,
+        "fontSize": 60,
+        "color": "{md.sys.color.on-primary-container}",
+        "fontWeight": 700,
+        "font": "flex",
+        "split": "char",
+        "stagger": 0.04,
+        "w": 640,
+        "align": "left",
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0,
+        "clipH": 0
+      },
+      "motion": [
+        {
+          "use": "chars-rise",
+          "at": "333f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipW",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ]
+    },
+    {
+      "id": "rule-d",
+      "type": "text",
+      "props": {
+        "text": "Checks every composition in the project",
+        "x": 1400,
+        "y": 420,
+        "fontSize": 28,
+        "color": "{md.sys.color.on-primary-container}",
+        "fontWeight": 400,
+        "font": "flex",
+        "w": 640,
+        "align": "left",
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0,
+        "clipH": 0
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "348f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipW",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ]
+    },
+    {
+      "id": "rule-l",
+      "type": "shape",
+      "props": {
+        "x": 1400,
+        "y": 470,
+        "w": 640,
+        "h": 3,
+        "fill": "{md.sys.color.on-primary-container}",
+        "radius": "{md.sys.shape.corner.full}",
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0,
+        "clipH": 0
+      },
+      "opacity": 0.3,
+      "motion": [
+        {
+          "use": "draw",
+          "at": "354f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipW",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ]
+    },
+    {
+      "id": "rr0",
+      "type": "text",
+      "props": {
+        "text": "teaser",
+        "x": 1240,
+        "y": 530,
+        "fontSize": 30,
+        "color": "{md.sys.color.on-primary-container}",
+        "fontWeight": 500,
+        "font": "flex",
+        "w": 320,
+        "align": "left",
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0,
+        "clipH": 0
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "366f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipW",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ]
+    },
+    {
+      "id": "rl0",
+      "type": "component",
+      "props": {
+        "tag": "m3e-loading-indicator",
+        "x": 1700,
+        "y": 530,
+        "w": 52,
+        "h": 52,
+        "attrs": {
+          "size": 52,
+          "color": "{md.sys.color.primary}"
+        },
+        "attr:phase": 0,
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0,
+        "clipH": 0
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "366f"
+        },
+        {
+          "use": "fade-out",
+          "at": "420f"
+        }
+      ],
+      "anim": [
+        {
+          "prop": "attr:phase",
+          "to": 0.9,
+          "at": "366f",
+          "dur": 0.9,
+          "ease": "linear"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipW",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      }
+    },
+    {
+      "id": "rc0",
+      "type": "shape",
+      "props": {
+        "x": 1700,
+        "y": 530,
+        "w": 52,
+        "h": 52,
+        "fill": "{md.sys.color.primary}",
+        "radius": "{md.sys.shape.corner.full}",
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0,
+        "clipH": 0
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "423f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipW",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ]
+    },
+    {
+      "id": "rk0",
+      "type": "shape",
+      "props": {
+        "x": 1700,
+        "y": 530,
+        "w": 52,
+        "h": 52,
+        "fill": "none",
+        "stroke": "{md.sys.color.on-primary}",
+        "strokeWidth": 6,
+        "draw": 0,
+        "d": "M13 27 L23 37 L40 17",
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0,
+        "clipH": 0
+      },
+      "anim": [
+        {
+          "prop": "draw",
+          "to": 1,
+          "at": "429f",
+          "dur": 0.25,
+          "ease": "outQuad"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipW",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      }
+    },
+    {
+      "id": "rf0",
+      "type": "text",
+      "props": {
+        "text": "1 fix",
+        "x": 1560,
+        "y": 530,
+        "fontSize": 24,
+        "color": "{md.sys.color.on-primary-container}",
+        "fontWeight": 500,
+        "font": "flex",
+        "opacity": 0,
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0,
+        "clipH": 0
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 0.7,
+          "at": "432f",
+          "ease": "{md.sys.motion.spring.standard.effects.default}"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipW",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      }
+    },
+    {
+      "id": "rr1",
+      "type": "text",
+      "props": {
+        "text": "intro",
+        "x": 1240,
+        "y": 602,
+        "fontSize": 30,
+        "color": "{md.sys.color.on-primary-container}",
+        "fontWeight": 500,
+        "font": "flex",
+        "w": 320,
+        "align": "left",
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0,
+        "clipH": 0
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "373f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipW",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ]
+    },
+    {
+      "id": "rl1",
+      "type": "component",
+      "props": {
+        "tag": "m3e-loading-indicator",
+        "x": 1700,
+        "y": 602,
+        "w": 52,
+        "h": 52,
+        "attrs": {
+          "size": 52,
+          "color": "{md.sys.color.primary}"
+        },
+        "attr:phase": 0,
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0,
+        "clipH": 0
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "373f"
+        },
+        {
+          "use": "fade-out",
+          "at": "495f"
+        }
+      ],
+      "anim": [
+        {
+          "prop": "attr:phase",
+          "to": 2.03,
+          "at": "373f",
+          "dur": 2.03,
+          "ease": "linear"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipW",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      }
+    },
+    {
+      "id": "rc1",
+      "type": "shape",
+      "props": {
+        "x": 1700,
+        "y": 602,
+        "w": 52,
+        "h": 52,
+        "fill": "{md.sys.color.primary}",
+        "radius": "{md.sys.shape.corner.full}",
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0,
+        "clipH": 0
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "498f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipW",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ]
+    },
+    {
+      "id": "rk1",
+      "type": "shape",
+      "props": {
+        "x": 1700,
+        "y": 602,
+        "w": 52,
+        "h": 52,
+        "fill": "none",
+        "stroke": "{md.sys.color.on-primary}",
+        "strokeWidth": 6,
+        "draw": 0,
+        "d": "M13 27 L23 37 L40 17",
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0,
+        "clipH": 0
+      },
+      "anim": [
+        {
+          "prop": "draw",
+          "to": 1,
+          "at": "504f",
+          "dur": 0.25,
+          "ease": "outQuad"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipW",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      }
+    },
+    {
+      "id": "rf1",
+      "type": "text",
+      "props": {
+        "text": "1 fix",
+        "x": 1560,
+        "y": 602,
+        "fontSize": 24,
+        "color": "{md.sys.color.on-primary-container}",
+        "fontWeight": 500,
+        "font": "flex",
+        "opacity": 0,
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0,
+        "clipH": 0
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 0.7,
+          "at": "507f",
+          "ease": "{md.sys.motion.spring.standard.effects.default}"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipW",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      }
+    },
+    {
+      "id": "rr2",
+      "type": "text",
+      "props": {
+        "text": "endcard",
+        "x": 1240,
+        "y": 674,
+        "fontSize": 30,
+        "color": "{md.sys.color.on-primary-container}",
+        "fontWeight": 500,
+        "font": "flex",
+        "w": 320,
+        "align": "left",
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0,
+        "clipH": 0
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "380f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipW",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ]
+    },
+    {
+      "id": "rl2",
+      "type": "component",
+      "props": {
+        "tag": "m3e-loading-indicator",
+        "x": 1700,
+        "y": 674,
+        "w": 52,
+        "h": 52,
+        "attrs": {
+          "size": 52,
+          "color": "{md.sys.color.primary}"
+        },
+        "attr:phase": 0,
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0,
+        "clipH": 0
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "380f"
+        },
+        {
+          "use": "fade-out",
+          "at": "567f"
+        }
+      ],
+      "anim": [
+        {
+          "prop": "attr:phase",
+          "to": 3.11,
+          "at": "380f",
+          "dur": 3.11,
+          "ease": "linear"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipW",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      }
+    },
+    {
+      "id": "rc2",
+      "type": "shape",
+      "props": {
+        "x": 1700,
+        "y": 674,
+        "w": 52,
+        "h": 52,
+        "fill": "{md.sys.color.primary}",
+        "radius": "{md.sys.shape.corner.full}",
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0,
+        "clipH": 0
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "570f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipW",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ]
+    },
+    {
+      "id": "rk2",
+      "type": "shape",
+      "props": {
+        "x": 1700,
+        "y": 674,
+        "w": 52,
+        "h": 52,
+        "fill": "none",
+        "stroke": "{md.sys.color.on-primary}",
+        "strokeWidth": 6,
+        "draw": 0,
+        "d": "M13 27 L23 37 L40 17",
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0,
+        "clipH": 0
+      },
+      "anim": [
+        {
+          "prop": "draw",
+          "to": 1,
+          "at": "576f",
+          "dur": 0.25,
+          "ease": "outQuad"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipW",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      }
+    },
+    {
+      "id": "rf2",
+      "type": "text",
+      "props": {
+        "text": "1 fix",
+        "x": 1560,
+        "y": 674,
+        "fontSize": 24,
+        "color": "{md.sys.color.on-primary-container}",
+        "fontWeight": 500,
+        "font": "flex",
+        "opacity": 0,
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0,
+        "clipH": 0
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 0.7,
+          "at": "579f",
+          "ease": "{md.sys.motion.spring.standard.effects.default}"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipW",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      }
+    },
+    {
+      "id": "rr3",
+      "type": "text",
+      "props": {
+        "text": "promo",
+        "x": 1240,
+        "y": 746,
+        "fontSize": 30,
+        "color": "{md.sys.color.on-primary-container}",
+        "fontWeight": 500,
+        "font": "flex",
+        "w": 320,
+        "align": "left",
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0,
+        "clipH": 0
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "388f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipW",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ]
+    },
+    {
+      "id": "rl3",
+      "type": "component",
+      "props": {
+        "tag": "m3e-loading-indicator",
+        "x": 1700,
+        "y": 746,
+        "w": 52,
+        "h": 52,
+        "attrs": {
+          "size": 52,
+          "color": "{md.sys.color.primary}"
+        },
+        "attr:phase": 0,
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0,
+        "clipH": 0
+      },
+      "motion": [
+        {
+          "use": "fade",
+          "at": "388f"
+        },
+        {
+          "use": "fade-out",
+          "at": "639f"
+        }
+      ],
+      "anim": [
+        {
+          "prop": "attr:phase",
+          "to": 4.19,
+          "at": "388f",
+          "dur": 4.19,
+          "ease": "linear"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipW",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      }
+    },
+    {
+      "id": "rc3",
+      "type": "shape",
+      "props": {
+        "x": 1700,
+        "y": 746,
+        "w": 52,
+        "h": 52,
+        "fill": "{md.sys.color.primary}",
+        "radius": "{md.sys.shape.corner.full}",
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0,
+        "clipH": 0
+      },
+      "motion": [
+        {
+          "use": "pop",
+          "at": "642f"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipW",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ]
+    },
+    {
+      "id": "rk3",
+      "type": "shape",
+      "props": {
+        "x": 1700,
+        "y": 746,
+        "w": 52,
+        "h": 52,
+        "fill": "none",
+        "stroke": "{md.sys.color.on-primary}",
+        "strokeWidth": 6,
+        "draw": 0,
+        "d": "M13 27 L23 37 L40 17",
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0,
+        "clipH": 0
+      },
+      "anim": [
+        {
+          "prop": "draw",
+          "to": 1,
+          "at": "648f",
+          "dur": 0.25,
+          "ease": "outQuad"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipW",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      }
+    },
+    {
+      "id": "rf3",
+      "type": "text",
+      "props": {
+        "text": "1 fix",
+        "x": 1560,
+        "y": 746,
+        "fontSize": 24,
+        "color": "{md.sys.color.on-primary-container}",
+        "fontWeight": 500,
+        "font": "flex",
+        "opacity": 0,
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0,
+        "clipH": 0
+      },
+      "anim": [
+        {
+          "prop": "opacity",
+          "to": 0.7,
+          "at": "651f",
+          "ease": "{md.sys.motion.spring.standard.effects.default}"
+        },
+        {
+          "prop": "opacity",
+          "to": 0,
+          "at": "704f",
+          "dur": 0.25,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipW",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0.01,
+          "at": "719f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        }
+      ],
+      "allow": {
+        "overlap": "part of one element"
+      }
+    },
+    {
+      "id": "ptr",
+      "type": "shape",
+      "props": {
+        "d": "M10 6 L10 74 L27 59 L39 86 L52 80 L41 54 L63 54 Z",
+        "w": 76,
+        "h": 94,
+        "fill": "{md.sys.color.on-surface}",
+        "stroke": "{md.sys.color.surface}",
+        "strokeWidth": 5
+      },
+      "path": [
+        {
+          "at": 0,
+          "x": 926.6,
+          "y": 1059.5
+        },
+        {
+          "at": "90f",
+          "x": 1214.6,
+          "y": 529.5
+        },
+        {
+          "at": "108f",
+          "x": 1142.6,
+          "y": 621.5
+        },
+        {
+          "at": "180f",
+          "x": 1244.1,
+          "y": 715.5
+        },
+        {
+          "at": "206f",
+          "x": 1164.1,
+          "y": 715.5
+        },
+        {
+          "at": "237f",
+          "x": 1148.3,
+          "y": 785.5
+        },
+        {
+          "at": "264f",
+          "x": 1700.6,
+          "y": 529.5
+        }
+      ],
+      "hotspot": [
+        0.15,
+        0.08
+      ],
+      "motion": [
+        {
+          "use": "fade",
+          "at": "12f"
+        },
+        {
+          "use": "tap",
+          "at": "90f"
+        },
+        {
+          "use": "tap",
+          "at": "108f"
+        },
+        {
+          "use": "tap",
+          "at": "180f"
+        },
+        {
+          "use": "tap",
+          "at": "237f"
+        },
+        {
+          "use": "tap",
+          "at": "264f"
+        }
+      ],
+      "allow": {
+        "overlap": "the pointer works on the panel"
+      }
+    },
+    {
+      "id": "ptr-tag",
+      "type": "shape",
+      "props": {
+        "w": 82,
+        "h": 46,
+        "fill": "{md.sys.color.primary}",
+        "radius": 14
+      },
+      "path": [
+        {
+          "at": 0,
+          "x": 993.6,
+          "y": 1117.5
+        },
+        {
+          "at": "90f",
+          "x": 1281.6,
+          "y": 587.5
+        },
+        {
+          "at": "108f",
+          "x": 1209.6,
+          "y": 679.5
+        },
+        {
+          "at": "180f",
+          "x": 1311.1,
+          "y": 773.5
+        },
+        {
+          "at": "206f",
+          "x": 1231.1,
+          "y": 773.5
+        },
+        {
+          "at": "237f",
+          "x": 1215.3,
+          "y": 843.5
+        },
+        {
+          "at": "264f",
+          "x": 1767.6,
+          "y": 587.5
+        }
+      ],
+      "motion": [
+        {
+          "use": "fade",
+          "at": "12f"
+        }
+      ],
+      "allow": {
+        "overlap": "the pointer's name tag"
+      }
+    },
+    {
+      "id": "ptr-tagt",
+      "type": "text",
+      "props": {
+        "text": "You",
+        "x": 0,
+        "y": 0,
+        "fontSize": 28,
+        "color": "{md.sys.color.on-primary}",
+        "fontWeight": 600,
+        "font": "flex"
+      },
+      "path": [
+        {
+          "at": 0,
+          "x": 993.6,
+          "y": 1117.5
+        },
+        {
+          "at": "90f",
+          "x": 1281.6,
+          "y": 587.5
+        },
+        {
+          "at": "108f",
+          "x": 1209.6,
+          "y": 679.5
+        },
+        {
+          "at": "180f",
+          "x": 1311.1,
+          "y": 773.5
+        },
+        {
+          "at": "206f",
+          "x": 1231.1,
+          "y": 773.5
+        },
+        {
+          "at": "237f",
+          "x": 1215.3,
+          "y": 843.5
+        },
+        {
+          "at": "264f",
+          "x": 1767.6,
+          "y": 587.5
+        }
+      ],
+      "motion": [
+        {
+          "use": "fade",
+          "at": "12f"
+        }
+      ],
+      "allow": {
+        "overlap": "the pointer's name tag"
+      }
     }
   ]
 }

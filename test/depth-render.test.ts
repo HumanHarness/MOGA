@@ -158,3 +158,18 @@ test('a line in depth passes behind one card and in front of another', { timeout
   assert.ok(near(pixel(p, 460, H / 2), RED), 'the line passes in front of the right card');
   assert.ok(near(pixel(p, 460, H / 2 - 40), GREEN), 'the right card shows above the line');
 });
+
+test('an element on the frame (fixed) is drawn over the depth space', { timeout: 180000 }, async () => {
+  const deck = {
+    version: 2,
+    meta: { title: 'over', width: W, height: H, fps: 10, duration: 1, background: '#20242c' },
+    camera: { props: { lens: 800, aperture: 0 } },
+    elements: [
+      { id: 'badge', type: 'shape', fixed: true, props: { x: 320, y: 180, w: 60, h: 60, fill: RED }, allow: { overlap: 'it floats over the card' } },
+      { id: 'card', type: 'shape', props: { x: 320, y: 180, z: 200, w: 300, h: 200, fill: BLUE } },
+    ],
+  };
+  await run('put_composition', { name: 'over', composition: deck });
+  const [p] = await stills('over', [0.5]);
+  assert.ok(near(pixel(p, 320, 180), RED), 'the element on the frame shows over a near card');
+});
