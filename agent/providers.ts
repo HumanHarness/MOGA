@@ -46,6 +46,9 @@ export type Provider = {
   local?: boolean;
   /** Its model list answers without a key. */
   openList?: boolean;
+  /** A model it serves free on a key anyone can make (no card), to try MOGA with: what it is limited by is said in the
+   * Studio's setup (providers.free_<id>). Checked against each service's own pages on 2026-12-03. */
+  free?: { model: string; limits: string };
 };
 
 export const PROVIDERS: Provider[] = [
@@ -77,6 +80,10 @@ export const PROVIDERS: Provider[] = [
     headers: { 'x-title': 'MOGA' },
     env: 'OPENROUTER_API_KEY',
     openList: true,
+    free: {
+      model: 'nvidia/nemotron-3-ultra-550b-a55b:free',
+      limits: ':free models: 20 requests a minute and 50 a day (1,000 a day after buying $10 of credits); free providers may log prompts',
+    },
   },
   {
     id: 'anthropic',
@@ -104,6 +111,10 @@ export const PROVIDERS: Provider[] = [
     models: ['gemini-3-pro', 'gemini-3-flash'],
     browser: false,
     env: 'GEMINI_API_KEY',
+    free: {
+      model: 'gemini-3.8-flash',
+      limits: "Google AI Studio's free tier: daily limits per project; free-tier prompts may be used to improve Google's products",
+    },
   },
   {
     id: 'xai',
@@ -149,6 +160,7 @@ export const PROVIDERS: Provider[] = [
     models: ['glm-5.3', 'glm-5.3-flash'],
     browser: false,
     env: 'ZHIPU_API_KEY',
+    free: { model: 'glm-4.7-flash', limits: 'Free on BigModel, one request at a time' },
   },
   {
     id: 'qwen',

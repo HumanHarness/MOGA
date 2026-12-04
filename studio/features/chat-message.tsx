@@ -12,6 +12,7 @@ import { Dot } from '../ui/surface';
 import { Icon } from '../ui/icon';
 import { op, type Message, type Question, type Quote } from '../api';
 import {
+  agentModels,
   chat,
   composition,
   openComposition,
@@ -24,6 +25,7 @@ import {
   restoreTo,
   versions,
   replySteps,
+  uiLocale,
   tellError,
 } from '../store';
 import { quoteLabel } from './describe';
@@ -35,6 +37,28 @@ import { here, scoped } from '../scope';
 import { tabTitle } from './chat-mentions';
 import { Assignments, Reports, RoutedTo, sender } from './assignments';
 import { Later } from './held';
+import { limitText } from './model-limit';
+
+/** A reply its model's service refused: rate limited or its quota used up, said plainly, with when to try again; the
+ * service's own words and the log reference under it. */
+function LimitNotice(props: { m: Message }) {
+  const l = props.m.limit!;
+  const said = limitText(l, agentModels(), uiLocale());
+  return (
+    <View class="gap-(--space-1) rounded-(--radius-sm) bg-surface-container-high px-(--space-3) py-(--space-2)" testID="reply-limit">
+      <View class="flex-row items-center gap-(--space-2)">
+        <Icon name={l.kind === 'quota' ? 'calendar-clock' : 'timer'} size={16} tone="destructive" />
+        <Text class="min-w-0 flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{said.title}</Text>
+      </View>
+      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground">{said.hint}</Text>
+      {l.detail || props.m.ref ? (
+        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+          {[l.detail ? `${said.service}: ${l.detail}` : '', props.m.ref ? `(${props.m.ref})` : ''].filter(Boolean).join(' ')}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
 import { repliedWith } from './model-menu';
 import { money } from './usage';
 
@@ -455,9 +479,13 @@ export function Bubble(props: { m: Message }) {
         {/* the reply: its work folded (a card, or a line), then the answer in full */}
         {mine ? null : <Reply m={m} />}
         {!mine && chat()?.orchestrator ? <Assignments m={m} /> : null}
-        <If when={m.error}>
-          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{m.ref ? `${m.error} (${m.ref})` : m.error}</Text>
-        </If>
+        {m.limit ? (
+          <LimitNotice m={m} />
+        ) : (
+          <If when={m.error}>
+            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{m.ref ? `${m.error} (${m.ref})` : m.error}</Text>
+          </If>
+        )}
         {(m.asks ?? []).map((a) => (
           <Asked a={a} running={m.status === 'running'} />
         ))}

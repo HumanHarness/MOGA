@@ -1,7 +1,7 @@
 // Encoding settings: final and draft as before, and each advanced setting reaching ffmpeg's arguments.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { encodeArgs } from '../ops/render.ts';
+import { encodeArgs, pixelFormat, scaleCrop, videoExt } from '../ops/encode.ts';
 
 test('final and draft keep their x264 settings; advanced settings replace them one by one', () => {
   assert.deepEqual(encodeArgs(30, false), ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-g', '60']);
@@ -13,4 +13,32 @@ test('final and draft keep their x264 settings; advanced settings replace them o
   assert.ok(!h265.includes('-crf'));
   assert.deepEqual(h265.slice(10, 12), ['-g', '120']);
   assert.ok(h265.includes('hvc1'));
+});
+
+test('vp9 and prores: the codecs that keep alpha, in their own files', () => {
+  const vp9 = encodeArgs(30, false, { codec: 'vp9', crf: 30 }, true);
+  assert.deepEqual(vp9.slice(0, 2), ['-c:v', 'libvpx-vp9']);
+  // a constant quality in libvpx needs the bitrate cap off
+  assert.deepEqual(vp9.slice(vp9.indexOf('-crf'), vp9.indexOf('-crf') + 4), ['-crf', '30', '-b:v', '0']);
+  assert.ok(vp9.includes('-auto-alt-ref'));
+  // libvpx's speeds past good mode's last (5) are its realtime mode
+  assert.equal(vp9[vp9.indexOf('-deadline') + 1], 'realtime');
+  const slow = encodeArgs(30, false, { codec: 'vp9', preset: 'fast' });
+  assert.deepEqual(slow.slice(slow.indexOf('-deadline'), slow.indexOf('-deadline') + 4), ['-deadline', 'good', '-cpu-used', '4']);
+  assert.equal(pixelFormat('vp9', true), 'yuva420p');
+  assert.equal(pixelFormat('vp9', false), 'yuv420p');
+  const prores = encodeArgs(30, false, { codec: 'prores' }, true);
+  assert.deepEqual(prores.slice(0, 4), ['-c:v', 'prores_aw', '-profile:v', '4']);
+  assert.ok(!prores.includes('-crf'));
+  assert.equal(pixelFormat('prores', true), 'yuva444p10le');
+  assert.equal(encodeArgs(30, false, { codec: 'prores' })[3], '3');
+  assert.equal(encodeArgs(30, true, { codec: 'prores' })[3], '1');
+  assert.deepEqual([videoExt('h264'), videoExt('h265'), videoExt('vp9'), videoExt('prores')], ['mp4', 'mp4', 'webm', 'mov']);
+});
+
+test('a crop is cut to even sides inside the frame, at the render scale', () => {
+  assert.deepEqual(scaleCrop({ x: 160, y: 140, w: 1600, h: 800 }, 1, 1920, 1080), { x: 160, y: 140, w: 1600, h: 800 });
+  assert.deepEqual(scaleCrop({ x: 160, y: 140, w: 1600, h: 800 }, 0.5, 1920, 1080), { x: 80, y: 70, w: 800, h: 400 });
+  // a box that runs off the frame keeps the part inside it
+  assert.deepEqual(scaleCrop({ x: -101, y: 1000, w: 301, h: 200 }, 1, 1920, 1080), { x: 0, y: 1000, w: 200, h: 80 });
 });

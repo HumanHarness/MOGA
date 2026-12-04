@@ -21,7 +21,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:stage', { timeout: 15000 });
     await app.waitFor('id:part-name-intro-kicker', { timeout: 10000 });
     // closer in, so the block is wide enough to read its name
-    for (let k = 0; k < 3; k++) await app.keyboard.press('mod+plus');
+    for (let k = 0; k < 3; k++) await app.keyboard.press('plus');
     await app.wait(300);
     await app.drag('id:part-name-intro-kicker', { x: 0 });
     await app.drag('id:part-name-intro-kicker', { x: 0 });

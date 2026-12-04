@@ -8,7 +8,7 @@ export type StageMeta = { duration: number; fps: number; width: number; height: 
 type StageWindow = Window & {
   renderFrameIndex(n: number): void;
   renderFrame(t: number): void;
-  mogaCapture(scale: number): Promise<HTMLCanvasElement>;
+  mogaCapture(scale: number, alpha?: boolean): Promise<HTMLCanvasElement>;
   mogaSettled(): Promise<void>;
 };
 
@@ -89,11 +89,11 @@ export class StagePage {
   /** Inspect, the render-level checks, is part of the web stage already. */
   async addScriptTag(_o: unknown): Promise<void> {}
 
-  /** Paints frame n and takes a picture of it at the page's size. */
-  async capture(n: number, scale = this.scale): Promise<HTMLCanvasElement> {
+  /** Paints frame n and takes a picture of it at the page's size (with alpha: what is see-through stays so). */
+  async capture(n: number, scale = this.scale, alpha = false): Promise<HTMLCanvasElement> {
     this.window.renderFrameIndex(n);
     await this.window.mogaSettled();
-    return this.window.mogaCapture(scale);
+    return this.window.mogaCapture(scale, alpha);
   }
 
   async close(): Promise<void> {

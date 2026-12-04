@@ -36,9 +36,9 @@ import { Held, type Later } from './held.ts';
 import { lateAnswer, questionMs, recommended } from './ask.ts';
 export { checkClaims } from './claims.ts';
 import { compositionNow, pickLists } from './composition-index.ts';
+import { failure, type Failure } from './limits.ts';
 import { projectNow } from './project-now.ts';
 import { startWorking, stopWorking } from './working.ts';
-
 export type Region = { x: number; y: number; w: number; h: number };
 /** Where a judged example sits: what, when and where on screen, so an agent can go straight to it. */
 const exampleAttrs = (e: Example) =>
@@ -100,7 +100,7 @@ export type Quote =
 export type Routed = { chat: string; title: string; how: 'started' | 'sent' };
 /** A question or permission a turn waits on the person for. */
 type Asking = Omit<NonNullable<Message['asks']>[number], 'answers'>;
-export type Message = {
+export type Message = Failure & {
   id: string;
   role: 'user' | 'agent';
   text: string;
@@ -904,7 +904,7 @@ export class Chats {
         })
         .catch((e: Error) => {
           reply.status = 'error';
-          reply.error = e.message;
+          Object.assign(reply, failure(e));
           reply.ref = logError('agent.turn_end', e, {
             ...scope,
             ms: Date.now() - Date.parse(reply.at),

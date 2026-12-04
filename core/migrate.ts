@@ -104,6 +104,7 @@ function fromScenes(doc: DocV1 & { scenes: Scene[] }): { doc: Doc; renamed: Rena
       const out = { ...l, id: re(l.id)! };
       if (l.clicks) out.clicks = re(l.clicks);
       if (l.on) out.on = re(l.on);
+      if (l.card) out.card = re(l.card);
       return out;
     });
     const g: Layer = { id: s.id, type: 'composition', start: s.start, end: s.end };

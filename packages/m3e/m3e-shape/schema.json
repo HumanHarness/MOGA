@@ -1,6 +1,6 @@
 {
   "title": "Shape",
-  "description": "Any of the M3 Expressive shapes, morphing between two of them.",
+  "description": "Any of the M3 Expressive shapes, morphing between two of them; filled, outlined or a ring, and stretched into a bar with round ends.",
   "properties": {
     "from": {
       "type": "string",
@@ -85,18 +85,55 @@
     "width": {
       "type": "number",
       "description": "Width (px)",
-      "default": 120
+      "default": 120,
+      "x-m3e-animatable": true
     },
     "height": {
       "type": "number",
       "description": "Height (px)",
-      "default": 120
+      "default": 120,
+      "x-m3e-animatable": true
+    },
+    "stretch": {
+      "type": "string",
+      "description": "Not square: \"scale\" stretches the whole shape (a circle becomes an oval); \"ends\" keeps its ends and stretches its middle (a circle becomes a pill-shaped bar)",
+      "default": "scale",
+      "enum": ["scale", "ends"]
     },
     "color": {
       "type": "string",
       "description": "Fill",
       "default": "{md.sys.color.primary}",
       "x-m3e-token": "color"
+    },
+    "fillOpacity": {
+      "type": "number",
+      "description": "Fill opacity 0→1 (0 with a stroke: a ring)",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    },
+    "strokeWidth": {
+      "type": "number",
+      "description": "Outline width (px, 0 none), drawn inside the box",
+      "default": 0,
+      "minimum": 0,
+      "x-m3e-animatable": true
+    },
+    "strokeColor": {
+      "type": "string",
+      "description": "Outline colour (default: the fill colour)",
+      "default": "",
+      "x-m3e-token": "color"
+    },
+    "draw": {
+      "type": "number",
+      "description": "How much of the outline shows 0→1, from the top going clockwise",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
     },
     "icon": {
       "type": "string",

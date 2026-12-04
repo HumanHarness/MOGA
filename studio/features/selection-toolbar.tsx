@@ -3,6 +3,7 @@
 // bar for the stretch's ends, thumbs, the words and send (to the agent, which queues it), hide, focus and quote. Opened (the
 // chevron, or a pause over it), the path and the elements, then tags and dimensions. Moved by its grip, it stays inside
 // the window and where it was left, and it keeps out of the way while the tracks are being brushed. The 反馈与历史 panel no longer comes up on a pick: only when it is asked for.
+import { inContent } from '../ui/zoom';
 import { computed, signal, Storage, Text, View } from 'nsh';
 import { IconButton, VerdictSplit } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -125,12 +126,16 @@ export function SelectionToolbar() {
               class={`h-10 w-6 items-center justify-center rounded-(--radius-sm) ${dragging() ? 'bg-secondary-container' : 'hover:bg-accent'}`}
               style={{ cursor: dragging() ? 'grabbing' : 'grab' }}
               onStartShouldSetResponder={() => true}
-              onResponderGrant={(e) => {
+              onResponderGrant={(raw) => {
+                const e = inContent(raw);
                 const p = place();
                 from = { px: e.pageX, py: e.pageY, x: p.x, b: p.b };
                 dragging.set(true);
               }}
-              onResponderMove={(e) => at.set(clamp({ x: from.x + e.pageX - from.px, b: from.b - (e.pageY - from.py) }))}
+              onResponderMove={(raw) => {
+                const e = inContent(raw);
+                at.set(clamp({ x: from.x + e.pageX - from.px, b: from.b - (e.pageY - from.py) }));
+              }}
               onResponderRelease={drop}
               onResponderTerminate={drop}
               accessibilityLabel={tr('toolbar.move')}

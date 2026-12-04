@@ -6,6 +6,7 @@
 //                    the pointer, so the ends land on the frames where the problem starts and stops
 //   an element       tap: pick it and seek there; drag inside it: part of its time, kept on its own clock and the film's
 // Times snap to frames.
+import { inContent } from '../ui/zoom';
 import { computed, Scroll, Text, View } from 'nsh';
 import { Panel, PanelHeader } from '../ui/panel';
 import { Button as Press, Input } from 'nsh/base';
@@ -17,6 +18,7 @@ import { iconOfTrack, trackLabel } from './labels';
 import { op, type Note, type Timeline } from '../api';
 import { Picker } from '../ui/select';
 import { composition, listedAsNote, playhead, refresh, selection, timeline, duration, type ElementPick, tellError } from '../store';
+import { layerFocus, layerSpan } from './layer-focus';
 import { comparing } from './compare';
 import { whole } from './review';
 import { OpenTabs, tabsInTimeline } from './tabs';
@@ -25,6 +27,7 @@ import {
   hiddenTracks,
   noteFocused,
   pickComposition,
+  pickLayer,
   pickTrack,
   secondPress,
   seek,
@@ -43,7 +46,7 @@ import { Lane, Ruler, Span, brushEnd, brushMove, brushStart, brushing, drawn, on
 export { edgeStep } from './timeline-brush';
 import { homeOf, partial, picked, shownRows, toggleGroup, type Block, type Row } from './timeline-rows';
 export { rowsOf, toggleGroup } from './timeline-rows';
-import { HEADER, HEAD_W, ROW, frameAll, left, pinch, pps, same, sideways, wheel, width, zoom } from './timeline-view';
+import { HEADER, HEAD_W, ROW, frameAll, left, pinch, pps, same, sideways, view, wheel, width, zoom } from './timeline-view';
 export { frameAll, frameStretch, panTo, timeLeft, zoom, zoomTo } from './timeline-view';
 import { NoteDetail, showResolved, waiting } from './timeline-note';
 
@@ -95,11 +98,13 @@ function GroupLane(props: { row: Extract<Row, { kind: 'group' }>; pps: number; i
     <Lane row={ROW.track} testID={`group-${g.id}`} track={props.index}>
       <View
         onStartShouldSetResponder={() => true}
-        onResponderGrant={(e) => {
+        onResponderGrant={(raw) => {
+          const e = inContent(raw);
           at = { x: e.pageX, moved: false };
           brushStart(e, g.start + e.locationX / props.pps, props.index);
         }}
-        onResponderMove={(e) => {
+        onResponderMove={(raw) => {
+          const e = inContent(raw);
           if (Math.abs(e.pageX - at.x) >= 3) at.moved = true;
           brushMove(e);
         }}
@@ -224,8 +229,8 @@ function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number
         return (
           <View
             onStartShouldSetResponder={() => true}
-            onResponderGrant={(e) => brushStart(e, p.start + e.locationX / props.pps, props.index, { ...p, track: t.track })}
-            onResponderMove={brushMove}
+            onResponderGrant={(e) => brushStart(inContent(e), p.start + e.locationX / props.pps, props.index, { ...p, track: t.track })}
+            onResponderMove={(e) => brushMove(inContent(e))}
             onResponderRelease={brushEnd}
             onResponderTerminate={brushEnd}
             class={`absolute top-(--space-2) bottom-(--space-2) justify-center gap-(--space-1) overflow-hidden group rounded-(--radius-sm) px-(--space-3) hover:opacity-90 ${picked(p) ? 'bg-primary' : (lookOf(t)?.fill ?? 'bg-surface-container-highest')} ${unseen() ? 'opacity-40' : ''}`}
@@ -419,8 +424,8 @@ function TrackHeader(props: { track: string; name: string; icon: IconName; tone?
 export function TimelinePanel() {
   const tl = timeline;
   const d = computed(() => duration() || 1);
-  // the window's left edge stays inside the video as the zoom changes
-  const maxLeft = computed(() => Math.max(0, d() - d() / zoom()));
+  // the window's left edge stays inside the video (on a layer's tab, its element's stretch) as the zoom changes
+  const maxLeft = computed(() => Math.max(view().from, view().to - (view().to - view().from) / zoom()));
   // all feedback in one lane: comments (notes) and good / bad marks (examples). Like a document's
   // comments, settled people's notes leave the lane unless asked for; waiting ones stay until reviewed
   const notes = computed(() => (tl()?.notes ?? []).filter((n) => !n.lost && listedAsNote(n)));
@@ -433,12 +438,15 @@ export function TimelinePanel() {
   const feed = computed<FeedItem[]>(() => {
     const t = tl();
     if (!t) return [];
+    // on a layer's tab, only what was said about a moment inside its element's stretch
+    const s = layerSpan();
+    const inSpan = (from: number, to?: number) => !s || ((to ?? from) >= s.from - 1e-3 && from <= s.to + 1e-3);
     const out: FeedItem[] = notes()
-      .filter((n) => (showResolved() || live(n)) && !homeOf(t, n.scene, n.layer, n.t))
+      .filter((n) => (showResolved() || live(n)) && !homeOf(t, n.scene, n.layer, n.t) && inSpan(n.t, n.to))
       .map((n) => ({ key: `note-${n.id}`, t: n.t, to: n.to, note: n }));
     for (const e of marks()) {
-      const s = exampleSpan(t, e);
-      if (s) out.push({ key: `example-${e.id}`, t: s.t, to: s.to, example: e });
+      const x = exampleSpan(t, e);
+      if (x && inSpan(x.t, x.to)) out.push({ key: `example-${e.id}`, t: x.t, to: x.to, example: e });
     }
     return out;
   });
@@ -469,19 +477,40 @@ export function TimelinePanel() {
           {/* the ruler family stays put; the tracks scroll under it. A wheel over it zooms */}
           <View class="flex-row" onWheel={bind(wheel)}>
             <View class={`${HEADER} mr-(--space-1) bg-surface-container`}>
-              <Press
-                onPress={() => {
-                  pickComposition();
-                  frameAll();
-                }}
-                selected={same(selection(), { scope: 'composition' })}
-                class={`${ROW.ruler} mb-(--space-1) flex-row items-center gap-(--space-2) px-(--space-4) hover:bg-surface-container-highest selected:bg-secondary-container`}
-                accessibilityLabel={tr('timeline.select_all')}
-                testID="select-composition"
+              <If
+                when={layerFocus()}
+                else={
+                  <Press
+                    onPress={() => {
+                      pickComposition();
+                      frameAll();
+                    }}
+                    selected={same(selection(), { scope: 'composition' })}
+                    class={`${ROW.ruler} mb-(--space-1) flex-row items-center gap-(--space-2) px-(--space-4) hover:bg-surface-container-highest selected:bg-secondary-container`}
+                    accessibilityLabel={tr('timeline.select_all')}
+                    testID="select-composition"
+                  >
+                    <Icon name="film" size={16} tone="muted-foreground" />
+                    <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`${tr('pick.composition_word')} · ${d().toFixed(1)} s`}</Text>
+                  </Press>
+                }
               >
-                <Icon name="film" size={16} tone="muted-foreground" />
-                <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`${tr('pick.composition_word')} · ${d().toFixed(1)} s`}</Text>
-              </Press>
+                {/* a layer's tab: the element and its own stretch; a press picks all of it again */}
+                <Press
+                  onPress={() => {
+                    pickLayer(layerFocus()!.scene, layerFocus()!.layer);
+                    frameAll();
+                  }}
+                  class={`${ROW.ruler} mb-(--space-1) flex-row items-center gap-(--space-2) px-(--space-4) hover:bg-surface-container-highest`}
+                  accessibilityLabel={tr('timeline.select_element', { name: layerFocus()!.layer })}
+                  testID="select-element"
+                >
+                  <Icon name="component" size={16} tone="muted-foreground" />
+                  <Text class="truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                    {layerSpan() ? `${layerSpan()!.from.toFixed(1)}–${layerSpan()!.to.toFixed(1)} s` : layerFocus()!.layer}
+                  </Text>
+                </Press>
+              </If>
               <HeaderCell
                 title={`${tr('timeline.feedback_lane')} ${waitingCount() || ''}${settled() ? ` · ${showResolved() ? tr('timeline.hide_resolved', { n: settled() }) : tr('timeline.show_resolved', { n: settled() })}` : ''}`}
                 icon="message-square"
@@ -537,9 +566,9 @@ export function TimelinePanel() {
           <If when={zoom() > 1}>
             <View class="h-6 flex-row items-center pr-(--space-4)" style={{ paddingLeft: HEAD_W }}>
               <ScrollBar
-                value={Math.min(left(), maxLeft())}
-                max={Math.max(maxLeft(), 0.01)}
-                onChange={(v) => left.set(v)}
+                value={Math.min(left(), maxLeft()) - view().from}
+                max={Math.max(maxLeft() - view().from, 0.01)}
+                onChange={(v) => left.set(view().from + v)}
                 label={tr('timeline.position')}
                 testID="timeline-scroll"
               />

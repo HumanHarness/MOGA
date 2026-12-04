@@ -263,6 +263,8 @@ export type Message = {
   asks?: { id: string; tool: string; title?: string; allow?: boolean; questions?: Question[]; answers?: Record<string, string> }[];
   status?: 'running' | 'done' | 'error';
   error?: string;
+  /** The error was the model's service refusing for now (rate limited, quota used up): said plainly above the error. */
+  limit?: ModelLimit & { provider: string; model: string; detail?: string };
   /** The error's reference in the log (Settings › Diagnostics, `moga logs <ref>`). */
   ref?: string;
   /** The version the project was at when this reply started. */
@@ -421,7 +423,9 @@ export type EngineId = 'api' | 'claude' | 'codex' | 'deepseek';
 export type Engine = { id: EngineId; label: string; ok: boolean; detail: string };
 /** A model to answer with, picked in the composer: the engine's own (Claude Code's, Codex's) or a service's (api). */
 export type Pick = { model?: string; provider?: string };
-export type AgentModel = { id: string; name?: string; isDefault?: boolean };
+/** A model's service refusing it for now: too many requests, or its quota used up; `until` when to try again (ms). */
+export type ModelLimit = { kind: 'rate' | 'quota'; until?: number };
+export type AgentModel = { id: string; name?: string; isDefault?: boolean; limit?: ModelLimit };
 /** Who serves a set of models (list_agent_models): Claude Code or Codex on its login (a subscription or a key), or a
  * model service on its key. */
 export type ModelGroup = {

@@ -76,15 +76,17 @@ export const brandTitle = (b: Brand) => BRANDS[b].title;
 
 /** A maker's mark: in its own colours, or tinted like an icon when it has one colour; a model with no known maker gets the bot icon. */
 export function BrandIcon(props: { brand?: Brand; size?: 16 | 18 | 20 | 24; tone?: Tone }) {
-  const size = props.size ?? 20;
-  const b = props.brand ? BRANDS[props.brand] : undefined;
-  if (!b) return <Icon name="bot" size={size} tone={props.tone ?? 'muted-foreground'} />;
+  const size = () => props.size ?? 20;
+  // read where it is drawn, so a mark follows its brand as that changes (a model picked in the setup card)
+  const b = () => (props.brand ? BRANDS[props.brand] : undefined);
   return (
-    <Image
-      src={b.src}
-      style={b.tint ? { width: size, height: size, tintColor: token(props.tone ?? 'foreground') } : { width: size, height: size }}
-      testID={`brand-${props.brand}`}
-    />
+    <If when={b()} else={<Icon name="bot" size={size()} tone={props.tone ?? 'muted-foreground'} />}>
+      <Image
+        src={b()!.src}
+        style={b()!.tint ? { width: size(), height: size(), tintColor: token(props.tone ?? 'foreground') } : { width: size(), height: size() }}
+        testID={`brand-${props.brand}`}
+      />
+    </If>
   );
 }
 

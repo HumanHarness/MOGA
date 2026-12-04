@@ -5,6 +5,7 @@ import { iconOfComposition, labelOf, type CompositionIcon, type Label } from '..
 import { Storage, untracked } from 'nsh';
 import { type Timeline } from '../api';
 import { selection, timeline } from '../store';
+import { layerFocus } from './layer-focus';
 import { picksOf } from './feedback';
 import { here, scoped, scopedComputed, scopeEffect } from '../scope';
 
@@ -101,8 +102,19 @@ export const partsOf = (r: Row) => (r.kind === 'group' ? r.parts : r.t.parts);
 /** The rows drawn now, in order: what a brush across rows takes elements from. */
 export const shownRows = scopedComputed(() => {
   const t = timeline();
-  return t ? rowsOf(t, isOpen) : [];
+  if (!t) return [];
+  // a layer's tab: the one row of its element, nothing else
+  const f = layerFocus();
+  if (f) return focusRows(t, f.scene, f.layer);
+  return rowsOf(t, isOpen);
 });
+/** The row of one element alone: its track, holding only its own block (the same block, so what was said sits on it). */
+export function focusRows(tl: Timeline, scene: string, layer: string): Row[] {
+  return tl.tracks
+    .map((t) => ({ ...t, parts: t.parts.filter((p) => p.layer === layer && (!scene || p.scene === scene)) }))
+    .filter((t) => t.parts.length)
+    .map((t) => ({ kind: 'track', t, group: '' }));
+}
 // what is picked from the preview (or anywhere) opens its group, so the timeline shows it
 scopeEffect(() => {
   const ps = picksOf(selection());

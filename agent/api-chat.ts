@@ -6,6 +6,7 @@ import { fromCompletion } from '../ops/usage.ts';
 import { LOAD, REPLY, RUN, toolset } from './toolset.ts';
 import { compactResult } from './results.ts';
 import { EDITS, LINT_ROUNDS, lintReport, touch, type Touched } from './endlint.ts';
+import { clearLimit, LimitError, noteLimit, readLimit } from './limits.ts';
 
 export type { Image, Tool, Tools } from './turn.ts';
 /** `provider` names the service in the usage ledger (a ProviderId). */
@@ -44,10 +45,12 @@ function settled(m: Msg, all: Msg[]): Msg {
 }
 
 // A busy service (429) or one that failed for a moment (5xx) is asked again, waiting as it says (Retry-After) or longer
-// each time, before the turn gives up: a long turn makes dozens of requests, and one refused should not end it. A
-// request whose answer has not arrived whole within `ms` (a connection that went quiet) is asked again too, instead
-// of holding the turn for ever.
+// each time, before the turn gives up: a long turn makes dozens of requests, and one refused should not end it. A quota
+// used up, or a wait longer than a minute, is not waited out: the turn ends at once and says so (limits.ts). A request
+// whose answer has not arrived whole within `wait` (a connection that went quiet) is asked again too, instead of
+// holding the turn for ever.
 export const RETRY = { tries: 8, ms: 2000, wait: Number(process.env.MOGA_REQUEST_MS ?? 240_000) };
+const WAIT_MAX = 60_000;
 async function post(send: (signal: AbortSignal) => Promise<Response>, signal?: AbortSignal): Promise<{ res: Response; body: unknown }> {
   for (let n = 1; ; n++) {
     // a timer that keeps the process alive while it waits (AbortSignal.timeout's does not)
@@ -67,8 +70,13 @@ async function post(send: (signal: AbortSignal) => Promise<Response>, signal?: A
       clearTimeout(timer);
     }
     if ((res.status !== 429 && res.status < 500) || n >= RETRY.tries || signal?.aborted) return { res, body };
+    const now = Date.now();
+    if (res.status === 429) {
+      const limit = readLimit(429, res.headers, body ?? {}, now);
+      if (limit && (limit.kind === 'quota' || (limit.until && limit.until - now > WAIT_MAX))) return { res, body };
+    }
     const after = Number(res.headers.get('retry-after'));
-    const wait = Math.min(60_000, Number.isFinite(after) && after > 0 ? after * 1000 : RETRY.ms * 2 ** (n - 1));
+    const wait = Math.min(WAIT_MAX, Number.isFinite(after) && after > 0 ? after * 1000 : RETRY.ms * 2 ** (n - 1));
     await new Promise((r) => setTimeout(r, wait));
   }
 }
@@ -150,6 +158,16 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         i.signal,
       );
       const body = rec(answered);
+      if (!res.ok) {
+        // a rate limit or a used-up quota: said as one, and the model marked in the picker until it can answer
+        const limit = readLimit(res.status, res.headers, body);
+        if (limit) {
+          const l = { ...limit, provider: api.provider, model: api.model };
+          noteLimit(l);
+          throw new LimitError(l);
+        }
+      }
+      if (res.ok) clearLimit(api.provider, api.model);
       if (!res.ok) throw new Error(`${api.model} answered ${res.status}: ${rec(body.error).message ?? JSON.stringify(body).slice(0, 300)}`);
       const used = fromCompletion(api.provider, String(body.model || api.model), body.usage);
       if (used) on({ kind: 'usage', usage: used, billing: used.billing ?? 'key' });

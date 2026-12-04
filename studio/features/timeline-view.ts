@@ -3,7 +3,8 @@
 // it. Split from timeline.tsx.
 import { type PinchEvent, type WheelEvent } from 'nsh';
 import { playhead, duration, type Selection } from '../store';
-import { scoped, scopedComputed } from '../scope';
+import { layerSpan } from './layer-focus';
+import { scoped, scopedComputed, scopeEffect } from '../scope';
 
 // row heights, shared by the header column and the lanes so they stay in line
 export const ROW = { ruler: 'h-12', lane: 'h-7', track: 'h-10' } as const;
@@ -38,23 +39,36 @@ export const LANE = 28 + 4; // h-7 and the gap under it
 export const zoom = scoped(1);
 export const width = scoped(0);
 export const left = scoped(0);
-export const pps = scopedComputed(() => (Math.max(width() - 16, 100) / (duration() || 1)) * zoom());
-export const extent = scopedComputed(() => (duration() || 1) * pps() + 16);
+/** The stretch the timeline covers: the whole video, or on a layer's tab that element's own start to end. */
+export const view = scopedComputed(() => layerSpan() ?? { from: 0, to: duration() || 1 });
+const span = () => Math.max(view().to - view().from, 1 / 30);
+/** Keeps the left edge where the window it shows stays inside the stretch. */
+const clampLeft = (t: number, z = zoom()) => Math.max(view().from, Math.min(view().to - span() / z, t));
+export const pps = scopedComputed(() => (Math.max(width() - 16, 100) / span()) * zoom());
+export const extent = scopedComputed(() => view().to * pps() + 16);
+// a layer's tab opens on its element's whole stretch; leaving it, the video is shown whole again
+let wasSpan = false;
+scopeEffect(() => {
+  const s = layerSpan();
+  if (s) {
+    zoom.set(1);
+    left.set(s.from);
+  } else if (wasSpan) frameAll();
+  wasSpan = !!s;
+});
 /** Zooms, keeping the playhead where it is on screen when it can. */
 export function zoomTo(z: number) {
-  const d = duration() || 1;
   const next = Math.max(1, Math.min(24, z));
   zoom.set(next);
-  left.set(Math.max(0, Math.min(d - d / next, playhead() - d / next / 2)));
+  left.set(clampLeft(playhead() - span() / next / 2, next));
 }
 /** A wheel over the ruler and the lanes: up and down zoom about the playhead (a touchpad's two fingers too), sideways
  * (or with Shift) moves along the film. */
 export function wheel(e: WheelEvent) {
-  const d = duration() || 1;
   const k = e.deltaMode === 'lines' ? 16 : 1;
   const dx = e.modifiers.shift ? e.delta.y : e.delta.x;
   if (Math.abs(dx) > Math.abs(e.delta.y) || e.modifiers.shift) {
-    left.set(Math.max(0, Math.min(d - d / zoom(), left() + (dx * k) / pps())));
+    left.set(clampLeft(left() + (dx * k) / pps()));
     return;
   }
   zoomTo(zoom() * Math.exp((-e.delta.y * k) / 200));
@@ -68,19 +82,18 @@ export function sideways(e: WheelEvent) {
 export const pinch = (e: PinchEvent) => zoomTo(zoom() * (1 + e.delta));
 /** Level of detail: the timeline frames one stretch (a component's, a scene's), or the whole video again. */
 export function frameStretch(from: number, to: number) {
-  const d = duration() || 1;
   if (to <= from) return;
-  const w = Math.min(d, (to - from) * 1.2);
-  zoom.set(Math.max(1, d / w));
-  left.set(Math.max(0, Math.min(d - w, from - (w - (to - from)) / 2)));
+  const w = Math.min(span(), (to - from) * 1.2);
+  const z = Math.max(1, span() / w);
+  zoom.set(z);
+  left.set(clampLeft(from - (w - (to - from)) / 2, z));
 }
 export function frameAll() {
   zoom.set(1);
-  left.set(0);
+  left.set(view().from);
 }
 /** The time at the lanes' left edge, and moving it there (as a sideways swipe does), kept inside the video. */
 export const timeLeft = () => left();
 export function panTo(t: number) {
-  const d = duration() || 1;
-  left.set(Math.max(0, Math.min(d - d / zoom(), t)));
+  left.set(clampLeft(t));
 }
