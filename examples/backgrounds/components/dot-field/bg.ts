@@ -145,12 +145,18 @@ export class Shader {
     this.prog = prog;
   }
 
-  /** Draw a frame at the box's size (in CSS px) times `scale`, with these uniforms (uRes and uT are set here). */
-  draw(w: number, h: number, scale: number, t: number, uniforms: Record<string, Uniform>) {
+  /** Draw a frame at the box's size (in CSS px) times `scale`, but never at more pixels than the box shows at (a small
+   * preview draws a small canvas), with these uniforms (uRes and uT are set here). Uniforms in frame pixels come from
+   * a function of `k`, the canvas pixels per frame pixel. */
+  draw(w: number, h: number, scale: number, t: number, uniforms: Record<string, Uniform> | ((k: number) => Record<string, Uniform>)) {
     const gl = this.gl;
     if (!gl || !this.prog) return;
-    const cw = Math.max(1, Math.round(w * scale));
-    const ch = Math.max(1, Math.round(h * scale));
+    const shown = this.canvas.getBoundingClientRect().width * (globalThis.devicePixelRatio || 1);
+    // a preview smaller than the frame draws at 70% of the pixels it shows (still smooth, half the GPU's work); a
+    // render, which shows the whole frame, draws at `scale`
+    const k = shown > 0 && shown < w ? clamp(Math.min(scale, (shown / w) * 0.7), 0.05, scale) : scale;
+    const cw = Math.max(1, Math.round(w * k));
+    const ch = Math.max(1, Math.round(h * k));
     if (this.canvas.width !== cw || this.canvas.height !== ch) {
       this.canvas.width = cw;
       this.canvas.height = ch;
@@ -158,7 +164,7 @@ export class Shader {
     gl.viewport(0, 0, cw, ch);
     this.uni('uRes', [cw, ch]);
     this.uni('uT', t);
-    for (const [k, v] of Object.entries(uniforms)) this.uni(k, v);
+    for (const [name, v] of Object.entries(typeof uniforms === 'function' ? uniforms(cw / w) : uniforms)) this.uni(name, v);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
