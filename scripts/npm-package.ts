@@ -17,7 +17,7 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const OUT = path.join(ROOT, 'out', 'npm');
 const NAME = 'moga';
 /** Where the official MCP Registry lists the server; npm checks the package claims it (package.json "mcpName"). */
-const MCP_NAME = 'io.github.humanharness/moga';
+const MCP_NAME = 'io.github.HumanHarness/moga';
 
 /** Read from REPO at run time, so shipped as they are. */
 const FILES = ['runtime', 'core', 'tokens', 'styles', 'skills', 'examples/sample', 'examples/sample-en', 'studio-web', 'LICENSE'];

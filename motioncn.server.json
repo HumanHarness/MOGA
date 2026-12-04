@@ -1,6 +1,6 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.humanharness/motioncn",
+  "name": "io.github.HumanHarness/motioncn",
   "title": "Motioncn",
   "description": "Motion components your agent installs: animated titles, transitions, charts and backgrounds.",
   "websiteUrl": "https://motioncn.dev",
