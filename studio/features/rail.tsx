@@ -8,7 +8,7 @@
 // down the rail, and the header's moves. Search and Settings sit at the bottom; on the web the desktop app's download above them.
 // When the switches are taller than the window (an iPad held sideways, a short window), the rail scrolls; on a touch
 // screen a swipe up or down scrolls it and only a sideways drag takes a panel out (DragSource).
-import { colorScheme, keymap, platform, Scroll, signal, Text, View, type ViewRef } from 'nsh';
+import { colorScheme, keymap, Scroll, signal, Text, View, type ViewRef } from 'nsh';
 import { LogoMark } from '../ui/logo';
 import { Button as Press, Tooltip } from 'nsh/base';
 import { Icon } from '../ui/icon';
