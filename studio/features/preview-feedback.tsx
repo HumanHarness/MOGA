@@ -3,6 +3,7 @@
 // Split from preview.tsx.
 import { spot } from '../ui/spot';
 import { inContent } from '../ui/zoom';
+import { scrubCursor } from '../ui/scrub';
 import { computed, signal, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { SplitButton } from '../ui/select';
@@ -80,7 +81,8 @@ export function RangeBar(props: { compact?: boolean; fill?: boolean; id?: string
     <View
       ref={spot(`${id}-${end}`)}
       class="absolute top-0 bottom-0 w-6 -ml-(--space-4) items-center justify-center"
-      style={{ left: x(span()[end]) }}
+      // dragged, an end moves time (the preview follows it): the hand, as on the play bar
+      style={{ left: x(span()[end]), cursor: scrubCursor(dragging() === end) }}
       onStartShouldSetResponder={() => true}
       onResponderGrant={(e) => {
         held.set(around());
