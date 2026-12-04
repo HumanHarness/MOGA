@@ -11,8 +11,8 @@ import { platform, signal, Storage, View, type JSX } from 'nsh';
 
 /** Whether this build zooms itself (the desktop); on the web the browser's own zoom does it. */
 export const ZOOMS = platform.os !== 'web';
-/** The steps Ctrl/⌘ + and − go through, as Chrome's between half and double size. */
-export const STEPS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+/** The steps Ctrl/⌘ + and − go through: 5% at a time, from half to double size. */
+export const STEPS = Array.from({ length: 31 }, (_, i) => Math.round((0.5 + i * 0.05) * 100) / 100);
 const KEY = 'moga.zoom';
 
 /** The interface zoom, 1 for actual size. */
