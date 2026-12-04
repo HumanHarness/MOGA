@@ -99,6 +99,8 @@ export type HubItem = {
   media?: MediaInfo;
   audio?: string;
   sprite?: string;
+  /** a media item: the file itself, whole */
+  file?: string;
 };
 export type HubVersion = { version: string; hash: string; size: number; state: 'listed' | 'yanked'; reason?: string; published: string; url?: string };
 export type HubInfo = HubCard & { versions: HubVersion[]; items?: Omit<HubItem, 'whole' | 'package'>[] };
