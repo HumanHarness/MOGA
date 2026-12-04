@@ -7,6 +7,7 @@
 // its own bar; one that did not come in stays there, with why and a retry, and the switch marks it. A Hub package or a
 // project shows its bar on its own card. Callers never call import_file themselves: they call this module.
 import { Picker as Files, Text, View } from 'nsh';
+import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { Icon, type IconName } from '../ui/icon';
 import { IconButton } from '../ui/button';
@@ -47,6 +48,8 @@ export type Job = {
   error?: string;
   /** What it became, once in. */
   kind?: Imported['kind'] | 'component';
+  /** A file of the project still to come (via later): where it lands, which opens in the preview while it comes. */
+  path?: string;
 };
 /** What a job's work is told as it goes. */
 export type Progress = { at(done: number, bytes?: number): void; state(s: Job['state'], attempt?: number): void };
@@ -109,9 +112,17 @@ function settle(w: Win) {
   );
 }
 /** Lists things before any starts, so a person sees at once everything they brought in. */
-function queue(w: Win, items: { name: string; via: Via; bytes?: number }[]): string[] {
+function queue(w: Win, items: { name: string; via: Via; bytes?: number; path?: string }[]): string[] {
   clearTimeout(lingering.get(w.key));
-  const add = items.map((x) => ({ id: newId(), name: x.name, via: x.via, bytes: x.bytes ?? 0, done: 0, state: 'waiting' as const }));
+  const add = items.map((x) => ({
+    id: newId(),
+    name: x.name,
+    via: x.via,
+    bytes: x.bytes ?? 0,
+    done: 0,
+    state: 'waiting' as const,
+    ...(x.path ? { path: x.path } : {}),
+  }));
   // what came in before is done with: the batch is this one, and the failures still waiting on a retry
   w.run(() => jobs.update((all) => [...all.filter(kept), ...add]));
   return add.map((j) => j.id);
@@ -379,7 +390,7 @@ export async function importLater(all: Later[]): Promise<Imported[]> {
   if (!files.length) return [];
   const ids = queue(
     w,
-    files.map((f) => ({ name: name(f), via: 'later' as const, bytes: f.size })),
+    files.map((f) => ({ name: name(f), via: 'later' as const, bytes: f.size, path: f.path })),
   );
   const got: Imported[] = [];
   for (const [n, f] of files.entries())
@@ -523,12 +534,15 @@ export function JobActions(props: { j: Job }) {
 
 /** A picture's stand-in in the library while its file comes in: the kind's icon, how far, its name; once failed, why,
  * with a retry. */
-export function ImportPlaceholder(props: { j: Job; width?: number; radius: number }) {
+export function ImportPlaceholder(props: { j: Job; width?: number; radius: number; onPress?: () => void }) {
   const j = () => props.j;
   const failed = () => j().state === 'failed';
   return (
-    <View
-      class="gap-(--space-2) rounded-(--radius-lg) bg-surface-container p-(--space-3)"
+    <Press
+      onPress={props.onPress}
+      disabled={!props.onPress}
+      accessibilityLabel={j().name}
+      class={`gap-(--space-2) rounded-(--radius-lg) bg-surface-container p-(--space-3) ${props.onPress ? 'hover:bg-surface-container-high' : ''}`}
       style={props.width ? { width: props.width } : undefined}
       testID={`importing-${j().name}`}
     >
@@ -553,17 +567,20 @@ export function ImportPlaceholder(props: { j: Job; width?: number; radius: numbe
         </View>
         <JobActions j={j()} />
       </View>
-    </View>
+    </Press>
   );
 }
 
 /** A file still coming in, as a row in the list view: its kind, its name over how far it has got (or why it did not). */
-export function ImportingRow(props: { j: Job }) {
+export function ImportingRow(props: { j: Job; onPress?: () => void }) {
   const j = () => props.j;
   const failed = () => j().state === 'failed';
   return (
-    <View
-      class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) bg-surface-container px-(--space-3) py-(--space-2)"
+    <Press
+      onPress={props.onPress}
+      disabled={!props.onPress}
+      accessibilityLabel={j().name}
+      class={`flex-row items-center gap-(--space-3) rounded-(--radius-lg) bg-surface-container px-(--space-3) py-(--space-2) ${props.onPress ? 'hover:bg-surface-container-high' : ''}`}
       testID={`importing-${j().name}`}
     >
       <Icon name={failed() ? 'circle-exclamation-point' : iconOf(j())} size={20} tone={failed() ? 'bad-foreground' : 'primary'} />
@@ -576,6 +593,6 @@ export function ImportingRow(props: { j: Job }) {
         )}
       </View>
       <JobActions j={j()} />
-    </View>
+    </Press>
   );
 }

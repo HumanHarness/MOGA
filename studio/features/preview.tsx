@@ -3,14 +3,14 @@
 // second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
 // a stretch of time. Circling a region stays for what is not one component.
 import { elementIcon, elementLabel } from './labels';
-import { computed, createMotion, effect, Image, Scroll, signal, Text, untracked, View, WebView, type InputRef } from 'nsh';
+import { computed, createMotion, effect, Scroll, signal, Text, untracked, View, WebView, type InputRef } from 'nsh';
 import { Button as Press, Input, TextView, type TextViewBlock, type TextViewDocument } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { spot, type Point } from '../ui/spot';
 import { wheelScrub } from './wheel-scrub';
 import type { Region } from '../api';
 import { Box } from '../ui/pick-box';
-import { base, fileUrl, op, WEB } from '../api';
+import { base, op, WEB } from '../api';
 import {
   asset,
   composition,
@@ -35,15 +35,15 @@ import { Icon } from '../ui/icon';
 import { Panel, PanelHeader } from '../ui/panel';
 import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
-import { heard, held, seekSound, sounding, toggleSound } from './listen';
 import { adds, clickLayer, pickedHere, pickLayer, openLayer, seek, picksOf } from './feedback';
-import { docTitle, isSound, OpenTabs, tabsInTimeline } from './tabs';
+import { docTitle, OpenTabs, tabsInTimeline } from './tabs';
 import { ExportButton } from './export';
 import { CompareLabels, CompareStage, comparing } from './compare';
 import { Slider } from '../ui/scrub';
 import { double, LASSO_STEP, Outline, outlineBox, pickTool, PickTool } from './preview-pick';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
+import { MediaNote, MediaStage, fileWaiting } from './preview-media';
 import { bind, here, scoped, scopedComputed, scopeEffect } from '../scope';
 import {
   SLOW_MS,
@@ -510,9 +510,6 @@ function Clock(props: { jump: string; onJump: (v: string) => void }) {
   );
 }
 
-const clockOf = (t: number) => (Number.isFinite(t) ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}` : '–:––');
-
-/** A picture under media/ fills the room it has, whole; a sound gets a play button and where it is, to listen to. */
 type DocText = { title: string; format: 'markdown' | 'code'; language?: string; text: string; path?: string };
 // a document at reading size: body text, headings that step down, tables and code at the body's small size
 const DOC_MD = {
@@ -558,47 +555,6 @@ function DocStage(props: { item: string }) {
           <TextView document={page()} class="text-(length:--type-body-large) leading-(--type-body-large-line) text-foreground" classes={DOC_MD} />
         </Scroll>
       </If>
-    </View>
-  );
-}
-
-function MediaStage(props: { path: string }) {
-  const name = () => props.path.slice(props.path.lastIndexOf('/') + 1);
-  const mine = () => held() === props.path;
-  const t = () => (mine() ? heard().t : 0);
-  const d = () => (mine() ? heard().d : NaN);
-  return (
-    <View class="flex-1 items-center justify-center px-(--space-7) pb-(--space-3)" testID="media-stage">
-      {isSound(props.path) ? (
-        <View class="w-full max-w-120 gap-(--space-4) rounded-(--radius-xl) bg-surface-container p-(--space-6)" testID="media-sound">
-          <View class="flex-row items-center gap-(--space-4)">
-            <IconButton
-              icon={sounding() === props.path ? 'pause' : 'play'}
-              label={`${sounding() === props.path ? tr('preview.pause') : tr('preview.play')} ${name()}`}
-              variant="filled"
-              onPress={() => toggleSound(props.path)}
-              testID="media-play"
-            />
-            <View class="flex-1 gap-(--space-1)">
-              <Text class="truncate text-(length:--type-title-medium) leading-(--type-title-medium-line) font-medium text-foreground">{name()}</Text>
-              <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="media-time">
-                {`${clockOf(t())} / ${clockOf(d())}`}
-              </Text>
-            </View>
-          </View>
-          <Slider
-            value={t()}
-            min={0}
-            max={Number.isFinite(d()) ? d() : 1}
-            step={0.1}
-            onChange={(v) => seekSound(props.path, v)}
-            label={tr('preview.heard')}
-            text={clockOf(t())}
-          />
-        </View>
-      ) : (
-        <Image src={fileUrl(props.path)} class="h-full w-full object-contain" accessibilityLabel={name()} testID="media-image" />
-      )}
     </View>
   );
 }
@@ -718,10 +674,11 @@ export function PreviewPane() {
     <Panel id={PREVIEW} testID="panel-preview">
       <Toolbar />
       <CopyNote />
+      <MediaNote />
       <View class="flex-1 flex-row pr-(--space-3) pb-(--space-3)">
-        {/* a picture or a sound has no stage or timeline: it is looked at, or listened to */}
+        {/* a picture or a sound has no stage or timeline: it is looked at, or listened to; a file still coming, its progress */}
         <If
-          when={!still()}
+          when={!still() && !fileWaiting()}
           else={docItem().startsWith('tokens:') ? <TokensPane /> : docItem() ? <DocStage item={docItem()} /> : <MediaStage path={mediaFile()} />}
         >
           <View class="flex-1">
