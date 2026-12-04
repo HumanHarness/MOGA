@@ -20,6 +20,9 @@ export type Tap = {
 export const ROW_IDLE = 'hover:bg-accent';
 export const CARD_IDLE = 'bg-surface-container-high hover:bg-surface-container-highest';
 
+/** The narrowest a card gets before a grid drops a column. */
+export const CARD_MIN = 168;
+
 /** The card's inset and the picture's corner, concentric with the card's. */
 export const CARD_PAD = 'space-3';
 export const PICTURE_RADIUS = concentric('radius-lg', CARD_PAD);
