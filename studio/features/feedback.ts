@@ -182,19 +182,30 @@ export function pickComposition() {
 export function pickFrame(t = playhead()) {
   selection.set({ scope: 'frame', t: +t.toFixed(3), label: tr('scope.frame') });
 }
-/**
- * The whole frame shown, as one thing to say something about (the preview's 批注 button): the playhead's frame, with
- * every element drawn on it (elements_at: on screen at that time and not hidden, grounds included, none left out), so
- * the note or mark made on it names them all. A frame with `layers` and no region is this whole frame.
- */
-export async function pickWholeFrame() {
-  const w = here();
+/** The playhead's frame and every element drawn on it (elements_at: on screen at that time and not hidden, grounds
+ * included, none left out), playing stopped: what 批注 (C) and 引用 (Shift+C) with nothing picked are about. */
+async function frameNow() {
   playing.set(false);
   const t = +playhead().toFixed(3);
   const c = composition();
   const on = c ? await op<{ elements: { element: string }[] }>('elements_at', { composition: c, t }).catch(() => null) : null;
-  const layers = [...new Set((on?.elements ?? []).map((e) => e.element))];
-  w.run(() => selection.set({ scope: 'frame', t, label: tr('scope.frame'), ...(layers.length ? { layers } : {}) }));
+  return { t, composition: c, layers: [...new Set((on?.elements ?? []).map((e) => e.element))] };
+}
+/**
+ * The whole frame shown, as one thing to say something about (the preview's 批注 button, C): the playhead's frame with
+ * every element drawn on it, so the note or mark made on it names them all. A frame with `layers` and no region is
+ * this whole frame.
+ */
+export async function pickWholeFrame() {
+  const w = here();
+  const f = await frameNow();
+  w.run(() => selection.set({ scope: 'frame', t: f.t, label: tr('scope.frame'), ...(f.layers.length ? { layers: f.layers } : {}) }));
+}
+/** The whole frame shown, quoted into the composer as a moment with every element on it (Shift+C), not sent. */
+export async function quoteWholeFrame() {
+  const w = here();
+  const f = await frameNow();
+  w.run(() => quote({ kind: 'moment', composition: f.composition, t: f.t, ...(f.layers.length ? { layers: f.layers } : {}) }));
 }
 
 /** The levels around a selection, from the component out to the whole video: the breadcrumb a person climbs. */
@@ -497,8 +508,10 @@ export function toggleHide() {
 export const looking = scopedComputed(() => {
   const tl = timeline();
   const layersOf = (tracks: string[]) => (tl?.tracks ?? []).filter((t) => tracks.includes(t.track)).flatMap((t) => t.parts.map((p) => p.layer));
-  // a layer's tab draws its element alone, whatever else is soloed
+  // a layer's tab draws its element alone, whatever else is soloed; a nested composition's tab draws what is in it
   const f = layerFocus();
+  if (f && tl?.scenes.some((s) => s.id === f.layer))
+    return { layers: tl.tracks.flatMap((t) => t.parts.filter((p) => p.scene === f.layer).map((p) => p.layer)), hidden: [] };
   if (f) return { layers: [f.layer], hidden: [] };
   return { layers: [...(solo() ? [solo()!] : []), ...layersOf(soloTracks())], hidden: layersOf(hiddenTracks()) };
 });

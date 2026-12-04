@@ -21,7 +21,7 @@ test('held with Shift, an end moves by whole seconds', async () => {
   await app.clear('id:clock');
   await app.type('id:clock', '6.2');
   await app.submit('id:clock');
-  await app.keyboard.press('m');
+  await app.keyboard.press('c');
   await app.waitFor('id:card-range', { timeout: 5000 });
   const span = () => app.texts().find((t) => /^(画面|一段) \d+\.\d\d( – \d+\.\d\d)? s$/.test(t)) ?? '';
   // held with Shift, an end moves by whole seconds
