@@ -26,9 +26,9 @@ test('the palette and its backdrop show and go on the first frame', async () => 
     },
   });
   await app.waitFor('id:composer', { timeout: 20000 });
-  // the first opening also waits for the search's first answer: open and close once before timing
+  // the first opening also loads the palette's code and asks for the library: open and close once before timing
   await app.keyboard.press('mod+k');
-  await app.waitFor('id:palette-row-panel:chat', { timeout: 5000 });
+  await app.waitFor('id:palette-kind-composition', { timeout: 5000 });
   await app.keyboard.press('escape');
 
   for (let i = 0; i < 3; i++) {

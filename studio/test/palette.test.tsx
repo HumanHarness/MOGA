@@ -1,7 +1,8 @@
-// The palette (Ctrl/⌘+K): it finds assets, compositions, panels and Settings' pages, grouped; the arrows move the
-// highlight, Enter opens an asset in a preview tab and Shift+Enter puts it into the message: at the composer's caret when
-// it had the focus, else at the end. Against a running
-// `moga serve` on the demo project (node scripts/studio-seed.ts); pictures in out/studio-nsh/palette-*.png.
+// The palette (Ctrl/⌘+K): it finds what is in the library, grouped by kind with compositions first, the library's kinds
+// as chips under the field; empty, it starts with the preview's open tabs and what was opened lately. The arrows move
+// the highlight, Enter opens an asset in a preview tab and Shift+Enter puts it into the message: at the composer's caret
+// when it had the focus, else at the end. Against a running `moga serve` on the demo project
+// (node scripts/studio-seed.ts); pictures in out/studio-nsh/palette-*.png.
 import { expect, open, test, type App } from 'nsh/test';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -21,36 +22,72 @@ async function cite(app: App) {
   await app.waitUntil(() => !app.shows('id:palette'), { timeout: 3000 });
 }
 
+/** Where a row is down the list (its top), to check the order rows come in. */
+const top = (app: App, row: string) => app.layout(`id:palette-row-${row}`)?.y ?? -1;
+const before = (app: App, ...rows: string[]) => rows.every((r, i) => i === 0 || top(app, rows[i - 1]) < top(app, r));
+
 for (const colorScheme of ['light', 'dark'] as const)
-  test(`the palette finds, opens and quotes (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', {
-      locale: 'zh-CN',
-      width: 1440,
-      height: 900,
-      colorScheme,
-      network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
-    });
+  test(`the palette finds, filters, opens and quotes what is in the library (${colorScheme})`, async () => {
+    const storage = { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' };
+    const options = { locale: 'zh-CN', width: 1440, height: 900, colorScheme, network: 'live' as const };
+    // the project's key on this computer, learnt from a first run that opens something; the run after starts with
+    // things opened before
+    const first = await open('../App.tsx', { ...options, storage });
+    await first.waitFor('id:stage-ready', { timeout: 20000 });
+    await first.keyboard.press('mod+k');
+    await first.type('id:palette-input', 'botCard');
+    await first.waitFor('id:palette-row-asset:botCard', { timeout: 5000 });
+    await first.keyboard.press('enter');
+    await first.waitUntil(() => Object.keys(first.storage()).some((k) => k.startsWith('moga.palette-recent.')), { timeout: 3000 });
+    const recent = Object.keys(first.storage()).find((k) => k.startsWith('moga.palette-recent.'))!;
+    const app = await open('../App.tsx', { ...options, storage: { ...storage, [recent]: JSON.stringify(['asset:title', 'skill:brief']) } });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
 
-    // the rail's search and the shortcut both open it; empty, it lists a bit of everything, grouped
+    // empty: what is open in the preview (teaser), then what was opened lately, then the library, compositions first
     await app.keyboard.press('mod+k');
     await app.waitFor('id:palette', { timeout: 3000 });
-    await app.waitFor('id:palette-row-panel:chat', { timeout: 5000 });
+    await app.waitFor('id:palette-row-composition:teaser-slash', { timeout: 5000 });
+    expect(app.shows('id:palette-group-open')).toBe(true);
+    expect(app.shows('id:palette-group-recent')).toBe(true);
+    expect(before(app, 'composition:teaser', 'asset:title', 'skill:brief', 'composition:teaser-slash', 'asset:botCard')).toBe(true);
+    // only the library: no panels, no Settings pages, no projects
+    for (const gone of ['panel:chat', 'settings:keys']) expect(app.shows(`id:palette-row-${gone}`)).toBe(false);
     await app.screenshot(out(`palette-empty-${colorScheme}`));
 
-    // pinyin initials find a Settings page (快捷键: kjj) and a panel (时间线: sjx)
-    await app.type('id:palette-input', 'kjj');
-    await app.waitFor('id:palette-row-settings:keys', { timeout: 3000 });
+    // typed: as well matched, what was opened lately comes first (title before cardLabel and subtitle, all "text")
+    await app.type('id:palette-input', 'text');
+    await app.waitFor('id:palette-row-asset:cardLabel', { timeout: 3000 });
+    expect(before(app, 'asset:title', 'asset:cardLabel', 'asset:subtitle')).toBe(true);
+    expect(app.shows('id:palette-group-recent')).toBe(false);
+    // a Chinese title by its pinyin initials (调用: dy)
     await app.clear('id:palette-input');
-    await app.type('id:palette-input', 'sjx');
-    await app.waitFor('id:palette-row-panel:timeline', { timeout: 3000 });
-
-    // an asset by name: the arrows move, Enter opens it in a preview tab
+    await app.type('id:palette-input', 'dy');
+    await app.waitFor('id:palette-row-composition:teaser-slash', { timeout: 3000 });
     await app.clear('id:palette-input');
     await app.type('id:palette-input', 'card');
     await app.waitFor('id:palette-row-asset:botCard', { timeout: 5000 });
     await app.screenshot(out(`palette-results-${colorScheme}`));
+
+    // the kinds narrow it, several at once; 素材 brings up its own kinds
+    await app.clear('id:palette-input');
+    await app.press('id:palette-kind-skill');
+    await app.waitUntil(() => !app.shows('id:palette-row-composition:teaser'), { timeout: 3000 });
+    expect(app.shows('id:palette-row-skill:brief')).toBe(true);
+    expect(app.shows('id:palette-media-image')).toBe(false);
+    await app.press('id:palette-kind-asset');
+    await app.press('id:palette-media-image');
+    await app.waitUntil(() => !app.shows('id:palette-row-asset:botCard'), { timeout: 3000 });
+    expect(app.shows('id:palette-row-media:media/aurora.webp')).toBe(true);
+    expect(app.shows('id:palette-row-skill:brief')).toBe(true);
+    await app.screenshot(out(`palette-filtered-${colorScheme}`));
+    // closing lets the kinds go
+    await app.keyboard.press('escape');
+    await app.keyboard.press('mod+k');
+    await app.waitFor('id:palette-row-composition:teaser-slash', { timeout: 5000 });
+
+    // an asset by name: the arrows move, Enter opens it in a preview tab, and it is remembered
+    await app.type('id:palette-input', 'card');
+    await app.waitFor('id:palette-row-asset:botCard', { timeout: 5000 });
     // cardLabel comes first; the arrows take the highlight to botCard (down past it and back up to check both ways)
     const rows = () => app.texts().filter((t) => t === 'cardLabel' || t === 'botCard');
     const down = rows()[0] === 'botCard' ? 0 : 1;
@@ -60,6 +97,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitUntil(() => !app.shows('id:palette'), { timeout: 3000 });
     await app.waitFor('id:tab-asset-botCard', { timeout: 5000 });
     expect(app.shows('id:tab-asset-cardLabel')).toBe(false);
+    await app.waitUntil(() => JSON.parse(app.storage()[recent] ?? '[]')[0] === 'asset:botCard', { timeout: 3000 });
     await app.screenshot(out(`palette-opened-${colorScheme}`));
 
     // Shift+Enter puts it into the message being written instead
