@@ -62,6 +62,7 @@ import {
   st,
   stageHtml,
   trace,
+  looping,
   type Picked,
 } from './preview-stage';
 export { FeedbackCard } from './preview-feedback';
@@ -769,6 +770,14 @@ export function PreviewPane() {
                   <PlayBar d={d()} />
                   <PickTool />
                   <Clock jump={jump()} onJump={jump.set} />
+                  {/* off: playing stops at the end; on: it starts again from the beginning */}
+                  <IconButton
+                    icon="repeat"
+                    label={looping() ? tr('preview.loop_off') : tr('preview.loop_on')}
+                    variant={looping() ? 'tonal' : 'standard'}
+                    onPress={() => looping.set(!looping())}
+                    testID="loop"
+                  />
                 </View>
               </View>
             </If>
