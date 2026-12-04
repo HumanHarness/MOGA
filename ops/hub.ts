@@ -14,7 +14,7 @@ import { previewDoc, previewHint } from './component-build.ts';
 import type { ComponentSchema } from '../core/types.ts';
 import { importPackage, records, packageStatus, type ImportResult } from './packages.ts';
 import { bundleRecords, bundleStatus, importBundle, type BundleImport } from './bundles.ts';
-import { readAny } from './package-format.ts';
+import { CHUNK, joinMedia, readAny, splitMedia } from './package-format.ts';
 import { placeholderOf } from './placeholder.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 import { download, type Download } from './download.ts';
@@ -187,7 +187,24 @@ export async function fetchFromHub(p: Project, ref: string, o: { onProgress?: (d
     },
     ...o,
   });
-  return { bytes, url };
+  // a bundle's video and sound are kept apart on the Hub, in pieces: fetched one by one, each checked, then put back
+  const { remote } = readAny(bytes);
+  const pieces = new Map<string, Uint8Array>();
+  for (const [rel, r] of Object.entries(remote))
+    for (const [i, h] of r.chunks.entries())
+      if (!pieces.has(h))
+        pieces.set(
+          h,
+          await download(`${hubUrl()}/v1/chunks/${h}?package=${encodeURIComponent(v.hash)}`, {
+            label: `${name}@${v.version}: ${rel}`,
+            project: path.resolve(p.dir),
+            key: `hub-${h.slice(7, 39)}`,
+            size: Math.min(CHUNK, r.size - i * CHUNK),
+            sha256: h,
+            ...o,
+          }),
+        );
+  return { bytes: pieces.size ? joinMedia(bytes, (_rel, _i, h) => pieces.get(h)!) : bytes, url };
 }
 export function importFetched(p: Project, { bytes, url }: HubFetch, o: { as?: string; replace?: boolean; items?: string[] } = {}): ImportResult | BundleImport {
   if (readAny(bytes).manifest.kind === 'bundle') return importBundle(p, bytes, { replace: o.replace, url, folder: o.as, items: o.items });
@@ -304,9 +321,50 @@ export async function outdated(p: Project): Promise<Outdated[]> {
   return out;
 }
 
-/** Sends a packed package to the Hub; it is listed at once. */
-export async function publish(bytes: Uint8Array): Promise<{ name: string; version: string; hash: string; latest?: string; already?: boolean }> {
+/** Sends the pieces of a bundle's media the Hub lacks (each at most CHUNK bytes, a few at once, retried), so the package
+ * that lists them can be published. */
+async function sendPieces(media: Record<string, Uint8Array>, remote: Record<string, { chunks: string[] }>): Promise<void> {
+  const where = new Map<string, Uint8Array>();
+  for (const [rel, r] of Object.entries(remote)) if (media[rel]) r.chunks.forEach((h, i) => where.set(h, media[rel].subarray(i * CHUNK, (i + 1) * CHUNK)));
+  const all = [...where.keys()];
+  const lacking: string[] = [];
+  for (let i = 0; i < all.length; i += 1000) {
+    const r = await call<{ missing: string[] }>('/v1/chunks/missing', {
+      method: 'POST',
+      body: JSON.stringify({ hashes: all.slice(i, i + 1000) }),
+      headers: { ...authed(), 'content-type': 'application/json' },
+    });
+    lacking.push(...r.missing);
+  }
+  const one = async (h: string) => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await call(`/v1/chunks/${h}`, {
+          method: 'PUT',
+          body: where.get(h) as unknown as BodyInit,
+          headers: { ...authed(), 'content-type': 'application/octet-stream' },
+        });
+        return;
+      } catch (e) {
+        if (attempt >= 4) throw e;
+        await new Promise((res) => setTimeout(res, 300 * 2 ** attempt));
+      }
+    }
+  };
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(4, lacking.length) }, async () => {
+      while (next < lacking.length) await one(lacking[next++]);
+    }),
+  );
+}
+
+/** Sends a packed package to the Hub; it is listed at once. A bundle's video and sound go first, as pieces kept apart
+ * from the package (splitMedia); the package then lists them, and its hash is the same. */
+export async function publish(packed: Uint8Array): Promise<{ name: string; version: string; hash: string; latest?: string; already?: boolean }> {
   if (!token()) throw new Error('publishing needs an account: sign in first (hub_sign_in)');
+  const { bytes, media } = splitMedia(packed);
+  if (Object.keys(media).length) await sendPieces(media, readAny(bytes).remote);
   // the covers' placeholders go with them, so a card shows a blurred one at once
   const previews = readAny(bytes).previews;
   const placeholders = Object.fromEntries(

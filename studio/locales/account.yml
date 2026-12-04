@@ -571,6 +571,16 @@ account.count_lut:
   de: '%{n} Farblooks'
   fr: '%{n} looks couleur'
   pt: '%{n} looks de cor'
+account.count_media:
+  en: '%{n} media'
+  zh: '%{n} 素材'
+  zh-Hant: '%{n} 素材'
+  ja: '素材 %{n}'
+  ko: '소재 %{n}'
+  es: '%{n} medios'
+  de: '%{n} Medien'
+  fr: '%{n} médias'
+  pt: '%{n} mídias'
 account.count_token:
   en: '%{n} tokens'
   zh: '%{n} 个 token'
