@@ -392,6 +392,7 @@ export default defineConfig({
         boot: path.join(web, 'src/boot.ts'),
 
         stage: path.join(web, 'stage.html'),
+        bench: path.join(web, 'bench.html'),
         sw: path.join(web, 'src/sw.ts'),
       },
       output: {
