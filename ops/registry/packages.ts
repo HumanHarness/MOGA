@@ -7,7 +7,7 @@ import type { Context } from '../context.ts';
 import { runOperation, type Operation } from '../operation.ts';
 import * as packages from '../packages.ts';
 import * as bundles from '../bundles.ts';
-import { readAny } from '../package-format.ts';
+import { LICENSES, readAny } from '../package-format.ts';
 import { previewHint } from '../component-build.ts';
 import { coverOf, itemCovers } from '../item-covers.ts';
 import * as hub from '../hub.ts';
@@ -36,7 +36,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         },
         title: { type: 'string' },
         description: { type: 'string' },
-        license: { type: 'string', default: 'MIT' },
+        license: { type: 'string', default: 'MIT', enum: [...LICENSES], description: 'SPDX id. The Hub takes open licences only' },
         to: {
           type: 'string',
           description: 'The folder to write it in (default out/packages)',
@@ -107,7 +107,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         },
         title: { type: 'string' },
         description: { type: 'string' },
-        license: { type: 'string', default: 'MIT' },
+        license: { type: 'string', default: 'MIT', enum: [...LICENSES], description: 'SPDX id. The Hub takes open licences only' },
         to: {
           type: 'string',
           description: 'The folder to write it in (default out/packages)',
@@ -349,7 +349,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         },
         title: { type: 'string' },
         description: { type: 'string' },
-        license: { type: 'string', default: 'MIT' },
+        license: { type: 'string', default: 'MIT', enum: [...LICENSES], description: 'SPDX id. The Hub takes open licences only' },
         preview: { type: 'boolean', default: true },
         item_covers: {
           type: 'boolean',

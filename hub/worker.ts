@@ -14,6 +14,10 @@
 //   GET  /v1/packages/<name>/<version>       one version's manifest
 //   GET  /v1/blobs/<hash>                    the .mogapkg (counts an import; a version taken down is gone)
 //   GET  /v1/previews/<hash>/<light|dark>.png
+//   GET  /r/registry.json, /r/player.json, /r/<name>[/<tag>].json   the components as shadcn registry items (registry.ts)
+//   GET  /m/player.js, /m/<name>[/<tag>].js                          the same components as ES modules, imported with no build
+//   GET  /t/m3-expressive.css, /t/<name>(.tailwind.css|.css|.json)  design tokens as CSS variables, Tailwind or DTCG
+//   POST /mcp, GET /llms.txt, /llms-full.txt, /cli.js, /cli.tgz      for agents and terminals (mcp.ts)
 //   GET  /v1/stage/<hash>                    its live preview: each component built and set in a document a stage loads
 //                                            (hub/stage.ts); counts no import, kept once built
 //   POST /v1/packages                        publish: the .mogapkg as the body              (signed in)
@@ -40,12 +44,14 @@
 //   GET  /v1/avatars/<user id>               a picture someone chose
 // Whole projects (cloud saves, and the ones made public) are projects.ts's: /v1/projects…, /v1/chunks…, /v1/me/projects.
 // Feedback people chose to share with the MOGA team is feedback.ts's: /v1/feedback/<key>/….
-import { CHUNK, itemsOf, MAX_PACKAGE_BYTES, NAME, readAny, VERSION, type PackageItem } from '../ops/package-format.ts';
+import { CHUNK, checkLicense, itemsOf, MAX_PACKAGE_BYTES, NAME, readAny, VERSION, type PackageItem } from '../ops/package-format.ts';
 import { avatarUrl, cors, fail, hex, hexBytes, imageType, json, MAX_COVER, now, OWNER, whoIs, type Ctx, type Env, type Row, type Who } from './base.ts';
 import { feedbackRoute } from './feedback.ts';
 import { itemOut, itemPreview, itemPreviewKeys, itemPreviewPath, items, setItemPreview } from './items.ts';
 import { card, dayOf, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { chunkSizes, projectRoute } from './projects.ts';
+import { registryRoute } from './registry.ts';
+import { agentRoute } from './mcp.ts';
 
 export { dayOf, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { STAGE_FORMAT, stageOf } from './stage.ts';
@@ -252,6 +258,11 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
     return fail(400, (e as Error).message);
   }
   const m = pkg.manifest;
+  try {
+    checkLicense(m.license);
+  } catch (e) {
+    return fail(400, (e as Error).message);
+  }
   const tag = m.kind === 'component' ? m.tag : '';
   // a bundle's media files come as chunks first (PUT /v1/chunks/<hash>); the package lists their pieces
   const pieces = [...new Set(Object.values(pkg.remote).flatMap((r) => r.chunks))];
@@ -614,7 +625,7 @@ function packagePath(rest: string): { name: string; version?: string; action?: s
   return { name, version, action };
 }
 
-export default {
+const hub = {
   async fetch(req: Request, env: Env, ctx: Ctx): Promise<Response> {
     const u = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
@@ -631,7 +642,14 @@ export default {
       }
     }
     try {
-      const pr = (await feedbackRoute(req, env, u)) ?? (await projectRoute(req, env, ctx, u));
+      const pr =
+        (await feedbackRoute(req, env, u)) ??
+        (await projectRoute(req, env, ctx, u)) ??
+        (await registryRoute(req, env, u, (name) => countImport(env, name, null))) ??
+        // the agent routes answer from the public ones above, as a request from outside would
+        (await agentRoute(req, u, (p) =>
+          hub.fetch(new Request(new URL(p, u.origin), { headers: { 'cf-connecting-ip': req.headers.get('cf-connecting-ip') ?? 'local' } }), env, ctx),
+        ));
       if (pr) return pr;
       if (req.method === 'GET') {
         if (u.pathname === '/v1/packages') return await search(env, u);
@@ -698,3 +716,4 @@ export default {
     }
   },
 };
+export default hub;
