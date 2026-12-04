@@ -7,7 +7,8 @@
 // it before importing (ops/package-format.ts) and listed at once (no review: publishers are vetted instead).
 //
 //   GET  /v1/packages?q=&sort=&kind=&limit=&offset=  search the listed packages: sort updated (default), new, hot,
-//                                            rising, downloads or favorites (see RANKINGS); kind component or bundle
+//                                            rising, downloads or favorites (see RANKINGS); kind component, bundle,
+//                                            project or all (none: components and bundles)
 //   GET  /v1/items?q=&kind=&sort=            what the listed packages hold, one by one, a bundle's items too (items.ts)
 //   GET|POST /v1/items/<hash>/<kind>/<name>/<light|dark>.png   one item's cover (items.ts)
 //   GET  /v1/packages/<name>                 a package and its versions and what its newest version holds
@@ -106,9 +107,10 @@ async function search(env: Env, u: URL): Promise<Response> {
   const q = (u.searchParams.get('q') ?? '').trim().toLowerCase();
   const sort = (u.searchParams.get('sort') ?? 'updated') as Ranking;
   if (!RANKINGS.includes(sort)) return fail(400, `sort is one of ${RANKINGS.join(', ')}`);
-  // with no kind, the packages one imports into a project: a MOGA from before projects were packages never sees one
+  // with no kind, the packages one imports into a project: a MOGA from before projects were packages never sees one;
+  // all is every kind, projects too (the Marketplace's 全部)
   const kind = u.searchParams.get('kind') ?? '';
-  if (kind && !(PACKAGE_KINDS as readonly string[]).includes(kind)) return fail(400, `kind is one of ${PACKAGE_KINDS.join(', ')}`);
+  if (kind && kind !== 'all' && !(PACKAGE_KINDS as readonly string[]).includes(kind)) return fail(400, `kind is all or one of ${PACKAGE_KINDS.join(', ')}`);
   const limit = Math.min(100, Math.max(1, Number(u.searchParams.get('limit')) || 50));
   const offset = Math.max(0, Number(u.searchParams.get('offset')) || 0);
   const like = `%${q.replace(/[%_\\]/g, (c) => '\\' + c)}%`;
@@ -118,12 +120,12 @@ async function search(env: Env, u: URL): Promise<Response> {
      FROM packages p JOIN versions v ON v.name = p.name AND v.version = p.latest
      LEFT JOIN users u ON u.id = p.owner
      ${r.join}
-     WHERE p.latest IS NOT NULL AND p.listed = 1 AND (CASE WHEN ? = '' THEN p.kind != 'project' ELSE p.kind = ? END) AND (? = '' OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\'
+     WHERE p.latest IS NOT NULL AND p.listed = 1 AND (CASE WHEN ? = '' THEN p.kind != 'project' WHEN ? = 'all' THEN 1 ELSE p.kind = ? END) AND (? = '' OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\'
        OR lower(p.description) LIKE ? ESCAPE '\\' OR lower(p.tag) LIKE ? ESCAPE '\\')
        ${sort === 'rising' ? 'AND coalesce(d.recent, 0) >= ? AND coalesce(d.recent, 0) > coalesce(d.earlier, 0)' : ''}
      ORDER BY ${ORDER[sort]} LIMIT ? OFFSET ?`,
   )
-    .bind(...r.binds, kind, kind, q, like, like, like, like, ...(sort === 'rising' ? [RISING_FLOOR] : []), limit, offset)
+    .bind(...r.binds, kind, kind, kind, q, like, like, like, like, ...(sort === 'rising' ? [RISING_FLOOR] : []), limit, offset)
     .all();
   return json({ sort, packages: results.map((r) => card(r, u.origin)) });
 }

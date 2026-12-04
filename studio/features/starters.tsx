@@ -1,64 +1,42 @@
 // Ways to begin, on the chat panel while a conversation is empty and a model can answer: 试试案例 opens two starters,
-// and 查看演示教程 starts the tour. One starter lists what is hot on the Marketplace (MOGA Hub): a package pressed comes
-// into the project and the composer is handed the start of a message that uses it, and 更多 opens the Marketplace panel; the other hands the composer the
+// and 查看演示教程 starts the tour. One starter shows what is hot on the Marketplace (MOGA Hub) as its own cards in a
+// row that scrolls sideways: a card's 导入 brings it in as in the Marketplace panel, then the composer is handed the
+// start of a message that uses it, and 更多 opens the Marketplace panel; the other hands the composer the
 // start of a message and a place to drop or pick the person's own files (documents, pictures, audio, video), which
 // come into the project and go along as chips. The work after that is an ordinary conversation, so the agent does it
 // with the same operations as from the CLI or MCP.
-import { signal, View } from 'nsh';
+import { Scroll, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Icon } from '../ui/icon';
 import { ListCard, ListRow } from '../ui/list';
-import { Chip } from '../ui/chip';
 import { Button } from '../ui/button';
-import { op } from '../api';
 import { asking, prefill } from '../store';
 import { startGuide } from './guide';
 import { scoped } from '../scope';
 import { reveal } from '../panels';
-import { importHubCard, type HubCard } from './online';
+import { OnlineCard, useOnline } from './online';
 
-/** How many of the Marketplace's packages the starter shows. */
-const HOT = 4;
+/** How many of the Marketplace's packages the starter shows, and how wide each card is in its row. */
+const HOT = 8;
+const CARD_W = 200;
 
-/** The Marketplace's hottest packages, or its most downloaded while nothing is hot this week; none while offline. */
-async function hot(): Promise<HubCard[]> {
-  for (const sort of ['hot', 'downloads'])
-    try {
-      const r = await op<{ packages: HubCard[] }>('hub_search', { query: '', limit: HOT, sort });
-      if (r.packages.length) return r.packages;
-    } catch {
-      return [];
-    }
-  return [];
-}
-
-/** The Marketplace's hot packages as chips: one pressed comes into the project, then the composer offers to use it. */
-function MarketChips() {
-  const cards = signal<HubCard[] | null>(null);
-  const importing = signal('');
-  void hot().then(cards.set);
-  const use = async (c: HubCard) => {
-    if (importing()) return;
-    importing.set(c.name);
-    try {
-      if (c.imported || (await importHubCard(c))) prefill.set(tr('starter.market.prefill', { title: c.title }));
-    } finally {
-      importing.set('');
-    }
-  };
-  return (
-    <View class="flex-row flex-wrap gap-(--space-2)" testID="starter-market-list">
-      {(cards() ?? []).map((c) => (
-        <Chip
-          label={c.title}
-          icon={importing() === c.name ? 'download' : c.kind === 'bundle' ? 'folder' : 'component'}
-          selected={importing() === c.name}
-          onPress={() => void use(c)}
-          testID={`starter-market-${c.name}`}
-        />
+/** The Marketplace's hottest packages as its own cards, in one row that scrolls sideways: a card's button imports it
+ * (or opens a project) exactly as in the Marketplace panel, and once one is in, the composer offers to use it. None
+ * while offline. */
+function MarketCards() {
+  const o = useOnline({
+    q: () => '',
+    sort: 'hot',
+    limit: HOT,
+    onImported: (c) => prefill.set(tr('starter.market.prefill', { title: c.title })),
+  });
+  return o.found()?.length ? (
+    <Scroll horizontal contentClass="flex-row gap-(--space-2) pb-(--space-1)" testID="starter-market-list">
+      {o.found()!.map((c) => (
+        <OnlineCard o={o} c={c} width={CARD_W} fill="low" />
       ))}
-    </View>
-  );
+    </Scroll>
+  ) : null;
 }
 
 /** 更多: the Marketplace panel, every package with its own search. */
@@ -98,7 +76,7 @@ export function Starters() {
               headline={tr('starter.market.title')}
               supporting={tr('starter.market.body')}
               wrap
-              chips={<MarketChips />}
+              chips={<MarketCards />}
               trailing={<Button label={tr('starter.market.more')} variant="text" size="sm" onPress={openMarket} testID="starter-market-more" />}
               onPress={openMarket}
               testID="starter-row-market"
