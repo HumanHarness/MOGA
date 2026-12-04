@@ -1,0 +1,37 @@
+// One element looked at on its own: a layer's tab (a doc tab named "layer:<composition>#<scene>#<element>", opened by a
+// double click on a code layer or any other element). It plays on its own composition with only that element drawn,
+// over the element's own stretch, and takes feedback there as the composition's tab does; its source (a code layer's
+// page, any other element's JSON) is one press away in the preview's header.
+import { untracked } from 'nsh';
+import { docItem, timeline } from '../store';
+import { scoped, scopedComputed, scopeEffect } from '../scope';
+
+export type LayerFocus = { composition: string; scene: string; layer: string };
+export const layerFocusOf = (item: string): LayerFocus | null => {
+  const m = /^layer:([^#]+)#([^#]*)#(.+)$/.exec(item);
+  return m ? { composition: m[1]!, scene: m[2]!, layer: m[3]! } : null;
+};
+/** The element the tab in front looks at, or null when it is not a layer's tab. */
+export const layerFocus = scopedComputed(() => layerFocusOf(docItem()), {
+  equals: (a, b) => a?.composition === b?.composition && a?.scene === b?.scene && a?.layer === b?.layer,
+});
+/** The layer's tab shows its source instead of the element playing. */
+export const layerSource = scoped(false);
+// every layer's tab opens on the element playing
+scopeEffect(() => {
+  docItem();
+  untracked(() => layerSource.set(false));
+});
+/** The stretch a layer's tab plays and its timeline covers: the element's own start to end, in composition time. */
+export const layerSpan = scopedComputed(
+  () => {
+    const f = layerFocus();
+    const p =
+      f &&
+      timeline()
+        ?.tracks.flatMap((t) => t.parts)
+        .find((x) => x.layer === f.layer && (!f.scene || x.scene === f.scene));
+    return p ? { from: p.start, to: p.end } : null;
+  },
+  { equals: (a, b) => a?.from === b?.from && a?.to === b?.to },
+);

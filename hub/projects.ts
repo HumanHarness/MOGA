@@ -13,7 +13,8 @@
 //   PUT    /v1/chunks/<sha256-hex>              one chunk, at most CHUNK bytes, checked against its hash (signed in)
 //   GET    /v1/chunks/<sha256-hex>?project=<id> a chunk of a public snapshot (anyone) or of your own project; Range
 //   POST   /v1/projects { name }                a new cloud project                                    (signed in)
-//   GET    /v1/projects?q=&sort=&official=&limit=&offset=  public projects: sort updated (default) or opens
+//   GET    /v1/projects?q=&sort=&official=&limit=&offset=  public projects: sort updated (default, newest published),
+//                                        hot (opens in the last 7 days), rising (the gain over the week before) or opens
 //   GET    /v1/projects/<id>                    a public project; its owner also sees its snapshots and the latest
 //   DELETE /v1/projects/<id>                    delete it with its snapshots                           (owner)
 //   POST   /v1/projects/<id>/snapshots { manifest, public? }  save a snapshot (its chunks all on the Hub)  (owner)
@@ -24,6 +25,7 @@
 //   POST   /v1/projects/<id>/cover              its cover: a PNG, JPEG or WebP as the body, up to 2 MB  (owner)
 //   DELETE /v1/projects/<id>/cover
 //   GET    /v1/me/projects                      your cloud projects, with what you use and may keep    (signed in)
+import { dayOf, RISING_FLOOR } from './listing.ts';
 import { fail, imageType, json, MAX_COVER, now, OWNER, publisherOf, serveImmutable, whoIs, type Ctx, type Env, type Row, type Who } from './base.ts';
 
 export const CHUNK = 32 * 1024 * 1024;
@@ -34,7 +36,15 @@ export const KEEP = 10;
 export const DEFAULT_QUOTA = 1024 ** 3;
 /** What others may do with a public project: CC BY, CC BY-NC, CC0, or only open it to learn from (view-only). */
 export const LICENSES = ['CC-BY-4.0', 'CC-BY-NC-4.0', 'CC0-1.0', 'view-only'] as const;
-export const PROJECT_SORTS = ['updated', 'opens'] as const;
+export const PROJECT_SORTS = ['updated', 'hot', 'rising', 'opens'] as const;
+type ProjectSort = (typeof PROJECT_SORTS)[number];
+/** Hot and rising read the opens per day, as the packages' rankings read their downloads (docs/decisions/hub.md#popularity). */
+const ORDER: Record<ProjectSort, string> = {
+  updated: 'p.published_at DESC',
+  hot: 'recent DESC, p.opens DESC, p.published_at DESC',
+  rising: 'recent - earlier DESC, recent DESC, p.published_at DESC',
+  opens: 'p.opens DESC, p.published_at DESC',
+};
 
 export type ManifestFile = { size: number; sha256: string; chunks: string[] };
 export type Manifest = { format: 1; name: string; files: Record<string, ManifestFile> };
@@ -125,6 +135,7 @@ const card = (r: Row, base: string) => ({
   size: r.public_size ?? 0,
   files: r.public_files ?? 0,
   opens: r.opens ?? 0,
+  ...(r.recent !== undefined ? { recent: Number(r.recent) } : {}),
   publisher: publisherOf(r, base),
   ...(r.owner === 'moga' ? { official: true } : {}),
   published: r.published_at,
@@ -309,7 +320,16 @@ async function manifestOf(env: Env, ctx: Ctx, req: Request, u: URL, p: Row, sid:
   if (!o) return fail(404, 'no such snapshot');
   if (isPublic && u.searchParams.get('open') === '1') {
     const asker = await whoIs(req, env);
-    if (asker?.id !== p.owner) ctx.waitUntil(env.DB.prepare(`UPDATE projects SET opens = opens + 1 WHERE id = ?`).bind(p.id).run());
+    if (asker?.id !== p.owner)
+      ctx.waitUntil(
+        env.DB.batch([
+          env.DB.prepare(`UPDATE projects SET opens = opens + 1 WHERE id = ?`).bind(p.id),
+          env.DB.prepare(`INSERT INTO project_opens (project, day, count) VALUES (?, ?, 1) ON CONFLICT (project, day) DO UPDATE SET count = count + 1`).bind(
+            p.id,
+            dayOf(),
+          ),
+        ]),
+      );
   }
   return new Response(await o.arrayBuffer(), {
     headers: {
@@ -367,20 +387,31 @@ async function publish(env: Env, req: Request, u: URL, p: Row): Promise<Response
 
 async function search(env: Env, u: URL): Promise<Response> {
   const q = (u.searchParams.get('q') ?? '').trim().toLowerCase();
-  const sort = (u.searchParams.get('sort') ?? 'updated') as (typeof PROJECT_SORTS)[number];
+  const sort = (u.searchParams.get('sort') ?? 'updated') as ProjectSort;
   if (!PROJECT_SORTS.includes(sort)) return fail(400, `sort is one of ${PROJECT_SORTS.join(', ')}`);
   const official = u.searchParams.get('official') === '1';
   const limit = Math.min(100, Math.max(1, Number(u.searchParams.get('limit')) || 30));
   const offset = Math.max(0, Number(u.searchParams.get('offset')) || 0);
   const like = `%${q.replace(/[%_\\]/g, (c) => '\\' + c)}%`;
+  const ranked = sort === 'hot' || sort === 'rising';
+  const week = dayOf(6),
+    fortnight = dayOf(13);
   const { results } = await env.DB.prepare(
-    `${SELECT} WHERE p.published IS NOT NULL ${official ? `AND p.owner = 'moga'` : ''}
+    `SELECT * FROM (${SELECT}) p
+     ${
+       ranked
+         ? `LEFT JOIN (SELECT project, sum(CASE WHEN day >= ? THEN count ELSE 0 END) AS recent, sum(CASE WHEN day < ? THEN count ELSE 0 END) AS earlier
+              FROM project_opens WHERE day >= ? GROUP BY project) d ON d.project = p.id`
+         : ''
+     }
+     WHERE p.published IS NOT NULL ${official ? `AND p.owner = 'moga'` : ''}
        AND (? = '' OR lower(p.title) LIKE ? ESCAPE '\\' OR lower(p.description) LIKE ? ESCAPE '\\' OR lower(p.tags) LIKE ? ESCAPE '\\' OR lower(p.name) LIKE ? ESCAPE '\\')
-     ORDER BY ${sort === 'opens' ? 'p.opens DESC, p.published_at DESC' : 'p.published_at DESC'} LIMIT ? OFFSET ?`,
+       ${sort === 'rising' ? 'AND coalesce(d.recent, 0) >= ? AND coalesce(d.recent, 0) > coalesce(d.earlier, 0)' : ''}
+     ORDER BY ${ORDER[sort]} LIMIT ? OFFSET ?`,
   )
-    .bind(q, like, like, like, like, limit, offset)
+    .bind(...(ranked ? [week, week, fortnight] : []), q, like, like, like, like, ...(sort === 'rising' ? [RISING_FLOOR] : []), limit, offset)
     .all();
-  return json({ sort, projects: results.map((r) => card(r, u.origin)) });
+  return json({ sort, projects: results.map((r) => card(ranked ? { ...r, recent: r.recent ?? 0 } : r, u.origin)) });
 }
 
 async function mine(env: Env, u: URL, who: Who): Promise<Response> {
@@ -394,7 +425,10 @@ async function remove(env: Env, ctx: Ctx, p: Row): Promise<Response> {
     env,
     results.map((r) => r.id),
   );
-  await env.DB.prepare(`DELETE FROM projects WHERE id = ?`).bind(p.id).run();
+  await env.DB.batch([
+    env.DB.prepare(`DELETE FROM projects WHERE id = ?`).bind(p.id),
+    env.DB.prepare(`DELETE FROM project_opens WHERE project = ?`).bind(p.id),
+  ]);
   if (p.cover) await env.BLOBS.delete(String(p.cover));
   ctx.waitUntil(sweep(env));
   return json({ id: p.id, deleted: true, snapshots: results.length }, 200, 'no-store');

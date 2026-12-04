@@ -20,7 +20,9 @@ export function cannotCollapse(l: Layer, precomps: Doc['precomps']): string | nu
 }
 
 /** Every composition element marked shared, replaced by an inline nested composition of its elements (ids prefixed
- * "<element id>-" to stay unique), starting when its clock starts and ending when it does. */
+ * "<element id>-" to stay unique), starting when its clock starts and ending when it does. The element's place is
+ * where the shot stands in the shared space: its x and y put the composition's centre there and its z sets it back
+ * or forward, so each shot can stand at its own spot in one world and the camera travels between them. */
 export function collapseShared(doc: Doc): Doc {
   const pre = doc.precomps;
   if (!pre) return doc;
@@ -35,15 +37,67 @@ export function collapseShared(doc: Doc): Doc {
       const start = sec(l.start) + sec(p.start) - sec(p.in);
       const own = Number(child.meta?.duration) || 0;
       const end = l.end !== undefined ? sec(l.end) : own ? start + own : undefined;
-      const rename = (e: Layer): Layer => ({ ...e, id: `${l.id}-${e.id}`, ...(e.elements ? { elements: e.elements.map(rename) } : {}) });
+      const at = placeOf(p, child);
+      const re = (id: string | undefined) => id && `${l.id}-${id}`;
+      const rename = (e: Layer): Layer => ({
+        ...e,
+        id: re(e.id)!,
+        ...(e.card ? { card: re(e.card) } : {}),
+        ...(e.on ? { on: re(e.on) } : {}),
+        ...(e.clicks ? { clicks: re(e.clicks) } : {}),
+        ...(e.elements ? { elements: e.elements.map(rename) } : {}),
+      });
       return {
         id: l.id,
         type: 'composition',
         space: 'shared',
         start: Math.max(0, start),
         ...(end !== undefined ? { end } : {}),
-        elements: walk((child.elements ?? []).map(rename)),
+        elements: walk((child.elements ?? []).map((e) => moveBy(rename(e), at))),
       } as Layer;
     });
   return { ...doc, elements: walk(doc.elements) };
+}
+
+type Offset = { x: number; y: number; z: number };
+const AXES = ['x', 'y', 'z'] as const;
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+/** How far a shared composition element moves the elements it collapses: its x/y from the centre of the composition it
+ * names (unset: no move, as before), and its z. */
+function placeOf(p: Record<string, unknown>, child: Doc): Offset {
+  const w = Number(child.meta?.width) || 0,
+    h = Number(child.meta?.height) || 0;
+  const x = num(p.x),
+    y = num(p.y);
+  return { x: x !== null && w ? x - w / 2 : 0, y: y !== null && h ? y - h / 2 : 0, z: num(p.z) ?? 0 };
+}
+
+/** An element moved by an offset: its resting x, y, z, its keyframes on them and a pointer's stops. A shared group
+ * inside is moved element by element; a flat one moves as one card. Relative values ("+40") keep their meaning. */
+function moveBy(e: Layer, at: Offset): Layer {
+  if (!at.x && !at.y && !at.z) return e;
+  if (e.elements && e.space === 'shared') return { ...e, elements: e.elements.map((c) => moveBy(c, at)) };
+  if (e.type === 'audio' || e.type === 'adjustment') return e;
+  const props = { ...e.props } as Record<string, unknown>;
+  // an unset x, y or z is 0 in a depth space (runtime/depth.ts), so it moves from there
+  for (const k of AXES) if (at[k]) props[k] = (num(props[k]) ?? 0) + at[k];
+  const shift = (prop: string, v: unknown): unknown => {
+    const n = num(v);
+    return n !== null && (AXES as readonly string[]).includes(prop) ? n + at[prop as 'x' | 'y' | 'z'] : v;
+  };
+  return {
+    ...e,
+    props: props as Layer['props'],
+    ...(e.anim
+      ? {
+          anim: e.anim.map((s) => ({
+            ...s,
+            to: shift(s.prop, s.to) as typeof s.to,
+            ...(s.from !== undefined ? { from: shift(s.prop, s.from) as typeof s.from } : {}),
+          })),
+        }
+      : {}),
+    ...(e.path ? { path: e.path.map((s) => ({ ...s, x: s.x + at.x, y: s.y + at.y })) } : {}),
+  };
 }

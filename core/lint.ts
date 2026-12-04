@@ -52,6 +52,10 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
   },
   'motion/unknown-preset': { sev: 'error', doc: 'A layer uses a motion preset the style and TASTE.md do not define.' },
   'depth/focus-unknown': { sev: 'error', doc: 'A camera focus follows "@<element>", and no element of the composition has that id or name.' },
+  'depth/card-unknown': {
+    sev: 'error',
+    doc: 'An element is on a card (card) that names no other element of its group, or an element that is itself on a card.',
+  },
   'depth/shared-look': {
     sev: 'warn',
     doc: 'A nested composition that shares the space it is in (space "shared") has its own camera, ground, transition or adjustment element, which it does not draw.',

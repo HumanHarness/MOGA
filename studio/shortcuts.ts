@@ -4,6 +4,7 @@
 // arrows step a frame, Shift and an arrow a second, I and O set where a stretch starts and ends, M comments.
 import { effect, keymap, signal, Storage } from 'nsh';
 import { composition, loadProject, paletteOpen, playhead, playing, selection, tell, timeline, tellError } from './store';
+import { settingsOpen } from './features/settings-open';
 import { op } from './api';
 import { here } from './scope';
 import { newWindow } from './windows';
@@ -246,6 +247,16 @@ export const ACTIONS: Action[] = [
     },
     keys: 'mod+shift+n',
     run: () => void newWindow(),
+  },
+  {
+    // ⌘, on a Mac, Ctrl+, elsewhere, as in most apps; again (like the rail's button) goes back to the panels
+    id: 'settings',
+    always: true,
+    get label() {
+      return tr('shortcut.settings');
+    },
+    keys: 'mod+,',
+    run: () => settingsOpen.set(!settingsOpen()),
   },
 ];
 

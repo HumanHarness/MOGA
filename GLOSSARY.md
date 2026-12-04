@@ -106,8 +106,16 @@ _Avoid_: viewport
 A composition whose camera has a lens: every element stays flat but is drawn in perspective at its z (higher is nearer), the nearer over the farther whatever the element order, and blurred by how far it is from the focus. Z is a prop like any other, so an element moves from the back to the front with keyframes.
 _Avoid_: 3D layer, layer stack, z-order, track order
 
+**Card**:
+An element and the elements put on it (their `card` names it): they travel, turn, scale and fade with it as one plane, each keeping its place on it, and are drawn in its depth in element order, so a card of several parts (a background, a title, an icon) turns whole without a part slipping behind its own background.
+_Avoid_: group, parent, rig
+
+**Line in depth**:
+A shape given points in a depth space: a smooth curve through the space, drawn piece by piece at each piece's own depth, so one stroke passes behind a card and comes out in front of another. Draw grows it along its length.
+_Avoid_: 3D path, spline, polyline
+
 **Shared space**:
-A nested composition marked to put its elements into the depth space of the composition it is in, so an element of that composition can pass in front of some of them and behind others. It keeps its own start and end, but has no camera, ground, transition or box of its own. A composition element naming another composition can be one too: it collapses into the outer space.
+A nested composition marked to put its elements into the depth space of the composition it is in, so an element of that composition can pass in front of some of them and behind others. It keeps its own start and end, but has no camera, ground, transition or box of its own. A composition element naming another composition can be one too: it collapses into the outer space, standing where the element is placed (its x and y put the composition's centre there, its z sets it back).
 _Avoid_: shared group, merged precomp
 
 ### Motion and look

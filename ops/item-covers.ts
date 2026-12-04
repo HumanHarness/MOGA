@@ -83,15 +83,37 @@ export function lookCover(cube: Cube): Uint8Array {
   return new Uint8Array(PNG.sync.write(png));
 }
 
+/** The Hub keeps a cover of at most 2 MB: a noisy frame (film grain, halftone) is halved, each pixel the mean of four,
+ * until it fits. */
+export function fit(png: Uint8Array, max = 2 * 1024 * 1024): Uint8Array {
+  let out = png;
+  while (out.length > max) {
+    const p = PNG.sync.read(Buffer.from(out));
+    const w = p.width >> 1,
+      h = p.height >> 1;
+    if (!w || !h) break;
+    const half = new PNG({ width: w, height: h });
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++)
+        for (let k = 0; k < 4; k++) {
+          const at = (dx: number, dy: number) => p.data[((2 * y + dy) * p.width + 2 * x + dx) * 4 + k]!;
+          half.data[(y * w + x) * 4 + k] = (at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1) + 2) >> 2;
+        }
+    out = new Uint8Array(PNG.sync.write(half));
+  }
+  return out;
+}
+
 /** The covers of what a bundle in this project holds: each component's (light and dark) and each colour look's (one
  * picture, for both themes). One that cannot be made is a warning, not a failure. */
 export async function itemCovers(ctx: Context, items: { kind: string; name: string }[], warnings: string[]): Promise<ItemCover[]> {
   const out: ItemCover[] = [];
   for (const it of items) {
     if (it.kind === 'component') {
-      const c = await coverOf(ctx, it.name, []);
-      if (!c) warnings.push(`${it.name} has no cover of its own on the Hub: it did not draw`);
-      for (const [file, png] of Object.entries(c ?? {})) out.push({ ...it, theme: file.replace('.png', '') as 'light' | 'dark', png });
+      const why: string[] = [];
+      const c = await coverOf(ctx, it.name, why);
+      if (!c) warnings.push(`${it.name} has no cover of its own on the Hub: ${why.join('; ').replace(/^packed without a preview: /, '') || 'it did not draw'}`);
+      for (const [file, png] of Object.entries(c ?? {})) out.push({ ...it, theme: file.replace('.png', '') as 'light' | 'dark', png: fit(png) });
     } else if (it.kind === 'lut') {
       try {
         const cube = parseCube(fs.readFileSync(path.join(ctx.project.dir, 'media', 'luts', `${it.name}.cube`), 'utf8'));
