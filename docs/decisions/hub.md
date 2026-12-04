@@ -62,7 +62,17 @@ Importing one (`hub_import`, `open_pack`, the market's open link) always makes a
 
 The Hub lists projects only when asked (`kind=project` on `/v1/packages`, `hub_search { kind: "project" }`); a search with no kind keeps listing components and bundles, the packages one imports into a project. A MOGA from before this change refuses a project package ("this MOGA imports components, bundles and projects" names what it reads), so it must never be offered one. A project is listed whole: it has no items (`/v1/items`), no live preview of its own and no registry items.
 
-Why a package and not a public project (above): a public project is a cloud save made public, the whole folder under any licence (view-only included), with one snapshot and no versions, opened from the start screen. The market promises what every package promises: a version that never changes, checked by hash, free to copy and change. Both stay: a public project to share one's work as it is, a project package to give others something to build from.
+Decided (2026-12): project packages and public projects both stay, side by side; `hub_publish_project` and public projects are unchanged. They differ in what they are for:
+
+|                | Public project (`hub_publish_project`)                                  | Project package (`hub_publish { whole_project }`)                                                    |
+| -------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| What goes      | the whole folder as a cloud snapshot (history included, chats if asked) | the compositions and what they need; chats, history, documents, judgements and unused media left out |
+| Licence        | any of `CC-BY-4.0`, `CC-BY-NC-4.0`, `CC0-1.0`, `view-only`              | open licences only (`LICENSES`), as every package                                                    |
+| Versions       | one public snapshot, replaced when published again                      | versions that never change, checked by hash, yanked one by one                                       |
+| Where it shows | the start screen's 发现项目 (`/v1/projects`)                            | the market beside components and bundles (`/v1/packages?kind=project`)                               |
+| Opening        | a copy linked to the cloud project it came from                         | a new project of the opener's own, moga.json `from` naming the package                               |
+
+Why both: a public project shares one's work as it is, to look at or learn from; a project package gives others something to build from, with the market's promise that it is free to copy and change and never changes under them.
 
 Enforced by: [project packages](../../test/project-packages.test.ts).
 
