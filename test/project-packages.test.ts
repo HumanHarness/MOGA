@@ -143,6 +143,17 @@ test('a project goes to the Hub: listed under kind project only, its card counts
   assert.equal(card.compositions.length, ctx.project.list('compositions').length);
   assert.deepEqual(card.contents, { composition: ctx.project.list('compositions').length, component: 7, media: 8 });
   assert.equal((await fetch(`${base}/v1/packages?kind=nope`)).status, 400);
+  // all lists it beside what one imports (the Marketplace's 全部), a page at a time
+  const all = (await run(user, 'hub_search', { kind: 'all', limit: 100 })).packages as { name: string; kind: string }[];
+  assert.ok(all.some((c) => c.name === 'moga-sample'));
+  const paged = [
+    ...(await run(user, 'hub_search', { kind: 'all', limit: 1 })).packages,
+    ...(await run(user, 'hub_search', { kind: 'all', limit: 1, offset: 1 })).packages,
+  ] as { name: string }[];
+  assert.deepEqual(
+    paged.map((c) => c.name),
+    all.slice(0, 2).map((c) => c.name),
+  );
   // a project is listed whole, never item by item
   assert.ok(!(await run(user, 'hub_items', { query: 'moga-sample' })).items.length);
 
