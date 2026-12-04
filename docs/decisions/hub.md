@@ -94,4 +94,6 @@ An agent anywhere reaches the same components with no account: `POST /mcp` is a 
 
 `motioncn` (`packages/cli`, built by `pnpm player:package` into one file with no dependencies) is the terminal's way in: `search`, `show`, `add` (an item and what it brings in, written under `components.json`'s components alias, keeping a file that differs unless `--overwrite`; `--react`, `--remotion` add the glue) and `tokens`. It is not part of `moga`: someone who wants a component should not install a renderer. Its npm name is `motioncn` (the brand for MOGA's components outside MOGA; the `@moga` npm scope belongs to someone else). Until it is published there, and for any other Hub, the Hub serves it as a tarball npx runs, `npx -y https://hub.trymoga.app/cli.tgz <command>`, and as `/cli.js`.
 
+`motioncn.dev` is a second name for the same Worker (`hub/wrangler.jsonc`), so every registry, module, token, MCP and CLI URL also works under Motioncn's own domain, and the items a request reads name the host it came in on. Its home (`/`) goes to the market on trymoga.app until Motioncn has a page of its own.
+
 Enforced by: [registry items](../../test/registry.test.ts) (the MCP protocol and tools, llms.txt, the CLI against an in-process Hub).

@@ -344,3 +344,23 @@ test('the Hub takes open licences only, so anything on it is free to use outside
   const item = (await get('/r/closed-kit.json')).body;
   assert.equal(item.cssVars.light['brand-red'], '#ff0000', 'a bundle of tokens is an item too');
 });
+
+test('motioncn.dev is the same Hub: its home goes to the market, its registry names itself', async () => {
+  const http = await import('node:http');
+  const get = (p: string) =>
+    new Promise<{ status: number; location?: string; body: string }>((ok, no) => {
+      const r = http.request(new URL(p, base), { headers: { host: 'motioncn.dev' } }, (res) => {
+        let body = '';
+        res.on('data', (c) => (body += c));
+        res.on('end', () => ok({ status: res.statusCode!, location: res.headers.location, body }));
+      });
+      r.on('error', no);
+      r.end();
+    });
+  const home = await get('/');
+  assert.equal(home.status, 302);
+  assert.equal(home.location, 'https://trymoga.app/market');
+  const reg = JSON.parse((await get('/r/registry.json')).body) as { items: RegistryItem[] };
+  assert.ok(reg.items.length > 0);
+  assert.equal((await get('/v1')).status, 200);
+});
