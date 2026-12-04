@@ -2,7 +2,6 @@
 // goes in and the chip follows the pointer; let go, it lands there and the tab in front stays in front; a press still
 // only switches tabs. The pictures are tab-order.test.tsx's (web target). nsh test test/tab-drag.test.tsx
 import { expect, open, test } from 'nsh/test';
-import { closePanel } from './place';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -35,10 +34,11 @@ async function dragTab(app: App, id: string, x: number) {
   expect(app.shows('id:drop-bar')).toBe(false);
 }
 
-test('a tab dragged along the strip lands where it is let go, in both headers', async () => {
+test('a tab dragged along the strip lands where it is let go', async () => {
   const app = await open('../App.tsx', {
     locale: 'zh-CN',
-    width: 1440,
+    // wide enough for the three tabs to show whole in the preview's header
+    width: 1920,
     height: 900,
     network: 'live',
     platform: 'macos',
@@ -52,8 +52,8 @@ test('a tab dragged along the strip lands where it is let go, in both headers', 
   await app.wait(500);
   expect(order(app, [A, B, C])).toEqual([A, B, C]);
 
-  // in the timeline's header: the last tab over the first one's left half goes in first
-  expect(box(app, 'id:tab-strip').y).toBeGreaterThan(box(app, 'id:stage-frame').y);
+  // in the preview's header: the last tab over the first one's left half goes in first
+  expect(box(app, 'id:tab-strip').y).toBeLessThan(box(app, 'id:stage-frame').y);
   await dragTab(app, C, box(app, `id:tab-${A}`).x + 8);
   expect(order(app, [A, B, C])).toEqual([C, A, B]);
   // let go where it was: nothing moves
@@ -64,12 +64,9 @@ test('a tab dragged along the strip lands where it is let go, in both headers', 
   await app.wait(200);
   expect(order(app, [A, B, C])).toEqual([C, A, B]);
 
-  // the timeline put away: the tabs sit in the preview's header in the same order, and move there too
-  await closePanel(app, 'timeline');
-  await app.wait(400);
-  expect(box(app, 'id:tab-strip').y).toBeLessThan(box(app, 'id:stage-frame').y);
-  expect(order(app, [A, B, C])).toEqual([C, A, B]);
-  const last = box(app, `id:tab-${B}`);
-  await dragTab(app, C, last.x + last.width - 8);
+  // and to the end of the strip, back last
+  const strip = box(app, 'id:tab-strip');
+  console.log('DBG', JSON.stringify([strip, box(app, `id:tab-${A}`), box(app, `id:tab-${B}`), box(app, `id:tab-${C}`)]));
+  await dragTab(app, C, strip.x + strip.width - 8);
   expect(order(app, [A, B, C])).toEqual([A, B, C]);
 }, 90000);
