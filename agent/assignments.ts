@@ -13,7 +13,7 @@ import type { Thinking } from './turn.ts';
 
 export type AssignmentStatus = 'working' | 'idle' | 'error' | 'resolved';
 /** Reports an orchestrator gets in a row with no word from the person, before they wait for one. */
-const REPORTS_IN_A_ROW = 4;
+const REPORTS_IN_A_ROW = 12;
 const now = () => new Date().toISOString();
 
 /** What a message pointed at, passed on as it is (chat.ts Ref and Quote). */
@@ -79,8 +79,6 @@ export type AssignmentHost = {
     from?: 'orchestrator' | 'report';
     reports?: Reported[];
   }): Promise<unknown>;
-  /** Adds a message and its answer to a chat without a turn (a report answered without the model). */
-  note(chat: string, user: { text: string; from: 'report'; reports: Reported[]; quick: true }, reply: string): void;
   /** A turn is running in the chat. */
   busy(id: string): boolean;
   /** The chat's turn has not ended (an orchestrator's own turn). */
@@ -94,16 +92,6 @@ export class Assignments {
   }
   /** Whether assignments own the elements they change (claims.ts); MOGA_ASSIGN_CLAIMS=0 turns it off (the A/B). */
   claims = process.env.MOGA_ASSIGN_CLAIMS !== '0';
-  /** Whether the orchestrator left the person's last message without handing anything out (it waits for a report
-   * to hand out the rest): then the reports take a turn of its own. */
-  private waiting(o: AChat): boolean {
-    const asked = o.messages.findLastIndex((m) => m.role === 'user' && !m.from);
-    return !o.messages
-      .slice(asked + 1)
-      .some((m) => m.role === 'agent' && m.tools?.some((t) => t.ok !== false && (t.name === 'create_assignment' || t.name === 'send_to_assignment')));
-  }
-  /** Whether reports that are all done reach the person without an orchestrator turn; MOGA_REPORT_FAST=0 turns it off. */
-  fast = process.env.MOGA_REPORT_FAST !== '0';
   private orchestratorOf(id: string): AChat {
     const o = this.host.get(id);
     if (!o.orchestrator) throw new Error(`chat ${id} is not an orchestrator`);
@@ -342,8 +330,9 @@ export class Assignments {
     }
     return { reports, working: ids.filter((id) => this.host.busy(id)) };
   }
-  /** Once every turn an orchestrator started has ended, it gets their reports as one message and answers the person.
-   * Reports in a row are capped, so an orchestrator and its assignments never keep each other going. */
+  /** Each time a turn an orchestrator started ends, it gets the report (with any others that came in meanwhile) as a
+   * message and takes a turn: it hands out the next part, fixes a mistake, or tells the person. Reports in a row are
+   * capped, so an orchestrator and its assignments never keep each other going. */
   async report(orchestrator: string) {
     let o: AChat;
     try {
@@ -353,14 +342,13 @@ export class Assignments {
     }
     // an agent outside MOGA takes its reports with waitAssignments
     if (o.outside) return;
-    // the orchestrator still at work reports when its own turn ends
+    // the orchestrator still at work takes the reports when its own turn ends
     if (this.host.inTurn(o.id)) return;
     const kids = this.host
       .list()
       .filter((x) => x.parent === o.id)
       .map((x) => this.host.get(x.id));
     const asked = (c: AChat) => turns(c).at(-2)?.role === 'user' && turns(c).at(-2)?.from === 'orchestrator';
-    if (kids.some((c) => this.host.busy(c.id) && asked(c))) return;
     const due = kids.filter((c) => asked(c) && turns(c).at(-1)?.role === 'agent' && turns(c).at(-1)?.status !== 'running' && !turns(c).at(-1)?.reported);
     if (!due.length) return;
     let inRow = 0;
@@ -376,13 +364,6 @@ export class Assignments {
     });
     if (inRow >= REPORTS_IN_A_ROW) return log('warn', 'agent.report_capped', { chat: o.id, data: { reports: reports.length } });
     const brief = reports.map(({ chat, title, status }) => ({ chat, title, status }));
-    // every part done: the person hears each report at once and the orchestrator reads them on its next turn; the
-    // assignments stay open, so a follow-up goes to the one that keeps what it read; only a failure takes a turn of its own
-    if (this.fast && reports.every((r) => r.status === 'done') && !this.waiting(o)) {
-      const said = reports.map((r) => `**${r.title}**: ${r.text.trim().split(/\n\s*\n/)[0]}`).join('\n\n');
-      this.host.note(o.id, { text: reportText(reports), from: 'report', reports: brief, quick: true }, said);
-      return;
-    }
     await this.host
       .send({
         chat: o.id,

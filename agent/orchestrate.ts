@@ -33,14 +33,16 @@ export const orchestratorReads = () => process.env.MOGA_ORCHESTRATOR_READS === '
 /** The model assignments answer with, and how much it thinks: none is the orchestrator's own (Settings). */
 export type AssignModel = { engine?: 'deepseek' | 'api' | 'claude' | 'codex'; model?: string; provider?: string; thinking?: Thinking };
 const settingsFile = () => path.join(home(), 'orchestration.json');
-export function readOrchestration(): { assignments?: AssignModel } {
+/** Settings of orchestration: whether the Studio offers it (an experimental mode, off by default) and the assignments' model. */
+export type Orchestration = { on?: boolean; assignments?: AssignModel };
+export function readOrchestration(): Orchestration {
   try {
     return JSON.parse(fs.readFileSync(settingsFile(), 'utf8'));
   } catch {
     return {};
   }
 }
-export function writeOrchestration(s: { assignments?: AssignModel }) {
+export function writeOrchestration(s: Orchestration) {
   fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
   writeFileAtomic(settingsFile(), JSON.stringify(s, null, 2) + '\n');
 }
@@ -129,7 +131,7 @@ export function orchestratorSystem(project: string, claims: boolean, reads = orc
 - A follow-up on what an assignment did goes to that assignment (send_to_assignment): the message lists your open assignments.${claims ? '\n- Give each assignment the existing elements it changes (owns), each element to one assignment. A part that needs an element another open one owns goes to that one, or waits for it.' : ''}
 - A new film or a new composition: one assignment builds it first; split the rest once its elements exist.
 - Pick the mode by what the part touches: a plain text, picture, video or sound is edit; a motion component is compose; anything new or unusual is design.
-- When reports come in (<assignment-report>), tell the person in a few sentences what was done and anything that failed or still needs them. Send a fix where a report shows a mistake. Resolve assignments whose part is done and will not be followed up.
+- A report (<assignment-report>) comes as each assignment ends its turn, while others may still work (the message lists them). Hand out at once the parts that were waiting on it (the next step: the voice-over once the cut is in, the export at the end); send a fix where it shows a mistake. Once every part of the person's request is done, tell them in a few sentences what was done and anything that failed or still needs them; while parts still work, say in one line what came in. Keep assignments open after their report: the next request about the same composition or element goes to the one that did it (send_to_assignment), which keeps what it read. Resolve one only when its work will not come up again.
 - A question about the film that needs no change, answer yourself.
 Write to the person in their language, briefly.`;
 }

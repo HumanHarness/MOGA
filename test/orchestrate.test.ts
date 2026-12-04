@@ -32,6 +32,12 @@ before(async () => {
     let message: unknown;
     if (system.startsWith('You are the orchestrator')) {
       if (last.role === 'user' && user.includes('谢谢')) message = { role: 'assistant', content: '不客气。' };
+      // a request in two steps: the export is handed out once the cut reports
+      else if (last.role === 'user' && user.includes('title="做片子"'))
+        message = call('create_assignment', { title: '导出', mode: 'design', text: 'move url down: y 1000', owns: ['url'] });
+      else if (last.role === 'user' && user.includes('title="导出"')) message = { role: 'assistant', content: '片子做好了，也导出了。' };
+      else if (last.role === 'user' && user.includes('先做片子再导出'))
+        message = call('create_assignment', { title: '做片子', mode: 'design', text: 'move cta up: y 600', owns: ['cta'] });
       else if (last.role === 'user' && user.includes('<assignment-report')) message = { role: 'assistant', content: '两件都做完了：按钮上移，标语改了位置。' };
       else if (last.role === 'user')
         message = {
@@ -121,8 +127,6 @@ test("an orchestrator's toolset is its assignment tools and asking, with reads o
 });
 
 test('an orchestrator hands out, its assignments run at once and report back, and it answers from the reports', async () => {
-  // reports with a failure take a turn of the orchestrator's; this one takes every report so
-  chats.assign.fast = false;
   const o = await run('new_chat', { engine: 'deepseek', composition: 'teaser', mode: 'orchestrate' });
   assert.equal(o.orchestrator, true);
   const r = await run('chat_send', { chat: o.id, text: '按钮往上一点，标语往下一点' });
@@ -134,17 +138,21 @@ test('an orchestrator hands out, its assignments run at once and report back, an
       ['create_assignment', true],
     ],
   );
-  // the reports come in as their own message once both are done, and the orchestrator answers
-  for (let k = 0; k < 200 && chats.get(o.id).messages.length < 4; k++) await new Promise((ok) => setTimeout(ok, 100));
-  for (let k = 0; k < 200 && chats.get(o.id).messages.at(-1).status === 'running'; k++) await new Promise((ok) => setTimeout(ok, 100));
+  // each report comes in as its own message (or with one that came in meanwhile), and the orchestrator answers each
+  const settled = () => {
+    const m = chats.get(o.id).messages;
+    const got = m.filter((x: any) => x.from === 'report').flatMap((x: any) => x.reports);
+    return got.length === 2 && m.at(-1).role === 'agent' && m.at(-1).status !== 'running';
+  };
+  for (let k = 0; k < 300 && !settled(); k++) await new Promise((ok) => setTimeout(ok, 100));
   const msgs = chats.get(o.id).messages;
-  assert.equal(msgs.length, 4);
-  assert.equal(msgs[2].from, 'report');
-  assert.deepEqual(msgs[2].reports.map((x: any) => [x.title, x.status]).sort(), [
+  const reports = msgs.filter((x: any) => x.from === 'report');
+  assert.deepEqual(reports.flatMap((x: any) => x.reports.map((r: any) => [r.title, r.status])).sort(), [
     ['按钮上移', 'done'],
     ['标语下移', 'done'],
   ]);
-  assert.equal(msgs[3].text, '两件都做完了：按钮上移，标语改了位置。');
+  for (const r of reports) assert.equal(msgs[msgs.indexOf(r) + 1].text, '两件都做完了：按钮上移，标语改了位置。', 'the orchestrator takes a turn on each');
+  const count = msgs.length;
   const list = await run('list_assignments', { orchestrator: o.id });
   assert.deepEqual(list.map((a: any) => [a.title, a.mode, a.status, a.owns]).sort(), [
     ['按钮上移', 'design', 'idle', ['cta']],
@@ -179,7 +187,7 @@ test('an orchestrator hands out, its assignments run at once and report back, an
   const cta = list.find((a: any) => a.title === '按钮上移');
   const direct = await run('chat_send', { chat: cta.chat, text: 'move cta a bit higher' });
   assert.equal(direct.reply.status, 'done');
-  assert.equal(chats.get(o.id).messages.length, 4, 'no turn for the orchestrator');
+  assert.equal(chats.get(o.id).messages.length, count, 'no turn for the orchestrator');
   await run('chat_send', { chat: o.id, text: '谢谢' });
   const told = seen.filter((b) => b.messages[0].content.startsWith('You are the orchestrator')).at(-1);
   const prompt = [...told.messages].reverse().find((m: any) => m.role === 'user').content;
@@ -187,41 +195,39 @@ test('an orchestrator hands out, its assignments run at once and report back, an
   await run('chat_send', { chat: o.id, text: '谢谢' });
   const again = seen.filter((b) => b.messages[0].content.startsWith('You are the orchestrator')).at(-1);
   assert.doesNotMatch([...again.messages].reverse().find((m: any) => m.role === 'user').content, /person-to-assignment/);
-  chats.assign.fast = true;
+  for (const a of await run('list_assignments', { orchestrator: o.id })) await run('resolve_assignment', { orchestrator: o.id, chat: a.chat });
 });
 
-test('reports that are all done reach the person without a turn, keep their assignments open for follow-ups, and reach the orchestrator next', async () => {
+test('a report wakes the orchestrator, which hands out the next step; the assignments stay open for follow-ups', async () => {
   const o = await run('new_chat', { engine: 'deepseek', composition: 'teaser', mode: 'orchestrate' });
-  const turns = () => seen.filter((b) => b.messages[0].content.startsWith('You are the orchestrator')).length;
-  await run('chat_send', { chat: o.id, text: '按钮往上一点，标语往下一点' });
-  const before = turns();
-  for (let k = 0; k < 200 && chats.get(o.id).messages.length < 4; k++) await new Promise((ok) => setTimeout(ok, 100));
+  await run('chat_send', { chat: o.id, text: '先做片子再导出' });
+  const done = () => chats.get(o.id).messages.at(-1)?.text === '片子做好了，也导出了。';
+  for (let k = 0; k < 300 && !done(); k++) await new Promise((ok) => setTimeout(ok, 100));
   const msgs = chats.get(o.id).messages;
-  assert.equal(msgs[2].from, 'report');
-  assert.equal(msgs[2].quick, true);
-  assert.match(msgs[3].text, /\*\*按钮上移\*\*: cta 改好了/);
-  assert.equal(turns(), before, 'no turn of the orchestrator');
-  assert.equal((await run('list_assignments', { orchestrator: o.id })).length, 2, 'both still open');
-  // the person's message keeps where it went
+  assert.deepEqual(
+    msgs.map((m: any) => (m.from === 'report' ? `report ${m.reports[0].title}` : m.role)),
+    ['user', 'agent', 'report 做片子', 'agent', 'report 导出', 'agent'],
+  );
+  assert.deepEqual(
+    msgs[3].tools.map((t: any) => [t.name, t.ok]),
+    [['create_assignment', true]],
+    'the cut reported: the export is handed out',
+  );
+  assert.equal(msgs[5].text, '片子做好了，也导出了。');
+  assert.deepEqual((await run('list_assignments', { orchestrator: o.id })).map((a: any) => a.title).sort(), ['做片子', '导出'].sort(), 'both still open');
+  // the person's message keeps where it went, the step handed out on a report too
   assert.deepEqual(
     msgs[0].to.map((r: any) => [r.title, r.how]),
     [
-      ['按钮上移', 'started'],
-      ['标语下移', 'started'],
+      ['做片子', 'started'],
+      ['导出', 'started'],
     ],
   );
-  // the owner of the element it reads with its instructions
-  const kid = (await run('list_assignments', { orchestrator: o.id })).find((a: any) => a.title === '按钮上移');
+  // the owner of the element it reads with its instructions; the person's message as they wrote it, the note after it
+  const kid = (await run('list_assignments', { orchestrator: o.id })).find((a: any) => a.title === '做片子');
   assert.deepEqual(chats.get(kid.chat).messages[0].refs, [{ kind: 'layer', id: 'cta', composition: 'teaser' }]);
-  // it gets the person's message as they wrote it, and the orchestrator's note after it
-  assert.equal(chats.get(kid.chat).messages[0].text, '按钮往上一点，标语往下一点\n\nmove cta up: y 600');
-  await run('chat_send', { chat: o.id, text: '谢谢' });
-  const told = seen.filter((b) => b.messages[0].content.startsWith('You are the orchestrator')).at(-1);
-  const prompt = [...told.messages].reverse().find((m: any) => m.role === 'user').content;
-  assert.match(prompt, /<assignment-report chat="[^"]+" title="按钮上移" status="done">[\s\S]*<told-the-person>/);
-  await run('chat_send', { chat: o.id, text: '谢谢' });
-  const again = seen.filter((b) => b.messages[0].content.startsWith('You are the orchestrator')).at(-1);
-  assert.doesNotMatch([...again.messages].reverse().find((m: any) => m.role === 'user').content, /assignment-report/);
+  assert.equal(chats.get(kid.chat).messages[0].text, '先做片子再导出\n\nmove cta up: y 600');
+  for (const a of await run('list_assignments', { orchestrator: o.id })) await run('resolve_assignment', { orchestrator: o.id, chat: a.chat });
 });
 
 test('an agent outside MOGA hands out work itself: assignments of its own orchestrator, reports when it waits for them', async () => {
