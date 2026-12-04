@@ -94,75 +94,6 @@
       ]
     },
     {
-      "id": "ripple-5",
-      "type": "shape",
-      "start": 1.4575,
-      "end": 2.1975,
-      "props": {
-        "x": 340.6,
-        "y": 504.9,
-        "w": 0,
-        "h": 0,
-        "radius": 9999,
-        "fill": "{md.sys.color.primary}",
-        "opacity": 0.27,
-        "clipX": 340.61224489795916,
-        "clipY": 504.8979591836735,
-        "clipW": 131.6326530612245,
-        "clipH": 131.6326530612245
-      },
-      "anim": [
-        {
-          "prop": "w",
-          "to": 186,
-          "at": 0,
-          "dur": 0.6900000000000001,
-          "ease": {
-            "bezier": [
-              0.2,
-              0,
-              0,
-              1
-            ],
-            "dur": 0.6900000000000001
-          }
-        },
-        {
-          "prop": "h",
-          "to": 186,
-          "at": 0,
-          "dur": 0.6900000000000001,
-          "ease": {
-            "bezier": [
-              0.2,
-              0,
-              0,
-              1
-            ],
-            "dur": 0.6900000000000001
-          }
-        },
-        {
-          "prop": "opacity",
-          "to": 0,
-          "at": 0.241,
-          "dur": 0.449,
-          "ease": {
-            "bezier": [
-              0.4,
-              0,
-              1,
-              1
-            ],
-            "dur": 0.449
-          }
-        }
-      ],
-      "allow": {
-        "overlap": "the ripple where the shape struck this element"
-      }
-    },
-    {
       "id": "s-mark",
       "type": "component",
       "props": {
@@ -349,14 +280,14 @@
         {
           "prop": "clipW",
           "to": 0.01,
-          "at": "419f",
+          "at": "475f",
           "dur": 0.016666666666666666,
           "ease": "linear"
         },
         {
           "prop": "clipH",
           "to": 0.01,
-          "at": "419f",
+          "at": "475f",
           "dur": 0.016666666666666666,
           "ease": "linear"
         }

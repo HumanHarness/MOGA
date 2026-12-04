@@ -57,14 +57,14 @@
         {
           "prop": "clipW",
           "to": 0.01,
-          "at": "163f",
+          "at": "200f",
           "dur": 0.016666666666666666,
           "ease": "linear"
         },
         {
           "prop": "clipH",
           "to": 0.01,
-          "at": "163f",
+          "at": "200f",
           "dur": 0.016666666666666666,
           "ease": "linear"
         },
@@ -91,75 +91,6 @@
       ]
     },
     {
-      "id": "ripple-2",
-      "type": "shape",
-      "start": 1.2379,
-      "end": 1.9779,
-      "props": {
-        "x": 640,
-        "y": 540,
-        "w": 0,
-        "h": 0,
-        "radius": 9999,
-        "fill": "{md.sys.color.primary}",
-        "opacity": 0.27,
-        "clipX": 640,
-        "clipY": 540,
-        "clipW": 260,
-        "clipH": 260
-      },
-      "anim": [
-        {
-          "prop": "w",
-          "to": 368,
-          "at": 0,
-          "dur": 0.6900000000000001,
-          "ease": {
-            "bezier": [
-              0.2,
-              0,
-              0,
-              1
-            ],
-            "dur": 0.6900000000000001
-          }
-        },
-        {
-          "prop": "h",
-          "to": 368,
-          "at": 0,
-          "dur": 0.6900000000000001,
-          "ease": {
-            "bezier": [
-              0.2,
-              0,
-              0,
-              1
-            ],
-            "dur": 0.6900000000000001
-          }
-        },
-        {
-          "prop": "opacity",
-          "to": 0,
-          "at": 0.241,
-          "dur": 0.449,
-          "ease": {
-            "bezier": [
-              0.4,
-              0,
-              1,
-              1
-            ],
-            "dur": 0.449
-          }
-        }
-      ],
-      "allow": {
-        "overlap": "the ripple where the shape struck this element"
-      }
-    },
-    {
       "id": "num",
       "type": "text",
       "props": {
@@ -172,8 +103,8 @@
         "font": "flex",
         "clipX": -99999,
         "clipY": -99999,
-        "clipW": 0.01,
-        "clipH": 0.01
+        "clipW": 0,
+        "clipH": 0
       },
       "motion": [
         {
@@ -192,28 +123,14 @@
         {
           "prop": "clipW",
           "to": 0.01,
-          "at": "163f",
+          "at": "200f",
           "dur": 0.016666666666666666,
           "ease": "linear"
         },
         {
           "prop": "clipH",
           "to": 0.01,
-          "at": "163f",
-          "dur": 0.016666666666666666,
-          "ease": "linear"
-        },
-        {
-          "prop": "clipW",
-          "to": 0,
-          "at": "81f",
-          "dur": 0.016666666666666666,
-          "ease": "linear"
-        },
-        {
-          "prop": "clipH",
-          "to": 0,
-          "at": "81f",
+          "at": "200f",
           "dur": 0.016666666666666666,
           "ease": "linear"
         }

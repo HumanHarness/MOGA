@@ -52,8 +52,8 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
     doc: "Nothing moves for longer than the taste's maxHold (3 s by default). Add a moving hold or cut sooner, or confirm the stillness is meant.",
   },
   'depth/lens-sweep': {
-    sev: 'warn',
-    doc: 'Something still on screen passes right by the camera and fills much of the frame: it sweeps the lens as one huge blur and is gone (a shot the camera flies through). Fade it out, or move it aside, before the camera reaches it.',
+    sev: 'review',
+    doc: 'Something still on screen passes right by the camera and fills much of the frame: it sweeps the lens as one huge blur and is gone (a shot the camera flies through). Fine as a brief whoosh; if it hides what the viewer follows, fade it out or move it aside before the camera reaches it.',
   },
   'motion/inertia': {
     sev: 'warn',

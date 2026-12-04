@@ -132,8 +132,7 @@
         "clipX": -99999,
         "clipY": -99999,
         "clipW": 0.01,
-        "clipH": 0.01,
-        "scale": 1
+        "clipH": 0.01
       },
       "motion": [
         {
@@ -155,107 +154,8 @@
           "at": "154f",
           "dur": 0.016666666666666666,
           "ease": "linear"
-        },
-        {
-          "prop": "scale",
-          "to": 0.968,
-          "at": "154f",
-          "dur": 0.07,
-          "ease": {
-            "bezier": [
-              0.3,
-              0,
-              0.7,
-              1
-            ],
-            "dur": 0.07
-          }
-        },
-        {
-          "prop": "scale",
-          "to": 1,
-          "at": "158f",
-          "dur": 0.5,
-          "ease": {
-            "bezier": [
-              0.3,
-              0,
-              0.2,
-              1.5
-            ],
-            "dur": 0.5
-          }
         }
       ]
-    },
-    {
-      "id": "ripple-9",
-      "type": "shape",
-      "start": 2.5803,
-      "end": 3.4603,
-      "props": {
-        "x": 881,
-        "y": 620,
-        "w": 0,
-        "h": 0,
-        "radius": 9999,
-        "fill": "{md.sys.color.primary}",
-        "opacity": 0.36,
-        "clipX": 881,
-        "clipY": 620,
-        "clipW": 513.5999999999999,
-        "clipH": 92
-      },
-      "anim": [
-        {
-          "prop": "w",
-          "to": 522,
-          "at": 0,
-          "dur": 0.8300000000000001,
-          "ease": {
-            "bezier": [
-              0.2,
-              0,
-              0,
-              1
-            ],
-            "dur": 0.8300000000000001
-          }
-        },
-        {
-          "prop": "h",
-          "to": 522,
-          "at": 0,
-          "dur": 0.8300000000000001,
-          "ease": {
-            "bezier": [
-              0.2,
-              0,
-              0,
-              1
-            ],
-            "dur": 0.8300000000000001
-          }
-        },
-        {
-          "prop": "opacity",
-          "to": 0,
-          "at": 0.29,
-          "dur": 0.54,
-          "ease": {
-            "bezier": [
-              0.4,
-              0,
-              1,
-              1
-            ],
-            "dur": 0.54
-          }
-        }
-      ],
-      "allow": {
-        "overlap": "the ripple where the shape struck this element"
-      }
     },
     {
       "id": "kt1",
@@ -391,14 +291,14 @@
         {
           "prop": "clipW",
           "to": 0.01,
-          "at": "277f",
+          "at": "307f",
           "dur": 0.016666666666666666,
           "ease": "linear"
         },
         {
           "prop": "clipH",
           "to": 0.01,
-          "at": "277f",
+          "at": "307f",
           "dur": 0.016666666666666666,
           "ease": "linear"
         }

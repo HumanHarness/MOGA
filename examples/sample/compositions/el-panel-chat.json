@@ -241,75 +241,6 @@
       ]
     },
     {
-      "id": "ripple-3",
-      "type": "shape",
-      "start": 1.2631,
-      "end": 2.0031,
-      "props": {
-        "x": 868,
-        "y": 930,
-        "w": 0,
-        "h": 0,
-        "radius": 9999,
-        "fill": "{md.sys.color.primary}",
-        "opacity": 0.27,
-        "clipX": 868,
-        "clipY": 930,
-        "clipW": 72,
-        "clipH": 72
-      },
-      "anim": [
-        {
-          "prop": "w",
-          "to": 102,
-          "at": 0,
-          "dur": 0.6900000000000001,
-          "ease": {
-            "bezier": [
-              0.2,
-              0,
-              0,
-              1
-            ],
-            "dur": 0.6900000000000001
-          }
-        },
-        {
-          "prop": "h",
-          "to": 102,
-          "at": 0,
-          "dur": 0.6900000000000001,
-          "ease": {
-            "bezier": [
-              0.2,
-              0,
-              0,
-              1
-            ],
-            "dur": 0.6900000000000001
-          }
-        },
-        {
-          "prop": "opacity",
-          "to": 0,
-          "at": 0.241,
-          "dur": 0.449,
-          "ease": {
-            "bezier": [
-              0.4,
-              0,
-              1,
-              1
-            ],
-            "dur": 0.449
-          }
-        }
-      ],
-      "allow": {
-        "overlap": "the ripple where the shape struck this element"
-      }
-    },
-    {
       "id": "send-r",
       "type": "shape",
       "props": {
@@ -1845,14 +1776,14 @@
         {
           "prop": "clipW",
           "to": 0.01,
-          "at": "386f",
+          "at": "424f",
           "dur": 0.016666666666666666,
           "ease": "linear"
         },
         {
           "prop": "clipH",
           "to": 0.01,
-          "at": "386f",
+          "at": "424f",
           "dur": 0.016666666666666666,
           "ease": "linear"
         }
