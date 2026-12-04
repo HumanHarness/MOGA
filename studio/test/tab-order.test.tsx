@@ -35,7 +35,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       height: 900,
       colorScheme,
       network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.tabs': JSON.stringify({ layout: 'horizontal' }) },
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.tabs': JSON.stringify({ place: 'top' }) },
     });
     await app.waitFor('id:stage-ready', { timeout: 30000 });
     // in a headless browser the page's first click only wakes it: spend it on the conversation's switch
