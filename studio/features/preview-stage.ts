@@ -81,6 +81,8 @@ export type LoadTrace = {
   error?: { step: 'document' | 'stage'; message: string; ref: string };
 };
 export const trace = scoped<LoadTrace | null>(null);
+/** Playing on from the start when it reaches the end, instead of stopping there: off until the loop button is pressed. */
+export const looping = scoped(false);
 export const failed = scopedComputed(() => !!trace()?.error);
 /** No answer after SLOW_MS: the load may still land, but the person sees where it waits and can retry or report it. */
 export const slow = scoped(false);
@@ -243,10 +245,15 @@ export function onMessage(data: string) {
     if (b) onBoxes(b);
   } else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? []);
   else if (m.type === 'ended') {
-    const span = layerSpan();
-    if (!span) return playing.set(false);
-    playhead.set(span.from);
-    post({ type: 'play', t: span.from });
+    // a layer's tab plays its element's stretch over and over, and with the loop on, so does the whole composition
+    const from = layerSpan()?.from ?? (looping() ? 0 : null);
+    if (from === null) {
+      // it stops on the last frame, where the next play starts it again from the beginning
+      playhead.set(lastFrame());
+      return playing.set(false);
+    }
+    playhead.set(from);
+    post({ type: 'play', t: from });
   } else if (m.type === 'hit')
     st().hitWaiter?.({ scene: m.scene ?? '', layers: (m.layers as string[]) ?? [], boxes: (m as { boxes?: Record<string, Region> }).boxes ?? {} });
   else if (m.type === 'pick') {
@@ -327,11 +334,16 @@ scopeEffect(() => {
   if (ready() && !playing()) post({ type: 'frame', t: playhead() });
 });
 
+/** The last frame shown: where playing stops at the end (a reference video and a compare tab are stepped at 30 fps). */
+const lastFrame = scopedComputed(() => Math.max(0, duration() - 1 / (reference() || comparing() ? 30 : (timeline()?.fps ?? 30))));
+
 // play in real time from the playhead: a composition plays on the stage's own clock, every frame at the composition's
 // rate and frame-exact (the stage reports each one); a reference video, and a compare tab, are stepped from here
 scopeEffect(() => {
   clearInterval(st().timer);
   if (!playing()) return;
+  // played again where it stopped at the end, it starts from the beginning, as a video player does
+  if (!untracked(layerSpan) && untracked(playhead) >= untracked(lastFrame) - 1e-3) playhead.set(0);
   // a compare tab's two stages follow the playhead: it is stepped from here too, up to the longer version's end
   if (!reference() && !comparing()) {
     // a layer's tab played from the end of its stretch starts it again
@@ -354,6 +366,9 @@ scopeEffect(() => {
     if (l && t >= l.to) {
       start = Date.now() - l.from * 1000;
       playhead.set(l.from);
+    } else if (t >= d && looping()) {
+      start = Date.now();
+      playhead.set(0);
     } else if (t >= d) {
       playhead.set(Math.max(0, d - 1 / 30));
       playing.set(false);
