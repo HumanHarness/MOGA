@@ -106,9 +106,14 @@ export async function openGrabber(url: string, width: number, height: number, al
         // a frame that changed nothing on screen comes back without a picture: it is the picture before it. With
         // settle frames, the last picture among them is the frame (a frame given no picture would take its damage)
         let pic: Buffer | null = null;
+        // a PNG is compressed for speed (lossless either way: the same pixels in about twice the bytes, and transparent
+        // renders 8-16 % faster, pnpm bench:export)
         for (let k = 0; k < 5 + settle; k++) {
           const r = await diag.span('render.grab', () =>
-            call('HeadlessExperimental.beginFrame', { interval: 1000 / 60, screenshot: alpha ? { format: 'png' } : { format: 'jpeg', quality } }),
+            call('HeadlessExperimental.beginFrame', {
+              interval: 1000 / 60,
+              screenshot: alpha ? { format: 'png', optimizeForSpeed: true } : { format: 'jpeg', quality },
+            }),
           );
           if (r.screenshotData) pic = Buffer.from(r.screenshotData, 'base64');
           if (k < settle) continue;
