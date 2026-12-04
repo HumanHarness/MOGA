@@ -1426,14 +1426,8 @@ export const OPERATIONS: Operation[] = [
           properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } },
           description: 'Only elements overlapping this rectangle, in composition pixels',
         },
-        near: {
-          type: 'array',
-          items: { type: 'string' },
-          minItems: 1,
-          description:
-            'Element ids: answer instead the other elements drawn nearest to them on that frame, nearest first, each with gap (edge to edge, composition pixels; 0 overlaps or touches). What covers nearly the whole frame is left out. Not with to.',
-        },
-        max: { type: 'integer', minimum: 1, maximum: 50, description: 'With near: how many at most (default 8)' },
+        near: S.near,
+        max: S.nearMax,
       },
     },
     positional: ['composition', 't'],
@@ -1451,6 +1445,7 @@ export const OPERATIONS: Operation[] = [
           t: i.t,
           ...(i.to !== undefined ? { to: i.to } : {}),
           ...(i.region ? { region: i.region } : {}),
+          ...(i.near ? { near: i.near, max: i.max } : {}),
         })) as Record<string, any>;
         const c = ctx.project.compiled(target(i));
         const placed = (r: Record<string, any>) => ({
@@ -3304,7 +3299,7 @@ export const OPERATIONS: Operation[] = [
     name: 'elements_at',
     fr: 'FR4',
     description:
-      'What is on screen (headless): the nested compositions showing (in a transition, both), and every visible element (its id, the id edit_elements takes) with its box in composition pixels, the nested composition it is in (in), the asset it shows and the good/bad examples judged on it. t is one time, or a list of times (one answer each). With to, the stretch from t to to: every element seen in it once, with when it is first and last on screen and its box then (boxTo when it moved), e.g. what shows during a transition. With region, only the elements overlapping it. Use it to find which element a person means by "that, there", and to check a change landed where it should.',
+      'What is on screen (headless): the nested compositions showing (in a transition, both), and every visible element (its id, the id edit_elements takes) with its box in composition pixels, the nested composition it is in (in), the asset it shows and the good/bad examples judged on it. t is one time, or a list of times (one answer each). With to, the stretch from t to to: every element seen in it once, with when it is first and last on screen and its box then (boxTo when it moved), e.g. what shows during a transition. With region, only the elements overlapping it. With near, the other elements drawn nearest to the named ones, each with its gap. Use it to find which element a person means by "that, there", and to check a change landed where it should.',
     input: {
       type: 'object',
       required: ['t'],
@@ -3319,6 +3314,8 @@ export const OPERATIONS: Operation[] = [
           properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } },
           description: 'Only elements overlapping this rectangle, in composition pixels',
         },
+        near: S.near,
+        max: S.nearMax,
       },
     },
     positional: ['composition', 't'],

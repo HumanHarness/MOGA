@@ -304,6 +304,12 @@ test('elements_at says what is on screen at a time and where; a region narrows i
     gaps,
     [...gaps].sort((a: number, b: number) => a - b),
   );
+  // an agent reaches it through timeline (elements_at is not in its tools): the same ranking
+  const viaTimeline = await run('timeline', { composition: 'teaser', t: 6.2, near: ['cta'], max: 3 });
+  assert.deepEqual(
+    viaTimeline.elements.map((l: any) => [l.element, l.gap]),
+    around.elements.map((l: any) => [l.element, l.gap]),
+  );
 });
 
 test('timeline at a time says where each element sits: center, corners, place in the frame, margins; element reads it in full', async () => {
