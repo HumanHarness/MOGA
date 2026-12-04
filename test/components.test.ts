@@ -8,6 +8,7 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
 import { tracked } from '../ops/history.ts';
+import { frameKeys } from '../ops/render.ts';
 
 const ctx = createContext(tmpProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
@@ -108,6 +109,19 @@ test('the stage doc carries the project components it uses, and no others', asyn
   await run('put_component', { tag: 'progress-ring', code: RING.replace("'%'", "' %'") });
   assert.notEqual(ctx.project.stageDoc('teaser').components!['progress-ring'].v, ring.v);
   assert.equal(ctx.project.assetDoc('botCard').components, undefined);
+});
+
+test('a frame drawn by a project component is drawn again once its code changes', async () => {
+  const keys = () => frameKeys(ctx.project.compiled({ composition: 'teaser' }), [0, 30], { scale: 1, quality: 90, dir: ctx.project.dir });
+  const before = keys();
+  assert.deepEqual(keys(), before);
+  const { code } = ctx.project.stageDoc('teaser').components!['progress-ring'];
+  await run('put_component', { tag: 'progress-ring', code: code + '// edited\n' });
+  const after = keys();
+  assert.notEqual(after[0], before[0]);
+  assert.notEqual(after[1], before[1]);
+  await run('put_component', { tag: 'progress-ring', code });
+  assert.deepEqual(keys(), before);
 });
 
 test('a component that does not load is listed with its error; history keeps component files', async () => {

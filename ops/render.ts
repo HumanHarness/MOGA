@@ -119,6 +119,8 @@ export function frameKeys(c: Compiled, frames: number[], o: { theme?: Theme; sca
     meta: { w: c.meta.width, h: c.meta.height, fps, bg: c.meta.background },
     // what nested compositions paint (their documents and clips); which of their frames shows follows the outer time
     nested: Object.entries(c.nested || {}).map(([name, n]) => [name, n.meta, n.groups.map((s) => [sceneKey(s), footageStamp(o.dir, s)])]),
+    // the project's own components it draws, by the version of their code: a component edited draws its frames again
+    components: Object.entries(c.doc.components || {}).map(([tag, x]) => [tag, x.v]),
     tokens: c.tokens,
     theme: o.theme || c.meta.theme,
     scale: o.scale,
