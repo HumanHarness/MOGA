@@ -113,7 +113,7 @@ async function call(name: string, a: Record<string, unknown>, route: Route, orig
 Install the source into a project (shadcn, any web framework):
   npx shadcn@latest add ${origin}/r/${path}.json
 or with no shadcn setup:
-  npx -y ${origin}/cli.tgz add ${path}
+  npx motioncn-cli add ${path}
 ${item.dependencies?.length ? `npm packages it imports: ${item.dependencies.join(', ')}\n` : ''}
 A page with no build:
   import ${pascal} from '${origin}/m/${path}.js';
@@ -149,7 +149,7 @@ export async function llmsTxt(origin: string, route: Route): Promise<string> {
 
 > Motion components (animated titles, lower thirds, transitions, charts, product shots) and design tokens, free to install, import and download with no account. Each component is plain web code that draws any frame from its time, so it plays in a web page, React, Remotion and HyperFrames and renders the same frames MOGA does.
 
-- Install a component's source into a project: \`npx shadcn@latest add ${origin}/r/<name>.json\`, or with no shadcn setup \`npx -y ${origin}/cli.tgz add <name>\`.
+- Install a component's source into a project: \`npx shadcn@latest add ${origin}/r/<name>.json\`, or with no shadcn setup \`npx motioncn-cli add <name>\`.
 - Import it in a page with no build: \`import X from '${origin}/m/<name>.js'\` and \`import preset from '${origin}/m/theme.js'\`, then \`X.mount(element, { preset, duration: 5, props }).play()\`.
 - React: ${origin}/r/player-react.json (\`<Motion>\`). Remotion: ${origin}/r/player-remotion.json (\`<MotionClip>\`). HyperFrames: \`follow(player, { start })\` from ${origin}/m/hyperframes.js.
 - Design tokens: ${origin}/t/${PRESET_SLUG}.css (CSS variables, light and dark), .tailwind.css (Tailwind v4), .json (DTCG).
