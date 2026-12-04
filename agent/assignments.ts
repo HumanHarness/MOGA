@@ -51,11 +51,38 @@ type AChat = {
   owns?: string[];
   resolved?: string;
   thinking?: Thinking;
+  /** What it reported with report_to_orchestrator, in order; delivered once the orchestrator has it. */
+  reports?: AReport[];
   messages: AMessage[];
+};
+export type ReportState = 'progress' | 'completed' | 'blocked' | 'waiting-human' | 'failed';
+const STATES: ReportState[] = ['progress', 'completed', 'blocked', 'waiting-human', 'failed'];
+type AReport = { state: ReportState; summary: string; at: string; expectsReply?: boolean; turn?: string; delivered?: boolean };
+/** How long finished reports wait for the others still working before the orchestrator is woken with them all, and
+ * how many it takes to wake it sooner (as Tobs digests completions). */
+const digestMs = () => Number(process.env.MOGA_REPORT_DIGEST_MS ?? 30_000);
+const DIGEST_COUNT = 10;
+/** The tool an assignment reports to its orchestrator with (the api engines; others report with their last reply). */
+export const REPORT_TOOL = 'report_to_orchestrator';
+const REPORT_FUNCTION = {
+  name: REPORT_TOOL,
+  description:
+    'Report to the orchestrator that gave you this work. progress: a milestone, read on its next turn (it is not woken); completed or failed: your part is done or cannot be done, with the result; blocked or waiting-human: you cannot go on without it or the person. expects_reply: you need its answer to go on: end your turn after reporting, its answer comes as your next message. If you end your turn without a completed or failed report, your last reply is the report.',
+  inputSchema: {
+    type: 'object',
+    required: ['state', 'summary'],
+    properties: {
+      state: { enum: STATES },
+      summary: { type: 'string', description: 'The result, the blocker or the question, for the orchestrator.' },
+      expects_reply: { type: 'boolean' },
+    },
+  },
 };
 /** A chat's turns as they ran: a message steered into a turn (held.ts) sits after its reply but was part of it. */
 const turns = (c: AChat) => c.messages.filter((m) => m.later !== 'steered');
 type Reported = { chat: string; title: string; status: 'done' | 'error' };
+const urgent = (r: { state: ReportState; expectsReply?: boolean }) =>
+  r.expectsReply || r.state === 'blocked' || r.state === 'waiting-human' || r.state === 'failed';
 /** What assignments need of the conversations (Chats). */
 export type AssignmentHost = {
   project: Project;
@@ -90,6 +117,8 @@ export class Assignments {
   constructor(host: AssignmentHost) {
     this.host = host;
   }
+  /** Orchestrators whose finished reports wait for the others (digestMs). */
+  private digests = new Map<string, ReturnType<typeof setTimeout>>();
   /** Whether assignments own the elements they change (claims.ts); MOGA_ASSIGN_CLAIMS=0 turns it off (the A/B). */
   claims = process.env.MOGA_ASSIGN_CLAIMS !== '0';
   private orchestratorOf(id: string): AChat {
@@ -144,6 +173,9 @@ export class Assignments {
       out.push(`${m.text}\n<told-the-person>${o.messages[k + 1]?.text ?? ''}</told-the-person>`);
       m.relayed = true;
     });
+    // progress reports, which do not wake it
+    const progress = this.pending(o, (r) => r.state === 'progress');
+    if (progress.length) out.push(reportText(progress));
     for (const x of this.host.list().filter((k) => k.parent === o.id)) {
       const c = this.host.get(x.id);
       let told = false;
@@ -330,10 +362,85 @@ export class Assignments {
     }
     return { reports, working: ids.filter((id) => this.host.busy(id)) };
   }
-  /** Each time a turn an orchestrator started ends, it gets the report (with any others that came in meanwhile) as a
-   * message and takes a turn: it hands out the next part, fixes a mistake, or tells the person. Reports in a row are
-   * capped, so an orchestrator and its assignments never keep each other going. */
-  async report(orchestrator: string) {
+  /** An assignment's report_to_orchestrator, run in its turn: `c` is the turn's own copy of the chat, which it saves. */
+  reportTools(c: AChat): Tools {
+    return {
+      list: async () => [REPORT_FUNCTION],
+      call: async (name, input) => {
+        if (name !== REPORT_TOOL) return { ok: false, text: `unknown tool ${name}` };
+        const i = (input ?? {}) as Record<string, unknown>;
+        const state = i.state as ReportState;
+        if (!STATES.includes(state)) return { ok: false, text: `state is one of ${STATES.join(', ')}` };
+        if (typeof i.summary !== 'string' || !i.summary.trim()) return { ok: false, text: 'summary says what to report' };
+        const turn = turns(c).at(-1);
+        (c.reports ??= []).push({
+          state,
+          summary: i.summary.trim(),
+          at: now(),
+          ...(i.expects_reply === true ? { expectsReply: true } : {}),
+          ...(turn?.id ? { turn: turn.id } : {}),
+        });
+        this.host.save(c);
+        if (c.parent) void this.report(c.parent);
+        return {
+          ok: true,
+          text: i.expects_reply === true ? 'Reported. End your turn: the answer comes as your next message.' : 'Reported to the orchestrator.',
+        };
+      },
+      close() {},
+    };
+  }
+  /** The reports an orchestrator has not had yet, that `which` picks, marked as given: what its assignments reported with
+   * the tool, and a turn it started that ended without a completed or failed report, as its last reply. */
+  private pending(
+    o: AChat,
+    which: (r: { state: ReportState; expectsReply?: boolean }) => boolean,
+    mark = true,
+  ): (Report & { state: ReportState; expectsReply?: boolean })[] {
+    const out: (Report & { state: ReportState; expectsReply?: boolean })[] = [];
+    const asked = (c: AChat) => turns(c).at(-2)?.role === 'user' && turns(c).at(-2)?.from === 'orchestrator';
+    for (const x of this.host.list().filter((k) => k.parent === o.id)) {
+      const c = this.host.get(x.id);
+      let changed = false;
+      for (const r of c.reports ?? []) {
+        if (r.delivered || !which(r)) continue;
+        out.push({
+          chat: c.id,
+          title: c.title,
+          state: r.state,
+          status: r.state === 'failed' || r.state === 'blocked' ? 'error' : 'done',
+          text: r.summary,
+          ...(r.expectsReply ? { expectsReply: true } : {}),
+        });
+        if (mark) r.delivered = changed = true;
+      }
+      const m = turns(c).at(-1);
+      if (asked(c) && m?.role === 'agent' && m.status !== 'running' && !m.reported) {
+        const said = (c.reports ?? []).some((r) => r.turn === m.id && (r.state === 'completed' || r.state === 'failed'));
+        const state: ReportState = m.status === 'error' ? 'failed' : 'completed';
+        if (said) {
+          if (mark) m.reported = changed = true;
+        } else if (which({ state })) {
+          out.push({
+            chat: c.id,
+            title: c.title,
+            state,
+            status: m.status === 'error' ? 'error' : 'done',
+            text: m.text,
+            ...(m.error ? { error: m.error } : {}),
+          });
+          if (mark) m.reported = changed = true;
+        }
+      }
+      if (changed) this.host.save(c);
+    }
+    return out;
+  }
+  /** Wakes an orchestrator with its assignments' reports, as Tobs does: one that failed, is blocked or needs an answer at
+   * once; finished ones together, once none of its assignments still works (or after digestMs, or DIGEST_COUNT of
+   * them); progress waits for its next turn (relay). An orchestrator still at work has them steered into its turn.
+   * Reports in a row are capped, so an orchestrator and its assignments never keep each other going. */
+  async report(orchestrator: string, due = false) {
     let o: AChat;
     try {
       o = this.orchestratorOf(orchestrator);
@@ -342,36 +449,37 @@ export class Assignments {
     }
     // an agent outside MOGA takes its reports with waitAssignments
     if (o.outside) return;
-    // the orchestrator still at work takes the reports when its own turn ends
-    if (this.host.inTurn(o.id)) return;
-    const kids = this.host
+    const waiting = this.pending(o, (r) => r.state !== 'progress', false);
+    if (!waiting.length) return;
+    const working = this.host
       .list()
       .filter((x) => x.parent === o.id)
-      .map((x) => this.host.get(x.id));
-    const asked = (c: AChat) => turns(c).at(-2)?.role === 'user' && turns(c).at(-2)?.from === 'orchestrator';
-    const due = kids.filter((c) => asked(c) && turns(c).at(-1)?.role === 'agent' && turns(c).at(-1)?.status !== 'running' && !turns(c).at(-1)?.reported);
-    if (!due.length) return;
+      .some((x) => this.host.busy(x.id));
+    if (!due && !waiting.some(urgent) && working && waiting.length < DIGEST_COUNT) {
+      if (!this.digests.has(o.id))
+        this.digests.set(
+          o.id,
+          setTimeout(() => {
+            this.digests.delete(o.id);
+            void this.report(o.id, true);
+          }, digestMs()).unref(),
+        );
+      return;
+    }
+    clearTimeout(this.digests.get(o.id));
+    this.digests.delete(o.id);
     let inRow = 0;
     for (const m of [...o.messages].reverse()) {
       if (m.role === 'user' && m.from !== 'report') break;
       if (m.from === 'report') inRow++;
     }
-    const reports: Report[] = due.map((c) => {
-      const m = turns(c).at(-1)!;
-      m.reported = true;
-      this.host.save(c);
-      return { chat: c.id, title: c.title, status: m.status === 'error' ? 'error' : 'done', text: m.text, ...(m.error ? { error: m.error } : {}) };
-    });
-    if (inRow >= REPORTS_IN_A_ROW) return log('warn', 'agent.report_capped', { chat: o.id, data: { reports: reports.length } });
+    if (inRow >= REPORTS_IN_A_ROW) return log('warn', 'agent.report_capped', { chat: o.id, data: { reports: waiting.length } });
+    // what came in with them, progress too
+    const reports = this.pending(o, () => true);
+    if (!reports.length) return;
     const brief = reports.map(({ chat, title, status }) => ({ chat, title, status }));
     await this.host
-      .send({
-        chat: o.id,
-        text: reportText(reports),
-        from: 'report',
-        reports: brief,
-        background: true,
-      })
+      .send({ chat: o.id, text: reportText(reports), from: 'report', reports: brief, background: true })
       .catch((e: Error) => logError('agent.report', e, { chat: o.id }));
   }
 }

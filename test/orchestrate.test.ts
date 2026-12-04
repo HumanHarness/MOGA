@@ -36,6 +36,9 @@ before(async () => {
       else if (last.role === 'user' && user.includes('title="做片子"'))
         message = call('create_assignment', { title: '导出', mode: 'design', text: 'move url down: y 1000', owns: ['url'] });
       else if (last.role === 'user' && user.includes('title="导出"')) message = { role: 'assistant', content: '片子做好了，也导出了。' };
+      else if (last.role === 'user' && user.includes('title="进度"')) message = { role: 'assistant', content: '进度收到了。' };
+      else if (last.role === 'user' && user.includes('边做边报'))
+        message = call('create_assignment', { title: '进度', mode: 'design', text: 'report progress then finish', owns: ['cta'] });
       else if (last.role === 'user' && user.includes('先做片子再导出'))
         message = call('create_assignment', { title: '做片子', mode: 'design', text: 'move cta up: y 600', owns: ['cta'] });
       else if (last.role === 'user' && user.includes('<assignment-report')) message = { role: 'assistant', content: '两件都做完了：按钮上移，标语改了位置。' };
@@ -63,6 +66,14 @@ before(async () => {
           ],
         };
       else message = { role: 'assistant', content: '分给了两个对话，同时在做。' };
+    } else if (user.includes('report progress then finish')) {
+      // an assignment that reports a milestone with the tool, then ends without a completed report
+      message =
+        last.role === 'user' ? call('report_to_orchestrator', { state: 'progress', summary: '做了一半' }) : { role: 'assistant', content: '全部做完了' };
+      assert.ok(
+        b.tools.some((t: any) => t.function.name === 'report_to_orchestrator'),
+        'an assignment has the report tool',
+      );
     } else {
       // an assignment: its first step edits what it was asked to; the url one also tries the cta, which is not its own
       const mine = user.includes('move cta') ? 'cta' : 'url';
@@ -138,7 +149,6 @@ test('an orchestrator hands out, its assignments run at once and report back, an
       ['create_assignment', true],
     ],
   );
-  // each report comes in as its own message (or with one that came in meanwhile), and the orchestrator answers each
   const settled = () => {
     const m = chats.get(o.id).messages;
     const got = m.filter((x: any) => x.from === 'report').flatMap((x: any) => x.reports);
@@ -151,7 +161,9 @@ test('an orchestrator hands out, its assignments run at once and report back, an
     ['按钮上移', 'done'],
     ['标语下移', 'done'],
   ]);
-  for (const r of reports) assert.equal(msgs[msgs.indexOf(r) + 1].text, '两件都做完了：按钮上移，标语改了位置。', 'the orchestrator takes a turn on each');
+  // the first one done waits for the other, still working: one wake with both
+  assert.equal(reports.length, 1);
+  assert.equal(msgs[msgs.indexOf(reports[0]) + 1].text, '两件都做完了：按钮上移，标语改了位置。');
   const count = msgs.length;
   const list = await run('list_assignments', { orchestrator: o.id });
   assert.deepEqual(list.map((a: any) => [a.title, a.mode, a.status, a.owns]).sort(), [
@@ -227,6 +239,22 @@ test('a report wakes the orchestrator, which hands out the next step; the assign
   const kid = (await run('list_assignments', { orchestrator: o.id })).find((a: any) => a.title === '做片子');
   assert.deepEqual(chats.get(kid.chat).messages[0].refs, [{ kind: 'layer', id: 'cta', composition: 'teaser' }]);
   assert.equal(chats.get(kid.chat).messages[0].text, '先做片子再导出\n\nmove cta up: y 600');
+  for (const a of await run('list_assignments', { orchestrator: o.id })) await run('resolve_assignment', { orchestrator: o.id, chat: a.chat });
+});
+
+test('a progress report does not wake the orchestrator; it comes with the turn-end report, which is the last reply', async () => {
+  const o = await run('new_chat', { engine: 'deepseek', composition: 'teaser', mode: 'orchestrate' });
+  await run('chat_send', { chat: o.id, text: '边做边报' });
+  const done = () => chats.get(o.id).messages.at(-1)?.text === '进度收到了。';
+  for (let k = 0; k < 300 && !done(); k++) await new Promise((ok) => setTimeout(ok, 100));
+  const msgs = chats.get(o.id).messages;
+  assert.deepEqual(
+    msgs.map((m: any) => (m.from === 'report' ? 'report' : m.role)),
+    ['user', 'agent', 'report', 'agent'],
+    'one wake, with both',
+  );
+  assert.match(msgs[2].text, /status="progress">\n做了一半/);
+  assert.match(msgs[2].text, /status="completed">\n全部做完了/);
   for (const a of await run('list_assignments', { orchestrator: o.id })) await run('resolve_assignment', { orchestrator: o.id, chat: a.chat });
 });
 

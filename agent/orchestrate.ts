@@ -131,18 +131,18 @@ export function orchestratorSystem(project: string, claims: boolean, reads = orc
 - A follow-up on what an assignment did goes to that assignment (send_to_assignment): the message lists your open assignments.${claims ? '\n- Give each assignment the existing elements it changes (owns), each element to one assignment. A part that needs an element another open one owns goes to that one, or waits for it.' : ''}
 - A new film or a new composition: one assignment builds it first; split the rest once its elements exist.
 - Pick the mode by what the part touches: a plain text, picture, video or sound is edit; a motion component is compose; anything new or unusual is design.
-- A report (<assignment-report>) comes as each assignment ends its turn, while others may still work (the message lists them). Hand out at once the parts that were waiting on it (the next step: the voice-over once the cut is in, the export at the end); send a fix where it shows a mistake. Once every part of the person's request is done, tell them in a few sentences what was done and anything that failed or still needs them; while parts still work, say in one line what came in. Keep assignments open after their report: the next request about the same composition or element goes to the one that did it (send_to_assignment), which keeps what it read. Resolve one only when its work will not come up again.
+- Reports (<assignment-report>) come like this: one that failed, is blocked or asks you (expects-reply) at once; finished ones together once the others are done too; progress with your next message. Hand out at once the parts that were waiting on them (the next step: the voice-over once the cut is in, the export at the end); answer an assignment that asks (send_to_assignment); send a fix where a report shows a mistake. Once every part of the person's request is done, tell them in a few sentences what was done and anything that failed or still needs them. Keep assignments open after their report: the next request about the same composition or element goes to the one that did it (send_to_assignment), which keeps what it read. Resolve one only when its work will not come up again.
 - A question about the film that needs no change, answer yourself.
 Write to the person in their language, briefly.`;
 }
 
-export type Report = { chat: string; title: string; status: 'done' | 'error'; text: string; error?: string };
+export type Report = { chat: string; title: string; status: 'done' | 'error'; text: string; error?: string; state?: string; expectsReply?: boolean };
 /** Reports as the orchestrator reads them, one block each. */
 export const reportText = (rs: Report[]) =>
   rs
     .map(
       (r) =>
-        `<assignment-report chat="${r.chat}" title="${r.title.replace(/"/g, "'")}" status="${r.status}">\n${r.status === 'error' ? `failed: ${r.error ?? ''}\n` : ''}${r.text.trim() || '(said nothing)'}\n</assignment-report>`,
+        `<assignment-report chat="${r.chat}" title="${r.title.replace(/"/g, "'")}" status="${r.state ?? r.status}"${r.expectsReply ? ' expects-reply="true"' : ''}>\n${r.status === 'error' ? `failed: ${r.error ?? ''}\n` : ''}${r.text.trim() || '(said nothing)'}\n</assignment-report>`,
     )
     .join('\n');
 
