@@ -157,6 +157,7 @@ export const AREAS: [string, string[]][] = [
       'pack_project_package',
       'pack_media',
       'set_media_info',
+      'media_credits',
       'import_package',
       'downloads',
       'fetch_media',

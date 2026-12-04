@@ -7,6 +7,7 @@
 - `pack_folder` gives a bundle's media items the same `media` (without ffmpeg they go without it).
 - `hub_publish { media: true, folder | files }`: sends it (media as chunks, as a bundle's), then each media item's previews: a cover (picture, video), `preview.m4a` (a sound, at most 30 s, 96 kbps AAC) and `sprite.jpg` (a video's 10 frames side by side). A bundle published with `item_covers` gets the same for its media.
 - Hub: `GET /v1/packages` with no kind leaves media packages out (as projects); `kind=media` lists them, `contents` counted by type (`image`, `video`, `audio`). `GET /v1/items` with no kind leaves a media package's items out unless `media=1` (this MOGA sends it); `kind=media&type=&use=` narrows media items, a bundle's too. `GET|POST /v1/items/<hash>/media/<name>/preview.m4a|sprite.jpg` (POST: publisher or MOGA; GET answers ranges).
+- Importing a media item keeps `from` (package, version, licence) and the package's info (use, loop, bpm, key, credit) with its id in `library/media.json`, and its description in `descriptions.json` (unless the project already described it); `search kind media` then finds it by those words. `media_credits` lists "Title by Author (source), licence" for every file that names its maker or came under a BY licence.
 - `hub_items { kind: "media", type, use }` returns `media`, `audio` and `sprite` URLs; `hub_import <name> --items media:<path>` brings one file in, filed in the package's folder.
 
 ## How to get to it (user POV)
