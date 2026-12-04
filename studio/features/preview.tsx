@@ -674,7 +674,7 @@ export function PreviewPane() {
               <If when={showing()} else={<Empty icon="clapperboard" title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
                 <If when={!comparing()} else={<CompareStage room={room()} />}>
                   <View style={{ width: size().width, height: size().height, cursor: 'default' }}>
-                    <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden bg-surface-container-lowest" testID="stage-frame">
+                    <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden" testID="stage-frame">
                       <If when={stageHtml()}>
                         <WebView
                           ref={bind(attachStage)}

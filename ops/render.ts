@@ -18,7 +18,7 @@ import { createStageHandler, listen } from './stage-server.ts';
 import { MG, type Project, type Target } from './project.ts';
 import type { SiteCapture, SitePart, SiteSection, SiteStyle } from './sites.ts';
 import { findSections, freezeParts, hideConsent, readSheets, readSiteStyle, type FrozenPart } from './site-style.ts';
-import { openGrabber } from './frame-grab.ts';
+import { MATTE, openGrabber } from './frame-grab.ts';
 import * as diag from '../runtime/diag.ts';
 import type { Compiled, Doc, Range, TokenTree } from '../core/types.ts';
 import { ffmpeg } from './ffmpeg.ts';
@@ -261,7 +261,7 @@ export class Renderer extends JobRunner {
   }
   // A frame grabber on the stage (ops/frame-grab.ts), closed when the scope ends; where one cannot be had, or for
   // fewer pixels than the composition's (a grabber's capture ignores the device scale), a stage page and its
-  // screenshots (the same pixels, slower).
+  // screenshots (the same pixels, slower). Behind no ground: nothing with alpha, else MATTE (a still clears it).
   grabberR(
     target: Target,
     theme: Theme | undefined,
@@ -283,7 +283,7 @@ export class Renderer extends JobRunner {
       if (grab) return (n: number, quality: number) => grab.frame(n, quality);
       const p = yield* this.pageR(target, theme, scale);
       return async (n: number, quality: number) => {
-        await p.evaluate((x) => window.renderFrameIndex(x), n);
+        await p.evaluate(([x, m]) => ((document.documentElement.style.background = m), window.renderFrameIndex(x)), [n, alpha ? '' : MATTE] as const);
         return alpha ? p.screenshot({ type: 'png', omitBackground: true }) : p.screenshot({ type: 'jpeg', quality });
       };
     });
@@ -513,7 +513,7 @@ export class Renderer extends JobRunner {
     }).pipe(Effect.ensuring(Effect.sync(() => fs.rmSync(partial, { force: true }))));
   }
 
-  // PNG per frame number. Not cached: goldens and checks want a fresh paint. Named by frame.
+  // PNG per frame number, transparent where the composition paints nothing. Not cached: goldens and checks want a fresh paint.
   stillsE(target: Target, frames: number[], o: { theme?: Theme; outDir: string; scale?: number }): Effect.Effect<Still[], RenderError> {
     return Effect.scoped(
       Effect.gen({ self: this }, function* () {
@@ -524,8 +524,8 @@ export class Renderer extends JobRunner {
         for (const f of frames) {
           const file = path.join(o.outDir, `f${String(f).padStart(5, '0')}${o.theme ? '-' + o.theme : ''}.png`);
           yield* attempt(`still ${f}`, async () => {
-            await p.evaluate((n) => window.renderFrameIndex(n), f);
-            await p.screenshot({ path: file });
+            await p.evaluate((n) => ((document.documentElement.style.background = ''), window.renderFrameIndex(n)), f);
+            await p.screenshot({ path: file, omitBackground: true });
           });
           files.push({ frame: f, t: f / fps, file });
         }

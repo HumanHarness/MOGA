@@ -7,6 +7,7 @@
 - `preview --from --to`: a small MP4 of a stretch plus a strip of frames.
 - `render`: the full frame-exact MP4; `background: true` over HTTP/MCP, then `jobs` / `cancel`.
 - The frame cache: a second render or preview reuses unchanged frames (`cached` in the answer).
+- A transparent ground (a new composition's `meta.background: "transparent"`): a still PNG keeps the alpha, an MP4 is black there, a WebM or ProRes render keeps the alpha without `transparent`; the Studio preview shows its panel through.
 
 ## How to get to it (user POV)
 
@@ -20,6 +21,8 @@ node cli/moga.ts preview teaser --from 0 --to 2 --project $RUN/project
 ```
 
 Proof: the answer names the file, the file exists under `$RUN/project/out/`, and you looked at it. For a render, run the same preview twice and check `cached` > 0 the second time.
+
+Transparent ground: `new_composition clear`, add an element, then `still clear 1` (corner alpha 0), `render clear` (corner black) and `render clear --encode '{"codec":"vp9"}'` (corner alpha 0, `ffmpeg -c:v libvpx-vp9` to decode it with alpha); `test/ground-render.test.ts` does exactly this.
 
 ## Gotchas
 
