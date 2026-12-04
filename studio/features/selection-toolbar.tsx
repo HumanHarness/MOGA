@@ -172,7 +172,13 @@ export function SelectionToolbar() {
                     <DimensionChip id={d.id} name={d.name} />
                   ))}
                   {offeredTags().map((o) => (
-                    <Chip label={o.fresh ? tr('preview.new_tag', { tag: o.tag }) : o.tag} icon="hash" tone="raised" onPress={() => tag(o.tag)} />
+                    <Chip
+                      label={o.fresh ? tr('preview.new_tag', { tag: o.tag }) : o.tag}
+                      icon="hash"
+                      tone="raised"
+                      onPress={() => tag(o.tag)}
+                      testID={`tag-${o.tag}`}
+                    />
                   ))}
                 </View>
               </View>

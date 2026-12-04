@@ -260,15 +260,13 @@ export const life = scopedComputed<{ start: number; end: number } | null>(() => 
 // ---- saying something about it
 export const writing = scoped<'note' | 'good' | 'bad' | null>(null);
 export const draft = scoped('');
-/** Reusable phrases picked for this mark (ids), and its scores on the library's dimensions. */
-export const picked = scoped<string[]>([]);
+/** A mark's scores on the library's dimensions. */
 export const scores = scoped<Record<string, number>>({});
 /** Tags say what the thing is (风格化, 标题动画, 实拍), never how good: how good is a score on a dimension. */
 export const tagged = scoped<string[]>([]);
 const reset = () => {
   writing.set(null);
   draft.set('');
-  picked.set([]);
   scores.set({});
   tagged.set([]);
 };
@@ -277,31 +275,6 @@ scopeEffect(() => {
   active();
   reset();
 });
-
-/** Phrases to offer while writing: those holding every typed word, else the most used for this verdict; picked ones left out. */
-export const offered = scopedComputed(() => {
-  const w = writing();
-  if (!w) return [];
-  const words = draft()
-    .toLowerCase()
-    .split(/\s+/)
-    .filter((x) => x && !x.startsWith('#'));
-  return phrases()
-    .filter((p) => !picked().includes(p.id) && (!p.verdict || w === 'note' || p.verdict === w))
-    .filter((p) => words.every((x) => `${p.text} ${p.tags.join(' ')}`.toLowerCase().includes(x)))
-    .slice(0, 4);
-});
-/**
- * Picking a phrase links it. A phrase that speaks to a dimension (画面太简陋 → 信息密度) also scores that dimension,
- * low for a bad mark and high for a good one, unless the person scored it already: a complaint is a low score.
- */
-export const pick = (id: string) => {
-  picked.set([...picked(), id]);
-  draft.set('');
-  const d = phrases().find((p) => p.id === id)?.dimension;
-  if (d && writing() !== 'note' && scores()[d] === undefined && dimensions().some((x) => x.id === d))
-    scores.set({ ...scores(), [d]: writing() === 'good' ? 4 : 2 });
-};
 
 /** Tags to offer: known ones holding a typed #word (or every typed word), and a new one for a #word nobody used yet. */
 export const offeredTags = scopedComputed(() => {
@@ -339,13 +312,11 @@ const said = () =>
     .filter((x) => !(x.startsWith('#') && x.length > 1))
     .join(' ')
     .trim();
-/** A note's words are its own: picked phrases say them for it. */
-const noteText = () => [said(), ...picked().map((id) => phrases().find((p) => p.id === id)?.text ?? '')].filter(Boolean).join('；');
 /** A thumb alone says enough; a note needs words, and a composition to sit on. */
 export const canSubmit = scopedComputed(() => {
   const w = writing();
   if (w === 'good' || w === 'bad') return true;
-  return !!composition() && (!!said() || picked().length > 0);
+  return !!composition() && !!said();
 });
 
 /** The thumbs pick the verdict; picking the chosen one again takes it back to a plain comment. */
@@ -368,9 +339,9 @@ export async function create(kind: 'tag' | 'dimension', name: string) {
 export async function submit(how: AfterSaying = afterSaying()) {
   const w = writing();
   if (!w || !canSubmit()) return;
-  const text = w === 'note' ? noteText() : said();
+  const text = said();
   const s = selection() ?? { scope: 'frame' as const, t: +playhead().toFixed(3), label: '' };
-  const rating = { scores: scores(), phrases: picked(), tags: tagged() };
+  const rating = { scores: scores(), tags: tagged() };
   const at = here();
   // every element picked, or the track, goes with the note: the agent gets each of them as it is now
   const layers = [...new Set(picksOf(s).map((k) => k.layer))];
