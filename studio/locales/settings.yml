@@ -1271,3 +1271,23 @@ settings.launch.zoom:
   de: 'Zoom'
   fr: 'Zoom'
   pt: 'Zoom'
+settings.zoom:
+  en: 'Interface zoom'
+  zh: '界面缩放'
+  zh-Hant: '介面縮放'
+  ja: '画面のズーム'
+  ko: '화면 확대/축소'
+  es: 'Zoom de la interfaz'
+  de: 'Zoom der Oberfläche'
+  fr: "Zoom de l'interface"
+  pt: 'Zoom da interface'
+settings.zoom_body:
+  en: 'Makes everything in MOGA bigger or smaller, as a browser zooms a page. %{in}, %{out} and %{reset} do it too.'
+  zh: '让 MOGA 里的一切整体变大或变小，就像浏览器缩放网页。也可以按 %{in}、%{out} 和 %{reset}。'
+  zh-Hant: '讓 MOGA 裡的一切整體變大或變小，就像瀏覽器縮放網頁。也可以按 %{in}、%{out} 和 %{reset}。'
+  ja: 'ブラウザーでページを拡大するように、MOGA の表示全体を大きく、または小さくします。%{in}、%{out}、%{reset} でも変えられます。'
+  ko: '브라우저가 페이지를 확대하듯 MOGA의 모든 것을 크게 또는 작게 합니다. %{in}, %{out}, %{reset}로도 바꿀 수 있습니다.'
+  es: 'Agranda o reduce todo MOGA, como un navegador amplía una página. También con %{in}, %{out} y %{reset}.'
+  de: 'Macht alles in MOGA größer oder kleiner, wie ein Browser eine Seite zoomt. Auch mit %{in}, %{out} und %{reset}.'
+  fr: 'Agrandit ou réduit tout MOGA, comme un navigateur zoome une page. Aussi avec %{in}, %{out} et %{reset}.'
+  pt: 'Deixa tudo no MOGA maior ou menor, como um navegador amplia uma página. Também com %{in}, %{out} e %{reset}.'

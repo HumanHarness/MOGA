@@ -71,3 +71,13 @@ update.menu_new_window:
   de: 'Neues Fenster'
   fr: 'Nouvelle fenêtre'
   pt: 'Nova janela'
+update.menu_view:
+  en: 'View'
+  zh: '显示'
+  zh-Hant: '顯示方式'
+  ja: '表示'
+  ko: '보기'
+  es: 'Visualización'
+  de: 'Darstellung'
+  fr: 'Présentation'
+  pt: 'Visualizar'

@@ -6,6 +6,7 @@
 //                    the pointer, so the ends land on the frames where the problem starts and stops
 //   an element       tap: pick it and seek there; drag inside it: part of its time, kept on its own clock and the film's
 // Times snap to frames.
+import { inContent } from '../ui/zoom';
 import { computed, Scroll, Text, View } from 'nsh';
 import { Panel, PanelHeader } from '../ui/panel';
 import { Button as Press, Input } from 'nsh/base';
@@ -97,11 +98,13 @@ function GroupLane(props: { row: Extract<Row, { kind: 'group' }>; pps: number; i
     <Lane row={ROW.track} testID={`group-${g.id}`} track={props.index}>
       <View
         onStartShouldSetResponder={() => true}
-        onResponderGrant={(e) => {
+        onResponderGrant={(raw) => {
+          const e = inContent(raw);
           at = { x: e.pageX, moved: false };
           brushStart(e, g.start + e.locationX / props.pps, props.index);
         }}
-        onResponderMove={(e) => {
+        onResponderMove={(raw) => {
+          const e = inContent(raw);
           if (Math.abs(e.pageX - at.x) >= 3) at.moved = true;
           brushMove(e);
         }}
@@ -226,8 +229,8 @@ function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number
         return (
           <View
             onStartShouldSetResponder={() => true}
-            onResponderGrant={(e) => brushStart(e, p.start + e.locationX / props.pps, props.index, { ...p, track: t.track })}
-            onResponderMove={brushMove}
+            onResponderGrant={(e) => brushStart(inContent(e), p.start + e.locationX / props.pps, props.index, { ...p, track: t.track })}
+            onResponderMove={(e) => brushMove(inContent(e))}
             onResponderRelease={brushEnd}
             onResponderTerminate={brushEnd}
             class={`absolute top-(--space-2) bottom-(--space-2) justify-center gap-(--space-1) overflow-hidden group rounded-(--radius-sm) px-(--space-3) hover:opacity-90 ${picked(p) ? 'bg-primary' : (lookOf(t)?.fill ?? 'bg-surface-container-highest')} ${unseen() ? 'opacity-40' : ''}`}

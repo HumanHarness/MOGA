@@ -1,6 +1,7 @@
 // Comment mode on the timeline: press and drag to brush a stretch (WeftCut's marquee, on time only) across as many
 // tracks as the drag covers, the tracks scrolling under it, while the preview follows the pointer; the lanes, the
 // ruler and the brush's handles it draws on. Split from timeline.tsx.
+import { inContent } from '../ui/zoom';
 import { computed, Text, untracked, View, type JSX, type ScrollRef } from 'nsh';
 import { type Timeline } from '../api';
 import { playhead, selection, timeline, duration, type ElementPick } from '../store';
@@ -228,8 +229,8 @@ export function Lane(props: {
         // the guide drags here with these same handlers (its pointer brushes a stretch the way a hand does)
         ref={spot(props.testID && `${props.testID}-body`, undefined, { drag: { grant, move, release: () => !props.scrub && brushEnd() } })}
         onStartShouldSetResponder={() => true}
-        onResponderGrant={grant}
-        onResponderMove={move}
+        onResponderGrant={(e) => grant(inContent(e))}
+        onResponderMove={(e) => move(inContent(e))}
         onResponderRelease={props.scrub ? undefined : brushEnd}
         onResponderTerminate={props.scrub ? undefined : brushEnd}
         accessibilityLabel={props.label}
@@ -318,10 +319,10 @@ export function Handle(props: { end: 'from' | 'to' }) {
       style={{ left: span()[props.end] * pps() }}
       onStartShouldSetResponder={() => true}
       onResponderGrant={(e) => {
-        x0 = e.pageX;
+        x0 = inContent(e).pageX;
         t0 = span()[props.end];
       }}
-      onResponderMove={(e) => setEnd(props.end, t0 + (e.pageX - x0) / pps())}
+      onResponderMove={(e) => setEnd(props.end, t0 + (inContent(e).pageX - x0) / pps())}
       accessibilityLabel={props.end === 'from' ? tr('timeline.from') : tr('timeline.to')}
       testID={`range-${props.end}`}
     >
