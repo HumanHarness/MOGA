@@ -7,6 +7,10 @@ import { inContent } from './zoom';
 import { signal, Text, View, type GestureResponderEvent, type KeyEvent } from 'nsh';
 import { Input, Slider as BaseSlider } from 'nsh/base';
 
+/** The hand over anything a sideways drag moves time on (a play bar, a range's ends, the space around the preview's
+ * frame): open while the pointer rests on it, closed while it is held. One rule for every time scrubber. */
+export const scrubCursor = (held: boolean) => (held ? 'grabbing' : 'grab') as 'grab' | 'grabbing';
+
 /** A value a drag changes: where it is, what it may be, and how it moves under the finger. */
 export type Scrub = {
   value: number;
@@ -122,8 +126,11 @@ function adjustable(s: () => Scrub, label: string, text?: string) {
  * A range, drawn as the preview's play bar is: a thick track cut around a line handle, the part before it in the primary
  * colour. A press anywhere on it jumps there; held and dragged, wherever it went down, it moves the value by the
  * pointer's travel (a swipe across the track is the whole range). lg is the play bar's height, sm a row in a list.
+ * `time`: it moves time (a play bar), under the hand cursor (scrubCursor).
  */
-export function Slider(props: Scrub & { label: string; text?: string; size?: 'sm' | 'lg'; onStart?: () => void; testID?: string; handleTestID?: string }) {
+export function Slider(
+  props: Scrub & { label: string; text?: string; size?: 'sm' | 'lg'; onStart?: () => void; time?: boolean; testID?: string; handleTestID?: string },
+) {
   const width = signal(0);
   const held = signal(false);
   const lg = props.size === 'lg';
@@ -157,6 +164,7 @@ export function Slider(props: Scrub & { label: string; text?: string; size?: 'sm
       onKeyDown={stepKeys(s)}
       {...adjustable(s, props.label, props.text)}
       onLayout={(e) => width.set(e.bounds.size.width)}
+      style={props.time ? { cursor: scrubCursor(held()) } : undefined}
       onStartShouldSetResponder={() => true}
       onResponderGrant={(e) => {
         x0 = inContent(e).pageX;

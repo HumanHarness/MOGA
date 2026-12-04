@@ -1,6 +1,6 @@
 // A panel closes from its handle's right-click menu; its rail switch brings it back where it was (pressed again while it
 // shows, it flashes and stays). The preview is a panel too: put
-// away, the timeline has the whole height.
+// away, the panels beside it take its room.
 import { expect, open, test } from 'nsh/test';
 
 // the Studio in Chinese: on the web target the browser's language would win
@@ -36,16 +36,18 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.shows('id:panel-library')).toBe(true);
     await app.rightClick('id:handle-library');
     await app.press('id:close-library');
-    const before = app.layout('id:timeline')!.height;
+    // the width of what sits beside the preview
+    const beside = () => (app.layout('id:panel-chat')?.width ?? 0) + (app.layout('id:panel-history')?.width ?? 0);
+    const before = beside();
     await app.press('id:rail-preview');
     await app.wait(300);
     expect(app.shows('id:stage')).toBe(true);
     await closePanel(app, 'preview');
     await app.wait(200);
     expect(app.shows('id:stage')).toBe(false);
-    expect(app.layout('id:timeline')!.height).toBeGreaterThan(before + 200);
+    expect(beside()).toBeGreaterThan(before + 200);
     await app.screenshot(out(`layout-no-preview-${colorScheme}`));
     await app.press('id:rail-preview');
     await app.waitFor('id:stage');
-    expect(app.layout('id:stage')!.y).toBeLessThan(app.layout('id:timeline')!.y);
+    expect(app.layout('id:stage')!.x).toBeGreaterThan(app.layout('id:panel-chat')!.x);
   }, 90000);

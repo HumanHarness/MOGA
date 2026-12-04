@@ -256,8 +256,12 @@ _Avoid_: handbook, craft, playbook
 Painting a composition's frames into a video file.
 _Avoid_: export (for this), encode
 
+**Ground**:
+What a composition paints behind its elements: its `meta.background` (a colour token or a colour), or nothing when that is `"transparent"`, as a new composition starts. Where nothing is painted, the Studio's preview shows its own panel, a still PNG, a WebM or a ProRes 4444 .mov keeps the transparency, and an MP4 is black. A composition that names no background is from before and paints the surface.
+_Avoid_: canvas colour, backdrop
+
 **Transparent render**:
-A render with no ground (`render { transparent }`): the composition's background is left out and the video keeps its alpha channel, in a WebM (VP9) or a ProRes 4444 .mov, to lay a motion graphic over other footage in an editor. MP4 has no alpha.
+A render with no ground (`render { transparent }`, or any WebM or ProRes render of a composition whose ground is transparent): the composition's background is left out and the video keeps its alpha channel, in a WebM (VP9) or a ProRes 4444 .mov, to lay a motion graphic over other footage in an editor. MP4 has no alpha: it is black there.
 _Avoid_: alpha export, green screen
 
 **Rendered alone**:

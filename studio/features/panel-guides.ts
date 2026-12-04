@@ -11,7 +11,6 @@ import { composition, duration, playhead, selection, sessionsOpen, timeline, typ
 import { spots } from '../ui/spot';
 import { registerGuide, type Guide } from './guides';
 import { hideDemoRows, libraryView, setView, showDemoRows } from './assets';
-import { frameAll, panTo, timeLeft, zoom, zoomTo } from './timeline';
 import { noteFocused, seek } from './feedback';
 import { historyHere, resetHistory } from './history';
 import { hideDemoExports, showDemoExports, exportDialog } from './export';
@@ -24,12 +23,6 @@ const putBack = () => {
   seek(before.playhead);
 };
 const noFilm = () => (composition() && timeline() ? null : tr('guide.panel.no_film'));
-/** The testID of the timeline's n-th track row. */
-const track = (n: number) => {
-  const t = timeline()?.tracks;
-  const k = t?.[Math.min(n, t.length - 1)]?.track;
-  return k ? `track-${k}` : null;
-};
 const d = () => duration() || 0;
 
 // ---- the library: rows to work on, in the language Studio shows
@@ -126,138 +119,6 @@ function hideDemoRowsFilters() {
   showDemoRows(rows);
 }
 
-// ---- the timeline: the film the person has open
-const TIMELINE: Guide = {
-  id: 'timeline',
-  panel: true,
-  get title() {
-    return tr('guide.timeline.title');
-  },
-  enter: keep,
-  leave: () => {
-    frameAll();
-    putBack();
-  },
-  tasks: [
-    {
-      id: 'scrub',
-      get title() {
-        return tr('guide.timeline.scrub.title');
-      },
-      get why() {
-        return tr('guide.timeline.scrub.title');
-      },
-      blocked: noFilm,
-      demo: [{ do: 'drag', on: 'ruler', via: 'ruler-body', from: [0.1, 0.5], to: [0.55, 0.5], say: () => tr('guide.timeline.scrub.say1') }],
-    },
-    {
-      id: 'zoom',
-      get title() {
-        return tr('guide.timeline.zoom.title');
-      },
-      get why() {
-        return tr('guide.timeline.zoom.title');
-      },
-      blocked: noFilm,
-      demo: [
-        // a touchpad, then a mouse, for each move
-        {
-          do: 'gesture',
-          gesture: 'pinch',
-          target: 'timeline-lanes',
-          from: [0.6, 0.5],
-          to: [0.6, 0.5],
-          act: () => tr('guide.act.pinch'),
-          make: () => {
-            const z = zoom();
-            return (s) => zoomTo(z * (1 + 1.5 * s));
-          },
-          say: () => tr('guide.timeline.zoom.say1'),
-        },
-        {
-          do: 'gesture',
-          gesture: 'wheel',
-          wheel: 'up',
-          target: 'ruler',
-          from: [0.6, 0.5],
-          to: [0.6, 0.5],
-          act: () => tr('guide.act.wheel_up'),
-          make: () => {
-            const z = zoom();
-            return (s) => zoomTo(z * (1 + 1.5 * s));
-          },
-          say: () => tr('guide.timeline.zoom.say_wheel'),
-        },
-        {
-          do: 'gesture',
-          gesture: 'swipe',
-          target: 'timeline-lanes',
-          from: [0.75, 0.5],
-          to: [0.4, 0.5],
-          act: () => tr('guide.act.swipe'),
-          make: () => {
-            const l = timeLeft();
-            return (s) => panTo(l + (d() / 10) * s);
-          },
-          say: () => tr('guide.timeline.zoom.say2'),
-        },
-        {
-          do: 'gesture',
-          gesture: 'wheel',
-          wheel: 'down',
-          target: 'timeline-lanes',
-          from: [0.6, 0.5],
-          to: [0.6, 0.5],
-          act: () => tr('guide.act.shift_wheel'),
-          make: () => {
-            const l = timeLeft();
-            return (s) => panTo(l + (d() / 10) * s);
-          },
-          say: () => tr('guide.timeline.zoom.say_shift_wheel'),
-        },
-        {
-          do: 'gesture',
-          gesture: 'wheel',
-          wheel: 'down',
-          target: 'ruler',
-          from: [0.6, 0.5],
-          to: [0.6, 0.5],
-          act: () => tr('guide.act.wheel_down'),
-          make: () => {
-            const z = zoom();
-            return (s) => zoomTo(z + (1 - z) * s);
-          },
-          say: () => tr('guide.timeline.zoom.say3'),
-        },
-        { do: 'point', target: 'zoom-in', say: () => tr('guide.timeline.zoom.say_buttons') },
-      ],
-      reset: frameAll,
-    },
-    {
-      id: 'brush',
-      get title() {
-        return tr('guide.timeline.brush.title');
-      },
-      get why() {
-        return tr('guide.timeline.brush.title');
-      },
-      blocked: noFilm,
-      demo: [
-        {
-          do: 'drag',
-          on: () => track(1),
-          via: () => track(1) && `${track(1)}-body`,
-          from: [0.25, 0.5],
-          to: [0.55, 0.5],
-          say: () => tr('guide.timeline.brush.say1'),
-        },
-        { do: 'point', target: () => track(1), say: () => tr('guide.timeline.brush.say2') },
-      ],
-      reset: putBack,
-    },
-  ],
-};
-
 // ---- the preview: the frame at the playhead, a canvas to point at
 const PREVIEW: Guide = {
   id: 'preview',
@@ -335,6 +196,25 @@ const PREVIEW: Guide = {
       demo: [
         { do: 'drag', on: 'stage-frame', via: 'inspector', from: [0.5, 0.45], to: [0.5, 0.45], say: () => tr('guide.preview.pick.say1') },
         { do: 'wait', target: 'stage-frame', until: () => !!selection(), timeout: 2500, say: () => tr('guide.preview.pick.say2') },
+      ],
+      reset: putBack,
+    },
+    {
+      // what the timeline's tracks did: circle part of the frame, then add what sits next to it from the toolbar, and
+      // set its stretch on the toolbar's bar
+      id: 'nearby',
+      get title() {
+        return tr('guide.preview.nearby.title');
+      },
+      get why() {
+        return tr('guide.preview.nearby.title');
+      },
+      blocked: noFilm,
+      demo: [
+        { do: 'drag', on: 'stage-frame', via: 'inspector', from: [0.3, 0.3], to: [0.55, 0.6], say: () => tr('guide.preview.nearby.say1') },
+        { do: 'wait', target: 'stage-frame', until: () => !!selection(), timeout: 2500, say: () => tr('guide.preview.nearby.say1') },
+        { do: 'point', target: 'selection-toolbar', say: () => tr('guide.preview.nearby.say2') },
+        { do: 'point', target: 'toolbar-range-to', say: () => tr('guide.preview.nearby.say3') },
       ],
       reset: putBack,
     },
@@ -571,4 +451,4 @@ const EXPORTS: Guide = {
   ],
 };
 
-for (const g of [LIBRARY, TIMELINE, PREVIEW, CHAT, HISTORY, EXPORTS]) registerGuide(g);
+for (const g of [LIBRARY, PREVIEW, CHAT, HISTORY, EXPORTS]) registerGuide(g);

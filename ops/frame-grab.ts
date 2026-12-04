@@ -10,6 +10,7 @@ import net from 'node:net';
 import type { Browser } from 'playwright';
 import * as diag from '../runtime/diag.ts';
 import { launchChromium } from './chromium.ts';
+export { MATTE } from '../core/ground.ts';
 
 export type Grabber = {
   /** Paints frame n and returns its picture (JPEG at quality; a PNG with its transparency for a grabber opened with alpha). */
@@ -32,7 +33,7 @@ const freePort = () =>
 const ANSWER_MS = Number(process.env.MOGA_GRAB_ANSWER_MS) || 30000;
 
 /** A grabber on `url` (a stage page), width × height. Throws where begin-frame control is not offered. With alpha,
- * the page has no white behind it and each picture is a PNG that keeps what is transparent. */
+ * the page has nothing behind it and each picture is a PNG that keeps what is transparent; without, black is behind it. */
 export async function openGrabber(url: string, width: number, height: number, alpha = false): Promise<Grabber> {
   const port = await freePort();
   // one process per grabber (browser, renderer and compositor together): three grabbers then take about the memory
@@ -79,7 +80,8 @@ export async function openGrabber(url: string, width: number, height: number, al
     const call = (method: string, params: object = {}) => send(method, params, sessionId);
     await call('Runtime.enable');
     await call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-    if (alpha) await call('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
+    // behind a composition with no ground: nothing (with alpha), else the black an MP4 shows there (core/ground.ts MATTE)
+    await call('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: alpha ? 0 : 1 } });
     await call('Page.navigate', { url });
     const evaluate = async (expression: string) => {
       const r = await call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });

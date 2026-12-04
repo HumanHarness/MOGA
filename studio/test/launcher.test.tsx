@@ -29,7 +29,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.shows('id:launch-ai')).toBe(false);
     await app.wait(3500); // the launch's zoom, and the scroll bar fades
     await app.screenshot(out(`launcher-${colorScheme}`));
-    // a new project: its name, then the Studio on it, in the simple layout picked as it opens (no timeline)
+    // a new project: its name, then the Studio on it, in the simple layout picked as it opens (no 反馈与历史)
     await app.press('id:launch-new');
     await app.waitFor('id:launch-field');
     // a name of its own on every run: a project folder keeps its name
@@ -38,7 +38,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:launch-go');
     await app.waitUntil(() => !app.shows('id:launcher'), { timeout: 10000 });
     // the first project opened asks how the window looks, then which way to work: chat only, chat and preview, or
-    // with the timeline
+    // with 反馈与历史 beside them
     await app.waitFor('id:setup-look', { timeout: 10000 });
     await app.wait(600);
     await app.screenshot(out(`launcher-setup-look-${colorScheme}`));
@@ -50,7 +50,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:layout-go');
     await app.waitUntil(() => !app.shows('id:layout-dialog'), { timeout: 3000 });
     await app.wait(500);
-    expect(app.shows('id:timeline')).toBe(false);
+    expect(app.shows('id:history')).toBe(false);
     await app.screenshot(out(`launcher-simple-studio-${colorScheme}`));
     // back to it from the rail's 全部工程, and into it again: answered once, the look and the layout stay in Settings
     await app.press('id:rail-home');

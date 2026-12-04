@@ -20,7 +20,11 @@ export function createHash(alg: string) {
       for (const p of parts) all.set(p, (o += p.length) - p.length);
       const out = h(all);
       if (enc === 'hex') return bytesToHex(out);
-      if (enc === 'base64url' || enc === 'base64') return Buffer.from(out).toString(enc as BufferEncoding);
+      // base64 by btoa, not the buffer polyfill: its 6.x has no base64url ("Unknown encoding: base64url" on a Hub import)
+      if (enc === 'base64' || enc === 'base64url') {
+        const b64 = btoa(String.fromCharCode(...out));
+        return enc === 'base64' ? b64 : b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      }
       return Buffer.from(out);
     },
   };

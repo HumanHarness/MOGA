@@ -11,7 +11,7 @@ for (const colorScheme of ['light', 'dark'] as const)
   test(`onboarding: the rail's panels (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
-      storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.setup': 'done', 'moga.seen-version': '9.9.9' },
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.setup': 'done', 'moga.seen-version': '9.9.9' },
       width: 1440,
       height: 900,
       colorScheme,

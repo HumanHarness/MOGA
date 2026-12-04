@@ -3,6 +3,7 @@
 // preview keeps its whole width. A comment opened from the timeline opens in its row, not in a popover.
 // nsh test --target web test/feedback-panel.test.tsx (against the demo project: node scripts/studio-seed.ts)
 import { expect, open, test } from 'nsh/test';
+import { pickOnFrame, SEEDED } from './place';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -15,7 +16,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       height: 900,
       colorScheme,
       network: 'live',
-      storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     // a pick no longer opens the 反馈与历史 panel: the card is in it
@@ -23,7 +24,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.shows('id:feedback-compose')).toBe(false);
     await app.screenshot(out(`panel-before-${colorScheme}`));
     // picking an element on the timeline brings the panel up, ready to write
-    await app.drag('id:part-action-cta', { x: 1 });
+    await pickOnFrame(app, SEEDED.cta);
     await app.waitFor('id:feedback-compose', { timeout: 5000 });
     await app.waitFor('id:feedback-draft', { timeout: 3000 });
     const card = app.layout('id:feedback-compose')!,
@@ -44,7 +45,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     // a comment on the timeline opens in its row
     await app.press('id:history >> label:批注：标题出现太慢');
     await app.waitFor('id:note-focus', { timeout: 5000 });
-    expect(app.shows('id:history >> id:note-focus')).toBe(true);
+    expect(app.shows('id:said-card >> id:note-focus')).toBe(true);
     await app.wait(400);
     await app.screenshot(out(`panel-note-${colorScheme}`));
   }, 90000);

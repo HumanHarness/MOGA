@@ -51,16 +51,6 @@ panel.preview:
   de: 'Vorschau'
   fr: 'Aperçu'
   pt: 'Prévia'
-panel.timeline:
-  en: 'Timeline'
-  zh: '时间线'
-  zh-Hant: '時間線'
-  ja: 'タイムライン'
-  ko: '타임라인'
-  es: 'Tiempo'
-  de: 'Timeline'
-  fr: 'Timeline'
-  pt: 'Timeline'
 panel.history:
   en: 'History'
   zh: '历史'

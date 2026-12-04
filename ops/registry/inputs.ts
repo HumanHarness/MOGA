@@ -14,6 +14,17 @@ export const UNIT = { anyOf: [{ type: 'string' }, { type: 'array', items: { type
 /** One object, or a list of them. */
 export const oneOrMany = (o: Record<string, unknown>) => ({ anyOf: [o, { type: 'array', items: o }] });
 export const S = {
+  /** near and max: the elements drawn nearest to some others on a frame (elements_at, timeline). */
+  near: {
+    near: {
+      type: 'array',
+      items: { type: 'string' },
+      minItems: 1,
+      description:
+        'Element ids: answer instead the other elements drawn nearest to them on that frame, nearest first, each with gap (edge to edge, composition pixels; 0 overlaps or touches). Not with to.',
+    },
+    max: { type: 'integer', minimum: 1, maximum: 50, description: 'With near: how many at most (default 8)' },
+  },
   side: { type: 'integer', minimum: 16, maximum: 7680, description: 'Pixels; even' },
   format: {
     type: 'string',

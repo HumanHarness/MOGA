@@ -264,3 +264,45 @@ test('Safari before 26 (no createWritable): the tab starts, and the project is i
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("a right click shows no browser menu on the Studio's page or the stage, but keeps it in a field and on a selection", { timeout: 120_000 }, async () => {
+  const page = await browser.newPage();
+  await page.goto(base);
+  await page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true && !!document.querySelector('.nsh-root'), null, {
+    timeout: 90_000,
+  });
+  /** Right-clicks the middle of `selector` and says whether the browser would have shown its menu. */
+  const browserMenu = async (p: typeof page, selector: string) => {
+    await p.evaluate(() => {
+      const w = globalThis as unknown as { menuShown?: boolean[] };
+      w.menuShown = [];
+      // registered after the page's own listeners on the window, so it hears what they decided
+      addEventListener('contextmenu', (e) => w.menuShown!.push(!e.defaultPrevented), { once: true });
+    });
+    await p.locator(selector).click({ button: 'right' });
+    return p.evaluate(() => (globalThis as unknown as { menuShown: boolean[] }).menuShown[0]);
+  };
+  await page.evaluate(() => {
+    const root = document.querySelector('.nsh-root')!;
+    root.insertAdjacentHTML(
+      'beforeend',
+      '<div id="blank" style="width:200px;height:40px"></div><input id="field" /><textarea id="area"></textarea>' +
+        '<p id="words" style="user-select:text;display:inline-block">some words to copy</p><div id="own" style="width:200px;height:40px"></div>',
+    );
+    // a view with a menu of its own, as NSH's onContextMenu takes the event on its root
+    root.addEventListener('contextmenu', (e) => (e.target as HTMLElement).id === 'own' && e.preventDefault());
+  });
+  assert.equal(await browserMenu(page, '#blank'), false, 'an empty place');
+  assert.equal(await browserMenu(page, 'body'), false, 'the page itself');
+  assert.equal(await browserMenu(page, '#field'), true, 'an input');
+  assert.equal(await browserMenu(page, '#area'), true, 'a textarea');
+  assert.equal(await browserMenu(page, '#own'), false, "a view's own menu");
+  assert.equal(await browserMenu(page, '#words'), false, 'text not selected');
+  await page.evaluate(() => getSelection()!.selectAllChildren(document.getElementById('words')!));
+  assert.equal(await browserMenu(page, '#words'), true, 'selected text');
+
+  const stage = await browser.newPage();
+  await stage.goto(new URL('stage.html', base).href);
+  await stage.waitForLoadState('load');
+  assert.equal(await browserMenu(stage, 'body'), false, 'the stage');
+});

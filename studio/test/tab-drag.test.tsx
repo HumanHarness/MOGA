@@ -35,7 +35,7 @@ async function dragTab(app: App, id: string, x: number) {
   expect(app.shows('id:drop-bar')).toBe(false);
 }
 
-test('a tab dragged along the strip lands where it is let go, in both headers', async () => {
+test('a tab dragged along the strip lands where it is let go', async () => {
   const app = await open('../App.tsx', {
     locale: 'zh-CN',
     width: 1440,
@@ -45,6 +45,8 @@ test('a tab dragged along the strip lands where it is let go, in both headers', 
     storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor(`id:tab-${A}`, { timeout: 20000 });
+  // 反馈与历史 put away, so the three tabs show whole in the preview's header
+  await closePanel(app, 'history');
   await openFromPalette(app, 'ctaButton', 'asset:ctaButton');
   await app.waitFor(`id:tab-${B}`, { timeout: 10000 });
   await openFromPalette(app, 'teaser-slash', 'composition:teaser-slash');
@@ -52,8 +54,8 @@ test('a tab dragged along the strip lands where it is let go, in both headers', 
   await app.wait(500);
   expect(order(app, [A, B, C])).toEqual([A, B, C]);
 
-  // in the timeline's header: the last tab over the first one's left half goes in first
-  expect(box(app, 'id:tab-strip').y).toBeGreaterThan(box(app, 'id:stage-frame').y);
+  // in the preview's header: the last tab over the first one's left half goes in first
+  expect(box(app, 'id:tab-strip').y).toBeLessThan(box(app, 'id:stage-frame').y);
   await dragTab(app, C, box(app, `id:tab-${A}`).x + 8);
   expect(order(app, [A, B, C])).toEqual([C, A, B]);
   // let go where it was: nothing moves
@@ -64,12 +66,8 @@ test('a tab dragged along the strip lands where it is let go, in both headers', 
   await app.wait(200);
   expect(order(app, [A, B, C])).toEqual([C, A, B]);
 
-  // the timeline put away: the tabs sit in the preview's header in the same order, and move there too
-  await closePanel(app, 'timeline');
-  await app.wait(400);
-  expect(box(app, 'id:tab-strip').y).toBeLessThan(box(app, 'id:stage-frame').y);
-  expect(order(app, [A, B, C])).toEqual([C, A, B]);
-  const last = box(app, `id:tab-${B}`);
-  await dragTab(app, C, last.x + last.width - 8);
+  // and to the end of the strip, back last
+  const strip = box(app, 'id:tab-strip');
+  await dragTab(app, C, strip.x + strip.width - 8);
   expect(order(app, [A, B, C])).toEqual([A, B, C]);
 }, 90000);
