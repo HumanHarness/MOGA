@@ -55,6 +55,9 @@ export type DownloadOptions = {
   sha256?: string;
   /** throws when the bytes are not what was asked for (a package's own hashes) */
   check?: (bytes: Uint8Array) => void;
+  /** only this stretch of the file at url (a file inside a .moga on the web): asked for with Range, so a server that
+   * cannot send part of a file fails it */
+  range?: { start: number; length: number };
   /** where the part is kept between tries: the same key continues the same file (default: from the url) */
   key?: string;
   signal?: AbortSignal;
@@ -290,7 +293,7 @@ async function run(d: Live, key: string, o: DownloadOptions): Promise<Uint8Array
   if (!canResume(meta)) drop(key);
   let validator = meta?.validator;
   d.received = d.resumedFrom = sizeOf(partOf(key));
-  d.total = meta?.total ?? o.size ?? null;
+  d.total = o.range?.length ?? meta?.total ?? o.size ?? null;
   let fresh = false; // downloaded once more from the start after a failed check
   const pieced = { yes: d.resumedFrom > 0 }; // joined from more than one request
   let failures = 0;
@@ -383,7 +386,8 @@ async function once(
     timer = setTimeout(() => stall.abort(new Transient(`no data for ${Math.round(tuning.stallMs / 1000)} s`)), tuning.stallMs);
   };
   const headers: Record<string, string> = { 'user-agent': 'moga', ...o.headers };
-  if (offset > 0) {
+  if (o.range) headers.range = `bytes=${o.range.start + offset}-${o.range.start + o.range.length - 1}`;
+  else if (offset > 0) {
     headers.range = `bytes=${offset}-`;
     if (validator) headers['if-range'] = validator;
   }
@@ -415,7 +419,17 @@ async function once(
       throw new Error(message);
     }
     const v = res.headers.get('etag') ?? res.headers.get('last-modified') ?? undefined;
-    if (res.status === 206) {
+    if (o.range) {
+      if (res.status !== 206) throw new Error(`the server cannot send part of ${d.label}'s file`);
+      // a page on another site may not read Content-Range (it is not exposed): only a wrong one is refused
+      const m = /^bytes (\d+)-/.exec(res.headers.get('content-range') ?? '');
+      if (m && Number(m[1]) !== o.range.start + offset) {
+        drop(key);
+        throw new Transient('the server sent another part than asked for', 0);
+      }
+      d.total = o.range.length;
+      pieced.yes ||= offset > 0;
+    } else if (res.status === 206) {
       const m = /^bytes (\d+)-\d+\/(\d+|\*)$/.exec(res.headers.get('content-range') ?? '');
       if (!m || Number(m[1]) !== offset) {
         drop(key);

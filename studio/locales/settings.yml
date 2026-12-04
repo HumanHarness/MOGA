@@ -1231,6 +1231,26 @@ settings.section.community:
   de: 'Community'
   fr: 'Communauté'
   pt: 'Comunidade'
+settings.orchestrator:
+  en: 'Orchestrator (experimental)'
+  zh: '编排模式（实验）'
+  zh-Hant: '編排模式（實驗）'
+  ja: 'オーケストレーター（実験的）'
+  ko: '오케스트레이터 (실험적)'
+  es: 'Orquestador (experimental)'
+  de: 'Orchestrator (experimentell)'
+  fr: 'Orchestrateur (expérimental)'
+  pt: 'Orquestrador (experimental)'
+settings.orchestrator_body:
+  en: 'A conversation is one chat. Turned on, the chat header can start an orchestrator: it splits a request into assignments that work at once and hands out each next step as they report.'
+  zh: '默认每个对话就是一个会话。打开后，对话顶部可以新建编排：它把请求拆成几个子任务同时做，每有子任务汇报就接着安排下一步。'
+  zh-Hant: '預設每個對話就是一個會話。打開後，對話頂部可以新建編排：它把請求拆成幾個子任務同時做，每有子任務匯報就接著安排下一步。'
+  ja: '既定では会話はひとつのチャットです。オンにすると会話の上部からオーケストレーターを始められます。依頼をサブタスクに分けて同時に進め、報告が来るたびに次の手順を渡します。'
+  ko: '기본적으로 대화는 하나의 채팅입니다. 켜면 대화 상단에서 오케스트레이터를 시작할 수 있습니다. 요청을 하위 작업으로 나눠 동시에 진행하고, 보고가 올 때마다 다음 단계를 맡깁니다.'
+  es: 'Una conversación es un solo chat. Activado, la cabecera del chat puede iniciar un orquestador: reparte la petición en tareas que trabajan a la vez y asigna el siguiente paso con cada informe.'
+  de: 'Ein Gespräch ist ein Chat. Eingeschaltet kann der Chat-Kopf einen Orchestrator starten: Er teilt eine Anfrage in Teilaufgaben, die gleichzeitig arbeiten, und vergibt mit jedem Bericht den nächsten Schritt.'
+  fr: "Une conversation est un seul chat. Activé, l'en-tête du chat peut lancer un orchestrateur : il répartit la demande en sous-tâches qui travaillent en même temps et confie l'étape suivante à chaque rapport."
+  pt: 'Uma conversa é um só chat. Ligado, o cabeçalho do chat pode iniciar um orquestrador: ele divide o pedido em subtarefas que trabalham ao mesmo tempo e passa o próximo passo a cada relatório.'
 settings.assign_model:
   en: 'Assignment model'
   zh: '子任务模型'

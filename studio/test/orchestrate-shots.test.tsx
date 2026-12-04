@@ -1,7 +1,7 @@
 // An orchestrator: the person writes to it, it hands the work to assignments that run at once (cards in the
 // conversation, and under the person's message the ones it went to), their reports come back as one line, and each assignment opens as its own conversation under it.
 // Needs `moga serve` on its default port with the newest DeepSeek on OpenCode Go (OPENCODE_GO_API_KEY), on a seeded
-// project (node scripts/studio-seed.ts). nsh test --target web test/orchestrate-shots.test.tsx
+// project (node scripts/studio-seed.ts), with the orchestrator turned on (moga set_orchestration --on true). nsh test --target web test/orchestrate-shots.test.tsx
 import { expect, open, test } from 'nsh/test';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });

@@ -73,7 +73,7 @@ import { keepOf, reminder, trail } from './trail.ts';
 import * as review from './review.ts';
 import * as projects from './projects.ts';
 import { labelRows, labelsOf, nestedOf, type Labelled } from './labels.ts';
-import { OPEN_PACK_INPUT, openFile } from './hub.ts';
+import { mediaLater } from './media-later.ts';
 import * as exchange from './exchange.ts';
 import * as packages from './packages.ts';
 import { systemFonts } from './fonts.ts';
@@ -568,6 +568,8 @@ export const OPERATIONS: Operation[] = [
       assets: ctx.project.list('assets'),
       langs: ctx.project.langs(),
       tokens: Object.keys(MG.flattenTokens(ctx.project.tokens())).length,
+      // media still to come from the web the project was opened from (fetch_media brings them)
+      ...(mediaLater(ctx.project.dir).length ? { later: mediaLater(ctx.project.dir).length } : {}),
     }),
   },
   {
@@ -3789,15 +3791,6 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
-    name: 'open_pack',
-    writes: true,
-    fr: 'FR1',
-    description:
-      "Open a .moga project file (pack_project, from the desktop app or trymoga.app) as a new project in the MOGA home: data is its bytes in base64, or path where it is. name names the copy (default: the name it was packed with; a taken name gets -2). A package (.mogapkg: a component or a bundle, as trymoga.app/market opens one) opens as a new project named after it, imported as hub_import would (url: where it came from) with a composition per component showing it as its live preview does; builds are its components' modules by tag, for where esbuild is not. Returns the project; open it in the Studio by its id.",
-    input: OPEN_PACK_INPUT,
-    run: (_ctx, i) => openFile(i),
-  },
-  {
     name: 'new_project',
     writes: true,
     fr: 'FR1',
@@ -4533,7 +4526,7 @@ function byName(ctx: Context, op: string, i: In): In {
 }
 /** Operations that name the composition they read or change `name`. */
 const NAMES_A_COMPOSITION = new Set(['get_composition']);
-for (const o of OPERATIONS) o.validate = ajv.compile(o.input);
+export const validator = (o: Operation) => (o.validate ??= ajv.compile(o.input)); // on first use: all at load took ~180 ms
 
 // the operations that edit an asset or a composition, after which the target is linted (data rules only)
 const LINT_AFTER = new Set([
@@ -4588,11 +4581,11 @@ export const registry = {
     i = renamedArgs(i, op.input as { properties?: Record<string, any> }) ?? i;
     i = nestedTarget(ctx, name, i, op.input as { properties?: Record<string, any> });
     i = byName(ctx, name, i);
-    if (!op.validate!(i)) {
-      const why = `invalid input for ${name}: ${inputErrors(op.validate!.errors)}`;
+    if (!validator(op)(i)) {
+      const why = `invalid input for ${name}: ${inputErrors(validator(op).errors)}`;
       // models often send a list or an object as its JSON text (kind: "[\"rule\"]"): take it as what it says
       const fixed = unquoteJson(i, op.input as Parameters<typeof unquoteJson>[1]);
-      if (!fixed || !op.validate!(fixed)) throw new Error(why);
+      if (!fixed || !validator(op)(fixed)) throw new Error(why);
       i = fixed;
     }
     const who = commitOf(ctx, name, op.mutates ? checkClaims(ctx.project, ctx.by, i) : i);

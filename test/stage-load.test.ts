@@ -3,7 +3,8 @@
 // inlined. A video clip on the frame shown that cannot play (bytes that do
 // not decode) or never arrives (a browser that defers media in a background tab, simulated by a MediaSource that never
 // gets data) used to hold the answer back for good. Needs Chromium, so it runs in local `pnpm check`, not on GitHub.
-import { test, after } from 'node:test';
+import { after } from 'node:test';
+import { test } from './slow-test.ts';
 import assert from 'node:assert/strict';
 import { chromium, type Page } from 'playwright';
 import { createContext } from '../ops/context.ts';
@@ -106,4 +107,47 @@ test('a load that fails is answered with an error naming it', async () => {
   assert.equal(a.type, 'error');
   assert.equal(a.seq, 3);
   await page.close();
+});
+
+// A stage handed in as HTML with the server as its base (a WebView given a base URL; the served web Studio's preview,
+// an about:srcdoc frame) is at about:srcdoc but reads the server's files by its base. A code layer that imports a
+// library from the project's media (examples/code's three.js knot) found nothing there and stayed blank.
+test('a code layer of a stage loaded as HTML reads its media by the page’s base', async () => {
+  const code = createContext(tmpProject('code'));
+  const s = await listen(createStageHandler(code.project), 0);
+  const at = `http://127.0.0.1:${(s.address() as { port: number }).port}`;
+  const page = await browser.newPage({ viewport: { width: 640, height: 400 } });
+  try {
+    await page.goto(`${at}/host`);
+    const html = (await (await fetch(`${at}/runtime/stage.html`)).text()).replace('<head>', `<head><base href="${at}/runtime/stage.html">`);
+    await page.evaluate((html) => {
+      const w = window as unknown as { answers: Answer[]; send(m: object): void };
+      w.answers = [];
+      const f = document.createElement('iframe');
+      f.id = 'stage';
+      f.style.cssText = 'width:640px;height:360px;border:0';
+      f.srcdoc = html;
+      addEventListener('message', (e) => e.source === f.contentWindow && w.answers.push(JSON.parse(e.data)));
+      w.send = (m) => f.contentWindow!.postMessage(JSON.stringify(m), '*');
+      document.body.appendChild(f);
+    }, html);
+    await page.waitForFunction(() => (window as unknown as { answers: Answer[] }).answers.some((m) => m.type === 'hello'));
+    await page.evaluate(() => {
+      const w = window as unknown as { send(m: object): void };
+      w.send({ type: 'frame', t: 2 });
+      w.send({ type: 'load', composition: 'code', theme: 'light', seq: 1 });
+    });
+    await page.waitForFunction(() => (window as unknown as { answers: Answer[] }).answers.some((m) => m.type === 'loaded' && m.seq === 1), null, {
+      timeout: 30000,
+    });
+    // the knot's page imported three.js from /media/ and drew by its own seek
+    const drive = await page
+      .frameLocator('#stage')
+      .locator('[data-layer="knot"] iframe')
+      .evaluate((f) => (f as HTMLIFrameElement).dataset.drive);
+    assert.equal(drive, 'seek', 'the three.js page loaded its library from the project’s media');
+  } finally {
+    await page.close();
+    s.close();
+  }
 });

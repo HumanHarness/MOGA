@@ -1,5 +1,6 @@
-// Settings for an orchestrator's assignments: the model they answer with (the orchestrator's own unless one is
-// chosen) and how much they think. Kept in the MOGA home by `orchestration` / `set_orchestration`.
+// Orchestration in Settings: whether the Studio offers orchestrators at all (an experimental mode, off by default: a
+// conversation is one chat), and for their assignments the model they answer with (the orchestrator's own unless one
+// is chosen) and how much they think. Kept in the MOGA home by `orchestration` / `set_orchestration`.
 import { signal } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { op } from '../api';
@@ -7,9 +8,10 @@ import { agentModels, loadAgentModels } from '../store';
 import { brandOf, shortModelName } from '../ui/brand';
 import { Picker } from '../ui/select';
 import { Segmented } from '../ui/tabs';
+import { Switch } from '../ui/switch';
 
 type Thinking = 'off' | 'low' | 'medium' | 'high';
-type Orchestration = { assignments?: { engine?: string; model?: string; provider?: string; thinking?: Thinking } };
+type Orchestration = { on?: boolean; assignments?: { engine?: string; model?: string; provider?: string; thinking?: Thinking } };
 
 const SAME = 'same';
 const SEP = '\u0001';
@@ -26,6 +28,17 @@ const save = (input: object) =>
   op<Orchestration>('set_orchestration', input)
     .then((r) => kept.set(r))
     .catch(() => undefined);
+
+/** Whether orchestrators are offered: the header's button to start one, and their settings. */
+export function orchestratorOn(): boolean {
+  load();
+  return !!kept()?.on;
+}
+
+/** The switch for the experimental orchestrator mode. */
+export function OrchestratorSwitch() {
+  return <Switch checked={orchestratorOn()} onChange={(on) => void save({ on })} label={tr('settings.orchestrator')} testID="settings-orchestrator" />;
+}
 
 /** The model new assignments answer with: the orchestrator's own (the default), or any model of a service with a key. */
 export function AssignmentModel() {

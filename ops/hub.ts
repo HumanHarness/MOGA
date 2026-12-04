@@ -14,10 +14,12 @@ import { previewDoc, previewHint } from './component-build.ts';
 import type { ComponentSchema } from '../core/types.ts';
 import { importPackage, records, packageStatus, type ImportResult } from './packages.ts';
 import { bundleRecords, bundleStatus, importBundle, type BundleImport } from './bundles.ts';
-import { readAny } from './package-format.ts';
+import { CHUNK, joinMedia, readAny, splitMedia } from './package-format.ts';
 import { placeholderOf } from './placeholder.ts';
 import { writeFileAtomic } from './write-atomic.ts';
 import { download, type Download } from './download.ts';
+import { openRemotePack } from './open-link.ts';
+import { addLater } from './media-later.ts';
 
 const env = () => (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
 export const hubUrl = () => (env().MOGA_HUB_URL ?? 'https://hub.trymoga.app').replace(/\/$/, '');
@@ -187,7 +189,24 @@ export async function fetchFromHub(p: Project, ref: string, o: { onProgress?: (d
     },
     ...o,
   });
-  return { bytes, url };
+  // a bundle's video and sound are kept apart on the Hub, in pieces: fetched one by one, each checked, then put back
+  const { remote } = readAny(bytes);
+  const pieces = new Map<string, Uint8Array>();
+  for (const [rel, r] of Object.entries(remote))
+    for (const [i, h] of r.chunks.entries())
+      if (!pieces.has(h))
+        pieces.set(
+          h,
+          await download(`${hubUrl()}/v1/chunks/${h}?package=${encodeURIComponent(v.hash)}`, {
+            label: `${name}@${v.version}: ${rel}`,
+            project: path.resolve(p.dir),
+            key: `hub-${h.slice(7, 39)}`,
+            size: Math.min(CHUNK, r.size - i * CHUNK),
+            sha256: h,
+            ...o,
+          }),
+        );
+  return { bytes: pieces.size ? joinMedia(bytes, (_rel, _i, h) => pieces.get(h)!) : bytes, url };
 }
 export function importFetched(p: Project, { bytes, url }: HubFetch, o: { as?: string; replace?: boolean; items?: string[] } = {}): ImportResult | BundleImport {
   if (readAny(bytes).manifest.kind === 'bundle') return importBundle(p, bytes, { replace: o.replace, url, folder: o.as, items: o.items });
@@ -209,8 +228,8 @@ export async function importFromHub(
  * to see it has it on a timeline at once. builds are its components' modules by tag, made where esbuild is (the Hub's
  * live preview): kept by the content of each folder, so the web version, which cannot bundle, draws them.
  */
-export function openPackage(bytes: Uint8Array, o: { url?: string; builds?: Record<string, string>; name?: string } = {}): ProjectEntry {
-  const { manifest: m, files } = readAny(bytes);
+export function openPackage(bytes: Uint8Array, o: { url?: string; builds?: Record<string, string>; name?: string } = {}): ProjectEntry & { later?: number } {
+  const { manifest: m, files, remote } = readAny(bytes);
   const folders: [string, string][] =
     m.kind === 'component' ? [[m.tag, '']] : m.items.filter((i) => i.kind === 'component').map((i) => [i.name, `components/${i.name}/`]);
   const built: [string, string, string][] = [];
@@ -228,7 +247,18 @@ export function openPackage(bytes: Uint8Array, o: { url?: string; builds?: Recor
   for (let n = 2; fs.existsSync(dir); n++) dir = path.join(root, `${base}-${n}`);
   newProject(base, dir);
   const p = new Project(dir);
-  if (m.kind === 'bundle') importBundle(p, bytes, { url: o.url });
+  // the Hub's copy of a bundle keeps its video and sound apart: the project opens with the rest, and they come after it
+  // (fetch_media), each from its pieces on the Hub it was opened from
+  const hub = o.url && /^https?:/.test(o.url) ? new URL(o.url).origin : '';
+  const later = m.kind === 'bundle' && hub ? Object.keys(remote) : [];
+  if (m.kind === 'bundle' && later.length) {
+    const rest = m.items.filter((i) => !later.some((rel) => rel === `media/${i.name}`));
+    if (rest.length) importBundle(p, bytes, { url: o.url, items: rest.map((i) => `${i.kind}:${i.name}`) });
+    addLater(
+      dir,
+      later.map((rel) => ({ path: rel, size: remote[rel].size, from: { hub, package: m.hash, sha256: m.files[rel], chunks: remote[rel].chunks } })),
+    );
+  } else if (m.kind === 'bundle') importBundle(p, bytes, { url: o.url });
   else importPackage(p, bytes, { url: o.url });
   // kept beside each component (a dot folder: not part of it), so it still draws after a reload (moduleCode)
   for (const [tag, key, code] of built) {
@@ -243,7 +273,7 @@ export function openPackage(bytes: Uint8Array, o: { url?: string; builds?: Recor
     const doc = previewDoc(tag, schema, { dur: previewHint(schema).dur ?? 3 });
     fs.writeFileSync(path.join(dir, 'compositions', `${tag}.json`), JSON.stringify(doc, null, 2) + '\n');
   }
-  return openProject(dir);
+  return { ...openProject(dir), ...(later.length ? { later: later.length } : {}) };
 }
 
 /** open_pack's input: a packed project or a package, by its bytes or where it is. */
@@ -253,15 +283,40 @@ export const OPEN_PACK_INPUT = {
     data: { type: 'string', description: 'The file, base64' },
     path: { type: 'string' },
     name: { type: 'string', maxLength: 80 },
-    url: { type: 'string', description: 'A package: where it came from, kept in its record' },
+    url: {
+      type: 'string',
+      description:
+        "Where it is on the web. Alone (no data or path), it is downloaded from there: a .moga file on a server that sends parts of files opens once its documents are in, and its large media come after it (fetch_media); a package is downloaded whole. With data, a package's record keeps it.",
+    },
     builds: { type: 'object', description: "A package: its components' modules by tag (the Hub's live preview has them)" },
   },
 } as const;
 
-/** What open_pack opens: a package as a project of its own (openPackage), anything else as a packed project. */
-export function openFile(i: { data?: string; path?: string; name?: string; url?: string; builds?: Record<string, string> }): ProjectEntry {
-  if (!i.data && !i.path) throw new Error('give the bytes (data) or where the file is (path)');
-  const bytes = new Uint8Array(i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path!));
+/** What open_pack opens: a package as a project of its own (openPackage), anything else as a packed project. Given only a
+ * url, it is downloaded from there: a .moga file is read in pieces where the server can (open-link.ts), so it opens
+ * before its large media are in. */
+export async function openFile(i: {
+  data?: string;
+  path?: string;
+  name?: string;
+  url?: string;
+  builds?: Record<string, string>;
+  signal?: AbortSignal;
+}): Promise<ProjectEntry & { later?: number }> {
+  if (!i.data && !i.path && !i.url) throw new Error('give the bytes (data), where the file is (path) or its web address (url)');
+  if (!i.data && !i.path) {
+    const u = new URL(i.url!);
+    if (!/^https?:$/.test(u.protocol)) throw new Error('url must be a web address (http or https)');
+    // a Hub package is one file to import whole; a project file is read in pieces when the server allows
+    if (!/\/v1\/blobs\//.test(u.pathname)) {
+      const opened = await openRemotePack(i.url!, { name: i.name, signal: i.signal });
+      if (opened) return opened;
+    }
+    return openBytes(await download(i.url!, { label: decodeURIComponent(u.pathname.split('/').pop() || u.hostname), signal: i.signal }), i);
+  }
+  return openBytes(new Uint8Array(i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path!)), i);
+}
+function openBytes(bytes: Uint8Array, i: { name?: string; url?: string; builds?: Record<string, string> }): ProjectEntry {
   try {
     readAny(bytes);
   } catch {
@@ -304,9 +359,50 @@ export async function outdated(p: Project): Promise<Outdated[]> {
   return out;
 }
 
-/** Sends a packed package to the Hub; it is listed at once. */
-export async function publish(bytes: Uint8Array): Promise<{ name: string; version: string; hash: string; latest?: string; already?: boolean }> {
+/** Sends the pieces of a bundle's media the Hub lacks (each at most CHUNK bytes, a few at once, retried), so the package
+ * that lists them can be published. */
+async function sendPieces(media: Record<string, Uint8Array>, remote: Record<string, { chunks: string[] }>): Promise<void> {
+  const where = new Map<string, Uint8Array>();
+  for (const [rel, r] of Object.entries(remote)) if (media[rel]) r.chunks.forEach((h, i) => where.set(h, media[rel].subarray(i * CHUNK, (i + 1) * CHUNK)));
+  const all = [...where.keys()];
+  const lacking: string[] = [];
+  for (let i = 0; i < all.length; i += 1000) {
+    const r = await call<{ missing: string[] }>('/v1/chunks/missing', {
+      method: 'POST',
+      body: JSON.stringify({ hashes: all.slice(i, i + 1000) }),
+      headers: { ...authed(), 'content-type': 'application/json' },
+    });
+    lacking.push(...r.missing);
+  }
+  const one = async (h: string) => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await call(`/v1/chunks/${h}`, {
+          method: 'PUT',
+          body: where.get(h) as unknown as BodyInit,
+          headers: { ...authed(), 'content-type': 'application/octet-stream' },
+        });
+        return;
+      } catch (e) {
+        if (attempt >= 4) throw e;
+        await new Promise((res) => setTimeout(res, 300 * 2 ** attempt));
+      }
+    }
+  };
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(4, lacking.length) }, async () => {
+      while (next < lacking.length) await one(lacking[next++]);
+    }),
+  );
+}
+
+/** Sends a packed package to the Hub; it is listed at once. A bundle's video and sound go first, as pieces kept apart
+ * from the package (splitMedia); the package then lists them, and its hash is the same. */
+export async function publish(packed: Uint8Array): Promise<{ name: string; version: string; hash: string; latest?: string; already?: boolean }> {
   if (!token()) throw new Error('publishing needs an account: sign in first (hub_sign_in)');
+  const { bytes, media } = splitMedia(packed);
+  if (Object.keys(media).length) await sendPieces(media, readAny(bytes).remote);
   // the covers' placeholders go with them, so a card shows a blurred one at once
   const previews = readAny(bytes).previews;
   const placeholders = Object.fromEntries(

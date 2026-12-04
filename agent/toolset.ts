@@ -7,12 +7,14 @@
 // Operations that belong to the app rather than to the work (chats, engines, beta, analytics, projects) are left out.
 /** A tool as a source lists it (the same shape as api-chat.ts's Tool). */
 import { EDITS } from './endlint.ts';
-import { ORCH_READS, ORCH_TOOLS, orchestratorReads } from './orchestrate.ts';
+import { HANDOUTS, ORCH_READS, ORCH_TOOLS, orchestratorReads } from './orchestrate.ts';
 import { MODE_TOOLS, modeFunction, type ChatMode } from './modes.ts';
 
 type Tool = { name: string; description?: string; inputSchema: unknown };
 /** Asking the person (ask.ts): sent from the start where the turn can ask. */
 const ASK_TOOL = 'ask_person';
+/** An assignment's report to its orchestrator (assignments.ts): sent whenever the turn has it. */
+const REPORT_TOOL = 'report_to_orchestrator';
 
 /** What the agent reaches for on almost every turn: read, edit, check, look, find feedback. */
 export const CORE = ['get_composition', 'timeline', 'trail', 'edit_elements', 'patch_composition', 'look', 'search', 'describe'];
@@ -146,7 +148,7 @@ export const AREAS: [string, string[]][] = [
   ],
   ['Output', ['render', 'pin', 'doctor']],
   ['Files on disk', ['write', 'edit', 'ls', 'find', 'grep', 'bash']],
-  ['Packages and MOGA Hub', ['pack_component', 'pack_folder', 'folder_bundle', 'import_package', 'downloads']],
+  ['Packages and MOGA Hub', ['pack_component', 'pack_folder', 'folder_bundle', 'import_package', 'downloads', 'fetch_media']],
 ];
 
 /** The names, by area; hub_ and cloud_ operations go with the packages. */
@@ -244,7 +246,8 @@ export function toolset(all: Tool[], prompt = '', sent?: string[], mode?: ChatMo
     for (const n of sent) if (byName.has(n)) on.add(n);
   } else {
     const code = CODE.test(prompt);
-    for (const t of byName.values()) if (CORE.includes(t.name) || t.name === 'read' || t.name === ASK_TOOL || (code && FILE.has(t.name))) on.add(t.name);
+    for (const t of byName.values())
+      if (CORE.includes(t.name) || t.name === 'read' || t.name === ASK_TOOL || t.name === REPORT_TOOL || (code && FILE.has(t.name))) on.add(t.name);
     // a skill or a message that names an operation will use it: send it from the start
     for (const name of byName.keys()) if (!on.has(name) && !(name in REPLACED) && name.includes('_') && new RegExp(`\\b${name}\\b`).test(prompt)) on.add(name);
   }
@@ -304,11 +307,11 @@ export function toolset(all: Tool[], prompt = '', sent?: string[], mode?: ChatMo
 
 /** A mode's toolset (modes.ts): its few operations with their cut schemas, and no way to the rest. */
 function modeToolset(byName: Map<string, Tool>, mode: ChatMode): Toolset {
-  const on = MODE_TOOLS.filter((n) => byName.has(n));
+  const on = [...MODE_TOOLS, REPORT_TOOL].filter((n) => byName.has(n));
   return {
     functions: () =>
       on.map((name) => {
-        const f = modeFunction(name, mode)!;
+        const f = modeFunction(name, mode) ?? { description: byName.get(name)!.description ?? '', parameters: byName.get(name)!.inputSchema };
         return {
           type: 'function' as const,
           function: { name, description: f.description, parameters: EDITS.test(name) ? withReply(f.parameters) : f.parameters },
@@ -330,7 +333,10 @@ function orchestratorToolset(all: Tool[]): Toolset {
     functions: () =>
       on.map((name) => {
         const t = all.find((x) => x.name === name)!;
-        return { type: 'function' as const, function: { name, description: t.description, parameters: t.inputSchema } };
+        return {
+          type: 'function' as const,
+          function: { name, description: t.description, parameters: HANDOUTS.test(name) ? withReply(t.inputSchema) : t.inputSchema },
+        };
       }),
     has: (name) => on.includes(name),
     load: (names) => `an orchestrator has only ${on.join(', ')}${names.length ? `: no ${names.join(', ')}` : ''}`,

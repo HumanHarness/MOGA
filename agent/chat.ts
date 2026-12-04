@@ -219,12 +219,6 @@ export class Chats {
       save: (c) => this.save(c as Chat),
       create: (to, composition, title, as) => this.create(to as Target, composition, title, as),
       send: (i) => this.send(i as Parameters<Chats['send']>[0]),
-      note: (id, user, reply) => {
-        const c = this.get(id);
-        const at = now();
-        c.messages.push({ id: newId('m'), role: 'user', at, ...user }, { id: newId('m'), role: 'agent', text: reply, at, status: 'done', engine: c.engine });
-        this.save(c);
-      },
       busy: (id) => this.running.has(id),
       inTurn: (id) => this.turns.has(id),
     });
@@ -832,6 +826,8 @@ export class Chats {
           {
             system: this.system(c),
             ...(c.orchestrator ? { mode: 'orchestrate' as const, tools: this.assign.assignmentTools(c) } : modeOf(c.mode) ? { mode: modeOf(c.mode) } : {}),
+            // an assignment reports to its orchestrator with a tool of this process
+            ...(c.parent && !c.orchestrator ? { tools: this.assign.reportTools(c) } : {}),
             prompt: history ? `${history}\n\n${prompt}` : prompt,
             session: c.session,
             ...(context ? { transcript: context.transcript } : {}),

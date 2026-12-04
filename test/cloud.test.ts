@@ -263,3 +263,28 @@ test('opens per day rank public projects hot and rising', async () => {
   assert.deepEqual(await order('opens'), ['pj_rank_a', 'pj_rank_c', 'pj_rank_b']);
   assert.equal((await fetch(`${url}/v1/projects?sort=loud`)).status, 400);
 });
+
+test("someone else's project opens before its large media; fetch_media brings them", async () => {
+  as(ana);
+  const dir = tmpProject();
+  const clip = crypto.randomBytes(400 * 1024);
+  fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'media/clip.mp4'), clip);
+  fs.writeFileSync(path.join(dir, 'media/dot.png'), 'small');
+  const saved = await run(dir, 'cloud_save');
+  await run(dir, 'hub_publish_project', { title: 'Clip film', license: 'CC0-1.0', rights: true });
+  // one's own project comes whole, later or not: syncing it compares every file
+  const mine = await run(dir, 'cloud_open', { id: saved.project, later: true });
+  assert.ok(fs.existsSync(path.join(mine.dir, 'media/clip.mp4')) && mine.later === undefined);
+  as(bo);
+  const copy = await run(dir, 'cloud_open', { id: saved.project, later: true });
+  assert.equal(copy.later, 1);
+  assert.ok(!fs.existsSync(path.join(copy.dir, 'media/clip.mp4')));
+  assert.equal(read(copy.dir, 'media/dot.png'), 'small');
+  assert.equal((await run(copy.dir, 'info')).later, 1);
+  assert.deepEqual(await run(copy.dir, 'fetch_media'), [{ kind: 'video', name: 'clip.mp4', path: 'media/clip.mp4' }]);
+  assert.ok(Buffer.compare(fs.readFileSync(path.join(copy.dir, 'media/clip.mp4')), clip) === 0);
+  assert.equal((await run(copy.dir, 'info')).later, undefined);
+  as(ana);
+  await run(dir, 'cloud_delete', { id: saved.project });
+});

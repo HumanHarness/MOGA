@@ -11,7 +11,7 @@ import { Segmented } from '../ui/tabs';
 import { Switch } from '../ui/switch';
 import { KINDS, kindsOff, notifyOn, notifyTest, permission, setKind, setNotify } from '../notify';
 import { Picker } from '../ui/select';
-import { AssignmentModel, AssignmentThinking } from './orchestration';
+import { AssignmentModel, AssignmentThinking, orchestratorOn, OrchestratorSwitch } from './orchestration';
 import { BrandIcon, engineBrand, type Brand } from '../ui/brand';
 import { TextField } from '../ui/field';
 import { Chip } from '../ui/chip';
@@ -456,12 +456,17 @@ function Page(props: { id: Section }) {
               testID="settings-engine"
             />
           </Row>
-          <Row title={tr('settings.assign_model')} body={tr('settings.assign_model_body')}>
-            <AssignmentModel />
+          <Row title={tr('settings.orchestrator')} body={tr('settings.orchestrator_body')}>
+            <OrchestratorSwitch />
           </Row>
-          <Row title={tr('settings.assign_thinking')} body={tr('settings.assign_thinking_body')}>
-            <AssignmentThinking />
-          </Row>
+          <If when={orchestratorOn()}>
+            <Row title={tr('settings.assign_model')} body={tr('settings.assign_model_body')}>
+              <AssignmentModel />
+            </Row>
+            <Row title={tr('settings.assign_thinking')} body={tr('settings.assign_thinking_body')}>
+              <AssignmentThinking />
+            </Row>
+          </If>
           <Row title={tr('settings.send_key')} body={tr('settings.send_key_body')}>
             <Segmented
               value={sendKey()}

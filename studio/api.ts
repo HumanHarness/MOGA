@@ -187,6 +187,8 @@ export type Info = {
   compositions: { name: string; title: string; duration: number; label?: string; icon?: string }[];
   assets: string[];
   langs: string[];
+  /** How many media files are still to come from the web it was opened from (fetch_media). */
+  later?: number;
 };
 export type Media = { path: string; name: string; kind: 'image' | 'audio' | 'subtitle' | 'lut'; bytes: number };
 export type Reference = { path: string; name: string; duration: number; fps: number; width: number; height: number; good: string[]; bad: string[] };

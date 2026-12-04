@@ -17,6 +17,8 @@
 //   GET  /v1/stage/<hash>                    its live preview: each component built and set in a document a stage loads
 //                                            (hub/stage.ts); counts no import, kept once built
 //   POST /v1/packages                        publish: the .mogapkg as the body              (signed in)
+//                                            (a bundle's media go first as chunks, PUT /v1/chunks/<hash>: the
+//                                            package lists their pieces in remote; ops/package-format.ts)
 //                                            x-moga-placeholders: { light, dark }, its covers' ThumbHashes
 //   POST /v1/packages/<name>/<version>/yank  take a version down: { reason }               (signed in, owner)
 //   POST /v1/packages/<name>/unlist          take the whole package off: out of search, no downloads (owner)
@@ -38,12 +40,12 @@
 //   GET  /v1/avatars/<user id>               a picture someone chose
 // Whole projects (cloud saves, and the ones made public) are projects.ts's: /v1/projects…, /v1/chunks…, /v1/me/projects.
 // Feedback people chose to share with the MOGA team is feedback.ts's: /v1/feedback/<key>/….
-import { itemsOf, MAX_PACKAGE_BYTES, NAME, readAny, VERSION, type PackageItem } from '../ops/package-format.ts';
+import { CHUNK, itemsOf, MAX_PACKAGE_BYTES, NAME, readAny, VERSION, type PackageItem } from '../ops/package-format.ts';
 import { avatarUrl, cors, fail, hex, hexBytes, imageType, json, MAX_COVER, now, OWNER, whoIs, type Ctx, type Env, type Row, type Who } from './base.ts';
 import { feedbackRoute } from './feedback.ts';
 import { itemOut, itemPreview, itemPreviewKeys, itemPreviewPath, items, setItemPreview } from './items.ts';
 import { card, dayOf, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
-import { projectRoute } from './projects.ts';
+import { chunkSizes, projectRoute } from './projects.ts';
 
 export { dayOf, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { STAGE_FORMAT, stageOf } from './stage.ts';
@@ -251,6 +253,17 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
   }
   const m = pkg.manifest;
   const tag = m.kind === 'component' ? m.tag : '';
+  // a bundle's media files come as chunks first (PUT /v1/chunks/<hash>); the package lists their pieces
+  const pieces = [...new Set(Object.values(pkg.remote).flatMap((r) => r.chunks))];
+  if (pieces.length) {
+    const have = await chunkSizes(env, pieces);
+    const lacking = pieces.filter((h) => !have.has(h));
+    if (lacking.length) return json({ error: `send its media first: ${lacking.length} chunk(s) are not on the Hub`, missing: lacking }, 409, 'no-store');
+    for (const [rel, r] of Object.entries(pkg.remote))
+      if (r.chunks.reduce((n, h, i) => (i < r.chunks.length - 1 && have.get(h) !== CHUNK ? NaN : n + have.get(h)!), 0) !== r.size)
+        return fail(400, `${rel}: its pieces on the Hub do not add up to its size`);
+  }
+  const keepPieces = pieces.map((h) => env.DB.prepare(`INSERT INTO package_chunks (package, hash) VALUES (?, ?) ON CONFLICT DO NOTHING`).bind(m.hash, h));
   const owner = await env.DB.prepare(`SELECT owner, kind FROM packages WHERE name = ?`).bind(m.name).first<{ owner: string | null; kind: string }>();
   if (owner && owner.owner !== who.id && !who.admin) return fail(403, `${m.name} belongs to someone else; publish under another name`);
   if (owner && owner.kind !== m.kind) return fail(409, `${m.name} is a ${owner.kind}; publish this ${m.kind} under another name`);
@@ -258,6 +271,7 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
   const had = await env.DB.prepare(`SELECT hash FROM versions WHERE name = ? AND version = ?`).bind(m.name, m.version).first<{ hash: string }>();
   if (had && had.hash !== m.hash) return fail(409, `${m.name}@${m.version} is already published with other content; publish a new version`);
   if (had) {
+    if (keepPieces.length) await env.DB.batch(keepPieces);
     // the same content again: what it holds is listed now if it was published before items were
     await env.DB.prepare(`UPDATE versions SET items = ? WHERE name = ? AND version = ? AND items IS NULL`)
       .bind(JSON.stringify(itemsOf(m, pkg.files)), m.name, m.version)
@@ -301,6 +315,7 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
       who.id,
       t,
     ),
+    ...keepPieces,
   ]);
   const latest = await refreshLatest(env, m.name);
   return json({ name: m.name, version: m.version, hash: m.hash, latest, previews: Object.keys(pkg.previews) }, 201, 'no-store');
@@ -351,6 +366,8 @@ async function remove(env: Env, who: Who, name: string): Promise<Response> {
     // favorites stay on each person's list, marked deleted, so a package that later takes the name is not kept by them
     env.DB.prepare(`UPDATE favorites SET deleted_at = ? WHERE name = ? AND deleted_at IS NULL`).bind(now(), name),
     env.DB.prepare(`DELETE FROM packages WHERE name = ?`).bind(name),
+    // its media's chunks, unless another package has the same content; a sweep deletes the ones nothing uses
+    env.DB.prepare(`DELETE FROM package_chunks WHERE package NOT IN (SELECT hash FROM versions)`),
   ]);
   const keys = results.flatMap((v) => [
     `blobs/${v.hash}.mogapkg`,
