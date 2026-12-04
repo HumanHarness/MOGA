@@ -1,5 +1,5 @@
 // The onboarding: from the start screen's sample project, seven tasks (the first, the rail's panels, is watched only). In each a pointer does the task on the real Studio (a new composition
-// really opens, the timeline really holds a stretch, the feedback is really saved, the file is really imported), then
+// really opens, a circled part of the frame really holds a stretch, the feedback is really saved, the file is really imported), then
 // it is the person's turn and the guide waits until they did it too.
 // Against `moga serve` on its default port with the demo project (scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
@@ -12,7 +12,7 @@ type App = Awaited<ReturnType<typeof open>>;
 const TITLES: Record<string, string> = {
   panels: '认识左边的面板',
   composition: '新建一个合成',
-  range: '在时间线上框选一段',
+  range: '框选一处，再定它的时间段',
   feedback: '给一条反馈',
   chat: '发一条消息，等 AI 回复',
   mention: '@ 一个素材，让 AI 用上它',
@@ -65,16 +65,19 @@ for (const colorScheme of ['light', 'dark'] as const)
 
     // 2: Claude Code as the default agent (no turn of the person's: it is a setting)
     await app.waitFor('id:guide-step-range', { timeout: 20000 });
-    // 3: the pointer brushes a stretch on a track: the ruler gets its handles
-    await app.waitFor('id:range-to', { timeout: 20000 }).catch(async (e) => {
+    // 3: the pointer circles part of the frame: the selection toolbar's time bar gets its handles
+    await app.waitFor('id:toolbar-range-to', { timeout: 20000 }).catch(async (e) => {
       await app.screenshot(out('debug'));
       throw e;
     });
     await app.screenshot(out(`onboarding-3-demo-${colorScheme}`));
     await turn(app, 'range');
-    // the person's own drag on another track ends the task
+    // the person's own circle, then its stretch pulled longer on the toolbar's bar, ends the task
     await app.press('label:取消选中 >> nth=0').catch(() => undefined);
-    await app.drag('id:track-tile', { x: 200 });
+    await app.drag('id:inspector', { x: 80, y: 60 });
+    await app.hover('id:toolbar-range');
+    await app.waitFor('id:toolbar-range-to', { timeout: 5000 });
+    await app.drag('id:toolbar-range-to', { x: 60 });
     // 做到了 shows for 1.4 s, about as long as the web target's drag takes: by the time it returns the guide may be
     // on the next task already, which also says the task was done (only the person's change ends their turn)
     await app.waitUntil(() => app.shows('id:guide-card >> text:做到了') || app.shows('id:guide-step-feedback >> text:给一条反馈'), { timeout: 5000 });
