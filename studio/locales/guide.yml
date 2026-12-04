@@ -151,26 +151,6 @@ guide.all_done:
   de: 'Du kennst jetzt alles'
   fr: 'Vous savez tout'
   pt: 'Você já sabe tudo'
-guide.chat.ask_any:
-  en: 'Bring the title in a little slower, with some bounce'
-  zh: '标题出现得再慢一点，带一点弹性'
-  zh-Hant: '標題出現得再慢一點，帶一點彈性'
-  ja: 'タイトルの登場をもう少しゆっくり、少し弾むように'
-  ko: '제목이 조금 더 천천히, 살짝 튕기며 나오게 해 줘'
-  es: 'Haz que el título entre un poco más lento, con algo de rebote'
-  de: 'Lass den Titel etwas langsamer und mit etwas Schwung erscheinen'
-  fr: 'Fais arriver le titre un peu plus lentement, avec un peu de rebond'
-  pt: 'Faça o título entrar um pouco mais devagar, com um quique'
-guide.chat.ask_sample:
-  en: 'Make the postcard picture at the start arrive like it was mailed onto the desk: slide in at an angle from below and straighten gently as it lands'
-  zh: '把开头那张明信片图片做成寄到桌上一样的入场：从下面斜着滑进来，落下时轻轻转正'
-  zh-Hant: '把開頭那張明信片圖片做成寄到桌上一樣的入場：從下面斜著滑進來，落下時輕輕轉正'
-  ja: '冒頭のポストカード画像を、机に届いたように登場させて：下から斜めにすべり込み、着地するときにそっとまっすぐになるように'
-  ko: '처음의 엽서 이미지가 책상 위에 배달된 것처럼 들어오게 해 줘: 아래에서 비스듬히 미끄러져 들어와 내려앉을 때 살짝 바로 서도록'
-  es: 'Haz que la postal del inicio llegue como si la hubieran enviado al escritorio: que entre en diagonal desde abajo y se enderece suavemente al posarse'
-  de: 'Lass das Postkartenbild am Anfang ankommen, als wäre es auf den Tisch geschickt worden: schräg von unten hereingleiten und beim Landen sanft geraderücken'
-  fr: "Fais arriver la carte postale du début comme si on l'avait posée sur le bureau : elle glisse en biais depuis le bas et se redresse doucement en se posant"
-  pt: 'Faça o cartão-postal do início chegar como se tivesse sido posto na mesa: deslizando inclinado de baixo e se endireitando suavemente ao pousar'
 guide.chat.blocked:
   en: 'No agent is ready on this computer: sign in to Claude Code or Codex, then come back to this step.'
   zh: '这台电脑还没有能用的 Agent：登录 Claude Code 或 Codex 后再来这一步。'
@@ -192,35 +172,25 @@ guide.chat.say1:
   fr: 'Choisissez ici quelle IA fait le travail.'
   pt: 'Escolha aqui qual IA faz o trabalho.'
 guide.chat.say2:
-  en: 'Say in one sentence what to change.'
-  zh: '一句话说想怎么改。'
-  zh-Hant: '一句話說想怎麼改。'
-  ja: 'どう直したいかを一文で伝えます。'
-  ko: '무엇을 바꿀지 한 문장으로 말합니다.'
-  es: 'Di en una frase qué cambiar.'
-  de: 'Sag in einem Satz, was sich ändern soll.'
-  fr: "Dites en une phrase ce qu'il faut changer."
-  pt: 'Diga em uma frase o que mudar.'
-guide.chat.say3:
-  en: 'Send it.'
-  zh: '发出去。'
-  zh-Hant: '發出去。'
-  ja: '送信します。'
-  ko: '보냅니다.'
-  es: 'Envíalo.'
-  de: 'Abschicken.'
-  fr: 'Envoyez.'
-  pt: 'Envie.'
+  en: 'Say what to change here and send it: the AI edits the project and the preview follows. Type @ to name an asset.'
+  zh: '在这里说想怎么改，发出去：AI 去改工程，预览跟着变。打 @ 可以点名一个素材。'
+  zh-Hant: '在這裡說想怎麼改，發出去：AI 去改專案，預覽跟著變。打 @ 可以點名一個素材。'
+  ja: 'ここでどう直したいかを書いて送信すると、AI がプロジェクトを直し、プレビューも変わります。@ でアセットを名指しできます。'
+  ko: '여기서 어떻게 고칠지 써서 보내면 AI가 프로젝트를 고치고 미리보기가 따라 바뀝니다. @를 치면 에셋을 지목할 수 있습니다.'
+  es: 'Di aquí qué cambiar y envíalo: la IA edita el proyecto y la vista previa lo sigue. Escribe @ para nombrar un recurso.'
+  de: 'Sag hier, was sich ändern soll, und schick es ab: Die KI bearbeitet das Projekt, und die Vorschau zieht mit. Mit @ nennst du ein Asset.'
+  fr: "Dites ici quoi changer et envoyez : l'IA modifie le projet et l'aperçu suit. Tapez @ pour nommer une ressource."
+  pt: 'Diga aqui o que mudar e envie: a IA edita o projeto e a prévia acompanha. Digite @ para citar um recurso.'
 guide.chat.say4:
-  en: 'Your turn: say what to change and send it. Type @ to name an asset.'
-  zh: '你来说一句想怎么改，发出去。打 @ 可以点名一个素材。'
-  zh-Hant: '你來說一句想怎麼改，發出去。打 @ 可以點名一個素材。'
-  ja: 'あなたの番：どう直したいか書いて送信します。@ でアセットを名指しできます。'
-  ko: '직접 해 보세요: 어떻게 고칠지 써서 보냅니다. @를 치면 에셋을 지목할 수 있습니다.'
-  es: 'Tu turno: di qué cambiar y envíalo. Escribe @ para nombrar un recurso.'
-  de: 'Du bist dran: Sag, was sich ändern soll, und schick es ab. Mit @ nennst du ein Asset.'
-  fr: 'À vous : dites quoi changer et envoyez. Tapez @ pour nommer une ressource.'
-  pt: 'Sua vez: diga o que mudar e envie. Digite @ para citar um recurso.'
+  en: 'Your turn: say what to change and send it.'
+  zh: '你来说一句想怎么改，发出去。'
+  zh-Hant: '你來說一句想怎麼改，發出去。'
+  ja: 'あなたの番：どう直したいか書いて送信します。'
+  ko: '직접 해 보세요: 어떻게 고칠지 써서 보냅니다.'
+  es: 'Tu turno: di qué cambiar y envíalo.'
+  de: 'Du bist dran: Sag, was sich ändern soll, und schick es ab.'
+  fr: 'À vous : dites quoi changer et envoyez.'
+  pt: 'Sua vez: diga o que mudar e envie.'
 guide.chat.title:
   en: 'Let the AI make the change'
   zh: '让 AI 来改'
@@ -241,6 +211,26 @@ guide.chat.why:
   de: 'Sag der KI, was du willst; sie bearbeitet das Projekt und die Vorschau zieht mit.'
   fr: "Dites à l'IA ce que vous voulez ; elle modifie le projet et l'aperçu suit."
   pt: 'Diga à IA o que você quer; ela edita o projeto e a prévia acompanha.'
+guide.comment.sample_reply:
+  en: '(A sample answer from the tour: no AI was called.) I gave the title and the subtitle more room: the title moves up a little and the subtitle down, so the two no longer touch. The preview shows it now; say if you want more space.'
+  zh: '（这是引导里的示例回答，没有真的调用 AI。）我给标题和副标题拉开了距离：标题往上挪一点，副标题往下，两行不再挤在一起。预览里已经能看到，觉得还不够就再说。'
+  zh-Hant: '（這是引導裡的示例回答，沒有真的呼叫 AI。）我給標題和副標題拉開了距離：標題往上挪一點，副標題往下，兩行不再擠在一起。預覽裡已經能看到，覺得還不夠就再說。'
+  ja: '（ガイドの見本の返事です。AI は呼び出していません。）タイトルとサブタイトルの間をあけました。タイトルを少し上に、サブタイトルを下にずらし、詰まって見えなくなりました。プレビューで確認でき、まだ足りなければ言ってください。'
+  ko: '(안내용 예시 답입니다. AI를 실제로 부르지 않았습니다.) 제목과 부제 사이를 넓혔습니다. 제목은 조금 위로, 부제는 아래로 옮겨 더 이상 붙어 보이지 않습니다. 미리보기에서 바로 보이며, 부족하면 말씀해 주세요.'
+  es: '(Una respuesta de ejemplo de la guía: no se llamó a ninguna IA.) Di más aire al título y al subtítulo: el título sube un poco y el subtítulo baja, así ya no se tocan. Ya se ve en la vista previa; dime si quieres más espacio.'
+  de: '(Eine Beispielantwort der Einführung: Es wurde keine KI aufgerufen.) Ich habe Titel und Untertitel mehr Raum gegeben: Der Titel rückt etwas nach oben, der Untertitel nach unten, sodass sie sich nicht mehr berühren. Die Vorschau zeigt es schon; sag Bescheid, wenn es mehr Platz braucht.'
+  fr: "(Une réponse d'exemple du guide : aucune IA n'a été appelée.) J'ai donné plus d'air au titre et au sous-titre : le titre remonte un peu et le sous-titre descend, ils ne se touchent plus. L'aperçu le montre déjà ; dites-moi s'il faut plus d'espace."
+  pt: '(Uma resposta de exemplo do guia: nenhuma IA foi chamada.) Dei mais espaço ao título e ao subtítulo: o título sobe um pouco e o subtítulo desce, e eles não se encostam mais. A prévia já mostra; diga se quiser mais espaço.'
+guide.comment.sample_title:
+  en: 'Tour sample'
+  zh: '引导示例'
+  zh-Hant: '引導示例'
+  ja: 'ガイドの見本'
+  ko: '안내 예시'
+  es: 'Ejemplo de la guía'
+  de: 'Beispiel der Einführung'
+  fr: 'Exemple du guide'
+  pt: 'Exemplo do guia'
 guide.comment.say1:
   en: 'Click Comment at the right end of the play bar (or press C): it is about the whole frame.'
   zh: '点播放条右边的「批注」（或按 C），说的是整个画面。'
@@ -272,15 +262,15 @@ guide.comment.say3:
   fr: 'Dites pourquoi en une phrase.'
   pt: 'Diga o porquê numa frase.'
 guide.comment.say4:
-  en: 'Send it: it is kept, handed to the AI, and lands as a tick on the play bar.'
-  zh: '发出去：它记下来，交给 AI 去改，播放条上多一个刻度。'
-  zh-Hant: '發出去：它記下來，交給 AI 去改，播放條上多一個刻度。'
-  ja: '送信すると記録されて AI に渡り、再生バーに目盛りがひとつ増えます。'
-  ko: '보내면 기록되어 AI에게 넘어가고, 재생 막대에 눈금이 하나 생깁니다.'
-  es: 'Envíalo: se guarda, pasa a la IA y aparece como una marca en la barra de reproducción.'
-  de: 'Schick ihn ab: Er wird gespeichert, an die KI gegeben und erscheint als Markierung auf der Abspielleiste.'
-  fr: "Envoyez-le : il est gardé, transmis à l'IA et apparaît comme un repère sur la barre de lecture."
-  pt: 'Envie: ele é guardado, vai para a IA e vira uma marca na barra de reprodução.'
+  en: 'Send it: it is kept and lands as a tick on the play bar.'
+  zh: '发出去：它记下来，播放条上多一个刻度。'
+  zh-Hant: '發出去：它記下來，播放條上多一個刻度。'
+  ja: '送信すると記録され、再生バーに目盛りがひとつ増えます。'
+  ko: '보내면 기록되고 재생 막대에 눈금이 하나 생깁니다.'
+  es: 'Envíalo: se guarda y aparece como una marca en la barra de reproducción.'
+  de: 'Schick ihn ab: Er wird gespeichert und erscheint als Markierung auf der Abspielleiste.'
+  fr: 'Envoyez-le : il est gardé et apparaît comme un repère sur la barre de lecture.'
+  pt: 'Envie: ele é guardado e vira uma marca na barra de reprodução.'
 guide.comment.say5:
   en: 'Your turn: click Comment or pick something, write a sentence, and send it.'
   zh: '你来写一条：点「批注」或选中什么，写一句话，发出去。'
@@ -291,6 +281,16 @@ guide.comment.say5:
   de: 'Du bist dran: Klick auf Kommentar oder wähl etwas aus, schreib einen Satz und schick ihn ab.'
   fr: 'À vous : cliquez sur Commentaire ou choisissez quelque chose, écrivez une phrase et envoyez-la.'
   pt: 'Sua vez: clique em Comentário ou escolha algo, escreva uma frase e envie.'
+guide.comment.say6:
+  en: 'The AI answers in the conversation and makes the change. This answer is a sample from the tour: no AI was called.'
+  zh: 'AI 会在对话里回复，并照着去改。这条是引导里的示例回答，没有真的调用 AI。'
+  zh-Hant: 'AI 會在對話裡回覆，並照著去改。這條是引導裡的示例回答，沒有真的呼叫 AI。'
+  ja: 'AI は会話で返事をして、そのとおりに直します。これはガイドの見本の返事で、AI は呼び出していません。'
+  ko: 'AI는 대화에서 답하고 그대로 고칩니다. 이 답은 안내용 예시이며 AI를 실제로 부르지 않았습니다.'
+  es: 'La IA responde en la conversación y hace el cambio. Esta respuesta es un ejemplo de la guía: no se llamó a ninguna IA.'
+  de: 'Die KI antwortet im Gespräch und setzt es um. Diese Antwort ist ein Beispiel der Einführung: Es wurde keine KI aufgerufen.'
+  fr: "L'IA répond dans la conversation et fait le changement. Cette réponse est un exemple du guide : aucune IA n'a été appelée."
+  pt: 'A IA responde na conversa e faz a mudança. Esta resposta é um exemplo do guia: nenhuma IA foi chamada.'
 guide.comment.text:
   en: 'Too crowded here, leave some space'
   zh: '这里太挤了，留点空'
@@ -1411,16 +1411,6 @@ guide.replay:
   de: 'Noch mal ansehen'
   fr: 'Revoir'
   pt: 'Ver de novo'
-guide.replied:
-  en: 'The AI replied.'
-  zh: 'AI 回复了。'
-  zh-Hant: 'AI 回覆了。'
-  ja: 'AI が返信しました。'
-  ko: 'AI가 답했습니다.'
-  es: 'La IA respondió.'
-  de: 'Die KI hat geantwortet.'
-  fr: "L'IA a répondu."
-  pt: 'A IA respondeu.'
 guide.sample_failed:
   en: 'The sample project did not open: %{why}'
   zh: '样例工程没打开：%{why}'
@@ -1531,16 +1521,6 @@ guide.tabs.why:
   de: 'Jede Komposition und jedes Asset öffnet sich in einem Tab der Vorschau.'
   fr: "Chaque composition ou ressource s'ouvre dans un onglet de l'aperçu."
   pt: 'Cada composição ou recurso abre numa aba da prévia.'
-guide.thinking:
-  en: 'The AI is working out the edit…'
-  zh: 'AI 在想怎么改…'
-  zh-Hant: 'AI 在想怎麼改…'
-  ja: 'AI が直し方を考えています…'
-  ko: 'AI가 고칠 방법을 생각하는 중…'
-  es: 'La IA está pensando el cambio…'
-  de: 'Die KI plant die Änderung…'
-  fr: "L'IA prépare la modification…"
-  pt: 'A IA está planejando a edição…'
 guide.time.say1:
   en: 'Drag the play bar to any moment. Each tick on it is something said: click it to open that thread.'
   zh: '拖播放条走到任意一刻。条上每个小刻度是一条说过的话，点它打开那条讨论。'
@@ -1591,16 +1571,6 @@ guide.time.why:
   de: 'Spring direkt in der Vorschau zu jedem Moment.'
   fr: "Allez à n'importe quel moment depuis l'aperçu."
   pt: 'Chegue a qualquer momento direto na prévia.'
-guide.working_steps:
-  en: 'The AI is editing, %{n} steps so far: %{tool}…'
-  zh: 'AI 在改，已经做了 %{n} 步：%{tool}…'
-  zh-Hant: 'AI 在改，已經做了 %{n} 步：%{tool}…'
-  ja: 'AI が編集中、ここまで %{n} ステップ：%{tool}…'
-  ko: 'AI가 편집하는 중, 지금까지 %{n}단계: %{tool}…'
-  es: 'La IA está editando, %{n} pasos hasta ahora: %{tool}…'
-  de: 'Die KI arbeitet, bisher Schritte: %{n}: %{tool}…'
-  fr: "L'IA modifie, étapes jusqu'ici : %{n} : %{tool}…"
-  pt: 'A IA está editando, passos até agora: %{n}: %{tool}…'
 guide.preview.nearby.title:
   en: 'Add what is next to it'
   zh: '追加旁边的元素'

@@ -80,19 +80,28 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`onboarding-3-yours-${colorScheme}`));
     await app.press('id:guide-next');
 
-    // 4: 批注 on the whole frame, 👎, a sentence, sent
+    // 4: 批注 on the whole frame, 👎, a sentence, kept (not sent): the conversation shows the tour's sample answer, and
+    // no agent turn runs
     await app.waitFor(`id:guide-step-comment >> text:${TITLES.comment}`, { timeout: 10000 });
     await app.waitUntil(() => (app.value('id:toolbar-draft') ?? '').length > 2, { timeout: 30000 });
     await app.screenshot(out(`onboarding-4-demo-${colorScheme}`));
-    await turn(app, 'comment', 60000);
+    const sample = (t: string) => t.startsWith('（这是引导里的示例回答');
+    await app.waitUntil(() => app.texts().some(sample), { timeout: 30000 });
+    await app.wait(800);
+    await app.screenshot(out(`onboarding-4-sample-${colorScheme}`));
+    await turn(app, 'comment', 30000);
+    // the person's turn: the sample answer is gone, and nothing is running in the conversation
+    expect(app.texts().some(sample)).toBe(false);
+    expect(app.texts().some((t) => t.startsWith('正在回答'))).toBe(false);
     await app.press('id:guide-next');
 
-    // 5: the agent answers (or the step is passed over where no agent is ready)
+    // 5: which AI, and where to say what to change; the person's own message would end it (no answer is waited for)
     await app.waitFor(`id:guide-step-chat >> text:${TITLES.chat}`, { timeout: 10000 });
     await app.waitFor('id:engine-pick', { timeout: 20000 });
     await app.screenshot(out(`onboarding-5-demo-${colorScheme}`));
-    // watching the agent work is optional: its demo, its turn or the note that no agent is ready all pass on
-    await app.press(app.shows('id:guide-skip-step') ? 'id:guide-skip-step' : 'id:guide-next');
+    // its turn, or the note that no agent is ready, passes on
+    await app.waitUntil(() => app.shows('id:guide-replay') || app.shows('id:guide-next'), { timeout: 30000 });
+    await app.press('id:guide-next');
     await app.waitFor('id:guide-finish', { timeout: 10000 });
     await app.screenshot(out(`onboarding-finished-${colorScheme}`));
     await app.press('id:guide-finish');

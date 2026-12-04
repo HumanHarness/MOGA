@@ -272,7 +272,8 @@ export function SelectionToolbar() {
                     testID="toolbar-draft"
                   />
                 </View>
-                <View class="flex-row items-end justify-end gap-(--space-2)" testID="toolbar-actions">
+                {/* toolbar-keep: what the onboarding's demo presses to keep a comment without sending it (no model is called) */}
+                <View ref={spot('toolbar-keep', () => () => void say('quote'))} class="flex-row items-end justify-end gap-(--space-2)" testID="toolbar-actions">
                   {/* send: what it does is chosen on its menu half, the keys named there */}
                   <SplitButton
                     label={sendMode() === 'quote' ? tr('toolbar.send_quote_button') : tr('toolbar.send_send_button')}

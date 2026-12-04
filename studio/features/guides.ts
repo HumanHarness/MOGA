@@ -4,9 +4,26 @@
 // so every change on screen is what the click really does; then it is the person's turn, and the guide watches for the
 // same thing to happen again (`yours.done` changes). A recording script or an agent (show_in_studio { guide }) can play
 // the same tasks.
-import { active, chat, composition, engines, examples, info, openTab, playhead, selection, tabs, timeline, type Selection } from '../store';
+import {
+  active,
+  chat,
+  composition,
+  draftQuotes,
+  draftRefs,
+  engines,
+  examples,
+  info,
+  openTab,
+  playhead,
+  selection,
+  tabs,
+  timeline,
+  type Selection,
+} from '../store';
 import { isShown, open, panels, restoreLayout, snapshotLayout, type LayoutSnapshot } from '../panels';
 import { settingsOpen } from './settings-open';
+import { spots } from '../ui/spot';
+import type { Chat } from '../api';
 import { batch } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { perScope } from '../scope';
@@ -37,8 +54,9 @@ export type Gesture = 'swipe' | 'pinch' | 'wheel';
 export type Beat = Common &
   (
     | { do: 'point'; target: Target }
-    /** `shift`: with Shift held, as a person adds to what is picked. */
-    | { do: 'press'; target: Target; shift?: boolean }
+    /** `shift`: with Shift held, as a person adds to what is picked. `act`: what the press does in the demo instead of
+     * the control's own action (the comment kept, not sent to a model). */
+    | { do: 'press'; target: Target; shift?: boolean; act?: () => void }
     | { do: 'type'; target: Target; text: string | (() => string) }
     /** A menu: the pointer clicks it and the item is picked, as the menu does. */
     | { do: 'choose'; target: Target; value: string | (() => string); item: string | (() => string) }
@@ -78,6 +96,8 @@ export type Task = {
   blocked?: () => string | null;
   /** Put back what the demo changed that the person did not ask for (a search typed, a zoom), once the task ends. */
   reset?: () => void;
+  /** Takes away what only the demo showed (the tour's sample answer) before the person's turn. */
+  after?: () => void;
 };
 
 /** A guide: the onboarding, or one panel's (its id is the panel's). `enter` sets up what the demos need (rows to show
@@ -90,7 +110,7 @@ export const registerGuide = (g: Guide) => void GUIDES.set(g.id, g);
 export const guideNamed = (name: string): Guide => GUIDES.get(name) ?? ONBOARDING_GUIDE;
 export const hasGuide = (name: string) => GUIDES.has(name);
 
-const kept = perScope(() => ({ film: '', said: 0, asked: false, layout: null as LayoutSnapshot | null }));
+const kept = perScope(() => ({ film: '', said: 0, layout: null as LayoutSnapshot | null }));
 /** The film that was open when the guide began: the tasks that need one with something in it go back to it. */
 export const remember = () => {
   kept().film = composition() || (info()?.compositions ?? [])[0]?.name || '';
@@ -111,16 +131,38 @@ export const prepare = (n: Needs) =>
 const title = () => info()?.compositions.find((c) => c.name === kept().film)?.title ?? kept().film;
 /** What is picked, as one value that changes when the pick does. */
 const picked = (s: Selection | null) => (s ? JSON.stringify([s.layer, s.layers, s.region, s.from, s.to, s.t]) : null);
-/** What to ask: in the sample, its postcard picture gets an entrance; elsewhere, the title. */
-const ask = () => (info()?.compositions.some((c) => c.name === 'promo') ? tr('guide.chat.ask_sample') : tr('guide.chat.ask_any'));
 const ready = () => engines().find((e) => e.ok);
-const busy = () => !!chat()?.messages.some((m) => m.status === 'running');
-const answered = () => chat()?.messages.filter((m) => m.role === 'agent' && m.status !== 'running' && m.text).length ?? 0;
-/** While the agent works: what it is doing, so the wait reads as progress. */
-const working = () => {
-  const m = chat()?.messages.at(-1);
-  const n = m?.role === 'agent' ? (m.tools?.length ?? 0) : 0;
-  return m?.status === 'running' ? (n ? tr('guide.working_steps', { n, tool: m.tools!.at(-1)!.name }) : tr('guide.thinking')) : tr('guide.replied');
+/** Messages the person sent in the conversation shown (their turn in the last task: sent is enough, no answer awaited). */
+const sent = () => chat()?.messages.filter((m) => m.role === 'user').length ?? 0;
+/** The tour's sample answer: the comment and a pre-written reply, shown in the conversation as the agent would answer.
+ * Never sent to a model and never saved; the conversation that was open comes back once the demo is over. */
+const SAMPLE = 'guide-sample';
+let before: Chat | null | undefined;
+/** The composer's quotes and references before the demo kept its comment (keeping one quotes it there). */
+let composer: { quotes: ReturnType<typeof draftQuotes>; refs: ReturnType<typeof draftRefs> } | undefined;
+const keepComment = () => {
+  composer ??= { quotes: draftQuotes(), refs: draftRefs() };
+  spots().get('toolbar-keep')?.press?.();
+  showSample();
+};
+const showSample = () => {
+  if (before === undefined) before = chat();
+  const at = new Date().toISOString();
+  chat.set({
+    id: SAMPLE,
+    title: tr('guide.comment.sample_title'),
+    engine: before?.engine ?? 'claude',
+    messages: [
+      { id: `${SAMPLE}-q`, role: 'user', text: tr('guide.comment.text'), at },
+      { id: `${SAMPLE}-a`, role: 'agent', text: tr('guide.comment.sample_reply'), at, status: 'done' },
+    ],
+  });
+};
+const hideSample = () => {
+  if (before !== undefined && chat()?.id === SAMPLE) chat.set(before);
+  before = undefined;
+  if (composer) batch(() => (draftQuotes.set(composer!.quotes), draftRefs.set(composer!.refs)));
+  composer = undefined;
 };
 const said = () => examples().length + (timeline()?.notes?.length ?? 0);
 /** A task with its title and why read from `guide.<id>.*` in the language shown at the time (getters, never copied). */
@@ -216,7 +258,8 @@ export const ONBOARDING: { title: string; tasks: Task[] } = {
         yours: { say: () => tr('guide.time.say3'), target: 'playbar-row', film: true, done: playhead },
       },
       {
-        // 批注: the whole frame shown, a verdict, a sentence, sent; it is kept and lands as a tick on the play bar
+        // 批注: the whole frame shown, a verdict, a sentence, kept; it lands as a tick on the play bar, and the tour's
+        // sample answer shows what the agent does with it (no model is called)
         id: 'comment',
         demo: [
           { do: 'press', target: 'comment-frame', say: () => tr('guide.comment.say1'), film: true },
@@ -228,25 +271,26 @@ export const ONBOARDING: { title: string; tasks: Task[] } = {
             text: () => ((kept().said = said()), tr('guide.comment.text')),
             say: () => tr('guide.comment.say3'),
           },
-          { do: 'press', target: 'toolbar-send', say: () => tr('guide.comment.say4') },
-          // the save lands a moment later: the person's turn counts from after it, or the demo's own would end that turn.
-          // The comment went to the agent too, so the next task does not ask it something else
-          { do: 'wait', target: 'playbar-row', until: () => said() > kept().said && (kept().asked = true), say: () => tr('guide.comment.say4') },
+          // kept as a note, not sent: the answer is the tour's sample
+          { do: 'press', target: 'toolbar-send', say: () => tr('guide.comment.say4'), act: keepComment },
+          // the save lands a moment later: the person's turn counts from after it, or the demo's own would end that turn
+          { do: 'wait', target: 'playbar-row', until: () => said() > kept().said, say: () => tr('guide.comment.say4') },
+          { do: 'point', target: 'messages', say: () => tr('guide.comment.say6'), open: 'chat' },
         ],
+        after: hideSample,
+        reset: () => (hideSample(), selection.set(null)),
         yours: { say: () => tr('guide.comment.say5'), target: 'comment-frame', film: true, done: said },
       },
       {
-        // the agent does the work: which one, what to change, and the preview follows. The comment just sent is already
-        // its task, so the demo only asks something when nothing was sent
+        // the agent does the work: which one, where to say what to change; the person's own message ends it (no answer
+        // is waited for)
         id: 'chat',
         blocked: () => (ready() ? null : tr('guide.chat.blocked')),
         demo: [
           { do: 'point', target: 'engine-pick', say: () => tr('guide.chat.say1'), open: 'chat' },
-          { do: 'type', target: 'composer', text: ask, say: () => tr('guide.chat.say2'), open: 'chat', skip: () => kept().asked || busy() },
-          { do: 'press', target: 'send', say: () => tr('guide.chat.say3'), open: 'chat', skip: () => kept().asked || busy() },
-          { do: 'wait', target: 'messages', until: () => !busy(), timeout: 300000, say: working, open: 'chat' },
+          { do: 'point', target: 'composer-box', say: () => tr('guide.chat.say2'), open: 'chat' },
         ],
-        yours: { say: () => tr('guide.chat.say4'), target: 'composer-box', open: 'chat', done: answered },
+        yours: { say: () => tr('guide.chat.say4'), target: 'composer-box', open: 'chat', done: sent },
       },
     ] as Omit<Task, 'title' | 'why'>[]
   ).map(worded),

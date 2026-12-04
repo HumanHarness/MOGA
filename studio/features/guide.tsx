@@ -302,7 +302,7 @@ async function beat(b: Beat, t: number) {
       await wait(160);
       check(t);
       await pressDown();
-      inG(() => spots(G()).get(target!)?.press?.({ shift: b.shift }));
+      inG(() => (b.act ? b.act() : spots(G()).get(target!)?.press?.({ shift: b.shift })));
       await wait(Math.max(500, reading(b.say) / 2));
       break;
     }
@@ -460,7 +460,7 @@ async function playTask() {
 async function yours(t: number) {
   const k = task()!;
   const y = k.yours!;
-  inG(() => prepare(y));
+  inG(() => (k.after?.(), prepare(y)));
   // measured first, so the stepper and caption come up where they stay (high while the place is low), not under a press
   const id = inG(() => resolve(y.target));
   const g = untracked(guide);
