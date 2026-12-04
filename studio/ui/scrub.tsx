@@ -4,12 +4,9 @@
 // sideways on the chip itself (the dimension chips' scores), so no bar of its own is needed. design-lint keeps nsh/base's
 // Slider out of the rest of the Studio.
 import { inContent } from './zoom';
+import { scrubCursor, VALUE_DRAG } from './cursors';
 import { signal, Text, View, type GestureResponderEvent, type KeyEvent } from 'nsh';
 import { Input, Slider as BaseSlider } from 'nsh/base';
-
-/** The hand over anything a sideways drag moves time on (a play bar, a range's ends, the space around the preview's
- * frame): open while the pointer rests on it, closed while it is held. One rule for every time scrubber. */
-export const scrubCursor = (held: boolean) => (held ? 'grabbing' : 'grab') as 'grab' | 'grabbing';
 
 /** A value a drag changes: where it is, what it may be, and how it moves under the finger. */
 export type Scrub = {
@@ -126,7 +123,7 @@ function adjustable(s: () => Scrub, label: string, text?: string) {
  * A range, drawn as the preview's play bar is: a thick track cut around a line handle, the part before it in the primary
  * colour. A press anywhere on it jumps there; held and dragged, wherever it went down, it moves the value by the
  * pointer's travel (a swipe across the track is the whole range). lg is the play bar's height, sm a row in a list.
- * `time`: it moves time (a play bar), under the hand cursor (scrubCursor).
+ * `time`: it moves time (a play bar), under the hand cursor (cursors.ts scrubCursor).
  */
 export function Slider(
   props: Scrub & { label: string; text?: string; size?: 'sm' | 'lg'; onStart?: () => void; time?: boolean; testID?: string; handleTestID?: string },
@@ -243,6 +240,8 @@ export function NumberField(props: Scrub & { label: string; changed?: boolean; t
       onKeyDown={stepKeys(s)}
       {...adjustable(s, props.label)}
       class={`${box} justify-center select-none ${drag.held() ? 'bg-primary' : 'bg-muted hover:bg-surface-container-highest focus-visible:bg-surface-container-highest'}`}
+      // dragged across, it steps: the sideways arrows, as a scrubby field's
+      style={{ cursor: VALUE_DRAG }}
       testID={props.testID}
     >
       <Text class={`tabular-nums ${words} ${drag.held() ? 'text-primary-foreground' : props.changed ? 'text-primary' : 'text-foreground'}`}>

@@ -102,41 +102,15 @@ export function openProject(dir: string): ProjectEntry {
  * work in: its main composition, titled in the person's language. */
 export const MAIN_COMPOSITION = { name: 'main', title: { zh: '主合成', en: 'Main' }, format: '1080p', fps: 30, duration: 10 } as const;
 
-/** The sample project MOGA ships: a short film with its footage, pictures and music, to try things on. It comes in two
- * languages, examples/sample (Chinese) and examples/sample-en (any other); a checkout without the English one copies
- * the Chinese one. */
-export const SAMPLE = path.resolve(import.meta.dirname, '..', 'examples', 'sample');
-export function sampleDir(lang = 'en'): string {
-  const en = `${SAMPLE}-en`;
-  return lang.startsWith('zh') || !fs.existsSync(en) ? SAMPLE : en;
-}
-/** The sample's name in each language; the Studio shows the same two (guide.sample_name). */
+/** The sample project's name in each language (the Studio shows the same: guide.sample_name). MOGA does not ship it:
+ * it is the official project package @moga/sample (Chinese, from examples/sample) or @moga/sample-en (any other), opened
+ * from the Marketplace as a copy of one's own. */
 export const sampleName = (lang = 'en') => (lang.startsWith('zh') ? 'MOGA 样例工程' : 'MOGA sample project');
 
-/** Makes a project: empty, or (sample) a copy of the sample project in `lang` that is the person's own to change. A
- * sample already copied under that name is opened again rather than copied twice, so the person's changes stay. */
-export function newProject(name: string, dir?: string, sample = false, lang?: string): ProjectEntry {
+/** Makes an empty project. */
+export function newProject(name: string, dir?: string): ProjectEntry {
   const d = path.resolve(dir ?? path.join(home(), 'projects', name.replace(/[\\/:*?"<>|]/g, '-')));
-  if (fs.existsSync(path.join(d, 'moga.json'))) {
-    if (sample) return openProject(d);
-    throw new Error(`${d} is a project already (open_project opens it)`);
-  }
-  if (sample) {
-    // a caller that names no language (the 0.1.0 app) gets the one its sample's name is in
-    const from = sampleDir(lang ?? (name === sampleName('zh') ? 'zh' : 'en'));
-    // renders and golden frames are made again where they are needed
-    fs.cpSync(from, d, {
-      recursive: true,
-      filter: (f) =>
-        !path
-          .relative(from, f)
-          .split(path.sep)
-          .some((p) => p === 'out' || p === 'golden'),
-    });
-    const m = JSON.parse(fs.readFileSync(path.join(d, 'moga.json'), 'utf8'));
-    fs.writeFileSync(path.join(d, 'moga.json'), JSON.stringify({ ...m, name }, null, 2) + '\n');
-    return openProject(d);
-  }
+  if (fs.existsSync(path.join(d, 'moga.json'))) throw new Error(`${d} is a project already (open_project opens it)`);
   for (const sub of ['compositions', 'assets', 'media']) fs.mkdirSync(path.join(d, sub), { recursive: true });
   fs.writeFileSync(path.join(d, 'moga.json'), JSON.stringify({ name }, null, 2) + '\n');
   return openProject(d);

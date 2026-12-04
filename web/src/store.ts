@@ -1,6 +1,7 @@
 // The project in the tab (DP9). The operations read and write files synchronously (node:fs, fs.ts), so the project
 // lives in memory while the tab is open and is mirrored to the origin private file system (OPFS), where it survives a
-// reload and where the service worker (sw.ts) serves media/ to the stage. First visit: the sample project is copied in.
+// reload and where the service worker (sw.ts) serves media/ to the stage. First visit: an empty project; the sample is
+// opened from the Marketplace like any project there (its components' builds come with the page: web/vite.config.ts).
 import { Buffer } from 'buffer';
 import fs, { touched, vol } from './node/fs.ts';
 import { REPO } from '../../ops/project.ts';
@@ -21,32 +22,6 @@ const repoText = import.meta.glob(['../../tokens/**/*.json', '../../styles/**/*'
   eager: true,
 }) as Record<string, string>;
 
-// The sample project: the one on the onboarding tour when it is in the repo, else the Tobs teaser. It comes in two
-// languages: examples/sample for a Studio shown in Chinese, examples/sample-en for any other. Its text is loaded only
-// when a first visit copies it in, so the page does not carry both copies. Its components come with their sources and
-// with their builds (virtual:moga-prebuilt, made by web/vite.config.ts), since the tab cannot bundle.
-const sampleText = import.meta.glob(
-  [
-    '../../examples/sample/**/*.{json,md,yaml}',
-    '../../examples/sample-en/**/*.{json,md,yaml}',
-    '../../examples/tobs/**/*.{json,md}',
-    '../../examples/{sample,sample-en,tobs}/components/**/*.{ts,tsx,js,jsx}',
-    '!**/golden/**',
-    '!**/out/**',
-  ],
-  { query: '?raw', import: 'default' },
-) as Record<string, () => Promise<string>>;
-const sampleMedia = import.meta.glob(['../../examples/sample/media/**/*', '../../examples/sample-en/media/**/*', '../../examples/tobs/media/**/*'], {
-  query: '?url',
-  import: 'default',
-  eager: true,
-}) as Record<string, string>;
-const has = (name: string) => Object.keys(sampleText).some((k) => k.includes(`/examples/${name}/`));
-/** The sample a first visit copies in: the one in the language Studio shows (zh and zh-Hant read the Chinese one). */
-export function sampleFor(lang: string): string {
-  if (!has('sample')) return 'tobs';
-  return lang.startsWith('zh') || !has('sample-en') ? 'sample' : 'sample-en';
-}
 async function opfs(): Promise<FileSystemDirectoryHandle> {
   const root = await navigator.storage.getDirectory();
   return root.getDirectoryHandle(OPFS_DIR, { create: true });
@@ -131,6 +106,9 @@ export async function boot(): Promise<{ fresh: boolean }> {
   const root = await opfs();
   let any = false;
   for await (const [rel, file] of walk(root)) {
+    // a file is made empty before its bytes are written (writeOpfs), so a reload in between leaves an empty one: no
+    // JSON file is empty, so one is a write that never finished, and is treated as never written
+    if (!file.size && rel.endsWith('.json')) continue;
     if (rel.startsWith('project/')) any = true;
     put(`${ROOT}/${rel}`, new Uint8Array(await file.arrayBuffer()));
   }
@@ -139,20 +117,11 @@ export async function boot(): Promise<{ fresh: boolean }> {
   return { fresh: !any };
 }
 
+/** A first visit's project: an empty one, named in the language Studio shows. The sample is not copied in: the start
+ * screen opens it from the Marketplace (@moga/sample, @moga/sample-en) as any project there. */
 async function seed(root: FileSystemDirectoryHandle) {
-  const dir = `/examples/${sampleFor(language())}/`;
-  const relOf = (k: string) => (k.includes(dir) ? k.slice(k.indexOf(dir) + dir.length) : null);
-  for (const [k, load] of Object.entries(sampleText)) {
-    const rel = relOf(k);
-    if (rel) put(`${PROJECT}/${rel}`, await load());
-  }
-  for (const [k, url] of Object.entries(sampleMedia)) {
-    const rel = relOf(k);
-    if (!rel) continue;
-    const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
-    put(`${PROJECT}/${rel}`, bytes);
-  }
-  // everything goes to OPFS before the stage asks the service worker for media
+  const name = language().startsWith('zh') ? '我的工程' : 'My project';
+  put(`${PROJECT}/moga.json`, JSON.stringify({ name }, null, 2) + '\n');
   for (const f of listFiles(PROJECT)) await writeOpfs(root, f.slice(ROOT.length + 1), fs.readFileSync(f) as Uint8Array);
 }
 

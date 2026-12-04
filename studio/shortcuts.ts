@@ -2,7 +2,7 @@
 // for watching and commenting, not for moving things, so the keys play, step, jump, pick a stretch and comment on it
 // (an editor's cut, trim and move keys have nothing to do here). Defaults follow common editors: Space plays, the
 // arrows step a frame, Shift and an arrow a second, I and O set where a stretch starts and ends, M comments.
-import { effect, keymap, signal, Storage } from 'nsh';
+import { effect, keymap, platform, signal, Storage } from 'nsh';
 import { composition, loadProject, paletteOpen, playhead, playing, selection, tell, timeline, tellError } from './store';
 import { settingsOpen } from './features/settings-open';
 import { op } from './api';
@@ -12,6 +12,7 @@ import { opName } from './features/history';
 import { focusSay, pickWholeFrame, sayAboutIt, quoteSelection, seek, setEnd, toggleFocus, toggleHide, writing } from './features/feedback';
 import { t as tr } from 'nsh/i18n';
 import { resetZoom, zoomIn, zoomLabel, zoomOut, ZOOMS } from './ui/zoom';
+import { pressSwitch, railPanels } from './panels';
 
 /** `repeat`: a held key keeps doing it (stepping), else once per press. `always`: in a text field too (Escape).
  * `over`: before the focused control's own binding of the keys (a text field's Ctrl+= and Ctrl+−). */
@@ -50,6 +51,11 @@ export function zoomAndSay(how: () => void) {
 /** Actions the app menu carries with their keys (macOS's View menu): while it is set, the menu takes those keys. */
 export const MENU_ACTIONS = ['ui-zoom-in', 'ui-zoom-out', 'ui-zoom-reset'];
 export const menuTakesKeys = signal(false);
+
+/** The rail's first nine switches each have a number. */
+const RAIL_KEYS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+/** The action that presses the rail's switch at `index` (from 0), if it has one. */
+export const railAction = (index: number) => ACTIONS.find((a) => a.id === `rail-${index + 1}`);
 
 export const ACTIONS: Action[] = [
   {
@@ -291,6 +297,23 @@ export const ACTIONS: Action[] = [
     keys: 'mod+shift+n',
     run: () => void newWindow(),
   },
+  // Ctrl/⌘ and a number press the rail's switch at that spot, as a click does (a panel showing flashes). In a browser
+  // those keys switch its tabs, so there it is Ctrl+Shift and a number, Ctrl on a Mac too (⌘⇧3, 4 and 5 are macOS's
+  // screenshots)
+  ...RAIL_KEYS.map((n): Action => ({
+    id: `rail-${n}`,
+    // in a text field too, before its own keys: a field has no use for them
+    always: true,
+    over: true,
+    get label() {
+      return tr('shortcut.rail', { n });
+    },
+    keys: platform.os === 'web' ? `ctrl+shift+${n}` : `mod+${n}`,
+    run: () => {
+      const p = railPanels()[n - 1];
+      if (p) pressSwitch(p.id);
+    },
+  })),
   {
     // ⌘, on a Mac, Ctrl+, elsewhere, as in most apps; again (like the rail's button) goes back to the panels
     id: 'settings',

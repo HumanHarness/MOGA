@@ -42,7 +42,7 @@ import { TabSide } from './tab-column';
 import { ExportButton } from './export';
 import { CompareLabels, CompareStage, comparing } from './compare';
 import { dragTime, PlayBar } from './preview-time';
-import { scrubCursor } from '../ui/scrub';
+import { ARROW, scrubCursor } from '../ui/cursors';
 import { SaidCard } from './playbar-ticks';
 import { double, LASSO_STEP, Outline, outlineBox, PickMode, pickTool, PickTool } from './preview-pick';
 import { t as tr } from 'nsh/i18n';
@@ -680,7 +680,7 @@ export function PreviewPane() {
               >
                 <If when={showing()} else={<Empty icon="clapperboard" title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
                   <If when={!comparing()} else={<CompareStage room={room()} />}>
-                    <View style={{ width: size().width, height: size().height, cursor: 'default' }}>
+                    <View style={{ width: size().width, height: size().height, cursor: ARROW }}>
                       <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden" testID="stage-frame">
                         <If when={stageHtml()}>
                           <WebView
@@ -712,7 +712,7 @@ export function PreviewPane() {
                   </If>
                 </If>
                 {/* what was said, opened from its tick on the play bar (or its row in 历史): its thread, over the frame's foot */}
-                <View class="absolute inset-x-0 bottom-(--space-3) items-center px-(--space-7)" style={{ pointerEvents: 'box-none', cursor: 'default' }}>
+                <View class="absolute inset-x-0 bottom-(--space-3) items-center px-(--space-7)" style={{ pointerEvents: 'box-none', cursor: ARROW }}>
                   <SaidCard />
                 </View>
               </View>

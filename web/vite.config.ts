@@ -34,8 +34,9 @@ function stagePage(): Plugin {
   return { name: 'moga-stage-page', buildStart: write };
 }
 
-// The tab has no esbuild, so the components the sample projects ship (their @m3e packages, in TypeScript) are built
-// here, as the desktop builds them, and the tab finds each build by what it was made from (ops/components.ts contentKey).
+// The tab has no esbuild, so the components of the official sample projects (@moga/sample, @moga/sample-en, from
+// examples/; their @m3e packages, in TypeScript) and the Tobs teaser are built here, as the desktop builds them, and the
+// tab finds each build by what it was made from (ops/components.ts contentKey) when one is opened from the Marketplace.
 const PREBUILT = 'virtual:moga-prebuilt';
 function prebuiltComponents(): Plugin {
   return {

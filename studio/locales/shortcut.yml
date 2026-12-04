@@ -341,3 +341,13 @@ shortcut.ui_zoom_now:
   de: 'Zoom: %{zoom}'
   fr: 'Zoom : %{zoom}'
   pt: 'Zoom: %{zoom}'
+shortcut.rail:
+  en: 'Open panel %{n} on the rail'
+  zh: '打开控制栏第 %{n} 个面板'
+  zh-Hant: '打開控制欄第 %{n} 個面板'
+  ja: 'レールの %{n} 番目のパネルを開く'
+  ko: '레일의 %{n}번째 패널 열기'
+  es: 'Abrir el panel %{n} de la barra lateral'
+  de: 'Panel %{n} der Leiste öffnen'
+  fr: 'Ouvrir le panneau %{n} de la barre latérale'
+  pt: 'Abrir o painel %{n} da barra lateral'

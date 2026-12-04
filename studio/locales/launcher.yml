@@ -21,16 +21,6 @@ launcher.create:
   de: 'Erstellen'
   fr: 'Créer'
   pt: 'Criar'
-launcher.first_time:
-  en: 'New here? Start here'
-  zh: '第一次用，从这里开始'
-  zh-Hant: '第一次用，從這裡開始'
-  ja: 'はじめての方はこちら'
-  ko: '처음이라면 여기서 시작'
-  es: '¿Eres nuevo? Empieza aquí'
-  de: 'Neu hier? Hier starten'
-  fr: 'Nouveau ? Commencez ici'
-  pt: 'Primeira vez? Comece aqui'
 launcher.folder:
   en: 'Project folder'
   zh: '工程文件夹'
@@ -201,16 +191,6 @@ launcher.recent:
   de: 'Letzte Projekte'
   fr: 'Projets récents'
   pt: 'Projetos recentes'
-launcher.sample_body:
-  en: "MOGA's own promo: learn it in 6 guided steps."
-  zh: 'MOGA 自己的宣传片，跟着引导 6 步上手。'
-  zh-Hant: 'MOGA 自己的宣傳片，跟著引導 6 步上手。'
-  ja: 'MOGA の紹介動画。ガイドに沿って 6 ステップで覚えられます。'
-  ko: 'MOGA 홍보 영상. 가이드를 따라 6단계로 익혀요.'
-  es: 'La promo de MOGA: apréndelo en 6 pasos guiados.'
-  de: 'MOGAs eigenes Promo: in 6 geführten Schritten gelernt.'
-  fr: 'La promo de MOGA : prise en main en 6 étapes guidées.'
-  pt: 'A promo do MOGA: aprenda em 6 passos guiados.'
 launcher.open_any_body:
   en: 'A project folder, or a .moga file from another computer.'
   zh: '工程文件夹，或别的电脑带来的 .moga 工程包。'
