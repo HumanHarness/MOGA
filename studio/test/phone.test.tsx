@@ -28,6 +28,17 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(2000);
     await app.screenshot(out(`library-${colorScheme}`));
 
+    // tapping the active composition opens the full-screen phone preview, with play/loop and a back button
+    await app.press('id:phone-tab-chat');
+    await app.waitFor('id:phone-open-preview');
+    await app.press('id:phone-open-preview');
+    await app.waitFor('id:phone-preview');
+    await app.waitFor('id:stage-ready', { timeout: 20000 });
+    await app.wait(1000);
+    await app.screenshot(out(`preview-${colorScheme}`));
+    await app.press('id:phone-preview-back');
+    await app.waitFor('id:chat-pane');
+
     await app.press('id:phone-tab-history');
     await app.wait(1500);
     await app.screenshot(out(`history-${colorScheme}`));

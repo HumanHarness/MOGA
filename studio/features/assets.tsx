@@ -59,6 +59,7 @@ import {
 } from './assets-library';
 export { type Imported, browse, hideDemoRows, libraryRows, libraryView, localDetail, setView, showDemoRows } from './assets-library';
 import { openFormat } from './format';
+import { phone } from './phone-mode';
 
 /** Bytes as base64, a chunk at a time (a long argument list would overflow the stack). */
 // ---- the library as one browser, like After Effects' Project panel: folders, then everything filed in them, of every
@@ -282,8 +283,8 @@ function ItemCard(props: { r: Row; width: number }) {
             const k = keyOf(r);
             // Shift or ⌘ adds it to what is picked
             if (e.modifiers?.shift || e.modifiers?.platform) return picked.set(here() ? picked().filter((x) => x !== k) : [...picked(), k]);
-            // a press picks it (a sound plays in place); a double click opens it in a tab, as a row does
-            if (e.clickCount >= 2) {
+            // a press picks it (a sound plays in place); a double click (or a single tap on a phone) opens it in preview
+            if (e.clickCount >= 2 || (phone() && !sound && opens(r))) {
               open(r);
               if (r.kind === 'reference') playing.set(true);
               return;

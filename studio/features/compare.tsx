@@ -10,7 +10,7 @@ import { LOOK } from '../ui/labels';
 import { compositionIcon, compositionLabel, elementIcon, elementLabel } from './labels';
 import { computed, effect, keymap, signal, Storage, Text, View, WebView, type JSX, type WebViewRef } from 'nsh';
 import { Popover } from 'nsh/base';
-import { base, WEB, type Region } from '../api';
+import { base, inAppStage, WEB, type Region } from '../api';
 import { Box } from '../ui/pick-box';
 import { activeTab, compareLength, duration, lang, mode, playhead, playing, revision, stamp, timeline } from '../store';
 import { Slider } from '../ui/scrub';
@@ -195,9 +195,16 @@ const sideLabel = (side: 'before' | 'after') => {
 };
 
 const html = scoped('');
+/** The stage's page by its address, for MOGA in the phone app (in-app.ts): a page the service worker controls. */
+const stageSrc = () => inAppStage(base());
 scopeEffect(() => {
+  const at = base();
   const set = html.set;
-  fetch(`${base()}/runtime/stage.html`)
+  if (inAppStage(at)) {
+    set('in-app');
+    return;
+  }
+  fetch(`${at}/runtime/stage.html`)
     .then((r) => r.text())
     .then(set)
     .catch(() => set(''));
@@ -318,7 +325,8 @@ function Stage(props: { version: string; side: 'before' | 'after'; testID: strin
       <If when={html()}>
         <WebView
           ref={(r) => (web = r)}
-          html={html()}
+          src={stageSrc() || undefined}
+          html={stageSrc() ? undefined : html()}
           baseUrl={`${base()}/runtime/stage.html`}
           scrollable={false}
           onMessage={bind((e) => message(e.data))}
