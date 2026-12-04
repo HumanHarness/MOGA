@@ -1,14 +1,18 @@
 name: moga-ci
 # Light on purpose: format, lint (including the design lint), types and fast tests, with no ffmpeg.
-# Rendering, scene CI with golden frames and the headless Studio test run locally in `pnpm check`
+# Rendering and scene CI with golden frames run locally in `pnpm check`
 # (the pre-push hook), where the machine already has Chromium and ffmpeg. One browser check runs here: the web Studio
 # must start (test/web-boot.test.ts), since a Node module with no browser version turns the page white as it loads.
 # A PR runs once (pull_request) and main once (push): a push to a PR branch no longer runs the same checks twice, and
 # a newer push to a PR cancels the run it replaces.
+# A change only to docs/ or to Markdown at the top (README, AGENTS, GLOSSARY) runs nothing: no check reads them, except
+# the design lint, which reads docs/design.md. Markdown elsewhere (skills/, examples/) is what MOGA reads, so it runs.
 on:
   push:
     branches: [main]
+    paths: ['**', '!docs/**', 'docs/design.md', '!*.md']
   pull_request:
+    paths: ['**', '!docs/**', 'docs/design.md', '!*.md']
 concurrency:
   group: moga-ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

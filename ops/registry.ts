@@ -4526,7 +4526,7 @@ function byName(ctx: Context, op: string, i: In): In {
 }
 /** Operations that name the composition they read or change `name`. */
 const NAMES_A_COMPOSITION = new Set(['get_composition']);
-for (const o of OPERATIONS) o.validate = ajv.compile(o.input);
+export const validator = (o: Operation) => (o.validate ??= ajv.compile(o.input)); // on first use: all at load took ~180 ms
 
 // the operations that edit an asset or a composition, after which the target is linted (data rules only)
 const LINT_AFTER = new Set([
@@ -4581,11 +4581,11 @@ export const registry = {
     i = renamedArgs(i, op.input as { properties?: Record<string, any> }) ?? i;
     i = nestedTarget(ctx, name, i, op.input as { properties?: Record<string, any> });
     i = byName(ctx, name, i);
-    if (!op.validate!(i)) {
-      const why = `invalid input for ${name}: ${inputErrors(op.validate!.errors)}`;
+    if (!validator(op)(i)) {
+      const why = `invalid input for ${name}: ${inputErrors(validator(op).errors)}`;
       // models often send a list or an object as its JSON text (kind: "[\"rule\"]"): take it as what it says
       const fixed = unquoteJson(i, op.input as Parameters<typeof unquoteJson>[1]);
-      if (!fixed || !op.validate!(fixed)) throw new Error(why);
+      if (!fixed || !validator(op)(fixed)) throw new Error(why);
       i = fixed;
     }
     const who = commitOf(ctx, name, op.mutates ? checkClaims(ctx.project, ctx.by, i) : i);
