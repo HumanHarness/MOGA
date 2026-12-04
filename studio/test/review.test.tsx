@@ -44,7 +44,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.screenshot(out(`review-onion-${colorScheme}`));
     await compareSetting(app, 'look-side');
     await compareSetting(app, 'compare-scope-frame');
-    // ✕ takes the logo back at once, with no reason asked
+    // ✕ takes the logo back at once, with no reason asked (once: both themes share one seeded demo)
+    if (colorScheme === 'dark') return;
     await app.press('id:reject-c:teaser/endcard/logo');
     await app.waitUntil(() => app.texts().some((t) => t.startsWith('撤回了 ')), { timeout: 10000 });
     expect(app.shows('id:reject-reason')).toBe(false);
