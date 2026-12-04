@@ -1014,7 +1014,7 @@ function Row(props: { e: Entry }) {
           <Icon name={compositionIcon(e().composition)} size={16} tone={LOOK[compositionLabel(e().composition)].ink} />
           <Text class="flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{e().file}</Text>
         </View>
-        <Text class={`truncate ${small}`}>{e().error ? `${state()} · ${e().error}` : what()}</Text>
+        <Text class={`truncate tabular-nums ${small}`}>{e().error ? `${state()} · ${e().error}` : what()}</Text>
         <If when={e().status === 'running'}>
           {/* the same progress line as an import or a download shows */}
           <LinearProgress value={() => (e().total ? e().done / e().total : null)} testID={`export-progress-${props.e.key}`} />
