@@ -7,6 +7,7 @@
 - The agent may pass `tags` (optional, at most 5 kept) to `new_component`, `put_component`, `put_asset`, `new_composition`, `put_composition`; `describe { tags }` already took them.
 - Packages: `pack_component`, `pack_folder`, `pack_project_package` and `hub_publish` take `tags` (default: `package_tags`, what the items carry); the manifest's `tags` (and a bundle item's) sit outside the content hash. `import_package` / `hub_import` put them on what they bring.
 - MOGA Hub: a package's tags are its newest listed version's (`package_tags`, migration 0011). `hub_search { tag }` (`/v1/packages?tag=`) narrows to one, and a word in the query matches a tag; cards carry `tags`. `hub_hot_tags` (`/v1/tags/hot?limit=&kind=`) ranks tags by listed packages, lifted by their downloads in the last 30 days, at least 2 packages each. Moved public projects keep their old tags.
+- Studio Marketplace: the panel shows the Hub's hot tags as small chips under 素材/工程 (`market-tags`), one picked narrows the list (`hub_search { tag }`); the start screen's 发现项目 has its own row for projects (`explore-tags`). A Hub without tags shows no row.
 - Studio: a picked row's tag button (or the right-click menu's 标签…) opens the editor (its tags with ×, a field, the project's other tags); several picked are tagged together; rows and cards show `#tag` in a muted line; the filter menu has a 标签 section and the tag on shows as a chip under the search. The publish dialog has 标签, prefilled.
 
 ## How to get to it (user POV)

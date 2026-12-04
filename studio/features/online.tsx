@@ -61,6 +61,8 @@ type Online = {
   sort: HubSort;
   /** project: whole projects (asked for by name: a search with no kind lists components and bundles) */
   kind: () => 'project' | undefined;
+  /** only packages with this tag ('' none) */
+  tag: () => string;
 };
 
 /** Asks the Hub for what matches the search words. */
@@ -73,6 +75,7 @@ async function searchOnline(o: Online, q: string) {
           limit: 60,
           ...(o.sort === 'updated' ? {} : { sort: o.sort }),
           ...(o.kind() ? { kind: o.kind() } : {}),
+          ...(o.tag() ? { tag: o.tag() } : {}),
         });
     o.failed.set('');
     // 我的 lists every kind one published; the Marketplace's switch shows projects or the rest
@@ -253,7 +256,7 @@ function AccountBar(props: { o: Online; q: () => string }) {
 
 /** MOGA Hub's packages matching q (the library's field, or the Marketplace panel's), in `sort` order; whole projects
  * when kind says so. */
-export function OnlinePane(props: { q: () => string; sort?: HubSort; kind?: () => 'project' | undefined }) {
+export function OnlinePane(props: { q: () => string; sort?: HubSort; kind?: () => 'project' | undefined; tag?: () => string }) {
   const o: Online = {
     found: signal<HubCard[] | null>(null),
     failed: signal(''),
@@ -261,11 +264,13 @@ export function OnlinePane(props: { q: () => string; sort?: HubSort; kind?: () =
     mine: signal(false),
     sort: props.sort ?? 'updated',
     kind: () => props.kind?.(),
+    tag: () => props.tag?.() ?? '',
   };
   const { found, failed, mine } = o;
   effect(() => {
     const q = props.q();
     o.kind();
+    o.tag();
     void untracked(() => (found.set(null), searchOnline(o, q)));
   });
   // signed out (in Settings, or elsewhere): 我的 has nobody to list
