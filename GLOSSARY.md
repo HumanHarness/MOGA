@@ -66,6 +66,10 @@ _Avoid_: pack (in code; 素材包 in Chinese copy), kit, collection
 A package that holds a whole project's compositions and what they need (its components, tokens, skills, taste and the media its compositions use), listed on the Hub beside components and bundles; importing one always opens it as a new project, never into an open one.
 _Avoid_: template, project bundle, public project (the older way to share a project, moved into the Marketplace as project packages)
 
+**Media package**:
+A package of pictures, video and sound only, each file with what it is (picture, video or sound; music, sound effect, footage, texture…; its length, size, loop and credit), listed on the Hub under its type and imported file by file into the project's media. Its licence is CC0, CC-BY or CC-BY-SA.
+_Avoid_: media bundle, asset pack, stock pack, sound pack (in code; 音效包 in Chinese copy is fine)
+
 **Item**:
 One thing a bundle holds, listed on the Hub on its own and imported alone; it carries its bundle's license, and the bundle's tokens it uses come with it.
 _Avoid_: asset (an element template), entry, piece
