@@ -5,6 +5,8 @@
 import os from 'node:os';
 import type { Operation } from '../operation.ts';
 import { findMedia } from '../references.ts';
+import { reportTo } from '../download.ts';
+import { fetchLater, kindOf, mediaLater } from '../media-later.ts';
 
 /** Files sent in parts, until import_file takes them. */
 const uploads = new Map<string, { parts: Buffer[]; bytes: number; at: number }>();
@@ -37,6 +39,26 @@ export const FILE_OPERATIONS: Operation[] = [
     },
     positional: ['query'],
     run: (_ctx, i) => findMedia(i.dir || os.homedir(), { query: i.query, kind: i.kind, limit: i.limit }),
+  },
+  {
+    name: 'fetch_media',
+    writes: true,
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      'The media files still to come into this project (one opened from the web: open_pack url, cloud_open later): with list, each with path and size, downloading nothing; else downloads them (only path, when given) one after another, each resumed, retried and checked, listed in downloads as later:<path> while it comes. Answers what came in (kind, name, path). Until a file is in, the elements that show it are blank.',
+    input: {
+      type: 'object',
+      properties: {
+        list: { type: 'boolean', description: 'Only list what is still to come' },
+        path: { type: 'string', description: 'Only this file (media/…)' },
+      },
+    },
+    positional: ['path'],
+    run: (ctx, i) =>
+      i.list
+        ? mediaLater(ctx.project.dir).map((x) => ({ path: x.path, size: x.size, kind: kindOf(x.path) }))
+        : fetchLater(ctx.project.dir, { only: i.path, ...reportTo(ctx) }).then((got) => (got.length && ctx.onChange?.({ op: 'fetch_media', input: i }), got)),
   },
   {
     name: 'upload_part',

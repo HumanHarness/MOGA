@@ -183,7 +183,12 @@ export function packProject(dir: string): Uint8Array {
 /** Opens a packed project (packProject) as a new project under the MOGA home's projects/, named as it was (or
  * <name>-2 where that name is taken). */
 export function openPack(bytes: Uint8Array, name?: string): ProjectEntry {
-  const files = unzipSync(bytes);
+  return openFiles(unzipSync(bytes), name);
+}
+
+/** Opens a project from its files by path (a packed project's, or the part of one read from the web), as openPack;
+ * once its files are written, `before` hears the folder (open-link.ts notes there what comes later). */
+export function openFiles(files: Record<string, Uint8Array>, name?: string, before?: (dir: string) => void): ProjectEntry {
   if (!files['moga.json']) throw new Error('not a MOGA project file: it has no moga.json');
   for (const rel of Object.keys(files))
     if (rel.startsWith('/') || rel.split('/').includes('..')) throw new Error(`not a MOGA project file: it writes outside its folder (${rel})`);
@@ -197,5 +202,6 @@ export function openPack(bytes: Uint8Array, name?: string): ProjectEntry {
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f, data);
   }
+  before?.(d);
   return openProject(d);
 }
