@@ -1,8 +1,8 @@
 {
   "name": "MOGA",
   "id": "app.moga.studio",
-  "version": "0.1.1",
-  "build": 2,
+  "version": "0.2.0",
+  "build": 3,
   "icon": "art/app-icon.png",
   "theme": "theme.json",
   "dependencies": {

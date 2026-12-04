@@ -80,6 +80,10 @@
         top: 0;
         will-change: transform, opacity;
       }
+      /* an export (host.ts, load with flat): one painted stage instead of a compositing layer per layer */
+      .flat .layer {
+        will-change: auto;
+      }
       .layer.text {
         white-space: nowrap;
         line-height: 1.15;

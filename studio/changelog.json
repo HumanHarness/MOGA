@@ -2,12 +2,12 @@
   "$comment": "What each version brings, newest first. The Studio shows the versions since the one a person last saw (studio/features/changelog.tsx), the web serves them at /changelog, and a GitHub release takes its notes from here. Add the next version on top before raising studio/nsh.json.",
   "versions": [
     {
-      "version": "0.1.1",
-      "date": "2026-12-03",
+      "version": "0.2.0",
+      "date": "2026-12-05",
       "summary": {
-        "zh": "桌面版自带 MOGA：下载打开就能用，先输入邀请码，然后打开跟随界面语言的样例工程。",
-        "en": "The desktop app now carries MOGA itself: download, open, enter your invite code and start on the sample project in your language.",
-        "ja": "デスクトップ版に MOGA 本体が入りました：ダウンロードして開き、招待コードを入れれば、表示言語のサンプルプロジェクトから始められます。"
+        "zh": "桌面版自带 MOGA，打开就能用；导出更快更省内存，Studio、景深镜头和 MOGA Hub 都有一大波更新。",
+        "en": "The desktop app carries MOGA itself; exports are faster and lighter, with a wave of updates to the Studio, depth and camera, and MOGA Hub.",
+        "ja": "デスクトップ版に MOGA 本体が入り、開けばすぐ使えます。書き出しは速く軽くなり、Studio、奥行きとカメラ、MOGA Hub にも多くの更新があります。"
       },
       "changes": [
         {
@@ -29,6 +29,56 @@
           "zh": "桌面版的样例工程跟随界面语言：中文界面打开中文样例，其他语言打开英文样例。已经复制过的样例会原样打开，你的修改不会被覆盖。",
           "en": "The desktop sample project follows the Studio's language: Chinese for a Chinese Studio, English otherwise. A sample you already have opens as it is, so your changes stay.",
           "ja": "デスクトップ版のサンプルプロジェクトは Studio の言語に従います：中国語なら中国語版、それ以外は英語版。コピー済みのサンプルはそのまま開くので、変更は残ります。"
+        },
+        {
+          "zh": "网页版导出更快、更省内存：每一帧直接按导出尺寸绘制，并且不再给每个图层单独占一块显存，手机上导出长视频也不容易被系统杀掉。",
+          "en": "Web exports are faster and use far less memory: each frame is drawn at the export's own size, and layers no longer each hold their own graphics surface, so long exports survive on phones.",
+          "ja": "Web 版の書き出しが速く、メモリも大幅に少なくなりました。各フレームを書き出しサイズで直接描き、レイヤーごとにグラフィックス領域を持たなくなったため、スマホでも長い動画を書き出せます。"
+        },
+        {
+          "zh": "桌面版导出更快：WebM 快 1.7–2 倍，ProRes 快 2.3–2.6 倍，透明背景导出快 8–16%。",
+          "en": "Desktop exports are faster: WebM 1.7–2x, ProRes 2.3–2.6x, transparent videos 8–16%.",
+          "ja": "デスクトップ版の書き出しが速くなりました：WebM は 1.7〜2 倍、ProRes は 2.3〜2.6 倍、透過動画は 8〜16%。"
+        },
+        {
+          "zh": "可以只导出一个元素，并且用透明背景，方便拿到别的剪辑软件里叠加。",
+          "en": "Render one element by itself, on a transparent background, to lay it over footage in another editor.",
+          "ja": "1 つの要素だけを透過背景で書き出せます。ほかの編集ソフトで重ねるのに便利です。"
+        },
+        {
+          "zh": "Studio：套索框选、点选模式开关（再点一次取消选择）、从结尾再按播放会从头开始、时间旁边多了循环按钮；Cmd/Ctrl + 加减号缩放界面，Cmd+,（非 Mac 上 Ctrl+,）打开设置。",
+          "en": "Studio: lasso selection, a pick mode switch (a second click lets go), play from the end starts over, and a loop button beside the time; Cmd/Ctrl + and − zoom the interface, and Cmd+, (Ctrl+, off a Mac) opens Settings.",
+          "ja": "Studio：投げ縄選択、選択モードの切り替え（もう一度クリックで解除）、終わりから再生すると最初から、時間の横にループボタン。Cmd/Ctrl と + − で画面を拡大縮小、Cmd+,（Mac 以外は Ctrl+,）で設定を開きます。"
+        },
+        {
+          "zh": "对话里直接看到每次回复改动前后的对比；代码图层和组件有自己的预览和时间轴，改了代码约 50 毫秒就能在预览里看到。",
+          "en": "Each reply shows its before and after right in the chat; code layers and components open on their own preview and timeline, and an edit to one shows in the preview in about 50 ms.",
+          "ja": "チャットの返信ごとに変更前後を比べられます。コードレイヤーとコンポーネントには専用のプレビューとタイムラインがあり、編集はおよそ 50 ms でプレビューに反映されます。"
+        },
+        {
+          "zh": "启动页重新整理：左边是这一周的动态，右边只放最近的工程；素材库卡片加了打开按钮和完整的右键菜单，素材还没下载完也能先打开工程。",
+          "en": "The start screen shows the week's activity on the left and recent projects alone on the right; library cards get an open button and a full menu, and a project opens before its media finish coming in.",
+          "ja": "スタート画面は左に今週のアクティビティ、右に最近のプロジェクトだけを表示します。ライブラリのカードに開くボタンと完全なメニューが付き、素材の取り込み前でもプロジェクトを開けます。"
+        },
+        {
+          "zh": "模型：限流和额度用完时说清楚；可以用 GLM、Gemini 或 OpenRouter 免费试用；粘贴的 API key 只显示前后四位。",
+          "en": "Models: rate limits and used-up quotas are said plainly; try MOGA free on GLM, Gemini or OpenRouter; a pasted API key shows only its first and last four characters.",
+          "ja": "モデル：レート制限や使い切ったクォータをはっきり表示します。GLM、Gemini、OpenRouter で無料で試せます。貼り付けた API キーは前後 4 文字だけを表示します。"
+        },
+        {
+          "zh": "景深和镜头：镜头在多个机位之间移动、卡片整体翻转、穿过空间的线条、形状变成圆环或条形；转场之间被带着走的元素形状统一、飞行更顺、没有接缝。",
+          "en": "Depth and camera: shots at stations the camera travels between, cards that turn whole, a line through the space, shapes that morph into a ring or bar; elements carried across a transition keep one shape and fly smoothly with no seams.",
+          "ja": "奥行きとカメラ：カメラが巡る複数の地点、まとめて回転するカード、空間を通る線、リングやバーに変形する図形。トランジションをまたいで運ばれる要素は形がそろい、継ぎ目なく滑らかに飛びます。"
+        },
+        {
+          "zh": "MOGA Hub：组件可以在 MOGA 之外使用（shadcn、React、Remotion、motioncn 命令行）；素材包可以带视频和声音；发现页按热门、上升、最新筛选；新增 @moga/launch（发布会动效）和 @moga/footage（无缝循环空镜）。",
+          "en": "MOGA Hub: components work outside MOGA (shadcn, React, Remotion, the motioncn CLI); bundles carry video and sound; discover filters by popular, rising and new; new packs @moga/launch (launch moments) and @moga/footage (seamless B-roll loops).",
+          "ja": "MOGA Hub：コンポーネントを MOGA の外で使えます（shadcn、React、Remotion、motioncn CLI）。バンドルに動画と音声を入れられます。発見ページは人気・急上昇・新着で絞り込めます。新パック @moga/launch（ローンチ演出）と @moga/footage（シームレスな B ロール）。"
+        },
+        {
+          "zh": "外部 Agent（MCP）用更少的调用做完一部片子：编辑只回答下一步需要的内容，渲染在客户端超时前返回。",
+          "en": "Outside agents (MCP) finish a film in fewer calls: edits answer only what the agent needs next, and renders return before the client times out.",
+          "ja": "外部 Agent（MCP）が少ない呼び出しで作品を仕上げます。編集は次に必要な情報だけを返し、レンダーはクライアントのタイムアウト前に戻ります。"
         }
       ]
     },
