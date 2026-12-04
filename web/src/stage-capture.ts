@@ -1,7 +1,8 @@
 // Inside the web stage page (DP9): take a picture of the painted frame. The browser has no screenshot API, so the
 // stage's DOM is serialised into an SVG foreignObject and drawn onto a canvas (snapdom does the serialising: shadow
 // roots of components, fonts and images inlined). Exact pixels may differ from a Chromium screenshot in
-// small ways; layout, colours and motion are the same document painted by the same runtime.
+// small ways; layout, colours and motion are the same document painted by the same runtime. Where the browser can paint
+// an element into a canvas itself (HTML-in-Canvas, Chromium 157+), snapdom uses that instead of the SVG image.
 import { snapdom } from '@zumer/snapdom';
 
 type W = Window & { mogaCapture(scale: number, alpha?: boolean): Promise<HTMLCanvasElement>; mogaSettled(): Promise<void> };
@@ -25,7 +26,11 @@ w.mogaCapture = async (scale: number, alpha = false) => {
   const was = stage.style.transform;
   stage.style.transform = 'none';
   try {
-    const shot = await snapdom(stage, { scale, embedFonts: true, cache: 'soft' });
+    // dpr 1: the picture is the export's own size (snapdom multiplies by devicePixelRatio by default, which on a 3x
+    // phone drew a 720p frame at 2160p, nine times the pixels, and ran Safari out of memory on a 1080p film).
+    // html-in-canvas: where the browser has it (Chromium 157+), the browser paints the stage itself, about five times
+    // faster than drawing it as an SVG image and the same pixels; elsewhere (Safari) snapdom draws the SVG as before
+    const shot = await snapdom(stage, { scale, dpr: 1, embedFonts: true, cache: 'soft', engine: 'html-in-canvas' });
     const pic = await shot.toCanvas();
     // a transparent render keeps what is see-through as it is
     if (alpha) return pic;
