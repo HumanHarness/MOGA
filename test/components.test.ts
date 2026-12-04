@@ -8,7 +8,7 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
 import { tracked } from '../ops/history.ts';
-import { frameKeys } from '../ops/render.ts';
+import { frameKeys } from '../ops/frame-keys.ts';
 
 const ctx = createContext(tmpProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);

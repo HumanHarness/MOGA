@@ -188,7 +188,16 @@
       "fr": "Turn a video into pictures and footage without a screen.",
       "dp": "DP4 Headless renderer: stage pages, stills, contact sheets and parallel video encode.",
       "level": 4,
-      "modules": ["ops/render.ts", "ops/render-jobs.ts", "ops/render-outputs.ts", "ops/encode.ts", "ops/sound-mix.ts", "ops/frame-grab.ts", "ops/chromium.ts"],
+      "modules": [
+        "ops/render.ts",
+        "ops/frame-keys.ts",
+        "ops/render-jobs.ts",
+        "ops/render-outputs.ts",
+        "ops/encode.ts",
+        "ops/sound-mix.ts",
+        "ops/frame-grab.ts",
+        "ops/chromium.ts"
+      ],
       "dependsOn": ["DP1", "DP2"],
       "children": [
         {
