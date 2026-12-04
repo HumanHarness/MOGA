@@ -317,3 +317,19 @@ test('a camera with a shutter streaks what it pans past and leaves what it follo
   assert.ok(Math.abs(sx - 30) < 1e-9 && sy === 0);
   assert.deepEqual(streak(l, { x: 100, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, cam, prev, 1920, 1080), [0, 0]);
 });
+
+test('lint: a focus left far from everything on screen is out of focus; on the card it is not', () => {
+  const at = (focus: number) => {
+    const d: Doc = {
+      version: 2,
+      meta: { width: 1920, height: 1080, fps: 30, duration: 2 },
+      camera: { props: { lens: 1600, aperture: 5, focus } },
+      elements: [{ id: 'card', type: 'shape', props: { x: 960, y: 540, w: 1200, h: 700, z: 0 } }],
+    };
+    return lintDoc(MG.compile(d, {})).filter((i) => i.rule === 'depth/out-of-focus');
+  };
+  assert.equal(at(0).length, 0);
+  const far = at(2400);
+  assert.equal(far.length, 1);
+  assert.match(far[0].message, /0\.00–2\.00 s/);
+});

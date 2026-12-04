@@ -15,7 +15,7 @@ import {
   inGroupTime,
   siblingGroups,
 } from './core.ts';
-import { depthIssues } from './depth.ts';
+import { depthIssues, focusIssues } from './depth.ts';
 import { COMPOSITION_ICONS, LABELS, inlineCompositions, isCompositionIcon, isLabel } from './labels.ts';
 import type { Compiled, CompiledLayer, Components, Issue, MotionLimits, MotionRole, PropSchema, Severity } from './types.ts';
 
@@ -52,6 +52,10 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
   },
   'motion/unknown-preset': { sev: 'error', doc: 'A layer uses a motion preset the style and TASTE.md do not define.' },
   'depth/focus-unknown': { sev: 'error', doc: 'A camera focus follows "@<element>", and no element of the composition has that id or name.' },
+  'depth/out-of-focus': {
+    sev: 'warn',
+    doc: 'For a while everything on screen in a depth space is out of focus: the camera focus sits on nothing the shot shows (often "@<element>" left on an element that has gone).',
+  },
   'depth/card-unknown': {
     sev: 'error',
     doc: 'An element is on a card (card) that names no other element of its group, or an element that is itself on a card.',
@@ -753,5 +757,12 @@ export function lintDoc(
       );
   });
   for (const d of depthIssues(c)) add(d.rule, d.layer ? { layer: d.layer } : {}, d.message, d.fix);
+  for (const f of focusIssues(c))
+    add(
+      'depth/out-of-focus',
+      { layer: '@camera', t: f.from },
+      `${f.from.toFixed(2)}–${f.to.toFixed(2)} s: nothing on screen is in focus (focus at z ${Math.round(f.focus)})`,
+      'Keep the focus on what the shot is about: name that element ("@id") or give its z at those times, or lower the aperture.',
+    );
   return issues;
 }

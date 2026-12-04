@@ -3,7 +3,7 @@
 // sets how big it is drawn,
 // where it sits, what is in front of it and how far out of focus it is. A group marked `space: "shared"` puts its
 // elements into the space it is in, so an element of the outer composition can pass between them.
-import { layerProps, layersOf, clamp } from './core.ts';
+import { layerProps, layersOf, clamp, layerLive, duration } from './core.ts';
 import type { Compiled, CompiledGroup, CompiledLayer, CompiledSegment, Value } from './types.ts';
 
 /** A camera at one moment. lens 0 is the flat camera (2D pan and zoom, z only orders and blurs). */
@@ -141,6 +141,55 @@ export function depthIssues(c: Compiled): { rule: string; layer?: string; messag
         message: `shares the space it is in, so its ${lost.join(', ')} ${lost.length > 1 ? 'are' : 'is'} not drawn`,
         fix: 'Move it to the composition whose space it shares, or give this one a frame of its own again (edit_elements space "flat").',
       });
+  }
+  return out;
+}
+
+/** The share of the frame an element must cover to count as content a viewer looks for, and the blur (screen px) past
+ * which it no longer reads. */
+const CONTENT_AREA = 0.02,
+  READABLE_BLUR = 4;
+/**
+ * Spans of a depth space with an aperture where everything on screen is out of focus: something large enough to be the
+ * subject is in the frame, and none of it is near the focus (a focus left on an element that has gone, or on one far
+ * from the shot). Sampled every quarter second, on the top-level camera.
+ */
+export function focusIssues(c: Compiled): { from: number; to: number; focus: number }[] {
+  const out: { from: number; to: number; focus: number }[] = [];
+  const W = c.meta.width,
+    H = c.meta.height,
+    len = duration(c);
+  for (const g of c.groups) {
+    if (!g.camera || g.parent !== null) continue;
+    let from = -1,
+      focus = 0;
+    const flush = (t: number) => {
+      if (from >= 0 && t - from >= 0.25) out.push({ from, to: t, focus });
+      from = -1;
+    };
+    for (let t = 0; t < len; t += 0.25) {
+      const cam = camOf(cameraProps(g.camera, t, t, c));
+      let seen = 0,
+        sharp = 0;
+      if (cam.lens && cam.aperture)
+        for (const l of g.layers) {
+          if (l.fixed || !layerLive(l, g, t)) continue;
+          const p = layerProps(l, t - l.start, c);
+          if (Number(p.opacity ?? 1) < 0.05 || p.points || !(Number(p.w) > 0)) continue;
+          const q = project(Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0, cam, W, H);
+          if (q.d <= cam.lens * 0.25) continue;
+          const k = q.s * (Number(p.scale) || 1),
+            w = Number(p.w) * k,
+            h = (Number(p.h) || 0) * k;
+          if (w * h < W * H * CONTENT_AREA || q.sx + w / 2 < 0 || q.sx - w / 2 > W || q.sy + h / 2 < 0 || q.sy - h / 2 > H) continue;
+          seen++;
+          if (lensBlur(q.d, cam) <= READABLE_BLUR) sharp++;
+        }
+      if (seen && !sharp) {
+        if (from < 0) [from, focus] = [t, cam.focus];
+      } else flush(t);
+    }
+    flush(len);
   }
   return out;
 }
