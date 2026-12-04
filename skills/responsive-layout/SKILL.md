@@ -1,7 +1,7 @@
 ---
 name: responsive-layout
 kind: guide
-description: Words or parts laid out by code - a component, a code page, a title, stat or list card, captions. Read before writing one, so longer text (another language, new copy) wraps or shrinks instead of overflowing, and to decide what is one component and what is its own element.
+description: Words or parts laid out in a box - a component, a code page, a title, stat, pricing or list card, captions, text elements with a width - or an element that travels from one nested composition into the next. Read before building one, so longer text (another language, new copy) wraps or shrinks instead of overflowing, and to decide what is one component and what is its own element.
 ---
 
 The copy in a video changes after the code is written: the person rewrites a line, `locales/en.json` is half again as long as the Chinese, a number grows a digit. A component that hardcodes where each word goes breaks on the first change. Write it the way a web page is written: the element's box is fixed, everything inside it flows.
@@ -53,6 +53,8 @@ In this order:
 2. **Shrink to fit** only what must stay on one line (a number, a name, a single-word slam) or a block that still does not fit after wrapping: measure, scale its `font-size` down to the room, stop at the 24 px floor. Measure the **final** content, not the frame's: the counted-up number at its target, the typed line in full, every word a swap will show. Fit once when the text or box changes (cache by `${w}x${h}|${text}`), never each frame, or the layout jitters while it moves.
 3. **Still does not fit at the floor:** the copy is too long for this element. Say so; do not hide it. No `overflow: hidden`, `text-overflow: ellipsis` or `-webkit-line-clamp` on words a viewer must read: in a video nobody can hover to see the rest.
 
+Text elements follow the same order: one with a `w` gets `"wrap": true`, so a longer translation wraps instead of running out of its box (`layout/overflow`).
+
 Wait for the fonts before the first measure, or the widths are the fallback font's: `ctx.wait(document.fonts.ready)` in the first `renderAt`.
 
 ## 4. Lay out the end state, move with transforms
@@ -61,8 +63,9 @@ Lay every part out at rest, where it lands, and keep that layout for the element
 
 ## 5. Check it with long copy
 
+- Put every word a viewer reads in a prop marked `x-m3e-text` and set it in the element's `attrs`, not only as the schema's default, so `locales/<lang>.json` reaches it.
 - `preview_component <tag>` with the longest copy the props allow, and with the composition's other languages: `lint --lang <lang>` for each one, and `look` at the moments where the text is at rest.
-- Render lint looks inside a component for `text/too-small` and `a11y/contrast`, and around its box for `layout/safe-area` and `layout/collision`. It does **not** yet catch text spilling out of a part inside a component (`layout/overflow` is checked on text elements only), so look.
+- Render lint reads the text inside a component at rest: `layout/overflow` when a run is cut off by a clipping box, hangs past the element or off the card it is drawn in; `text/too-small` and `a11y/contrast` too. Fix each one in the layout, never by clipping harder.
 - A part that does not fit at the box `x-moga-preview` gives it is a bug in the component, not in the copy.
 
 `examples/kinetic-type` (`fitEm` in `kinetic-line/kinetic.ts`, `word-swap` fitting to its longest word) and `examples/components/stat-tile` (fitting the final number) show the fitting in code.
