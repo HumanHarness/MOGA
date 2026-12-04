@@ -11,7 +11,7 @@ import { MG } from '../project.ts';
 import { filePath } from '../media-ids.ts';
 import { Library } from '../library.ts';
 import { lookSheet, type Still } from '../render.ts';
-import { mediaKind, probeReference, referenceFrame } from '../references.ts';
+import { mediaKind, probeReference, referenceFile, referenceFrame } from '../references.ts';
 import { langSuffix, needTarget, range, rel, target, toFrame } from './inputs.ts';
 
 /** A grid's columns x rows: up to five across and four down. */
@@ -47,16 +47,23 @@ export async function look(ctx: Context, i: In): Promise<{ file: string; frames:
   if (media && !fs.existsSync(path.join(ctx.project.dir, media))) throw new Error(`no media file "${media}" (search kind media)`);
   const ref: string | undefined =
     (i.reference && filePath(ctx.project.dir, String(i.reference))) ?? (media && mediaKind(media) === 'video' ? media : undefined) ?? e?.reference;
+  // the tab decodes pictures and video frames itself (web/src/render.ts); the desktop asks ffmpeg
+  const tab = (
+    ctx.renderer as { mediaStill?: (file: string, out: string, o?: { t?: number; region?: { x: number; y: number; w: number; h: number } }) => Promise<string> }
+  ).mediaStill?.bind(ctx.renderer);
   let files: Still[];
   let name: string;
   if (media && !ref) {
     if (mediaKind(media) !== 'image') throw new Error(`look shows pictures and videos; "${media}" is ${mediaKind(media) ?? 'neither'}`);
     name = path.basename(media);
     const file = path.join(ctx.outDir, 'tmp', 'look', `${name}.png`);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    const r = spawnSync(ffmpeg(), ['-y', '-v', 'error', '-i', path.join(ctx.project.dir, media), '-frames:v', '1', file]);
-    if (r.status) throw new Error(r.stderr.toString());
-    files = [{ frame: 0, t: 0, file }];
+    if (tab) files = [{ frame: 0, t: 0, file: await tab(path.join(ctx.project.dir, media), file) }];
+    else {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const r = spawnSync(ffmpeg(), ['-y', '-v', 'error', '-i', path.join(ctx.project.dir, media), '-frames:v', '1', file]);
+      if (r.status) throw new Error(r.stderr.toString());
+      files = [{ frame: 0, t: 0, file }];
+    }
   } else if (ref) {
     // a reference: its own seconds (or frames), at t, across from/to, or across all of it
     const r = probeReference(ctx.project.dir, ref);
@@ -74,11 +81,14 @@ export async function look(ctx: Context, i: In): Promise<{ file: string; frames:
             })()
           : spread(0, r.duration * r.fps - 1, n).map((f) => f / r.fps);
     name = path.basename(ref);
-    files = at.map((t) => {
-      const file = path.join(ctx.outDir, 'tmp', 'look', `${name}-${t.toFixed(3)}.png`);
-      referenceFrame(ctx.project.dir, ref, t, file, { region });
-      return { frame: Math.round(t * r.fps), t, file };
-    });
+    files = await Promise.all(
+      at.map(async (t) => {
+        const file = path.join(ctx.outDir, 'tmp', 'look', `${name}-${t.toFixed(3)}.png`);
+        if (tab) return { frame: Math.round(t * r.fps), t, file: await tab(referenceFile(ctx.project.dir, ref), file, { t, region }) };
+        referenceFrame(ctx.project.dir, ref, t, file, { region });
+        return { frame: Math.round(t * r.fps), t, file };
+      }),
+    );
   } else if (i.component) {
     if (times) throw new Error('a component is looked at over its own stretch: give grid, not a list of times');
     const p = (await operation('preview_component').run(ctx, { tag: i.component, frames: one ? 1 : n, theme: i.theme ?? 'light' })) as {
@@ -113,6 +123,6 @@ export async function look(ctx: Context, i: In): Promise<{ file: string; frames:
             .slice(0, 8)}`
         : `f${files[0].frame}-${files.at(-1)!.frame}-${cols}x${rows}`;
   const out = path.join(ctx.outDir, 'tmp', 'look', `${name}-${span}${i.theme ? '-' + i.theme : ''}.jpg`);
-  const file = lookSheet(files, out, { cols, rows, maxEdge: i.max_edge ?? 1280 });
+  const file = await lookSheet(files, out, { cols, rows, maxEdge: i.max_edge ?? 1280 });
   return { file: rel(ctx, file), frames: files.map((f) => ({ t: +f.t.toFixed(3), frame: f.frame })) };
 }

@@ -104,7 +104,7 @@ function Row(props: { from: string; to: string; title: string; u: Unit; index: n
         chips={<UnitChips u={u} from={props.from} to={props.to} />}
         // a verdict on the element looked at goes on to the next one waiting
         trailing={<Verdict from={props.from} to={props.to} u={u} title={props.title} where={on() ? 'focus' : undefined} />}
-        onPress={() => (on() ? focused.set(null) : openCompare({ from: props.from, to: props.to, title: props.title, unit: u, instead: true }))}
+        onPress={() => (on() ? focused.set(null) : openCompare({ from: props.from, to: props.to, title: props.title, unit: u }))}
         selected={on()}
         joined={open()}
         label={tr('review.compare_unit', { name: chipText(u) })}

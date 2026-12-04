@@ -445,6 +445,12 @@ export function AssetsPane() {
     const r = shown().find((x) => x.kind !== 'example');
     if (r) open(r);
   };
+  // 在线 asks the Hub for what was typed on Enter, and for everything again once the field is cleared
+  const online = signal(query().trim());
+  effect(() => {
+    if (!query().trim()) online.set('');
+  });
+  const submit = () => (scope() === 'online' ? online.set(query().trim()) : openFirst());
   // the guide's demo rows count with the project's
   const counts = computed(() => {
     const c = listing()?.counts;
@@ -481,7 +487,7 @@ export function AssetsPane() {
             <TextField
               value={query()}
               onChange={query.set}
-              onSubmit={openFirst}
+              onSubmit={submit}
               onEscape={() => query.set('')}
               label={tr('library.search')}
               placeholder={tr('library.search_placeholder')}
@@ -568,7 +574,7 @@ export function AssetsPane() {
         {/* marks keep their richer card (the clip plays in place); everything else is a row. The rows come in once
             they have loaded, not in a cut */}
         <If when={scope() === 'online'}>
-          <OnlinePane q={query} />
+          <OnlinePane q={online} limit={60} />
         </If>
         <If when={!!listing() && scope() !== 'online'}>
           <Enter class="gap-(--space-1)">
