@@ -226,7 +226,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "Search MOGA Hub, the online library of packages (no sign-in): words match a package's name, title, description or tag; with none, every package. kind narrows it: component, bundle, or project (whole projects, which hub_import opens as a new project); with no kind it lists components and bundles. sort orders them: updated (default, the newest first), new (first published), hot (most downloads in the last 7 days), rising (the biggest gain over the 7 days before, at least 3 downloads this week), downloads (all time) or favorites; a download is its package file or shadcn item, counted once per IP a day. Each result: name, tag, title, description, version, size, imports (downloads), module_loads (loads of its components as ES modules from web pages, not downloads and in no ranking), favorites, recent (downloads this week, for hot and rising), preview pictures (light, dark) and, when this project has it, imported { tag, version }. Bring one in with hub_import. Fails when offline; nothing local depends on it.",
+      "Search MOGA Hub, the online library of packages (no sign-in): words match a package's name, title, description or tag; with none, every package. kind narrows it: component, bundle, or project (whole projects, which hub_import opens as a new project); with no kind it lists components and bundles. sort orders them: updated (default, the newest first), new (first published), hot (most downloads in the last 7 days), rising (the biggest gain over the 7 days before, at least 3 downloads this week), downloads (all time) or favorites; a download is its package file or shadcn item, counted once per IP a day. Each result: name, tag, title, description, tags (what it is found by; tag narrows to one), version, size, imports (downloads), module_loads (loads of its components as ES modules from web pages, not downloads and in no ranking), favorites, recent (downloads this week, for hot and rising), preview pictures (light, dark) and, when this project has it, imported { tag, version }. Bring one in with hub_import. Fails when offline; nothing local depends on it.",
     input: {
       type: 'object',
       properties: {
@@ -237,11 +237,28 @@ export const PACKAGE_OPERATIONS: Operation[] = [
           enum: ['component', 'bundle', 'project'],
           description: 'Only component packages, bundles or projects (none: components and bundles)',
         },
+        tag: { type: 'string', description: 'Only packages with this tag (hub_hot_tags lists the common ones)' },
         limit: { type: 'integer', minimum: 1, maximum: 100, default: 30 },
       },
     },
     positional: ['query'],
-    run: (ctx, i) => hub.searchFor(ctx.project, i.query ?? '', i.limit ?? 30, i.sort ?? 'updated', i.kind),
+    run: (ctx, i) => hub.searchFor(ctx.project, i.query ?? '', i.limit ?? 30, i.sort ?? 'updated', i.kind, i.tag),
+  },
+  {
+    name: 'hub_hot_tags',
+    openWorld: true,
+    idempotent: true,
+    fr: 'FR1',
+    description:
+      "MOGA Hub's hot tags (no sign-in): the tags the most listed packages carry, lifted by their downloads in the last 30 days, each carried by at least 2 packages, with how many (packages) and their downloads. kind as hub_search (none: components and bundles; all: every kind). Narrow a search to one with hub_search { tag }.",
+    input: {
+      type: 'object',
+      properties: {
+        kind: { type: 'string', enum: ['component', 'bundle', 'project', 'all'] },
+        limit: { type: 'integer', minimum: 1, maximum: 50, default: 12 },
+      },
+    },
+    run: (_ctx, i) => hub.hotTags(i.limit ?? 12, i.kind),
   },
   {
     name: 'hub_items',
