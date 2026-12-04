@@ -102,8 +102,9 @@ function spacing(placed: Placed[], px: number): Issue[] {
       const ix = Math.min(a.box.x + a.box.w, b.box.x + b.box.w) - Math.max(a.box.x, b.box.x);
       const iy = Math.min(a.box.y + a.box.h, b.box.y + b.box.h) - Math.max(a.box.y, b.box.y);
       // a badge pinned on a layer sits on it by design (layout/badge checks how far it hangs off);
-      // so does a pointer over the layer it clicks
+      // so does a pointer over the layer it clicks, and the parts of a card (card) on it and on each other
       if (a.l.on === b.l.id || b.l.on === a.l.id || a.l.clicks === b.l.id || b.l.clicks === a.l.id) continue;
+      if ((a.l.card ?? a.l.id) === (b.l.card ?? b.l.id)) continue;
       const allowed = (k: 'overlap' | 'crowded') => a.l.allow?.[k] || b.l.allow?.[k];
       if (ix > 2 && iy > 2) {
         // text on text has its own rule

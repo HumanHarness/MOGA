@@ -95,7 +95,7 @@ export const TRANSITIONS: Record<TransitionType, string> = {
   'zoom-through': 'the camera flies through the last shot (it swells and blurs out) into the next, which settles from small out of a blur',
 };
 /** video: a clip from media/ or a linked video by its absolute path (props src, in = clip seconds at start, start = element seconds it begins, rate, fit). To fast-forward a wait, key in linearly (to: in + extra seconds, ease linear, dur): the clip then plays 1 + extra / dur times as fast. */
-/** shape: an SVG path (props d, in a w × h box) stroked with stroke / strokeWidth and filled with fill; draw (0–1) is how much of the stroke shows from drawStart (0–1), as Anime.js createDrawable: key draw from 0 with the draw-in preset to draw a line on. */
+/** shape: an SVG path (props d, in a w × h box) stroked with stroke / strokeWidth and filled with fill; draw (0–1) is how much of the stroke shows from drawStart (0–1), as Anime.js createDrawable: key draw from 0 with the draw-in preset to draw a line on. In a depth space, points ([x, y, z] each, from the element's x, y, z) make it a line through the space instead, a smooth curve through them drawn piece by piece at each piece's own depth, so it passes behind one element and in front of another; draw and drawStart grow it along its length or send a stroke down it (runtime/depth.ts). */
 /**
  * composition: another composition of the project, nested as one layer (a precomp). props composition = its name;
  * w, h = the box it is drawn in (default: its own size, so scale 1 shows it pixel for pixel); fit = contain (default),
@@ -179,6 +179,10 @@ export type Layer = {
   hotspot?: [number, number];
   on?: string;
   path?: PathStop[];
+  /** The element whose card this one is part of (runtime/depth.ts onCard): it turns, travels, scales and fades with
+   * that element as one plane (that element's x, y, z, tiltX, tiltY, rotate, scale and opacity, as moved from where it
+   * rests), keeping its own place on it, and is drawn in that element's depth, in element order. */
+  card?: string;
   /** A group (type composition): the elements it holds, drawn in order (the last on top). */
   elements?: Layer[];
   /** A group's ground, painted under its elements (default: none, what is under it shows). */
@@ -187,7 +191,9 @@ export type Layer = {
   camera?: Camera;
   /** A nested composition's space (inline, or a composition element naming another composition: core/collapse.ts):
    * "shared" puts its elements into the space of the composition it is in (one depth order, that composition's camera),
-   * so an element outside it can pass between them; its own camera, ground, transition and box are not drawn. Default
+   * so an element outside it can pass between them; its own camera, ground, transition and box are not drawn. A
+   * composition element's resting x/y put the named composition's centre at that spot and its z sets it back, so each
+   * shot stands at its own place in one world. Default
    * "flat": it is a frame of its own, one flat card in the outer space. */
   space?: 'flat' | 'shared';
   /** An inline composition's colour label and icon, as a named one's meta.label and meta.icon. */
