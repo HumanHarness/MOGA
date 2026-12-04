@@ -20,7 +20,7 @@ import { dialogBox } from '../ui/dialog';
 import { Empty } from '../ui/surface';
 import { Icon } from '../ui/icon';
 import { LinearProgress } from '../ui/progress';
-import { fileUrl, op, outUrl, WEB, type Timeline } from '../api';
+import { fileUrl, op, outUrl, viewable, WEB, type Timeline } from '../api';
 import { composition, info, mode, playhead, selection, tabs, tell, timeline } from '../store';
 import { open as openPanel } from '../panels';
 import { t as tr } from 'nsh/i18n';
@@ -850,7 +850,7 @@ function Offers() {
             {/* a frame of it, letterboxed into 16:9 so a vertical video does not make the card tall */}
             <View class="overflow-hidden rounded-(--radius) bg-surface-container-lowest" style={{ aspectRatio: 16 / 9 }}>
               <If when={stillOf(composition(), tl()!.duration)}>
-                <Image src={stillOf(composition(), tl()!.duration)} class="h-full w-full object-contain" />
+                <Image src={viewable(stillOf(composition(), tl()!.duration))} class="h-full w-full object-contain" />
               </If>
             </View>
             <View class="gap-(--space-1)">

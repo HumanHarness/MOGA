@@ -6,7 +6,7 @@
 // (`beta_invites`). A build from source (`nsh run`, `pnpm web`) never asks; its operations still work. The desktop
 // app is the Studio only: while nothing answers at the server's address the lock shows how to start MOGA instead, and
 // it stays locked (no answer is no pass).
-import { cleanup, Clipboard, effect, openUrl, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
+import { cleanup, Clipboard, effect, openUrl, platform, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
 import { shellInfo } from 'nsh/updater';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
@@ -33,8 +33,9 @@ export type Invite = { code: string; link: string; state: 'available' | 'used'; 
 // web/src/boot.ts marks a web build that asks (VITE_MOGA_BETA=1); the desktop app's release has a version, a development run none
 type Page = { mogaBeta?: boolean; top?: Page | null };
 const page = ((globalThis as Page).top ?? globalThis) as Page;
-/** This build asks for an invite code: the released desktop app, a web build made with VITE_MOGA_BETA=1, or a test that turned it on. */
-export const betaBuild = signal(WEB ? !!page.mogaBeta : !!shellInfo()?.version);
+/** This build asks for an invite code: the released desktop app, a web build made with VITE_MOGA_BETA=1, or a test that
+ * turned it on. The phone app does not ask while it is in beta (Vain, 2026-12-04). */
+export const betaBuild = signal(WEB ? !!page.mogaBeta : !!shellInfo()?.version && platform.os !== 'ios' && platform.os !== 'android');
 const forced = Storage.getItem('moga.beta')
   .then((v) => void (v === 'on' && betaBuild.set(true)))
   .catch(() => {});
@@ -552,7 +553,8 @@ function StartMoga() {
 }
 
 export function BetaLock() {
-  const starting = () => !beta() && reachable() === false;
+  // MOGA not answering yet: none at the server's address, or the app's own still starting (on a phone, before it answers once)
+  const starting = () => !beta() && reachable() !== true && (reachable() === false || engineBusy());
   return (
     <If when={locked()}>
       <View class="absolute inset-0 bg-surface-container-low" testID="beta-lock">
@@ -560,7 +562,7 @@ export function BetaLock() {
           <View class="w-full max-w-xl gap-(--space-8)">
             <View class="flex-row items-center gap-(--space-4)">
               <View class="h-16 w-16 items-center justify-center rounded-(--radius-xl) bg-primary-container">
-                <LogoMark size={40} playing={() => engineBusy() && !beta() && reachable() === false} tone="on-primary-container" />
+                <LogoMark size={40} playing={() => engineBusy() && starting()} tone="on-primary-container" />
               </View>
               <View class="flex-1 gap-(--space-1)">
                 <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) font-semibold text-foreground">

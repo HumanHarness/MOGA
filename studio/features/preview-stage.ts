@@ -3,7 +3,7 @@
 // composition, theme and time the app shows, playback, and asking it what is in a region. Split from preview.tsx.
 import { Clipboard, platform, untracked, type WebViewRef } from 'nsh';
 import type { Region } from '../api';
-import { base, WEB } from '../api';
+import { base, inAppStage, WEB } from '../api';
 import {
   asset,
   composition,
@@ -58,6 +58,8 @@ export const post = (m: object) => {
 };
 export const ready = scoped(false);
 export const stageHtml = scoped('');
+/** The stage's page by its address, for MOGA in the phone app (in-app.ts): a page the service worker controls. */
+export const stageSrc = () => inAppStage(base());
 /** The stage's WebView, mounted again when the preview comes back from a text, a picture or a compare: a new page,
  * which has drawn nothing yet. Until it says hello and loads, the preview waits on it (its skeleton) instead of taking
  * it for the page before it. */
@@ -199,6 +201,11 @@ scopeEffect(() => {
   const current = base.of(here());
   const set = (html: string) => untracked(current) === at && stageHtml.set(html);
   const w = here();
+  // MOGA in the phone app: the stage opens as a page of the engine's site (stageSrc), not as this HTML
+  if (inAppStage(at)) {
+    set('in-app');
+    return;
+  }
   fetch(`${at}/runtime/stage.html`)
     .then((r) => r.text())
     .then((html) => w.run(() => set(html)))
