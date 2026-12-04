@@ -6,6 +6,8 @@ description: The project has no composition to copy from yet (a new or empty pro
 
 Everything below is what `put_composition` and `patch_composition` take. Do not read MOGA's own source or examples to find it: build from this, and lint (when your turn ends) names any prop that is wrong.
 
+Write the whole composition in one `put_composition`, not element by element. Elements are not the only way: a complex, continuous scene (one long camera move, dense choreography, a diagram that grows) may be one code element whose `window.seek = (t) => { … }` draws the whole timeline (`add_code { composition, file }`; edit the file and call it again with the same `id` to change it). You do not have to split it into components. The trade-off: each element is selectable and editable in the Studio, a code element is one, so lay words people will change or translate over it as text elements.
+
 ## A composition
 
 ```json

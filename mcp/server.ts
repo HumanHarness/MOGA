@@ -11,7 +11,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { ANY_PROJECT, registry, OPS } from '../ops/registry.ts';
 import { createContext, type Context } from '../ops/context.ts';
-import { findProject } from '../ops/project.ts';
+import { findProject, REPO } from '../ops/project.ts';
 import * as projects from '../ops/projects.ts';
 import { logError, type LoggedError } from '../core/log.ts';
 import { APP_ONLY, CORE, LOAD, REPLACED, RUN, STUDIO_ONLY, catalog } from '../agent/toolset.ts';
@@ -22,6 +22,9 @@ import { compactEdit } from './compact.ts';
 import type { Doc } from '../core/types.ts';
 
 type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string };
+
+/** An outside agent's own tools: CORE, and what making a film from nothing takes, so a first film needs no load_tools. */
+export const MCP_CORE = [...CORE, 'lookup', 'new_composition', 'put_composition', 'add_code', 'lint', 'render', 'jobs'];
 
 /** These pick the project the tools after them work on. */
 const SWITCHES = new Set(['open_project', 'new_project']);
@@ -83,7 +86,10 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
     ctx = next;
     return ctx;
   };
-  const server = new Server({ name: 'moga', version: '0.1.0' }, { capabilities: { tools: {} }, ...(start && !by ? { instructions: overview(start) } : {}) });
+  const server = new Server(
+    { name: 'moga', version: '0.1.0' },
+    { capabilities: { tools: {} }, ...(by ? {} : { instructions: start ? overview(start) : guide() }) },
+  );
   // an agent answering in a MOGA conversation (by) works on its project: the app's own operations stay out of its tools;
   // what another tool covers (REPLACED) still runs when named, but is not listed: one tool per job
   const offered = registry.operations.filter((o) => !STUDIO_ONLY.has(o.name) && !(o.name in REPLACED) && (!by || !APP_ONLY.has(o.name)));
@@ -101,7 +107,7 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
   const modeTools = mode
     ? MODE_TOOLS.map((name) => ({ name, description: modeFunction(name, mode)!.description, inputSchema: modeFunction(name, mode)!.parameters }))
     : undefined;
-  const rest = all ? [] : offered.filter((o) => !CORE.includes(o.name)).map((o) => o.name);
+  const rest = all ? [] : offered.filter((o) => !MCP_CORE.includes(o.name)).map((o) => o.name);
   const LOADER = {
     name: LOAD,
     description: `Read the input schemas of more of MOGA's operations, then call one with ${RUN}. The others, by area: ${catalog(rest)}.`,
@@ -114,24 +120,74 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
   };
   const RUNNER = {
     name: RUN,
-    description: `Call any operation in ${LOAD}'s list by name with its input. When you know its input (e.g. remove { kind, id }, undo {}) call it directly; otherwise read its schema with ${LOAD} first (a wrong input answers with the schema).`,
+    description: `Call any operation in ${LOAD}'s list by name with its input. When you know its input (e.g. remove { kind, id }, undo {}) call it directly; otherwise read its schema with ${LOAD} first (a wrong input answers with the schema). Steps that follow one another (make a composition, add a code element, add a sound, lint) go in one call as calls: [{ name, input }, …]: any operations, the listed tools too, run in order and stop at the first that fails.`,
     inputSchema: {
       type: 'object',
-      required: ['name', 'input'],
-      properties: { name: { type: 'string' }, input: { type: 'object' } },
+      properties: {
+        name: { type: 'string' },
+        input: { type: 'object' },
+        calls: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 20,
+          items: { type: 'object', required: ['name'], properties: { name: { type: 'string' }, input: { type: 'object' } } },
+          description: 'Instead of name and input: several operations, run in order',
+        },
+      },
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   };
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: modeTools ?? [
       ...(by ? [] : [USE_PROJECT]),
-      ...offered.filter((o) => all || CORE.includes(o.name)).map(tool),
+      ...offered.filter((o) => all || MCP_CORE.includes(o.name)).map(tool),
       ...(rest.length ? [LOADER, RUNNER] : []),
     ],
   }));
   server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
-    let { name, arguments: args } = req.params;
-    let via = false;
+    const { name, arguments: args } = req.params;
+    const r = (args ?? {}) as { name?: string; input?: unknown; calls?: { name?: string; input?: unknown }[] };
+    if (name === RUN && Array.isArray(r.calls)) {
+      // a batch: each step answers in turn; the first that fails ends it and says what did not run
+      const content: Content[] = [];
+      for (const [k, c] of r.calls.entries()) {
+        const step = String(c?.name ?? '');
+        const one = await call(step, unwrap(c?.input, OPS[step]) ?? {}, k === 0 ? req.params._meta?.progressToken : undefined, extra, true);
+        const [first, ...more] = one.content;
+        const head = `${k + 1}/${r.calls.length} ${step}: `;
+        content.push(first.type === 'text' ? { type: 'text', text: head + first.text } : first, ...more);
+        if (one.isError) {
+          if (k < r.calls.length - 1)
+            content.push({
+              type: 'text',
+              text: `stopped: ${r.calls
+                .slice(k + 1)
+                .map((x) => x?.name)
+                .join(', ')} did not run`,
+            });
+          return { isError: true, content };
+        }
+      }
+      return { content };
+    }
+    if (name === RUN) {
+      if (!r.name || r.name === RUN || r.name === LOAD)
+        return {
+          isError: true,
+          content: [{ type: 'text', text: `${RUN} takes { name, input } or { calls: [{ name, input }, …] }: operations from ${LOAD}'s list` }],
+        };
+      return call(r.name, unwrap(r.input, OPS[r.name]) ?? {}, req.params._meta?.progressToken, extra, true);
+    }
+    return call(name, unwrap(args, OPS[name]) ?? {}, req.params._meta?.progressToken, extra, false);
+  });
+  /** One operation's answer as MCP sends it. via: called through run, so a wrong input answers with its schema. */
+  const call = async (
+    name: string,
+    args: Record<string, unknown>,
+    token: string | number | undefined,
+    extra: Parameters<typeof progressOf>[1] & { signal: AbortSignal },
+    via: boolean,
+  ): Promise<{ isError?: boolean; content: Content[] }> => {
     try {
       if (name === LOAD) {
         const names = ((args as { names?: unknown })?.names as string[] | undefined) ?? [];
@@ -142,13 +198,6 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
           })
           .join('\n\n');
         return { content: [{ type: 'text', text }] };
-      }
-      if (name === RUN) {
-        const r = (args ?? {}) as { name?: string; input?: Record<string, unknown> };
-        if (!r.name || r.name === RUN || r.name === LOAD) throw new Error(`${RUN} takes { name, input }: the name of an operation from ${LOAD}'s list`);
-        name = r.name;
-        args = r.input ?? {};
-        via = true;
       }
       if (name === 'use_project') {
         const p = String((args as { project?: string })?.project ?? '');
@@ -199,7 +248,7 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
         surface: 'mcp',
         session,
         signal: extra.signal,
-        ...progressOf(req.params._meta?.progressToken, extra),
+        ...progressOf(token, extra),
         ...(server.getClientVersion()?.name ? { client: server.getClientVersion()!.name } : {}),
       });
       const result = edits ? compactEdit(raw, named, before) : raw;
@@ -226,8 +275,50 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
       const schema = o ? `\ninput: ${JSON.stringify(o.input)}` : '';
       return { isError: true, content: [{ type: 'text', text: `${(e as Error).message} [${(e as LoggedError).ref ?? logError(`op.${name}`, e)}]${schema}` }] };
     }
-  });
+  };
   return { server, current: () => ctx };
+}
+
+/** An operation's input as a model sometimes sends it: wrapped in { input } as run takes it, or as JSON text. An
+ * operation that takes a field called input gets it as it is. */
+export function unwrap(v: unknown, op?: Operation): Record<string, unknown> | undefined {
+  let x = v;
+  if (typeof x === 'string') {
+    try {
+      x = JSON.parse(x);
+    } catch {
+      return undefined;
+    }
+  }
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return undefined;
+  const o = x as Record<string, unknown>;
+  if (!op?.input.properties.input && Object.keys(o).length === 1 && 'input' in o) return unwrap(o.input, op);
+  return o;
+}
+
+/** What an agent connected from outside reads first (the server's instructions): how to make a film in few calls. Kept
+ * short; the details are in the guides (skills/<name>/SKILL.md), read on demand with lookup. MOGA's own agent has its
+ * own system prompt (agent/chat.ts). */
+export const guide = (guides = guideNames()) => `How to work with MOGA, in few calls:
+- Plan the film first (shots with times, exact words, look), then build it in a few large calls, not many small ones. An empty project has nothing to search: do not list templates, tokens or examples there. Read a guide only for its details, all you need in one call: lookup { ref: ["skill:elements", "skill:explainer"] }. Guides: ${guides}.
+- Two ways to build; mix them as the film needs:
+  1. Elements: one put_composition with every element (text, shape, image, component, a nested composition per shot). Each stays selectable and editable in the Studio. skill:elements has the shape of a composition.
+  2. One code element for a complex, continuous timeline: write the whole scene as one page whose window.seek = (t) => { … } draws time t (canvas, SVG, DOM or three.js), save it as an .html file and add_code { composition, file }. To change it, edit the file and add_code { composition, file, id } again. It is the quickest to write and needs no components; the Studio sees it as one element, so put words people may change or translate in text elements over it where you can.
+- Batch: look at everything you want to check at once, then fix everything it showed before you look again. edit_elements takes every element you change, patch_composition every change, and run { calls: [{ name, input }, …] } runs several operations in order in one call. Edits to a code element's file that do not depend on each other go out together in one step (parallel calls), then one add_code.
+- Check cheaply: lint once after building (overlap, overflow, small text, contrast); look { composition, t: [1, 3.5, 7, …] } shows the moments you choose in one contact sheet; render { composition, from, to, quality: "draft", scale: 0.5 } renders only a stretch.
+- Know when to stop: build, one or two rounds of check and fix, then render. Fix what is wrong (overlaps, cut-off or unreadable words, a missing beat of the brief), not what could be a little nicer.
+- Render the final video once, and change nothing after it. A render that outlasts the call answers with its job: wait with jobs { job, wait: true } (each call waits up to 45 s), never render it again. Its answer says what the file holds (playable, codec, fps, length, sound); look { media: "out/<file>.mp4", t: [...] } shows frames of it, so it needs no ffprobe or ffmpeg.`;
+/** The guides an outside agent can read, by name. */
+function guideNames() {
+  const dir = path.join(REPO, 'skills');
+  try {
+    return fs
+      .readdirSync(dir)
+      .filter((n) => fs.existsSync(path.join(dir, n, 'SKILL.md')) && /\nkind: guide\n/.test(fs.readFileSync(path.join(dir, n, 'SKILL.md'), 'utf8')))
+      .join(', ');
+  } catch {
+    return 'brief, elements, explainer, promo, sound';
+  }
 }
 
 /** Index budget, in characters, for the compositions an agent sees before it reads anything. */
@@ -239,6 +330,7 @@ const OVERVIEW_MAX = 6_000;
 export function overview(ctx: Context): string {
   const names = ctx.project.list('compositions');
   const parts = [
+    guide(),
     `MOGA project "${ctx.project.name}" is open. Read the index below instead of get_composition; read a part in full with get_composition { name, element }, and where things are on screen with timeline { composition, t }.`,
   ];
   let used = 0;

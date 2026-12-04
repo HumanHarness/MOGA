@@ -1,6 +1,7 @@
 // Rendering a composition to a video file (FR4): the whole of it or a part, in every language, as MP4, WebM or
 // ProRes, one element alone and with or without its ground. Part of the operation registry (DP6).
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import type { Operation } from '../operation.ts';
 import type { Context } from '../context.ts';
 import { MG, Project, type Target } from '../project.ts';
@@ -140,6 +141,7 @@ export const RENDER_OPERATIONS: Operation[] = [
           out: rel(ctx, r.out),
           from: +items[k].rg.from.toFixed(3),
           to: +items[k].rg.to.toFixed(3),
+          check: fileCheck(r.out, rel(ctx, r.out)),
         }));
         return all ? out : out[0];
       };
@@ -168,6 +170,37 @@ export const RENDER_OPERATIONS: Operation[] = [
     },
   },
 ];
+
+/** What the written file holds, as ffprobe reads it back, so no one probes it again; and how to see its frames. */
+function fileCheck(file: string, shown: string) {
+  const r = spawnSync('ffprobe', [
+    '-v',
+    'error',
+    '-show_entries',
+    'stream=codec_type,codec_name,r_frame_rate,nb_frames:format=duration,size',
+    '-of',
+    'json',
+    file,
+  ]);
+  if (r.status) return { playable: false, error: r.stderr.toString().trim() };
+  const j = JSON.parse(r.stdout.toString()) as {
+    streams?: { codec_type: string; codec_name: string; r_frame_rate?: string; nb_frames?: string }[];
+    format?: { duration?: string; size?: string };
+  };
+  const v = j.streams?.find((x) => x.codec_type === 'video');
+  const a = j.streams?.find((x) => x.codec_type === 'audio');
+  const [n, d] = (v?.r_frame_rate ?? '0/1').split('/').map(Number);
+  return {
+    playable: !!v,
+    codec: v?.codec_name,
+    fps: +(d ? n / d : n).toFixed(3),
+    frames: v?.nb_frames ? Number(v.nb_frames) : undefined,
+    seconds: +Number(j.format?.duration ?? 0).toFixed(3),
+    bytes: Number(j.format?.size ?? 0),
+    audio: a ? a.codec_name : null,
+    see: `look { media: "${shown}", t: [...] } shows frames of this file`,
+  };
+}
 
 /** The job once it has ended, or as it is after ms if it still runs. */
 async function settle(ctx: Context, id: string, ms: number): Promise<Job> {
