@@ -57,11 +57,53 @@ async function dirFor(root: FileSystemDirectoryHandle, rel: string, create: bool
   for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p, { create });
   return { dir: d, name: parts.at(-1)! };
 }
+// How this browser writes to OPFS. createWritable where it exists (Chromium, Firefox, Safari 26+); Safari before 26
+// (iOS 18 and earlier) has getFileHandle but no createWritable, so the write goes to a worker with a sync access handle
+// (opfs-writer.ts). If neither works the project stays in memory for this visit: the tab still starts.
+const canCreateWritable = typeof FileSystemFileHandle !== 'undefined' && 'createWritable' in FileSystemFileHandle.prototype;
+let writer: Worker | null = null;
+let writerBroken = false;
+let nextWrite = 0;
+const pendingWrites = new Map<number, { resolve: () => void; reject: (e: Error) => void }>();
+function opfsWriter(): Worker {
+  if (writer) return writer;
+  const w = new Worker(new URL('./opfs-writer.ts', import.meta.url), {
+    type: 'module',
+  });
+  w.onmessage = (e: MessageEvent<import('./opfs-writer.ts').WriteReply>) => {
+    const p = pendingWrites.get(e.data.id);
+    pendingWrites.delete(e.data.id);
+    if (e.data.error) p?.reject(new Error(e.data.error));
+    else p?.resolve();
+  };
+  w.onerror = (e) => {
+    for (const p of pendingWrites.values()) p.reject(new Error(e.message || 'OPFS writer failed'));
+    pendingWrites.clear();
+  };
+  return (writer = w);
+}
+function writeInWorker(path: string, data: Uint8Array): Promise<void> {
+  const id = ++nextWrite;
+  return new Promise((resolve, reject) => {
+    pendingWrites.set(id, { resolve, reject });
+    opfsWriter().postMessage({ id, path, data });
+  });
+}
 async function writeOpfs(root: FileSystemDirectoryHandle, rel: string, data: Uint8Array) {
-  const { dir, name } = await dirFor(root, rel, true);
-  const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
-  await w.write(data as unknown as ArrayBuffer);
-  await w.close();
+  if (canCreateWritable) {
+    const { dir, name } = await dirFor(root, rel, true);
+    const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
+    await w.write(data as unknown as ArrayBuffer);
+    await w.close();
+    return;
+  }
+  if (writerBroken) return;
+  try {
+    await writeInWorker(`${OPFS_DIR}/${rel}`, data);
+  } catch (err) {
+    writerBroken = true;
+    console.warn('[moga] this browser cannot write to OPFS; the project is kept in memory for this visit', err);
+  }
 }
 async function removeOpfs(root: FileSystemDirectoryHandle, rel: string) {
   try {
