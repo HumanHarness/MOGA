@@ -225,6 +225,7 @@ export type Typing = { at?: Time; cps?: number };
  * A composition's or a group's camera. x, y: the world point at the centre of the frame (default: the frame centre); zoom (1); roll
  * (degrees, clockwise: the frame turns about its centre, so the world is seen turned the other way);
  * focus: the z that is sharp, or "@<element>" to follow that element's z; aperture: blur (0: everything sharp).
+ * motionBlur (shutter degrees, with a lens): every element streaks along the way it crossed the frame while the shutter was open.
  * lens (px, default 0): with a lens the composition is a depth space (core/depth.ts): every element is drawn in
  * perspective at its z (px, 0 = life size, larger = nearer, as in CSS), scale lens / (lens + camera z − z), nearer over farther,
  * and aperture is the blur of something infinitely far, growing as a lens blurs. Lowering the camera's z pushes it in.

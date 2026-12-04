@@ -7,7 +7,7 @@
     "fps": 60,
     "theme": "light",
     "duration": 4,
-    "background": "{md.sys.color.surface}"
+    "background": "transparent"
   },
   "elements": [
     {
@@ -28,7 +28,11 @@
         },
         "attr:morph": 0,
         "attr:rotation": -90,
-        "opacity": 0
+        "opacity": 0,
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0.01,
+        "clipH": 0.01
       },
       "anim": [
         {
@@ -51,9 +55,30 @@
           "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
         },
         {
-          "prop": "opacity",
+          "prop": "clipW",
+          "to": 0.01,
+          "at": "212f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0.01,
+          "at": "212f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipW",
           "to": 0,
-          "at": "169f",
+          "at": "67f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0,
+          "at": "67f",
           "dur": 0.016666666666666666,
           "ease": "linear"
         }
@@ -75,7 +100,11 @@
         "fontSize": 104,
         "color": "{md.sys.color.on-primary-container}",
         "fontWeight": 800,
-        "font": "flex"
+        "font": "flex",
+        "clipX": -99999,
+        "clipY": -99999,
+        "clipW": 0,
+        "clipH": 0
       },
       "motion": [
         {
@@ -92,9 +121,16 @@
       },
       "anim": [
         {
-          "prop": "opacity",
-          "to": 0,
-          "at": "169f",
+          "prop": "clipW",
+          "to": 0.01,
+          "at": "212f",
+          "dur": 0.016666666666666666,
+          "ease": "linear"
+        },
+        {
+          "prop": "clipH",
+          "to": 0.01,
+          "at": "212f",
           "dur": 0.016666666666666666,
           "ease": "linear"
         }

@@ -7,7 +7,7 @@ import { layerProps, layersOf, clamp } from './core.ts';
 import type { Compiled, CompiledGroup, CompiledLayer, CompiledSegment, Value } from './types.ts';
 
 /** A camera at one moment. lens 0 is the flat camera (2D pan and zoom, z only orders and blurs). */
-export type Cam = { x: number; y: number; zoom: number; focus: number; aperture: number; z: number; lens: number; roll?: number };
+export type Cam = { x: number; y: number; zoom: number; focus: number; aperture: number; z: number; lens: number; roll?: number; shutter?: number };
 export const NO_CAM: Cam = { x: 0, y: 0, zoom: 1, focus: 0, aperture: 0, z: 0, lens: 0 };
 
 /** Where an element at (x, y, z) lands on a W × H frame: its distance from the eye, its scale, its centre on screen. */
@@ -94,6 +94,7 @@ export const camOf = (p: Record<string, any>): Cam => ({
   z: +p.z || 0,
   lens: Math.max(0, +p.lens || 0),
   ...(+p.roll ? { roll: +p.roll } : {}),
+  ...(+p.motionBlur ? { shutter: +p.motionBlur } : {}),
 });
 
 /** The group whose camera a group is seen through: itself, or for a shared group the space it shares. */

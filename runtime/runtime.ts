@@ -34,7 +34,7 @@ import { gradeOf, type Cube } from '../core/grade.ts';
 import { groupLook, sceneBlurrer, svgDefs } from './transitions.ts';
 import { seeded, settled } from './component-ctx.ts';
 import { cameraProps, camOf, spaceOf, NO_CAM, type Cam } from '../core/depth.ts';
-import { placeInDepth, flatGroupIndex, tilt, FLAT_EYE, onCard, flatCamera } from './depth.ts';
+import { placeInDepth, flatGroupIndex, tilt, FLAT_EYE, onCard, flatCamera, streak } from './depth.ts';
 import { paintTyping, typedText } from './typing.ts';
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -560,12 +560,9 @@ type Theme = 'light' | 'dark';
     // shutter is open for motionBlur degrees of the frame (180 by default) ending on this frame; the streak is a
     // directional blur (an SVG Gaussian stretched along x and y) on top of any blur the layer already has.
     let defs: SVGSVGElement | null = null;
-    function motionBlur(e: LayerEl, l: CompiledLayer, p: Record<string, any>, lt: number, cam: Cam) {
-      const angle = l.motionBlur === true ? 180 : Number(l.motionBlur) || 0;
-      const q = layerProps(l, lt - angle / 360 / C.meta.fps, C, theme);
-      const k = (l.fixed ? 1 : cam.zoom) * 0.3; // a box of length L has a standard deviation of about 0.3 L
-      const sx = Math.abs((Number(p.x) || 0) - (Number(q.x) || 0)) * k,
-        sy = Math.abs((Number(p.y) || 0) - (Number(q.y) || 0)) * k;
+    function motionBlur(e: LayerEl, l: CompiledLayer, p: Record<string, any>, lt: number, cam: Cam, prev: Cam | null) {
+      const angle = prev ? cam.shutter! : l.motionBlur === true ? 180 : Number(l.motionBlur) || 0;
+      const [sx, sy] = streak(l, p, layerProps(l, lt - angle / 360 / C.meta.fps, C, theme), cam, prev, C.meta.width, C.meta.height);
       if (sx < 0.3 && sy < 0.3) return;
       defs ??= svgDefs(root);
       const id = `mb-${depth}-${l.id}`.replace(/[^\w-]/g, '_');
@@ -735,10 +732,11 @@ type Theme = 'light' | 'dark';
         // the camera puts world point (x, y) at the frame centre, zoomed; a lens places each element itself (paintLayers)
         const placed = (look.drift ? `translateX(${look.drift}px) ` : '') + (cam && !cam.lens ? flatCamera(cam, C.meta.width, C.meta.height) : '');
         for (const w of worldEls.get(scene.id)!) w.style.transform = placed;
-        paintLayers(scene, cam, t);
+        // a camera with a shutter (motionBlur, degrees) smears everything in its space along the way it crossed the frame
+        paintLayers(scene, cam, t, cam?.lens && cam.shutter ? cameraAt(scene, lt - cam.shutter / 360 / C.meta.fps, t - cam.shutter / 360 / C.meta.fps) : null);
       });
     }
-    function paintLayers(scene: CompiledGroup, cam: Cam | null, t: number) {
+    function paintLayers(scene: CompiledGroup, cam: Cam | null, t: number, prev: Cam | null = null) {
       for (const l of scene.layers) {
         const e = nodes.get(l.id)!;
         if (l.type === 'adjustment') {
@@ -759,7 +757,7 @@ type Theme = 'light' | 'dark';
         const p = onCard(l, layerProps(l, own, C, theme), scene.layers, (m) => layerProps(m, t - m.start, C, theme));
         paintLayer(e, l, p, own, cam || NO_CAM);
         const s = cam?.lens ? placeInDepth(e, l, p, cam, C.meta.width, C.meta.height) : 1;
-        if (l.motionBlur && s) motionBlur(e, l, p, own, cam?.lens ? { ...cam, zoom: s } : cam || NO_CAM);
+        if ((l.motionBlur || (prev && !l.fixed && !p.points)) && s) motionBlur(e, l, p, own, cam?.lens && !prev ? { ...cam, zoom: s } : cam || NO_CAM, prev);
       }
     }
 

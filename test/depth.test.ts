@@ -307,3 +307,13 @@ test('a camera rolled clockwise sees the world turned the other way about the fr
   assert.ok(Math.abs(q.sx - 960) < 1e-6 && Math.abs(q.sy - (540 - 100)) < 1e-6, `a point right of centre is seen above it (${q.sx}, ${q.sy})`);
   assert.equal(camOf({ x: 0, y: 0, roll: 12 }).roll, 12);
 });
+
+test('a camera with a shutter streaks what it pans past and leaves what it follows sharp', async () => {
+  const { streak } = await import('../runtime/depth.ts');
+  const l = { id: 'a' } as any;
+  const cam = { x: 100, y: 0, zoom: 1, focus: 0, aperture: 0, z: 0, lens: 1600, shutter: 180 };
+  const prev = { ...cam, x: 0 };
+  const [sx, sy] = streak(l, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, cam, prev, 1920, 1080);
+  assert.ok(Math.abs(sx - 30) < 1e-9 && sy === 0);
+  assert.deepEqual(streak(l, { x: 100, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, cam, prev, 1920, 1080), [0, 0]);
+});

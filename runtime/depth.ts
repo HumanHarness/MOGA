@@ -108,6 +108,21 @@ export function flatCamera(cam: Cam, W: number, H: number): string {
   return `translate(${W / 2}px,${H / 2}px) scale(${cam.zoom}) rotate(${-(cam.roll || 0)}deg) translate(${-cam.x}px,${-cam.y}px)`;
 }
 
+/** How far a layer streaks while the shutter is open, as Gaussian standard deviations along x and y on screen (a box of
+ * length L has one of about 0.3 L): its own move, or, through a camera with a shutter (prev: the camera when it opened),
+ * the way its projection crossed the frame, so a fast pan smears the whole space and the thing it follows stays sharp. */
+export function streak(l: CompiledLayer, p: Record<string, any>, q: Record<string, any>, cam: Cam, prev: Cam | null, W: number, H: number): [number, number] {
+  if (!prev) {
+    const k = (l.fixed ? 1 : cam.zoom) * 0.3;
+    return [Math.abs((Number(p.x) || 0) - (Number(q.x) || 0)) * k, Math.abs((Number(p.y) || 0) - (Number(q.y) || 0)) * k];
+  }
+  const a = project(Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0, cam, W, H),
+    b = project(Number(q.x) || 0, Number(q.y) || 0, Number(q.z) || 0, prev, W, H);
+  if (a.d <= 0 || b.d <= 0) return [0, 0];
+  return [Math.min(MAX_STREAK, Math.abs(a.sx - b.sx) * 0.3), Math.min(MAX_STREAK, Math.abs(a.sy - b.sy) * 0.3)];
+}
+const MAX_STREAK = 90;
+
 export function tilt(p: Record<string, any>, eye: number): string {
   const x = Number(p.tiltX) || 0,
     y = Number(p.tiltY) || 0;
