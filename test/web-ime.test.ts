@@ -82,7 +82,9 @@ test('while an input method composes, its first character stays where the caret 
   for (const before of ['', 'hello there ', 'first line\nsecond ']) {
     const seen = await compose(p, before, "s'da'da'da'da");
     assert.deepEqual(new Set(seen.map(String)), new Set([String(seen[0])]), `${JSON.stringify(before)}: ${JSON.stringify(seen)}`);
-    assert.deepEqual(seen[0], [200, 300]);
+    // where the caret was: the field's corner, give or take the pixel a platform's font metrics round differently
+    const [x, y] = seen[0]!;
+    assert.ok(Math.abs(x! - 200) <= 1 && Math.abs(y! - 300) <= 1, `starts at ${seen[0]}`);
     // the composition over, the field has NSH's own place and wrapping again
     const after = await p.evaluate(() => {
       const ta = document.querySelector('textarea')!;

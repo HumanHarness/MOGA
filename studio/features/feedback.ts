@@ -385,10 +385,19 @@ export function quoteSelection(s: Selection | null) {
 
 // ---- looking at one component alone: the preview shows only it, the timeline zooms to its stretch
 export const solo = scoped<string | null>(null);
-/** Shows the picked component alone, or everything again (F). */
+/** Whether only what is picked shows on the preview: the one component, or the tracks of several. */
+export function isFocused() {
+  const l = selection()?.layer;
+  if (l) return solo() === l;
+  const ts = pickedTracks();
+  return ts.length > 0 && soloTracks().length === ts.length && ts.every((t) => soloTracks().includes(t));
+}
+/** Shows only what is picked, or everything again (F): one component alone, or the tracks several sit on. */
 export function toggleFocus() {
   const l = selection()?.layer;
-  if (l) solo.set(solo() === l ? null : l);
+  if (l) return solo.set(solo() === l ? null : l);
+  const ts = pickedTracks();
+  if (ts.length) soloTracks.set(isFocused() ? [] : ts);
 }
 /** The selection toolbar's words, given the focus by Enter once something is picked. */
 let sayInput: { focus(): void } | null = null;

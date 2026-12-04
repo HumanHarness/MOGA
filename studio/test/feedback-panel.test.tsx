@@ -37,9 +37,10 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:feedback-submit', { timeout: 3000 });
     await app.wait(300);
     await app.screenshot(out(`panel-writing-${colorScheme}`));
-    // let go of the pick: the head of the panel says how to pick something
+    // let go of the pick: the card goes, and the panel is the history alone
     await app.press('id:card-close');
-    await app.waitFor('id:feedback-hint', { timeout: 3000 });
+    await app.waitUntil(() => !app.shows('id:feedback-compose'), { timeout: 3000 });
+    expect(app.shows('id:feedback-hint')).toBe(false);
     // a comment on the timeline opens in its row
     await app.press('id:history >> label:批注：标题出现太慢');
     await app.waitFor('id:note-focus', { timeout: 5000 });
