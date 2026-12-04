@@ -1,5 +1,6 @@
-// The linear and circular progress indicators alone, their value stepping as an export reports it, for
-// progress-strip.test.tsx to film.
+// The linear and circular progress indicators and the progress button alone, their value stepping as an export reports
+// it, to watch or film how they move: `nsh run --target web --port 8811 test/progress/Strip.tsx`, then record the page
+// (Playwright's recordVideo, light and dark) and pull its frames with ffmpeg.
 import { mount, signal, View } from 'nsh';
 import { CircularProgress, LinearProgress } from '../../ui/progress';
 import { ProgressButton } from '../../ui/button';
