@@ -60,6 +60,15 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.press('id:menu-clear');
     await app.wait(400);
 
+    // a preview tab: its format, the message, its name, a video, another name; pinning and where tabs go; closing
+    await app.rightClick('id:tab-handle-composition-teaser');
+    await app.waitFor('id:tab-menu-rename', { timeout: 3000 });
+    expect(app.shows('id:tab-menu-quote')).toBe(true);
+    expect(app.shows('id:tab-menu-close')).toBe(true);
+    await app.wait(300);
+    await app.screenshot(out(`tab-${colorScheme}`));
+    await app.keyboard.press('Escape');
+
     // a tick on the play bar: open it, go there, quote it, settle it
     await app.rightClick('id:playbar-ticks >> label:标题停太久，最后半秒画面是死的，提前接下一个动作');
     await app.waitFor('text:跳到这里', { timeout: 3000 });

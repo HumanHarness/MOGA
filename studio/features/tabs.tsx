@@ -2,8 +2,11 @@
 // down the preview's left or right side (tab-column.tsx, under the pinned ones), or (a setting kept on this device)
 // along the preview's header.
 import { batch, computed, effect, platform, Scroll, signal, Text, untracked, View, type JSX, type ScrollRef, type ViewRef } from 'nsh';
-import { Button as Press, ContextMenu, MenuItem as MenuRow } from 'nsh/base';
-import { Menu } from 'nsh/desktop';
+import { Button as Press } from 'nsh/base';
+import { RightMenu, type MenuEntries, type MenuEntry } from '../ui/menu';
+import { copy } from './copy';
+import { openExport } from './export';
+import { RENAMED, renameItem } from './rename-item';
 import { t as tr } from 'nsh/i18n';
 import { Picker } from '../ui/select';
 import { spot } from '../ui/spot';
@@ -11,7 +14,7 @@ import { IconButton } from '../ui/button';
 import { Icon, type IconName } from '../ui/icon';
 import { KIND_NAME, tabIcon, tabTitle, tabTone } from './tab-look';
 export { docTitle, isSound, KIND_NAME, tabIcon, tabTitle, tabTone } from './tab-look';
-import { active, closeOtherTabs, closeTab, closeTabsRight, info, openTab, references, switchTab, tabs, type Tab } from '../store';
+import { active, closeOtherTabs, closeTab, closeTabsRight, info, mention, openTab, references, switchTab, tabs, tell, type Tab } from '../store';
 import { dragAt, draggingTab, dropAt } from '../panels';
 import { DragHandle, slotAmong, type DragMoves } from '../ui/panel';
 import { openFormat } from './format';
@@ -25,62 +28,73 @@ const PLACE_LABEL = { left: 'preview.tabs_left', right: 'preview.tabs_right', to
 export const placeTitle = (p: TabsPlace) => tr(PLACE_LABEL[p]);
 export const PLACES: TabsPlace[] = ['left', 'right', 'top'];
 /** Pinning and the places, for a tab's (or a pin's) right-click menu. */
-export const pinAndPlaces = (t: Tab | undefined): TabMenuItem[] => [
-  ...(t && tabsLayout() === 'vertical' && pinnable(t)
-    ? [pinned(t) ? { label: tr('preview.tab_unpin'), onSelect: () => unpin(t) } : { label: tr('preview.tab_pin'), onSelect: () => pin(t) }]
-    : []),
-  ...PLACES.filter((p) => p !== tabsPlace()).map((p) => ({ label: placeTitle(p), onSelect: () => setTabs({ place: p }) })),
+export const pinAndPlaces = (t: Tab | undefined): MenuEntries => [
+  t && tabsLayout() === 'vertical' && pinnable(t)
+    ? pinned(t)
+      ? { label: tr('preview.tab_unpin'), icon: 'pin-off', onSelect: () => unpin(t), testID: 'tab-menu-unpin' }
+      : { label: tr('preview.tab_pin'), icon: 'pin', onSelect: () => pin(t), testID: 'tab-menu-pin' }
+    : false,
+  ...PLACES.filter((p) => p !== tabsPlace()).map((p): MenuEntry => ({ label: placeTitle(p), icon: PLACE_ICON[p], onSelect: () => setTabs({ place: p }) })),
 ];
 
-// a tab's right-click menu, as in a browser: close it, the others, or the ones to its right
-export type TabMenuItem = { label: string; disabled?: boolean; onSelect: () => void };
-const tabMenu = (i: number): TabMenuItem[] => [
+/** What a tab of a composition, an asset or a reference can do as the library's row does: go into the message, have its
+ * name copied, become a video, take another name. */
+export const tabItems = (t: Tab | undefined): MenuEntries => {
+  if (!t || !(t.kind === 'composition' || t.kind === 'asset' || t.kind === 'reference')) return [];
+  const kind = t.kind;
+  const title = tabTitle(t);
+  return [
+    {
+      label: tr('menu.preview.quote'),
+      icon: 'quote',
+      onSelect: () => {
+        mention({ kind, id: t.name, label: title });
+        tell(tr('library.quoted', { title }));
+      },
+      testID: 'tab-menu-quote',
+    },
+    { label: tr('menu.copy_name'), icon: 'copy', onSelect: () => void copy(t.name, title), testID: 'tab-menu-copy' },
+    kind === 'composition' && { label: tr('library.export_as_video_one'), icon: 'film', onSelect: () => openExport([t.name]), testID: 'tab-menu-export' },
+    RENAMED.has(kind) && {
+      label: tr('menu.library.rename'),
+      icon: 'pencil-line',
+      onSelect: () => void renameItem(kind, t.name, title),
+      testID: 'tab-menu-rename',
+    },
+  ];
+};
+
+// a tab's right-click menu, as in a browser: what it is (its format, the message, its name, a video), where tabs go,
+// then closing it, the others, or the ones to its right
+const tabMenu = (i: number): MenuEntries => [
   // a composition's size and frame rate are changed from its tab (the preview's header keeps its room for the tabs)
-  ...(tabs()[i]?.kind === 'composition'
-    ? [
-        {
-          label: tr('format.title'),
-          onSelect: () => {
-            switchTab(i);
-            openFormat('edit');
-          },
-        },
-      ]
-    : []),
-  { label: tr('preview.tab_close'), onSelect: () => closeTab(i) },
-  { label: tr('preview.tab_close_others'), disabled: tabs().length < 2, onSelect: () => closeOtherTabs(i) },
-  { label: tr('preview.tab_close_right'), disabled: i >= tabs().length - 1, onSelect: () => closeTabsRight(i) },
+  tabs()[i]?.kind === 'composition' && {
+    label: tr('format.title'),
+    icon: 'ruler',
+    onSelect: () => {
+      switchTab(i);
+      openFormat('edit');
+    },
+    testID: 'tab-menu-format',
+  },
+  ...tabItems(tabs()[i]),
+  { type: 'separator' },
   // pinned, it stays at the top of the column; and the tabs move between the preview's sides and its header
   ...pinAndPlaces(tabs()[i]),
+  { type: 'separator' },
+  { label: tr('preview.tab_close'), icon: 'x', onSelect: () => closeTab(i), testID: 'tab-menu-close' },
+  { label: tr('preview.tab_close_others'), icon: 'x', disabled: tabs().length < 2, onSelect: () => closeOtherTabs(i) },
+  { label: tr('preview.tab_close_right'), icon: 'arrow-right-to-line', disabled: i >= tabs().length - 1, onSelect: () => closeTabsRight(i) },
 ];
 
-// a tab's drawn menu is open: its hint stays away, or it covers the menu and takes the first Escape
+// a tab's menu is open: its hint stays away, or it covers the menu and takes the first Escape
 export const tabMenuOpen = scoped(false);
-// the desktop's own menu: the hint stays away while it is open too, or it shows beside the menu
-export const popTabMenu = (items: TabMenuItem[], at: { x: number; y: number }) => {
-  tabMenuOpen.set(true);
-  void Promise.resolve(Menu.popup(items, at)).finally(() => tabMenuOpen.set(false));
-};
-/** Wraps a tab: on the web, where `Menu.popup` does nothing, its right click opens the same items drawn by the app. */
-export function TabMenu(props: { items: () => TabMenuItem[]; grow?: boolean; children: JSX.Element }) {
-  if (platform.os !== 'web') return props.children;
+/** Wraps a tab (or a pin) in its right-click menu, the system's on the desktop and drawn on the web. */
+export function TabMenu(props: { items: () => MenuEntries; grow?: boolean; children: JSX.Element }) {
   return (
-    <ContextMenu
-      class={props.grow ? 'min-w-0 flex-1' : 'min-w-0 shrink'}
-      popupClass="min-w-48 rounded-(--radius) bg-surface-container-highest p-(--space-2) shadow-lg"
-      trigger={props.children}
-      onOpenChange={(e) => tabMenuOpen.set(e.open)}
-    >
-      {props.items().map((m) => (
-        <MenuRow
-          disabled={m.disabled}
-          onSelect={m.onSelect}
-          class="rounded-(--radius-sm) px-(--space-4) py-(--space-3) hover:bg-accent focus:bg-accent disabled:opacity-40"
-        >
-          <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{m.label}</Text>
-        </MenuRow>
-      ))}
-    </ContextMenu>
+    <RightMenu items={props.items} class={props.grow ? 'min-w-0 flex-1' : 'min-w-0 shrink'} onOpenChange={(open) => tabMenuOpen.set(open)}>
+      {props.children}
+    </RightMenu>
   );
 }
 
@@ -327,7 +341,6 @@ export function OpenTabs(props: { add?: boolean; vertical?: boolean } = {}) {
                     <TabPeek t={t} placement={!v ? 'bottom' : tabsPlace() === 'right' ? 'left' : 'right'} off={tabMenuOpen()} grow={v && named(i)}>
                       <Press
                         onPress={() => switchTab(i)}
-                        onContextMenu={platform.os === 'web' ? undefined : (e) => popTabMenu(tabMenu(i), e.pagePosition)}
                         selected={i === active()}
                         class={`h-9 min-w-0 flex-row items-center gap-(--space-2) ${v && named(i) ? 'flex-1' : 'shrink'} ${named(i) ? 'pl-(--space-4) pr-(--space-2)' : 'px-(--space-3)'}`}
                         accessibilityLabel={`${KIND_NAME(t.kind)} ${title(t)}`}

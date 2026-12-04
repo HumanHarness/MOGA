@@ -6,7 +6,8 @@ import { draftSkill, examples, mention, openTab, refresh, tell, tellError, unmen
 import { isOpen, openSide, PREVIEW } from '../panels';
 import { here } from '../scope';
 import type { MenuEntries, MenuEntry } from '../ui/menu';
-import { afterYes, askName } from '../ui/ask';
+import { afterYes } from '../ui/ask';
+import { RENAMED, renameItem } from './rename-item';
 import { copy } from './copy';
 import { startPublish, startPublishFolder } from './publish';
 import { seek } from './assets-example';
@@ -172,7 +173,7 @@ export const menuOf = (r: Row) => (): MenuEntries => {
       RENAMED.has(r.kind) && {
         label: tr('menu.library.rename'),
         icon: 'pencil-line',
-        onSelect: () => void renameRow(r),
+        onSelect: () => void renameItem(r.kind, r.name, r.title),
         testID: `menu-rename-${r.kind}-${r.name}`,
       },
     !many && { label: tr('menu.copy_name'), icon: 'copy', onSelect: () => void copy(r.name, r.title), testID: `menu-copy-${r.kind}-${r.name}` },
@@ -201,8 +202,6 @@ export const menuOf = (r: Row) => (): MenuEntries => {
 
 /** What a library folder can hold (move_to_folder's kinds). */
 const FILED = new Set(['composition', 'asset', 'reference', 'template', 'example']);
-/** What `rename` renames, with every use of it. */
-const RENAMED = new Set(['composition', 'asset', 'component']);
 /** How each kind the library can delete is deleted (a commit each, which History brings back). */
 const DELETE: Partial<Record<string, (r: Row) => Promise<unknown>>> = {
   composition: (r) => op('delete_composition', { name: r.name }),
@@ -215,25 +214,6 @@ async function deleteRows(rows: Row[]) {
   try {
     for (const r of rows) await DELETE[r.kind]!(r);
     w.run(() => tell(rows.length > 1 ? tr('menu.library.deleted_n', { n: rows.length }) : tr('menu.library.deleted', { name: rows[0]!.title })));
-  } catch (e) {
-    w.run(() => tellError((e as Error).message, e));
-  }
-  await w.run(refresh);
-  await w.run(browse);
-}
-/** Asks for a new name and renames it everywhere it is used (`rename`). */
-async function renameRow(r: Row) {
-  const to = await askName({
-    title: tr('menu.library.rename_ask', { name: r.title }),
-    body: tr('menu.library.rename_body'),
-    name: r.name,
-    action: tr('menu.rename'),
-  });
-  if (!to) return;
-  const w = here();
-  try {
-    await op('rename', { kind: r.kind, from: r.name, to });
-    w.run(() => tell(tr('menu.library.renamed', { name: to })));
   } catch (e) {
     w.run(() => tellError((e as Error).message, e));
   }
