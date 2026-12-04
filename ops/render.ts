@@ -10,23 +10,23 @@
 // frames where that scene is visible; moving a scene in time reuses its frames.
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import type { Server } from 'node:http';
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import type { Browser, Page } from 'playwright';
 import { Effect, Exit, Cause, Schedule, Scope } from 'effect';
 import { createStageHandler, listen } from './stage-server.ts';
-import { MG, REPO, type Project, type Target } from './project.ts';
+import { MG, type Project, type Target } from './project.ts';
 import type { SiteCapture, SitePart, SiteSection, SiteStyle } from './sites.ts';
 import { findSections, freezeParts, hideConsent, readSheets, readSiteStyle, type FrozenPart } from './site-style.ts';
 import { openGrabber } from './frame-grab.ts';
 import * as diag from '../runtime/diag.ts';
-import type { Compiled, CompiledGroup, Doc, Range, TokenTree } from '../core/types.ts';
+import type { Compiled, Doc, Range, TokenTree } from '../core/types.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { mixSounds } from './sound-mix.ts';
 import { ENCODE_DEFAULTS, encodeArgs, pixelFormat, scaleCrop, type Crop, type Encode } from './encode.ts';
 import { checkGrading, launchChromium } from './chromium.ts';
 import { JobRunner, RenderError, within, type Progress } from './render-jobs.ts';
+import { frameKeys } from './frame-keys.ts';
 export { RenderError };
 export type { Job, JobStatus, Progress } from './render-jobs.ts';
 
@@ -71,68 +71,13 @@ export type VideoOptions = {
 };
 type Encoder = ChildProcessWithoutNullStreams & { finished: Promise<{ code: number | null; stderr: string }> };
 
-const CACHE_VERSION = 2;
-const STAGE_FILES = ['stage.html', 'runtime.ts', 'protocol.ts', 'adjust.ts', 'm3e.css', '../core/core.ts', '../core/grade.ts'].map((f) => `runtime/${f}`);
-let stageHash: string | undefined;
-const stageCodeHash = () =>
-  (stageHash ??= crypto
-    .createHash('sha1')
-    .update(STAGE_FILES.map((f) => fs.readFileSync(path.join(REPO, f), 'utf8')).join('\0'))
-    .digest('hex'));
 /** How long ffmpeg may go without taking a frame it is offered, and how long it may take to finish once it has them
  * all, before the render fails instead of waiting for ever. */
 const ENCODER_STALL_MS = Number(process.env.MOGA_ENCODER_STALL_MS) || 120_000;
 const ENCODER_FINISH_MS = Number(process.env.MOGA_ENCODER_FINISH_MS) || 600_000;
 let partials = 0;
-const sha1 = (v: unknown) => crypto.createHash('sha1').update(JSON.stringify(v)).digest('hex');
 const attempt = <A>(what: string, f: () => Promise<A>) =>
   Effect.tryPromise({ try: f, catch: (e) => new RenderError({ message: `${what}: ${(e as Error)?.message || e}` }) });
-
-// what a group paints, whatever time it is placed at: its elements with their windows counted from its start
-const sceneKey = (s: CompiledGroup) => {
-  const { start: _a, end: _b, startFrame: _c, endFrame: _d, index: _e, children: _f, layers, ...paint } = s;
-  return {
-    ...paint,
-    layers: layers.map(({ start: _s, end: _n, startFrame, endFrame, ...l }) => ({ ...l, from: startFrame - s.startFrame, to: endFrame - s.startFrame })),
-  };
-};
-
-// A video layer's frames come from its clip, so a frame's key also names the clip's size and age (a clip replaced
-// under the same name renders again).
-const footageStamp = (dir: string | undefined, s: CompiledGroup) =>
-  s.layers
-    .filter((l) => l.type === 'video')
-    .map((l) => {
-      const src = String(l.props.src ?? '');
-      // a linked video by its absolute path, else a path in the project
-      const f = dir && (path.isAbsolute(src) && fs.existsSync(src) ? src : path.resolve(dir, src.replace(/^\//, '')));
-      const st = f && fs.existsSync(f) ? fs.statSync(f) : null;
-      return st ? `${st.size}-${Math.round(st.mtimeMs)}` : '';
-    });
-
-export function frameKeys(c: Compiled, frames: number[], o: { theme?: Theme; scale: number; quality: number; alpha?: boolean; dir?: string }): string[] {
-  const fps = c.meta.fps;
-  const global = sha1({
-    v: CACHE_VERSION,
-    code: stageCodeHash(),
-    meta: { w: c.meta.width, h: c.meta.height, fps, bg: c.meta.background },
-    // what nested compositions paint (their documents and clips); which of their frames shows follows the outer time
-    nested: Object.entries(c.nested || {}).map(([name, n]) => [name, n.meta, n.groups.map((s) => [sceneKey(s), footageStamp(o.dir, s)])]),
-    components: Object.entries(c.doc.components || {}).map(([tag, x]) => [tag, x.v]), // an edited component draws again
-    tokens: c.tokens,
-    theme: o.theme || c.meta.theme,
-    scale: o.scale,
-    // a PNG with alpha is not the JPEG of the same frame
-    quality: o.alpha ? 'alpha' : o.quality,
-  });
-  const sceneHashes = new Map(c.groups.map((s) => [s.id, sha1([sceneKey(s), footageStamp(o.dir, s)])]));
-  return frames.map((n) =>
-    sha1([
-      global,
-      MG.groupsAt(c, n / fps).map((x) => [sceneHashes.get(x.group.id), x.group.index, Math.round(x.lt * fps), x.pin, x.inType, x.pout, x.outType]),
-    ]),
-  );
-}
 
 /** How many stage pages stay open between calls, and for how long (each holds a page's memory in Chromium). */
 const WARM_PAGES = 2;
