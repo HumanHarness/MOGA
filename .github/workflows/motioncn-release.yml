@@ -37,10 +37,11 @@ jobs:
       - name: The version, and whether npm has it yet
         id: version
         run: |
+          NAME=$(node -p 'require("./packages/cli/dist/package.json").name')
           VERSION=$(node -p 'require("./packages/cli/dist/package.json").version')
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          if npm view "motioncn@$VERSION" version >/dev/null 2>&1; then
-            echo "motioncn $VERSION is already on npm"; echo "publish=false" >> "$GITHUB_OUTPUT"
+          if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
+            echo "$NAME $VERSION is already on npm"; echo "publish=false" >> "$GITHUB_OUTPUT"
           else
             echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
