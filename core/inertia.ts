@@ -179,3 +179,41 @@ export function inertiaIssues(c: Compiled): InertiaIssue[] {
   }
   return out;
 }
+
+/** A speed change sharper than this (px/s per s, at 1080p, in the space the layer moves in) is a jolt, not an ease. */
+const JOLT = 500_000,
+  JOLT_FAST = 3000;
+/**
+ * Jolts: moments a moving layer's speed jumps from one frame to the next (a lift, a clamp or a key that kinks its path),
+ * where a real thing speeds up and brakes smoothly, like a car. Its own keyed moves only, in the composition's space.
+ */
+export function joltIssues(c: Compiled): { layer: string; t: number; from: number; to: number }[] {
+  const out: { layer: string; t: number; from: number; to: number }[] = [];
+  const scale = 1080 / c.meta.height,
+    dt = 1 / 60;
+  for (const g of c.groups)
+    for (const l of g.layers) {
+      if (l.fixed || !l.anim.some((a) => MOVE_PROPS.has(a.prop) && a.prop !== 'rotate')) continue;
+      // (a move while it cannot be seen is a jump into place, not a jolt)
+      const at = (t: number) => {
+        const p = layerProps(l, t - l.start, c);
+        return [Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0, Number(p.opacity ?? 1)];
+      };
+      const end = Math.min(l.end, duration(c));
+      let a = at(l.start),
+        b = at(l.start + dt),
+        last = -Infinity;
+      for (let t = l.start + 2 * dt; t < end; t += dt) {
+        const n = at(t);
+        const v0 = Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!, b[2]! - a[2]!) / dt,
+          v1 = Math.hypot(n[0]! - b[0]!, n[1]! - b[1]!, n[2]! - b[2]!) / dt;
+        const seen = Math.min(a[3]!, b[3]!, n[3]!) >= 0.3;
+        if (seen && (Math.abs(v1 - v0) / dt) * scale > JOLT && Math.max(v0, v1) * scale > JOLT_FAST && t - last > 0.5) {
+          out.push({ layer: l.id, t: Math.round(t * c.meta.fps) / c.meta.fps, from: Math.round(v0 * scale), to: Math.round(v1 * scale) });
+          last = t;
+        }
+        [a, b] = [b, n];
+      }
+    }
+  return out;
+}

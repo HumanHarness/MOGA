@@ -8,6 +8,8 @@ import type { CompiledLayer } from '../core/types.ts';
  * depth space: its centre where its z projects to, scaled by its distance, nearer over farther, blurred by the lens.
  * Answers the scale it is drawn at, or 0 when it has passed the camera (then it is hidden); 1 for an element on the frame.
  */
+/** The stacking order of an element in front (props.front): over every depth, under the frame's fixed ones. */
+const FRONT = 10_000_000;
 export function placeInDepth(e: HTMLElement, l: CompiledLayer, p: Record<string, any>, cam: Cam, W: number, H: number): number {
   // an element on the frame (fixed) is drawn over the whole space, ordered among the others on the frame by its z
   if (l.fixed) {
@@ -27,6 +29,9 @@ export function placeInDepth(e: HTMLElement, l: CompiledLayer, p: Record<string,
   e.style.transform = `translate(${q.sx}px,${q.sy}px) translate(-50%,-50%) ${tilt(p, cam.lens * cam.zoom)}rotate(${(p.rotate || 0) - (cam.roll || 0)}deg) scale(${(p.scale ?? 1) * q.s})`;
   // an element on a card is drawn in its card's depth, so the card's parts keep their order however it turns
   e.style.zIndex = depthIndex(p.cardZ === undefined ? q.d : cam.lens + cam.z - Number(p.cardZ));
+  // front: drawn over everything else in the space wherever its depth puts it (a carrier that must never go behind a
+  // card it flies past), still under what is fixed on the frame
+  if (Number(p.front) > 0) e.style.zIndex = String(FRONT);
   if (seen < 1) e.style.opacity = String(clamp(Number(p.opacity ?? 1)) * seen);
   // a CSS filter is drawn before the transform scales it: divide by the scale to get screen px
   const blur = (Number(p.blur) || 0) + lensBlur(q.d, cam);

@@ -9,6 +9,7 @@ The depth guide says what a carried cut is. This is how to make a whole film of 
 ## 1. One carrier, handed over, never swapped
 
 - One `m3e-shape` component in the outer depth space carries every cut. Between cuts it is hidden; it never appears from nowhere.
+- Give it `front: 1`: it draws over every card in the space (and under fixed layers), so it never flickers behind a shot it flies past or one that is still fading out.
 - **Lift off:** fade the carrier in (about 0.14 s) exactly over the element it takes (same box, radius, colour, rotation, `z`), then hide that element under it (clip it to nothing). Nothing disappears: the viewer sees one thing start to move.
 - **Land:** reveal the next element under the carrier while it is still opaque, then fade the carrier. Land when the next shot is already in (opacity ≥ 0.97), with the carrier's final shape, size, rotation and `z` equal to the element it becomes. A spin always ends on whole turns that finish at that element's own rotation.
 - On the way it changes colour to blend into what it lands on (the shape's colour, a trail's stroke). Keep the carrier's own colour for most of the flight and turn in the last fifth, or the line fades into the ground mid-air.
@@ -19,6 +20,7 @@ The depth guide says what a carried cut is. This is how to make a whole film of 
 - A flight is a curve with a little character: a swing, one loop, a couple of hops, a short corkscrew. Keep each flourish small (offsets about a third of the distance or less) and few (two bends, not four); fast tight zigzags read as jitter. Too plain is worse: a single slow ramp loses the energy (one review called it "not as good").
 - Pace: about 1.4–2.3 s for a cut, averaging about 2,000–2,400 px/s in the world it crosses (a reviewer's "9 out of 10" against a quicker take). Much slower reads as dragging.
 - Ease each flight in and out (slow in, slow out) with a little anticipation; a spin may ride along, ending on whole turns.
+- Speed up and brake like a car: never lift, clamp or nudge a path's points after its timing is laid, or the shape jumps tens of thousands of px/s in one frame. Use `front` for stacking instead of moving it in `z`. `lint` checks this: `motion/jolt`.
 - A carrier that hits its target hands over and is gone; it adds no ripple of its own. If an impact needs showing, it is the carrier's own shape echoed, not a generic circle.
 
 ## 3. Inertia: leave the way the old one was going
@@ -32,7 +34,7 @@ The depth guide says what a carried cut is. This is how to make a whole film of 
 
 - Lay the shots out like a winding road in depth: each at its own `x`, `y`, `z` and angle, the next further down (lower `z`), not stacked on one axis. Vary where each flight goes (rise, sink, swing wide); the same "fly up" every cut gets repetitive fast.
 - The next shot starts coming in about 0.8 s before the carrier lands, so the middle of a flight is never an empty frame.
-- The camera follows the carrier: a spring (about 2.4 Hz, damping 0.8) chasing the carrier's position, keyed every few frames, so it lags a little, overshoots a little and settles. It banks into a turn (roll from sideways speed, at most about 5°) and is level again when a shot rests.
+- The camera follows the carrier: a spring (about 2.4 Hz, damping 0.8) chasing the carrier's position, keyed every few frames, so it lags a little, overshoots a little and settles. Aim it at the carrier's actual keys about 0.1 s ahead (a spring always trails), and never let it come closer than about 0.85 of the lens distance, or a fast carrier is pushed out of the frame. `lint` checks this: `depth/subject-lost` flags any stretch where what the camera follows is off screen. It banks into a turn (roll from sideways speed, at most about 5°) and is level again when a shot rests.
 - The camera flies through the shot it leaves; that brief whoosh of a blurred card is part of the look. `lint` notes each one for review (`depth/lens-sweep`): confirm it is a whoosh past the lens, not a shot that hides the carrier or the next shot.
 - While a shot rests the camera drifts (a slow push and a small sway, about 10 px), so no frame is truly still; a logo or title sequence that must read may hold completely still.
 - Keep exaggeration modest: offsets about half of the first instinct, and a zoom at rest of at most about 10%.

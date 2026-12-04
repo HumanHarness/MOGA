@@ -15,8 +15,8 @@ import {
   inGroupTime,
   siblingGroups,
 } from './core.ts';
-import { depthIssues, focusIssues, lensSweeps } from './depth.ts';
-import { inertiaIssues } from './inertia.ts';
+import { depthIssues } from './depth.ts';
+import { flightIssues } from './flight-lint.ts';
 import { COMPOSITION_ICONS, LABELS, inlineCompositions, isCompositionIcon, isLabel } from './labels.ts';
 import type { Compiled, CompiledLayer, Components, Issue, MotionLimits, MotionRole, PropSchema, Severity } from './types.ts';
 
@@ -51,9 +51,17 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
     sev: 'review',
     doc: "Nothing moves for longer than the taste's maxHold (3 s by default). Add a moving hold or cut sooner, or confirm the stillness is meant.",
   },
+  'depth/subject-lost': {
+    sev: 'warn',
+    doc: 'The element the camera follows (its focus names it) is on and yet out of the frame: the follow lags behind a fast take-off or pushes in so close that it loses what it follows. Aim the follow a little ahead, or keep the camera further back.',
+  },
   'depth/lens-sweep': {
     sev: 'review',
     doc: 'Something still on screen passes right by the camera and fills much of the frame: it sweeps the lens as one huge blur and is gone (a shot the camera flies through). Fine as a brief whoosh; if it hides what the viewer follows, fade it out or move it aside before the camera reaches it.',
+  },
+  'motion/jolt': {
+    sev: 'warn',
+    doc: "A moving element's speed jumps from one frame to the next. Real things speed up and brake smoothly, like a car: ease the move, and change a path before its speed is laid along it, never after.",
   },
   'motion/inertia': {
     sev: 'warn',
@@ -766,26 +774,6 @@ export function lintDoc(
       );
   });
   for (const d of depthIssues(c)) add(d.rule, d.layer ? { layer: d.layer } : {}, d.message, d.fix);
-  for (const f of lensSweeps(c))
-    add(
-      'depth/lens-sweep',
-      { layer: f.layer, t: f.from },
-      `${f.from.toFixed(2)}–${f.to.toFixed(2)} s: it passes right by the camera while it fills the frame`,
-      'Fade it out (or move it aside) before the camera reaches it.',
-    );
-  for (const f of inertiaIssues(c))
-    add(
-      'motion/inertia',
-      { layer: f.layer, t: f.t },
-      `${f.t.toFixed(2)} s: leaves at ${f.speed} px/s, ${f.turn}° away from "${f.from}", which was moving at ${f.carried} px/s`,
-      'Start it off the way the old one was going (carry its speed), then turn on an arc toward where it lands.',
-    );
-  for (const f of focusIssues(c))
-    add(
-      'depth/out-of-focus',
-      { layer: '@camera', t: f.from },
-      `${f.from.toFixed(2)}–${f.to.toFixed(2)} s: nothing on screen is in focus (focus at z ${Math.round(f.focus)})`,
-      'Keep the focus on what the shot is about: name that element ("@id") or give its z at those times, or lower the aperture.',
-    );
+  for (const f of flightIssues(c)) add(f.rule, { layer: f.layer, t: f.t }, f.message, f.fix);
   return issues;
 }

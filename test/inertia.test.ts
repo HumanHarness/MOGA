@@ -50,3 +50,45 @@ test('a shape that takes over a moving playhead and leaves backwards is flagged;
   assert.match(back[0]!.message, /180° away from "shot\/head"/);
   assert.equal(issues(600).length, 0);
 });
+
+test('a move whose speed jumps in one frame is a jolt; the same distance eased is not', () => {
+  const run = (jump: boolean) => {
+    const d = {
+      version: 2,
+      meta: { width: 1920, height: 1080, fps: 60, duration: 2 },
+      elements: [
+        {
+          id: 'dot',
+          type: 'shape',
+          props: { x: 100, y: 540, w: 40, h: 40, fill: '#333' },
+          anim: jump
+            ? [
+                { prop: 'x', from: 100, to: 200, at: 0, dur: 1, ease: 'linear' },
+                { prop: 'x', from: 200, to: 1800, at: 1, dur: 1 / 60, ease: 'linear' },
+              ]
+            : [{ prop: 'x', from: 100, to: 1800, at: 0, dur: 1.5, ease: lin(1.5) }],
+        },
+      ],
+    };
+    return lintDoc(MG.compile(d as any, {})).filter((i) => i.rule === 'motion/jolt');
+  };
+  assert.equal(run(true).length, 1);
+  assert.equal(run(false).length, 0);
+});
+
+test('lint: the element the camera follows going out of the frame is a lost subject', () => {
+  const run = (to: number) => {
+    const d = {
+      version: 2,
+      meta: { width: 1920, height: 1080, fps: 30, duration: 2 },
+      camera: { props: { lens: 1600, aperture: 5, focus: '@dot' } },
+      elements: [
+        { id: 'card', type: 'shape', props: { x: 960, y: 540, w: 1200, h: 700, fill: '#eee' } },
+        { id: 'dot', type: 'shape', props: { x: 960, y: 540, w: 40, h: 40, fill: '#333' }, anim: [{ prop: 'x', to, at: 0.5, dur: 0.5, ease: lin(0.5) }] },
+      ],
+    };
+    return lintDoc(MG.compile(d as any, {})).filter((i) => i.rule === 'depth/subject-lost');
+  };
+  assert.equal(run(1400).length, 0);
+  assert.equal(run(4000).length, 1);
+});

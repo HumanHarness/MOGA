@@ -300,3 +300,43 @@ export function lensSweeps(c: Compiled): { layer: string; from: number; to: numb
   }
   return out;
 }
+
+/**
+ * Spans where the element the camera follows (its focus names it, "@id") is visible and yet out of the frame, or past
+ * the camera: a follow that lags or pushes in too far loses its subject. A deliberate rush at the lens is allowed
+ * (allow.lens).
+ */
+export function subjectLost(c: Compiled): { layer: string; from: number; to: number }[] {
+  const out: { layer: string; from: number; to: number }[] = [];
+  const W = c.meta.width,
+    H = c.meta.height,
+    len = duration(c),
+    dt = 1 / 30;
+  for (const g of c.groups) {
+    if (!g.camera || g.parent !== null) continue;
+    for (const id of new Set(focusRefs(g.camera).map((r) => r.id))) {
+      const l = g.layers.find((m) => m.id === id || m.name === id);
+      if (!l || l.fixed || l.allow?.lens) continue;
+      let from = -1;
+      const close = (t: number) => {
+        if (from >= 0 && t - from >= 2 * dt - 1e-9) out.push({ layer: l.id, from, to: t });
+        from = -1;
+      };
+      for (let t = 0; t < len; t += dt) {
+        let lost = false;
+        if (layerLive(l, g, t)) {
+          const p = layerProps(l, t - l.start, c);
+          if (Number(p.opacity ?? 1) >= 0.5) {
+            const cam = camOf(cameraProps(g.camera, t, t, c));
+            const q = project(Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0, cam, W, H);
+            lost = q.d <= NEAR * cam.lens || q.sx < 0 || q.sx > W || q.sy < 0 || q.sy > H;
+          }
+        }
+        if (lost && from < 0) from = t;
+        if (!lost) close(t);
+      }
+      close(len);
+    }
+  }
+  return out;
+}
