@@ -2,7 +2,8 @@
 // say what it is for, then its tabs or actions) and a body that takes the rest. Every panel in the window is one of
 // these, so gaps, header heights and colors stay the same everywhere and follow the theme.
 import { inContent, uiZoom } from './zoom';
-import { createMotion, effect, platform, reduceMotion, Text, untracked, View, type JSX, type ViewRef } from 'nsh';
+import { createMotion, effect, platform, reduceMotion, signal, Text, untracked, View, type JSX, type ViewRef } from 'nsh';
+import { ARROW, dragCursor } from './cursors';
 import { ContextMenu, MenuItem as DrawnItem, Button as Press, Tooltip } from 'nsh/base';
 import { Menu, type MenuItem } from 'nsh/desktop';
 import { IconButton } from './button';
@@ -224,17 +225,29 @@ export type DragMoves = { grant: (e: At) => void; move: (e: At) => void; release
 /** What drags something by a handle: a panel (its header, a tab, its rail switch) or a preview tab along its strip. A
  * move past a few points claims the pointer from the press inside, so a click stays a click. */
 export function DragHandle(props: { drag: DragMoves; movable?: () => boolean; class?: string; children?: JSX.Element }) {
+  const held = signal(false);
   return (
     <View
       class={props.class}
+      // it can be picked up and moved: the hand, closed while it is
+      style={{ cursor: (props.movable?.() ?? true) ? dragCursor(held()) : ARROW }}
       // a finger starts a drag only by moving sideways, so a swipe up or down on the rail (or a header) scrolls it
       panActivation={DRAG_SIDEWAYS}
       onMoveShouldSetResponderCapture={(_, g) => (props.movable?.() ?? true) && Math.hypot(g.dx, g.dy) > 4 * uiZoom()}
       // the window's points into the content's, under the interface zoom (the guide calls drag with the content's)
-      onResponderGrant={(e) => props.drag.grant(inContent(e))}
+      onResponderGrant={(e) => {
+        held.set(true);
+        props.drag.grant(inContent(e));
+      }}
       onResponderMove={(e) => props.drag.move(inContent(e))}
-      onResponderRelease={(e) => props.drag.release(inContent(e))}
-      onResponderTerminate={(e) => props.drag.cancel(inContent(e))}
+      onResponderRelease={(e) => {
+        held.set(false);
+        props.drag.release(inContent(e));
+      }}
+      onResponderTerminate={(e) => {
+        held.set(false);
+        props.drag.cancel(inContent(e));
+      }}
     >
       {props.children}
     </View>
