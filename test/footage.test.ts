@@ -40,5 +40,6 @@ test('every shot is a function of the loop phase alone', () => {
   assert.doesNotMatch(src, /Math\.random|Date\.now|performance\.now/);
   // the shaders see time only as uA, the phase; uT (seconds) would run past the loop
   assert.doesNotMatch(src.replace(/^.*\/\/.*$/gm, ''), /\buT\b/);
-  assert.match(src, /uA: \(\(\(t % loop\) \+ loop\) % loop \/ loop\) \* Math\.PI \* 2/);
+  // uA runs once round per loop: from t modulo the loop, over the loop, times 2π
+  assert.match(src.replace(/[()\s]/g, ''), /uA:t%loop\+loop%loop\/loop\*Math\.PI\*2/);
 });
