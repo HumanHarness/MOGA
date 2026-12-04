@@ -11,11 +11,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { EventEmitter } from 'node:events';
 import type { Server } from 'node:http';
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import type { Browser, Page } from 'playwright';
-import { Effect, Data, Fiber, Exit, Cause, Schedule, Scope } from 'effect';
+import { Effect, Exit, Cause, Schedule, Scope } from 'effect';
 import { createStageHandler, listen } from './stage-server.ts';
 import { MG, REPO, type Project, type Target } from './project.ts';
 import type { SiteCapture, SitePart, SiteSection, SiteStyle } from './sites.ts';
@@ -27,8 +26,9 @@ import { ffmpeg } from './ffmpeg.ts';
 import { mixSounds } from './sound-mix.ts';
 import { ENCODE_DEFAULTS, encodeArgs, pixelFormat, scaleCrop, type Crop, type Encode } from './encode.ts';
 import { checkGrading, launchChromium } from './chromium.ts';
-
-export class RenderError extends Data.TaggedError('RenderError')<{ message: string }> {}
+import { JobRunner, RenderError, within, type Progress } from './render-jobs.ts';
+export { RenderError };
+export type { Job, JobStatus, Progress } from './render-jobs.ts';
 
 export type Theme = 'light' | 'dark';
 export type StagePage = Page & { errors: string[] };
@@ -55,7 +55,6 @@ export type PreviewResult = {
   rendered?: number;
   cached?: number;
 };
-export type Progress = (done: number, total: number) => void;
 export type VideoOptions = {
   out: string;
   workers?: number;
@@ -70,19 +69,6 @@ export type VideoOptions = {
   crop?: Crop;
   onFrame?: Progress;
 };
-export type JobStatus = 'running' | 'done' | 'failed' | 'cancelled';
-export type Job = {
-  id: string;
-  kind: string;
-  input: unknown;
-  status: JobStatus;
-  done: number;
-  total: number;
-  started: string;
-  finished?: string;
-  result?: unknown;
-  error?: string;
-};
 type Encoder = ChildProcessWithoutNullStreams & { finished: Promise<{ code: number | null; stderr: string }> };
 
 const CACHE_VERSION = 2;
@@ -93,6 +79,11 @@ const stageCodeHash = () =>
     .createHash('sha1')
     .update(STAGE_FILES.map((f) => fs.readFileSync(path.join(REPO, f), 'utf8')).join('\0'))
     .digest('hex'));
+/** How long ffmpeg may go without taking a frame it is offered, and how long it may take to finish once it has them
+ * all, before the render fails instead of waiting for ever. */
+const ENCODER_STALL_MS = Number(process.env.MOGA_ENCODER_STALL_MS) || 120_000;
+const ENCODER_FINISH_MS = Number(process.env.MOGA_ENCODER_FINISH_MS) || 600_000;
+let partials = 0;
 const sha1 = (v: unknown) => crypto.createHash('sha1').update(JSON.stringify(v)).digest('hex');
 const attempt = <A>(what: string, f: () => Promise<A>) =>
   Effect.tryPromise({ try: f, catch: (e) => new RenderError({ message: `${what}: ${(e as Error)?.message || e}` }) });
@@ -161,11 +152,9 @@ function mediaStamp(dir: string): string {
   return out.join('\n');
 }
 
-export class Renderer extends EventEmitter<{ job: [Job] }> {
+export class Renderer extends JobRunner {
   project: Project;
   baseUrl: string | null;
-  jobs = new Map<string, Job & { fiber: Fiber.Fiber<unknown, unknown> }>();
-  private seq = 0;
   private starting: Promise<Browser> | null = null;
   private launched: Browser | null = null;
   private server: Server | null = null;
@@ -442,13 +431,15 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
             for (let i = mine >= 0 ? mine : next++; i < todo.length; i = next++) {
               mine = i;
               const { n: f, key } = todo[i];
-              if (fs.existsSync(file(key))) continue; // a retry resumes where it stopped
-              yield* attempt(`frame ${f}`, async () => {
-                const buf = await diag.span('render.capture', () => grab(f, o.quality));
-                const tmp = `${file(key)}.${process.pid}.tmp`;
-                fs.writeFileSync(tmp, buf);
-                fs.renameSync(tmp, file(key));
-              });
+              // painted since this render looked (a retry resuming, or another render of the same frames running
+              // alongside): handed on like any other, or the encoder waits for it for ever
+              if (!fs.existsSync(file(key)))
+                yield* attempt(`frame ${f}`, async () => {
+                  const buf = await diag.span('render.capture', () => grab(f, o.quality));
+                  const tmp = `${file(key)}.${process.pid}.tmp`;
+                  fs.writeFileSync(tmp, buf);
+                  fs.renameSync(tmp, file(key));
+                });
               mine = -1;
               ready(key);
               done++;
@@ -483,6 +474,10 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
   }
 
   videoE(target: Target, o: VideoOptions): Effect.Effect<VideoResult, RenderError> {
+    // the video is written beside its name and moved there once whole: a render that fails or is cancelled leaves
+    // no half a file, and two renders of one file (one from the command line, say) never write into each other
+    const ext = path.extname(o.out);
+    const partial = path.join(path.dirname(o.out), `.${path.basename(o.out, ext)}.${process.pid}-${++partials}.partial${ext}`);
     return Effect.gen({ self: this }, function* () {
       // a render wants the memory: the pages kept for the next still go first
       yield* Effect.promise(() => this.dropKept());
@@ -498,14 +493,19 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
       const { r, encoded } = yield* Effect.scoped(
         Effect.gen({ self: this }, function* () {
           const crop = o.crop && scaleCrop(o.crop, o.scale ?? 1, c.meta.width, c.meta.height);
-          const ff = yield* this.encoderR(o.out, c.meta.fps, fast, o.encode, { alpha: o.alpha, crop });
+          const ff = yield* this.encoderR(partial, c.meta.fps, fast, o.encode, { alpha: o.alpha, crop });
           const feed = (async () => {
             for (let k = 0; k < total; k++) {
               while (!files[k]) {
                 if (failed) return;
                 await new Promise<void>((res) => (wake = res));
               }
-              if (!diag.span('render.write', () => ff.stdin.write(fs.readFileSync(files[k]!)))) await new Promise((res) => ff.stdin.once('drain', res));
+              if (!diag.span('render.write', () => ff.stdin.write(fs.readFileSync(files[k]!))))
+                await within(
+                  ENCODER_STALL_MS,
+                  new Promise((res) => ff.stdin.once('drain', res)),
+                  `ffmpeg took no frame for ${ENCODER_STALL_MS / 1000} s (at frame ${k + 1} of ${total})`,
+                );
             }
             ff.stdin.end();
           })();
@@ -529,8 +529,14 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
               }),
             ),
           );
+          // every frame is in the cache now: whatever the feed still waits for is handed on, so it can never wait for ever
+          r.files.forEach((f, k) => (files[k] ??= f));
+          wake?.();
           yield* attempt('encode', () => diag.span('render.encode', () => feed));
-          return { r, encoded: yield* Effect.promise(() => ff.finished) };
+          const encoded = yield* attempt('encode', () =>
+            within(ENCODER_FINISH_MS, ff.finished, `ffmpeg did not finish ${ENCODER_FINISH_MS / 60_000} min after its last frame`),
+          );
+          return { r, encoded };
         }),
       );
       if (encoded.code) return yield* new RenderError({ message: 'ffmpeg: ' + encoded.stderr.trim() });
@@ -538,13 +544,14 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
         yield* attempt('sound', async () =>
           mixSounds(
             this.project.dir,
-            o.out,
+            partial,
             c.meta.sounds!,
             range.fromFrame / c.meta.fps,
             (range.toFrame - range.fromFrame) / c.meta.fps,
             o.encode?.audio ?? ENCODE_DEFAULTS[fast ? 'draft' : 'final'].audio,
           ),
         );
+      fs.renameSync(partial, o.out);
       const k = o.scale ?? 1;
       const size = o.crop ? scaleCrop(o.crop, k, c.meta.width, c.meta.height) : { w: Math.round(c.meta.width * k), h: Math.round(c.meta.height * k) };
       return {
@@ -558,7 +565,7 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
         cached: r.cached,
         seconds: +((Date.now() - t0) / 1000).toFixed(1),
       };
-    });
+    }).pipe(Effect.ensuring(Effect.sync(() => fs.rmSync(partial, { force: true }))));
   }
 
   // PNG per frame number. Not cached: goldens and checks want a fresh paint. Named by frame.
@@ -746,58 +753,10 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
     return this.run(this.siteE(url, outDir));
   }
 
-  // ---------------------------------------------------------------- background jobs
-  // For long-lived servers (MCP, HTTP). cancel() interrupts the job; its scopes close every page and kill
-  // every encoder it opened. Progress is emitted as 'job' events (the HTTP server streams them).
-  start<A>(kind: string, input: unknown, make: (progress: Progress) => Effect.Effect<A, RenderError>): Job {
-    const id = `${kind}-${++this.seq}`;
-    const job: Job = { id, kind, input, status: 'running', done: 0, total: 0, started: new Date().toISOString() };
-    const emit = () => this.emit('job', { ...job });
-    const fiber = Effect.runFork(
-      make((done, total) => {
-        job.done = done;
-        job.total = total;
-        emit();
-      }),
-    );
-    this.jobs.set(id, Object.assign(job, { fiber }) as Job & { fiber: Fiber.Fiber<unknown, unknown> });
-    Effect.runPromise(Fiber.await(fiber)).then((exit) => {
-      if (Exit.isSuccess(exit)) Object.assign(job, { status: 'done', result: exit.value });
-      else if (Cause.hasInterruptsOnly(exit.cause)) job.status = 'cancelled';
-      else Object.assign(job, { status: 'failed', error: String((Cause.squash(exit.cause) as Error)?.message ?? Cause.pretty(exit.cause)) });
-      job.finished = new Date().toISOString();
-      emit();
-    });
-    emit();
-    return this.describe(id);
-  }
-  describe(id: string): Job {
-    const job = this.jobs.get(id);
-    if (!job) throw new Error(`job "${id}" not found`);
-    const { fiber: _f, ...rest } = job;
-    return rest;
-  }
-  list(): Job[] {
-    return [...this.jobs.keys()].map((id) => this.describe(id));
-  }
-  async wait(id: string): Promise<Job> {
-    const job = this.jobs.get(id);
-    if (!job) throw new Error(`job "${id}" not found`);
-    await Effect.runPromise(Fiber.await(job.fiber));
-    await new Promise((r) => setImmediate(r)); // let the status update land
-    return this.describe(id);
-  }
-  async cancel(id: string): Promise<Job> {
-    const job = this.jobs.get(id);
-    if (!job) throw new Error(`job "${id}" not found`);
-    if (job.status === 'running') await Effect.runPromise(Fiber.interrupt(job.fiber));
-    return this.wait(id);
-  }
-
   async close(): Promise<void> {
     for (const w of this.warm.values()) clearTimeout(w.timer);
     this.warm.clear();
-    for (const job of this.jobs.values()) if (job.status === 'running') await Effect.runPromise(Fiber.interrupt(job.fiber));
+    await this.stopJobs();
     if (this.launched) await this.launched.close();
     if (this.server) {
       this.server.closeAllConnections(); // keep-alive sockets would hold the process open

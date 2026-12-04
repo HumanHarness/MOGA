@@ -27,8 +27,8 @@ import { S, background, langSuffix, needTarget, range, rel, stretch, target, toF
 import { MG, Project, type Target } from './project.ts';
 import { searchElements } from './element-search.ts';
 import { motionPresets } from './motion-presets.ts';
-import { contactSheet, lookSheet, type Progress, type Still } from './render.ts';
-import { RENDER_OPERATIONS } from './registry/render.ts';
+import { contactSheet, lookSheet, type PreviewResult, type Progress, type Still } from './render.ts';
+import { JOB_OPERATIONS, RENDER_OPERATIONS, asJob } from './registry/render.ts';
 import { check as lint, ci, keyFrames, layersAt, overStretch, proveGuard } from './verify.ts';
 import { codeRules, describeRules, fileOf as ruleFile, loadRule, runCodeRules } from './code-rules.ts';
 import { Library, applyTemplate, trackOf, type Example } from './library.ts';
@@ -3595,42 +3595,23 @@ export const OPERATIONS: Operation[] = [
           name,
           onFrame,
         });
-      if (background(ctx, i)) return ctx.renderer.start('preview', i, program);
-      const r = await ctx.renderer.run(program());
-      return {
+      const shape = (r: PreviewResult) => ({
         ...r,
         from: +rg.from.toFixed(3),
         to: +rg.to.toFixed(3),
         video: r.video && rel(ctx, r.video),
         file: r.strip && rel(ctx, r.strip),
         strip: undefined,
-      };
+      });
+      // over MCP a long preview is a job too, waited for while the call can wait
+      if (background(ctx, i) || ctx.surface === 'mcp') {
+        const job = ctx.renderer.start('preview', i, program, { shape });
+        return background(ctx, i) ? job : asJob(ctx, job);
+      }
+      return shape(await ctx.renderer.run(program()));
     },
   },
-  {
-    name: 'jobs',
-    writes: true,
-    fr: 'FR4',
-    description:
-      'Background render jobs (render with background: true) with status and progress (done/total frames). With job, that one job; wait=true waits for it to finish; cancel=true stops it (frames already rendered stay cached, so rendering again reuses them).',
-    input: {
-      type: 'object',
-      properties: { job: { type: 'string' }, wait: { type: 'boolean', default: false }, cancel: { type: 'boolean', description: 'With job: stop it' } },
-    },
-    run: async (ctx, i) =>
-      i.job ? (i.cancel ? ctx.renderer.cancel(i.job) : i.wait ? ctx.renderer.wait(i.job) : ctx.renderer.describe(i.job)) : ctx.renderer.list(),
-  },
-  {
-    name: 'cancel',
-    writes: true,
-    idempotent: true,
-    fr: 'FR4',
-    description:
-      'Stop a background render job (render with background: true). Its pages close and its encoder is killed; frames already rendered stay in the frame cache, so rendering again reuses them. A job that has ended stays as it was. Returns the job; jobs lists them.',
-    input: { type: 'object', required: ['job'], properties: { job: { type: 'string', description: 'The job id render or jobs returned' } } },
-    positional: ['job'],
-    run: (ctx, i) => ctx.renderer.cancel(i.job),
-  },
+  ...JOB_OPERATIONS,
   {
     name: 'ci',
     writes: true,
