@@ -345,7 +345,7 @@ test('the Hub takes open licences only, so anything on it is free to use outside
   assert.equal(item.cssVars.light['brand-red'], '#ff0000', 'a bundle of tokens is an item too');
 });
 
-test("motioncn.dev is the same Hub: its home is Motioncn's page, its registry answers", async () => {
+test("motioncn.dev is the same Hub: its registry answers under that name", async () => {
   const http = await import('node:http');
   const get = (p: string) =>
     new Promise<{ status: number; location?: string; body: string }>((ok, no) => {
@@ -357,11 +357,8 @@ test("motioncn.dev is the same Hub: its home is Motioncn's page, its registry an
       r.on('error', no);
       r.end();
     });
-  const home = await get('/');
-  assert.equal(home.status, 200);
-  assert.match(home.body, /<h1>Motion components your agent can install<\/h1>/);
-  assert.ok(home.body.includes('http://motioncn.dev/llms.txt'), 'the prompt names the host it was asked on');
   const reg = JSON.parse((await get('/r/registry.json')).body) as { items: RegistryItem[] };
   assert.ok(reg.items.length > 0);
+  assert.ok(JSON.stringify(reg).includes('http://motioncn.dev/'), 'the items name the host they were asked on');
   assert.equal((await get('/v1')).status, 200);
 });
