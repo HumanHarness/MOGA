@@ -3,6 +3,8 @@ import { signal, Storage } from 'nsh';
 import { note, noteError } from './log';
 import { here, scoped, scopedComputed, type Win } from './scope';
 import { outPath, urlPath } from './file-url';
+import { enginePage, IN_APP_ORIGIN, inApp, inAppFetch } from './in-app';
+export { inAppStage, viewable } from './in-app';
 
 // On trymoga.app MOGA runs in the page itself (web/src/boot.ts sets mogaInPage on the page; NSH runs the app in a frame
 // of it) and answers on the page's own origin. Opened from `moga serve` in a browser (the page it sends sets
@@ -15,8 +17,16 @@ export const SERVED = !!page.mogaServed;
 export const DEFAULT_SERVER = WEB || page.mogaServed ? page.location!.origin : 'http://127.0.0.1:8790';
 // the app's frame is not one the page's service worker answers for, so its requests go out through the page
 if (WEB) (globalThis as { fetch: typeof fetch }).fetch = (input, init) => (page as unknown as { fetch: typeof fetch }).fetch(input, init);
-export const server = signal(DEFAULT_SERVER);
-if (!WEB && !page.mogaServed) Storage.getItem('moga.server').then((v) => v && server.set(v));
+// the phone app: MOGA runs inside it (in-app.ts), answering IN_APP_ORIGIN; every other request goes out as before
+(globalThis as { fetch: typeof fetch }).fetch = inAppFetch(globalThis.fetch.bind(globalThis));
+export const server = signal(inApp() ? IN_APP_ORIGIN : DEFAULT_SERVER);
+if (!WEB && !page.mogaServed)
+  void Storage.getItem('moga.server').then((v) => {
+    if (inApp()) server.set(IN_APP_ORIGIN);
+    else if (v) server.set(v);
+  });
+// set by Storage `moga.engine-page` after the first read (tests, a local build of the engine page)
+void Storage.getItem('moga.engine-page').then(() => enginePage() && server.set(IN_APP_ORIGIN));
 /** The project this window works on: the server serves each at /p/<id>; empty is the one it started with. */
 export const projectId = scoped('');
 /** Where this window's project is served: every call, page and media file of the project goes here. */

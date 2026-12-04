@@ -61,6 +61,7 @@ import {
   slow,
   st,
   stageHtml,
+  stageSrc,
   trace,
   looping,
   type Picked,
@@ -693,7 +694,8 @@ export function PreviewPane() {
                       <If when={stageHtml()}>
                         <WebView
                           ref={bind(attachStage)}
-                          html={stageHtml()}
+                          src={stageSrc() || undefined}
+                          html={stageSrc() ? undefined : stageHtml()}
                           baseUrl={`${base()}/runtime/stage.html`}
                           scrollable={false}
                           onMessage={bind((e) => onMessage(e.data))}

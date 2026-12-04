@@ -79,6 +79,7 @@ import { openLinked } from './features/projects';
 import { Splash, splashReady } from './features/splash';
 import { ensureEngine } from './features/engine';
 import { PhoneApp } from './features/phone';
+import { InAppMoga } from './features/in-app-view';
 import { decided, phone } from './features/phone-mode';
 import { t as tr } from 'nsh/i18n';
 
@@ -479,6 +480,8 @@ function App() {
       {/* the launch, over everything: the mark, then a zoom through it into the app */}
       <If when={first()}>
         <Splash />
+        {/* the phone app: MOGA itself, in a web view out of sight (in-app.ts) */}
+        <InAppMoga />
       </If>
     </View>
   );

@@ -632,15 +632,15 @@ settings.providers:
   fr: 'Services de modèles'
   pt: 'Serviços de modelos'
 settings.providers_body:
-  en: "Connect a model service with your own key (DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini, Grok, Kimi, GLM, Qwen, Ollama and more, or any OpenAI-compatible address) and the agent can edit the film. The key stays in MOGA's settings on this computer."
-  zh: '用你自己的 key 接一家模型服务（DeepSeek、OpenCode Go、OpenRouter、Claude、OpenAI、Gemini、Grok、Kimi、GLM、通义千问、Ollama 等，或任何 OpenAI 兼容的地址），Agent 就能动手改片子。key 只存在这台电脑的 MOGA 设置里。'
-  zh-Hant: '用你自己的 key 接一家模型服務（DeepSeek、OpenCode Go、OpenRouter、Claude、OpenAI、Gemini、Grok、Kimi、GLM、通義千問、Ollama 等，或任何 OpenAI 相容的位址），Agent 就能動手改片子。key 只存在這台電腦的 MOGA 設定裡。'
-  ja: '自分のキーでモデルサービス（DeepSeek、OpenCode Go、OpenRouter、Claude、OpenAI、Gemini、Grok、Kimi、GLM、Qwen、Ollama など、または OpenAI 互換のアドレス）に接続すると、エージェントが動画を編集できます。キーはこのコンピュータの MOGA 設定にだけ保存されます。'
-  ko: '내 키로 모델 서비스(DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini, Grok, Kimi, GLM, Qwen, Ollama 등 또는 OpenAI 호환 주소)를 연결하면 에이전트가 영상을 편집할 수 있습니다. 키는 이 컴퓨터의 MOGA 설정에만 저장됩니다.'
-  es: 'Conecta un servicio de modelos con tu propia clave (DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini, Grok, Kimi, GLM, Qwen, Ollama y más, o cualquier dirección compatible con OpenAI) y el agente podrá editar el video. La clave se queda en los ajustes de MOGA en esta computadora.'
-  de: 'Verbinde einen Modelldienst mit deinem eigenen Schlüssel (DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini, Grok, Kimi, GLM, Qwen, Ollama und mehr oder jede OpenAI-kompatible Adresse), dann kann der Agent den Film bearbeiten. Der Schlüssel bleibt in den MOGA-Einstellungen auf diesem Computer.'
-  fr: "Connectez un service de modèles avec votre propre clé (DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini, Grok, Kimi, GLM, Qwen, Ollama et d'autres, ou toute adresse compatible OpenAI) et l'agent pourra monter le film. La clé reste dans les réglages de MOGA sur cet ordinateur."
-  pt: 'Conecte um serviço de modelos com sua própria chave (DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini, Grok, Kimi, GLM, Qwen, Ollama e outros, ou qualquer endereço compatível com OpenAI) e o agente pode editar o filme. A chave fica nos ajustes do MOGA neste computador.'
+  en: "Connect a model service with your own key (DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini, Grok, Kimi, GLM, Qwen, Ollama and more, or any OpenAI-compatible address) and the agent can edit the film. The key stays in MOGA's settings on this device."
+  zh: '用你自己的 key 接一家模型服务（DeepSeek、OpenCode Go、OpenRouter、Claude、OpenAI、Gemini、Grok、Kimi、GLM、通义千问、Ollama 等，或任何 OpenAI 兼容的地址），Agent 就能动手改片子。key 只存在这台设备的 MOGA 设置里。'
+  zh-Hant: '用你自己的 key 接一家模型服務（DeepSeek、OpenCode Go、OpenRouter、Claude、OpenAI、Gemini、Grok、Kimi、GLM、通義千問、Ollama 等，或任何 OpenAI 相容的位址），Agent 就能動手改片子。key 只存在這台裝置的 MOGA 設定裡。'
+  ja: '自分のキーでモデルサービス（DeepSeek、OpenCode Go、OpenRouter、Claude、OpenAI、Gemini、Grok、Kimi、GLM、Qwen、Ollama など、または OpenAI 互換のアドレス）に接続すると、エージェントが動画を編集できます。キーはこのデバイスの MOGA 設定にだけ保存されます。'
+  ko: '내 키로 모델 서비스(DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini, Grok, Kimi, GLM, Qwen, Ollama 등 또는 OpenAI 호환 주소)를 연결하면 에이전트가 영상을 편집할 수 있습니다. 키는 이 기기의 MOGA 설정에만 저장됩니다.'
+  es: 'Conecta un servicio de modelos con tu propia clave (DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini, Grok, Kimi, GLM, Qwen, Ollama y más, o cualquier dirección compatible con OpenAI) y el agente podrá editar el video. La clave se queda en los ajustes de MOGA en este dispositivo.'
+  de: 'Verbinde einen Modelldienst mit deinem eigenen Schlüssel (DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini, Grok, Kimi, GLM, Qwen, Ollama und mehr oder jede OpenAI-kompatible Adresse), dann kann der Agent den Film bearbeiten. Der Schlüssel bleibt in den MOGA-Einstellungen auf diesem Gerät.'
+  fr: "Connectez un service de modèles avec votre propre clé (DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini, Grok, Kimi, GLM, Qwen, Ollama et d'autres, ou toute adresse compatible OpenAI) et l'agent pourra monter le film. La clé reste dans les réglages de MOGA sur cet appareil."
+  pt: 'Conecte um serviço de modelos com sua própria chave (DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini, Grok, Kimi, GLM, Qwen, Ollama e outros, ou qualquer endereço compatível com OpenAI) e o agente pode editar o filme. A chave fica nos ajustes do MOGA neste dispositivo.'
 settings.rating_body:
   en: 'Scoring dimensions shared by the whole library. Every good or bad mark can be scored 1 to 5 on them, and the library can filter by score.'
   zh: '整个素材库共用的打分维度，每条好或不好的标记都可以在这些维度上打 1 到 5 分，素材库可以按分数筛选。'

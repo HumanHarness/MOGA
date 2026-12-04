@@ -1,6 +1,7 @@
 // The conversation: messages with what they quote and the tools the agent used, and a composer that takes quotes,
 // @-mentions and /skills the way Tobs' composer does (the query after @ or / opens a list; picking one makes a chip).
 import { batch, cleanup, computed, effect, Image, keymap, Scroll, signal, Text, untracked, Video, View, type ScrollRef, type Signal, type ViewRef } from 'nsh';
+import { viewable } from '../in-app';
 import { Button as Press, command, RichEditor, setSuggestionOpen, type RichNodeJSON } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { spot } from '../ui/spot';
@@ -485,7 +486,11 @@ function Composer() {
                 >
                   {o.file ? (
                     <View class="w-16 items-center justify-center overflow-hidden rounded-(--radius-sm) bg-muted" style={{ aspectRatio: 16 / 9 }}>
-                      {o.thumb ? <Image src={o.thumb} class="h-full w-full object-cover" /> : <Icon name={o.icon} size={16} tone="muted-foreground" />}
+                      {o.thumb ? (
+                        <Image src={viewable(o.thumb)} class="h-full w-full object-cover" />
+                      ) : (
+                        <Icon name={o.icon} size={16} tone="muted-foreground" />
+                      )}
                     </View>
                   ) : (
                     <View class="w-8 items-center">
@@ -655,7 +660,7 @@ function Previews(props: { drafts: Draft[] }) {
             {p!.video ? (
               <Video src={p!.video} muted paused class="absolute inset-0 h-full w-full" />
             ) : (
-              <Image src={p!.image!} class="absolute inset-0 h-full w-full object-cover" />
+              <Image src={viewable(p!.image!)} class="absolute inset-0 h-full w-full object-cover" />
             )}
           </View>
         ))}

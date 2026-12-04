@@ -12,13 +12,15 @@ sw.addEventListener('message', (e: ExtendableMessageEvent) => {
   if (e.data === 'claim') e.waitUntil(sw.clients.claim());
 });
 
+const STAGE = /^(\/p\/p[0-9a-f]{10})?\/runtime\/stage\.html$/;
 const FORWARD = ['/api/', '/media/', '/files/', '/library/', '/plugins/', '/reference', '/footage', '/p/'];
 
 // Every top-level page of this site runs MOGA (boot.ts); a request from the stage's frame goes to the page around it.
 // Messages wait in the page until MOGA there has started and listens (navigator.serviceWorker.startMessages).
 async function backend(from: string): Promise<Client | null> {
   const all = (await sw.clients.matchAll({ type: 'window' })) as WindowClient[];
-  const top = all.filter((c) => c.frameType === 'top-level');
+  // a stage page runs no MOGA: on the phone app it is a web view of its own, top-level, beside the engine page
+  const top = all.filter((c) => c.frameType === 'top-level' && !STAGE.test(new URL(c.url).pathname));
   return top.find((c) => c.id === from) ?? top.find((c) => c.focused) ?? top[0] ?? null;
 }
 
@@ -59,6 +61,6 @@ async function forward(e: FetchEvent, u: URL): Promise<Response> {
 sw.addEventListener('fetch', (e: FetchEvent) => {
   const u = new URL(e.request.url);
   if (u.origin !== sw.location.origin) return;
-  if (/^(\/p\/p[0-9a-f]{10})?\/runtime\/stage\.html$/.test(u.pathname)) return e.respondWith(fetch('/stage.html'));
+  if (STAGE.test(u.pathname)) return e.respondWith(fetch('/stage.html'));
   if (FORWARD.some((p) => u.pathname.startsWith(p))) e.respondWith(forward(e, u));
 });
