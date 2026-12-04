@@ -16,6 +16,8 @@ export type ElementHit = {
   composition: string;
   id: string;
   name?: string;
+  /** Its kind (text, image, rect, video, composition…), so a hit can be drawn as the timeline draws its track. */
+  type?: string;
   /** Its JSON Patch path in the composition (what patch_composition and edit_elements take). */
   path: string;
   /** The nested composition it is in, when it is in one. */
@@ -95,6 +97,7 @@ export function searchElements(project: Project, q: string, o: { composition?: s
             composition,
             id: l.id,
             ...(l.name ? { name: l.name } : {}),
+            ...(typeof l.type === 'string' ? { type: l.type } : {}),
             path,
             ...(parent ? { in: parent } : {}),
             ...(span.has(l.id) ? { time: span.get(l.id) } : {}),
