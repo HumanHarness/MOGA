@@ -23,6 +23,7 @@ import { comparing } from './compare';
 import { whole } from './review';
 import { OpenTabs, tabsInTimeline } from './tabs';
 import { spot } from '../ui/spot';
+import { Segmented } from '../ui/tabs';
 import {
   hiddenTracks,
   noteFocused,
@@ -34,7 +35,10 @@ import {
   soloTracks,
   span,
   toggleHidden,
-  toggleLayer,
+  adds,
+  clickLayer,
+  pickMode,
+  setPickMode,
   picksOf,
   pickMany,
   toggleSolo,
@@ -72,6 +76,18 @@ function Bar() {
         <If when={tabsInTimeline()} else={<View class="flex-1" />}>
           <OpenTabs add={false} />
         </If>
+        {/* how a click picks, here and on the preview: anew (the default) or added to what is picked (feedback.ts) */}
+        <View>
+          <Segmented
+            value={pickMode()}
+            items={[
+              { value: 'replace', label: tr('timeline.pick_replace'), icon: 'mouse-pointer-click' },
+              { value: 'add', label: tr('timeline.pick_add'), icon: 'check-check' },
+            ]}
+            onChange={setPickMode}
+            testID="pick-mode"
+          />
+        </View>
       </PanelHeader>
     </View>
   );
@@ -87,6 +103,8 @@ function GroupLane(props: { row: Extract<Row, { kind: 'group' }>; pps: number; i
     const before = picksOf(selection());
     const has = (k: ElementPick) => before.some((x) => x.scene === k.scene && x.layer === k.layer);
     const all = picks().every(has);
+    // picking anew (the pick mode): the group alone, and again, when it alone is picked, nothing
+    if (!adds()) return void (pickMany(all && before.length === picks().length ? [] : picks()), seek(g.start));
     pickMany(all ? before.filter((k) => !picks().some((x) => x.scene === k.scene && x.layer === k.layer)) : [...before, ...picks().filter((k) => !has(k))]);
     seek(g.start);
   };
@@ -189,7 +207,7 @@ const partName = scoped('');
 const renaming = (p: Block) => renamingPart()?.scene === p.scene && renamingPart()?.layer === p.layer;
 /** A tap on a block's name picks the element, as one on the block does; a second one types a new name. */
 function nameTap(p: Block) {
-  if (!secondPress(`name:${p.scene}/${p.layer}`)) return toggleLayer(p.scene, p.layer);
+  if (!secondPress(`name:${p.scene}/${p.layer}`)) return clickLayer(p.scene, p.layer);
   partName.set(p.name ?? p.layer);
   renamingPart.set({ scene: p.scene, layer: p.layer });
 }
