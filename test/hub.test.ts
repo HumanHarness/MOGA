@@ -648,45 +648,6 @@ const downloadedOn = (name: string, back: number, count: number) =>
     .bind(name, dayOf(back), count)
     .run();
 
-test('a download counts once per IP, package and UTC day; the IP is kept only as a salted hash, for 2 days', async () => {
-  const ctx = createContext(tmpProject());
-  writeTile(ctx.project.dir, 'once');
-  const { hash } = await run(ctx, 'hub_publish', { tag: 'price-tag', version: '1.0.0', name: 'once-a-day', preview: false });
-  const from = (ip: string) => fetch(`${base}/v1/blobs/${hash}`, { headers: { 'cf-connecting-ip': ip } }).then((r) => r.arrayBuffer());
-  const counts = async () => {
-    await Promise.all(pending);
-    const p = await env.DB.prepare(`SELECT imports FROM packages WHERE name = 'once-a-day'`).first<{ imports: number }>();
-    const { results } = await env.DB.prepare(`SELECT day, count FROM downloads WHERE name = 'once-a-day' ORDER BY day`).all<{ day: string; count: number }>();
-    return { imports: p!.imports, days: Object.fromEntries(results.map((r) => [r.day, r.count])) };
-  };
-  const day0 = dayOf();
-  await from('203.0.113.1');
-  await from('203.0.113.1');
-  assert.deepEqual(await counts(), { imports: 1, days: { [day0]: 1 } }, 'the same IP again the same day is not another download');
-  await from('203.0.113.2');
-  assert.deepEqual(await counts(), { imports: 2, days: { [day0]: 2 } }, 'another IP is');
-  const kept = JSON.stringify((await env.DB.prepare(`SELECT * FROM download_visitors`).all()).results);
-  assert.ok(!kept.includes('203.0.113'), 'no IP is kept as it is');
-
-  const real = Date.now;
-  try {
-    Date.now = () => real() + 86_400_000;
-    const day1 = dayOf();
-    await from('203.0.113.1');
-    assert.deepEqual(await counts(), { imports: 3, days: { [day0]: 2, [day1]: 1 } }, 'the same IP counts again the next day');
-    const salts = async () => (await env.DB.prepare(`SELECT day FROM download_salts ORDER BY day`).all<{ day: string }>()).results.map((r) => r.day);
-    assert.deepEqual(await salts(), [day0, day1], 'yesterday is kept');
-    Date.now = () => real() + 3 * 86_400_000;
-    await from('203.0.113.1');
-    await Promise.all(pending);
-    assert.deepEqual(await salts(), [dayOf()], 'older days go, salts and visitors with them');
-    const old = await env.DB.prepare(`SELECT count(*) AS n FROM download_visitors WHERE day < ?`).bind(dayOf(1)).first<{ n: number }>();
-    assert.equal(old!.n, 0);
-  } finally {
-    Date.now = real;
-  }
-});
-
 test('downloads count per day; hot, rising and new rank packages from them', async () => {
   const ctx = createContext(tmpProject());
   for (const name of ['rank-a', 'rank-b', 'rank-c']) {

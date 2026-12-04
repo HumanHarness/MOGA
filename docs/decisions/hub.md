@@ -26,7 +26,7 @@ A signed-in person keeps favorites (`favorites`, one row per person and package;
 
 Why: the website and the Studio need a "what is good right now" view that is not just "newest", and people asked to keep packages they like. Counting per day is the least data that supports a week-over-week ranking. Module loads were counted as downloads at first, which ranked the packages on busy web pages by those pages' traffic; they are kept apart because how much a component is used on the web is still worth knowing. A salted hash that lives 2 days is the least that tells today's repeat from a new visitor without keeping who anyone is. Keeping a removed favorite tells the person what happened instead of making it vanish.
 
-Enforced by: [rankings and favorites, once per visitor and day](../../test/hub.test.ts), [registry items and module loads](../../test/registry.test.ts), [project rankings](../../test/cloud.test.ts).
+Enforced by: [rankings and favorites](../../test/hub.test.ts), [once per visitor and day](../../test/hub-counts.test.ts), [registry items and module loads](../../test/registry.test.ts), [project rankings](../../test/cloud.test.ts).
 
 ## Whole projects: cloud saves and public projects, one upload in chunks
 
