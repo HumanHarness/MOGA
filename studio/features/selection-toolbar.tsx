@@ -258,6 +258,7 @@ export function SelectionToolbar() {
                     inputRef={setSayInput}
                     label={tr('preview.write_comment')}
                     placeholder={tr('toolbar.say_placeholder')}
+                    placeholderOneLine
                     testID="toolbar-draft"
                   />
                 </View>
