@@ -111,6 +111,37 @@ const RESERVED = /^(moga-|annotation-xml$|color-profile$|font-face|missing-glyph
 /** The element's source, in the order one is looked for (a folder has one). */
 export const SOURCE_NAMES = ['component.tsx', 'component.ts', 'component.jsx', 'component.js'] as const;
 
+/**
+ * The licences a package may carry (SPDX ids): open ones only, so anything on the Hub is free to install, copy and
+ * change, inside MOGA or outside it (docs/decisions/hub.md#licences). Non-commercial, no-derivatives and "all rights
+ * reserved" are refused; a copyleft one is allowed and said on its registry item.
+ */
+export const LICENSES = [
+  'MIT',
+  'Apache-2.0',
+  'BSD-2-Clause',
+  'BSD-3-Clause',
+  'ISC',
+  '0BSD',
+  'Unlicense',
+  'CC0-1.0',
+  'CC-BY-4.0',
+  'CC-BY-SA-4.0',
+  'MPL-2.0',
+  'OFL-1.1',
+  'LGPL-3.0-or-later',
+  'GPL-3.0-or-later',
+] as const;
+/** Of those, the ones whose terms follow the code into a project that copies it. */
+export const COPYLEFT = new Set(['CC-BY-SA-4.0', 'MPL-2.0', 'LGPL-3.0-or-later', 'GPL-3.0-or-later']);
+
+/** The licence as its SPDX id, or an error naming the ones a package may carry. */
+export function checkLicense(license: string): string {
+  const id = LICENSES.find((l) => l.toLowerCase() === license.trim().toLowerCase());
+  if (!id) throw new Error(`licence "${license}" is not one the Hub takes: everything on it is free to use and change, so use one of ${LICENSES.join(', ')}`);
+  return id;
+}
+
 export function checkTag(tag: string): void {
   if (!TAG.test(tag || '')) throw new Error(`invalid component name "${tag}": lowercase letters and digits with at least one hyphen, e.g. price-ticker`);
   if (RESERVED.test(tag)) throw new Error(`"${tag}" is reserved (moga- names are MOGA's own)`);

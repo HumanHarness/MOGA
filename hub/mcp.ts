@@ -211,7 +211,7 @@ async function mcpRoute(req: Request, u: URL, route: Route): Promise<Response | 
       out = reply(msg.id, {
         protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0],
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: 'moga-hub', title: 'MOGA Hub: motion components', version: '1.0.0' },
+        serverInfo: { name: 'motioncn', title: 'MOGA Hub: motion components', version: '1.0.0' },
         instructions:
           'Find motion components with search_components, then get_component for its code and how to play it (web page, React, Remotion, HyperFrames). get_tokens gives the colours, corners and type as CSS or Tailwind. Everything is free and needs no account.',
       });

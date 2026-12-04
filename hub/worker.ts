@@ -44,7 +44,7 @@
 //   GET  /v1/avatars/<user id>               a picture someone chose
 // Whole projects (cloud saves, and the ones made public) are projects.ts's: /v1/projects…, /v1/chunks…, /v1/me/projects.
 // Feedback people chose to share with the MOGA team is feedback.ts's: /v1/feedback/<key>/….
-import { CHUNK, itemsOf, MAX_PACKAGE_BYTES, NAME, readAny, VERSION, type PackageItem } from '../ops/package-format.ts';
+import { CHUNK, checkLicense, itemsOf, MAX_PACKAGE_BYTES, NAME, readAny, VERSION, type PackageItem } from '../ops/package-format.ts';
 import { avatarUrl, cors, fail, hex, hexBytes, imageType, json, MAX_COVER, now, OWNER, whoIs, type Ctx, type Env, type Row, type Who } from './base.ts';
 import { feedbackRoute } from './feedback.ts';
 import { itemOut, itemPreview, itemPreviewKeys, itemPreviewPath, items, setItemPreview } from './items.ts';
@@ -258,6 +258,11 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
     return fail(400, (e as Error).message);
   }
   const m = pkg.manifest;
+  try {
+    checkLicense(m.license);
+  } catch (e) {
+    return fail(400, (e as Error).message);
+  }
   const tag = m.kind === 'component' ? m.tag : '';
   // a bundle's media files come as chunks first (PUT /v1/chunks/<hash>); the package lists their pieces
   const pieces = [...new Set(Object.values(pkg.remote).flatMap((r) => r.chunks))];

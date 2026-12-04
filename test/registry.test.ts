@@ -275,14 +275,14 @@ test('/llms.txt says what the Hub offers outside MOGA and lists every component 
   assert.equal(items[0].install, `${base}/r/new-badge.json`, 'a search result carries its install URL');
 });
 
-test('moga-hub, the CLI the Hub serves, searches, shows, adds and exports tokens', async () => {
+test('motioncn, the CLI the Hub serves, searches, shows, adds and exports tokens', async () => {
   // the tarball npx runs is the built CLI and its package.json
   const tgz = Buffer.from(await (await fetch(`${base}/cli.tgz`)).arrayBuffer());
   const tar = zlib.gunzipSync(tgz).toString('latin1');
   assert.match(tar, /package\/package\.json/);
-  assert.match(tar, /"bin": \{\s*"moga-hub": "cli\.js"/);
+  assert.match(tar, /"bin": \{\s*"motioncn": "cli\.js"/);
   assert.ok(tar.includes(fs.readFileSync(path.join(REPO, 'packages/cli/dist/cli.js'), 'latin1')));
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-hub-cli-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'motioncn-cli-'));
   const cli = (...a: string[]) =>
     new Promise<string>((ok, no) =>
       execFile(
@@ -307,4 +307,40 @@ test('moga-hub, the CLI the Hub serves, searches, shows, adds and exports tokens
   await cli('tokens', '--format', 'json', '-o', 'tokens.json');
   assert.ok(JSON.parse(fs.readFileSync(path.join(dir, 'tokens.json'), 'utf8')).md.sys.color.primary.$value);
   await assert.rejects(cli('show', 'moga/nothing'), /no such package/);
+});
+
+test('the Hub takes open licences only, so anything on it is free to use outside MOGA; copyleft is said on the item', async () => {
+  await assert.rejects(
+    registry.run('hub_publish', { tag: 'new-badge', version: '1.0.1', name: 'new-badge', preview: false, license: 'CC-BY-NC-4.0' }, author),
+    /license must be one of "MIT"/,
+  );
+  // a package packed elsewhere is refused by the Hub itself
+  const enc = (v: unknown) => new TextEncoder().encode(JSON.stringify(v));
+  const files = { 'tokens/brand.red.json': enc({ $type: 'color', $value: '#ff0000' }) };
+  const hashes = Object.fromEntries(Object.entries(files).map(([k, b]) => [k, crypto.createHash('sha256').update(b).digest('hex')]));
+  const bundle = (license: string) =>
+    zipBundle(
+      {
+        format: 1,
+        kind: 'bundle',
+        name: 'closed-kit',
+        version: '1.0.0',
+        title: 'Closed',
+        description: '',
+        license,
+        folder: 'Closed',
+        items: [{ kind: 'token', name: 'brand.red' }],
+        files: hashes,
+        hash: contentHash(hashes),
+      },
+      files,
+    );
+  const post = (b: Uint8Array) =>
+    fetch(`${base}/v1/packages`, { method: 'POST', body: Buffer.from(b), headers: { authorization: 'Bearer secret', 'content-type': 'application/zip' } });
+  const refused = await post(bundle('All rights reserved'));
+  assert.equal(refused.status, 400);
+  assert.match(((await refused.json()) as { error: string }).error, /not one the Hub takes/);
+  assert.equal((await post(bundle('CC-BY-SA-4.0'))).status, 201);
+  const item = (await get('/r/closed-kit.json')).body;
+  assert.equal(item.cssVars.light['brand-red'], '#ff0000', 'a bundle of tokens is an item too');
 });

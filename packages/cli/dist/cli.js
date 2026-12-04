@@ -3,15 +3,15 @@
 // packages/cli/cli.ts
 import fs from "node:fs";
 import path from "node:path";
-var HELP = `moga-hub: motion components and design tokens from MOGA Hub, free, no account
+var HELP = `motioncn: motion components and design tokens from MOGA Hub, free, no account
 
-  moga-hub search [words]          components matching the words (--json for the full list, --limit n)
-  moga-hub show <name>             a component: what it is, its props, how to install it
-  moga-hub add <name...>           copy components into this project, with the player and theme they need
+  motioncn search [words]          components matching the words (--json for the full list, --limit n)
+  motioncn show <name>             a component: what it is, its props, how to install it
+  motioncn add <name...>           copy components into this project, with the player and theme they need
       --dir <dir>                  where (default: components.json's components alias, or ./components)
       --react | --remotion         also the React <Motion> or Remotion <MotionClip> glue
       --overwrite                  replace files that are there (default: keep them and say so)
-  moga-hub tokens [name]           design tokens: m3-expressive (default) or a package's
+  motioncn tokens [name]           design tokens: m3-expressive (default) or a package's
       --format css|tailwind|json   default css; -o <file> to write it
 
   <name> is what search prints (moga/motion/title-card, stat-tile), or an install URL.
@@ -38,7 +38,7 @@ var pathOf = (name) => {
   return (url ? url[1] : name).replace(/^@/, "").replace(/\.json$/, "");
 };
 async function get(url) {
-  const r = await fetch(url, { headers: { "user-agent": "moga-hub-cli" } });
+  const r = await fetch(url, { headers: { "user-agent": "motioncn-cli" } });
   if (!r.ok) {
     let why = `${r.status}`;
     try {
@@ -70,7 +70,7 @@ async function search() {
     if (d) console.log(`${" ".repeat(w)}  ${d.length > 110 ? d.slice(0, 107) + "\u2026" : d}`);
   }
   console.log(`
-moga-hub show <name> for its props; moga-hub add <name> to copy it in.`);
+motioncn show <name> for its props; motioncn add <name> to copy it in.`);
 }
 async function item(name) {
   return await (await get(/^https?:/.test(name) ? name : `${hub}/r/${pathOf(name)}.json`)).json();
@@ -98,7 +98,7 @@ ${it.description}`);
 npm packages: ${it.dependencies.join(", ")}`);
   const p = pathOf(name);
   console.log(`
-install:  moga-hub add ${p}     (or npx shadcn@latest add ${hub}/r/${p}.json)`);
+install:  motioncn add ${p}     (or npx shadcn@latest add ${hub}/r/${p}.json)`);
   console.log(`no build: import X from '${hub}/m/${p}.js'; import preset from '${hub}/m/theme.js'`);
 }
 function componentsDir(at) {
@@ -172,6 +172,6 @@ if (!run || flag("--help") || flag("-h")) {
   process.exit(run || !args[0] || args[0] === "help" ? 0 : 1);
 }
 run().catch((e) => {
-  console.error(`moga-hub: ${e.message}`);
+  console.error(`motioncn: ${e.message}`);
   process.exit(1);
 });

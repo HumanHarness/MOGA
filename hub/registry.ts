@@ -17,7 +17,7 @@
 // Items are built from the package's bytes and kept in R2 by hash (registry/<FORMAT>/<hash>/<tag>.json), as a live
 // preview is (stage.ts). An item counts a download of its package, like /v1/blobs.
 import { buildComponent } from '../ops/component-build.ts';
-import { readAny } from '../ops/package-format.ts';
+import { COPYLEFT, readAny } from '../ops/package-format.ts';
 import { flattenTokens } from '../core/core.ts';
 import { PLAYER_FILES, PLAYER_VERSION } from '../packages/player/dist/files.gen.ts';
 import THEME from '../packages/player/dist/theme.js';
@@ -236,13 +236,14 @@ export default defineMotion(${JSON.stringify(tag)}, Component, schema);
     ...(deps.size ? { dependencies: [...deps] } : {}),
     registryDependencies: [`${origin}/r/player.json`],
     files,
-    docs: `${title} from ${pkg.name}. Mount it: import ${pascal(tag)} from "@/components/moga/${tag}"; import preset from "@/components/moga/theme.js"; ${pascal(tag)}.mount(element, { preset, duration: 5, props: { … } }).play(). Its props are in schema.properties.`,
+    docs: `${COPYLEFT.has(pkg.license) ? `${pkg.license}: a copyleft licence, whose terms follow this code into your project. ` : ''}${title} from ${pkg.name}. Mount it: import ${pascal(tag)} from "@/components/moga/${tag}"; import preset from "@/components/moga/theme.js"; ${pascal(tag)}.mount(element, { preset, duration: 5, props: { … } }).play(). Its props are in schema.properties.`,
     meta: {
       moga: {
         package: pkg.name,
         version: pkg.version,
         hash: pkg.hash,
         license: pkg.license,
+        ...(COPYLEFT.has(pkg.license) ? { copyleft: true } : {}),
         hub: `${origin}/v1/packages/${pkg.name}`,
       },
     },

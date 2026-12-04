@@ -22,6 +22,7 @@ import {
   checkTag,
   contentHash,
   MANIFEST,
+  checkLicense,
   MAX_BYTES,
   MAX_FILES,
   NAME,
@@ -121,7 +122,7 @@ export function packComponent(projectDir: string, tag: string, o: PackOptions): 
     tag,
     title: o.title ?? schema.title,
     description: o.description ?? schema.description,
-    license: o.license ?? 'MIT',
+    license: checkLicense(o.license ?? 'MIT'),
     files: hashes,
     hash: contentHash(hashes),
   };
