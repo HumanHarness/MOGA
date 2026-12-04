@@ -32,6 +32,9 @@ type AMessage = {
   reported?: boolean;
   later?: 'pending' | 'steered' | 'queued';
   quick?: boolean;
+  at?: string;
+  engine?: string;
+  reports?: Reported[];
   tools?: { name: string; ok?: boolean }[];
   to?: { chat: string; title: string; how: 'started' | 'sent' }[];
 };
@@ -108,8 +111,6 @@ export type AssignmentHost = {
     from?: 'orchestrator' | 'report';
     reports?: Reported[];
   }): Promise<unknown>;
-  /** Adds a message and its answer to a chat without a turn (reports that finish a request reach the person as they are). */
-  note(chat: string, user: { text: string; from: 'report'; reports: Reported[]; quick: true }, reply: string): void;
   /** A turn is running in the chat. */
   busy(id: string): boolean;
   /** The chat's turn has not ended (an orchestrator's own turn). */
@@ -492,7 +493,13 @@ export class Assignments {
     if (!this.host.inTurn(o.id)) {
       if (!o.next && !reports.some(urgent)) {
         const said = reports.map((r) => `**${r.title}**: ${r.text.trim().split(/\n\s*\n/)[0]}`).join('\n\n');
-        return this.host.note(o.id, { text: reportText(reports), from: 'report', reports: brief, quick: true }, said);
+        const at = now();
+        const id = () => `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+        o.messages.push(
+          { id: id(), role: 'user', at, text: reportText(reports), from: 'report', reports: brief, quick: true },
+          { id: id(), role: 'agent', at, text: said, status: 'done', engine: o.engine },
+        );
+        return this.host.save(o);
       }
       if (o.next) {
         delete o.next;
