@@ -3888,7 +3888,7 @@ export const OPERATIONS: Operation[] = [
             properties: { from: { type: 'number', description: 'Seconds' }, to: { type: 'number', description: 'Seconds' }, text: { type: 'string' } },
           },
         },
-        tags: { ...TAGS_INPUT, description: 'Optional: 1-3 short tags to find it by beyond the text (what it is, its style or use, shot type)' },
+        tags: { ...TAGS_INPUT, description: 'Optional: 1-3 short English tags to find it by (what it is, its style or use, shot type)' },
       },
     },
     positional: ['ref', 'text'],

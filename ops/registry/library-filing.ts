@@ -190,8 +190,7 @@ export function tagCounts(
 export const TAGS_INPUT = {
   type: 'array',
   items: { type: 'string' },
-  description:
-    'Optional: 1-3 short concrete tags people find it by in the library and, once published, the Marketplace (what it is, its style or use: lower-third, minimal, product-demo), in English unless the person works in another language. Added to the tags it has.',
+  description: 'Optional: 1-3 short English tags to find it by (what it is, its style or use)',
 } as const;
 
 /** Puts an operation's tags on the item it made or changed (added to the ones it has). */
