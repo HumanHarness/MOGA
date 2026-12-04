@@ -1,5 +1,6 @@
 // The empty conversation: with no model service set up it shows its title and nothing else (the composer asks for
-// one); with one, 试试案例 opens two starters (the Marketplace's hot packages, and making a film from one's own files)
+// one); with one, 试试案例 opens two starters (the Marketplace's hot packages as its own cards, and making a film from
+// one's own files)
 // and 查看演示教程 starts the tour. The rail's Marketplace switch opens the Hub's packages, hottest first.
 // Against `pnpm serve` (a model ready) on 8790; the no-model case wants a second `moga serve` with no model service,
 // on 8792 (`moga serve --port 8792` with no model service: no keys, no Claude Code or Codex on its PATH).
@@ -49,8 +50,18 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.waitFor('id:starters', { timeout: 5000 });
     for (const id of ['market', 'assets']) expect(app.shows(`id:starter-${id}`)).toBe(true);
     for (const id of ['site', 'document', 'script', 'reference', 'sample', 'tour']) expect(app.shows(`id:starter-${id}`)).toBe(false);
+    // the Marketplace's own cards, in a row: 导入 brings one in as the panel does, then offers to use it
+    await app.waitFor('id:starter-market-list', { timeout: 10000 });
     await app.wait(1500);
     await app.screenshot(out(`starters-open-${colorScheme}`));
+    const card = app.texts().includes('Stat tile') ? '@moga/stat-tile' : '';
+    if (card && app.shows(`id:online-import-${card}`)) {
+      await app.press(`id:online-import-${card}`);
+      await app.waitFor(`id:online-imported-${card}`, { timeout: 15000 });
+      expect(app.texts().some((t) => t.includes('「Stat tile」'))).toBe(true);
+      await app.wait(600);
+      await app.screenshot(out(`starters-imported-${colorScheme}`));
+    }
     // 更多: the Marketplace panel, every package
     await app.press('id:starter-market-more');
     await app.waitFor('id:market-search', { timeout: 5000 });
