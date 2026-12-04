@@ -156,37 +156,43 @@ const CARD_MIN = 168;
 /** What a package's card and its detail view offer: 导入 (or 更新 to a newer version, or that it is in), 打开工程 for a
  * project, 管理 for one's own; while it downloads, that download's line and stop. */
 export function CardAction(props: { o: Online; c: HubCard; mine?: boolean }) {
-  const c = props.c;
-  const newer = () => !!c.imported && c.imported.version !== c.version;
-  return props.o.importing() === c.name ? (
-    <DownloadRow name={c.name} />
-  ) : props.mine ? (
+  // the card is read in the markup, so the detail view's button follows the list's newest answer, and a card made
+  // while its import is finishing follows it to 已导入
+  const c = () => props.c;
+  const newer = () => !!c().imported && c().imported!.version !== c().version;
+  return (
     <>
-      {c.listed === false ? <Chip label={tr('account.unlisted')} icon="eye-off" testID={`online-unlisted-${c.name}`} /> : null}
-      <Button label={tr('account.manage')} icon="settings" variant="text" size="sm" onPress={openAccount} testID={`online-manage-${c.name}`} />
+      {props.o.importing() === c().name ? (
+        <DownloadRow name={c().name} />
+      ) : props.mine ? (
+        <>
+          {c().listed === false ? <Chip label={tr('account.unlisted')} icon="eye-off" testID={`online-unlisted-${c().name}`} /> : null}
+          <Button label={tr('account.manage')} icon="settings" variant="text" size="sm" onPress={openAccount} testID={`online-manage-${c().name}`} />
+        </>
+      ) : c().kind === 'project' ? (
+        <Button
+          label={tr('market.open_project')}
+          icon="folder-open"
+          variant="tonal"
+          size="sm"
+          disabled={!!props.o.importing()}
+          onPress={() => void openCard(props.o, c())}
+          testID={`online-open-${c().name}`}
+        />
+      ) : c().imported && !newer() ? (
+        <Chip label={tr('library.online.imported', { version: c().imported!.version })} icon="check" testID={`online-imported-${c().name}`} />
+      ) : (
+        <Button
+          label={newer() ? tr('library.online.update', { version: c().version }) : tr('library.import')}
+          icon={newer() ? 'refresh-cw' : 'download'}
+          variant="tonal"
+          size="sm"
+          disabled={!!props.o.importing()}
+          onPress={() => void importCard(props.o, c(), props.o.q())}
+          testID={`online-import-${c().name}`}
+        />
+      )}
     </>
-  ) : c.kind === 'project' ? (
-    <Button
-      label={tr('market.open_project')}
-      icon="folder-open"
-      variant="tonal"
-      size="sm"
-      disabled={!!props.o.importing()}
-      onPress={() => void openCard(props.o, c)}
-      testID={`online-open-${c.name}`}
-    />
-  ) : c.imported && !newer() ? (
-    <Chip label={tr('library.online.imported', { version: c.imported.version })} icon="check" testID={`online-imported-${c.name}`} />
-  ) : (
-    <Button
-      label={newer() ? tr('library.online.update', { version: c.version }) : tr('library.import')}
-      icon={newer() ? 'refresh-cw' : 'download'}
-      variant="tonal"
-      size="sm"
-      disabled={!!props.o.importing()}
-      onPress={() => void importCard(props.o, c, props.o.q())}
-      testID={`online-import-${c.name}`}
-    />
   );
 }
 
