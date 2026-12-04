@@ -727,9 +727,7 @@ export function PreviewPane() {
                   </If>
                 </If>
                 {/* what was said, opened from its tick on the play bar (or its row in 历史): its thread, over the frame's foot */}
-                <View class="absolute inset-x-0 bottom-(--space-3) items-center px-(--space-7)" style={{ pointerEvents: 'box-none', cursor: ARROW }}>
-                  <SaidCard />
-                </View>
+                <SaidCard />
               </View>
               <If when={showing()}>
                 <View class="gap-(--space-1) px-(--space-7) pb-(--space-3) pt-(--space-3)">
