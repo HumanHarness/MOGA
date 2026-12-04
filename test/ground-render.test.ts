@@ -99,3 +99,45 @@ test('contrast over a transparent ground is not judged: the backdrop is not know
   });
   assert.match((await contrast())[0]?.message ?? '', /on #ffffff/);
 });
+
+test("a composition element's text is judged against what the composition holding it draws under it", async () => {
+  // a transparent card composition with light text and nothing under it at its own level
+  await run('put_composition', {
+    name: 'label',
+    composition: {
+      version: 2,
+      meta: { width: 800, height: 400, fps: 30, duration: 2, theme: 'light', background: 'transparent' },
+      elements: [{ id: 'word', type: 'text', start: 0, end: 2, props: { text: 'Hello', x: 400, y: 200, fontSize: 96, color: '#f0f0f0' } }],
+    },
+  });
+  const host = (background: string, under: object[] = []) =>
+    run('put_composition', {
+      name: 'host',
+      composition: {
+        version: 2,
+        meta: { width: 1920, height: 1080, fps: 30, duration: 2, theme: 'light', background },
+        elements: [...under, { id: 'card', type: 'composition', start: 0, end: 2, props: { composition: 'label', x: 960, y: 540, w: 800, h: 400 } }],
+      },
+    });
+  const contrast = async () =>
+    (await run('lint', { composition: 'host' })).issues.filter(
+      (x: any) => x.rule === 'a11y/contrast' && x.element === 'card' && /"word" inside it/.test(x.message),
+    );
+
+  // over the parent's white ground: unreadable
+  await host('#ffffff');
+  assert.match((await contrast())[0]?.message ?? '', /on #ffffff/);
+  // over its dark ground: fine
+  await host('#101010');
+  assert.deepEqual(await contrast(), []);
+  // a transparent parent with a white plate under the card: judged against the plate
+  await host('transparent', [{ id: 'plate', type: 'shape', start: 0, end: 2, props: { x: 960, y: 540, w: 1000, h: 600, fill: '#ffffff' } }]);
+  assert.match((await contrast())[0]?.message ?? '', /on #ffffff/);
+  // nothing opaque all the way up: not judged
+  await host('transparent');
+  assert.deepEqual(await contrast(), []);
+  // the card's own ground comes first: dark under the light text, over a white parent, is fine
+  await run('patch_composition', { name: 'label', patch: [{ op: 'replace', path: '/meta/background', value: '#202020' }] });
+  await host('#ffffff');
+  assert.deepEqual(await contrast(), []);
+});

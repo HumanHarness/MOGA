@@ -24,3 +24,9 @@ export const isClear = (background: string | undefined): boolean => background =
  * ([decision](../docs/decisions/document-model.md#transparent-ground)). */
 export const knownGround = (group: string | undefined, top: string | undefined): string | undefined =>
   group && !isClear(group) ? group : isClear(groundOf(top)) ? undefined : groundOf(top);
+/** What text is judged against, level by level: the topmost box under it in its own composition (a picture's is "",
+ * not judged), else that level's known ground, else what the composition holding it draws under that spot (`outer`,
+ * for text in a composition element: the parent's boxes, then its ground, up to the top level). Undefined all the way
+ * up: not judged. */
+export const behindText = (box: string | undefined, ground: string | undefined, outer: () => string | undefined): string | undefined =>
+  box !== undefined ? box : ground !== undefined ? ground : outer();
