@@ -71,6 +71,8 @@ import { followProject } from './features/live';
 import { GuideLayer } from './features/guide';
 // every panel's own guide, offered by the right-click menu of its tab
 import './features/panel-guides';
+// the Marketplace: its own panel and rail switch
+import './features/market';
 import { Palette } from './features/palette';
 import { Snackbar } from './features/snackbar';
 import { aiWorking, Launcher } from './features/launcher';

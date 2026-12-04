@@ -1,0 +1,23 @@
+# The Studio's words for market, in every language the Studio speaks. Keys name what a text is for; edit both languages together.
+_version: 2
+
+market.search:
+  en: 'Search the Marketplace'
+  zh: '搜索素材市场'
+  zh-Hant: '搜尋素材市場'
+  ja: 'マーケットを検索'
+  ko: '마켓 검색'
+  es: 'Buscar en el Marketplace'
+  de: 'Marketplace durchsuchen'
+  fr: 'Chercher dans le Marketplace'
+  pt: 'Buscar no Marketplace'
+market.search_placeholder:
+  en: 'Components, backgrounds, transitions…'
+  zh: '组件、背景、转场……'
+  zh-Hant: '元件、背景、轉場……'
+  ja: 'コンポーネント、背景、トランジション…'
+  ko: '컴포넌트, 배경, 전환…'
+  es: 'Componentes, fondos, transiciones…'
+  de: 'Komponenten, Hintergründe, Übergänge…'
+  fr: 'Composants, fonds, transitions…'
+  pt: 'Componentes, fundos, transições…'

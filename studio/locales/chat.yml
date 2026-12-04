@@ -251,16 +251,6 @@ chat.empty:
   de: 'Bearbeite das Video mit einem Agenten'
   fr: 'Montez la vidéo avec un agent'
   pt: 'Edite o vídeo com um agente'
-chat.empty_body:
-  en: 'Circle an area on the frame, or select tracks and layers, and say what works and what does not; everything you say is kept and every later check compares against it. Or start from one below.'
-  zh: '在画面上圈出一块，或选中轨道、图层，说哪里好、哪里不好；说过的都会记下，之后每次检查都会对照。也可以从下面挑一个开始。'
-  zh-Hant: '在畫面上圈出一塊，或選中軌道、圖層，說哪裡好、哪裡不好；說過的都會記下，之後每次檢查都會對照。也可以從下面挑一個開始。'
-  ja: '画面の一部を囲むか、トラックやレイヤーを選んで、良いところと悪いところを伝えてください。伝えたことはすべて残り、以降のチェックで毎回照合されます。下から選んで始めることもできます。'
-  ko: '화면에서 영역을 그리거나 트랙과 레이어를 선택하고, 좋은 점과 아쉬운 점을 말해 주세요. 말한 내용은 모두 기록되고 이후 검사 때마다 대조됩니다. 아래에서 골라 시작할 수도 있습니다.'
-  es: 'Marca una zona del fotograma, o selecciona pistas y capas, y di qué funciona y qué no; todo lo que digas se guarda y cada revisión posterior lo compara. O empieza con una opción de abajo.'
-  de: 'Kreise einen Bereich im Bild ein oder wähle Spuren und Ebenen und sag, was passt und was nicht; alles Gesagte bleibt gespeichert und jede spätere Prüfung vergleicht damit. Oder starte unten mit einer Vorlage.'
-  fr: "Entourez une zone de l'image, ou sélectionnez pistes et calques, et dites ce qui marche et ce qui ne marche pas ; tout ce que vous dites est gardé et chaque vérification suivante s'y compare. Ou partez d'une option ci-dessous."
-  pt: 'Circule uma área no quadro, ou selecione faixas e camadas, e diga o que funciona e o que não; tudo o que você diz fica salvo e cada revisão depois compara com isso. Ou comece por uma opção abaixo.'
 chat.g.assets:
   en: 'Assets'
   zh: '素材'

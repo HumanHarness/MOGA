@@ -1,56 +1,6 @@
 # The Studio's words for web, in every language the Studio speaks. Keys name what a text is for; edit both languages together.
 _version: 2
 
-web.no_key:
-  en: 'No key? Open the sample project first.'
-  zh: '没有 key？先打开样例工程看看。'
-  zh-Hant: '沒有 key？先開啟樣例專案看看。'
-  ja: 'キーがない？ まずサンプルプロジェクトを開いてみましょう。'
-  ko: '키가 없나요? 먼저 샘플 프로젝트를 열어 보세요.'
-  es: '¿Sin clave? Abre primero el proyecto de ejemplo.'
-  de: 'Kein Schlüssel? Öffne zuerst das Beispielprojekt.'
-  fr: "Pas de clé ? Ouvrez d'abord le projet d'exemple."
-  pt: 'Sem chave? Abra primeiro o projeto de exemplo.'
-web.no_key_sample:
-  en: 'No key? Look around the sample project on the right first; its assets and timeline all open.'
-  zh: '没有 key？先看看右边的样例工程，素材和时间线都能打开。'
-  zh-Hant: '沒有 key？先看看右邊的樣例專案，素材和時間線都能開啟。'
-  ja: 'キーがない？ まず右のサンプルプロジェクトを見てみましょう。素材もタイムラインも開けます。'
-  ko: '키가 없나요? 먼저 오른쪽의 샘플 프로젝트를 둘러보세요. 소재와 타임라인 모두 열 수 있습니다.'
-  es: '¿Sin clave? Explora primero el proyecto de ejemplo a la derecha; sus recursos y su línea de tiempo se abren.'
-  de: 'Kein Schlüssel? Sieh dir zuerst rechts das Beispielprojekt an; seine Medien und Timeline lassen sich öffnen.'
-  fr: "Pas de clé ? Explorez d'abord le projet d'exemple à droite ; ses médias et sa timeline s'ouvrent tous."
-  pt: 'Sem chave? Explore primeiro o projeto de exemplo à direita; as mídias e a timeline dele abrem.'
-web.open_sample:
-  en: 'Open the sample'
-  zh: '打开样例'
-  zh-Hant: '開啟樣例'
-  ja: 'サンプルを開く'
-  ko: '샘플 열기'
-  es: 'Abrir el ejemplo'
-  de: 'Beispiel öffnen'
-  fr: "Ouvrir l'exemple"
-  pt: 'Abrir o exemplo'
-web.play_sample:
-  en: 'Play the sample'
-  zh: '播放样例'
-  zh-Hant: '播放樣例'
-  ja: 'サンプルを再生'
-  ko: '샘플 재생'
-  es: 'Reproducir el ejemplo'
-  de: 'Beispiel abspielen'
-  fr: "Lire l'exemple"
-  pt: 'Reproduzir o exemplo'
-web.step2_body:
-  en: 'Try one, or paste your own URL in the box below.'
-  zh: '点一个试试，或者在下面的输入框里贴上你自己的网址。'
-  zh-Hant: '點一個試試，或者在下面的輸入框裡貼上你自己的網址。'
-  ja: 'どれか試すか、下の入力欄に自分の URL を貼り付けてください。'
-  ko: '하나 골라 보거나 아래 입력란에 내 URL을 붙여 넣으세요.'
-  es: 'Prueba una o pega tu propia URL en el cuadro de abajo.'
-  de: 'Probier eine aus oder füg unten deine eigene URL ein.'
-  fr: 'Essayez-en une, ou collez votre propre URL ci-dessous.'
-  pt: 'Experimente uma ou cole sua própria URL na caixa abaixo.'
 web.title:
   en: 'MOGA · Try it in your browser'
   zh: 'MOGA · 在浏览器里试用'

@@ -11,7 +11,7 @@
 
 ## How to get to it (user POV)
 
-Library → filter 在线 → 导入 on a card: the card shows a bar, `22 KB / 47 KB · 46%`, `重连中（第 2 次）` while it reconnects, and a stop button. On the command line, `moga hub_import @moga/stat-tile` draws the same on one line.
+Library → filter 在线, or the rail's 素材市场 switch (the Marketplace panel, hottest first, no sign-in) → 导入 on a card (a chip of the empty conversation's 试试案例 starter downloads the same way): the card shows a bar, `22 KB / 47 KB · 46%`, `重连中（第 2 次）` while it reconnects, and a stop button. On the command line, `moga hub_import @moga/stat-tile` draws the same on one line.
 
 ## Driving it with verify-moga
 
