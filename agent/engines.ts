@@ -301,7 +301,9 @@ async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<Tur
   const tools: ToolCall[] = [];
   for await (const m of q) {
     const msg = rec(m);
-    clearTimeout(finishing);
+    // only the model starting again (a steer it took) keeps the stream open: Claude Code also sends system messages
+    // after a result (a post-turn summary, session state, persisted files …), and one of those must not hold it forever
+    if (msg.type === 'assistant' || msg.type === 'stream_event' || msg.type === 'user') clearTimeout(finishing);
     if (msg.type === 'system' && msg.subtype === 'init') {
       session = msg.session_id;
       model = msg.model;
