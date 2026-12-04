@@ -28,6 +28,10 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(tick.x + tick.width / 2).toBeGreaterThan(bar.x);
     expect(tick.y + tick.height).toBeLessThanOrEqual(bar.y + bar.height / 2);
     await app.screenshot(out(`playbar-ticks-${colorScheme}`));
+    // a pause over the bar says how time moves in the preview
+    await app.hover('id:playbar');
+    await app.waitUntil(() => app.texts().some((t) => t.startsWith('拖动进度条，或在画面外的空白处按住左右拖动')), { timeout: 3000 });
+    await app.screenshot(out(`playbar-hint-${colorScheme}`));
     // the playhead elsewhere first, so the press is seen to move it
     await app.clear('id:clock');
     await app.type('id:clock', '5');

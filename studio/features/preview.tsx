@@ -29,7 +29,7 @@ import {
   duration,
   refresh,
 } from '../store';
-import { layerFocus, layerSource, layerSpan } from './layer-focus';
+import { layerFocus, layerSource } from './layer-focus';
 import { regionText } from './describe';
 import { Icon } from '../ui/icon';
 import { Panel, PanelHeader } from '../ui/panel';
@@ -39,8 +39,7 @@ import { adds, clickLayer, pickedHere, pickLayer, pickWholeFrame, openLayer, say
 import { docTitle, OpenTabs } from './tabs';
 import { ExportButton } from './export';
 import { CompareLabels, CompareStage, comparing } from './compare';
-import { Slider } from '../ui/scrub';
-import { Ticks } from './playbar-ticks';
+import { dragTime, PlayBar } from './preview-time';
 import { double, LASSO_STEP, Outline, outlineBox, PickMode, pickTool, PickTool } from './preview-pick';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
@@ -559,35 +558,6 @@ function DocStage(props: { item: string }) {
   );
 }
 
-/** The playhead's bar under the preview, drawn as the card's range slider is (M3 Expressive): a thick track cut around a
- * line handle, played time on the primary colour before it. A press anywhere on its row jumps there; held and dragged,
- * wherever it went down, it moves the playhead by the pointer's travel (a swipe across the bar is the whole film). Over
- * the track, a tick marks each comment and good / bad mark where it was said (`Ticks`). */
-function PlayBar(props: { d: number }) {
-  // a layer's tab: the bar runs over its element's stretch only
-  const from = () => layerSpan()?.from ?? 0;
-  const end = () => Math.max((layerSpan()?.to ?? props.d) - 1 / 30, from() + 0.01);
-  const frame = (t: number) => Math.round(t * 30) / 30;
-  return (
-    <View class="min-w-0 flex-1 flex-row items-center">
-      <Slider
-        value={Math.max(from(), Math.min(playhead(), end()))}
-        min={from()}
-        max={end()}
-        step={1 / 30}
-        onStart={() => playing.set(false)}
-        onChange={(t) => playhead.set(frame(t))}
-        label={tr('preview.time')}
-        text={stamp(playhead())}
-        size="lg"
-        testID="playbar"
-        handleTestID="playbar-handle"
-      />
-      <Ticks from={from()} to={end()} />
-    </View>
-  );
-}
-
 /** The frame while the stage loads: a pulsing block at the composition's size with its name and format, then why it
  * waits or failed (the step and the stage's own words), with Retry and Copy details to report it. */
 function StageSkeleton() {
@@ -674,6 +644,10 @@ export function PreviewPane() {
     return { width: Math.floor(w * k), height: Math.floor(h * k) };
   });
   const d = computed(() => duration() || 1);
+  const around = dragTime(
+    () => size().width,
+    () => showing() && !comparing(),
+  );
   return (
     <Panel id={PREVIEW} testID="panel-preview">
       <Toolbar />
@@ -686,13 +660,18 @@ export function PreviewPane() {
           else={docItem().startsWith('tokens:') ? <TokensPane /> : docItem() ? <DocStage item={docItem()} /> : <MediaStage path={mediaFile()} />}
         >
           <View class="flex-1">
+            {/* held and dragged sideways on the empty space around the frame, time moves (a drag across the frame's width
+            is the whole film, as the wheel); on the frame itself a press picks and a drag boxes or circles */}
             <View
               class="flex-1 items-center justify-center px-(--space-7)"
+              style={{ cursor: showing() && !comparing() ? (around.held() ? 'grabbing' : 'grab') : 'auto' }}
               onLayout={bind((e) => room.set({ width: e.bounds.size.width - 48, height: e.bounds.size.height }))}
+              {...around.props}
+              testID="preview-around"
             >
               <If when={showing()} else={<Empty icon="clapperboard" title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
                 <If when={!comparing()} else={<CompareStage room={room()} />}>
-                  <View style={{ width: size().width, height: size().height }}>
+                  <View style={{ width: size().width, height: size().height, cursor: 'default' }}>
                     <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden bg-surface-container-lowest" testID="stage-frame">
                       <If when={stageHtml()}>
                         <WebView
