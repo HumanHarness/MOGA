@@ -28,7 +28,8 @@ import {
   unitWhat,
   Verdict,
 } from './review';
-import { chipText, CompareControls, CompareSettings, comparing, stepBy, stepPlace, target, units } from './compare';
+import { chipText } from './compare-words';
+import { CompareControls, CompareSettings, comparing, stepBy, stepPlace, target, units } from './compare';
 import { locked } from './beta';
 import { HistoryScope } from './history';
 import { Tune, tunes } from './tune';
