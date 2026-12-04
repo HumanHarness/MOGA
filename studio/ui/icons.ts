@@ -33,6 +33,7 @@ import folderCog from '../icons/folder-cog.svg';
 import badgeCheck from '../icons/badge-check.svg';
 import ruler from '../icons/ruler.svg';
 import arrowUp from '../icons/arrow-up.svg';
+import arrowUpLeft from '../icons/arrow-up-left.svg';
 import bot from '../icons/bot.svg';
 import user from '../icons/user.svg';
 import logIn from '../icons/log-in.svg';
@@ -163,6 +164,9 @@ import trendingUp from '../icons/trending-up.svg';
 import flame from '../icons/flame.svg';
 import squareDashed from '../icons/square-dashed.svg';
 import lasso from '../icons/lasso.svg';
+import arrowLeft from '../icons/arrow-left.svg';
+import share2 from '../icons/share-2.svg';
+import link from '../icons/link.svg';
 
 export const ICONS = {
   rocket: rocket,
@@ -199,6 +203,7 @@ export const ICONS = {
   'badge-check': badgeCheck,
   ruler: ruler,
   'arrow-up': arrowUp,
+  'arrow-up-left': arrowUpLeft,
   bot: bot,
   user: user,
   'log-in': logIn,
@@ -329,5 +334,8 @@ export const ICONS = {
   flame: flame,
   'square-dashed': squareDashed,
   lasso: lasso,
+  'arrow-left': arrowLeft,
+  'share-2': share2,
+  link: link,
 };
 export type IconName = keyof typeof ICONS;

@@ -599,7 +599,7 @@ export class Renderer extends JobRunner {
         const n = Math.min(o.strip, o.range.frames);
         const frames = [...new Set(Array.from({ length: n }, (_, k) => o.range.fromFrame + Math.round(((o.range.frames - 1) * k) / Math.max(1, n - 1))))];
         const files = yield* this.stillsE(target, frames, { theme: o.theme, outDir: path.join(o.outDir, 'tmp', o.name), scale: Math.min(o.scale, 0.25) });
-        out.strip = yield* Effect.try({
+        out.strip = yield* Effect.tryPromise({
           try: () => contactSheet(files, path.join(o.outDir, o.name + '-strip.png'), Math.min(n, 6)),
           catch: (e) => new RenderError({ message: String(e) }),
         });
@@ -716,7 +716,7 @@ export class Renderer extends JobRunner {
 }
 
 // Contact sheet: label each still with its time and frame, and tile them (ffmpeg xstack).
-export function contactSheet(files: Still[], out: string, cols = 4): string {
+export async function contactSheet(files: Still[], out: string, cols = 4): Promise<string> {
   const rows = Math.ceil(files.length / cols),
     cells = rows * cols,
     pad = cells - files.length;
@@ -757,7 +757,7 @@ function pngSize(file: string): { w: number; h: number } {
 /** What `look` returns: frames tiled cols × rows into one JPEG whose longer side is maxEdge, each with a band under it
  * that names its time and frame (as a video call names each person under their picture: nothing drawn over the frame).
  * One frame alone is that frame, scaled, without a band (its time is in the answer). */
-export function lookSheet(files: Still[], out: string, o: { cols: number; rows: number; maxEdge: number }): string {
+export async function lookSheet(files: Still[], out: string, o: { cols: number; rows: number; maxEdge: number }): Promise<string> {
   const one = files.length === 1;
   const cols = one ? 1 : o.cols,
     rows = one ? 1 : o.rows;

@@ -26,7 +26,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.clear('id:clock');
     await app.type('id:clock', '6.2');
     await app.submit('id:clock');
-    await app.keyboard.press('m');
+    await app.keyboard.press('c');
     await app.waitFor('id:toolbar-draft', { timeout: 5000 });
     await app.type('id:toolbar-draft', `按钮太挤 ${colorScheme}`);
     // Alt+Enter: a note, quoted in the composer (Enter would also send it)

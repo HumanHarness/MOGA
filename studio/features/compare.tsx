@@ -561,7 +561,7 @@ export function CompareBar(props: { end?: JSX.Element }) {
               icon={compositionIcon(c)}
               ink={LOOK[compositionLabel(c)].ink}
               selected={target()?.composition === c}
-              onPress={() => openCompare({ from: target()!.from, to: target()!.to, title: target()!.title, composition: c, instead: true })}
+              onPress={() => openCompare({ from: target()!.from, to: target()!.to, title: target()!.title, composition: c })}
               testID={`compare-composition-${c}`}
             />
           ))}

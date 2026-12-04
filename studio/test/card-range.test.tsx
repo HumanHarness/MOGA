@@ -24,7 +24,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.clear('id:clock');
     await app.type('id:clock', '6.2');
     await app.submit('id:clock');
-    await app.keyboard.press('m');
+    await app.keyboard.press('c');
     await app.waitFor('id:toolbar-range', { timeout: 5000 });
     // the toolbar's path, open while the pointer rests on it: 6.20 s (a frame), then 6.20 – 6.53 s (a stretch)
     await app.hover('id:toolbar-grip');

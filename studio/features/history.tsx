@@ -83,9 +83,9 @@ export function resetHistory() {
 /** A version that has a version before it to be compared with. */
 const comparable = (c: Commit) => !!c.parent && c.op !== 'start';
 /** Opens a version before and after in the preview. */
-export function lookAt(c: Commit, instead = true) {
+export function lookAt(c: Commit) {
   if (!comparable(c)) return;
-  openCompare({ from: c.parent!, to: c.id, title: commitTitle(c), composition: shownIn(c), instead });
+  openCompare({ from: c.parent!, to: c.id, title: commitTitle(c), composition: shownIn(c) });
 }
 /** The composition a version is looked at in: the one open when the version changed it (or changed no composition),
  * else the first one it changed, so a version is never shown on a composition it did not touch (or on none, before
@@ -306,7 +306,7 @@ export function HistoryPane() {
     const newest = versions().find(comparable);
     if (a.id !== 'history' || a.n <= once.seen || !newest) return;
     once.seen = a.n;
-    if (!comparing()) lookAt(newest, false);
+    if (!comparing()) lookAt(newest);
   });
   const latest = () => versions()[0]?.id;
   return (

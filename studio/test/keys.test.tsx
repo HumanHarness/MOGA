@@ -46,8 +46,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('label:暂停', { timeout: 3000 });
     await app.keyboard.press('space');
     await app.waitFor('label:播放', { timeout: 3000 });
-    // M comments on the frame
-    await app.keyboard.press('m');
+    // C comments on the frame
+    await app.keyboard.press('c');
     await app.waitFor('id:selection-toolbar', { timeout: 3000 });
     await app.press('id:toolbar-close');
     await app.wait(300);

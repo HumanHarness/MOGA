@@ -6,11 +6,10 @@
 // With the stretch, that is how several elements over a time range are picked. Moved by its grip, it stays inside the
 // window and where it was left. Only over an open project: never on the start screen or
 // Settings. The 历史 panel does not come up on a pick: only when it is asked for.
-import { inContent } from '../ui/zoom';
 import { cleanup, computed, effect, keymap, reduceMotion, signal, Storage, Text, untracked, View, type ViewRef } from 'nsh';
 import { Hint, IconButton, VerdictSplit } from '../ui/button';
 import { Chip } from '../ui/chip';
-import { dragCursor } from '../ui/cursors';
+import { floating, Grip } from '../ui/floating';
 import { SplitButton } from '../ui/select';
 import { spot } from '../ui/spot';
 import { SPRING } from '../ui/motion';
@@ -38,6 +37,7 @@ import {
 } from './feedback';
 import { CreateChip, DimensionChip, RangeBar } from './preview-feedback';
 import { NearbyRow } from './nearby';
+import { keyLabel } from '../shortcuts';
 import { elementIcon, elementLabel } from './labels';
 import { LOOK } from '../ui/labels';
 import { comparing } from './compare';
@@ -83,37 +83,24 @@ const keyName = (k: string) => {
     return k;
   }
 };
-const KEPT = 'moga.toolbar-at';
-/** Where it was left: from the window's left and bottom edges (px), or null for the middle. */
-const at = signal<{ x: number; b: number } | null>(null);
-void Storage.getItem(KEPT).then((v) => {
-  try {
-    const p = v && JSON.parse(v);
-    if (p && typeof p.x === 'number' && typeof p.b === 'number') at.set(p);
-  } catch {
-    // a kept place from another version: the middle again
-  }
-});
 
 export function SelectionToolbar() {
   const hover = signal(false);
-  const dragging = signal(false);
-  // a pause over it opens it, but not while it is being moved
-  const shown = computed(() => hover() && !dragging());
-  const area = signal({ w: 0, h: 0 });
   const width = signal(0);
   /** The folded rows' height: where it is kept is where they are, opened or not. */
   const rowH = signal(0);
-  const verdict = () => (writing() === 'good' || writing() === 'bad' ? (writing() as 'good' | 'bad') : null);
-  // kept inside the window however it is moved or the window resized
-  const clamp = (p: { x: number; b: number }) => ({
-    x: Math.max(0, Math.min(area().w - width(), p.x)),
-    b: Math.max(0, Math.min(area().h - rowH() - 16, p.b)),
+  // kept inside the window however it is moved or the window resized; in the middle above the snack bar until moved
+  const float = floating({
+    key: 'moga.toolbar-at',
+    size: () => ({ w: width(), h: rowH() + 16 }),
+    start: (area, size) => ({ x: (area.w - size.w) / 2, b: BOTTOM }),
   });
-  const place = computed(() => clamp(at() ?? { x: (area().w - width()) / 2, b: BOTTOM }));
+  const { place, area } = float;
+  // a pause over it opens it, but not while it is being moved
+  const shown = computed(() => hover() && !float.dragging());
+  const verdict = () => (writing() === 'good' || writing() === 'bad' ? (writing() as 'good' | 'bad') : null);
   // in the window's upper half it opens downwards, so the row stays under the pointer and inside the window
   const high = computed(() => place().b + rowH() / 2 > area().h / 2);
-  let from = { px: 0, py: 0, x: 0, b: 0 };
   cleanup(keymap.bind('alt+enter', onAltEnter, { when: 'always' }));
   // the words outgrow one line of the row they share with send and the thumbs: first the field takes a row of its own
   // (on a spring, unless motion is reduced), and only then does it wrap. Short again, cleared or sent: back to one row
@@ -128,14 +115,9 @@ export function SelectionToolbar() {
     if (!reduceMotion()) words?.animateLayout({ type: 'spring', ...SPRING.spatialFast });
     wide.set(w);
   });
-  const drop = () => {
-    if (!dragging()) return;
-    dragging.set(false);
-    void Storage.setItem(KEPT, JSON.stringify(place()));
-  };
   return (
     <If when={selection() && !launching() && !settingsOpen() && !comparing()}>
-      <View class="absolute inset-0" style={{ pointerEvents: 'box-none' }} onLayout={(e) => area.set({ w: e.bounds.size.width, h: e.bounds.size.height })}>
+      <View class="absolute inset-0" style={{ pointerEvents: 'box-none' }} onLayout={float.onArea}>
         <View
           class="absolute max-w-full rounded-(--radius-xl) shadow-lg"
           style={high() ? { left: place().x, top: area().h - place().b - rowH() - 16 } : { left: place().x, bottom: place().b }}
@@ -197,28 +179,7 @@ export function SelectionToolbar() {
             <View class="gap-(--space-2)" onLayout={(e) => rowH.set(e.bounds.size.height)}>
               <View class="flex-row items-center gap-(--space-2)">
                 {/* the grip: pressed and dragged, the toolbar follows, inside the window */}
-                <View
-                  class={`h-10 w-6 items-center justify-center rounded-(--radius-sm) ${dragging() ? 'bg-secondary-container' : 'hover:bg-accent'}`}
-                  style={{ cursor: dragCursor(dragging()) }}
-                  onStartShouldSetResponder={() => true}
-                  onResponderGrant={(raw) => {
-                    const e = inContent(raw);
-                    const p = place();
-                    from = { px: e.pageX, py: e.pageY, x: p.x, b: p.b };
-                    dragging.set(true);
-                  }}
-                  onResponderMove={(raw) => {
-                    const e = inContent(raw);
-                    at.set(clamp({ x: from.x + e.pageX - from.px, b: from.b - (e.pageY - from.py) }));
-                  }}
-                  onResponderRelease={drop}
-                  onResponderTerminate={drop}
-                  accessibilityLabel={tr('toolbar.move')}
-                  tooltip={<Hint>{tr('toolbar.move')}</Hint>}
-                  testID="toolbar-grip"
-                >
-                  <Icon name="grip-vertical" size={16} tone="muted-foreground" />
-                </View>
+                <Grip grip={float.grip} label={tr('toolbar.move')} testID="toolbar-grip" />
                 {/* the stretch's ends, as wide as the row leaves it */}
                 <View class="min-w-0 flex-1">
                   <RangeBar compact fill id="toolbar-range" />
@@ -246,7 +207,7 @@ export function SelectionToolbar() {
                 <If when={composition()}>
                   <IconButton
                     icon="quote"
-                    label={`${tr('preview.quote_to_chat')} (C)`}
+                    label={`${tr('preview.quote_to_chat')} (${keyLabel('cite')})`}
                     size="sm"
                     onPress={() => quoteSelection(selection())}
                     testID="toolbar-quote"

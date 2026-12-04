@@ -18,8 +18,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage', { timeout: 15000 });
-    // M comments on the frame at the playhead: the selection toolbar takes it; a pause over it opens its tags
-    await app.keyboard.press('m');
+    // C comments on the frame at the playhead: the selection toolbar takes it; a pause over it opens its tags
+    await app.keyboard.press('c');
     await app.waitFor('id:toolbar-draft', { timeout: 5000 });
     await app.hover('id:toolbar-grip');
     await app.waitFor('id:selection-toolbar-more', { timeout: 3000 });

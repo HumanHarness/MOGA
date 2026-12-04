@@ -35,7 +35,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.clear('id:clock');
     await app.type('id:clock', '2');
     await app.submit('id:clock');
-    await app.keyboard.press('m');
+    await app.keyboard.press('c');
     await app.waitFor('id:toolbar-range', { timeout: 5000 });
     await app.drag('id:toolbar-range-to', { x: 60 });
     await app.hover('id:toolbar-grip');
