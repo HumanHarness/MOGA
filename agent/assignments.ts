@@ -56,8 +56,9 @@ type AChat = {
   thinking?: Thinking;
   /** What it reported with report_to_orchestrator, in order; delivered once the orchestrator has it. */
   reports?: AReport[];
-  /** An orchestrator's next step once the reports of its handouts are in (next on a handout): they wake it for that. */
-  next?: string;
+  /** An orchestrator handed out work that does not finish the person's request (no last on a handout): its reports
+   * wake it, to hand out what is still missing. */
+  more?: boolean;
   messages: AMessage[];
 };
 export type ReportState = 'progress' | 'completed' | 'blocked' | 'waiting-human' | 'failed';
@@ -328,10 +329,10 @@ export class Assignments {
       list: async () => orchestratorTools(this.claims),
       call: async (name, input) => {
         const i = (input ?? {}) as Record<string, any>;
-        // a step after this one: the reports come back to the orchestrator to hand it out
+        // work that does not finish the request (the default): its reports come back to the orchestrator for the rest
         if (/^(create|send_to)_assignment$/.test(name)) {
-          if (typeof i.next === 'string' && i.next.trim()) o.next = i.next.trim();
-          delete i.next;
+          if (i.last !== true) o.more = true;
+          delete i.last;
         }
         try {
           if (name === 'create_assignment') return { ok: true, text: json(routed(await this.createAssignment(o.id, i as never), 'started')) };
@@ -491,7 +492,7 @@ export class Assignments {
     // the request done, nothing failed or asks: the person has the reports as they are, without an orchestrator turn;
     // it reads them with the next message
     if (!this.host.inTurn(o.id)) {
-      if (!o.next && !reports.some(urgent)) {
+      if (!o.more && !reports.some(urgent)) {
         const said = reports.map((r) => `**${r.title}**: ${r.text.trim().split(/\n\s*\n/)[0]}`).join('\n\n');
         const at = now();
         const id = () => `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -501,8 +502,9 @@ export class Assignments {
         );
         return this.host.save(o);
       }
-      if (o.next) {
-        delete o.next;
+      // woken once none still works: what it hands out now (without last) wakes it again
+      if (o.more && !working) {
+        delete o.more;
         this.host.save(o);
       }
     }
