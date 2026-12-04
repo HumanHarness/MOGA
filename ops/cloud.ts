@@ -1,5 +1,6 @@
 // Whole projects on MOGA Hub, from this computer (FR1): save a project to the cloud, open it on another computer, pull
-// what another computer saved, publish one snapshot for anyone to open a copy of, and open a copy of someone else's.
+// what another computer saved, and open a copy of a project made public before projects were packages (a project goes
+// public as a package of kind project now: project-package.ts).
 // The Hub's side is hub/projects.ts. A save sends a manifest (each file's path, size, sha256 and its chunks of at most
 // CHUNK bytes) after the chunks the Hub lacks, so a video already in the cloud is never sent again; opening downloads
 // each chunk through download.ts (progress, resume, retries, sha256) and checks each whole file.
@@ -9,8 +10,7 @@
 // pull only updates a folder with no changes of its own since base (otherwise the cloud's is opened as a copy beside
 // it). cache keeps each file's hash by size and modification time, so an unchanged video is not read again.
 // Left out of every upload: out/ (renders and caches), .git, node_modules, .env files, OS litter and partial
-// downloads. A public snapshot also leaves out chats/ (unless asked) and the paths of this computer in moga.json
-// (references and codebases linked where they are).
+// downloads.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -118,9 +118,9 @@ const needAccount = (what: string) => {
 };
 
 /** What an upload leaves out, by path relative to the project. */
-export function leftOut(rel: string, o: { public?: boolean; chats?: boolean } = {}): boolean {
+export function leftOut(rel: string): boolean {
   const s = rel.split('/');
-  if (s[0] === 'out' || (o.public && s[0] === 'chats' && !o.chats)) return true;
+  if (s[0] === 'out') return true;
   const name = s.at(-1)!;
   return (
     s.some((x) => x === '.git' || x === 'node_modules' || x === '.DS_Store' || x === 'Thumbs.db' || x === 'desktop.ini') ||
@@ -135,13 +135,13 @@ export function leftOut(rel: string, o: { public?: boolean; chats?: boolean } = 
 type Entry = { rel: string; abs?: string; bytes?: Uint8Array; size: number; mtimeMs: number };
 
 /** The files an upload takes, and what it leaves out that the person may want to know about. */
-export function scan(dir: string, o: { public?: boolean; chats?: boolean } = {}): { entries: Entry[]; outside: string[] } {
+export function scan(dir: string): { entries: Entry[]; outside: string[] } {
   const entries: Entry[] = [];
   const walk = (d: string) => {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const abs = path.join(d, e.name);
       const rel = path.relative(dir, abs).split(path.sep).join('/');
-      if (leftOut(rel, o)) continue;
+      if (leftOut(rel)) continue;
       if (e.isDirectory()) walk(abs);
       else if (e.isFile()) {
         const st = fs.statSync(abs);
@@ -155,14 +155,6 @@ export function scan(dir: string, o: { public?: boolean; chats?: boolean } = {})
   const refs = (config.references as string[] | undefined) ?? [];
   const bases = (config.codebases as { name: string; path: string }[] | undefined) ?? [];
   const outside = [...refs.filter((r) => path.isAbsolute(r)), ...bases.map((b) => b.path)];
-  if (o.public && outside.length) {
-    const clean = { ...config, references: refs.filter((r) => !path.isAbsolute(r)) };
-    delete (clean as { codebases?: unknown }).codebases;
-    if (!clean.references.length) delete (clean as { references?: unknown }).references;
-    const bytes = new TextEncoder().encode(JSON.stringify(clean, null, 2) + '\n');
-    const i = entries.findIndex((e) => e.rel === 'moga.json');
-    entries[i] = { rel: 'moga.json', bytes, size: bytes.length, mtimeMs: 0 };
-  }
   return { entries: entries.sort((a, b) => a.rel.localeCompare(b.rel)), outside };
 }
 
@@ -204,8 +196,8 @@ function hashEntry(e: Entry, cache: Record<string, Cached>): ManifestFile {
 }
 
 /** The manifest of a folder as it is now (hashes from the cache where nothing changed). */
-export function manifestOf(dir: string, name: string, o: { public?: boolean; chats?: boolean; cache?: Record<string, Cached> } = {}) {
-  const { entries, outside } = scan(dir, o);
+export function manifestOf(dir: string, name: string, o: { cache?: Record<string, Cached> } = {}) {
+  const { entries, outside } = scan(dir);
   const cache = o.cache ?? {};
   const files: Record<string, ManifestFile> = {};
   for (const e of entries) files[e.rel] = hashEntry(e, cache);
@@ -302,12 +294,12 @@ export async function cloudSave(dir: string, name: string, o: Progress & { force
   return { ...r, outside };
 }
 
-async function commit(project: string, manifest: Manifest, entries: Entry[], o: Progress & { base?: string | null; force?: boolean; public?: boolean }) {
+async function commit(project: string, manifest: Manifest, entries: Entry[], o: Progress & { base?: string | null; force?: boolean }) {
   let uploaded = (await sendChunks(entries, manifest, o)).bytes;
   for (let again = 0; ; again++) {
     const r = await raw(`/v1/projects/${project}/snapshots`, {
       method: 'POST',
-      body: JSON.stringify({ manifest, base: o.base ?? null, ...(o.force ? { force: true } : {}), ...(o.public ? { public: true } : {}) }),
+      body: JSON.stringify({ manifest, base: o.base ?? null, ...(o.force ? { force: true } : {}) }),
       headers: { 'content-type': 'application/json' },
     });
     if (r.status === 201)
@@ -561,40 +553,10 @@ function bothLogs(mine: Uint8Array, theirs: Uint8Array): Uint8Array {
   return new TextEncoder().encode([...lines(theirs), ...lines(mine).filter((l) => !have.has(l))].join('\n') + '\n');
 }
 
-export type PublishInput = { title?: string; description?: string; tags?: string[]; license: License; rights: boolean; chats?: boolean };
-
-/** Makes the project public: saves a public snapshot of it (no chats unless asked, no paths of this computer) and
- * publishes it. Later saves stay private until it is published again. */
-export async function publishProject(dir: string, name: string, i: PublishInput, o: Progress = {}): Promise<OwnCard & { outside: string[] }> {
-  needAccount('publishing a project');
-  if (!LICENSES.includes(i.license)) throw new Error(`license is one of ${LICENSES.join(', ')}`);
-  if (!i.rights) throw new Error('confirm you may share everything in it, its media, music and fonts included (rights: true)');
-  const d = path.resolve(dir);
-  const config = JSON.parse(fs.readFileSync(path.join(d, 'moga.json'), 'utf8')) as { from?: { license?: string; title?: string; publisher?: string } };
-  if (config.from?.license === 'view-only') throw new Error(`this project is a copy of "${config.from.title}", which its author shared to learn from only`);
-  let description = i.description ?? '';
-  if (config.from?.publisher && !description.includes(config.from.publisher))
-    description = `${description}${description ? '\n\n' : ''}Based on "${config.from.title}" by ${config.from.publisher}.`;
-  if (!loadState(d)) await cloudSave(d, name, o);
-  const s = loadState(d)!;
-  const { manifest, entries, outside, cache } = manifestOf(d, name, { public: true, chats: i.chats, cache: s.cache });
-  s.cache = cache;
-  saveState(s);
-  const snap = await commit(s.project, manifest, entries, { ...o, public: true });
-  const card = await call<OwnCard>(`/v1/projects/${s.project}/publish`, {
-    method: 'POST',
-    body: JSON.stringify({ snapshot: snap.snapshot, title: i.title || name, description, tags: i.tags ?? [], license: i.license, rights: true }),
-    headers: { ...authed(), 'content-type': 'application/json' },
-  });
-  return { ...card, outside };
-}
-
 const ownerCall = (id: string, what: string, p: string, init: RequestInit) => {
   needAccount(what);
   return call<any>(`/v1/projects/${encodeURIComponent(id)}${p}`, { ...init, headers: { ...authed(), ...init.headers } });
 };
-/** Makes a public project private again (its cloud saves stay). */
-export const unpublishProject = (id: string) => ownerCall(id, 'unpublishing', '/unpublish', { method: 'POST' }) as Promise<OwnCard>;
 /** Deletes a cloud project and its snapshots; folders on computers stay as they are. */
 export function deleteCloudProject(id: string): Promise<{ id: string; deleted: boolean; snapshots: number }> {
   return ownerCall(id, 'deleting a cloud project', '', { method: 'DELETE' }).then((r) => {
@@ -608,25 +570,5 @@ export function deleteCloudProject(id: string): Promise<{ id: string; deleted: b
     }
     return r;
   });
-}
-/** Sets the cover of a public project's card (PNG, JPEG or WebP, up to 2 MB), or null to go back to none. */
-export const setProjectCover = (id: string, image: Uint8Array | null): Promise<{ id: string; cover: string | null }> =>
-  image
-    ? ownerCall(id, 'setting a cover', '/cover', {
-        method: 'POST',
-        body: image as unknown as BodyInit,
-        headers: { 'content-type': 'application/octet-stream' },
-      })
-    : ownerCall(id, 'resetting a cover', '/cover', { method: 'DELETE' });
-
-export const PROJECT_SORTS = ['updated', 'hot', 'rising', 'opens'] as const;
-/** Public projects matching words in their title, description, tags or name; official: MOGA's own only. */
-export function searchProjects(
-  q = '',
-  o: { sort?: (typeof PROJECT_SORTS)[number]; official?: boolean; limit?: number } = {},
-): Promise<{ projects: CloudCard[] }> {
-  return call(
-    `/v1/projects?q=${encodeURIComponent(q)}&limit=${o.limit ?? 30}${o.sort && o.sort !== 'updated' ? `&sort=${o.sort}` : ''}${o.official ? '&official=1' : ''}`,
-  );
 }
 export type { HubUser };

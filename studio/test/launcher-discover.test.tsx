@@ -1,6 +1,6 @@
-// The start screen's 发现项目: public projects from MOGA Hub, filtered by picks (MOGA's own first) or one of the Hub's
-// rankings, as the marketplace ranks packages; the hot and rising ones say how often they were opened this week. Serve
-// with a Hub that has public projects and opens per day (MOGA_HUB_URL).
+// The start screen's 发现项目: the Marketplace's projects (project packages), filtered by picks (MOGA's own first) or one
+// of the Marketplace's rankings; the hot and rising ones say how often they were opened this week. Serve with a Hub that
+// has project packages and downloads per day (MOGA_HUB_URL), one of them 品牌发布会全片（含素材） by 林小满.
 import { expect, open, test } from 'nsh/test';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -19,7 +19,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(shelf.y - Math.max(left.y + left.height, side.y + side.height)).toBeLessThan(40);
     await app.screenshot(out(`discover-first-${colorScheme}`));
     await app.press('id:explore-by-hot');
-    await app.waitFor('text:林小满 · 13 MB · 本周打开 19 次', { timeout: 10000 });
+    await app.waitFor('label:打开副本 >> nth=0', { timeout: 10000 });
     await app.scroll('id:launch-explore', 560);
     await app.wait(500);
     await app.screenshot(out(`discover-hot-${colorScheme}`));

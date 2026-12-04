@@ -31,6 +31,10 @@ export type HubCard = {
   version: string;
   imports: number;
   projects?: number;
+  /** the package file's bytes (a project's video and sound come apart, in chunks) */
+  size?: number;
+  /** downloads in the last 7 days, on the hot and rising rankings */
+  recent?: number;
   listed?: boolean;
   /** component; bundle: a library folder's components, skills and rules together; project: a whole project, which
    * opens as a new one */
