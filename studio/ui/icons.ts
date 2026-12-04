@@ -97,6 +97,8 @@ import settings from '../icons/settings.svg';
 import galleryVerticalEnd from '../icons/gallery-vertical-end.svg';
 import puzzle from '../icons/puzzle.svg';
 import panelBottom from '../icons/panel-bottom.svg';
+import panelLeft from '../icons/panel-left.svg';
+import panelTop from '../icons/panel-top.svg';
 import video from '../icons/video.svg';
 import camera from '../icons/camera.svg';
 import chevronUp from '../icons/chevron-up.svg';
@@ -260,6 +262,8 @@ export const ICONS = {
   'gallery-vertical-end': galleryVerticalEnd,
   puzzle: puzzle,
   'panel-bottom': panelBottom,
+  'panel-left': panelLeft,
+  'panel-top': panelTop,
   video: video,
   camera: camera,
   'chevron-up': chevronUp,

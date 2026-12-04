@@ -30,6 +30,7 @@ import {
   refresh,
 } from '../store';
 import { layerFocus, layerSource } from './layer-focus';
+import { tabsLayout } from './tab-layout';
 import { regionText } from './describe';
 import { Icon } from '../ui/icon';
 import { Panel, PanelHeader } from '../ui/panel';
@@ -416,10 +417,13 @@ function CopyNote() {
 
 function Toolbar() {
   // the format is changed in Settings, what waits and what the checks found are counted in the 反馈与历史 panel's
-  // header: the preview's own header keeps its room for the tabs, and export as an icon
+  // header: the preview's own header keeps its room for the tabs (when they run along it), and export as an icon
   return (
     <PanelHeader icon="video" title={tr('panel.preview')} handle={PREVIEW}>
-      <OpenTabs />
+      {/* tabs down the preview's side leave the header to the title and the tools at its right end */}
+      <If when={tabsLayout() === 'horizontal'} else={<View class="flex-1" />}>
+        <OpenTabs />
+      </If>
       <CompareLabels />
       {/* a layer's tab plays its element; its source (a code layer's page, any other element's JSON) is one press away */}
       <If when={layerFocus()}>
@@ -656,6 +660,11 @@ export function PreviewPane() {
       <CopyNote />
       <MediaNote />
       <View class="flex-1 flex-row pr-(--space-3) pb-(--space-3)">
+        <If when={tabsLayout() === 'vertical'}>
+          <View class="w-48 pl-(--space-3)" testID="tab-column">
+            <OpenTabs vertical />
+          </View>
+        </If>
         {/* a picture or a sound has no stage or timeline: it is looked at, or listened to; a file still coming, its progress */}
         <If
           when={!still() && !fileWaiting()}
@@ -726,7 +735,8 @@ export function PreviewPane() {
                     />
                   </If>
                 </View>
-                <View class="flex-row items-center gap-(--space-4)">
+                {/* in a narrow preview (the tab column beside it) the frame's tools wrap under the play controls */}
+                <View class="flex-row flex-wrap items-center gap-(--space-4)">
                   <IconButton
                     icon={playing() ? 'pause' : 'play'}
                     label={playing() ? tr('preview.pause') : tr('preview.play')}

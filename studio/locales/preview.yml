@@ -571,6 +571,26 @@ preview.tabs_more:
   de: 'Weitere Tabs'
   fr: 'Onglets suivants'
   pt: 'Próximas abas'
+preview.tabs_vertical:
+  en: 'Tabs down the side'
+  zh: '标签竖排在侧边'
+  zh-Hant: '標籤直排在側邊'
+  ja: 'タブを横に縦並び'
+  ko: '탭을 옆에 세로로'
+  es: 'Pestañas en el lateral'
+  de: 'Tabs seitlich'
+  fr: 'Onglets sur le côté'
+  pt: 'Abas na lateral'
+preview.tabs_horizontal:
+  en: 'Tabs along the header'
+  zh: '标签横排在顶栏'
+  zh-Hant: '標籤橫排在頂欄'
+  ja: 'タブをヘッダーに横並び'
+  ko: '탭을 머리글에 가로로'
+  es: 'Pestañas en la cabecera'
+  de: 'Tabs in der Kopfzeile'
+  fr: "Onglets dans l'en-tête"
+  pt: 'Abas no cabeçalho'
 preview.time:
   en: 'Time'
   zh: '时间'

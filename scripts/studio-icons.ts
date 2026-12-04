@@ -104,6 +104,8 @@ export const ICONS = [
   'gallery-vertical-end',
   'puzzle',
   'panel-bottom',
+  'panel-left',
+  'panel-top',
   'video',
   'camera',
   'chevron-up',
