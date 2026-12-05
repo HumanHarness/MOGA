@@ -460,7 +460,7 @@ export const OPERATIONS: Operation[] = [
     name: 'info',
     fr: 'FR1',
     description:
-      'Project summary: name, compositions with their duration, assets, token count. A quick first look at a project; search lists every item in it.',
+      'Project summary: name, compositions with their duration, assets, token count, and from ({ package, version }) when it was opened from a project package. A quick first look at a project; search lists every item in it.',
     input: { type: 'object', properties: {} },
     run: (ctx) => ({
       id: projects.idOf(ctx.project.dir),
@@ -485,8 +485,8 @@ export const OPERATIONS: Operation[] = [
       assets: ctx.project.list('assets'),
       langs: ctx.project.langs(),
       tokens: Object.keys(MG.flattenTokens(ctx.project.tokens())).length,
-      // media still to come from the web the project was opened from (fetch_media brings them)
-      ...(mediaLater(ctx.project.dir).length ? { later: mediaLater(ctx.project.dir).length } : {}),
+      // what came from elsewhere: media still to come (fetch_media brings them), the project package it was opened from
+      ...projects.cameFrom(ctx.project.dir, mediaLater(ctx.project.dir).length),
     }),
   },
   {
@@ -3562,7 +3562,7 @@ export const OPERATIONS: Operation[] = [
     name: 'list_projects',
     fr: 'FR1',
     description:
-      'Every project this person works on (kept in the MOGA home, MOGA_HOME or ~/.moga), the one opened last first: id, folder, name; a project whose folder is gone is marked missing, and one the AI is still answering in (on this server, after its window went back to the start screen) is marked working. The Studio opens each in its own window, and the HTTP API serves one at /p/<id>/.',
+      'Every project this person works on (kept in the MOGA home, MOGA_HOME or ~/.moga), the one opened last first: id, folder, name, and from ({ package, version }) for one opened from a project package; a project whose folder is gone is marked missing, and one the AI is still answering in (on this server, after its window went back to the start screen) is marked working. The Studio opens each in its own window, and the HTTP API serves one at /p/<id>/.',
     input: { type: 'object', properties: {} },
     run: () => projects.listProjects().map((p) => (workingIn(p.dir) ? { ...p, working: true } : p)),
   },

@@ -12,6 +12,7 @@ import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
 import { Picker } from '../ui/select';
+import { Segmented } from '../ui/tabs';
 import { dialogBox } from '../ui/dialog';
 import { op } from '../api';
 import { info, refresh, tell } from '../store';
@@ -37,8 +38,11 @@ const pubComposition = signal<string | null>(null);
 /** What the Marketplace finds it by: what its items carry (package_tags), then as the person changes it. */
 const pubTags = signal<string[]>([]);
 const pubTagDraft = signal('');
+/** Where it goes: the person's private space, or there with a request for MOGA to list it (hub/review.ts). */
+const pubVisibility = signal<'private' | 'request'>('private');
 /** Starts the tags from what the package would carry by default. */
 function startTags(target: { tag?: string; folder?: string; items?: { kind: string; name: string }[]; whole_project?: boolean }) {
+  pubVisibility.set('private');
   pubTags.set([]);
   pubTagDraft.set('');
   op<{ tags: string[]; description?: string }>('package_tags', target).then(
@@ -152,7 +156,7 @@ async function publish() {
   pubBusy.set(true);
   pubError.set('');
   try {
-    const r = await op<{ name: string; version: string; already?: boolean }>('hub_publish', {
+    const r = await op<{ name: string; version: string; already?: boolean; visibility?: string; review?: string }>('hub_publish', {
       ...(p.whole
         ? { whole_project: true, ...(pubComposition() ? { composition: pubComposition() } : {}) }
         : p.items
@@ -166,9 +170,11 @@ async function publish() {
       ...(pubCover() ? { cover_data: pubCover()!.data } : {}),
       ...(pubDescription().trim() ? { description: pubDescription().trim() } : {}),
       tags: pubTags(),
+      ...(pubVisibility() === 'request' ? { request_public: true } : {}),
     });
     publishing.set(null);
-    tell(tr('account.published', { name: r.name, version: r.version }));
+    const where = r.visibility !== 'private' ? 'account.published' : r.review === 'pending' ? 'account.published_pending' : 'account.published_private';
+    tell(tr(where, { name: r.name, version: r.version }));
     void refresh();
   } catch (e) {
     pubError.set((e as Error).message);
@@ -309,6 +315,22 @@ export function PublishDialog() {
             onChoose={pubCover.set}
             testID="publish-cover"
           />
+        </Labeled>
+        <Labeled label={tr('account.visibility')}>
+          <View class="gap-(--space-2)">
+            <Segmented
+              value={pubVisibility()}
+              onChange={pubVisibility.set}
+              items={[
+                { value: 'private' as const, label: tr('account.visibility_private') },
+                { value: 'request' as const, label: tr('account.visibility_request') },
+              ]}
+              testID="publish-visibility"
+            />
+            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+              {tr(pubVisibility() === 'request' ? 'account.visibility_request_note' : 'account.visibility_private_note')}
+            </Text>
+          </View>
         </Labeled>
         <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('account.publish_note')}</Text>
       </Scroll>

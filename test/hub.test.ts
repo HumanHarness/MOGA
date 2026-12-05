@@ -275,6 +275,9 @@ test('publishers manage their own packages: a next version, off and back on the 
     assert.equal(fs.readFileSync(path.join(other.project.dir, 'components', 'price-tag', 'component.js'), 'utf8'), copy);
     assert.equal((await run(other, 'hub_outdated'))[0].latest, '1.0.1');
 
+    // listed once MOGA approves its request (hub/review.ts; test/hub-review.test.ts)
+    await run(mine, 'hub_request_public', { name: 'cy-price' });
+    await fetch(`${base}/v1/admin/reviews`, { method: 'POST', headers: { authorization: 'Bearer secret' }, body: JSON.stringify({ approve: ['cy-price'] }) });
     // off the Hub: out of search, no downloads, still in 我的; back on: as before
     await run(mine, 'hub_unlist', { name: 'cy-price' });
     assert.ok(!(await run(other, 'hub_search', { query: 'cy-price' })).packages.length);

@@ -61,6 +61,20 @@ test('import_package copies it in, records it, and leaves the same content alone
   assert.equal(again.already, true);
 });
 
+test('importing the package a copy already holds puts a stale record right', async () => {
+  // the files are the package's, the record's hash is from before they last changed (as the samples' m3e records were)
+  const file = path.join(from.outDir, 'packages', 'acme-score-tile-1.0.0.mogapkg');
+  const dir = tmpProject();
+  await run(createContext(dir), 'import_package', { path: file });
+  const m = JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8'));
+  m.packages['score-tile'].hash = 'sha256-' + '0'.repeat(64);
+  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify(m));
+  const ctx = createContext(dir);
+  assert.equal((await run(ctx, 'list_packages', {})).find((x: any) => x.tag === 'score-tile').modified, true);
+  assert.equal((await run(ctx, 'import_package', { path: file })).already, true);
+  assert.equal((await run(ctx, 'list_packages', {})).find((x: any) => x.tag === 'score-tile').modified, false);
+});
+
 test('a .mogapkg dropped or picked in Studio comes in through import_file as import_package brings it', async () => {
   const file = path.join(from.outDir, 'packages', 'acme-score-tile-1.0.0.mogapkg');
   const web = createContext(tmpProject());
@@ -80,7 +94,7 @@ test('a new version replaces an unchanged copy; a changed copy is kept unless as
   assert.match(fs.readFileSync(path.join(to.project.dir, 'components/score-tile/component.js'), 'utf8'), /Points/);
 
   fs.appendFileSync(path.join(to.project.dir, 'components/score-tile/pad.js'), '// mine\n');
-  assert.equal((await run(to, 'list_packages', {}))[0].modified, true);
+  assert.equal((await run(to, 'list_packages', {})).find((x: any) => x.tag === 'score-tile').modified, true);
   const v1 = path.join(from.outDir, 'packages', 'acme-score-tile-1.0.0.mogapkg');
   await assert.rejects(run(to, 'import_package', { path: v1 }), /was changed here/);
   assert.match(fs.readFileSync(path.join(to.project.dir, 'components/score-tile/pad.js'), 'utf8'), /mine/, 'the change is still there');
