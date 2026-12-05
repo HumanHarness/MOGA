@@ -106,6 +106,7 @@ import video from '../icons/video.svg';
 import camera from '../icons/camera.svg';
 import chevronUp from '../icons/chevron-up.svg';
 import cameraOff from '../icons/camera-off.svg';
+import switchCamera from '../icons/switch-camera.svg';
 import caretsToAxisDashedHorizontal from '../icons/carets-to-axis-dashed-horizontal.svg';
 import chevronRight from '../icons/chevron-right.svg';
 import mousePointerClick from '../icons/mouse-pointer-click.svg';
@@ -279,6 +280,7 @@ export const ICONS = {
   camera: camera,
   'chevron-up': chevronUp,
   'camera-off': cameraOff,
+  'switch-camera': switchCamera,
   'carets-to-axis-dashed-horizontal': caretsToAxisDashedHorizontal,
   'chevron-right': chevronRight,
   'mouse-pointer-click': mousePointerClick,
