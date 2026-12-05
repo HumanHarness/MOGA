@@ -186,9 +186,9 @@ export class Renderer extends JobRunner {
     if (theme) q.set('theme', theme);
     if (target.lang) q.set('lang', target.lang);
     await p.goto(`${this.baseUrl}/runtime/stage.html?${q}`);
-    await p.evaluate(() => window.ready);
-    // a pin (an export's frozen version) is never asked for again, and a code layer's page keeps a clock of its own
-    // that a later call must not find run on: their pages close after use
+    // flat: no compositing layer per layer, whose tiles Chromium keeps or lowers: a frame is the same whatever came before
+    await p.evaluate(() => (document.documentElement.classList.add('flat'), window.ready));
+    // a pin's page (an export's frozen version) and a code layer's (its clock runs on between calls) close after use
     if (!this.project.isPinned(target.composition) && !hasCode(c)) this.shown.set(p, { key, compiled: c, media });
     return p;
   }
