@@ -18,6 +18,9 @@ export type MediaUse = (typeof MEDIA_USES)[MediaFileType][number];
 const VIDEO = ['mp4', 'webm', 'mov', 'm4v'];
 const AUDIO = ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'oga', 'flac', 'opus'];
 const IMAGE = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'svg'];
+/** Each type of media file's extensions, as the Hub reads a file's type from its name when a manifest does not say. */
+export const MEDIA_EXTENSIONS: Record<MediaFileType, readonly string[]> = { video: VIDEO, audio: AUDIO, image: IMAGE };
+
 /** A media file's type, from its extension; undefined for anything that is not media. */
 export function mediaTypeOf(name: string): MediaFileType | undefined {
   const ext = /\.([^./]+)$/.exec(name)?.[1]?.toLowerCase() ?? '';
