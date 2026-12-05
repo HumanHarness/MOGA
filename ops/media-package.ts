@@ -4,7 +4,8 @@
 // about it (set_media_info: use, loop, tempo, key, credit; library/media.json) and its description, and checks the
 // licence: CC0, CC-BY or CC-BY-SA, a BY one with each file's author and source. A bundle's media items carry the same
 // info, so they are found under the same types. Importing is a bundle's (bundles.ts importBundle).
-import { folderContents, itemFiles } from './bundles.ts';
+import { bundleTags, folderContents, itemFiles } from './bundles.ts';
+import { normaliseTags } from './tags.ts';
 import { mediaItem } from './media-info.ts';
 import { MEDIA_LICENSES } from './media-meta.ts';
 import { hashesOf } from './packages.ts';
@@ -19,6 +20,8 @@ export type MediaPackOptions = {
   title?: string;
   description?: string;
   license?: string;
+  /** What the Marketplace finds it by (tags.ts); what its files share most when not given. */
+  tags?: string[];
   previews?: Files;
 };
 
@@ -48,6 +51,9 @@ export function packMedia(p: Project, names: string[], o: MediaPackOptions & { f
   if (total > MAX_MEDIA_BYTES) throw new Error(`a package's media are at most ${MAX_MEDIA_BYTES / 1048576} MB together`);
   for (const n of Object.keys(o.previews ?? {})) if (!PREVIEWS.includes(n)) throw new Error(`unknown preview ${n}: give ${PREVIEWS.join(' and ')}`);
   const hashes = hashesOf(files);
+  // each file with its tags here, and the package's: as given, else what its files share most
+  const { items: tagged, tags: shared } = bundleTags(p, items);
+  const tags = o.tags !== undefined ? normaliseTags(o.tags) : shared;
   const manifest: MediaManifest = {
     format: 1,
     kind: 'media',
@@ -57,7 +63,8 @@ export function packMedia(p: Project, names: string[], o: MediaPackOptions & { f
     description: o.description ?? '',
     license,
     folder: o.folder,
-    items,
+    items: tagged.map((i, k) => ({ ...items[k]!, ...(i.tags ? { tags: i.tags } : {}) })),
+    ...(tags.length ? { tags } : {}),
     files: hashes,
     hash: contentHash(hashes),
   };

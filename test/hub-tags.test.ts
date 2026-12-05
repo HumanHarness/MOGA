@@ -116,3 +116,25 @@ test("migration 0011 fills tags from the newest manifests and the moved projects
     ['kit:data', 'kit:motion-kit', 'moved:launch-film', 'moved:promo'],
   );
 });
+
+test('the same content published again with new tags or a description updates them, with no new version', async () => {
+  await publishTagged('tagged-again', ['first']);
+  const again = await publishTagged('tagged-again', ['second', 'third']);
+  assert.equal(again.already, true, 'the same files: no new version');
+  assert.deepEqual(await tagsOf('tagged-again'), ['second', 'third']);
+  const card = (await run('hub_info', { name: 'tagged-again' })) as { tags: string[]; hash: string; versions: unknown[] };
+  assert.deepEqual(card.tags, ['second', 'third']);
+  assert.equal(card.versions.length, 1);
+  // the file served carries them too, so an import puts them on what it brings
+  const to = createContext(tmpProject());
+  await registry.run('hub_import', { name: 'tagged-again' }, to);
+  const row = ((await registry.run('browse', {}, to)) as { items: { kind: string; name: string; tags: string[] }[] }).items.find(
+    (r) => r.kind === 'component' && r.name === 'price-tag',
+  );
+  assert.deepEqual(row?.tags, ['second', 'third']);
+  // and a description said after it was published
+  await run('describe', { ref: 'component:price-tag', text: 'A price that counts up' });
+  assert.equal((await publishTagged('tagged-again', ['second', 'third'])).already, true);
+  const hits = (await run('hub_search', { query: 'counts up' })) as { packages: { name: string; described?: string }[] };
+  assert.equal(hits.packages.find((p) => p.name === 'tagged-again')?.described, 'A price that counts up');
+});

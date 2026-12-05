@@ -74,6 +74,8 @@ async function main() {
       credit: { author: 'MOGA', source: 'https://trymoga.app', title: s.title.en, license: 'CC0-1.0' },
     });
     await run('describe', { ref: `media:media/${s.name}`, text: wordsOf(s) });
+    // its own tags and that it is a sound effect: what the Marketplace finds it by, and what its package's tags come from
+    await run('tag', { items: [{ kind: 'media', name: `media/${s.name}` }], add: ['sound-effect', ...s.tags] });
   }
   for (const c of new Set(sounds.map((s) => s.category)))
     await run('move_to_folder', {

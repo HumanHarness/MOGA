@@ -16,6 +16,8 @@ On the Hub a package's tags are its newest listed version's (`package_tags`, mig
 
 Descriptions travel the same way: a component package's manifest has `described` (the text and spans `describe` wrote, when it still describes the component as it is) and each bundle item its own, outside the hash; an import writes one only where the project has no description of its own, so a person's words are never replaced. The Hub lists an item with its description (a media file's says what it shows, not only that it is a picture), searches packages and items by it, and a component's card carries it as `described`, so an agent reads what a thing is from `hub_search` without downloading it. `import_file` takes an optional `description` and `tags` for what it brings in.
 
+Publishing the same content again (the same version and hash) with other tags or descriptions updates them in place: the stored manifest, the file served for that hash and the tag index follow, and no new version is made. Tags are not content, so changing them should not cost a version. MOGA's own packs say their tags in their publish scripts (`PACKS` in `scripts/official-package.ts`, the samples, and each sound effect's own tags with `sound-effect`), with words they share, so the hot tags are not empty at launch.
+
 Why: tags are for finding things, in the library and in the Marketplace; they should cost nothing to change and never touch what renders. Counting packages first and downloads second keeps hot tags about what many people make, not what one package's traffic says.
 
 Enforced by: [tags](../../test/tags.test.ts), [tags on the Hub](../../test/hub-tags.test.ts).
