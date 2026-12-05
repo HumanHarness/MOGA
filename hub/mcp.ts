@@ -32,7 +32,7 @@ export const TOOLS = [
     name: 'get_component',
     title: 'Get a motion component',
     description:
-      "One component's source files, its props (JSON Schema) and how to play it in a web page, React, Remotion or HyperFrames. name is what search_components gives as name with its package (moga/motion/title-card, stat-tile), or its install URL.",
+      "One component's source files, its props (JSON Schema) and how to play it in a web page, React, Remotion or HyperFrames. name is a component's name with its package (moga/motion/title-card, stat-tile), or its install URL.",
     inputSchema: {
       type: 'object',
       properties: { name: { type: 'string', description: 'moga/motion/title-card, @moga/stat-tile, or the install URL' } },
@@ -57,7 +57,7 @@ export const TOOLS = [
     name: 'search_media',
     title: 'Search sound effects, music, pictures and video',
     description:
-      'Search the media on MOGA Hub: sound effects (whooshes, pops, clicks, risers, impacts, glitches, transitions…), music, pictures and video, by words in their title, description or tags. type narrows to image, video or audio; use to what it is for (sfx, music, voice, ambience; footage, loop, overlay; photo, illustration, texture, icon, background). Each result has its duration, size, licence and credit, a preview to hear or see, and its file URL (the file itself, free to use; credit the author when the licence is CC-BY). In MOGA, import it with the import command given.',
+      'Search the media on MOGA Hub: sound effects (whooshes, pops, clicks, risers, impacts, glitches, transitions…), music, pictures and video, by words in their title, description or tags. type narrows to image, video or audio; use to what it is for (sfx, music, voice, ambience; footage, loop, overlay; photo, illustration, texture, icon, background). Each result has its duration, size, licence and credit, a preview to hear or see, and its file URL (the file itself, free to use; credit the author when the licence is CC-BY).',
     inputSchema: {
       type: 'object',
       properties: {
