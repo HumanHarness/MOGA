@@ -66,6 +66,8 @@ export function PickTool() {
         { value: 'lasso', label: tr('preview.tool_lasso'), icon: 'lasso' },
       ]}
       onChange={setPickTool}
+      // as tall as the play button and the clock beside it
+      size="md"
       testID="pick-tool"
     />
   );

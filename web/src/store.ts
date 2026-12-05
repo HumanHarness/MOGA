@@ -13,6 +13,8 @@ export const ROOT = '/moga';
 export const PROJECT = `${ROOT}/project`;
 export const HOME = `${ROOT}/home`;
 const OPFS_DIR = 'moga';
+/** The end of a file's name while the worker writes it beside the file it replaces (opfs-writer.ts). */
+const TMP = '.moga-tmp';
 
 // What the operations read from the MOGA repo: the M3 Expressive and video tokens, the style packages,
 // the agent's skills, put where ops/project.ts looks for them (REPO, from the module's own URL).
@@ -64,11 +66,20 @@ function writeInWorker(path: string, data: Uint8Array): Promise<void> {
     opfsWriter().postMessage({ id, path, data });
   });
 }
+// Every file is replaced whole or not at all, so a tab ended mid-write (jetsam on an iPad, a crash, a reload) leaves the
+// old file, never a cut one. createWritable writes to a swap file the browser puts in place on close (the standard);
+// the worker writes beside the file and moves it in (opfs-writer.ts).
 async function writeOpfs(root: FileSystemDirectoryHandle, rel: string, data: Uint8Array) {
   if (canCreateWritable) {
     const { dir, name } = await dirFor(root, rel, true);
     const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
-    await w.write(data as unknown as ArrayBuffer);
+    try {
+      await w.write(data as unknown as ArrayBuffer);
+    } catch (err) {
+      // the swap file is dropped and the file stays as it was
+      await w.abort().catch(() => {});
+      throw err;
+    }
     await w.close();
     return;
   }
@@ -106,8 +117,14 @@ export async function boot(): Promise<{ fresh: boolean }> {
   const root = await opfs();
   let any = false;
   for await (const [rel, file] of walk(root)) {
-    // a file is made empty before its bytes are written (writeOpfs), so a reload in between leaves an empty one: no
-    // JSON file is empty, so one is a write that never finished, and is treated as never written
+    // a write the tab never finished: the file beside the one it was to replace (opfs-writer.ts), which stays as it was
+    if (rel.endsWith(TMP)) {
+      await removeOpfs(root, rel);
+      continue;
+    }
+    // an older MOGA (and a browser that cannot move a file) made a file empty before writing its bytes, so a reload in
+    // between leaves an empty one: no JSON file is empty, so one is a write that never finished, and is treated as never
+    // written
     if (!file.size && rel.endsWith('.json')) continue;
     if (rel.startsWith('project/')) any = true;
     put(`${ROOT}/${rel}`, new Uint8Array(await file.arrayBuffer()));
@@ -133,18 +150,64 @@ function listFiles(dir: string): string[] {
   });
 }
 
-/** Mirrors what the last operations wrote or removed to OPFS. */
-export async function flush(): Promise<void> {
+/** Mirrors what the last operations wrote or removed to OPFS. One mirror runs at a time: the next waits for it and
+ * then takes everything written meanwhile, so an older body never lands after a newer one. A file whose write failed
+ * (storage full) is tried again by the next mirrors, alone (never the whole folder it was written with), and given up
+ * after `TRIES` failures in a row: the mirror runs every second (moga.ts), so a file that never fits must not be
+ * written again every second for as long as the tab is open (the lag and the iPad's memory running out after #513).
+ * Never rejects. */
+export function flush(): Promise<void> {
+  if (nextFlush) return nextFlush;
+  if (!flushing) return (flushing = flushOnce().finally(() => (flushing = null)));
+  return (nextFlush = flushing.then(() => {
+    nextFlush = null;
+    return flush();
+  }));
+}
+let flushing: Promise<void> | null = null;
+let nextFlush: Promise<void> | null = null;
+/** How many mirrors in a row may fail to write one file before it is left as it is in OPFS. */
+export const TRIES = 3;
+/** Each file whose last write failed, with the failures in a row. */
+const failures = new Map<string, number>();
+async function flushOnce(): Promise<void> {
   const paths = [...touched].filter((p) => p.startsWith(ROOT + '/'));
-  touched.clear();
+  for (const p of paths) touched.delete(p);
   if (!paths.length) return;
-  const root = await opfs();
-  for (const p of paths) {
-    const rel = p.slice(ROOT.length + 1);
-    if (!fs.existsSync(p)) await removeOpfs(root, rel);
-    else if (fs.statSync(p).isDirectory()) for (const f of listFiles(p)) await writeOpfs(root, f.slice(ROOT.length + 1), fs.readFileSync(f) as Uint8Array);
-    else await writeOpfs(root, rel, fs.readFileSync(p) as Uint8Array);
+  let root: FileSystemDirectoryHandle;
+  try {
+    root = await opfs();
+  } catch (err) {
+    for (const p of paths) failed(p, err);
+    return;
   }
+  for (const p of paths) {
+    const files = !fs.existsSync(p) ? null : fs.statSync(p).isDirectory() ? listFiles(p) : [p];
+    if (!files) {
+      await removeOpfs(root, p.slice(ROOT.length + 1));
+      failures.delete(p);
+      continue;
+    }
+    for (const f of files) {
+      try {
+        await writeOpfs(root, f.slice(ROOT.length + 1), fs.readFileSync(f) as Uint8Array);
+        failures.delete(f);
+      } catch (err) {
+        failed(f, err);
+      }
+    }
+  }
+}
+function failed(p: string, err: unknown) {
+  const n = (failures.get(p) ?? 0) + 1;
+  if (n >= TRIES) {
+    failures.delete(p);
+    console.warn(`[moga] could not save ${p.slice(ROOT.length + 1)} to browser storage; giving up until it changes`, err);
+    return;
+  }
+  failures.set(p, n);
+  touched.add(p);
+  if (n === 1) console.warn(`[moga] could not save ${p.slice(ROOT.length + 1)} to browser storage; trying again`, err);
 }
 
 /** Starts over from the sample project. */

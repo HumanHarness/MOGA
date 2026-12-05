@@ -9,7 +9,6 @@
 // package's detail view (market-detail.tsx), which offers the same button.
 import { computed, effect, signal, Text, untracked, View, type Signal } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { Button as Press } from 'nsh/base';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { Empty, Picture } from '../ui/surface';
@@ -336,23 +335,21 @@ export function OnlineCard(props: { o: Online; c: HubCard; width: number; mine?:
       <Text class="truncate text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">{c.title}</Text>
     </>
   );
+  const fill = props.fill === 'low' ? 'bg-surface-container-low' : 'bg-surface-container-high';
   return (
+    // a press anywhere on the card opens the package's detail view; its buttons keep their own presses
     <View
-      class={`gap-(--space-2) rounded-(--radius-lg) ${props.fill === 'low' ? 'bg-surface-container-low' : 'bg-surface-container-high'} p-(--space-3)`}
+      class={`gap-(--space-2) rounded-(--radius-lg) ${fill} ${open ? 'hover:bg-surface-container-highest' : ''} p-(--space-3)`}
       style={{ width: props.width }}
+      onPress={open ? () => open.set(c) : undefined}
+      role={open ? 'button' : undefined}
+      accessibilityLabel={open ? tr('market.details', { title: c.title }) : undefined}
       testID={`online-${c.name}`}
     >
       {open ? (
-        // the cover and the title open the package's detail view; the buttons below keep their own presses
-        <Press
-          ref={spot(`online-details-${c.name}`, () => () => open.set(c))}
-          onPress={() => open.set(c)}
-          accessibilityLabel={tr('market.details', { title: c.title })}
-          class="gap-(--space-2) hover:opacity-90 active:opacity-80"
-          testID={`online-details-${c.name}`}
-        >
+        <View ref={spot(`online-details-${c.name}`, () => () => open.set(c))} class="gap-(--space-2)" testID={`online-details-${c.name}`}>
           {top}
-        </Press>
+        </View>
       ) : (
         top
       )}

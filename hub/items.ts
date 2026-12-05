@@ -270,7 +270,7 @@ export function mediaFilePath(pathname: string): { hash: string; name: string } 
 /** One media file of a listed version, its pieces streamed one after another as the whole file, so an agent or a page
  * outside MOGA takes just that sound or picture. It counts a download of its package (count), unless it is only seen
  * or heard before importing (`?preview=1`, as the Studio's Marketplace asks) or a later part of a file already started.
- * It answers a byte range (`Range: bytes=a-b`, 206), which a video player asks for to start or seek: WebKit plays no
+ * It answers a byte range (`Range: bytes=a-b`, 206, `bytes=0-` included), which a video player asks for to start or seek: WebKit plays no
  * video from a server without. The pieces are CHUNK bytes each, the last one shorter, so a range reads only the
  * pieces it covers. */
 export async function mediaFile(env: Env, req: Request, p: NonNullable<ReturnType<typeof mediaFilePath>>, count: (name: string) => void): Promise<Response> {
@@ -313,7 +313,9 @@ export async function mediaFile(env: Env, req: Request, p: NonNullable<ReturnTyp
       c.close();
     },
   });
-  const part = from !== 0 || to !== r.size - 1;
+  // Any range asked for is answered 206, the whole file too (`bytes=0-`, a video player's first request): Chromium
+  // takes a 200 to mean the server cannot seek, and its player then cannot be dragged.
+  const part = !!asked || from !== 0 || to !== r.size - 1;
   return new Response(body, {
     status: part ? 206 : 200,
     headers: { ...head, 'content-length': String(to - from + 1), ...(part ? { 'content-range': `bytes ${from}-${to}/${r.size}` } : {}) },

@@ -7,7 +7,8 @@ import { Slider } from '../ui/scrub';
 import { inContent } from '../ui/zoom';
 import { TOUCH } from '../ui/touch';
 import { spot, type Drag } from '../ui/spot';
-import { duration, playhead, playing, stamp, timeline } from '../store';
+import { playhead, playing, stamp } from '../store';
+import { onFrame, previewTime, type TimeSource } from './time-source';
 import { layerSpan } from './layer-focus';
 import { Ticks } from './playbar-ticks';
 import { changedRanges } from './compare';
@@ -71,19 +72,19 @@ const TAP_MS = 500;
 /** The empty space around the frame: a tap plays or pauses, as the play button does; a sideways drag moves time, from
  * where the playhead was when it went down: across `width` points is the whole film (the wheel's rule, wheel-scrub.ts),
  * on whole frames, and playing stops. A press is a drag once it travels past `TAP_SLOP`, and a tap only when it lets go
- * before that and within `TAP_MS`. Vertical travel moves no time. `onDown` hears the press go down. */
-export function dragTime(width: () => number, on: () => boolean, onDown?: () => void) {
+ * before that and within `TAP_MS`. Vertical travel moves no time. `onDown` hears the press go down. `time` is what it
+ * moves: the preview's playhead, or a Marketplace item's own clock (market-player.tsx). */
+export function dragTime(width: () => number, on: () => boolean, onDown?: () => void, time: TimeSource = previewTime) {
   const held = signal(false);
   let x0 = 0,
     y0 = 0,
     t0 = 0,
     at = 0,
     scrubbing = false;
-  const fps = () => timeline()?.fps ?? 30;
   const grant = (e: { pageX: number; pageY: number }) => {
     onDown?.();
     ({ pageX: x0, pageY: y0 } = inContent(e));
-    t0 = playhead();
+    t0 = time.at();
     at = Date.now();
     scrubbing = false;
     held.set(true);
@@ -91,14 +92,13 @@ export function dragTime(width: () => number, on: () => boolean, onDown?: () => 
   const move = (e: { pageX: number; pageY: number }) => {
     const p = inContent(e);
     if (!scrubbing && Math.hypot(p.pageX - x0, p.pageY - y0) <= TAP_SLOP) return;
-    if (!scrubbing) playing.set(false);
+    if (!scrubbing) time.play(false);
     scrubbing = true;
-    const t = t0 + ((p.pageX - x0) / Math.max(1, width())) * duration();
-    playhead.set(Math.round(Math.max(0, Math.min(duration(), t)) * fps()) / fps());
+    time.seek(onFrame(t0 + ((p.pageX - x0) / Math.max(1, width())) * time.length(), time.length(), time.fps()));
   };
   const release = () => {
     held.set(false);
-    if (!scrubbing && Date.now() - at <= TAP_MS) playing.set(!playing());
+    if (!scrubbing && Date.now() - at <= TAP_MS) time.play(!time.playing());
   };
   /** The same handlers for the guide's pointer (ui/spot.ts). */
   const drag: Drag = { grant, move, release };

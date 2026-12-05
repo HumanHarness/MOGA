@@ -96,6 +96,16 @@ toolbar.nearby:
   de: 'In der Nähe'
   fr: 'À côté'
   pt: 'Perto'
+toolbar.selected:
+  en: 'Selected'
+  zh: '已选'
+  zh-Hant: '已選'
+  ja: '選択中'
+  ko: '선택됨'
+  es: 'Elegidos'
+  de: 'Gewählt'
+  fr: 'Choisis'
+  pt: 'Escolhidos'
 toolbar.nearby_add:
   en: 'Add %{name} to the selection'
   zh: '把 %{name} 加入选择'

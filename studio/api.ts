@@ -366,6 +366,8 @@ export type Unit = {
   note?: string;
   /** A layer moved here from another scene: the scene it was in. */
   was?: { scene: string };
+  /** Where the film plays differently for it, on the clock both sides play on (ops/plays.ts): none when it plays the same. */
+  plays?: { from: number; to: number; status: 'added' | 'removed' | 'changed' }[];
   /** The feedback this element's change answers, as the agent named it: keeping it resolves that feedback. */
   feedback?: FeedbackLink[];
 };

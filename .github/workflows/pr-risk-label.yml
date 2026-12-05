@@ -1,0 +1,56 @@
+name: pr-risk-label
+# Every PR carries exactly one risk label (risk:high, risk:medium, risk:low), and `migration` only with risk:high
+# (docs/agents/pr-risk-labels.md). A PR that touches a path in .github/risk-paths.txt without risk:high gets a
+# warning, not a failure: the PR says why it is safe. Reads only the labels and the file list: no install.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: pr-risk-label-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  risk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/risk-paths.txt
+          sparse-checkout-cone-mode: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          risks=$(tr ',' '\n' <<<"$LABELS" | grep -c '^risk:' || true)
+          has() { tr ',' '\n' <<<"$LABELS" | grep -qx "$1"; }
+          guide="Add one of risk:high, risk:medium, risk:low (docs/agents/pr-risk-labels.md)."
+          if [ "$risks" -eq 0 ]; then echo "::error::No risk label. $guide"; exit 1; fi
+          if [ "$risks" -gt 1 ]; then echo "::error::More than one risk label ($LABELS). Keep one."; exit 1; fi
+          if has migration && ! has risk:high; then echo "::error::A migration PR is risk:high."; exit 1; fi
+          has risk:high && { echo "risk:high: deploy it alone, verify in production, note the rollback version."; exit 0; }
+          gh api "repos/$REPO/pulls/$NUMBER/files?per_page=100" --paginate --jq '.[].filename' > "$RUNNER_TEMP/paths.txt"
+          shopt -s extglob
+          hits=()
+          while IFS= read -r pat; do
+            pat="${pat%%#*}"; pat="${pat%"${pat##*[![:space:]]}"}"; [ -z "$pat" ] && continue
+            while IFS= read -r f; do
+              # In [[ == ]] a * also crosses /, so ** is *; a leading **/ also matches at the top.
+              if [[ "$f" == $pat ]] || [[ "$pat" == '**/'* && "$f" == ${pat#'**/'} ]]; then hits+=("$f"); fi
+            done < "$RUNNER_TEMP/paths.txt"
+          done < .github/risk-paths.txt
+          if [ "${#hits[@]}" -gt 0 ]; then
+            printf -v list '%s, ' "${hits[@]}"
+            echo "::warning::Touches risky paths (${list%, }) but is not risk:high. Relabel, or say in the PR why it is safe."
+          fi
+          echo "ok: $LABELS"

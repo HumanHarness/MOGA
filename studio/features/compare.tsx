@@ -24,7 +24,8 @@ import { t as tr } from 'nsh/i18n';
 import { bind, onScope, perScope, scoped, scopeEffect } from '../scope';
 import { isOpen, PREVIEW } from '../panels';
 import { picksOf } from './feedback';
-import { comparing, DIFF_LOOK, diffHovered, diffStatus, stepUnits, target, units } from './diff-status';
+import { changeRanges } from './change-ranges';
+import { comparing, DIFF_LOOK, diffHovered, diffStatus, diffUnits, stepUnits, target, units } from './diff-status';
 
 export { comparing, target, units };
 const unit = () => (whole() ? null : (units().find((u) => u.id === focused()) ?? null));
@@ -334,7 +335,22 @@ function Marks(props: { side: 'before' | 'after'; width: number }) {
   const on = () => new Set(marked(props.side).map((m) => m.layer));
   // a layer over (nearly) the whole frame, a background or a grain, would only tint it all: those are not outlined
   // unless the list's row stresses it
-  const shown = () => markBoxes[props.side]().filter((b) => on().has(b.layer) && (stressed().has(b.layer) || b.box.w * b.box.h < 0.8 * W() * H()));
+  const big = (b: Mark) => !stressed().has(b.layer) && b.box.w * b.box.h >= 0.8 * W() * H();
+  const shown = () => markBoxes[props.side]().filter((b) => on().has(b.layer) && !big(b));
+  // the after side: an element outlined before that it no longer draws (removed, or cut short) is a dashed ghost where it was
+  const ghosts = () => {
+    if (props.side === 'before') return [];
+    const here = new Set(markBoxes.after().map((b) => b.layer));
+    const before = new Set(marked('before').map((m) => m.layer));
+    // gone for good, or gone here: the play bar has it removed at the playhead (cut short)
+    const gone = (layer: string) => {
+      const u = diffUnits().get(layer);
+      if (u?.status === 'removed') return true;
+      const t = playhead();
+      return !delta() && !!u?.plays?.some((p) => p.status === 'removed' && t >= p.from && t < p.to);
+    };
+    return markBoxes.before().filter((b) => before.has(b.layer) && !here.has(b.layer) && gone(b.layer) && !big(b));
+  };
   // what happened to each, in its colour: changed amber, added green, removed red (diff-status.ts)
   const label = (layer: string) => {
     const s = diffStatus().get(layer);
@@ -353,6 +369,19 @@ function Marks(props: { side: 'before' | 'after'; width: number }) {
           frame={{ w: W(), h: H() }}
           label={label(b.layer)}
           testID={`compare-mark-${props.side}-${diffStatus().get(b.layer) ?? 'changed'}`}
+        />
+      ))}
+      {ghosts().map((b) => (
+        <Box
+          box={b.box}
+          name={b.layer}
+          icon={elementIcon(b.layer)}
+          strong={!stressed().size || stressed().has(b.layer)}
+          k={k()}
+          frame={{ w: W(), h: H() }}
+          label={DIFF_LOOK.removed}
+          ghost
+          testID="compare-mark-after-gone"
         />
       ))}
     </View>
@@ -575,16 +604,13 @@ export function CompareBar(props: { end?: JSX.Element }) {
   );
 }
 
-/** Where the change looked at lies on the playhead's time (the element looked at, or every element of the step), for the
- * play bar to light up: the after side's stretches as they are, the before side's moved by how it is lined up. */
+/** Where the change looked at plays differently on the playhead's time (the element looked at, or every element of the
+ * step), for the play bar to light up in each status's colour (change-ranges.ts): where the before side plays shifted,
+ * its stretches moved by how it is lined up. */
 export const changedRanges = () => {
   if (!comparing()) return [];
   const list = whole() ? stepUnits() : unit() ? [unit()!] : [];
-  const d = delta();
-  return list.flatMap((u) => [
-    ...(u.after ? [{ from: u.after.start, to: u.after.end }] : []),
-    ...(u.before && !u.after ? [{ from: u.before.start - d, to: u.before.end - d }] : []),
-  ]);
+  return changeRanges(list, delta()).map((r) => ({ from: r.from, to: r.to, look: DIFF_LOOK[r.status], dashed: r.status === 'removed' }));
 };
 
 /** What the preview shows in a compare tab, in the room the stage would have: the frames get all of it. */
