@@ -6,6 +6,7 @@ import { type IconName, type Tone } from '../ui/icon';
 import { LABELS, LOOK, iconOfComposition, isComponentIcon, type Label } from '../ui/labels';
 import { op } from '../api';
 import { examples, templates } from '../store';
+import { beforeProject } from '../before-project';
 import { tokenList } from './choices';
 import type { Imported } from './imports';
 import { t as tr } from 'nsh/i18n';
@@ -338,6 +339,8 @@ scopeEffect(() => {
   order();
   examples(); // re-read when anything is judged or changed
   templates();
+  // nothing of a project on a start screen that opened none (store.ts beforeProject)
+  if (beforeProject()) return;
   tokenList(); // a token made, changed or copied in
   void browse();
 });

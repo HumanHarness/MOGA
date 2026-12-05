@@ -10,6 +10,8 @@ import { onClosed, projectById } from '../../ops/projects.ts';
 import { footage, ready } from './media.ts';
 import { dataUrl, inlineMedia } from './inline.ts';
 import fs, { written } from './node/fs.ts';
+import { ensureProject, unloadedProjects } from './store.ts';
+import { HOME_OPS } from './home-ops.ts';
 import type { Context } from '../../ops/context.ts';
 import { stageDocAt } from '../../ops/review.ts';
 import { downloadEvents, type Download } from '../../ops/download.ts';
@@ -155,7 +157,22 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
     if (download.project === path.resolve(o.projectDir)) live.forEach((r) => r.write(`data: ${JSON.stringify({ download })}\n\n`));
   });
 
+  // a request for the project's files (media, a stage, a page) reads the project from browser storage first; an
+  // operation reads what it needs itself (moga.ts projectsFor), so the start screen's asks read no project
   function handle(w: Wire, sink: Sink, closed: AbortSignal) {
+    const at = new URL(w.url, 'http://x').pathname;
+    const op = /^\/api\/ops\/(\w+)$/.exec(at)?.[1];
+    if (!unloadedProjects().includes(o.projectDir) || (op && HOME_OPS.has(op)) || at === '/api/events') return serve(w, sink, closed);
+    ensureProject(o.projectDir).then(
+      () => serve(w, sink, closed),
+      (e: Error) => {
+        sink.head(503, { 'content-type': 'application/json' });
+        sink.chunk(new TextEncoder().encode(JSON.stringify({ ok: false, error: e.message })));
+        sink.end();
+      },
+    );
+  }
+  function serve(w: Wire, sink: Sink, closed: AbortSignal) {
     const req = new Req(w.method, w.url, w.headers, w.body);
     const res = new Res(sink);
     closed.addEventListener('abort', () => {
