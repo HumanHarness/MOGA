@@ -10,7 +10,7 @@ import { info, tabs, type Tab } from '../store';
 export type Pin = { kind: Tab['kind']; name: string };
 export const pinKey = (t: Pin) => `${t.kind}:${t.name}`;
 /** What can be pinned: whatever a tab opens on its own (a compare tab is a view of a change, not something kept). */
-export const pinnable = (t: Tab) => t.kind !== 'compare';
+export const pinnable = (t: Tab) => t.kind !== 'compare' && t.kind !== 'market';
 export const pins = scoped<Pin[]>([]);
 export const pinned = (t: Pin) => pins().some((p) => pinKey(p) === pinKey(t));
 

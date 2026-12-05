@@ -161,6 +161,16 @@ preview.kind.compare:
   de: 'Änderungen vergleichen'
   fr: 'Comparer les changements'
   pt: 'Comparar mudanças'
+preview.kind.market:
+  en: 'Market preview'
+  zh: '素材预览'
+  zh-Hant: '素材預覽'
+  ja: 'マーケットのプレビュー'
+  ko: '마켓 미리보기'
+  es: 'Vista previa del Marketplace'
+  de: 'Marketplace-Vorschau'
+  fr: 'Aperçu du Marketplace'
+  pt: 'Prévia do Marketplace'
 preview.kind.composition:
   en: 'Composition'
   zh: '合成'

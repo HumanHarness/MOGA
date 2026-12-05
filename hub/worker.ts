@@ -18,7 +18,7 @@
 //   POST /v1/items/<hash>/media/<name>/info   what a published media item is, measured from its file (publisher or MOGA)
 //   GET  /v1/packages/<name>                 a package and its versions and what its newest version holds
 //   GET  /v1/packages/<name>/<version>       one version's manifest
-//   GET  /v1/blobs/<hash>                    the .mogapkg (counts a download, once per IP a day; a version taken down is gone)
+//   GET  /v1/blobs/<hash>                    the .mogapkg (counts a download, once per IP a day, unless ?preview=1; a version taken down is gone)
 //   GET  /v1/previews/<hash>/<light|dark>.png
 //   GET  /r/registry.json, /r/player.json, /r/<name>[/<tag>].json   the components as shadcn registry items (registry.ts;
 //                                                                    an item counts a download, as /v1/blobs does)
@@ -217,9 +217,11 @@ async function blob(env: Env, ctx: Ctx, req: Request, hash: string): Promise<Res
   if (v.state !== 'listed' && v.state !== 'pending') return fail(410, `taken down${v.reason ? `: ${v.reason}` : ''}`);
   if (!v.listed) return fail(410, 'its publisher took it off the hub');
   // a download that was cut off asks for the rest (Range: bytes=<from>-); a package never changes under its hash, so its
-  // hash is the validator and If-Range always holds; the rest of a download counted when it began
+  // hash is the validator and If-Range always holds; the rest of a download counted when it began, and a Marketplace
+  // preview (?preview=1: seen before it is imported) is no download
+  const preview = new URL(req.url).searchParams.get('preview') === '1';
   const r = await serveImmutable(env, req, `blobs/${hash}.mogapkg`, `"${hash}"`, 'application/zip', () =>
-    ctx.waitUntil(countDownload(env, String(v.name), ipOf(req), req.headers.get('x-moga-project'))),
+    preview ? undefined : ctx.waitUntil(countDownload(env, String(v.name), ipOf(req), req.headers.get('x-moga-project'))),
   );
   if (v.visibility === 'private') for (const [k, x] of Object.entries(PRIVATE)) r.headers.set(k, x);
   return r;

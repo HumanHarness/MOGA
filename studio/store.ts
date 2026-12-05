@@ -58,24 +58,23 @@ export const setTimeUnit = (u: 'time' | 'frame') => {
 // ---- the project, and what is open in tabs: compositions and assets, several at once like a browser's tabs
 export const info = scoped<Info | null>(null);
 export type Tab = {
-  kind: 'composition' | 'asset' | 'reference' | 'compare' | 'media' | 'doc';
+  kind: 'composition' | 'asset' | 'reference' | 'compare' | 'media' | 'doc' | 'market';
   /** A doc tab: "<kind>:<name>" of what it shows as text (a rule, a skill, a code file); a layer's tab, layer:<composition>#<scene>#<layer>, plays the element. */
   name: string;
   /** A compare tab: the change it shows (from..to, to "now" or a commit) and what it shows it on. */
   compare?: { from: string; to: string; title: string; composition?: string; asset?: string; chat?: boolean };
+  market?: { kind: string; name: string; title: string }; // the market preview tab's Hub item (features/market-preview.tsx)
 };
 export const tabs = scoped<Tab[]>([]);
 export const active = scoped(0);
-/** The composition on screen ('' when the tab shows an asset). */
-export const composition = scoped('');
-/** The asset on screen, on its own ('' when the tab shows a composition). */
-export const asset = scoped('');
-/** The reference video on screen, by its path ('' otherwise). */
-export const reference = scoped('');
-/** A picture or a sound on screen, by its path under media/ ('' otherwise): looked at or listened to, nothing to edit. */
-export const mediaFile = scoped('');
-/** A library item shown as text (a rule, a skill, a code file), as "<kind>:<name>" ('' otherwise): read, nothing to play. */
-export const docItem = scoped('');
+/** The composition on screen ('' when the tab shows an asset), and the asset on screen alone ('' for a composition). */
+export const composition = scoped(''),
+  asset = scoped('');
+/** On screen ('' otherwise): the reference video by its path; a picture or a sound by its path under media/ (looked at
+ * or listened to, nothing to edit); a library item as text (a rule, a skill, a code file) as "<kind>:<name>". */
+export const reference = scoped(''),
+  mediaFile = scoped(''),
+  docItem = scoped('');
 export const timeline = scoped<Timeline | null>(null);
 /** How far a compare tab's two versions run on the one playhead: the longer of the two (0 outside a compare tab). */
 export const compareLength = scoped(0);
@@ -86,8 +85,7 @@ export const examples = scoped<Example[]>([]);
 export const listedAsNote = (n: Note) => !n.mark;
 export const templates = scoped<Template[]>([]);
 export const references = scoped<Reference[]>([]);
-/** The pictures, sounds and subtitles under media/, for @ by name. */
-export const media = scoped<Media[]>([]);
+export const media = scoped<Media[]>([]); // the pictures, sounds and subtitles under media/, for @ by name
 export const lint = scoped<Lint | null>(null);
 /** The version history, newest first. */
 export const versions = scoped<Commit[]>([]);
@@ -569,6 +567,7 @@ export const withTab = scoped(true);
 export const focusRef = (): Ref | null => {
   const t = tabs()[active()];
   if (!t) return null;
+  if (t.kind === 'market') return null;
   // a compare tab is about the composition (or asset) it shows
   if (t.kind === 'compare') {
     const c = t.compare;
