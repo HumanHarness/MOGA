@@ -1,7 +1,7 @@
 // The selection model (docs/decisions/studio.md#selection-model), on the web target: a press on an element adds it to
 // what is picked and a second press takes it out, the same on the frame, on its row in the tab column's element list and
-// on its nearby chip in the selection toolbar; a press on nothing in the frame lets everything go. The list, the frame's outlines and the chips show one selection. The nearby chips stay where they are
-// while they are toggled: only their look changes. Pictures land in out/studio-nsh/selection-*.png.
+// on its chip in the selection toolbar; a press on nothing in the frame lets everything go. The list, the frame's outlines and the chips show one selection. The toolbar's
+// chips stand in two rows, 已选 over 附近: a press moves a chip from one to the other, and the other 附近 chips keep their places. Pictures land in out/studio-nsh/selection-*.png.
 // Against a running `moga serve` on its default port: nsh test --target web test/selection-model.test.tsx
 import { expect, open, test } from 'nsh/test';
 
@@ -14,7 +14,8 @@ const MID = 3.5;
 const DEMO = ['demo-title', 'demo-card', 'demo-shot', 'demo-inner', 'demo-inner-card', 'demo-swatch', 'demo-caption', 'demo-band', 'demo-pic'];
 
 const rowOn = (app: App, id: string) => !!app.accessibility(`id:element-row-${id}`)?.selected;
-const chipOn = (app: App, id: string) => !!app.accessibility(`id:toolbar-nearby-${id}`)?.selected;
+const inPick = (app: App, id: string) => app.shows(`id:toolbar-selected-${id}`);
+const offeredNow = (app: App, id: string) => app.shows(`id:toolbar-nearby-${id}`);
 const outlined = (app: App, id: string) => app.shows(`id:picked-box-${id}`);
 const bounds = (app: App, ids: string[]) =>
   ids.map((id) => {
@@ -106,45 +107,46 @@ for (const size of SIZES)
         expect(rowOn(app, 'demo-title')).toBe(false);
         await at(app, MID);
 
-        // nearby chips are toggles that stay where they are
+        // the toolbar's chips: what is picked over what is near it, a chip moving between the two rows
         await app.wait(500);
         await app.drag('id:inspector', { x: 0, y: 0 });
         await app.waitFor('id:toolbar-nearby', { timeout: 5000 });
         await app.wait(800);
-        const offered = DEMO.filter((id) => app.shows(`id:toolbar-nearby-${id}`));
+        expect(inPick(app, 'demo-card')).toBe(true);
+        // the path does not say the pick again: the 已选 row does
+        expect(app.shows('id:level-layer')).toBe(false);
+        const offered = DEMO.filter((id) => offeredNow(app, id));
         expect(offered.length).toBeGreaterThan(0);
         const chip = offered[0]!;
-        const row = app.layout('id:toolbar-nearby')!;
-        const before = bounds(app, offered);
+        const rest = offered.slice(1);
+        const before = bounds(app, rest);
         await app.screenshot(shot('nearby'));
-        expect(chipOn(app, chip)).toBe(false);
 
-        // on: picked, outlined on the frame and lit in the list, the chip lit in place
+        // on: picked, outlined on the frame and lit in the list, the chip up in 已选, the other chips where they were
         await app.press(`id:toolbar-nearby-${chip}`);
         await app.waitFor(`id:picked-box-${chip}`, { timeout: 5000 });
-        await app.waitUntil(() => chipOn(app, chip), { timeout: 3000 });
+        await app.waitUntil(() => inPick(app, chip) && !offeredNow(app, chip), { timeout: 3000 });
         expect(outlined(app, 'demo-card')).toBe(true);
         if (app.shows(`id:element-row-${chip}`)) expect(rowOn(app, chip)).toBe(true);
         await app.wait(800);
-        expect(bounds(app, offered)).toEqual(before);
-        expect(app.layout('id:toolbar-nearby')).toEqual(row);
+        for (const id of rest) expect(offeredNow(app, id)).toBe(true);
         await app.screenshot(shot('nearby-on'));
 
-        // off: out of the pick, the chip back as it was, still in its place
-        await app.press(`id:toolbar-nearby-${chip}`);
+        // off: out of the pick, the chip back down in 附近, in the place it had
+        await app.press(`id:toolbar-selected-${chip}`);
         await app.waitUntil(() => !outlined(app, chip), { timeout: 5000 });
-        await app.waitUntil(() => !chipOn(app, chip), { timeout: 3000 });
+        await app.waitUntil(() => offeredNow(app, chip) && !inPick(app, chip), { timeout: 3000 });
         expect(outlined(app, 'demo-card')).toBe(true);
         await app.wait(800);
-        expect(bounds(app, offered)).toEqual(before);
-        expect(app.layout('id:toolbar-nearby')).toEqual(row);
+        for (const id of offered) expect(offeredNow(app, id)).toBe(true);
+        expect(bounds(app, rest)).toEqual(before);
 
-        // the header stays on one line however many are picked
+        // the path stays on one line however many are picked
         for (const id of offered) await app.press(`id:toolbar-nearby-${id}`);
         await app.wait(800);
+        for (const id of offered) expect(inPick(app, id)).toBe(true);
         const path = app.layout('id:toolbar-path')!;
         expect(path.height).toBeLessThan(48);
-        expect(bounds(app, offered)).toEqual(before);
         await app.screenshot(shot('nearby-all'));
       } finally {
         await app.keyboard.press('escape');

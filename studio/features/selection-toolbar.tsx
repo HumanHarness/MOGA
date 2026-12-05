@@ -1,7 +1,8 @@
 // What is picked on the preview, said about where it is picked: an M3 Expressive floating toolbar over
 // the window, by default at the bottom above where the snack bar shows, in a colour of its own to stand apart from the
 // panels. It shows everything at once, on every platform (nothing waits for a hover, which a touch screen does not
-// have): the path and the elements on one line, what is drawn next to them on the frame to toggle in and out of the pick
+// have): the path on one line (the group and the composition it is in, a frame or a stretch), the picked elements and
+// what is drawn next to them on the frame, a row each, a chip moving between them to go in and out of the pick
 // (nearby.tsx), tags and
 // dimensions; then the stretch's ends as wide as the row leaves them, hide, focus, quote and
 // close; then the words, send (to the agent, which queues it) and thumbs. With the stretch, that is how several elements
@@ -25,6 +26,7 @@ import { composition, dimensions, launching, selection, sendKey } from '../store
 import {
   canSubmit,
   draft,
+  elementsOf,
   judge,
   levels,
   offeredTags,
@@ -43,7 +45,7 @@ import {
   writing,
 } from './feedback';
 import { CreateChip, DimensionChip, RangeBar } from './preview-feedback';
-import { NearbyRow } from './nearby';
+import { PickRows } from './nearby';
 import { drawnOf, peek } from './peek';
 import { colorsOf } from './preview-stage';
 import { ColorDots } from '../ui/color-dots';
@@ -118,6 +120,11 @@ export function SelectionToolbar() {
   const textW = signal(0); // the words on one line
   const wantWide = computed(() => draft().includes('\n') || (oneLine() > 0 && textW() > oneLine() - FIELD_PAD));
   const wide = signal(false);
+  // the elements themselves are the 已选 row's chips: the path keeps where they are (the group, the composition, a frame
+  // or a stretch), never a second list of them
+  const shownLevels = computed(() =>
+    !subject() && elementsOf(selection()).length ? levels().filter((l) => l.key !== 'layer' && l.key !== 'layers') : levels(),
+  );
   let words: ViewRef | undefined;
   effect(() => {
     const w = wantWide();
@@ -147,7 +154,7 @@ export function SelectionToolbar() {
               {/* what is picked: its path, and every element in it, on one line (each level cut short with …), so a pick
               that grows never changes the toolbar's size or moves the chips under it */}
               <View class="min-w-0 flex-row items-center gap-(--space-2) overflow-hidden" style={PASS} testID="toolbar-path">
-                {levels().map((l, i) => {
+                {shownLevels().map((l, i) => {
                   // the picked element, or the nested composition it is in, outlined on the preview while hovered or held
                   const shown = l.element ?? (l.key === 'scene' ? l.label : undefined);
                   const p = shown ? peek(() => drawnOf([shown])) : undefined;
@@ -179,9 +186,10 @@ export function SelectionToolbar() {
                   );
                 })}
               </View>
-              {/* what sits next to it on the frame: each a toggle, in place (批注's subject is one whole: none) */}
+              {/* what is picked, and what sits next to it on the frame: a chip moves between the two rows (批注's subject
+              is one whole: none) */}
               <If when={!subject()}>
-                <NearbyRow />
+                <PickRows />
               </If>
               <View class="flex-row flex-wrap items-center gap-(--space-2)" style={PASS}>
                 <CreateChip />
