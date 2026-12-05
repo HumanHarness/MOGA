@@ -168,6 +168,33 @@ test('the Hub lists media packages only when asked; their items are found by typ
   assert.equal(reworded.description, 'A softer word for it');
   assert.equal(reworded.audio, heard.audio);
 
+  // outside MOGA: the file itself, whole from its pieces (a download), and an agent's MCP search with the same filters
+  const file = await fetch(reworded.file);
+  assert.equal(file.headers.get('content-type'), 'audio/ogg');
+  assert.deepEqual(new Uint8Array(await file.arrayBuffer()), new Uint8Array(whooshNow.bytes));
+  assert.equal((await fetch(reworded.file.replace('whoosh-fast-01', 'whoosh-slow-01'))).status, 404);
+  const mcp = await fetch(`${base}/mcp`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'search_media', arguments: { query: 'softer', use: 'sfx' } } }),
+  });
+  const found = JSON.parse(((await mcp.json()) as any).result.content[0].text);
+  assert.deepEqual(
+    found.map((f: any) => [f.name, f.use, f.duration, f.license, f.file, f.preview, f.import]),
+    [
+      [
+        'sfx/whoosh/whoosh-fast-01.ogg',
+        'sfx',
+        0.6,
+        'CC0-1.0',
+        reworded.file,
+        reworded.audio,
+        'moga hub_import ui-sounds --items media:sfx/whoosh/whoosh-fast-01.ogg',
+      ],
+    ],
+  );
+  assert.ok(!('peaks' in found[0]));
+
   // one sound alone into a project, filed in the package's folder
   const got = await run(ctx, 'hub_import', { name: 'ui-sounds', items: ['media:sfx/whoosh/whoosh-fast-01.ogg'] });
   assert.deepEqual(got.added, ['media:sfx/whoosh/whoosh-fast-01.ogg']);
