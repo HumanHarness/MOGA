@@ -4,8 +4,9 @@
 // publishes this one, as the 工程 menu's item does); each card keeps its own button. Enter searches, a cleared field
 // lists everything again, and the next page comes as the list scrolls near its end. Browsing and importing need no
 // account (signing in is for publishing), so it works signed out. A card's cover or title opens the package's detail
-// view over the list (market-detail.tsx). The media chips (图片, 视频, 音乐, 音效) list files one by one instead, each to
-// see, scrub or hear before importing it alone (market-media.tsx).
+// view over the list (market-detail.tsx). Under the chips, the Marketplace's hot tags (market-tags.tsx), one of which
+// narrows the list. The media chips (图片, 视频, 音乐, 音效) list files one by one instead, each to see, scrub or hear
+// before importing it alone (market-media.tsx).
 import { effect, Scroll, signal, untracked, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
@@ -14,6 +15,7 @@ import { TextField } from '../ui/field';
 import { registerPanel } from '../panels';
 import { bind, onScope } from '../scope';
 import { MarketDetail } from './market-detail';
+import { HotTags } from './market-tags';
 import { loadMore, OnlineList, useOnline, type HubCard } from './online';
 import { filterLabel, isMediaFilter, kindIcon, kindInk, PACKAGE_FILTERS, type MediaFilter, type PackageFilter } from './package-kinds';
 import { loadMoreMedia, MediaList, useMedia } from './market-media';
@@ -27,9 +29,11 @@ export function MarketPane() {
   const typed = signal('');
   const query = signal('');
   const filter = signal<PackageFilter>('all');
+  /** the hot tag the list is narrowed to ('' none) */
+  const tag = signal('');
   // the package whose detail view covers the list (which keeps its scroll underneath)
   const open = signal<HubCard | null>(null);
-  const o = useOnline({ q: query, sort: 'hot', kind: filter, open });
+  const o = useOnline({ q: query, sort: 'hot', kind: filter, tag, open });
   const media = () => isMediaFilter(filter());
   const m = useMedia({ q: query, filter: () => (media() ? (filter() as MediaFilter) : null) });
   const type = (v: string) => {
@@ -62,7 +66,7 @@ export function MarketPane() {
                   icon={kindIcon(f)}
                   ink={kindInk(f)}
                   selected={filter() === f}
-                  onPress={() => filter.set(f)}
+                  onPress={() => (filter.set(f), tag.set(''))}
                   testID={`market-kind-${f}`}
                 />
               ))}
@@ -74,7 +78,7 @@ export function MarketPane() {
                   icon={kindIcon(f)}
                   ink={kindInk(f)}
                   selected={filter() === f}
-                  onPress={() => filter.set(f)}
+                  onPress={() => (filter.set(f), tag.set(''))}
                   testID={`market-kind-${f}`}
                 />
               ))}
@@ -84,6 +88,8 @@ export function MarketPane() {
             <Button label={tr('market.publish_project')} icon="upload" variant="text" size="sm" onPress={startPublishWhole} testID="market-publish-project" />
           ) : null}
         </View>
+        {/* tags narrow packages; a media chip lists files, which the Hub does not list by tag */}
+        {media() ? null : <HotTags kind={filter} picked={tag} onPick={tag.set} testID="market-tags" />}
         <TextField
           value={typed()}
           onChange={type}

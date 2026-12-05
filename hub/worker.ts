@@ -13,6 +13,7 @@
 //                                            package's items too (items.ts)
 //   GET|POST /v1/items/<hash>/<kind>/<name>/<light|dark>.png   one item's cover (items.ts); a media item's
 //                                            preview.m4a (a sound to hear) and sprite.jpg (a video's frames) beside it
+//   GET  /v1/items/<hash>/media/<name>/file   one media file whole, from its pieces (a download of its package)
 //   GET  /v1/packages/<name>                 a package and its versions and what its newest version holds
 //   GET  /v1/packages/<name>/<version>       one version's manifest
 //   GET  /v1/blobs/<hash>                    the .mogapkg (counts a download, once per IP a day; a version taken down is gone)
@@ -53,7 +54,7 @@ import { CHUNK, checkLicense, itemsOf, MAX_PACKAGE_BYTES, NAME, PACKAGE_KINDS, r
 import { avatarUrl, cors, fail, hex, hexBytes, imageType, json, MAX_COVER, now, OWNER, whoIs, type Ctx, type Env, type Row, type Who } from './base.ts';
 import { countDownload, countModuleLoad } from './counts.ts';
 import { feedbackRoute } from './feedback.ts';
-import { itemOut, itemPreview, itemPreviewKeys, itemPreviewPath, items, refreshedItems, setItemPreview } from './items.ts';
+import { itemOut, itemPreview, itemPreviewKeys, itemPreviewPath, items, mediaFile, mediaFilePath, refreshedItems, setItemPreview } from './items.ts';
 import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { chunkSizes, projectRoute } from './projects.ts';
 import { moveRoute } from './move-projects.ts';
@@ -680,6 +681,8 @@ const hub = {
         if (u.pathname === '/v1/items') return await items(env, u);
         const ip = itemPreviewPath(u.pathname);
         if (ip) return await itemPreview(env, req, ip);
+        const mf = mediaFilePath(u.pathname);
+        if (mf) return await mediaFile(env, mf, (name) => ctx.waitUntil(countDownload(env, name, ipOf(req), req.headers.get('x-moga-project'))));
         const b = /^\/v1\/blobs\/([^/]+)$/.exec(u.pathname);
         if (b) return await blob(env, ctx, req, b[1]);
         const st = /^\/v1\/stage\/([^/]+)$/.exec(u.pathname);
