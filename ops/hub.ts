@@ -426,14 +426,32 @@ export type Outdated = {
   name: string;
   version: string;
   latest: string | null;
-  modified: boolean;
+  /** Changed here since it was imported. A project has none: a newer version opens beside it as a new project. */
+  modified?: boolean;
   takenDown?: string;
   bundle?: boolean;
+  /** The project itself, opened from this project package (moga.json from): tag is empty, and hub_import <name> opens
+   * the newer one as a new project, never over this one. The Hub's newest has another version, or the same version
+   * with other content (hash). */
+  project?: true;
 };
 
-/** Each imported package the Hub has a newer version of, or took down; a package the Hub never had is left out. */
-export async function outdated(p: Project): Promise<Outdated[]> {
+/** Each imported package the Hub has a newer version of, or took down, and the project package the project itself was
+ * opened from when the Hub's newest is another; a package the Hub never had is left out. */
+export async function outdated(p: Project, o: { project?: boolean } = {}): Promise<Outdated[]> {
   const out: Outdated[] = [];
+  const from = (p.config as { from?: PackageOrigin }).from;
+  if (from?.package) {
+    const pkg = await info(from.package).catch((e: Error) => {
+      if (/no package/.test(e.message)) return null;
+      throw e;
+    });
+    const mine = pkg?.versions.find((v) => v.version === from.version);
+    const down = mine?.state === 'yanked' ? (mine.reason ?? 'taken down') : undefined;
+    if (pkg && (pkg.version !== from.version || (pkg.hash && pkg.hash !== from.hash) || down))
+      out.push({ tag: '', name: from.package, version: from.version, latest: pkg.version ?? null, project: true, ...(down ? { takenDown: down } : {}) });
+  }
+  if (o.project) return out;
   const all = [
     ...packageStatus(p).map((s) => ({ tag: s.tag, name: s.name, version: s.version, modified: s.modified })),
     ...bundleStatus(p).map((s) => ({ tag: s.folder, name: s.name, version: s.version, modified: s.modified, bundle: true })),

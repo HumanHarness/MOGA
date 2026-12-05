@@ -174,3 +174,23 @@ test('a project goes to the Hub: listed under kind project only, its card counts
   // a name stays one kind
   await assert.rejects(run(ctx, 'hub_publish', { tag: 'm3e-button', version: '9.0.0', name: 'moga-sample', preview: false }), /is a project/);
 });
+
+test('hub_outdated lists the project package a project was opened from once the Hub has a newer one', async () => {
+  const ctx = sample();
+  await run(ctx, 'hub_publish', { whole_project: true, version: '1.0.0', name: 'outdated-sample', preview: false });
+  const got = await run(createContext(tmpProject()), 'hub_import', { name: 'outdated-sample' });
+  const copy = createContext(got.dir);
+  const projectRows = async () => ((await run(copy, 'hub_outdated')) as { project?: true }[]).filter((o) => o.project);
+  assert.deepEqual(await projectRows(), [], 'the newest version is the one it came from');
+
+  fs.writeFileSync(path.join(ctx.project.dir, 'README.md'), 'A newer cut.\n');
+  await run(ctx, 'hub_publish', { whole_project: true, version: '1.0.1', name: 'outdated-sample', preview: false });
+  assert.deepEqual(await projectRows(), [{ tag: '', name: 'outdated-sample', version: '1.0.0', latest: '1.0.1', project: true }]);
+  // project: true asks about the project alone, as the Studio does when it opens one
+  assert.deepEqual(await run(copy, 'hub_outdated', { project: true }), await projectRows());
+  assert.deepEqual(await run(ctx, 'hub_outdated', { project: true }), [], 'a project from no package asks nothing');
+  // the copy is never touched: the newer one opens beside it
+  const next = await run(copy, 'hub_import', { name: 'outdated-sample' });
+  assert.notEqual(next.dir, got.dir);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(got.dir, 'moga.json'), 'utf8')).from.version, '1.0.0');
+});

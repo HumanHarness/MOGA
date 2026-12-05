@@ -36,8 +36,15 @@ for (const s of SAMPLES)
       'the opened copy has every component the sample has',
     );
     assert.deepEqual(sampleProblems(ctx), []);
+    // a fresh copy holds each component package as it was packed: nothing reads as changed here
+    assert.deepEqual(
+      ((await registry.run('list_packages', {}, ctx)) as { tag: string; modified: boolean }[]).filter((p) => p.modified).map((p) => p.tag),
+      [],
+    );
     // the Studio reopens a copy only when it came from the sample's package (studio/features/sample.ts)
     assert.equal(listProjects().find((p) => p.id === opened.id)?.from?.package, s.name);
+    // and the window on it knows it is the sample (info), so the tour runs there and not in an older copy
+    assert.equal(((await registry.run('info', {}, ctx)) as { from?: { package: string } }).from?.package, s.name);
   });
 
 test('a sample from before MOGA stopped shipping M3 Expressive has no components, and says so', async () => {
@@ -45,11 +52,16 @@ test('a sample from before MOGA stopped shipping M3 Expressive has no components
   fs.cpSync(path.join(REPO, SAMPLES[0].dir), copy, { recursive: true, filter: (f) => !f.includes(`${path.sep}out`) && !f.includes(`${path.sep}golden`) });
   fs.rmSync(path.join(copy, 'components'), { recursive: true });
   const problems = sampleProblems(createContext(copy));
+  // MOGA made it, from no package: the Studio does not take it for the sample (studio/features/sample.ts)
+  assert.equal(((await registry.run('info', {}, createContext(copy))) as { from?: unknown }).from, undefined);
   const logo = problems.find((p) => p.startsWith('el-logo-charge mark:'));
   assert.ok(logo, problems.slice(0, 3).join('\n'));
   assert.match(logo, /component\/unknown <m3e-loading-indicator>/);
   // lint says why and how to bring it back (its rules alone: no browser, as in CI)
   const old = createContext(copy);
   const issues = lintDoc(old.project.compiled({ composition: 'el-logo-charge' }), { components: old.project.components() });
-  assert.match(issues.find((i) => i.rule === 'component/unknown')?.fix ?? '', /MOGA shipped; it ships none now/);
+  const fix = issues.find((i) => i.rule === 'component/unknown')?.fix ?? '';
+  assert.match(fix, /MOGA shipped; it ships none now/);
+  // the way back first: the package on MOGA Hub (scripts/m3e-packages.ts --publish), named as the Hub names it
+  assert.match(fix, /hub_import @m3e\/loading-indicator\b/);
 });

@@ -92,6 +92,14 @@ export function pixelFormat(codec: Codec | undefined, alpha: boolean): string {
 /** A rectangle of the frame, in its pixels: what a render of one element keeps. */
 export type Crop = { x: number; y: number; w: number; h: number };
 /** A crop in composition pixels as the pixels of a render at scale: even sides (as 4:2:0 wants), inside the frame. */
+/** The crop a video needs at a pixel scale: the part asked for, or, when the whole frame comes out an odd number of
+ * pixels wide or high (0.5 of 1350 is 675), the whole frame cut to even sizes, since H.264, H.265 and VP9 take only
+ * even ones; none when the frame is even already. */
+export function frameCrop(W: number, H: number, scale: number, crop?: Crop): Crop | undefined {
+  if (crop) return scaleCrop(crop, scale, W, H);
+  return Math.round(W * scale) % 2 || Math.round(H * scale) % 2 ? scaleCrop({ x: 0, y: 0, w: W, h: H }, scale, W, H) : undefined;
+}
+
 export function scaleCrop(c: Crop, scale: number, W: number, H: number): Crop {
   const fw = Math.round(W * scale),
     fh = Math.round(H * scale);

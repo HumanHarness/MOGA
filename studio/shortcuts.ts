@@ -14,6 +14,7 @@ import { undoLook } from './features/visibility';
 import { focusSay, pickWholeFrame, quoteWholeFrame, sayAboutIt, quoteSelection, seek, setEnd, toggleFocus, toggleHide, writing } from './features/feedback';
 import { t as tr } from 'nsh/i18n';
 import { resetZoom, zoomIn, zoomLabel, zoomOut, ZOOMS } from './ui/zoom';
+import { heardKeyboard } from './ui/keyboard';
 import { pressSwitch, railPanels } from './panels';
 import { upOneLevel } from './features/used-in';
 
@@ -421,7 +422,12 @@ export function bindShortcuts() {
     for (const a of ACTIONS) {
       if (menu && MENU_ACTIONS.includes(a.id)) continue;
       const k = keysOf(a);
-      if (shown(k)) (a.over ? over : a.always ? anywhere : a.repeat ? held : a.overClicked ? clicked : once)[k] = a.run;
+      // a shortcut the keymap runs was pressed on a keyboard of keys, which keyboard.ts tells the composers
+      if (shown(k))
+        (a.over ? over : a.always ? anywhere : a.repeat ? held : a.overClicked ? clicked : once)[k] = () => {
+          heardKeyboard();
+          a.run();
+        };
     }
     const off = [
       keymap.bind(once, { when: 'notEditing' }),

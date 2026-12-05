@@ -11,6 +11,7 @@ import type { Example, Note, Quote, Ref } from '../api';
 import { paletteOpen } from '../store';
 import { ACTIONS, keysOf } from '../shortcuts';
 import { SEND_KEYS, type EnterKey } from '../ui/send-keys';
+import { heardKeyboard } from '../ui/keyboard';
 import { t as tr } from 'nsh/i18n';
 
 /** One thing that goes along with the message. */
@@ -149,6 +150,8 @@ export function draftEditor(onEnter: (key: EnterKey) => void, recall?: RichEdito
   // the editor takes these keys natively and says which one was pressed
   const enter = new RichEditorPlugin('moga.send').captureKeys([...SEND_KEYS], (key) => {
     const k = SEND_KEYS.find((x) => x === key);
+    // Ctrl/⌘ or Alt with Enter: a keyboard of keys (the on-screen one has neither)
+    if (k === 'Mod-Enter' || k === 'Alt-Enter') heardKeyboard();
     if (k) onEnter(k);
   });
   enter.capturing = true;
@@ -180,7 +183,11 @@ export function draftEditor(onEnter: (key: EnterKey) => void, recall?: RichEdito
 /** ↑ and ↓, for bringing back what was sent before: taken from the caret only while `capturing` is on (nothing typed, or
  * what they brought back unchanged), so they move through the lines as ever otherwise. */
 export function recallKeys(handler: (older: boolean) => void) {
-  const p = new RichEditorPlugin('moga.recall').captureKeys(['ArrowUp', 'ArrowDown'], (key) => handler(key === 'ArrowUp'));
+  const p = new RichEditorPlugin('moga.recall').captureKeys(['ArrowUp', 'ArrowDown'], (key) => {
+    // the arrows: a keyboard of keys (the on-screen one has none)
+    heardKeyboard();
+    handler(key === 'ArrowUp');
+  });
   p.capturing = false;
   return p;
 }
