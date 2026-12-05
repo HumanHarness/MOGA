@@ -26,7 +26,7 @@ import { isOfficialSample, isSample, openSample } from './sample';
 import { askLayout, LanguagePick } from './setup';
 import { DoctorNotice } from './doctor';
 import { t as tr } from 'nsh/i18n';
-import { here, scopeEffect, scoped, scopedComputed, scopes, type Win } from '../scope';
+import { here, perScope, scopeEffect, scoped, scopedComputed, scopes, type Win } from '../scope';
 import { openProject, windowOf } from '../windows';
 import { notify } from '../notify';
 import { windowSize } from '../ui/panel';
@@ -53,6 +53,8 @@ async function enter(id: string): Promise<Win> {
 }
 
 const all = scoped<ProjectEntry[]>([]);
+/** How many times a window's start screen has asked for the list (Page), and which ask's answer it shows. */
+const listAsks = perScope(() => ({ asked: 0, shown: 0 }));
 /** The list read again, after a project's menu renamed, copied, took off or deleted one. */
 const reload = () => {
   const set = all.set;
@@ -229,7 +231,17 @@ function Page() {
   effect(() => {
     const set = all.set;
     // asked again once MOGA answers, when it was started only after the app (the beta lock asked for `moga serve`)
-    if (launching() && reachable() !== false) void op<ProjectEntry[]>('list_projects').then(set, () => set([]));
+    // an answer older than the one shown is dropped, and a failed one leaves the list as it is: on a phone the first ask
+    // goes before the engine page has answered and can come back after a later one, or fail, which emptied a list that
+    // had come
+    if (launching() && reachable() !== false) {
+      const asks = listAsks();
+      const n = ++asks.asked;
+      void op<ProjectEntry[]>('list_projects').then(
+        (l) => n > asks.shown && ((asks.shown = n), set(l)),
+        () => {},
+      );
+    }
   });
   // the person's cloud projects and public ones to explore, asked again each time the screen shows (and on signing in)
   effect(() => {
