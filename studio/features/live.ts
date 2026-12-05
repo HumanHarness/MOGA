@@ -6,6 +6,7 @@ import { effect } from 'nsh';
 import { base } from '../api';
 import { here, perScope } from '../scope';
 import { asset, composition, openTab, refresh, revision, tabs, timeline } from '../store';
+import { dropMissing } from './drop-gone';
 import { pickLayer, seek } from './feedback';
 import { startGuide } from './guide';
 import { loadPending } from './review';
@@ -15,11 +16,9 @@ import { mediaDownloadHeard } from './media-state';
 
 type Show = { composition?: string; asset?: string; t?: number; element?: string; guide?: string; task?: string; auto?: boolean; at: string };
 
-const kept = perScope(() => ({ wait: undefined as ReturnType<typeof setTimeout> | undefined, seen: '' }));
-function changed(file: string) {
-  const w = here();
-  const f = file.replace(/\\/g, '/');
-  // what is on the stage changed: draw it again
+const kept = perScope(() => ({ wait: undefined as ReturnType<typeof setTimeout> | undefined, seen: '', pruned: Promise.resolve() }));
+/** What is on the stage changed: draw it again. */
+function redraw(f: string) {
   if (
     (composition() && f === `compositions/${composition()}.json`) ||
     (asset() && f.startsWith('assets/')) ||
@@ -27,6 +26,14 @@ function changed(file: string) {
     f.startsWith('components/')
   )
     revision.update((n) => n + 1);
+}
+function changed(file: string) {
+  const w = here();
+  const f = file.replace(/\\/g, '/');
+  // a composition or an asset an agent deleted closes its tabs and pins first (drop-gone.ts), so the stage is never
+  // asked to draw what is gone
+  if (f.startsWith('compositions/') || f.startsWith('assets/')) kept().pruned = dropMissing().then(() => w.run(() => redraw(f)));
+  else redraw(f);
   // a token made, set or deleted: the tokens panel, the presets and the tuned values read them again
   if (f.startsWith('tokens') || f === 'moga.json') reloadTokens();
   // the first film made in a project with nothing open (an agent started from the start screen) comes up on its own
@@ -34,7 +41,8 @@ function changed(file: string) {
   if (made && !tabs().length) openTab({ kind: 'composition', name: made[1]! });
   clearTimeout(kept().wait);
   // and what agents changed waits for a look in the stack over the preview
-  kept().wait = setTimeout(() => w.run(() => void Promise.all([refresh(), loadPending()])), 150);
+  const pruned = kept().pruned;
+  kept().wait = setTimeout(() => void pruned.then(() => w.run(() => Promise.all([refresh(), loadPending()]))), 150);
 }
 async function show(s: Show) {
   // the stream may tell one show twice (the file is written once, watched twice)

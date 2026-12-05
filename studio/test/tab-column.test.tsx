@@ -1,5 +1,5 @@
-// The tab column, on the headless host (which can hold a drag): it goes to the preview's right side from the tab bar's
-// menu; its handle makes it wider or narrower, narrow it folds its tabs to their icons, and a double click on the
+// The tab column, on the headless host (which can hold a drag): it starts down the preview's right side and goes to
+// the left from a tab's menu or its side button; its handle makes it wider or narrower, narrow it folds its tabs to their icons, and a double click on the
 // handle puts it back; the width is kept. Pinned tabs: pinned from a tab's right-click menu or dragged into the grid,
 // they leave the list of open tabs and stay after their tab is closed; a press opens one, the grid fits more to a row
 // as the column widens, and a pin dragged back over the list is an open tab again. nsh test test/tab-column.test.tsx
@@ -57,16 +57,20 @@ test('the column goes right, resizes, folds to icons and comes back on a double 
   const app = await launch();
   await threeTabs(app);
   const stage = () => box(app, 'id:stage-frame');
-  expect(box(app, 'id:tab-column').x).toBeLessThan(stage().x);
+  // down the right side to start with
+  expect(box(app, 'id:tab-column').x).toBeGreaterThan(stage().x + stage().width);
   expect(box(app, 'id:tab-column').width).toBeGreaterThan(180);
 
-  // the side button under the tabs: down the right side
+  // to the left from a tab's right-click menu
+  await app.rightClick(`id:tab-handle-${B}`);
+  await app.chooseMenuItem('标签移到左侧');
+  await app.wait(500);
+  expect(box(app, 'id:tab-column').x).toBeLessThan(stage().x);
+  // the side button under the tabs: back down the right side, and again to the left
   await app.press('id:tabs-side');
   await app.wait(500);
   expect(box(app, 'id:tab-column').x).toBeGreaterThan(stage().x + stage().width);
-  // and back to the left from a tab's right-click menu
-  await app.rightClick(`id:tab-handle-${B}`);
-  await app.chooseMenuItem('标签移到左侧');
+  await app.press('id:tabs-side');
   await app.wait(500);
   expect(box(app, 'id:tab-column').x).toBeLessThan(stage().x);
 
@@ -103,7 +107,8 @@ test('a narrow column is kept narrow', async () => {
 }, 60000);
 
 test('pinned tabs stay at the top of the column, a grid as wide as it is', async () => {
-  const app = await launch();
+  // on the left, where its handle widens it to the right
+  const app = await launch({ 'moga.tabs': JSON.stringify({ place: 'left', chosen: true }) });
   await threeTabs(app);
   // nothing pinned yet: the block at the top says where a tab goes to be pinned
   expect(app.shows('id:pin-empty')).toBe(true);

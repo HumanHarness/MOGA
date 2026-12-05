@@ -291,6 +291,16 @@ shortcut.hide:
   de: 'Auswahl in der Vorschau ausblenden oder zeigen'
   fr: 'Masquer la sélection dans l’aperçu, ou l’afficher'
   pt: 'Ocultar a seleção na prévia, ou mostrá-la'
+shortcut.delete:
+  en: 'Delete what is picked from the composition'
+  zh: '从合成里删除选中的元素'
+  zh-Hant: '從合成裡刪除選中的元素'
+  ja: '選択した要素をコンポジションから削除'
+  ko: '선택한 요소를 컴포지션에서 삭제'
+  es: 'Eliminar de la composición lo seleccionado'
+  de: 'Auswahl aus der Komposition löschen'
+  fr: 'Supprimer la sélection de la composition'
+  pt: 'Excluir da composição o que está selecionado'
 shortcut.ui_zoom_in:
   en: 'Zoom In'
   zh: '放大界面'
