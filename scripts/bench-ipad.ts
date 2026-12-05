@@ -6,7 +6,7 @@
 // the peak memory, the frames drawn per second and the elements on screen: what a "heavy stretch" predictor is
 // calibrated on. Linux WebKit is never killed for its memory as iOS kills a tab, so compare builds, not absolutes, and
 // run each a few times (a, b, a, b). Needs the network (the sample comes from the Marketplace) and a web build.
-//   pnpm web:build && node scripts/bench-ipad.ts [--dist web/dist] [--play 60] [--out out/bench-ipad.json]
+//   pnpm web:build && node scripts/bench-ipad.ts [--dist web/dist] [--play 60] [--out out/bench-ipad.json] [--css '<rules>']
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -52,6 +52,16 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bench-ipad-'));
 const ctx = await webkit.launchPersistentContext(profile, { ...devices['iPad Pro 11 landscape'], locale: 'zh-CN', colorScheme: 'light' });
 const page = ctx.pages()[0] ?? (await ctx.newPage());
 const result: Record<string, unknown> = { dist: path.relative(repo, dist) };
+// --css: rules added to every page (the stage's too), to see what one kind of drawing costs: '.layer{filter:none!important}'
+const css = arg('--css', '');
+if (css) {
+  result.css = css;
+  await page.addInitScript((rules: string) => {
+    const add = () => document.head.appendChild(Object.assign(document.createElement('style'), { textContent: rules }));
+    if (document.head) add();
+    else document.addEventListener('DOMContentLoaded', add);
+  }, css);
+}
 /** The stage's frame: the preview's page, the one holding the film's elements. */
 const stage = (): Frame | undefined =>
   page
