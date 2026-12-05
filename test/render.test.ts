@@ -108,6 +108,49 @@ test('an encoder that stops fails the render at once with what it said, not afte
   assert.ok(!fs.existsSync(path.join(ctx.project.dir, 'out/refused.mp4')));
 });
 
+// the colour of one pixel of a picture the project wrote
+const pixel = (file: string, x: number, y: number) => [
+  ...execFileSync('ffmpeg', ['-v', 'error', '-i', path.join(ctx.project.dir, file), '-vf', `crop=1:1:${x}:${y}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']),
+];
+const shapes = (n: number, anim: unknown[]) =>
+  Array.from({ length: n }, (_, k) => ({
+    id: `s${k}`,
+    type: 'component',
+    props: {
+      tag: 'm3e-shape',
+      x: 13 + (k % 30) * 27,
+      y: 13 + Math.floor(k / 30) * 27,
+      w: 30,
+      h: 30,
+      rotate: (k % 4) * 22.5,
+      attrs: { from: 'cookie-9', to: 'flower', width: 30, height: 30, color: '#204060' },
+      'attr:morph': 1,
+    },
+    anim,
+    allow: { overlap: 'a grid of shapes' },
+  }));
+
+test('a component keyed with no resting value draws before its first keyframe, also in a group after a layer of the top level', async () => {
+  const meta = { width: 400, height: 400, fps: 10, duration: 2, theme: 'light', background: '#ffffff' };
+  const elements = [
+    { id: 'ground', type: 'shape', props: { x: 40, y: 40, w: 40, h: 40, fill: '#c03030' } },
+    {
+      id: 'level',
+      type: 'composition',
+      elements: [
+        {
+          ...shapes(1, [{ prop: 'attr:rotation', to: 90, at: 1, dur: 0.5, ease: 'linear' }])[0],
+          props: { tag: 'm3e-shape', x: 200, y: 200, w: 200, h: 200, attrs: { from: 'square', to: 'square', width: 200, height: 200, color: '#204060' } },
+        },
+      ],
+    },
+  ];
+  await run('put_composition', { name: 'keyed', composition: { version: 2, meta, elements } });
+  const [still] = (await run('still', { composition: 'keyed', t: [0.5] })) as { file: string }[];
+  assert.deepEqual(pixel(still!.file, 200, 200), [0x20, 0x40, 0x60]);
+  assert.deepEqual(pixel(still!.file, 40, 40), [0xc0, 0x30, 0x30]);
+});
+
 test('compare: a render matches its own composition; a shifted one is called late', async () => {
   // the teaser's opening rendered to footage stands in for the reference
   // (a render matching itself is the mark's compare below, which names the same footage)
