@@ -41,6 +41,23 @@ export const KIND_LABEL: Record<string, Label> = {
   composition: DEFAULT_LABEL,
 };
 
+/** Each kind of item a package holds, as the Marketplace shows it (core/labels.ts ITEM_LOOK; a bundle is blue). */
+export const ITEM_LOOK = {
+  bundle: { label: 'blue', icon: 'box' },
+  component: { label: 'teal', icon: 'component' },
+  skill: { label: 'purple', icon: 'wand-sparkles' },
+  rule: { label: 'pink', icon: 'list-checks' },
+  lut: { label: 'clay', icon: 'palette' },
+  token: { label: 'amber', icon: 'swatch-book' },
+} as const satisfies Record<string, { label: Label; icon: IconName }>;
+/** Each kind of media file (图片, 视频, 音乐, 音效): its label and icon (core/labels.ts MEDIA_LOOK). */
+export const MEDIA_LOOK = {
+  image: { label: 'green', icon: 'image' },
+  video: { label: 'clay', icon: 'film' },
+  music: { label: 'pink', icon: 'music' },
+  sfx: { label: 'amber', icon: 'audio-lines' },
+} as const satisfies Record<string, { label: Label; icon: IconName }>;
+
 /**
  * A label as it is drawn: its ink (an icon) and the words on its container as tones; as classes, its container (a
  * bar, a tile, a pick box's name tab), the words on it, a wash of it behind words in the foreground colour, and its ink
