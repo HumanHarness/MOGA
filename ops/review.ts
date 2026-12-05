@@ -14,6 +14,7 @@ import { keepOf, valueAt } from './trail.ts';
 import { statusOf } from './feedback.ts';
 import { Library, type Example } from './library.ts';
 import { MG, type Project } from './project.ts';
+import { playsOf, wholeOf, type Play } from './plays.ts';
 
 /** A version: a commit id, or "now" (the files as they are). */
 export type Version = string;
@@ -58,6 +59,8 @@ export type Unit = {
   note?: string;
   /** An element that went from one nested composition to another (like a renamed file in a code diff): the one it was in. */
   was?: { scene: string };
+  /** Where the film plays differently for it, on the clock both versions play on (ops/plays.ts); asked for with `plays`. */
+  plays?: Play[];
   /** The feedback this element's change answers, as the agent named it: keeping it resolves that feedback. */
   feedback?: FeedbackLink[];
 };
@@ -304,8 +307,44 @@ function pairMoves(units: Map<string, Unit>) {
   }
 }
 
-/** What changed from one version to another, element by element, with what a person decided about each. */
-export function changes(p: Project, from: string, to: Version = 'now', compiled: Compiled = new Map()) {
+/** A composition's own fields that only name it: changing them plays the same. */
+const NAMING = /^\/meta\/(name|label|icon|description|tags)(\/|$)/;
+/** Where a unit plays differently (ops/plays.ts): an element sampled on both sides, a whole composition added, removed
+ * or set otherwise; an asset or a file, through the elements that show it, says nothing of its own. */
+function playsOfUnit(p: Project, from: Version, to: Version, u: Unit, cache: Compiled): Play[] | undefined {
+  if (!u.composition) return undefined;
+  const before = u.status === 'added' && u.kind === 'composition' ? undefined : compiledAt(p, from, u.composition, cache);
+  const after = u.status === 'removed' && u.kind === 'composition' ? undefined : compiledAt(p, to, u.composition, cache);
+  if (u.kind === 'composition') {
+    if (u.status === 'changed' && u.fields.every((f) => NAMING.test(f.path))) return [];
+    return wholeOf(before, after, u.status);
+  }
+  if (u.kind !== 'layer' || !u.layer) return undefined;
+  try {
+    return playsOf(before, after, u.layer);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The `changes` operation's input (ops/registry.ts). */
+export const CHANGES_INPUT = {
+  type: 'object' as const,
+  properties: {
+    from: { type: 'string', description: 'Commit to start from' },
+    to: { type: 'string', description: 'Commit to end at (default: now)' },
+    commit: { type: 'string', description: 'One commit alone' },
+    plays: {
+      type: 'boolean',
+      description:
+        'Also say where each unit plays differently (plays: stretches of seconds on the clock both versions play on, each added, removed or changed); empty when it plays the same',
+    },
+  },
+};
+
+/** What changed from one version to another, element by element, with what a person decided about each. `plays` also
+ * samples where each one plays differently (the compare tab's play bar), which costs a pass over its frames. */
+export function changes(p: Project, from: string, to: Version = 'now', compiled: Compiled = new Map(), o: { plays?: boolean } = {}) {
   const fromId = history.get(p, from).id;
   const toId = to === 'now' ? 'now' : history.get(p, to).id;
   const d = history.diff(p, fromId, toId === 'now' ? undefined : toId);
@@ -357,6 +396,7 @@ export function changes(p: Project, from: string, to: Version = 'now', compiled:
         const before = u.status === 'added' ? undefined : placeOf(p, fromId, u, compiled, dur);
         const after = u.status === 'removed' ? undefined : placeOf(p, toId, u, compiled, dur);
         const shown = after ?? before;
+        const plays = o.plays ? playsOfUnit(p, fromId, toId, u, compiled) : undefined;
         return {
           ...u,
           now,
@@ -364,6 +404,7 @@ export function changes(p: Project, from: string, to: Version = 'now', compiled:
           ...(before ? { before } : {}),
           ...(after ? { after } : {}),
           ...(shown ? { start: shown.start, end: shown.end, at: shown.at } : {}),
+          ...(plays ? { plays } : {}),
           ...(dec ? { decision: dec.decision, ...(dec.note ? { note: dec.note } : {}) } : {}),
           ...(links.units.get(u.id)?.size ? { feedback: [...links.units.get(u.id)!.keys()].flatMap((id) => linkOf(links.feedback.get(id))) } : {}),
         } as Unit;
