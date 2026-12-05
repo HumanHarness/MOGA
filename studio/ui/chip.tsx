@@ -55,6 +55,8 @@ export function Chip(props: {
   /** An element's chip: in its kind's colour label, as its box on the preview is, the icon by the label's first line. */
   look?: Label;
   selected?: boolean;
+  /** What it names is gone (an element deleted since): muted and struck through, and it cannot be pressed. */
+  gone?: boolean;
   onPress?: () => void;
   onRemove?: () => void;
   /** sm: a tag in a line of them (a verdict, a score), its label close to its edges. */
@@ -70,7 +72,7 @@ export function Chip(props: {
   const gap = props.size === 'sm' ? 'gap-(--space-1)' : 'gap-(--space-2)';
   const look = () => (props.look && !props.selected ? LOOK[props.look] : undefined);
   const box = () =>
-    `min-w-0 max-w-full flex-row ${look() ? 'items-start' : 'items-center'} rounded-(--radius-sm) ${props.size === 'sm' ? 'min-h-6 px-(--space-3) py-(--space-1)' : 'min-h-7 px-(--space-3) py-(--space-1)'} ${gap} ${look()?.fill ?? BOX[tone()]}`;
+    `min-w-0 max-w-full flex-row ${look() ? 'items-start' : 'items-center'} rounded-(--radius-sm) ${props.size === 'sm' ? 'min-h-6 px-(--space-3) py-(--space-1)' : 'min-h-7 px-(--space-3) py-(--space-1)'} ${gap} ${look()?.fill ?? BOX[tone()]} ${props.gone ? 'opacity-40' : ''}`;
   // whether there is an icon, not which: a chip whose icon changes (a sort's direction) keeps its nodes
   const hasIcon = computed(() => !!props.icon);
   const content = (
@@ -83,7 +85,7 @@ export function Chip(props: {
         <View class="shrink-0">{props.mark}</View>
       ) : null}
       <Text
-        class={`min-w-0 shrink tabular-nums ${props.size === 'sm' ? 'text-(length:--type-label-medium) leading-(--type-label-medium-line)' : 'text-(length:--type-body-small) leading-(--type-body-small-line)'} font-medium ${look()?.on ?? TEXT[tone()]}`}
+        class={`min-w-0 shrink tabular-nums ${props.size === 'sm' ? 'text-(length:--type-label-medium) leading-(--type-label-medium-line)' : 'text-(length:--type-body-small) leading-(--type-body-small-line)'} font-medium ${look()?.on ?? TEXT[tone()]} ${props.gone ? 'line-through' : ''}`}
       >
         {props.label}
       </Text>
@@ -156,7 +158,7 @@ export function Chip(props: {
       </View>
     );
   }
-  return props.onPress ? (
+  return props.onPress && !props.gone ? (
     <Button
       ref={spot(props.testID, () => props.onPress)}
       onPress={props.onPress}
