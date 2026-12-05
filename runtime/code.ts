@@ -23,6 +23,8 @@ export type CodeConfig = {
   drive: CodeDrive | 'auto';
   theme: 'light' | 'dark';
   colors: Record<string, string>;
+  /** Send a picture of what the page drew with each reply: the web's stage cannot picture a frame of another origin. */
+  pictures?: boolean;
 };
 
 /** The script that runs in the layer's page before the author's code. Self-contained: it is sent as source. */
@@ -195,9 +197,26 @@ function shim(cfg: CodeConfig) {
     } catch (err) {
       fail(err);
     }
-    // what the page draws lands in the next frame the stage captures
-    parentWin.postMessage({ moga: 'code', seq: m.seq, mode, errors: errors.slice(0, 5) }, '*');
+    // what the page draws lands in the next frame the stage captures; where the stage cannot see into this page (the
+    // web's), its canvases are pictured now, in the task that drew them, while a WebGL canvas still holds its drawing
+    const picture = cfg.pictures ? snap() : null;
+    parentWin.postMessage({ moga: 'code', seq: m.seq, mode, errors: errors.slice(0, 5), picture }, '*', picture ? [picture] : []);
   });
+  function snap(): ImageBitmap | null {
+    const all = [...document.querySelectorAll('canvas')].filter((c) => c.width && c.height);
+    if (!all.length) return null;
+    const out = new OffscreenCanvas(Math.max(1, innerWidth), Math.max(1, innerHeight));
+    const g = out.getContext('2d')!;
+    for (const c of all) {
+      const r = c.getBoundingClientRect();
+      try {
+        g.drawImage(c, r.left, r.top, r.width, r.height);
+      } catch (err) {
+        fail(err);
+      }
+    }
+    return out.transferToImageBitmap();
+  }
 }
 
 /** The three.js MOGA ships (package.json): a code layer imports "three" and "three/addons/…" with nothing to bring in. */
@@ -225,7 +244,7 @@ export function codePage(html: string, cfg: CodeConfig, base: string): string {
   );
 }
 
-type Reply = { mode: CodeDrive; errors: string[] };
+type Reply = { mode: CodeDrive; errors: string[]; picture?: ImageBitmap | null };
 /** One code layer's frame on the stage: it keeps the page, and asks it for one time at a time. */
 export class CodeFrame {
   frame: HTMLIFrameElement;
@@ -240,6 +259,8 @@ export class CodeFrame {
   private generation = 0; // pages loaded so far: a reply from an earlier one is not waited for
   private page = '';
   errors: string[] = [];
+  /** What the page drew at the time it shows, where the stage asks for pictures (CodeConfig.pictures). */
+  picture: ImageBitmap | null = null;
 
   constructor(host: HTMLElement) {
     this.frame = document.createElement('iframe');
@@ -260,6 +281,7 @@ export class CodeFrame {
 
   private reload() {
     this.at = '';
+    this.keep(null);
     this.mode = null;
     this.generation++;
     // a page that is replaced never answers what it was asked
@@ -276,8 +298,15 @@ export class CodeFrame {
     });
   }
 
+  private keep(picture: ImageBitmap | null) {
+    if (picture !== this.picture) this.picture?.close();
+    this.picture = picture;
+  }
+
   /** Shows time ms of `html` with its params there; resolves when the page has drawn it. */
   show(html: string, cfg: CodeConfig, base: string, ms: number, params: Record<string, unknown> = {}): Promise<void> {
+    // the web's stage page asks for pictures (web/src/stage.ts); the desktop screenshots the frame itself
+    if ((window as { mogaPictures?: boolean }).mogaPictures) cfg = { ...cfg, pictures: true };
     const key = JSON.stringify([html, cfg, base]);
     if (key !== this.key) {
       this.key = key;
@@ -313,6 +342,7 @@ export class CodeFrame {
         continue;
       }
       this.mode = reply.mode;
+      this.keep(reply.picture ?? null);
       // which way the page is driven, for checks and people inspecting the stage
       this.frame.dataset.drive = reply.mode;
       this.errors = reply.errors;

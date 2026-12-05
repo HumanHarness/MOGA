@@ -37,6 +37,8 @@ import {
 } from './package-format.ts';
 
 import type { Project } from './project.ts';
+import { tag as tagItems } from './organize.ts';
+import { normaliseTags } from './tags.ts';
 import { download, type Download } from './download.ts';
 
 export { contentHash, EXT, fileName, readPackage, type Manifest } from './package-format.ts';
@@ -91,6 +93,8 @@ export type PackOptions = {
   title?: string;
   description?: string;
   license?: string;
+  /** What the Marketplace finds it by (tags.ts). */
+  tags?: string[];
   /** Contact sheets of it, light.png and dark.png (preview_component): shown on its card, outside the hash. */
   previews?: Record<string, Uint8Array>;
 };
@@ -123,6 +127,7 @@ export function packComponent(projectDir: string, tag: string, o: PackOptions): 
     title: o.title ?? schema.title,
     description: o.description ?? schema.description,
     license: checkLicense(o.license ?? 'MIT'),
+    ...(normaliseTags(o.tags).length ? { tags: normaliseTags(o.tags) } : {}),
     files: hashes,
     hash: contentHash(hashes),
   };
@@ -233,6 +238,8 @@ export function importPackage(p: Project, bytes: Uint8Array, o: { as?: string; r
     throw e;
   }
   if (had) fs.rmSync(prev, { recursive: true, force: true });
+  // its tags come with it, beside any it had here
+  if (m.tags?.length) tagItems(p, [{ kind: 'component', name: tag }], { add: m.tags });
   setRecord(p, tag, { name: m.name, version: m.version, hash: m.hash, ...(o.url ? { url: o.url } : {}) });
   return { ...base, ...(replaced ? { replaced } : {}) };
 }

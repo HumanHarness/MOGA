@@ -23,6 +23,7 @@
 import crypto from 'node:crypto';
 import { unzipSync, zipSync, type Zippable } from 'fflate';
 import { parseCube } from '../core/grade.ts';
+import { normaliseTags } from './tags.ts';
 
 export const EXT = '.mogapkg';
 export const MANIFEST = 'moga-package.json';
@@ -40,7 +41,7 @@ export const FILE_TYPES = ['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'json', 'css'
   .concat(['woff', 'woff2', 'ttf', 'otf']);
 /** Video and sound a bundle's media item or a project's media may be (besides a picture). */
 export const MEDIA_TYPES = ['mp4', 'webm', 'mov', 'm4v', 'mp3', 'wav', 'm4a', 'aac', 'ogg', 'oga', 'flac', 'opus'];
-const PICTURES = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'svg'];
+export const PICTURES = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'svg'];
 const extOf = (rel: string) => /\.([^./]+)$/.exec(rel)?.[1]?.toLowerCase() ?? '';
 /** A media item's name: its path under media/ (footage/city-night.mp4), a video, sound or picture; not a colour look. */
 export const MEDIA_NAME = /^(?!luts\/)(?:[A-Za-z0-9][\w .-]{0,79}\/){0,3}[A-Za-z0-9][\w .-]{0,119}$/;
@@ -166,7 +167,10 @@ export type BundleManifest = {
   license: string;
   /** The library folder it was packed from, and is filed in when imported. */
   folder: string;
-  items: { kind: BundleKind; name: string }[];
+  /** Each item, with the tags it had where it was packed (put on it again where it is imported). */
+  items: { kind: BundleKind; name: string; tags?: string[] }[];
+  /** What the Marketplace finds it by (tags.ts): its own, else what its items share most. Outside the hash. */
+  tags?: string[];
   /** Each file by the path it takes in a project, with the sha256 of its bytes. */
   files: Record<string, string>;
   /** Media files kept outside the zip (on the Hub): each by its size and its pieces' hashes, in order. */
@@ -184,6 +188,8 @@ export type ProjectManifest = {
   license: string;
   /** Its compositions by name, the one its cover shows first. */
   compositions: string[];
+  /** What the Marketplace finds it by (tags.ts). Outside the hash. */
+  tags?: string[];
   /** Each file by its path in the project, with the sha256 of its bytes. */
   files: Record<string, string>;
   /** Media files kept outside the zip (on the Hub), as a bundle's. */
@@ -213,6 +219,8 @@ export type Manifest = {
   title: string;
   description: string;
   license: string;
+  /** What the Marketplace finds it by (tags.ts), put on the component where it is imported. Outside the hash. */
+  tags?: string[];
   /** Each file in the component's folder, by its path there, with the sha256 of its bytes. */
   files: Record<string, string>;
   /** sha256 of every path and file hash together (contentHash): the one value that names this content. */
@@ -284,6 +292,10 @@ export function readAny(bytes: Uint8Array): {
     throw new Error(`this package holds a ${JSON.stringify((m as { kind: unknown }).kind)}; this MOGA imports components, bundles and projects`);
   if (!NAME.test(m.name || '') || !VERSION.test(m.version || '')) throw new Error('the package has no valid name and version');
   if (m.kind === 'component') checkTag(m.tag);
+  // tags are words to find it by, never part of its content: whatever a manifest says is read as tags.ts writes them
+  if (m.tags !== undefined) m.tags = normaliseTags(m.tags);
+  if (m.kind === 'bundle' && Array.isArray(m.items))
+    for (const i of m.items) if (i && typeof i === 'object' && i.tags !== undefined) i.tags = normaliseTags(i.tags);
   const prefix = prefixOf(m.kind);
   if (!m.files || typeof m.files !== 'object') throw new Error('the package lists no files');
   const files: Record<string, Uint8Array> = {};
