@@ -14,6 +14,7 @@ import type { Project } from './project.ts';
 import { fileMemo, kept } from './memo.ts';
 import { guarded } from './disk-guard.ts';
 import { migrate } from '../core/migrate.ts';
+import { applyAll, diff as changesBetween, formatFile } from '../core/sync-patch.ts';
 
 /** A file's JSON as it is read today: a composition written before version 2 (scenes) as elements and compositions. */
 export const current = (file: string, v: unknown): unknown => (/^compositions\/.+\.json$/.test(file) && v && typeof v === 'object' ? migrate(v) : v);
@@ -467,6 +468,9 @@ export function stacks(p: Project): { done: Commit[]; undone: Commit[] } {
     } else if (c.redoes) {
       const x = byId.get(c.redoes);
       if (x && undone.at(-1)?.id === x.id) done.push(undone.pop()!);
+    } else if (c.synced) {
+      // another device's change (live sync): never this copy's to undo, and it does not end this copy's redo
+      continue;
     } else if (c.op !== 'start' && c.changes.length) {
       done.push(c);
       undone = [];
@@ -474,11 +478,27 @@ export function stacks(p: Project): { done: Commit[]; undone: Commit[] } {
   }
   return { done, undone };
 }
-/** Puts each file a commit changed back to one side of it: before (undo) or after (redo), exactly. */
+/** Puts each file a commit changed back to one side of it: before (undo) or after (redo). A JSON document changed
+ * since by someone else (another device, live sync) goes back property by property, so their later change stays;
+ * otherwise exactly. */
 function apply(p: Project, c: Commit, side: 'before' | 'after') {
   for (const ch of c.changes) {
     const abs = path.join(p.dir, ch.path);
     const h = ch[side];
+    const other = ch[side === 'before' ? 'after' : 'before'];
+    if (h && other && ch.path.endsWith('.json') && fs.existsSync(abs)) {
+      const now = fs.readFileSync(abs, 'utf8');
+      if (now !== fs.readFileSync(objFile(p, other), 'utf8')) {
+        try {
+          const files = { [ch.path]: JSON.parse(now) as unknown };
+          applyAll(files, changesBetween(ch.path, JSON.parse(fs.readFileSync(objFile(p, other), 'utf8')), JSON.parse(fs.readFileSync(objFile(p, h), 'utf8'))));
+          fs.writeFileSync(abs, formatFile(ch.path, files[ch.path]));
+          continue;
+        } catch {
+          // a side that is not JSON: the whole file, as below
+        }
+      }
+    }
     if (h) {
       fs.mkdirSync(path.dirname(abs), { recursive: true });
       fs.copyFileSync(objFile(p, h), abs);

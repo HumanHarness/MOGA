@@ -8,6 +8,7 @@ import { MG } from '../ops/project.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
+import * as history from '../ops/history.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const ctx = createContext(tmpProject());
@@ -38,4 +39,31 @@ test('undo takes back the last change, redo puts it back, a new change clears wh
   const state = await run('undo_state', {});
   assert.ok(state.undo);
   assert.ok(state.redo);
+});
+
+test("with live sync, undo takes back only this copy's change: another device's later change to the same file stays", async () => {
+  const c = createContext(tmpProject());
+  const go = (name: string, input: Record<string, unknown> = {}): Promise<any> => registry.run(name, input, c);
+  const at = () => MG.findElement(c.project.get('compositions', 'teaser'), 'logo')!.el.props?.fontSize;
+  const was = at();
+  await go('set_props', { composition: 'teaser', layer: 'logo', props: { fontSize: 210 } });
+  // another device's change arrives (as live sync writes it): the title, in the same file
+  const f = path.join(c.project.dir, 'compositions/teaser.json');
+  const doc = JSON.parse(fs.readFileSync(f, 'utf8'));
+  doc.meta.title = 'from the iMac';
+  fs.writeFileSync(f, JSON.stringify(doc, null, 2) + '\n');
+  history.record(c.project, {
+    author: { kind: 'person', surface: 'studio' },
+    op: 'set_meta',
+    message: '改了标题',
+    synced: true,
+    device: { id: 'imac', name: 'iMac' },
+  });
+  assert.equal((await go('undo_state')).undo.op, 'set_props', "what undo would take back is this copy's change");
+  await go('undo');
+  assert.equal(at(), was);
+  assert.equal(c.project.get('compositions', 'teaser').meta.title, 'from the iMac', "the other device's change is kept");
+  // and the other device's change is never undone here
+  await assert.rejects(go('undo'), /nothing to undo/);
+  c.renderer.close();
 });

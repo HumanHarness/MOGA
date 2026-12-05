@@ -62,6 +62,8 @@ Why: replaying operations per property needs no merge of files, so there is neve
 
 Undo is itself a change and syncs like one. Each copy (each device, each tab) undoes only its own changes, never another copy's or an agent's. An agent's change is taken back from the version history.
 
+How (`history.undo`): another device's change is recorded as a synced commit, which undo and redo pass over and which does not end this copy's redo. Taking back a change to a JSON document that another device changed since goes property by property (the change's own properties back to before it), so the other device's change stays; a file nobody else touched goes back whole, as before. _Not yet_: undo still takes back a local agent's change made on this computer, as it always has; making Cmd+Z skip agents changes undo for projects without live sync too, so it waits for the person's word.
+
 Why: Cmd+Z undoing what an agent just did on another device would surprise the person.
 
 <a id="devices"></a>
