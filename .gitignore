@@ -4,9 +4,9 @@ studio-web/
 .moga-tmp/
 *.mp4
 examples/*/history/
-# the sample ships its history: how the promo film in it was made, commit by commit
-!examples/sample/history/
-!examples/sample-en/history/
+# scene CI does not render the samples (scripts/scene-ci.ts PROJECTS), and their packages leave goldens out
+examples/sample/golden/
+examples/sample-en/golden/
 web/dist/
 web/stage.html
 .wrangler/

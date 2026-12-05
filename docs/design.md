@@ -50,7 +50,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - **FR4.2** Produce final footage of the whole video or one part.
     DP4.2 Ranged full render: frame-exact, full size, parallel pages.
 - **FR5** Tell whether a project is ready for a person, and catch unintended visual change.
-  DP5 Verification: rules (built in, the taste's, and the project's own written as code over the document and its painted frames) over every composition and asset in both themes, golden frames, one report. (`ops/verify.ts`, `ops/compare.ts`, `ops/code-rules.ts`)
+  DP5 Verification: rules (built in, the taste's, and the project's own written as code over the document and its painted frames) over every composition and asset in both themes, golden frames, one report. (`ops/verify.ts`, `ops/golden.ts`, `ops/compare.ts`, `ops/code-rules.ts`)
   - **FR5.2** Never let a failure a person pointed out come back unnoticed.
     DP5.2 Bad examples as regression cases: each guarded by a rule proven to catch it when run on its own, and an error when the judged element reappears unchanged.
   - **FR5.3** Say in numbers how far a stretch of video is from a reference.
