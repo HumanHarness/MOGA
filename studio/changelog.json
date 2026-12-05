@@ -204,15 +204,15 @@
           "pt": "O que você envia ao Mercado fica privado até o MOGA aprovar, cada pessoa tem 1 GB de espaço privado, e um download conta uma vez por visitante por dia."
         },
         {
-          "zh": "MCP：MOGA 的 MCP 服务发布到 npm 和官方 MCP Registry，一行 `npx -y moga mcp` 就能让 Claude Code、Codex 或任何 MCP 客户端用上完整的 MOGA；MOGA 已上架 Glama，素材市场自己的 MCP 服务（motioncn）也上了 MCP Registry。",
-          "en": "MCP: MOGA's MCP server is published on npm and the official MCP Registry, so `npx -y moga mcp` gives Claude Code, Codex or any MCP client the whole of MOGA; MOGA is listed on Glama, and the Marketplace's own MCP server (motioncn) is on the MCP Registry.",
-          "zh-Hant": "MCP：MOGA 的 MCP 服務發布到 npm 和官方 MCP Registry，一行 `npx -y moga mcp` 就能讓 Claude Code、Codex 或任何 MCP 用戶端用上完整的 MOGA；MOGA 已上架 Glama，素材市場自己的 MCP 服務（motioncn）也上了 MCP Registry。",
-          "ja": "MCP：MOGA の MCP サーバーを npm と公式 MCP Registry に公開しました。`npx -y moga mcp` だけで Claude Code、Codex などあらゆる MCP クライアントが MOGA 全体を使えます。MOGA は Glama に掲載され、マーケット自身の MCP サーバー（motioncn）も MCP Registry に載っています。",
-          "ko": "MCP: MOGA의 MCP 서버를 npm과 공식 MCP Registry에 게시했습니다. `npx -y moga mcp` 한 줄로 Claude Code, Codex 등 모든 MCP 클라이언트가 MOGA 전체를 씁니다. MOGA는 Glama에 등록되어 있고, 마켓 자체의 MCP 서버(motioncn)도 MCP Registry에 올라 있습니다.",
-          "es": "MCP: el servidor MCP de MOGA está publicado en npm y en el MCP Registry oficial, así que `npx -y moga mcp` le da a Claude Code, Codex o cualquier cliente MCP todo MOGA; MOGA aparece en Glama, y el servidor MCP propio del Mercado (motioncn) está en el MCP Registry.",
-          "de": "MCP: MOGAs MCP-Server ist auf npm und in der offiziellen MCP Registry veröffentlicht, sodass `npx -y moga mcp` Claude Code, Codex oder jedem MCP-Client ganz MOGA gibt; MOGA ist bei Glama gelistet, und der eigene MCP-Server des Markts (motioncn) ist in der MCP Registry.",
-          "fr": "MCP : le serveur MCP de MOGA est publié sur npm et dans le MCP Registry officiel, si bien que `npx -y moga mcp` donne tout MOGA à Claude Code, Codex ou n'importe quel client MCP ; MOGA est référencé sur Glama, et le serveur MCP propre au Marché (motioncn) est dans le MCP Registry.",
-          "pt": "MCP: o servidor MCP do MOGA está publicado no npm e no MCP Registry oficial, então `npx -y moga mcp` dá ao Claude Code, ao Codex ou a qualquer cliente MCP o MOGA inteiro; o MOGA está listado no Glama, e o servidor MCP do próprio Mercado (motioncn) está no MCP Registry."
+          "zh": "MCP：MOGA 的 MCP 服务发布到 npm 和官方 MCP Registry，一行 `npx -y moga-studio mcp` 就能让 Claude Code、Codex 或任何 MCP 客户端用上完整的 MOGA；MOGA 已上架 Glama，素材市场自己的 MCP 服务（motioncn）也上了 MCP Registry。",
+          "en": "MCP: MOGA's MCP server is published on npm and the official MCP Registry, so `npx -y moga-studio mcp` gives Claude Code, Codex or any MCP client the whole of MOGA; MOGA is listed on Glama, and the Marketplace's own MCP server (motioncn) is on the MCP Registry.",
+          "zh-Hant": "MCP：MOGA 的 MCP 服務發布到 npm 和官方 MCP Registry，一行 `npx -y moga-studio mcp` 就能讓 Claude Code、Codex 或任何 MCP 用戶端用上完整的 MOGA；MOGA 已上架 Glama，素材市場自己的 MCP 服務（motioncn）也上了 MCP Registry。",
+          "ja": "MCP：MOGA の MCP サーバーを npm と公式 MCP Registry に公開しました。`npx -y moga-studio mcp` だけで Claude Code、Codex などあらゆる MCP クライアントが MOGA 全体を使えます。MOGA は Glama に掲載され、マーケット自身の MCP サーバー（motioncn）も MCP Registry に載っています。",
+          "ko": "MCP: MOGA의 MCP 서버를 npm과 공식 MCP Registry에 게시했습니다. `npx -y moga-studio mcp` 한 줄로 Claude Code, Codex 등 모든 MCP 클라이언트가 MOGA 전체를 씁니다. MOGA는 Glama에 등록되어 있고, 마켓 자체의 MCP 서버(motioncn)도 MCP Registry에 올라 있습니다.",
+          "es": "MCP: el servidor MCP de MOGA está publicado en npm y en el MCP Registry oficial, así que `npx -y moga-studio mcp` le da a Claude Code, Codex o cualquier cliente MCP todo MOGA; MOGA aparece en Glama, y el servidor MCP propio del Mercado (motioncn) está en el MCP Registry.",
+          "de": "MCP: MOGAs MCP-Server ist auf npm und in der offiziellen MCP Registry veröffentlicht, sodass `npx -y moga-studio mcp` Claude Code, Codex oder jedem MCP-Client ganz MOGA gibt; MOGA ist bei Glama gelistet, und der eigene MCP-Server des Markts (motioncn) ist in der MCP Registry.",
+          "fr": "MCP : le serveur MCP de MOGA est publié sur npm et dans le MCP Registry officiel, si bien que `npx -y moga-studio mcp` donne tout MOGA à Claude Code, Codex ou n'importe quel client MCP ; MOGA est référencé sur Glama, et le serveur MCP propre au Marché (motioncn) est dans le MCP Registry.",
+          "pt": "MCP: o servidor MCP do MOGA está publicado no npm e no MCP Registry oficial, então `npx -y moga-studio mcp` dá ao Claude Code, ao Codex ou a qualquer cliente MCP o MOGA inteiro; o MOGA está listado no Glama, e o servidor MCP do próprio Mercado (motioncn) está no MCP Registry."
         },
         {
           "zh": "Agent 能在素材市场里找音效、音乐、图片和视频，直接拿到文件本身；做小部件时按它自己的尺寸做，再嵌套进来。",
