@@ -133,11 +133,13 @@ in #485._
   30 s of film), then playing in real time, then the time to the first frame when a composition opens. No change to
   the preview may make the first two worse than the build before it; `pnpm bench:preview` and the A/B in the PR that
   changes it say so with medians of several runs.
-- **What waits for a still stage.** Work the next frames do not need starts once the playhead has stood still
-  (`whenStill` in `runtime/progressive.ts`), and a render that needs it asks for it at once and waits.
+- **Nothing lands while the playhead moves.** Every glyph a film draws is loaded before its first frame: loading the
+  rest later (in the background, or once the stage stood still) made WebKit fetch glyphs mid-drag, and dragging the
+  playhead soon after opening a long film was 9–15 % slower at the median (measured, 10 runs each). A load again
+  asks only for new glyphs (`runtime/progressive.ts`), which costs dragging nothing.
 - **Accuracy.** A frame the preview shows is drawn by the stage that renders, from the same document; where the
   preview's own drawing (layers composited for speed) can differ from a render, that is a defect, measured against
   render pages.
 
-Enforced by: `test/stage-near-first.test.ts` (the first frame is the whole frame; far away and back, and an edit, draw
-what a render draws), `test/progressive.test.ts` (`whenStill`).
+Enforced by: `test/stage-near-first.test.ts` (a load again asks for no glyph it has; far away and back, and an edit,
+draw what a render draws), `test/progressive.test.ts`.

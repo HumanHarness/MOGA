@@ -25,7 +25,7 @@ import {
 import type { CompiledGroup } from '../core/types.ts';
 import type { Compiled, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
 import './protocol.ts';
-import { AROUND, FONTS, layersAround, stageFonts, whenStill } from './progressive.ts';
+import { AROUND, FONTS, layersAround, stageFonts } from './progressive.ts';
 import { Footage, drawFrame } from './footage.ts';
 import { paintClip } from './inline-clip.ts';
 import * as diag from './diag.ts';
@@ -67,10 +67,6 @@ type Theme = 'light' | 'dark';
     theme: Theme = 'light',
     view: View | null = null,
     lastT = 0;
-  /** The fonts of the rest of the film, while the preview loads them after its first frame (load); null once in. */
-  let everything: Promise<unknown> | null = null;
-  /** …which start once the stage is still: not while the playhead is dragged or plays. */
-  const rest = whenStill();
 
   // A project file ("/media/x.webp") is fetched next to this page: the Studio serves a project it switched to under
   // /p/<id>/ (this page is <base>/runtime/stage.html), so a path from the server's root would reach another project.
@@ -745,7 +741,7 @@ type Theme = 'light' | 'dark';
     playing = true;
     // the first frame of every layer is decoded before the clock starts (at most a few seconds)
     for (let i = 0; i < 100 && gen === playGen; i++) {
-      await renderFrame(n0 / fps, false);
+      await renderFrame(n0 / fps);
       if (!held) break;
       await new Promise((r) => setTimeout(r, 30));
     }
@@ -768,7 +764,7 @@ type Theme = 'light' | 'dark';
       requestAnimationFrame(step);
       if (n !== last) {
         last = n;
-        renderFrame(n / fps, false);
+        renderFrame(n / fps);
         onFrame?.(n / fps);
       }
     };
@@ -846,7 +842,7 @@ type Theme = 'light' | 'dark';
         repaintSoon();
       });
     }
-    renderFrame(t, false);
+    renderFrame(t);
   }
   /** Stops playing; the stage settles on the still of the frame it was on. Returns that time. */
   function pause() {
@@ -863,16 +859,11 @@ type Theme = 'light' | 'dark';
 
   const sounds = new Sounds(local);
 
-  /** Paints t; the promise (when there is one) resolves once all of it shows, the rest of the film's glyphs too unless
-   * `all` is false (scrubbing and playing go on without them: the browser draws them as they land). */
-  function renderFrame(t: number, all = true): Promise<void> | void {
+  function renderFrame(t: number): Promise<void> | void {
     lastT = t;
     pending = [];
     held = 0;
     diag.span('stage.paint', () => view!.paint(t));
-    if (all) rest.now();
-    else rest.busy();
-    if (everything && all) pending.push(everything.then(() => {}));
     if (pending.length) return Promise.all(pending).then(() => {});
   }
 
@@ -927,21 +918,17 @@ type Theme = 'light' | 'dark';
       await done;
     }
     await Promise.all([...stage.querySelectorAll<HTMLElement>('.layer.html[data-src]')].map((e) => fillHtml(e, e.dataset.src!)));
-    // fonts are bundled (fontsource) so frames match on every machine; preload every glyph the doc uses,
-    // otherwise unicode-range chunks load lazily mid-render and frames differ run to run. The preview (live) loads
-    // those of what is on screen around the frame it shows first, and the rest once that frame is drawn, while its
-    // clips there start decoding; a render waits for all of them.
+    // the preview's clips on screen around the frame it shows start decoding while the fonts load, not after them
     if (at !== undefined) lastT = Math.min(at, duration(C));
     const near = live ? new Set(layersAround(C, lastT, AROUND, theme)) : null;
     if (near) for (const key of new Set(view.clips(near))) openClip(key, key.lastIndexOf('@'));
-    const all = () =>
-      fontsFor(
-        docs,
-        docs.flatMap((c) => layersOf(c)),
-      );
-    everything = null;
-    rest.set(null);
-    await (near ? fontsFor(docs, [...near]) : all());
+    // fonts are bundled (fontsource) so frames match on every machine; preload every glyph the doc uses before the
+    // first frame, otherwise unicode-range chunks load lazily mid-render (and mid-scrub: slower, and frames differ run
+    // to run). Each glyph is asked for once per page: a load again (an edit, a tab back) asks only for new words.
+    await fontsFor(
+      docs,
+      docs.flatMap((c) => layersOf(c)),
+    );
     await document.fonts.ready;
     await Promise.all([...stage.querySelectorAll('img')].map((i) => i.decode().catch(() => {})));
     // the preview (live) shows its first frame as the playhead does when dragged: decoded in the page; unless
@@ -951,12 +938,6 @@ type Theme = 'light' | 'dark';
     // the duration says the load is done: a host that waits for it paints after the load's own first frame, not before
     if (C !== next) return;
     [window.TOTAL, window.FRAMES, window.SETTLE] = [duration(C), C.frames, stage.querySelector('canvas.adjust') ? 1 : 0];
-    // the rest of the film in the background: a frame painted before its glyphs are in is drawn again by the browser
-    // when they land, and a render's frame waits for them (renderFrame)
-    if (near)
-      rest.set(() => {
-        const p: Promise<unknown> = (everything = all().finally(() => everything === p && (everything = null)));
-      });
   }
   function setTheme(th: Theme) {
     theme = th;
@@ -976,7 +957,6 @@ type Theme = 'light' | 'dark';
     play,
     pause,
     scrub,
-    complete: () => !everything && !rest.waiting,
     get compiled() {
       return C;
     },

@@ -1,6 +1,6 @@
-// What the preview loads first: the elements on screen around the playhead (and every element of a nested composition
-// on screen then), so the frame shown is drawn before the rest of a long film is ready; and the glyphs of each font,
-// each asked for once per page, so loading a composition again after an edit asks for none it already has.
+// What the preview prepares first, and what it asks for once: the elements on screen around the playhead (and every
+// element of a nested composition on screen then), whose clips start decoding while the fonts load; and the glyphs of
+// each font, each asked for once per page, so loading a composition again after an edit asks for none it already has.
 import { layerProps, layersOf, nestedTime } from '../core/core.ts';
 import type { Compiled, CompiledLayer } from '../core/types.ts';
 
@@ -114,37 +114,5 @@ export function stageFonts(load: (face: string, text: string) => Promise<unknown
         text,
       ),
     ]);
-  };
-}
-
-/**
- * A task that waits for the stage to be still: it runs `ms` after it is set, each busy() (a frame scrubbed or played)
- * pushes that back, and now() runs it at once (a render, which waits for it). Loading the rest of a film's fonts
- * while a person drags the playhead makes each frame slower (every font that lands lays the words out again).
- */
-export function whenStill(ms = 500) {
-  let task: (() => void) | null = null;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const now = () => {
-    const f = task;
-    task = null;
-    clearTimeout(timer);
-    f?.();
-  };
-  const wait = () => {
-    clearTimeout(timer);
-    timer = setTimeout(now, ms);
-  };
-  return {
-    set(f: (() => void) | null) {
-      task = f;
-      if (f) wait();
-      else clearTimeout(timer);
-    },
-    busy: () => void (task && wait()),
-    now,
-    get waiting() {
-      return !!task;
-    },
   };
 }

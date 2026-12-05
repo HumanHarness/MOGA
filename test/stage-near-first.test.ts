@@ -1,6 +1,6 @@
-// The preview loads what is on screen around the playhead first (runtime/progressive.ts): its frame is drawn before
-// the fonts the rest of the film needs are in, and those come after. Every frame still looks as a render draws it: a
-// jump far away and back, and an edit that brings new words, show what a stage that waited for everything shows.
+// The preview's fonts (runtime/progressive.ts): every glyph of the film loaded before its first frame, as before, each
+// asked for once per page, so loading it again (an edit, a tab back) asks only for new words. Every frame looks as a
+// render draws it: a jump far away and back, and an edit that brings new words, show what a fresh stage shows.
 // Driven as the Studio drives the stage page (load, frame); needs Chromium, so it runs in local `pnpm check`.
 import { after } from 'node:test';
 import { test } from './slow-test.ts';
@@ -34,12 +34,17 @@ const doc = (near: string, far: string) => ({
 });
 type Answer = [number, { type: string; seq?: number; message?: string }];
 
-/** The stage page as the Studio's preview has it, the files of its Chinese glyphs held back `slow` ms each. */
-async function preview(slow = 0) {
+/** The stage page as the Studio's preview has it; `asked` counts the glyphs it asks the browser to load. */
+async function preview() {
   const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
-  if (slow) await page.route(/noto-sans-sc-\d+-\d+-normal\.woff2$/, async (r) => (await new Promise((d) => setTimeout(d, slow)), r.continue()));
   await page.addInitScript(() => {
     const w = window as any;
+    w.asked = 0;
+    const load = FontFaceSet.prototype.load;
+    FontFaceSet.prototype.load = function (font: string, text?: string) {
+      w.asked += [...(text ?? ' ')].length;
+      return load.call(this, font, text);
+    };
     w.answers = [];
     w.nsh = { postMessage: (s: string) => w.answers.push([performance.now(), JSON.parse(s)]) };
   });
@@ -47,7 +52,7 @@ async function preview(slow = 0) {
   await page.waitForFunction(() => (window as any).answers.some((a: Answer) => a[1].type === 'hello'));
   return page;
 }
-/** Loads a document at time t as the preview does; resolves once the stage answers, with whether all of it was in then. */
+/** Loads a document at time t as the preview does; resolves once the stage answers. */
 async function load(page: Page, d: object, t: number, seq: number) {
   await page.evaluate(
     ({ d, t, seq, tokens }) => {
@@ -60,16 +65,15 @@ async function load(page: Page, d: object, t: number, seq: number) {
     (seq) => {
       const w = window as any;
       const a = w.answers.find((a: Answer) => a[1].seq === seq && (a[1].type === 'loaded' || a[1].type === 'error'));
-      return a && { type: a[1].type, message: a[1].message, complete: w.MOGA.complete() };
+      return a && { type: a[1].type, message: a[1].message };
     },
     seq,
     { timeout: 20000 },
   );
-  const a = (await h.jsonValue()) as { type: string; message?: string; complete: boolean };
+  const a = (await h.jsonValue()) as { type: string; message?: string };
   assert.equal(a.type, 'loaded', a.message);
-  return a.complete;
 }
-const complete = (page: Page) => page.waitForFunction(() => (window as any).MOGA.complete(), null, { timeout: 20000 });
+const asked = (page: Page) => page.evaluate(() => (window as any).asked as number);
 /** The preview's playhead jumped to t, once its page has drawn it. */
 async function jump(page: Page, t: number) {
   await page.evaluate((t) => postMessage(JSON.stringify({ type: 'frame', t }), '*'), t);
@@ -95,15 +99,19 @@ async function rendered(d: object, t: number) {
 }
 const differs = (a: PNG, b: PNG) => pixelmatch(a.data, b.data, null, a.width, a.height, { threshold: 0 });
 
-test('the frame at the playhead is drawn before the rest of the film’s fonts are in', async () => {
-  const page = await preview(1500);
+test('a load again asks for no glyph it already has, and an edit only for its new words', async () => {
+  const page = await preview();
   const d = doc('Hello', '遠くの字幕');
-  assert.equal(await load(page, d, 1, 1), false, 'answered while the far words’ fonts were still coming');
-  const first = await jump(page, 1);
-  await complete(page);
-  // nothing it shows was still to come (a page whose fonts are held back lays its words out a few pixels apart from
-  // one whose are not, so it is held against itself; the tests below hold the preview against a render)
-  assert.equal(differs(first, await jump(page, 1)), 0, 'the first frame is already the whole frame');
+  await load(page, d, 1, 1);
+  const first = await asked(page);
+  assert.ok(first > 0);
+  // the same film again (a tab back, an edit that changes no words)
+  await load(page, d, 1, 2);
+  assert.equal(await asked(page), first, 'nothing asked again');
+  // two new characters
+  await load(page, doc('Hellos', '遠くの字幕だ'), 1, 3);
+  const more = (await asked(page)) - first;
+  assert.ok(more > 0 && more <= 2 * 20, `asked for ${more} glyph loads, the new characters' in each face`);
   await page.close();
 });
 
@@ -111,7 +119,6 @@ test('a jump far away and back shows the right frames', async () => {
   const page = await preview();
   const d = doc('Hello', '遠くの字幕');
   await load(page, d, 1, 1);
-  await complete(page);
   assert.equal(differs(await jump(page, 10), await rendered(d, 10)), 0, 'far away');
   assert.equal(differs(await jump(page, 1), await rendered(d, 1)), 0, 'and back');
   await page.close();
@@ -120,12 +127,10 @@ test('a jump far away and back shows the right frames', async () => {
 test('an edit with new words draws them as a fresh stage does', async () => {
   const page = await preview();
   await load(page, doc('Hello', '遠くの字幕'), 1, 1);
-  await complete(page);
   await jump(page, 10);
   // new characters near and far: glyphs never asked for before
   const edited = doc('Bonjour', '新しい編集');
   await load(page, edited, 10, 2);
-  await complete(page);
   assert.equal(differs(await jump(page, 10), await rendered(edited, 10)), 0, 'the edited far words');
   assert.equal(differs(await jump(page, 1), await rendered(edited, 1)), 0, 'the edited near words');
   await page.close();
