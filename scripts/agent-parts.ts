@@ -97,7 +97,8 @@ function judge(project: Project, uses: number) {
       }
       if (l.type === 'component') count(`component:${p.tag}`);
       // a plain shape is drawn at its own size already
-      if ((l.type === 'shape' || l.type === 'rect' || !l.type) && !l.elements && Number(p.w) * Number(p.h) < 0.25 * area) count(`shape:${p.w}x${p.h}:${p.d ?? ''}`);
+      if ((l.type === 'shape' || l.type === 'rect' || !l.type) && !l.elements && Number(p.w) * Number(p.h) < 0.25 * area)
+        count(`shape:${p.w}x${p.h}:${p.d ?? ''}`);
       if (l.use) count(`asset:${l.use}`);
     });
   const sized = [...placed.entries()].filter(([k]) => !k.startsWith('asset:')).reduce((a, [, n]) => Math.max(a, n), 0);
