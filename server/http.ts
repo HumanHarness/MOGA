@@ -18,8 +18,36 @@ import { pipeUIMessageStreamToResponse } from 'ai';
 import { serveStage, sendFile, json, listen } from '../ops/stage-server.ts';
 import { logError } from '../core/log.ts';
 import { downloadEvents, type Download } from '../ops/download.ts';
+import { onClosed, projectById } from '../ops/projects.ts';
 
 export { listen };
+
+/** The live update streams open on each project folder, each ended with its folder watch closed. */
+const streams = new Map<string, Set<() => void>>();
+/** Ends every live update stream on a project's folder: its watches close (a Studio still on it asks again). */
+export function endStreams(dir: string) {
+  for (const end of streams.get(path.resolve(dir)) ?? []) end();
+}
+
+/** The other projects a server serves at /p/<id>/, each with its own handler and context (renderer, conversations),
+ * made the first time it is asked for. A project closed (deleted, or taken off the list with close) is served no more:
+ * its live updates end and its renderer closes. */
+export function servedProjects(make: (dir: string, id: string) => { handler: RequestListener; ctx: Context }) {
+  const open = new Map<string, { handler: RequestListener; ctx: Context }>();
+  onClosed.add((id, dir) => {
+    endStreams(dir);
+    const o = open.get(id);
+    open.delete(id);
+    void o?.ctx.renderer.close().catch(() => {});
+  });
+  return {
+    of(id: string): RequestListener {
+      if (!open.has(id)) open.set(id, make(projectById(id).dir, id));
+      return open.get(id)!.handler;
+    },
+    ids: () => [...open.keys()],
+  };
+}
 
 /**
  * Answers a request that failed: { ok: false, error, ref } with the code, or, when its answer had already begun (a
@@ -77,6 +105,9 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
         // live updates: an agent edits through the CLI or MCP, the Studio redraws
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
         res.write('retry: 1000\n\n');
+        // a project deleted while the server still serves it (the one it started with) has nothing to watch: the
+        // stream stays open and quiet, so a Studio on it does not ask again every second
+        if (!fs.existsSync(project.dir)) return;
         let timer: NodeJS.Timeout | undefined;
         const w = fs.watch(project.dir, { recursive: true }, (_, f) => {
           if (f === path.join('out', 'show.json')) {
@@ -105,11 +136,16 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
           if (download.project === mine) res.write(`data: ${JSON.stringify({ download })}\n\n`);
         };
         downloadEvents.on('download', onDownload);
-        req.on('close', () => {
+        const ends = streams.get(mine) ?? streams.set(mine, new Set()).get(mine)!;
+        const end = () => {
+          ends.delete(end);
           w.close();
           ctx?.renderer.off('job', onJob);
           downloadEvents.off('download', onDownload);
-        });
+          res.end();
+        };
+        ends.add(end);
+        req.on('close', end);
         return;
       }
       if (registry && u.pathname === '/api/ops' && req.method === 'GET') return json(res, 200, registry.describe());
