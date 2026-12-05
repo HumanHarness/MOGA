@@ -10,6 +10,7 @@ const PRIMARY = {
   boxSoft: 'bg-primary/12',
   fill: 'bg-primary',
   fillSoft: 'bg-primary/70',
+  line: 'border-primary',
   on: 'text-primary-foreground',
   onTone: 'primary-foreground' as Tone,
 };
@@ -32,6 +33,8 @@ export function Box(p: {
   k: number;
   frame: { w: number; h: number };
   label?: Label;
+  /** Where it was and is no more (a compare tab's after side): a dashed outline in its colour over a faint tint. */
+  ghost?: boolean;
   testID?: string;
 }) {
   const look = () => (p.label ? LOOK[p.label] : PRIMARY);
@@ -50,8 +53,15 @@ export function Box(p: {
     <If when={shown()}>
       <>
         <View
-          class={`absolute ${p.strong ? look().box : look().boxSoft}`}
-          style={{ left: shown()!.x, top: shown()!.y, width: shown()!.w, height: shown()!.h, pointerEvents: 'none' }}
+          class={`absolute ${p.strong && !p.ghost ? look().box : look().boxSoft} ${p.ghost ? `border-2 ${look().line}` : ''}`}
+          style={{
+            left: shown()!.x,
+            top: shown()!.y,
+            width: shown()!.w,
+            height: shown()!.h,
+            pointerEvents: 'none',
+            ...(p.ghost ? { borderStyle: 'dashed' as const } : {}),
+          }}
           testID={p.testID}
         />
         {/* across the whole frame: the gap before the tab gives way first, so a tab near the right edge moves left */}

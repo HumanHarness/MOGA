@@ -134,8 +134,9 @@ export function Slider(
     onStart?: () => void;
     time?: boolean;
     /** Stretches of the range to light up on the track (where a compared version plays differently), cut around the
-     * handle, each in its label's colour (none: the tertiary colour). */
-    ranges?: { from: number; to: number; look?: Label }[];
+     * handle, each in its label's container colour, the same on both sides of the handle (none: the tertiary colour);
+     * `dashed`: what is gone there, a dashed outline alone, so what else changed there shows through it. */
+    ranges?: { from: number; to: number; look?: Label; dashed?: boolean }[];
     testID?: string;
     handleTestID?: string;
   },
@@ -165,19 +166,20 @@ export function Slider(
       />
     );
   };
-  /** A lit stretch, as the track's parts are drawn, less the gap around the handle: in full before the handle (played), a
-   * step back after it, so where the playhead is still reads on it. At least 2 px, so a one-frame change shows. */
-  const lit = (a: number, b: number, look?: Label) => {
+  /** A lit stretch, as the track's parts are drawn, less the gap around the handle. At least 2 px, so a one-frame change
+   * shows. */
+  const lit = (a: number, b: number, look?: Label, dashed?: boolean) => {
     const h = x(props.value);
     if (b - a < 2) [a, b] = [Math.max(0, (a + b) / 2 - 1), Math.min(width(), (a + b) / 2 + 1)];
     const parts = [
-      [a, Math.min(b, h - gap), 1],
-      [Math.max(a, h + gap), b, 0.6],
+      [a, Math.min(b, h - gap)],
+      [Math.max(a, h + gap), b],
     ].filter(([l, r]) => r! - l! >= 1);
-    return parts.map(([l, r, o]) => (
+    const paint = !look ? 'bg-tertiary' : dashed ? `border-2 ${LOOK[look].line}` : LOOK[look].fill;
+    return parts.map(([l, r]) => (
       <View
-        class={`absolute ${lg ? 'h-4' : 'h-2'} rounded-(--radius-xs) ${look ? LOOK[look].solid : 'bg-tertiary'}`}
-        style={{ left: l!, width: r! - l!, opacity: look ? o : 0.85, pointerEvents: 'none' }}
+        class={`absolute ${lg ? 'h-4' : 'h-2'} rounded-(--radius-xs) ${paint}`}
+        style={{ left: l!, width: r! - l!, opacity: look ? 1 : 0.85, pointerEvents: 'none', ...(dashed ? { borderStyle: 'dashed' as const } : {}) }}
         testID={props.testID ? `${props.testID}-range` : undefined}
       />
     ));
@@ -221,7 +223,7 @@ export function Slider(
     >
       {seg(0, x(props.value) - gap, true)}
       {seg(x(props.value) + gap, width(), false)}
-      {(props.ranges ?? []).flatMap((r) => lit(x(r.from), x(r.to), r.look))}
+      {(props.ranges ?? []).flatMap((r) => lit(x(r.from), x(r.to), r.look, r.dashed))}
       <View
         class="absolute top-0 bottom-0 w-6 -ml-(--space-4) items-center justify-center"
         style={{ left: x(props.value), pointerEvents: 'none' }}

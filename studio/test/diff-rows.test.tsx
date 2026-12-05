@@ -62,6 +62,8 @@ for (const colorScheme of ['light', 'dark'] as const)
       expect(app.count('id:compare-mark-after-removed')).toBe(0);
       for (const s of ['changed', 'added']) expect(fill(app, `compare-mark-after-${s}-tab >> nth=0`)).toBe(fill(app, `element-diff-${s}`));
       expect(fill(app, 'compare-mark-before-removed-tab >> nth=0')).toBe(fill(app, 'element-diff-removed'));
+      // and where it was, on the after side, a dashed ghost in the same red
+      await app.waitUntil(() => app.count('id:compare-mark-after-gone') > 0, { timeout: 10000 });
       await app.screenshot(out(`diff-rows-${colorScheme}`));
 
       // the removed one is not picked when pressed: it only takes the playhead to where it played
