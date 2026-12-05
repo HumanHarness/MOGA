@@ -36,3 +36,11 @@ export function everyEl<E extends Element>(selector: string): E[] {
   }
   return out;
 }
+
+/** The kinds of element built only when their time first comes: plain, with nothing to load or start. */
+export const LAZY = new Set(['text', 'shape']);
+
+/** Hears each element built late (the host puts a solo set on it). */
+const heard: { fn?: (e: HTMLElement) => void } = ((globalThis as { mogaMounted?: { fn?: (e: HTMLElement) => void } }).mogaMounted ??= {});
+export const onMounted = (fn: (e: HTMLElement) => void) => (heard.fn = fn);
+export const mounted = (e: HTMLElement) => heard.fn?.(e);

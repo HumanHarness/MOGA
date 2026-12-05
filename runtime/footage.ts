@@ -5,6 +5,10 @@
 // A frame not decoded in time is never guessed: the layer keeps the latest frame before it (the picture is late, and
 // the stage says so), never one decoded for another moment.
 
+const PROJECT_DIRS = /^\/(media|out|assets|compositions)\//;
+/** A video layer's src as the stage server and the clip cache name it: a project file without its leading slash. */
+export const clipSrc = (src: string) => (PROJECT_DIRS.test(src) || !src.startsWith('/') ? src.replace(/^\//, '') : src);
+
 type Index = {
   codec: string;
   description: string;

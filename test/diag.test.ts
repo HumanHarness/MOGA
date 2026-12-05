@@ -56,11 +56,11 @@ test('the tally counts every element painted, and as still the ones whose box di
   const a = {},
     b = {};
   const before = { ...d.tally };
-  d.box(a, 'x1');
-  d.box(b, 'y1');
-  d.box(a, 'x1');
-  d.box(b, 'y2');
-  d.box(a, 'x1');
+  d.box(a, { x: 1 }, '');
+  d.box(b, { x: 1 }, '');
+  d.box(a, { x: 1 }, '');
+  d.box(b, { x: 2 }, '');
+  d.box(a, { x: 1 }, '');
   assert.equal(d.tally.painted - before.painted, 5);
   // a's second and third frames, nothing of b's
   assert.equal(d.tally.still - before.still, 2);

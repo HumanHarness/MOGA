@@ -52,8 +52,10 @@ const stall = (ms: number) => {
  * second; perf scripts read it as `window.MOGA_TALLY`.
  */
 export const tally = { frames: 0, painted: 0, still: 0 };
-/** Tallies one element painted, its box summed up as one string (the same string: still). */
-export function box(e: { _box?: string }, now: string) {
+/** Tallies one element painted: its box is its place, turn, scale and opacity from `p` plus `more` (clip, blur, zoom);
+ * the same box as the frame before is still. */
+export function box(e: { _box?: string }, p: Record<string, any>, more: string) {
+  const now = `${p.x},${p.y},${p.tiltX},${p.tiltY},${p.rotate},${p.scale},${p.opacity},${more}`;
   tally.painted++;
   if (e._box === now) tally.still++;
   e._box = now;
