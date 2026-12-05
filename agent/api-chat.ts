@@ -278,6 +278,10 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
     }
     return { text: text || `(stopped after ${STEPS} tool steps)`, tools: calls, model: api.model, transcript: transcript() };
   } finally {
-    tools.close();
+    // a lint left for the next turn still needs the tools it runs on: they close once it is done
+    const owed = deferred.get(i.conversation);
+    const close = () => tools.close();
+    if (owed) void owed.then(close, close);
+    else close();
   }
 }
