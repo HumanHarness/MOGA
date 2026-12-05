@@ -7,7 +7,7 @@ import { findProject } from '../ops/project.ts';
 import type { Context } from '../ops/context.ts';
 import { createContext } from '../ops/context.ts';
 import { createHandler, listen, withProjects } from '../server/http.ts';
-import { listProjects, newProject, openProject, projectById } from '../ops/projects.ts';
+import { listProjects, newProject, onDeleted as projectsOnDeleted, openProject, projectById } from '../ops/projects.ts';
 import type { RequestListener } from 'node:http';
 import path from 'node:path';
 import type { CheckResult } from '../ops/verify.ts';
@@ -139,6 +139,8 @@ function serveStart(): string {
       }
       return open.get(id)!;
     };
+    // a project deleted from the start screen is served no more
+    projectsOnDeleted.add((id) => open.delete(id));
     const srv = await listen(withProjects(createHandler(ctx.project, { registry, ctx }), of), +(flags.port || 8790));
     const port = (srv.address() as { port: number }).port;
     base = `http://127.0.0.1:${port}`;
