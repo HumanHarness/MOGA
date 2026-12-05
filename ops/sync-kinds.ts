@@ -26,12 +26,13 @@ export const SYNC_KINDS: SyncKind[] = [
   { pattern: /^(TASTE|README)\.md$/, read: 'text', when: 'live', what: 'the taste and the readme' },
   { pattern: /^(rules|lint|skills)\//, read: 'text', when: 'live', what: "the project's rules, code rules and skills" },
   // media and what is filed with it: the index per property, the bytes by hash
-  { pattern: /^library\/.+\.json$|^descriptions\.json$/, read: 'json', when: '#554', what: 'the media index and the library filing' },
-  { pattern: /^library\//, read: 'bytes', when: '#554', what: "the library's pictures" },
-  { pattern: /^(media|textures|documents|sites|golden)\//, read: 'bytes', when: '#554', what: 'media, documents, sites and golden frames' },
-  { pattern: /^cover\.(jpg|jpeg|png|webp)$/, read: 'bytes', when: '#554', what: "the project's cover" },
-  // the rest of the project's record
-  { pattern: /^history\//, read: 'log', when: '#549', what: 'the version history' },
+  { pattern: /^library\/.+\.json$|^descriptions\.json$/, read: 'json', when: 'live', what: 'the media index and the library filing' },
+  { pattern: /^library\//, read: 'bytes', when: 'live', what: "the library's pictures" },
+  { pattern: /^(media|textures|documents|sites|golden)\//, read: 'bytes', when: 'live', what: 'media, documents, sites and golden frames' },
+  { pattern: /^cover\.(jpg|jpeg|png|webp)$/, read: 'bytes', when: 'live', what: "the project's cover" },
+  // the rest of the project's record: each copy keeps its own history, where another device's change is a synced
+  // commit naming who made it and where (sync.md#devices)
+  { pattern: /^history\//, read: 'log', when: 'local', what: 'the version history' },
   { pattern: /^chats\//, read: 'json', when: '#556', what: 'conversations' },
 ];
 
@@ -40,11 +41,40 @@ export function syncKind(rel: string): SyncKind | null {
   return SYNC_KINDS.find((k) => k.pattern.test(rel)) ?? null;
 }
 
-/** Whether live sync carries this file through the room now. */
+/** Whether live sync carries this file's content through the room now. */
 export function syncedNow(rel: string): boolean {
   const k = syncKind(rel);
   return !!k && k.when === 'live' && (k.read === 'json' || k.read === 'text');
 }
 
+/** Whether live sync carries this file as bytes: the room keeps where they are, the Hub's chunks the content. */
+export function syncedBytes(rel: string): boolean {
+  const k = syncKind(rel);
+  return !!k && k.when === 'live' && k.read === 'bytes';
+}
+
 /** Where the files live sync carries now can be: walked to list a project's synced files. */
-export const LIVE_ROOTS = ['moga.json', 'tokens.json', 'TASTE.md', 'README.md', 'compositions', 'assets', 'locales', 'components', 'rules', 'lint', 'skills'];
+export const LIVE_ROOTS = [
+  'moga.json',
+  'tokens.json',
+  'TASTE.md',
+  'README.md',
+  'compositions',
+  'assets',
+  'locales',
+  'components',
+  'rules',
+  'lint',
+  'skills',
+  'library',
+  'descriptions.json',
+  'media',
+  'textures',
+  'documents',
+  'sites',
+  'golden',
+  'cover.jpg',
+  'cover.jpeg',
+  'cover.png',
+  'cover.webp',
+];

@@ -18,6 +18,7 @@ import { host, resumeLiveSync, setLiveSync, writes } from '../../ops/live-sync.t
 
 // the tab keeps its projects in sync, hearing every write in its file system (ops/live-sync.ts)
 host.on = true;
+host.media = false;
 writes.watch = (_dir, f) => {
   written.add(f);
   return () => written.delete(f);

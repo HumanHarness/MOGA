@@ -26,7 +26,11 @@ export type Origin = {
 };
 
 /** What a copy says to its room (hub/room.ts has the whole conversation). */
-export type ToRoom = { t: 'hello'; token?: string; rev?: number } | { t: 'change'; seq: number; changes: Change[]; from?: Origin } | { t: 'resync' };
+export type ToRoom =
+  | { t: 'hello'; token?: string; rev?: number }
+  | { t: 'change'; seq: number; changes: Change[]; from?: Origin }
+  | { t: 'resync' }
+  | { t: 'progress'; file: string; done: number; total: number };
 /** One change a room applied, as it tells every copy; dropped: how many of the sender's changes could not apply (what
  * they changed was removed meanwhile). */
 export type Applied = { t: 'applied'; rev: number; by: string; seq: number; changes: Change[]; from?: Origin; dropped?: number };
@@ -35,9 +39,22 @@ export type FromRoom =
   | { t: 'state'; you: string; rev: number; files: Files }
   | { t: 'catchup'; you: string; rev: number; applied: Applied[] }
   | Applied
+  | { t: 'progress'; by: string; file: string; done: number; total: number }
   | { t: 'error'; error: string };
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** A file of bytes (a video, a picture) as the room keeps it: where its content is, never the content (sync.md#media).
+ * Its chunks are the cloud save's (hub/projects.ts), so a copy fetches them from the Hub; replaced whole, never patched. */
+export type Bytes = { $bytes: { size: number; sha256: string; chunks: string[] } };
+export const isBytes = (v: unknown): v is Bytes =>
+  isObj(v) && isObj(v.$bytes) && typeof v.$bytes.sha256 === 'string' && typeof v.$bytes.size === 'number' && Array.isArray(v.$bytes.chunks);
+/** Every chunk the files' bytes point at. */
+export function chunksOf(files: Files): Set<string> {
+  const out = new Set<string>();
+  for (const v of Object.values(files)) if (isBytes(v)) for (const c of v.$bytes.chunks) out.add(c);
+  return out;
+}
 
 /** Whether every item is an object with an `id` of its own (none twice): then it is addressed by id. */
 function idArray(v: unknown): v is Record<string, unknown>[] {
@@ -69,7 +86,7 @@ const clone = <T>(v: T): T => (v === undefined ? v : structuredClone(v));
 export function diff(file: string, a: unknown, b: unknown, path: Seg[] = []): Change[] {
   if (same(a, b)) return [];
   if (b === undefined) return [{ file, path, del: true }];
-  if (isObj(a) && isObj(b)) {
+  if (isObj(a) && isObj(b) && !isBytes(a) && !isBytes(b)) {
     const out: Change[] = [];
     for (const k of Object.keys(a)) if (!Object.hasOwn(b, k)) out.push({ file, path: [...path, k], del: true });
     for (const k of Object.keys(b)) out.push(...diff(file, a[k], b[k], [...path, k]));

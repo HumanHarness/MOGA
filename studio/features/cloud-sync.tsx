@@ -19,7 +19,18 @@ import { when } from './history';
 type Last = { state: 'current' | 'saved' | 'pulled' | 'conflict' | 'error'; at: string; theirs?: string; error?: string };
 type Live =
   | { state: 'off' }
-  | { state: 'connecting' | 'live' | 'offline' | 'error'; room: string; rev: number; joining?: true; dropped?: number; error?: string };
+  | {
+      state: 'connecting' | 'live' | 'offline' | 'error';
+      room: string;
+      rev: number;
+      joining?: true;
+      dropped?: number;
+      uploading?: { file: string; done: number; total: number };
+      incoming?: Record<string, { done: number; total: number }>;
+      fetching?: string[];
+      full?: string;
+      error?: string;
+    };
 type Status = {
   auto: boolean;
   live: boolean;
@@ -92,6 +103,7 @@ function lastLine(s: Status): string {
   const l = s.last;
   if (!s.signedIn) return tr('cloud.sync_signed_out');
   if (s.liveSync.state === 'error') return tr('cloud.sync_error', { error: s.liveSync.error ?? '' });
+  if (s.liveSync.state !== 'off' && s.liveSync.full) return tr('cloud.live_full', { file: s.liveSync.full });
   if (s.liveSync.state !== 'off') return tr('cloud.live_on');
   if (!l) return s.project ? tr('cloud.sync_never') : tr('cloud.sync_not_yet');
   if (l.state === 'conflict') return tr('cloud.sync_conflict');
@@ -189,6 +201,16 @@ function short(s: Status, syncing: boolean): { label: string; icon: IconName; ba
   if (live.state !== 'off') {
     if (live.state === 'error') return { label: tr('cloud.status_error'), icon: 'cloud-off', bad: true };
     if (live.state === 'offline') return { label: tr('cloud.status_offline'), icon: 'cloud-off' };
+    if (live.full) return { label: tr('cloud.status_full'), icon: 'cloud-alert', bad: true };
+    const up = live.uploading;
+    if (up) return { label: tr('cloud.status_uploading', { pct: Math.floor((100 * up.done) / Math.max(1, up.total)) }), icon: 'cloud-upload' };
+    const coming = Object.values(live.incoming ?? {});
+    if (coming.length) {
+      const done = coming.reduce((n, c) => n + c.done, 0);
+      const total = coming.reduce((n, c) => n + c.total, 0);
+      return { label: tr('cloud.status_incoming', { pct: Math.floor((100 * done) / Math.max(1, total)) }), icon: 'cloud' };
+    }
+    if (live.fetching?.length) return { label: tr('cloud.status_syncing'), icon: 'cloud' };
     if (live.state === 'connecting' || live.joining) return { label: tr('cloud.status_syncing'), icon: 'cloud' };
     return { label: tr('cloud.status_live'), icon: 'cloud-check' };
   }

@@ -50,7 +50,7 @@ export type Progress = {
   progress?: (p: { done: number; total: number | null; message: string }) => void;
 };
 
-type Cached = { size: number; mtimeMs: number; sha256: string; chunks: string[] };
+export type Cached = { size: number; mtimeMs: number; sha256: string; chunks: string[] };
 /** The last auto sync of a folder (cloud-sync.ts): what it did, when, and why it stopped. */
 export type SyncReport = {
   state: 'current' | 'saved' | 'pulled' | 'conflict' | 'error';
@@ -401,6 +401,21 @@ async function fetchFile(project: string, rel: string, f: ManifestFile, o: Progr
   if (bytes.length !== f.size || h(bytes) !== f.sha256) throw new Error(`${rel} did not arrive whole; open it again`);
   return bytes;
 }
+
+/** One file's hashes as a snapshot names it (live sync's bytes, sync.md#media): from the cache while its size and time
+ * are the same. */
+export function hashFile(abs: string, rel: string, cache: Record<string, Cached>): ManifestFile {
+  const st = fs.statSync(abs);
+  return hashEntry({ rel, abs, size: st.size, mtimeMs: st.mtimeMs }, cache);
+}
+/** Sends one file's chunks the Hub lacks (none again after a cut: it resumes at the next chunk). */
+export async function uploadFile(abs: string, rel: string, f: ManifestFile, o: Progress = {}): Promise<{ sent: number; bytes: number }> {
+  const st = fs.statSync(abs);
+  return sendChunks([{ rel, abs, size: st.size, mtimeMs: st.mtimeMs }], { format: 1, name: rel, files: { [rel]: f } }, o);
+}
+/** One file of a live-synced project (its room's cloud project), fetched by its chunks and checked whole. */
+export const fetchBytes = (project: string, rel: string, f: ManifestFile, o: Progress & { onBytes?: (n: number) => void } = {}) =>
+  fetchFile(project, rel, f, o);
 
 function writeInto(dir: string, rel: string, bytes: Uint8Array) {
   const f = path.join(dir, ...rel.split('/'));

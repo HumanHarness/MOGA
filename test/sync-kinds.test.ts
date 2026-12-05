@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { REPO, tmpProject } from './helpers.ts';
-import { syncKind, syncedNow } from '../ops/sync-kinds.ts';
+import { syncKind, syncedBytes, syncedNow } from '../ops/sync-kinds.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 
@@ -39,5 +39,8 @@ test('documents sync now; renders, caches and the lock never', () => {
   for (const f of ['moga.json', 'compositions/main.json', 'locales/en.json', 'components/stat-tile/component.tsx', 'TASTE.md']) assert.ok(syncedNow(f), f);
   for (const f of ['out/main.mp4', 'components/stat-tile/.build/x.js', 'history/lock/owner', 'media/clip.mp4.partial'])
     assert.equal(syncKind(f)?.when, 'local', f);
-  for (const f of ['media/clip.mp4', 'history/commits.jsonl', 'chats/c1.json', 'library/media.json']) assert.equal(syncedNow(f), false, f);
+  for (const f of ['library/media.json', 'descriptions.json']) assert.ok(syncedNow(f), f);
+  for (const f of ['media/clip.mp4', 'library/dot.png', 'cover.png']) assert.ok(syncedBytes(f) && !syncedNow(f), f);
+  assert.equal(syncKind('history/commits.jsonl')?.when, 'local', "each copy keeps its own history; another device's change is a synced commit");
+  for (const f of ['chats/c1.json']) assert.equal(syncedNow(f), false, f);
 });

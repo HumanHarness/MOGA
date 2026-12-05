@@ -99,9 +99,13 @@ export async function chunkSizes(env: Env, hashes: string[]): Promise<Map<string
   return out;
 }
 
-/** The chunks a person's private space holds (binds: owner, owner): their snapshots' and their private packages' media. */
+/** The chunks a person's private space holds (binds: owner, owner, owner): their snapshots', their private packages'
+ * media, and what their live-synced projects' files point at now (a deleted one is kept outside the quota). */
 const OWNED_CHUNKS = `SELECT sc.hash FROM snapshot_chunks sc JOIN snapshots s ON s.id = sc.snapshot JOIN projects p ON p.id = s.project WHERE p.owner = ?
-  UNION SELECT pc.hash FROM package_chunks pc JOIN versions v ON v.hash = pc.package JOIN packages k ON k.name = v.name WHERE k.owner = ? AND (k.visibility = 'private' OR v.state = 'pending')`;
+  UNION SELECT pc.hash FROM package_chunks pc JOIN versions v ON v.hash = pc.package JOIN packages k ON k.name = v.name WHERE k.owner = ? AND (k.visibility = 'private' OR v.state = 'pending')
+  UNION SELECT rc.hash FROM room_chunks rc JOIN projects p ON p.id = rc.project WHERE p.owner = ? AND rc.deleted_at IS NULL`;
+/** How long a chunk a room no longer points at is kept (a deleted file can come back). */
+export const ROOM_KEEP_MS = 30 * 24 * 3_600_000;
 
 /** The bytes a person keeps in their private space: the distinct chunks of all their snapshots and of their private
  * packages' media, and their private packages' files (and versions waiting for review), each content counted once (a
@@ -112,7 +116,7 @@ export async function usage(env: Env, owner: string): Promise<number> {
        + (SELECT coalesce(sum(size), 0) FROM (SELECT max(v.size) AS size FROM versions v JOIN packages k ON k.name = v.name
           WHERE k.owner = ? AND (k.visibility = 'private' OR v.state = 'pending') GROUP BY v.hash)) AS used`,
   )
-    .bind(owner, owner, owner)
+    .bind(owner, owner, owner, owner)
     .first<{ used: number }>();
   return Number(r?.used ?? 0);
 }
@@ -131,7 +135,7 @@ export async function added(env: Env, owner: string, hash: string, size: number,
     const r = await env.DB.prepare(
       `SELECT coalesce(sum(size), 0) AS n FROM chunks WHERE hash IN (${part.map(() => '?').join(',')}) AND hash NOT IN (${OWNED_CHUNKS})`,
     )
-      .bind(...part, owner, owner)
+      .bind(...part, owner, owner, owner)
       .first<{ n: number }>();
     n += Number(r?.n ?? 0);
   }
@@ -240,10 +244,12 @@ async function getChunk(env: Env, req: Request, u: URL, hash: string): Promise<R
     .first();
   if (!open) {
     const who = await whoIs(req, env);
+    // in one of the project's snapshots, or pointed at by its room's files now or in the last 30 days (live sync)
     const mine = await env.DB.prepare(
-      `SELECT p.owner FROM projects p JOIN snapshots s ON s.project = p.id JOIN snapshot_chunks sc ON sc.snapshot = s.id WHERE p.id = ? AND sc.hash = ? LIMIT 1`,
+      `SELECT p.owner FROM projects p JOIN snapshots s ON s.project = p.id JOIN snapshot_chunks sc ON sc.snapshot = s.id WHERE p.id = ? AND sc.hash = ?
+       UNION SELECT p.owner FROM projects p JOIN room_chunks rc ON rc.project = p.id WHERE p.id = ? AND rc.hash = ? LIMIT 1`,
     )
-      .bind(id, hash)
+      .bind(id, hash, id, hash)
       .first<{ owner: string }>();
     if (!mine || !who || (who.id !== mine.owner && !who.admin)) return fail(404, 'no such chunk');
   }
@@ -260,11 +266,14 @@ async function create(env: Env, req: Request, u: URL, who: Who): Promise<Respons
   return json(own((await load(env, id))!, u.origin), 201, 'no-store');
 }
 
-/** Deletes chunks no snapshot or package uses, an hour after they were uploaded (a save may still be sending its
- * manifest, a publish its package). */
+/** Deletes chunks no snapshot, package or room uses, an hour after they were uploaded (a save may still be sending its
+ * manifest, a publish its package, a copy its change); a room's deleted file 30 days after it went. */
 async function sweep(env: Env) {
+  const gone = new Date(Date.now() - ROOM_KEEP_MS).toISOString();
+  await env.DB.prepare(`DELETE FROM room_chunks WHERE deleted_at IS NOT NULL AND deleted_at < ?`).bind(gone).run();
   const { results } = await env.DB.prepare(
-    `SELECT hash FROM chunks WHERE created_at < ? AND hash NOT IN (SELECT hash FROM snapshot_chunks) AND hash NOT IN (SELECT hash FROM package_chunks) LIMIT 500`,
+    `SELECT hash FROM chunks WHERE created_at < ? AND hash NOT IN (SELECT hash FROM snapshot_chunks) AND hash NOT IN (SELECT hash FROM package_chunks)
+     AND hash NOT IN (SELECT hash FROM room_chunks) LIMIT 500`,
   )
     .bind(new Date(Date.now() - 3_600_000).toISOString())
     .all<{ hash: string }>();
@@ -446,6 +455,7 @@ async function remove(env: Env, ctx: Ctx, p: Row): Promise<Response> {
   await env.DB.batch([
     env.DB.prepare(`DELETE FROM projects WHERE id = ?`).bind(p.id),
     env.DB.prepare(`DELETE FROM project_opens WHERE project = ?`).bind(p.id),
+    env.DB.prepare(`DELETE FROM room_chunks WHERE project = ?`).bind(p.id),
   ]);
   if (p.cover) await env.BLOBS.delete(String(p.cover));
   ctx.waitUntil(sweep(env));

@@ -284,7 +284,7 @@ test('offline edits replay on the project as it is now; one to an element delete
 });
 
 test('a file changed outside MOGA (an editor, git) is sent, and what the room wrote here is not sent back', async () => {
-  const { room, one, two } = await pair();
+  const { one, two } = await pair();
   const stop = [writes.watch(one.dir, (abs) => one.noteWrite(abs)), writes.watch(two.dir, (abs) => two.noteWrite(abs))];
   // an editor saves the composition on the first computer: nothing tells live sync but the folder
   const edited = structuredClone(comp);

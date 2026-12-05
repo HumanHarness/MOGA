@@ -6,14 +6,16 @@
 //   copy → room   { t: 'hello', token, rev? }        join, signed in as the project's owner; rev: what it has
 //                 { t: 'change', seq, changes }       what this copy changed, numbered by it
 //                 { t: 'resync' }                     send me the whole project again (a revision went missing)
+//                 { t: 'progress', file, done, total }   a file's bytes on their way to the Hub (passed on, not kept)
 //   room → copy   { t: 'state', you, rev, files }      the whole project (on hello and resync)
 //                 { t: 'catchup', you, rev, applied }  what changed since the rev a copy said it has (on hello)
 //                 { t: 'applied', rev, by, seq, changes, dropped? }   one change applied (by: the copy it came from;
 //                                                     dropped: how many of its changes found what they change gone)
+//                 { t: 'progress', by, file, done, total }   another copy's upload
 //                 { t: 'error', error }
 //
 // RoomCore is the room without Cloudflare (tests drive it); Room is the Durable Object around it.
-import { applyAll, type Applied, type Change, type Files, type FromRoom, type Origin, type ToRoom } from '../core/sync-patch.ts';
+import { applyAll, chunksOf, isBytes, type Applied, type Change, type Files, type FromRoom, type Origin, type ToRoom } from '../core/sync-patch.ts';
 
 export type { FromRoom, ToRoom };
 import { whoIs, type Env, type Who } from './base.ts';
@@ -26,6 +28,9 @@ export interface RoomStore {
   save(rev: number, owner: string | null, files: Record<string, unknown>, applied?: Applied): Promise<void>;
   /** The changes kept after this revision, in order; null when they no longer reach back to it. */
   since(rev: number): Promise<Applied[] | null>;
+  /** The chunks the project's bytes now point at that they did not (added), and those no file points at any more
+   * (gone): the Hub keeps the first in the owner's space and the second 30 days (sync.md#media). */
+  bytes?(added: string[], gone: string[]): Promise<void>;
 }
 
 /** How many of its last changes a room keeps for copies catching up; one further behind gets the whole project. */
@@ -72,9 +77,22 @@ export class RoomCore {
     }
     if (!who || (who.id !== this.owner && !who.admin)) return back({ t: 'error', error: 'say hello first' });
     if (m.t === 'resync') return back(this.state(copy));
+    if (m.t === 'progress') {
+      if (typeof m.file !== 'string' || !PATH.test(m.file) || !Number.isFinite(m.done) || !Number.isFinite(m.total)) return [];
+      return [{ to: 'all', msg: { t: 'progress', by: copy, file: m.file, done: m.done, total: m.total } }];
+    }
     if (m.t === 'change') {
       if (!Array.isArray(m.changes) || !m.changes.every(valid)) return back({ t: 'error', error: 'a change is not one this room takes' });
+      const media = m.changes.some((c) => isBytes(this.files[c.file]) || ('value' in c && isBytes(c.value)));
+      const had = media ? chunksOf(this.files) : null;
       const applied = applyAll(this.files, m.changes);
+      if (had) {
+        const has = chunksOf(this.files);
+        await this.store.bytes?.(
+          [...has].filter((c) => !had.has(c)),
+          [...had].filter((c) => !has.has(c)),
+        );
+      }
       this.rev++;
       const touched = new Set(applied.map((c) => c.file));
       // where it came from is passed on as the copy said it, for the other copies' histories; the room keeps none of it
@@ -155,7 +173,23 @@ export class Room {
     this.state = state;
     this.env = env;
     const s = state.storage;
+    const db = env.DB;
     this.core = new RoomCore({
+      async bytes(added, gone) {
+        // the room is named by its cloud project (live_sync), so the chunks are kept under that project
+        const project = await s.get<string>('name');
+        if (!project || !db) return;
+        const t = new Date().toISOString();
+        const stmts = [
+          ...added.map((h) =>
+            db
+              .prepare(`INSERT INTO room_chunks (project, hash, deleted_at) VALUES (?, ?, NULL) ON CONFLICT (project, hash) DO UPDATE SET deleted_at = NULL`)
+              .bind(project, h),
+          ),
+          ...gone.map((h) => db.prepare(`UPDATE room_chunks SET deleted_at = ? WHERE project = ? AND hash = ?`).bind(t, project, h)),
+        ];
+        for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
+      },
       async load() {
         const files: Files = {};
         for (const [k, v] of await s.list<unknown>({ prefix: 'f:' })) files[k.slice(2)] = v;
@@ -188,6 +222,9 @@ export class Room {
 
   async fetch(req: Request): Promise<Response> {
     if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response('expected a WebSocket', { status: 426 });
+    // the room's name (its cloud project's id), kept once: the Hub keeps its media's chunks under it
+    const name = /\/v1\/rooms\/([A-Za-z0-9_-]{8,64})$/.exec(new URL(req.url).pathname)?.[1];
+    if (name && !(await this.state.storage.get<string>('name'))) await this.state.storage.put({ name });
     const [client, server] = new WebSocketPair();
     this.state.acceptWebSocket(server);
     server.serializeAttachment({ id: crypto.randomUUID(), who: null });

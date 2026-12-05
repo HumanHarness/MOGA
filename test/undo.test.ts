@@ -62,7 +62,7 @@ test("with live sync, undo takes back only this copy's change: another device's 
   assert.equal((await go('undo_state')).undo.op, 'set_props', "what undo would take back is this copy's change");
   await go('undo');
   assert.equal(at(), was);
-  assert.equal(c.project.get('compositions', 'teaser').meta.title, 'from the iMac', "the other device's change is kept");
+  assert.equal(c.project.get('compositions', 'teaser').meta?.title, 'from the iMac', "the other device's change is kept");
   // and the other device's change is never undone here
   await assert.rejects(go('undo'), /nothing to undo/);
   c.renderer.close();
