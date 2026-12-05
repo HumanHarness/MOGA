@@ -347,10 +347,12 @@ export const refs = perScope(() => ({
   area: null as ViewRef | null,
   /** The rail, and each switch on it a person can move (by panel id). */
   rail: null as ViewRef | null,
+  /** The logo at the rail's top: while a panel is moved, the place that closes it. */
+  home: null as ViewRef | null,
   switches: new Map<string, ViewRef>(),
 }));
-type Seen = { headers: Rect[]; handles: Rect[]; bodies: Rect[]; parts: Rect[]; area: Rect | null; rail: Rect | null; switches: Rect[] };
-const seen = scoped<Seen>({ headers: [], handles: [], bodies: [], parts: [], area: null, rail: null, switches: [] });
+type Seen = { headers: Rect[]; handles: Rect[]; bodies: Rect[]; parts: Rect[]; area: Rect | null; rail: Rect | null; home: Rect | null; switches: Rect[] };
+const seen = scoped<Seen>({ headers: [], handles: [], bodies: [], parts: [], area: null, rail: null, home: null, switches: [] });
 async function rect(id: string, r: ViewRef): Promise<Rect | null> {
   const m = await r.measure().catch(() => null);
   return m && m.bounds.size.width > 0 ? { id, x: m.pagePosition.x, y: m.pagePosition.y, w: m.bounds.size.width, h: m.bounds.size.height } : null;
@@ -358,21 +360,25 @@ async function rect(id: string, r: ViewRef): Promise<Rect | null> {
 const all = async (of: Map<string, ViewRef>) => (await Promise.all([...of].map(([id, r]) => rect(id, r)))).filter((x): x is Rect => !!x);
 async function measure() {
   const w = here();
-  const { headers, handles, bodies, parts, area, rail, switches } = refs();
-  const [h, t, b, p, a, r, s] = await Promise.all([
+  const { headers, handles, bodies, parts, area, rail, home, switches } = refs();
+  const [h, t, b, p, a, r, o, s] = await Promise.all([
     all(headers),
     all(handles),
     all(bodies),
     all(parts),
     area ? rect('area', area) : null,
     rail ? rect('rail', rail) : null,
+    home ? rect('home', home) : null,
     all(switches),
   ]);
-  w.run(() => seen.set({ headers: h, handles: t, bodies: b, parts: p, area: a, rail: r, switches: s }));
+  w.run(() => seen.set({ headers: h, handles: t, bodies: b, parts: p, area: a, rail: r, home: o, switches: s }));
 }
 const inside = (r: Rect, p: { x: number; y: number }) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
 const titleOf = (id: string) => panels().find((p) => p.id === id)?.title ?? '';
 const EDGE = 24;
+/** How far around the rail's logo still counts as on it, so a finger (which hides what it is over) finds it. */
+const HOME_SLOP = 8;
+const grown = (r: Rect, by: number): Rect => ({ ...r, x: r.x - by, y: r.y - by, w: r.w + 2 * by, h: r.h + 2 * by });
 /** The window's size, for what is placed in it (the guide's card). */
 export const windowSize = scoped({ width: 1440, height: 900 });
 
@@ -413,7 +419,9 @@ export function besideMark(x: number, left: number, y: number, gap = 8) {
 export function dropFor(id: string, p: { x: number; y: number }): Drop | null {
   const me = titleOf(id);
   const own = placeOf(id);
-  const { headers: hs, handles: ts, bodies: bs, parts: ps, area: a, rail, switches } = seen();
+  const { headers: hs, handles: ts, bodies: bs, parts: ps, area: a, rail, home, switches } = seen();
+  // the logo at the rail's top, a close target while a panel is moved: let go there, the panel closes as 关闭 does
+  if (home && inside(grown(home, HOME_SLOP), p)) return { ...home, label: tr('layout.drop_hide', { me }), hide: true };
   // the rail: its switch goes in between the switches the pointer is between
   if (rail && inside(rail, p) && railPanels().some((x) => x.id === id)) {
     const others = railPanels()
@@ -537,7 +545,8 @@ function drop(id: string, at: { x: number; y: number }, cancelled: boolean) {
   draggingPanel.set(null);
   dropAt.set(null);
   dragAt.set(null);
-  if (d?.rail !== undefined) moveOnRail(id, d.rail);
+  if (d?.hide) hide(id);
+  else if (d?.rail !== undefined) moveOnRail(id, d.rail);
   else if (d?.to) place(id, d.to);
 }
 

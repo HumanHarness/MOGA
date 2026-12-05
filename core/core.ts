@@ -30,7 +30,7 @@ import type {
 export type * from './types.ts';
 import { namedEase } from './eases.ts';
 import { nestedSize } from './fit.ts';
-import { relativeSegment, relativeValue } from './relative.ts';
+import { relativeSegment, relativeValue, restingAttrs } from './relative.ts';
 import { migrate } from './migrate.ts';
 export { migrate, migrateDoc, migrateNote, DOC_VERSION, isV1 } from './migrate.ts';
 export { namedEase } from './eases.ts';
@@ -421,7 +421,7 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
 
   function layer(l: Layer, group: string, startFrame: number, endFrame: number): CompiledLayer {
     const a = l.use ? assets[l.use] : null;
-    const props: Props = { ...LAYER_DEFAULTS, ...(a && a.props), ...l.props };
+    const props = restingAttrs({ ...LAYER_DEFAULTS, ...(a && a.props), ...l.props }, [...((a && a.anim) || []), ...(l.anim || [])], doc.components);
     const child = (l.type || (a && a.type)) === 'composition' ? nested?.[String(props.composition)] : undefined;
     const own = child && nestedSize(props, child.meta.width, child.meta.height); // drawn at its own size (its crop's) unless the layer gives a box
     if (own) Object.assign(props, { w: props.w || own.w, h: props.h || own.h });

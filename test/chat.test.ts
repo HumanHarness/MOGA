@@ -495,6 +495,13 @@ test('a note brings everything it is about as it is now: several picked elements
   assert.match(range, /<note [^>]*in="action" time-in-it="0.000" elements-here="cta, ask" trail="none">/);
   assert.match(range, block('ask'));
   assert.match(range, block('cta'));
+  // 批注 in a nested composition's tab: about it whole, and where the moment falls on its own clock (team starts at 2.667)
+  const nested = await prompt({ t: 4, element: 'team' });
+  assert.match(nested, /<note [^>]*element="team"[^>]*time-in-element="1.333"/);
+  // 批注 on the composition itself: no element, and none is made one; what is on screen comes as what is here
+  const whole = await prompt({ t: 1.2 });
+  assert.doesNotMatch(whole, /<note [^>]*(element=|elements=|time-in-element=)/);
+  assert.match(whole, /<note [^>]*elements-here="/);
   // earlier feedback on what it points at comes with it, so the agent need not read the trail
   const first = (await run('list_notes', { composition: 'teaser' })).find((n: any) => n.layers?.includes('card1'));
   await run('reply_note', { composition: 'teaser', id: first.id, text: '还是慢' });
