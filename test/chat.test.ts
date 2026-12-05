@@ -581,3 +581,18 @@ test('a question no one answers does not hold the turn: it goes on with the reco
     else process.env.MOGA_QUESTION_MS = was;
   }
 });
+
+test('a conversation file cut short (a crash mid-save) leaves the others listed, and a save replaces a file whole', () => {
+  const chats = ctxRef.chats;
+  const ok = chats.create('deepseek');
+  const dir = path.join(ctxRef.project.dir, 'chats');
+  fs.writeFileSync(path.join(dir, 'ctorn.json'), '{"id":"ctorn","messages":[{"ro');
+  assert.ok(chats.list().some((c: any) => c.id === ok.id));
+  assert.ok(!chats.list().some((c: any) => c.id === 'ctorn'));
+  fs.rmSync(path.join(dir, 'ctorn.json'));
+  // nothing is left beside the conversation once it is saved
+  assert.deepEqual(
+    fs.readdirSync(dir).filter((f) => f.endsWith('.tmp')),
+    [],
+  );
+});

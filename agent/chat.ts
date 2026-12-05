@@ -13,6 +13,7 @@ import { elementsAbout, notesOf, ownClock } from '../ops/feedback.ts';
 import { trail } from '../ops/trail.ts';
 import { motionPresets } from '../ops/motion-presets.ts';
 import * as versions from '../ops/history.ts';
+import { readOr, SAVE_MS, writeWhole } from './chat-files.ts';
 import { mediaKind, probeReference } from '../ops/references.ts';
 import { describedLine, descriptionOf, readDescriptions, shownIn } from '../ops/descriptions.ts';
 import { codebases, inside, roleOf, splitCodeId, summarize } from '../ops/codebases.ts';
@@ -236,7 +237,7 @@ export class Chats {
     }
   }
   private keep(id: string, x: Context) {
-    fs.writeFileSync(this.file(id).replace(/\.json$/, '.context'), JSON.stringify(x));
+    writeWhole(this.file(id).replace(/\.json$/, '.context'), JSON.stringify(x));
   }
   /** A conversation grown too long, made short: the turns before the last one become a summary of what was asked,
    * done and said (the tool calls name every change), the last turn stays as it was, and the next message carries the
@@ -297,7 +298,7 @@ export class Chats {
       fs
         .readdirSync(d)
         .filter((f) => f.endsWith('.json'))
-        .map((f) => JSON.parse(fs.readFileSync(path.join(d, f), 'utf8')) as Chat)
+        .flatMap((f) => readOr<Chat>(path.join(d, f)) ?? [])
         .map(({ messages, ...c }) => {
           const m = messages.at(-1);
           // the questions it asked the person still open, so an orchestrator showing it can send them there
@@ -325,8 +326,7 @@ export class Chats {
     return JSON.parse(fs.readFileSync(f, 'utf8'));
   }
   private save(c: Chat) {
-    fs.mkdirSync(path.dirname(this.file(c.id)), { recursive: true });
-    fs.writeFileSync(this.file(c.id), JSON.stringify(c, null, 2) + '\n');
+    writeWhole(this.file(c.id), JSON.stringify(c, null, 2) + '\n');
     return c;
   }
   create(to: EngineId | Target, composition?: string, title?: string, as?: { parent?: string; brief?: string; owns?: string[]; outside?: boolean }): Chat {
@@ -815,7 +815,7 @@ export class Chats {
     // what the turn's model calls used; `read`: how much the model read on its last request, how big the conversation has grown
     const used = turnUsage(c.engine, { chat: c.id, turn: reply.id }, this.project.name);
     const flush = (force = false) => {
-      if (!force && Date.now() - last < 250) return;
+      if (!force && Date.now() - last < SAVE_MS) return;
       last = Date.now();
       this.save(c);
     };

@@ -76,9 +76,21 @@ test('a commit line cut short by a crash is cut off before the next commit, and 
   const c = history.record(p, { author: { kind: 'person' }, op: 'test', message: 'after a crash' });
   assert.ok(c);
   assert.equal(history.head(p)?.id, c.id);
-  assert.ok(fs.readFileSync(log, 'utf8').split('\n').every((l) => !l || JSON.parse(l)), 'every line is whole');
+  assert.ok(
+    fs
+      .readFileSync(log, 'utf8')
+      .split('\n')
+      .every((l) => !l || JSON.parse(l)),
+    'every line is whole',
+  );
   // a log already glued together by an older MOGA still reads: the bad line is skipped, the commits around it kept
   fs.appendFileSync(log, '{"id":"glued{' + JSON.stringify({ ...one, id: 'zz-whole' }) + '\n');
   fs.appendFileSync(log, JSON.stringify({ ...one, id: 'zz-next' }) + '\n');
-  assert.deepEqual(history.commits(p).map((x) => x.id).slice(-2), [c.id, 'zz-next']);
+  assert.deepEqual(
+    history
+      .commits(p)
+      .map((x) => x.id)
+      .slice(-2),
+    [c.id, 'zz-next'],
+  );
 });
