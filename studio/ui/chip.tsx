@@ -11,6 +11,7 @@ import { Hint } from './button';
 import { ColorDots } from './color-dots';
 import { scrubbing, type Scrub } from './scrub';
 import { t as tr } from 'nsh/i18n';
+import { CONTROL_HEIGHT } from './control';
 
 /** raised: neutral on a surface that is itself container-high, such as a floating card. secondary and tertiary: a quiet
  * tint that sets a few chips apart from the rest (the tags a chosen one just brought up). */
@@ -68,9 +69,10 @@ export function Chip(props: {
   gone?: boolean;
   onPress?: () => void;
   onRemove?: () => void;
-  /** sm: a tag in a line of them (a verdict, a score), its label close to its edges. lg: at least 44 px tall, its ✕ 44 px
+  /** sm: a tag in a line of them (a verdict, a score), its label close to its edges. md: as tall as a field or button
+   * beside it (40 px, ui/control.ts), in a row of controls such as the play bar. lg: at least 44 px tall, its ✕ 44 px
    * wide, for a finger (ui/touch.ts). */
-  size?: 'sm' | 'lg';
+  size?: 'sm' | 'md' | 'lg';
   /** What a chip that shows only an icon and a figure says in words: read out, and shown on hover. */
   hint?: string;
   /** A value the chip holds too (how far a wipe goes): pressed and dragged sideways, the chip sets it, and a tap is a
@@ -82,7 +84,7 @@ export function Chip(props: {
   const gap = props.size === 'sm' ? 'gap-(--space-1)' : 'gap-(--space-2)';
   const look = () => (props.look && !props.selected ? LOOK[props.look] : undefined);
   const box = () =>
-    `min-w-0 max-w-full flex-row ${look() && props.size !== 'lg' ? 'items-start' : 'items-center'} rounded-(--radius-sm) ${props.size === 'sm' ? 'min-h-6 px-(--space-3) py-(--space-1)' : props.size === 'lg' ? 'min-h-11 px-(--space-4) py-(--space-2)' : 'min-h-7 px-(--space-3) py-(--space-1)'} ${gap} ${look()?.fill ?? BOX[tone()]} ${props.gone ? 'opacity-40' : ''}`;
+    `min-w-0 max-w-full flex-row ${look() && props.size !== 'lg' ? 'items-start' : 'items-center'} rounded-(--radius-sm) ${props.size === 'sm' ? 'min-h-6 px-(--space-3) py-(--space-1)' : props.size === 'lg' ? 'min-h-11 px-(--space-4) py-(--space-2)' : props.size === 'md' ? `${CONTROL_HEIGHT.md} px-(--space-4)` : 'min-h-7 px-(--space-3) py-(--space-1)'} ${gap} ${look()?.fill ?? BOX[tone()]} ${props.gone ? 'opacity-40' : ''}`;
   // whether there is an icon, not which: a chip whose icon changes (a sort's direction) keeps its nodes
   const hasIcon = computed(() => !!props.icon);
   const content = (
@@ -95,7 +97,7 @@ export function Chip(props: {
         <View class="shrink-0">{props.mark}</View>
       ) : null}
       <Text
-        class={`min-w-0 shrink tabular-nums ${props.size === 'sm' ? 'text-(length:--type-label-medium) leading-(--type-label-medium-line)' : 'text-(length:--type-body-small) leading-(--type-body-small-line)'} font-medium ${look()?.on ?? TEXT[tone()]} ${props.gone ? 'line-through' : ''}`}
+        class={`min-w-0 shrink tabular-nums ${props.size === 'sm' ? 'text-(length:--type-label-medium) leading-(--type-label-medium-line)' : props.size === 'md' ? 'text-(length:--type-body-medium) leading-(--type-body-medium-line)' : 'text-(length:--type-body-small) leading-(--type-body-small-line)'} font-medium ${look()?.on ?? TEXT[tone()]} ${props.gone ? 'line-through' : ''}`}
       >
         {props.label}
       </Text>

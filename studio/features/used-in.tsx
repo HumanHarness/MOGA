@@ -1,17 +1,19 @@
 // Up a level from a nested composition (After Effects' composition navigator): the play bar names the compositions that
-// use the one shown (used_in), and a press opens one in a preview tab, the element that shows this one picked and the
-// playhead where this one's time plays in it. One use goes up at once; several are a list to search and pick from.
+// use the one shown (used_in), and a press opens one in a preview tab with nothing picked (so the feedback panel stays
+// shut) and the playhead where this one's time plays in it. One use goes up at once; several are a list to search and
+// pick from.
 import { signal, Text, View, untracked } from 'nsh';
 import { Command, Popover, type CommandItem } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { op } from '../api';
-import { composition, info, openTab, playhead, revision, stamp, timeline } from '../store';
+import { composition, info, openTab, playhead, revision, selection, stamp, timeline } from '../store';
 import { here, scoped, scopeEffect } from '../scope';
 import { Chip } from '../ui/chip';
 import { Icon } from '../ui/icon';
 import { LOOK } from '../ui/labels';
 import { compositionIcon, compositionLabel } from './labels';
-import { pickLayer, seek } from './feedback';
+import { layerFocus, layerSpan } from './layer-focus';
+import { seek, subject } from './feedback';
 
 /** An element of another composition that shows the one in the preview (used_in), and where in it time t plays (at). */
 export type Use = { composition: string; element: string; name?: string; in: string; start: number; end: number; at?: number };
@@ -20,8 +22,8 @@ export type Use = { composition: string; element: string; name?: string; in: str
 export const uses = scoped<Use[]>([]);
 /** The list of uses is open (several to pick from). */
 export const usesOpen = scoped(false);
-/** A use gone up to: picked and sought once its composition's timeline is in. */
-const pending = scoped<{ composition: string; element: string; at: number } | null>(null);
+/** A use gone up to: sought once its composition's timeline is in. */
+const pending = scoped<{ composition: string; at: number } | null>(null);
 
 const titleOf = (name: string) => info()?.compositions.find((c) => c.name === name)?.title || name;
 const keyOf = (u: Use) => `${u.composition}#${u.element}`;
@@ -31,41 +33,53 @@ const askedFor = scoped('');
 scopeEffect(() => {
   const c = composition();
   revision();
-  if (untracked(askedFor) !== c) {
-    askedFor.set(c);
+  // a layer's tab (a code layer, a nested composition, any element played alone) is inside the composition that holds
+  // it: up is that composition, at the same time (the tab plays on its clock)
+  const f = layerFocus();
+  const key = f ? `layer:${f.composition}#${f.layer}` : c;
+  if (untracked(askedFor) !== key) {
+    askedFor.set(key);
     uses.set([]);
+  }
+  if (f) {
+    const span = layerSpan();
+    uses.set([{ composition: f.composition, element: f.layer, in: f.scene || f.composition, start: span?.from ?? 0, end: span?.to ?? 0 }]);
+    return;
   }
   if (!c) return;
   const w = here();
   void op<Use[]>('used_in', { composition: c })
-    .then((all) => w.run(() => untracked(composition) === c && uses.set(all)))
+    .then((all) => w.run(() => untracked(askedFor) === c && uses.set(all)))
     .catch(() => w.run(() => uses.set([])));
 });
 
-// once the composition gone up to is in the preview: the playhead where this one's time plays, the element picked
+// once the composition gone up to is in the preview: the playhead where this one's time plays, and nothing picked or
+// commented on (either opens the feedback toolbar; going up is only looking around, so nothing from below comes along)
 scopeEffect(() => {
   const p = pending();
   const tl = timeline();
   if (!p || !tl || composition() !== p.composition || tl.composition !== p.composition) return;
   untracked(() => {
     pending.set(null);
-    const part = tl.tracks.flatMap((t) => t.parts).find((x) => x.layer === p.element);
     seek(p.at);
-    if (part) pickLayer(part.scene, part.layer);
+    selection.set(null);
+    subject.set(null);
   });
 });
 
-/** Goes up to a use: where the playhead's time plays there (used_in with t), then its composition in a tab. */
+/** Goes up to a use: where the playhead's time plays there (used_in with t), then its composition in a tab, nothing picked. */
 export async function goUp(u: Use) {
   const w = here();
   const from = composition();
   const t = playhead();
   usesOpen.set(false);
-  const now = await op<Use[]>('used_in', { composition: from, t }).catch(() => [] as Use[]);
+  const f = layerFocus();
+  const now = f ? [] : await op<Use[]>('used_in', { composition: from, t }).catch(() => [] as Use[]);
   w.run(() => {
-    const at = now.find((x) => keyOf(x) === keyOf(u))?.at ?? u.start;
-    pending.set({ composition: u.composition, element: u.element, at });
+    const at = f ? t : (now.find((x) => keyOf(x) === keyOf(u))?.at ?? u.start);
+    // the tab first: a layer's tab is on the same composition, so its timeline must not count as the one gone up to
     openTab({ kind: 'composition', name: u.composition });
+    pending.set({ composition: u.composition, at });
   });
 }
 
@@ -116,6 +130,7 @@ export function UsedIn() {
                 mark={<UpMark composition={parents().length > 1 ? undefined : parents()[0]} />}
                 hint={tr('preview.used_in_hint')}
                 selected={usesOpen()}
+                size="md"
                 testID="used-in"
               />
             }
@@ -171,6 +186,7 @@ export function UsedIn() {
           mark={<UpMark composition={one()} />}
           hint={tr('preview.up_to', { name: titleOf(one()) })}
           onPress={() => upOneLevel()}
+          size="md"
           testID="used-in"
         />
       </If>
