@@ -684,6 +684,13 @@ const hub = {
     const u = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (u.pathname === '/' || u.pathname === '/v1') return json({ name: 'MOGA Hub', api: '/v1/packages' });
+    // live sync: a copy's WebSocket goes to its project's room, which checks who it is (room.ts)
+    const room = /^\/v1\/rooms\/([A-Za-z0-9_-]{8,64})$/.exec(u.pathname);
+    if (room) {
+      if (!env.ROOMS) return fail(503, 'live sync is not available on this Hub');
+      if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') return fail(426, 'open a WebSocket to a room');
+      return env.ROOMS.get(env.ROOMS.idFromName(room[1]!)).fetch(req);
+    }
     // a chunk or a blob is read by its hash, so opening or pulling a project reads one per file and saving one sends one
     // per changed file: those count against READS, which allows a whole project at once, and everything else against RATE
     const limiter = /^\/v1\/(chunks|blobs)\//.test(u.pathname) && req.method !== 'POST' ? env.READS : env.RATE;

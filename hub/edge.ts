@@ -5,6 +5,9 @@ import * as esbuild from 'esbuild-wasm/esm/browser.js';
 import wasm from 'esbuild-wasm/esbuild.wasm';
 import worker, { type Env } from './worker.ts';
 
+// live sync's rooms: the Durable Object class wrangler.jsonc binds as ROOMS
+export { Room } from './room.ts';
+
 let ready: Promise<void> | undefined;
 const BUILD = {
   async build(o: Parameters<typeof esbuild.build>[0]) {

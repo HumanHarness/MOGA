@@ -4,6 +4,7 @@
 import type { Operation } from '../operation.ts';
 import * as cloud from '../cloud.ts';
 import * as sync from '../cloud-sync.ts';
+import * as live from '../live-sync.ts';
 import { reportTo } from '../download.ts';
 
 export const CLOUD_OPERATIONS: Operation[] = [
@@ -49,6 +50,31 @@ export const CLOUD_OPERATIONS: Operation[] = [
     input: { type: 'object', required: ['auto'], properties: { auto: { type: 'boolean' } } },
     positional: ['auto'],
     run: (_ctx, i) => sync.setAutoSync(i.auto),
+  },
+  {
+    name: 'live_sync',
+    writes: true,
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      "Turn live sync on or off for this project (docs/decisions/sync.md): every copy of it that is open, in another browser tab or on another computer, edits one project through its room on MOGA Hub, and a change made in one shows in the others at once. on: true starts the project's room (or joins `room`, another copy's, which makes this project that one); on: false stops. Answers its state (connecting, live, offline, error, off), the room and its revision. Only the person's own answer turns it on. Needs hub_sign_in.",
+    input: {
+      type: 'object',
+      required: ['on'],
+      properties: {
+        on: { type: 'boolean' },
+        room: { type: 'string', pattern: '^[A-Za-z0-9_-]{8,64}$', description: "Another copy's room to join; its project replaces this one's files" },
+      },
+    },
+    positional: ['on'],
+    run: (ctx, i) => live.setLiveSync(ctx.project.dir, i.on, i.room),
+  },
+  {
+    name: 'live_sync_status',
+    fr: 'FR1',
+    description: "How this project's live sync is doing: off, or its room, state (connecting, live, offline, error) and revision.",
+    input: { type: 'object', properties: {} },
+    run: (ctx) => live.liveSyncStatus(ctx.project.dir),
   },
   {
     name: 'cloud_sync',

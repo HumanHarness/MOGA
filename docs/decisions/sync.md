@@ -8,7 +8,7 @@ A project with live sync on is one document that every copy of it edits at once:
 
 ## One room per project, and the room decides
 
-Each project with live sync on has one Cloudflare Durable Object, its **room**, on the Hub. While anyone has the project open, the room holds the document and is the only place a change is applied: every copy sends its operations to the room over a WebSocket, the room applies them one at a time through the same `ops/registry.ts` the CLI and the Studio run, and broadcasts each result to every copy. Each applied change raises the project's **revision** by one; every message carries it, so a copy that sees a gap asks for what it missed.
+Each project with live sync on has one Cloudflare Durable Object, its **room**, on the Hub (`hub/room.ts`). Every copy keeps a WebSocket to it. A copy runs an operation as it always does, through `ops/registry.ts` on its own files; what the operation changed is then sent to the room as changes per property (`core/sync-patch.ts`): a property set or removed, a file made or removed, an item of an id-keyed array (a composition's scenes and layers, addressed by their `id`) added, removed or moved. The room applies the changes it receives one message at a time and sends what it applied to every copy. Each message raises the project's **revision** by one; a copy that sees a gap asks for the whole project again. A copy sends one message at a time and waits for the room's answer before the next, so a change is never sent twice and never lands after another copy's later one.
 
 A copy shows its own change at once and does not wait for the room. When the room's order differs, the copy takes the room's result. Two changes to the same property of the same element are decided by the room: the one it receives last wins, and every copy sees that at once. Changes to different elements or different properties never conflict.
 
@@ -16,7 +16,7 @@ Why the room decides and not a CRDT: MOGA's edits are few and coarse. Most come 
 
 Why a Durable Object now: [auto sync](hub.md#auto-sync-save-and-take-in-never-merge) rejected a live connection because a plain Worker keeps no long-lived socket. A Durable Object does, and it serializes every change to one project in one place.
 
-Running the registry in the room: the web version already runs the unchanged registry over an in-memory `node:fs` (`web/src/node/fs.ts`, `web/vite.config.ts`); the room is built the same way. Ajv's compiled validators (`new Function`), `node:vm` for `edit_elements` `script`, and dynamic `import()` of project code rules do not run in a Worker: validators are compiled ahead of time, and the other two run on the copy that sent the operation, which sends the room the result.
+Why the room applies changes and does not run operations: an operation reads the project, the MOGA home and the repo's files, and some need a browser, esbuild or `node:vm`; running the registry in a Worker means building the web version's in-memory file system there, compiling every schema ahead of time and leaving those operations out. Changes per property need none of that, and every copy already runs every operation. The room checks who sends a change, not what the change means: a copy is trusted with its owner's project as their own computer is.
 
 <a id="what"></a>
 
@@ -110,4 +110,4 @@ Chats are part of the document and sync from the first phase of chats. Each chat
 2. Media both ways.
 3. Chats and home devices.
 
-Enforced by: nothing yet. Each phase adds its tests here.
+Enforced by: [changes per property](../../test/sync-patch.test.ts), [two copies and a room](../../test/live-sync.test.ts). Each later phase adds its tests here.
