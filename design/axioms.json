@@ -30,6 +30,7 @@
         "core/core.ts",
         "core/depth.ts",
         "core/collapse.ts",
+        "core/fit.ts",
         "core/migrate.ts",
         "core/eases.ts",
         "core/types.ts",

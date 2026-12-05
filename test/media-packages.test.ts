@@ -132,6 +132,8 @@ test('the Hub lists media packages only when asked; their items are found by typ
   assert.equal(sfx[0].title, 'Fast whoosh');
   assert.equal(sfx[0].description, 'Short airy whoosh, 0.6 s, for a slide-in');
   assert.deepEqual(sfx[0].media, { type: 'audio', use: 'sfx', duration: 0.6, peaks });
+  // its file's own hash, so the same file in two packages is shown once
+  assert.equal(sfx[0].sha256, crypto.createHash('sha256').update(whooshNow.bytes).digest('hex'));
   assert.equal(sfx[0].import, 'ui-sounds --items media:sfx/whoosh/whoosh-fast-01.ogg');
   const music = (await run(ctx, 'hub_items', { kind: 'media', use: 'music' })).items;
   assert.deepEqual(music[0].media.credit, { author: 'Ana', source: 'https://example.com/bed' });

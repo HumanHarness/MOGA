@@ -513,8 +513,9 @@ export type PackageItem = {
   value?: string;
   /** the covers the Hub keeps for it beside the package (hub/items.ts), by theme: light, dark */
   previews?: string[];
-  /** a media item: what it is (media-meta.ts) */
+  /** a media item: what it is (media-meta.ts), and its file's sha256 */
   media?: MediaInfo;
+  sha256?: string;
   /** a media item's previews the Hub keeps beside the package: a sound to hear (audio), a video's frames (sprite) */
   audio?: true;
   sprite?: true;
@@ -539,7 +540,7 @@ export function itemsOf(m: AnyManifest, files: Record<string, Uint8Array>): Pack
   return list.map((i) => {
     let title = '',
       description = '',
-      extra: Pick<PackageItem, 'type' | 'value' | 'media'> = {};
+      extra: Pick<PackageItem, 'type' | 'value' | 'media' | 'sha256'> = {};
     if (i.kind === 'component') {
       const s = json(m.kind === 'component' ? 'schema.json' : `components/${i.name}/schema.json`);
       [title, description] = [str(s.title), str(s.description)];
@@ -559,7 +560,8 @@ export function itemsOf(m: AnyManifest, files: Record<string, Uint8Array>): Pack
       // what its packer said it is, and called it
       title = str(i.title) || title;
       description = str(i.description) || description;
-      if (i.media) extra = { media: i.media };
+      // the file's own hash, so the same file in two packages (a pack and the pack of all) is listed once
+      extra = { ...(i.media ? { media: i.media } : {}), ...(m.files[`media/${i.name}`] ? { sha256: m.files[`media/${i.name}`] } : {}) };
     } else if (i.kind === 'token') {
       const t = json(`tokens/${i.name}.json`);
       const value = typeof t.$value === 'string' || typeof t.$value === 'number' ? String(t.$value).slice(0, 200) : '';
