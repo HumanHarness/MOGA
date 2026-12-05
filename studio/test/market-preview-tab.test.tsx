@@ -4,6 +4,7 @@
 // with MOGA_HUB_URL=https://hub.trymoga.app.
 // nsh test --target web test/market-preview-tab.test.tsx
 import { expect, open, test, type App } from 'nsh/test';
+import { closePanel } from './place';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -41,56 +42,67 @@ async function inLibrary(app: App, words: string, id: string) {
   return there;
 }
 
-for (const colorScheme of ['light', 'dark'] as const)
-  test(`the market preview tab ${colorScheme}`, async () => {
-    const app = await open('../App.tsx', {
-      locale: 'zh-CN',
-      width: 1440,
-      height: 900,
-      colorScheme,
-      network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
-    });
-    await app.waitFor('id:stage', { timeout: 20000 });
-    const clipBefore = await inLibrary(app, 'bokeh-night', `id:row-reference-media/${CLIP}`);
-    const tileBefore = await inLibrary(app, COMPONENT, `id:row-component-${COMPONENT}`);
-    await app.waitFor('id:online-grid', { timeout: 20000 });
+// desktop, and iPad (11-inch, landscape)
+const SIZES = [
+  { name: 'desktop', width: 1440, height: 900 },
+  { name: 'ipad', width: 1180, height: 820 },
+] as const;
 
-    // a component plays in the tab, at its own size
-    await app.press('id:market-kind-component');
-    await search(app, COMPONENT);
-    await pressSettled(app, `id:item-preview-component-${COMPONENT}`);
-    await app.waitFor('id:tab-market-market', { timeout: 10000 });
-    await app.waitFor('id:market-preview-stage', { timeout: 20000 });
-    await app.waitUntil(() => label(app, 'id:market-preview-play').includes('暂停'), { timeout: 30000 });
-    await app.wait(1500);
-    await app.screenshot(out(`market-preview-component-${colorScheme}`));
+for (const size of SIZES)
+  for (const colorScheme of ['light', 'dark'] as const)
+    test(`the market preview tab ${size.name} ${colorScheme}`, async () => {
+      const shot = (what: string) => out(`market-preview-${what}-${size.name}-${colorScheme}`);
+      const app = await open('../App.tsx', {
+        locale: 'zh-CN',
+        width: size.width,
+        height: size.height,
+        colorScheme,
+        network: 'live',
+        storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
+      });
+      await app.waitFor('id:stage', { timeout: 20000 });
+      // at iPad width, keep the Marketplace and the preview side by side
+      if (size.name === 'ipad')
+        for (const id of ['chat', 'history']) if (app.shows(`id:handle-${id}`)) await closePanel(app, id);
+      const clipBefore = await inLibrary(app, 'bokeh-night', `id:row-reference-media/${CLIP}`);
+      const tileBefore = await inLibrary(app, COMPONENT, `id:row-component-${COMPONENT}`);
+      await app.waitFor('id:online-grid', { timeout: 20000 });
 
-    // another item, from another package: the same one tab shows it
-    await app.press('id:market-kind-video');
-    await search(app, 'bokeh');
-    await pressSettled(app, `id:item-preview-media-${CLIP}`);
-    await app.waitFor('id:item-detail-video', { timeout: 15000 });
-    expect(app.shows('id:market-preview-stage')).toBe(false);
-    expect(app.texts().filter((t) => t.includes('素材预览')).length).toBe(1);
-    await app.wait(2000);
-    await app.screenshot(out(`market-preview-clip-${colorScheme}`));
+      // a component plays in the tab, at its own size
+      await app.press('id:market-kind-component');
+      await search(app, COMPONENT);
+      await pressSettled(app, `id:item-preview-component-${COMPONENT}`);
+      await app.waitFor('id:tab-market-market', { timeout: 10000 });
+      await app.waitFor('id:market-preview-stage', { timeout: 20000 });
+      await app.waitUntil(() => label(app, 'id:market-preview-play').includes('暂停'), { timeout: 30000 });
+      await app.wait(1500);
+      await app.screenshot(shot('component'));
 
-    // seeing them brought nothing in
-    expect(await inLibrary(app, COMPONENT, `id:row-component-${COMPONENT}`)).toBe(tileBefore);
-    expect(await inLibrary(app, 'bokeh-night', `id:row-reference-media/${CLIP}`)).toBe(clipBefore);
+      // another item, from another package: the same one tab shows it
+      await app.press('id:market-kind-video');
+      await search(app, 'bokeh');
+      await pressSettled(app, `id:item-preview-media-${CLIP}`);
+      await app.waitFor('id:item-detail-video', { timeout: 15000 });
+      expect(app.shows('id:market-preview-stage')).toBe(false);
+      expect(app.count('id:tab-market-market')).toBe(1);
+      await app.wait(2000);
+      await app.screenshot(shot('clip'));
 
-    // 导入 in the tab brings in exactly that clip
-    if (!clipBefore) {
-      await pressSettled(app, `id:market-preview >> id:item-import-media-${CLIP}`);
-      await app.waitFor(`id:market-preview >> id:item-imported-media-${CLIP}`, { timeout: 60000 });
-      await app.screenshot(out(`market-preview-imported-${colorScheme}`));
-      expect(await inLibrary(app, 'bokeh-night', `id:row-reference-media/${CLIP}`)).toBe(true);
+      // seeing them brought nothing in
       expect(await inLibrary(app, COMPONENT, `id:row-component-${COMPONENT}`)).toBe(tileBefore);
-    }
+      expect(await inLibrary(app, 'bokeh-night', `id:row-reference-media/${CLIP}`)).toBe(clipBefore);
 
-    // ✕ closes it; nothing else changed
-    await pressSettled(app, 'id:market-preview-close');
-    await app.waitUntil(() => !app.shows('id:tab-market-market'), { timeout: 5000 });
-    expect(app.shows('id:market-preview')).toBe(false);
-  }, 300000);
+      // 导入 in the tab brings in exactly that clip
+      if (!clipBefore) {
+        await pressSettled(app, `id:market-preview >> id:item-import-media-${CLIP}`);
+        await app.waitFor(`id:market-preview >> id:item-imported-media-${CLIP}`, { timeout: 60000 });
+        await app.screenshot(shot('imported'));
+        expect(await inLibrary(app, 'bokeh-night', `id:row-reference-media/${CLIP}`)).toBe(true);
+        expect(await inLibrary(app, COMPONENT, `id:row-component-${COMPONENT}`)).toBe(tileBefore);
+      }
+
+      // ✕ closes it; nothing else changed
+      await pressSettled(app, 'id:market-preview-close');
+      await app.waitUntil(() => !app.shows('id:tab-market-market'), { timeout: 5000 });
+      expect(app.shows('id:market-preview')).toBe(false);
+    }, 300000);
