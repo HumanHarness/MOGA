@@ -57,6 +57,8 @@ export type HubCard = {
   title: string;
   description: string;
   license: string;
+  /** What the Marketplace finds it by (ops/tags.ts); an older Hub sends none. */
+  tags?: string[];
   version: string;
   hash: string;
   size: number;
@@ -139,10 +141,11 @@ export async function search(
   sort: HubSort = 'updated',
   kind?: SearchKind,
   offset = 0,
+  tag?: string,
 ): Promise<{ packages: (HubCard & { imported?: { tag: string; version: string } })[] }> {
   const ask = (k?: PackageKind | 'all') =>
     call<{ packages: HubCard[] }>(
-      `/v1/packages?q=${encodeURIComponent(query)}&limit=${limit}${sort === 'updated' ? '' : `&sort=${sort}`}${k ? `&kind=${k}` : ''}${offset ? `&offset=${offset}` : ''}`,
+      `/v1/packages?q=${encodeURIComponent(query)}&limit=${limit}${sort === 'updated' ? '' : `&sort=${sort}`}${k ? `&kind=${k}` : ''}${offset ? `&offset=${offset}` : ''}${tag ? `&tag=${encodeURIComponent(tag)}` : ''}`,
     );
   if (kind !== 'all') return ask(kind);
   // a Hub from before all refuses it: its components and bundles, then its projects, a page of each
@@ -153,13 +156,18 @@ export async function search(
   });
 }
 
+/** The Marketplace's hot tags: the tags most listed packages carry, lifted by their downloads in the last 30 days. */
+export async function hotTags(limit = 12, kind?: PackageKind | 'all'): Promise<{ tags: { tag: string; packages: number; downloads: number }[] }> {
+  return call(`/v1/tags/hot?limit=${limit}${kind ? `&kind=${kind}` : ''}`);
+}
+
 /** Search, marking what this project already imported (and under which tag, at which version). */
-export async function searchFor(p: Project, query = '', limit = 30, sort: HubSort = 'updated', kind?: SearchKind, offset = 0) {
+export async function searchFor(p: Project, query = '', limit = 30, sort: HubSort = 'updated', kind?: SearchKind, offset = 0, tag?: string) {
   const mine = new Map([
     ...Object.entries(records(p)).map(([tag, r]) => [r.name, { tag, version: r.version }] as const),
     ...Object.values(bundleRecords(p)).map((r) => [r.name, { tag: r.folder, version: r.version }] as const),
   ]);
-  const r = await search(query, limit, sort, kind, offset);
+  const r = await search(query, limit, sort, kind, offset, tag);
   return { packages: r.packages.map((c) => (mine.has(c.name) ? { ...c, imported: mine.get(c.name) } : c)) };
 }
 
