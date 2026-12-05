@@ -62,8 +62,7 @@ for (const size of SIZES)
       });
       await app.waitFor('id:stage', { timeout: 20000 });
       // at iPad width, keep the Marketplace and the preview side by side
-      if (size.name === 'ipad')
-        for (const id of ['chat', 'history']) if (app.shows(`id:handle-${id}`)) await closePanel(app, id);
+      if (size.name === 'ipad') for (const id of ['chat', 'history']) if (app.shows(`id:handle-${id}`)) await closePanel(app, id);
       const clipBefore = await inLibrary(app, 'bokeh-night', `id:row-reference-media/${CLIP}`);
       const tileBefore = await inLibrary(app, COMPONENT, `id:row-component-${COMPONENT}`);
       await app.waitFor('id:online-grid', { timeout: 20000 });
