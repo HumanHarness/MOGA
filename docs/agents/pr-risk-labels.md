@@ -34,7 +34,7 @@ When two fit, take the higher. A small diff can still be `risk:high`: a one-line
 
 ## Making the labels
 
-Labels already exist on both repos. To add or change one, edit `labels.json`, then sync it (creates or updates, never deletes):
+Labels already exist on both repos. To add or change one, edit `labels.json` (GitHub caps a description at 100 characters), then sync it (creates or updates, never deletes):
 
 ```sh
 jq -c '.[]' .github/labels.json | while read -r l; do
