@@ -1,4 +1,4 @@
-// Probe (throwaway): paints frames of a stage page in a hidden WKWebView and reads each back with takeSnapshot, no
+// Probe (throwaway): paints frames of a stage page in a WKWebView in a visible window and reads each back with takeSnapshot, no
 // screenshot. Each frame carries a marker row (its number in 16 black or white blocks) so a picture is proved to show
 // the frame asked for, as WeftCut's capture marker does (ADR 0159). A 1 ms heartbeat on the main thread, where a native
 // UI lives, records how long it was held.
@@ -58,21 +58,20 @@ final class Probe: NSObject, WKNavigationDelegate {
   override init() {
     let cfg = WKWebViewConfiguration()
     cfg.userContentController.addUserScript(WKUserScript(source: markJS, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
-    web = WKWebView(frame: NSRect(x: 0, y: 0, width: W, height: H), configuration: cfg)
-    // a hidden window still paints: occlusion detection off (WebKit's own switch, private) and the window on screen,
-    // nearly transparent, under everything
-    let sel = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
-    if web.responds(to: sel) { web.perform(sel, with: false) } else { log("no occlusion switch") }
-    window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: W, height: H), styleMask: [.borderless], backing: .buffered, defer: false)
+    // the page lays out at the composition's size (W × H css px) shown at half size, as the Studio fits its stage
+    web = WKWebView(frame: NSRect(x: 0, y: 0, width: W / 2, height: H / 2), configuration: cfg)
+    web.pageZoom = 0.5
+    // a normal, visible window titled as the probe, so a person sees what runs; it keeps painting while it is on
+    // screen and not covered (a hidden bake view, with WebKit's occlusion switch, is for the real module to decide)
+    window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: W / 2, height: H / 2), styleMask: [.titled, .closable, .miniaturizable],
+      backing: .buffered, defer: false)
+    window.title = "MOGA bake probe — frame snapshots"
     window.isReleasedWhenClosed = false
-    window.alphaValue = 0.01
-    window.level = NSWindow.Level(rawValue: NSWindow.Level.normal.rawValue - 1)
-    window.ignoresMouseEvents = true
     window.contentView = web
     super.init()
     frames = Array(stride(from: first, through: last, by: step))
     web.navigationDelegate = self
-    window.orderBack(nil)
+    window.makeKeyAndOrderFront(nil)
     Timer.scheduledTimer(withTimeInterval: 0.001, repeats: true) { _ in
       let t = now()
       self.gaps.append(t - self.lastBeat)
