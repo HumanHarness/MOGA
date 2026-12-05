@@ -41,7 +41,7 @@ export const FILE_TYPES = ['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'json', 'css'
   .concat(['woff', 'woff2', 'ttf', 'otf']);
 /** Video and sound a bundle's media item or a project's media may be (besides a picture). */
 export const MEDIA_TYPES = ['mp4', 'webm', 'mov', 'm4v', 'mp3', 'wav', 'm4a', 'aac', 'ogg', 'oga', 'flac', 'opus'];
-const PICTURES = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'svg'];
+export const PICTURES = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'svg'];
 const extOf = (rel: string) => /\.([^./]+)$/.exec(rel)?.[1]?.toLowerCase() ?? '';
 /** A media item's name: its path under media/ (footage/city-night.mp4), a video, sound or picture; not a colour look. */
 export const MEDIA_NAME = /^(?!luts\/)(?:[A-Za-z0-9][\w .-]{0,79}\/){0,3}[A-Za-z0-9][\w .-]{0,119}$/;

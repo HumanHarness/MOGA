@@ -113,6 +113,16 @@ Why: a sample in every download is footage and music nobody asked for twice, and
 
 <a id="live-preview"></a>
 
+## Publishing any library item: a bundle of exactly what is picked
+
+Every library item a bundle carries (a project component, skill, rule, token, media file or colour look) is published from its own right-click menu, and so is a selection of several. One project component alone stays a component package, as before. Anything else is a bundle of exactly the items picked (`items` on `folder_bundle`, `pack_folder` and `hub_publish`), in the same format as a folder's bundle. The menu shows for a person who is signed out too, and asks them to sign in when chosen: a hidden item is never found. The dialog lists what is left out and why, so picking something a bundle cannot carry (a composition, MOGA's own skill, a picture whose file name the format cannot hold) is explained rather than silently dropped.
+
+A bundle of picked items has no folder of its own, so it needs a name and its manifest's `folder`, where an import files it, is its title (its name when the title cannot be a folder name). The Hub and older MOGAs read it like any bundle.
+
+Compositions: decided (2026-12) to become a bundle item kind of their own, `composition`, carrying what export_item writes (the composition, its assets, media, translations and tokens) with the components it draws as items beside it, imported through import_item's path. A composition published that way can go into the project someone already has, which a project package never does. That changes the package format and needs a Hub deploy, so it ships separately. Until then a composition is left out with that reason, and the whole project still goes through the 工程 menu.
+
+Enforced by: [a bundle of picked items](../../test/bundles.test.ts), [which items offer it](../../test/publish-pick.test.ts).
+
 ## Live preview: the Hub builds each package's components, nothing asked of the publisher
 
 A package's cover is a still. To show what a component does, the Hub answers `GET /v1/stage/<hash>` with each of its components (a bundle's in order) set alone in a preview document (the same document `preview_component` makes) with its built module in `doc.components`, and the tokens a stage needs. The website's market page loads it into MOGA's own stage page (the web Studio's `/stage`) in a sandboxed frame and drives it over the stage's host channel (`load`, `frame`, `play`, `pause`, `theme`), so a visitor can play, drag or swipe sideways through it.
