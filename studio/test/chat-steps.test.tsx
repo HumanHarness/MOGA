@@ -67,7 +67,9 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:thinking');
     await app.waitFor('id:tool-call-group');
     await app.screenshot(out(`chat-groups-${colorScheme}`));
-    await app.press('id:tool-call-group-toggle');
+    // the reply looks twice, then changes twice: the second group is its changes, with the elements they touched
+    await app.press('id:tool-call-group-toggle >> nth=1');
+    await app.waitFor('id:tool-call-elements');
     await app.wait(500);
     await app.screenshot(out(`chat-groups-open-${colorScheme}`));
   }, 90000);
