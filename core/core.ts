@@ -30,6 +30,7 @@ import type {
 export type * from './types.ts';
 import { namedEase } from './eases.ts';
 import { nestedSize } from './fit.ts';
+import { relativeSegment, relativeValue } from './relative.ts';
 import { migrate } from './migrate.ts';
 export { migrate, migrateDoc, migrateNote, DOC_VERSION, isV1 } from './migrate.ts';
 export { namedEase } from './eases.ts';
@@ -342,24 +343,10 @@ export function frameRange(c: Compiled, sel: { element?: string; from?: Time; to
   return { fromFrame: a, toFrame: b, from: a / fps, to: b / fps, frames: b - a };
 }
 
-// A preset value: a literal, a token, or "+N" / "-N" relative to where the layer rests (by replaces N).
-const REL = /^([+-])(\d+(?:\.\d+)?)$/;
-function presetValue(v: unknown, rest: unknown, tokens: Tokens, by?: number): Value {
-  const m = typeof v === 'string' ? REL.exec(v) : null;
-  if (!m) return v as Value;
-  const base = Number(resolve(rest, tokens)) || 0;
-  return base + (m[1] === '-' ? -1 : 1) * (by ?? parseFloat(m[2]));
-}
-/** Where a prop rests on a layer, for "+N" / "-N": its props, a component's attrs for "attr:<prop>", then the defaults. */
-function restOf(props: Props, prop: string): unknown {
-  const attrs = prop.startsWith('attr:') ? (props.attrs as Props | undefined) : undefined;
-  return props[prop] ?? attrs?.[prop.slice(5)] ?? (LAYER_DEFAULTS as Record<string, number>)[prop] ?? MOTION_DEFAULTS[prop];
-}
-/** A hand-keyed segment with "+N" / "-N" read as presets read them: relative to where the layer rests. */
-function relativeSegment<S extends Segment>(seg: S, props: Props, tokens: Tokens): S {
-  const rest = restOf(props, seg.prop);
-  return { ...seg, to: presetValue(seg.to, rest, tokens), ...(seg.from !== undefined ? { from: presetValue(seg.from, rest, tokens) } : {}) };
-}
+// A preset value: a literal, a token, or "+N" / "-N" relative to where the layer rests (core/relative.ts).
+const presetValue = (v: unknown, rest: unknown, tokens: Tokens, by?: number): Value => relativeValue(v, () => Number(resolve(rest, tokens)) || 0, by);
+const keyedValues = <S extends Segment>(seg: S, props: Props, tokens: Tokens): S =>
+  relativeSegment(seg, props, (v) => Number(resolve(v, tokens)) || 0, [LAYER_DEFAULTS, MOTION_DEFAULTS]);
 // Motion presets used by a layer, turned into segments that remember their preset. A layer's own motion list
 // replaces its asset's (it re-times the entrance); hand-keyed anim from both is kept.
 function expandMotion(
@@ -418,7 +405,7 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
     const props = { ...cameraDefaults(meta.width, meta.height), ...cam.props };
     const where = (field: string) => ({ group, layer: CAMERA_ID, field });
     const keyed = (cam.anim || []).map((seg, j): CompiledSegment => ({
-      ...relativeSegment(seg, props, tokens),
+      ...keyedValues(seg, props, tokens),
       at: at(seg.at || 0, where(`anim[${j}].at`)) / fps,
     }));
     const moved = expandMotion(
@@ -439,7 +426,7 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
     const own = child && nestedSize(props, child.meta.width, child.meta.height); // drawn at its own size (its crop's) unless the layer gives a box
     if (own) Object.assign(props, { w: props.w || own.w, h: props.h || own.h });
     const keyed = [...((a && a.anim) || []), ...(l.anim || [])].map((seg, j): CompiledSegment => ({
-      ...relativeSegment(seg, props, tokens),
+      ...keyedValues(seg, props, tokens),
       at: at(seg.at || 0, { layer: l.id, field: `anim[${j}].at` }) / fps,
     }));
     const moved = expandMotion(

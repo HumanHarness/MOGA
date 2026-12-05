@@ -25,7 +25,7 @@ import { ffmpeg } from './ffmpeg.ts';
 import { mixSounds } from './sound-mix.ts';
 import { ENCODE_DEFAULTS, encodeArgs, frameCrop, pixelFormat, type Crop, type Encode } from './encode.ts';
 import { checkGrading, launchChromium } from './chromium.ts';
-import { JobRunner, RenderError, within, type Progress } from './render-jobs.ts';
+import { drained, JobRunner, RenderError, within, type Progress } from './render-jobs.ts';
 import { frameKeys } from './frame-keys.ts';
 export { RenderError };
 export type { Job, JobStatus, Progress } from './render-jobs.ts';
@@ -446,22 +446,10 @@ export class Renderer extends JobRunner {
                 await new Promise<void>((res) => (wake = res));
               }
               if (!diag.span('render.write', () => ff.stdin.write(fs.readFileSync(files[k]!))))
-                await within(
-                  ENCODER_STALL_MS,
-                  // an encoder that stopped (it refused the frames, say) never drains: say why at once
-                  Promise.race([
-                    new Promise((res) => ff.stdin.once('drain', res)),
-                    ff.finished.then(({ code, stderr }) => {
-                      throw new Error(`ffmpeg stopped at frame ${k + 1} of ${total} (exit ${code}): ${stderr.trim() || 'no message'}`);
-                    }),
-                  ]),
-                  `ffmpeg took no frame for ${ENCODER_STALL_MS / 1000} s (at frame ${k + 1} of ${total})`,
-                );
+                await drained(ff, ENCODER_STALL_MS, `frame ${k + 1} of ${total}`);
             }
             ff.stdin.end();
           })();
-          // an encoder that stopped ends the render now, not after every frame is painted
-          const stopped = attempt('encode', () => feed).pipe(Effect.andThen(Effect.never));
           const painted = this.renderToCache(target, {
             range,
             theme: o.theme,
@@ -482,7 +470,8 @@ export class Renderer extends JobRunner {
               }),
             ),
           );
-          const r = yield* Effect.raceFirst(painted, stopped);
+          // an encoder that stopped ends the render now, not after every frame is painted
+          const r = yield* Effect.raceFirst(painted, attempt('encode', () => feed).pipe(Effect.andThen(Effect.never)));
           // every frame is in the cache now: whatever the feed still waits for is handed on, so it can never wait for ever
           r.files.forEach((f, k) => (files[k] ??= f));
           wake?.();
