@@ -1,8 +1,8 @@
 // The tab column at the preview's left or right side, as a browser's vertical tabs: the pinned tabs in a grid at the
 // top, then the open tabs (tabs.tsx), then the elements of the composition in front (tab-elements.tsx). It is a part of the preview's own: a handle beside it (the layout's handle) makes
 // it wider or narrower within TAB_MIN..TAB_MAX, narrow it folds its tabs to their icons, and a double click on the
-// handle puts it back to TAB_WIDTH. Along the header (tabsPlace 'top') there is no column, and the preview has the room.
-import { batch, platform, signal, Text, untracked, View, type JSX, type ViewRef } from 'nsh';
+// handle puts it back to TAB_WIDTH. The side button under its tabs moves it to the preview's other side.
+import { batch, signal, Text, untracked, View, type JSX, type ViewRef } from 'nsh';
 import { Button as Press, ResizablePanel, ResizablePanelGroup, type ResizeHandleContext } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { Icon } from '../ui/icon';
@@ -14,6 +14,7 @@ import { active, openTab, tabs } from '../store';
 import { boxOf, columnRefs, gridSlot, inside, openIndex, pin, pinKey, pins, unpin, type Box, type Pin } from './pins';
 import { TabPeek } from './tab-card';
 import { ElementList } from './tab-elements';
+import { drawnOf, peek, tabElements } from './peek';
 import { iconsOnly, liveWidth, setTabs, TAB_MAX, TAB_MIN, TAB_WIDTH, tabsPlace, tabWidth } from './tab-layout';
 import { moveTab, OpenTabs, pinAndPlaces, TabMenu, tabItems, tabMenuOpen, tabIcon, tabTitle, tabTone } from './tabs';
 import type { MenuEntries } from '../ui/menu';
@@ -101,7 +102,8 @@ function TabColumn(props: { side: 'left' | 'right' }) {
       onLayout={bind((e) => liveWidth.set(e.bounds.size.width))}
     >
       <PinGrid />
-      <OpenTabs vertical />
+      {/* a composition nested in the one in front: outlined where it is drawn while its tab is hovered or held */}
+      <OpenTabs peek={(t) => peek(() => drawnOf(tabElements(t)))} />
       <ElementList />
     </View>
   );
@@ -157,7 +159,7 @@ function PinGrid() {
             style={{ width: cellW(), height: cellH() }}
             testID={`pin-${p.kind}-${p.name}`}
           >
-            <DragHandle drag={drag} movable={() => platform.desktop} class="flex-1">
+            <DragHandle drag={drag} class="flex-1">
               <TabMenu items={() => items(p)} grow>
                 <TabPeek t={p} placement={tabsPlace() === 'right' ? 'left' : 'right'} off={tabMenuOpen()} grow>
                   <Press

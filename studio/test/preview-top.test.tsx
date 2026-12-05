@@ -28,7 +28,7 @@ function stands(app: App) {
   return { over, slack };
 }
 
-for (const place of ['left', 'right', 'top'])
+for (const place of ['left', 'right'])
   test(`a landscape frame stands at the top, tabs ${place}`, async () => {
     const app = await launch(1440, 900, place);
     await app.waitFor('id:stage-frame', { timeout: 20000 });
@@ -41,7 +41,7 @@ for (const place of ['left', 'right', 'top'])
 
 test('a frame bound by the height stands where it did', async () => {
   // a wide, low window: the preview is wider than the frame can be at its height
-  const app = await launch(3200, 760, 'top');
+  const app = await launch(3200, 760, 'left');
   await app.waitFor('id:stage-frame', { timeout: 20000 });
   await app.wait(800);
   const { over, slack } = stands(app);

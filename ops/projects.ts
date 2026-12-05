@@ -15,6 +15,7 @@ export type ProjectEntry = {
   openedAt: string;
   missing?: boolean;
   /** Found in this indexed folder, not opened here yet. */ found?: string;
+  /** The project package it was opened from (moga.json from). */ from?: { package: string; version: string };
 };
 
 export const home = () => process.env.MOGA_HOME || path.join(os.homedir(), '.moga');
@@ -26,15 +27,24 @@ function load(): ProjectEntry[] {
 }
 function save(all: ProjectEntry[]) {
   fs.mkdirSync(home(), { recursive: true });
-  writeFileAtomic(file(), JSON.stringify({ projects: all.map(({ missing: _m, ...e }) => e) }, null, 2) + '\n');
+  writeFileAtomic(file(), JSON.stringify({ projects: all.map(({ missing: _m, from: _f, ...e }) => e) }, null, 2) + '\n');
 }
-const nameIn = (dir: string) => {
+/** A project's name, and the project package it was opened from, as its moga.json says. */
+const metaIn = (dir: string): { name: string; from?: ProjectEntry['from'] } => {
   try {
-    return (JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).name as string) || path.basename(dir);
+    const c = JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as { name?: string; from?: { package?: string; version?: string } };
+    return { name: c.name || path.basename(dir), ...(c.from?.package ? { from: { package: c.from.package, version: c.from.version ?? '' } } : {}) };
   } catch {
-    return path.basename(dir);
+    return { name: path.basename(dir) };
   }
 };
+
+/** What a project's summary (info) says came from elsewhere: how many media files are still to come (later) and the
+ * project package it was opened from. */
+export function cameFrom(dir: string, later: number): { later?: number; from?: ProjectEntry['from'] } {
+  const { from } = metaIn(dir);
+  return { ...(later ? { later } : {}), ...(from ? { from } : {}) };
+}
 
 // Indexed folders: folders a person keeps projects in (a synced drive, a shared disk). Every project found in one is
 // listed without opening it first, so work continues on another computer from the files alone. Kept in the MOGA home:
@@ -54,7 +64,7 @@ export function indexFolder(dir: string, remove = false): string[] {
 export function foundProjects(): ProjectEntry[] {
   const out: ProjectEntry[] = [];
   const walk = (d: string, root: string, depth: number) => {
-    if (fs.existsSync(path.join(d, 'moga.json'))) return void out.push({ id: idOf(d), dir: d, name: nameIn(d), openedAt: '', found: root });
+    if (fs.existsSync(path.join(d, 'moga.json'))) return void out.push({ id: idOf(d), dir: d, ...metaIn(d), openedAt: '', found: root });
     if (depth >= 3) return;
     let entries: fs.Dirent[] = [];
     try {
@@ -72,7 +82,7 @@ export function foundProjects(): ProjectEntry[] {
  * ones found in the indexed folders. */
 export function listProjects(): ProjectEntry[] {
   const opened = load()
-    .map((e) => (fs.existsSync(path.join(e.dir, 'moga.json')) ? { ...e, name: nameIn(e.dir) } : { ...e, missing: true }))
+    .map((e) => (fs.existsSync(path.join(e.dir, 'moga.json')) ? { ...e, ...metaIn(e.dir) } : { ...e, missing: true }))
     .sort((a, b) => b.openedAt.localeCompare(a.openedAt));
   return [...opened, ...foundProjects().filter((f) => !opened.some((o) => o.id === f.id))];
 }
@@ -81,19 +91,19 @@ export function listProjects(): ProjectEntry[] {
 export function exportProject(dir: string, to?: string): ProjectEntry {
   const into = to ?? indexedFolders()[0];
   if (!into) throw new Error('say where to (to), or add a folder to index in Settings first');
-  const name = nameIn(dir).replace(/[\\/:*?"<>|]/g, '-');
+  const name = metaIn(dir).name.replace(/[\\/:*?"<>|]/g, '-');
   const dest = path.join(path.resolve(into), name);
   if (path.resolve(dest) === path.resolve(dir)) throw new Error(`the project is in ${into} already`);
   if (fs.existsSync(dest)) throw new Error(`${dest} exists already`);
   fs.cpSync(dir, dest, { recursive: true, filter: (s) => path.relative(dir, s).split(path.sep)[0] !== 'out' });
-  return { id: idOf(dest), dir: dest, name: nameIn(dest), openedAt: '', found: path.resolve(into) };
+  return { id: idOf(dest), dir: dest, name: metaIn(dest).name, openedAt: '', found: path.resolve(into) };
 }
 
 /** Remembers a project folder (one with moga.json) and marks it opened now. */
 export function openProject(dir: string): ProjectEntry {
   const d = path.resolve(dir);
   if (!fs.existsSync(path.join(d, 'moga.json'))) throw new Error(`no moga.json in ${d}: not a MOGA project (new_project makes one)`);
-  const entry = { id: idOf(d), dir: d, name: nameIn(d), openedAt: new Date().toISOString() };
+  const entry = { id: idOf(d), dir: d, name: metaIn(d).name, openedAt: new Date().toISOString() };
   save([entry, ...load().filter((e) => e.id !== entry.id)]);
   return entry;
 }
@@ -137,6 +147,44 @@ export function projectById(id: string): ProjectEntry {
 /** Forgets a project; its folder stays. */
 export function forgetProject(id: string) {
   save(load().filter((e) => e.id !== id));
+}
+
+/** Renames a project: the name in its moga.json. Its folder stays where it is, so its id and every link to it hold. */
+export function renameProject(id: string, name: string): ProjectEntry {
+  const e = projectById(id);
+  const f = path.join(e.dir, 'moga.json');
+  writeFileAtomic(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), name }, null, 2) + '\n');
+  return { ...e, name };
+}
+
+/** Copies a project (its folder, all but out/) beside it as a project of its own named `name`, and opens it. */
+export function duplicateProject(id: string, name: string): ProjectEntry {
+  const e = projectById(id);
+  const base = path.join(path.dirname(e.dir), name.replace(/[\\/:*?"<>|]/g, '-'));
+  let dest = base;
+  for (let n = 2; fs.existsSync(dest); n++) dest = `${base}-${n}`;
+  fs.cpSync(e.dir, dest, { recursive: true, filter: (s) => path.relative(e.dir, s).split(path.sep)[0] !== 'out' });
+  const f = path.join(dest, 'moga.json');
+  writeFileAtomic(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), name }, null, 2) + '\n');
+  return openProject(dest);
+}
+
+/** Heard when a project is deleted, with its id: `moga serve` drops the handler it keeps for it. */
+export const onDeleted = new Set<(id: string) => void>();
+
+/** Deletes a project: its whole folder (compositions, media, history, conversations, renders) goes to the system's Trash,
+ * or for good with trash false, and it leaves the list. A project whose folder is gone already only leaves the list. */
+export function deleteProject(id: string, trash: boolean, toTrash: (dir: string) => void): ProjectEntry & { trashed: boolean } {
+  const e = listProjects().find((x) => x.id === id);
+  if (!e) throw new Error(`no project with id "${id}" (list_projects lists them)`);
+  const gone = !fs.existsSync(path.join(e.dir, 'moga.json'));
+  if (!gone) {
+    if (trash) toTrash(e.dir);
+    else fs.rmSync(e.dir, { recursive: true, force: true });
+  }
+  forgetProject(id);
+  for (const f of onDeleted) f(id);
+  return { ...e, trashed: trash && !gone };
 }
 
 /** A project as one file: its folder zipped, all but out/ (renders and caches are made again where it is opened). The

@@ -198,6 +198,9 @@ function badValue(v: unknown, s: PropSchema): string | null {
   return null;
 }
 
+/** The M3 Expressive elements MOGA shipped until they became packages (packages/m3e, on MOGA Hub as @m3e/<name>): a project made before then names
+ * them with no components/ of its own, and MOGA draws none of them. */
+const FORMER_KIT = new Set(['m3e-shape', 'm3e-button', 'm3e-icon-button', 'm3e-chip', 'm3e-list', 'm3e-text-field', 'm3e-loading-indicator']);
 const EFFECT_PROPS = /^(opacity|char:opacity|blur|char:blur|color|fill|background)$/;
 const pct = (v: number) => (v * 100).toFixed(1) + ' %';
 
@@ -717,7 +720,9 @@ export function lintDoc(
             'component/unknown',
             L,
             `<${tag}> is not one of the project's components`,
-            `Use one of ${Object.keys(opts.components).slice(0, 6).join(', ')}… (list_components).`,
+            FORMER_KIT.has(tag)
+              ? `<${tag}> was one of the M3 Expressive elements MOGA shipped; it ships none now, and this project is older than that. Bring it back from MOGA Hub: hub_import @m3e/${tag.slice(4)} (or import_item from a project that has it).`
+              : `Use one of ${Object.keys(opts.components).slice(0, 6).join(', ')}… (list_components).`,
           );
         else
           for (const [name, v, where] of componentProps(l)) {
