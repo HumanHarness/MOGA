@@ -36,7 +36,7 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
     doc: 'A size written as a number that a size token already holds (a font size of 48 that is {video.type.headline}): use the token, so changing it reaches every place that uses it.',
   },
   'token/raw-ease': { sev: 'warn', doc: 'Inline spring or easing instead of a {md.sys.motion.spring.*} token.' },
-  'timeline/gap': { sev: 'error', doc: 'Scenes must tile the timeline with no gap or overlap.' },
+  'timeline/gap': { sev: 'error', doc: 'Scenes must tile the timeline with no gap or overlap (a group over the same frames as the one before it is a layer).' },
   'composition/label': {
     sev: 'error',
     doc: "A composition's label or icon (meta.label, meta.icon, or an inline one's label and icon) is not one of core/labels.ts: the Studio cannot colour it.",
@@ -198,6 +198,9 @@ function badValue(v: unknown, s: PropSchema): string | null {
   return null;
 }
 
+/** The M3 Expressive elements MOGA shipped until they became packages (packages/m3e, on MOGA Hub as @m3e/<name>): a project made before then names
+ * them with no components/ of its own, and MOGA draws none of them. */
+const FORMER_KIT = new Set(['m3e-shape', 'm3e-button', 'm3e-icon-button', 'm3e-chip', 'm3e-list', 'm3e-text-field', 'm3e-loading-indicator']);
 const EFFECT_PROPS = /^(opacity|char:opacity|blur|char:blur|color|fill|background)$/;
 const pct = (v: number) => (v * 100).toFixed(1) + ' %';
 
@@ -421,9 +424,11 @@ export function lintDoc(
     const W: Where = s.id ? { layer: s.id } : {};
     const sibs = siblingGroups(c, s);
     const i = sibs.indexOf(s);
+    // a group over the same frames as the one before it is a layer over it (a picture's levels), not the next shot
+    const layered = i > 0 && sibs[i - 1].startFrame === s.startFrame && sibs[i - 1].endFrame === s.endFrame;
     // groups that follow one another (as scenes did) leave no gap between them
     const parent = s.parent === null ? undefined : groupOf(c, s.parent);
-    if (parent && !parent.layers.length) {
+    if (parent && !parent.layers.length && !layered) {
       const cursor = i > 0 ? sibs[i - 1].endFrame : parent.startFrame;
       if (s.startFrame !== cursor)
         add(
@@ -441,7 +446,7 @@ export function lintDoc(
           add('timeline/beat', W, `edge ${edge}s is ${(off * 1000).toFixed(0)} ms off the beat`, `Snap to ${(Math.round(edge / beat) * beat).toFixed(3)}s.`);
       }
     }
-    if (i > 0 && (!s.transition || s.transition.type === 'cut'))
+    if (i > 0 && !layered && (!s.transition || s.transition.type === 'cut'))
       add('continuity/hard-cut', W, 'hard cut into this group', 'Add transition: { type: "fade", dur: 0.4 } or a push/zoom.');
     const len = s.end - s.start;
     // its groups are checked on their own: here they count as motion
@@ -717,7 +722,9 @@ export function lintDoc(
             'component/unknown',
             L,
             `<${tag}> is not one of the project's components`,
-            `Use one of ${Object.keys(opts.components).slice(0, 6).join(', ')}… (list_components).`,
+            FORMER_KIT.has(tag)
+              ? `<${tag}> was one of the M3 Expressive elements MOGA shipped; it ships none now, and this project is older than that. Bring it back from MOGA Hub: hub_import @m3e/${tag.slice(4)} (or import_item from a project that has it).`
+              : `Use one of ${Object.keys(opts.components).slice(0, 6).join(', ')}… (list_components).`,
           );
         else
           for (const [name, v, where] of componentProps(l)) {

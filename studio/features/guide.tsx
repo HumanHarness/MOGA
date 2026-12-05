@@ -22,7 +22,7 @@ import { Icon } from '../ui/icon';
 import { Enter } from '../ui/motion';
 import { refs, windowSize } from '../ui/panel';
 import { spots, type Point } from '../ui/spot';
-import { isSample, openSample, sampling } from './sample';
+import { isOfficialSample, openSample, sampling } from './sample';
 import { info } from '../store';
 import { here, scoped, type Win } from '../scope';
 import { guideNamed, hasGuide, prepare, remember, type Beat, type Gesture, type Guide, type Target, type Task } from './guides';
@@ -714,13 +714,13 @@ function Card(props: { last: boolean }) {
             ) : (
               <>
                 <Button label={tr('guide.later')} variant="text" onPress={endGuide} testID="guide-later" />
-                <If when={!isSample(info()?.name)}>
+                <If when={!isOfficialSample(info())}>
                   <Button label={tr('guide.here')} variant="tonal" disabled={sampling()} onPress={() => void playTask()} testID="guide-start-here" />
                 </If>
                 <Button
-                  label={isSample(info()?.name) ? tr('settings.start') : tr('guide.open_sample')}
+                  label={isOfficialSample(info()) ? tr('settings.start') : tr('guide.open_sample')}
                   disabled={sampling()}
-                  onPress={() => void (isSample(info()?.name) ? playTask() : withSample())}
+                  onPress={() => void (isOfficialSample(info()) ? playTask() : withSample())}
                   testID="guide-start"
                 />
               </>

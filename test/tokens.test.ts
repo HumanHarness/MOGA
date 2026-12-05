@@ -182,3 +182,36 @@ test('a search without kind finds a token by its id, name, pinyin, value and fol
   const open = await run('lookup', { ref: 'token:brand.primary' });
   assert.deepEqual([open.title, open.detail.$value, open.detail.name], ['品牌主色', '#d93025', '品牌主色']);
 });
+
+test('an ease is a token too: a curve or a transition that a keyframe names, refused when it would not ease', async () => {
+  const ctx = createContext(tmpProject());
+  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+  await run('put_token', { ref: '{poster.ease.breathe}', type: 'curve', value: { curve: 'inOutSine', dur: 1.4 }, description: 'Half a breath' });
+  await run('put_token', { ref: '{poster.ease.shift}', type: 'transition', value: { duration: '930ms', timingFunction: [0.85, 0.1, 0.05, 0.9] } });
+  const { easeSpec, flattenTokens } = await import('../core/core.ts');
+  const flat = flattenTokens(ctx.project.tokens());
+  assert.deepEqual(easeSpec({ ease: '{poster.ease.breathe}' }, flat), { kind: 'curve', name: 'inOutSine', d: 1.4, settle: 1.4 });
+  assert.deepEqual(easeSpec({ ease: '{poster.ease.shift}' }, flat), { kind: 'bezier', p: [0.85, 0.1, 0.05, 0.9], d: 0.93, settle: 0.93 });
+  // a hand-keyed segment that names one moves on it, and lint takes it as a token, not a raw ease
+  await run('put_composition', {
+    name: 'breath',
+    composition: {
+      version: 2,
+      meta: { width: 400, height: 400, fps: 10, duration: 3, theme: 'light' },
+      elements: [
+        { id: 'dot', type: 'shape', props: { x: 200, y: 200, w: 40, h: 40 }, anim: [{ prop: 'scale', to: 1.2, at: 0, ease: '{poster.ease.breathe}' }] },
+      ],
+    },
+  });
+  const lint = await run('lint', { composition: 'breath', render: false });
+  assert.ok(!lint.issues.some((x: any) => x.rule === 'token/raw-ease' || x.rule === 'token/unknown'), JSON.stringify(lint.issues));
+  // a value that would not ease is refused, naming its shape
+  await assert.rejects(run('put_token', { ref: '{poster.ease.bad}', type: 'curve', value: { curve: 'wobble', dur: 1 } }), /named curve/);
+  await assert.rejects(run('put_token', { ref: '{poster.ease.bad}', type: 'curve', value: { curve: 'outQuart' } }), /seconds above 0/);
+  await assert.rejects(
+    run('put_token', { ref: '{poster.ease.bad}', type: 'transition', value: { duration: '1s', timingFunction: [0, 0, 1] } }),
+    /cubic Bézier/,
+  );
+  // another ease token's ref is followed as it is
+  await run('put_token', { ref: '{poster.ease.calm}', type: 'curve', value: '{poster.ease.breathe}' });
+});

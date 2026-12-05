@@ -1,7 +1,7 @@
 // Encoding settings: final and draft as before, and each advanced setting reaching ffmpeg's arguments.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { encodeArgs, pixelFormat, scaleCrop, videoExt } from '../ops/encode.ts';
+import { encodeArgs, frameCrop, pixelFormat, scaleCrop, videoExt } from '../ops/encode.ts';
 
 test('final and draft keep their x264 settings; advanced settings replace them one by one', () => {
   assert.deepEqual(encodeArgs(30, false), ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-g', '60']);
@@ -41,4 +41,13 @@ test('a crop is cut to even sides inside the frame, at the render scale', () => 
   assert.deepEqual(scaleCrop({ x: 160, y: 140, w: 1600, h: 800 }, 0.5, 1920, 1080), { x: 80, y: 70, w: 800, h: 400 });
   // a box that runs off the frame keeps the part inside it
   assert.deepEqual(scaleCrop({ x: -101, y: 1000, w: 301, h: 200 }, 1, 1920, 1080), { x: 0, y: 1000, w: 200, h: 80 });
+});
+
+test('a whole frame that scales to an odd size is cut to even sides; an even one needs no crop', () => {
+  assert.equal(frameCrop(1080, 1350, 1, undefined), undefined);
+  assert.equal(frameCrop(1920, 1080, 0.5, undefined), undefined);
+  assert.deepEqual(frameCrop(1080, 1350, 0.5, undefined), { x: 0, y: 0, w: 540, h: 674 });
+  assert.deepEqual(frameCrop(1080, 1350, 0.1, undefined), { x: 0, y: 0, w: 108, h: 134 });
+  // a crop asked for wins
+  assert.deepEqual(frameCrop(1920, 1080, 0.5, { x: 160, y: 140, w: 1600, h: 800 }), { x: 80, y: 70, w: 800, h: 400 });
 });

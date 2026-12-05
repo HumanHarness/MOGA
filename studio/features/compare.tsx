@@ -12,33 +12,22 @@ import { compositionIcon, compositionLabel, elementIcon, elementLabel } from './
 import { computed, effect, signal, Storage, Text, View, WebView, type JSX, type WebViewRef } from 'nsh';
 import { base, inAppStage, WEB, type Region } from '../api';
 import { Box } from '../ui/pick-box';
-import { activeTab, compareLength, duration, lang, mode, playhead, playing, revision, stamp, timeline } from '../store';
+import { compareLength, duration, lang, mode, playhead, playing, revision, selection, stamp, timeline } from '../store';
 import { Slider } from '../ui/scrub';
 import { Chip } from '../ui/chip';
 import { Icon } from '../ui/icon';
 import { IconButton } from '../ui/button';
-import { changedSpan, changes, focused, loopOf, looping, openCompare, setLooping, unitName, whole } from './review';
+import { changedSpan, focused, loopOf, looping, openCompare, setLooping, unitName, whole } from './review';
 import { wheelScrub, type Wheel } from './wheel-scrub';
 import { clock, moved } from './compare-words';
 import { t as tr } from 'nsh/i18n';
 import { bind, onScope, perScope, scoped, scopeEffect } from '../scope';
 import { isOpen, PREVIEW } from '../panels';
+import { picksOf } from './feedback';
+import { comparing, DIFF_LOOK, diffHovered, diffStatus, stepUnits, target, units } from './diff-status';
 
-/** The tab in front is a compare tab. */
-export const comparing = () => activeTab()?.kind === 'compare';
-// these read straight off the tab, not kept in computeds of their own: one made from activeTab could keep the tab it
-// saw while a compare tab was opening, and show no change (nor its stages) once it was in front
-export const target = () => activeTab()?.compare ?? null;
-export const units = () => {
-  const t = target();
-  return t ? (changes()[`${t.from}..${t.to}`]?.units ?? []) : [];
-};
+export { comparing, target, units };
 const unit = () => (whole() ? null : (units().find((u) => u.id === focused()) ?? null));
-/** The step's elements on what the tab shows (its composition, or its asset). */
-const stepUnits = () => {
-  const t = target();
-  return units().filter((u) => (t?.composition ? u.composition === t.composition : !t?.asset || u.asset === t.asset));
-};
 /** Where the step's changes lie, on each side: drawn on the timeline, and what "align the changes" lines up. */
 export const spans = () => ({ before: changedSpan(stepUnits(), 'before'), after: changedSpan(stepUnits(), 'after') });
 /** The compositions the step changed: a step that reached several is looked at one composition at a time. */
@@ -54,7 +43,8 @@ export function pickLook(l: Look) {
   look.set(l);
   picked.set(l);
 }
-/** Where the wipe is (0–1 of the frame from the left), or how much of the old one shows over the new. */
+/** Where the wipe is (0–1 of the frame from the left), or how much of the new one shows through the old (0 the old
+ * alone, 1 the new alone: a drag to the right, toward the after side's tag, shows more of the after side). */
 const split = scoped(0.5);
 /** The whole frame, only the element looked at, or an asset alone. */
 const scope = scoped<'frame' | 'solo' | 'alone'>('frame');
@@ -104,22 +94,24 @@ const scrub = (e: Wheel, width: number) => {
   playhead.set(t);
 };
 /** Over a frame: hears the wheel (a stage's page would keep it), and, laid over each other, a drag sideways that sets
- * how much of the old one shows. Side by side, a press or a drag changes nothing: the look changes only when picked. */
+ * how much of the new one shows (to the right, more of it). Side by side, a press or a drag changes nothing: the look changes only when picked. */
 function DragLayer(props: { width: number; left?: number }) {
   const clamp = (v: number) => Math.max(0, Math.min(1, v));
   // the drag goes on from the point pressed, by how far the pointer went
   let from = { x: 0, split: 0.5 };
   const grant = (e: { locationX: number; pageX: number }) => {
+    if (look() !== 'onion') return;
     playing.set(false);
     from = { x: e.pageX, split: clamp(((props.left ?? 0) + e.locationX) / props.width) };
     split.set(from.split);
   };
-  const move = (e: { pageX: number }) => split.set(clamp(from.split + (e.pageX - from.x) / props.width));
+  const move = (e: { pageX: number }) => look() === 'onion' && split.set(clamp(from.split + (e.pageX - from.x) / props.width));
   return (
     <View
       class="absolute inset-0"
       onWheel={bind((e) => scrub(e, props.width))}
-      onStartShouldSetResponder={() => look() === 'onion'}
+      // every press on a frame stays on it: none falls through to the space around (where a tap plays, a drag scrubs)
+      onStartShouldSetResponder={() => true}
       // laid over each other, a sideways drag sets how much of the old one shows: a value, so the sideways arrows
       style={{ cursor: look() === 'onion' ? VALUE_DRAG : ARROW }}
       onResponderGrant={(e) => grant(inContent(e))}
@@ -263,7 +255,7 @@ function Stage(props: { version: string; side: 'before' | 'after'; testID: strin
   });
   // the changed elements, followed while they are outlined: the stage says where each is as the frame changes
   effect(() => {
-    const picks = marks() && look() === 'side' ? marked() : [];
+    const picks = look() === 'side' ? marked(props.side) : [];
     if (!picks.length) markBoxes[props.side].set([]);
     if (ready()) post({ type: 'follow', picks });
   });
@@ -280,7 +272,7 @@ function Stage(props: { version: string; side: 'before' | 'after'; testID: strin
       ready.set(true);
       post({ type: 'frame', t: at() });
       post({ type: 'solo', layers: soloLayers(), hidden: [] });
-    } else if ((m.type === 'boxes' || m.type === 'time') && m.boxes) markBoxes[props.side].set(marks() ? m.boxes : []);
+    } else if ((m.type === 'boxes' || m.type === 'time') && m.boxes) markBoxes[props.side].set(m.boxes);
     else if (m.type === 'error') why.set((m.message ?? '').includes('not found:') ? 'missing' : 'failed');
   };
   return (
@@ -324,36 +316,46 @@ function toggleMarks() {
   marks.set(!marks());
   void Storage.setItem('moga.compare-outline', marks() ? 'on' : 'off');
 }
-/** The changed elements to outline: the one looked at, or every element the step changed. */
-const marked = () =>
-  (whole() ? stepUnits() : unit() ? [unit()!] : []).filter((u) => u.kind === 'layer' && u.layer).map((u) => ({ scene: u.scene ?? '', layer: u.layer! }));
-/** Where each side's stage draws them on the frame shown (it answers as the frame changes); an element a side lacks
- * (added, removed) is outlined on the other only. */
+/** The element list's row resting under the pointer, or picked: outlined even with outlining off, and over the rest. */
+const stressed = () => new Set([...picksOf(selection()).map((k) => k.layer), ...(diffHovered() ? [diffHovered()!] : [])]);
+/** The changed elements to outline on a side: the one looked at, or every element the step changed (with outlining off,
+ * only the list's row stressed). A changed one is outlined on both sides, one added only after, one removed only before. */
+const marked = (side: 'before' | 'after') =>
+  (whole() ? stepUnits() : unit() ? [unit()!] : [])
+    .filter((u) => u.kind === 'layer' && u.layer && u.status !== (side === 'before' ? 'added' : 'removed') && (marks() || stressed().has(u.layer)))
+    .map((u) => ({ scene: u.scene ?? '', layer: u.layer! }));
+/** Where each side's stage draws them on the frame shown (it answers as the frame changes). */
 type Mark = { layer: string; box: Region };
 const markBoxes = { before: scoped<Mark[]>([]), after: scoped<Mark[]>([]) };
 function Marks(props: { side: 'before' | 'after'; width: number }) {
   const W = () => timeline()?.width ?? 1920,
     H = () => timeline()?.height ?? 1080;
   const k = () => props.width / W();
+  const on = () => new Set(marked(props.side).map((m) => m.layer));
   // a layer over (nearly) the whole frame, a background or a grain, would only tint it all: those are not outlined
-  const shown = () => markBoxes[props.side]().filter((b) => b.box.w * b.box.h < 0.8 * W() * H());
+  // unless the list's row stresses it
+  const shown = () => markBoxes[props.side]().filter((b) => on().has(b.layer) && (stressed().has(b.layer) || b.box.w * b.box.h < 0.8 * W() * H()));
+  // what happened to each, in its colour: changed amber, added green, removed red (diff-status.ts)
+  const label = (layer: string) => {
+    const s = diffStatus().get(layer);
+    return s ? DIFF_LOOK[s] : elementLabel(layer);
+  };
   return (
-    <If when={marks()}>
-      <View class="absolute inset-0 overflow-hidden" style={{ pointerEvents: 'none' }}>
-        {shown().map((b) => (
-          <Box
-            box={b.box}
-            name={b.layer}
-            icon={elementIcon(b.layer)}
-            strong
-            k={k()}
-            frame={{ w: W(), h: H() }}
-            label={elementLabel(b.layer)}
-            testID={`compare-mark-${props.side}`}
-          />
-        ))}
-      </View>
-    </If>
+    <View class="absolute inset-0 overflow-hidden" style={{ pointerEvents: 'none' }}>
+      {shown().map((b) => (
+        <Box
+          box={b.box}
+          name={b.layer}
+          icon={elementIcon(b.layer)}
+          // one stressed from the list stands out; the rest stay strong while none is
+          strong={!stressed().size || stressed().has(b.layer)}
+          k={k()}
+          frame={{ w: W(), h: H() }}
+          label={label(b.layer)}
+          testID={`compare-mark-${props.side}-${diffStatus().get(b.layer) ?? 'changed'}`}
+        />
+      ))}
+    </View>
   );
 }
 
@@ -418,7 +420,7 @@ function Both(props: { width: number; height: number; stacked?: boolean; drag: (
           when={look() === 'wipe'}
           else={
             <>
-              <View class="absolute inset-0" style={{ opacity: split(), pointerEvents: 'none' }}>
+              <View class="absolute inset-0" style={{ opacity: 1 - split(), pointerEvents: 'none' }} testID="onion-before">
                 <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
               </View>
               <DragLayer width={w()} />
@@ -586,24 +588,27 @@ export const changedRanges = () => {
 };
 
 /** What the preview shows in a compare tab, in the room the stage would have: the frames get all of it. */
+/** Each frame's size in `room` (and whether two stand one over the other): the frames take all the room, how they are
+ * looked at and the verdicts being in the review side panel. The preview's drag around them scrubs by this width. */
+export function compareFrame(room: { width: number; height: number }) {
+  const aw = timeline()?.width ?? 16,
+    ah = timeline()?.height ?? 9;
+  const H = Math.max(80, room.height - 24),
+    W = room.width;
+  const fit = (w: number, h: number) => Math.max(0, Math.min(w / aw, h / ah));
+  if (look() !== 'side') {
+    const k = fit(W, H);
+    return { width: Math.floor(aw * k), height: Math.floor(ah * k), stacked: false };
+  }
+  // side by side, or one over the other: whichever gives the two frames more room
+  const row = fit((W - 16) / 2, H),
+    col = fit(W, (H - 16) / 2);
+  const k = Math.max(row, col);
+  return { width: Math.floor(aw * k), height: Math.floor(ah * k), stacked: col > row };
+}
+
 export function CompareStage(props: { room: { width: number; height: number } }) {
-  const frame = computed(() => {
-    const aw = timeline()?.width ?? 16,
-      ah = timeline()?.height ?? 9;
-    // the frames take all the room: how they are looked at, and the verdicts, are in the review side panel
-    const H = Math.max(80, props.room.height - 24),
-      W = props.room.width;
-    const fit = (w: number, h: number) => Math.max(0, Math.min(w / aw, h / ah));
-    if (look() !== 'side') {
-      const k = fit(W, H);
-      return { width: Math.floor(aw * k), height: Math.floor(ah * k), stacked: false };
-    }
-    // side by side, or one over the other: whichever gives the two frames more room
-    const row = fit((W - 16) / 2, H),
-      col = fit(W, (H - 16) / 2);
-    const k = Math.max(row, col);
-    return { width: Math.floor(aw * k), height: Math.floor(ah * k), stacked: col > row };
-  });
+  const frame = computed(() => compareFrame(props.room));
   return (
     <If when={target()}>
       <View class="flex-1 items-center justify-center self-stretch" style={{ width: props.room.width }} testID="compare">

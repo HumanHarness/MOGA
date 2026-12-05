@@ -25,7 +25,11 @@ import {
 import type { CompiledGroup } from '../core/types.ts';
 import type { Compiled, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
 import './protocol.ts';
+import { AROUND, FONTS, layersAround, stageFonts } from './progressive.ts';
 import { Footage, drawFrame } from './footage.ts';
+import { BLUR, play as pace } from './pace.ts';
+import { FrameCache, prefetcher } from './frame-cache.ts';
+import { paintClip } from './inline-clip.ts';
 import * as diag from './diag.ts';
 import { CodeFrame } from './code.ts';
 import { Sounds } from './sound.ts';
@@ -56,7 +60,7 @@ type Still = { want: string; busy: boolean; waiters: { src: string; done: () => 
  * One composition drawn into a root element: the page's own (#stage), or a nested one inside a composition layer,
  * which draws its own groups, camera and transitions at its own size and frame rate (AE's precomp).
  */
-type View = { C: Compiled; paint(t: number): void; style(): void; clips(): string[] };
+type View = { C: Compiled; paint(t: number): void; warm(t: number): void; style(): void; clips(only?: Set<CompiledLayer>): string[] };
 type Theme = 'light' | 'dark';
 
 {
@@ -65,6 +69,8 @@ type Theme = 'light' | 'dark';
     theme: Theme = 'light',
     view: View | null = null,
     lastT = 0;
+  /** The fonts of the rest of the film, while the preview loads them after its first frame (load); null once in. */
+  let everything: Promise<unknown> | null = null;
 
   // A project file ("/media/x.webp") is fetched next to this page: the Studio serves a project it switched to under
   // /p/<id>/ (this page is <base>/runtime/stage.html), so a path from the server's root would reach another project.
@@ -103,14 +109,6 @@ type Theme = 'light' | 'dark';
     return Array.from(text);
   }
 
-  const FONTS: Record<string, string> = {
-    sans: '',
-    serif: "'Noto Serif', 'Noto Sans SC', serif",
-    mono: "'JetBrains Mono', 'Noto Sans SC', monospace",
-    // M3 Expressive's own face (runtime/m3e.css): a variable font, so fontWeight can move smoothly from 1 to 1000
-    flex: "'Google Sans Flex Variable', 'Noto Sans SC', sans-serif",
-  };
-
   // a prop as its schema types it ("0.5" from attrs is a number), a token reference as its value in the theme shown
   /** A code element's "param:<name>" props at this time, by name: what its page reads (MOGA_CODE.params). */
   function params(p: Record<string, unknown>): Record<string, unknown> {
@@ -126,6 +124,7 @@ type Theme = 'light' | 'dark';
   }
 
   let cubes = new Map<string, Cube | null>();
+  const fontsFor = stageFonts((face, text) => document.fonts.load(face, text));
   let pending: Promise<void>[] = [];
   function makeView(root: HTMLDivElement, C: Compiled, depth = 0): View {
     const nodes = new Map<string, LayerEl>(),
@@ -314,7 +313,11 @@ type Theme = 'light' | 'dark';
     }
 
     // a focus written "@<element>" follows that element's z (core/depth.ts)
-    const cameraAt = (scene: CompiledGroup, lt: number, t: number): Cam | null => (scene.camera ? camOf(cameraProps(scene.camera, lt, t, C, theme)) : null);
+    const cameraAt = (scene: CompiledGroup, lt: number, t: number): Cam | null =>
+      scene.camera ? camOf(memo.at(t, scene.camera, () => cameraProps(scene.camera!, lt, t, C, theme))) : null;
+    /** Each element's values at a time, kept around the playhead (runtime/frame-cache.ts). */
+    const memo = new FrameCache<Record<string, any>>();
+    const propsAt = (l: CompiledLayer, t: number) => memo.at(t, l, () => layerProps(l, t - l.start, C, theme));
 
     function paintLayer(e: LayerEl, l: CompiledLayer, p: Record<string, any>, lt: number, cam: Cam) {
       const bob = l.idle ? Math.sin(lt * Math.PI * 2 * 0.3 + l.id.length) * 6 : 0;
@@ -508,7 +511,10 @@ type Theme = 'light' | 'dark';
     let defs: SVGSVGElement | null = null;
     function motionBlur(e: LayerEl, l: CompiledLayer, p: Record<string, any>, lt: number, cam: Cam, prev: Cam | null) {
       const angle = prev ? cam.shutter! : l.motionBlur === true ? 180 : Number(l.motionBlur) || 0;
-      const [dx, dy] = streak(l, p, layerProps(l, lt - angle / 360 / C.meta.fps, C, theme), cam, prev, C.meta.width, C.meta.height);
+      const [sx, sy] = streak(l, p, layerProps(l, lt - angle / 360 / C.meta.fps, C, theme), cam, prev, C.meta.width, C.meta.height);
+      // playing behind, a streak is shortened (runtime/pace.ts BLUR)
+      const k = Math.min(1, blur.reach / (Math.hypot(sx, sy) || 1)),
+        [dx, dy] = [sx * k, sy * k];
       if (Math.hypot(dx, dy) < 1) return;
       defs ??= svgDefs(root);
       const id = `mb-${depth}-${l.id}`.replace(/[^\w-]/g, '_');
@@ -518,7 +524,7 @@ type Theme = 'light' | 'dark';
         f.id = id;
         defs.appendChild(f);
       }
-      streakFilter(f, dx, dy, Number(p.w) || 0, Number(p.h) || 0);
+      streakFilter(f, dx, dy, Number(p.w) || 0, Number(p.h) || 0, blur.taps);
       e.style.filter = `url(#${id}) ${e.style.filter}`.trim();
     }
 
@@ -526,7 +532,7 @@ type Theme = 'light' | 'dark';
       const fps = C.meta.fps;
       const t = (Number(p.in) || 0) + Math.max(0, lt - (Number(p.start) || 0)) * (p.rate === undefined ? 1 : Number(p.rate));
       // a clip handed in with the document (the web version's preview, which has no stage server) plays in a video element
-      if (/^(data|blob):/.test(String(p.src))) return paintClip(e, p, t, fps);
+      if (/^(data|blob):/.test(String(p.src))) return void pending.push(paintClip(e, p, t, fps));
       const img = e.firstElementChild as HTMLImageElement;
       const clip = clipSrc(String(p.src));
       const n = Math.floor(t * fps + 1e-6);
@@ -623,7 +629,21 @@ type Theme = 'light' | 'dark';
     };
     const sceneBlur = sceneBlurrer(() => (defs ??= svgDefs(root)), depth);
 
+    /** Works out what frame t draws, without drawing it: the cache filled ahead of the playhead. */
+    function warm(t: number) {
+      for (const { group: scene, lt } of groupsAt(C, t)) {
+        cameraAt(scene, lt, t);
+        for (const l of scene.layers) {
+          if (l.type === 'adjustment' || !layerLive(l, scene, t)) continue;
+          const p = propsAt(l, t);
+          const sub = nodes.get(l.id)?._v;
+          const ct = sub && l.type === 'composition' ? nestedTime(p, t - l.start, sub.C) : null;
+          if (ct !== null) sub!.warm(ct);
+        }
+      }
+    }
     function paint(t: number) {
+      memo.near(t);
       const live = groupsAt(C, t);
       const ids = new Set(live.map((x) => x.group.id));
       for (const [id, se] of sceneEls) if (!ids.has(id)) hideScene(id, se);
@@ -691,7 +711,7 @@ type Theme = 'light' | 'dark';
           continue;
         }
         const own = t - l.start;
-        const p = onCard(l, layerProps(l, own, C, theme), scene.layers, (m) => layerProps(m, t - m.start, C, theme));
+        const p = onCard(l, propsAt(l, t), scene.layers, (m) => propsAt(m, t));
         paintLayer(e, l, p, own, cam || NO_CAM);
         const s = cam?.lens ? placeInDepth(e, l, p, cam, C.meta.width, C.meta.height) : 1;
         if ((l.motionBlur || (prev && !l.fixed && !p.points)) && s) motionBlur(e, l, p, own, cam?.lens && !prev ? { ...cam, zoom: s } : cam || NO_CAM, prev);
@@ -702,15 +722,18 @@ type Theme = 'light' | 'dark';
     return {
       C,
       paint,
+      warm,
       style() {
+        memo.clear();
         cssVars();
         for (const s of subs) s.style();
       },
-      clips: () => [
+      // its clips, or only those of these elements (at any depth)
+      clips: (only?: Set<CompiledLayer>) => [
         ...layersOf(C)
-          .filter((l) => l.type === 'video' && !/^(data|blob):/.test(String(l.props.src)))
+          .filter((l) => l.type === 'video' && !/^(data|blob):/.test(String(l.props.src)) && (!only || only.has(l)))
           .map((l) => clipSrc(String(l.props.src)) + '@' + C.meta.fps),
-        ...subs.flatMap((s) => s.clips()),
+        ...subs.flatMap((s) => s.clips(only)),
       ],
     };
   }
@@ -718,6 +741,13 @@ type Theme = 'light' | 'dark';
   // Playing on the stage's own clock: frame n is always t = n / fps, counted from when play began, so a slow frame
   // never stretches time; video layers decode their clips in the page while it plays (runtime/footage.ts).
   let playing = false;
+  /** Motion blur's quality: lower while playing falls behind (runtime/pace.ts), full when still and in renders. */
+  let blur = BLUR[0]!;
+  /** Frames worked out ahead of the playhead (runtime/frame-cache.ts): 3 s of them, while still and while playing. */
+  const AHEAD = 180;
+  let warmed = -1;
+  const ahead = prefetcher((n) => view?.warm(n / C.meta.fps), { ahead: AHEAD });
+  const still = () => C && ahead.start(Math.round(lastT * C.meta.fps) + 1);
   /** painting as the playhead is jumped or dragged (scrub): decoded frames, not stills */
   let scrubbing = false;
   let playGen = 0;
@@ -726,10 +756,12 @@ type Theme = 'light' | 'dark';
   const decoded = new Map<string, Footage>();
   const opening = new Map<string, Promise<Footage | null>>();
   /** Plays from time t; onFrame hears each frame painted, and the end (null). Resolves once the clock has started. */
-  async function play(from: number, onFrame?: (t: number | null) => void) {
+  async function play(from: number, onFrame?: (t: number | null) => void, onBuffering?: (on: boolean) => void) {
     pause();
     clearTimeout(idle);
     const gen = ++playGen;
+    ahead.stop();
+    warmed = -1;
     const fps = C.meta.fps;
     const n0 = Math.round(from * fps);
     // open every clip and decode its first frame before the clock starts, as a player buffers before it plays
@@ -745,34 +777,28 @@ type Theme = 'light' | 'dark';
     playing = true;
     // the first frame of every layer is decoded before the clock starts (at most a few seconds)
     for (let i = 0; i < 100 && gen === playGen; i++) {
-      await renderFrame(n0 / fps);
+      await renderFrame(n0 / fps, false);
       if (!held) break;
       await new Promise((r) => setTimeout(r, 30));
     }
     if (gen !== playGen) return;
     // with sound, the sound card's clock is the clock (what is heard is never ahead of or behind the picture);
-    // without, or where the page may not play sound, the page's
-    const heard = await sounds.start(C.meta.sounds ?? [], n0 / fps);
-    if (gen !== playGen) return sounds.stop();
-    const t0 = performance.now();
-    const elapsed = heard ?? (() => (performance.now() - t0) / 1000);
-    let last = -1;
-    const step = () => {
-      if (gen !== playGen) return;
-      const n = n0 + Math.max(0, Math.floor(elapsed() * fps));
-      if (n >= C.frames) {
-        pause();
-        onFrame?.(null);
-        return;
-      }
-      requestAnimationFrame(step);
-      if (n !== last) {
-        last = n;
-        renderFrame(n / fps);
-        onFrame?.(n / fps);
-      }
-    };
-    requestAnimationFrame(step);
+    // without, or where the page may not play sound, the page's. Every frame is drawn: one that takes too long
+    // stalls playing instead of being skipped (runtime/pace.ts)
+    await pace({
+      fps,
+      from: n0,
+      frames: C.frames,
+      sound: (t) => sounds.start(C.meta.sounds ?? [], t),
+      hush: () => sounds.stop(),
+      draw: (n, b) => ((blur = b), renderFrame(n / fps)),
+      shown: (n) => (n === null ? (pause(), onFrame?.(null)) : onFrame?.(n / fps)),
+      buffering: (on) => onBuffering?.(on),
+      live: () => gen === playGen,
+      spare: (n, until) => {
+        for (warmed = Math.max(warmed, n); warmed < n + AHEAD && performance.now() < until;) view!.warm(++warmed / fps);
+      },
+    });
   }
   function openClip(key: string, at: number) {
     if (!opening.has(key))
@@ -813,8 +839,9 @@ type Theme = 'light' | 'dark';
    * still, for a clip the page cannot decode), or after `wait` ms: the preview's first frame of a composition, with
    * no still made for it (a 4K still takes ffmpeg a second, a decoder a tenth of that).
    */
-  async function show(t: number, wait: number) {
-    const keys = [...new Set(view!.clips())];
+  async function show(t: number, wait: number, only?: Set<CompiledLayer>) {
+    // the clips of what is on screen around t: the rest open as they are needed
+    const keys = [...new Set(view!.clips(only))];
     scrub(t);
     const end = performance.now() + wait;
     const until = (ok: () => boolean) =>
@@ -846,10 +873,13 @@ type Theme = 'light' | 'dark';
       });
     }
     renderFrame(t);
+    still();
   }
   /** Stops playing; the stage settles on the still of the frame it was on. Returns that time. */
   function pause() {
     scrubbing = false;
+    blur = BLUR[0]!;
+    still();
     playGen++;
     sounds.stop();
     clearTimeout(idle);
@@ -862,56 +892,14 @@ type Theme = 'light' | 'dark';
 
   const sounds = new Sounds(local);
 
-  const clips = new Map<string, Promise<string>>();
-  // a clip that cannot play (a format the browser lacks, bytes that do not decode) fires `error` and never the event
-  // waited for: the frame goes on without it rather than waiting forever
-  const once = (v: HTMLVideoElement, ev: string) =>
-    new Promise<void>((r) => {
-      const done = () => {
-        v.removeEventListener(ev, done);
-        v.removeEventListener('error', done);
-        r();
-      };
-      v.addEventListener(ev, done);
-      v.addEventListener('error', done);
-    });
-  function paintClip(e: LayerEl, p: Record<string, any>, t: number, fps: number) {
-    let v = e.firstElementChild as HTMLVideoElement;
-    if (v.tagName !== 'VIDEO') {
-      const nv = document.createElement('video');
-      nv.muted = true;
-      nv.playsInline = true;
-      nv.preload = 'auto';
-      nv.style.cssText = 'width:100%;height:100%;display:block;border-radius:inherit';
-      e.replaceChild(nv, v);
-      v = nv;
-    }
-    v.style.objectFit = String(p.fit || 'cover');
-    const src = String(p.src);
-    if (!clips.has(src)) clips.set(src, src.startsWith('blob:') ? Promise.resolve(src) : fetch(src).then(async (r) => URL.createObjectURL(await r.blob())));
-    const el = v;
-    pending.push(
-      (async () => {
-        const url = await clips.get(src)!;
-        if (el.dataset.src !== src) {
-          el.dataset.src = src;
-          el.src = url;
-          await once(el, 'loadeddata');
-        }
-        const at = Math.min(t, Math.max(0, el.duration - 1e-3));
-        if (Math.abs(el.currentTime - at) > 0.5 / fps) {
-          el.currentTime = at;
-          await once(el, 'seeked');
-        }
-      })().catch(() => {}),
-    );
-  }
-
-  function renderFrame(t: number): Promise<void> | void {
+  /** Paints t; the promise (when there is one) resolves once all of it shows, the rest of the film's glyphs too unless
+   * `rest` is false (playing starts without them: the browser draws them as they land). */
+  function renderFrame(t: number, rest = true): Promise<void> | void {
     lastT = t;
     pending = [];
     held = 0;
     diag.span('stage.paint', () => view!.paint(t));
+    if (everything && rest) pending.push(everything.then(() => {}));
     if (pending.length) return Promise.all(pending).then(() => {});
   }
 
@@ -966,37 +954,32 @@ type Theme = 'light' | 'dark';
       await done;
     }
     await Promise.all([...stage.querySelectorAll<HTMLElement>('.layer.html[data-src]')].map((e) => fillHtml(e, e.dataset.src!)));
-    const families = new Set(
-      docs.flatMap((c) =>
-        layersOf(c)
-          .map((l) => String(l.props.font || 'sans'))
-          .filter((f) => !(f in FONTS)),
-      ),
-    );
     // fonts are bundled (fontsource) so frames match on every machine; preload every glyph the doc uses,
-    // otherwise unicode-range chunks load lazily mid-render and frames differ run to run
-    const text = docs.flatMap((c) => layersOf(c).map((l) => String(l.props.text || '') + JSON.stringify(l.props.attrs || ''))).join('');
-    await Promise.all(
-      ['400', '500', '600', '700', '800'].flatMap((w) => [
-        document.fonts.load(`${w} 40px Roboto`, text),
-        document.fonts.load(`${w} 40px "Noto Sans SC"`, text),
-        document.fonts.load(`${w} 40px "Google Sans Flex Variable"`, text),
-      ]),
-    );
-    await Promise.all(
-      ['400', '500'].flatMap((w) => [document.fonts.load(`${w} 40px "Noto Serif"`, text), document.fonts.load(`${w} 40px "JetBrains Mono"`, text)]),
-    );
-    await Promise.all([...families].flatMap((f) => ['400', '700'].map((w) => document.fonts.load(`${w} 40px "${f}"`, text).catch(() => []))));
+    // otherwise unicode-range chunks load lazily mid-render and frames differ run to run. The preview (live) loads
+    // those of what is on screen around the frame it shows first, and the rest once that frame is drawn, while its
+    // clips there start decoding; a render waits for all of them.
+    if (at !== undefined) lastT = Math.min(at, duration(C));
+    const near = live ? new Set(layersAround(C, lastT, AROUND, theme)) : null;
+    if (near) for (const key of new Set(view.clips(near))) openClip(key, key.lastIndexOf('@'));
+    const all = () =>
+      fontsFor(
+        docs,
+        docs.flatMap((c) => layersOf(c)),
+      );
+    everything = null;
+    await (near ? fontsFor(docs, [...near]) : all());
     await document.fonts.ready;
     await Promise.all([...stage.querySelectorAll('img')].map((i) => i.decode().catch(() => {})));
-    if (at !== undefined) lastT = Math.min(at, duration(C));
     // the preview (live) shows its first frame as the playhead does when dragged: decoded in the page; unless
     // playing began while the document loaded, which paints it
-    const first = live ? playGen === loading && show(lastT, wait ?? 3000) : renderFrame(lastT);
+    const first = live ? playGen === loading && show(lastT, wait ?? 3000, near ?? undefined) : renderFrame(lastT);
     if (first) await (wait === undefined || live ? first : Promise.race([first, new Promise((r) => setTimeout(r, wait))]));
     // the duration says the load is done: a host that waits for it paints after the load's own first frame, not before
     if (C !== next) return;
     [window.TOTAL, window.FRAMES, window.SETTLE] = [duration(C), C.frames, stage.querySelector('canvas.adjust') ? 1 : 0];
+    // the rest of the film in the background: a frame painted before its glyphs are in is drawn again by the browser
+    // when they land, and a render's frame waits for them (renderFrame)
+    const rest: Promise<unknown> | null = near && (everything = all().finally(() => everything === rest && (everything = null)));
   }
   function setTheme(th: Theme) {
     theme = th;
@@ -1016,6 +999,7 @@ type Theme = 'light' | 'dark';
     play,
     pause,
     scrub,
+    complete: () => !everything,
     get compiled() {
       return C;
     },
