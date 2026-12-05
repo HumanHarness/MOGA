@@ -31,7 +31,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`comment-frame-${colorScheme}`));
     await app.press('id:comment-frame');
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
-    await app.hover('id:toolbar-range');
     // the toolbar is about the frame and the elements on it, all of them
     await app.waitUntil(() => app.texts().some((t) => t === `${ON_FRAME.length} 个组件`), { timeout: 5000 });
     await app.wait(400);
