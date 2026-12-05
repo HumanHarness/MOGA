@@ -116,3 +116,35 @@ export function stageFonts(load: (face: string, text: string) => Promise<unknown
     ]);
   };
 }
+
+/**
+ * A task that waits for the stage to be still: it runs `ms` after it is set, each busy() (a frame scrubbed or played)
+ * pushes that back, and now() runs it at once (a render, which waits for it). Loading the rest of a film's fonts
+ * while a person drags the playhead makes each frame slower (every font that lands lays the words out again).
+ */
+export function whenStill(ms = 500) {
+  let task: (() => void) | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const now = () => {
+    const f = task;
+    task = null;
+    clearTimeout(timer);
+    f?.();
+  };
+  const wait = () => {
+    clearTimeout(timer);
+    timer = setTimeout(now, ms);
+  };
+  return {
+    set(f: (() => void) | null) {
+      task = f;
+      if (f) wait();
+      else clearTimeout(timer);
+    },
+    busy: () => void (task && wait()),
+    now,
+    get waiting() {
+      return !!task;
+    },
+  };
+}

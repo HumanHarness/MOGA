@@ -74,3 +74,26 @@ test('a face with nothing for the glyphs yet is asked again', async () => {
   await ask(['Site'], 'xy');
   assert.deepEqual(asked, ['xy', 'xy']);
 });
+
+test('the rest of the film loads once the stage is still, or at once for a render', async () => {
+  const { whenStill } = await import('../runtime/progressive.ts');
+  let ran = 0;
+  const rest = whenStill(30);
+  rest.set(() => ran++);
+  // dragged: each frame pushes it back
+  for (let i = 0; i < 4; i++) {
+    await new Promise((r) => setTimeout(r, 15));
+    rest.busy();
+  }
+  assert.equal(ran, 0, 'not while the playhead moves');
+  assert.equal(rest.waiting, true);
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(ran, 1, 'once it stood still');
+  assert.equal(rest.waiting, false);
+  // a render asks for it now
+  rest.set(() => ran++);
+  rest.now();
+  assert.equal(ran, 2);
+  rest.now();
+  assert.equal(ran, 2, 'once');
+});

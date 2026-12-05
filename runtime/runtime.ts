@@ -25,8 +25,9 @@ import {
 import type { CompiledGroup } from '../core/types.ts';
 import type { Compiled, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
 import './protocol.ts';
-import { AROUND, FONTS, layersAround, stageFonts } from './progressive.ts';
+import { AROUND, FONTS, layersAround, stageFonts, whenStill } from './progressive.ts';
 import { Footage, drawFrame } from './footage.ts';
+import { paintClip } from './inline-clip.ts';
 import * as diag from './diag.ts';
 import { CodeFrame } from './code.ts';
 import { Sounds } from './sound.ts';
@@ -68,6 +69,8 @@ type Theme = 'light' | 'dark';
     lastT = 0;
   /** The fonts of the rest of the film, while the preview loads them after its first frame (load); null once in. */
   let everything: Promise<unknown> | null = null;
+  /** …which start once the stage is still: not while the playhead is dragged or plays. */
+  const rest = whenStill();
 
   // A project file ("/media/x.webp") is fetched next to this page: the Studio serves a project it switched to under
   // /p/<id>/ (this page is <base>/runtime/stage.html), so a path from the server's root would reach another project.
@@ -522,7 +525,7 @@ type Theme = 'light' | 'dark';
       const fps = C.meta.fps;
       const t = (Number(p.in) || 0) + Math.max(0, lt - (Number(p.start) || 0)) * (p.rate === undefined ? 1 : Number(p.rate));
       // a clip handed in with the document (the web version's preview, which has no stage server) plays in a video element
-      if (/^(data|blob):/.test(String(p.src))) return paintClip(e, p, t, fps);
+      if (/^(data|blob):/.test(String(p.src))) return void pending.push(paintClip(e, p, t, fps));
       const img = e.firstElementChild as HTMLImageElement;
       const clip = clipSrc(String(p.src));
       const n = Math.floor(t * fps + 1e-6);
@@ -765,7 +768,7 @@ type Theme = 'light' | 'dark';
       requestAnimationFrame(step);
       if (n !== last) {
         last = n;
-        renderFrame(n / fps);
+        renderFrame(n / fps, false);
         onFrame?.(n / fps);
       }
     };
@@ -843,7 +846,7 @@ type Theme = 'light' | 'dark';
         repaintSoon();
       });
     }
-    renderFrame(t);
+    renderFrame(t, false);
   }
   /** Stops playing; the stage settles on the still of the frame it was on. Returns that time. */
   function pause() {
@@ -860,59 +863,16 @@ type Theme = 'light' | 'dark';
 
   const sounds = new Sounds(local);
 
-  const clips = new Map<string, Promise<string>>();
-  // a clip that cannot play (a format the browser lacks, bytes that do not decode) fires `error` and never the event
-  // waited for: the frame goes on without it rather than waiting forever
-  const once = (v: HTMLVideoElement, ev: string) =>
-    new Promise<void>((r) => {
-      const done = () => {
-        v.removeEventListener(ev, done);
-        v.removeEventListener('error', done);
-        r();
-      };
-      v.addEventListener(ev, done);
-      v.addEventListener('error', done);
-    });
-  function paintClip(e: LayerEl, p: Record<string, any>, t: number, fps: number) {
-    let v = e.firstElementChild as HTMLVideoElement;
-    if (v.tagName !== 'VIDEO') {
-      const nv = document.createElement('video');
-      nv.muted = true;
-      nv.playsInline = true;
-      nv.preload = 'auto';
-      nv.style.cssText = 'width:100%;height:100%;display:block;border-radius:inherit';
-      e.replaceChild(nv, v);
-      v = nv;
-    }
-    v.style.objectFit = String(p.fit || 'cover');
-    const src = String(p.src);
-    if (!clips.has(src)) clips.set(src, src.startsWith('blob:') ? Promise.resolve(src) : fetch(src).then(async (r) => URL.createObjectURL(await r.blob())));
-    const el = v;
-    pending.push(
-      (async () => {
-        const url = await clips.get(src)!;
-        if (el.dataset.src !== src) {
-          el.dataset.src = src;
-          el.src = url;
-          await once(el, 'loadeddata');
-        }
-        const at = Math.min(t, Math.max(0, el.duration - 1e-3));
-        if (Math.abs(el.currentTime - at) > 0.5 / fps) {
-          el.currentTime = at;
-          await once(el, 'seeked');
-        }
-      })().catch(() => {}),
-    );
-  }
-
   /** Paints t; the promise (when there is one) resolves once all of it shows, the rest of the film's glyphs too unless
-   * `rest` is false (playing starts without them: the browser draws them as they land). */
-  function renderFrame(t: number, rest = true): Promise<void> | void {
+   * `all` is false (scrubbing and playing go on without them: the browser draws them as they land). */
+  function renderFrame(t: number, all = true): Promise<void> | void {
     lastT = t;
     pending = [];
     held = 0;
     diag.span('stage.paint', () => view!.paint(t));
-    if (everything && rest) pending.push(everything.then(() => {}));
+    if (all) rest.now();
+    else rest.busy();
+    if (everything && all) pending.push(everything.then(() => {}));
     if (pending.length) return Promise.all(pending).then(() => {});
   }
 
@@ -980,6 +940,7 @@ type Theme = 'light' | 'dark';
         docs.flatMap((c) => layersOf(c)),
       );
     everything = null;
+    rest.set(null);
     await (near ? fontsFor(docs, [...near]) : all());
     await document.fonts.ready;
     await Promise.all([...stage.querySelectorAll('img')].map((i) => i.decode().catch(() => {})));
@@ -992,7 +953,10 @@ type Theme = 'light' | 'dark';
     [window.TOTAL, window.FRAMES, window.SETTLE] = [duration(C), C.frames, stage.querySelector('canvas.adjust') ? 1 : 0];
     // the rest of the film in the background: a frame painted before its glyphs are in is drawn again by the browser
     // when they land, and a render's frame waits for them (renderFrame)
-    const rest: Promise<unknown> | null = near && (everything = all().finally(() => everything === rest && (everything = null)));
+    if (near)
+      rest.set(() => {
+        const p: Promise<unknown> = (everything = all().finally(() => everything === p && (everything = null)));
+      });
   }
   function setTheme(th: Theme) {
     theme = th;
@@ -1012,7 +976,7 @@ type Theme = 'light' | 'dark';
     play,
     pause,
     scrub,
-    complete: () => !everything,
+    complete: () => !everything && !rest.waiting,
     get compiled() {
       return C;
     },

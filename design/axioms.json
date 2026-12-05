@@ -182,6 +182,7 @@
         "runtime/quiet-menu.ts",
         "runtime/region.ts",
         "runtime/progressive.ts",
+        "runtime/inline-clip.ts",
         "core/near.ts",
         "core/element-colors.ts",
         "ops/stage-server.ts"
