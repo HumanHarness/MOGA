@@ -74,7 +74,7 @@ const walk = (ls: El[], f: (l: El) => void) => ls.forEach((l) => (f(l), l.elemen
 
 /** How the project drew the part: what was made at less than the frame's size, and what fills the frame for a small part. */
 function judge(project: Project, uses: number) {
-  const docs = Object.fromEntries(project.list('compositions').map((n) => [n, migrate(project.get('compositions', n)) as unknown as Doc]));
+  const docs: Record<string, Doc> = Object.fromEntries(project.list('compositions').map((n) => [n, migrate(project.get('compositions', n)) as unknown as Doc]));
   const frame = docs.main?.meta ?? { width: 1920, height: 1080 };
   const area = frame.width * frame.height;
   // a part drawn the size of the frame: a code element whose box is (nearly) the frame's, or a composition of the frame's size nested more than once
@@ -87,7 +87,8 @@ function judge(project: Project, uses: number) {
       if (l.type === 'code') {
         const w = Number(p.w) || d.meta.width,
           h = Number(p.h) || d.meta.height;
-        if (w * h >= 0.8 * d.meta.width * d.meta.height) fullFrame++;
+        // the film's frame, not the frame of a small composition the code fills (that is the part at its own size)
+        if (w * h >= 0.8 * area) fullFrame++;
         else count(`code:${name}:${String(p.html ?? '').length}`);
       }
       if (l.type === 'composition' && p.composition) {
