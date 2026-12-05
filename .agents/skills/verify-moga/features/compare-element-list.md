@@ -16,7 +16,7 @@ Open 历史, press a version that wrote a composition; the preview opens it befo
 
 ## Driving it with verify-moga
 
-Studio (web target, against `moga serve`): `nsh test --target web test/diff-rows.test.tsx` writes `diff-demo` twice (one element changed, one added, one removed), opens the newest version in the compare tab and checks rows `element-row-<changed|added|removed|plain>-<id>`, counts `element-diff-<status>`, the filter `element-diff-only`, and outlines `compare-mark-<before|after>-<status>`.
+Studio (web target, against `moga serve`): `nsh test --target web test/diff-rows.test.tsx` writes `diff-demo` twice (one element changed, one added, one removed), opens the newest version in the compare tab and checks each row's fill (`element-item-<id>`, in the hue of its status's count pill), counts `element-diff-<status>`, the filter `element-diff-only`, and outlines `compare-mark-<before|after>-<status>`.
 
 ## Gotchas
 

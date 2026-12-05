@@ -10,6 +10,7 @@ import { op } from './api';
 import { here } from './scope';
 import { newWindow } from './windows';
 import { opName } from './features/history';
+import { undoLook } from './features/visibility';
 import { focusSay, pickWholeFrame, quoteWholeFrame, sayAboutIt, quoteSelection, seek, setEnd, toggleFocus, toggleHide, writing } from './features/feedback';
 import { t as tr } from 'nsh/i18n';
 import { resetZoom, zoomIn, zoomLabel, zoomOut, ZOOMS } from './ui/zoom';
@@ -40,6 +41,8 @@ const cuts = () => [...new Set([...(timeline()?.scenes ?? []).map((s) => s.start
 
 /** Undo or redo the last change to the project, a person's or an agent's, and say which. */
 async function step(name: 'undo' | 'redo') {
+  // showing everything again (visibility.tsx) is the newest step until the project changes
+  if (name === 'undo' && undoLook()) return;
   const w = here();
   try {
     const r = await op<{ message: string }>(name, {});

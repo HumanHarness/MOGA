@@ -10,6 +10,11 @@ const out = (name: string) => `../out/studio-nsh/${name}.png`;
 type App = Awaited<ReturnType<typeof open>>;
 const fill = (app: App, id: string) => app.viewStyle(`id:${id}`)?.backgroundColor;
 const clear = (c: string | null | undefined) => !c || c === 'transparent' || /rgba\(0, 0, 0, 0\)|#0{8}/.test(c);
+/** A row is in a status's colour when its fill is that status's count pill's colour, at any opacity (#rrggbbaa). */
+const hue = (c: string | null | undefined) => c?.slice(0, 7);
+const inStatus = (app: App, id: string, s: string) =>
+  !clear(fill(app, `element-item-${id}`)) && hue(fill(app, `element-item-${id}`)) === hue(fill(app, `element-diff-${s}`));
+const ROWS = { 'diff-card': 'changed', 'diff-new': 'added', 'diff-old': 'removed' } as const;
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`a version's changes colour the element list and the outlines (${colorScheme})`, async () => {
@@ -27,17 +32,12 @@ for (const colorScheme of ['light', 'dark'] as const)
     // the project is shared with the other tests: the demo composition goes again whatever happens
     try {
       await app.waitFor('id:compare-side', { timeout: 20000 });
-      await app.waitFor('id:element-row-changed-diff-card', { timeout: 15000 });
+      await app.waitFor('id:element-diff-changed', { timeout: 15000 });
 
       // one row per status, each in its own colour; the unchanged one as it is
-      for (const id of ['element-row-changed-diff-card', 'element-row-added-diff-new', 'element-row-removed-diff-old']) {
-        expect(app.shows(`id:${id}`)).toBe(true);
-        expect(clear(fill(app, id))).toBe(false);
-      }
-      const colours = new Set(['changed-diff-card', 'added-diff-new', 'removed-diff-old'].map((k) => fill(app, `element-row-${k}`)));
-      expect(colours.size).toBe(3);
-      expect(app.shows('id:element-row-plain-diff-title')).toBe(true);
-      expect(clear(fill(app, 'element-row-plain-diff-title'))).toBe(true);
+      for (const [id, st] of Object.entries(ROWS)) expect(inStatus(app, id, st)).toBe(true);
+      expect(new Set(Object.keys(ROWS).map((id) => hue(fill(app, `element-item-${id}`)))).size).toBe(3);
+      expect(clear(fill(app, 'element-item-diff-title'))).toBe(true);
       // the removed one comes after the rest
       expect(app.layout('id:element-row-diff-old')!.y).toBeGreaterThan(app.layout('id:element-row-diff-new')!.y);
       // the counts over the rows
@@ -57,10 +57,10 @@ for (const colorScheme of ['light', 'dark'] as const)
 
       // the removed one cannot be pressed: nothing is picked
       expect(app.enabled('id:element-row-diff-old')).toBe(false);
-      const removedFill = fill(app, 'element-row-removed-diff-old');
+      const removedFill = fill(app, 'element-item-diff-old');
       await app.press('id:element-row-diff-old').catch(() => {});
       await app.wait(500);
-      expect(fill(app, 'element-row-removed-diff-old')).toBe(removedFill);
+      expect(fill(app, 'element-item-diff-old')).toBe(removedFill);
       expect(fill(app, 'compare-mark-after-changed-tab >> nth=0')).toBe(fill(app, 'element-diff-changed'));
       // resting on it still outlines where it was, on the before frame
       await app.hover('id:element-row-diff-old');
@@ -69,7 +69,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       // a changed one picks as usual (a compare tab has no selection toolbar): its row fills fully, and its outline
       // stays strong while the others go soft
       await app.press('id:element-row-diff-card');
-      await app.waitUntil(() => fill(app, 'element-row-changed-diff-card') === fill(app, 'element-diff-changed'), { timeout: 3000 });
+      await app.waitUntil(() => fill(app, 'element-item-diff-card') === fill(app, 'element-diff-changed'), { timeout: 3000 });
       await app.waitUntil(() => fill(app, 'compare-mark-after-added-tab >> nth=0') !== fill(app, 'element-diff-added'), { timeout: 3000 });
       expect(fill(app, 'compare-mark-after-changed-tab >> nth=0')).toBe(fill(app, 'element-diff-changed'));
       await app.wait(500);
@@ -89,11 +89,9 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.press('id:tab-handle-composition-diff-demo');
       await app.waitFor('id:element-row-diff-card', { timeout: 5000 });
       await app.wait(500);
-      expect(app.shows('id:element-row-changed-diff-card')).toBe(false);
-      expect(app.shows('id:element-row-added-diff-new')).toBe(false);
+      for (const id of ['diff-card', 'diff-new', 'diff-title']) expect(clear(fill(app, `element-item-${id}`))).toBe(true);
       expect(app.shows('id:element-row-diff-old')).toBe(false);
       expect(app.shows('id:element-diff-summary')).toBe(false);
-      expect(clear(fill(app, 'element-row-plain-diff-card'))).toBe(true);
     } finally {
       await app.keyboard.press('f7');
       await app.wait(1500);

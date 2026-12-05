@@ -30,11 +30,15 @@
 //                                                            drawn nearest to those layers on the frame shown (core/near.ts)
 //   → { type: "drawn" }                                     ← { type: "drawn", drawn: [{ element, scene, box }] }: every layer
 //                                                            and nested composition drawn on the frame shown, with its box
+//                                                          ← { type: "colors", colors: { [element]: [css colour, …] } } after
+//                                                            every load and theme: each element's main colours from its
+//                                                            props in the theme shown (core/element-colors.ts)
 // Answers go through window.nsh.postMessage (NSH's web view) or, in a plain iframe, to the parent window.
 import './protocol.ts';
 import * as diag from './diag.ts';
 import { onFrame, picks, type Outline } from './region.ts';
 import { groundsLast, nearest } from '../core/near.ts';
+import { elementColors } from '../core/element-colors.ts';
 import { quietMenu } from './quiet-menu.ts';
 
 type Msg = {
@@ -91,6 +95,23 @@ const reply = (m: unknown) => {
   else if (w.nsh) w.nsh.postMessage(s);
   else if (parent !== window) parent.postMessage(s, '*');
 };
+
+/** Every element's main colours, from its props with tokens in the theme shown: the Studio's dots after its names. */
+function colorsNow() {
+  const C = window.MOGA.compiled;
+  const th = window.MOGA.theme;
+  const token = (ref: string) => {
+    const t = C.tokens[ref.slice(1, -1)];
+    return t && (th === 'dark' && t.dark !== undefined ? t.dark : t.value);
+  };
+  const colors: Record<string, string[]> = {};
+  for (const g of C.groups)
+    for (const l of g.layers) {
+      const c = elementColors(l, token);
+      if (c.length) colors[l.id] = c;
+    }
+  return colors;
+}
 
 // the stage is drawn at composition size; in a host it fills the web view's width. On Android WebView an unscaled
 // 1920 px #stage expands `innerWidth` up to 4× the WebView's own width while `clientWidth` stays the real width.
@@ -438,6 +459,7 @@ async function handle(m: Msg) {
     fit();
     const meta = window.MOGA.compiled.meta;
     reply({ type: 'loaded', duration: window.TOTAL, fps: meta.fps, width: meta.width, height: meta.height, seq: m.seq });
+    reply({ type: 'colors', colors: colorsNow() });
   } else if (m.type === 'frame' && typeof m.t === 'number') {
     t = m.t;
     running = false;
@@ -461,6 +483,7 @@ async function handle(m: Msg) {
     reply({ type: 'paused', t });
   } else if (m.type === 'theme' && m.theme) {
     window.MOGA.setTheme(m.theme);
+    if (window.MOGA.compiled) reply({ type: 'colors', colors: colorsNow() });
   } else if (m.type === 'follow') {
     follow = Array.isArray(m.picks) ? m.picks.filter((p) => typeof p?.scene === 'string' && typeof p?.layer === 'string') : [];
     sendBoxes();

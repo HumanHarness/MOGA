@@ -27,7 +27,7 @@ for (const colorScheme of ['light', 'dark'] as const)
 
     // 音效: sounds one by one, each to hear before importing; words narrow them, on Enter
     await app.press('id:market-kind-sfx');
-    await app.waitFor('id:media-grid', { timeout: 15000 });
+    await app.waitFor('id:items-grid', { timeout: 15000 });
     await app.type('id:market-search', 'whoosh');
     await app.submit('id:market-search');
     await app.waitFor(`id:media-${WHOOSH}`, { timeout: 15000 });
@@ -44,8 +44,8 @@ for (const colorScheme of ['light', 'dark'] as const)
 
     // one sound alone into the project
     // (already in from an earlier run, it says so)
-    if (app.shows(`id:media-import-${WHOOSH}`)) await app.press(`id:media-import-${WHOOSH}`);
-    await app.waitFor(`id:media-imported-${WHOOSH}`, { timeout: 20000 });
+    if (app.shows(`id:item-import-media-${WHOOSH}`)) await app.press(`id:item-import-media-${WHOOSH}`);
+    await app.waitFor(`id:item-imported-media-${WHOOSH}`, { timeout: 20000 });
 
     // a cleared field lists every sound again
     await app.clear('id:market-search');
