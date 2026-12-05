@@ -107,7 +107,7 @@ A adds a 10 GB video and keeps working; B is another copy.
 | 3   | B edits with it before having it                                  | Allowed: edits are documents. What needs the bytes on B (look, render, export, a waveform) waits for the download or says the file is still coming.            |
 | 4   | A or B renames or moves it (`move_media`)                         | Only the entry's path changes. A copy that has the bytes moves its file; one that does not changes nothing else. References hold (by id).                      |
 | 5   | A or B sets what it is (use, loop, credit)                        | The entry's `info`, per property; no bytes move.                                                                                                               |
-| 6   | A deletes it before the upload ends (or undoes adding it)         | The upload stops; the entry goes; on B the placeholder goes and elements that used it show it missing.                                                         |
+| 6   | A deletes it before the upload ends (or undoes adding it)         | The upload stops, A keeps the bytes in its trash; the entry goes; on B the placeholder goes and elements that used it show it missing.                         |
 | 7   | B deletes it while A still uploads                                | The deletion reaches A: its upload stops and its file goes to MOGA's trash. Last change wins, as for any property.                                             |
 | 8   | A replaces its bytes (same id, a new export)                      | A new hash: A uploads it; B keeps showing the old file until the new one is whole, then swaps it in one move.                                                  |
 | 9   | A goes offline or quits mid-upload                                | The entry says the upload is paused, with A's name: `只在 A 上`. A resumes from the next chunk when back.                                                      |
@@ -118,6 +118,19 @@ A adds a 10 GB video and keeps working; B is another copy.
 | 14  | The space is full mid-upload                                      | The upload stops; every copy shows the entry as `空间不足`; A keeps its file.                                                                                  |
 | 15  | A download is corrupt                                             | The hash does not match: it is not moved into place and is fetched again.                                                                                      |
 | 16  | An element names a file whose entry is gone                       | Shown as missing (`media_state` `missing`), as today; the history can bring the entry back within 30 days.                                                     |
+
+<a id="media-states"></a>
+
+### Media: two state machines, each a closed set
+
+A media file's state is two machines that move independently, each a fixed set of states with only the steps below. In code each is a table of state and event to next state (as `ops/media-state.ts` already is, no state machine library); an event a state has no row for is refused and logged, and a test walks every pair.
+
+- **The cloud copy**, decided by the room and kept on the index entry, the same on every copy: 上传中 ⇄ 上传暂停 (A offline) → 已在云端 → 已删除 → 已清除 (30 days). Replacing the bytes goes back to 上传中 with the new hash and keeps the old version's bytes 30 days. Restoring goes back to where it was. Deleting stops the upload, and A keeps the bytes in its trash.
+- **This device's copy**, each copy's own, never synced: 没有 → 下载中 ⇄ 暂停 (offline, no space) → 就绪. A new version turns 就绪 into 过期 and stops a download of the old one. A finished download is put in place only if its hash is the version this copy knows of.
+
+What a person sees comes from the two: 就绪, A 上传中 n%, 等 A 上线, 下载中 n%, 空间不足, 已删除 (可恢复), 出错可重试.
+
+Checked with TLA+ (`docs/models/media-sync/`): B never shows a version other than the one the project names, and until 30 days after a delete the cloud or A still has the bytes. Throwing bytes away as soon as nothing names them, or showing a finished download without checking its version, breaks both.
 
 <a id="chats"></a>
 
