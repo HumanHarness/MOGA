@@ -31,6 +31,8 @@ export type Second = {
   ticks: Record<string, number>;
   /** DOM changes the UI made this second while watched (the web), by the nearest testID they happened under */
   dom: Record<string, number>;
+  /** of those, the ones that wrote what was already there (an attribute or a text set to its own value) */
+  domSame: Record<string, number>;
   back: Record<string, number>;
   stage?: StageSecond;
   heapMB?: number;
@@ -42,7 +44,7 @@ const KEY = 'moga.perf.last';
 const CLEAN = 'moga.perf.clean';
 const RUNS = 'moga.perf.runs';
 
-const blank = (): Second => ({ at: 0, frames: 0, late: 0, veryLate: 0, worstMs: 0, long: 0, longMs: 0, ticks: {}, dom: {}, back: {} });
+const blank = (): Second => ({ at: 0, frames: 0, late: 0, veryLate: 0, worstMs: 0, long: 0, longMs: 0, ticks: {}, dom: {}, domSame: {}, back: {} });
 let cur = blank();
 const seconds: Second[] = [];
 const grown = new Map<string, number>();
@@ -111,9 +113,12 @@ function observeDom() {
       // the diagnostics card showing these numbers redraws every second: not counted, it would count itself
       if (id.startsWith('diagnostics-perf')) continue;
       cur.dom[id] = (cur.dom[id] ?? 0) + 1;
+      // the value as it stands now (the last write of this batch): a write that left it as it was changed nothing
+      const now = r.type === 'attributes' ? (r.target as Element).getAttribute(r.attributeName!) : r.type === 'characterData' ? r.target.nodeValue : undefined;
+      if (now !== undefined && now === r.oldValue) cur.domSame[id] = (cur.domSame[id] ?? 0) + 1;
     }
   });
-  seen.observe(doc.body, { subtree: true, childList: true, attributes: true, characterData: true });
+  seen.observe(doc.body, { subtree: true, childList: true, attributes: true, characterData: true, attributeOldValue: true, characterDataOldValue: true });
 }
 
 /** Samples frames, and on the web the UI's DOM changes, until the returned function is called (several may watch at
@@ -253,6 +258,7 @@ export function sum(list: Second[]) {
     longMs: list.reduce((n, s) => n + s.longMs, 0),
     ticks: add((s) => s.ticks),
     dom: add((s) => s.dom),
+    domSame: Object.fromEntries(add((s) => s.domSame).map((x) => [x.name, x.perSecond])),
     back: add((s) => s.back),
     stillPct: painted ? Math.round((still / painted) * 100) : null,
     painted,
