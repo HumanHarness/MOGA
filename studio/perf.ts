@@ -36,6 +36,7 @@ const KEEP = 120;
 const DISK = 30;
 const KEY = 'moga.perf.last';
 const CLEAN = 'moga.perf.clean';
+const RUNS = 'moga.perf.runs';
 
 const blank = (): Second => ({ at: 0, frames: 0, late: 0, veryLate: 0, worstMs: 0, long: 0, longMs: 0, ticks: {}, back: {} });
 let cur = blank();
@@ -123,28 +124,44 @@ function save() {
 }
 /** What the black box held from a run that did not close cleanly, read as this one started. */
 let crashed: Second[] | null = null;
-function lastRun() {
-  if (!disk) return;
+/** How the session before this one ended, for what adapts to it (the iPad's memory budget): whether it was killed,
+ * where its playhead and how many elements the stage held at its last second, and how many sessions in a row before
+ * this one closed cleanly (0 after a killed one). */
+export type LastSession = { crashed: boolean; t: number | null; layers: number | null; cleanRuns: number };
+let last: LastSession | null = null;
+/** The session before this one (read once, as this one starts). */
+export function lastSession(): LastSession {
+  if (last) return last;
+  last = { crashed: false, t: null, layers: null, cleanRuns: 0 };
+  if (!disk) return last;
   try {
-    const last = disk.getItem(KEY);
-    if (last && disk.getItem(CLEAN) === '0') {
-      const kept = JSON.parse(last) as Second[];
-      const end = kept.at(-1);
-      crashed = kept;
+    const kept = disk.getItem(KEY);
+    const runs = Number(disk.getItem(RUNS)) || 0;
+    if (kept && disk.getItem(CLEAN) === '0') {
+      crashed = JSON.parse(kept) as Second[];
+      const end = crashed.at(-1);
+      last = { crashed: true, t: end?.stage?.t ?? null, layers: end?.stage?.layers ?? null, cleanRuns: 0 };
       note('warn', 'perf.crashed', {
         msg: 'the page did not close cleanly last time',
-        data: { seconds: kept.length, at: end ? new Date(end.at).toISOString() : null, playhead: end?.stage?.t ?? null, last: kept.slice(-10) },
+        data: { seconds: crashed.length, at: end ? new Date(end.at).toISOString() : null, playhead: last.t, last: crashed.slice(-10) },
       });
-    }
+    } else last.cleanRuns = runs;
+    // this session counts as clean until the next launch finds it was not
+    disk.setItem(RUNS, String(last.crashed ? 1 : runs + 1));
     disk.setItem(CLEAN, '1');
   } catch {
     // unreadable: nothing to report
   }
+  return last;
+}
+function lastRun() {
+  if (!disk) return;
+  lastSession();
   addEventListener('pagehide', () => {
     try {
       disk.setItem(CLEAN, '1');
     } catch {
-      // as above
+      // storage refused: the next launch reads this run as killed
     }
   });
 }
@@ -169,5 +186,5 @@ export function startPerf() {
   observeLong();
   if (typeof addEventListener === 'function') lastRun();
   setInterval(roll, 1000);
-  (globalThis as { __mogaPerf?: unknown }).__mogaPerf = { seconds: () => seconds.slice(), current: () => cur, crashed: () => crashed, watch };
+  (globalThis as { __mogaPerf?: unknown }).__mogaPerf = { seconds: () => seconds.slice(), current: () => cur, crashed: () => crashed, lastSession, watch };
 }
