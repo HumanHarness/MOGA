@@ -630,3 +630,39 @@ test('marks in the library count as taste cases next to review notes', async () 
     await run('remove_example', { id: e.id }).catch(() => {});
   }
 });
+
+test('a hand-keyed "+N" / "-N" is relative to where the layer rests, as in a preset', async () => {
+  const { compile, layerProps } = await import('../core/core.ts');
+  const c = compile(
+    {
+      version: 2,
+      meta: { width: 400, height: 400, fps: 10, duration: 2, theme: 'light' },
+      elements: [
+        {
+          id: 'dot',
+          type: 'component',
+          props: { tag: 'm3e-shape', x: 200, y: 120, w: 40, h: 40, attrs: { rotation: 30 } },
+          anim: [
+            { prop: 'x', from: '-150', to: '+0', at: 0, dur: 1, ease: 'linear' },
+            { prop: 'y', to: '+40', at: 1, dur: 1, ease: 'linear' },
+            { prop: 'attr:rotation', to: '+90', at: 0, dur: 1, ease: 'linear' },
+            { prop: 'opacity', from: 0, to: 1, at: 0, dur: 1, ease: 'linear' },
+          ],
+        },
+      ],
+    },
+    ctx.project.tokens(),
+  );
+  const dot = c.groups[0]!.layers[0]!;
+  assert.deepEqual(
+    dot.anim.map((s) => [s.prop, s.from, s.to]),
+    [
+      ['x', 50, 200],
+      ['y', undefined, 160],
+      ['attr:rotation', undefined, 120],
+      ['opacity', 0, 1],
+    ],
+  );
+  assert.equal(layerProps(dot, 0, c).x, 50);
+  assert.equal(layerProps(dot, 2, c).y, 160);
+});

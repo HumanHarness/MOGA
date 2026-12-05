@@ -16,6 +16,7 @@ export type Bezier = { bezier: [number, number, number, number]; dur?: number };
 export type Curve = { curve: string; dur: number };
 export type Ease = string | Spring | FeltSpring | { linear: number } | Bezier | Curve;
 
+/** A hand-keyed move. from/to: a value, a token, or "+N"/"-N" relative to the layer's resting prop (as in a preset). */
 export type Segment = {
   prop: string;
   from?: Value;

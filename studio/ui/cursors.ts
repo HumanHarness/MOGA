@@ -4,7 +4,7 @@
 // - Time moved by a sideways drag (a play bar, a range's ends, the space around the preview's frame): the hand, open
 //   on hover and closed while held (scrubCursor).
 // - Something picked up and moved somewhere else (a panel by its header, tab or rail switch; a preview tab; the
-//   selection toolbar by its grip; a curve's point): the same hand (dragCursor).
+//   selection toolbar and a comment's card by their empty surface; a curve's point): the same hand (dragCursor).
 // - A number changed by dragging across it (a value field, a score chip): the sideways arrows (VALUE_DRAG).
 // - A line between two things moved sideways (the compare wipe): the column resize arrows (DIVIDER).
 // - A place a point is set on precisely (the easing curve's box): the crosshair (PRECISE).
