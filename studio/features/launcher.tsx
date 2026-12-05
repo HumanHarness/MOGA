@@ -376,7 +376,8 @@ function Page() {
                 </View>
                 <View class="gap-(--space-2)">
                   <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) font-semibold text-foreground">MOGA</Text>
-                  <Text class="text-(length:--type-body-large) leading-(--type-body-large-line) text-muted-foreground">{tr('launcher.tagline')}</Text>
+                  <Text class="text-(length:--type-body-large) leading-(--type-body-large-line) font-medium text-foreground">{tr('launcher.tagline')}</Text>
+                  <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('launcher.tagline_body')}</Text>
                 </View>
               </View>
               <View class="gap-(--space-3)">
