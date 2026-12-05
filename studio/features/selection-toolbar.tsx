@@ -17,6 +17,7 @@ import { SPRING } from '../ui/motion';
 import { Icon } from '../ui/icon';
 import { spot } from '../ui/spot';
 import { TextField } from '../ui/field';
+import { heardKeyboard, sendKeyNow } from '../ui/keyboard';
 import { Button as Press } from 'nsh/base';
 import { composition, dimensions, launching, selection, sendKey } from '../store';
 import {
@@ -77,6 +78,7 @@ const say = (m: SendMode) => submit(m === 'send');
 // Alt+Enter: the mode not chosen. The field's own Enter may come with it, so that one waits a turn and gives way
 let altAt = 0;
 function onAltEnter() {
+  heardKeyboard();
   if (!selection() || !canSubmit()) return;
   altAt = Date.now();
   void say(other(sendMode()));
@@ -242,7 +244,7 @@ export function SelectionToolbar() {
                 >
                   <TextField
                     multiline
-                    sendKey={sendKey()}
+                    sendKey={sendKeyNow(sendKey())}
                     value={draft()}
                     onChange={draft.set}
                     onSubmit={onEnter}

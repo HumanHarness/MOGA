@@ -44,6 +44,7 @@ import { ContextRing } from './context-ring';
 import { chipOf, chipsIn, draftEditor, recallKeys, wordsOf, keyOf, lookOf, syncChips, type Draft } from './draft';
 import { importBytes, importFiles, importPaths, importPicked, refOfImport, type Imported } from './imports';
 import { imeGuard, sends } from '../ui/send-keys';
+import { sendKeyNow } from '../ui/keyboard';
 import { Starters } from './starters';
 import { AssignmentBar } from './assignments';
 import { KeySetup } from './providers';
@@ -100,14 +101,15 @@ function DropCover() {
 }
 
 function Composer() {
-  // Enter sends or starts a new line, by the setting (Settings › Agent); an Enter an input method takes does neither
+  // Enter sends or starts a new line, by the setting (Settings › Agent; on a touch screen with only the on-screen
+  // keyboard, Return starts a line: keyboard.ts); an Enter an input method takes does neither
   const ime = imeGuard();
   // ↑ with nothing typed brings back what was sent before in this conversation, the newest first; ↓ goes back toward
   // the newest and then to what was there (as Tobs' composer does)
   const recall = recallKeys((older) => back(older));
   const ed = draftEditor((key) => {
     if (ed.composing || ime.active) return;
-    if (sends(key, sendKey()) || (key === 'Alt-Enter' && busy())) void submit(key === 'Alt-Enter');
+    if (sends(key, sendKeyNow(sendKey())) || (key === 'Alt-Enter' && busy())) void submit(key === 'Alt-Enter');
     else ed.run(command('splitBlock'));
   }, recall);
   cleanup(() => {
