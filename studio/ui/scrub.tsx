@@ -8,6 +8,7 @@ import { scrubCursor, VALUE_DRAG } from './cursors';
 import { signal, Text, View, type GestureResponderEvent, type KeyEvent } from 'nsh';
 import { Input, Slider as BaseSlider } from 'nsh/base';
 import { LOOK, type Label } from './labels';
+import { Dashed } from './dashed';
 
 /** A value a drag changes: where it is, what it may be, and how it moves under the finger. */
 export type Scrub = {
@@ -175,13 +176,17 @@ export function Slider(
       [a, Math.min(b, h - gap)],
       [Math.max(a, h + gap), b],
     ].filter(([l, r]) => r! - l! >= 1);
-    const paint = !look ? 'bg-tertiary' : dashed ? `border-2 ${LOOK[look].line}` : LOOK[look].fill;
+    const h2 = lg ? 16 : 8;
     return parts.map(([l, r]) => (
       <View
-        class={`absolute ${lg ? 'h-4' : 'h-2'} rounded-(--radius-xs) ${paint}`}
-        style={{ left: l!, width: r! - l!, opacity: look ? 1 : 0.85, pointerEvents: 'none', ...(dashed ? { borderStyle: 'dashed' as const } : {}) }}
+        class={`absolute ${lg ? 'h-4' : 'h-2'} rounded-(--radius-xs) ${!look ? 'bg-tertiary' : dashed ? '' : LOOK[look].fill}`}
+        style={{ left: l!, width: r! - l!, opacity: look ? 1 : 0.85, pointerEvents: 'none' }}
         testID={props.testID ? `${props.testID}-range` : undefined}
-      />
+      >
+        <If when={look && dashed}>
+          <Dashed left={0} top={0} w={r! - l!} h={h2} fill={LOOK[look!].solid} />
+        </If>
+      </View>
     ));
   };
   const s = (): Scrub => props;

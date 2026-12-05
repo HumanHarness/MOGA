@@ -74,8 +74,6 @@ export type Look = {
   boxSoft: string;
   /** the label's own colour, solid: what is drawn in it (a sound's waveform as far as it has played) */
   solid: string;
-  /** a border in the label's own colour (a dashed ghost of what is gone) */
-  line: string;
 };
 export const LOOK: Record<Label, Look> = {
   blue: {
@@ -88,7 +86,6 @@ export const LOOK: Record<Label, Look> = {
     box: 'bg-label-blue/25',
     boxSoft: 'bg-label-blue/12',
     solid: 'bg-label-blue',
-    line: 'border-label-blue',
   },
   purple: {
     ink: 'label-purple',
@@ -100,7 +97,6 @@ export const LOOK: Record<Label, Look> = {
     box: 'bg-label-purple/25',
     boxSoft: 'bg-label-purple/12',
     solid: 'bg-label-purple',
-    line: 'border-label-purple',
   },
   pink: {
     ink: 'label-pink',
@@ -112,7 +108,6 @@ export const LOOK: Record<Label, Look> = {
     box: 'bg-label-pink/25',
     boxSoft: 'bg-label-pink/12',
     solid: 'bg-label-pink',
-    line: 'border-label-pink',
   },
   red: {
     ink: 'label-red',
@@ -124,7 +119,6 @@ export const LOOK: Record<Label, Look> = {
     box: 'bg-label-red/25',
     boxSoft: 'bg-label-red/12',
     solid: 'bg-label-red',
-    line: 'border-label-red',
   },
   clay: {
     ink: 'label-clay',
@@ -136,7 +130,6 @@ export const LOOK: Record<Label, Look> = {
     box: 'bg-label-clay/25',
     boxSoft: 'bg-label-clay/12',
     solid: 'bg-label-clay',
-    line: 'border-label-clay',
   },
   amber: {
     ink: 'label-amber',
@@ -148,7 +141,6 @@ export const LOOK: Record<Label, Look> = {
     box: 'bg-label-amber/25',
     boxSoft: 'bg-label-amber/12',
     solid: 'bg-label-amber',
-    line: 'border-label-amber',
   },
   green: {
     ink: 'label-green',
@@ -160,7 +152,6 @@ export const LOOK: Record<Label, Look> = {
     box: 'bg-label-green/25',
     boxSoft: 'bg-label-green/12',
     solid: 'bg-label-green',
-    line: 'border-label-green',
   },
   teal: {
     ink: 'label-teal',
@@ -172,7 +163,6 @@ export const LOOK: Record<Label, Look> = {
     box: 'bg-label-teal/25',
     boxSoft: 'bg-label-teal/12',
     solid: 'bg-label-teal',
-    line: 'border-label-teal',
   },
 };
 
