@@ -16,12 +16,14 @@ if (!onPhone)
   });
 export const phone = computed(() => onPhone || forced());
 
-/** The five sections in the phone's bottom bar, in order. */
-export const PHONE_SECTIONS = ['chat', 'library', 'history', 'exports', 'settings'] as const;
+/** The five sections in the phone's bottom bar, in order, under the stage that is always at the top. The conversation
+ * is not one of them: it is a drawer over them (`chatOpen`), so the stage stays in sight while the person talks. */
+export const PHONE_SECTIONS = ['library', 'feedback', 'history', 'exports', 'settings'] as const;
 export type PhoneSectionId = (typeof PHONE_SECTIONS)[number];
 
-/** Routes in the phone's native navigation stack (`NavStack`): the bottom-bar shell at the root, and secondary pages
- * pushed over it with the platform's own transition (iOS UINavigationController swipe-back, Android predictive back). */
+/** Routes in the phone's native navigation stack (`NavStack`): the stage and bar at the root, and secondary pages
+ * pushed over it with the platform's own transition (iOS UINavigationController swipe-back, Android predictive back).
+ * `preview` is a text (a document, the tokens) read full screen: what plays is shown by the stage at the top. */
 export type PhoneRoute = { kind: 'tabs' } | { kind: 'preview' } | { kind: 'settings'; section: string };
 
 /** This window's phone navigation stack, starting at the bottom-bar tabs shell. */
@@ -29,24 +31,32 @@ export const phoneStack: () => NavStackState<PhoneRoute> = perScope(() => create
 
 /** The section showing on a phone, by its place in the bar. */
 export const phoneSection = scoped(0);
-/** Whether the phone's full-screen preview is currently pushed on the navigation stack. */
+/** Whether the conversation's drawer is up, over the sections under the stage. A project opens on it. */
+export const chatOpen = scoped(true);
+/** Whether the phone's full-screen text page is currently pushed on the navigation stack. */
 export const phonePreviewOpen = () =>
   phoneStack()
     .routes()
     .some((r) => r.kind === 'preview');
 /** The id of the section showing in the phone's bar. */
-export const phoneSectionId = (): PhoneSectionId => PHONE_SECTIONS[phoneSection()] ?? 'chat';
-/** Shows a section by its id (`chat`, `library`, `history`, `exports`, `settings`) and pops back to the tabs root. */
+export const phoneSectionId = (): PhoneSectionId => PHONE_SECTIONS[phoneSection()] ?? 'library';
+/** Shows a section by its id (`library`, `feedback`, `history`, `exports`, `settings`), or the conversation's drawer
+ * (`chat`), and pops back to the root. */
 export function showSection(id: string) {
   const stack = phoneStack();
   if (stack.routes().length > 1) stack.popToRoot();
+  if (id === 'chat') return chatOpen.set(true);
   const k = PHONE_SECTIONS.indexOf(id as PhoneSectionId);
-  if (k >= 0) phoneSection.set(k);
+  if (k < 0) return;
+  phoneSection.set(k);
+  chatOpen.set(false);
 }
-/** Pushes the full-screen preview onto the phone's native navigation stack. */
-export function openPhonePreview() {
+/** Brings what the open tab shows into sight: the stage is always at the top, so the conversation's drawer goes down;
+ * a text (`page`: a document, the tokens) is pushed to be read full screen. */
+export function openPhonePreview(page = false) {
+  chatOpen.set(false);
   const stack = phoneStack();
-  if (stack.routes().at(-1)?.kind === 'preview') return;
+  if (!page || stack.routes().at(-1)?.kind === 'preview') return;
   stack.push({ kind: 'preview' });
 }
 /** Pops the full-screen preview off the phone's native navigation stack. */
