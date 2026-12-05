@@ -1,6 +1,7 @@
 // What the Hub lists (DP14): a package's card, as search, details and favorites show it, and the rankings that search
 // and the items list (items.ts) order packages by.
 import { avatarUrl, type Row } from './base.ts';
+import { manifestTags } from '../ops/tags.ts';
 
 /** A bundle's items counted by kind (a media package's by type), and the folder it was packed from; a project's compositions, components and media
  * counted, with its compositions' names (the cover's first). */
@@ -36,6 +37,8 @@ export const card = (r: Row, base: string) => {
     title: r.title,
     description: r.description,
     license: r.license,
+    // what the Marketplace finds it by (tags.ts)
+    tags: r.manifest ? manifestTags(String(r.manifest)) : [],
     version: r.latest,
     hash: r.hash,
     size: r.size,
