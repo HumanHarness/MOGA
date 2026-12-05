@@ -36,17 +36,17 @@ Why both: a person who keeps everything in the cloud should not click for each n
 
 <a id="join"></a>
 
-## Joining: snapshot, then catch up
+## Joining: the room's project, or what changed since
 
-The room writes a **snapshot** of the document to R2 (the cloud save's chunks) every 200 changes or after 5 idle minutes. It keeps the changes after the newest snapshot to send to a copy that joins; older ones live only in the version history.
+The room keeps the project as it is now, per file, in its own storage: that is always its newest snapshot, so a copy that joins never replays history. It also keeps its last 1,000 changes.
 
-A copy that opens the project:
+A copy that opens the project says which revision it has, if any:
 
-1. Fetches the newest snapshot (revision N), unless it already has N or later.
-2. Opens the socket saying "I have N"; the room sends N+1 up to now. Changes broadcast while it was catching up wait behind them.
-3. Is live.
+- **Nothing** (a new device, a new tab): the room sends the whole project. Until it arrives the copy is _joining_: it shows "同步中" and takes no edits.
+- **Revision N, still among the last 1,000**: the room sends the changes after N, in order, in one message; changes broadcast meanwhile come behind them. A copy that has the project (the desktop app) shows its own copy at once; what the person changes meanwhile stays on disk and is sent once caught up, so it lands after.
+- **Further behind** (or a catch-up over 4 MB): the whole project, with this copy's own changes kept on top.
 
-A copy that has the project already (the desktop app) shows its own copy at once and catches up behind it; changes the person makes meanwhile wait and are sent once it is live. A new copy with nothing shows "同步中" and is read-only for the second or two the snapshot takes.
+_Changed 2026-12-06, replacing "the room writes a snapshot to R2 every 200 changes": once the room applies changes per property (#room) it holds the whole project at every revision, so a separate snapshot would only be a second copy of it._
 
 <a id="offline"></a>
 

@@ -18,7 +18,6 @@ export type Change =
 /** The project's files: each path (relative to the project) with its value. */
 export type Files = Record<string, unknown>;
 
-/** What a copy says to its room (hub/room.ts has the whole conversation). */
 /** Where a change came from: the device that sent it, and the commits on it the change carries (who made each, with
  * which operation and words), so another device's history says who made it and where. */
 export type Origin = {
@@ -26,11 +25,15 @@ export type Origin = {
   commits: { op: string; message: string; author: { kind: 'agent' | 'person'; [k: string]: unknown } }[];
 };
 
+/** What a copy says to its room (hub/room.ts has the whole conversation). */
 export type ToRoom = { t: 'hello'; token?: string; rev?: number } | { t: 'change'; seq: number; changes: Change[]; from?: Origin } | { t: 'resync' };
+/** One change a room applied, as it tells every copy. */
+export type Applied = { t: 'applied'; rev: number; by: string; seq: number; changes: Change[]; from?: Origin };
 /** What a room says to a copy. */
 export type FromRoom =
   | { t: 'state'; you: string; rev: number; files: Files }
-  | { t: 'applied'; rev: number; by: string; seq: number; changes: Change[]; from?: Origin }
+  | { t: 'catchup'; you: string; rev: number; applied: Applied[] }
+  | Applied
   | { t: 'error'; error: string };
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);

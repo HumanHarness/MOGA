@@ -14,7 +14,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { applyAll, diffFiles, formatFile, parseFile, same, type Files, type FromRoom, type Origin, type ToRoom } from '../core/sync-patch.ts';
+import { applyAll, diffFiles, formatFile, parseFile, same, type Applied, type Files, type FromRoom, type Origin, type ToRoom } from '../core/sync-patch.ts';
 import { thisDevice } from './device.ts';
 import { LIVE_ROOTS, syncedNow } from './sync-kinds.ts';
 import { hubUrl, session } from './hub.ts';
@@ -33,7 +33,9 @@ export type Socket = {
 };
 
 export type SyncState = 'connecting' | 'live' | 'offline' | 'error';
-export type SyncStatus = { room: string; state: SyncState; rev: number; error?: string };
+/** joining: this copy has nothing of the project yet (a new device), so it shows 同步中 and takes no edits until the
+ * room's project arrives. */
+export type SyncStatus = { room: string; state: SyncState; rev: number; joining?: true; error?: string };
 /** What the room and this copy last agreed on. */
 export type Agreed = { rev: number; files: Files };
 
@@ -109,7 +111,7 @@ export class LiveSync {
     this.socket = null;
   }
   status(): SyncStatus {
-    return { room: this.room, state: this.state, rev: this.rev, ...(this.error ? { error: this.error } : {}) };
+    return { room: this.room, state: this.state, rev: this.rev, ...(this.shadow ? {} : { joining: true }), ...(this.error ? { error: this.error } : {}) };
   }
   /** Resolves once everything this copy has to do with the files so far is done. */
   idle(): Promise<void> {
@@ -169,7 +171,8 @@ export class LiveSync {
     this.socket = s;
     s.onopen = () => {
       this.retry = 0;
-      this.send({ t: 'hello', token: this.o.token(), rev: this.rev });
+      // a copy that has the project says which revision, and catches up from it; a new one gets the whole project
+      this.send({ t: 'hello', token: this.o.token(), ...(this.shadow ? { rev: this.rev } : {}) });
     };
     s.onmessage = (e) => {
       let m: FromRoom;
@@ -245,30 +248,55 @@ export class LiveSync {
       await this.flush();
       return;
     }
-    if (m.t === 'applied') {
-      if (!this.shadow || m.rev <= this.rev) return;
-      if (m.rev !== this.rev + 1) {
-        // a change went missing: ask for the whole project again
+    if (m.t === 'catchup') {
+      // back with the project at a revision the room still had: what changed since, in order, then live; what changed
+      // here meanwhile is still on disk and is sent after it
+      if (!this.shadow) return;
+      this.you = m.you;
+      this.waiting = 0;
+      for (const a of m.applied) if (!(await this.applyRemote(a))) return;
+      if (this.rev !== m.rev) {
         this.send({ t: 'resync' });
         return;
       }
-      const shadow = this.shadow;
-      await this.lock(() => {
-        const files = new Set([...this.dirty, ...m.changes.map((c) => c.file)]);
-        const mine = diffFiles(shadow, this.read(this.dirty), this.dirty);
-        applyAll(shadow, m.changes);
-        this.rev = m.rev;
-        const next = this.pick(files);
-        applyAll(next, mine);
-        // this copy's own change, answered, is already on disk and in its history: nothing to record
-        this.writeLocal(files, next, m.by === this.you ? false : true, m.from);
-        for (const f of this.dirty) if (same(shadow[f], next[f])) this.dirty.delete(f);
-      });
+      this.state = 'live';
+      this.error = undefined;
+      this.emit();
+      this.agreed();
+      await this.flush();
+      return;
+    }
+    if (m.t === 'applied') {
+      if (!(await this.applyRemote(m))) return;
       if (m.by === this.you && m.seq === this.waiting) this.waiting = 0;
       this.emit();
       this.agreed();
       await this.flush();
     }
+  }
+
+  /** Writes one change the room applied (from any copy) here, keeping this copy's own on top. False when it cannot
+   * follow: a revision went missing, and the whole project is asked for again. */
+  private async applyRemote(m: Applied): Promise<boolean> {
+    if (!this.shadow) return false;
+    if (m.rev <= this.rev) return true;
+    if (m.rev !== this.rev + 1) {
+      this.send({ t: 'resync' });
+      return false;
+    }
+    const shadow = this.shadow;
+    await this.lock(() => {
+      const files = new Set([...this.dirty, ...m.changes.map((c) => c.file)]);
+      const mine = diffFiles(shadow, this.read(this.dirty), this.dirty);
+      applyAll(shadow, m.changes);
+      this.rev = m.rev;
+      const next = this.pick(files);
+      applyAll(next, mine);
+      // this copy's own change, answered, is already on disk and in its history: nothing to record
+      this.writeLocal(files, next, m.by === this.you ? false : true, m.from);
+      for (const f of this.dirty) if (same(shadow[f], next[f])) this.dirty.delete(f);
+    });
+    return true;
   }
 
   /** A copy of the room's files at these paths. */

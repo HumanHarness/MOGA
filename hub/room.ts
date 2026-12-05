@@ -3,25 +3,34 @@
 // changed (core/sync-patch.ts); the room applies each change in the order it arrives, raises the revision, and sends
 // what it applied to every copy, the sender included (its answer). Two changes to one property: the later wins.
 //
-//   copy → room   { t: 'hello', token, rev? }        join, signed in as the project's owner
+//   copy → room   { t: 'hello', token, rev? }        join, signed in as the project's owner; rev: what it has
 //                 { t: 'change', seq, changes }       what this copy changed, numbered by it
 //                 { t: 'resync' }                     send me the whole project again (a revision went missing)
 //   room → copy   { t: 'state', you, rev, files }      the whole project (on hello and resync)
+//                 { t: 'catchup', you, rev, applied }  what changed since the rev a copy said it has (on hello)
 //                 { t: 'applied', rev, by, seq, changes }   one change applied (by: the copy it came from)
 //                 { t: 'error', error }
 //
 // RoomCore is the room without Cloudflare (tests drive it); Room is the Durable Object around it.
-import { applyAll, type Change, type Files, type FromRoom, type Origin, type ToRoom } from '../core/sync-patch.ts';
+import { applyAll, type Applied, type Change, type Files, type FromRoom, type Origin, type ToRoom } from '../core/sync-patch.ts';
 
 export type { FromRoom, ToRoom };
 import { whoIs, type Env, type Who } from './base.ts';
 
-/** Where a room keeps the project between wake-ups: its revision, owner and files. */
+/** Where a room keeps the project between wake-ups: its revision, owner and files, and the last changes it applied. */
 export interface RoomStore {
   load(): Promise<{ rev: number; owner: string | null; files: Files }>;
-  /** Keeps the new revision and the files that changed (undefined: removed). */
-  save(rev: number, owner: string | null, files: Record<string, unknown>): Promise<void>;
+  /** Keeps the new revision and the files that changed (undefined: removed), and the change that made it, to send
+   * to a copy catching up (the oldest beyond LOG let go). */
+  save(rev: number, owner: string | null, files: Record<string, unknown>, applied?: Applied): Promise<void>;
+  /** The changes kept after this revision, in order; null when they no longer reach back to it. */
+  since(rev: number): Promise<Applied[] | null>;
 }
+
+/** How many of its last changes a room keeps for copies catching up; one further behind gets the whole project. */
+export const LOG = 1000;
+/** A catch-up at most this long; a longer one is sent as the whole project. */
+const MAX_CATCHUP = 4 * 1024 * 1024;
 
 /** A message at most this long (a whole project can be sent at once when a copy starts the room). */
 export const MAX_MESSAGE = 8 * 1024 * 1024;
@@ -58,7 +67,7 @@ export class RoomCore {
         this.owner = who.id;
         await this.store.save(this.rev, this.owner, {});
       }
-      return back(this.state(copy));
+      return back(await this.join(copy, m.rev));
     }
     if (!who || (who.id !== this.owner && !who.admin)) return back({ t: 'error', error: 'say hello first' });
     if (m.t === 'resync') return back(this.state(copy));
@@ -67,12 +76,24 @@ export class RoomCore {
       const applied = applyAll(this.files, m.changes);
       this.rev++;
       const touched = new Set(applied.map((c) => c.file));
-      await this.store.save(this.rev, this.owner, Object.fromEntries([...touched].map((f) => [f, this.files[f]])));
       // where it came from is passed on as the copy said it, for the other copies' histories; the room keeps none of it
       const from = origin(m.from);
-      return [{ to: 'all', msg: { t: 'applied', rev: this.rev, by: copy, seq: m.seq, changes: applied, ...(from ? { from } : {}) } }];
+      const msg: Applied = { t: 'applied', rev: this.rev, by: copy, seq: m.seq, changes: applied, ...(from ? { from } : {}) };
+      await this.store.save(this.rev, this.owner, Object.fromEntries([...touched].map((f) => [f, this.files[f]])), msg);
+      return [{ to: 'all', msg }];
     }
     return back({ t: 'error', error: 'unknown message' });
+  }
+
+  /** What a copy that says hello gets: the changes since the revision it has when the room still keeps them all (a
+   * copy back after a while, the desktop app opening), the whole project otherwise (a new copy, or one too far
+   * behind). The room's files are always its newest snapshot, so a new copy never replays history. */
+  private async join(copy: string, rev: number | undefined): Promise<FromRoom> {
+    if (typeof rev === 'number' && Number.isInteger(rev) && rev >= 0 && rev <= this.rev) {
+      const applied = rev === this.rev ? [] : await this.store.since(rev);
+      if (applied && JSON.stringify(applied).length <= MAX_CATCHUP) return { t: 'catchup', you: copy, rev: this.rev, applied };
+    }
+    return this.state(copy);
   }
 
   private state(copy: string): FromRoom {
@@ -99,6 +120,9 @@ function valid(c: unknown): c is Change {
   return 'value' in x || x.del === true || (Array.isArray(x.order) && x.order.every((s) => typeof s === 'string'));
 }
 
+/** A revision as a storage key that sorts in order. */
+const logKey = (rev: number) => String(rev).padStart(12, '0');
+
 // What a Durable Object is given, as far as the room uses it (Cloudflare's own types are not a dependency here).
 type Socket = {
   send(data: string): void;
@@ -111,7 +135,7 @@ type DOState = {
   getWebSockets(): Socket[];
   storage: {
     get<T>(key: string): Promise<T | undefined>;
-    list<T>(o: { prefix: string }): Promise<Map<string, T>>;
+    list<T>(o: { prefix: string; start?: string }): Promise<Map<string, T>>;
     put(entries: Record<string, unknown>): Promise<void>;
     delete(keys: string[]): Promise<number>;
   };
@@ -135,10 +159,15 @@ export class Room {
         for (const [k, v] of await s.list<unknown>({ prefix: 'f:' })) files[k.slice(2)] = v;
         return { rev: (await s.get<number>('rev')) ?? 0, owner: (await s.get<string>('owner')) ?? null, files };
       },
-      async save(rev, owner, files) {
-        const gone = Object.keys(files).filter((f) => files[f] === undefined);
+      async save(rev, owner, files, applied) {
+        const gone = Object.keys(files)
+          .filter((f) => files[f] === undefined)
+          .map((f) => `f:${f}`);
+        // the change LOG revisions back is let go as this one is kept
+        if (applied && rev > LOG) gone.push(`l:${logKey(rev - LOG)}`);
         await s.put({
           rev,
+          ...(applied ? { [`l:${logKey(rev)}`]: applied } : {}),
           ...(owner ? { owner } : {}),
           ...Object.fromEntries(
             Object.entries(files)
@@ -146,7 +175,11 @@ export class Room {
               .map(([f, v]) => [`f:${f}`, v]),
           ),
         });
-        if (gone.length) await s.delete(gone.map((f) => `f:${f}`));
+        if (gone.length) await s.delete(gone);
+      },
+      async since(rev) {
+        const out = [...(await s.list<Applied>({ prefix: 'l:', start: `l:${logKey(rev + 1)}` })).values()];
+        return out[0]?.rev === rev + 1 ? out : null;
       },
     });
   }

@@ -8,28 +8,37 @@ import path from 'node:path';
 import { commitOf, LiveSync, type Agreed, type Socket } from '../ops/live-sync.ts';
 import * as history from '../ops/history.ts';
 import { Project } from '../ops/project.ts';
-import { RoomCore, type FromRoom, type ToRoom } from '../hub/room.ts';
-import type { Files } from '../core/sync-patch.ts';
+import { LOG, RoomCore, type FromRoom, type ToRoom } from '../hub/room.ts';
+import type { Applied, Files } from '../core/sync-patch.ts';
 
 const tick = () => new Promise((r) => setTimeout(r, 5));
 async function settle() {
   for (let i = 0; i < 20; i++) await tick();
 }
 
-function memoryRoom(owner = 'u1') {
+function memoryRoom(owner = 'u1', keep = LOG) {
   let saved = { rev: 0, owner: null as string | null, files: {} as Files };
+  let log: Applied[] = [];
   const core = new RoomCore({
     load: async () => structuredClone(saved),
-    save: async (rev, o, files) => {
+    save: async (rev, o, files, applied) => {
       saved = { rev, owner: o, files: { ...saved.files, ...files } };
       for (const [k, v] of Object.entries(files)) if (v === undefined) delete saved.files[k];
+      if (applied) log = [...log, structuredClone(applied)].slice(-keep);
+    },
+    since: async (rev) => {
+      const out = log.filter((a) => a.rev > rev);
+      return out[0]?.rev === rev + 1 ? out : null;
     },
   });
+  /** What the room said to copies on hello, in order (state or catchup). */
+  const joins: string[] = [];
   const sockets = new Map<string, { s: Socket; joined: boolean; up: boolean }>();
   let chain = Promise.resolve();
   let n = 0;
   return {
     core,
+    joins,
     /** Cuts every socket, as a network drop does. */
     drop() {
       for (const x of sockets.values()) {
@@ -56,6 +65,7 @@ function memoryRoom(owner = 'u1') {
             if (!sockets.get(id)?.up) return;
             const who = m.t === 'hello' || sockets.get(id)!.joined ? (token === 'good' ? { id: owner, admin: false } : null) : null;
             const out = await core.receive(id, who, m);
+            if (m.t === 'hello') joins.push(...out.map((o) => o.msg.t));
             if (m.t === 'hello' && !out.some((o) => o.msg.t === 'error')) sockets.get(id)!.joined = true;
             for (const { to, msg } of out) {
               const targets = to === 'all' ? [...sockets.values()].filter((x) => x.joined) : [sockets.get(id)!];
@@ -183,6 +193,64 @@ test('a copy cut off keeps its edits and sends them once back', async () => {
   await settle();
   assert.equal(one.status().state, 'live');
   assert.equal(read(two.dir, 'compositions/main.json').meta.title, 'offline edit');
+  one.stop();
+  two.stop();
+});
+
+test('a copy back after a while gets only what changed meanwhile, then its own edits go after it', async () => {
+  const { room, one, two } = await pair();
+  room.drop();
+  await settle();
+  // the other copy comes back first and changes one element three times; this copy changes another while away
+  await new Promise((r) => setTimeout(r, 1300));
+  await settle();
+  one.stop();
+  for (const x of [7, 8, 9]) {
+    const c = structuredClone(comp);
+    c.scenes[0]!.layers[1]!.props.x = x;
+    write(two, 'compositions/main.json', c);
+    await settle();
+  }
+  const mine = structuredClone(comp);
+  mine.scenes[0]!.layers[0]!.props.x = 5;
+  write(one, 'compositions/main.json', mine);
+  room.joins.length = 0;
+  one.start();
+  await settle();
+  assert.deepEqual(room.joins, ['catchup'], 'only the missed changes, not the whole project');
+  for (const s of [one, two])
+    assert.deepEqual(
+      read(s.dir, 'compositions/main.json').scenes[0].layers.map((l: { props: { x: number } }) => l.props.x),
+      [5, 9],
+    );
+  assert.equal(one.status().rev, two.status().rev);
+  one.stop();
+  two.stop();
+});
+
+test('a copy further behind than the room keeps gets the whole project; a new copy is joining until it has it', async () => {
+  const room = memoryRoom('u1', 2);
+  const one = new LiveSync(project({ 'moga.json': { name: 'P' }, 'compositions/main.json': comp }), 'room-0003', {
+    token: () => 'good',
+    connect: () => room.connect('good'),
+    gather: 0,
+  });
+  assert.equal(one.status().joining, true);
+  one.start();
+  await settle();
+  assert.equal(one.status().joining, undefined);
+  const two = new LiveSync(project({}), 'room-0003', { token: () => 'good', connect: () => room.connect('good'), gather: 0 }).start();
+  await settle();
+  two.stop();
+  for (const t of ['a', 'b', 'c']) {
+    write(one, 'moga.json', { name: t });
+    await settle();
+  }
+  room.joins.length = 0;
+  two.start();
+  await settle();
+  assert.deepEqual(room.joins, ['state']);
+  assert.deepEqual(read(two.dir, 'moga.json'), { name: 'c' });
   one.stop();
   two.stop();
 });
@@ -349,4 +417,29 @@ test('several commits from another device are one commit here, by their author w
     'person',
   );
   assert.equal(commitOf(undefined).op, 'sync');
+});
+
+test("the Durable Object's storage keeps the last changes in order and lets older ones go", async () => {
+  const data = new Map<string, unknown>();
+  const storage = {
+    get: async (k: string) => data.get(k),
+    list: async (o: { prefix: string; start?: string }) =>
+      new Map([...data.entries()].filter(([k]) => k.startsWith(o.prefix) && (!o.start || k >= o.start)).sort(([a], [b]) => (a < b ? -1 : 1))),
+    put: async (e: Record<string, unknown>) => void Object.entries(e).forEach(([k, v]) => data.set(k, v)),
+    delete: async (ks: string[]) => ks.filter((k) => data.delete(k)).length,
+  };
+  const { Room } = await import('../hub/room.ts');
+  const room = new Room({ acceptWebSocket() {}, getWebSockets: () => [], storage } as never, {} as never);
+  const core = (room as unknown as { core: RoomCore }).core;
+  const who = { id: 'u1', admin: false };
+  await core.receive('c1', who, { t: 'hello' });
+  for (let i = 1; i <= LOG + 5; i++) await core.receive('c1', who, { t: 'change', seq: i, changes: [{ file: 'moga.json', path: [], value: { n: i } }] });
+  assert.equal([...data.keys()].filter((k) => k.startsWith('l:')).length, LOG);
+  const back = await core.receive('c2', who, { t: 'hello', rev: LOG + 2 });
+  assert.equal(back[0]!.msg.t, 'catchup');
+  assert.deepEqual(
+    (back[0]!.msg as { applied: Applied[] }).applied.map((a) => a.rev),
+    [LOG + 3, LOG + 4, LOG + 5],
+  );
+  assert.equal((await core.receive('c3', who, { t: 'hello', rev: 2 }))[0]!.msg.t, 'state');
 });
