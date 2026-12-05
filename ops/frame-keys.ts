@@ -7,7 +7,8 @@ import { MG, REPO } from './project.ts';
 import type { Compiled, CompiledGroup } from '../core/types.ts';
 
 // 5: render pages are flat (no compositing layer per element), so frames drawn before are not the same
-const CACHE_VERSION = 5;
+// 6: a nested composition is in the key of the frames that draw it, at the frame of it they draw, not in every frame's
+const CACHE_VERSION = 6;
 const STAGE_FILES = ['stage.html', 'runtime.ts', 'protocol.ts', 'adjust.ts', 'm3e.css', '../core/core.ts', '../core/relative.ts', '../core/grade.ts'].map(
   (f) => `runtime/${f}`,
 );
@@ -49,12 +50,24 @@ function fileStamps(dir: string | undefined, v: unknown, stat: (f: string) => st
   return out;
 }
 
-export function frameKeys(
+export type FrameKeyOptions = { theme?: 'light' | 'dark'; scale: number; quality: number | string; alpha?: boolean; dir?: string };
+
+/** A nested composition one frame draws: the composition element, the composition it names, which of its frames, and
+ * that frame's key as a composition of its own (its content, files and the compositions nested in it, never the outer
+ * film's), so a baked picture of it serves wherever it is drawn at that frame. */
+export type DrawnNested = { element: string; composition: string; frame: number; key: string };
+
+/**
+ * The keys of a composition's frames, and of each nested composition each frame draws. A nested composition is part of
+ * a frame's key only at the frame of it that frame shows, and only where it can be seen (an opacity above 0): editing
+ * it renders again just the frames that draw the part of it that changed.
+ */
+export function compositionKeys(
   c: Compiled,
   frames: number[],
-  o: { theme?: 'light' | 'dark'; scale: number; quality: number; alpha?: boolean; dir?: string },
-): string[] {
-  const fps = c.meta.fps;
+  o: FrameKeyOptions,
+): { keys: string[]; nested: DrawnNested[][]; /** a video clip shows (at any depth) */ clips: boolean[] } {
+  const theme = o.theme || c.meta.theme;
   const stats = new Map<string, string | undefined>();
   const stat = (f: string) => {
     if (!stats.has(f)) {
@@ -77,23 +90,76 @@ export function frameKeys(
     ),
     drawn(s),
   ];
-  const global = sha1({
+  // what every frame of the film shares: the stage, the tokens, the theme, and how the frame is captured
+  const shared = sha1({
     v: CACHE_VERSION,
     code: stageCodeHash(),
-    meta: { w: c.meta.width, h: c.meta.height, fps, bg: c.meta.background, fonts: fileStamps(o.dir, c.meta.fonts, stat) },
-    // what nested compositions paint (their documents and files); which of their frames shows follows the outer time
-    nested: Object.entries(c.nested || {}).map(([name, n]) => [name, n.meta, n.groups.map(scene)]),
     tokens: c.tokens,
-    theme: o.theme || c.meta.theme,
+    theme,
     scale: o.scale,
     // a PNG with alpha is not the JPEG of the same frame
     quality: o.alpha ? 'alpha' : o.quality,
   });
-  const sceneHashes = new Map(c.groups.map((s) => [s.id, sha1(scene(s))]));
-  return frames.map((n) =>
-    sha1([
-      global,
-      MG.groupsAt(c, n / fps).map((x) => [sceneHashes.get(x.group.id), x.group.index, Math.round(x.lt * fps), x.pin, x.inType, x.pout, x.outType]),
-    ]),
-  );
+  // what one composition paints whatever is nested in it: its size, ground and fonts, and each group's content
+  const comps = new Map<Compiled, { base: string; groups: Map<string, string>; frames: Map<number, { key: string; nested: DrawnNested[]; clips: boolean }> }>();
+  const of = (x: Compiled) => {
+    let k = comps.get(x);
+    // its meta but what is only named or heard (a title, a label, an icon, where it came from, its sounds)
+    const { title: _t, label: _l, icon: _i, from: _f, sounds: _s, fonts, ...paints } = x.meta;
+    if (!k)
+      comps.set(
+        x,
+        (k = {
+          base: sha1({ ...paints, fonts: fileStamps(o.dir, fonts, stat) }),
+          groups: new Map(x.groups.map((s) => [s.id, sha1(scene(s))])),
+          frames: new Map(),
+        }),
+      );
+    return k;
+  };
+  const nestedMap = c.nested || {};
+  const frameOf = (x: Compiled, n: number, depth: number): { key: string; nested: DrawnNested[]; clips: boolean } => {
+    const k = of(x);
+    const kept = k.frames.get(n);
+    if (kept) return kept;
+    const fps = x.meta.fps;
+    const t = n / fps;
+    const live = MG.groupsAt(x, t);
+    const nested: DrawnNested[] = [];
+    let clips = live.some((g) => g.group.layers.some((l) => l.type === 'video' && MG.layerLive(l, g.group, t)));
+    // a cycle the server let through draws nothing past this depth (runtime/runtime.ts)
+    if (depth < 8)
+      for (const g of live)
+        for (const l of g.group.layers) {
+          if (l.type !== 'composition' || !MG.layerLive(l, g.group, t)) continue;
+          const child = nestedMap[String(l.props.composition)];
+          if (!child) continue;
+          const p = MG.layerProps(l, t - l.start, x, theme);
+          if (!(Number(p.opacity ?? 1) > 0)) continue;
+          const ct = MG.nestedTime(p, t - l.start, child);
+          if (ct === null) continue;
+          const cn = Math.round(ct * child.meta.fps);
+          const inner = frameOf(child, cn, depth + 1);
+          clips ||= inner.clips;
+          nested.push({ element: l.id, composition: String(l.props.composition), frame: cn, key: inner.key });
+        }
+    const out = {
+      key: sha1([
+        shared,
+        k.base,
+        live.map((g) => [k.groups.get(g.group.id), g.group.index, Math.round(g.lt * fps), g.pin, g.inType, g.pout, g.outType]),
+        nested.map((d) => [d.element, d.key]),
+      ]),
+      nested,
+      clips,
+    };
+    k.frames.set(n, out);
+    return out;
+  };
+  const all = frames.map((n) => frameOf(c, n, 0));
+  return { keys: all.map((f) => f.key), nested: all.map((f) => f.nested), clips: all.map((f) => f.clips) };
+}
+
+export function frameKeys(c: Compiled, frames: number[], o: FrameKeyOptions): string[] {
+  return compositionKeys(c, frames, o).keys;
 }

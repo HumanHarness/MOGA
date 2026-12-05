@@ -65,6 +65,22 @@ export const post = (m: object) => {
 };
 export const ready = scoped(false);
 export const stageHtml = scoped('');
+/** Which frames of the composition shown are baked for the stage's view, as the stage last said (runtime/host.ts
+ * `baked`; features/baked.ts bakes more and the play bar lights them). */
+export type Baked = {
+  width: number;
+  dpr: number;
+  composition?: string;
+  theme?: string;
+  lang?: string;
+  fps: number;
+  frames: number;
+  /** Baked stretches, frames [from, to). */
+  runs: [number, number][];
+  /** Stretches never baked (a video clip shows): painted live. */
+  live: [number, number][];
+};
+export const baked = scoped<Baked | null>(null);
 /** Measured playback frame rate from the stage's own `time` messages (null until a run has played). */
 export const playbackFps = scoped<number | null>(null);
 /** The stage's page by its address, for MOGA in the phone app (in-app.ts): a page the service worker controls. */
@@ -295,6 +311,7 @@ export function onMessage(data: string) {
   } else if (m.type === 'hit')
     st().hitWaiter?.({ scene: m.scene ?? '', layers: (m.layers as string[]) ?? [], boxes: (m as { boxes?: Record<string, Region> }).boxes ?? {} });
   else if (m.type === 'near') st().nearWaiter?.(((m as { near?: Near[] }).near ?? []) as Near[]);
+  else if (m.type === 'baked') baked.set(m as unknown as Baked);
   else if (m.type === 'colors') colorsOf.set((m as { colors?: Record<string, string[]> }).colors ?? {});
   else if (m.type === 'drawn') st().drawnWaiter?.(((m as { drawn?: Near[] }).drawn ?? []) as Near[]);
   else if (m.type === 'pick') {

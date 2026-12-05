@@ -5,6 +5,7 @@
     "examples/**/golden/**",
     "examples/**/media/**",
     "examples/**/*.min.js",
+    "runtime/fzstd.js",
     "packages/player/dist/**",
     "packages/cli/dist/**",
     "packages/player/motion-tokens.json",

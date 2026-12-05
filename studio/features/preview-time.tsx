@@ -13,13 +13,14 @@ import { Ticks } from './playbar-ticks';
 import { changedRanges } from './compare';
 import { TrimBar } from './crop-trim';
 import { VisibilityBadge } from './visibility';
+import { bakedRanges } from './baked';
 
 /** The playhead's bar under the preview, drawn as the card's range slider is (M3 Expressive): a thick track cut around a
  * line handle, played time on the primary colour before it. A press anywhere on its row jumps there; held and dragged,
  * wherever it went down, it moves the playhead by the pointer's travel (a swipe across the bar is the whole film). Over
  * the track, a tick marks each comment and good / bad mark where it was said (`Ticks`); in a compare tab, the stretches
  * the version changed are lit; under it, a picked composition element's stretch with a handle at each end trims it
- * (`TrimBar`). The preview's own (`badge`) carries the short what-is-hidden chip above its right end (visibility.tsx). */
+ * (`TrimBar`); a thin band under the track marks what is baked (features/baked.ts). The preview's own (`badge`) carries the short what-is-hidden chip above its right end (visibility.tsx). */
 export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean }) {
   const height = signal(0);
   // a layer's tab: the bar runs over its element's stretch only
@@ -50,6 +51,8 @@ export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean
         size="lg"
         // a compare tab: where the version looked at changed something lights up on the bar
         ranges={changedRanges()}
+        // the stretches the preview has baked: they show at once (features/baked.ts)
+        band={bakedRanges()}
         testID="playbar"
         handleTestID="playbar-handle"
       />

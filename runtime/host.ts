@@ -40,6 +40,7 @@ import { onFrame, picks, type Outline } from './region.ts';
 import { groundsLast, nearest } from '../core/near.ts';
 import { elementColors } from '../core/element-colors.ts';
 import { quietMenu } from './quiet-menu.ts';
+import * as baked from './baked.ts';
 
 type Msg = {
   type: string;
@@ -413,6 +414,26 @@ function playVideo(from: number) {
   v.play().then(tick, (e: Error) => reply({ type: 'error', message: `cannot play: ${e.message}` }));
 }
 
+/** What the stage's baked frames are of (runtime/baked.ts), or null: none show. */
+let bakeOf: { composition?: string; lang?: string; theme?: string } | null = null;
+/** Tells the host which stretches are baked, for the play bar's band, and for which view (the bake operation's). */
+function sayBaked() {
+  const s = baked.stretches();
+  reply({ type: 'baked', ...baked.view(), ...bakeOf, ...(s ?? { fps: 0, frames: 0, runs: [], live: [] }) });
+}
+/** Shown alone, hidden elements and followed boxes are ways of looking a baked frame knows nothing of: painted live. */
+function lookingLive() {
+  const on = solo.length > 0 || hidden.length > 0 || follow.length > 0;
+  baked.paintLive(on);
+  if (on && window.MOGA?.compiled) window.renderFrame(t);
+}
+// another width or pixel ratio is another view: its own baked frames
+let resized: ReturnType<typeof setTimeout> | undefined;
+addEventListener('resize', () => {
+  clearTimeout(resized);
+  if (bakeOf) resized = setTimeout(() => void baked.load(bakeOf).then(sayBaked), 300);
+});
+
 async function handle(m: Msg) {
   if (m.type === 'load' && m.reference) return loadReference(m.reference, m.src, m.seq);
   if (video && m.type === 'play' && typeof m.t === 'number') return playVideo(m.t);
@@ -428,12 +449,16 @@ async function handle(m: Msg) {
   }
   // what is under a point or a region is read off the latest frame
   if (drawing && (m.type === 'pick' || m.type === 'hit' || m.type === 'near' || m.type === 'drawn')) draw();
+  // a baked picture stands in for the frame: the layout under it is laid out first (runtime/baked.ts)
+  if (m.type === 'pick' || m.type === 'hit' || m.type === 'near' || m.type === 'drawn') baked.live(() => window.renderFrame(t));
   if (video && m.type === 'near') return reply({ type: 'near', near: [] });
   if (video && m.type === 'drawn') return reply({ type: 'drawn', drawn: [] });
   if (video && (m.type === 'pick' || m.type === 'hit'))
     return reply(m.type === 'pick' ? { type: 'pick', hover: !!m.hover, scene: '', layers: [] } : { type: 'hit', scene: '', layers: [] });
   if (video && m.type !== 'load') return;
   if (m.type === 'load') {
+    // the frames baked for what was shown are not this document's
+    void baked.load((bakeOf = null));
     showVideo(false);
     const key = m.asset ? 'asset=' + encodeURIComponent(m.asset) : 'composition=' + encodeURIComponent(m.composition || '');
     const at =
@@ -460,6 +485,12 @@ async function handle(m: Msg) {
     const meta = window.MOGA.compiled.meta;
     reply({ type: 'loaded', duration: window.TOTAL, fps: meta.fps, width: meta.width, height: meta.height, seq: m.seq });
     reply({ type: 'colors', colors: colorsNow() });
+    // a composition as it is now, from this server: its baked frames (an older version, a document handed in, an asset: none)
+    bakeOf =
+      !m.doc && !m.version && !m.asset && !(window as { MOGA_BAKING?: boolean }).MOGA_BAKING
+        ? { composition: m.composition, lang: m.lang, theme: m.theme }
+        : null;
+    void baked.load(bakeOf).then(sayBaked);
   } else if (m.type === 'frame' && typeof m.t === 'number') {
     t = m.t;
     running = false;
@@ -482,15 +513,22 @@ async function handle(m: Msg) {
     t = window.MOGA.pause();
     reply({ type: 'paused', t });
   } else if (m.type === 'theme' && m.theme) {
+    if (bakeOf) void baked.load((bakeOf = { ...bakeOf, theme: m.theme })).then(sayBaked);
     window.MOGA.setTheme(m.theme);
     if (window.MOGA.compiled) reply({ type: 'colors', colors: colorsNow() });
   } else if (m.type === 'follow') {
     follow = Array.isArray(m.picks) ? m.picks.filter((p) => typeof p?.scene === 'string' && typeof p?.layer === 'string') : [];
+    lookingLive();
     sendBoxes();
   } else if (m.type === 'solo') {
     solo = Array.isArray(m.layers) ? (m.layers as string[]) : m.layer ? [m.layer] : [];
     hidden = Array.isArray(m.hidden) ? (m.hidden as string[]) : [];
+    lookingLive();
     applySolo();
+  } else if (m.type === 'baked') {
+    // more frames were baked (the bake operation): which ones
+    await baked.refresh();
+    sayBaked();
   } else if (m.type === 'pick' && typeof m.x === 'number' && typeof m.y === 'number') {
     // the layers under a point, topmost first, each with its box in composition pixels
     const k = scale();

@@ -125,6 +125,11 @@ function adjustable(s: () => Scrub, label: string, text?: string) {
  * pointer's travel (a swipe across the track is the whole range). lg is the play bar's height, sm a row in a list.
  * `time`: it moves time (a play bar), under the hand cursor (cursors.ts scrubCursor).
  */
+/** Where a band sits under the track (px from the row's top): the large track is 16 high in a row of 44, the small 8 in
+ * 28, and the band keeps one 2 px step below it (--space-1). */
+const BAND_TOP_LG = 32;
+const BAND_TOP = 20;
+
 export function Slider(
   props: Scrub & {
     label: string;
@@ -134,6 +139,8 @@ export function Slider(
     time?: boolean;
     /** Stretches of the range to light up on the track (where a compared version changed something), cut around the handle. */
     ranges?: { from: number; to: number }[];
+    /** Stretches marked by a thin band under the track (the preview's baked frames: they show at once). */
+    band?: { from: number; to: number }[];
     testID?: string;
     handleTestID?: string;
   },
@@ -218,6 +225,13 @@ export function Slider(
       {seg(0, x(props.value) - gap, true)}
       {seg(x(props.value) + gap, width(), false)}
       {(props.ranges ?? []).flatMap((r) => lit(x(r.from), x(r.to)))}
+      {(props.band ?? []).map((r) => (
+        <View
+          class="absolute h-1 rounded-(--radius-full) bg-primary/40"
+          style={{ left: x(r.from), width: Math.max(1, x(r.to) - x(r.from)), top: lg ? BAND_TOP_LG : BAND_TOP, pointerEvents: 'none' }}
+          testID={props.testID ? `${props.testID}-band` : undefined}
+        />
+      ))}
       <View
         class="absolute top-0 bottom-0 w-6 -ml-(--space-4) items-center justify-center"
         style={{ left: x(props.value), pointerEvents: 'none' }}

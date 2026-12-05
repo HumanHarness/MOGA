@@ -40,6 +40,8 @@ export const STUDIO_ONLY = new Set(
     'list_prices set_price list_engines list_agent_models list_providers set_provider list_models usage activity record_activity ' +
     'list_chats get_chat new_chat chat_send stop_chat withdraw_message answer_agent rename_chat delete_chat orchestration set_orchestration ' +
     'review_change edit_change review_note set_note_status rate_example set_dimension remove_dimension set_phrase reveal undo_state clip_height ' +
+    // the preview's own frames, baked ahead for the view it shows them in
+    'bake ' +
     // their MOGA Hub account: signing in, publishing under their name, their profile; and freeing disk space
     // translations: another language is its own composition, laid out for it
     'list_strings put_strings ' +

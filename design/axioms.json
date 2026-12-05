@@ -182,6 +182,11 @@
         "runtime/host.ts",
         "runtime/quiet-menu.ts",
         "runtime/region.ts",
+        "runtime/baked.ts",
+        "runtime/baked-worker.ts",
+        "runtime/baked-format.ts",
+        "runtime/fzstd.js",
+        "runtime/fzstd.d.ts",
         "core/near.ts",
         "core/element-colors.ts",
         "ops/stage-server.ts"
@@ -217,6 +222,7 @@
         "ops/sound-mix.ts",
         "ops/sound-tracks.ts",
         "ops/frame-grab.ts",
+        "ops/bake.ts",
         "ops/chromium.ts"
       ],
       "dependsOn": ["DP1", "DP2"],

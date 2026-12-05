@@ -1,6 +1,5 @@
 // MOGA stage runtime: builds DOM from a compiled doc and paints any time t on demand.
-// Protocol (shared with the promo render.cjs): window.ready, window.TOTAL, window.renderFrame(t).
-// Frame-exact: window.FRAMES and window.renderFrameIndex(n).
+// Protocol (shared with the promo render.cjs): window.ready, window.TOTAL, window.renderFrame(t); frame-exact: renderFrameIndex(n).
 // Component layers are the project's own custom elements (doc.components: a module whose default export is the element
 // class, defined here before the build); M3 Expressive's (<m3e-button>…) come into a project as packages like any other.
 // Extras: window.MOGA.load(doc, tokens), .setTheme(). Render-level lint lives in inspect.ts, injected only by checks.
@@ -911,6 +910,7 @@ type Theme = 'light' | 'dark';
     lastT = t;
     pending = [];
     held = 0;
+    if (window.mogaBaked?.(t)) return; // a baked picture of the frame is on screen (runtime/baked.ts): nothing to paint
     diag.span('stage.paint', () => view!.paint(t));
     if (pending.length) return Promise.all(pending).then(() => {});
   }

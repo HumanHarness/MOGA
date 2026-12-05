@@ -16,6 +16,7 @@ import type { Context } from '../ops/context.ts';
 import { UIStream, type registry as Registry } from '../ops/registry.ts';
 import { pipeUIMessageStreamToResponse } from 'ai';
 import { serveStage, sendFile, json, listen } from '../ops/stage-server.ts';
+import { bakerOf, serveBaked } from '../ops/bake.ts';
 import { logError } from '../core/log.ts';
 import { downloadEvents, type Download } from '../ops/download.ts';
 import { onClosed, projectById } from '../ops/projects.ts';
@@ -101,6 +102,7 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
     }
     try {
       if (serveStage(project, req, res, u)) return;
+      if (ctx && serveBaked(bakerOf(project, ctx.renderer), res, u)) return;
       if (u.pathname === '/api/events') {
         // live updates: an agent edits through the CLI or MCP, the Studio redraws
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });

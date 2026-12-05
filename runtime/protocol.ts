@@ -46,5 +46,7 @@ declare global {
     renderFrame(t: number): Promise<void> | void;
     renderFrameIndex(n: number): Promise<void> | void;
     MOGA: Stage;
+    /** The preview's baked frames (runtime/baked.ts): shows t's baked picture and answers true, or false to paint t. */
+    mogaBaked?: (t: number) => boolean;
   }
 }
