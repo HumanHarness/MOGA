@@ -35,6 +35,8 @@ import { tabsLayout } from './tab-layout';
 import { regionText } from './describe';
 import { Icon } from '../ui/icon';
 import { Panel, PanelHeader } from '../ui/panel';
+import { RightMenu } from '../ui/menu';
+import { pickUnderPointer, previewMenu } from './preview-menu';
 import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
 import { toggleLayer, pickedHere, pickLayer, pickWholeFrame, openLayer, sayAboutIt, seek, picksOf } from './feedback';
@@ -268,49 +270,51 @@ function Canvas(props: { width: number; height: number; onDown?: () => void }) {
     picking = click(a.x, a.y);
   };
   return (
-    <View
-      class="absolute inset-0"
-      onMouseMove={bind((e) => !from() && hover(e.position, k()))}
-      onMouseLeave={() => hovered.set(null)}
-      // two fingers sideways, Shift + wheel or a mouse wheel scrub through time (a swipe across the frame's width is the
-      // whole film); Alt + a mouse wheel steps a frame a notch (wheel-scrub.ts)
-      onWheel={bind((e) => {
-        const t = wheelScrub(e, playhead(), duration(), props.width, timeline()?.fps ?? 30);
-        if (t === null) return;
-        playing.set(false);
-        playhead.set(t);
-      })}
-      // the guide's pointer drags a box (or clicks) here through these same handlers
-      ref={spot('inspector', undefined, { drag: { grant: (e: Point) => grant(e, true), move, release } })}
-      onStartShouldSetResponder={() => true}
-      onResponderGrant={(e: Point) => grant(e)}
-      onResponderMove={move}
-      onResponderRelease={release}
-      onResponderTerminate={() => {
-        from.set(null);
-        to.set(null);
-        trail.set([]);
-      }}
-      accessibilityLabel={tr('preview.inspector')}
-      testID="inspector"
-    >
-      <If when={trail().length >= 2}>
-        <Outline points={trail()} fill={0.2} testID="lasso" />
-      </If>
-      <If when={!trail().length && box() && (box()!.w >= 6 || box()!.h >= 6)}>
-        {/* a clear fill with a solid 2 pt edge, so it reads over any frame, light or dark */}
-        <View
-          class="absolute bg-primary/20"
-          style={{ left: box()!.x, top: box()!.y, width: box()!.w, height: box()!.h, pointerEvents: 'none' }}
-          testID="marquee"
-        >
-          <View class="absolute inset-x-0 top-0 h-0.5 bg-primary" />
-          <View class="absolute inset-x-0 bottom-0 h-0.5 bg-primary" />
-          <View class="absolute inset-y-0 left-0 w-0.5 bg-primary" />
-          <View class="absolute inset-y-0 right-0 w-0.5 bg-primary" />
-        </View>
-      </If>
-    </View>
+    <RightMenu items={previewMenu} onOpenChange={(open) => open && pickUnderPointer()} class="absolute inset-0">
+      <View
+        class="absolute inset-0"
+        onMouseMove={bind((e) => !from() && hover(e.position, k()))}
+        onMouseLeave={() => hovered.set(null)}
+        // two fingers sideways, Shift + wheel or a mouse wheel scrub through time (a swipe across the frame's width is the
+        // whole film); Alt + a mouse wheel steps a frame a notch (wheel-scrub.ts)
+        onWheel={bind((e) => {
+          const t = wheelScrub(e, playhead(), duration(), props.width, timeline()?.fps ?? 30);
+          if (t === null) return;
+          playing.set(false);
+          playhead.set(t);
+        })}
+        // the guide's pointer drags a box (or clicks) here through these same handlers
+        ref={spot('inspector', undefined, { drag: { grant: (e: Point) => grant(e, true), move, release } })}
+        onStartShouldSetResponder={() => true}
+        onResponderGrant={(e: Point) => grant(e)}
+        onResponderMove={move}
+        onResponderRelease={release}
+        onResponderTerminate={() => {
+          from.set(null);
+          to.set(null);
+          trail.set([]);
+        }}
+        accessibilityLabel={tr('preview.inspector')}
+        testID="inspector"
+      >
+        <If when={trail().length >= 2}>
+          <Outline points={trail()} fill={0.2} testID="lasso" />
+        </If>
+        <If when={!trail().length && box() && (box()!.w >= 6 || box()!.h >= 6)}>
+          {/* a clear fill with a solid 2 pt edge, so it reads over any frame, light or dark */}
+          <View
+            class="absolute bg-primary/20"
+            style={{ left: box()!.x, top: box()!.y, width: box()!.w, height: box()!.h, pointerEvents: 'none' }}
+            testID="marquee"
+          >
+            <View class="absolute inset-x-0 top-0 h-0.5 bg-primary" />
+            <View class="absolute inset-x-0 bottom-0 h-0.5 bg-primary" />
+            <View class="absolute inset-y-0 left-0 w-0.5 bg-primary" />
+            <View class="absolute inset-y-0 right-0 w-0.5 bg-primary" />
+          </View>
+        </If>
+      </View>
+    </RightMenu>
   );
 }
 
@@ -669,8 +673,6 @@ export function PreviewPane() {
     () => size().width,
     () => showing() && !comparing(),
     takeKeys,
-    // a press on the empty space around the frame lets go of what is picked, as one on nothing in the frame does
-    () => selection.set(null),
   );
   return (
     <Panel id={PREVIEW} testID="panel-preview">
@@ -687,7 +689,7 @@ export function PreviewPane() {
           >
             <View ref={(r: ViewRef) => (keys = r)} focusable class="flex-1">
               {/* held and dragged sideways on the empty space around the frame, time moves (a drag across the frame's width
-            is the whole film, as the wheel); on the frame itself a press picks and a drag boxes or circles */}
+            is the whole film, as the wheel), and a tap plays or pauses; the frame keeps every press on it (to pick, box, circle) */}
               <View
                 class={`flex-1 items-center px-(--space-7) ${showing() && !comparing() ? 'justify-start' : 'justify-center'}`}
                 style={{ cursor: showing() && !comparing() ? scrubCursor(around.held()) : 'auto' }}
@@ -698,7 +700,7 @@ export function PreviewPane() {
               >
                 <If when={showing()} else={<Empty icon="clapperboard" title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
                   <If when={!comparing()} else={<CompareStage room={room()} />}>
-                    <View style={{ width: size().width, height: size().height, marginTop: top(), cursor: ARROW }}>
+                    <View style={{ width: size().width, height: size().height, marginTop: top(), cursor: ARROW }} onStartShouldSetResponder={() => true}>
                       <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden" testID="stage-frame">
                         <If when={stageHtml()}>
                           <WebView

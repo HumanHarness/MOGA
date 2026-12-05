@@ -385,6 +385,8 @@ export type Meta = {
  */
 export type Sound = {
   src: string;
+  /** The audio element it was compiled from. */
+  id?: string;
   at?: number;
   in?: number;
   dur?: number;

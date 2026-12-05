@@ -28,6 +28,8 @@ Studio: the 素材市场 rail switch → the media chips 图片 / 视频 / 音�
 
 - A MOGA from before media packages refuses one ("this MOGA imports components, bundles and projects"); the Hub keeps them out of searches and item lists with no kind for that reason. Do not make them appear there.
 - `media` on an item is outside the content hash: new words or credit for the same files go out as a new version (same content hash, nothing stored twice), which keeps the previews the Hub has for that content.
+- An item packed before media info (a bundle such as `@moga/footage`) has no `media`: the Hub types it by its extension, the Studio and the site read the extension too, and nothing defaults to 音效. `node scripts/hub-media-backfill.ts` lists what such items lack (type, duration, size, peaks, cover, frames, sound); `--apply` with `MOGA_HUB_TOKEN` measures and sends them (each counts one download). `node --test test/media-packages.test.ts` covers it with an old-style bundle.
+- Imported media in the Studio: `cd studio && nsh test --target web test/market-media-preview.test.tsx` against `moga serve` on a copy of `examples/sample` with `hub_import @moga/footage --items media:footage/leaf-shadows.mp4`, `hub_import @moga/sfx-whoosh --items media:sfx/whoosh/whoosh-fast-soft-01.ogg`, a 6 s composition `media-check` (the clip full frame) and `add_sound` of the whoosh at 1 s: the clip at 0.5, 3 and 5.5 s, the whoosh as a track under it, its library row playing.
 - An SVG is a picture ffmpeg cannot read: it is packed with its type only and gets no cover.
 
 ## The official sound effects

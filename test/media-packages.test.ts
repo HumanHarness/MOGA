@@ -228,3 +228,71 @@ test('the Hub lists media packages only when asked; their items are found by typ
   await run(ctx, 'hub_import', { name: 'ui-sounds', items: ['media:sfx/whoosh/whoosh-fast-01.ogg'] });
   assert.equal(JSON.parse(fs.readFileSync(path.join(ctx.project.dir, 'descriptions.json'), 'utf8'))[`media:${id}`].text, 'Our whoosh');
 });
+
+test("a bundle's media that say nothing of themselves are typed by their name, found by type, and can be measured later", async () => {
+  // a bundle packed before media said what they are: its clip and its sound carry no media info at all
+  const clip = crypto.randomBytes(4000);
+  const tick = crypto.randomBytes(1000);
+  const files = { 'media/footage/leaf-shadows.mp4': clip, 'media/ticks/tick.wav': tick };
+  const hashes = Object.fromEntries(Object.entries(files).map(([k, b]) => [k, sha(b)]));
+  const m = {
+    format: 1 as const,
+    kind: 'bundle' as const,
+    name: 'old-footage',
+    version: '1.0.0',
+    title: 'Old footage',
+    description: '',
+    license: 'MIT',
+    folder: 'footage',
+    items: [
+      { kind: 'media' as const, name: 'footage/leaf-shadows.mp4' },
+      { kind: 'media' as const, name: 'ticks/tick.wav' },
+    ],
+    files: hashes,
+    hash: contentHash(hashes),
+  };
+  const r = await hubPublish(zipPackage(m, files));
+  // as the Hub kept them before items said what media they are (the live @moga/footage): no media info at all
+  const row = await env.DB.prepare(`SELECT items FROM versions WHERE hash = ?`).bind(r.hash).first<{ items: string }>();
+  const bare = (JSON.parse(row!.items) as Record<string, unknown>[]).map(({ media: _m, ...i }) => i);
+  await env.DB.prepare(`UPDATE versions SET items = ? WHERE hash = ?`).bind(JSON.stringify(bare), r.hash).run();
+  const ctx = createContext(tmpProject());
+  const videos = (await run(ctx, 'hub_items', { kind: 'media', type: 'video', query: 'old-footage' })).items;
+  assert.deepEqual(
+    videos.map((i: any) => [i.name, i.media]),
+    [['footage/leaf-shadows.mp4', { type: 'video' }]],
+  );
+  // a sound without a use is no picture, video or music: not under 视频, nor under 音乐
+  assert.deepEqual((await run(ctx, 'hub_items', { kind: 'media', use: 'music', query: 'old-footage' })).items, []);
+  const info = await fetch(`${base}/v1/packages/old-footage`).then((x) => x.json() as Promise<{ items: { name: string; media?: unknown }[] }>);
+  assert.deepEqual(
+    info.items.map((i) => i.media),
+    [{ type: 'video' }, { type: 'audio' }],
+  );
+
+  // measured later (scripts/hub-media-backfill.ts): duration and size join what it is; a wrong type is refused
+  const { setItemInfo, setItemMedia: send } = await import('../ops/hub.ts');
+  await setItemInfo(r.hash, 'footage/leaf-shadows.mp4', { type: 'video', duration: 6.5, width: 1920, height: 1080, fps: 30 });
+  await assert.rejects(setItemInfo(r.hash, 'footage/leaf-shadows.mp4', { type: 'audio', duration: 2 }), /but the file is video/);
+  // its frames are taken now that it is known as a video
+  await send(r.hash, 'footage/leaf-shadows.mp4', 'sprite', new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...crypto.randomBytes(100)]));
+  const after = (await run(ctx, 'hub_items', { kind: 'media', type: 'video', query: 'old-footage' })).items[0];
+  assert.deepEqual(after.media, { type: 'video', duration: 6.5, width: 1920, height: 1080, fps: 30 });
+  assert.ok(after.sprite);
+  // imported, a video is filed where the library lists it (a reference: videos are listed so), in the bundle's folder,
+  // and packing that folder again takes it along
+  const into = createContext(tmpProject());
+  await run(into, 'hub_import', { name: 'old-footage' });
+  const filed = JSON.parse(fs.readFileSync(path.join(into.project.dir, 'library', 'folders.json'), 'utf8')).items;
+  assert.equal(filed['reference:media/footage/leaf-shadows.mp4'], 'footage');
+  assert.equal(filed['media:media/ticks/tick.wav'], 'footage');
+  const again = await run(into, 'folder_bundle', { folder: 'footage' });
+  assert.deepEqual(again.items.map((i: any) => `${i.kind}:${i.name}`).sort(), ['media:footage/leaf-shadows.mp4', 'media:ticks/tick.wav']);
+  const { missing } = await import('../scripts/hub-media-backfill.ts');
+  assert.deepEqual(missing(after), ['cover']);
+  assert.deepEqual(missing({ kind: 'media', name: 'ticks/tick.wav', media: { type: 'audio' }, package: { name: 'x', hash: r.hash } }), [
+    'duration',
+    'peaks',
+    'sound',
+  ]);
+});
