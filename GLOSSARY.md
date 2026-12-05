@@ -14,6 +14,14 @@ _Avoid_: workspace, repo
 A video with its own size, frame rate and length, made of elements and other compositions. A composition placed inside another is still a composition, written inline or referenced by name.
 _Avoid_: scene, group, precomp, sub-composition, clip, shot
 
+**Crop**:
+The region of a nested composition a composition element shows (`crop: { x, y, w, h }`, in that composition's own pixels), fitted into the element's box. The composition itself is unchanged; another element can show another region of it.
+_Avoid_: mask, region of interest, viewport
+
+**Trim**:
+Moving a composition element's start or end on the clock of the composition that holds it; trimming the start moves its `in` by as much, so what plays stays at the same moments.
+_Avoid_: cut (a cut is a transition), in/out points
+
 **Main composition**:
 The composition a new project starts with, `main` (主合成, Main in English): empty, 1920×1080 at 30 fps for 10 seconds, open in the preview as the project opens, so the person and the Agent build there instead of starting another. It is an ordinary composition, renamed, resized or deleted like any; the sample project and an opened project file have none of their own.
 _Avoid_: default composition, root composition, entry composition, 默认合成

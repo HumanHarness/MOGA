@@ -227,7 +227,10 @@ function drawnBox(l: HTMLElement, k: number): Box | null {
     B = r.bottom;
   if (l.classList.contains('component') || l.classList.contains('composition')) {
     const d = ink(l);
-    if (d) ({ L, T, R, B } = d);
+    // a nested composition shows nothing outside its box (it hides what a crop or cover leaves out)
+    const own = l.classList.contains('composition');
+    const c = d && own ? { L: Math.max(d.L, L), T: Math.max(d.T, T), R: Math.min(d.R, R), B: Math.min(d.B, B) } : d;
+    if (c && c.R > c.L && c.B > c.T) ({ L, T, R, B } = c);
   }
   // its clip: inset(top right bottom left) in its own pixels, scaled as the layer is
   const clip = /^inset\(([^)]*?)(?:\s+round[^)]*)?\)$/.exec(l.style.clipPath || '');

@@ -87,6 +87,7 @@ export const ICONS = [
   'square',
   'x',
   'scan',
+  'crop',
   'film',
   'layers',
   'box',
