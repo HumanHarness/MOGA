@@ -550,7 +550,9 @@ type Theme = 'light' | 'dark';
         f.id = id;
         defs.appendChild(f);
       }
-      streakFilter(f, dx, dy, Number(p.w) || 0, Number(p.h) || 0);
+      // the box the streak's region is a fraction of: a text or other element sized by its content has no w and h, and
+      // a region sized for an unknown box (9 × 9 boxes) made each streaked letter cost a second on an iPad
+      streakFilter(f, dx, dy, Number(p.w) || e.offsetWidth, Number(p.h) || e.offsetHeight);
       e.style.filter = `url(#${id}) ${e.style.filter}`.trim();
     }
 
