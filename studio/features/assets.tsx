@@ -24,7 +24,7 @@ import { t as tr } from 'nsh/i18n';
 import { bind } from '../scope';
 import { allFolders, Crumbs, carried, dragProps, dropFill, dropProps, enter, makeFolder, moveRows, pickedRows } from './assets-folders';
 import { codePath, linkCodebase, linking } from './assets-import';
-import { ImportingRow, ImportPlaceholder, importBytes, importFiles, importPaths, importPicked, incoming, type Job } from './imports';
+import { ImportingRow, ImportPlaceholder, importBytes, importFiles, importPaths, importPicked, importPickedPhotos, incoming, type Job } from './imports';
 import { ClashDialog, importTokens } from './assets-tokens';
 import { ActiveFilters, FilterMenu, filtersOn } from './assets-filters';
 export { LibraryViewSwitch } from './assets-filters';
@@ -421,9 +421,11 @@ function Picked() {
 }
 
 const pickFiles = () => void importPicked().catch((e: Error) => tellError(tr('library.import_error', { why: e.message }), e));
-/** The other ways in, from 添加素材's arrow: files, a folder (a codebase, a Git repository or a website) linked where
- * it is, or what another project has. */
+const pickPhotos = () => void importPickedPhotos().catch((e: Error) => tellError(tr('library.import_error', { why: e.message }), e));
+/** The other ways in, from 添加素材's arrow: photos (on a phone), files, a folder (a codebase, a Git repository or a
+ * website) linked where it is, or what another project has. */
 function addVia(v: string) {
+  if (v === 'photos') return pickPhotos();
   if (v === 'files') return pickFiles();
   if (v === 'folder') return linking.set(true);
   if (v === 'project') scope.set('all');
@@ -511,8 +513,9 @@ export function AssetsPane() {
             size="sm"
             label={tr('library.add_assets')}
             icon="plus"
-            onPress={pickFiles}
+            onPress={() => (phone() ? pickPhotos() : pickFiles())}
             items={[
+              ...(phone() ? [{ value: 'photos', title: tr('library.add_photos'), icon: 'image' as const }] : []),
               { value: 'files', title: tr('library.add_files'), icon: 'plus' },
               {
                 value: 'folder',

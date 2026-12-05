@@ -48,3 +48,33 @@ test("a component's schema default renders again; a comment in its code does not
   const n = changed(before, keys());
   assert.ok(n > 0 && n < before.length, `${n} of ${before.length} frames`);
 });
+
+test('an edited nested composition renders again where it shows, and nowhere else, at any depth', () => {
+  const dir = tmpProject('sample');
+  const file = (name: string) => path.join(dir, 'compositions', `${name}.json`);
+  // el-ch4 for the first two seconds, then el-outro, which nests el-frame-long
+  const film = {
+    version: 2,
+    meta: { width: 1920, height: 1080, fps: 60, duration: 4 },
+    elements: [
+      { id: 'ch4', type: 'composition', start: 0, end: 2, props: { composition: 'el-ch4' } },
+      { id: 'outro', type: 'composition', start: 2, end: 4, props: { composition: 'el-outro' } },
+    ],
+  };
+  fs.writeFileSync(file('film'), JSON.stringify(film));
+  const keys = keysOf(dir, 'film');
+  const edit = (name: string) => {
+    const doc = JSON.parse(fs.readFileSync(file(name), 'utf8'));
+    doc.meta.background = '#123456';
+    fs.writeFileSync(file(name), JSON.stringify(doc));
+  };
+  const before = keys();
+  assert.equal(before.length, 240);
+  const at = (a: string[], b: string[]) => a.flatMap((k, n) => (k !== b[n] ? [n] : []));
+  edit('el-ch4');
+  const direct = keys();
+  assert.deepEqual(at(before, direct), [...Array(120).keys()]);
+  edit('el-frame-long');
+  const deep = at(direct, keys());
+  assert.ok(deep.length > 0 && deep.every((n) => n >= 120), `${deep.length} frames, from ${deep[0]}`);
+});

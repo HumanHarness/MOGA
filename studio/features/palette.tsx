@@ -116,7 +116,7 @@ const recentKey = (project: string) => `moga.palette-recent.${project}`;
 const project = () => projectId() || info()?.id || '';
 /** The library row a preview tab shows (a compare or a layer's tab shows none). */
 export const tabKey = (t: Tab): string | null =>
-  t.kind === 'doc' ? (t.name.startsWith('layer:') ? null : t.name) : t.kind === 'compare' ? null : `${t.kind}:${t.name}`;
+  t.kind === 'doc' ? (t.name.startsWith('layer:') ? null : t.name) : t.kind === 'compare' || t.kind === 'market' ? null : `${t.kind}:${t.name}`;
 /** What an element opened lately keeps: enough to draw its row while nothing is typed. */
 const keptOf = (e: El): El => ({
   composition: e.composition,

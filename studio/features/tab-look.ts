@@ -14,6 +14,7 @@ const KIND_ICON: Record<Tab['kind'], IconName> = {
   compare: 'git-compare',
   media: 'image',
   doc: 'file-code',
+  market: 'store',
 };
 /** A doc tab's icon, by what it shows: a rule, a skill, a code file, a layer's source. */
 const DOC_ICON: Record<string, IconName> = { rule: 'ruler', skill: 'slash', code: 'file-code', layer: 'component', tokens: 'swatch-book' };
@@ -45,18 +46,20 @@ export const tabTone = (t: Pick<Tab, 'kind' | 'name'>, active: boolean): Tone =>
 };
 
 /** What a tab (or a pin) is called: a composition by its title, a file by its name. */
-export const tabTitle = (t: Pick<Tab, 'kind' | 'name' | 'compare'>) =>
-  t.kind === 'composition'
-    ? (info()?.compositions.find((c) => c.name === t.name)?.title ?? t.name)
-    : t.kind === 'reference'
-      ? (references().find((r) => r.path === t.name)?.name ?? t.name)
-      : t.kind === 'compare'
-        ? (t.compare?.title ?? tr('preview.kind.compare'))
-        : t.kind === 'media'
-          ? t.name.slice(t.name.lastIndexOf('/') + 1)
-          : t.kind === 'doc'
-            ? docTitle(t.name)
-            : t.name;
+export const tabTitle = (t: Pick<Tab, 'kind' | 'name' | 'compare' | 'market'>) =>
+  t.kind === 'market'
+    ? `${tr('preview.kind.market')} · ${t.market?.title ?? ''}`
+    : t.kind === 'composition'
+      ? (info()?.compositions.find((c) => c.name === t.name)?.title ?? t.name)
+      : t.kind === 'reference'
+        ? (references().find((r) => r.path === t.name)?.name ?? t.name)
+        : t.kind === 'compare'
+          ? (t.compare?.title ?? tr('preview.kind.compare'))
+          : t.kind === 'media'
+            ? t.name.slice(t.name.lastIndexOf('/') + 1)
+            : t.kind === 'doc'
+              ? docTitle(t.name)
+              : t.name;
 
 /** A doc tab's title: a skill as its /name, a code file by its file name, a rule by its id. */
 export const docTitle = (item: string) => {

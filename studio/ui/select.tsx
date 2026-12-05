@@ -1,12 +1,13 @@
 // An M3 menu button: the chosen item's title and a chevron (or just an icon); the list opens as a menu under it.
 // Where room is short it shows the chosen item's short title (a model without its maker's name, as Tobs does), and
 // `compact` shrinks it to the item's mark alone, its title in a tooltip.
-import { Text, View } from 'nsh';
-import { Select } from 'nsh/base';
+import { safeArea, Scroll, signal, Text, View } from 'nsh';
+import { Button as Press, Select, Sheet } from 'nsh/base';
 import { BrandIcon, type Brand } from './brand';
 import { Icon, type IconName } from './icon';
 import { spot } from './spot';
 import { Button, Hint } from './button';
+import { phone } from '../features/phone-mode';
 
 /** A choice; a model or a provider carries its maker's mark (`brand`), any other choice may carry an icon or a colour
  * (`swatch`, a colour token's), shown before its title in the list and on the button. `short` is what the button says for it (the list says `title`). */
@@ -53,65 +54,114 @@ export function Picker(props: {
     ) : (
       <BrandIcon brand={i?.brand} size={18} />
     );
+  const trigger = props.split ? (
+    <View
+      ref={at}
+      class={`${props.size === 'sm' ? 'h-8 w-8 rounded-r-(--radius-lg)' : props.size === 'lg' ? 'h-11 w-11 rounded-r-(--radius-lg-increased)' : 'h-10 w-10 rounded-r-(--radius-lg-increased)'} items-center justify-center rounded-l-(--radius-xs) bg-primary hover:bg-primary/90`}
+    >
+      <Icon name="chevron-down" size={props.size === 'sm' ? 16 : 18} tone="primary-foreground" />
+    </View>
+  ) : props.compact && marked() ? (
+    <View ref={at} class="h-9 w-9 items-center justify-center rounded-(--radius-full) hover:bg-accent" tooltip={<Hint>{chosen()?.title ?? props.label}</Hint>}>
+      {mark(chosen())}
+    </View>
+  ) : props.icon ? (
+    <View ref={at} class="h-9 w-9 items-center justify-center rounded-(--radius-full) hover:bg-accent">
+      <Icon name={props.icon} size={20} tone="muted-foreground" />
+    </View>
+  ) : (
+    <View
+      ref={at}
+      class={`h-9 min-w-0 shrink flex-row items-center gap-(--space-2) rounded-(--radius-full) ${props.chevron === false ? 'pr-(--space-4)' : 'pr-(--space-3)'} pl-(--space-4) hover:bg-accent ${props.outlined ? 'bg-surface-container-high' : ''} ${props.grow ? 'flex-1' : ''}`}
+    >
+      {props.lead ? <Icon name={props.lead} size={16} tone="foreground" /> : marked() && chosen() ? mark(chosen()) : null}
+      <Text class={`truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground ${props.grow ? 'flex-1' : ''}`}>
+        {title()}
+      </Text>
+      {props.chevron === false ? null : <Icon name="chevron-down" size={16} tone="muted-foreground" />}
+    </View>
+  );
+  const sheetOpen = signal(false);
   return (
-    <Select
-      items={props.items}
-      value={props.value}
-      placeholder={props.placeholder}
-      onChange={({ value }) => value && props.onChange(value)}
-      accessibilityLabel={props.label}
-      testID={props.testID}
-      align={props.align}
-      popupClass={`${props.wide ? 'min-w-96' : props.split ? 'min-w-72' : 'min-w-48'} rounded-(--radius) bg-surface-container-highest p-(--space-2) shadow-lg`}
-      renderItem={
-        marked()
-          ? (e) => (
-              <View class="flex-row items-center gap-(--space-3)">
-                {mark(props.items[e.index])}
-                <Text class="min-w-0 flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground group-selected:text-secondary-foreground">
-                  {e.title}
-                </Text>
-              </View>
-            )
-          : undefined
+    <If
+      when={phone()}
+      else={
+        <Select
+          items={props.items}
+          value={props.value}
+          placeholder={props.placeholder}
+          onChange={({ value }) => value && props.onChange(value)}
+          accessibilityLabel={props.label}
+          testID={props.testID}
+          align={props.align}
+          popupClass={`${props.wide ? 'min-w-96' : props.split ? 'min-w-72' : 'min-w-48'} rounded-(--radius) bg-surface-container-highest p-(--space-2) shadow-lg`}
+          renderItem={
+            marked()
+              ? (e) => (
+                  <View class="flex-row items-center gap-(--space-3)">
+                    {mark(props.items[e.index])}
+                    <Text class="min-w-0 flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground group-selected:text-secondary-foreground">
+                      {e.title}
+                    </Text>
+                  </View>
+                )
+              : undefined
+          }
+          itemClass="group rounded-(--radius-sm) px-(--space-4) py-(--space-3) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground hover:bg-accent focus:bg-accent selected:bg-secondary selected:text-secondary-foreground disabled:opacity-40"
+          trigger={trigger}
+        />
       }
-      itemClass="group rounded-(--radius-sm) px-(--space-4) py-(--space-3) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground hover:bg-accent focus:bg-accent selected:bg-secondary selected:text-secondary-foreground disabled:opacity-40"
-      trigger={
-        props.split ? (
-          <View
-            ref={at}
-            class={`${props.size === 'sm' ? 'h-8 w-8 rounded-r-(--radius-lg)' : props.size === 'lg' ? 'h-11 w-11 rounded-r-(--radius-lg-increased)' : 'h-10 w-10 rounded-r-(--radius-lg-increased)'} items-center justify-center rounded-l-(--radius-xs) bg-primary hover:bg-primary/90`}
-          >
-            <Icon name="chevron-down" size={props.size === 'sm' ? 16 : 18} tone="primary-foreground" />
-          </View>
-        ) : props.compact && marked() ? (
-          <View
-            ref={at}
-            class="h-9 w-9 items-center justify-center rounded-(--radius-full) hover:bg-accent"
-            tooltip={<Hint>{chosen()?.title ?? props.label}</Hint>}
-          >
-            {mark(chosen())}
-          </View>
-        ) : props.icon ? (
-          <View ref={at} class="h-9 w-9 items-center justify-center rounded-(--radius-full) hover:bg-accent">
-            <Icon name={props.icon} size={20} tone="muted-foreground" />
-          </View>
-        ) : (
-          <View
-            ref={at}
-            class={`h-9 min-w-0 shrink flex-row items-center gap-(--space-2) rounded-(--radius-full) ${props.chevron === false ? 'pr-(--space-4)' : 'pr-(--space-3)'} pl-(--space-4) hover:bg-accent ${props.outlined ? 'bg-surface-container-high' : ''} ${props.grow ? 'flex-1' : ''}`}
-          >
-            {props.lead ? <Icon name={props.lead} size={16} tone="foreground" /> : marked() && chosen() ? mark(chosen()) : null}
-            <Text
-              class={`truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground ${props.grow ? 'flex-1' : ''}`}
-            >
-              {title()}
+    >
+      <View class={props.grow ? 'min-w-0 flex-1' : undefined}>
+        <Press onPress={() => sheetOpen.set(true)} accessibilityLabel={props.label} testID={props.testID}>
+          {trigger}
+        </Press>
+        <Sheet
+          open={sheetOpen()}
+          onOpenChange={({ open }) => sheetOpen.set(open)}
+          side="bottom"
+          closeOnSwipe
+          closeOnBackdropPress
+          closeOnEscape
+          grabber
+          grabberClass="mx-auto my-(--space-2) h-1 w-9 rounded-(--radius-full) bg-muted-foreground/40"
+          accessibilityLabel={props.label}
+          backdropClass="absolute inset-0 bg-scrim/40"
+          popupClass="w-full rounded-t-(--radius-xl) bg-surface-container-high px-(--space-4) pt-(--space-1)"
+          popupStyle={{ paddingBottom: Math.max(safeArea().bottom, 16) }}
+        >
+          <View class="gap-(--space-2)">
+            <Text class="px-(--space-3) py-(--space-2) text-(length:--type-title-medium) leading-(--type-title-medium-line) font-semibold text-foreground">
+              {props.label}
             </Text>
-            {props.chevron === false ? null : <Icon name="chevron-down" size={16} tone="muted-foreground" />}
+            <Scroll class="max-h-96" contentClass="gap-(--space-1)" testID={props.testID ? `${props.testID}-sheet` : undefined}>
+              {props.items.map((item) => (
+                <Press
+                  onPress={() => {
+                    if (item.disabled) return;
+                    sheetOpen.set(false);
+                    props.onChange(item.value);
+                  }}
+                  disabled={item.disabled}
+                  selected={item.value === props.value}
+                  accessibilityLabel={item.title}
+                  class="group min-h-12 flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-4) py-(--space-3) active:bg-accent selected:bg-secondary-container disabled:opacity-40"
+                  testID={props.testID ? `${props.testID}-item-${item.value}` : undefined}
+                >
+                  {marked() ? mark(item) : null}
+                  <Text class="min-w-0 flex-1 truncate text-(length:--type-body-large) leading-(--type-body-large-line) text-foreground group-selected:font-medium group-selected:text-on-secondary-container">
+                    {item.title}
+                  </Text>
+                  <If when={item.value === props.value}>
+                    <Icon name="check" size={18} tone="on-secondary-container" />
+                  </If>
+                </Press>
+              ))}
+            </Scroll>
           </View>
-        )
-      }
-    />
+        </Sheet>
+      </View>
+    </If>
   );
 }
 

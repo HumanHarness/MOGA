@@ -3,6 +3,7 @@
 import { computed, Scroll, signal, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { IconButton } from '../ui/button';
+import { Picker } from '../ui/select';
 import { TextField } from '../ui/field';
 import { afterYes } from '../ui/ask';
 import { RightMenu, type MenuEntries } from '../ui/menu';
@@ -27,7 +28,30 @@ import {
 import { t as tr } from 'nsh/i18n';
 import { ENGINE_NAME } from './chat-message';
 import { modeLabel, nested, NewOrchestrator, titleOf } from './assignments';
+import { importPicked, importPickedPhotos, type Imported } from './imports';
 import { openPhonePreview, phone } from './phone-mode';
+
+/** Composer's + button: on a phone opens a bottom sheet to choose from Photos or Files; elsewhere picks files directly. */
+export function AddFilesButton(props: { onPick: (got: Promise<Imported[]>) => void }) {
+  return (
+    <If
+      when={phone()}
+      else={<IconButton icon="plus" label={tr('chat.add_files')} size="sm" onPress={() => props.onPick(importPicked())} testID="composer-add" />}
+    >
+      <Picker
+        icon="plus"
+        label={tr('library.add_assets')}
+        items={[
+          { value: 'photos', title: tr('library.add_photos'), icon: 'image' },
+          { value: 'files', title: tr('library.add_files'), icon: 'plus' },
+        ]}
+        value=""
+        onChange={(v) => props.onPick(v === 'photos' ? importPickedPhotos() : importPicked())}
+        testID="composer-add"
+      />
+    </If>
+  );
+}
 
 /** A chat's name; a new one is named on the server in Chinese (or not at all), so it shows in the language of the Studio. */
 export { titleOf };
