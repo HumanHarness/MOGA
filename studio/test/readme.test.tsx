@@ -7,7 +7,7 @@
 // only the Studio's words change.
 // Pictures land in out/readme/<feature>-<lang>-<scheme>.png; copy the ones the README shows to docs/readme/studio/.
 import { open, test, type App } from 'nsh/test';
-import { pickFilter, compareSetting, pickOnFrame, SEEDED } from './place';
+import { closePanel, pickFilter, compareSetting, pickOnFrame, SEEDED } from './place';
 import manifest from '../nsh.json';
 
 const LANGS = {
@@ -154,6 +154,8 @@ const start = async (lang: Lang, colorScheme: 'light' | 'dark', storage: Record<
   // in a headless browser the page's first click only wakes it: spend it on the conversation's switch (it shows, so a
   // press that lands only flashes it)
   await app.drag('id:rail-chat', { x: 0, y: 0 });
+  // the conversation and the preview with its tab column: History opens only for the pictures about it
+  if (app.shows('id:handle-history')) await closePanel(app, 'history');
   return app;
 };
 const shot = (app: App, feature: string, lang: Lang, scheme: string, settle = 800) =>
@@ -282,8 +284,16 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         await app.press('id:palette-row-asset:ctaButton');
         await app.waitFor('id:tab-asset-ctaButton', { timeout: 10000 });
         await app.drag('id:inspector', { x: 0 });
-        await shot(app, 'asset-tab', lang, scheme, 1500);
+        await shot(app, 'asset-tab', lang, scheme, 4000);
         await app.press(`label:${L.composition}`);
+
+        // the tab column lists the composition's own elements, top to bottom: a row picks its element as a click on
+        // the frame does
+        await app.waitFor('id:element-row-action', { timeout: 10000 });
+        await app.press('id:element-row-action');
+        await app.waitFor('id:selection-toolbar', { timeout: 5000 });
+        await shot(app, 'elements', lang, scheme, 1500);
+        await app.keyboard.press('escape');
 
         // the frame size and rate, from the composition tab's menu
         await app.rightClick('id:tab-composition-teaser');
@@ -320,6 +330,20 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         await app.waitFor('id:launch-recent');
         await shot(app, 'projects', lang, scheme, 800);
         await app.press('id:launch-back');
+      },
+      120000,
+    );
+
+    test(
+      name('market'),
+      async () => {
+        // the Marketplace, laid out as trymoga.app/market: projects, bundles, components and media from MOGA Hub
+        const app = await start(lang, scheme);
+        await app.press('id:rail-market');
+        await app.waitFor('id:online-grid', { timeout: 20000 });
+        await shot(app, 'market', lang, scheme, 3000);
+        await app.press('id:market-kind-project');
+        await shot(app, 'market-projects', lang, scheme, 3000);
       },
       120000,
     );
