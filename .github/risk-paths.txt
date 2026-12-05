@@ -1,0 +1,13 @@
+# Paths where a change is risk:high unless the PR says why not (docs/agents/pr-risk-labels.md).
+# One glob per line, matched by the pr-risk-label check against the PR's changed files. # starts a comment.
+hub/migrations/**
+**/wrangler.jsonc
+ops/history.ts
+ops/frame-keys.ts
+ops/package-format.ts
+agent/chat-files.ts
+web/src/store.ts
+web/src/opfs-*
+web/src/boot.ts
+web/worker.ts
+hub/worker.ts

@@ -1,0 +1,19 @@
+[
+  {
+    "name": "risk:high",
+    "color": "b60205",
+    "description": "Can lose user data, stop the app starting, or not be undone by a revert. Deploy alone, verify, note the rollback version"
+  },
+  { "name": "risk:medium", "color": "d93f0b", "description": "Changes behaviour on a core path; a revert undoes it" },
+  { "name": "risk:low", "color": "c2e0c6", "description": "Docs, tests, copy, isolated UI or examples; no user data, no startup" },
+  { "name": "migration", "color": "5c0011", "description": "Changes a D1 schema or an on-disk format; a code rollback does not undo it (always risk:high)" },
+  { "name": "area:storage", "color": "c5def5", "description": "Persistence, history, OPFS, chats, document or package format" },
+  { "name": "area:cache", "color": "c5def5", "description": "Frame cache, cache keys and versions, invalidation" },
+  { "name": "area:boot", "color": "c5def5", "description": "Startup: web boot, desktop launch, Studio first load" },
+  { "name": "area:render", "color": "c5def5", "description": "Render pipeline, stage, preview, runtime performance" },
+  { "name": "area:studio", "color": "c5def5", "description": "Studio UI" },
+  { "name": "area:agent", "color": "c5def5", "description": "Operations, CLI, MCP, agent turns" },
+  { "name": "area:hub", "color": "c5def5", "description": "MOGA Hub Worker, D1, R2" },
+  { "name": "area:deploy", "color": "c5def5", "description": "Deploy, CI, release, wrangler, npm package" },
+  { "name": "area:security", "color": "c5def5", "description": "Sign-in, permissions, secrets, sandboxing" }
+]
