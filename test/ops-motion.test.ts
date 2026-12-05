@@ -669,9 +669,9 @@ test('a hand-keyed "+N" / "-N" is relative to where the layer rests, as in a pre
 
 test("an attr:<prop> keyed with no resting value rests at the component's attrs, else its schema default, before its first keyframe", async () => {
   const { compile, layerProps } = await import('../core/core.ts');
-  const shape = (id: string, attrs: Record<string, unknown>) => ({
+  const shape = (id: string, attrs: Record<string, number>) => ({
     id,
-    type: 'component',
+    type: 'component' as const,
     props: { tag: 'm3e-shape', x: 100, y: 100, w: 40, h: 40, attrs },
     anim: [{ prop: 'attr:rotation', to: -80, at: 2, dur: 1, ease: 'linear' }],
   });
