@@ -26,7 +26,7 @@ export const TOOLS = [
         limit: { type: 'number', description: 'At most this many, 1 to 50. Default 20.' },
       },
     },
-    annotations: { readOnlyHint: true, openWorldHint: false },
+    annotations: { title: 'Search motion components', readOnlyHint: true, openWorldHint: false },
   },
   {
     name: 'get_component',
@@ -38,7 +38,7 @@ export const TOOLS = [
       properties: { name: { type: 'string', description: 'moga/motion/title-card, @moga/stat-tile, or the install URL' } },
       required: ['name'],
     },
-    annotations: { readOnlyHint: true, openWorldHint: false },
+    annotations: { title: 'Get a motion component', readOnlyHint: true, openWorldHint: false },
   },
   {
     name: 'get_tokens',
@@ -51,7 +51,7 @@ export const TOOLS = [
         format: { type: 'string', enum: ['css', 'tailwind', 'json'], description: 'Default css.' },
       },
     },
-    annotations: { readOnlyHint: true, openWorldHint: false },
+    annotations: { title: 'Get design tokens', readOnlyHint: true, openWorldHint: false },
   },
   {
     name: 'search_media',
@@ -67,7 +67,7 @@ export const TOOLS = [
         limit: { type: 'number', description: 'At most this many, 1 to 50. Default 20.' },
       },
     },
-    annotations: { readOnlyHint: true, openWorldHint: false },
+    annotations: { title: 'Search sound effects, music, pictures and video', readOnlyHint: true, openWorldHint: false },
   },
   {
     name: 'read_spec',
@@ -75,7 +75,7 @@ export const TOOLS = [
     description:
       'The contract a motion component keeps with any host (its folder, renderAt, ctx, props, tokens, hosts): read it before writing a component of your own.',
     inputSchema: { type: 'object', properties: {} },
-    annotations: { readOnlyHint: true, openWorldHint: false },
+    annotations: { title: 'Read the motion component spec', readOnlyHint: true, openWorldHint: false },
   },
 ] as const;
 
