@@ -94,7 +94,9 @@ function loadEsbuild(): Esbuild {
   ).process?.getBuiltinModule?.('node:module');
   const require = mod?.createRequire?.(import.meta.url);
   if (!require)
-    throw new Error('a component in TypeScript, JSX or with imports needs the MOGA desktop app or `npx moga`; the web version reads a plain component.js');
+    throw new Error(
+      'a component in TypeScript, JSX or with imports needs the MOGA desktop app or `npx moga-studio`; the web version reads a plain component.js',
+    );
   return (esbuild = require('esbuild') as Esbuild);
 }
 /** Whether this MOGA bundles components itself: not the web version, which draws them from builds made elsewhere. */

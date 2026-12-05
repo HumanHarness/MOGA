@@ -1,7 +1,7 @@
 // What changed: on opening, when this is a newer version than the one the person last saw, a dialog lists every
 // version since (desktop and web alike); Settings › 通用 › 更新日志 opens the whole list, and both link to the
-// website's /changelog (an anchor per version, #v0.1.0). Each change is written in Chinese and English; the Studio's
-// language picks one. The versions are studio/changelog.json; the running version is studio/nsh.json's.
+// website's /changelog (an anchor per version, #v0.1.0). Each change is written in Chinese and English, and from 0.2.0 on
+// in every Studio language; the Studio's language picks one, else English. The versions are studio/changelog.json; the running version is studio/nsh.json's.
 import { openUrl, Scroll, signal, Storage, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Dialog } from 'nsh/base';
@@ -20,8 +20,11 @@ export const VERSION: string = app.version;
 export const CHANGELOG_URL = 'https://trymoga.app/changelog';
 /** The changelog's text in the Studio's language, else in English (each change is written in zh and en, and may be in more). */
 const said = (t: Words): string => t[uiLocale() as keyof Words] ?? t.en;
-/** The website's changelog in the Studio's language (English lives at /en/changelog). */
-const webUrl = (version: string) => `${uiLocale() === 'zh' ? CHANGELOG_URL : CHANGELOG_URL.replace('/changelog', '/en/changelog')}#v${version}`;
+/** The website's changelog in the Studio's language: Chinese at /changelog, the rest under /<lang>/ (zh-hant, pt). */
+const webUrl = (version: string) => {
+  const l = uiLocale();
+  return `${l === 'zh' ? CHANGELOG_URL : CHANGELOG_URL.replace('/changelog', `/${l.toLowerCase()}/changelog`)}#v${version}`;
+};
 const RELEASES = log.versions as Release[];
 const SEEN_KEY = 'moga.seen-version';
 // set once the onboarding has been offered: someone who has it but no seen version used MOGA before versions were kept
