@@ -4,7 +4,8 @@
 // element by element: an agent's version still waiting is accepted or rejected from its row, any other one restored
 // from its row, and gone back to just before it from the preview's compare bar. Taking back and restoring are versions
 // of their own, so they can be undone too. A version made for a comment shows that comment's words; a snapshot names
-// the version.
+// the version. A version that only changed the project's code is left out unless asked (history-list.ts), and a row
+// names the compositions its version changed as chips under its title.
 import { effect, Scroll, signal, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button, Hint, IconButton } from '../ui/button';
@@ -13,7 +14,10 @@ import { Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
 import { cornersOf, ListCard } from '../ui/list';
 import { op, type Commit } from '../api';
-import { active, closeTab, composition, loadVersions, restoreTo, timeline, versions } from '../store';
+import { active, closeTab, composition, info, loadVersions, restoreTo, timeline, versions } from '../store';
+import { Chip } from '../ui/chip';
+import { compositionIcon, compositionLabel } from './labels';
+import { compositionsOf, otherFiles, shown } from './history-list';
 import { RightMenu, type MenuEntries } from '../ui/menu';
 import { copy } from './copy';
 import { asked, openSide } from '../panels';
@@ -73,8 +77,9 @@ export function when(at: string) {
   const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   return d.toDateString() === new Date().toDateString() ? hm : `${d.getMonth() + 1}/${d.getDate()} ${hm}`;
 }
-const fileName = (p: string) => p.replace(/^.*\//, '').replace(/\.json$/, '');
 const naming = scoped(false);
+/** Every version listed, the code-only ones too. */
+const everyVersion = scoped(false);
 const snapName = scoped('');
 /** The panel's guide is done: the name it typed goes away. */
 export function resetHistory() {
@@ -145,10 +150,11 @@ export async function revertVersion(id: string) {
   await restoreTo(c.id, true);
 }
 
-/** The elements a version changed, by name (its files while they load). */
+/** The elements a version changed, by name (while they load, the files it changed other than its compositions, which
+ * its chips name). */
 function namesOf(c: Commit) {
   const own = c.parent ? changes()[`${c.parent}..${c.id}`] : undefined;
-  const all = own ? [...new Set(own.units.map(unitName))] : c.changes.map((x) => fileName(x.path));
+  const all = own ? [...new Set(own.units.filter((u) => u.kind !== 'composition').map(unitName))] : otherFiles(c);
   return all.length > 2 ? `${all.slice(0, 2).join('、')} +${all.length - 2}` : all.join('、');
 }
 /** The comment (or good or bad mark) a version was made for, in its own words: the agent names it, or the comment's
@@ -161,6 +167,40 @@ function madeFor(c: Commit) {
   );
   const text = note?.text ?? tl.examples.find((e) => c.feedback?.includes(e.id))?.note ?? '';
   return text.trim() || null;
+}
+
+/** How many compositions a row names before one chip counts the rest. */
+const SHOWN = 3;
+/** The compositions a version changed, as chips in their own colour and icon under its title: what it applied to. */
+function Compositions(props: { c: Commit }) {
+  const names = compositionsOf(props.c);
+  const title = (n: string) => info()?.compositions.find((x) => x.name === n)?.title || n;
+  const all = () => names.map(title).join(tr('common.list_sep'));
+  return (
+    <If when={names.length && props.c.op !== 'start'}>
+      <View
+        class="min-w-0 flex-row flex-wrap items-center gap-(--space-1)"
+        accessibilityLabel={tr('history.compositions', { names: all() })}
+        testID={`version-compositions-${props.c.id}`}
+      >
+        {names.slice(0, SHOWN).map((n) => (
+          <View class="min-w-0 max-w-40">
+            <Chip
+              label={title(n)}
+              icon={compositionIcon(n)}
+              look={compositionLabel(n)}
+              size="sm"
+              gone={!!info() && !info()!.compositions.some((x) => x.name === n)}
+              testID={`version-composition-${props.c.id}-${n}`}
+            />
+          </View>
+        ))}
+        <If when={names.length > SHOWN}>
+          <Chip label={`+${names.length - SHOWN}`} size="sm" hint={names.slice(SHOWN).map(title).join(tr('common.list_sep'))} />
+        </If>
+      </View>
+    </If>
+  );
 }
 
 /** Who made a version, as its icon. */
@@ -213,8 +253,8 @@ export function Row(props: { c: Commit; latest: boolean; index: number; count: n
             onPress={() => lookAt(c)}
             selected={opened()}
             disabled={!comparable(c)}
-            // the guide points at the newest version
-            ref={spot(props.latest ? 'version-latest' : undefined)}
+            // the guide points at the newest version listed
+            ref={spot(props.index === 0 ? 'version-latest' : undefined)}
             class="min-w-0 flex-1 flex-row items-center gap-(--space-3) pl-(--space-3) pr-(--space-1)"
             accessibilityLabel={tr('history.row', { title: commitTitle(c), who: who(c), when: when(c.at) })}
             tooltip={<Hint>{[who(c), when(c.at), props.latest ? tr('history.now') : ''].filter(Boolean).join(' · ')}</Hint>}
@@ -231,6 +271,8 @@ export function Row(props: { c: Commit; latest: boolean; index: number; count: n
                 </Text>
                 <Text class="shrink-0 tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{when(c.at)}</Text>
               </View>
+              {/* what it applied to: the compositions it changed */}
+              <Compositions c={c} />
               {/* made for a comment: what was said, so the version reads as its answer */}
               <If when={why()}>
                 <View class="min-w-0 flex-row items-center gap-(--space-2)" testID={`version-feedback-${c.id}`}>
@@ -331,6 +373,9 @@ export function HistoryPane() {
     if (!comparing()) lookAt(newest);
   });
   const latest = () => versions()[0]?.id;
+  // a version that only changed code is left out, unless one still waits for a look or every one is asked for
+  const list = () => shown(versions(), { all: everyVersion(), keep: waitsFor });
+  const quiet = () => shown(versions(), { keep: waitsFor }).hidden;
   return (
     <View class="flex-1" testID="history-pane">
       {/* held over the list only while a version is compared: nothing, and no room, otherwise */}
@@ -346,10 +391,21 @@ export function HistoryPane() {
       <Scroll class="flex-1" contentClass="gap-(--space-2) px-(--space-4) pt-(--space-1) pb-(--space-6)" testID="history">
         <HistoryTools />
         <ListCard>
-          {versions().map((c, i) => (
-            <Row c={c} latest={c.id === latest()} index={i} count={versions().length} />
+          {list().list.map((c, i) => (
+            <Row c={c} latest={c.id === latest()} index={i} count={list().list.length} />
           ))}
         </ListCard>
+        <If when={quiet()}>
+          <View class="items-center">
+            <Button
+              label={everyVersion() ? tr('history.quiet_hide') : tr('history.quiet_show', { n: quiet() })}
+              variant="text"
+              size="sm"
+              onPress={() => everyVersion.set(!everyVersion())}
+              testID="history-quiet"
+            />
+          </View>
+        </If>
         <If when={!versions().length}>
           <Empty icon="rotate-ccw-clock" title={tr('history.empty_title')} body={tr('history.empty_body')} />
         </If>
