@@ -36,6 +36,7 @@
 // Answers go through window.nsh.postMessage (NSH's web view) or, in a plain iframe, to the parent window.
 import './protocol.ts';
 import * as diag from './diag.ts';
+import { everyEl } from './window-dom.ts';
 import { onFrame, picks, type Outline } from './region.ts';
 import { groundsLast, nearest } from '../core/near.ts';
 import { elementColors } from '../core/element-colors.ts';
@@ -301,7 +302,7 @@ function drawnNow() {
 }
 const soloedOut = (name: string) => (solo.length > 0 && !solo.includes(name)) || hidden.includes(name);
 function applySolo() {
-  for (const l of document.querySelectorAll<HTMLElement>('[data-layer]')) {
+  for (const l of everyEl<HTMLElement>('[data-layer]')) {
     const name = l.dataset.layer ?? '';
     l.style.visibility = soloedOut(name) ? 'hidden' : '';
   }
@@ -479,7 +480,8 @@ async function handle(m: Msg) {
         return reply({ type: 'ended' });
       }
       t = at;
-      applySolo();
+      // a code layer shows itself again as its window opens (runtime.ts), so a solo set is put back on every frame
+      if (solo.length || hidden.length) applySolo();
       diag.span('host.time', () => reply(follow.length ? { type: 'time', t: at, boxes: followed() } : { type: 'time', t: at }));
     });
   } else if (m.type === 'pause') {

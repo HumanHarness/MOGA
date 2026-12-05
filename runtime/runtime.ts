@@ -5,6 +5,7 @@
 // class, defined here before the build); M3 Expressive's (<m3e-button>…) come into a project as packages like any other.
 // Extras: window.MOGA.load(doc, tokens), .setTheme(). Render-level lint lives in inspect.ts, injected only by checks.
 // Loaded as a module; the stage server strips the types (see protocol.ts for the window contract).
+import { park, unpark, unparkAll } from './window-dom.ts';
 import {
   compile,
   layerProps,
@@ -184,6 +185,7 @@ type Theme = 'light' | 'dark';
     }
 
     function build() {
+      if (!depth) unparkAll();
       const top = keepComponents(root);
       root.innerHTML = '';
       const { width, height } = C.meta;
@@ -609,7 +611,7 @@ type Theme = 'light' | 'dark';
     const coded = new Set(C.groups.filter((s) => s.layers.some((l) => l.type === 'code')).map((s) => s.id));
     function hideScene(id: string, se: HTMLDivElement) {
       if (coded.has(id)) se.style.visibility = 'hidden';
-      else se.style.display = 'none';
+      else park(se);
     }
 
     // the group after this one, whose transition in is this one's way out
@@ -635,6 +637,7 @@ type Theme = 'light' | 'dark';
         // a shared group is seen through the camera of the space it shares, and has no frame of its own to paint
         if (scene.shared) return paintLayers(scene, cams.get(spaceOf(C, scene).id) ?? null, t);
         const se = sceneEls.get(scene.id)!;
+        unpark(se);
         se.style.display = '';
         se.style.visibility = '';
         const look = groupLook({
@@ -688,9 +691,10 @@ type Theme = 'light' | 'dark';
         // outside its own window it is gone (a code layer stays in layout, see hideScene)
         if (!layerLive(l, scene, t)) {
           if (l.type === 'code') e.style.visibility = 'hidden';
-          else e.style.display = 'none';
+          else park(e);
           continue;
         }
+        unpark(e);
         const own = t - l.start;
         const p = onCard(l, layerProps(l, own, C, theme), scene.layers, (m) => layerProps(m, t - m.start, C, theme));
         paintLayer(e, l, p, own, cam || NO_CAM);
