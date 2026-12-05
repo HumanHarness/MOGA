@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { lintDoc } from '../core/lint.ts';
 import { createContext } from '../ops/context.ts';
 import { readProjectComponents } from '../ops/components.ts';
 import { REPO } from '../ops/project.ts';
@@ -47,6 +48,8 @@ test('a sample from before MOGA stopped shipping M3 Expressive has no components
   const logo = problems.find((p) => p.startsWith('el-logo-charge mark:'));
   assert.ok(logo, problems.slice(0, 3).join('\n'));
   assert.match(logo, /component\/unknown <m3e-loading-indicator>/);
-  const r = (await registry.run('lint', { composition: 'el-logo-charge' }, createContext(copy))) as { issues: { rule: string; fix?: string }[] };
-  assert.match(r.issues.find((i) => i.rule === 'component/unknown')?.fix ?? '', /MOGA shipped; it ships none now/);
+  // lint says why and how to bring it back (its rules alone: no browser, as in CI)
+  const old = createContext(copy);
+  const issues = lintDoc(old.project.compiled({ composition: 'el-logo-charge' }), { components: old.project.components() });
+  assert.match(issues.find((i) => i.rule === 'component/unknown')?.fix ?? '', /MOGA shipped; it ships none now/);
 });
