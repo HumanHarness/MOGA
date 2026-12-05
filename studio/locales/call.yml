@@ -1202,16 +1202,6 @@ call.choice.right:
   de: 'Rechts'
   fr: 'Droite'
   pt: 'Direita'
-call.choice.linear:
-  en: 'Linear'
-  zh: '线性'
-  zh-Hant: '線性'
-  ja: 'リニア'
-  ko: '선형'
-  es: 'Lineal'
-  de: 'Linear'
-  fr: 'Linéaire'
-  pt: 'Linear'
 call.choice.spring:
   en: 'Spring'
   zh: '弹簧'

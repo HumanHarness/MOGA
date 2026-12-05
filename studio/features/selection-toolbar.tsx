@@ -70,7 +70,7 @@ const setSendMode = (v: SendMode) => {
 };
 const other = (m: SendMode): SendMode => (m === 'quote' ? 'send' : 'quote');
 /** quote keeps the note (its quote waits in the composer); send also sends it into the open conversation. */
-const say = (m: SendMode) => submit(m === 'quote' ? 'note' : 'chat');
+const say = (m: SendMode) => submit(m === 'send');
 // Alt+Enter: the mode not chosen. The field's own Enter may come with it, so that one waits a turn and gives way
 let altAt = 0;
 function onAltEnter() {
@@ -135,6 +135,7 @@ export function SelectionToolbar() {
                       selected={l.active}
                       class={`${TOUCH ? 'h-11' : 'h-8'} min-w-0 max-w-full flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) hover:bg-accent selected:bg-secondary-container`}
                       accessibilityLabel={`${l.detail} ${l.label}`}
+                      testID={`level-${l.key}`}
                     >
                       <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{l.detail}</Text>
                       {/* the picked element in its kind's icon and colour, as its box and the nearby chips show it */}
@@ -151,7 +152,14 @@ export function SelectionToolbar() {
               <View class="flex-row flex-wrap items-center gap-(--space-2)">
                 <CreateChip />
                 {tagged().map((t) => (
-                  <Chip label={t} icon="hash" tone="primary" size={TOUCH ? 'lg' : undefined} onRemove={() => tagged.set(tagged().filter((x) => x !== t))} />
+                  <Chip
+                    label={t}
+                    icon="hash"
+                    tone="primary"
+                    size={TOUCH ? 'lg' : undefined}
+                    onRemove={() => tagged.set(tagged().filter((x) => x !== t))}
+                    testID={`tagged-${t}`}
+                  />
                 ))}
                 {dimensions().map((d) => (
                   <DimensionChip id={d.id} name={d.name} />
@@ -163,6 +171,7 @@ export function SelectionToolbar() {
                     tone="raised"
                     size={TOUCH ? 'lg' : undefined}
                     onPress={() => tag(o.tag)}
+                    testID={`tag-${o.tag}`}
                   />
                 ))}
               </View>

@@ -76,6 +76,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.screenshot(out(`tick-${colorScheme}`));
     await app.keyboard.press('Escape');
 
+    // a version in 历史: compare it, restore it or go back to before it, copy its id
+    await app.rightClick('text:结尾 logo 放大到 260，看得清');
+    await app.waitFor('text:对比前后', { timeout: 3000 });
+    expect(app.shows('text:复制 id')).toBe(true);
+    await app.wait(300);
+    await app.screenshot(out(`history-${colorScheme}`));
+    await app.keyboard.press('Escape');
+
     // the conversation: a message, then a conversation in the list
     await app.press('id:rail-chat');
     await app.press('id:sessions');

@@ -121,3 +121,21 @@ test('hub_publish { media } sends each item its previews: a cover, a video strip
     [['bundle', 'sfx/whoosh.wav', true]],
   );
 });
+
+test("a media package carries its files' tags and the ones they share", async () => {
+  const ctx = createContext(tmpProject());
+  fs.mkdirSync(path.join(ctx.project.dir, 'media'), { recursive: true });
+  for (const n of ['dot-a.png', 'dot-b.png']) {
+    ffmpeg('-f', 'lavfi', '-i', 'color=c=0x336699:s=16x16', '-frames:v', '1', path.join(ctx.project.dir, 'media', n));
+    await run(ctx, 'tag', { items: [{ kind: 'media', name: `media/${n}` }], add: ['Dot', n.slice(0, 5)] });
+  }
+  const r = await run(ctx, 'pack_media', { files: ['media/dot-a.png', 'media/dot-b.png'], version: '1.0.0', name: 'tagged-dots' });
+  assert.deepEqual(r.tags.slice(0, 1), ['dot'], 'what both carry comes first');
+  assert.deepEqual(
+    r.items.map((i: { tags?: string[] }) => i.tags),
+    [
+      ['dot', 'dot-a'],
+      ['dot', 'dot-b'],
+    ],
+  );
+});

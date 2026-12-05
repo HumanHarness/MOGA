@@ -2,6 +2,7 @@
 // region stays drawn while the playhead is inside the stretch, and on the frame shown what is in it now is outlined.
 // nsh test --target web test/region-span.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
+import { quiet } from './place';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -17,21 +18,24 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
-    // a pick no longer opens the 反馈与历史 panel: the card is in it
-    if (!app.shows('id:history')) await app.press('id:rail-history');
+    await quiet(app);
     await app.clear('id:clock');
     await app.type('id:clock', '0.6');
     await app.submit('id:clock');
     await app.wait(300);
     await app.drag('id:inspector', { x: 160, y: 90 });
-    await app.waitFor('id:card-range', { timeout: 5000 });
+    await app.waitFor('id:toolbar-range', { timeout: 5000 });
     await app.wait(500);
     // at the start, the region holds the title, nothing of the cards
     expect(app.shows('id:picked-region')).toBe(true);
     expect(app.shows('id:region-now-card3')).toBe(false);
     // the end some three seconds on: the cards of the next scene come through the region; on that frame they are outlined,
     // the region still drawn
-    await app.drag('id:card-range-to', { x: 100 });
+    // the toolbar's bar spans the stretch and as much again either side: pulled out a few times to reach the next scene
+    for (let i = 0; i < 5 && !app.shows('id:region-now-card3'); i++) {
+      await app.drag('id:toolbar-range-to', { x: 100 });
+      await app.wait(600);
+    }
     await app.waitFor('id:region-now-card3', { timeout: 5000 });
     expect(app.shows('id:picked-region')).toBe(true);
     await app.wait(400);

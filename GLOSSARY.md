@@ -127,7 +127,7 @@ A PDF, Word file or notes a person brings for the agent to read and cite by page
 _Avoid_: attachment, file (for this), knowledge base. A composition's JSON is its file, not a document, when talking to a person.
 
 **Description**:
-What a media file, component, motion preset, asset or composition shows, in words and timed spans ("0–3 s: a hand pours coffee"), written once someone has looked at it, so the next search finds it by those words instead of looking again.
+What a media file, component, motion preset, asset or composition shows, in words and timed spans ("0–3 s: a hand pours coffee"), written once someone has looked at it, so the next search finds it by those words instead of looking again. A package carries its items' descriptions, so the Marketplace and an agent read what a thing is without downloading it.
 _Avoid_: annotation, caption, note, mark, marker
 
 **Transition**:

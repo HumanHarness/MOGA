@@ -25,23 +25,7 @@ import { BetaPage } from './beta';
 import { track } from './consent';
 import { spot } from '../ui/spot';
 import { op, server, DEFAULT_SERVER, WEB } from '../api';
-import {
-  afterSaying,
-  defaultEngine,
-  dimensions,
-  engineLabel,
-  engines,
-  info,
-  lang,
-  loadProject,
-  refresh,
-  saveSettings,
-  scheme,
-  sendKey,
-  replySteps,
-  setAfterSaying,
-  type AfterSaying,
-} from '../store';
+import { defaultEngine, dimensions, engineLabel, engines, info, lang, loadProject, refresh, saveSettings, scheme, sendKey, replySteps } from '../store';
 import { launchStyle, setLaunchStyle, type LaunchStyle } from './splash';
 import { settingsOpen } from './settings-open';
 import { open, panels, subs, toggleSub } from '../panels';
@@ -51,7 +35,6 @@ import { UpdateRow } from './update';
 import { resetZoom, STEPS, uiZoom, zoomIn, zoomLabel, zoomOut, ZOOMS } from '../ui/zoom';
 import { CAMERA, cameraEnabled, setCameraEnabled } from './camera';
 import { ChangelogRow } from './changelog';
-import { AFTER } from './feedback';
 import { AppearancePick, LanguagePick, PresetPick, SeedPick } from './setup';
 import { AppIconPick, appIconSupported } from './app-icon';
 import { ProviderSettings } from './providers';
@@ -396,16 +379,6 @@ export function Page(props: { id: Section }) {
               label={tr('settings.lang')}
               outlined
               testID="settings-lang"
-            />
-          </Row>
-          <Row title={tr('settings.after')} body={tr('settings.after_body')}>
-            <Picker
-              items={(Object.keys(AFTER) as AfterSaying[]).map((k) => ({ value: k, title: AFTER[k].title }))}
-              value={afterSaying()}
-              onChange={(v) => setAfterSaying(v as AfterSaying)}
-              label={tr('settings.after')}
-              outlined
-              testID="settings-after"
             />
           </Row>
           <Row title={tr('settings.guide')} body={tr('settings.guide_body')}>

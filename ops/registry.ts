@@ -23,7 +23,7 @@ import { CHAT_OPERATIONS } from './registry/chats.ts';
 import { SETUP_OPERATIONS } from './registry/setup.ts';
 import { FILE_OPERATIONS, takeUpload } from './registry/files.ts';
 import { MATERIAL_OPERATIONS } from './registry/material.ts';
-import { FILING_OPERATIONS, TAGS_INPUT, tagCounts, tagMade, withTags } from './registry/library-filing.ts';
+import { ABOUT_INPUT, aboutImported, DESCRIBE_OPERATION, FILING_OPERATIONS, TAGS_INPUT, tagCounts, tagMade, withTags } from './registry/library-filing.ts';
 import { normaliseTag } from './tags.ts';
 import { DOCUMENT_EXTS, importDocument, listDocuments } from './documents.ts';
 import { GRID, look, referenceStill } from './registry/look.ts';
@@ -97,7 +97,7 @@ import { textScore } from './search-text.ts';
 import * as refs from './refs.ts';
 import { relPath } from './rel.ts';
 import { ffmpeg } from './ffmpeg.ts';
-import { describedLine, describedRef, describedWords, descriptionOf, readDescriptions, writeDescription } from './descriptions.ts';
+import { describedLine, describedRef, describedWords, descriptionOf, readDescriptions } from './descriptions.ts';
 import { nearIn, withPlace } from './registry/place.ts';
 
 export type { In, Operation } from './operation.ts';
@@ -2109,6 +2109,7 @@ export const OPERATIONS: Operation[] = [
         },
         copy: { type: 'boolean', default: false, description: 'Copy a video given by path into media/ instead of linking it' },
         replace: { type: 'boolean', default: false },
+        ...ABOUT_INPUT,
       },
     },
     run: async (ctx, i) => {
@@ -2132,7 +2133,10 @@ export const OPERATIONS: Operation[] = [
         const id = idOf(ctx.project.dir, p)!;
         const r = { kind: media, name: base, path: p, id, src: `media:${id}` };
         const fresh = (media === 'image' || media === 'video') && !descriptionOf(ctx.project, r.src);
-        return fresh ? { ...r, describe: `not described yet: when you first look at it, say what it shows with describe ${r.src}` } : r;
+        return (
+          aboutImported(ctx.project, r, i) ??
+          (fresh ? { ...r, describe: `not described yet: when you first look at it, say what it shows with describe ${r.src}` } : r)
+        );
       };
       // a video on this computer is used where it is, as an editor references its footage: nothing is copied (an
       // hour of video is several GB), it plays at once, and an element names it by its id. If it moves,
@@ -2810,6 +2814,7 @@ export const OPERATIONS: Operation[] = [
     },
   },
   ...FILING_OPERATIONS,
+  DESCRIBE_OPERATION,
   {
     name: 'clean',
     destructive: true,
@@ -3868,37 +3873,6 @@ export const OPERATIONS: Operation[] = [
       const ref = typeof i.ref === 'string' && /^\s*\[/.test(i.ref) ? (unquoteJson({ ref: i.ref })?.ref ?? i.ref) : i.ref;
       return Array.isArray(ref) ? ref.map((r: string) => refs.open(ctx, r)) : refs.open(ctx, ref);
     },
-  },
-  {
-    name: 'describe',
-    writes: true,
-    idempotent: true,
-    fr: 'FR1',
-    description:
-      'Say in words what a picture, video, sound, component, motion preset, asset or composition shows, so search finds it by those words and later turns read them instead of looking again. Write one right after you look at something with none (look says so): what is in it (subject, setting, colours, mood, any words on screen), and for a video or sound spans of what happens when. A file or component that changes after is flagged stale. Empty text removes it; lookup and search return it.',
-    input: {
-      type: 'object',
-      required: ['ref', 'text'],
-      properties: {
-        ref: {
-          type: 'string',
-          description: 'media:<id> (or its path: a picture, video or sound under media/), component:<tag>, preset:<name>, asset:<name>, composition:<name>',
-        },
-        text: { type: 'string', description: "What it shows, in a sentence or two, in the project's language" },
-        spans: {
-          type: 'array',
-          description: 'For a video, sound or composition: what happens in each stretch, e.g. {from: 0, to: 3, text: "a hand pours coffee"}',
-          items: {
-            type: 'object',
-            required: ['from', 'to', 'text'],
-            properties: { from: { type: 'number', description: 'Seconds' }, to: { type: 'number', description: 'Seconds' }, text: { type: 'string' } },
-          },
-        },
-        tags: { ...TAGS_INPUT, description: 'Optional: 1-3 short English tags to find it by (what it is, its style or use, shot type)' },
-      },
-    },
-    positional: ['ref', 'text'],
-    run: (ctx, i) => writeDescription(ctx.project, i.ref, { text: i.text, spans: i.spans, tags: i.tags }),
   },
   {
     name: 'pending_changes',

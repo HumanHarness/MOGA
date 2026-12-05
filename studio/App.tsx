@@ -22,7 +22,7 @@ import { ChatPane } from './features/chat';
 import { AssetsPane, LibraryViewSwitch } from './features/assets';
 import { ProjectMenu } from './features/cloud';
 import { CloudStatus } from './features/cloud-sync';
-import { FeedbackHistoryPane } from './features/feedback-history';
+import { HistoryPane } from './features/history';
 import { HistoryCounts } from './features/inbox';
 import { queue } from './features/review';
 import { PreviewPane } from './features/preview';
@@ -131,7 +131,7 @@ onScope(() => {
     icon: 'rotate-ccw-clock',
     place: 'side',
     order: 25,
-    render: () => <FeedbackHistoryPane />,
+    render: () => <HistoryPane />,
     actions: () => <HistoryCounts />,
     badge: () => queue().length,
   });

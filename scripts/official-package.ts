@@ -20,6 +20,8 @@ export type Pack = {
   name: string;
   title: string;
   description: string;
+  /** What the Marketplace finds it by (ops/tags.ts): words other official packs share, so they show as hot tags. */
+  tags: string[];
   cover?: string;
   renders?: Record<string, string>;
 };
@@ -30,6 +32,7 @@ export const PACKS: Record<string, Pack> = {
     shared: 'motion.ts',
     folder: 'motion',
     name: '@moga/motion',
+    tags: ['title', 'lower-third', 'captions', 'end-card'],
     title: 'Motion components',
     description:
       'Title card, lower third, list reveal, quote, end card and subtitles: each one element with its craft built in (reading-time holds, staggered entrances, fast exits) and a few props to keyframe, with the guide that teaches an agent to use them.',
@@ -39,6 +42,7 @@ export const PACKS: Record<string, Pack> = {
     shared: 'kinetic.ts',
     folder: 'kinetic-type',
     name: '@moga/kinetic-type',
+    tags: ['title', 'kinetic-type', 'typewriter', 'captions'],
     title: 'Kinetic type',
     description:
       'Headlines that move: one line with six entrances (pop, slam, rise, blur-in, tracking, flip), a typewriter (plain, search field or terminal), a decode readout, a word that swaps in place, and short-video captions whose keywords pop. Each one element, in Latin or Chinese, with the guide that teaches an agent to use them.',
@@ -48,6 +52,7 @@ export const PACKS: Record<string, Pack> = {
     shared: 'cover.ts',
     folder: 'transitions',
     name: '@moga/transitions',
+    tags: ['transition', 'wipe', 'reveal'],
     title: 'Transitions',
     description:
       "Designed transitions placed across a cut as one element: a panel wipe, an M3 Expressive shape reveal (or iris), a tile dissolve, ink blooming, a light sweep and a whip-pan blur. Each covers on the way in, the shots change underneath, and it uncovers on the way out, in the scheme's own colours and motion-blurred by its own speed, with the guide that teaches an agent to place and time them and to use the slide-show transitions (slide, cover, uncover, cube, flip, split, clock, wipe, zoom-through).",
@@ -57,6 +62,7 @@ export const PACKS: Record<string, Pack> = {
     shared: 'ui.ts',
     folder: 'product-ui',
     name: '@moga/product-ui',
+    tags: ['product-demo', 'device-mockup', 'ui', '3d'],
     title: 'Product UI',
     description:
       "Show a product the way launch films do: a screenshot on a realistic phone, laptop or browser window, or on a phone or laptop in real 3D that turns and floats (three.js), plus a pointer that clicks, a notification, a callout and a spotlight. Devices modelled from scratch, in the scheme's colours, each arriving on its own, with the guide that teaches an agent to frame a screenshot and time the gestures on it.",
@@ -67,6 +73,7 @@ export const PACKS: Record<string, Pack> = {
     folder: 'industrial-ui',
     cover: 'cover.jpg',
     name: '@moga/industrial-ui',
+    tags: ['ui', 'dashboard', 'data'],
     title: 'Industrial UI',
     description:
       'A clean industrial sci-fi look for whole films: the screen frame with a running timecode and bar counter, section heads with wide English over bold Chinese, a wordmark, decoding readouts, numbered records and specification rows, hairline tables, cut-corner tiles and buttons, a typed terminal, screenshots as figures, one word as large as the frame, and shutter transitions. Paper and ink with one acid accent in four looks, short mechanical motion, with the guide that teaches an agent to lay out and time a film in it.',
@@ -76,6 +83,7 @@ export const PACKS: Record<string, Pack> = {
     shared: 'data.ts',
     folder: 'data-motion',
     name: '@moga/data-motion',
+    tags: ['data', 'chart', 'counter'],
     title: 'Data motion',
     description:
       "Numbers and charts that move: bars growing one after another, a line drawing itself with a marker reading its tip, a ring filling to a share, a number whose digits spin like slot reels, a before-and-after dumbbell, and a waffle of cells filling in. Each counts to its value as the mark that carries it lands, in the scheme's own colours, with the guide that teaches an agent to pick the chart and time it.",
@@ -85,6 +93,7 @@ export const PACKS: Record<string, Pack> = {
     shared: 'note.ts',
     folder: 'callouts',
     name: '@moga/callouts',
+    tags: ['callout', 'annotation', 'product-demo'],
     title: 'Callouts',
     description:
       "The moments an explainer is built from: a chapter card whose number hits hard, a line whose key words are marked by hand (highlight, underline, circle or strike), a note with a hand-drawn arrow to its target, steps that light up one by one, and a hub with spokes drawing out to what connects to it. In the scheme's own colours, with the guide that teaches an agent to time them against the voice.",
@@ -94,6 +103,7 @@ export const PACKS: Record<string, Pack> = {
     shared: 'bg.ts',
     folder: 'backgrounds',
     name: '@moga/backgrounds',
+    tags: ['background', 'gradient', 'texture'],
     title: 'Backgrounds',
     description:
       "The ground a shot stands on and the texture over it: a mesh gradient that flows in the scheme's colours, a dot field that breathes and pulses on a beat, light falling across a wall with a sweep that catches it, halftone dots that move like print, and film grain over everything. Drawn on the GPU from time alone, so every render matches, with the guide that teaches an agent to keep the words readable on them.",
@@ -103,6 +113,7 @@ export const PACKS: Record<string, Pack> = {
     shared: 'launch.ts',
     folder: 'launch',
     name: '@moga/launch',
+    tags: ['launch', 'title', 'product-demo'],
     title: 'Launch',
     description:
       "The beats of a launch film as whole scenes: a split-flap countdown, a logo traced by a pen and flooded with colour, a claim slammed out phrase by phrase, a name landing like an airport board, and an address typed into a bar and clicked. In the scheme's own colours, with the guide that teaches an agent to order them and put them on the music.",
@@ -113,6 +124,7 @@ export const PACKS: Record<string, Pack> = {
     folder: 'footage',
     cover: 'cover.jpg',
     name: '@moga/footage',
+    tags: ['video', 'b-roll'],
     title: 'Footage',
     description:
       'Ten-second B-roll loops at 1080p that join without a seam: iridescent glass blobs, chrome rings turning through each other, leaf shadows swaying on a sunlit wall, sunlight on a pool floor, window light gliding over paper, and night bokeh. Rendered by MOGA, free to use anywhere, with the guide that teaches an agent which clip suits a shot and how to keep words readable on it.',
@@ -150,7 +162,7 @@ export async function officialPackage(id: string, argv: string[]) {
   const differ = differingCopies(pack);
   if (differ.length) throw new Error(`${pack.shared} differs in ${differ.join(', ')}: copy one over the others`);
 
-  const meta = { folder: pack.folder, version, name: pack.name, title: pack.title, description: pack.description };
+  const meta = { folder: pack.folder, version, name: pack.name, title: pack.title, description: pack.description, tags: pack.tags };
   const SRC = path.join(REPO, pack.dir);
   const OUT = path.join(REPO, 'out/packages');
   // pack from a copy, so the covers it renders land outside the example

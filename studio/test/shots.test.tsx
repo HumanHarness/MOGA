@@ -2,7 +2,7 @@
 // with a project that has a chat, examples, notes and a template (see "Desktop app" in AGENTS.md).
 // nsh test --target web test/shots.test.tsx
 import { open, test } from 'nsh/test';
-import { pickFilter, pickOnFrame, SEEDED } from './place';
+import { pickFilter, pickOnFrame, SEEDED, quiet } from './place';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -36,19 +36,19 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await pickOnFrame(app, SEEDED.cta);
     await app.wait(1100);
     await app.screenshot(out(`pick-${colorScheme}`));
-    await app.waitFor('id:card-range-to', { timeout: 5000 });
-    await app.drag('id:card-range-to', { x: -60 });
-    await app.press('id:card-bad');
-    await app.type('id:feedback-draft', '按下时形状来回变形');
+    await app.waitFor('id:toolbar-range-to', { timeout: 5000 });
+    await app.drag('id:toolbar-range-to', { x: -60 });
+    await app.press('id:toolbar-bad');
+    await app.type('id:toolbar-draft', '按下时形状来回变形');
     await app.wait(600);
     await app.screenshot(out(`feedback-${colorScheme}`));
-    await app.press('id:solo');
+    await app.press('id:toolbar-focus');
     await app.wait(1200);
     await app.screenshot(out(`solo-${colorScheme}`));
-    await app.press('id:solo');
+    await app.press('id:toolbar-focus');
 
     // a comment on a stretch, opened from its tick on the play bar
-    await app.press('label:取消选中 >> nth=0');
+    await app.press('id:toolbar-close');
     await app.press('id:playbar-ticks >> label:标题停太久，最后半秒画面是死的，提前接下一个动作');
     await app.wait(1500);
     await app.screenshot(out(`comment-${colorScheme}`));
@@ -100,13 +100,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.press('label:打开素材 reference');
     await app.press('label:打开素材 reference');
     await app.waitFor('label:视频 reference', { timeout: 10000 });
+    await quiet(app);
     await app.clear('id:clock');
     await app.type('id:clock', '12');
     await app.wait(1500);
     await app.drag('id:inspector', { x: 300, y: 160 });
     await app.wait(800);
     await app.screenshot(out(`reference-${colorScheme}`));
-    await app.press('label:取消选中 >> nth=0');
+    await app.press('id:toolbar-close');
 
     // settings
     await app.press('id:rail-settings');

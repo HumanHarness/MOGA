@@ -130,7 +130,8 @@ async function search(env: Env, u: URL): Promise<Response> {
      ${r.join}
      WHERE p.latest IS NOT NULL AND p.listed = 1 AND (CASE WHEN ? = '' THEN p.kind NOT IN ('project', 'media') WHEN ? = 'all' THEN 1 ELSE p.kind = ? END) AND (? = '' OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\'
        OR lower(p.description) LIKE ? ESCAPE '\\' OR lower(p.tag) LIKE ? ESCAPE '\\'
-       OR p.name IN (SELECT name FROM package_tags WHERE tag = ?))
+       OR p.name IN (SELECT name FROM package_tags WHERE tag = ?)
+       OR EXISTS (SELECT 1 FROM json_each(coalesce(v.items, '[]')) j WHERE lower(coalesce(json_extract(j.value, '$.description'), '')) LIKE ? ESCAPE '\\'))
        ${tagged.sql}
        ${sort === 'rising' ? 'AND coalesce(d.recent, 0) >= ? AND coalesce(d.recent, 0) > coalesce(d.earlier, 0)' : ''}
      ORDER BY ${ORDER[sort]} LIMIT ? OFFSET ?`,
@@ -146,6 +147,7 @@ async function search(env: Env, u: URL): Promise<Response> {
       like,
       like,
       normaliseTag(q),
+      like,
       ...tagged.binds,
       ...(sort === 'rising' ? [RISING_FLOOR] : []),
       limit,
@@ -304,6 +306,9 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
     await env.DB.prepare(`UPDATE versions SET items = ? WHERE name = ? AND version = ? AND items IS NULL`)
       .bind(JSON.stringify(itemsOf(m, pkg.files)), m.name, m.version)
       .run();
+    // the same content again: what it is found by and what it says it shows (tags, descriptions: outside the hash) may
+    // be new, so the stored manifest, the file served and the tag index follow, with no new version
+    if (await refreshManifest(env, m, bytes, JSON.stringify(itemsOf(m, pkg.files)))) await refreshTags(env, m.name, await latestOf(env, m.name));
     // the same content again: its covers (outside the hash) may be new, so they replace the old ones
     for (const [file, b] of Object.entries(pkg.previews)) await env.BLOBS.put(`previews/${m.hash}/${file}`, b, { httpMetadata: { contentType: 'image/png' } });
     if (Object.keys(pkg.previews).length)
@@ -351,6 +356,23 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
   const latest = await refreshLatest(env, m.name);
   return json({ name: m.name, version: m.version, hash: m.hash, latest, previews: Object.keys(pkg.previews) }, 201, 'no-store');
 }
+
+/** Stores a version's manifest anew when only what lies outside its hash changed (tags, descriptions, titles of
+ * items), and the package file served for it: true when it did. */
+async function refreshManifest(env: Env, m: { name: string; version: string; hash: string }, bytes: Uint8Array, items: string): Promise<boolean> {
+  const now = JSON.stringify(m);
+  const v = await env.DB.prepare(`SELECT manifest FROM versions WHERE name = ? AND version = ?`).bind(m.name, m.version).first<{ manifest: string }>();
+  if (!v || v.manifest === now) return false;
+  await env.BLOBS.put(`blobs/${m.hash}.mogapkg`, bytes, { httpMetadata: { contentType: 'application/zip' } });
+  await env.DB.prepare(`UPDATE versions SET manifest = ?, items = ?, size = ? WHERE name = ? AND version = ?`)
+    .bind(now, items, bytes.length, m.name, m.version)
+    .run();
+  return true;
+}
+
+/** A package's newest listed version, as it is now. */
+const latestOf = async (env: Env, name: string) =>
+  (await env.DB.prepare(`SELECT latest FROM packages WHERE name = ?`).bind(name).first<{ latest: string | null }>())?.latest ?? null;
 
 async function yank(env: Env, req: Request, who: Who, name: string, version: string): Promise<Response> {
   const p = await env.DB.prepare(`SELECT owner FROM packages WHERE name = ?`).bind(name).first<{ owner: string | null }>();
