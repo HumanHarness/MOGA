@@ -637,9 +637,9 @@ export const OPERATIONS: Operation[] = [
         ref: { type: 'string', description: 'Its name as used, {brand.red}: words of letters, digits, - and _ joined by dots' },
         type: {
           enum: tokens.TOKEN_TYPES,
-          description: 'For a new token: color, dimension (a size or spacing in px), number, fontFamily, duration (ms), spring, cubicBezier',
+          description: 'For a new token: color, dimension (px), number, fontFamily, duration (ms), spring, cubicBezier, curve or transition (eases)',
         },
-        value: { description: 'The value: #d93025, 96, "Inter", 300, { stiffness, damping }, [x1, y1, x2, y2]; another token\'s ref to follow it' },
+        value: { description: 'The value: #d93025, 96, "Inter", 300, { stiffness, damping }, [x1, y1, x2, y2], { curve: "outQuart", dur: 1.4 }, a ref' },
         dark: { description: "A colour's value in the dark theme" },
         description: { type: 'string', description: 'A line on what it is for' },
         name: {
