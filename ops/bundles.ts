@@ -14,6 +14,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { TasteRule } from '../core/types.ts';
 import { componentsDir, moduleCode } from './components.ts';
+import { keepMediaInfo } from './media-import.ts';
+import { mediaItem } from './media-info.ts';
 import { folderPath, itemsIn, moveTo, tag as tagItems, type Item } from './organize.ts';
 import { tagReader } from './item-tags.ts';
 import { normaliseTags, packageTags } from './tags.ts';
@@ -44,6 +46,7 @@ import {
   VERSION,
   type BundleKind,
   type BundleManifest,
+  type ItemsManifest,
 } from './package-format.ts';
 import type { Project } from './project.ts';
 import { codeRuleDir, ownTasteRule, putTasteRule } from './taste.ts';
@@ -215,6 +218,15 @@ export function packFolder(p: Project, from: string | BundleSource, o: BundleOpt
   const hashes = hashesOf(files);
   const { items: tagged, tags: shared } = bundleTags(p, items);
   const tags = o.tags !== undefined ? normaliseTags(o.tags) : shared;
+  // a media item says what it is, so the Marketplace lists it with the media of its type; without ffmpeg, it does not
+  const described = tagged.map((i) => {
+    if (i.kind !== 'media') return i;
+    try {
+      return { ...mediaItem(p, i.name), ...(i.tags ? { tags: i.tags } : {}) };
+    } catch {
+      return i;
+    }
+  });
   const manifest: BundleManifest = {
     format: 1,
     kind: 'bundle',
@@ -224,7 +236,7 @@ export function packFolder(p: Project, from: string | BundleSource, o: BundleOpt
     description: o.description ?? '',
     license: checkLicense(o.license ?? 'MIT'),
     folder: at ?? ownFolder(o.title ?? last, last),
-    items: tagged,
+    items: described,
     // given, its own; else what its items share most
     ...(tags.length ? { tags } : {}),
     files: hashes,
@@ -294,7 +306,7 @@ const textOf = (files: Files) =>
     .join('\n');
 
 /** Which of a bundle's items an ask names: "<kind>:<name>", or a name only one item has. */
-export function pickItems(m: BundleManifest, asked: string[]): ItemRef[] {
+export function pickItems(m: ItemsManifest, asked: string[]): ItemRef[] {
   return asked.map((a) => {
     const typed = (BUNDLE_KINDS as readonly string[]).includes(a.slice(0, a.indexOf(':')));
     const hit = m.items.filter((i) => (typed ? keyOf(i) === a : i.name === a));
@@ -305,7 +317,7 @@ export function pickItems(m: BundleManifest, asked: string[]): ItemRef[] {
 }
 
 /** The items asked for, the bundle's tokens they use (and the tokens those use), and its other items they name. */
-export function withNeeds(m: BundleManifest, files: Files, picked: ItemRef[]): { items: ItemRef[]; required: string[]; related: string[] } {
+export function withNeeds(m: ItemsManifest, files: Files, picked: ItemRef[]): { items: ItemRef[]; required: string[]; related: string[] } {
   const of = (i: ItemRef) => Object.fromEntries(Object.entries(files).filter(([rel]) => belongs(rel, i)));
   const tokens = m.items.filter((i) => i.kind === 'token');
   const chosen = new Map(picked.map((i) => [keyOf(i), i]));
@@ -328,7 +340,7 @@ export function withNeeds(m: BundleManifest, files: Files, picked: ItemRef[]): {
 /** Imports a bundle: every item checked first, then each put where it lives and filed in the bundle's folder. */
 export function importBundle(p: Project, bytes: Uint8Array, o: { replace?: boolean; url?: string; folder?: string; items?: string[] } = {}): BundleImport {
   const { manifest: m, files, remote } = readAny(bytes);
-  if (m.kind !== 'bundle') throw new Error('this package is one component; import it with import_package');
+  if (m.kind !== 'bundle' && m.kind !== 'media') throw new Error('this package is one component; import it with import_package');
   const rec = bundleRecords(p)[m.name];
   const out: BundleImport = {
     name: m.name,
@@ -432,6 +444,12 @@ export function importBundle(p: Project, bytes: Uint8Array, o: { replace?: boole
     write(p, x.item, x.files);
   }
   for (const x of plan) if (x.item.kind === 'component') moduleCode(p.dir, x.item.name);
+  // a media file keeps what it is, where it came from and its description
+  keepMediaInfo(
+    p,
+    m,
+    plan.filter((x) => x.item.kind === 'media').map((x) => x.item.name),
+  );
   const folder = folderPath(o.folder ?? m.folder);
   if (folder) moveTo(p, items.map(target).map(filedAs), folder);
   // each item's tags come with it, beside any it had here

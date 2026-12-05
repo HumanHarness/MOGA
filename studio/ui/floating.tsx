@@ -7,6 +7,7 @@ import { Hint } from './button';
 import { dragCursor } from './cursors';
 import { Icon } from './icon';
 import { inContent } from './zoom';
+import { TOUCH } from './touch';
 
 /** Where it is: from the place's left and bottom edges (px). */
 export type At = { x: number; b: number };
@@ -97,7 +98,8 @@ export function floating(o: { key: string; size: () => Size; start: (area: Size,
   };
 }
 
-/** The grip a floating thing is moved by: pressed and dragged, or focused (Tab, or a press) and moved with the arrow keys. */
+/** The grip a floating thing is moved by: pressed and dragged, or focused (Tab, or a press) and moved with the arrow keys.
+ * A finger's size (44 pt) on a touch screen. */
 export function Grip(props: { grip: ReturnType<typeof floating>['grip']; label: string; testID: string }) {
   const g = props.grip;
   let me: ViewRef | undefined;
@@ -110,7 +112,7 @@ export function Grip(props: { grip: ReturnType<typeof floating>['grip']; label: 
   return (
     <View
       ref={(r: ViewRef) => (me = r)}
-      class={`h-10 w-6 items-center justify-center rounded-(--radius-sm) focus-visible:bg-accent ${g.dragging() ? 'bg-secondary-container' : 'hover:bg-accent'}`}
+      class={`${TOUCH ? 'h-11 w-11' : 'h-10 w-6'} items-center justify-center rounded-(--radius-sm) focus-visible:bg-accent ${g.dragging() ? 'bg-secondary-container' : 'hover:bg-accent'}`}
       style={{ cursor: dragCursor(g.dragging()) }}
       focusable
       onFocus={() => {

@@ -31,7 +31,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     // off the field: C comments on the whole frame and every element on it
     await app.keyboard.press('c');
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
-    await app.hover('id:toolbar-range');
     await app.waitUntil(() => app.texts().some((t) => t === `${ON_FRAME} 个组件`), { timeout: 5000 });
     await app.screenshot(out(`frame-keys-c-${colorScheme}`));
     await app.press('id:toolbar-close');
