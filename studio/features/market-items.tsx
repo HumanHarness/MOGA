@@ -8,7 +8,6 @@
 // listen.ts) and its length. Its cover or title opens it on its own (market-item-detail.tsx), larger, playing.
 import { effect, signal, Text, untracked, View, type Signal } from 'nsh';
 import { t as tr } from 'nsh/i18n';
-import { Button as Press } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { Empty, Picture } from '../ui/surface';
@@ -395,23 +394,21 @@ export function ItemCard(props: { m: Pick<Items, 'importing' | 'found' | 'onOpen
     </>
   );
   return (
+    // a press anywhere on the card opens the item's own view; a sound's ▶ and the buttons keep their own presses
     <View
-      class="gap-(--space-2) rounded-(--radius-lg) bg-surface-container-high p-(--space-3)"
+      class={`gap-(--space-2) rounded-(--radius-lg) bg-surface-container-high ${open ? 'hover:bg-surface-container-highest' : ''} p-(--space-3)`}
       style={{ width: props.width }}
+      onPress={open ? () => open(i) : undefined}
+      role={open ? 'button' : undefined}
+      accessibilityLabel={open ? tr('market.details', { title: i.title }) : undefined}
       testID={`item-${i.kind}-${i.name}`}
     >
-      {/* a sound's ▶ keeps its own press: the cover opens the item only for what has no button of its own */}
       {f === 'music' || f === 'sfx' ? <SoundTop i={i} /> : null}
       {open ? (
-        <Press
-          onPress={() => open(i)}
-          accessibilityLabel={tr('market.details', { title: i.title })}
-          class="gap-(--space-2) hover:opacity-90 active:opacity-80"
-          testID={`item-open-${i.kind}-${i.name}`}
-        >
+        <View class="gap-(--space-2)" testID={`item-open-${i.kind}-${i.name}`}>
           {f === 'video' ? <VideoTop i={i} width={inner} /> : f === 'music' || f === 'sfx' ? null : <CoverTop i={i} />}
           {head}
-        </Press>
+        </View>
       ) : (
         <>
           {f === 'video' ? <VideoTop i={i} width={inner} /> : f === 'music' || f === 'sfx' ? null : <CoverTop i={i} />}
