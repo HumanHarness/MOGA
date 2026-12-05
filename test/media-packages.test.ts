@@ -180,6 +180,11 @@ test('the Hub lists media packages only when asked; their items are found by typ
   assert.equal(piece.status, 206);
   assert.equal(piece.headers.get('content-range'), `bytes 2-9/${whooshNow.bytes.length}`);
   assert.deepEqual(new Uint8Array(await piece.arrayBuffer()), new Uint8Array(whooshNow.bytes).slice(2, 10));
+  // a video player's first request, the whole file as a range, is a 206 too: Chromium seeks only after one
+  const all = await fetch(`${reworded.file}?preview=1`, { headers: { range: 'bytes=0-' } });
+  assert.equal(all.status, 206);
+  assert.equal(all.headers.get('content-range'), `bytes 0-${whooshNow.bytes.length - 1}/${whooshNow.bytes.length}`);
+  assert.deepEqual(new Uint8Array(await all.arrayBuffer()), new Uint8Array(whooshNow.bytes));
   const tail = await fetch(reworded.file, { headers: { range: 'bytes=-4' } });
   assert.deepEqual(new Uint8Array(await tail.arrayBuffer()), new Uint8Array(whooshNow.bytes).slice(-4));
   assert.equal((await fetch(reworded.file, { headers: { range: 'bytes=999999-' } })).status, 416);
