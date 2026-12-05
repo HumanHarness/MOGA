@@ -15,10 +15,10 @@ for (const colorScheme of ['light', 'dark'] as const)
       height: 900,
       colorScheme,
       network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.pickMode': 'add' },
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
-    // several elements picked together (the pick mode adds): the intro's headline and the action's button; the
+    // several elements picked together (a click adds): the intro's headline and the action's button; the
     // toolbar's path names them
     await pickOnFrame(app, SEEDED.headline);
     await pickOnFrame(app, SEEDED.cta);

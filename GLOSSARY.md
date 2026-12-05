@@ -240,6 +240,10 @@ _Avoid_: tool (for this), command, endpoint, API
 The app where a person watches compositions and gives feedback.
 _Avoid_: editor, dashboard
 
+**Pick**:
+The elements (and the stretch of time) a person points at in the Studio, to talk about. A press on an element adds it or takes it out, on the frame, in the element list and on a nearby chip alike; a press on nothing clears it ([decision](docs/decisions/studio.md#selection-model)).
+_Avoid_: pick mode, focus (for this)
+
 **Chat**:
 A conversation in which an agent works on a project for a person.
 _Avoid_: session, thread

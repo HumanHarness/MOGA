@@ -51,27 +51,38 @@ export function PlayBar(props: { d: number; onDown?: () => void }) {
   );
 }
 
+/** How far a press may travel and still be a tap, in points. */
+const TAP_SLOP = 4;
+
 /** A sideways drag that moves time, from where the playhead was when it went down: across `width` points is the whole
  * film (the wheel's rule, wheel-scrub.ts), on whole frames; playing stops. Vertical travel is ignored. `onDown` hears
- * the press go down. */
-export function dragTime(width: () => number, on: () => boolean, onDown?: () => void) {
+ * the press go down; `onTap` a press let go where it went down (no drag): on the empty space around the frame, that
+ * lets go of what is picked. */
+export function dragTime(width: () => number, on: () => boolean, onDown?: () => void, onTap?: () => void) {
   const held = signal(false);
   let x0 = 0,
-    t0 = 0;
+    t0 = 0,
+    moved = false;
   const fps = () => timeline()?.fps ?? 30;
   const grant = (e: { pageX: number; pageY: number }) => {
     onDown?.();
     x0 = inContent(e).pageX;
     t0 = playhead();
+    moved = false;
     playing.set(false);
     held.set(true);
   };
   const move = (e: { pageX: number; pageY: number }) => {
+    if (Math.abs(inContent(e).pageX - x0) >= TAP_SLOP) moved = true;
     const t = t0 + ((inContent(e).pageX - x0) / Math.max(1, width())) * duration();
     playhead.set(Math.round(Math.max(0, Math.min(duration(), t)) * fps()) / fps());
   };
   /** The same handlers for the guide's pointer (ui/spot.ts). */
-  const drag: Drag = { grant, move, release: () => held.set(false) };
+  const release = () => {
+    held.set(false);
+    if (!moved) onTap?.();
+  };
+  const drag: Drag = { grant, move, release };
   return {
     held,
     drag,
@@ -79,7 +90,7 @@ export function dragTime(width: () => number, on: () => boolean, onDown?: () => 
       onStartShouldSetResponder: () => on(),
       onResponderGrant: (e: GestureResponderEvent) => grant(e),
       onResponderMove: (e: GestureResponderEvent) => move(e),
-      onResponderRelease: () => held.set(false),
+      onResponderRelease: release,
       onResponderTerminate: () => held.set(false),
     },
   };

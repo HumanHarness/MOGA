@@ -37,7 +37,7 @@ import { Icon } from '../ui/icon';
 import { Panel, PanelHeader } from '../ui/panel';
 import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
-import { adds, clickLayer, pickedHere, pickLayer, pickWholeFrame, openLayer, sayAboutIt, seek, picksOf } from './feedback';
+import { toggleLayer, pickedHere, pickLayer, pickWholeFrame, openLayer, sayAboutIt, seek, picksOf } from './feedback';
 import { docTitle, OpenTabs } from './tabs';
 import { TabSide } from './tab-column';
 import { ExportButton } from './export';
@@ -48,7 +48,7 @@ import { CropFrame } from './crop-trim';
 import { UsedIn } from './used-in';
 import { ARROW, scrubCursor } from '../ui/cursors';
 import { SaidCard } from './playbar-ticks';
-import { double, LASSO_STEP, Outline, outlineBox, PickMode, pickTool, PickTool } from './preview-pick';
+import { double, LASSO_STEP, Outline, outlineBox, pickTool, PickTool } from './preview-pick';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
 import { MediaNote, MediaStage, fileWaiting } from './preview-media';
@@ -167,9 +167,9 @@ function hover(at: { x: number; y: number }, k: number) {
  * The frame is a canvas, as in Figma: hover shows the component under the pointer; a click picks it (again: the one
  * beneath; a double click opens it in a tab); a drag draws a marquee, or with the lasso tool a freehand outline, and
  * picks every component it touches but one that covers all of it (a background filling the frame), with the region. A
- * click or a marquee picks anew or adds, as the pick mode says (`pickMode`, feedback.ts; Shift adds either way); a click
- * on the one component picked takes it out, a click on nothing lets everything go. Option (Alt) picks the one component
- * alone instead, and again the one beneath it.
+ * click or a marquee adds to what is picked (docs/decisions/studio.md#selection-model): a click on a component already
+ * picked takes it out, a click on nothing lets everything go. Option (Alt) picks the one component alone instead, and
+ * again the one beneath it.
  */
 function Canvas(props: { width: number; height: number; onDown?: () => void }) {
   const w = here();
@@ -197,7 +197,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void }) {
     w.run(() => {
       if (!r.layers.length) return selection.set(null);
       const s = selection();
-      if (!alone) return clickLayer(r.scene, r.layers[0]!.layer, r.layers[0]!.box, adding);
+      if (!alone) return toggleLayer(r.scene, r.layers[0]!.layer, r.layers[0]!.box);
       const at = s?.scope === 'layer' ? r.layers.findIndex((l) => l.layer === s.layer) : -1;
       const next = r.layers[(at + 1) % r.layers.length]!;
       pickLayer(r.scene, next.layer, next.box);
@@ -231,7 +231,7 @@ function Canvas(props: { width: number; height: number; onDown?: () => void }) {
     playing.set(false);
     lassoing = !guided && pickTool() === 'lasso';
     alone = !!e.modifiers?.alt;
-    adding = !alone && adds(e.modifiers);
+    adding = !alone;
     from.set({ x: e.locationX, y: e.locationY });
     to.set({ x: e.locationX, y: e.locationY });
     trail.set(lassoing ? [[e.locationX, e.locationY]] : []);
@@ -669,6 +669,8 @@ export function PreviewPane() {
     () => size().width,
     () => showing() && !comparing(),
     takeKeys,
+    // a press on the empty space around the frame lets go of what is picked, as one on nothing in the frame does
+    () => selection.set(null),
   );
   return (
     <Panel id={PREVIEW} testID="panel-preview">
@@ -778,10 +780,7 @@ export function PreviewPane() {
                     {/* the tools for the frame keep to the row's right end; wrapped, Segmented's own self-start leaves the
                   row's centring alone */}
                     <View class="flex-1" />
-                    <View class="flex-row items-center gap-(--space-2)">
-                      <PickMode />
-                      <PickTool />
-                    </View>
+                    <PickTool />
                   </View>
                 </View>
               </If>

@@ -1,6 +1,7 @@
 // What sits next to a pick, offered on the selection toolbar: circle part of the frame, and the toolbar's 附近 row lists
 // the elements drawn nearest to what was circled, with no hover first (a touch screen has none); hovering one outlines
-// it on the preview, pressing it adds it to the pick. There is no timeline panel: a saved layout that had one opens
+// it on the preview, pressing it adds it to the pick, and it stays in its place, lit (test/selection-model.test.tsx
+// takes it out again). There is no timeline panel: a saved layout that had one opens
 // without it.
 // nsh test --target web test/nearby.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts, with or without
 // --nested: the test opens the teaser itself rather than counting on it being the first composition).
@@ -31,6 +32,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.layout.v2': JSON.stringify(saved) },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
+    await app.waitUntil(() => !app.shows('id:notice-text'), { timeout: 10000 });
     // no timeline: not on the rail, not in the layout
     expect(app.shows('id:rail-timeline')).toBe(false);
     expect(app.shows('id:ruler')).toBe(false);
@@ -76,9 +78,9 @@ for (const colorScheme of ['light', 'dark'] as const)
     const circled = INTRO.filter((c) => app.shows(`id:region-now-${c}`));
     await app.press(`id:toolbar-nearby-${id}`);
     await app.waitFor(`id:picked-box-${id}`, { timeout: 5000 });
-    // it is picked now with what was circled, so it is no longer offered
+    // it is picked now with what was circled, and its chip stays where it was, lit
     for (const c of circled) expect(app.shows(`id:picked-box-${c}`)).toBe(true);
-    await app.waitUntil(() => !app.shows(`id:toolbar-nearby-${id}`), { timeout: 5000 });
+    await app.waitUntil(() => !!app.accessibility(`id:toolbar-nearby-${id}`)?.selected, { timeout: 5000 });
     await app.wait(400);
     await app.screenshot(out(`nearby-added-${colorScheme}`));
   }, 60000);
