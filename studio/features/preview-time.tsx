@@ -5,6 +5,7 @@ import { t as tr } from 'nsh/i18n';
 import { Hint } from '../ui/button';
 import { Slider } from '../ui/scrub';
 import { inContent } from '../ui/zoom';
+import { spot, type Drag } from '../ui/spot';
 import { duration, playhead, playing, stamp, timeline } from '../store';
 import { layerSpan } from './layer-focus';
 import { Ticks } from './playbar-ticks';
@@ -20,7 +21,7 @@ export function PlayBar(props: { d: number; onDown?: () => void }) {
   const frame = (t: number) => Math.round(t * 30) / 30;
   return (
     // how time moves in the preview, on a pause over the bar
-    <View class="min-w-0 flex-1 flex-row items-center" tooltip={<Hint>{tr('preview.time_hint')}</Hint>}>
+    <View ref={spot('playbar-row')} class="min-w-0 flex-1 flex-row items-center" tooltip={<Hint>{tr('preview.time_hint')}</Hint>}>
       <Slider
         value={Math.max(from(), Math.min(playhead(), end()))}
         min={from()}
@@ -51,21 +52,26 @@ export function dragTime(width: () => number, on: () => boolean, onDown?: () => 
   let x0 = 0,
     t0 = 0;
   const fps = () => timeline()?.fps ?? 30;
+  const grant = (e: { pageX: number; pageY: number }) => {
+    onDown?.();
+    x0 = inContent(e).pageX;
+    t0 = playhead();
+    playing.set(false);
+    held.set(true);
+  };
+  const move = (e: { pageX: number; pageY: number }) => {
+    const t = t0 + ((inContent(e).pageX - x0) / Math.max(1, width())) * duration();
+    playhead.set(Math.round(Math.max(0, Math.min(duration(), t)) * fps()) / fps());
+  };
+  /** The same handlers for the guide's pointer (ui/spot.ts). */
+  const drag: Drag = { grant, move, release: () => held.set(false) };
   return {
     held,
+    drag,
     props: {
       onStartShouldSetResponder: () => on(),
-      onResponderGrant: (e: GestureResponderEvent) => {
-        onDown?.();
-        x0 = inContent(e).pageX;
-        t0 = playhead();
-        playing.set(false);
-        held.set(true);
-      },
-      onResponderMove: (e: GestureResponderEvent) => {
-        const t = t0 + ((inContent(e).pageX - x0) / Math.max(1, width())) * duration();
-        playhead.set(Math.round(Math.max(0, Math.min(duration(), t)) * fps()) / fps());
-      },
+      onResponderGrant: (e: GestureResponderEvent) => grant(e),
+      onResponderMove: (e: GestureResponderEvent) => move(e),
       onResponderRelease: () => held.set(false),
       onResponderTerminate: () => held.set(false),
     },

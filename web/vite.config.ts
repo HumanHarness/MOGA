@@ -61,13 +61,14 @@ function prebuiltComponents(): Plugin {
   };
 }
 
-// ops/render.ts, ops/chromium.ts and agent/engines.ts start Chromium, ffmpeg and agent processes; the tab has its own
+// ops/render.ts, ops/chromium.ts, ops/ffmpeg.ts and agent/engines.ts start Chromium, ffmpeg and agent processes; the tab has its own
 // versions
 function tabModules(): Plugin {
   const swap: Record<string, string> = {
     [path.join(repo, 'ops/render.ts')]: path.join(web, 'src/render.ts'),
     [path.join(repo, 'agent/engines.ts')]: path.join(web, 'src/engines.ts'),
     [path.join(repo, 'ops/chromium.ts')]: path.join(web, 'src/chromium.ts'),
+    [path.join(repo, 'ops/ffmpeg.ts')]: path.join(web, 'src/ffmpeg.ts'),
   };
   return {
     name: 'moga-tab-modules',

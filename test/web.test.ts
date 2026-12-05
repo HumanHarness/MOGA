@@ -116,3 +116,28 @@ test('a code layer imports three.js by name: from MOGA beside the stage on the d
   const own = codePage('<script type="importmap">{"imports":{}}</script>', cfg, '');
   assert.equal(own.match(/type="importmap"/g)!.length, 1);
 });
+
+test('what a tab cannot run names real operations, fields and values, and the web agent gets none of it', async () => {
+  const { DESKTOP_ONLY, DESKTOP_ONLY_INPUTS, webRefusal, webTool } = await import('../agent/web-note.ts');
+  const { registry } = await import('../ops/registry.ts');
+  const ops = new Map(registry.operations.map((o) => [o.name, o]));
+  for (const name of Object.keys(DESKTOP_ONLY)) assert.ok(ops.has(name), `no operation ${name}`);
+  for (const [name, fields] of Object.entries(DESKTOP_ONLY_INPUTS)) {
+    const props = ops.get(name)?.input.properties as Record<string, unknown>;
+    for (const [k, c] of Object.entries(fields)) {
+      assert.ok(props?.[k], `${name} has no input ${k}`);
+      for (const v of c.values ?? []) assert.ok(JSON.stringify(props[k]).includes(JSON.stringify(v)), `${name}.${k} has no value ${v}`);
+    }
+  }
+  assert.equal(webTool('preview', ops.get('preview')!.input), null);
+  assert.equal(webTool('render', ops.get('render')!.input), null);
+  const link = webTool('link_codebase', ops.get('link_codebase')!.input)!;
+  assert.ok(!('url' in link.properties) && 'path' in link.properties);
+  const search = JSON.stringify(webTool('search', ops.get('search')!.input));
+  assert.ok(!search.includes('"computer_file"') && search.includes('"composition"'));
+  assert.match(webRefusal('preview', {})!, /not available in MOGA's web version: .*look with from\/to/);
+  assert.match(webRefusal('link_codebase', { url: 'https://github.com/a/b' })!, /link_codebase with url .*git/);
+  assert.match(webRefusal('search', { kind: ['computer_file'] })!, /search with kind computer_file/);
+  assert.equal(webRefusal('search', { kind: 'composition' }), undefined);
+  assert.equal(webRefusal('look', { t: [1, 2] }), undefined);
+});
