@@ -67,7 +67,7 @@ A component packed into one file at one version, which another project imports a
 _Avoid_: plugin, library, dependency (an imported package is a copy, not a reference)
 
 **Bundle**:
-A package that holds a library folder's worth of items (components, skills, rules, colour looks, tokens, media), or the items picked in the library, imported whole or item by item.
+A package that holds a library folder's worth of items (compositions, components, skills, rules, colour looks, tokens, media), or the items picked in the library, imported whole or item by item into the open project.
 _Avoid_: pack (in code; 素材包 in Chinese copy), kit, collection
 
 **Project package**:

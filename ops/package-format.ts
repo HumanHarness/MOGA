@@ -7,11 +7,12 @@
 //     preview/<theme>.png     how it looks, light and dark (optional; not part of the hash: a picture of the code, not
 //                             the code, so a new picture never makes a new version)
 // A bundle is a library folder's worth of things in one package: { format: 1, kind: "bundle", name, version, title,
-// description, license, folder, items: [{ kind: component | skill | rule | lut | token, name }], files: { "<path in
+// description, license, folder, items: [{ kind: component | skill | rule | lut | token | media | composition, name }], files: { "<path in
 // the project>": "<sha256 hex>" }, hash }, its files under bundle/ at the paths they take in a project
 // (components/<tag>/…, skills/<name>/…, a code rule as lint/<id>.ts, a TASTE.md rule as taste/<id>.json, a colour look
 // as media/luts/<name>.cube, a design token as tokens/<path>.json: its DTCG node, { $type, $value, … }, which an
-// import adds to the project's own tokens file, a media file (footage, a sound, a still) as media/<path>). A
+// import adds to the project's own tokens file, a media file (footage, a sound, a still) as media/<path>, a composition
+// as compositions/<name>/…: export_item's folder of it without its media and components, which are items beside it). A
 // component package holds only code, text, data, fonts and pictures (FILE_TYPES); a bundle's media items may also be
 // video or sound (MEDIA_TYPES). A media file is either in the zip (a package file passed by hand) or, as the Hub keeps
 // it, outside: the manifest's remote lists it by its size and its CHUNK-sized pieces' hashes, fetched apart and checked
@@ -73,7 +74,7 @@ export function checkFileType(rel: string, media = false): void {
     );
 }
 /** The kinds of thing a bundle carries, and where each lives in a project. */
-export const BUNDLE_KINDS = ['component', 'skill', 'rule', 'lut', 'token', 'media'] as const;
+export const BUNDLE_KINDS = ['component', 'skill', 'rule', 'lut', 'token', 'media', 'composition'] as const;
 export type BundleKind = (typeof BUNDLE_KINDS)[number];
 export const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const RULE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -102,6 +103,8 @@ export function checkTokenNode(name: string, text: string): Record<string, unkno
 export function itemOfPath(rel: string): { kind: BundleKind; name: string } | null {
   const s = rel.split('/');
   if (s[0] === 'components' && s.length >= 3 && TAG.test(s[1])) return { kind: 'component', name: s[1] };
+  // a composition is export_item's folder of it (bundle-compositions.ts)
+  if (s[0] === 'compositions' && s.length >= 3 && COMPOSITION_NAME.test(s[1])) return { kind: 'composition', name: s[1] };
   if (s[0] === 'skills' && s.length >= 3 && SKILL_NAME.test(s[1])) return { kind: 'skill', name: s[1] };
   if (s[0] === 'taste' && s.length === 2 && s[1].endsWith('.json') && RULE_ID.test(s[1].slice(0, -5))) return { kind: 'rule', name: s[1].slice(0, -5) };
   if (s[0] === 'media' && s[1] === 'luts' && s.length === 3 && s[2].endsWith('.cube') && LUT_NAME.test(s[2].slice(0, -5)))
@@ -525,6 +528,10 @@ function checkBundle(m: ItemsManifest, files: Record<string, Uint8Array>, remote
       if (!TOKEN_NAME.test(i.name)) throw new Error(`invalid token name ${i.name}`);
       if (!has(`tokens/${i.name}.json`)) throw new Error(`token ${i.name}: the bundle has no tokens/${i.name}.json for it`);
       checkTokenNode(i.name, new TextDecoder().decode(files[`tokens/${i.name}.json`]));
+    } else if (i.kind === 'composition') {
+      if (!COMPOSITION_NAME.test(i.name)) throw new Error(`invalid composition name ${JSON.stringify(i.name)}`);
+      if (!has(`compositions/${i.name}/compositions/${i.name}.json`))
+        throw new Error(`composition ${i.name}: the bundle has no compositions/${i.name}/compositions/${i.name}.json for it`);
     } else if (has(`lint/${i.name}.ts`) === has(`taste/${i.name}.json`))
       throw new Error(`rule ${i.name}: the bundle holds it as neither or both of lint/${i.name}.ts (code) and taste/${i.name}.json (TASTE.md)`);
   }
@@ -592,6 +599,9 @@ export function itemsOf(m: AnyManifest, files: Record<string, Uint8Array>): Pack
       description = str(i.description) || description;
       // the file's own hash, so the same file in two packages (a pack and the pack of all) is listed once
       extra = { ...(i.media ? { media: i.media } : {}), ...(m.files[`media/${i.name}`] ? { sha256: m.files[`media/${i.name}`] } : {}) };
+    } else if (i.kind === 'composition') {
+      const meta = json(`compositions/${i.name}/compositions/${i.name}.json`).meta as Record<string, unknown> | undefined;
+      [title, description] = [str(meta?.title), str(meta?.description)];
     } else if (i.kind === 'token') {
       const t = json(`tokens/${i.name}.json`);
       const value = typeof t.$value === 'string' || typeof t.$value === 'number' ? String(t.$value).slice(0, 200) : '';

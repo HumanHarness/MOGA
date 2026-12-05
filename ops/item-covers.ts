@@ -126,8 +126,8 @@ export function fit(png: Uint8Array, max = 2 * 1024 * 1024): Uint8Array {
   return out;
 }
 
-/** The covers of what a bundle in this project holds: each component's (light and dark) and each colour look's (one
- * picture, for both themes). One that cannot be made is a warning, not a failure. */
+/** The covers of what a bundle in this project holds: each component's and composition's (light and dark) and each
+ * colour look's (one picture, for both themes). One that cannot be made is a warning, not a failure. */
 export async function itemCovers(ctx: Context, items: { kind: string; name: string }[], warnings: string[]): Promise<ItemCover[]> {
   const out: ItemCover[] = [];
   for (const it of items) {
@@ -135,6 +135,11 @@ export async function itemCovers(ctx: Context, items: { kind: string; name: stri
       const why: string[] = [];
       const c = await coverOf(ctx, it.name, why);
       if (!c) warnings.push(`${it.name} has no cover of its own on the Hub: ${why.join('; ').replace(/^packed without a preview: /, '') || 'it did not draw'}`);
+      for (const [file, png] of Object.entries(c ?? {})) out.push({ ...it, theme: file.replace('.png', '') as 'light' | 'dark', png: fit(png) });
+    } else if (it.kind === 'composition') {
+      const why: string[] = [];
+      const c = await compositionCover(ctx, it.name, why);
+      if (!c) warnings.push(`${it.name} has no cover of its own on the Hub: ${why.join('; ') || 'it did not draw'}`);
       for (const [file, png] of Object.entries(c ?? {})) out.push({ ...it, theme: file.replace('.png', '') as 'light' | 'dark', png: fit(png) });
     } else if (it.kind === 'lut') {
       try {
