@@ -26,7 +26,7 @@ import {
   type Selection,
 } from '../store';
 import { layerFocus, layerSpan } from './layer-focus';
-import { hiddenTracks, solo, soloTracks } from './visibility';
+import { hiddenLayers, hiddenTracks, solo, soloLayers, soloTracks } from './visibility';
 export { hiddenTracks, solo, soloTracks };
 import { t as tr } from 'nsh/i18n';
 import { here, scoped, scopedComputed, scopeEffect } from '../scope';
@@ -470,16 +470,15 @@ export function toggleHide() {
   if (!ts.length) return;
   hiddenTracks.set(pickedHidden() ? hiddenTracks().filter((t) => !ts.includes(t)) : [...new Set([...hiddenTracks(), ...ts])]);
 }
-/** What the preview shows: the components alone (a soloed one, the soloed tracks'), and the hidden tracks'. */
+/** What the preview shows: the components alone (a soloed one, the soloed tracks'), and the hidden tracks' (visibility.tsx). */
 export const looking = scopedComputed(() => {
   const tl = timeline();
-  const layersOf = (tracks: string[]) => (tl?.tracks ?? []).filter((t) => tracks.includes(t.track)).flatMap((t) => t.parts.map((p) => p.layer));
   // a layer's tab draws its element alone, whatever else is soloed; a nested composition's tab draws what is in it
   const f = layerFocus();
   if (f && tl?.scenes.some((s) => s.id === f.layer))
     return { layers: tl.tracks.flatMap((t) => t.parts.filter((p) => p.scene === f.layer).map((p) => p.layer)), hidden: [] };
   if (f) return { layers: [f.layer], hidden: [] };
-  return { layers: [...(solo() ? [solo()!] : []), ...layersOf(soloTracks())], hidden: layersOf(hiddenTracks()) };
+  return { layers: soloLayers(), hidden: hiddenLayers() };
 });
 // a layer's tab keeps the playhead inside its element's stretch
 scopeEffect(() => {

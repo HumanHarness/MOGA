@@ -3,7 +3,8 @@
 // press picks one as a click on the preview does (the selection toolbar comes up by it), a nested composition too;
 // resting on one outlines it on the preview, as a nearby chip does. A nested composition's open button at the row's end,
 // or a double click on the row, opens it in a tab: switched to when it is open, added when not. Folded, only its
-// heading shows. A tab that is not a composition has no list.
+// heading shows. An element hidden or shown alone on the preview has an icon at its row's end that shows it again
+// (visibility.tsx). A tab that is not a composition has no list.
 import { cleanup, computed, effect, Scroll, signal, Text, untracked, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
@@ -14,6 +15,7 @@ import { here } from '../scope';
 import { composition, playhead, playing, selection, timeline } from '../store';
 import { clickLayer, openLayer, pickScene, picksOf, secondPress } from './feedback';
 import { layerFocus } from './layer-focus';
+import { LookButton } from './visibility';
 import { iconOfTrack, trackLabel } from './labels';
 import { drawn, hovered, type Near } from './preview-stage';
 import { elementsOpen, iconsOnly, setTabs } from './tab-layout';
@@ -122,6 +124,10 @@ export function ElementList() {
                     <Text class="min-w-0 flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{r.name}</Text>
                   </If>
                 </Press>
+                {/* hidden or shown alone on the preview: an icon that shows it again (nothing otherwise, so names stay aligned) */}
+                <If when={!r.inline && !iconsOnly()}>
+                  <LookButton layer={r.id} name={r.name} />
+                </If>
                 {/* a nested composition opens in a tab of its own */}
                 <If when={r.nested && !iconsOnly()}>
                   <IconButton
