@@ -40,6 +40,9 @@ import {
 } from './feedback';
 import { CreateChip, DimensionChip, RangeBar } from './preview-feedback';
 import { NearbyRow } from './nearby';
+import { drawnOf, peek } from './peek';
+import { colorsOf } from './preview-stage';
+import { ColorDots } from '../ui/color-dots';
 import { CropToggle } from './crop-trim';
 import { keyLabel } from '../shortcuts';
 import { elementIcon, elementLabel } from './labels';
@@ -129,25 +132,33 @@ export function SelectionToolbar() {
               {/* what is picked: its path, and every element in it, on one line (each level cut short with …), so a pick
               that grows never changes the toolbar's size or moves the chips under it */}
               <View class="min-w-0 flex-row items-center gap-(--space-2) overflow-hidden" testID="toolbar-path">
-                {levels().map((l, i) => (
-                  <>
-                    {i ? <Text class="shrink-0 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">›</Text> : null}
-                    <Press
-                      onPress={l.go}
-                      selected={l.active}
-                      class={`${TOUCH ? 'h-11' : 'h-8'} min-w-0 shrink flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) hover:bg-accent selected:bg-secondary-container`}
-                      accessibilityLabel={`${l.detail} ${l.label}`}
-                      testID={`level-${l.key}`}
-                    >
-                      <Text class="shrink-0 text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{l.detail}</Text>
-                      {/* the picked element in its kind's icon and colour, as its box and the nearby chips show it */}
-                      {l.element ? <Icon name={elementIcon(l.element)} size={16} tone={LOOK[elementLabel(l.element)].ink} /> : null}
-                      <Text class="min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
-                        {l.label}
-                      </Text>
-                    </Press>
-                  </>
-                ))}
+                {levels().map((l, i) => {
+                  // the picked element, or the nested composition it is in, outlined on the preview while hovered or held
+                  const shown = l.element ?? (l.key === 'scene' ? l.label : undefined);
+                  const p = shown ? peek(() => drawnOf([shown])) : undefined;
+                  return (
+                    <>
+                      {i ? <Text class="shrink-0 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">›</Text> : null}
+                      <Press
+                        {...p?.hover}
+                        {...p?.press}
+                        onPress={l.go}
+                        selected={l.active}
+                        class={`${TOUCH ? 'h-11' : 'h-8'} min-w-0 shrink flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) hover:bg-accent selected:bg-secondary-container`}
+                        accessibilityLabel={`${l.detail} ${l.label}`}
+                        testID={`level-${l.key}`}
+                      >
+                        <Text class="shrink-0 text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{l.detail}</Text>
+                        {/* the picked element in its kind's icon and colour, as its box and the nearby chips show it */}
+                        {l.element ? <Icon name={elementIcon(l.element)} size={16} tone={LOOK[elementLabel(l.element)].ink} /> : null}
+                        <Text class="min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
+                          {l.label}
+                        </Text>
+                        {l.element ? <ColorDots colors={colorsOf()[l.element]} testID={`level-${l.key}-colors`} /> : null}
+                      </Press>
+                    </>
+                  );
+                })}
               </View>
               {/* what sits next to it on the frame: each a toggle, in place */}
               <NearbyRow />

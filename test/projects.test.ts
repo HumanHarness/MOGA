@@ -127,3 +127,74 @@ test('reveal shows a file that is there and refuses one that is not', async () =
   assert.equal((await run('reveal', { path: 'out/样例 测试.mp4' })).path, path.join(ctx.outDir, '样例 测试.mp4'));
   await assert.rejects(run('reveal', { path: 'out/nope.mp4' }), /no such file/);
 });
+
+test("the start screen's menu: rename, duplicate, take off the list, delete to the Trash or for good, never the open one", async () => {
+  const { startWorking, stopWorking } = await import('../agent/working.ts');
+  const { onDeleted } = await import('../ops/projects.ts');
+  const heard: string[] = [];
+  onDeleted.add((id) => heard.push(id));
+  const a = await run('new_project', { name: '要改名的片子' });
+  // renamed in its moga.json; the folder and the id stay
+  const r = await run('rename_project', { id: a.id, name: '新名字' });
+  assert.equal(r.id, a.id);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(a.dir, 'moga.json'), 'utf8')).name, '新名字');
+  assert.equal((await run('list_projects', {})).find((p: any) => p.id === a.id).name, '新名字');
+  // a copy beside it, without out/, a project of its own; a second copy of the same name gets its own folder
+  fs.mkdirSync(path.join(a.dir, 'out'), { recursive: true });
+  fs.writeFileSync(path.join(a.dir, 'out', 'big.mp4'), 'x');
+  const c = await run('duplicate_project', { id: a.id, name: '新名字 副本' });
+  assert.notEqual(c.id, a.id);
+  assert.equal(path.dirname(c.dir), path.dirname(a.dir));
+  assert.equal(c.name, '新名字 副本');
+  assert.ok(fs.existsSync(path.join(c.dir, 'compositions', 'main.json')));
+  assert.ok(!fs.existsSync(path.join(c.dir, 'out')));
+  const c2 = await run('duplicate_project', { id: a.id, name: '新名字 副本' });
+  assert.equal(c2.dir, `${c.dir}-2`);
+  // off the list, its folder kept
+  assert.deepEqual(await run('forget_project', { id: c2.id }), { id: c2.id });
+  assert.ok(!(await run('list_projects', {})).some((p: any) => p.id === c2.id));
+  assert.ok(fs.existsSync(path.join(c2.dir, 'moga.json')));
+  // the project this call runs in, and one the AI is answering in, are not deleted
+  const self = await run('open_project', { dir: ctx.project.dir });
+  await assert.rejects(run('delete_project', { id: self.id, trash: false }), /this project is open/);
+  const k = startWorking(c.dir);
+  await assert.rejects(run('delete_project', { id: c.id, trash: false }), /the AI is answering/);
+  stopWorking(k);
+  assert.ok(fs.existsSync(path.join(c.dir, 'moga.json')));
+  // for good: the folder, its history and renders go, and so does its line in the list
+  fs.mkdirSync(path.join(c.dir, 'out'), { recursive: true });
+  const gone = await run('delete_project', { id: c.id, trash: false });
+  assert.equal(gone.trashed, false);
+  assert.ok(!fs.existsSync(c.dir));
+  assert.ok(!(await run('list_projects', {})).some((p: any) => p.id === c.id));
+  assert.deepEqual(heard, [c.id]);
+  // to the Trash (here the freedesktop.org one, under the data home): the folder is there, with where it came from
+  const prev = process.env.XDG_DATA_HOME;
+  process.env.XDG_DATA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-data-'));
+  const prevPath = process.env.PATH;
+  // no gio: the Trash is written by hand, as on a Linux without GLib's tools
+  process.env.PATH = '';
+  try {
+    const t = await run('delete_project', { id: a.id });
+    assert.equal(t.trashed, true);
+    assert.ok(!fs.existsSync(a.dir));
+    const trash = path.join(process.env.XDG_DATA_HOME, 'Trash');
+    const [name] = fs.readdirSync(path.join(trash, 'files'));
+    assert.ok(fs.existsSync(path.join(trash, 'files', name!, 'moga.json')));
+    assert.match(
+      fs.readFileSync(path.join(trash, 'info', `${name}.trashinfo`), 'utf8'),
+      new RegExp(`Path=${encodeURI(a.dir).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`),
+    );
+    assert.ok(!(await run('list_projects', {})).some((p: any) => p.id === a.id));
+  } finally {
+    process.env.PATH = prevPath;
+    if (prev === undefined) delete process.env.XDG_DATA_HOME;
+    else process.env.XDG_DATA_HOME = prev;
+  }
+  // a project whose folder is gone already only leaves the list
+  const m = await run('new_project', { name: '已经没了' });
+  fs.rmSync(m.dir, { recursive: true });
+  assert.equal((await run('delete_project', { id: m.id })).trashed, false);
+  assert.ok(!(await run('list_projects', {})).some((p: any) => p.id === m.id));
+  await assert.rejects(run('delete_project', { id: 'p0000000000' }), /no project with id/);
+});
