@@ -71,6 +71,16 @@ market.publish_project:
   de: 'Dieses Projekt veröffentlichen'
   fr: 'Publier ce projet'
   pt: 'Publicar este projeto'
+market.hot_tags:
+  en: 'Hot tags'
+  zh: '热门标签'
+  zh-Hant: '熱門標籤'
+  ja: '人気のタグ'
+  ko: '인기 태그'
+  es: 'Etiquetas populares'
+  de: 'Beliebte Tags'
+  fr: 'Tags populaires'
+  pt: 'Tags populares'
 market.details:
   en: 'Details of %{title}'
   zh: '%{title} 的详情'
