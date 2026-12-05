@@ -88,6 +88,11 @@ const NO_TEXT_ZOOM = {
   },
 };
 
+// not on Android: there (its web view, Chromium 158) a frame drawn from a picture the browser painted cannot be read
+// back, so every export's encoder failed on its second frame ("Encoding error"), and the SVG image is the faster of the
+// two anyway (4 s of 1080p60 on a POCO F6: 26 s against 35 s)
+const ENGINE = /Android/i.test(navigator.userAgent) ? undefined : 'html-in-canvas';
+
 w.mogaCapture = async (scale: number, alpha = false) => {
   const stage = document.getElementById('stage')!;
   const was = stage.style.transform;
@@ -97,8 +102,8 @@ w.mogaCapture = async (scale: number, alpha = false) => {
     // dpr 1: the picture is the export's own size (snapdom multiplies by devicePixelRatio by default, which on a 3x
     // phone drew a 720p frame at 2160p, nine times the pixels, and ran Safari out of memory on a 1080p film).
     // html-in-canvas: where the browser has it (Chromium 157+), the browser paints the stage itself, about five times
-    // faster than drawing it as an SVG image and the same pixels; elsewhere (Safari) snapdom draws the SVG as before
-    const shot = await snapdom(stage, { scale, dpr: 1, embedFonts: true, cache: 'soft', engine: 'html-in-canvas', plugins: [NO_TEXT_ZOOM] });
+    // faster than drawing it as an SVG image and the same pixels; elsewhere (Safari, Android) snapdom draws the SVG
+    const shot = await snapdom(stage, { scale, dpr: 1, embedFonts: true, cache: 'soft', engine: ENGINE, plugins: [NO_TEXT_ZOOM] });
     const pic = await shot.toCanvas();
     // a transparent render keeps what is see-through as it is
     if (alpha) return pic;
