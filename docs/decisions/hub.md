@@ -125,6 +125,14 @@ Decided (2026-12): MOGA ships no sample project. The sample is the official proj
 
 Why: a sample in every download is footage and music nobody asked for twice, and an old copy of it once it improves; the Marketplace already shows, versions and opens projects. Why pinned and not a button of its own: it is one of the projects to explore, the first a new person should open.
 
+<a id="official-sfx"></a>
+
+### The official sound effects are MOGA's own synthesis, CC0
+
+Decided (2026-12): MOGA's sound effects for motion design (whooshes, swooshes, pops, clicks, ticks, dings, risers, downers, impacts, glitches, typewriter keys and transitions; 80 to start) are made by a small deterministic synthesiser of MOGA's own (`scripts/sfx/`: one seeded recipe per sound, rendered at 48 kHz, peak at −1 dBFS and loudness capped, Ogg Opus), released CC0 and published by MOGA as media packages: `@moga/sfx` with all of them, and `@moga/sfx-<category>` with one category each, so a person takes the twelve whooshes without the rest (`node scripts/sfx-package.ts [--publish]`, MOGA_HUB_TOKEN as `@moga/`). Each sound carries its words in English and Chinese as its description and its tags, `use: sfx`, and a credit naming MOGA. `node scripts/sfx/build.ts` writes a listening page (`out/sfx/index.html`) to judge them by ear before a release.
+
+Why synthesis: every sound is ours to give away, with no third-party terms to follow; the recipes are code, so the library is reviewed, changed and rebuilt like code. Recordings for what synthesis does badly (typewriters, paper, shutters) may come later from Kenney's CC0 packs (kenney.nl/support: "all game assets on the asset pages are public domain licensed (CC0)") or Freesound files that are CC0 one by one, each credited. Not from stock libraries whose terms forbid passing their files on in a library (Sonniss, Pixabay, Mixkit, Zapsplat) or non-commercial ones (BBC RemArc). A music pack is deferred: beds are to be commissioned under CC0 once the Studio shows music.
+
 <a id="live-preview"></a>
 
 ## Publishing any library item: a bundle of exactly what is picked

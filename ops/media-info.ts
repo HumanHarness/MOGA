@@ -144,6 +144,8 @@ export function mediaItem(p: Project, name: string): ManifestItem {
   return {
     kind: 'media',
     name,
+    // its title on a card: the work's own, when its credit names it
+    ...(media.credit?.title ? { title: media.credit.title } : {}),
     ...(d?.text && !d.stale ? { description: d.text.slice(0, 2000) } : {}),
     media,
   };
