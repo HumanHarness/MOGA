@@ -99,7 +99,7 @@
           "id": "say",
           "type": "text",
           "props": {
-            "text": "See what changed at a glance",
+            "text": "Every element, in one list",
             "x": 996,
             "y": 950,
             "fontSize": 40,

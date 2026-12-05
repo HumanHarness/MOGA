@@ -31,6 +31,7 @@ function sample() {
   const d = ctx.project.dir;
   for (const [rel, text] of [
     ['chats/c1.json', '{}'],
+    ['history/commits.jsonl', ''],
     ['out/promo.mp4', 'x'],
     ['library/examples/e1.json', '{}'],
     ['library/folders.json', '{"folders":[]}'],

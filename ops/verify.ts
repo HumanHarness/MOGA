@@ -18,6 +18,7 @@ import { Library, regressionDoc, repeats, fingerprint, type Example } from './li
 import { runCodeRules } from './code-rules.ts';
 import { relPath } from './rel.ts';
 import { buildError } from './components.ts';
+import { goldenPath, readGolden, writeGolden } from './golden.ts';
 
 // What verification needs from the caller (a subset of the operation context, which lives a level up).
 export type VerifyContext = { project: Project; renderer: Renderer; outDir: string };
@@ -236,17 +237,17 @@ export async function ci(ctx: VerifyContext, i: { update?: boolean; composition?
     for (const theme of ['light', 'dark'] as const) {
       const files = await ctx.renderer.stills(tg, frames, { theme, outDir: path.join(ciDir, 'frames', key) });
       for (const f of files) {
-        const g = path.join(ctx.project.dir, 'golden', key, path.basename(f.file));
+        const g = goldenPath(path.join(ctx.project.dir, 'golden', key), f.file);
         if (i.update || !fs.existsSync(g)) {
-          fs.mkdirSync(path.dirname(g), { recursive: true });
-          fs.copyFileSync(f.file, g);
+          if (i.update && g.endsWith('.png')) fs.rmSync(g);
+          writeGolden(f.file, i.update ? g.replace(/\.png$/, '.webp') : g);
           continue;
         }
-        const A = PNG.sync.read(fs.readFileSync(g)),
-          B = PNG.sync.read(fs.readFileSync(f.file));
-        const D = new PNG({ width: A.width, height: A.height });
-        const n = A.width === B.width && A.height === B.height ? pixelmatch(A.data, B.data, D.data, A.width, A.height, { threshold: 0.1 }) : A.width * A.height;
-        const ratio = n / (A.width * A.height);
+        const B = PNG.sync.read(fs.readFileSync(f.file));
+        const A = readGolden(g, B.width, B.height, PNG.sync);
+        const D = new PNG({ width: B.width, height: B.height });
+        const n = A ? pixelmatch(A, B.data, D.data, B.width, B.height, { threshold: 0.1 }) : B.width * B.height;
+        const ratio = n / (B.width * B.height);
         // 0.3%: Chromium on macOS anti-aliases small CJK text differently from Linux (up to 0.22% of a frame);
         // a real change to layout or colour moves far more than that
         if (ratio > 0.003) {

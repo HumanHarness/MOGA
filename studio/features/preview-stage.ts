@@ -27,6 +27,7 @@ import { t as tr } from 'nsh/i18n';
 import { note, noteError } from '../log';
 import { stageTally, tick, watch, type StageSecond } from '../perf';
 import { here, perScope, scoped, scopedComputed, scopeEffect } from '../scope';
+import { onStageSound, stopStageSound, type SoundMsg } from './stage-sound';
 
 export type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
 /** An element drawn near what is picked, on the frame shown (core/near.ts): gap is edge to edge, composition pixels. */
@@ -91,6 +92,7 @@ export function attachStage(web: WebViewRef | null) {
 export function detachStage() {
   const own = st();
   playing.set(false);
+  stopStageSound();
   clearTimeout(own.slowTimer);
   own.web = null;
   own.helloAt = 0;
@@ -252,6 +254,8 @@ export function onMessage(data: string) {
   }
   if (m.type === 'hello') {
     st().helloAt = now();
+    // a new page plays nothing: what the one before handed over stops with it
+    stopStageSound();
     // a page that says hello is a new one, with nothing drawn and nothing soloed or followed: the effects that tell it
     // so run again once it has loaded (a layer's tab whose stage came back after its source was shown drew everything)
     ready.set(false);
@@ -301,7 +305,8 @@ export function onMessage(data: string) {
     own.headT = t;
     tick('playhead.follow');
     playhead.set(t);
-  } else if (m.type === 'perf') stageTally(m as unknown as StageSecond & { t: number });
+  } else if (m.type === 'sound') onStageSound(m as SoundMsg);
+  else if (m.type === 'perf') stageTally(m as unknown as StageSecond & { t: number });
   else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? []);
   else if (m.type === 'ended') {
     // a layer's tab plays its element's stretch over and over, and with the loop on, so does the whole composition

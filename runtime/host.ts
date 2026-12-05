@@ -30,12 +30,17 @@
 //                                                            drawn nearest to those layers on the frame shown (core/near.ts)
 //   → { type: "drawn" }                                     ← { type: "drawn", drawn: [{ element, scene, box }] }: every layer
 //                                                            and nested composition drawn on the frame shown, with its box
+//                                                          ← { type: "sound", voices, at } while playing where this frame may
+//                                                            not start sound (an iPad: the tap was in the app): the app
+//                                                            plays the voices on the clock started at `at` (Date.now(),
+//                                                            runtime/sound.ts); { type: "sound", stop: true } ends them
 //                                                          ← { type: "colors", colors: { [element]: [css colour, …] } } after
 //                                                            every load and theme: each element's main colours from its
 //                                                            props in the theme shown (core/element-colors.ts)
 // Answers go through window.nsh.postMessage (NSH's web view) or, in a plain iframe, to the parent window.
 import './protocol.ts';
 import * as diag from './diag.ts';
+import { handSoundTo } from './sound.ts';
 import { everyEl, onMounted } from './window-dom.ts';
 import { onFrame, picks, type Outline } from './region.ts';
 import { groundsLast, nearest } from '../core/near.ts';
@@ -595,6 +600,7 @@ async function handle(m: Msg) {
 // a right click on the preview shows MOGA's menus or none, never the web view's own (Reload, Inspect…)
 quietMenu(window);
 
+handSoundTo((m) => reply({ type: 'sound', ...m }));
 addEventListener('message', (e) => {
   if (typeof e.data !== 'string' || !e.data.startsWith('{')) return;
   let m: Msg;

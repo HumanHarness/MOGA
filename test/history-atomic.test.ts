@@ -94,3 +94,49 @@ test('a commit line cut short by a crash is cut off before the next commit, and 
     [c.id, 'zz-next'],
   );
 });
+
+test('an object cut short (left empty by a power cut before it reached the disk) is written again by the next commit', () => {
+  const dir = tmpProject();
+  const p = createContext(dir).project;
+  history.checkpoint(p);
+  const file = path.join(dir, 'compositions', 'teaser.json');
+  const h = history.head(p)!.tree['compositions/teaser.json']!;
+  const obj = path.join(dir, 'history', 'objects', h);
+  fs.writeFileSync(obj, '');
+  // the same body again, as a later commit stores it (an undo back to it, or a change undone by hand)
+  const doc = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(file, doc.replace('\n', '\n '));
+  history.record(p, { author: { kind: 'person' }, op: 'test', message: 'changed' });
+  fs.writeFileSync(file, doc);
+  history.record(p, { author: { kind: 'person' }, op: 'test', message: 'back' });
+  assert.equal(fs.readFileSync(obj, 'utf8'), doc);
+});
+
+test('a read outside a change never writes back over a file another process wrote after it read', () => {
+  const dir = tmpProject();
+  const p = createContext(dir).project;
+  const file = path.join(dir, 'compositions', 'teaser.json');
+  const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+  doc.notes = [{ id: 'nrace1', t: 1, text: 'old', author: 'human', status: 'open' }];
+  fs.writeFileSync(file, JSON.stringify(doc));
+  // another process writes the composition between this read and its write-back
+  const theirs = JSON.stringify({ ...doc, notes: undefined, meta: { ...doc.meta, label: 'theirs' } });
+  const read = fs.readFileSync;
+  let once = false;
+  fs.readFileSync = ((f: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+    const out = (read as (...a: unknown[]) => unknown)(f, ...rest);
+    if (f === file && !once) {
+      once = true;
+      fs.writeFileSync(file, theirs);
+      const later = new Date(Date.now() + 5000);
+      fs.utimesSync(file, later, later);
+    }
+    return out;
+  }) as typeof fs.readFileSync;
+  try {
+    p.get('compositions', 'teaser');
+  } finally {
+    fs.readFileSync = read;
+  }
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).meta.label, 'theirs');
+});
