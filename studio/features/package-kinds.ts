@@ -37,9 +37,24 @@ export const isMediaFilter = (f: PackageFilter | undefined): f is MediaFilter =>
 /** The Marketplace's filters, in the order its chips show them. */
 export const PACKAGE_FILTERS = Object.keys(KINDS) as PackageFilter[];
 
-/** The media chip a file shows under: its type, and for a sound whether it is music (else a sound effect). */
-export const mediaFilterOf = (m: { type?: string; use?: string } | undefined): MediaFilter =>
-  m?.type === 'image' ? 'image' : m?.type === 'video' ? 'video' : m?.use === 'music' ? 'music' : 'sfx';
+/** A media file's type from its name, for a file the Hub says nothing about (published before media said what they are). */
+const typeOfName = (name: string) => {
+  const ext = /\.([^./]+)$/.exec(name)?.[1]?.toLowerCase() ?? '';
+  return ['mp4', 'webm', 'mov', 'm4v'].includes(ext)
+    ? 'video'
+    : ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'oga', 'flac', 'opus'].includes(ext)
+      ? 'audio'
+      : ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'svg'].includes(ext)
+        ? 'image'
+        : undefined;
+};
+
+/** The media chip a file shows under: its type (its name's, when the Hub does not say), and for a sound whether it is
+ * music (else a sound effect). */
+export const mediaFilterOf = (m: { type?: string; use?: string } | undefined, name = ''): MediaFilter => {
+  const type = m?.type ?? typeOfName(name);
+  return type === 'image' ? 'image' : type === 'video' ? 'video' : m?.use === 'music' ? 'music' : 'sfx';
+};
 
 /** A package's kind as the Hub names it (none is a component, as packages from before kinds were); a media package
  * looks like the media it holds most of (its contents by type). */

@@ -178,9 +178,19 @@ test('add_sound puts an imported file under the video and refuses one that is no
     const { compile } = await import('../core/core.ts');
     const c = compile(ctx.project.stageDoc('teaser'), ctx.project.tokens());
     assert.deepEqual(c.meta.sounds, [
-      { src: '/media/bgm.mp3', at: 0.5, dur: c.frames / c.meta.fps - 0.5, fadeOut: 1 },
-      { src: '/media/bgm.mp3', at: 0, dur: 2 },
+      { src: '/media/bgm.mp3', id: 'bgm', at: 0.5, dur: c.frames / c.meta.fps - 0.5, fadeOut: 1 },
+      { src: '/media/bgm.mp3', id: 'bgm-2', at: 0, dur: 2 },
     ]);
+    // and each is a track of its own on the timeline, under the picture
+    const tl = await run('timeline', { composition: 'teaser' });
+    assert.deepEqual(
+      tl.tracks.filter((t: any) => t.type === 'audio').map((t: any) => [t.track, t.parts[0].start, t.parts[0].end]),
+      [
+        ['bgm', 0.5, +(c.frames / c.meta.fps).toFixed(3)],
+        ['bgm-2', 0, 2],
+      ],
+    );
+    assert.equal(tl.tracks.at(-1).type, 'audio');
     await assert.rejects(run('add_sound', { composition: 'teaser', src: 'media/none.mp3' }), /import_file/);
     await assert.rejects(run('add_sound', { composition: 'teaser', src: 'media:none' }), /not a file of this project/);
   } finally {
