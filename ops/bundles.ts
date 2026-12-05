@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { TasteRule } from '../core/types.ts';
 import { componentsDir, moduleCode } from './components.ts';
+import { keepMediaInfo } from './media-import.ts';
 import { mediaItem } from './media-info.ts';
 import { folderPath, itemsIn, moveTo, tag as tagItems, type Item } from './organize.ts';
 import { tagReader } from './item-tags.ts';
@@ -443,6 +444,12 @@ export function importBundle(p: Project, bytes: Uint8Array, o: { replace?: boole
     write(p, x.item, x.files);
   }
   for (const x of plan) if (x.item.kind === 'component') moduleCode(p.dir, x.item.name);
+  // a media file keeps what it is, where it came from and its description
+  keepMediaInfo(
+    p,
+    m,
+    plan.filter((x) => x.item.kind === 'media').map((x) => x.item.name),
+  );
   const folder = folderPath(o.folder ?? m.folder);
   if (folder) moveTo(p, items.map(target).map(filedAs), folder);
   // each item's tags come with it, beside any it had here

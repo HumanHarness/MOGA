@@ -15,7 +15,9 @@ export { withPlaceholders } from './placeholder.ts';
 /** What a person said about a file, kept with its id (set_media_info): what it is for, its loop, tempo and key, and
  * who made it; a package carries it (media-meta.ts). */
 export type MediaGiven = Pick<MediaInfo, 'use' | 'loop' | 'bpm' | 'key' | 'credit'>;
-export type MediaEntry = { path: string; bytes: number; hash: string; info?: MediaGiven };
+/** The package a file came in from (hub_import, import_package), with the licence it carries. */
+export type MediaFrom = { package: string; version: string; license: string };
+export type MediaEntry = { path: string; bytes: number; hash: string; info?: MediaGiven; from?: MediaFrom };
 type Table = Record<string, MediaEntry>;
 
 /** "media:<id>": a file by its id. */
@@ -232,7 +234,16 @@ export function setGiven(dir: string, id: string, patch: { [K in keyof MediaGive
   for (const [k, v] of Object.entries(patch))
     if (v === null) delete info[k];
     else if (v !== undefined) info[k] = v;
-  t[id] = { path: e.path, bytes: e.bytes, hash: e.hash, ...(Object.keys(info).length ? { info: info as MediaGiven } : {}) };
+  const { info: _old, ...rest } = e;
+  t[id] = { ...rest, ...(Object.keys(info).length ? { info: info as MediaGiven } : {}) };
   save(dir, t);
   return t[id].info ?? {};
+}
+
+/** Records the package the file of an id came in from. */
+export function setFrom(dir: string, id: string, from: MediaFrom): void {
+  const t = { ...mediaTable(dir) };
+  if (!t[id]) throw new Error(`no media ${id}`);
+  t[id] = { ...t[id], from };
+  save(dir, t);
 }
