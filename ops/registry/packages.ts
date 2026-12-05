@@ -8,6 +8,7 @@ import { runOperation, type Operation } from '../operation.ts';
 import * as packages from '../packages.ts';
 import * as bundles from '../bundles.ts';
 import { LICENSES, readAny } from '../package-format.ts';
+import { MEDIA_FILE_TYPES, MEDIA_USES } from '../media-meta.ts';
 import { previewHint } from '../component-build.ts';
 import { coverOf, itemCovers } from '../item-covers.ts';
 import * as hub from '../hub.ts';
@@ -17,6 +18,7 @@ import { PACKAGE_TAGS, PACKAGE_TAGS_OPERATION } from './library-filing.ts';
 import { tagReader } from '../item-tags.ts';
 import { CLOUD_OPERATIONS } from './cloud.ts';
 import { PROJECT_PACKAGE_OPERATIONS } from './project-packages.ts';
+import { MEDIA_PACKAGE_OPERATIONS, packMediaFile, publishMediaPreviews } from './media-packages.ts';
 
 const ITEMS = {
   type: 'array',
@@ -163,6 +165,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     },
   },
   ...PROJECT_PACKAGE_OPERATIONS,
+  ...MEDIA_PACKAGE_OPERATIONS,
   PACKAGE_TAGS_OPERATION,
   {
     name: 'import_package',
@@ -213,7 +216,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       const fromUrl = !!fetched;
       const bytes = i.data ? Buffer.from(i.data, 'base64') : fetched ? fetched : fs.readFileSync(path.resolve(ctx.project.dir, i.path ?? i.url));
       if (readAny(bytes).manifest.kind === 'project') throw new Error('this package is a whole project: open it as a new project with open_pack');
-      if (readAny(bytes).manifest.kind === 'bundle')
+      if (['bundle', 'media'].includes(readAny(bytes).manifest.kind))
         return bundles.importBundle(ctx.project, bytes, {
           replace: i.replace,
           url: fromUrl ? i.url : undefined,
@@ -249,8 +252,9 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         sort: { type: 'string', enum: [...hub.HUB_SORTS], default: 'updated' },
         kind: {
           type: 'string',
-          enum: ['component', 'bundle', 'project', 'all'],
-          description: 'Only component packages, bundles or projects, or all of them (none: components and bundles)',
+          enum: ['component', 'bundle', 'project', 'media', 'all'],
+          description:
+            'Only component packages, bundles, projects or media packages (pictures, video and sound), or all of them (none: components and bundles)',
         },
         limit: { type: 'integer', minimum: 1, maximum: 100, default: 30 },
         offset: { type: 'integer', minimum: 0, default: 0, description: 'Skip this many: the next page starts at the number already shown' },
@@ -264,18 +268,25 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "What MOGA Hub's packages hold, one by one (no sign-in): each component, skill, rule, colour look (lut) and token, the ones inside bundles too, so one can be brought in without the rest. kind narrows it to one kind; words match the item's name, title or description or its package's; sort as hub_search (by its package's ranking). Each: kind, name, title, description, whole (it is the whole package: a component package), package (its card: name, version, license, publisher…), import (the hub-import arguments for just this one: the package name, with --items <kind>:<name> for a bundle's item) and imported when this project has it. An item carries its package's license.",
+      "What MOGA Hub's packages hold, one by one (no sign-in): each component, skill, rule, colour look (lut), token and media file (pictures, video, sound: media packages' and bundles'), so one can be brought in without the rest. A media item carries media (type, use, duration, width, height, loop, bpm, credit…) and its previews (audio to hear, a sprite of a video's frames); type and use narrow kind media. kind narrows it to one kind; words match the item's name, title or description or its package's; sort as hub_search (by its package's ranking). Each: kind, name, title, description, whole (it is the whole package: a component package), package (its card: name, version, license, publisher…), import (the hub-import arguments for just this one: the package name, with --items <kind>:<name> for a bundle's item) and imported when this project has it. An item carries its package's license.",
     input: {
       type: 'object',
       properties: {
         query: { type: 'string' },
-        kind: { type: 'string', enum: ['component', 'skill', 'rule', 'lut', 'token'] },
+        kind: { type: 'string', enum: ['component', 'skill', 'rule', 'lut', 'token', 'media'] },
+        type: { type: 'string', enum: [...MEDIA_FILE_TYPES], description: 'kind media: only pictures (image), video or sound (audio)' },
+        use: {
+          type: 'string',
+          enum: [...new Set(Object.values(MEDIA_USES).flat())],
+          description:
+            'kind media: only what it is for: music, sfx (sound effects), voice, ambience; footage, loop, overlay; photo, illustration, texture, icon, background',
+        },
         sort: { type: 'string', enum: [...hub.HUB_SORTS], default: 'updated' },
         limit: { type: 'integer', minimum: 1, maximum: 100, default: 30 },
       },
     },
     positional: ['query'],
-    run: (ctx, i) => hub.itemsFor(ctx.project, { query: i.query, kind: i.kind, sort: i.sort, limit: i.limit }),
+    run: (ctx, i) => hub.itemsFor(ctx.project, { query: i.query, kind: i.kind, type: i.type, use: i.use, sort: i.sort, limit: i.limit }),
   },
   {
     name: 'hub_info',
@@ -357,7 +368,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      'Publish a project component (tag), a library folder as a bundle (folder: its components, skills, rules, colour looks, tokens and media), the library items picked as a bundle (items, with name) or the whole project (whole_project: true, as pack_project_package: its compositions and what they need, its cover from composition) to MOGA Hub: packs it (pack_component, pack_folder or pack_project_package: version, name, title, description, license, with light and dark previews) and sends it, the video and sound of a bundle first, in pieces the Hub keeps apart from the package (hub_import fetches and checks them); it is listed at once for anyone to import, under the name of whoever signed in. A name belongs to whoever published it first; a version once published never changes: publish a new version instead. Needs an account (hub_sign_in), or MOGA_HUB_TOKEN.',
+      "Publish a project component (tag), a library folder as a bundle (folder: its components, skills, rules, colour looks, tokens and media), the library items picked as a bundle (items, with name), media alone as a media package (media: true with folder or files, as pack_media: pictures, video and sound with what each is, each with a cover, a video's frames or a sound to hear on its card) or the whole project (whole_project: true, as pack_project_package: its compositions and what they need, its cover from composition) to MOGA Hub: packs it (pack_component, pack_folder or pack_project_package: version, name, title, description, license, with light and dark previews) and sends it, the video and sound of a bundle first, in pieces the Hub keeps apart from the package (hub_import fetches and checks them); it is listed at once for anyone to import, under the name of whoever signed in. A name belongs to whoever published it first; a version once published never changes: publish a new version instead. Needs an account (hub_sign_in), or MOGA_HUB_TOKEN.",
     input: {
       type: 'object',
       required: ['version'],
@@ -369,6 +380,8 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         },
         items: ITEMS,
         whole_project: { type: 'boolean', description: 'Publish the whole project (pack_project_package), instead of tag or folder' },
+        media: { type: 'boolean', description: "Publish media alone as a media package (pack_media): folder's media, or files" },
+        files: { type: 'array', items: { type: 'string' }, description: 'media: true: the media files (media/… paths), instead of folder' },
         composition: { type: 'string', description: 'whole_project: the composition its cover shows (default the first)' },
         cover: {
           type: 'string',
@@ -394,8 +407,16 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     },
     positional: ['tag', 'version'],
     run: async (ctx, i) => {
+      if (i.media) {
+        if (i.tag || i.whole_project) throw new Error('media: true publishes media alone: give folder or files, not tag or whole_project');
+        const packed = packMediaFile(ctx, { ...i, license: i.license === 'MIT' || !i.license ? 'CC0-1.0' : i.license });
+        const r = await hub.publish(new Uint8Array(fs.readFileSync(packed.file)));
+        const warnings: string[] = [];
+        const previews = i.preview !== false ? await publishMediaPreviews(ctx, r.hash, packed.items, warnings) : 0;
+        return { ...r, file: packed.file, items: packed.items.length, previews, ...(warnings.length ? { warnings } : {}) };
+      }
       if ([i.tag, i.folder, i.items, i.whole_project].filter(Boolean).length !== 1)
-        throw new Error('give tag (a component), folder or items (a bundle) or whole_project: true, one of them');
+        throw new Error('give tag (a component), folder or items (a bundle), media: true with folder or files, or whole_project: true, one of them');
       const bundle = !!(i.folder || i.items);
       const packed = (await runOperation(i.whole_project ? 'pack_project_package' : bundle ? 'pack_folder' : 'pack_component', i, ctx)) as {
         file: string;
@@ -407,11 +428,14 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       const cover = i.cover || i.cover_data ? (await hub.setCover(r.name, coverBytes(ctx, { image: i.cover, image_data: i.cover_data }))).cover : undefined;
       const warnings = [...(packed.warnings ?? [])];
       let covered = 0;
-      if (bundle && i.item_covers !== false && i.preview !== false)
+      if (bundle && i.item_covers !== false && i.preview !== false) {
         for (const c of await itemCovers(ctx, packed.items ?? [], warnings)) {
           await hub.setItemCover(r.hash, c.kind, c.name, c.theme, c.png);
           covered++;
         }
+        // a bundle's media are listed with the media of their type, with what each needs to be seen or heard
+        covered += await publishMediaPreviews(ctx, r.hash, packed.items ?? [], warnings);
+      }
       return {
         ...r,
         file: packed.file,
