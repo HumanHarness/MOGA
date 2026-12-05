@@ -37,12 +37,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(400);
     await app.screenshot(out(`comment-frame-open-${colorScheme}`));
     const text = `整帧太暗 ${colorScheme}`;
-    // noted from the card in 历史 (the toolbar's send would also hand it to the agent): its row there says it is about
-    // every element of the frame
-    if (!app.shows('id:history')) await app.press('id:rail-history');
-    await app.type('id:feedback-draft', text);
-    await app.keyboard.press('enter');
-    await app.waitFor(`id:history >> text:${text}`, { timeout: 8000 });
-    const where = app.texts().find((t) => ON_FRAME.every((id) => t.includes(id)));
-    expect(where).toBeTruthy();
+    // noted (Alt+Enter: kept and quoted, not handed to the agent): it lands as a tick on the play bar
+    await app.type('id:toolbar-draft', text);
+    await app.keyboard.press('alt+enter');
+    await app.waitFor(`id:playbar-ticks >> label:${text}`, { timeout: 8000 });
   }, 60000);

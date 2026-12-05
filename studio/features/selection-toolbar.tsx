@@ -240,28 +240,26 @@ export function SelectionToolbar() {
                     testID="toolbar-draft"
                   />
                 </View>
-                <View class="flex-row items-end justify-end gap-(--space-2)" testID="toolbar-actions">
-                  {/* send: what it does is chosen on its menu half, the keys named there. The guide presses it as 记下 (a
-                      note quoted in the composer), whatever is chosen, so its demo never starts an agent */}
-                  <View ref={spot('toolbar-note', () => () => void say('quote'))}>
-                    <SplitButton
-                      label={sendMode() === 'quote' ? tr('toolbar.send_quote_button') : tr('toolbar.send_send_button')}
-                      icon={sendMode() === 'quote' ? 'quote' : 'send'}
-                      disabled={!canSubmit()}
-                      onPress={() => void say(sendMode())}
-                      items={(['quote', 'send'] as SendMode[]).map((m) => ({
-                        value: m,
-                        title: `${tr(m === 'quote' ? 'toolbar.send_quote' : 'toolbar.send_send')} · ${keyName(m === sendMode() ? 'enter' : 'alt+enter')}`,
-                        icon: m === 'quote' ? 'quote' : 'send',
-                      }))}
-                      value={sendMode()}
-                      onChange={(v) => setSendMode(v as SendMode)}
-                      menuLabel={tr('toolbar.send_mode')}
-                      align="end"
-                      testID="toolbar-send"
-                      menuTestID="toolbar-send-mode"
-                    />
-                  </View>
+                {/* toolbar-keep: what the onboarding's demo presses to keep a comment without sending it (no model is called) */}
+                <View ref={spot('toolbar-keep', () => () => void say('quote'))} class="flex-row items-end justify-end gap-(--space-2)" testID="toolbar-actions">
+                  {/* send: what it does is chosen on its menu half, the keys named there */}
+                  <SplitButton
+                    label={sendMode() === 'quote' ? tr('toolbar.send_quote_button') : tr('toolbar.send_send_button')}
+                    icon={sendMode() === 'quote' ? 'quote' : 'send'}
+                    disabled={!canSubmit()}
+                    onPress={() => void say(sendMode())}
+                    items={(['quote', 'send'] as SendMode[]).map((m) => ({
+                      value: m,
+                      title: `${tr(m === 'quote' ? 'toolbar.send_quote' : 'toolbar.send_send')} · ${keyName(m === sendMode() ? 'enter' : 'alt+enter')}`,
+                      icon: m === 'quote' ? 'quote' : 'send',
+                    }))}
+                    value={sendMode()}
+                    onChange={(v) => setSendMode(v as SendMode)}
+                    menuLabel={tr('toolbar.send_mode')}
+                    align="end"
+                    testID="toolbar-send"
+                    menuTestID="toolbar-send-mode"
+                  />
                   <VerdictSplit
                     value={verdict()}
                     onChange={judge}

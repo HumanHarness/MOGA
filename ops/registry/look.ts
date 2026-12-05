@@ -29,6 +29,16 @@ const gridFor = (n: number): [number, number] => {
 /** n frames spread over from..to (both ends in), or its middle for one. */
 const spread = (from: number, to: number, n: number) =>
   n === 1 ? [Math.round((from + to) / 2)] : [...new Set(Array.from({ length: n }, (_, k) => Math.round(from + ((to - from) * k) / (n - 1))))];
+type Region = { x: number; y: number; w: number; h: number };
+type TabStill = (file: string, out: string, o?: { t?: number; region?: Region; crop?: boolean }) => Promise<string>;
+/** The tab decodes pictures and video frames itself (web/src/render.ts mediaStill); the desktop asks ffmpeg. */
+const tabStill = (ctx: Context): TabStill | undefined => (ctx.renderer as { mediaStill?: TabStill }).mediaStill?.bind(ctx.renderer);
+/** A reference video's frame at t (seconds) written to out, its region boxed or (crop) cut out, on either target. */
+export async function referenceStill(ctx: Context, ref: string, t: number, out: string, o: { region?: Region; crop?: boolean } = {}): Promise<string> {
+  const tab = tabStill(ctx);
+  return tab ? tab(referenceFile(ctx.project.dir, ref), out, { t, ...o }) : referenceFrame(ctx.project.dir, ref, t, out, o);
+}
+
 /** look: what is asked for as one image (lookSheet), and the frames in it. */
 export async function look(ctx: Context, i: In): Promise<{ file: string; frames: { t: number; frame: number }[] }> {
   // a list of times: those frames, in one sheet laid out to fit them
@@ -47,10 +57,7 @@ export async function look(ctx: Context, i: In): Promise<{ file: string; frames:
   if (media && !fs.existsSync(path.join(ctx.project.dir, media))) throw new Error(`no media file "${media}" (search kind media)`);
   const ref: string | undefined =
     (i.reference && filePath(ctx.project.dir, String(i.reference))) ?? (media && mediaKind(media) === 'video' ? media : undefined) ?? e?.reference;
-  // the tab decodes pictures and video frames itself (web/src/render.ts); the desktop asks ffmpeg
-  const tab = (
-    ctx.renderer as { mediaStill?: (file: string, out: string, o?: { t?: number; region?: { x: number; y: number; w: number; h: number } }) => Promise<string> }
-  ).mediaStill?.bind(ctx.renderer);
+  const tab = tabStill(ctx);
   let files: Still[];
   let name: string;
   if (media && !ref) {
@@ -84,9 +91,7 @@ export async function look(ctx: Context, i: In): Promise<{ file: string; frames:
     files = await Promise.all(
       at.map(async (t) => {
         const file = path.join(ctx.outDir, 'tmp', 'look', `${name}-${t.toFixed(3)}.png`);
-        if (tab) return { frame: Math.round(t * r.fps), t, file: await tab(referenceFile(ctx.project.dir, ref), file, { t, region }) };
-        referenceFrame(ctx.project.dir, ref, t, file, { region });
-        return { frame: Math.round(t * r.fps), t, file };
+        return { frame: Math.round(t * r.fps), t, file: await referenceStill(ctx, ref, t, file, { region }) };
       }),
     );
   } else if (i.component) {

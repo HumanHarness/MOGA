@@ -690,6 +690,7 @@ export function PreviewPane() {
                 style={{ cursor: showing() && !comparing() ? scrubCursor(around.held()) : 'auto' }}
                 onLayout={bind((e) => room.set({ width: e.bounds.size.width - 2 * FRAME_INSET, height: e.bounds.size.height }))}
                 {...around.props}
+                ref={spot('preview-around', undefined, { drag: around.drag })}
                 testID="preview-around"
               >
                 <If when={showing()} else={<Empty icon="clapperboard" title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>

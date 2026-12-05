@@ -17,7 +17,7 @@ export type EngineId = 'api' | 'claude' | 'codex' | 'deepseek';
 export type { Ask, ToolCall, TurnEvent, TurnInput, TurnResult } from '../../agent/turn.ts';
 import type { Image, TurnEvent, TurnInput, TurnResult } from '../../agent/turn.ts';
 import { say } from './words.ts';
-import { DESKTOP_ONLY, WEB_NOTE } from '../../agent/web-note.ts';
+import { WEB_NOTE, webRefusal, webTool } from '../../agent/web-note.ts';
 export type EngineModel = { id: string; name: string; description?: string; isDefault?: boolean };
 export type Engine = {
   id: EngineId;
@@ -58,9 +58,13 @@ function registryTools(projectDir: string): Tools {
   const { registry, ctx } = bound;
   return {
     list: async () =>
-      registry.operations.filter((o) => !DESKTOP_ONLY.has(o.name)).map((o) => ({ name: o.name, description: o.description, inputSchema: o.input })),
+      registry.operations.flatMap((o) => {
+        const inputSchema = webTool(o.name, o.input);
+        return inputSchema ? [{ name: o.name, description: o.description, inputSchema }] : [];
+      }),
     async call(name, input) {
-      if (DESKTOP_ONLY.has(name)) return { ok: false, text: `${name} is not available in MOGA's web version` };
+      const refused = webRefusal(name, input);
+      if (refused) return { ok: false, text: refused };
       try {
         const c = ctx(projectDir);
         const result = await registry.run(name, input, { ...c, surface: 'mcp', lintAtEnd: true });
@@ -117,5 +121,7 @@ export const ENGINES: Record<EngineId, Engine> = {
   api,
   claude: desktop('Claude Code', 'claude'),
   codex: desktop('Codex', 'codex'),
-  deepseek: desktop('DeepSeek（OPENCODE_GO_API_KEY）', 'deepseek'),
+  // a chat that fell back to DeepSeek (no model service set when it began, ops/registry/chats.ts) runs on the one set
+  // since, or says what is missing: in a tab DeepSeek is reached as a model service (OpenCode Go)
+  deepseek: { ...desktop('DeepSeek（OPENCODE_GO_API_KEY）', 'deepseek'), turn: (i, on) => api.turn(i, on) },
 };
