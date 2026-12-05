@@ -30,8 +30,8 @@ export function Picker(props: {
   chevron?: boolean;
   /** An icon before the title on the button (a menu of actions named by a word, as the library's 导出). */
   lead?: IconName;
-  /** The split half's size, matching its Button's (md, 40 px, by default). */
-  size?: 'sm' | 'md';
+  /** The split half's size, matching its Button's (md, 40 px, by default; lg 44 px). */
+  size?: 'sm' | 'md' | 'lg';
   /** Which edge of the button the menu lines up with: `end` for a button at the right end of a row, so the menu opens
    * inward instead of past the panel's edge. */
   align?: 'start' | 'end';
@@ -80,7 +80,7 @@ export function Picker(props: {
         props.split ? (
           <View
             ref={at}
-            class={`${props.size === 'sm' ? 'h-8 w-8 rounded-r-(--radius-lg)' : 'h-10 w-10 rounded-r-(--radius-lg-increased)'} items-center justify-center rounded-l-(--radius-xs) bg-primary hover:bg-primary/90`}
+            class={`${props.size === 'sm' ? 'h-8 w-8 rounded-r-(--radius-lg)' : props.size === 'lg' ? 'h-11 w-11 rounded-r-(--radius-lg-increased)' : 'h-10 w-10 rounded-r-(--radius-lg-increased)'} items-center justify-center rounded-l-(--radius-xs) bg-primary hover:bg-primary/90`}
           >
             <Icon name="chevron-down" size={props.size === 'sm' ? 16 : 18} tone="primary-foreground" />
           </View>
@@ -122,7 +122,7 @@ export function SplitButton(props: {
   icon?: IconName;
   onPress: () => void;
   disabled?: boolean;
-  size?: 'sm' | 'md';
+  size?: 'sm' | 'md' | 'lg';
   items: PickerItem[];
   value: string;
   onChange: (value: string) => void;
