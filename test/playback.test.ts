@@ -190,13 +190,12 @@ test('playing with sound: the mix starts where a render of that stretch would, a
   ];
   fs.writeFileSync(path.join(dir, 'compositions', 'coded-sound.json'), JSON.stringify(doc));
   const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
-  // every sound the page starts: when (on the sound card's clock, as scheduled: the clock read again at each call can
-  // tick between two calls of one start), from where in the file, for how long
+  // every sound the page starts: when (on the sound card's clock), from where in the file, for how long
   await page.addInitScript(() => {
     const started: number[][] = ((window as any).__started = []);
     const start = AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start = function (when = 0, offset = 0, duration?: number) {
-      started.push([when, offset, duration ?? -1]);
+      started.push([when - this.context.currentTime, offset, duration ?? -1]);
       return start.call(this, when, offset, duration);
     };
   });

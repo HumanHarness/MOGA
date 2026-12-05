@@ -5,7 +5,7 @@
 //                            promise when a video layer is still loading its frame
 //   window.SETTLE            compositor frames a picture needs after a paint before it shows it all: 1 when an
 //                            adjustment element grades in a canvas (its drawing shows a frame later), else 0
-//   window.MOGA              load(doc, tokens), setTheme(theme), play(t, onFrame), pause(), scrub(t), complete() and the compiled doc;
+//   window.MOGA              load(doc, tokens), setTheme(theme), play(t, onFrame), pause() and scrub(t), and the compiled doc;
 //                            inspect(t) once injected
 import type { Compiled, Doc, Issue, TokenTree } from '../core/types.ts';
 
@@ -17,12 +17,8 @@ export type Stage = {
    */
   load(doc: Doc, tokens: TokenTree, opts?: { wait?: number; live?: boolean; at?: number }): Promise<void>;
   setTheme(theme: 'light' | 'dark'): void;
-  /**
-   * Plays from t on the stage's own clock, frame-exact; onFrame hears each frame's time, then null at the end. No frame
-   * is skipped: when drawing falls behind, playing stalls (onBuffering true, the sound stops) and goes on at the pace
-   * frames are drawn until they come in time again (onBuffering false); meanwhile motion blur is drawn with fewer copies.
-   */
-  play(t: number, onFrame?: (t: number | null) => void, onBuffering?: (on: boolean) => void): Promise<void>;
+  /** Plays from t on the stage's own clock, frame-exact; onFrame hears each frame's time, then null at the end. */
+  play(t: number, onFrame?: (t: number | null) => void): Promise<void>;
   /** Stops playing and returns the time of the frame on screen. */
   pause(): number;
   /**
@@ -31,11 +27,6 @@ export type Stage = {
    * own is decoded. Renders call renderFrame, which waits for stills.
    */
   scrub(t: number): void;
-  /**
-   * Whether everything the document draws is loaded: the preview loads what is on screen around the frame it shows
-   * first, draws that frame, then loads the rest of it.
-   */
-  complete(): boolean;
   readonly compiled: Compiled;
   readonly theme: 'light' | 'dark';
   inspect?: (t: number) => Issue[];

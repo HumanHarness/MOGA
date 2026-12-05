@@ -10,6 +10,7 @@ import { cleanup, computed, effect, signal, Text, untracked, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { playhead, playing, selection, timeline } from '../store';
 import { Chip } from '../ui/chip';
+import { LABEL, PASS } from '../ui/floating';
 import { here } from '../scope';
 import { elementsOf, toggleLayer } from './feedback';
 import { colorsOf, hovered, near, type Near } from './preview-stage';
@@ -68,8 +69,14 @@ export function NearbyRow() {
   });
   return (
     <If when={found().length}>
-      <View class="flex-row flex-wrap items-center gap-(--space-1)" testID="toolbar-nearby">
-        <Text class="mr-(--space-1) text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{tr('toolbar.nearby')}</Text>
+      <View class="flex-row flex-wrap items-center gap-(--space-1)" style={PASS} testID="toolbar-nearby">
+        <Text
+          testID="toolbar-nearby-label"
+          style={LABEL}
+          class="mr-(--space-1) text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground"
+        >
+          {tr('toolbar.nearby')}
+        </Text>
         {found().map((n) => {
           const p = peek(() => ({ layer: n.element, box: n.box }));
           return (

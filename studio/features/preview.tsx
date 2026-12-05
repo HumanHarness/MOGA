@@ -33,7 +33,6 @@ import {
 import { layerFocus, layerSource } from './layer-focus';
 import { regionText } from './describe';
 import { Icon } from '../ui/icon';
-import { PlayButton } from './play-button';
 import { Panel, PanelHeader } from '../ui/panel';
 import { RightMenu } from '../ui/menu';
 import { pickUnderPointer, previewMenu } from './preview-menu';
@@ -758,7 +757,13 @@ export function PreviewPane() {
                   </View>
                   {/* in a narrow preview (the tab column beside it) the frame's tools wrap under the play controls */}
                   <View class="flex-row flex-wrap items-center gap-(--space-4)" testID="tool-row">
-                    <PlayButton />
+                    <IconButton
+                      icon={playing() ? 'pause' : 'play'}
+                      label={playing() ? tr('preview.pause') : tr('preview.play')}
+                      variant="filled"
+                      onPress={() => playing.set(!playing())}
+                      testID="play"
+                    />
                     <Clock jump={jump()} onJump={jump.set} />
                     {/* off: playing stops at the end; on: it starts again from the beginning */}
                     <IconButton

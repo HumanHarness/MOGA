@@ -401,16 +401,6 @@ preview.pause:
   de: 'Pause'
   fr: 'Pause'
   pt: 'Pausar'
-preview.pause_buffering:
-  en: 'Pause (loading the next frames)'
-  zh: '暂停（正在加载后面的帧）'
-  zh-Hant: '暫停（正在載入後面的影格）'
-  ja: '一時停止（次のフレームを読み込み中）'
-  ko: '일시정지 (다음 프레임 불러오는 중)'
-  es: 'Pausar (cargando los siguientes fotogramas)'
-  de: 'Pause (lädt die nächsten Bilder)'
-  fr: 'Pause (chargement des images suivantes)'
-  pt: 'Pausar (carregando os próximos quadros)'
 preview.play:
   en: 'Play'
   zh: '播放'

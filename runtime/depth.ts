@@ -142,11 +142,10 @@ const MAX_STREAK = 300;
  * diagonal move every way at once. More samples the longer the streak (one every few px), and the filter covers only
  * the layer's box (w × h, 0 when unknown) and the streak's reach, so a long streak on many layers stays cheap.
  */
-export function streakFilter(f: SVGFilterElement, dx: number, dy: number, w: number, h: number, most = 24): void {
+export function streakFilter(f: SVGFilterElement, dx: number, dy: number, w: number, h: number): void {
   // a big layer (a whole shot, a panel) is too costly to draw many times over: it gets one copy, a Gaussian stretched
-  // along x and y, which is close enough on something that fills much of the frame; `most` caps the copies (the
-  // preview playing behind: runtime/pace.ts)
-  const taps = w * h > BIG ? 1 : Math.min(most, Math.max(5, Math.min(24, Math.round(Math.hypot(dx, dy) / 4) + 2)));
+  // along x and y, which is close enough on something that fills much of the frame
+  const taps = w * h > BIG ? 1 : Math.max(5, Math.min(24, Math.round(Math.hypot(dx, dy) / 4) + 2));
   if (f.childElementCount !== taps * 2 + 1) {
     f.replaceChildren();
     f.setAttribute('color-interpolation-filters', 'sRGB'); // average the colours as they are drawn, or a streak shifts hue
