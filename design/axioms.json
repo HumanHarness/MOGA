@@ -95,6 +95,7 @@
         "ops/cloud.ts",
         "ops/cloud-sync.ts",
         "ops/live-sync.ts",
+        "ops/sync-kinds.ts",
         "core/sync-patch.ts",
         "ops/download.ts",
         "ops/media-later.ts",

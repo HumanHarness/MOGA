@@ -1,0 +1,50 @@
+// What of a project live sync carries, and how (docs/decisions/sync.md#kinds): every file a project keeps is named by
+// one row, first match wins. A new kind of file is one more row; test/sync-kinds.test.ts walks projects and fails on a
+// file no row names, so a feature cannot add files that silently never sync.
+//   read   json   parsed; merged per property, arrays of objects with an id by id (core/sync-patch.ts)
+//          text   the whole file, the last change wins
+//          bytes  content-addressed: replaced whole by hash, through the cloud save's chunks, never the socket
+//          log    lines only added (history)
+//   when   live   synced now; '#549' and the like: the issue that brings it; local: never leaves this computer
+
+export type SyncRead = 'json' | 'text' | 'bytes' | 'log';
+export type SyncWhen = 'live' | 'local' | `#${number}`;
+export type SyncKind = { pattern: RegExp; read: SyncRead; when: SyncWhen; what: string };
+
+export const SYNC_KINDS: SyncKind[] = [
+  // never: what this computer makes for itself
+  { pattern: /(^|\/)(\.git|node_modules|\.build)(\/|$)|(^|\/)\.DS_Store$|\.partial$|\.moga-tmp$/, read: 'bytes', when: 'local', what: 'caches and tools' },
+  { pattern: /^out\//, read: 'bytes', when: 'local', what: 'renders and exports' },
+  { pattern: /^history\/lock(\/|$)/, read: 'bytes', when: 'local', what: "the project's lock" },
+  // the documents
+  { pattern: /^moga\.json$/, read: 'json', when: 'live', what: 'the project' },
+  { pattern: /^(compositions|assets)\/.+\.json$/, read: 'json', when: 'live', what: 'compositions and assets' },
+  { pattern: /^locales\/[^/]+\.json$/, read: 'json', when: 'live', what: 'translations' },
+  { pattern: /^[^/]+\.tokens\.json$|^tokens\.json$/, read: 'json', when: 'live', what: "the project's own tokens" },
+  { pattern: /^components\/[^/]+\/.+\.json$/, read: 'json', when: 'live', what: "a component's schema" },
+  { pattern: /^components\/[^/]+\/./, read: 'text', when: 'live', what: "a component's source" },
+  { pattern: /^(TASTE|README)\.md$/, read: 'text', when: 'live', what: 'the taste and the readme' },
+  { pattern: /^(rules|lint|skills)\//, read: 'text', when: 'live', what: "the project's rules, code rules and skills" },
+  // media and what is filed with it: the index per property, the bytes by hash
+  { pattern: /^library\/.+\.json$|^descriptions\.json$/, read: 'json', when: '#554', what: 'the media index and the library filing' },
+  { pattern: /^library\//, read: 'bytes', when: '#554', what: "the library's pictures" },
+  { pattern: /^(media|textures|documents|sites|golden)\//, read: 'bytes', when: '#554', what: 'media, documents, sites and golden frames' },
+  { pattern: /^cover\.(jpg|jpeg|png|webp)$/, read: 'bytes', when: '#554', what: "the project's cover" },
+  // the rest of the project's record
+  { pattern: /^history\//, read: 'log', when: '#549', what: 'the version history' },
+  { pattern: /^chats\//, read: 'json', when: '#556', what: 'conversations' },
+];
+
+/** The row that names a file (relative to the project, with `/`), or null when none does. */
+export function syncKind(rel: string): SyncKind | null {
+  return SYNC_KINDS.find((k) => k.pattern.test(rel)) ?? null;
+}
+
+/** Whether live sync carries this file through the room now. */
+export function syncedNow(rel: string): boolean {
+  const k = syncKind(rel);
+  return !!k && k.when === 'live' && (k.read === 'json' || k.read === 'text');
+}
+
+/** Where the files live sync carries now can be: walked to list a project's synced files. */
+export const LIVE_ROOTS = ['moga.json', 'tokens.json', 'TASTE.md', 'README.md', 'compositions', 'assets', 'locales', 'components', 'rules', 'lint', 'skills'];

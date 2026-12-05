@@ -259,6 +259,12 @@ export const lockTiming = { beatMs: 5_000, staleMs: 30_000, hardMs: 10 * 60_000 
 export function exclusive<T>(p: Project, fn: () => T | Promise<T>): Promise<T> {
   return exclusiveDir(p.dir, fn);
 }
+/** `exclusiveDir` for work that only follows changes (live sync): a timer or a callback set while a change ran carries
+ * that change's hold on the lock, and would run inside it, seeing its files half written. This waits for the change to
+ * end instead. */
+export function exclusiveAfter<T>(projectDir: string, fn: () => T | Promise<T>): Promise<T> {
+  return holding.exit(() => exclusiveDir(projectDir, fn));
+}
 /** `exclusive` by the project's folder, for a write that has no Project at hand (an agent's own file tools). */
 export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<T>): Promise<T> {
   if (holding.getStore() === projectDir) return fn();

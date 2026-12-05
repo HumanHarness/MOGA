@@ -14,14 +14,14 @@ import { HOME_OPS } from './home-ops.ts';
 import { ready } from './media.ts';
 import { runFlightInWorker } from './flight.ts';
 import { written } from './node/fs.ts';
-import { resumeLiveSync, setLiveSync, writes } from '../../ops/live-sync.ts';
+import { host, resumeLiveSync, setLiveSync, writes } from '../../ops/live-sync.ts';
 
-// live sync hears every write in the tab's file system (ops/live-sync.ts sends the project's to its room)
-writes.watch = (f) => {
+// the tab keeps its projects in sync, hearing every write in its file system (ops/live-sync.ts)
+host.on = true;
+writes.watch = (_dir, f) => {
   written.add(f);
   return () => written.delete(f);
 };
-
 let ctx: Context | null = null;
 const listeners = new Set<() => void>();
 

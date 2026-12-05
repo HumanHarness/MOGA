@@ -1,25 +1,25 @@
 // Live sync, this copy's side (docs/decisions/sync.md): keeps a project's files in step with its room on the Hub
-// (hub/room.ts). What this copy writes is sent as changes per property (core/sync-patch.ts); what the room applied,
-// from any copy, is written here. This copy's edits not yet answered by the room are kept on top of what it receives,
-// so another copy's change never undoes one made here, and a change the room answered otherwise is taken as the room
-// has it.
+// (hub/room.ts). What this copy wrote is sent as changes per property (core/sync-patch.ts); what the room applied, from
+// any copy, is written here. This copy's edits not yet answered by the room are kept on top of what it receives, so
+// another copy's change never undoes one made here, and a change the room answered otherwise is taken as the room has it.
 //
-// The room's copy of the files (`shadow`) is what both sides agree on; what this copy changed is always the difference
-// between it and the files on disk, so nothing is queued apart from the files themselves.
+// The room's copy of the files (`shadow`, kept in the MOGA home so it outlives a restart) is what both sides agree on;
+// what this copy changed is always the difference between it and the files on disk, so nothing is queued apart from the
+// files themselves: an edit made while the app was closed, by an agent or in an editor, is sent when it opens.
+//
+// Atomic (sync.md#atomic): the files are read and written under the project's lock (history.exclusiveDir), so a read
+// never sees half of an operation and an operation never sees half of a remote change; one message carries what the
+// operations since the last one changed, and the room applies it as one revision. A remote change is recorded in the
+// history as its own commit.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { applyAll, diffFiles, formatFile, parseFile, same, type Files, type FromRoom, type ToRoom } from '../core/sync-patch.ts';
+import { LIVE_ROOTS, syncedNow } from './sync-kinds.ts';
 import { hubUrl, session } from './hub.ts';
 import { home, idOf } from './projects.ts';
-
-/** The files a room holds: the project's documents, not its media, renders, history or chats (those come later). */
-export function synced(rel: string): boolean {
-  if (rel === 'moga.json' || rel === 'TASTE.md') return true;
-  const [top, , sub] = rel.split('/');
-  if (top === 'components') return sub !== '.build' && !rel.includes('/.build/');
-  return top === 'compositions' || top === 'assets' || top === 'locales';
-}
-const TOPS = ['compositions', 'assets', 'locales', 'components'];
+import { Project } from './project.ts';
+import * as history from './history.ts';
 
 /** What a socket must do for live sync: the browser's WebSocket and Node's are both this. */
 export type Socket = {
@@ -33,10 +33,20 @@ export type Socket = {
 
 export type SyncState = 'connecting' | 'live' | 'offline' | 'error';
 export type SyncStatus = { room: string; state: SyncState; rev: number; error?: string };
+/** What the room and this copy last agreed on. */
+export type Agreed = { rev: number; files: Files };
 
 export type LiveSyncOptions = {
   token: () => string | undefined;
   connect: () => Socket;
+  /** Runs fn while no other operation changes the project (history.exclusiveDir); tests run it at once. */
+  lock?: <T>(fn: () => T) => Promise<T>;
+  /** Records another copy's change in this project's history, inside the lock (`by`: the copy it came from). */
+  commit?: (by: string) => void;
+  /** What the room and this copy last agreed on, from before a restart. */
+  agreed?: Agreed | null;
+  /** Told what the room and this copy agree on now, to keep it. */
+  onAgreed?: (a: Agreed) => void;
   /** Told after this copy wrote what the room sent (the Studio shows it). */
   onRemote?: (files: string[]) => void;
   /** Told whenever the state changes. */
@@ -46,6 +56,9 @@ export type LiveSyncOptions = {
 };
 
 export class LiveSync {
+  readonly dir: string;
+  readonly room: string;
+  private o: LiveSyncOptions;
   /** The project as the room has it, at `rev`; null until the room first answered. */
   private shadow: Files | null = null;
   private rev = 0;
@@ -59,6 +72,8 @@ export class LiveSync {
   private dirty = new Set<string>();
   /** True while this copy writes what the room sent, so those writes are not sent back. */
   private writing = false;
+  /** Everything this copy does with the files, one after another: what the room says, what is sent. */
+  private chain: Promise<void> = Promise.resolve();
   private socket: Socket | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private retry = 0;
@@ -66,13 +81,16 @@ export class LiveSync {
   state: SyncState = 'connecting';
   error?: string;
 
-  readonly dir: string;
-  readonly room: string;
-  private o: LiveSyncOptions;
   constructor(dir: string, room: string, o: LiveSyncOptions) {
     this.dir = dir;
     this.room = room;
     this.o = o;
+    if (o.agreed) {
+      this.shadow = o.agreed.files;
+      this.rev = o.agreed.rev;
+      // what changed here while this copy was away is found by comparing every file
+      for (const f of [...this.localPaths(), ...Object.keys(this.shadow)]) this.dirty.add(f);
+    }
   }
 
   start() {
@@ -88,6 +106,10 @@ export class LiveSync {
   status(): SyncStatus {
     return { room: this.room, state: this.state, rev: this.rev, ...(this.error ? { error: this.error } : {}) };
   }
+  /** Resolves once everything this copy has to do with the files so far is done. */
+  idle(): Promise<void> {
+    return this.chain;
+  }
 
   /** Something wrote this path (absolute): sent to the room once the writes around it are done. */
   noteWrite(abs: string) {
@@ -96,10 +118,9 @@ export class LiveSync {
     if (rel.startsWith('..') || path.isAbsolute(rel)) return;
     // a folder written or removed whole stands for every file known under it
     const under = [...this.localPaths(), ...Object.keys(this.shadow ?? {})].filter((p) => rel === '' || p.startsWith(rel + '/'));
-    const files = [rel, ...under];
     let any = false;
-    for (const f of files)
-      if (synced(f)) {
+    for (const f of [rel, ...under])
+      if (syncedNow(f)) {
         this.dirty.add(f);
         any = true;
       }
@@ -110,17 +131,28 @@ export class LiveSync {
     if (this.timer) return;
     this.timer = setTimeout(() => {
       this.timer = null;
-      this.flush();
+      this.queue(() => this.flush());
     }, this.o.gather ?? 30);
   }
 
-  /** Sends what changed here since the room last agreed. */
-  flush() {
+  private queue(fn: () => void | Promise<void>) {
+    this.chain = this.chain.then(fn).catch(() => {});
+  }
+  private lock<T>(fn: () => T): Promise<T> {
+    return this.o.lock ? this.o.lock(fn) : Promise.resolve(fn());
+  }
+
+  /** Sends what changed here since the room last agreed: read under the project's lock, so only whole operations. */
+  private async flush() {
     if (!this.shadow || this.state !== 'live' || this.waiting || !this.dirty.size) return;
-    const local = this.read(this.dirty);
-    const changes = diffFiles(this.shadow, local, this.dirty);
-    for (const f of this.dirty) if (same(this.shadow[f], local[f])) this.dirty.delete(f);
-    if (!changes.length) return;
+    const shadow = this.shadow;
+    const changes = await this.lock(() => {
+      const local = this.read(this.dirty);
+      const out = diffFiles(shadow, local, this.dirty);
+      for (const f of this.dirty) if (same(shadow[f], local[f])) this.dirty.delete(f);
+      return out;
+    });
+    if (!changes.length || this.waiting) return;
     this.waiting = ++this.seq;
     this.send({ t: 'change', seq: this.seq, changes });
   }
@@ -135,11 +167,13 @@ export class LiveSync {
       this.send({ t: 'hello', token: this.o.token(), rev: this.rev });
     };
     s.onmessage = (e) => {
+      let m: FromRoom;
       try {
-        this.receive(JSON.parse(String(e.data)) as FromRoom);
+        m = JSON.parse(String(e.data)) as FromRoom;
       } catch {
-        // not a message from a room: nothing to do with it
+        return;
       }
+      this.queue(() => this.receive(m));
     };
     s.onerror = () => {};
     s.onclose = () => {
@@ -157,13 +191,15 @@ export class LiveSync {
   private send(m: ToRoom) {
     this.socket?.send(JSON.stringify(m));
   }
-
   private emit() {
     this.o.onState?.(this.status());
   }
+  private agreed() {
+    if (this.shadow) this.o.onAgreed?.({ rev: this.rev, files: this.shadow });
+  }
 
   /** What the room said. */
-  receive(m: FromRoom) {
+  private async receive(m: FromRoom) {
     if (m.t === 'error') {
       this.state = 'error';
       this.error = m.error;
@@ -175,51 +211,58 @@ export class LiveSync {
       this.you = m.you;
       // a change sent before the room went away is either in this state or still on disk here, to be sent again
       this.waiting = 0;
-      if (!this.shadow) {
-        if (m.rev === 0 && !Object.keys(m.files).length) {
-          // a new room: this copy's project starts it
-          this.shadow = {};
-          for (const f of this.localPaths()) this.dirty.add(f);
+      await this.lock(() => {
+        if (!this.shadow) {
+          if (m.rev === 0 && !Object.keys(m.files).length) {
+            // a new room: this copy's project starts it
+            this.shadow = {};
+            for (const f of this.localPaths()) this.dirty.add(f);
+          } else {
+            // joining a room: this copy becomes the room's project
+            this.shadow = m.files;
+            this.writeLocal(new Set([...this.localPaths(), ...Object.keys(m.files)]), m.files, 'room');
+          }
         } else {
-          // joining a room: this copy becomes the room's project
+          // back after a gap (or a restart): what changed here is kept on top of the room's project as it is now
+          const files = new Set([...this.dirty, ...Object.keys(this.shadow), ...Object.keys(m.files)]);
+          const mine = diffFiles(this.shadow, this.read(this.dirty), this.dirty);
           this.shadow = m.files;
-          this.writeLocal(new Set([...this.localPaths(), ...Object.keys(m.files)]), m.files);
+          const next = this.pick(files);
+          applyAll(next, mine);
+          this.writeLocal(files, next, 'room');
         }
-      } else {
-        // back after a gap: what changed here is kept on top of the room's project as it is now
-        const files = new Set([...this.dirty, ...Object.keys(this.shadow), ...Object.keys(m.files)]);
-        const mine = diffFiles(this.shadow, this.read(this.dirty), this.dirty);
-        this.shadow = m.files;
-        const next = this.pick(files);
-        applyAll(next, mine);
-        this.writeLocal(files, next);
-      }
-      this.rev = m.rev;
+        this.rev = m.rev;
+      });
       this.state = 'live';
       this.error = undefined;
       this.emit();
-      this.flush();
+      this.agreed();
+      await this.flush();
       return;
     }
     if (m.t === 'applied') {
-      if (!this.shadow) return;
+      if (!this.shadow || m.rev <= this.rev) return;
       if (m.rev !== this.rev + 1) {
         // a change went missing: ask for the whole project again
         this.send({ t: 'resync' });
         return;
       }
-      const files = new Set([...this.dirty, ...m.changes.map((c) => c.file)]);
-      const mine = diffFiles(this.shadow, this.read(this.dirty), this.dirty);
-      applyAll(this.shadow, m.changes);
-      this.rev = m.rev;
-      const next = this.pick(files);
-      applyAll(next, mine);
-      this.writeLocal(files, next);
-      for (const f of this.dirty) if (same(this.shadow[f], next[f])) this.dirty.delete(f);
+      const shadow = this.shadow;
+      await this.lock(() => {
+        const files = new Set([...this.dirty, ...m.changes.map((c) => c.file)]);
+        const mine = diffFiles(shadow, this.read(this.dirty), this.dirty);
+        applyAll(shadow, m.changes);
+        this.rev = m.rev;
+        const next = this.pick(files);
+        applyAll(next, mine);
+        // this copy's own change, answered, is already on disk and in its history: nothing to record
+        this.writeLocal(files, next, m.by === this.you ? null : m.by);
+        for (const f of this.dirty) if (same(shadow[f], next[f])) this.dirty.delete(f);
+      });
       if (m.by === this.you && m.seq === this.waiting) this.waiting = 0;
       this.emit();
-      this.flush();
-      return;
+      this.agreed();
+      await this.flush();
     }
   }
 
@@ -234,22 +277,22 @@ export class LiveSync {
   private read(files: Iterable<string>): Files {
     const out: Files = {};
     for (const f of files) {
-      const p = path.join(this.dir, f);
       try {
-        out[f] = parseFile(f, fs.readFileSync(p, 'utf8'));
+        out[f] = parseFile(f, fs.readFileSync(path.join(this.dir, f), 'utf8'));
       } catch {}
     }
     return out;
   }
 
-  /** Makes the files at these paths on disk what `want` says (absent: removed), touching only those that differ. */
-  private writeLocal(files: Set<string>, want: Files) {
+  /** Makes the files at these paths on disk what `want` says (absent: removed), touching only those that differ, and
+   * records them as one commit by the copy they came from (`by`; null: nothing to record). */
+  private writeLocal(files: Set<string>, want: Files, by: string | null) {
     const have = this.read(files);
     const wrote: string[] = [];
     this.writing = true;
     try {
       for (const f of files) {
-        if (!synced(f) || same(have[f], want[f])) continue;
+        if (!syncedNow(f) || same(have[f], want[f])) continue;
         const p = path.join(this.dir, f);
         if (want[f] === undefined) fs.rmSync(p, { force: true });
         else {
@@ -258,6 +301,7 @@ export class LiveSync {
         }
         wrote.push(f);
       }
+      if (wrote.length && by) this.o.commit?.(by);
     } finally {
       this.writing = false;
     }
@@ -268,24 +312,25 @@ export class LiveSync {
   private localPaths(): string[] {
     const out: string[] = [];
     const walk = (rel: string) => {
-      const p = path.join(this.dir, rel);
       let st: fs.Stats;
       try {
-        st = fs.statSync(p);
+        st = fs.statSync(path.join(this.dir, rel));
       } catch {
         return;
       }
-      if (st.isDirectory()) for (const n of fs.readdirSync(p) as string[]) walk(rel ? `${rel}/${n}` : n);
-      else if (synced(rel)) out.push(rel);
+      if (st.isDirectory()) for (const n of fs.readdirSync(path.join(this.dir, rel)) as string[]) walk(`${rel}/${n}`);
+      else if (syncedNow(rel)) out.push(rel);
     };
-    for (const f of ['moga.json', 'TASTE.md', ...TOPS]) walk(f);
+    for (const f of LIVE_ROOTS) walk(f);
     return out;
   }
 }
 
 // ---- the projects this MOGA keeps in sync ----
 
-const roomsFile = () => path.join(home(), 'sync', 'rooms.json');
+const syncDir = () => path.join(home(), 'sync');
+const roomsFile = () => path.join(syncDir(), 'rooms.json');
+const agreedFile = (room: string) => path.join(syncDir(), `${room}.json`);
 function rooms(): Record<string, string> {
   try {
     return JSON.parse(fs.readFileSync(roomsFile(), 'utf8')) as Record<string, string>;
@@ -294,18 +339,36 @@ function rooms(): Record<string, string> {
   }
 }
 function saveRooms(r: Record<string, string>) {
-  fs.mkdirSync(path.dirname(roomsFile()), { recursive: true });
+  fs.mkdirSync(syncDir(), { recursive: true });
   fs.writeFileSync(roomsFile(), JSON.stringify(r, null, 2) + '\n');
+}
+function readAgreed(room: string): Agreed | null {
+  try {
+    return JSON.parse(fs.readFileSync(agreedFile(room), 'utf8')) as Agreed;
+  } catch {
+    return null;
+  }
 }
 
 /** A room's name: letters, digits, `-` and `_`. */
 export const ROOM = /^[A-Za-z0-9_-]{8,64}$/;
 
-/** Where this MOGA hears of the files it writes: set by the web version (its in-memory file system tells every write)
- * and, later, by a watcher on the desktop. Answers how to stop listening. */
-export const writes: { watch: ((f: (abs: string) => void) => () => void) | null } = { watch: null };
+/** How this MOGA hears of the files written in a project: the web version's file system tells every write; on a
+ * computer, a watcher on the folder (any process: the app, the CLI, an agent's MCP server, an editor). Answers how to
+ * stop listening. */
+export const writes: { watch: (dir: string, f: (abs: string) => void) => () => void } = {
+  watch(dir, f) {
+    const w = fs.watch(dir, { recursive: true }, (_, name) => name && f(path.join(dir, String(name))));
+    // a folder gone by the time it is listed (Linux) is an error event: without a listener it ends the process
+    w.on('error', () => {});
+    return () => w.close();
+  },
+};
 /** Told when another copy's change was written into a project here. */
 export const remoteWrites = new Set<(dir: string, files: string[]) => void>();
+/** Whether this process keeps projects in sync: the app (`moga serve`) and the web version do; a CLI command or an
+ * agent's MCP server only edits the files, which the app's watcher sends. One copy per folder, never two. */
+export const host = { on: false };
 
 const running = new Map<string, { sync: LiveSync; unwatch: () => void }>();
 
@@ -313,12 +376,30 @@ export const roomUrl = (room: string) => `${hubUrl().replace(/^http/, 'ws')}/v1/
 
 function begin(dir: string, room: string): LiveSync {
   end(dir);
+  let saving: ReturnType<typeof setTimeout> | null = null;
+  let last: Agreed | null = null;
+  const project = new Project(dir);
   const sync = new LiveSync(dir, room, {
     token: () => session()?.token,
     connect: () => new WebSocket(roomUrl(room)) as unknown as Socket,
+    lock: (fn) => history.exclusiveAfter(dir, fn),
+    commit: (by) => {
+      // only a project that keeps a history records the change
+      if (!history.head(project)) return;
+      history.record(project, { author: { kind: 'person', surface: 'sync', client: by }, op: 'sync', message: '另一个副本改的' });
+    },
+    agreed: readAgreed(room),
+    onAgreed: (a) => {
+      last = a;
+      saving ??= setTimeout(() => {
+        saving = null;
+        fs.mkdirSync(syncDir(), { recursive: true });
+        fs.writeFileSync(agreedFile(room), JSON.stringify(last));
+      }, 500);
+    },
     onRemote: (files) => remoteWrites.forEach((f) => f(dir, files)),
   });
-  const unwatch = writes.watch?.((abs) => sync.noteWrite(abs)) ?? (() => {});
+  const unwatch = writes.watch(dir, (abs) => sync.noteWrite(abs));
   running.set(dir, { sync, unwatch });
   return sync.start();
 }
@@ -330,12 +411,14 @@ function end(dir: string) {
   running.delete(dir);
 }
 
-/** Live sync for a project: on (joining `room`, or the project's own room, or a new one) or off. */
-export function setLiveSync(dir: string, on: boolean, room?: string): SyncStatus | { state: 'off' } {
+/** Live sync for a project: on (joining `room`, or the project's own room, or a new one) or off. In a process that is
+ * not the host (a CLI command), only the setting changes, and the app picks it up. */
+export function setLiveSync(dir: string, on: boolean, room?: string): SyncStatus | { state: 'off' } | { room: string; state: 'on' } {
   const id = idOf(dir);
   const r = rooms();
   if (!on) {
     end(dir);
+    if (r[id]) fs.rmSync(agreedFile(r[id]!), { force: true });
     delete r[id];
     saveRooms(r);
     return { state: 'off' };
@@ -344,20 +427,45 @@ export function setLiveSync(dir: string, on: boolean, room?: string): SyncStatus
   if (room !== undefined && !ROOM.test(room)) throw new Error('room is 8 to 64 letters, digits, - or _');
   const name = room ?? r[id] ?? crypto.randomUUID();
   if (r[id] !== name) {
+    // joining another room: what this copy agreed with its old room says nothing about the new one
+    if (r[id]) fs.rmSync(agreedFile(r[id]!), { force: true });
     r[id] = name;
     saveRooms(r);
   }
+  if (!host.on) return { room: name, state: 'on' };
   const live = running.get(dir);
   return (live?.sync.room === name ? live.sync : begin(dir, name)).status();
 }
 
 /** How a project's live sync is doing; off when it is not synced. */
 export function liveSyncStatus(dir: string): SyncStatus | { state: 'off' } {
-  return running.get(dir)?.sync.status() ?? (rooms()[idOf(dir)] ? { room: rooms()[idOf(dir)]!, state: 'offline', rev: 0 } : { state: 'off' });
+  const room = rooms()[idOf(dir)];
+  return running.get(dir)?.sync.status() ?? (room ? { room, state: 'offline', rev: readAgreed(room)?.rev ?? 0 } : { state: 'off' });
 }
 
-/** Starts live sync for a project that has it on, as it opens. */
+/** Whether a project has live sync on (auto sync leaves it alone). */
+export const isLive = (dir: string) => !!rooms()[idOf(dir)];
+
+/** Starts live sync for a project that has it on, as it opens, in the host. */
 export function resumeLiveSync(dir: string) {
+  if (!host.on) return;
   const room = rooms()[idOf(dir)];
-  if (room && !running.has(dir) && session()) begin(dir, room);
+  if (room && running.get(dir)?.sync.room !== room && session()) begin(dir, room);
+}
+
+/** Keeps the host's projects in sync as the settings change (live_sync from the CLI, signing in): every few seconds,
+ * each open project with live sync on runs, and one turned off stops. */
+export function keepLive(dirs: () => string[]): () => void {
+  host.on = true;
+  const tick = () => {
+    const r = rooms();
+    for (const d of dirs()) {
+      if (r[idOf(d)]) resumeLiveSync(d);
+      else end(d);
+    }
+  };
+  const timer = setInterval(tick, 3000);
+  (timer as { unref?: () => void }).unref?.();
+  tick();
+  return () => clearInterval(timer);
 }

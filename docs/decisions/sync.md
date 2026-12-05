@@ -66,9 +66,11 @@ Why: Cmd+Z undoing what an agent just did on another device would surprise the p
 
 <a id="local-agents"></a>
 
-## Local agents and edits outside MOGA
+## On a computer: the app is the one copy, and hears every process
 
-A local agent working through `moga mcp` or the CLI on a synced project is one more copy: its operations go to the room and show live in the browser. A file changed outside MOGA (an editor, `git checkout`) is noticed by a file watcher, which turns the difference into a `put` and sends it like any change.
+On a computer, the app (`moga serve`) is the project's one copy in the room; a CLI command and an agent's MCP server only edit the files, as they always have. The app watches the project folder, so an edit from any process, an editor or `git checkout` included, is sent like the app's own. `live_sync` run from the command line only changes the setting (in the MOGA home), and the app picks it up within seconds. Two processes never both talk to the room for one folder.
+
+What the room and the app last agreed on is kept in the MOGA home (`sync/<room>.json`), so an edit made while the app was closed, by an agent or by hand, is found by comparing the files with it when the app opens, and sent on top of what other copies changed meanwhile.
 
 <a id="media"></a>
 

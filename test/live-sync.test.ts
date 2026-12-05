@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { LiveSync, type Socket } from '../ops/live-sync.ts';
+import { LiveSync, type Agreed, type Socket } from '../ops/live-sync.ts';
+import * as history from '../ops/history.ts';
+import { Project } from '../ops/project.ts';
 import { RoomCore, type FromRoom, type ToRoom } from '../hub/room.ts';
 import type { Files } from '../core/sync-patch.ts';
 
@@ -203,4 +205,110 @@ test('someone else is turned away', async () => {
   assert.deepEqual(read(other.dir, 'moga.json'), { name: 'X' });
   one.stop();
   other.stop();
+});
+
+test('an edit made while the app was closed is sent when it opens, on top of what changed meanwhile', async () => {
+  const { room, one, two } = await pair();
+  // the app on the first computer closes, keeping what it agreed with the room
+  let agreed: Agreed | null = null;
+  one.stop();
+  await settle();
+  const keep = new LiveSync(one.dir, 'room-0001', {
+    token: () => 'good',
+    connect: () => room.connect('good'),
+    gather: 0,
+    onAgreed: (a) => (agreed = structuredClone(a)),
+  });
+  keep.start();
+  await settle();
+  keep.stop();
+  await settle();
+  assert.ok(agreed);
+  // meanwhile: the other copy changes one element, and an agent here changes another with the app closed
+  const theirs = structuredClone(comp);
+  theirs.scenes[0]!.layers[1]!.props.x = 222;
+  write(two, 'compositions/main.json', theirs);
+  await settle();
+  const mine = structuredClone(comp);
+  mine.scenes[0]!.layers[0]!.props.x = 111;
+  fs.writeFileSync(path.join(one.dir, 'compositions/main.json'), JSON.stringify(mine, null, 2) + '\n');
+  const again = new LiveSync(one.dir, 'room-0001', { token: () => 'good', connect: () => room.connect('good'), gather: 0, agreed }).start();
+  await settle();
+  for (const s of [again, two])
+    assert.deepEqual(
+      read(s.dir, 'compositions/main.json').scenes[0].layers.map((l: { props: { x: number } }) => l.props.x),
+      [111, 222],
+    );
+  again.stop();
+  two.stop();
+});
+
+test('what the room sends waits for an operation under way, and lands on top of it as its own commit', async () => {
+  const room = memoryRoom();
+  const dirA = project({ 'moga.json': { name: 'P' }, 'compositions/main.json': comp });
+  const p = new Project(dirA);
+  history.checkpoint(p);
+  const lockA = <T>(fn: () => T) => history.exclusiveAfter(dirA, fn);
+  const one = new LiveSync(dirA, 'room-0003', {
+    token: () => 'good',
+    connect: () => room.connect('good'),
+    gather: 0,
+    lock: lockA,
+    commit: (by) => void history.record(p, { author: { kind: 'person', surface: 'sync', client: by }, op: 'sync', message: 'sync' }),
+  }).start();
+  await settle();
+  const two = new LiveSync(project({ 'moga.json': { name: 'x' } }), 'room-0003', {
+    token: () => 'good',
+    connect: () => room.connect('good'),
+    gather: 0,
+  }).start();
+  await settle();
+  // an operation here holds the lock, half way through writing the composition
+  const file = path.join(dirA, 'compositions/main.json');
+  const ours = structuredClone(comp);
+  ours.meta.title = 'from the operation';
+  let finish!: () => void;
+  const op = history.exclusiveDir(dirA, async () => {
+    fs.writeFileSync(file, JSON.stringify(ours).slice(0, 20));
+    one.noteWrite(file);
+    await new Promise<void>((ok) => (finish = ok));
+    fs.writeFileSync(file, JSON.stringify(ours, null, 2) + '\n');
+    one.noteWrite(file);
+  });
+  // the other copy changes another element meanwhile
+  const theirs = structuredClone(comp);
+  theirs.scenes[0]!.layers[1]!.props.x = 9;
+  write(two, 'compositions/main.json', theirs);
+  await settle();
+  // nothing was written or sent while the operation held the lock: the half-written file is as the operation left it
+  assert.equal(fs.readFileSync(file, 'utf8'), JSON.stringify(ours).slice(0, 20));
+  finish();
+  await op;
+  await settle();
+  const after = read(dirA, 'compositions/main.json');
+  assert.equal(after.meta.title, 'from the operation');
+  assert.equal(after.scenes[0].layers[1].props.x, 9);
+  assert.equal(read(two.dir, 'compositions/main.json').meta.title, 'from the operation');
+  const ops = fs
+    .readFileSync(path.join(dirA, 'history/commits.jsonl'), 'utf8')
+    .trim()
+    .split('\n')
+    .map((l) => JSON.parse(l).op);
+  assert.ok(ops.includes('sync'), ops.join(','));
+  one.stop();
+  two.stop();
+});
+
+test("one operation's files go to the room as one revision", async () => {
+  const { one, two } = await pair();
+  const before = two.status().rev;
+  const lockless = structuredClone(comp);
+  lockless.meta.title = 'both';
+  write(one, 'compositions/main.json', lockless);
+  write(one, 'locales/en.json', { both: 'both' });
+  await settle();
+  assert.equal(two.status().rev, before + 1);
+  assert.deepEqual(read(two.dir, 'locales/en.json'), { both: 'both' });
+  one.stop();
+  two.stop();
 });
