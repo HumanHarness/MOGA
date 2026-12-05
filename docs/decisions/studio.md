@@ -50,3 +50,18 @@ While an agent's reply runs, the preview goes where it changes and looks, as a p
 - **The end of the reply.** The preview stops on its last change, paused at its start. It does not loop (the person's decision).
 - **The person wins.** A pick, a scrub, a tab switch or a press of play while the agent works pauses following until their next message, a press of the toggle, or the 已暂停跟随 chip beside it. The setting itself stays on.
 - **No preview, no following.** Follow never opens the preview: a person who closed it (the 仅对话 layout) wanted the room, and a panel that keeps opening fights that. The toggle's hint says so.
+
+## 4. Hidden and shown alone are a tab's way of looking, never an edit
+
+<a id="view-only-visibility"></a>
+_Accepted 2026-12-05._
+
+What the selection toolbar hides (H) or shows alone (F, 只看选中) is how the Studio looks at a composition, not part of it. It lives only in the Studio, per tab (`studio/features/visibility.tsx`), and reaches only the preview's stage, over the host channel's `solo` message. Nothing writes it to the document, the history or the server, so `lint`, `look`, `still`, `preview`, `render`, export and the agent's end-of-turn lint all see every element, whatever the person has hidden; an agent is never told what is hidden. Hidden and alone are two independent lists (an element can be both: the stage leaves it hidden, and the chip counts it in each).
+
+- **Each tab its own.** The lists are kept by tab (`<kind>:<name>`). Hiding in one composition changes nothing in another tab; a tab closed and opened again keeps what it hid while the app is open. Nothing is kept across launches.
+- **Said where time is.** With no timeline panel to turn them off from (§1), the play bar's tool row says what is in effect while anything is hidden or alone (隐藏 N · 只看 M, the elements named on a pause) in the free space before the frame's tools, never in the preview's header. The space keeps a short chip's room even when nothing is hidden, so the chip coming or going moves no control; where the whole wording does not fit, it shows only the counts.
+- **One press shows everything.** The chip (or its ✕) clears both lists of the tab in front and nothing else. It is an undo step of the Studio's own: the snack bar's 撤回 and Ctrl/⌘+Z put the lists back, until the project gets a newer version or the person hides or shows something again, after which Ctrl/⌘+Z undoes the project as before.
+
+Why: a person who solos an element to judge it and then loses track of that has a preview that disagrees with the render; putting it in the document instead would make a way of looking a change the agent, lint and every export would have to undo.
+
+Costs: the undo is not in the project history (it is not a change to the project), and it lasts one step.

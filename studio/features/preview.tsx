@@ -44,6 +44,7 @@ import { ExportButton } from './export';
 import { CompareBar, CompareStage, comparing } from './compare';
 import { RevertButton } from './history';
 import { dragTime, PlayBar } from './preview-time';
+import { VisibilitySlot } from './visibility';
 import { CropFrame } from './crop-trim';
 import { UsedIn } from './used-in';
 import { ARROW, scrubCursor } from '../ui/cursors';
@@ -776,8 +777,8 @@ export function PreviewPane() {
                       <UsedIn />
                     </If>
                     {/* the tools for the frame keep to the row's right end; wrapped, Segmented's own self-start leaves the
-                  row's centring alone */}
-                    <View class="flex-1" />
+                  row's centring alone. The space before them says what this tab hides or shows alone (only room already free) */}
+                    <VisibilitySlot />
                     <View class="flex-row items-center gap-(--space-2)">
                       <PickMode />
                       <PickTool />
