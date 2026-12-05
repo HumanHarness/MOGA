@@ -165,6 +165,15 @@ export function moved(dir: string, id: string, to: string) {
   save(dir, { ...t, [id]: { ...t[id], path: rel(dir, to) } });
 }
 
+/** Points an id at another file (relink_media: a missing file replaced, or downloaded again): its path, size and
+ * fingerprint are that file's, and what a person said about it stays. */
+export function repoint(dir: string, id: string, to: string) {
+  const t = mediaTable(dir);
+  if (!t[id]) throw new Error(`no media "${id}"`);
+  const r = rel(dir, to);
+  save(dir, { ...t, [id]: { ...t[id], path: r, ...fingerprint(abs(dir, r)) } });
+}
+
 /** Drops an id (one given to a file that turned out to be another id's). */
 export function forget(dir: string, id: string) {
   const { [id]: _gone, ...t } = mediaTable(dir);

@@ -22,6 +22,7 @@ import { ENGINE_OPERATIONS } from './registry/engines.ts';
 import { CHAT_OPERATIONS } from './registry/chats.ts';
 import { SETUP_OPERATIONS } from './registry/setup.ts';
 import { FILE_OPERATIONS, takeUpload } from './registry/files.ts';
+import { MISSING_OPERATIONS } from './registry/missing.ts';
 import { MATERIAL_OPERATIONS } from './registry/material.ts';
 import { ABOUT_INPUT, aboutImported, DESCRIBE_OPERATION, FILING_OPERATIONS, TAGS_INPUT, tagCounts, tagMade, withTags } from './registry/library-filing.ts';
 import { normaliseTag } from './tags.ts';
@@ -2091,6 +2092,7 @@ export const OPERATIONS: Operation[] = [
     run: (ctx) => listMedia(ctx.project.dir),
   },
   ...FILE_OPERATIONS,
+  ...MISSING_OPERATIONS,
   {
     name: 'import_file',
     fr: 'FR1',

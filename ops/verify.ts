@@ -1,6 +1,7 @@
 // Verification (DP5): run the rules against a target and compare frames with goldens.
 // Data rules come from core/lint.ts; render rules from runtime/inspect.ts, injected into a stage page
 // so the stage itself never carries lint code.
+import { missingMedia } from './media-missing.ts';
 import { idsIn } from './media-ids.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -155,6 +156,27 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
         fix: 'Name a file search kind media lists (its address), or import_file it first.',
         layer: l.id,
       });
+  // a file the project has, gone from where it was (missing_media): it shows nothing until relinked
+  // (the compiled layers name files by where they are, as the stage asks for them: /media/… or a linked video's path)
+  const gone = new Map(missingMedia(ctx.project).flatMap((m) => [[m.src, m] as const, [m.linked ? m.path : '/' + m.path, m] as const]));
+  const namesIn = (v: unknown, out: string[] = []): string[] => {
+    if (typeof v === 'string') out.push(v);
+    else if (Array.isArray(v)) v.forEach((x) => namesIn(x, out));
+    else if (v && typeof v === 'object') Object.values(v).forEach((x) => namesIn(x, out));
+    return out;
+  };
+  if (gone.size)
+    for (const l of layersOf(c)) {
+      const hit = [...new Set(namesIn(l.props).flatMap((s) => (gone.has(s) ? [gone.get(s)!] : [])))];
+      for (const m of hit)
+        issues.push({
+          rule: 'media/missing',
+          severity: RULES['media/missing'].sev,
+          message: `${m.name} (${m.src}) is missing: it was at ${m.path}`,
+          fix: m.from ? `refetch_media ${m.src}, or relink_media it to a file.` : `relink_media ${m.src} to the file (path, or data with name).`,
+          layer: l.id,
+        });
+    }
   // the person's own rules, from TASTE.md
   issues.push(...checkRules(c, taste.rules));
   // and the rules it wrote as code (lint/<id>.ts): data ones always, ones that read pixels when rendering
