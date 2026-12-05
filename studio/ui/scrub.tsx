@@ -125,11 +125,6 @@ function adjustable(s: () => Scrub, label: string, text?: string) {
  * pointer's travel (a swipe across the track is the whole range). lg is the play bar's height, sm a row in a list.
  * `time`: it moves time (a play bar), under the hand cursor (cursors.ts scrubCursor).
  */
-/** Where a band sits under the track (px from the row's top): the large track is 16 high in a row of 44, the small 8 in
- * 28, and the band keeps one 2 px step below it (--space-1). */
-const BAND_TOP_LG = 32;
-const BAND_TOP = 20;
-
 export function Slider(
   props: Scrub & {
     label: string;
@@ -139,7 +134,7 @@ export function Slider(
     time?: boolean;
     /** Stretches of the range to light up on the track (where a compared version changed something), cut around the handle. */
     ranges?: { from: number; to: number }[];
-    /** Stretches marked by a thin band under the track (the preview's baked frames: they show at once). */
+    /** Stretches marked by a thin line along the track, under any `ranges` (the preview's baked frames: they show at once). */
     band?: { from: number; to: number }[];
     testID?: string;
     handleTestID?: string;
@@ -171,7 +166,7 @@ export function Slider(
     );
   };
   /** A lit stretch, as the track's parts are drawn, less the gap around the handle. */
-  const lit = (a: number, b: number) => {
+  const lit = (a: number, b: number, tone = 'bg-tertiary', id = 'range') => {
     const h = x(props.value);
     const parts = [
       [a, Math.min(b, h - gap)],
@@ -179,11 +174,27 @@ export function Slider(
     ].filter(([l, r]) => r! - l! >= 1);
     return parts.map(([l, r]) => (
       <View
-        class={`absolute ${lg ? 'h-4' : 'h-2'} rounded-(--radius-xs) bg-tertiary`}
+        class={`absolute ${lg ? 'h-4' : 'h-2'} rounded-(--radius-xs) ${tone}`}
         style={{ left: l!, width: r! - l!, opacity: 0.85, pointerEvents: 'none' }}
-        testID={props.testID ? `${props.testID}-range` : undefined}
+        testID={props.testID ? `${props.testID}-${id}` : undefined}
       />
     ));
+  };
+  /** A banded stretch: a thin line along the middle of the track, in the tone that reads on each side of the handle. */
+  const band = (a: number, b: number) => {
+    const h = x(props.value);
+    return [
+      [a, Math.min(b, h - gap), 'bg-on-primary/60'],
+      [Math.max(a, h + gap), b, 'bg-primary/50'],
+    ]
+      .filter(([l, r]) => (r as number) - (l as number) >= 1)
+      .map(([l, r, tone]) => (
+        <View
+          class={`absolute h-1 rounded-(--radius-full) ${tone}`}
+          style={{ left: l as number, width: (r as number) - (l as number), pointerEvents: 'none' }}
+          testID={props.testID ? `${props.testID}-band` : undefined}
+        />
+      ));
   };
   const s = (): Scrub => props;
   return (
@@ -224,14 +235,8 @@ export function Slider(
     >
       {seg(0, x(props.value) - gap, true)}
       {seg(x(props.value) + gap, width(), false)}
+      {(props.band ?? []).flatMap((r) => band(x(r.from), x(r.to)))}
       {(props.ranges ?? []).flatMap((r) => lit(x(r.from), x(r.to)))}
-      {(props.band ?? []).map((r) => (
-        <View
-          class="absolute h-1 rounded-(--radius-full) bg-primary/40"
-          style={{ left: x(r.from), width: Math.max(1, x(r.to) - x(r.from)), top: lg ? BAND_TOP_LG : BAND_TOP, pointerEvents: 'none' }}
-          testID={props.testID ? `${props.testID}-band` : undefined}
-        />
-      ))}
       <View
         class="absolute top-0 bottom-0 w-6 -ml-(--space-4) items-center justify-center"
         style={{ left: x(props.value), pointerEvents: 'none' }}

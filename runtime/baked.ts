@@ -35,22 +35,44 @@ let bypass = false;
 /** Counts for the bench and the tests: frames shown baked, painted live, and pictures decoded. */
 export const counts = { shown: 0, live: 0, decoded: 0 };
 
-/** The view the keys are for: the page's width in CSS pixels (what runtime/host.ts fits the stage to) and its pixel ratio. */
-export const view = () => ({ width: document.documentElement.clientWidth || innerWidth, dpr: devicePixelRatio || 1 });
+/** The view the keys are for: the page's width in CSS pixels (what runtime/host.ts fits the stage to), its pixel ratio,
+ * and the browser that paints it, brand and full version (a frame is the same pixels only from the same build). */
+export const view = () => ({ width: document.documentElement.clientWidth || innerWidth, dpr: devicePixelRatio || 1, browser: browser ?? '' });
+let browser: string | null = null;
+/** This browser's brands and full versions, as ops/bake.ts reads its own page's (the same code there). */
+async function browserOf(): Promise<string> {
+  const ua = (navigator as { userAgentData?: { getHighEntropyValues(h: string[]): Promise<{ fullVersionList?: { brand: string; version: string }[] }> } })
+    .userAgentData;
+  const list = ua ? ((await ua.getHighEntropyValues(['fullVersionList'])).fullVersionList ?? []) : [];
+  return list
+    .filter((b) => !/not.?a.?brand/i.test(b.brand))
+    .map((b) => `${b.brand}/${b.version}`)
+    .sort()
+    .join(',');
+}
+
+/**
+ * Frames are baked in Chromium (ops/bake.ts), so only a Chromium page shows them: they are its own pixels. Another
+ * engine (WebKit: Safari, the iPad, the macOS app's web view) paints every frame live, and asks for nothing.
+ */
+const CHROMIUM = /Chrome\/|Chromium\/|Edg\//.test(navigator.userAgent);
 
 /** Asks which frames of a composition are baked for this view. Until the answer is in, nothing shows baked. */
 export function load(o: { composition?: string; theme?: string; lang?: string } | null): Promise<void> {
   clear();
   state = null;
-  if (!o?.composition) return Promise.resolve();
-  const v = view();
-  const q = new URLSearchParams({ composition: o.composition, width: String(v.width), dpr: String(v.dpr) });
-  if (o.theme) q.set('theme', o.theme);
-  if (o.lang) q.set('lang', o.lang);
-  const mine = (loading = fetch('../api/bake?' + q)
-    .then((r) => (r.ok ? (r.json() as Promise<Keys>) : null))
-    .then((k) => {
-      if (loading === mine && k?.keys) state = { q: q.toString(), k };
+  if (!o?.composition || !CHROMIUM) return Promise.resolve();
+  const mine = (loading = (async () => {
+    browser ??= await browserOf();
+    const v = view();
+    if (!v.browser) return null;
+    const q = new URLSearchParams({ composition: o.composition!, width: String(v.width), dpr: String(v.dpr), browser: v.browser });
+    if (o.theme) q.set('theme', o.theme);
+    if (o.lang) q.set('lang', o.lang);
+    return fetch('../api/bake?' + q).then(async (r) => ({ q, k: r.ok ? ((await r.json()) as Keys) : null }));
+  })()
+    .then((a) => {
+      if (loading === mine && a?.k?.keys) state = { q: a.q.toString(), k: a.k };
     })
     .catch(() => {}));
   return mine;

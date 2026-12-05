@@ -74,6 +74,7 @@ async function bakeMore() {
       ...(b.theme === 'light' || b.theme === 'dark' ? { theme: b.theme } : {}),
       width: b.width,
       dpr: b.dpr,
+      ...(b.browser ? { browser: b.browser } : {}),
       from: `${span[0]}f`,
       to: `${span[1]}f`,
       near: `${Math.round(at * b.fps)}f`,

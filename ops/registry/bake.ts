@@ -25,6 +25,12 @@ export const BAKE_OPERATIONS: Operation[] = [
         near: { ...S.time, description: 'Bake the frames nearest this time first (the playhead); default from' },
         width: { type: 'integer', minimum: 16, maximum: 8192, description: "The preview stage's width in CSS pixels" },
         dpr: { type: 'number', exclusiveMinimum: 0, maximum: 8, default: 1, description: "The preview's device pixel ratio" },
+        browser: {
+          type: 'string',
+          maxLength: 400,
+          description:
+            "The preview's browser, its brands and full versions as the stage reports them; default MOGA's own Chromium. Frames are baked only in that very build",
+        },
         max: { type: 'integer', minimum: 1, maximum: 100000, default: 30, description: 'Frames to bake at most in this call' },
         theme: S.theme,
         lang: S.lang,
@@ -41,7 +47,7 @@ export const BAKE_OPERATIONS: Operation[] = [
         to: r.toFrame,
         near,
         theme: i.theme,
-        view: { width: i.width, dpr: i.dpr ?? 1 },
+        view: { width: i.width, dpr: i.dpr ?? 1, ...(i.browser ? { browser: i.browser } : {}) },
         max: i.max ?? 30,
         signal: ctx.signal,
       });

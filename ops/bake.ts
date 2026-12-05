@@ -15,12 +15,13 @@ import { packFrame } from '../runtime/baked-format.ts';
 import type { Compiled } from '../core/types.ts';
 import { isClear } from '../core/ground.ts';
 
-/** How the preview shows its stage: the stage page's width in CSS pixels and its device pixel ratio. */
-export type View = { width: number; dpr: number };
+/** How the preview shows its stage: the stage page's width in CSS pixels, its device pixel ratio, and the browser that
+ * paints it (its brands and full versions, runtime/baked.ts): a frame is the same pixels only from the same build. */
+export type View = { width: number; dpr: number; browser?: string };
 export type Theme = 'light' | 'dark';
 
 /** The keys' capture part: the preview's view, which decides the scale every element is drawn at. */
-const viewKey = (v: View) => `bake:${v.width}@${v.dpr}`;
+const viewKey = (v: View) => `bake:${v.width}@${v.dpr}:${v.browser ?? ''}`;
 /** The stage's height for a view: the composition fitted to its width, as the stage page fits it (runtime/host.ts). */
 export const viewHeight = (c: Compiled, v: View) => Math.ceil((c.meta.height * v.width) / c.meta.width);
 
@@ -38,11 +39,39 @@ function budget(dir: string): number {
   }
 }
 
+/** How long the bake page stays open with nothing to bake (ms), and how often at most the cache is trimmed. */
+const KEEP_MS = 30_000;
+const SWEEP_MS = 60_000;
+
 export type BakeKeys = {
   fps: number;
   /** Each frame's key; null for a frame that is never baked. */
   keys: (string | null)[];
 };
+
+type Browser = Awaited<ReturnType<Renderer['browser']>>;
+type BakePage = Awaited<ReturnType<Browser['newPage']>>;
+
+/** A browser's brands and full versions, read as runtime/baked.ts reads the preview's (a page of the stage's origin:
+ * the browser says them only to a secure one). */
+async function brandsOf(b: Browser, base: string): Promise<string> {
+  const page = await b.newPage();
+  try {
+    await page.goto(`${base}/runtime/stage.html`);
+    return await page.evaluate(async () => {
+      const ua = (navigator as { userAgentData?: { getHighEntropyValues(h: string[]): Promise<{ fullVersionList?: { brand: string; version: string }[] }> } })
+        .userAgentData;
+      const list = ua ? ((await ua.getHighEntropyValues(['fullVersionList'])).fullVersionList ?? []) : [];
+      return list
+        .filter((x) => !/not.?a.?brand/i.test(x.brand))
+        .map((x) => `${x.brand}/${x.version}`)
+        .sort()
+        .join(',');
+    });
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
 
 export class Baker {
   private memo = new WeakMap<Compiled, Map<string, BakeKeys>>();
@@ -62,6 +91,20 @@ export class Baker {
 
   /** Every frame's key for a composition shown in a view; null where it is never baked (a video clip shows, or the
    * film has no ground: the preview shows its panel through it). */
+  /** Every frame's key for a view, once it is known whether frames can be baked in that view's browser here (none
+   * can for another engine or build than one this computer can start: they are all null then). */
+  async keysFor(target: Target, theme: Theme | undefined, view: View): Promise<BakeKeys> {
+    view = await this.named(view);
+    const k = this.keys(target, theme, view);
+    return (await this.browserFor(view)) ? k : { ...k, keys: k.keys.map(() => null) };
+  }
+  /** The view with its browser named: one that names none is MOGA's own Chromium's (the command line, the tests). */
+  async named(view: View): Promise<View> {
+    if (view.browser) return view;
+    this.ownBrands ??= this.renderer.browser().then(async (b) => brandsOf(b, await this.renderer.stage()));
+    return { ...view, browser: await this.ownBrands };
+  }
+  private ownBrands: Promise<string> | undefined;
   keys(target: Target, theme: Theme | undefined, view: View): BakeKeys {
     const c = this.project.compiled(target);
     const id = JSON.stringify([theme ?? null, viewKey(view)]);
@@ -108,13 +151,24 @@ export class Baker {
    * `near` first (the playhead). Stops between frames once `signal` aborts. Each frame is painted as the preview paints
    * it: the stage page loaded with the same message, the frame asked for at its time.
    */
-  async bake(
+  bake(
+    target: Target,
+    o: { from: number; to: number; theme?: Theme; view: View; max?: number; near?: number; signal?: AbortSignal },
+  ): Promise<{ baked: number; already: number; never: number; ms: number }> {
+    // one bake at a time: they share the page
+    const run = this.queue.then(() => this.bakeNow(target, o));
+    this.queue = run.catch(() => {});
+    return run;
+  }
+  private queue: Promise<unknown> = Promise.resolve();
+  private async bakeNow(
     target: Target,
     o: { from: number; to: number; theme?: Theme; view: View; max?: number; near?: number; signal?: AbortSignal },
   ): Promise<{ baked: number; already: number; never: number; ms: number }> {
     const t0 = Date.now();
     const c = this.project.compiled(target);
-    const { keys } = this.keys(target, o.theme, o.view);
+    o = { ...o, view: await this.named(o.view) };
+    const { keys } = await this.keysFor(target, o.theme, o.view);
     const from = Math.max(0, Math.floor(o.from)),
       to = Math.min(keys.length, Math.ceil(o.to));
     const span = Array.from({ length: Math.max(0, to - from) }, (_, k) => from + k);
@@ -129,37 +183,8 @@ export class Baker {
     const result = { baked: 0, already: have.filter(Boolean).length, never: span.filter((n) => !keys[n]).length, ms: 0 };
     if (!todo.length || o.signal?.aborted) return { ...result, ms: Date.now() - t0 };
     fs.mkdirSync(this.dir(), { recursive: true });
-    const browser = await this.renderer.browser();
-    const height = viewHeight(c, o.view);
-    const page = await browser.newPage({ viewport: { width: o.view.width, height }, deviceScaleFactor: o.view.dpr });
-    // this page paints every frame live: it is where baked frames come from (runtime/host.ts); the stage's answers are
-    // kept in the page, as the desktop app's web view hears them (window.nsh)
-    await page.addInitScript(() => {
-      const w = window as unknown as { MOGA_BAKING: boolean; said: { type: string }[]; nsh: { postMessage(s: string): void } };
-      w.MOGA_BAKING = true;
-      w.said = [];
-      w.nsh = { postMessage: (s) => w.said.push(JSON.parse(s)) };
-    });
+    const page = await this.pageFor(target, c, o.theme, o.view);
     try {
-      const base = await this.renderer.stage();
-      await page.goto(`${base}/runtime/stage.html`);
-      await page.evaluate(
-        (m) =>
-          new Promise<void>((done, fail) => {
-            // loaded: the stage answered the load, its first frame painted
-            const said = (window as unknown as { said: { type: string; message?: string }[] }).said;
-            window.postMessage(JSON.stringify(m), '*');
-            const end = Date.now() + 60_000;
-            const tick = () => {
-              const a = said.find((x) => x.type === 'loaded' || x.type === 'error');
-              if (a) return a.type === 'loaded' ? done() : fail(new Error(a.message));
-              if (Date.now() > end) return fail(new Error('the stage did not load'));
-              setTimeout(tick, 20);
-            };
-            tick();
-          }),
-        { type: 'load', composition: target.composition, lang: target.lang, theme: o.theme, seq: 1 },
-      );
       for (const n of todo) {
         if (o.signal?.aborted) break;
         const raw = decodePng(await paintFrame(page, n / c.meta.fps));
@@ -169,11 +194,106 @@ export class Baker {
         fs.renameSync(tmp, this.file(key));
         result.baked++;
       }
+    } catch (e) {
+      this.drop();
+      throw e;
     } finally {
-      await page.close().catch(() => {});
+      this.release();
     }
-    this.sweep();
+    if (Date.now() - this.swept > SWEEP_MS) {
+      this.swept = Date.now();
+      this.sweep();
+    }
     return { ...result, ms: Date.now() - t0 };
+  }
+
+  /** The page frames are baked in, kept for the next call (the Studio bakes a few frames a call) while it bakes the
+   * same composition as it is now, for the same view and theme: loading the main film takes longer than a frame. */
+  private kept: { id: string; compiled: Compiled; page: BakePage; timer?: ReturnType<typeof setTimeout> } | null = null;
+  private swept = 0;
+  private async pageFor(target: Target, c: Compiled, theme: Theme | undefined, view: View): Promise<BakePage> {
+    const id = JSON.stringify([target.composition, target.lang ?? null, theme ?? null, viewKey(view)]);
+    const k = this.kept;
+    if (k) clearTimeout(k.timer);
+    if (k && k.id === id && k.compiled === c && !k.page.isClosed()) return k.page;
+    this.drop();
+    const browser = (await this.browserFor(view))!;
+    const page = await browser.newPage({ viewport: { width: view.width, height: viewHeight(c, view) }, deviceScaleFactor: view.dpr });
+    // this page paints every frame live: it is where baked frames come from (runtime/host.ts); the stage's answers are
+    // kept in the page, as the desktop app's web view hears them (window.nsh)
+    await page.addInitScript(() => {
+      const w = window as unknown as { MOGA_BAKING: boolean; said: { type: string }[]; nsh: { postMessage(s: string): void } };
+      w.MOGA_BAKING = true;
+      w.said = [];
+      w.nsh = { postMessage: (s) => w.said.push(JSON.parse(s)) };
+    });
+    this.kept = { id, compiled: c, page };
+    const base = await this.renderer.stage();
+    await page.goto(`${base}/runtime/stage.html`);
+    await page.evaluate(
+      (m) =>
+        new Promise<void>((done, fail) => {
+          // loaded: the stage answered the load, its first frame painted
+          const said = (window as unknown as { said: { type: string; message?: string }[] }).said;
+          window.postMessage(JSON.stringify(m), '*');
+          const end = Date.now() + 60_000;
+          const tick = () => {
+            const a = said.find((x) => x.type === 'loaded' || x.type === 'error');
+            if (a) return a.type === 'loaded' ? done() : fail(new Error(a.message));
+            if (Date.now() > end) return fail(new Error('the stage did not load'));
+            setTimeout(tick, 20);
+          };
+          tick();
+        }),
+      { type: 'load', composition: target.composition, lang: target.lang, theme, seq: 1 },
+    );
+    return page;
+  }
+  /**
+   * A browser that paints as the view's does: MOGA's own Chromium, else the computer's Chrome or Edge (the Windows app's
+   * web view is Edge's), whichever is the very build the view names (`named`); null when none is.
+   */
+  browserFor(view: View): Promise<Browser | null> {
+    const want = view.browser ?? '';
+    let p = this.browsers.get(want);
+    if (!p) {
+      p = (async () => {
+        const own = await this.renderer.browser();
+        const candidates: (() => Promise<Browser | null>)[] = [
+          async () => own,
+          ...(['chrome', 'msedge'] as const).map((channel) => async () => {
+            const { chromium } = await import('playwright');
+            return chromium.launch({ channel }).catch(() => null);
+          }),
+        ];
+        for (const make of candidates) {
+          const b = await make();
+          if (!b) continue;
+          if ((await brandsOf(b, await this.renderer.stage())) === want) return b;
+          if (b !== own) await b.close().catch(() => {});
+        }
+        return null;
+      })();
+      this.browsers.set(want, p);
+    }
+    return p;
+  }
+  private browsers = new Map<string, Promise<Browser | null>>();
+  /** Done baking for now: the page stays for the next call, and closes once none comes for a while. */
+  private release() {
+    const k = this.kept;
+    if (!k) return;
+    clearTimeout(k.timer);
+    k.timer = setTimeout(() => this.kept === k && this.drop(), KEEP_MS);
+    k.timer.unref?.();
+  }
+  /** Closes the kept page. */
+  drop() {
+    const k = this.kept;
+    this.kept = null;
+    if (!k) return;
+    clearTimeout(k.timer);
+    void k.page.close().catch(() => {});
   }
 
   /** Takes the cache back under its budget: the frames read longest ago go first, down to 90 %. */
@@ -197,8 +317,6 @@ export class Baker {
     }
   }
 }
-
-type BakePage = Awaited<ReturnType<Awaited<ReturnType<Renderer['browser']>>['newPage']>>;
 
 /** Paints the frame at t as the preview does when its playhead lands there (runtime/host.ts `frame`), waits until
  * every picture, font and code element on it has landed, and takes the page as PNG (lossless). */
@@ -293,12 +411,13 @@ export function bakerOf(project: Project, renderer: Renderer): Baker {
 const viewOf = (u: URL): View | null => {
   const width = Math.round(Number(u.searchParams.get('width'))),
     dpr = Number(u.searchParams.get('dpr'));
-  return width > 0 && width <= 8192 && dpr > 0 && dpr <= 8 ? { width, dpr } : null;
+  const browser = u.searchParams.get('browser') ?? '';
+  return width > 0 && width <= 8192 && dpr > 0 && dpr <= 8 && browser.length < 400 ? { width, dpr, browser } : null;
 };
 
 /**
  * What the stage page reads of the baked frames, beside /api/stage (the full HTTP surface mounts it):
- *   GET /api/bake?composition=x&width=960&dpr=2[&theme=dark][&lang=en] → { fps, keys, baked } for that view
+ *   GET /api/bake?composition=x&width=960&dpr=2&browser=…[&theme=dark][&lang=en] → { fps, keys, baked } for that view
  *   GET /baked/<key>                                                      → the frame's bytes (runtime/baked-format.ts)
  * Returns true when it answered.
  */
@@ -309,8 +428,10 @@ export function serveBaked(baker: Baker, res: import('node:http').ServerResponse
     const th = u.searchParams.get('theme');
     const send = (code: number, v: unknown) => res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(v));
     if (!view || !composition) return (send(400, { error: 'composition, width and dpr' }), true);
-    const k = baker.keys({ composition, lang: u.searchParams.get('lang') || undefined }, th === 'light' || th === 'dark' ? th : undefined, view);
-    send(200, { ...k, baked: baker.baked(k.keys) });
+    baker
+      .keysFor({ composition, lang: u.searchParams.get('lang') || undefined }, th === 'light' || th === 'dark' ? th : undefined, view)
+      .then((k) => send(200, { ...k, baked: baker.baked(k.keys) }))
+      .catch((e: Error) => send(500, { error: e.message }));
     return true;
   }
   if (u.pathname.startsWith('/baked/')) {

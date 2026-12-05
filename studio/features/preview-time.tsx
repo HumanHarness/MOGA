@@ -20,7 +20,7 @@ import { bakedRanges } from './baked';
  * wherever it went down, it moves the playhead by the pointer's travel (a swipe across the bar is the whole film). Over
  * the track, a tick marks each comment and good / bad mark where it was said (`Ticks`); in a compare tab, the stretches
  * the version changed are lit; under it, a picked composition element's stretch with a handle at each end trims it
- * (`TrimBar`); a thin band under the track marks what is baked (features/baked.ts). The preview's own (`badge`) carries the short what-is-hidden chip above its right end (visibility.tsx). */
+ * (`TrimBar`); a thin line along the track marks what is baked (features/baked.ts). The preview's own (`badge`) carries the short what-is-hidden chip above its right end (visibility.tsx). */
 export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean }) {
   const height = signal(0);
   // a layer's tab: the bar runs over its element's stretch only

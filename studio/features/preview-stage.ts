@@ -70,6 +70,8 @@ export const stageHtml = scoped('');
 export type Baked = {
   width: number;
   dpr: number;
+  /** The stage's browser, brands and full versions: frames are baked in that very build. */
+  browser?: string;
   composition?: string;
   theme?: string;
   lang?: string;

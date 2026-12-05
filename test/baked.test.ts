@@ -77,8 +77,8 @@ async function frame(p: Page, t: number, baked: boolean) {
   return decodePng(await p.locator('#stage').screenshot());
 }
 /** Times of frames that can be baked (no video clip shows), spread over a stretch of the film (default its first ten seconds). */
-const bakeable = (width: number, dpr: number, n: number, composition = 'promo', from = 0, to = 10) => {
-  const { keys, fps } = baker.keys({ composition }, undefined, { width, dpr });
+const bakeable = async (width: number, dpr: number, n: number, composition = 'promo', from = 0, to = 10) => {
+  const { keys, fps } = await baker.keysFor({ composition }, undefined, { width, dpr });
   const ok = keys.map((k, f) => (k && f >= from * fps && f < to * fps ? f : -1)).filter((f) => f >= 0);
   return Array.from({ length: n }, (_, i) => ok[Math.floor(((i + 0.5) * ok.length) / n)] / fps);
 };
@@ -94,8 +94,8 @@ for (const [composition, width, dpr, from, to, label] of [
   test(`a baked frame is the frame painted live, pixel for pixel, at ${label}`, async () => {
     const p = await preview(width, dpr);
     await load(p, composition);
-    const times = bakeable(width, dpr, 4, composition, from, to);
-    const { fps } = baker.keys({ composition }, undefined, { width, dpr });
+    const times = await bakeable(width, dpr, 4, composition, from, to);
+    const { fps } = await baker.keysFor({ composition }, undefined, { width, dpr });
     const live: ReturnType<typeof decodePng>[] = [];
     for (const t of times) live.push(await frame(p, t, false));
     for (const t of times) await baker.bake({ composition }, { from: Math.round(t * fps), to: Math.round(t * fps) + 1, view: { width, dpr } });
@@ -120,7 +120,7 @@ test('an edit leaves baked only the frames it did not change, and the stage pain
     fps = 30;
   await baker.bake({ composition: 'promo' }, { from: 0, to: 6 * fps, view: { width, dpr: 1 }, max: 2000 });
   const p = await preview(width, 1);
-  const before = baker.keys({ composition: 'promo' }, undefined, { width, dpr: 1 });
+  const before = await baker.keysFor({ composition: 'promo' }, undefined, { width, dpr: 1 });
   assert.ok(baker.baked(before.keys).filter(Boolean).length > 100);
   // one element's words change: a text shown for a stretch of the film
   const file = path.join(dir, 'compositions/promo.json');
@@ -132,7 +132,7 @@ test('an edit leaves baked only the frames it did not change, and the stage pain
     els.forEach((e) => (e.id === text ? (e.props!.text += '!') : e.elements && edit(e.elements as typeof els)));
   edit(doc.elements);
   fs.writeFileSync(file, JSON.stringify(doc));
-  const after = baker.keys({ composition: 'promo' }, undefined, { width, dpr: 1 });
+  const after = await baker.keysFor({ composition: 'promo' }, undefined, { width, dpr: 1 });
   const stays = baker.baked(after.keys);
   const changed = after.keys.map((k, n) => k !== before.keys[n]);
   assert.ok(changed.some(Boolean) && changed.some((c) => !c), 'some frames change, some do not');
@@ -154,7 +154,7 @@ test('an edit leaves baked only the frames it did not change, and the stage pain
 
 test('a pick under a baked frame reads the layout of that frame', async () => {
   const width = 640,
-    t = bakeable(width, 1, 3)[2];
+    t = (await bakeable(width, 1, 3))[2];
   await baker.bake({ composition: 'promo' }, { from: Math.round(t * 30), to: Math.round(t * 30) + 1, view: { width, dpr: 1 } });
   const pickAt = async (p: Page) => {
     const n = await count(p);
@@ -174,4 +174,11 @@ test('a pick under a baked frame reads the layout of that frame', async () => {
   assert.deepEqual(await pickAt(p), want);
   await p.close();
   await plain.close();
+});
+
+test('a preview in another browser build gets no baked frames: they would not be its pixels', async () => {
+  const k = await baker.keysFor({ composition: 'promo' }, undefined, { width: 640, dpr: 1, browser: 'Chromium/1.0.0.0' });
+  assert.ok(k.keys.length > 0 && k.keys.every((x) => x === null));
+  const r = await baker.bake({ composition: 'promo' }, { from: 0, to: 30, view: { width: 640, dpr: 1, browser: 'Chromium/1.0.0.0' } });
+  assert.equal(r.baked, 0);
 });
