@@ -259,8 +259,29 @@ test('Safari before 26 (no createWritable): the tab starts, and the project is i
     written.some((n) => n.startsWith('moga/project/')),
     `nothing of the project reached OPFS: ${written.join(', ')}`,
   );
+  // each file is written beside itself and moved in, so nothing is left beside it
+  assert.deepEqual(
+    written.filter((n) => n.endsWith('.moga-tmp')),
+    [],
+  );
+  // a write the tab never finished (ended mid-write) is dropped at the next start, and the file it was to replace kept
+  const readConfig = () =>
+    page.evaluate(async () => {
+      const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('moga')).getDirectoryHandle('project');
+      return (await (await d.getFileHandle('moga.json')).getFile()).text();
+    });
+  const before = JSON.parse(await readConfig());
+  await page.evaluate(() => {
+    // the page's own worker writes half a file beside moga.json, as a tab killed mid-write leaves it
+    const src = `onmessage = async () => { const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('moga')).getDirectoryHandle('project'); const h = await (await d.getFileHandle('moga.json.moga-tmp', { create: true })).createSyncAccessHandle(); h.write(new TextEncoder().encode('{"na'), { at: 0 }); h.flush(); h.close(); postMessage(1); };`;
+    const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    return new Promise((ok) => ((w.onmessage = ok), w.postMessage(0)));
+  });
   await page.reload();
   await started();
+  const after = await files();
+  assert.ok(!after.includes('moga/project/moga.json.moga-tmp'), 'the half-written file is dropped');
+  assert.deepEqual(JSON.parse(await readConfig()), before);
   assert.deepEqual(errors, []);
   await context.close();
 });

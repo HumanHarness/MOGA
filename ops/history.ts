@@ -122,7 +122,18 @@ function log(p: Project): { list: Commit[]; byId: Map<string, Commit> } {
     // each commit is one line ending in a newline; another process may be half way through appending the last, which
     // is not a commit yet (the next change of the file reads it again)
     const lines = fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').slice(0, -1) : [];
-    const list: Commit[] = lines.filter(Boolean).map((l) => JSON.parse(l));
+    // a line that is not a commit (an append cut short by a full disk, a crash or a tab ended mid-write, which an older
+    // MOGA then appended after) is skipped: one bad line must never make the whole history unreadable
+    const list: Commit[] = [];
+    for (const l of lines) {
+      if (!l) continue;
+      try {
+        const c = JSON.parse(l);
+        if (c && typeof c.id === 'string' && c.tree) list.push(c);
+      } catch {
+        // not a whole commit
+      }
+    }
     return { list, byId: new Map(list.map((c) => [c.id, c])) };
   });
 }
@@ -184,8 +195,35 @@ export function record(
 const newId = () => Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
 function write(p: Project, c: Commit): Commit {
   fs.mkdirSync(path.join(dirOf(p), 'objects'), { recursive: true });
+  dropTornTail(logFile(p));
   fs.appendFileSync(logFile(p), JSON.stringify(c) + '\n');
   return c;
+}
+/** A commit is written under the project's lock, so a last line with no newline is not another process still appending
+ * but one that ended mid-write (a crash, a full disk, a tab killed): cut it off, or this commit would be glued to it and
+ * both lost. */
+function dropTornTail(file: string) {
+  const size = fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0;
+  if (!size) return;
+  const fd = fs.openSync(file, 'r+');
+  try {
+    const last = Buffer.alloc(1);
+    fs.readSync(fd, last, 0, 1, size - 1);
+    if (last[0] === 0x0a) return;
+    // look back for the last newline, a block at a time
+    let end = size;
+    const block = Buffer.alloc(64 * 1024);
+    for (;;) {
+      const from = Math.max(0, end - block.length);
+      const n = fs.readSync(fd, block, 0, end - from, from);
+      const at = block.subarray(0, n).lastIndexOf(0x0a);
+      if (at >= 0) return fs.ftruncateSync(fd, from + at + 1);
+      if (!from) return fs.ftruncateSync(fd, 0);
+      end = from;
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 // ---- one change at a time: conversations run their operations in processes of their own (each its MCP server), and
