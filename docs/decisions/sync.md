@@ -28,11 +28,11 @@ Running the registry in the room: the web version already runs the unchanged reg
 
 <a id="opt-in"></a>
 
-## Turned on per project
+## Turned on per project, or for every project
 
-Live sync is a choice per project ("save to the cloud and keep in sync"), not for every project on a computer. A project starts local; turning it on uploads it once as a cloud save, and that save is the room's first snapshot. This differs from auto sync, which is a setting of a computer.
+Live sync is off by default. Turning on a project's cloud save turns on its live sync: it uploads the project once, and that save is the room's first snapshot. A setting of the person's account, also off by default, turns it on for every project: each new project and each project opened starts synced, with no click. A project can still be turned off on its own.
 
-Why: a person can keep a client's project off the cloud without giving up sync for the rest.
+Why both: a person who keeps everything in the cloud should not click for each new project, and one who keeps a client's project off the cloud should not have to give up sync for the rest.
 
 <a id="join"></a>
 
