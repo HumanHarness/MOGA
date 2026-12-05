@@ -14,6 +14,8 @@ A package's manifest has an optional `tags` (and a bundle's items each theirs), 
 
 On the Hub a package's tags are its newest listed version's (`package_tags`, migration 0011, `hub/tags.ts`), rewritten whenever that version changes (publish, yank, delete). Search narrows to one (`?tag=`, `hub_search { tag }`) and finds a tag as a word. Hot tags (`GET /v1/tags/hot`, `hub_hot_tags`) count listed packages per tag, each package adding 1 and up to 1 more for its downloads in the last 30 days (d / (d + 10)), and show a tag only once 2 packages carry it, so one publisher's one-off word and one busy package cannot make a tag hot. Migration 0011 fills the table from the newest manifests and from the comma-separated tags of the public projects that moved into the Marketplace; `move-projects` writes those tags into the package it makes.
 
+Publishing the same content again (the same version and hash) with other tags or descriptions updates them in place: the stored manifest, the file served for that hash and the tag index follow, and no new version is made. Tags are not content, so changing them should not cost a version. MOGA's own packs say their tags in their publish scripts (`PACKS` in `scripts/official-package.ts`, the samples, and each sound effect's own tags with `sound-effect`), with words they share, so the hot tags are not empty at launch.
+
 Why: tags are for finding things, in the library and in the Marketplace; they should cost nothing to change and never touch what renders. Counting packages first and downloads second keeps hot tags about what many people make, not what one package's traffic says.
 
 Enforced by: [tags](../../test/tags.test.ts), [tags on the Hub](../../test/hub-tags.test.ts).

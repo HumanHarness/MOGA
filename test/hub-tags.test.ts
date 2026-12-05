@@ -116,3 +116,37 @@ test("migration 0011 fills tags from the newest manifests and the moved projects
     ['kit:data', 'kit:motion-kit', 'moved:launch-film', 'moved:promo'],
   );
 });
+
+test('the same content published again with new tags updates them, with no new version', async () => {
+  await publishTagged('tagged-again', ['first']);
+  const again = await publishTagged('tagged-again', ['second', 'third']);
+  assert.equal(again.already, true, 'the same files: no new version');
+  assert.deepEqual(await tagsOf('tagged-again'), ['second', 'third']);
+  const card = (await run('hub_info', { name: 'tagged-again' })) as { tags: string[]; hash: string; versions: unknown[] };
+  assert.deepEqual(card.tags, ['second', 'third']);
+  assert.equal(card.versions.length, 1);
+  // the file served carries them too, so an import puts them on what it brings
+  const to = createContext(tmpProject());
+  await registry.run('hub_import', { name: 'tagged-again' }, to);
+  const row = ((await registry.run('browse', {}, to)) as { items: { kind: string; name: string; tags: string[] }[] }).items.find(
+    (r) => r.kind === 'component' && r.name === 'price-tag',
+  );
+  assert.deepEqual(row?.tags, ['second', 'third']);
+});
+
+test("a media package carries its files' tags and the ones they share", async () => {
+  const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  for (const n of ['dot-a.png', 'dot-b.png']) {
+    await run('import_file', { name: n, data: PNG });
+    await run('tag', { items: [{ kind: 'media', name: `media/${n}` }], add: ['Dot', n.slice(0, 5)] });
+  }
+  const r = await run('pack_media', { files: ['media/dot-a.png', 'media/dot-b.png'], version: '1.0.0', name: 'tagged-dots' });
+  assert.deepEqual(r.tags.slice(0, 1), ['dot'], 'what both carry comes first');
+  assert.deepEqual(
+    r.items.map((i: { tags?: string[] }) => i.tags),
+    [
+      ['dot', 'dot-a'],
+      ['dot', 'dot-b'],
+    ],
+  );
+});

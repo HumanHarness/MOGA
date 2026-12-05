@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Context } from '../context.ts';
+import { PACKAGE_TAGS } from './library-filing.ts';
 import type { Operation } from '../operation.ts';
 import * as hub from '../hub.ts';
 import { givenOf, idOf, MEDIA_REF, mediaTable, pathOf, setGiven, type MediaGiven } from '../media-ids.ts';
@@ -131,6 +132,7 @@ export const MEDIA_PACKAGE_OPERATIONS: Operation[] = [
         title: { type: 'string' },
         description: { type: 'string' },
         license: { type: 'string', default: 'CC0-1.0', enum: [...MEDIA_LICENSES] },
+        tags: PACKAGE_TAGS,
         to: { type: 'string', description: 'The folder to write it in (default out/packages)' },
       },
     },

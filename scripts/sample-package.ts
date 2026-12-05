@@ -20,6 +20,7 @@ export const SAMPLES = [
     name: '@moga/sample',
     title: 'MOGA 样例工程',
     composition: 'promo',
+    tags: ['product-demo', 'promo'],
     description: 'MOGA 自己的宣传片：合成、组件、素材和音乐都在里面，跟着引导 6 步上手。',
   },
   {
@@ -27,6 +28,7 @@ export const SAMPLES = [
     name: '@moga/sample-en',
     title: 'MOGA sample project',
     composition: 'moga-promo',
+    tags: ['product-demo', 'promo'],
     description: "MOGA's own promo film, with its compositions, components, footage and music: the 6-step tour starts here.",
   },
 ] as const;
@@ -47,7 +49,7 @@ async function main() {
     const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-sample-'));
     fs.cpSync(path.join(REPO, s.dir), copy, { recursive: true, filter: (f) => !f.includes(`${path.sep}out`) && !f.includes(`${path.sep}golden`) });
     const ctx = createContext(copy);
-    const input = { whole_project: true, version, name: s.name, title: s.title, description: s.description, composition: s.composition };
+    const input = { whole_project: true, version, name: s.name, title: s.title, description: s.description, composition: s.composition, tags: [...s.tags] };
     const r = (await registry.run(publish ? 'hub_publish' : 'pack_project_package', input, ctx)) as {
       file: string;
       bytes?: number;
