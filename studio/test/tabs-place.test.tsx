@@ -1,7 +1,7 @@
-// Where the open tabs sit: by default in a column down the preview's left side, every tab with its icon and name; the
-// tab bar's own menu (or Settings › 面板) moves them along the preview's header, where a tab not in front shows only
-// its icon and its name on hover, and Settings' 横向标签始终显示全名 shows every name. The choice is kept on this
-// device. Light and dark pictures land in out/studio-nsh/tabs-*.png.
+// Where the open tabs sit: in a column down the preview's side, the left by default, every tab with its icon and name.
+// The button under the tabs (a press, no menu), a tab's right-click menu and Settings › 面板 move it to the other side.
+// The side is kept on this device; a strip along the header (`top`, gone) saved before reads as the left side.
+// Light and dark pictures land in out/studio-nsh/tabs-*.png.
 // Against a running `moga serve` on its default port: nsh test --target web test/tabs-place.test.tsx
 import { expect, open, test } from 'nsh/test';
 
@@ -38,93 +38,76 @@ async function twoTabs(app: App) {
   await app.waitFor(`id:tab-${B}`, { timeout: 10000 });
   await app.wait(1500);
 }
-const header = (app: App) => {
-  const strip = app.layout('id:tab-strip')!,
-    preview = app.layout('id:panel-preview')!,
-    stage = app.layout('id:stage-frame')!;
-  return strip.y >= preview.y && strip.y + strip.height < stage.y;
-};
-
 for (const colorScheme of ['light', 'dark'] as const) {
-  test(`tabs stand in a column down the preview's side, and move to its header (${colorScheme})`, async () => {
+  test(`tabs stand in a column down the preview's side; its button moves it to the other side (${colorScheme})`, async () => {
     const app = await launch(colorScheme);
     await twoTabs(app);
 
     // down the left of the preview, beside the frame, each tab with its icon and its name
     expect(app.shows('id:tabs-vertical')).toBe(true);
-    const column = app.layout('id:tab-column')!,
-      stage = app.layout('id:stage-frame')!,
-      preview = app.layout('id:panel-preview')!;
+    const preview = app.layout('id:panel-preview')!;
+    let column = app.layout('id:tab-column')!,
+      stage = app.layout('id:stage-frame')!;
     expect(column.x).toBeLessThan(preview.x + 24);
     expect(column.x + column.width).toBeLessThan(stage.x);
     expect(app.layout(`id:tab-${A}`)!.y).toBeLessThan(app.layout(`id:tab-${B}`)!.y);
     expect(app.layout(`id:tab-${A}`)!.width).toBe(app.layout(`id:tab-${B}`)!.width);
     expect(app.shows(`id:tab-name-${A}`)).toBe(true);
     expect(app.shows(`id:tab-name-${B}`)).toBe(true);
-    await app.screenshot(out(`tabs-vertical-${colorScheme}`));
+    // there is no strip along the header any more, nor a menu of places
+    expect(app.shows('id:tabs-horizontal')).toBe(false);
+    expect(app.shows('id:tabs-layout')).toBe(false);
+    await app.screenshot(out(`tabs-left-${colorScheme}`));
 
-    // the column's own menu lays them along the header
-    await app.press('id:tabs-layout');
-    await app.press('text:标签横排在顶栏');
-    await app.waitFor('id:tabs-horizontal', { timeout: 5000 });
+    // a press on the side button moves the column to the right, no menu between, and it is kept on this device
+    await app.press('id:tabs-side');
     await app.wait(800);
-    expect(app.shows('id:tab-column')).toBe(false);
-    expect(header(app)).toBe(true);
-    // the tab in front shows its name, the other only its icon, with its name on hover
-    expect(app.shows(`id:tab-name-${B}`)).toBe(true);
-    expect(app.shows(`id:tab-name-${A}`)).toBe(false);
-    expect(app.shows(`id:close-${A}`)).toBe(false);
-    expect(app.layout(`id:tab-${A}`)!.width).toBeLessThan(app.layout(`id:tab-${B}`)!.width);
-    await app.screenshot(out(`tabs-horizontal-${colorScheme}`));
-    // the composition's title shows nowhere else on screen
-    expect(app.shows('text:Tobs teaser')).toBe(false);
-    await app.hover(`id:tab-handle-${A}`);
-    await app.waitFor('text:Tobs teaser', { timeout: 3000 });
-    // a card, as a browser's tab preview: the name over a picture of it
-    await app.waitFor(`id:peek-${A}`, { timeout: 3000 });
-    await app.wait(1500);
-    await app.wait(300);
-    await app.screenshot(out(`tabs-horizontal-hover-${colorScheme}`));
+    expect(app.shows('id:tab-menu-side')).toBe(false);
+    column = app.layout('id:tab-column')!;
+    stage = app.layout('id:stage-frame')!;
+    expect(column.x).toBeGreaterThan(stage.x + stage.width);
+    expect(column.x + column.width).toBeGreaterThan(preview.x + preview.width - 24);
+    expect(JSON.parse(app.storage()['moga.tabs']!).place).toBe('right');
+    await app.screenshot(out(`tabs-right-${colorScheme}`));
+    // and back
+    await app.press('id:tabs-side');
+    await app.wait(800);
+    expect(app.layout('id:tab-column')!.x).toBeLessThan(preview.x + 24);
+    expect(JSON.parse(app.storage()['moga.tabs']!).place).toBe('left');
 
-    // pressed, the other comes to the front and shows its name; the one left behind folds to its icon
-    await app.press(`id:tab-handle-${A}`);
-    await app.wait(500);
-    expect(app.shows(`id:tab-name-${A}`)).toBe(true);
-    expect(app.shows(`id:tab-name-${B}`)).toBe(false);
-
-    // Settings: every name along the header, then back to the column
+    // Settings › 面板 offers the two sides, and nothing along the header
     await app.press('id:rail-settings');
     await app.press('id:settings-nav-panels');
-    await app.waitFor('id:settings-tab-names', { timeout: 5000 });
-    expect(app.shows('id:settings-tabs-top')).toBe(true);
+    await app.waitFor('id:settings-tabs', { timeout: 5000 });
+    expect(app.shows('id:settings-tabs-left')).toBe(true);
+    expect(app.shows('id:settings-tabs-right')).toBe(true);
+    expect(app.shows('id:settings-tabs-top')).toBe(false);
+    expect(app.shows('id:settings-tab-names')).toBe(false);
     await app.wait(500);
     await app.screenshot(out(`tabs-settings-${colorScheme}`));
-    await app.press('id:settings-tab-names');
-    await app.press('id:settings-close');
-    await app.wait(800);
-    expect(app.shows(`id:tab-name-${A}`)).toBe(true);
-    expect(app.shows(`id:tab-name-${B}`)).toBe(true);
-    expect(app.shows(`id:close-${B}`)).toBe(true);
-    await app.screenshot(out(`tabs-horizontal-names-${colorScheme}`));
-
-    await app.press('id:rail-settings');
-    await app.press('id:settings-nav-panels');
-    await app.press('id:settings-tabs-left');
-    await app.press('id:settings-close');
-    await app.waitFor('id:tab-column', { timeout: 5000 });
   }, 90000);
 }
 
-test('the choice is kept on this device', async () => {
-  // along the header with every name, as a person left it
-  const app = await launch('light', { place: 'top', names: true });
+test('the side is kept on this device; a strip along the header saved before reads as the left side', async () => {
+  // the right side, as a person left it
+  let app = await launch('light', { place: 'right' });
   await twoTabs(app);
-  expect(app.shows('id:tab-column')).toBe(false);
-  expect(header(app)).toBe(true);
-  expect(app.shows(`id:tab-name-${A}`)).toBe(true);
-  // the tab's right-click menu offers the same move back to the column
+  const column = app.layout('id:tab-column')!,
+    stage = app.layout('id:stage-frame')!;
+  expect(column.x).toBeGreaterThan(stage.x + stage.width);
+  // the tab's right-click menu offers the same move, to the other side
   await app.rightClick(`id:tab-handle-${A}`);
   await app.wait(300);
-  await app.press('text:标签竖排在左侧');
-  await app.waitFor('id:tab-column', { timeout: 5000 });
-}, 60000);
+  await app.press('text:标签移到左侧');
+  await app.wait(800);
+  expect(app.layout('id:tab-column')!.x).toBeLessThan(app.layout('id:stage-frame')!.x);
+
+  // `top`, saved while there was a strip along the header, opens as the column at the left, and is saved so
+  app = await launch('light', { place: 'top', names: true });
+  await twoTabs(app);
+  expect(app.shows('id:tab-column')).toBe(true);
+  expect(app.shows('id:tabs-horizontal')).toBe(false);
+  expect(app.layout('id:tab-column')!.x).toBeLessThan(app.layout('id:stage-frame')!.x);
+  expect(app.shows(`id:tab-name-${A}`)).toBe(true);
+  expect(JSON.parse(app.storage()['moga.tabs']!).place).toBe('left');
+}, 90000);

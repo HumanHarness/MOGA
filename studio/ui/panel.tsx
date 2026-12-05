@@ -173,6 +173,8 @@ function Handle(props: { id: string; icon?: IconName; title?: string; front?: bo
 
 /** On a touch screen a drag waits for a sideways move and fails on an up-or-down one; a mouse drags any way. */
 const DRAG_SIDEWAYS = platform.desktop ? undefined : { activeOffsetX: 10, failOffsetY: 10 };
+/** Down a column the drag's own axis is up and down: a vertical move starts it, a sideways one fails it. */
+const DRAG_UPDOWN = platform.desktop ? undefined : { activeOffsetY: 10, failOffsetX: 10 };
 
 /** What moves a panel when dragged: its header's handle (or a tab), or its switch on the rail. A move past a few
  * points claims the pointer from the press inside; from then on it is a drag, and the window shows where it lands. */
@@ -188,17 +190,18 @@ export function DragSource(props: { id: string; movable?: boolean; children?: JS
 type At = { pageX: number; pageY: number };
 /** What a drag does, from the pointer's points in the window: starts, follows, lands, or is called off. */
 export type DragMoves = { grant: (e: At) => void; move: (e: At) => void; release: (e: At) => void; cancel: (e: At) => void };
-/** What drags something by a handle: a panel (its header, a tab, its rail switch) or a preview tab along its strip. A
+/** What drags something by a handle: a panel (its header, a tab, its rail switch) or a preview tab down its column. A
  * move past a few points claims the pointer from the press inside, so a click stays a click. */
-export function DragHandle(props: { drag: DragMoves; movable?: () => boolean; class?: string; children?: JSX.Element }) {
+export function DragHandle(props: { drag: DragMoves; movable?: () => boolean; axis?: 'x' | 'y'; class?: string; children?: JSX.Element }) {
   const held = signal(false);
   return (
     <View
       class={props.class}
       // it can be picked up and moved: the hand, closed while it is
       style={{ cursor: (props.movable?.() ?? true) ? dragCursor(held()) : ARROW }}
-      // a finger starts a drag only by moving sideways, so a swipe up or down on the rail (or a header) scrolls it
-      panActivation={DRAG_SIDEWAYS}
+      // a finger starts a drag only by moving along its axis: sideways on the rail (or a header), so a swipe up or down
+      // scrolls it; up and down in the preview's tab column, the way its tabs go
+      panActivation={props.axis === 'y' ? DRAG_UPDOWN : DRAG_SIDEWAYS}
       onMoveShouldSetResponderCapture={(_, g) => (props.movable?.() ?? true) && Math.hypot(g.dx, g.dy) > 4 * uiZoom()}
       // the window's points into the content's, under the interface zoom (the guide calls drag with the content's)
       onResponderGrant={(e) => {
