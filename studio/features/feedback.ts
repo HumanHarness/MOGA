@@ -3,7 +3,7 @@
 // follows), and what the person says about it: a comment, or good or bad.
 import { track } from './consent';
 import { askShare } from './feedback-share';
-import { effect, signal, Storage, untracked } from 'nsh';
+import { effect, untracked } from 'nsh';
 import { op, type Region, type Timeline } from '../api';
 import {
   active,
@@ -83,7 +83,8 @@ export function secondPress(on: string) {
   lastPress = twice ? { on: '', at: 0 } : { on, at: now };
   return twice;
 }
-const samePick = (a: ElementPick, b: ElementPick) => a.scene === b.scene && a.layer === b.layer;
+// element ids are unique in a composition, so an element is the same pick whichever scene the press named it in
+const samePick = (a: ElementPick, b: ElementPick) => a.layer === b.layer;
 /** Whether an element can be picked in the tab in front: a layer's tab only its own element, any other tab what its
  * timeline holds. What was picked in another tab is not carried into an added pick here. */
 export function inView(k: ElementPick) {
@@ -93,7 +94,7 @@ export function inView(k: ElementPick) {
   return !tl || !!partOf(tl, k.scene, k.layer);
 }
 /** What is picked now that an added pick builds on: only what the tab in front shows. */
-export const pickedHere = () => picksOf(untracked(selection)).filter(inView);
+export const pickedHere = () => elementsOf(untracked(selection)).filter(inView);
 /** The elements a selection picks: its own list, or its layers in its scene. */
 export function picksOf(s: Selection | null | undefined): ElementPick[] {
   if (!s) return [];
@@ -124,38 +125,33 @@ export function pickMany(picks: ElementPick[], boxes: Record<string, Region> = {
     label: tr('pick.layer', { name: layers.join(tr('common.list_sep')) }),
   });
 }
-/** Shift-click: adds an element to what is picked, or takes it out, on any track and in any scene. */
+/** The elements a selection names, each in its scene: its picks, or the elements a circled region or a frame holds
+ * (found in the timeline shown when the region named no scene). What the frame, the element list and the nearby chips
+ * all show as picked. */
+export function elementsOf(s: Selection | null | undefined): ElementPick[] {
+  const picks = picksOf(s);
+  if (picks.length || !s) return picks;
+  const tl = untracked(timeline);
+  const sceneOf = (layer: string) => tl?.tracks.flatMap((x) => x.parts).find((p) => p.layer === layer)?.scene;
+  return (s.layers ?? (s.layer ? [s.layer] : [])).map((layer) => ({ scene: sceneOf(layer) ?? s.scene ?? '', layer }));
+}
+/**
+ * Picking is additive everywhere (docs/decisions/studio.md#selection-model): a press on an element, on the frame, on its
+ * row in the element list or on its nearby chip, adds it to what is picked, and a press on one already picked takes it
+ * out. A press on nothing lets everything go (and Esc, and the toolbar's ✕). A circled region becomes the elements it
+ * held, and a stretch the person set on a region or a range is kept.
+ */
 export function toggleLayer(scene: string, layer: string, box?: Region) {
-  const s = selection();
-  const before = picksOf(s).filter(inView);
+  const s = untracked(selection);
+  const before = elementsOf(s).filter(inView);
   const boxes: Record<string, Region> = { ...(s?.boxes ?? (s?.layer && s.box ? { [s.layer]: s.box } : {})) };
   const one = { scene, layer };
   const picks = before.some((k) => samePick(k, one)) ? before.filter((k) => !samePick(k, one)) : [...before, one];
   if (box) boxes[layer] = box;
   pickMany(picks, boxes);
-}
-/**
- * How a plain click on an element picks it, on the preview and on the timeline (a switch on the timeline's bar, kept
- * across launches). `replace`, the default as in most editors: the click picks that element alone, letting go of
- * whatever was picked (a box of three included), and Shift (or Command) adds or takes it out. `add`: every click adds
- * the element or takes it out, so several gather without a key held. Either way a click on the one element picked alone
- * lets it go; a double click opens it.
- */
-export type PickModeName = 'replace' | 'add';
-export const pickMode = signal<PickModeName>('replace');
-void Storage.getItem('moga.pickMode').then((v) => (v === 'replace' || v === 'add') && pickMode.set(v));
-export const setPickMode = (v: PickModeName) => {
-  pickMode.set(v);
-  void Storage.setItem('moga.pickMode', v);
-};
-/** Whether a press with these keys held adds to what is picked rather than picking anew. */
-export const adds = (m?: { shift?: boolean; platform?: boolean }) => untracked(pickMode) === 'add' || !!(m?.shift || m?.platform);
-/** A click on an element: adds it or takes it out (`add`), or picks it alone, and again lets it go. */
-export function clickLayer(scene: string, layer: string, box?: Region, add = adds()) {
-  if (add) return toggleLayer(scene, layer, box);
-  const before = picksOf(selection());
-  if (before.length === 1 && samePick(before[0]!, { scene, layer })) return selection.set(null);
-  pickLayer(scene, layer, box);
+  const kept = s && (s.scope === 'frame' || s.scope === 'range') && s.from !== undefined && (s.to ?? s.from) > s.from;
+  const after = untracked(selection);
+  if (kept && after) selection.set({ ...after, from: s.from, to: s.to });
 }
 export function pickScene(scene: string) {
   const s = timeline()?.scenes.find((x) => x.id === scene);

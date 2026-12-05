@@ -1,7 +1,8 @@
 // What is picked on the preview, said about where it is picked: an M3 Expressive floating toolbar over
 // the window, by default at the bottom above where the snack bar shows, in a colour of its own to stand apart from the
 // panels. It shows everything at once, on every platform (nothing waits for a hover, which a touch screen does not
-// have): the path and the elements, what is drawn next to them on the frame to add with a press (nearby.tsx), tags and
+// have): the path and the elements on one line, what is drawn next to them on the frame to toggle in and out of the pick
+// (nearby.tsx), tags and
 // dimensions; then the grip that moves it, the stretch's ends as wide as the row leaves them, hide, focus, quote and
 // close; then the words, send (to the agent, which queues it) and thumbs. With the stretch, that is how several elements
 // over a time range are picked. Moved by its grip, it stays inside the window and where it was left. On a touch screen
@@ -132,25 +133,26 @@ export function SelectionToolbar() {
         >
           <View class={`w-120 max-w-full gap-(--space-3) rounded-(--radius-xl) ${ISLAND} p-(--space-5)`}>
             <View class="gap-(--space-3) px-(--space-2) pt-(--space-2)" testID="toolbar-picked">
-              {/* what is picked: its path, and every element in it */}
-              <View class="flex-row flex-wrap items-center gap-(--space-2)">
+              {/* what is picked: its path, and every element in it, on one line (each level cut short with …), so a pick
+              that grows never changes the toolbar's size or moves the chips under it */}
+              <View class="min-w-0 flex-row items-center gap-(--space-2) overflow-hidden" testID="toolbar-path">
                 {levels().map((l, i) => {
                   // the picked element, or the nested composition it is in, outlined on the preview while hovered or held
                   const shown = l.element ?? (l.key === 'scene' ? l.label : undefined);
                   const p = shown ? peek(() => drawnOf([shown])) : undefined;
                   return (
                     <>
-                      {i ? <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">›</Text> : null}
+                      {i ? <Text class="shrink-0 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">›</Text> : null}
                       <Press
                         {...p?.hover}
                         {...p?.press}
                         onPress={l.go}
                         selected={l.active}
-                        class={`${TOUCH ? 'h-11' : 'h-8'} min-w-0 max-w-full flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) hover:bg-accent selected:bg-secondary-container`}
+                        class={`${TOUCH ? 'h-11' : 'h-8'} min-w-0 shrink flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) hover:bg-accent selected:bg-secondary-container`}
                         accessibilityLabel={`${l.detail} ${l.label}`}
                         testID={`level-${l.key}`}
                       >
-                        <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{l.detail}</Text>
+                        <Text class="shrink-0 text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{l.detail}</Text>
                         {/* the picked element in its kind's icon and colour, as its box and the nearby chips show it */}
                         {l.element ? <Icon name={elementIcon(l.element)} size={16} tone={LOOK[elementLabel(l.element)].ink} /> : null}
                         <Text class="min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
@@ -162,7 +164,7 @@ export function SelectionToolbar() {
                   );
                 })}
               </View>
-              {/* what sits next to it on the frame, to add with a press (批注's subject is one whole: none) */}
+              {/* what sits next to it on the frame: each a toggle, in place (批注's subject is one whole: none) */}
               <If when={!subject()}>
                 <NearbyRow />
               </If>

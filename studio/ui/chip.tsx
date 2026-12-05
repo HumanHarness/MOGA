@@ -61,6 +61,9 @@ export function Chip(props: {
   /** An element's chip: in its kind's colour label, as its box on the preview is, the icon by the label's first line. */
   look?: Label;
   selected?: boolean;
+  /** The tone a selected chip takes: primary by default; secondary on a surface that is itself primary-container (the
+   * selection toolbar), as M3's selected filter chip. */
+  selectedTone?: ChipTone;
   /** What it names is gone (an element deleted since): muted and struck through, and it cannot be pressed. */
   gone?: boolean;
   onPress?: () => void;
@@ -75,7 +78,7 @@ export function Chip(props: {
   scrub?: Scrub;
   testID?: string;
 }) {
-  const tone = (): ChipTone => (props.selected ? 'primary' : (props.tone ?? 'neutral'));
+  const tone = (): ChipTone => (props.selected ? (props.selectedTone ?? 'primary') : (props.tone ?? 'neutral'));
   const gap = props.size === 'sm' ? 'gap-(--space-1)' : 'gap-(--space-2)';
   const look = () => (props.look && !props.selected ? LOOK[props.look] : undefined);
   const box = () =>
