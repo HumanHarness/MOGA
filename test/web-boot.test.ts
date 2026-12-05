@@ -254,7 +254,15 @@ test('Safari before 26 (no createWritable): the tab starts, and the project is i
       await walk(await navigator.storage.getDirectory(), '');
       return names;
     });
-  const written = await files();
+  // a file the mirror is writing that moment is beside its place (moved in once whole): wait those out
+  const settled = async () => {
+    for (let i = 0; ; i++) {
+      const names = await files();
+      if (!names.some((n) => n.endsWith('.moga-tmp')) || i >= 50) return names;
+      await page.waitForTimeout(100);
+    }
+  };
+  const written = await settled();
   assert.ok(
     written.some((n) => n.startsWith('moga/project/')),
     `nothing of the project reached OPFS: ${written.join(', ')}`,
@@ -279,7 +287,7 @@ test('Safari before 26 (no createWritable): the tab starts, and the project is i
   });
   await page.reload();
   await started();
-  const after = await files();
+  const after = await settled();
   assert.ok(!after.includes('moga/project/moga.json.moga-tmp'), 'the half-written file is dropped');
   assert.deepEqual(JSON.parse(await readConfig()), before);
   assert.deepEqual(errors, []);
