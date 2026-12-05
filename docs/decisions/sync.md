@@ -149,6 +149,8 @@ Chats are part of the document and sync from the first phase of chats. Each chat
 - A chat runs one turn at a time. Messages sent from several copies wait in the order the room received them, shown as waiting everywhere.
 - A turn's text and tool calls stream through the room to every copy as they come, and are not stored as they stream. When the turn ends, its messages are written to `chats/<id>.json` as one change. A copy that reconnects mid-turn picks up the stream where it is.
 
+**Built so far** (#556): `chats/<id>.json` syncs as a document, its messages merged by id, and is held back while a turn runs in it on this computer (`agent/working.ts` tells live sync), so a turn reaches the other copies as one change when it ends. Each new chat records its home device (`home`). An API conversation's context (`chats/<id>.context`) stays where its turns ran. _Not yet_ (#557, #558): sending a message from another copy to the home device, streaming a turn through the room, the queue of messages from several copies, and the home device being offline.
+
 <a id="kinds"></a>
 
 ## What syncs and how it merges: one table

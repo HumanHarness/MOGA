@@ -13,11 +13,12 @@ import { elementsAbout, notesOf, ownClock } from '../ops/feedback.ts';
 import { trail } from '../ops/trail.ts';
 import { motionPresets } from '../ops/motion-presets.ts';
 import * as versions from '../ops/history.ts';
+import { thisDevice, type Device } from '../ops/device.ts';
 import { readOr, SAVE_MS, writeWhole } from './chat-files.ts';
 import { mediaKind, probeReference } from '../ops/references.ts';
 import { describedLine, descriptionOf, readDescriptions, shownIn } from '../ops/descriptions.ts';
 import { codebases, inside, roleOf, splitCodeId, summarize } from '../ops/codebases.ts';
-import { documentRef, siteRef } from './ref-material.ts';
+import { documentRef, GUIDE, siteRef } from './ref-material.ts';
 import { at, pathOf, readOwn, usesOf } from '../ops/tokens.ts';
 import { boundOf, describeRules } from '../ops/taste.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
@@ -169,6 +170,9 @@ export type Chat = {
   /** How much its model thinks (none: the model's default). */
   thinking?: Thinking;
   session?: string;
+  /** The device it was started on, where its turns run when its engine keeps a session there (Claude Code, Codex):
+   * with live sync another device reads it and, later, sends its messages there (docs/decisions/sync.md#chats). */
+  home?: Device;
   createdAt: string;
   messages: Message[];
 };
@@ -189,13 +193,6 @@ const POINTED_MAX = 10;
 type Context = { transcript: Transcript; tokens: number; seen?: { composition: string; index: string } };
 const now = () => new Date().toISOString();
 const newId = (p: string) => p + Date.now().toString(36) + crypto.randomBytes(2).toString('hex');
-
-/** How to treat a kind of thing once the person points at one. */
-const GUIDE = {
-  reference: `Reference videos carry marks: the seconds and region worth copying (good) or to avoid (bad); look with reference_frame, and recreate exactly the marked stretch and region.`,
-  site: `A <mention kind="site"> is a website to make a promo of (the site-promo skill), rebuilt from its own elements (an html element takes a <part> or <element> html) and words, its fonts usable by name when <fonts loaded="true">; only when the message names another product does the site just lend its look. Its colours are already project tokens ({site.<name>.*}, light and dark): colour with those refs (a colour is one string; there is no {light, dark} object).`,
-  rule: `A <mention kind="rule"> is one of the project's lint rules (taste/<id>): to change it, accept_rule with the same id (it must still agree with its cases). One from lint/<id>.ts is code: edit it at its path, then check_lint_rule.`,
-};
 
 export class Chats {
   readonly project: Project;
@@ -342,6 +339,7 @@ export class Chats {
       ...(t.orchestrator ? { orchestrator: true } : {}),
       ...(t.thinking ? { thinking: t.thinking } : {}),
       ...as,
+      home: thisDevice(),
       createdAt: now(),
       messages: [],
     });

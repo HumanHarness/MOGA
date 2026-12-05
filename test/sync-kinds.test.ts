@@ -42,5 +42,6 @@ test('documents sync now; renders, caches and the lock never', () => {
   for (const f of ['library/media.json', 'descriptions.json']) assert.ok(syncedNow(f), f);
   for (const f of ['media/clip.mp4', 'library/dot.png', 'cover.png']) assert.ok(syncedBytes(f) && !syncedNow(f), f);
   assert.equal(syncKind('history/commits.jsonl')?.when, 'local', "each copy keeps its own history; another device's change is a synced commit");
-  for (const f of ['chats/c1.json']) assert.equal(syncedNow(f), false, f);
+  assert.ok(syncedNow('chats/c1.json'), 'conversations sync');
+  assert.equal(syncKind('chats/c1.context')?.when, 'local', "an API conversation's context stays where it ran");
 });

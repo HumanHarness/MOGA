@@ -97,6 +97,8 @@ export type LiveSyncOptions = {
   gather?: number;
   /** Media: without it this copy carries documents only (its media files stay as they are). */
   media?: MediaMover;
+  /** Files not to send yet, though changed: a conversation while a turn runs in it, sent whole once the turn ends. */
+  holds?: (rel: string) => boolean;
 };
 
 export class LiveSync {
@@ -205,6 +207,11 @@ export class LiveSync {
     if (any) this.schedule();
   }
 
+  /** Sends what is held back once nothing holds it (a turn ended). */
+  poke() {
+    if (this.dirty.size) this.schedule();
+  }
+
   private schedule() {
     if (this.timer) return;
     this.timer = setTimeout(() => {
@@ -224,10 +231,12 @@ export class LiveSync {
   private async flush() {
     if (!this.shadow || this.state !== 'live' || this.waiting || !this.dirty.size) return;
     const shadow = this.shadow;
+    const ready = [...this.dirty].filter((f) => !this.o.holds?.(f));
+    if (!ready.length) return;
     const out = await this.lock(() => {
-      const local = this.read(this.dirty);
-      const changes = diffFiles(shadow, local, this.dirty);
-      for (const f of this.dirty) if (same(shadow[f], local[f])) this.dirty.delete(f);
+      const local = this.read(ready);
+      const changes = diffFiles(shadow, local, ready);
+      for (const f of ready) if (same(shadow[f], local[f])) this.dirty.delete(f);
       return { changes, from: changes.length ? this.o.origin?.() : undefined };
     });
     if (!out.changes.length || this.waiting) return;
@@ -580,6 +589,13 @@ export const writes: { watch: (dir: string, f: (abs: string) => void) => () => v
     return () => w.close();
   },
 };
+/** A conversation is sent whole when its turn ends (sync.md#chats): the agent says whether a turn runs in a project,
+ * and pokes live sync when one ends. */
+export const turns = { running: (_dir: string) => false };
+export function turnEnded(dir: string) {
+  (running.get(path.resolve(dir)) ?? running.get(dir))?.sync.poke();
+}
+
 /** Told when another copy's change was written into a project here. */
 export const remoteWrites = new Set<(dir: string, files: string[]) => void>();
 /** Whether this process keeps projects in sync: the app (`moga serve`) and the web version do; a CLI command or an
@@ -610,6 +626,7 @@ function begin(dir: string, room: string): LiveSync {
         }
       : undefined,
     lock: (fn) => history.exclusiveAfter(dir, fn),
+    holds: (rel) => rel.startsWith('chats/') && turns.running(dir),
     origin: () => {
       // the commits made here since the last message: whose they are travels with the change
       const commits = history.commitsAfter(project, sent).filter((c) => !c.synced && c.op !== 'start');

@@ -33,7 +33,8 @@ export const SYNC_KINDS: SyncKind[] = [
   // the rest of the project's record: each copy keeps its own history, where another device's change is a synced
   // commit naming who made it and where (sync.md#devices)
   { pattern: /^history\//, read: 'log', when: 'local', what: 'the version history' },
-  { pattern: /^chats\//, read: 'json', when: '#556', what: 'conversations' },
+  { pattern: /^chats\/[^/]+\.json$/, read: 'json', when: 'live', what: 'conversations (a turn sent whole when it ends)' },
+  { pattern: /^chats\//, read: 'bytes', when: 'local', what: "an API conversation's context, kept where its turns ran" },
 ];
 
 /** The row that names a file (relative to the project, with `/`), or null when none does. */
@@ -77,4 +78,5 @@ export const LIVE_ROOTS = [
   'cover.jpeg',
   'cover.png',
   'cover.webp',
+  'chats',
 ];

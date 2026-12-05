@@ -305,6 +305,40 @@ test('a file changed outside MOGA (an editor, git) is sent, and what the room wr
   two.stop();
 });
 
+test('a conversation syncs, sent whole when its turn ends, not while it streams', async () => {
+  const room = memoryRoom();
+  let turn = false;
+  const one = new LiveSync(project({ 'moga.json': { name: 'P' } }), 'room-0004', {
+    token: () => 'good',
+    connect: () => room.connect('good'),
+    gather: 0,
+    holds: (rel) => rel.startsWith('chats/') && turn,
+  }).start();
+  await settle();
+  const two = new LiveSync(project({}), 'room-0004', { token: () => 'good', connect: () => room.connect('good'), gather: 0 }).start();
+  await settle();
+  const chat = (n: number) => ({
+    id: 'c1',
+    title: '新对话',
+    home: { id: 'd1', name: 'MacBook' },
+    messages: Array.from({ length: n }, (_, i) => ({ id: `m${i}`, text: `${i}` })),
+  });
+  const rev = two.status().rev;
+  turn = true;
+  write(one, 'chats/c1.json', chat(1));
+  await settle();
+  write(one, 'chats/c1.json', chat(2));
+  await settle();
+  assert.equal(fs.existsSync(path.join(two.dir, 'chats/c1.json')), false, 'nothing while the turn runs');
+  turn = false;
+  one.poke();
+  await settle();
+  assert.deepEqual(read(two.dir, 'chats/c1.json'), chat(2));
+  assert.equal(two.status().rev, rev + 1, 'the turn is one change');
+  one.stop();
+  two.stop();
+});
+
 test('someone else is turned away', async () => {
   const room = memoryRoom();
   const one = new LiveSync(project({ 'moga.json': { name: 'P' } }), 'room-0002', {
