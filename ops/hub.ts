@@ -14,11 +14,11 @@ import { previewDoc, previewHint } from './component-build.ts';
 import type { ComponentSchema } from '../core/types.ts';
 import { importPackage, records, packageStatus, type ImportResult } from './packages.ts';
 import { bundleRecords, bundleStatus, importBundle, type BundleImport } from './bundles.ts';
-import { CHUNK, componentFolders, joinMedia, readAny, splitMedia, type PackageKind } from './package-format.ts';
+import { CHUNK, componentFolders, joinMedia, readAny, splitMedia, type PackageKind, type Remote } from './package-format.ts';
 import { openProjectPackage, type PackageOrigin } from './project-package.ts';
 import { placeholderOf } from './placeholder.ts';
 import { writeFileAtomic } from './write-atomic.ts';
-import { download, type Download } from './download.ts';
+import { download, downloadGroup, type Download } from './download.ts';
 import { openRemotePack } from './open-link.ts';
 import { addLater } from './media-later.ts';
 import type { MediaInfo } from './media-meta.ts';
@@ -253,42 +253,71 @@ export async function fetchFromHub(p: Project, ref: string, o: { onProgress?: (d
   if (!v) throw new Error(version ? `${name} has no version ${version}` : `${name} has no listed version`);
   if (v.state !== 'listed') throw new Error(`${name}@${v.version} was taken down${v.reason ? `: ${v.reason}` : ''}`);
   const url = `${hubUrl()}/v1/blobs/${v.hash}`;
+  const dir = path.resolve(p.dir);
   // an opaque id for this project, so the Hub can count projects without learning anything about them
-  const project = crypto
-    .createHash('sha256')
-    .update(`moga-project:${path.resolve(p.dir)}`)
-    .digest('base64url')
-    .slice(0, 22);
-  const bytes = await download(url, {
-    label: `${name}@${v.version}`,
-    project: path.resolve(p.dir),
-    headers: { 'x-moga-project': project },
-    key: `hub-${v.hash.replace(/^sha256-/, '').slice(0, 32)}`,
-    ...(typeof v.size === 'number' && v.size > 0 ? { size: v.size } : {}),
-    check: (b) => {
-      const m = readAny(b).manifest;
-      if (m.hash !== v.hash) throw new Error(`it is ${m.hash}, not ${v.hash}`);
-    },
-    ...o,
-  });
-  // a bundle's video and sound are kept apart on the Hub, in pieces: fetched one by one, each checked, then put back
-  const { remote } = readAny(bytes);
-  const pieces = new Map<string, Uint8Array>();
-  for (const [rel, r] of Object.entries(remote))
-    for (const [i, h] of r.chunks.entries())
-      if (!pieces.has(h))
-        pieces.set(
-          h,
-          await download(`${hubUrl()}/v1/chunks/${h}?package=${encodeURIComponent(v.hash)}`, {
-            label: `${name}@${v.version}: ${rel}`,
-            project: path.resolve(p.dir),
-            key: `hub-${h.slice(7, 39)}`,
-            size: Math.min(CHUNK, r.size - i * CHUNK),
-            sha256: h,
-            ...o,
-          }),
-        );
-  return { bytes: pieces.size ? joinMedia(bytes, (_rel, _i, h) => pieces.get(h)!) : bytes, url };
+  const project = crypto.createHash('sha256').update(`moga-project:${dir}`).digest('base64url').slice(0, 22);
+  // the package and its media's pieces are many downloads: one entry for all of them (hub:<name>), told as one, so a
+  // bar shows how far the whole has got instead of starting over with each piece. Its size is the package's and its
+  // media's, read from the version's manifest beside the package's download; until then it is not known.
+  const all = downloadGroup(`hub:${name}`, `${name}@${v.version}`, null, { project: dir, signal: o.signal, onProgress: o.onProgress });
+  const sizeOf = (remote: Remote | undefined) => (typeof v.size === 'number' && v.size > 0 ? v.size : 0) + mediaSize(remote ?? {});
+  void call<{ remote?: Remote }>(`/v1/packages/${enc(name)}/${encodeURIComponent(v.version)}`, { headers: authed() })
+    .then((m) => all.total(sizeOf(m.remote)))
+    .catch(() => {});
+  /** A part's bytes as they come, into the whole. */
+  const counted = () => {
+    let seen = 0;
+    return (d: Download) => {
+      if (d.received > seen) all.add(d.received - seen);
+      seen = Math.max(seen, d.received);
+    };
+  };
+  try {
+    const bytes = await download(url, {
+      label: `${name}@${v.version}`,
+      project: dir,
+      headers: { 'x-moga-project': project },
+      key: `hub-${v.hash.replace(/^sha256-/, '').slice(0, 32)}`,
+      ...(typeof v.size === 'number' && v.size > 0 ? { size: v.size } : {}),
+      check: (b) => {
+        const m = readAny(b).manifest;
+        if (m.hash !== v.hash) throw new Error(`it is ${m.hash}, not ${v.hash}`);
+      },
+      onProgress: counted(),
+      signal: all.signal,
+    });
+    // a bundle's video and sound are kept apart on the Hub, in pieces: fetched one by one, each checked, then put back
+    const { remote } = readAny(bytes);
+    // the package is in: its own size is now known for certain, and its media's from it
+    all.total(Math.max(bytes.length, typeof v.size === 'number' ? v.size : 0) + mediaSize(remote));
+    const pieces = new Map<string, Uint8Array>();
+    for (const [rel, r] of Object.entries(remote))
+      for (const [i, h] of r.chunks.entries())
+        if (!pieces.has(h))
+          pieces.set(
+            h,
+            await download(`${hubUrl()}/v1/chunks/${h}?package=${encodeURIComponent(v.hash)}`, {
+              label: `${name}@${v.version}: ${rel}`,
+              project: dir,
+              key: `hub-${h.slice(7, 39)}`,
+              size: Math.min(CHUNK, r.size - i * CHUNK),
+              sha256: h,
+              onProgress: counted(),
+              signal: all.signal,
+            }),
+          );
+    all.end();
+    return { bytes: pieces.size ? joinMedia(bytes, (_rel, _i, h) => pieces.get(h)!) : bytes, url };
+  } catch (e) {
+    all.end(e);
+    throw e;
+  }
+}
+/** The bytes a package's media come to on the Hub: each piece once, as they are fetched. */
+function mediaSize(remote: Remote): number {
+  const seen = new Map<string, number>();
+  for (const r of Object.values(remote)) for (const [i, h] of r.chunks.entries()) seen.set(h, Math.min(CHUNK, r.size - i * CHUNK));
+  return [...seen.values()].reduce((n, x) => n + x, 0);
 }
 /** What importing a project package gives: a new project, opened from it (the open one is never changed). */
 export type ProjectOpened = ProjectEntry & { later?: number; from: PackageOrigin; opened: true };

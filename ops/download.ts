@@ -92,12 +92,13 @@ export function listDownloads(project?: string): Download[] {
   return project ? all.filter((d) => !d.project || d.project === project) : all;
 }
 
-/** A download made of many (a whole project's files): one entry for all of them, listed and told as one, so a person
- * sees how far the whole has got. Its signal is aborted when it is cancelled (cancelDownload); pass it to each part. */
+/** A download made of many (a whole project's files, a package and its media's pieces): one entry for all of them,
+ * listed and told as one, so a person sees how far the whole has got. Its signal is aborted when it is cancelled
+ * (cancelDownload); pass it to each part. total may be null until it is known (total()). */
 export function downloadGroup(
   url: string,
   label: string,
-  total: number,
+  total: number | null,
   o: { project?: string; signal?: AbortSignal; onProgress?: (d: Download) => void } = {},
 ) {
   const abort = new AbortController();
@@ -131,10 +132,17 @@ export function downloadGroup(
       d.received += n;
       const now = Date.now();
       d.rate = now > t0 ? Math.round((d.received * 1000) / (now - t0)) : 0;
-      if (now - last >= tuning.progressMs || d.received >= total) {
+      if (now - last >= tuning.progressMs || (d.total !== null && d.received >= d.total)) {
         last = now;
         emit(d, opts);
       }
+    },
+    /** how many bytes all of it comes to, once known (never fewer than are already in) */
+    total(n: number) {
+      const t = Math.max(n, d.received);
+      if (t === d.total) return;
+      d.total = t;
+      emit(d, opts);
     },
     /** it ended: done, or failed (cancelled when its signal was aborted) */
     end(e?: unknown) {
