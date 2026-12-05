@@ -33,20 +33,25 @@ export async function sendDuring(text: string, skill: string | undefined, queue:
   });
 }
 
+/** Whether a message sent while the agent answered still waits to go in, so it can be taken back. */
+export const waits = (m: Message) => m.later === 'pending' || m.later === 'queued';
+/** Takes back a message that still waits: the server drops it and the conversation no longer shows it. */
+export async function withdrawMessage(m: Message) {
+  const w = here();
+  const c = chat();
+  if (!c) return;
+  await op('withdraw_message', { chat: c.id, message: m.id });
+  w.run(() => {
+    const cur = chat();
+    if (cur?.id === c.id) chat.set({ ...cur, messages: cur.messages.filter((x) => x.id !== m.id) });
+  });
+}
+
 /** Under a message sent while the agent answered: inserted, waiting to be, or queued; the waiting ones can be taken back. */
 export function Later(props: { m: Message }) {
   const m = props.m;
-  const waiting = m.later === 'pending' || m.later === 'queued';
-  const withdraw = async () => {
-    const w = here();
-    const c = chat();
-    if (!c) return;
-    await op('withdraw_message', { chat: c.id, message: m.id });
-    w.run(() => {
-      const cur = chat();
-      if (cur?.id === c.id) chat.set({ ...cur, messages: cur.messages.filter((x) => x.id !== m.id) });
-    });
-  };
+  const waiting = waits(m);
+  const withdraw = () => withdrawMessage(m);
   return (
     <View class="flex-row items-center gap-(--space-1)" testID={`later-${m.later}`}>
       <Icon name={m.later === 'queued' ? 'clock' : m.later === 'steered' ? 'check' : 'send'} size={14} tone="muted-foreground" />

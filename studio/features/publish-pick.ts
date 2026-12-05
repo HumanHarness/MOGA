@@ -6,7 +6,7 @@
 export type Picked = { kind: string; name: string; title: string; detail: string; tags: string[]; project?: unknown };
 
 /** The library kinds a bundle carries (ops/bundles.ts contentsOf): a colour look is a media row under media/luts/. */
-const BUNDLED = new Set(['component', 'skill', 'rule', 'token', 'media']);
+const BUNDLED = new Set(['composition', 'component', 'skill', 'rule', 'token', 'media']);
 /** MOGA's own skills and the rules a style brings show in every library, and are nobody's to publish (their detail
  * says so, as the server writes it). */
 const NOT_OWN = /^(技能 · MOGA 自带|规则 · 风格)/;
@@ -17,10 +17,10 @@ export const publishable = (r: { kind: string; detail?: string; project?: unknow
 export const publishWay = (rows: { kind: string; detail?: string; project?: unknown }[]): 'component' | 'items' | null =>
   !rows.some(publishable) ? null : rows.length === 1 && rows[0]!.kind === 'component' ? 'component' : 'items';
 
-/** The library item a preview tab shows, when it is one a bundle can carry: a media file, or a skill or rule read as
- * text (a doc tab, "<kind>:<name>"). */
-export function tabItem(t: { kind: string; name: string }): { kind: 'media' | 'skill' | 'rule'; name: string } | null {
-  if (t.kind === 'media') return { kind: 'media', name: t.name };
+/** The library item a preview tab shows, when it is one a bundle can carry: a composition, a media file, or a skill or
+ * rule read as text (a doc tab, "<kind>:<name>"). */
+export function tabItem(t: { kind: string; name: string }): { kind: 'composition' | 'media' | 'skill' | 'rule'; name: string } | null {
+  if (t.kind === 'composition' || t.kind === 'media') return { kind: t.kind, name: t.name };
   const m = t.kind === 'doc' ? /^(skill|rule):(.+)$/.exec(t.name) : null;
   return m ? { kind: m[1] as 'skill' | 'rule', name: m[2]! } : null;
 }
@@ -58,9 +58,9 @@ export function sharedTags(rows: { tags: string[] }[]): string[] {
 }
 
 /** Why a bundle leaves an item out, as a key of publish.skip_*: from its kind and the server's reason. */
-export type LeftOut = 'composition' | 'builtin_skill' | 'style_rule' | 'kit_token' | 'gone' | 'media_name' | 'kind';
+export type LeftOut = 'composition_name' | 'builtin_skill' | 'style_rule' | 'kit_token' | 'gone' | 'media_name' | 'kind';
 export function leftOutWhy(x: { kind: string; why: string }): LeftOut {
-  if (x.kind === 'composition') return 'composition';
+  if (x.why.startsWith('its name: a package names compositions')) return 'composition_name';
   if (/MOGA's own skill/.test(x.why)) return 'builtin_skill';
   if (/comes with the style/.test(x.why)) return 'style_rule';
   if (/kit token/.test(x.why)) return 'kit_token';

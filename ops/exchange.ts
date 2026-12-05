@@ -107,6 +107,8 @@ function free(p: Project, kind: Kind, name: string): string {
 function itemDoc(p: Project, kind: Kind, name: string): Doc {
   return resolveMedia(p.dir, wholeOf(p, kind, name));
 }
+/** A composition with every asset it uses, its files named by path. */
+export const wholeDoc = (p: Project, name: string): Doc => itemDoc(p, 'compositions', name);
 function wholeOf(p: Project, kind: Kind, name: string): Doc {
   if (kind === 'assets') return { assets: { [name]: p.get('assets', name) }, elements: [] } as unknown as Doc;
   const doc = p.get('compositions', name);
@@ -308,6 +310,9 @@ export function exportBundle(
   kind: Kind,
   name: string,
   dir: string,
+  /** false: only the documents, translations, tokens and presets, not the media and component files (a bundle item
+   * carries those as items of their own: bundle-compositions.ts) */
+  copy = true,
 ): {
   bundle: string;
   files: number;
@@ -336,12 +341,12 @@ export function exportBundle(
   for (const m of mediaIn(whole))
     if (fs.existsSync(path.join(p.dir, m))) files.push([path.join(p.dir, m), path.join(out, m)]);
     else missing.push(m);
-  for (const [a, b] of files) {
+  for (const [a, b] of copy ? files : []) {
     fs.mkdirSync(path.dirname(b), { recursive: true });
     fs.copyFileSync(a, b);
   }
   const components = componentsUsed(p, whole);
-  for (const tag of components) fs.cpSync(path.join(componentsDir(p.dir), tag), path.join(out, 'components', tag), { recursive: true });
+  for (const tag of copy ? components : []) fs.cpSync(path.join(componentsDir(p.dir), tag), path.join(out, 'components', tag), { recursive: true });
   const packages = Object.fromEntries(Object.entries(records(p)).filter(([t]) => components.includes(t)));
   const write = (f: string, v: unknown) => {
     fs.mkdirSync(path.dirname(path.join(out, f)), { recursive: true });

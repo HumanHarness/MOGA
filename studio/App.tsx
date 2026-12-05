@@ -15,7 +15,7 @@ import { InPanel } from './ui/spot';
 import { bind, focusScope, here, onScope, perScope, scoped, scopes, ScopeContext, settle, type Win } from './scope';
 import { closed, reopenWindows } from './windows';
 import { Head } from 'nsh/web';
-import { follow, H_HANDLE, Panel, PanelBody, PanelHeader, refs, V_HANDLE, windowSize } from './ui/panel';
+import { besideMark, follow, H_HANDLE, nearPoint, Panel, PanelBody, PanelHeader, refs, V_HANDLE, windowSize } from './ui/panel';
 import { Icon } from './ui/icon';
 import { IconButton } from './ui/button';
 import { ChatPane } from './features/chat';
@@ -62,6 +62,7 @@ import { FormatDialog } from './features/format';
 import { ExportDialog, ExportsPane, EXPORTS } from './features/export';
 import { ChangelogDialog, showWhatsNew } from './features/changelog';
 import { AnalyticsDialog, askAnalytics } from './features/consent';
+import { AskFirst } from './ui/ask';
 import { FeedbackShareDialog } from './features/feedback-share';
 import { LayoutDialog } from './features/setup';
 import { AccountDialogs } from './features/account';
@@ -299,9 +300,13 @@ function DropHint() {
         testID={dropId(d()!)}
       >
         <If when={!d()!.bar}>
-          <View class="flex-row items-center gap-(--space-2) rounded-(--radius-full) bg-primary px-(--space-4) py-(--space-2)">
+          {/* one line, as wide as the room allows (a narrow room ends it in …) */}
+          <View class="max-w-full flex-row items-center gap-(--space-2) rounded-(--radius-full) bg-primary px-(--space-4) py-(--space-2)">
             <Icon name={p()?.icon ?? 'panel-bottom'} size={18} tone="primary-foreground" />
-            <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-primary-foreground" testID="drop-label">
+            <Text
+              class="min-w-0 shrink truncate text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-primary-foreground"
+              testID="drop-label"
+            >
               {d()!.label}
             </Text>
           </View>
@@ -313,11 +318,13 @@ function DropHint() {
           style={{ pointerEvents: 'none', left: d()!.bar!.x, top: d()!.bar!.y, width: d()!.bar!.w, height: d()!.bar!.h }}
           testID="drop-bar"
         />
+        {/* beside the bar, or left of it where the window ends, on one line */}
         <View
           class="absolute rounded-(--radius-full) bg-primary px-(--space-4) py-(--space-2)"
-          style={{ pointerEvents: 'none', left: d()!.bar!.x + d()!.bar!.w + 8, top: d()!.bar!.y + Math.min(d()!.bar!.h, 40) / 2 - 16 }}
+          style={{ pointerEvents: 'none', ...besideMark(d()!.bar!.x + d()!.bar!.w, d()!.bar!.x, d()!.bar!.y + Math.min(d()!.bar!.h, 40) / 2) }}
+          testID="drop-bar-label"
         >
-          <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-primary-foreground" testID="drop-label">
+          <Text class="truncate text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-primary-foreground" testID="drop-label">
             {d()!.label}
           </Text>
         </View>
@@ -326,18 +333,21 @@ function DropHint() {
   );
 }
 
-/** The dragged panel's icon and title, under the pointer. */
+/** The dragged panel's icon and title, under the pointer: one line (a long title ends in …), and whole inside the window
+ * wherever the pointer is, so near an edge it goes to the pointer's other side rather than being squeezed. */
 function DragChip() {
   const p = () => panels().find((x) => x.id === draggingPanel()) ?? draggingTab();
   return (
     <If when={dragAt() && p()}>
       <View
         class="absolute flex-row items-center gap-(--space-2) rounded-(--radius-full) bg-primary px-(--space-4) py-(--space-2) shadow-lg"
-        style={{ pointerEvents: 'none', left: (dragAt()?.x ?? 0) + 12, top: (dragAt()?.y ?? 0) + 12 }}
+        style={{ pointerEvents: 'none', ...nearPoint(dragAt()!) }}
         testID="drag-chip"
       >
         <Icon name={p()!.icon} size={16} tone="primary-foreground" />
-        <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-primary-foreground">{p()!.title}</Text>
+        <Text class="min-w-0 shrink truncate text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-primary-foreground">
+          {p()!.title}
+        </Text>
       </View>
     </If>
   );
@@ -454,6 +464,8 @@ function App() {
       <Launcher />
       {/* the beta: an invite code and an email, or the waitlist, before anything else (released builds only), in every window */}
       <BetaLock />
+      {/* what a menu is about to delete or take back, asked first (ui/ask.tsx), in every window */}
+      <AskFirst />
       {/* what is new, and the launch, show in the first window */}
       <If when={first()}>
         <ChangelogDialog />

@@ -654,3 +654,13 @@ export function setItemMedia(hash: string, name: string, which: 'audio' | 'sprit
     headers: { ...owner("setting a media item's preview"), 'content-type': which === 'audio' ? 'audio/mp4' : 'image/jpeg' },
   });
 }
+
+/** Says what a media item of a published version is, measured from its file (duration, size, frame rate, waveform),
+ * for media published before packing measured them. Its publisher (or MOGA) only. */
+export function setItemInfo(hash: string, name: string, info: MediaInfo) {
+  return call<{ package: string; version: string; media?: MediaInfo }>(`/v1/items/${hash}/media/${encodeURIComponent(name)}/info`, {
+    method: 'POST',
+    body: JSON.stringify(info),
+    headers: { ...owner("setting a media item's info"), 'content-type': 'application/json' },
+  });
+}
