@@ -106,6 +106,14 @@ export class StagePage {
     });
   }
 
+  /** Loads another document into this page (its size too), as a fresh page would show it. */
+  async reload(payload: { doc: { meta?: { width?: number; height?: number } }; tokens: unknown }, scale = this.scale): Promise<void> {
+    Object.assign(this.frame.style, { width: `${payload.doc.meta?.width ?? 1920}px`, height: `${payload.doc.meta?.height ?? 1080}px` });
+    this.scale = scale;
+    this.errors.length = 0;
+    this.meta = await this.load(payload);
+  }
+
   get window(): StageWindow {
     return this.frame.contentWindow as StageWindow;
   }

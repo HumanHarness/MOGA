@@ -45,8 +45,9 @@ const SVG = 'http://www.w3.org/2000/svg';
 /** Above this box area (px²) a layer's streak is one stretched Gaussian, not many copies. */
 const BIG = 640 * 360;
 /**
- * A line in depth (a shape with points): each piece of it a frame-sized SVG of its own, projected, as thick as its
- * distance draws it, blurred and faded by it, at its own z-index. The element itself is left without a transform,
+ * A line in depth (a shape with points): each piece of it an SVG of its own, projected, as thick as its distance draws
+ * it, blurred and faded by it, at its own z-index. Each SVG is only as big as its piece and its stroke: a piece is a
+ * layer of its own, and frame-sized ones made the sample's 3 s trail weigh 1.3 GB on WebKit. The element itself is left without a transform,
  * opacity or z-index, so it makes no layer of its own and its pieces stand between the other elements of the space.
  * Answers the scale its nearest piece is drawn at, or 0 when none shows.
  */
@@ -72,8 +73,7 @@ function paintLine(e: HTMLElement, p: Record<string, any>, line: number[][], cam
     for (let i = 0; i < pieces.length; i++) {
       const svg = document.createElementNS(SVG, 'svg');
       svg.setAttribute('class', 'piece');
-      svg.style.cssText = `position:absolute;left:0;top:0;width:${W}px;height:${H}px;overflow:visible;pointer-events:none`;
-      svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+      svg.style.cssText = 'position:absolute;left:0;top:0;overflow:visible;pointer-events:none';
       svg.appendChild(document.createElementNS(SVG, 'path'));
       box.appendChild(svg);
     }
@@ -96,10 +96,19 @@ function paintLine(e: HTMLElement, p: Record<string, any>, line: number[][], cam
     svg.style.opacity = String(clamp(Number(p.opacity ?? 1)) * seen);
     const blur = (Number(p.blur) || 0) + lensBlur(d, cam);
     svg.style.filter = blur > 0.05 ? `blur(${blur.toFixed(2)}px)` : '';
+    const sw = (Number(p.strokeWidth ?? 8) || 0) * k * s;
+    // the piece's box: its points, with half its stroke (a miter at most twice that) on every side, whole pixels
+    const pad = Math.ceil(sw) + 1;
+    const x0 = Math.floor(Math.min(...qs.map((q) => q.sx))) - pad,
+      y0 = Math.floor(Math.min(...qs.map((q) => q.sy))) - pad;
+    const w = Math.ceil(Math.max(...qs.map((q) => q.sx))) + pad - x0,
+      h = Math.ceil(Math.max(...qs.map((q) => q.sy))) + pad - y0;
+    Object.assign(svg.style, { left: `${x0}px`, top: `${y0}px`, width: `${w}px`, height: `${h}px` });
+    svg.setAttribute('viewBox', `${x0} ${y0} ${w} ${h}`);
     path.setAttribute('d', 'M' + qs.map((q) => `${q.sx.toFixed(1)} ${q.sy.toFixed(1)}`).join(' L'));
     path.setAttribute('fill', 'none');
     path.setAttribute('stroke', p.stroke || 'currentColor');
-    path.setAttribute('stroke-width', String((Number(p.strokeWidth ?? 8) || 0) * k * s));
+    path.setAttribute('stroke-width', String(sw));
   });
   e.dataset.depth = near ? ((cam.lens * cam.zoom) / near).toFixed(1) : '';
   return near;
