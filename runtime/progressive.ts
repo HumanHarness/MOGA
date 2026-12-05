@@ -53,35 +53,6 @@ export function layersAround(C: Compiled, t: number, span = AROUND, theme: 'ligh
 /** The words a set of elements draws: their text and their component attributes (where a component's labels are). */
 export const wordsOf = (layers: CompiledLayer[]) => layers.map((l) => String(l.props.text || '') + JSON.stringify(l.props.attrs || '')).join('');
 
-/**
- * Loads glyphs of font faces (a CSS font shorthand, `700 40px Roboto`), each character of each face asked for once:
- * a later call with characters already asked for waits for those loads, and asks only for the new ones.
- */
-export function glyphs(load: (face: string, text: string) => Promise<unknown>) {
-  const asked = new Map<string, Map<string, Promise<unknown>>>();
-  return (faces: string[], text: string): Promise<unknown> => {
-    // no text at all loads what a space needs, as document.fonts.load does by default
-    const chars = [...new Set(text || ' ')];
-    const waits = new Set<Promise<unknown>>();
-    for (const face of faces) {
-      let mine = asked.get(face);
-      if (!mine) asked.set(face, (mine = new Map()));
-      const fresh = chars.filter((ch) => !mine.has(ch));
-      if (fresh.length) {
-        const p: Promise<unknown> = load(face, fresh.join('')).then(
-          // a face with nothing for these characters (yet: a kept site's stylesheet can come with a later document)
-          // is asked again next time
-          (faces) => (Array.isArray(faces) && !faces.length && fresh.forEach((ch) => mine.get(ch) === p && mine.delete(ch)), faces),
-          () => (fresh.forEach((ch) => mine.get(ch) === p && mine.delete(ch)), []),
-        );
-        for (const ch of fresh) mine.set(ch, p);
-      }
-      for (const ch of chars) waits.add(mine.get(ch)!);
-    }
-    return Promise.all(waits);
-  };
-}
-
 /** The stage's font families by name, as a text element's `font` names them; any other name is a family of its own. */
 export const FONTS: Record<string, string> = {
   sans: '',
@@ -93,26 +64,54 @@ export const FONTS: Record<string, string> = {
 
 /**
  * The glyphs a set of elements draws, in every face the stage may draw them in: the bundled ones in each weight they
- * come in, and each family the documents name that the stage does not bundle (a kept site's own).
+ * come in, and each family the documents name that the stage does not bundle (a kept site's own). Asked as the stage
+ * always asked (every face, the whole text, group after group, which is what WebKit is measured to scrub fastest
+ * after), except that a face that already has every character of the text loaded is not asked again: a load again (an
+ * edit, a tab back) asks for nothing it has.
  */
 export function stageFonts(load: (face: string, text: string) => Promise<unknown>) {
-  const ask = glyphs(load);
-  return (docs: Compiled[], layers: CompiledLayer[]) => {
+  const have = new Map<string, Set<string>>();
+  const has = (face: string, text: string) => {
+    const s = have.get(face);
+    if (!s) return false;
+    for (const ch of text) if (!s.has(ch)) return false;
+    return true;
+  };
+  const ask = (faces: string[], text: string, quiet = false) =>
+    Promise.all(
+      faces.map((face) =>
+        has(face, text)
+          ? null
+          : load(face, text).then(
+              // a face with nothing for these characters (yet: a kept site's stylesheet can come with a later document)
+              // is asked again next time
+              (got) => {
+                if (!Array.isArray(got) || !got.length) return;
+                const s = have.get(face) ?? new Set<string>();
+                for (const ch of text) s.add(ch);
+                have.set(face, s);
+              },
+              (e) => {
+                if (!quiet) throw e;
+              },
+            ),
+      ),
+    );
+  return async (docs: Compiled[], layers: CompiledLayer[]) => {
     const families = [...new Set(docs.flatMap((c) => layersOf(c).map((l) => String(l.props.font || 'sans'))))].filter((f) => !(f in FONTS));
     const text = wordsOf(layers);
-    return Promise.all([
-      ask(
-        ['400', '500', '600', '700', '800'].flatMap((w) => [`${w} 40px Roboto`, `${w} 40px "Noto Sans SC"`, `${w} 40px "Google Sans Flex Variable"`]),
-        text,
-      ),
-      ask(
-        ['400', '500'].flatMap((w) => [`${w} 40px "Noto Serif"`, `${w} 40px "JetBrains Mono"`]),
-        text,
-      ),
-      ask(
-        families.flatMap((f) => ['400', '700'].map((w) => `${w} 40px "${f}"`)),
-        text,
-      ),
-    ]);
+    await ask(
+      ['400', '500', '600', '700', '800'].flatMap((w) => [`${w} 40px Roboto`, `${w} 40px "Noto Sans SC"`, `${w} 40px "Google Sans Flex Variable"`]),
+      text,
+    );
+    await ask(
+      ['400', '500'].flatMap((w) => [`${w} 40px "Noto Serif"`, `${w} 40px "JetBrains Mono"`]),
+      text,
+    );
+    await ask(
+      families.flatMap((f) => ['400', '700'].map((w) => `${w} 40px "${f}"`)),
+      text,
+      true,
+    );
   };
 }

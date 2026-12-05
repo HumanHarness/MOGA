@@ -1,5 +1,5 @@
-// The preview's fonts (runtime/progressive.ts): every glyph of the film loaded before its first frame, as before, each
-// asked for once per page, so loading it again (an edit, a tab back) asks only for new words. Every frame looks as a
+// The preview's fonts (runtime/progressive.ts): every glyph of the film loaded before its first frame, as before; a
+// load again (an edit, a tab back) that brings no new words asks for none. Every frame looks as a
 // render draws it: a jump far away and back, and an edit that brings new words, show what a fresh stage shows.
 // Driven as the Studio drives the stage page (load, frame); needs Chromium, so it runs in local `pnpm check`.
 import { after } from 'node:test';
@@ -34,7 +34,7 @@ const doc = (near: string, far: string) => ({
 });
 type Answer = [number, { type: string; seq?: number; message?: string }];
 
-/** The stage page as the Studio's preview has it; `asked` counts the glyphs it asks the browser to load. */
+/** The stage page as the Studio's preview has it; `asked` counts the times it asks the browser to load glyphs. */
 async function preview() {
   const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
   await page.addInitScript(() => {
@@ -42,7 +42,7 @@ async function preview() {
     w.asked = 0;
     const load = FontFaceSet.prototype.load;
     FontFaceSet.prototype.load = function (font: string, text?: string) {
-      w.asked += [...(text ?? ' ')].length;
+      w.asked++;
       return load.call(this, font, text);
     };
     w.answers = [];
@@ -99,7 +99,7 @@ async function rendered(d: object, t: number) {
 }
 const differs = (a: PNG, b: PNG) => pixelmatch(a.data, b.data, null, a.width, a.height, { threshold: 0 });
 
-test('a load again asks for no glyph it already has, and an edit only for its new words', async () => {
+test('a load again asks for no glyph it already has, and an edit with new words asks again', async () => {
   const page = await preview();
   const d = doc('Hello', '遠くの字幕');
   await load(page, d, 1, 1);
@@ -108,10 +108,9 @@ test('a load again asks for no glyph it already has, and an edit only for its ne
   // the same film again (a tab back, an edit that changes no words)
   await load(page, d, 1, 2);
   assert.equal(await asked(page), first, 'nothing asked again');
-  // two new characters
+  // new words: asked again
   await load(page, doc('Hellos', '遠くの字幕だ'), 1, 3);
-  const more = (await asked(page)) - first;
-  assert.ok(more > 0 && more <= 2 * 20, `asked for ${more} glyph loads, the new characters' in each face`);
+  assert.ok((await asked(page)) > first, 'the new words are asked for');
   await page.close();
 });
 

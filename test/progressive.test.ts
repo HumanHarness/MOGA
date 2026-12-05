@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile } from '../core/core.ts';
-import { glyphs, layersAround, wordsOf } from '../runtime/progressive.ts';
+import { layersAround, stageFonts, wordsOf } from '../runtime/progressive.ts';
 
 const text = (id: string, words: string, start: number, end: number) => ({ id, type: 'text', start, end, props: { text: words, x: 0, y: 0 } });
 const nested = (id: string, composition: string, start: number, props: object = {}) => ({
@@ -52,25 +52,30 @@ test('a nested composition past its end, or faded out, loads nothing first', () 
   assert.equal(wordsOf(layersAround(film([nested('held', 'n', 0, { hold: true })]), 12)).includes('Spät'), true);
 });
 
-test('each glyph of each face is asked for once', async () => {
+test('a face that has every character is not asked again; new words are', async () => {
   const asked: string[] = [];
-  const ask = glyphs(async (face, text) => (asked.push(`${face}:${text}`), [face]));
-  await ask(['A', 'B'], 'abca');
-  assert.deepEqual(asked, ['A:abc', 'B:abc']);
-  // again after an edit: only what is new
-  await ask(['A', 'B'], 'cab d');
-  assert.deepEqual(asked.slice(2), ['A: d', 'B: d']);
-  await ask(['A'], 'dcba');
-  assert.equal(asked.length, 4);
+  const fonts = stageFonts(async (face, text) => (asked.push(`${face.split(' ').slice(2).join(' ')}:${text}`), [face]));
+  const C = film([text('a', 'Hello', 0, 3)]);
+  await fonts([C], layersAround(C, 1));
+  const first = asked.length;
+  assert.ok(first > 0);
+  await fonts([C], layersAround(C, 1));
+  assert.equal(asked.length, first, 'nothing asked again');
+  const D = film([text('a', 'Hello there', 0, 3)]);
+  await fonts([D], layersAround(D, 1));
+  assert.equal(asked.length, 2 * first, 'every face asked again for the new words');
 });
 
-test('a face with nothing for the glyphs yet is asked again', async () => {
-  const asked: string[] = [];
+test('a face with nothing for the text yet is asked again', async () => {
   let have = false;
-  const ask = glyphs(async (face, text) => (asked.push(text), have ? [face] : []));
-  await ask(['Site'], 'xy');
+  const asked: string[] = [];
+  const fonts = stageFonts(async (face, text) => (asked.push(text), have ? [face] : []));
+  const C = film([text('a', 'xy', 0, 3)]);
+  await fonts([C], layersAround(C, 1));
+  const n = asked.length;
   have = true;
-  await ask(['Site'], 'xy');
-  await ask(['Site'], 'xy');
-  assert.deepEqual(asked, ['xy', 'xy']);
+  await fonts([C], layersAround(C, 1));
+  assert.equal(asked.length, 2 * n);
+  await fonts([C], layersAround(C, 1));
+  assert.equal(asked.length, 2 * n, 'now kept');
 });
