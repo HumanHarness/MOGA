@@ -201,7 +201,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     name: 'nest_composition',
     fr: 'FR1',
     description:
-      'Place one composition inside another as an element (as a precomp in After Effects): a 9:16 card in a 16:9 video, a 4K shot shrunk into a frame. The nested one keeps its own size, frame rate, nested compositions and camera and plays from the element\'s `start` (seconds into the element) at `rate`, beginning `in` seconds into it; it plays for its own length (its duration less `in`, over `rate`, after `start`) and then the element ends, like a clip placed on a timeline; with `loop` or `hold` it lasts as long as what holds it, and edit_elements sets another start or end. Its box is w × h (default: its own size, so scale 1 is pixel for pixel; `scale` and keyframes move it like any element), filled by `fit`: contain (whole picture, default), cover (fills, cropped) or fill (stretched). It paints its own background unless its meta.background is "transparent". A composition cannot nest itself, directly or through others. The element is type "composition" with props.composition; change it later with edit_elements.',
+      'Place one composition inside another as an element (as a precomp in After Effects): a 9:16 card in a 16:9 video, a 4K shot shrunk into a frame. The nested one keeps its own size, frame rate, nested compositions and camera and plays from the element\'s `start` (seconds into the element) at `rate`, beginning `in` seconds into it; it plays for its own length (its duration less `in`, over `rate`, after `start`) and then the element ends, like a clip placed on a timeline; with `loop` or `hold` it lasts as long as what holds it, and edit_elements sets another start or end. Its box is w × h (default: its own size, so scale 1 is pixel for pixel; `scale` and keyframes move it like any element), filled by `fit`: contain (whole picture, default), cover (fills, cropped) or fill (stretched); `crop` { x, y, w, h } (its own px) shows only that region of it, fitted into the box (default box: the crop\'s size). It paints its own background unless its meta.background is "transparent". A composition cannot nest itself, directly or through others. The element is type "composition" with props.composition; change it later with edit_elements.',
     mutates: true,
     input: {
       type: 'object',
@@ -217,6 +217,18 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
         h: { type: 'number', exclusiveMinimum: 0, description: "Box height in px (default: the nested composition's height)" },
         scale: { type: 'number', exclusiveMinimum: 0 },
         fit: { enum: ['contain', 'cover', 'fill'], default: 'contain' },
+        crop: {
+          type: 'object',
+          required: ['x', 'y', 'w', 'h'],
+          properties: {
+            x: { type: 'number', minimum: 0 },
+            y: { type: 'number', minimum: 0 },
+            w: { type: 'number', exclusiveMinimum: 0 },
+            h: { type: 'number', exclusiveMinimum: 0 },
+          },
+          additionalProperties: false,
+          description: 'The region of it that shows, in its own px (x, y: top left)',
+        },
         in: { type: 'number', minimum: 0, description: "Seconds into the nested composition at the element's start" },
         start: { type: 'number', minimum: 0, description: 'Seconds into the element it starts playing (held on its first frame before)' },
         rate: { type: 'number', exclusiveMinimum: 0, maximum: 16, description: 'Playback speed (1 = as made)' },
@@ -231,7 +243,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
       const outer = ctx.project.compiled({ composition: i.composition }).meta;
       const id = i.id ?? i.nested;
       const props: Record<string, unknown> = { composition: i.nested, x: i.x ?? outer.width / 2, y: i.y ?? outer.height / 2 };
-      for (const k of ['w', 'h', 'scale', 'fit', 'in', 'start', 'rate', 'loop', 'hold', 'radius']) if (i[k] !== undefined) props[k] = i[k];
+      for (const k of ['w', 'h', 'scale', 'fit', 'crop', 'in', 'start', 'rate', 'loop', 'hold', 'radius']) if (i[k] !== undefined) props[k] = i[k];
       // it lasts as long as it plays, like a clip on a timeline; looped or held, as long as what holds it
       const own = MG.duration(ctx.project.compiled({ composition: i.nested }));
       const plays = (i.start ?? 0) + Math.max(0, own - (i.in ?? 0)) / (i.rate ?? 1);

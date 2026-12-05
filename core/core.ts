@@ -29,6 +29,7 @@ import type {
 } from './types.ts';
 export type * from './types.ts';
 import { namedEase } from './eases.ts';
+import { nestedSize } from './fit.ts';
 import { migrate } from './migrate.ts';
 export { migrate, migrateDoc, migrateNote, DOC_VERSION, isV1 } from './migrate.ts';
 export { namedEase } from './eases.ts';
@@ -421,10 +422,9 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
   function layer(l: Layer, group: string, startFrame: number, endFrame: number): CompiledLayer {
     const a = l.use ? assets[l.use] : null;
     const props: Props = { ...LAYER_DEFAULTS, ...(a && a.props), ...l.props };
-    // a nested composition is drawn at its own size unless the layer gives a box
     const child = (l.type || (a && a.type)) === 'composition' ? nested?.[String(props.composition)] : undefined;
-    if (child && !props.w) props.w = child.meta.width;
-    if (child && !props.h) props.h = child.meta.height;
+    const own = child && nestedSize(props, child.meta.width, child.meta.height); // drawn at its own size (its crop's) unless the layer gives a box
+    if (own) Object.assign(props, { w: props.w || own.w, h: props.h || own.h });
     const keyed = [...((a && a.anim) || []), ...(l.anim || [])].map((seg, j): CompiledSegment => ({
       ...seg,
       at: at(seg.at || 0, { layer: l.id, field: `anim[${j}].at` }) / fps,

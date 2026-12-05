@@ -16,6 +16,7 @@ import {
   siblingGroups,
 } from './core.ts';
 import { depthIssues } from './depth.ts';
+import { cropOf } from './fit.ts';
 import { flightIssues } from './flight-lint.ts';
 import { COMPOSITION_ICONS, LABELS, inlineCompositions, isCompositionIcon, isLabel } from './labels.ts';
 import type { Compiled, CompiledLayer, Components, Issue, MotionLimits, MotionRole, PropSchema, Severity } from './types.ts';
@@ -173,6 +174,7 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
     sev: 'review',
     doc: 'A code layer runs on its own clock (requestAnimationFrame, timers): it renders frame-exact by stepping from its start, so scrubbing back replays it. Set window.seek(t) when the page can draw any time directly.',
   },
+  'composition/crop': { sev: 'error', doc: "A nested composition's crop is not a region inside its frame (x, y, w, h in its own pixels)." },
   'composition/stretched': { sev: 'warn', doc: 'A nested composition is stretched (fit: fill) into a box of another shape, so its picture is distorted.' },
 };
 
@@ -651,14 +653,24 @@ export function lintDoc(
         const name = String(l.props.composition ?? '');
         const child = c.nested?.[name];
         if (!child) add('composition/missing', L, `composition "${name}" does not exist`, 'Name one from list_compositions, or make it with new_composition.');
-        else if (l.props.fit === 'fill') {
-          const a = child.meta.width / child.meta.height,
-            b = Number(l.props.w) / Number(l.props.h);
-          if (Math.abs(a / b - 1) > 0.01)
+        else {
+          const W = child.meta.width,
+            H = child.meta.height,
+            crop = cropOf(l.props, W, H),
+            asked = l.props.crop as Record<string, unknown> | undefined;
+          if (asked !== undefined && (!crop || (['x', 'y', 'w', 'h'] as const).some((k) => asked[k] !== undefined && Number(asked[k]) !== crop[k])))
+            add(
+              'composition/crop',
+              L,
+              `crop ${JSON.stringify(asked)} is not a region inside "${name}" (${W}×${H})${crop ? `: it shows ${crop.w}×${crop.h} at ${crop.x}, ${crop.y}` : ''}`,
+              "Give crop { x, y, w, h } in the nested composition's own pixels, inside its frame.",
+            );
+          const shown = crop ? `${crop.w}×${crop.h} of it` : `${W}×${H}`;
+          if (l.props.fit === 'fill' && Math.abs((crop ? crop.w / crop.h : W / H) / (Number(l.props.w) / Number(l.props.h)) - 1) > 0.01)
             add(
               'composition/stretched',
               L,
-              `"${name}" (${child.meta.width}×${child.meta.height}) is stretched into ${l.props.w}×${l.props.h}`,
+              `"${name}" (${shown}) is stretched into ${l.props.w}×${l.props.h}`,
               'Use fit "contain" or "cover", or give the layer a box of the same shape.',
             );
         }
