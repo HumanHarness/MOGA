@@ -120,122 +120,39 @@ Costs: a comment meant for two elements on the frame is made by picking them fir
 
 Enforced by: `studio/test/comment-previewed.test.tsx` (web target, light and dark: the root with a pick kept, a nested composition's tab, an element's tab; each note's moment and object), `comment-frame.test.tsx`, `frame-keys.test.tsx`; `test/chat.test.ts` (`time-in-element`, and no element at the root).
 
-## 8. Baked frames: the preview keeps the frames it has drawn (proposed)
+## 8. Baked frames: the preview shows a frame made ahead, pixel for pixel the one it would paint
 
 <a id="baked-frames"></a>
-_Proposed 2026-12-05; open question below decides the scope before any code._
+_Accepted 2026-12-05 for Chromium previews; WebKit open (below)._
 
-**Need.** A film played or scrubbed once replays and scrubs at once, after a reload too, without ever showing a frame
-the live stage would not draw, without slowing a scrub, and without pushing iPad Safari over its memory limit (the
-reverted #465/#474/#484 likely got the PWA killed on the sample).
+**Need.** Scrubbing and replaying a heavy film (nested compositions in a camera push, code layers, many elements) stutters when every frame is laid out and painted live. A frame the preview has made once should show at once, after a reload too, and never be a frame the live stage would not paint.
 
-### What WeftCut does (MIT, read at 702e2ef)
+**Decision.**
 
-- **Only Motifs are baked** (HTML graphics captured from offscreen windows). Their preview _is_ the captured raster, so
-  a cached frame equals the live one by construction.
-- **Codec:** zstd level 1 over straight-alpha RGBA, rows cut into up to 8 bands, one zstd frame each with its content
-  checksum (`native/src/motif_frame.rs`, `WCMFRM03`, Rust and libzstd; no JS or wasm codec ships). It replaced LZ4
-  (31–69 % smaller, same encode speed); PNG, zstd-3, deltas and BLAKE3 were measured and rejected (ADR 0078).
-- **Key:** namespace + motif id + content hash + size + fps + duration + props + media and font keys. Placement, trim,
-  transform and opacity are not in it, so a move reuses frames; any prop change is a new key for the whole content.
-- **Tiers:** L0 a byte-bounded LRU of ImageBitmaps (512 MiB default, closed on eviction); L1 a 500 ms lookahead;
-  L2 one file per frame, mtime LRU down to a 90 % low-water mark, 10 % of the disk clamped to 4–64 GiB, frames the
-  session references never evicted, a bake that would overflow pauses instead of evicting.
-- **Preview and bake:** every read goes through one queue with priorities current > ahead > background; a scrub is
-  just `current` requests that outrank the bake; background baking pauses while playing and under memory pressure.
-- **UI:** a status dot per layer and progress in the inspector; no band.
+- **The bake unit is one composition's whole frame, as the preview shows it.** A frame is painted ahead in a headless page laid out exactly as the preview's stage (its width in CSS pixels, its device pixel ratio, the same `load` and `frame` messages: `ops/bake.ts`), taken as PNG, and kept compressed under its key. The stage, where the frame it is asked for is baked, draws that picture over itself instead of laying the frame out (`runtime/baked.ts`, one hook in `renderFrame`); anywhere else it paints live as before.
+- **Same pixels only from the same build.** In-page pictures of the stage (snapdom, HTML-in-Canvas) differ from the paint in 2–3 % of pixels, and two Chromium builds may differ too, so frames are baked only in the very browser build that paints the preview (its brands and full versions, `userAgentData`): MOGA's own Chromium, else the computer's Chrome or Edge (the Windows app's web view is Edge's). A preview in any other build, and any WebKit (Safari, the iPad, the macOS app's web view), gets no baked frames and asks for none.
+- **Key: `ops/frame-keys.ts`**, the render cache's own, with the view (width, ratio, browser) as its capture part. A nested composition is now in the key of the frames that draw it, at the frame of it they draw and only where it can be seen (opacity above 0), not in every frame's (`CACHE_VERSION` 6): an edit inside one re-keys only the frames that show the part that changed. Frames where a video clip shows (the preview decodes those live) and films with no ground of their own (the preview shows its panel through them) are never baked.
+- **Nested compositions are not baked on their own (yet).** A child's picture composited into its parent equals the live paint only when it is drawn 1:1 at whole device pixels: no camera scale, no tilt, no depth of field, no blend reading the parent, no z interleaving. In the sample's main film every child sits in a lens space under a moving camera, so a child bake would be keyed by its on-screen transform and reused almost nowhere; the parent's whole frame covers every case exactly. A `flattenable(child, parent)` check and child units are the next step where a film has flat, unmoving children.
+- **Codec: WeftCut's frame format** (`runtime/baked-format.ts`, from `motif_frame.rs`, MIT): straight-alpha RGBA in up to 8 row bands, each a zstd level 1 frame with its checksum. Node's zlib compresses; the stage decompresses with fzstd (`runtime/fzstd.js`, MIT), into a buffer of its own (7× faster than into one handed to it), in a pool of up to three workers.
+- **Memory and disk.** Decoded pictures live in a ring of 64 MB at most, by distance from the playhead (frames behind it go first), closed on eviction; nothing else is held. Bytes live in the project's cache (`out/cache/bake`, one file per key), read through `/api/bake` and `/baked/<key>` beside `/api/stage`, trimmed oldest-read-first to 90 % of a tenth of the disk, 4–64 GiB (WeftCut's budget). IndexedDB on the web build waits for a producer there: a page cannot bake its own frames (no readback of its paint).
+- **Showing.** A baked frame in the ring shows at once. One baked but not decoded yet keeps the picture on screen until it lands (a few ms) and is painted live if it has not after 60 ms. Prefetch runs ahead the way the playhead moves, at the stride it moves by. Picks, hits and boxes are read after the frame is laid out live under the picture; shown-alone, hidden elements and followed boxes paint live.
+- **Baking in the background** (`studio/features/baked.ts`): a second after the playhead last moved, with nothing playing, the Studio asks the `bake` operation for a dozen frames at a time, nearest the playhead first, widening outward (±1–2 s, ±3–6 s, ±10–20 s, the rest); a press, a scrub, playing or an edit stops it before the next dozen. The bake page stays open between calls, and bakes one call at a time.
+- **UI.** The play bar's track carries a thin line under the baked stretches (`Slider` `band`), in the track's own tones; nothing else.
 
-### Codec, measured here (sample stills, median of 5; Chromium 158 and Playwright WebKit with the iPad Pro 11 profile)
+**What WeftCut does** (read at 702e2ef): only Motifs (HTML graphics captured offscreen) are baked, and their preview _is_ the captured raster, so cache and live are equal by construction. Key: package content hash, size, fps, duration, props, media and fonts; placement, trim and opacity outside it; any prop change re-keys the whole Motif. Tiers: an ImageBitmap LRU (512 MiB), a 500 ms lookahead, disk files under an mtime LRU to 90 %. One queue, current > ahead > background; background baking pauses while playing. A status dot per layer, no band.
 
-| frame (1080p → 960×540) | zstd-1 (wasm) size · enc · dec | PNG size · enc · dec   | WebP q1 size · enc · dec | lossless |
-| ----------------------- | ------------------------------ | ---------------------- | ------------------------ | -------- |
-| busy, 1080p, Chromium   | 860 K · 10 ms · 11 ms          | 857 K · 25 ms · 18 ms  | 716 K · 117 ms · 34 ms   | all      |
-| busy, 1080p, WebKit     | 860 K · 11 ms · 9 ms           | 682 K · 159 ms · 37 ms | 716 K · 107 ms · 39 ms   | all      |
-| busy, 960×540, WebKit   | 251 K · 3 ms · 2 ms            | 207 K · 42 ms · 10 ms  | 203 K · 20 ms · 11 ms    | all      |
-| flat, 960×540, WebKit   | 14 K · 1 ms · 2 ms             | 22 K · 18 ms · 5 ms    | 142 K · 12 ms · 10 ms    | all      |
+**Codec, measured** (sample stills; Chromium 158 and Playwright WebKit, iPad Pro 11 profile, median of 5):
 
-Lossy WebP q0.9 and JPEG q0.9 are 5–10× smaller but change pixels by up to 70 levels, so they cannot pass "a cached
-frame equals the live one". `deflate-1` (fflate, pure JS) is zstd's size at 5–10× the time. Real iPad Safari does not
-encode WebP from a canvas (Playwright's WebKit does), another reason not to lean on `convertToBlob`. **Choice: WeftCut's
-format and level (banded zstd-1, checksummed), through a ~200 KB zstd wasm in a worker**, plus the ImageData →
-ImageBitmap step (1–14 ms). The Rust file cannot be reused as code in a browser; the format and constants are ported
-with WeftCut's MIT notice, as `core/eases.ts` carries Anime.js's.
+| 960×540, busy frame | zstd-1 (WeftCut)   | PNG   | WebP q1 | WebP q0.9 / JPEG q0.9                 |
+| ------------------- | ------------------ | ----- | ------- | ------------------------------------- |
+| size                | 251 K              | 207 K | 203 K   | 34 K / 57 K                           |
+| encode (WebKit)     | 3 ms               | 42 ms | 20 ms   | 38 / 5 ms                             |
+| decode              | 2 ms wasm, 5 ms JS | 10 ms | 11 ms   | 7 / 10 ms, up to 70 levels off: lossy |
 
-### The blocker: the browser cannot read back what the live stage drew
+**Measured** (`node scripts/bench-baked.ts`, median of 3; moga-promo 10–13 s, the camera push through three filtered nested compositions; a stress film of four nested compositions, six canvas code layers, sixty moving elements, a clip and music): see the PR (#490). Highlights in Chromium: scrub p95 from 345–381 ms to 50 ms, frames reaching the screen in a free 60 Hz drag from about half to 98 %, replay from 28–42 fps (gaps up to 600 ms) to 50–60 fps; WebKit unchanged (it paints live).
 
-The stage is DOM. Measured on the sample's main film (`moga-promo`, 94 s at 60 fps):
+**Costs.** A frame bakes in 70–250 ms of a background Chromium page (paint and screenshot); 3.8 MB for 3 s of the main film at 960 px, 14 MB for 4 s of the stress film. A preview in a browser build MOGA cannot start (an iPad, the macOS app's WKWebView, a Chrome other than the installed one) gains nothing yet.
 
-|                                        | Chromium                                           | WebKit (iPad Pro 11)              |
-| -------------------------------------- | -------------------------------------------------- | --------------------------------- |
-| live: frame asked → painted, p50 / p95 | 59 ms / 150 ms                                     | 101 ms / 1 522 ms                 |
-| picture of the stage in the page       | 0.5–0.9 s per frame                                | 1.9–11.9 s per frame              |
-| that picture vs a screenshot           | 2–3 % of pixels differ, up to 0.8 % by > 16 levels | 2.5 % differ, up to 0.9 % by > 16 |
+**Open.** WebKit: a producer in the preview's own engine (a hidden web view that can be read back, or Playwright WebKit proved identical to the system's); the web build's IndexedDB store once a producer exists there; child units for flat nested compositions; a manual "bake this stretch" in the preview menu.
 
-So a cache would help a lot (a decoded frame shows in under 15 ms where WebKit takes 0.1–1.5 s), but:
-
-1. **No in-page capture is pixel-identical to the live paint**, in either engine (snapdom's SVG path or Chromium's
-   HTML-in-Canvas; `drawElementImage` exists only in Chromium 157+). The "cached == live" test cannot pass as stated.
-2. **On WebKit a capture costs 2–12 s of main thread per frame** and clones the whole stage DOM with its fonts inlined:
-   baking around the playhead would block scrubbing and is exactly the memory spike that can get the PWA killed.
-
-Where the pixels can come from instead:
-
-- **The render** (`ops/render.ts` `renderToCache`: headless Chromium screenshots keyed by `ops/frame-keys.ts`). The
-  rules already say "the preview is the render", and on macOS it is _more_ faithful than the WKWebView's live paint
-  (adjustments get the real shader, not the SVG approximation). Desktop: the preview's cache is filled by the same
-  pipeline at preview scale, stored lossless; "accurate" then means "equals what export writes for that frame", which
-  is testable bit for bit. Web: no render pipeline but snapdom, see 2.
-- **Chromium web only:** bake with HTML-in-Canvas in a hidden stage (0.5–0.9 s a frame), accurate to the export, not to
-  the live paint.
-
-**Recommendation (needs a yes before code):** redefine the accuracy bar as _a baked frame is bit-identical to the
-render of that frame_ (the export's pixels), ship desktop first (render pipeline → project disk cache, served through an
-operation), Chromium web second (HTML-in-Canvas bake into IndexedDB), and on WebKit/iPad only _read_ baked frames,
-never capture: a project opened on the iPad gets baked frames only if they arrive from elsewhere (none today), so the
-iPad gains nothing until a cloud or desktop bake exists. If the bar must stay "equals the live paint", no pixel cache
-can meet it in a browser, and the speed must come from the live path (the preview-perf work).
-
-### Key and invalidation
-
-The key is `frameKeys()` (`ops/frame-keys.ts`, version 5 after #487) with `quality: 'bake'` and the preview's scale,
-asked for through a new read-only operation (`frame_keys`: composition, frame range, theme, lang, scale → keys), so
-the browser never re-derives it and an edit invalidates what the render cache invalidates. Two gaps found:
-
-- **Nested compositions are in the global part of the key**: editing one nested composition re-keys every frame of
-  the film, not only the frames it shows on. "An edit invalidates exactly the affected frames" needs the nested
-  hash moved to the frames that draw it (also speeds renders; a `CACHE_VERSION` bump).
-- The stage code hash reads `runtime/` files from disk; on the web build it must hash the bundled stage instead.
-
-What the preview draws but the key does not cover is never served from the cache: solo / hidden elements, picks and
-guides drawn on the stage, a code element without `seek` mid-replay, a video layer whose stills are not decoded.
-
-### Memory, quota and eviction
-
-- **Decoded ring:** at most 24 ImageBitmaps at preview size (960×540×4 ≈ 2 MB each, ≈ 50 MB), by distance from the
-  playhead with frames behind given up first (WeftCut's FrameRing), closed on eviction. Never a whole film in memory.
-- **Compressed store:** IndexedDB on the web (one object store: key → bytes, plus composition, frame and last-used),
-  the project's cache directory on the desktop. Budget = min(25 % of `navigator.storage.estimate().quota`, 1 GiB)
-  on the web, WeftCut's 10 % of disk clamped to 4–64 GiB on the desktop; LRU by last use down to 90 %; frames of the
-  open composition at its current keys evicted last. `navigator.storage.persist()` asked once a bake has stored
-  something. A failed write (quota) stops baking for the session.
-- The main film at 960×540 is about 5 659 × 50–250 KB ≈ 0.3–1.4 GB: the budget holds a stretch, not always the film.
-
-### Baking in the background
-
-When the preview is still for 1 s and nothing is pending: bake outward from the playhead (2 s ahead, 1 s behind,
-then wider), one frame at a time in an idle callback, the encode in a worker. Any pointer down on the stage, play-bar
-drag or keyframe edit stops it at the next frame boundary; it resumes 1 s after the last interaction. Playing
-paints from the ring when the frames ahead are decoded, else live (never waits for the cache).
-
-### In the UI
-
-The Studio has no timeline ([1](#no-timeline)); the play bar is the place. A thin band along the play bar's track in
-`bg-primary/25` (the existing ticks' tonal style, `studio/features/playbar-ticks.tsx`) marks baked stretches of the
-composition shown; nothing else. Light and dark, iPad and desktop screenshots with the PR.
-
-### The narrow hook
-
-New module `runtime/baked.ts` (ring, decode, show a picture over the stage, hit/miss counters) and
-`studio/features/baked.ts` (keys, store, budget, the bake scheduler, the band). The only runtime change: the stage's
-`frame` handler asks `baked.show(n)` before `drawSoon()` and hides the picture on any live draw. Nothing in
-`runtime/runtime.ts`.
+Enforced by: `test/baked.test.ts` (render tests: baked equals live pixel for pixel at a desktop's and an iPad's pixel ratio and through the camera push; an edit leaves baked only unchanged frames; a pick reads the frame's layout; another build gets nothing), `test/frame-keys.test.ts` (an edit inside a nested composition re-keys only the frames that show it), `test/baked-format.test.ts`, `studio/test/baked-band.test.tsx`.

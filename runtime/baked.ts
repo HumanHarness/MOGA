@@ -10,21 +10,26 @@
 // is on, the stage paints live.
 
 type Keys = { fps: number; keys: (string | null)[]; baked: boolean[] };
-type Answer = { key: string; bmp?: ImageBitmap; bytes?: number; error?: string };
+type Answer = { key: string; bmp?: ImageBitmap; bytes?: number; ms?: { fetch: number; decode: number }; error?: string };
 
 /** The ring's size in bytes: a few full frames at the preview's size (a 2× iPad frame is about 10 MB). */
 const RING_BYTES = 64 * 2 ** 20;
-/** Frames asked for around the playhead, each way (ahead first while playing). */
-const AROUND = 6;
-/** Frames asked for at once: a scrub that races ahead drops the older asks. */
-const IN_FLIGHT = 2;
+/** Frames asked for around the playhead: ahead (the way it moves) and behind. */
+const AHEAD = 8;
+const BEHIND = 2;
+/** Decoders working at once, each on one frame: a scrub that races ahead drops the older asks. */
+const WORKERS = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1));
+/** How long a baked frame still decoding may keep the picture on screen before the frame is painted live (ms): a
+ * decode takes a few ms, a heavy frame's paint ten times that. */
+const HOLD_MS = 60;
+const AROUND = AHEAD + BEHIND;
 
 let state: { q: string; k: Keys } | null = null;
 let loading: Promise<void> | null = null;
 let canvas: HTMLCanvasElement | null = null;
 let shown: string | null = null;
-/** The decoding worker; false where the page may not start one. */
-let worker: Worker | null | false = null;
+/** The decoding workers, each with the frame it decodes; false where the page may not start one. */
+let workers: { w: Worker; key: string | null }[] | null | false = null;
 const ring = new Map<string, { bmp: ImageBitmap; bytes: number; n: number }>();
 let ringBytes = 0;
 const asked = new Set<string>();
@@ -33,7 +38,16 @@ let at = 0;
 let off = false;
 let bypass = false;
 /** Counts for the bench and the tests: frames shown baked, painted live, and pictures decoded. */
-export const counts = { shown: 0, live: 0, decoded: 0 };
+export const counts = { shown: 0, live: 0, decoded: 0, held: 0, late: 0, fetchMs: 0, decodeMs: 0 };
+/** The frame on screen and when it got there (performance.now()), baked or painted: what the bench times a scrub by. */
+const screen = { n: -1, at: 0 };
+const onScreen = (n: number) => ((screen.n = n), (screen.at = performance.now()));
+/** A baked frame asked for that is still decoding: the picture on screen stays until it lands, or HOLD_MS. */
+let waiting: { key: string; t: number; n: number; timer: ReturnType<typeof setTimeout> } | null = null;
+function unwait() {
+  if (waiting) clearTimeout(waiting.timer);
+  waiting = null;
+}
 
 /** The view the keys are for: the page's width in CSS pixels (what runtime/host.ts fits the stage to), its pixel ratio,
  * and the browser that paints it, brand and full version (a frame is the same pixels only from the same build). */
@@ -114,21 +128,46 @@ export function paintLive(on: boolean) {
  */
 export function show(t: number): boolean {
   const s = state;
-  if (!s || off || bypass) return (hide(), false);
-  const n = Math.round(t * s.k.fps);
+  const n = Math.round(t * (s?.k.fps ?? window.MOGA?.compiled?.meta.fps ?? 30));
+  if (!s || off || bypass) return (hide(), onScreen(n), false);
   const forward = n >= at;
+  const stride = Math.max(1, Math.min(30, Math.abs(n - at)));
   at = n;
   const key = s.k.keys[n];
   const got = key && s.k.baked[n] ? ring.get(key) : undefined;
-  ask(n, forward);
-  if (!got) {
-    counts.live++;
-    return (hide(), false);
+  ask(n, forward, stride);
+  unwait();
+  if (got) {
+    if (shown !== key) draw(got.bmp);
+    shown = key!;
+    counts.shown++;
+    onScreen(n);
+    return true;
   }
-  if (shown !== key) draw(got.bmp);
-  shown = key!;
-  counts.shown++;
-  return true;
+  if (key && s.k.baked[n]) {
+    // baked but not decoded yet: it lands sooner than a heavy frame paints; past HOLD_MS it is painted live after all
+    counts.held++;
+    waiting = {
+      key,
+      t,
+      n,
+      timer: setTimeout(() => {
+        const w = waiting;
+        if (!w || w.key !== key) return;
+        waiting = null;
+        counts.late++;
+        bypass = true;
+        try {
+          window.renderFrame(w.t);
+        } finally {
+          bypass = false;
+        }
+      }, HOLD_MS),
+    };
+    return true;
+  }
+  counts.live++;
+  return (hide(), onScreen(n), false);
 }
 /** Paints the frame live now if a baked picture stands in for it, so the layout under it is the frame's. */
 export function live(paint: () => void) {
@@ -143,6 +182,7 @@ export function live(paint: () => void) {
 }
 
 function hide() {
+  unwait();
   if (canvas && shown) canvas.style.display = 'none';
   shown = null;
 }
@@ -168,19 +208,30 @@ function draw(bmp: ImageBitmap) {
 }
 
 window.mogaBaked = show;
+/** For the bench and the tests: what was shown baked, painted live, decoded, and what the ring holds. */
+(window as unknown as { mogaBakedStats: () => object }).mogaBakedStats = () => ({
+  ...counts,
+  worker: workers !== false,
+  ring: ring.size,
+  ringMB: ringBytes / 2 ** 20,
+  screen: { ...screen },
+});
 
-/** Asks for frame n and the frames around it that are baked and not held, nearest first (ahead first going forward). */
-function ask(n: number, forward: boolean) {
+/** Asks for frame n and the frames around it that are baked and not held, nearest first: ahead the way the playhead
+ * moves, at the stride it moves by (a fast drag skips frames, and so does what is asked for). */
+function ask(n: number, forward: boolean, stride: number) {
   const s = state!;
   const order: number[] = [n];
-  for (let d = 1; d <= AROUND; d++) order.push(...(forward ? [n + d, n - d] : [n - d, n + d]));
+  const dir = forward ? 1 : -1;
+  for (let d = 1; d <= AHEAD; d++) order.push(n + d * dir * stride);
+  for (let d = 1; d <= BEHIND; d++) order.push(n - d * dir);
   queue = order.filter((m) => m >= 0 && m < s.k.keys.length && s.k.baked[m] && !ring.has(s.k.keys[m]!) && !asked.has(s.k.keys[m]!));
   pump();
 }
 function pump() {
   const s = state;
   if (!s) return;
-  while (asked.size < IN_FLIGHT && queue.length) {
+  while (asked.size < (workers ? workers.length : 1) && queue.length) {
     const key = s.k.keys[queue.shift()!]!;
     if (ring.has(key) || asked.has(key)) continue;
     asked.add(key);
@@ -189,14 +240,27 @@ function pump() {
 }
 /** Decodes a frame in the worker, or here where the page may not start one. */
 function decode(key: string, url: string) {
-  if (worker === null)
+  if (workers === null)
     try {
-      worker = new Worker(new URL('./baked-worker.ts', import.meta.url), { type: 'module' });
-      worker.onmessage = (e: MessageEvent<Answer>) => landed(e.data);
+      const pool = Array.from({ length: WORKERS }, () => ({
+        w: new Worker(new URL('./baked-worker.ts', import.meta.url), { type: 'module' }),
+        key: null as string | null,
+      }));
+      for (const x of pool)
+        x.w.onmessage = (e: MessageEvent<Answer>) => {
+          x.key = null;
+          landed(e.data);
+        };
+      workers = pool;
     } catch {
-      worker = false;
+      workers = false;
     }
-  if (worker) return worker.postMessage({ key, url });
+  const free = workers ? workers.find((x) => !x.key) : null;
+  if (free) {
+    free.key = key;
+    return free.w.postMessage({ key, url });
+  }
+  if (workers) return asked.delete(key);
   import('./baked-worker.ts')
     .then((m) => m.decodeFrame(url))
     .then(
@@ -204,7 +268,11 @@ function decode(key: string, url: string) {
       (e: Error) => landed({ key, error: String(e) }),
     );
 }
-function landed({ key, bmp, bytes }: Answer) {
+function landed({ key, bmp, bytes, ms }: Answer) {
+  if (ms) {
+    counts.fetchMs += ms.fetch;
+    counts.decodeMs += ms.decode;
+  }
   asked.delete(key);
   const s = state;
   const n = s ? s.k.keys.indexOf(key, Math.max(0, at - AROUND * 4)) : -1;
@@ -216,8 +284,15 @@ function landed({ key, bmp, bytes }: Answer) {
   ring.set(key, { bmp, bytes: bytes!, n });
   ringBytes += bytes!;
   trim(key);
-  // the frame the playhead is on, painted live meanwhile: its picture is the same pixels, and stands in from now on
-  if (!shown && !off && s.k.keys[at] === key) {
+  // the frame asked for: on screen now
+  if (waiting?.key === key && !off) {
+    onScreen(waiting.n);
+    unwait();
+    draw(bmp);
+    shown = key;
+    counts.shown++;
+  } else if (!shown && !off && s.k.keys[at] === key) {
+    // painted live meanwhile: its picture is the same pixels, and stands in from now on
     draw(bmp);
     shown = key;
   }

@@ -292,6 +292,10 @@ _Avoid_: handbook, craft, playbook
 Painting a composition's frames into a video file.
 _Avoid_: export (for this), encode
 
+**Baked frame** (烘焙帧):
+A frame of a composition the preview made ahead, in the very browser that shows the preview and laid out as it is, kept compressed under the frame's key and shown instead of painting the frame: the same pixels. An edit makes the frames it changes unbaked. The play bar marks the baked stretches.
+_Avoid_: cached frame (the render's frame cache is another store), pre-render, proxy
+
 **Ground**:
 What a composition paints behind its elements: its `meta.background` (a colour token or a colour), or nothing when that is `"transparent"`, as a new composition starts. Where nothing is painted, the Studio's preview shows its own panel, a still PNG, a WebM or a ProRes 4444 .mov keeps the transparency, and an MP4 is black. A composition that names no background is from before and paints the surface.
 _Avoid_: canvas colour, backdrop
