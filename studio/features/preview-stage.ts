@@ -65,9 +65,6 @@ export const post = (m: object) => {
 };
 export const ready = scoped(false);
 export const stageHtml = scoped('');
-/** Playing waits for frames the stage has not drawn yet (it says `buffering`): it never skips one, it stalls instead
- * (runtime/pace.ts). The play button shows a ring meanwhile. */
-export const buffering = scoped(false);
 /** Measured playback frame rate from the stage's own `time` messages (null until a run has played). */
 export const playbackFps = scoped<number | null>(null);
 /** The stage's page by its address, for MOGA in the phone app (in-app.ts): a page the service worker controls. */
@@ -284,8 +281,7 @@ export function onMessage(data: string) {
     playhead.set(t);
     const b = (m as { boxes?: FollowedBox[] }).boxes;
     if (b) onBoxes(b);
-  } else if (m.type === 'buffering') buffering.set(!!(m as { on?: boolean }).on && playing());
-  else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? []);
+  } else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? []);
   else if (m.type === 'ended') {
     // a layer's tab plays its element's stretch over and over, and with the loop on, so does the whole composition
     const from = layerSpan()?.from ?? (looping() ? 0 : null);
@@ -309,7 +305,6 @@ export function onMessage(data: string) {
 }
 export function load() {
   const w = here();
-  buffering.set(false);
   const seq = ++st().loadSeq;
   st().loadAt = Date.now();
   note('debug', 'stage.load', { data: { seq, composition: composition() ?? null, asset: asset() ?? null, reference: reference() ? 'yes' : null } });
@@ -390,7 +385,6 @@ scopeEffect(() => {
   clearInterval(st().timer);
   const own = st();
   if (!playing()) {
-    buffering.set(false);
     if (own.playAt && own.playFrames >= 5) {
       const ms = Math.round(performance.now() - own.playAt);
       const fps = ms > 0 ? +(own.playFrames / (ms / 1000)).toFixed(1) : 0;
