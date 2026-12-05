@@ -2,7 +2,8 @@
 // review notes, a reference video with a mark, and a conversation with messages (written, not generated, so no model
 // is needed). Prints the project's folder.
 // `--lang en` writes everything a person or the agent says in English (the Studio's English pictures), else Chinese.
-// `--nested` adds compositions nested in others (badge used once, stamp three times; studio/test/used-in.test.tsx).
+// `--nested` adds compositions nested in others (badge used once, stamp three times; studio/test/used-in.test.tsx), and
+// a reel of two shots stacked in one place that play one after the other (studio/test/nested-pick.test.tsx).
 //   node scripts/studio-seed.ts [--reference <video>] [--lang en] [--nested]   then   node cli/moga.ts serve --project <dir> --port 8790
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -296,6 +297,16 @@ if (process.argv.includes('--nested')) {
     composition: film(L('片头', 'Intro'), [nest('badge-a', 'badge', 1, 3, 300), nest('stamp-a', 'stamp', 3, 5, 780)]),
   });
   await run('put_composition', { name: 'outro', composition: film(L('片尾', 'Outro'), [nest('stamp-b', 'stamp', 0, 2), nest('stamp-c', 'stamp', 4, 8)]) });
+  // shots stacked in one place, each element spanning the whole reel as nests made before they took their own length:
+  // shot-one plays 0–2 s on top, shot-two from 4 s under it (studio/test/nested-pick.test.tsx)
+  await run('put_composition', { name: 'shot-one', composition: card(L('第一镜', 'Shot one'), 'one', '{md.sys.color.primary-container}') });
+  await run('put_composition', { name: 'shot-two', composition: card(L('第二镜', 'Shot two'), 'two', '{md.sys.color.tertiary-container}') });
+  const full = (id: string, composition: string, start: number) => ({
+    id,
+    type: 'composition',
+    props: { composition, x: 960, y: 540, w: 1920, h: 1080, start },
+  });
+  await run('put_composition', { name: 'reel', composition: film(L('样片', 'Reel'), [full('shot-two', 'shot-two', 4), full('shot-one', 'shot-one', 0)]) });
 }
 await clipsSettled();
 await ctx.renderer.close();
