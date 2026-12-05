@@ -666,3 +666,27 @@ test('a hand-keyed "+N" / "-N" is relative to where the layer rests, as in a pre
   assert.equal(layerProps(dot, 0, c).x, 50);
   assert.equal(layerProps(dot, 2, c).y, 160);
 });
+
+test("an attr:<prop> keyed with no resting value rests at the component's attrs, else its schema default, before its first keyframe", async () => {
+  const { compile, layerProps } = await import('../core/core.ts');
+  const shape = (id: string, attrs: Record<string, unknown>) => ({
+    id,
+    type: 'component',
+    props: { tag: 'm3e-shape', x: 100, y: 100, w: 40, h: 40, attrs },
+    anim: [{ prop: 'attr:rotation', to: -80, at: 2, dur: 1, ease: 'linear' }],
+  });
+  const c = compile(
+    {
+      version: 2,
+      meta: { width: 400, height: 400, fps: 10, duration: 4, theme: 'light' },
+      elements: [shape('bare', {}), shape('turned', { rotation: 30 })],
+      components: { 'm3e-shape': { code: '', v: '1', props: { rotation: { type: 'number', default: 0 } } } },
+    },
+    ctx.project.tokens(),
+  );
+  const [bare, turned] = c.groups[0]!.layers;
+  assert.equal(layerProps(bare!, 1, c)['attr:rotation'], 0);
+  assert.equal(layerProps(bare!, 2.5, c)['attr:rotation'], -40);
+  assert.equal(layerProps(turned!, 1, c)['attr:rotation'], 30);
+  assert.equal(layerProps(turned!, 2.5, c)['attr:rotation'], -25);
+});
