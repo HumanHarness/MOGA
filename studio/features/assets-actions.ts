@@ -6,11 +6,14 @@ import { op, type Ref } from '../api';
 import { draftSkill, examples, mention, openTab, refresh, tell, tellError, unmention } from '../store';
 import { isOpen, openSide, PREVIEW } from '../panels';
 import { here } from '../scope';
-import type { MenuEntry } from '../ui/menu';
-import { startPublish, startPublishFolder, startPublishItems } from './publish';
+import type { MenuEntries, MenuEntry } from '../ui/menu';
+import { afterYes } from '../ui/ask';
+import { RENAMED, renameItem } from './rename-item';
+import { copy } from './copy';
+import { startPublishFolder, startPublish, startPublishItems } from './publish';
 import { descriptionOf, publishWay } from './publish-pick';
 import { seek } from './assets-example';
-import { pickedRows } from './assets-folders';
+import { allFolders, moveRows, pickedRows } from './assets-folders';
 import { browse, importing, keyOf, picked, type Row } from './assets-library';
 import { tagging, taggable } from './assets-tags';
 import { importTokens } from './assets-tokens';
@@ -116,49 +119,117 @@ export const refOf = (r: Row): Ref | null =>
 
 /** The menu a right click (or a held finger on a touch screen) opens on a row or a card: what its buttons do and more.
  * It acts on everything picked when the row is among them (as Finder's does), else on the row alone. */
-export const menuOf = (r: Row) => (): MenuEntry[] => {
+export const menuOf = (r: Row) => (): MenuEntries => {
   if (r.project)
     return [
       {
         label: tr('library.import'),
+        icon: 'folder-input',
         disabled: !!importing(),
         onSelect: () => void importRow(r),
       },
     ];
   const rows = picked().includes(keyOf(r)) ? pickedRows().filter((x) => !x.project) : [r];
   const many = rows.length > 1;
-  const out: MenuEntry[] = [];
-  if (!many && opens(r)) out.push({ label: tr('library.menu_open'), onSelect: () => open(r) });
+  const out: (MenuEntry | false)[] = [];
+  if (!many && opens(r)) out.push({ label: tr('library.menu_open'), icon: 'app-window', onSelect: () => open(r) });
   const cited = rows.filter((x) => x.kind === 'skill' || refOf(x));
   if (cited.length)
     out.push({
       label: cited.length > 1 ? tr('library.cite_n', { n: cited.length }) : tr('library.menu_cite'),
+      icon: 'at-sign',
       onSelect: () => (cited.length > 1 ? citeAll(cited) : cite(cited[0]!)),
     });
   const o = outOf(rows);
   if (o.comps.length)
     out.push({
       label: o.comps.length > 1 ? tr('library.export_as_video', { n: o.comps.length }) : tr('library.export_as_video_one'),
+      icon: 'film',
       onSelect: () => openExport(o.comps),
     });
   if (o.files.length)
     out.push({
       label: o.files.length > 1 ? tr('library.export_as_files', { n: o.files.length }) : tr('library.export_as_file_one'),
+      icon: 'download',
       onSelect: () => exportVia(rows, 'files'),
     });
   if (rows.every(taggable))
     out.push({
       label: tr('library.tags.edit'),
+      icon: 'hash',
       onSelect: () => {
         // the editor opens from the tag button of what is picked
         if (!many) picked.set([keyOf(r)]);
         tagging.set(many ? 'picked' : `${r.kind}-${r.name}`);
       },
     });
+  // to the Marketplace: one project component as its own package, anything else a bundle carries as a bundle
   const publishing = publishEntry(rows);
   if (publishing) out.push(publishing);
+  // filing, naming and deleting: what the library's operations already do, from the menu
+  const filed = rows.filter((x) => FILED.has(x.kind));
+  out.push(
+    { type: 'separator' },
+    filed.length > 0 && {
+      label: tr('menu.library.move'),
+      icon: 'folder-input',
+      submenu: [
+        { label: tr('library.top'), icon: 'house', onSelect: () => void moveRows(filed, '') },
+        ...allFolders().map((f) => ({ label: f, icon: 'folder' as const, onSelect: () => void moveRows(filed, f) })),
+      ],
+      testID: `menu-move-${r.kind}-${r.name}`,
+    },
+    !many &&
+      RENAMED.has(r.kind) && {
+        label: tr('menu.library.rename'),
+        icon: 'pencil-line',
+        onSelect: () => void renameItem(r.kind, r.name, r.title),
+        testID: `menu-rename-${r.kind}-${r.name}`,
+      },
+    !many && { label: tr('menu.copy_name'), icon: 'copy', onSelect: () => void copy(r.name, r.title), testID: `menu-copy-${r.kind}-${r.name}` },
+  );
+  const gone = rows.filter((x) => DELETE[x.kind]);
+  if (gone.length && gone.length === rows.length)
+    out.push(
+      { type: 'separator' },
+      {
+        label: tr('menu.library.delete'),
+        icon: 'trash',
+        destructive: true,
+        onSelect: afterYes(
+          {
+            title: many ? tr('menu.library.delete_ask_n', { n: gone.length }) : tr('menu.library.delete_ask', { name: r.title }),
+            body: tr('menu.library.delete_body'),
+            action: tr('menu.delete'),
+          },
+          () => deleteRows(gone),
+        ),
+        testID: `menu-delete-${r.kind}-${r.name}`,
+      },
+    );
   return out;
 };
+
+/** What a library folder can hold (move_to_folder's kinds). */
+const FILED = new Set(['composition', 'asset', 'reference', 'template', 'example']);
+/** How each kind the library can delete is deleted (a commit each, which History brings back). */
+const DELETE: Partial<Record<string, (r: Row) => Promise<unknown>>> = {
+  composition: (r) => op('delete_composition', { name: r.name }),
+  asset: (r) => op('delete_asset', { name: r.name }),
+  reference: (r) => op('delete_reference', { path: r.name }),
+  example: (r) => op('remove_example', { id: r.name }),
+};
+async function deleteRows(rows: Row[]) {
+  const w = here();
+  try {
+    for (const r of rows) await DELETE[r.kind]!(r);
+    w.run(() => tell(rows.length > 1 ? tr('menu.library.deleted_n', { n: rows.length }) : tr('menu.library.deleted', { name: rows[0]!.title })));
+  } catch (e) {
+    w.run(() => tellError((e as Error).message, e));
+  }
+  await w.run(refresh);
+  await w.run(browse);
+}
 /** To the Marketplace: one project component as its own package, anything else a bundle carries as a bundle of exactly
  * what is picked (what cannot go is shown left out, with why); signed out, it asks to sign in first. */
 export function publishEntry(rows: Row[]): MenuEntry | null {
@@ -167,12 +238,15 @@ export function publishEntry(rows: Row[]): MenuEntry | null {
   if (!way || !r) return null;
   return {
     label: tr('publish.item_menu'),
+    icon: 'cloud-upload',
     onSelect: () => (way === 'component' ? startPublish(r.name, r.title, descriptionOf(r)) : startPublishItems(rows)),
+    testID: `menu-publish-${r.kind}-${r.name}`,
   };
 }
 export const folderMenu = (f: { path: string; name: string }) => (): MenuEntry[] => [
   {
     label: tr('account.publish_folder_menu'),
+    icon: 'cloud-upload',
     onSelect: () => void startPublishFolder(f.path, f.name),
   },
 ];

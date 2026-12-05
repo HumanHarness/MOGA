@@ -35,8 +35,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     // the headline, picked on the preview
     await pickOnFrame(app, SEEDED.headline);
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
-    // the panel stays shut: the toolbar is where it is said
-    expect(app.shows('id:card-path')).toBe(false);
+    // the toolbar is where it is said
     expect(app.shows('id:toolbar-range')).toBe(true);
     // nothing waits for a hover: the path, the elements nearby and the tags are there from the pick on, the pointer
     // never having been over the toolbar

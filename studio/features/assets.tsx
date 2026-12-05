@@ -16,7 +16,7 @@ import { openTokens } from './tokens';
 import { OnlinePane } from './online';
 
 import { spot } from '../ui/spot';
-import { popMenu, RightMenu } from '../ui/menu';
+import { RightMenu } from '../ui/menu';
 import { ExportPicked } from './library-export';
 import { cite, citeAll, importRow, menuOf, open, openComing, opens } from './assets-actions';
 import { TagButton, taggable, tagLine } from './assets-tags';
@@ -123,7 +123,6 @@ function ItemRow(props: { r: Row }) {
   return (
     <WithMenu r={r}>
       <TileRow
-        onContextMenu={popMenu(menuOf(r))}
         fill={carried(r) ? 'bg-primary/25' : here() ? 'bg-secondary-container' : ROW_IDLE}
         hold={dragProps(r)}
         testID={`row-${r.kind}-${r.name}`}
@@ -232,7 +231,6 @@ function ItemCard(props: { r: Row; width: number }) {
   return (
     <WithMenu r={r}>
       <TileCard
-        onContextMenu={popMenu(menuOf(r))}
         fill={carried(r) ? 'bg-primary/25' : here() ? 'bg-secondary-container' : CARD_IDLE}
         width={props.width}
         hold={dragProps(r)}

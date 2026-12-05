@@ -171,6 +171,9 @@ import arrowLeft from '../icons/arrow-left.svg';
 import share2 from '../icons/share-2.svg';
 import link from '../icons/link.svg';
 import music from '../icons/music.svg';
+import arrowLeftToLine from '../icons/arrow-left-to-line.svg';
+import arrowRightToLine from '../icons/arrow-right-to-line.svg';
+import arrowDownToLine from '../icons/arrow-down-to-line.svg';
 
 export const ICONS = {
   rocket: rocket,
@@ -345,5 +348,8 @@ export const ICONS = {
   'share-2': share2,
   link: link,
   music: music,
+  'arrow-left-to-line': arrowLeftToLine,
+  'arrow-right-to-line': arrowRightToLine,
+  'arrow-down-to-line': arrowDownToLine,
 };
 export type IconName = keyof typeof ICONS;

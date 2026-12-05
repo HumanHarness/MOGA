@@ -35,13 +35,16 @@ import { tabsLayout } from './tab-layout';
 import { regionText } from './describe';
 import { Icon } from '../ui/icon';
 import { Panel, PanelHeader } from '../ui/panel';
+import { RightMenu } from '../ui/menu';
+import { pickUnderPointer, previewMenu } from './preview-menu';
 import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
 import { adds, clickLayer, pickedHere, pickLayer, pickWholeFrame, openLayer, sayAboutIt, seek, picksOf } from './feedback';
 import { docTitle, OpenTabs } from './tabs';
 import { TabSide } from './tab-column';
 import { ExportButton } from './export';
-import { CompareLabels, CompareStage, comparing } from './compare';
+import { CompareBar, CompareStage, comparing } from './compare';
+import { RevertButton } from './history';
 import { dragTime, PlayBar } from './preview-time';
 import { CropFrame } from './crop-trim';
 import { UsedIn } from './used-in';
@@ -73,7 +76,6 @@ import {
   looping,
   type Picked,
 } from './preview-stage';
-export { FeedbackCard } from './preview-feedback';
 const regionNow = scoped<Record<string, Region>>({});
 scopeEffect(() => {
   const s = selection();
@@ -268,49 +270,51 @@ function Canvas(props: { width: number; height: number; onDown?: () => void }) {
     picking = click(a.x, a.y);
   };
   return (
-    <View
-      class="absolute inset-0"
-      onMouseMove={bind((e) => !from() && hover(e.position, k()))}
-      onMouseLeave={() => hovered.set(null)}
-      // two fingers sideways, Shift + wheel or a mouse wheel scrub through time (a swipe across the frame's width is the
-      // whole film); Alt + a mouse wheel steps a frame a notch (wheel-scrub.ts)
-      onWheel={bind((e) => {
-        const t = wheelScrub(e, playhead(), duration(), props.width, timeline()?.fps ?? 30);
-        if (t === null) return;
-        playing.set(false);
-        playhead.set(t);
-      })}
-      // the guide's pointer drags a box (or clicks) here through these same handlers
-      ref={spot('inspector', undefined, { drag: { grant: (e: Point) => grant(e, true), move, release } })}
-      onStartShouldSetResponder={() => true}
-      onResponderGrant={(e: Point) => grant(e)}
-      onResponderMove={move}
-      onResponderRelease={release}
-      onResponderTerminate={() => {
-        from.set(null);
-        to.set(null);
-        trail.set([]);
-      }}
-      accessibilityLabel={tr('preview.inspector')}
-      testID="inspector"
-    >
-      <If when={trail().length >= 2}>
-        <Outline points={trail()} fill={0.2} testID="lasso" />
-      </If>
-      <If when={!trail().length && box() && (box()!.w >= 6 || box()!.h >= 6)}>
-        {/* a clear fill with a solid 2 pt edge, so it reads over any frame, light or dark */}
-        <View
-          class="absolute bg-primary/20"
-          style={{ left: box()!.x, top: box()!.y, width: box()!.w, height: box()!.h, pointerEvents: 'none' }}
-          testID="marquee"
-        >
-          <View class="absolute inset-x-0 top-0 h-0.5 bg-primary" />
-          <View class="absolute inset-x-0 bottom-0 h-0.5 bg-primary" />
-          <View class="absolute inset-y-0 left-0 w-0.5 bg-primary" />
-          <View class="absolute inset-y-0 right-0 w-0.5 bg-primary" />
-        </View>
-      </If>
-    </View>
+    <RightMenu items={previewMenu} onOpenChange={(open) => open && pickUnderPointer()} class="absolute inset-0">
+      <View
+        class="absolute inset-0"
+        onMouseMove={bind((e) => !from() && hover(e.position, k()))}
+        onMouseLeave={() => hovered.set(null)}
+        // two fingers sideways, Shift + wheel or a mouse wheel scrub through time (a swipe across the frame's width is the
+        // whole film); Alt + a mouse wheel steps a frame a notch (wheel-scrub.ts)
+        onWheel={bind((e) => {
+          const t = wheelScrub(e, playhead(), duration(), props.width, timeline()?.fps ?? 30);
+          if (t === null) return;
+          playing.set(false);
+          playhead.set(t);
+        })}
+        // the guide's pointer drags a box (or clicks) here through these same handlers
+        ref={spot('inspector', undefined, { drag: { grant: (e: Point) => grant(e, true), move, release } })}
+        onStartShouldSetResponder={() => true}
+        onResponderGrant={(e: Point) => grant(e)}
+        onResponderMove={move}
+        onResponderRelease={release}
+        onResponderTerminate={() => {
+          from.set(null);
+          to.set(null);
+          trail.set([]);
+        }}
+        accessibilityLabel={tr('preview.inspector')}
+        testID="inspector"
+      >
+        <If when={trail().length >= 2}>
+          <Outline points={trail()} fill={0.2} testID="lasso" />
+        </If>
+        <If when={!trail().length && box() && (box()!.w >= 6 || box()!.h >= 6)}>
+          {/* a clear fill with a solid 2 pt edge, so it reads over any frame, light or dark */}
+          <View
+            class="absolute bg-primary/20"
+            style={{ left: box()!.x, top: box()!.y, width: box()!.w, height: box()!.h, pointerEvents: 'none' }}
+            testID="marquee"
+          >
+            <View class="absolute inset-x-0 top-0 h-0.5 bg-primary" />
+            <View class="absolute inset-x-0 bottom-0 h-0.5 bg-primary" />
+            <View class="absolute inset-y-0 left-0 w-0.5 bg-primary" />
+            <View class="absolute inset-y-0 right-0 w-0.5 bg-primary" />
+          </View>
+        </If>
+      </View>
+    </RightMenu>
   );
 }
 
@@ -429,7 +433,6 @@ function Toolbar() {
       <If when={tabsLayout() === 'horizontal'} else={<View class="flex-1" />}>
         <OpenTabs />
       </If>
-      <CompareLabels />
       {/* a layer's tab plays its element; its source (a code layer's page, any other element's JSON) is one press away */}
       <If when={layerFocus()}>
         <IconButton
@@ -734,6 +737,8 @@ export function PreviewPane() {
               </View>
               <If when={showing()}>
                 <View class="gap-(--space-1) px-(--space-7) pb-(--space-3) pt-(--space-3)">
+                  {/* a compare tab: how the two versions are looked at, over the bar they play on, and going back to before */}
+                  <CompareBar end={<RevertButton />} />
                   {/* the bar has the panel's whole width: it is the one place time is picked and what was said is marked */}
                   <View class="flex-row items-center gap-(--space-3)">
                     <PlayBar d={d()} onDown={takeKeys} />

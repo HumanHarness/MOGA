@@ -1,45 +1,18 @@
-// The feedback card for what is picked on the preview: its range bar (the stretch it is about, by frames), and the
-// card itself with thumbs, words, tags and dimensions. Shown at the head of the feedback panel (features/comments.tsx).
-// Split from preview.tsx.
+// The parts of saying something about what is picked that the selection toolbar is made of: the range bar (the stretch
+// it is about, by frames), and the chips that make a tag or a dimension and score one. Split from preview.tsx.
 import { TOUCH } from '../ui/touch';
 import { spot } from '../ui/spot';
 import { inContent } from '../ui/zoom';
 import { scrubCursor } from '../ui/cursors';
-import { computed, signal, Text, View } from 'nsh';
-import { Button as Press } from 'nsh/base';
-import { SplitButton } from '../ui/select';
-import { Button, Hint, IconButton, VerdictSplit } from '../ui/button';
-import { Chip } from '../ui/chip';
-import { composition, dimensions, sendKey, phrases, selection, timeline, duration, afterSaying, setAfterSaying, type AfterSaying } from '../store';
+import { signal, Text, View } from 'nsh';
+import { Button, Hint, IconButton } from '../ui/button';
+import { timeline, duration } from '../store';
 import { Icon } from '../ui/icon';
 import { TextField } from '../ui/field';
-import {
-  canSubmit,
-  create,
-  draft,
-  judge,
-  levels,
-  offered,
-  offeredTags,
-  pick,
-  picked,
-  quoteSelection,
-  scores,
-  life,
-  setEnd,
-  solo,
-  span,
-  submit,
-  tag,
-  tagged,
-  writing,
-  AFTER,
-} from './feedback';
+import { create, scores, life, setEnd, span } from './feedback';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, scoped } from '../scope';
 
-/** By the picked component: its levels (component, asset, scene, whole video), the stretch the feedback is about,
- * and the comment or judgement. */
 /** The stretch a piece of feedback is about, chosen on the card itself (there may be no timeline on screen): the film
  * as a track, the picked elements' time on it as a band, and an M3 range slider's two handles, each with its time
  * over it. Dragging a handle moves that end and the preview with it, so it lands where the problem starts or stops:
@@ -188,190 +161,6 @@ export function RangeBar(props: { compact?: boolean; fill?: boolean; id?: string
   );
 }
 
-/** What is said about the picked part: the card at the head of the feedback panel (features/comments.tsx), so the
- * preview keeps its whole width. It says when and what, and takes thumbs, words, tags and dimensions. */
-/** The card's path and elements, opened from its one-line chip. */
-const pathOpen = scoped(false);
-export function FeedbackCard() {
-  const isSolo = computed(() => !!solo() && solo() === selection()?.layer);
-  const elements = computed(() => {
-    const s = selection();
-    return s && (s.scope === 'range' || s.scope === 'layer') && s.layers && (s.scope === 'range' || s.layers.length > 1) ? s.layers : [];
-  });
-  // the innermost level, and the elements a stretch takes when that level is not already them
-  const summary = computed(() => {
-    const ls = levels();
-    const l = ls.find((x) => x.active) ?? ls[0];
-    if (!l) return '';
-    const names = l.key !== 'layers' && elements().length ? ` · ${elements().join(tr('common.list_sep'))}` : '';
-    return `${l.detail} ${l.label}${names}`;
-  });
-  return (
-    <View class="gap-(--space-5)" testID="feedback-card">
-      <View class="gap-(--space-4)">
-        {/* what it is about, in one chip on one line beside ✕ (the time shows over the range bar below); pressed, it
-            opens the whole path and every element in it */}
-        <View class="flex-row items-center gap-(--space-2)">
-          <Press
-            onPress={() => pathOpen.set(!pathOpen())}
-            selected={pathOpen()}
-            class="h-8 min-w-0 flex-1 flex-row items-center gap-(--space-2) rounded-(--radius-sm) bg-secondary-container px-(--space-3) hover:bg-accent"
-            accessibilityLabel={summary()}
-            accessibilityState={{ expanded: pathOpen() }}
-            testID="card-path"
-          >
-            <Text class="min-w-0 flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-on-secondary-container">
-              {summary()}
-            </Text>
-            <Icon name={pathOpen() ? 'chevron-up' : 'chevron-down'} size={16} tone="on-secondary-container" />
-          </Press>
-          <IconButton
-            icon="x"
-            label={selection() ? tr('shortcut.clear') : tr('rail.close')}
-            size="sm"
-            onPress={() => {
-              selection.set(null);
-              writing.set(null);
-            }}
-            testID="card-close"
-          />
-        </View>
-        <If when={pathOpen()}>
-          <View class="gap-(--space-3)" testID="card-path-open">
-            <View class="flex-row flex-wrap items-center gap-(--space-2)">
-              {levels().map((l, i) => (
-                <>
-                  {i ? <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">›</Text> : null}
-                  <Press
-                    onPress={l.go}
-                    selected={l.active}
-                    class="h-8 min-w-0 max-w-full flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) hover:bg-accent selected:bg-secondary-container"
-                    accessibilityLabel={`${l.detail} ${l.label}`}
-                    testID={`level-${l.key}`}
-                  >
-                    <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{l.detail}</Text>
-                    {/* many elements' names give way here: the line below lists them all */}
-                    <Text class="min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
-                      {l.label}
-                    </Text>
-                  </Press>
-                </>
-              ))}
-            </View>
-            {/* what in it, by name: a stretch brushed over elements, or several picked together (a bare stretch has none) */}
-            <If when={elements().length}>
-              <View class="flex-row items-start gap-(--space-3) px-(--space-3)">
-                <Icon name="layers" size={16} tone="muted-foreground" />
-                <Text class="min-w-0 flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground" testID="feedback-elements">
-                  {elements().join(tr('common.list_sep'))}
-                </Text>
-              </View>
-            </If>
-          </View>
-        </If>
-        <RangeBar />
-        {/* looking at it and handing it on: alone on the preview, or quoted into the chat. Quoting says nothing about it,
-            so it sits here, apart from what is said below */}
-        <View class="flex-row flex-wrap items-center gap-(--space-3)">
-          <If when={selection()?.layer}>
-            <Button
-              label={isSolo() ? tr('preview.see_all') : tr('preview.solo')}
-              icon="scan"
-              variant={isSolo() ? 'filled' : 'tonal'}
-              onPress={() => {
-                // the timeline and the playhead stay where they are: only the preview changes
-                solo.set(isSolo() ? null : selection()!.layer!);
-              }}
-              testID="solo"
-            />
-          </If>
-          <View class="flex-1" />
-          <If when={composition()}>
-            <Button label={tr('preview.quote_to_chat')} icon="quote" variant="outlined" onPress={() => quoteSelection(selection())} testID="card-quote" />
-          </If>
-        </View>
-      </View>
-      {/* saying something about it: the field always open, thumbs and 发表 under it; 发表 appears once there is something to post */}
-      <View class="gap-(--space-4)" testID="feedback-say">
-        {/* the words take a line of their own and may run to several lines; thumbs and 记下 go under them */}
-        <TextField
-          multiline
-          value={draft()}
-          onChange={draft.set}
-          sendKey={sendKey()}
-          onSubmit={() => void submit()}
-          label={writing() === 'good' || writing() === 'bad' ? tr('preview.write_reason') : tr('preview.write_comment')}
-          placeholder={
-            writing() === 'good' ? tr('preview.good_placeholder') : writing() === 'bad' ? tr('preview.bad_placeholder') : tr('preview.comment_placeholder')
-          }
-          testID="feedback-draft"
-        />
-        <View class="flex-row items-center gap-(--space-3)">
-          <VerdictSplit
-            value={writing() === 'good' || writing() === 'bad' ? (writing() as 'good' | 'bad') : null}
-            onChange={judge}
-            labels={{ good: tr('common.good'), bad: tr('common.bad') }}
-            testIDs={{ good: 'card-good', bad: 'card-bad' }}
-          />
-          <View class="flex-1" />
-          <If when={canSubmit()}>
-            <SplitButton
-              label={AFTER[afterSaying()].button}
-              icon={AFTER[afterSaying()].icon}
-              onPress={() => void submit()}
-              items={(Object.keys(AFTER) as AfterSaying[]).map((k) => ({ value: k, title: AFTER[k].title }))}
-              value={afterSaying()}
-              onChange={(v) => setAfterSaying(v as AfterSaying)}
-              menuLabel={tr('after.label')}
-              testID="feedback-submit"
-              menuTestID="feedback-after"
-            />
-          </If>
-        </View>
-        {/* what it is (tags) and how good (dimensions, scored by dragging), always in sight; + makes either on the spot */}
-        <View class="flex-row flex-wrap items-center gap-(--space-3)" testID="tags-dimensions">
-          <CreateChip />
-          {tagged().map((t) => (
-            <Chip label={t} icon="hash" tone="primary" onRemove={() => tagged.set(tagged().filter((x) => x !== t))} testID={`tagged-${t}`} />
-          ))}
-          {dimensions().map((d) => (
-            <DimensionChip id={d.id} name={d.name} />
-          ))}
-          {offeredTags().map((o) => (
-            <Chip
-              label={o.fresh ? tr('preview.new_tag', { tag: o.tag }) : o.tag}
-              icon="hash"
-              tone="raised"
-              onPress={() => tag(o.tag)}
-              testID={`tag-${o.tag}`}
-            />
-          ))}
-        </View>
-        {/* reusable phrases: the ones picked, then those that fit the typing */}
-        <If when={picked().length || offered().length}>
-          <View class="flex-row flex-wrap gap-(--space-3)" testID="phrases">
-            {picked().map((id) => (
-              <Chip
-                label={phrases().find((p) => p.id === id)?.text ?? id}
-                icon="quote"
-                tone={writing() === 'good' ? 'good' : writing() === 'bad' ? 'bad' : 'raised'}
-                onRemove={() => picked.set(picked().filter((x) => x !== id))}
-              />
-            ))}
-            {offered().map((p) => (
-              <Chip label={`${p.text} · ${p.uses}`} icon="plus" tone="raised" onPress={() => pick(p.id)} testID={`phrase-${p.text}`} />
-            ))}
-          </View>
-        </If>
-      </View>
-    </View>
-  );
-}
-
-/**
- * The + at the head of the tags and dimensions: pressed, it becomes a chip one types into, ending in a split button
- * that makes what is typed a tag (on this mark) or a dimension (for the library); Enter makes it, Escape or x leaves.
- */
 export const creating = scoped(false);
 export const createKind = scoped<'tag' | 'dimension'>('tag');
 export const createText = scoped('');

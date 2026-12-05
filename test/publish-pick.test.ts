@@ -9,13 +9,12 @@ const row = (kind: string, name = 'x', extra: Record<string, unknown> = {}) => (
 
 test('every kind a bundle carries offers publishing; a lone component is its own package', () => {
   assert.equal(publishWay([row('component')]), 'component');
-  for (const kind of ['skill', 'rule', 'token', 'media']) assert.equal(publishWay([row(kind)]), 'items', kind);
-  for (const kind of ['composition', 'asset', 'template', 'reference', 'example', 'codebase', 'site', 'document'])
-    assert.equal(publishWay([row(kind)]), null, kind);
+  for (const kind of ['composition', 'skill', 'rule', 'token', 'media']) assert.equal(publishWay([row(kind)]), 'items', kind);
+  for (const kind of ['asset', 'template', 'reference', 'example', 'codebase', 'site', 'document']) assert.equal(publishWay([row(kind)]), null, kind);
   // several picked: a bundle when any of them can go, even two components
   assert.equal(publishWay([row('component', 'a'), row('component', 'b')]), 'items');
   assert.equal(publishWay([row('composition'), row('media', 'media/a.png')]), 'items');
-  assert.equal(publishWay([row('composition'), row('asset')]), null);
+  assert.equal(publishWay([row('asset'), row('template')]), null);
   // MOGA's own skills and a style's rules are in every library: nothing to publish
   assert.equal(publishWay([row('skill', 'brief', { detail: '技能 · MOGA 自带 · How to write a brief' })]), null);
   assert.equal(publishWay([row('rule', 'r', { detail: '规则 · 风格 m3-expressive · text.size ≥ 24' })]), null);
@@ -38,14 +37,14 @@ test('the dialog starts from what was picked: a name, the description, the tags 
 test('what a bundle leaves out is grouped by why', () => {
   assert.deepEqual(
     leftOutGroups([
-      { kind: 'composition', name: 'main', why: 'a bundle carries …' },
+      { kind: 'composition', name: '片头', why: 'its name: a package names compositions in Latin letters' },
       { kind: 'skill', name: 'component', why: "MOGA's own skill: every project has it" },
       { kind: 'asset', name: 'title', why: 'a bundle carries …' },
       { kind: 'template', name: 'intro', why: 'a bundle carries …' },
       { kind: 'media', name: 'media/封面.png', why: 'its file name: a package names media in Latin letters' },
     ]),
     [
-      { why: 'composition', items: ['main'] },
+      { why: 'composition_name', items: ['片头'] },
       { why: 'builtin_skill', items: ['component'] },
       { why: 'kind', items: ['title', 'intro'] },
       { why: 'media_name', items: ['封面.png'] },
@@ -58,5 +57,6 @@ test('a preview tab offers publishing what it shows, when a bundle can carry it'
   assert.deepEqual(tabItem({ kind: 'doc', name: 'skill:score-kit' }), { kind: 'skill', name: 'score-kit' });
   assert.deepEqual(tabItem({ kind: 'doc', name: 'rule:score-max' }), { kind: 'rule', name: 'score-max' });
   assert.equal(tabItem({ kind: 'doc', name: 'code:src/a.ts' }), null);
-  assert.equal(tabItem({ kind: 'composition', name: 'main' }), null);
+  assert.deepEqual(tabItem({ kind: 'composition', name: 'main' }), { kind: 'composition', name: 'main' });
+  assert.equal(tabItem({ kind: 'compare', name: 'x' }), null);
 });

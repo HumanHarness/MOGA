@@ -30,9 +30,9 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:segment-vibrant');
     await app.wait(500);
     await app.screenshot(out(`settings-scheme-${colorScheme}`));
-    // 通用: among others, what 发表 on a comment does unless the split button's arrow says otherwise
+    // 通用: the Studio's language, the preview's, and the rest set once
     await app.press('id:settings-nav-general');
-    await app.waitFor('id:settings-after');
+    await app.waitFor('id:settings-ui-lang');
     await app.wait(300);
     await app.screenshot(out(`settings-general-${colorScheme}`));
     // the sections: each its own page

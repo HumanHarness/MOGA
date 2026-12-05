@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { TasteRule } from '../core/types.ts';
 import { componentsDir, moduleCode } from './components.ts';
+import { compositionFiles, compositionNeeds, needsInBundle, writeComposition } from './bundle-compositions.ts';
 import { mediaTypeOf } from './media-meta.ts';
 import { keepMediaInfo } from './media-import.ts';
 import { mediaItem } from './media-info.ts';
@@ -40,6 +41,7 @@ import {
   MAX_MEDIA_FILE,
   MEDIA_TYPES,
   PICTURES,
+  COMPOSITION_NAME,
   zipPackage,
   TOKEN_NAME,
   RULE_ID,
@@ -86,6 +88,7 @@ export function itemFiles(dir: string, i: { kind: BundleKind; name: string }): F
   const under = (base: string, at: string): Files =>
     fs.existsSync(at) ? Object.fromEntries(Object.entries(folderFiles(at)).map(([rel, b]) => [`${base}/${rel}`, b])) : {};
   if (i.kind === 'component') return under(`components/${i.name}`, path.join(componentsDir(dir), i.name));
+  if (i.kind === 'composition') return compositionFiles(dir, i.name);
   if (i.kind === 'skill') return under(`skills/${i.name}`, path.join(dir, 'skills', i.name));
   if (i.kind === 'token') {
     const n = TOKEN_NAME.test(i.name) ? tokenAt(readOwnAt(dir), i.name.split('.')) : undefined;
@@ -115,13 +118,43 @@ export const folderContents = (p: Project, folder: string) => contentsOf(p, item
 
 /** What a bundle of these library items (rows as browse names them: a media file by its path under media/) would hold,
  * and what it leaves out with why. */
-export function contentsOf(p: Project, picked: Item[]): { items: { kind: BundleKind; name: string }[]; skipped: Skipped[] } {
+export function contentsOf(p: Project, picked: Item[]): { items: { kind: BundleKind; name: string }[]; skipped: Skipped[]; brought?: string[] } {
   const items: { kind: BundleKind; name: string }[] = [];
   const skipped: Skipped[] = [];
   const seen = new Set<string>();
-  for (const i of [...picked].sort((a, b) => keyOf(a).localeCompare(keyOf(b)))) {
+  // what a composition needs comes with it (its components, media, colour looks and nested compositions), named in
+  // brought when it was not picked itself
+  const brought: string[] = [];
+  const queue = [...picked].sort((a, b) => keyOf(a).localeCompare(keyOf(b)));
+  for (let k = 0; k < queue.length; k++) {
+    const i = queue[k]!;
     if (seen.has(keyOf(i))) continue;
     seen.add(keyOf(i));
+    if (i.kind === 'composition') {
+      const it = { kind: 'composition' as const, name: i.name };
+      if (!COMPOSITION_NAME.test(i.name)) {
+        skipped.push({ ...it, why: 'its name: a package names compositions in Latin letters, digits, spaces, ".", "-" and "_" (rename it)' });
+        continue;
+      }
+      if (!p.list('compositions').includes(i.name)) {
+        skipped.push({ ...it, why: 'it is gone' });
+        continue;
+      }
+      const needs = compositionNeeds(p, i.name);
+      if (needs.unnamed.length) {
+        skipped.push({ ...it, why: `its file name: ${needs.unnamed.join(', ')}, which it uses, cannot be named in a package (rename it with move_media)` });
+        continue;
+      }
+      items.push(it);
+      for (const n of needs.items) {
+        const filed: Item =
+          n.kind === 'lut' ? { kind: 'media', name: lutPath(n.name) } : n.kind === 'media' ? { kind: 'media', name: `media/${n.name}` } : (n as Item);
+        if (seen.has(keyOf(filed)) || queue.some((q) => keyOf(q) === keyOf(filed))) continue;
+        brought.push(keyOf(n));
+        queue.push(filed);
+      }
+      continue;
+    }
     if (i.kind === 'component' || i.kind === 'skill' || i.kind === 'rule' || i.kind === 'token') {
       const it = { kind: i.kind, name: i.name };
       if (Object.keys(itemFiles(p.dir, it)).length) items.push(it);
@@ -156,10 +189,11 @@ export function contentsOf(p: Project, picked: Item[]): { items: { kind: BundleK
       skipped.push({
         kind: i.kind,
         name: i.name,
-        why: 'a bundle carries components, skills, rules, colour looks (media/luts/*.cube), tokens and media (footage, sounds, stills)',
+        why: 'a bundle carries compositions, components, skills, rules, colour looks (media/luts/*.cube), tokens and media (footage, sounds, stills)',
       });
   }
-  return { items, skipped };
+  items.sort((a, b) => keyOf(a).localeCompare(keyOf(b)));
+  return { items, skipped, ...(brought.length ? { brought } : {}) };
 }
 
 export type BundleOptions = { name?: string; version: string; title?: string; description?: string; license?: string; tags?: string[]; previews?: Files };
@@ -339,6 +373,16 @@ export function withNeeds(m: ItemsManifest, files: Files, picked: ItemRef[]): { 
   const chosen = new Map(picked.map((i) => [keyOf(i), i]));
   const required: string[] = [];
   for (let k = 0, queue = [...picked]; k < queue.length; k++) {
+    // a composition brings what it needs from the bundle: its components, media, colour looks and nested compositions
+    if (queue[k].kind === 'composition')
+      for (const n of needsInBundle(files, queue[k].name)) {
+        const it = m.items.find((x) => keyOf(x) === n);
+        if (it && !chosen.has(n)) {
+          chosen.set(n, it);
+          required.push(n);
+          queue.push(it);
+        }
+      }
     const text = textOf(of(queue[k]));
     for (const t of tokens)
       if (!chosen.has(keyOf(t)) && [`{${t.name}}`, `"${t.name}"`, `'${t.name}'`].some((w) => text.includes(w))) {
@@ -445,6 +489,7 @@ export function importBundle(p: Project, bytes: Uint8Array, o: { replace?: boole
     if (item.kind === 'rule' && !RULE_ID.test(item.name)) throw new Error(`invalid rule id ${item.name}`);
     if (item.kind === 'lut' && !LUT_NAME.test(item.name)) throw new Error(`invalid look name ${item.name}`);
     if (item.kind === 'media' && !isMediaName(item.name)) throw new Error(`invalid media name ${item.name}`);
+    if (item.kind === 'composition' && !COMPOSITION_NAME.test(item.name)) throw new Error(`invalid composition name ${item.name}`);
     if (item.kind === 'token') checkTokenNode(item.name, new TextDecoder().decode(mine[`tokens/${item.name}.json`] ?? new Uint8Array()));
     const state = now === null ? 'added' : now === hash ? 'already' : rec?.items[k] === now ? 'updated' : o.replace ? 'replaced' : null;
     if (!state) conflicts.push(k);
@@ -454,10 +499,13 @@ export function importBundle(p: Project, bytes: Uint8Array, o: { replace?: boole
     throw new Error(
       `already here and the project's own (or changed since it was imported): ${conflicts.join(', ')}. Import with replace: true to overwrite them`,
     );
-  for (const x of plan) {
+  // compositions last: each is copied in once the components and media it uses are here
+  const last = (x: (typeof plan)[number]) => (x.item.kind === 'composition' ? 1 : 0);
+  for (const x of [...plan].sort((a, b) => last(a) - last(b))) {
     out[x.state].push(keyOf(x.item));
     if (x.state === 'already') continue;
-    write(p, x.item, x.files);
+    if (x.item.kind === 'composition') writeComposition(p, x.item.name, x.files, { package: m.name, version: m.version });
+    else write(p, x.item, x.files);
   }
   for (const x of plan) if (x.item.kind === 'component') moduleCode(p.dir, x.item.name);
   // a media file keeps what it is, where it came from and its description
@@ -492,17 +540,19 @@ export function importBundle(p: Project, bytes: Uint8Array, o: { replace?: boole
 }
 
 const belongs = (rel: string, i: { kind: BundleKind; name: string }) =>
-  i.kind === 'component'
-    ? rel.startsWith(`components/${i.name}/`)
-    : i.kind === 'skill'
-      ? rel.startsWith(`skills/${i.name}/`)
-      : i.kind === 'lut'
-        ? rel === lutPath(i.name)
-        : i.kind === 'media'
-          ? rel === `media/${i.name}`
-          : i.kind === 'token'
-            ? rel === `tokens/${i.name}.json`
-            : rel === `lint/${i.name}.ts` || rel === `taste/${i.name}.json`;
+  i.kind === 'composition'
+    ? rel.startsWith(`compositions/${i.name}/`)
+    : i.kind === 'component'
+      ? rel.startsWith(`components/${i.name}/`)
+      : i.kind === 'skill'
+        ? rel.startsWith(`skills/${i.name}/`)
+        : i.kind === 'lut'
+          ? rel === lutPath(i.name)
+          : i.kind === 'media'
+            ? rel === `media/${i.name}`
+            : i.kind === 'token'
+              ? rel === `tokens/${i.name}.json`
+              : rel === `lint/${i.name}.ts` || rel === `taste/${i.name}.json`;
 
 function write(p: Project, i: { kind: BundleKind; name: string }, files: Files): void {
   if (i.kind === 'token') {

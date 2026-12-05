@@ -189,7 +189,6 @@ export function FolderTile(props: { f: Folder; grid?: boolean; width?: number })
   const tile = (naming: boolean) =>
     props.grid ? (
       <TileCard
-        onContextMenu={popMenu(folderMenu(f))}
         fill={naming ? CARD_IDLE : dropFill(f.path, CARD_IDLE)}
         width={props.width ?? 0}
         hold={naming ? undefined : dropProps(f.path)}
@@ -205,7 +204,6 @@ export function FolderTile(props: { f: Folder; grid?: boolean; width?: number })
       />
     ) : (
       <TileRow
-        onContextMenu={popMenu(folderMenu(f))}
         fill={naming ? '' : dropFill(f.path, ROW_IDLE)}
         hold={naming ? undefined : dropProps(f.path)}
         onPress={go}

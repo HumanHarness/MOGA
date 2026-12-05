@@ -27,6 +27,7 @@ import {
   replySteps,
   uiLocale,
   tellError,
+  prefill,
 } from '../store';
 import { quoteLabel } from './describe';
 import { aboutOf, Calls, iconOf, toolName, type Call } from './calls';
@@ -38,7 +39,9 @@ import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
 import { tabTitle } from './chat-mentions';
 import { Assignments, Reports, RoutedTo, sender } from './assignments';
-import { Later } from './held';
+import { Later, waits, withdrawMessage } from './held';
+import { copy } from './copy';
+import { RightMenu, type MenuEntries } from '../ui/menu';
 import { limitText } from './model-limit';
 
 /** A reply its model's service refused: rate limited or its quota used up, said plainly, with when to try again; the
@@ -101,6 +104,9 @@ export function QuoteCard(props: { q: Quote; mine: boolean }) {
     card
   );
 }
+
+/** A code block in a reply shows a copy button while the pointer is over it (NSH's own, which copies and shows a check). */
+const CODE_ACTIONS = [{ id: 'copy' }];
 
 // a reply's Markdown at the conversation's size: body text, small headings, compact lists and code
 // a reply's words, its thoughts and what it said along the way: one type role, body-medium
@@ -180,7 +186,13 @@ export function StepList(props: { m: Message; steps: Step[]; running: boolean })
         ) : step.kind === 'thinking' ? (
           <Thought text={step.text} running={props.running} />
         ) : (
-          <TextView markdown={step.text} options={{ streaming: props.running }} class={`${ANSWER} text-foreground`} classes={MD} />
+          <TextView
+            markdown={step.text}
+            options={{ streaming: props.running }}
+            class={`${ANSWER} text-foreground`}
+            classes={MD}
+            codeBlockActions={CODE_ACTIONS}
+          />
         ),
       )}
     </View>
@@ -265,6 +277,7 @@ export function Reply(props: { m: Message }) {
           options={{ streaming: m.status === 'running' && k === all.length - 1 }}
           class={`${ANSWER} text-foreground`}
           classes={MD}
+          codeBlockActions={CODE_ACTIONS}
         />
       ))}
     </View>
@@ -452,109 +465,141 @@ function ReplyModel(props: { m: Message }) {
   );
 }
 
+/** Whether a reply's change can be taken back (回到这条之前), or that was done and can be undone. */
+const revertable = (m: Message) =>
+  m.role !== 'user' && !!m.checkpoint && m.status !== 'running' && !!(undo()[m.id] || versions().some((c) => c.author.by?.message === m.id));
+/** Goes back to before a reply's change, or, when that was just done, back to where it was. */
+async function revert(m: Message) {
+  const w = here();
+  const back = undo()[m.id];
+  if (back) {
+    await restoreTo(back, false, tr('chat.undo_revert'));
+    w.run(() => {
+      const { [m.id]: _, ...rest } = undo();
+      undo.set(rest);
+    });
+  } else {
+    const now = versions()[0]?.id;
+    await restoreTo(m.checkpoint!, false, tr('chat.revert_message', { text: `${m.text.slice(0, 24)}${m.text.length > 24 ? '…' : ''}` }));
+    if (now) w.run(() => undo.set({ ...undo(), [m.id]: now }));
+  }
+}
+
+/** A message's right-click menu: copy its words, quote it, write it again (the person's own), take back a reply's change
+ * or a message still waiting to go in. */
+function messageMenu(m: Message): MenuEntries {
+  const mine = m.role === 'user';
+  return [
+    m.text && { label: tr('menu.message.copy'), icon: 'copy', onSelect: () => void copy(m.text, tr('menu.message.what')), testID: `message-copy-${m.id}` },
+    {
+      label: tr('chat.quote_message'),
+      icon: 'quote',
+      onSelect: () => quote({ kind: 'message', message: m.id, excerpt: m.text.slice(0, 120) }),
+      testID: `message-quote-${m.id}`,
+    },
+    mine && m.text && { label: tr('menu.message.edit'), icon: 'square-pen', onSelect: () => prefill.set(m.text), testID: `message-edit-${m.id}` },
+    { type: 'separator' },
+    revertable(m) && {
+      label: undo()[m.id] ? tr('chat.undo_revert') : tr('chat.revert'),
+      icon: 'undo-2',
+      onSelect: () => void revert(m),
+      testID: `message-revert-${m.id}`,
+    },
+    mine && waits(m) && { label: tr('chat.later_withdraw'), icon: 'x', onSelect: () => void withdrawMessage(m), testID: `message-withdraw-${m.id}` },
+  ];
+}
+
 export function Bubble(props: { m: Message }) {
   const m = props.m;
   if (m.from === 'report') return <Reports m={m} />;
   const mine = m.role === 'user';
   return (
     // only what the person said is a bubble; a reply is Markdown on the panel's ground at its full width
-    <View class={`gap-(--space-2) ${mine ? 'items-end pl-(--space-9)' : 'items-stretch'}`} testID={`message-${m.role}`}>
-      <View class={mine ? 'max-w-full gap-(--space-3) rounded-(--radius-lg) bg-primary-container px-(--space-4) py-(--space-3)' : 'gap-(--space-3)'}>
-        {(m.quotes ?? []).map((q) => (
-          <QuoteCard q={q} mine={mine} />
-        ))}
-        <If when={m.skill || m.refs?.length}>
-          <View class="flex-row flex-wrap gap-(--space-2)">
-            {m.skill ? <Chip label={`/${m.skill}`} icon="slash" tone="primary" /> : null}
-            {(m.refs ?? []).map((r) => (
-              <Chip
-                label={r.focus ? tr('chat.looking_at', { name: tabTitle(r.kind, r.id) }) : (r.label ?? r.id)}
-                icon={r.focus ? 'app-window' : (refLook(r).icon ?? REF_ICON[r.kind])}
-                ink={r.focus ? undefined : refLook(r).ink}
-              />
-            ))}
-          </View>
-        </If>
-        <If when={mine && m.text}>
-          <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-on-primary-container">{m.text}</Text>
-        </If>
-        {/* the reply: its work folded (a card, or a line), then the answer in full */}
-        {mine ? null : <Reply m={m} />}
-        {!mine && chat()?.orchestrator ? <Assignments m={m} /> : null}
-        {m.limit ? (
-          <LimitNotice m={m} />
-        ) : (
-          <If when={m.error}>
-            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{m.ref ? `${m.error} (${m.ref})` : m.error}</Text>
+    <RightMenu items={() => messageMenu(m)}>
+      <View class={`gap-(--space-2) ${mine ? 'items-end pl-(--space-9)' : 'items-stretch'}`} testID={`message-${m.role}`}>
+        <View class={mine ? 'max-w-full gap-(--space-3) rounded-(--radius-lg) bg-primary-container px-(--space-4) py-(--space-3)' : 'gap-(--space-3)'}>
+          {(m.quotes ?? []).map((q) => (
+            <QuoteCard q={q} mine={mine} />
+          ))}
+          <If when={m.skill || m.refs?.length}>
+            <View class="flex-row flex-wrap gap-(--space-2)">
+              {m.skill ? <Chip label={`/${m.skill}`} icon="slash" tone="primary" /> : null}
+              {(m.refs ?? []).map((r) => (
+                <Chip
+                  label={r.focus ? tr('chat.looking_at', { name: tabTitle(r.kind, r.id) }) : (r.label ?? r.id)}
+                  icon={r.focus ? 'app-window' : (refLook(r).icon ?? REF_ICON[r.kind])}
+                  ink={r.focus ? undefined : refLook(r).ink}
+                />
+              ))}
+            </View>
           </If>
-        )}
-        {(m.asks ?? []).map((a) => (
-          <Asked a={a} running={m.status === 'running'} />
-        ))}
-        {/* whether the reply is still coming, and once it is done what it took */}
-        <If when={!mine && m.status === 'running'}>
-          <View class="flex-row items-center gap-(--space-2)" testID="reply-streaming">
-            <Dot tone="primary" />
-            <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{tr('chat.answering')}</Text>
-          </View>
-        </If>
-        <If when={!mine && m.status === 'done' && m.usage && statsOf(m.usage)}>
-          <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground" testID="reply-stats">
-            {statsOf(m.usage ?? {})}
-          </Text>
-        </If>
-      </View>
-      {mine && m.to?.length ? <RoutedTo m={m} /> : null}
-      <View class="flex-row items-center gap-(--space-2) px-(--space-2)">
-        {mine ? (
-          <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{sender(m)}</Text>
-        ) : (
-          <ReplyModel m={m} />
-        )}
-        {mine && m.later ? <Later m={m} /> : null}
-        <IconButton
-          icon="quote"
-          label={tr('chat.quote_message')}
-          size="sm"
-          onPress={() => quote({ kind: 'message', message: m.id, excerpt: m.text.slice(0, 120) })}
-          testID={`quote-${m.id}`}
-        />
-        <If when={!mine && m.checkpoint && m.status !== 'running' && (undo()[m.id] || versions().some((c) => c.author.by?.message === m.id))}>
-          <Press
-            onPress={async () => {
-              const w = here();
-              const back = undo()[m.id];
-              if (back) {
-                await restoreTo(back, false, tr('chat.undo_revert'));
-                w.run(() => {
-                  const { [m.id]: _, ...rest } = undo();
-                  undo.set(rest);
-                });
-              } else {
-                const now = versions()[0]?.id;
-                await restoreTo(m.checkpoint!, false, tr('chat.revert_message', { text: `${m.text.slice(0, 24)}${m.text.length > 24 ? '…' : ''}` }));
-                if (now) w.run(() => undo.set({ ...undo(), [m.id]: now }));
-              }
-            }}
-            accessibilityLabel={undo()[m.id] ? tr('chat.undo_revert_long') : tr('chat.revert_long')}
-            class="flex-row items-center gap-(--space-1) rounded-(--radius-sm) px-(--space-2) py-(--space-1) hover:bg-accent"
-            testID={`before-${m.id}`}
-          >
-            <Icon name="undo-2" size={16} tone="primary" />
-            <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-primary">
-              {undo()[m.id] ? tr('chat.undo_revert') : tr('chat.revert')}
+          <If when={mine && m.text}>
+            <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-on-primary-container">{m.text}</Text>
+          </If>
+          {/* the reply: its work folded (a card, or a line), then the answer in full */}
+          {mine ? null : <Reply m={m} />}
+          {!mine && chat()?.orchestrator ? <Assignments m={m} /> : null}
+          {m.limit ? (
+            <LimitNotice m={m} />
+          ) : (
+            <If when={m.error}>
+              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{m.ref ? `${m.error} (${m.ref})` : m.error}</Text>
+            </If>
+          )}
+          {(m.asks ?? []).map((a) => (
+            <Asked a={a} running={m.status === 'running'} />
+          ))}
+          {/* whether the reply is still coming, and once it is done what it took */}
+          <If when={!mine && m.status === 'running'}>
+            <View class="flex-row items-center gap-(--space-2)" testID="reply-streaming">
+              <Dot tone="primary" />
+              <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{tr('chat.answering')}</Text>
+            </View>
+          </If>
+          <If when={!mine && m.status === 'done' && m.usage && statsOf(m.usage)}>
+            <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground" testID="reply-stats">
+              {statsOf(m.usage ?? {})}
             </Text>
-          </Press>
+          </If>
+        </View>
+        {mine && m.to?.length ? <RoutedTo m={m} /> : null}
+        <View class="flex-row items-center gap-(--space-2) px-(--space-2)">
+          {mine ? (
+            <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{sender(m)}</Text>
+          ) : (
+            <ReplyModel m={m} />
+          )}
+          {mine && m.later ? <Later m={m} /> : null}
+          <IconButton
+            icon="quote"
+            label={tr('chat.quote_message')}
+            size="sm"
+            onPress={() => quote({ kind: 'message', message: m.id, excerpt: m.text.slice(0, 120) })}
+            testID={`quote-${m.id}`}
+          />
+          <If when={revertable(m)}>
+            <Press
+              onPress={() => void revert(m)}
+              accessibilityLabel={undo()[m.id] ? tr('chat.undo_revert_long') : tr('chat.revert_long')}
+              class="flex-row items-center gap-(--space-1) rounded-(--radius-sm) px-(--space-2) py-(--space-1) hover:bg-accent"
+              testID={`before-${m.id}`}
+            >
+              <Icon name="undo-2" size={16} tone="primary" />
+              <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-primary">
+                {undo()[m.id] ? tr('chat.undo_revert') : tr('chat.revert')}
+              </Text>
+            </Press>
+          </If>
+        </View>
+        {/* with no preview on screen, the reply's change before and after (features/turn-compare.tsx); then each element
+          it changed, to keep or take back on its own (features/review.tsx) */}
+        <If when={!mine && m.checkpoint}>
+          <TurnFrames m={m} />
+        </If>
+        <If when={!mine && m.checkpoint && m.status !== 'running'}>
+          <TurnChanges m={m} compare={isOpen(PREVIEW) ? undefined : () => showTurn(m)} />
         </If>
       </View>
-      {/* with no preview on screen, the reply's change before and after (features/turn-compare.tsx); then each element
-          it changed, to keep or take back on its own (features/review.tsx) */}
-      <If when={!mine && m.checkpoint}>
-        <TurnFrames m={m} />
-      </If>
-      <If when={!mine && m.checkpoint && m.status !== 'running'}>
-        <TurnChanges m={m} compare={isOpen(PREVIEW) ? undefined : () => showTurn(m)} />
-      </If>
-    </View>
+    </RightMenu>
   );
 }
