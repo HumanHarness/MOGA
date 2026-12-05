@@ -179,4 +179,25 @@ test('the Hub lists media packages only when asked; their items are found by typ
     (await run(ctx, 'hub_items', { kind: 'media', use: 'sfx' })).items.map((i: any) => !!i.imported),
     [true],
   );
+
+  // it keeps what it is, where it came from and its words, so it is still credited and found by them
+  const table = JSON.parse(fs.readFileSync(path.join(ctx.project.dir, 'library', 'media.json'), 'utf8'));
+  const [id, entry] = Object.entries(table).find(([, e]: any) => e.path === 'media/sfx/whoosh/whoosh-fast-01.ogg') as [string, any];
+  assert.deepEqual(entry.info, { use: 'sfx' });
+  assert.deepEqual(entry.from, { package: 'ui-sounds', version: '1.0.1', license: 'CC0-1.0' });
+  const said = JSON.parse(fs.readFileSync(path.join(ctx.project.dir, 'descriptions.json'), 'utf8'))[`media:${id}`];
+  assert.equal(said.text, 'A softer word for it');
+  const hits = (await run(ctx, 'search', { query: 'softer word', kind: 'media' })) as any;
+  assert.ok(JSON.stringify(hits).includes('whoosh-fast-01'), JSON.stringify(hits).slice(0, 300));
+
+  // the bed comes with its credit; the credits list says it, ready to paste
+  await run(ctx, 'hub_import', { name: 'ui-sounds', items: ['media:music/bed-calm.mp3'] });
+  assert.deepEqual(
+    (await run(ctx, 'media_credits')).credits.map((c: any) => c.line),
+    ['bed-calm by Ana (https://example.com/bed), CC0-1.0'],
+  );
+  // a description the project wrote itself is its own, not replaced by a later import
+  await run(ctx, 'describe', { ref: `media:${id}`, text: 'Our whoosh' });
+  await run(ctx, 'hub_import', { name: 'ui-sounds', items: ['media:sfx/whoosh/whoosh-fast-01.ogg'] });
+  assert.equal(JSON.parse(fs.readFileSync(path.join(ctx.project.dir, 'descriptions.json'), 'utf8'))[`media:${id}`].text, 'Our whoosh');
 });
