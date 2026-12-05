@@ -13,7 +13,7 @@
 // window owns, so it stays above it and closes with it. It leaves the layout as hidden does, remembering where it
 // was, and docks back there when its window closes or its menu says so. The preview stays in the layout: its page is
 // drawn once and kept.
-import { signal, Storage, type JSX } from 'nsh';
+import { batch, signal, Storage, type JSX } from 'nsh';
 import { Window } from 'nsh/desktop';
 import { projectId, WEB } from './api';
 import { here, onScope, scoped, scopedComputed } from './scope';
@@ -221,6 +221,18 @@ function restore(v: string | null, borrowed = false) {
   }
 }
 const save = () => void Storage.setItem(keyOf(), JSON.stringify({ layout: layout(), fronts: fronts(), sizes: sizes(), homes: homes(), floating: floating() }));
+/** The whole layout as it is, to put back exactly (a guide's demo that moves panels around, features/guides.ts). */
+export type LayoutSnapshot = { layout: Node | null; fronts: Record<string, string>; sizes: Record<string, number[]>; homes: Record<string, Target> };
+export const snapshotLayout = (): LayoutSnapshot => ({ layout: layout(), fronts: fronts(), sizes: sizes(), homes: homes() });
+export function restoreLayout(s: LayoutSnapshot) {
+  batch(() => {
+    layout.set(s.layout);
+    fronts.set(s.fronts);
+    sizes.set(s.sizes);
+    homes.set(s.homes);
+  });
+  save();
+}
 /** The preset last picked (null once the layout was laid out by hand from one, it is still the one it started as). */
 export const preset = signal<Preset>(WEB ? 'simple' : 'default');
 void Storage.getItem('moga.preset').then((v) => {

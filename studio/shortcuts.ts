@@ -1,7 +1,8 @@
 // Keyboard shortcuts: one set for the window that has the focus, each one changeable in Settings. The preview here is
 // for watching and commenting, not for moving things, so the keys play, step, jump, pick a stretch and comment on it
 // (an editor's cut, trim and move keys have nothing to do here). Defaults follow common editors: Space plays, the
-// arrows step a frame, Shift and an arrow a second, I and O set where a stretch starts and ends, M comments.
+// arrows step a frame, Shift and an arrow a second, I and O set where a stretch starts and ends, C comments on the frame
+// and Shift+C quotes it.
 import { effect, keymap, platform, signal, Storage } from 'nsh';
 import { composition, loadProject, paletteOpen, playhead, playing, selection, tell, timeline, tellError } from './store';
 import { settingsOpen } from './features/settings-open';
@@ -9,7 +10,7 @@ import { op } from './api';
 import { here } from './scope';
 import { newWindow } from './windows';
 import { opName } from './features/history';
-import { focusSay, pickWholeFrame, sayAboutIt, quoteSelection, seek, setEnd, toggleFocus, toggleHide, writing } from './features/feedback';
+import { focusSay, pickWholeFrame, quoteWholeFrame, sayAboutIt, quoteSelection, seek, setEnd, toggleFocus, toggleHide, writing } from './features/feedback';
 import { t as tr } from 'nsh/i18n';
 import { resetZoom, zoomIn, zoomLabel, zoomOut, ZOOMS } from './ui/zoom';
 import { pressSwitch, railPanels } from './panels';
@@ -62,6 +63,15 @@ export function zoomAndSay(how: () => void) {
 /** Actions the app menu carries with their keys (macOS's View menu): while it is set, the menu takes those keys. */
 export const MENU_ACTIONS = ['ui-zoom-in', 'ui-zoom-out', 'ui-zoom-reset'];
 export const menuTakesKeys = signal(false);
+
+/** A letter key acts on the preview only while nothing else has the keys: not in a text field (keymap's notEditing),
+ * and not under the palette or Settings. */
+const free = () => !paletteOpen() && !settingsOpen();
+/** An action's keys as this platform writes them (⇧C), for a tooltip or a sentence; '' when it has none. */
+export const keyLabel = (id: string) => {
+  const a = ACTIONS.find((x) => x.id === id);
+  return (a && shown(keysOf(a))) ?? '';
+};
 
 /** The rail's first nine switches each have a number. */
 const RAIL_KEYS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
@@ -200,12 +210,11 @@ export const ACTIONS: Action[] = [
     get label() {
       return tr('shortcut.comment');
     },
-    keys: 'm',
+    // the preview's 批注 button: the whole frame, every element on it, whatever is picked
+    keys: 'c',
     run: () => {
-      if (!composition()) return;
-      // nothing picked: the whole frame, as the preview's 批注 button
-      if (!selection()) return void pickWholeFrame().then(sayAboutIt);
-      sayAboutIt();
+      if (!composition() || !free()) return;
+      void pickWholeFrame().then(sayAboutIt);
     },
   },
   {
@@ -237,8 +246,13 @@ export const ACTIONS: Action[] = [
     get label() {
       return tr('shortcut.cite');
     },
-    keys: 'c',
-    run: () => composition() && selection() && quoteSelection(selection()),
+    // the toolbar's 引用: what is picked, else the whole frame with every element on it; into the composer, not sent
+    keys: 'shift+c',
+    run: () => {
+      if (!composition() || !free()) return;
+      if (selection()) quoteSelection(selection());
+      else void quoteWholeFrame();
+    },
   },
   {
     // a nested composition's way back to the one that uses it, as a file browser's ⌘↑ goes to the enclosing folder

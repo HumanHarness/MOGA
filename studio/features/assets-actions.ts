@@ -1,5 +1,6 @@
 // What the library does with a row, from its buttons, a double click or its menu (a right click, a held finger on a
-// touch screen): open it in a tab, cite it in the conversation, copy it in from another project, export or publish it.
+// touch screen): open it in a tab, cite it in the conversation, copy it in from another project, export it, or publish
+// it (or everything picked) to the Marketplace.
 import { t as tr } from 'nsh/i18n';
 import { op, type Ref } from '../api';
 import { draftSkill, examples, mention, openTab, refresh, tell, tellError, unmention } from '../store';
@@ -9,7 +10,8 @@ import type { MenuEntries, MenuEntry } from '../ui/menu';
 import { afterYes } from '../ui/ask';
 import { RENAMED, renameItem } from './rename-item';
 import { copy } from './copy';
-import { startPublish, startPublishFolder } from './publish';
+import { startPublishFolder, startPublish, startPublishItems } from './publish';
+import { descriptionOf, publishWay } from './publish-pick';
 import { seek } from './assets-example';
 import { allFolders, moveRows, pickedRows } from './assets-folders';
 import { browse, importing, keyOf, picked, type Row } from './assets-library';
@@ -150,12 +152,9 @@ export const menuOf = (r: Row) => (): MenuEntries => {
       icon: 'download',
       onSelect: () => exportVia(rows, 'files'),
     });
-  if (!many && r.kind === 'component')
-    out.push({
-      label: tr('account.publish_menu'),
-      icon: 'cloud-upload',
-      onSelect: () => void startPublish(r.name, r.title),
-    });
+  // to the Marketplace: one project component as its own package, anything else a bundle carries as a bundle
+  const publishing = publishEntry(rows);
+  if (publishing) out.push(publishing);
   // filing, naming and deleting: what the library's operations already do, from the menu
   const filed = rows.filter((x) => FILED.has(x.kind));
   out.push(
@@ -219,6 +218,19 @@ async function deleteRows(rows: Row[]) {
   }
   await w.run(refresh);
   await w.run(browse);
+}
+/** To the Marketplace: one project component as its own package, anything else a bundle carries as a bundle of exactly
+ * what is picked (what cannot go is shown left out, with why); signed out, it asks to sign in first. */
+export function publishEntry(rows: Row[]): MenuEntry | null {
+  const way = publishWay(rows);
+  const r = rows[0];
+  if (!way || !r) return null;
+  return {
+    label: tr('publish.item_menu'),
+    icon: 'cloud-upload',
+    onSelect: () => (way === 'component' ? startPublish(r.name, r.title, descriptionOf(r)) : startPublishItems(rows)),
+    testID: `menu-publish-${r.kind}-${r.name}`,
+  };
 }
 export const folderMenu = (f: { path: string; name: string }) => (): MenuEntry[] => [
   {

@@ -76,6 +76,9 @@ export async function layersAt(renderer: Renderer, tg: Target, times: number[], 
               const b = l.getBoundingClientRect();
               const cs = getComputedStyle(l);
               if (!l.dataset.layer || !b.width || !b.height || cs.opacity === '0' || cs.visibility === 'hidden') continue;
+              // a nested composition past its end (no loop or hold) keeps its box but draws nothing (runtime.ts)
+              const inner = l.classList.contains('composition') ? l.querySelector<HTMLElement>(':scope > .precomp') : null;
+              if (l.classList.contains('composition') && (!inner || inner.style.display === 'none')) continue;
               const box = { x: Math.round(b.left - stage.left), y: Math.round(b.top - stage.top), w: Math.round(b.width), h: Math.round(b.height) };
               // pushed out of the frame (a camera move, a push transition): not on screen
               if (box.x >= stage.width || box.y >= stage.height || box.x + box.w <= 0 || box.y + box.h <= 0) continue;
@@ -248,7 +251,7 @@ export async function ci(ctx: VerifyContext, i: { update?: boolean; composition?
           diffs.push({ frame: f.frame, t: +f.t.toFixed(3), theme, ratio: +ratio.toFixed(4), diff: rel(ctx, df) });
         }
       }
-      if (!tg.asset) sheets.push(rel(ctx, contactSheet(files, path.join(ciDir, `${tg.composition}${tg.lang ? '@' + tg.lang : ''}-sheet-${theme}.png`))));
+      if (!tg.asset) sheets.push(rel(ctx, await contactSheet(files, path.join(ciDir, `${tg.composition}${tg.lang ? '@' + tg.lang : ''}-sheet-${theme}.png`))));
     }
     results.push({
       target: tg,

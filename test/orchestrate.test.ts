@@ -193,7 +193,11 @@ test('an orchestrator hands out, its assignments run at once and report back, an
   assert.equal(
     JSON.stringify(doc).includes('"y":600'),
     true,
-    `the cta keeps its owner's change: ${JSON.stringify(doc)}; its owner did ${JSON.stringify(chats.get(owner.chat).messages.at(-1).tools)}`,
+    `the cta keeps its owner's change: ${JSON.stringify(doc)}; its owner did ${JSON.stringify(chats.get(owner.chat).messages.at(-1).tools)}, and was answered ${JSON.stringify(
+      seen
+        .filter((x) => JSON.stringify(x.messages).includes('move cta'))
+        .flatMap((x) => x.messages.filter((m: any) => m.role === 'tool').map((m: any) => m.content)),
+    )}`,
   );
   // read shows what it changed; resolve frees what it owned
   const read = await run('read_assignment', { orchestrator: o.id, chat: url.chat });

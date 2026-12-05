@@ -19,6 +19,8 @@ import { dragAt, draggingTab, dropAt } from '../panels';
 import { DragHandle, slotAmong, type DragMoves } from '../ui/panel';
 import { openFormat } from './format';
 import { TabPeek } from './tab-card';
+import { startPublishItems } from './publish';
+import { tabItem } from './publish-pick';
 import { iconsOnly, setTabs, tabNames, tabsLayout, tabsPlace, type TabsPlace } from './tab-layout';
 import { boxOf, columnRefs, gridSlot, inside, pin, pinKey, pinnable, pinned, pins, unpin, type Box } from './pins';
 import { bind, here, scoped } from '../scope';
@@ -36,6 +38,14 @@ export const pinAndPlaces = (t: Tab | undefined): MenuEntries => [
     : false,
   ...PLACES.filter((p) => p !== tabsPlace()).map((p): MenuEntry => ({ label: placeTitle(p), icon: PLACE_ICON[p], onSelect: () => setTabs({ place: p }) })),
 ];
+
+/** A tab showing what a bundle can carry offers to publish it, as its row in the library does. */
+function publishTab(t: Tab | undefined): MenuEntries {
+  const it = t && tabItem(t);
+  return t && it
+    ? [{ label: tr('publish.item_menu'), icon: 'cloud-upload', onSelect: () => startPublishItems([{ ...it, title: tabTitle(t), detail: '', tags: [] }]) }]
+    : [];
+}
 
 /** What a tab of a composition, an asset or a reference can do as the library's row does: go into the message, have its
  * name copied, become a video, take another name. */
@@ -78,6 +88,8 @@ const tabMenu = (i: number): MenuEntries => [
     testID: 'tab-menu-format',
   },
   ...tabItems(tabs()[i]),
+  // what it shows, to the Marketplace (a media file, a skill or a rule; signed out, it asks to sign in first)
+  ...publishTab(tabs()[i]),
   { type: 'separator' },
   // pinned, it stays at the top of the column; and the tabs move between the preview's sides and its header
   ...pinAndPlaces(tabs()[i]),

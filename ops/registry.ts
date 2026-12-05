@@ -24,7 +24,9 @@ import { SETUP_OPERATIONS } from './registry/setup.ts';
 import { FILE_OPERATIONS, takeUpload } from './registry/files.ts';
 import { MATERIAL_OPERATIONS } from './registry/material.ts';
 import { DOCUMENT_EXTS, importDocument, listDocuments } from './documents.ts';
-import { GRID, look } from './registry/look.ts';
+import { GRID, look, referenceStill } from './registry/look.ts';
+import { typeHint, unquoteJson, type Schema } from './registry/coerce.ts';
+export { unquoteJson };
 import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
 import { MG, Project, type Target } from './project.ts';
 import { searchElements } from './element-search.ts';
@@ -61,7 +63,7 @@ import {
 } from './components.ts';
 import { previewDoc, previewHint } from './component-build.ts';
 import { listSites } from './sites.ts';
-import { listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame, type Reference } from './references.ts';
+import { listMedia, listReferences, mediaKind, probeReference, referenceFile, type Reference } from './references.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renamed, renameFolder, type Item } from './organize.ts';
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
@@ -82,6 +84,7 @@ import { systemFonts } from './fonts.ts';
 import * as tokens from './tokens.ts';
 import { Project as ProjectDir } from './project.ts';
 import { checkClaims } from '../agent/chat.ts';
+import { checkChangeRefs } from './registry/change-refs.ts';
 import { workingFolders, workingIn } from '../agent/working.ts';
 import { logError, log, newCallId, scope as currentScope, withScope } from '../core/log.ts';
 import { TRANSITIONS, type Compiled, type Doc, type Note } from '../core/types.ts';
@@ -830,7 +833,10 @@ export const OPERATIONS: Operation[] = [
         r.errors.forEach((e) => errors.add(e));
         stills = stills.concat(r.files.map((f) => ({ frame: f.frame, t: +f.t.toFixed(3), file: rel(ctx, f.file), theme })));
         // one frame is its own sheet
-        sheets[theme] = rel(ctx, r.files.length > 1 ? contactSheet(r.files, path.join(out, `${i.tag}-sheet-${theme}.png`), Math.min(n, 3)) : r.files[0].file);
+        sheets[theme] = rel(
+          ctx,
+          r.files.length > 1 ? await contactSheet(r.files, path.join(out, `${i.tag}-sheet-${theme}.png`), Math.min(n, 3)) : r.files[0].file,
+        );
       }
       return { tag: i.tag, sheets, frames: stills, errors: [...errors] };
     },
@@ -1567,7 +1573,7 @@ export const OPERATIONS: Operation[] = [
       const e: Example = lib.make(rest as Parameters<Library['make']>[0]);
       if (still !== false && e.scope === 'reference') {
         const t = e.t ?? (e.from !== undefined ? (e.from + (e.to ?? e.from)) / 2 : 0);
-        e.still = rel(ctx, referenceFrame(ctx.project.dir, e.reference!, t, lib.stillPath(e.id), { region: e.region }));
+        e.still = rel(ctx, await referenceStill(ctx, e.reference!, t, lib.stillPath(e.id), { region: e.region }));
       } else if (still !== false) {
         const tg: Target = e.scope === 'asset' ? { asset: e.asset! } : { composition: e.composition! };
         const c = ctx.project.compiled(tg);
@@ -2909,7 +2915,7 @@ export const OPERATIONS: Operation[] = [
     },
     positional: ['reference', 't'],
     image: true,
-    run: (ctx, i) => {
+    run: async (ctx, i) => {
       const e = i.example ? new Library(ctx.project).example(i.example) : undefined;
       if (e && !e.reference) throw new Error(`example ${e.id} is not a mark on a reference`);
       const ref = e?.reference ?? i.reference;
@@ -2922,7 +2928,7 @@ export const OPERATIONS: Operation[] = [
         'references',
         `${path.basename(ref)}-${t.toFixed(3)}${region ? '-' + [region.x, region.y, region.w, region.h].map(Math.round).join('_') : ''}${i.crop ? '-crop' : ''}.png`,
       );
-      referenceFrame(ctx.project.dir, ref, t, out, { region, crop: i.crop });
+      await referenceStill(ctx, ref, t, out, { region, crop: i.crop });
       return { reference: ref, t: +t.toFixed(3), ...(region ? { region } : {}), file: rel(ctx, out) };
     },
   },
@@ -3396,7 +3402,7 @@ export const OPERATIONS: Operation[] = [
         example: { type: 'string', description: 'Judged example id' },
         t: {
           anyOf: [S.time, { type: 'array', items: S.time, minItems: 1, maxItems: 16 }],
-          description: 'A time, or a list of times for a contact sheet of those frames',
+          description: 'A time (2.5 or "80f"), or a JSON list of times ([0.5, 11], a list, not a string) for a contact sheet of those frames',
         },
         from: S.time,
         to: S.time,
@@ -3454,7 +3460,7 @@ export const OPERATIONS: Operation[] = [
         theme: i.theme,
         outDir: path.join(ctx.outDir, 'tmp', i.composition + langSuffix(i)),
       });
-      const out = contactSheet(files, path.join(ctx.outDir, `${i.composition}${langSuffix(i)}-sheet${i.theme ? '-' + i.theme : ''}.png`));
+      const out = await contactSheet(files, path.join(ctx.outDir, `${i.composition}${langSuffix(i)}-sheet${i.theme ? '-' + i.theme : ''}.png`));
       return { file: rel(ctx, out) };
     },
   },
@@ -4312,44 +4318,6 @@ export function inputErrors(errors: ErrorObject[] | null | undefined): string {
   }
   return [...by].map(([at, said]) => `${at} ${said.join(', or ')}`).join('; ') || ajv.errorsText(errors);
 }
-/** The input with each field that is a JSON list or object written as a string parsed, and a lone string where the
- * schema wants a list made a list of one, or null when there is none. */
-export function unquoteJson(i: In, schema?: { properties?: Record<string, { type?: unknown; enum?: unknown[]; items?: { enum?: unknown[] } }> }): In | null {
-  let changed = false;
-  const out: In = { ...i };
-  // a word of an enum said as its plural (kind: "compositions" for "composition")
-  const word = (x: string, e?: unknown[]) => (e && !e.includes(x) && e.includes(x.replace(/s$/, '')) ? x.replace(/s$/, '') : x);
-  for (const [k, v] of Object.entries(i)) {
-    const p = schema?.properties?.[k];
-    if (typeof v === 'string' && p?.enum && word(v, p.enum) !== v) {
-      out[k] = word(v, p.enum);
-      changed = true;
-      continue;
-    }
-    // one item, or a few with commas, where a list is wanted (kind: "rule" for kind: ["rule"])
-    if (typeof v === 'string' && p?.type === 'array' && !/^\s*\[/.test(v)) {
-      out[k] = p.items?.enum ? v.split(/\s*,\s*/).map((x) => word(x, p.items!.enum)) : [v];
-      changed = true;
-      continue;
-    }
-    if (Array.isArray(v) && p?.items?.enum && v.some((x) => typeof x === 'string' && word(x, p.items!.enum) !== x)) {
-      out[k] = v.map((x) => (typeof x === 'string' ? word(x, p.items!.enum) : x));
-      changed = true;
-      continue;
-    }
-    if (typeof v !== 'string' || !/^\s*[[{]/.test(v)) continue;
-    try {
-      const parsed = JSON.parse(v);
-      if (parsed && typeof parsed === 'object') {
-        out[k] = parsed;
-        changed = true;
-      }
-    } catch {
-      // a string that only starts like JSON
-    }
-  }
-  return changed ? out : null;
-}
 /**
  * The input in the names every operation takes now: an element is named `element` (several, `elements`), whatever it is
  * (a layer, a nested composition). The old names, `layer`, `layers` and `scene`, are still read, so a caller or a
@@ -4477,61 +4445,42 @@ export const registry = {
     name = OLD_NAMES[name] ?? name;
     const op = OPS[name];
     if (!op) throw new Error(`unknown operation "${name}". Run "moga help" to list them.`);
-    let i = structuredClone((input || {}) as In);
-    i = renamedArgs(i, op.input as { properties?: Record<string, any> }) ?? i;
-    i = nestedTarget(ctx, name, i, op.input as { properties?: Record<string, any> });
-    i = byName(ctx, name, i);
-    if (!validator(op)(i)) {
-      const why = `invalid input for ${name}: ${inputErrors(validator(op).errors)}`;
-      // models often send a list or an object as its JSON text (kind: "[\"rule\"]"): take it as what it says
-      const fixed = unquoteJson(i, op.input as Parameters<typeof unquoteJson>[1]);
-      if (!fixed || !validator(op)(fixed)) throw new Error(why);
-      i = fixed;
-    }
-    const who = commitOf(ctx, name, op.mutates ? checkClaims(ctx.project, ctx.by, i) : i);
-    // the feedback a change says it answers must be there: an id made up would link the change to nothing
-    if (who.feedback) {
-      const lib = new Library(ctx.project);
-      const missing = who.feedback.filter((id) => {
-        try {
-          lib.example(id);
-          return false;
-        } catch {
-          return true;
-        }
-      });
-      if (missing.length) throw new Error(`no feedback "${missing.join('", "')}" (search kind note and search kind example list it)`);
-    }
-    // so are the refs it is based on, each kept as its full ref (a commit by its whole id)
-    if (who.basis) {
-      const missing = refs.missing(ctx, who.basis);
-      if (missing.length) {
-        const why = missing.map((r) => {
-          try {
-            refs.describe(ctx, r);
-            return `"${r}"`;
-          } catch (e) {
-            return `"${r}" (${(e as Error).message})`;
-          }
-        });
-        throw new Error(
-          `nothing at ref ${why.join('; ')}. A basis names what the change followed, as search or lookup gave it (rule:layout/collision, rule:taste/<id>, feedback:<id>, commit:<id>, taste); leave out one you did not open. Nothing was changed`,
-        );
+    // a change reads the project (names to ids, who owns what, the composition as it was) while no other process writes
+    // it: files are written in place, so a read made while another process (an agent working beside this one) writes
+    // the same file would see half of it. Its own writes take the same lock below; prepare (a download) stays outside.
+    const locked = !!op.mutates && !op.unlocked;
+    const read = async () => {
+      let i = structuredClone((input || {}) as In);
+      i = renamedArgs(i, op.input as { properties?: Record<string, any> }) ?? i;
+      i = nestedTarget(ctx, name, i, op.input as { properties?: Record<string, any> });
+      i = byName(ctx, name, i);
+      if (!validator(op)(i)) {
+        const why = `invalid input for ${name}: ${inputErrors(validator(op).errors)}${typeHint(i, op.input as Schema)}`;
+        // models often send a list, an object or a number as its JSON text (kind: "[\"rule\"]"): take it as what it says
+        const fixed = unquoteJson(i, op.input as Schema);
+        if (!fixed || !validator(op)(fixed)) throw new Error(why);
+        i = fixed;
       }
-      // the feedback it answers already shows beside it: the basis is what else it followed
-      const answers = new Set((who.feedback ?? []).map((id) => `feedback:${id}`));
-      who.basis = [...new Set(who.basis.map((r) => refs.describe(ctx, r).ref))].filter((r) => !answers.has(r));
-      if (!who.basis.length) delete who.basis;
-    }
-    // an agent that sets back a value the person moved away from is reminded of that decision (not stopped)
-    const comp = op.mutates && who.author.kind === 'agent' ? (i.composition ?? (name.endsWith('_composition') ? i.name : undefined)) : undefined;
-    const before = comp && ctx.project.list('compositions').includes(comp) ? ctx.project.get('compositions', comp) : null;
+      const who = commitOf(ctx, name, op.mutates ? checkClaims(ctx.project, ctx.by, i) : i);
+      checkChangeRefs(ctx, who);
+      // an agent that sets back a value the person moved away from is reminded of that decision (not stopped)
+      const comp = op.mutates && who.author.kind === 'agent' ? (i.composition ?? (name.endsWith('_composition') ? i.name : undefined)) : undefined;
+      const before = comp && ctx.project.list('compositions').includes(comp) ? ctx.project.get('compositions', comp) : null;
+      return { i, who, comp, before };
+    };
+    const { i, who, comp, before } = locked ? await history.exclusive(ctx.project, read) : await read();
     // one change at a time across processes: each conversation's operations run in its own
     const prepared = op.prepare ? await op.prepare(ctx, i) : undefined;
     const change = () => (op.keepsHistory ? op.run(ctx, i, prepared) : history.around(ctx.project, who, () => op.run(ctx, i, prepared)));
-    let result = op.mutates && !op.unlocked ? await history.exclusive(ctx.project, change) : op.mutates ? await change() : await op.run(ctx, i, prepared);
-    if (comp && ctx.project.list('compositions').includes(comp)) {
-      const r = reminder(before, ctx.project.get('compositions', comp), notesOf(ctx.project, comp));
+    // the composition as the change left it is read in the same lock, before another process writes it again
+    const after = () => (comp && ctx.project.list('compositions').includes(comp) ? ctx.project.get('compositions', comp) : null);
+    let [result, now] = locked
+      ? await history.exclusive(ctx.project, async () => [await change(), after()] as const)
+      : op.mutates
+        ? [await change(), after()]
+        : [await op.run(ctx, i, prepared), null];
+    if (now) {
+      const r = reminder(before, now, notesOf(ctx.project, comp!));
       if (r && result && typeof result === 'object' && !Array.isArray(result)) result = { ...result, reminder: r };
     }
     // every edit of an asset or a composition is checked at once: the data rules, taste rules and code rules that

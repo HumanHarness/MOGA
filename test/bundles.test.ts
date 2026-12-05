@@ -59,6 +59,44 @@ test('pack_folder bundles what the folder holds and says what it leaves out', as
   assert.equal(again.hash, r.hash);
 });
 
+test('a bundle of picked items holds exactly those, says what it leaves out, and imports into a folder named after it', async () => {
+  const a = createContext(tmpProject());
+  const b = createContext(tmpProject());
+  writeKit(a.project.dir, 'P');
+  fs.mkdirSync(path.join(a.project.dir, 'media'), { recursive: true });
+  const picked = [
+    { kind: 'component', name: 'score-tile' },
+    { kind: 'rule', name: 'score-max' },
+    { kind: 'composition', name: 'main' },
+    { kind: 'skill', name: 'component' },
+  ];
+  const seen = await run(a, 'folder_bundle', { items: picked });
+  assert.deepEqual(
+    seen.items.map((i: any) => `${i.kind}:${i.name}`),
+    ['component:score-tile', 'rule:score-max'],
+  );
+  assert.deepEqual(
+    seen.skipped.map((i: any) => `${i.kind}:${i.name}`),
+    ['composition:main', 'skill:component'],
+  );
+  await assert.rejects(run(a, 'pack_folder', { items: picked, version: '1.0.0', preview: false }), /give name/);
+  await assert.rejects(run(a, 'folder_bundle', { folder: '记分', items: picked }), /folder or items/);
+  const r = await run(a, 'pack_folder', { items: picked, version: '1.0.0', name: 'score-bits', title: '记分 小件', preview: false });
+  assert.deepEqual(
+    r.items.map((i: any) => `${i.kind}:${i.name}`),
+    ['component:score-tile', 'rule:score-max'],
+  );
+  assert.ok(!r.files.includes('skills/score-kit/SKILL.md') && !r.files.includes('lint/score-size.ts'), 'only what was picked');
+  assert.equal(r.folder, '记分 小件');
+  // a picture the format cannot name is left out, saying so
+  fs.writeFileSync(path.join(a.project.dir, 'media', '封面.png'), Buffer.from('89504e470d0a1a0a', 'hex'));
+  const named = await run(a, 'folder_bundle', { items: [{ kind: 'media', name: 'media/封面.png' }] });
+  assert.match(named.skipped[0].why, /^its file name/);
+  const got = await run(b, 'import_package', { path: r.file });
+  assert.equal(got.folder, '记分 小件');
+  assert.ok(fs.existsSync(path.join(b.project.dir, 'components', 'score-tile', 'component.js')));
+});
+
 test('a package holds no video or sound', async () => {
   const c = path.join(from.project.dir, 'components', 'score-tile');
   fs.writeFileSync(path.join(c, 'whoosh.mp3'), 'x');
