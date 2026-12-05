@@ -32,6 +32,7 @@ Then:
 - `sparkles` and `motes`: boxes where the light is, over something darker than near-white, or they vanish.
 - `origin`: the light source; the shapes gather in a wave from it.
 - `background`: the ground between the shapes, a palette index in the middle-light range so light tiles still show against it.
+- The loop: `"intro": "none"` makes every frame the poster, with the idle running through the seam. Add `"underlay": { "reveal": { "at": 3.2, "hold": 2.8 } }` for a payoff once a loop: the shapes close onto the original in a wave from the light, and open again. 10 s suits it. `"intro": "assemble"` (the default) opens on a swirl of shapes that gathers into the picture instead; it is a stronger first frame for a thumbnail, but the loop has an entrance.
 
 ## 3. Generate and look
 
@@ -41,5 +42,5 @@ Then:
 
 - Lint with render rules on. What may stay: `motion/hand-keyed` and `continuity/hard-cut` reviews, and `motion/linear` on the motes' `attr:phase` (the loading indicator's own clock). The project's TASTE.md says so.
 - Render the final MP4, then a GIF: `fps=12,scale=360:450`, palette from the video.
-- The seam: stills of frame 0 and the last frame must match (the MP4's first frame is a keyframe, so compare stills, not the video).
+- The seam: measure the mean difference of frame N−1 → 0 against adjacent pairs on stills (`still` of those frames); run `moga clean` first, since the frame cache can serve a stale frame 0. In the MP4 the first frame is a keyframe and differs a little more: render with `encode: { crf: 12 }` to keep that under the largest adjacent pair.
 - The palette is `poster.c01…` and the eases are `poster.ease.*`: recolouring or retiming is a token change, not a new run. `poster.density` and `poster.intensity` need a new run.

@@ -1,6 +1,7 @@
 // An M3 Expressive motion poster from a picture: the picture rebuilt as a mosaic of M3E shapes (m3e-shape, and a few
-// m3e-loading-indicator motes), each a component element of its own, that fly in from a scatter, breathe and morph,
-// and scatter back so the video loops.
+// m3e-loading-indicator motes), each a component element of its own, that breathe, morph and sway in a seamless loop:
+// gathered from a swirl and folded back into it (intro "assemble"), or always whole (intro "none"), optionally opening
+// once a loop onto the picture itself underneath (underlay.reveal).
 //   node scripts/m3e-poster.ts <project dir> [poster.json]
 // The project needs the M3E packages (node scripts/m3e-packages.ts <project dir>). poster.json (in the project) says:
 //   image        the picture (a path from the project)
@@ -15,10 +16,16 @@
 //                rotate?, color (#hex or palette index), role? }
 //   sparkles     { count, rects: [[x, y, w, h]…], color }: twinkling stars where the light is
 //   motes        [{ x, y, size, color }]: loading-indicator shapes that turn slowly in the light
-//   origin       [x, y]: where the assembly starts (default the brightest region's centre)
+//   origin       [x, y]: the light, where the assembly and the reveal start
+//   intro        "assemble" (default): the loop opens on a swirl that gathers into the picture and folds back into it;
+//                "none": every frame is the poster, the idle runs round the loop and through its seam
+//   underlay     { opacity?, reveal?: true | { at?, hold? } }: the picture under the shapes (media/underlay.jpg); with
+//                reveal (intro "none"), the shapes close onto it in a wave from the light at `at` s, and open `hold` later
+//   space        "image": every place and size in the picture's own pixels; background, style: see Config
 // Roles: curtain (sways, the sway travelling down), leaves (drift), hair (sways a little; pills follow its strands),
 // face (holds still: no morph), foreground (parallax: drifts against the scene), anything else breathes and morphs.
 // Density and intensity can also be project tokens poster.density and poster.intensity, which win over poster.json.
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createContext } from '../ops/context.ts';
@@ -59,6 +66,12 @@ type Config = {
   background?: string | number;
   /** mosaic (default): one shape per finest cell, inset so the ground shows between them; layered: every cell, coarse to fine */
   style?: 'mosaic' | 'layered';
+  /** assemble (default): the loop opens on a swirl that gathers into the picture and folds back into it at the end;
+   * none: every frame is the poster, idle all the way round, the seam a moment of rest */
+  intro?: 'assemble' | 'none';
+  /** the picture itself under the shapes (media/underlay.jpg, cropped as the mosaic is): opacity at rest (default 0),
+   * and reveal (intro none only): once a loop the shapes open in a wave from the light onto it, hold, and close again */
+  underlay?: { opacity?: number; reveal?: boolean | { at?: number; hold?: number } };
 };
 type Seg = { prop: string; from?: number; to: number; at: number; dur?: number; ease: string };
 
@@ -224,33 +237,89 @@ for (const f of cfg.features ?? [])
 
 // ---- time ----
 const snap = (t: number) => Math.round(t * FPS) / FPS;
-const IDLE_FROM = 4.0,
-  OUT_FROM = T - 2.0;
+const ASSEMBLE = (cfg.intro ?? 'assemble') === 'assemble';
+const IDLE_FROM = ASSEMBLE ? 4.0 : 0.05,
+  OUT_FROM = ASSEMBLE ? T - 2.0 : T;
+const rv = cfg.underlay?.reveal;
+const REVEAL = rv ? { at: 3.2, hold: 2.8, ...(typeof rv === 'object' ? rv : {}) } : null;
+if (REVEAL && ASSEMBLE) throw new Error('underlay.reveal needs intro "none": the assembly already opens the loop');
 const origin = cfg.origin ?? [W * 0.6, H * 0.25];
 const far = Math.hypot(Math.max(origin[0], W - origin[0]), Math.max(origin[1], H - origin[1]));
 
 // every ease is a token of the project's (tokens.json poster.ease.*), so the feel is tuned in one place
-const EASES = {
+const BASE_EASES = {
   glide: ['outQuart', 1.7, 'A shape gliding into place'],
   grow: ['outCubic', 1.5, 'A shape growing to its size as it lands'],
   turn: ['inOutSine', 1.9, 'A shape turning and morphing into its final form'],
   gather: ['inOutCubic', 1.3, 'A shape going back to the scatter at the end of the loop'],
   breathe: ['inOutSine', 1.4, 'Half a breath (scale): 2.8 s a breath'],
-  morph: ['inOutSine', 1.5, 'Half a morph toward the partner shape and back: 3 s a cycle'],
-  sway: ['inOutSine', 1.5, 'Half a sway of the curtain and the hair: 3 s a cycle'],
+  morph: ['inOutSine', 1.6, 'Half a morph toward the partner shape and back: 3.2 s a cycle'],
+  sway: ['inOutSine', 1.6, 'Half a sway of the curtain and the hair: 3.2 s a cycle'],
   drift: ['inOutSine', 1.2, 'Half a drift of a leaf: 2.4 s a cycle'],
   parallax: ['inOutSine', 3, 'Half a parallax drift of the foreground: 6 s a cycle'],
   twinkle: ['inOutSine', 0.7, 'A sparkle lighting up or going out'],
   spark: ['inOutSine', 1.4, 'A sparkle turning while it shines'],
   blink: ['inOutSine', 0.1, 'An eyelid closing or opening'],
   fade: ['inOutSine', 1.2, 'A light mote fading in or out'],
+  dissolve: ['inCubic', 0.8, 'A shape closing onto the picture under it as the reveal passes'],
+  reform: ['outCubic', 1, 'A shape opening back out of the picture'],
+  reveal: ['inOutSine', 0.6, 'The picture under the shapes fading in or out'],
 } as const;
-type EaseName = keyof typeof EASES;
+type Ease = readonly [curve: string, dur: number, what: string];
+const EASES: Record<string, Ease> = { ...BASE_EASES };
+// the idle cycles run round the loop with no intro: the seam may cut one in the middle of a half, which is then two
+// keyframes, an in-out sine's two halves (eased in to the middle by the seam, out of it after); with no reveal either,
+// each cycle is fitted so a whole number of them goes round, every quarter of it a whole number of frames
+const LOOPED = ['breathe', 'morph', 'sway', 'drift', 'parallax'] as const;
+if (!ASSEMBLE)
+  for (const n of LOOPED) {
+    const [curve, dur, what] = BASE_EASES[n];
+    let half = dur;
+    if (!REVEAL) {
+      const quarters = Math.round(T * FPS) / 4;
+      const fits = Array.from({ length: quarters }, (_, k) => k + 1).filter((k) => quarters % k === 0);
+      half = (2 * fits.reduce((b, k) => (Math.abs(4 * k - 2 * dur * FPS) < Math.abs(4 * b - 2 * dur * FPS) ? k : b))) / FPS;
+    }
+    EASES[n] = [curve, half, what];
+    EASES[`${n}In`] = ['inSine', half / 2, `${what}: its first half, up to where the loop meets itself`];
+    EASES[`${n}Out`] = ['outSine', half / 2, `${what}: its second half, from where the loop meets itself`];
+  }
+type EaseName = keyof typeof BASE_EASES | `${(typeof LOOPED)[number]}${'In' | 'Out'}`;
 const E = (n: EaseName) => `{poster.ease.${n}}`;
-const D = (n: EaseName) => EASES[n][1];
+const D = (n: EaseName) => EASES[n]![1];
 
 type El = Record<string, unknown>;
 const elements: El[] = [];
+
+/** Cycles on the loop's circle, for no intro: rest → peak → rest, rest at T − seam·half/2 + k cycles (seam 0–3: where
+ * the cycle is when the loop meets itself), every half within [u0, u1] of unwrapped time (u past T is u − T). With no
+ * reveal, u0 is NaN: once round the whole loop. */
+function loopCycles(segs: Seg[], prop: string, rest: number, peak: number, ease: (typeof LOOPED)[number], u0: number, u1: number, seam: number) {
+  const h = D(ease),
+    P = 2 * h;
+  let t = T - (seam * h) / 2;
+  if (Number.isNaN(u0)) {
+    t = ((t % P) + P) % P;
+    u1 = t + T;
+  } else {
+    while (t - P >= u0) t -= P;
+    while (t < u0) t += P;
+  }
+  const half = (t0: number, a: number, b: number) => {
+    if (t0 + h <= T + 1e-6) segs.push({ prop, to: b, at: snap(t0), ease: E(ease) });
+    // past the seam: from where the half starts, since the loop's start knows nothing of its end
+    else if (t0 >= T - 1e-6) segs.push({ prop, from: a, to: b, at: snap(t0 - T), ease: E(ease) });
+    else {
+      // the seam cuts this half in its middle: in to the middle by T, out of it from 0
+      const m = (a + b) / 2;
+      segs.push({ prop, to: m, at: snap(t0), ease: E(`${ease}In`) }, { prop, from: m, to: b, at: 0, ease: E(`${ease}Out`) });
+    }
+  };
+  for (; t + P <= u1 + 1e-6; t += P) {
+    half(t, rest, peak);
+    half(t + h, peak, rest);
+  }
+}
 
 /** Whole cycles rest → peak → rest, each half one ease long, from `start`, ending at rest before `end`. */
 function idleCycles(segs: Seg[], prop: string, rest: number, peak: number, ease: EaseName, start: number, end: number) {
@@ -259,12 +328,18 @@ function idleCycles(segs: Seg[], prop: string, rest: number, peak: number, ease:
     segs.push({ prop, to: peak, at: snap(t), ease: E(ease) }, { prop, to: rest, at: snap(t + half), ease: E(ease) });
 }
 
-const BLINKS = [4.5, 6.7, 8.9];
+// the reveal: each shape closes as the wave from the light reaches it, and opens again `hold` later
+const SPREAD = 1.2;
+const revealEnd = REVEAL ? REVEAL.at + SPREAD + 0.15 + REVEAL.hold + D('reform') : 0;
+const blinkFree = (t: number) => !REVEAL || t < REVEAL.at - 0.3 || t > revealEnd + 0.2;
+const BLINKS = (ASSEMBLE ? [4.5, 6.7, 8.9] : [1.6, T / 2, T - 1.0]).filter(blinkFree);
 /** How far a box (centre, size) keeps from the frame's nearest edge; a rotated pill is counted by its length. */
 const edge = (x: number, y: number, w: number, h: number) => Math.min(x, y, W - x, H - y) - Math.max(w, h) / 2;
 for (const s of shapes) {
   const r = rand;
   const dist = Math.hypot(s.x - origin[0], s.y - origin[1]) / far;
+  const morphs = s.from !== s.to;
+  const segs: Seg[] = [];
   // scattered: pushed out from the origin along a swirl, small, turned, as the partner shape
   const ang = Math.atan2(s.y - origin[1], s.x - origin[0]) + 0.9 + (r() - 0.5) * 0.8;
   const push = (40 + r() * 150) * (0.4 + dist);
@@ -272,56 +347,84 @@ for (const s of shapes) {
     sy = s.y + Math.sin(ang) * push;
   const s0 = 0.45 + r() * 0.25,
     spin0 = (r() < 0.5 ? -1 : 1) * (90 + r() * 90);
-  // in: the ground first, details last, in a wave from the light; a calm glide, no bounce
-  const inAt = snap((s.level / (deepest + 1)) * 0.7 + dist * 0.9 + r() * 0.3);
-  const segs: Seg[] = [
-    { prop: 'x', from: sx, to: s.x, at: inAt, ease: E('glide') },
-    { prop: 'y', from: sy, to: s.y, at: inAt, ease: E('glide') },
-    { prop: 'scale', from: s0, to: 1, at: inAt, ease: E('grow') },
-    { prop: 'attr:rotation', from: spin0, to: 0, at: inAt, ease: E('turn') },
-  ];
-  const morphs = s.from !== s.to;
-  if (morphs) segs.push({ prop: 'attr:morph', from: 0, to: 1, at: inAt, ease: E('turn') });
+  if (ASSEMBLE) {
+    // in: the ground first, details last, in a wave from the light; a calm glide, no bounce
+    const inAt = snap((s.level / (deepest + 1)) * 0.7 + dist * 0.9 + r() * 0.3);
+    segs.push(
+      { prop: 'x', from: sx, to: s.x, at: inAt, ease: E('glide') },
+      { prop: 'y', from: sy, to: s.y, at: inAt, ease: E('glide') },
+      { prop: 'scale', from: s0, to: 1, at: inAt, ease: E('grow') },
+      { prop: 'attr:rotation', from: spin0, to: 0, at: inAt, ease: E('turn') },
+    );
+    if (morphs) segs.push({ prop: 'attr:morph', from: 0, to: 1, at: inAt, ease: E('turn') });
+  }
 
-  // idle: every phase starts later along a slow wave from the origin
-  const wave = IDLE_FROM + dist * 0.9 + r() * 0.3;
-  const idleEnd = OUT_FROM - 0.1;
-  const breathe = 0.035 * I * (s.level <= 1 ? 0.5 : 1);
-  // the face only breathes a little, so it keeps reading
-  if (s.role !== 'lid' && s.role !== 'eye') idleCycles(segs, 'scale', 1, 1 + breathe * (s.role === 'face' ? 0.4 : 1), 'breathe', wave, idleEnd);
-  if (morphs && s.role !== 'face' && r() < 0.55) idleCycles(segs, 'attr:morph', 1, 1 - Math.min(0.6, 0.35 * I), 'morph', wave + 0.4, idleEnd);
-  const down = IDLE_FROM - 0.2 + (s.y / H) * 0.8; // a sway travels down the curtain and the hair
-  if (s.role === 'curtain') {
-    idleCycles(segs, 'x', s.x, s.x + 14 * I * (0.5 + s.y / H), 'sway', down, idleEnd);
-    idleCycles(segs, 'rotate', s.rotate, s.rotate + 3 * I, 'sway', down, idleEnd);
-  } else if (s.role === 'leaves') {
-    idleCycles(segs, 'x', s.x, s.x + (r() - 0.5) * 18 * I, 'drift', wave, idleEnd);
-    idleCycles(segs, 'y', s.y, s.y + 8 * I, 'drift', wave + 0.3, idleEnd);
-    idleCycles(segs, 'rotate', s.rotate, s.rotate + (r() - 0.5) * 30 * I, 'drift', wave + 0.6, idleEnd);
-  } else if (s.role === 'hair') {
-    idleCycles(segs, 'x', s.x, s.x + 4 * I, 'sway', down, idleEnd);
-    idleCycles(segs, 'rotate', s.rotate, s.rotate + 2.5 * I, 'sway', down, idleEnd);
-  } else if (s.role === 'foreground') {
-    idleCycles(segs, 'x', s.x, s.x + (s.x < W / 2 ? -12 : 12) * I, 'parallax', IDLE_FROM, idleEnd);
-  } else if (s.role === 'lid') {
+  // idle, in each stretch where the shape is whole: every phase starts later along a slow wave from the origin
+  const idle = (a: number, b: number) => {
+    // with no intro the cycles go round the loop: a and b are unwrapped times, NaN for once round all of it
+    const cycle = (prop: string, rest: number, peak: number, ease: (typeof LOOPED)[number], start: number, end: number) =>
+      ASSEMBLE ? idleCycles(segs, prop, rest, peak, ease, start, end) : loopCycles(segs, prop, rest, peak, ease, a, b, Math.floor(r() * 4));
+    const wave = a + dist * 0.9 + r() * 0.3;
+    const down = a - (ASSEMBLE ? 0.2 : 0) + (s.y / H) * 0.8; // a sway travels down the curtain and the hair
+    const breathe = 0.035 * I * (s.level <= 1 ? 0.5 : 1);
+    // the face only breathes a little, so it keeps reading
+    if (s.role !== 'lid' && s.role !== 'eye') cycle('scale', 1, 1 + breathe * (s.role === 'face' ? 0.4 : 1), 'breathe', wave, b);
+    if (morphs && s.role !== 'face' && r() < 0.55) cycle('attr:morph', 1, 1 - Math.min(0.6, 0.35 * I), 'morph', wave + 0.4, b);
+    if (s.role === 'curtain') {
+      cycle('x', s.x, s.x + 14 * I * (0.5 + s.y / H), 'sway', down, b);
+      cycle('rotate', s.rotate, s.rotate + 3 * I, 'sway', down, b);
+    } else if (s.role === 'leaves') {
+      cycle('x', s.x, s.x + (r() - 0.5) * 18 * I, 'drift', wave, b);
+      cycle('y', s.y, s.y + 8 * I, 'drift', wave + 0.3, b);
+      cycle('rotate', s.rotate, s.rotate + (r() - 0.5) * 30 * I, 'drift', wave + 0.6, b);
+    } else if (s.role === 'hair') {
+      cycle('x', s.x, s.x + 4 * I, 'sway', down, b);
+      cycle('rotate', s.rotate, s.rotate + 2.5 * I, 'sway', down, b);
+    } else if (s.role === 'foreground') {
+      cycle('x', s.x, s.x + (s.x < W / 2 ? -10 : 10) * I, 'parallax', a, b);
+    }
+  };
+  if (ASSEMBLE) idle(IDLE_FROM, OUT_FROM - 0.1);
+  else if (!REVEAL) idle(NaN, NaN);
+  else {
+    // the reveal: closes onto the picture as the wave from the light reaches it, opens again hold later
+    const closeAt = snap(REVEAL.at + dist * SPREAD + r() * 0.15),
+      openAt = snap(closeAt + REVEAL.hold),
+      spin = (r() < 0.5 ? -1 : 1) * (45 + r() * 45);
+    segs.push(
+      { prop: 'scale', to: 0, at: closeAt, ease: E('dissolve') },
+      { prop: 'attr:rotation', to: spin, at: closeAt, ease: E('dissolve') },
+      { prop: 'scale', to: 1, at: openAt, ease: E('reform') },
+      { prop: 'attr:rotation', to: 0, at: openAt, ease: E('reform') },
+    );
+    if (morphs) segs.push({ prop: 'attr:morph', to: 0, at: closeAt, ease: E('dissolve') }, { prop: 'attr:morph', to: 1, at: openAt, ease: E('reform') });
+    // whole from when it opens until it closes again, round the seam
+    idle(openAt + D('reform') + 0.05, T + closeAt - 0.05);
+  }
+  if (s.role === 'lid')
     // a blink: the lash comes down over the eye and goes back up
     for (const b of BLINKS)
       segs.push({ prop: 'y', to: s.y + s.w * 0.28, at: b, ease: E('blink') }, { prop: 'y', to: s.y, at: snap(b + 0.17), ease: E('blink') });
-  } else if (s.role === 'eye') {
+  else if (s.role === 'eye')
     for (const b of BLINKS) segs.push({ prop: 'opacity', to: 0, at: b, ease: E('blink') }, { prop: 'opacity', to: 1, at: snap(b + 0.17), ease: E('blink') });
-  }
 
-  // out: back to the scatter, details first, so the last frame is the first
-  const outAt = snap(Math.min(T - D('gather'), OUT_FROM + ((deepest + 1 - s.level) / (deepest + 1)) * 0.35 + (1 - dist) * 0.3 + r() * 0.15));
-  segs.push(
-    { prop: 'x', to: sx, at: outAt, ease: E('gather') },
-    { prop: 'y', to: sy, at: outAt, ease: E('gather') },
-    { prop: 'scale', to: s0, at: outAt, ease: E('gather') },
-    { prop: 'attr:rotation', to: spin0, at: outAt, ease: E('gather') },
-  );
-  if (morphs) segs.push({ prop: 'attr:morph', to: 0, at: outAt, ease: E('gather') });
+  if (ASSEMBLE) {
+    // out: back to the scatter, details first, so the last frame is the first
+    const outAt = snap(Math.min(T - D('gather'), OUT_FROM + ((deepest + 1 - s.level) / (deepest + 1)) * 0.35 + (1 - dist) * 0.3 + r() * 0.15));
+    segs.push(
+      { prop: 'x', to: sx, at: outAt, ease: E('gather') },
+      { prop: 'y', to: sy, at: outAt, ease: E('gather') },
+      { prop: 'scale', to: s0, at: outAt, ease: E('gather') },
+      { prop: 'attr:rotation', to: spin0, at: outAt, ease: E('gather') },
+    );
+    if (morphs) segs.push({ prop: 'attr:morph', to: 0, at: outAt, ease: E('gather') });
+  }
+  // keyframes of one prop in time order, as written by hand
+  segs.sort((x, y) => x.at - y.at);
 
   const round = (v: number) => Math.round(v * 10) / 10;
+  // places to a tenth of a pixel; a scale, a morph or an opacity to a thousandth, so a breath of 1.0175 stays one
+  const fine = (prop: string, v: number) => (['x', 'y', 'w', 'h', 'rotate', 'attr:rotation'].includes(prop) ? round(v) : Math.round(v * 1000) / 1000);
   elements.push({
     id: s.id,
     type: 'component',
@@ -334,10 +437,12 @@ for (const s of shapes) {
       ...(s.rotate ? { rotate: round(s.rotate) } : {}),
       attrs: { from: s.from, to: s.to, width: round(s.w), height: round(s.h), color: s.color, ...(s.stretch ? { stretch: s.stretch } : {}) },
       'attr:morph': 1,
+      // where the turn rests: a keyframe before which nothing says so leaves the shape with no rotation, and no path
+      'attr:rotation': 0,
     },
-    anim: segs.map((g) => ({ ...g, ...(typeof g.from === 'number' ? { from: round(g.from) } : {}), to: round(g.to) })),
+    anim: segs.map((g) => ({ ...g, ...(typeof g.from === 'number' ? { from: fine(g.prop, g.from) } : {}), to: fine(g.prop, g.to) })),
     // the picture runs to the frame's edges: a tile near one, at rest or scattered, may cross it
-    ...(Math.min(edge(s.x, s.y, s.w, s.h), edge(sx, sy, s.w * s0, s.h * s0)) < Math.max(W, H) * 0.08 ? { bleed: true } : {}),
+    ...(Math.min(edge(s.x, s.y, s.w, s.h), ASSEMBLE ? edge(sx, sy, s.w * s0, s.h * s0) : Infinity) < Math.max(W, H) * 0.08 ? { bleed: true } : {}),
     allow: { overlap: 'a mosaic: each shape lies over the coarser ones around it' },
   });
 }
@@ -345,6 +450,9 @@ for (const s of shapes) {
 // ---- light: sparkles that twinkle, and loading-indicator motes that turn ----
 const light: El[] = [];
 const sp = cfg.sparkles;
+// the light comes and goes while the picture is whole; with no intro it is out at the seam, so the loop meets itself
+const LIGHT_FROM = ASSEMBLE ? IDLE_FROM - 0.6 : 0.4,
+  LIGHT_TO = ASSEMBLE ? OUT_FROM : T - 0.4;
 for (let i = 0; sp && i < sp.count; i++) {
   const box = sp.rects[i % sp.rects.length]!;
   const x = box[0] + rand() * box[2],
@@ -353,7 +461,7 @@ for (let i = 0; sp && i < sp.count; i++) {
   const segs: Seg[] = [];
   // each twinkles 2–3 times in the idle stretch, at its own moments
   const tw = D('twinkle');
-  for (let t = IDLE_FROM - 0.6 + rand() * 1.4; t + 2 * tw < OUT_FROM; t += 2 * tw + 0.5 + rand() * 1.6)
+  for (let t = LIGHT_FROM + rand() * 1.4; t + 2 * tw < LIGHT_TO; t += 2 * tw + 0.5 + rand() * 1.6)
     segs.push(
       { prop: 'opacity', from: 0, to: 0.95, at: snap(t), ease: E('twinkle') },
       { prop: 'opacity', to: 0, at: snap(t + tw), ease: E('twinkle') },
@@ -394,8 +502,8 @@ for (const [i, m] of (cfg.motes ?? []).entries()) {
     anim: [
       // the indicator's own clock: it morphs through its seven shapes while it turns
       { prop: 'attr:phase', from: 0, to: T * 0.5, at: 0, dur: T, ease: 'linear' },
-      { prop: 'opacity', from: 0, to: 0.85, at: snap(IDLE_FROM - 1 + i * 0.3), ease: E('fade') },
-      { prop: 'opacity', to: 0, at: snap(OUT_FROM - 0.4), ease: E('fade') },
+      { prop: 'opacity', from: 0, to: 0.85, at: snap(Math.max(0, LIGHT_FROM - 0.4) + i * 0.3), ease: E('fade') },
+      { prop: 'opacity', to: 0, at: snap(LIGHT_TO - D('fade')), ease: E('fade') },
     ],
     allow: { overlap: 'light over the picture' },
   });
@@ -421,11 +529,33 @@ for (const [name, v, d] of [
   ['intensity', I, 'How much the shapes move while idle (1 default); run scripts/m3e-poster.ts again after changing it'],
 ] as const)
   await registry.run('put_token', { ref: `poster.${name}`, type: 'number', value: v, description: d }, ctx);
-// put_token makes no curve tokens, so these are written into tokens.json as MOGA's own (tokens/tokens.json) are
-const tokFile = path.join(dir, 'tokens.json');
-const all = JSON.parse(fs.readFileSync(tokFile, 'utf8')) as Record<string, Record<string, unknown>>;
-all.poster!.ease = Object.fromEntries(Object.entries(EASES).map(([n, [curve, dur, d]]) => [n, { $type: 'curve', $value: { curve, dur }, $description: d }]));
-fs.writeFileSync(tokFile, JSON.stringify(all, null, 2) + '\n');
+for (const [n, [curve, dur, d]] of Object.entries(EASES))
+  await registry.run('put_token', { ref: `poster.ease.${n}`, type: 'curve', value: { curve, dur }, description: d }, ctx);
+
+// the picture under the shapes, cropped as the mosaic is, at the poster's own size
+const under: El[] = [];
+if (cfg.underlay) {
+  fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
+  const crop = `scale=${W}:${H}:force_original_aspect_ratio=increase:flags=lanczos,crop=${W}:${H}`;
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', path.resolve(dir, cfg.image), '-vf', crop, '-q:v', '2', path.join(dir, 'media/underlay.jpg')]);
+  const rest = cfg.underlay.opacity ?? 0;
+  const anim = REVEAL
+    ? [
+        // it shows through the gaps just before the wave, and goes once the last shape is whole again
+        { prop: 'opacity', from: rest, to: 1, at: snap(REVEAL.at - D('reveal')), ease: E('reveal') },
+        { prop: 'opacity', to: rest, at: snap(revealEnd), ease: E('reveal') },
+      ]
+    : [];
+  const picture = {
+    id: 'original',
+    type: 'image',
+    bleed: true,
+    props: { src: '/media/underlay.jpg', x: W / 2, y: H / 2, w: W, h: H, fit: 'cover', opacity: rest },
+    anim,
+  };
+  // a group of its own, the first: a layer before the groups on the top level hides them
+  under.push({ id: 'underlay', type: 'composition', elements: [picture] });
+}
 
 const LEVELS = ['blocks', 'forms', 'details', 'fine', 'finest', 'features'];
 const groups: El[] = [];
@@ -442,8 +572,8 @@ const bgIndex = typeof cfg.background === 'number' ? cfg.background : MOSAIC ? K
 const doc = {
   version: 2,
   meta: { title: 'M3E motion poster', width: W, height: H, fps: FPS, duration: T, theme: 'light', background: colour(cfg.background, bgIndex) },
-  // the light sits on the top level, over every group
-  elements: [...groups, ...light],
+  // the picture under everything; the light on the top level, over every group
+  elements: [...under, ...groups, ...light],
 };
 const name = cfg.composition ?? 'poster';
 await registry.run('put_composition', { name, composition: doc, message: 'M3E motion poster from scripts/m3e-poster.ts' }, ctx);
