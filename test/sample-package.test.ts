@@ -1,0 +1,52 @@
+// The official samples (@moga/sample, @moga/sample-en: scripts/sample-package.ts) as a person gets them: each packed
+// as the script packs it, opened from the package in a fresh MOGA home, and every component it carries loads, builds
+// and is known to every layer that names it. A sample that would open with loading indicators or shapes missing fails
+// here. No network, no browser (the package is packed without its covers).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createContext } from '../ops/context.ts';
+import { readProjectComponents } from '../ops/components.ts';
+import { REPO } from '../ops/project.ts';
+import { listProjects } from '../ops/projects.ts';
+import { registry } from '../ops/registry.ts';
+import { SAMPLES, sampleProblems } from '../scripts/sample-package.ts';
+
+process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
+
+for (const s of SAMPLES)
+  test(`${s.name}, packed and opened in a fresh home, loads every component it draws`, async () => {
+    const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-sample-'));
+    fs.cpSync(path.join(REPO, s.dir), copy, { recursive: true, filter: (f) => !f.includes(`${path.sep}out`) && !f.includes(`${path.sep}golden`) });
+    const packed = (await registry.run(
+      'pack_project_package',
+      { whole_project: true, version: '1.0.0', name: s.name, title: s.title, composition: s.composition, preview: false },
+      createContext(copy),
+    )) as { file: string };
+    const opened = (await registry.run('open_pack', { path: packed.file }, createContext(copy))) as { id: string; dir: string };
+    const ctx = createContext(opened.dir);
+
+    const shipped = fs.readdirSync(path.join(REPO, s.dir, 'components')).sort();
+    assert.deepEqual(
+      readProjectComponents(opened.dir).components.map((c) => c.tag),
+      shipped,
+      'the opened copy has every component the sample has',
+    );
+    assert.deepEqual(sampleProblems(ctx), []);
+    // the Studio reopens a copy only when it came from the sample's package (studio/features/sample.ts)
+    assert.equal(listProjects().find((p) => p.id === opened.id)?.from?.package, s.name);
+  });
+
+test('a sample from before MOGA stopped shipping M3 Expressive has no components, and says so', async () => {
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-sample-old-'));
+  fs.cpSync(path.join(REPO, SAMPLES[0].dir), copy, { recursive: true, filter: (f) => !f.includes(`${path.sep}out`) && !f.includes(`${path.sep}golden`) });
+  fs.rmSync(path.join(copy, 'components'), { recursive: true });
+  const problems = sampleProblems(createContext(copy));
+  const logo = problems.find((p) => p.startsWith('el-logo-charge mark:'));
+  assert.ok(logo, problems.slice(0, 3).join('\n'));
+  assert.match(logo, /component\/unknown <m3e-loading-indicator>/);
+  const r = (await registry.run('lint', { composition: 'el-logo-charge' }, createContext(copy))) as { issues: { rule: string; fix?: string }[] };
+  assert.match(r.issues.find((i) => i.rule === 'component/unknown')?.fix ?? '', /MOGA shipped; it ships none now/);
+});
