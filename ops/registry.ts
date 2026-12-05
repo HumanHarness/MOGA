@@ -3830,18 +3830,11 @@ export const OPERATIONS: Operation[] = [
     fr: 'FR1',
     description:
       'What a change did, element by element, for a person to keep or take back each one (as a code review keeps or takes back each hunk): from..to (to defaults to now; commit= alone is that one commit) grouped into units, one per element, nested composition, composition settings, asset or file, each with its field changes, where it is on the timeline (start, end, at: a moment to look at it), what the files hold now (after, before = taken back, moved = changed since) and what the person decided (accepted, rolled_back, with the note their feedback became). An agent turn is from the version the reply started at to its last commit. history and pending_changes give the commits; diff shows the raw file changes.',
-    input: {
-      type: 'object',
-      properties: {
-        from: { type: 'string', description: 'Commit to start from' },
-        to: { type: 'string', description: 'Commit to end at (default: now)' },
-        commit: { type: 'string', description: 'One commit alone' },
-      },
-    },
+    input: review.CHANGES_INPUT,
     positional: ['from', 'to'],
     run: (ctx, i) => {
       const r = stretch(ctx, i);
-      const c = review.changes(ctx.project, r.from, r.to);
+      const c = review.changes(ctx.project, r.from, r.to, undefined, { plays: i.plays === true });
       // what the change was based on, in brief: a title and a line for each ref, and which elements it shaped
       if (!c.basis) return c;
       const said = refs.describeAll(

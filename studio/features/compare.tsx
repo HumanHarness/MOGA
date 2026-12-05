@@ -24,6 +24,7 @@ import { t as tr } from 'nsh/i18n';
 import { bind, onScope, perScope, scoped, scopeEffect } from '../scope';
 import { isOpen, PREVIEW } from '../panels';
 import { picksOf } from './feedback';
+import { changeRanges } from './change-ranges';
 import { comparing, DIFF_LOOK, diffHovered, diffStatus, stepUnits, target, units } from './diff-status';
 
 export { comparing, target, units };
@@ -575,16 +576,13 @@ export function CompareBar(props: { end?: JSX.Element }) {
   );
 }
 
-/** Where the change looked at lies on the playhead's time (the element looked at, or every element of the step), for the
- * play bar to light up: the after side's stretches as they are, the before side's moved by how it is lined up. */
+/** Where the change looked at plays differently on the playhead's time (the element looked at, or every element of the
+ * step), for the play bar to light up in each status's colour (change-ranges.ts): where the before side plays shifted,
+ * its stretches moved by how it is lined up. */
 export const changedRanges = () => {
   if (!comparing()) return [];
   const list = whole() ? stepUnits() : unit() ? [unit()!] : [];
-  const d = delta();
-  return list.flatMap((u) => [
-    ...(u.after ? [{ from: u.after.start, to: u.after.end }] : []),
-    ...(u.before && !u.after ? [{ from: u.before.start - d, to: u.before.end - d }] : []),
-  ]);
+  return changeRanges(list, delta()).map((r) => ({ from: r.from, to: r.to, look: DIFF_LOOK[r.status] }));
 };
 
 /** What the preview shows in a compare tab, in the room the stage would have: the frames get all of it. */

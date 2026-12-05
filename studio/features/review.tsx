@@ -40,7 +40,7 @@ export const changes = scoped<Record<string, Changes>>({});
 export const keyOf = (from: string, to: string) => `${from}..${to}`;
 export async function loadChanges(from: string, to: string) {
   const w = here();
-  const c = await op<Changes>('changes', { from, to }).catch(() => null);
+  const c = await op<Changes>('changes', { from, to, plays: true }).catch(() => null);
   if (c) w.run(() => changes.set({ ...changes(), [keyOf(from, to)]: c }));
   return c;
 }

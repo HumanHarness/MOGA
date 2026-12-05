@@ -96,6 +96,7 @@
         "ops/media-used.ts",
         "ops/open-link.ts",
         "ops/review.ts",
+        "ops/plays.ts",
         "ops/search-text.ts",
         "ops/search-index.ts",
         "ops/element-search.ts",
