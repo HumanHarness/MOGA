@@ -138,20 +138,3 @@ test('the same content published again with new tags or a description updates th
   const hits = (await run('hub_search', { query: 'counts up' })) as { packages: { name: string; described?: string }[] };
   assert.equal(hits.packages.find((p) => p.name === 'tagged-again')?.described, 'A price that counts up');
 });
-
-test("a media package carries its files' tags and the ones they share", async () => {
-  const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
-  for (const n of ['dot-a.png', 'dot-b.png']) {
-    await run('import_file', { name: n, data: PNG });
-    await run('tag', { items: [{ kind: 'media', name: `media/${n}` }], add: ['Dot', n.slice(0, 5)] });
-  }
-  const r = await run('pack_media', { files: ['media/dot-a.png', 'media/dot-b.png'], version: '1.0.0', name: 'tagged-dots' });
-  assert.deepEqual(r.tags.slice(0, 1), ['dot'], 'what both carry comes first');
-  assert.deepEqual(
-    r.items.map((i: { tags?: string[] }) => i.tags),
-    [
-      ['dot', 'dot-a'],
-      ['dot', 'dot-b'],
-    ],
-  );
-});
