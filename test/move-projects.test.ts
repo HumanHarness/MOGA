@@ -37,8 +37,8 @@ const move = async (dry = false) =>
 async function madePublic(dir: string, title: string, license: string, opens = 0) {
   process.env.MOGA_HUB_TOKEN = ana;
   const saved = await run(dir, 'cloud_save');
-  await env.DB.prepare(`UPDATE projects SET published = latest, title = ?, description = ?, license = ?, opens = ?, published_at = ? WHERE id = ?`)
-    .bind(title, `${title}, made public`, license, opens, t, saved.project)
+  await env.DB.prepare(`UPDATE projects SET published = latest, title = ?, description = ?, license = ?, opens = ?, published_at = ?, tags = ? WHERE id = ?`)
+    .bind(title, `${title}, made public`, license, opens, t, 'Launch, Product Demo', saved.project)
     .run();
   return saved.project as string;
 }
@@ -80,6 +80,7 @@ test('a public project becomes a project package: its title, cover, opens and me
   assert.equal(card.license, 'CC-BY-4.0');
   assert.equal(card.publisher.name, 'Ana');
   assert.equal(card.imports, 7, 'its opens carry over');
+  assert.deepEqual(card.tags, ['launch', 'product-demo'], 'its tags carry over, written as tags are');
   assert.equal(card.cover, true);
   assert.match(card.previews.light, /\/v1\/covers\/launch-film\//);
   assert.equal((await fetch(card.previews.light)).status, 200);

@@ -12,9 +12,11 @@ A tag is normalised one way by everyone (`ops/tags.ts`, which the Hub imports): 
 
 A package's manifest has an optional `tags` (and a bundle's items each theirs), outside the content hash, so an older MOGA reads it unchanged and retagging never makes a new version. Without tags given, a package carries what its items carry (`package_tags`): a component's own, the tags a folder's items share most, a project's library's most used. Importing puts them on what it brings.
 
-Why: tags are for finding things, in the library and in the Marketplace; they should cost nothing to change and never touch what renders.
+On the Hub a package's tags are its newest listed version's (`package_tags`, migration 0011, `hub/tags.ts`), rewritten whenever that version changes (publish, yank, delete). Search narrows to one (`?tag=`, `hub_search { tag }`) and finds a tag as a word. Hot tags (`GET /v1/tags/hot`, `hub_hot_tags`) count listed packages per tag, each package adding 1 and up to 1 more for its downloads in the last 30 days (d / (d + 10)), and show a tag only once 2 packages carry it, so one publisher's one-off word and one busy package cannot make a tag hot. Migration 0011 fills the table from the newest manifests and from the comma-separated tags of the public projects that moved into the Marketplace; `move-projects` writes those tags into the package it makes.
 
-Enforced by: [tags](../../test/tags.test.ts).
+Why: tags are for finding things, in the library and in the Marketplace; they should cost nothing to change and never touch what renders. Counting packages first and downloads second keeps hot tags about what many people make, not what one package's traffic says.
+
+Enforced by: [tags](../../test/tags.test.ts), [tags on the Hub](../../test/hub-tags.test.ts).
 
 <a id="popularity"></a>
 
