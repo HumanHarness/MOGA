@@ -13,7 +13,7 @@ import { LinearProgress } from '../ui/progress';
 import { Picture } from '../ui/surface';
 import { fraction, hubJob, openProjectFromHub, size, status, stopJob, type Job } from './imports';
 import { concentric } from '../ui/shape';
-import { op, type ProjectEntry } from '../api';
+import { op, WEB, type ProjectEntry } from '../api';
 import { mode, tellError } from '../store';
 import { here } from '../scope';
 import { account, Avatar, contentsLine } from './account';
@@ -57,7 +57,13 @@ export function ProjectMenu() {
       align="end"
       items={[
         { value: 'pack', title: tr('cloud.project_pack'), icon: 'box' },
-        { value: 'folder', title: tr('cloud.project_copy'), icon: 'folder-input' },
+        // a tab cannot reach the computer's folders (agent/web-note.ts DESKTOP_ONLY)
+        {
+          value: 'folder',
+          title: WEB ? `${tr('cloud.project_copy')} · ${tr('web.desktop_only')}` : tr('cloud.project_copy'),
+          icon: 'folder-input',
+          disabled: WEB,
+        },
         { value: 'market', title: tr('publish.project_menu'), icon: 'store' },
       ]}
       onChange={(v) => (v === 'pack' ? void packProject() : v === 'folder' ? void exportProject() : startPublishWhole())}
