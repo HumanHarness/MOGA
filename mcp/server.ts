@@ -19,6 +19,7 @@ import { MODE_TOOLS, modeFunction, modeOf } from '../agent/modes.ts';
 import type { Operation } from '../ops/registry.ts';
 import { compositionNow, pickLists } from '../agent/composition-index.ts';
 import { compactEdit } from './compact.ts';
+import { exclusive } from '../ops/history.ts';
 import type { Doc } from '../core/types.ts';
 
 type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string };
@@ -239,9 +240,12 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
       // an edit answers with what changed (compactEdit): the composition as it was before it
       const edits = !!OPS[name]?.mutates && !!ctx;
       const named = edits ? (((args as Record<string, unknown>)?.composition ?? (args as Record<string, unknown>)?.name) as string | undefined) : undefined;
+      // read under the project's lock, as the change's own reads are: another process (an assignment's MCP server) may
+      // be half way through writing it
+      const project = edits ? ctx?.project : undefined;
       const before =
-        edits && ctx && typeof named === 'string' && ctx.project.list('compositions').includes(named)
-          ? structuredClone(ctx.project.get('compositions', named) as Doc)
+        project && typeof named === 'string' && project.list('compositions').includes(named)
+          ? await exclusive(project, () => structuredClone(project.get('compositions', named) as Doc))
           : undefined;
       const raw = await registry.run(name, args || {}, {
         ...(ctx ?? ({} as Context)),
