@@ -139,6 +139,44 @@ export function forgetProject(id: string) {
   save(load().filter((e) => e.id !== id));
 }
 
+/** Renames a project: the name in its moga.json. Its folder stays where it is, so its id and every link to it hold. */
+export function renameProject(id: string, name: string): ProjectEntry {
+  const e = projectById(id);
+  const f = path.join(e.dir, 'moga.json');
+  writeFileAtomic(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), name }, null, 2) + '\n');
+  return { ...e, name };
+}
+
+/** Copies a project (its folder, all but out/) beside it as a project of its own named `name`, and opens it. */
+export function duplicateProject(id: string, name: string): ProjectEntry {
+  const e = projectById(id);
+  const base = path.join(path.dirname(e.dir), name.replace(/[\\/:*?"<>|]/g, '-'));
+  let dest = base;
+  for (let n = 2; fs.existsSync(dest); n++) dest = `${base}-${n}`;
+  fs.cpSync(e.dir, dest, { recursive: true, filter: (s) => path.relative(e.dir, s).split(path.sep)[0] !== 'out' });
+  const f = path.join(dest, 'moga.json');
+  writeFileAtomic(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), name }, null, 2) + '\n');
+  return openProject(dest);
+}
+
+/** Heard when a project is deleted, with its id: `moga serve` drops the handler it keeps for it. */
+export const onDeleted = new Set<(id: string) => void>();
+
+/** Deletes a project: its whole folder (compositions, media, history, conversations, renders) goes to the system's Trash,
+ * or for good with trash false, and it leaves the list. A project whose folder is gone already only leaves the list. */
+export function deleteProject(id: string, trash: boolean, toTrash: (dir: string) => void): ProjectEntry & { trashed: boolean } {
+  const e = listProjects().find((x) => x.id === id);
+  if (!e) throw new Error(`no project with id "${id}" (list_projects lists them)`);
+  const gone = !fs.existsSync(path.join(e.dir, 'moga.json'));
+  if (!gone) {
+    if (trash) toTrash(e.dir);
+    else fs.rmSync(e.dir, { recursive: true, force: true });
+  }
+  forgetProject(id);
+  for (const f of onDeleted) f(id);
+  return { ...e, trashed: trash && !gone };
+}
+
 /** A project as one file: its folder zipped, all but out/ (renders and caches are made again where it is opened). The
  * same file opens on the desktop and on trymoga.app (openPack), so a project moves between them either way. */
 export function packProject(dir: string): Uint8Array {
