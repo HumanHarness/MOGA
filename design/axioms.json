@@ -178,6 +178,7 @@
         "runtime/host.ts",
         "runtime/quiet-menu.ts",
         "runtime/region.ts",
+        "runtime/progressive.ts",
         "core/near.ts",
         "ops/stage-server.ts"
       ],
