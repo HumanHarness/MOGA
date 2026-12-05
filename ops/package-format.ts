@@ -21,19 +21,27 @@
 // title, description, license, compositions: [<name>, …] (the cover's first), files, remote?, hash }, its files under
 // project/ at the paths they take in a project (moga.json, TASTE.md, compositions/…, components/…, media/…). It is
 // never imported into a project: it opens as a new one (project-package.ts).
+// A media package is pictures, video and sound only: a bundle's shape ({ format: 1, kind: "media", …, folder, items,
+// files, remote?, hash }) whose items are all media, its files under media-package/ at media/<path>, each item with
+// what it is (media: type, use, duration, size, loop, credit…, media-meta.ts), under an open media licence. The Hub
+// lists it only when asked (kind media), as a MOGA from before it refuses one.
 import crypto from 'node:crypto';
 import { unzipSync, zipSync, type Zippable } from 'fflate';
 import { parseCube } from '../core/grade.ts';
+import { checkMediaInfo, checkMediaLicence, type MediaInfo } from './media-meta.ts';
+import { normaliseTags } from './tags.ts';
 
 export const EXT = '.mogapkg';
 export const MANIFEST = 'moga-package.json';
 export const PREFIX = 'component/';
 export const BUNDLE_PREFIX = 'bundle/';
 export const PROJECT_PREFIX = 'project/';
+export const MEDIA_PACKAGE_PREFIX = 'media-package/';
 /** The kinds of package, and the folder of the zip each keeps its files in. */
-export const PACKAGE_KINDS = ['component', 'bundle', 'project'] as const;
+export const PACKAGE_KINDS = ['component', 'bundle', 'project', 'media'] as const;
 export type PackageKind = (typeof PACKAGE_KINDS)[number];
-const prefixOf = (kind: PackageKind) => (kind === 'component' ? PREFIX : kind === 'bundle' ? BUNDLE_PREFIX : PROJECT_PREFIX);
+const prefixOf = (kind: PackageKind) =>
+  kind === 'component' ? PREFIX : kind === 'bundle' ? BUNDLE_PREFIX : kind === 'media' ? MEDIA_PACKAGE_PREFIX : PROJECT_PREFIX;
 /** What a package may hold, by extension: code, text, data, fonts and pictures. Video and sound never. */
 // code and text, pictures, fonts
 export const FILE_TYPES = ['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'json', 'css', 'html', 'md', 'txt', 'yml', 'yaml', 'glsl', 'vert', 'frag', 'wgsl', 'cube']
@@ -159,6 +167,25 @@ export function checkTag(tag: string): void {
   if (RESERVED.test(tag)) throw new Error(`"${tag}" is reserved (moga- names are MOGA's own)`);
 }
 
+/** What an item shows, in words (descriptions.ts): carried in a manifest outside the hash, so the Marketplace and an
+ * agent read what a thing is without downloading it, and an import writes it back where the project had none. */
+export type Described = { text: string; spans?: { from: number; to: number; text: string }[] };
+/** A described as a manifest may carry it: text up to 2,000 characters, at most 50 spans; anything else is dropped. */
+export function checkDescribed(v: unknown): Described | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const d = v as { text?: unknown; spans?: unknown };
+  const text = typeof d.text === 'string' ? d.text.trim().slice(0, 2000) : '';
+  if (!text) return undefined;
+  const spans = (Array.isArray(d.spans) ? d.spans : [])
+    .filter(
+      (m): m is { from: number; to: number; text: string } =>
+        !!m && Number.isFinite(m.from) && Number.isFinite(m.to) && typeof m.text === 'string' && !!m.text.trim(),
+    )
+    .slice(0, 50)
+    .map((m) => ({ from: +m.from, to: +m.to, text: m.text.trim().slice(0, 300) }));
+  return { text, ...(spans.length ? { spans } : {}) };
+}
+
 export type BundleManifest = {
   format: 1;
   kind: 'bundle';
@@ -169,13 +196,35 @@ export type BundleManifest = {
   license: string;
   /** The library folder it was packed from, and is filed in when imported. */
   folder: string;
-  items: { kind: BundleKind; name: string }[];
+  items: ManifestItem[];
+  /** What the Marketplace finds it by (tags.ts): its own, else what its items share most. Outside the hash. */
+  tags?: string[];
   /** Each file by the path it takes in a project, with the sha256 of its bytes. */
   files: Record<string, string>;
   /** Media files kept outside the zip (on the Hub): each by its size and its pieces' hashes, in order. */
   remote?: Remote;
   hash: string;
 };
+
+/** One item as a manifest lists it. A media item may say what it is (media), with a title and a description of its
+ * own; none of it is in the content hash. */
+export type ManifestItem = {
+  kind: BundleKind;
+  name: string;
+  /** the tags it had where it was packed, put on it again where it is imported (tags.ts) */
+  tags?: string[];
+  title?: string;
+  description?: string;
+  media?: MediaInfo;
+  /** What it shows, as describe said it where it was packed (text and spans; outside the hash). */
+  described?: Described;
+};
+
+/** Pictures, video and sound in one package: a bundle's shape, every item media. */
+export type MediaManifest = Omit<BundleManifest, 'kind'> & { kind: 'media' };
+/** The packages a project imports item by item. */
+export type ItemsManifest = BundleManifest | MediaManifest;
+export type AnyManifest = Manifest | ItemsManifest | ProjectManifest;
 
 export type ProjectManifest = {
   format: 1;
@@ -187,6 +236,8 @@ export type ProjectManifest = {
   license: string;
   /** Its compositions by name, the one its cover shows first. */
   compositions: string[];
+  /** What the Marketplace finds it by (tags.ts). Outside the hash. */
+  tags?: string[];
   /** Each file by its path in the project, with the sha256 of its bytes. */
   files: Record<string, string>;
   /** Media files kept outside the zip (on the Hub), as a bundle's. */
@@ -216,6 +267,10 @@ export type Manifest = {
   title: string;
   description: string;
   license: string;
+  /** What the Marketplace finds it by (tags.ts), put on the component where it is imported. Outside the hash. */
+  tags?: string[];
+  /** What the component shows, as describe said it (outside the hash). */
+  described?: Described;
   /** Each file in the component's folder, by its path there, with the sha256 of its bytes. */
   files: Record<string, string>;
   /** sha256 of every path and file hash together (contentHash): the one value that names this content. */
@@ -247,7 +302,7 @@ export function readPackage(bytes: Uint8Array): { manifest: Manifest; files: Rec
 
 /** Reads a component package or a bundle, checked whole as readPackage says. */
 export function readAny(bytes: Uint8Array): {
-  manifest: Manifest | BundleManifest | ProjectManifest;
+  manifest: AnyManifest;
   files: Record<string, Uint8Array>;
   previews: Record<string, Uint8Array>;
   /** The media files its manifest lists that are outside the zip, to fetch by their pieces (fillRemote). */
@@ -262,7 +317,7 @@ export function readAny(bytes: Uint8Array): {
     entries = unzipSync(bytes, {
       filter: (f) => {
         // a bundle's or a project's video and sound have a budget of their own; everything else, the package's
-        const media = (f.name.startsWith(`${BUNDLE_PREFIX}media/`) || f.name.startsWith(`${PROJECT_PREFIX}media/`)) && MEDIA_TYPES.includes(extOf(f.name));
+        const media = [BUNDLE_PREFIX, PROJECT_PREFIX, MEDIA_PACKAGE_PREFIX].some((x) => f.name.startsWith(`${x}media/`)) && MEDIA_TYPES.includes(extOf(f.name));
         if (media) declaredMedia += f.originalSize;
         else declared += f.originalSize;
         count++;
@@ -276,7 +331,7 @@ export function readAny(bytes: Uint8Array): {
   }
   const raw = entries[MANIFEST];
   if (!raw) throw new Error(`not a MOGA package: it has no ${MANIFEST}`);
-  let m: Manifest | BundleManifest | ProjectManifest;
+  let m: AnyManifest;
   try {
     m = JSON.parse(new TextDecoder().decode(raw));
   } catch {
@@ -284,9 +339,18 @@ export function readAny(bytes: Uint8Array): {
   }
   if (m.format !== 1) throw new Error(`this package is format ${JSON.stringify(m.format)}; this MOGA reads format 1 (update MOGA)`);
   if (!(PACKAGE_KINDS as readonly unknown[]).includes(m.kind))
-    throw new Error(`this package holds a ${JSON.stringify((m as { kind: unknown }).kind)}; this MOGA imports components, bundles and projects`);
+    throw new Error(`this package holds a ${JSON.stringify((m as { kind: unknown }).kind)}; this MOGA imports components, bundles, projects and media`);
   if (!NAME.test(m.name || '') || !VERSION.test(m.version || '')) throw new Error('the package has no valid name and version');
   if (m.kind === 'component') checkTag(m.tag);
+  // tags are words to find it by, never part of its content: whatever a manifest says is read as tags.ts writes them
+  if (m.tags !== undefined) m.tags = normaliseTags(m.tags);
+  if ((m.kind === 'bundle' || m.kind === 'media') && Array.isArray(m.items))
+    for (const i of m.items)
+      if (i && typeof i === 'object') {
+        if (i.tags !== undefined) i.tags = normaliseTags(i.tags);
+        if (i.described !== undefined) i.described = checkDescribed(i.described);
+      }
+  if (m.kind === 'component' && m.described !== undefined) m.described = checkDescribed(m.described);
   const prefix = prefixOf(m.kind);
   if (!m.files || typeof m.files !== 'object') throw new Error('the package lists no files');
   const files: Record<string, Uint8Array> = {};
@@ -334,7 +398,7 @@ export function readAny(bytes: Uint8Array): {
     checkProject(m, files);
     return { manifest: m, files, previews, remote };
   }
-  if (m.kind === 'bundle') {
+  if (m.kind === 'bundle' || m.kind === 'media') {
     checkBundle(m, files, remote);
     return { manifest: m, files, previews, remote };
   }
@@ -345,7 +409,7 @@ export function readAny(bytes: Uint8Array): {
 
 /** Each component a package holds as its own [tag, the prefix of its files]: a component package's one, a bundle's
  * components; a project's none (it is listed whole: no live preview or registry item of its own). */
-export function componentFolders(m: Manifest | BundleManifest | ProjectManifest): [string, string][] {
+export function componentFolders(m: AnyManifest): [string, string][] {
   if (m.kind === 'component') return [[m.tag, '']];
   return m.kind === 'bundle' ? m.items.filter((i) => i.kind === 'component').map((i) => [i.name, `components/${i.name}/`]) : [];
 }
@@ -359,7 +423,7 @@ export function piecesOf(b: Uint8Array): string[] {
 
 /** A bundle or a project package zipped as packing writes it: the manifest, its files under bundle/ or project/ (media
  * stored, not deflated: they are compressed already) and its covers. */
-export function zipPackage(m: BundleManifest | ProjectManifest, files: Record<string, Uint8Array>, previews: Record<string, Uint8Array> = {}): Uint8Array {
+export function zipPackage(m: ItemsManifest | ProjectManifest, files: Record<string, Uint8Array>, previews: Record<string, Uint8Array> = {}): Uint8Array {
   const entries: Zippable = { [MANIFEST]: new TextEncoder().encode(JSON.stringify(m, null, 2) + '\n') };
   const prefix = prefixOf(m.kind);
   for (const rel of Object.keys(files).sort()) entries[prefix + rel] = MEDIA_TYPES.includes(extOf(rel)) ? [files[rel], { level: 0 }] : files[rel];
@@ -419,8 +483,21 @@ function checkProject(m: ProjectManifest, files: Record<string, Uint8Array>): vo
 }
 
 /** A bundle's items and files agree: each file belongs to a listed item, each item has what it needs. */
-function checkBundle(m: BundleManifest, files: Record<string, Uint8Array>, remote: Remote): void {
+function checkBundle(m: ItemsManifest, files: Record<string, Uint8Array>, remote: Remote): void {
   if (!Array.isArray(m.items) || !m.items.length) throw new Error('the bundle lists no items');
+  if (m.kind === 'media') {
+    if (m.items.some((i) => i.kind !== 'media')) throw new Error('a media package holds pictures, video and sound only');
+    checkMediaLicence(m.license, m.items);
+  }
+  for (const i of m.items) {
+    if (i.media !== undefined) {
+      if (i.kind !== 'media') throw new Error(`${i.kind} ${i.name}: only a media item says what media it is`);
+      checkMediaInfo(i.name, i.media);
+    }
+    if (i.title !== undefined && (typeof i.title !== 'string' || i.title.length > 200)) throw new Error(`${i.name}: title is at most 200 characters`);
+    if (i.description !== undefined && (typeof i.description !== 'string' || i.description.length > 2000))
+      throw new Error(`${i.name}: description is at most 2000 characters`);
+  }
   const listed = new Set(m.items.map((i) => `${i.kind}:${i.name}`));
   if (listed.size !== m.items.length) throw new Error('the bundle lists an item twice');
   for (const i of m.items)
@@ -466,16 +543,24 @@ export type PackageItem = {
   name: string;
   title: string;
   description: string;
+  /** what the Marketplace finds it by */
+  tags?: string[];
   /** a token's $type and $value (a plain value only), so a listing can draw it: a colour as a swatch */
   type?: string;
   value?: string;
   /** the covers the Hub keeps for it beside the package (hub/items.ts), by theme: light, dark */
   previews?: string[];
+  /** a media item: what it is (media-meta.ts), and its file's sha256 */
+  media?: MediaInfo;
+  sha256?: string;
+  /** a media item's previews the Hub keeps beside the package: a sound to hear (audio), a video's frames (sprite) */
+  audio?: true;
+  sprite?: true;
 };
 
 /** What a package holds, item by item, with the title and description each gives itself: a component's schema.json,
  * a skill's SKILL.md front matter, a rule's reason, a token's $description. Read from the checked files, no disk. */
-export function itemsOf(m: Manifest | BundleManifest | ProjectManifest, files: Record<string, Uint8Array>): PackageItem[] {
+export function itemsOf(m: AnyManifest, files: Record<string, Uint8Array>): PackageItem[] {
   // a project is listed whole, never item by item
   if (m.kind === 'project') return [];
   const text = (rel: string) => (files[rel] ? new TextDecoder().decode(files[rel]) : '');
@@ -488,11 +573,11 @@ export function itemsOf(m: Manifest | BundleManifest | ProjectManifest, files: R
     }
   };
   const str = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, 500) : '');
-  const list = m.kind === 'component' ? [{ kind: 'component' as const, name: m.tag }] : m.items;
+  const list: ManifestItem[] = m.kind === 'component' ? [{ kind: 'component', name: m.tag }] : m.items;
   return list.map((i) => {
     let title = '',
       description = '',
-      token: { type?: string; value?: string } = {};
+      extra: Pick<PackageItem, 'type' | 'value' | 'media' | 'sha256'> = {};
     if (i.kind === 'component') {
       const s = json(m.kind === 'component' ? 'schema.json' : `components/${i.name}/schema.json`);
       [title, description] = [str(s.title), str(s.description)];
@@ -509,6 +594,11 @@ export function itemsOf(m: Manifest | BundleManifest | ProjectManifest, files: R
         .at(-1)!
         .replace(/\.[^.]+$/, '');
       description = ['mp4', 'webm', 'mov', 'm4v'].includes(ext) ? 'video' : MEDIA_TYPES.includes(ext) ? 'sound' : 'picture';
+      // what its packer said it is, and called it
+      title = str(i.title) || title;
+      description = str(i.description) || description;
+      // the file's own hash, so the same file in two packages (a pack and the pack of all) is listed once
+      extra = { ...(i.media ? { media: i.media } : {}), ...(m.files[`media/${i.name}`] ? { sha256: m.files[`media/${i.name}`] } : {}) };
     } else if (i.kind === 'composition') {
       const meta = json(`compositions/${i.name}/compositions/${i.name}.json`).meta as Record<string, unknown> | undefined;
       [title, description] = [str(meta?.title), str(meta?.description)];
@@ -516,8 +606,18 @@ export function itemsOf(m: Manifest | BundleManifest | ProjectManifest, files: R
       const t = json(`tokens/${i.name}.json`);
       const value = typeof t.$value === 'string' || typeof t.$value === 'number' ? String(t.$value).slice(0, 200) : '';
       description = str(t.$description) || [str(t.$type), value].filter(Boolean).join(' · ');
-      token = { ...(str(t.$type) ? { type: str(t.$type) } : {}), ...(value ? { value } : {}) };
+      extra = { ...(str(t.$type) ? { type: str(t.$type) } : {}), ...(value ? { value } : {}) };
     }
-    return { kind: i.kind, name: i.name, title: title || i.name, description, ...token };
+    // what describe said of it, where it was packed, says more than the file itself (a media file's is only its kind)
+    const said = m.kind === 'component' ? m.described : (i as { described?: Described }).described;
+    const tags = m.kind === 'component' ? m.tags : (i as { tags?: string[] }).tags;
+    return {
+      kind: i.kind,
+      name: i.name,
+      title: title || i.name,
+      description: said ? said.text.slice(0, 500) : description,
+      ...(tags?.length ? { tags } : {}),
+      ...extra,
+    };
   });
 }

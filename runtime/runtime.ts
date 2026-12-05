@@ -38,6 +38,7 @@ import { cameraProps, camOf, spaceOf, NO_CAM, type Cam } from '../core/depth.ts'
 import { placeInDepth, flatGroupIndex, tilt, FLAT_EYE, onCard, flatCamera, streak, streakFilter } from './depth.ts';
 import { paintTyping, typedText } from './typing.ts';
 import { groundOf } from '../core/ground.ts';
+import { fitNested } from '../core/fit.ts';
 const SVG = 'http://www.w3.org/2000/svg';
 
 /**
@@ -440,15 +441,11 @@ type Theme = 'light' | 'dark';
         if (!sub || !inner || ct === null) {
           if (inner) inner.style.display = 'none';
         } else {
-          const W = sub.C.meta.width,
-            H = sub.C.meta.height,
-            fit = String(p.fit || 'contain');
-          let sx = w / W,
-            sy = h / H;
-          if (fit === 'contain') sx = sy = Math.min(sx, sy);
-          if (fit === 'cover') sx = sy = Math.max(sx, sy);
+          const { sx, sy, ox, oy, crop: c } = fitNested(p, w, h, sub.C.meta.width, sub.C.meta.height);
           inner.style.display = '';
-          inner.style.transform = `translate(${(w - W * sx) / 2}px,${(h - H * sy) / 2}px) scale(${sx},${sy})`;
+          inner.style.transform = `translate(${ox}px,${oy}px) scale(${sx},${sy})`;
+          // a crop shows only its region (the clip is in the composition's own pixels, so it scales with it)
+          inner.style.clipPath = c ? `inset(${c.y}px ${sub.C.meta.width - c.x - c.w}px ${sub.C.meta.height - c.y - c.h}px ${c.x}px)` : '';
           sub.paint(ct);
         }
       } else if (l.type === 'code') {

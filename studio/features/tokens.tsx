@@ -20,7 +20,7 @@ import { Picker } from '../ui/select';
 import { Segmented } from '../ui/tabs';
 import { colorOf, fontItems, reloadTokens, tokenList, tokenTitle, type Token } from './choices';
 
-export type TokenKind = 'color' | 'size' | 'font' | 'motion';
+type TokenKind = 'color' | 'size' | 'font' | 'motion';
 /** The token types each tab holds, the first the one a new token takes. */
 export const KIND_TYPES: Record<TokenKind, string[]> = {
   color: ['color'],
@@ -417,7 +417,7 @@ function Removal(props: { t: Token; all: Token[] }) {
 }
 
 /** A new token of the tab's kind: a name, its type when the tab holds several, a value. */
-export function NewToken(props: { kind: TokenKind; value?: unknown; type?: string; onDone: (ref?: string) => void; testID?: string }) {
+function NewToken(props: { kind: TokenKind; value?: unknown; type?: string; onDone: (ref?: string) => void; testID?: string }) {
   const types = KIND_TYPES[props.kind];
   const type = signal(props.type ?? types[0]!);
   const start = (ty: string): unknown =>

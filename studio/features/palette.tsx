@@ -15,9 +15,9 @@ import { Chip } from '../ui/chip';
 import { dialogBox } from '../ui/dialog';
 import { LOOK, kindLabel, labelOf } from '../ui/labels';
 import { op, projectId, type Ref } from '../api';
-import { active, citing, composition, draftSkill, info, openTab, paletteOpen, sessionsOpen, tabs, tell, timeline, type Tab } from '../store';
+import { active, citing, draftSkill, info, paletteOpen, sessionsOpen, tabs, tell, type Tab } from '../store';
 import { settingsOpen } from './settings-open';
-import { open as showPanel, openSide, PREVIEW } from '../panels';
+import { open as showPanel } from '../panels';
 import { windowSize } from '../ui/panel';
 import { t as tr } from 'nsh/i18n';
 import { here, onScope, scoped, scopedComputed } from '../scope';
@@ -26,7 +26,7 @@ import { GuideLayer } from './guide';
 import { KIND_ICON, KIND_TITLE, MEDIA_FILTERS, SHOWN, keyOf, localDetail, type Kind, type Listing, type Media, type Row } from './assets-library';
 import { open as openRow, opens, refOf } from './assets-actions';
 import { countOf } from './assets-filters';
-import { pickLayer, seek } from './feedback';
+import { openElement } from './open-element';
 import { REF_ICON } from './draft';
 import { Results, step, type ChipKind, type El, type Entry, type Group, type Item, type Layout } from './palette-results';
 
@@ -38,9 +38,6 @@ const PALETTE_TOP = 96;
 /** How many rows one kind shows at most, and with chips on (the list is what was asked for). */
 const PER_GROUP = 8;
 const PER_GROUP_FILTERED = 50;
-/** How far into an element's stretch the playhead lands: at its very start it is often still coming in (behind a
- * transition, or not drawn yet), so the outline would sit on what was there before. */
-const LAND_S = 0.5;
 /** How many opened things a project keeps on this computer. */
 const RECENT_MAX = 50;
 /** Every kind the library lists: 素材 covers the components, videos, media, codebases, websites and documents. */
@@ -156,8 +153,6 @@ const counts = scoped<Listing['counts'] | undefined>(undefined);
 const kinds = scoped<ChipKind[]>([]);
 const media = scoped<Media[]>([]);
 const hi = scoped(0);
-/** An element chosen in a composition whose timeline is still on its way: picked once it is in. */
-const pending = scoped<El | null>(null);
 
 /** Grid or list, kept on this computer; the grid at first. */
 const layout = scoped<Layout>('grid');
@@ -247,13 +242,6 @@ function cite(e: Entry) {
   else citing.set(refOfEntry(e));
   tell(tr('palette.cited', { title: e.title }));
 }
-/** An element: its composition in a preview tab (added when it is not one), then the playhead where it comes in and the
- * element picked, as a click on it in the preview does. */
-function openElement(el: El) {
-  pending.set(el);
-  openTab({ kind: 'composition', name: el.composition });
-  openSide(PREVIEW);
-}
 /** Takes the highlighted row: opens it as the library does, or with Shift puts it into the message (what cannot go
  * there opens; what has no tab, a subtitle or a template, goes into the message). */
 function choose(withShift: boolean, i = hi()) {
@@ -265,7 +253,8 @@ function choose(withShift: boolean, i = hi()) {
   if (!e.el || withShift) remember(e.key, e.el);
   if (citable(e) && (withShift || !tabbed(e))) return cite(e);
   settingsOpen.set(false);
-  if (e.el) openElement(e.el);
+  // the playhead where it comes in and the element picked, as a click on it in the preview does; kept once picked
+  if (e.el) openElement({ ...e.el, done: () => remember(elementKey(e.el!), e.el) });
   else if (e.row) openRow(e.row);
 }
 
@@ -348,21 +337,6 @@ export function Palette() {
       );
     }, 80);
     return () => clearTimeout(wait);
-  });
-  // an element chosen: once its composition's timeline is in, the playhead goes where it comes in and it is picked
-  effect(() => {
-    const el = pending();
-    const tl = timeline();
-    if (!el || !tl || composition() !== el.composition || tl.composition !== el.composition) return;
-    untracked(() => {
-      pending.set(null);
-      const parts = tl.tracks.flatMap((t) => t.parts).filter((x) => x.layer === el.id);
-      const part = parts.find((x) => !el.in || x.scene === el.in) ?? parts[0];
-      if (!part) return;
-      seek(part.start + Math.min(LAND_S, (part.end - part.start) / 2));
-      pickLayer(part.scene, part.layer);
-      remember(elementKey(el), el);
-    });
   });
   // a new list starts with its best row highlighted
   effect(() => {

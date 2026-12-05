@@ -22,7 +22,7 @@ import { ChatPane } from './features/chat';
 import { AssetsPane, LibraryViewSwitch } from './features/assets';
 import { ProjectMenu } from './features/cloud';
 import { CloudStatus } from './features/cloud-sync';
-import { FeedbackHistoryPane } from './features/feedback-history';
+import { HistoryPane } from './features/history';
 import { HistoryCounts } from './features/inbox';
 import { queue } from './features/review';
 import { PreviewPane } from './features/preview';
@@ -74,6 +74,7 @@ import './features/panel-guides';
 // the Marketplace: its own panel and rail switch
 import './features/market';
 import { Palette } from './features/palette';
+import { FollowToggle } from './features/follow';
 import { Snackbar } from './features/snackbar';
 import { aiWorking, Launcher } from './features/launcher';
 import { noteActive } from './features/home';
@@ -96,6 +97,8 @@ onScope(() => {
     place: 'side',
     order: 10,
     render: () => <ChatPane />,
+    // the preview follows the agent while it works (follow.tsx)
+    actions: () => <FollowToggle />,
   });
   registerPanel({
     id: 'library',
@@ -127,7 +130,7 @@ onScope(() => {
     icon: 'rotate-ccw-clock',
     place: 'side',
     order: 25,
-    render: () => <FeedbackHistoryPane />,
+    render: () => <HistoryPane />,
     actions: () => <HistoryCounts />,
     badge: () => queue().length,
   });

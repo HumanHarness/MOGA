@@ -10,7 +10,6 @@ import { computed, effect, signal, Storage, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button, IconButton, SplitButton } from '../ui/button';
 import { Chip } from '../ui/chip';
-import { TextField } from '../ui/field';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import { ListCard, ListRow } from '../ui/list';
 import { BasisRow } from './basis';
@@ -18,20 +17,17 @@ import { op, type Batch, type Changes, type FeedbackLink, type Message, type Uni
 import {
   closeTab,
   composition as current,
-  error,
+  launching,
   loadVersions,
-  mention,
   openTab,
   playhead,
   playing,
   refresh,
   revision,
-  send,
   tabs,
   tell,
   timeline,
   versions,
-  tellError,
 } from '../store';
 import { noteFocused, seek } from './feedback';
 import { moveTab } from './tabs';
@@ -206,7 +202,6 @@ export function openCompare(c: CompareTarget) {
   if (!c.chat) queueMicrotask(bind(() => openSide('history')));
   // an element given: that one, before and after; a whole step (from the history, or a batch): all of it at once
   focused.set(u?.id ?? null);
-  rejecting.set(false);
   if (u?.at !== undefined) land(u);
   if (u) return;
   const ready = changes()[keyOf(c.from, c.to)];
@@ -227,15 +222,6 @@ export function openCompare(c: CompareTarget) {
     }),
   );
 }
-
-/** An error's own words, out of the server's JSON when it came wrapped in it. */
-const why = (e: string) => {
-  try {
-    return (JSON.parse(e) as { error?: string }).error ?? e;
-  } catch {
-    return e;
-  }
-};
 
 // ---- what agents changed that no one has looked at yet, batch by batch (a reply here, or an agent outside over MCP or
 // the CLI), newest first: the stack over the preview, and the queue the compare tab walks through
@@ -269,21 +255,8 @@ export function sourceOf(b: Pick<Batch, 'by' | 'client' | 'surface'>) {
   if (b.surface === 'cli') return tr('review.source_cli');
   return `${b.client ? (CLIENTS[b.client] ?? b.client) : tr('review.source_outside')} · MCP`;
 }
-/** The batch a stretch belongs to: the batch itself, or one of its steps opened from the history. */
-const batchOf = (from: string, to: string) => batches().find((b) => (b.from === from && b.to === to) || b.commits.includes(to));
-/** A changed stretch made by an agent outside MOGA's conversations: its feedback is a note it reads, not a message. */
-const outside = (from: string, to: string) => !!batchOf(from, to) && !batchOf(from, to)!.by;
 /** Every element still waiting, in the order to look at them: newest batch first, each batch's elements in order. */
 export const queue = scopedComputed(() => batches().flatMap((b) => b.pending.map((u) => ({ b, u }))));
-/** Leaves the element looked at undecided and goes to the next one waiting (round to the first after the last). */
-export function skip(from: string, to: string, id: string | null) {
-  const q = queue();
-  const mine = batchOf(from, to);
-  const k = q.findIndex((x) => x.b === mine && x.u.id === id);
-  const next = q[(k + 1) % q.length];
-  if (!next || (next.b.from === from && next.b.to === to && next.u.id === id)) return;
-  openCompare({ from: next.b.from, to: next.b.to, title: sourceOf(next.b), unit: next.u });
-}
 
 async function after(from: string, to: string) {
   revision.update((n) => n + 1);
@@ -291,19 +264,13 @@ async function after(from: string, to: string) {
 }
 export async function accept(from: string, to: string, units: Unit[]) {
   const w = here();
-  const tune = units.flatMap(tunedOn);
-  const r = await op<{ answered?: string[] }>('review_change', {
-    from,
-    to,
-    units: units.map((u) => u.id),
-    decision: 'accept',
-    ...(tune.length ? { tune } : {}),
-  });
-  if (tune.length) w.run(() => tuning.set(null));
-  await w.run(() => Promise.all([loadChanges(from, to), loadPending(), ...(r.answered?.length || tune.length ? [refresh()] : [])]));
-  // keeping the change is not the feedback done: it can be part of the way. Say which feedback now waits for a mark
+  const r = await op<{ answered?: string[] }>('review_change', { from, to, units: units.map((u) => u.id), decision: 'accept' });
+  await w.run(() => Promise.all([loadChanges(from, to), loadPending(), ...(r.answered?.length ? [refresh()] : [])]));
+  // keeping the change is not the feedback done: it can be part of the way. Say which feedback now waits for a mark;
+  // not over the start screen, though: the changes kept by themselves as a project opens are the project's behind it,
+  // and the notice would sit on the start screen's own buttons (打开副本) and take their press
   const kept = units.flatMap((u) => u.feedback ?? []).filter((f, k, all) => r.answered?.includes(f.id) && all.findIndex((x) => x.id === f.id) === k);
-  if (kept.length) w.run(() => tell(tr('review.toast_answered', { text: kept.map((f) => clip(f.text)).join(tr('common.list_sep')) })));
+  if (kept.length && !w.run(launching)) w.run(() => tell(tr('review.toast_answered', { text: kept.map((f) => clip(f.text)).join(tr('common.list_sep')) })));
 }
 /** The person says a piece of feedback is done: the last change kept for it is archived as its fix. */
 export async function resolveFeedback(from: string, to: string, f: FeedbackLink) {
@@ -354,44 +321,11 @@ export function ForFeedback(props: { u: Unit; from: string; to: string }) {
     </>
   );
 }
-/** Keeps every change still waiting, batch by batch: one press for what piled up (each can still be taken back). */
-export async function acceptAll() {
-  for (const b of batches().filter((x) => x.pending.length)) await accept(b.from, b.to, b.pending);
-}
-/** Takes back every change still waiting, batch by batch. */
-export async function rollbackAll() {
-  for (const b of batches().filter((x) => x.pending.length)) await rollback(b.from, b.to, b.pending);
-}
-export async function rollback(from: string, to: string, units: Unit[], feedback?: string) {
+export async function rollback(from: string, to: string, units: Unit[]) {
   const w = here();
-  const r = await op<{ notes: Record<string, string> }>('review_change', {
-    from,
-    to,
-    units: units.map((u) => u.id),
-    decision: 'rollback',
-    ...(feedback ? { feedback } : {}),
-  });
+  await op('review_change', { from, to, units: units.map((u) => u.id), decision: 'rollback' });
   await w.run(() => after(from, to));
-  await w.run(() => sendBack(from, to, units, r.notes, feedback));
-}
-async function sendBack(from: string, to: string, units: Unit[], notes: Record<string, string>, feedback?: string) {
-  const w = here();
-  const names = units.map(unitName).join(tr('common.list_sep'));
-  if (!feedback) return tell(tr('review.toast_rolled_back', { names }));
-  // an agent outside reads the project's notes (list_notes): its feedback waits there, no conversation here to send to
-  if (outside(from, to)) return tell(tr('review.toast_noted_outside', { names }));
-  // the reason goes to the agent with the notes it became, so it tries again from them
-  for (const u of units) {
-    const id = notes[u.id];
-    if (id && u.composition) mention({ kind: 'note', id, composition: u.composition, label: tr('review.feedback_on', { name: unitName(u) }) });
-  }
-  error.set('');
-  await send(tr('review.send_back_prompt', { names, feedback }));
-  // the reason is kept as a note either way; say plainly when the agent did not get it
-  w.run(() => {
-    if (error()) tellError(tr('review.toast_not_sent', { names, why: why(error()) }), error());
-    else tell(tr('review.toast_sent', { names }));
-  });
+  w.run(() => tell(tr('review.toast_rolled_back', { names: units.map(unitName).join(tr('common.list_sep')) })));
 }
 
 // ---- every change of the agent's is kept by itself (it still shows, and can still be taken back): agents outside too,
@@ -405,130 +339,52 @@ scopeEffect(() => {
   }
 });
 
-/** Values the person is tuning on the element looked at, by path: the after side of the compare paints them, and
- * keeping the element keeps them (the agent hears what it set and what the person set instead). */
-export const tuning = scoped<{ unit: string; values: Record<string, unknown> } | null>(null);
-scopeEffect(() => {
-  // another element looked at: what was tuned on the last one is let go
-  focused();
-  tuning.set(null);
-});
-/** What is tuned on one element, as review_change takes it. */
-const tunedOn = (u: Unit) => {
-  const t = tuning();
-  return t && t.unit === u.id ? Object.entries(t.values).map(([path, value]) => ({ unit: u.id, path, value })) : [];
-};
-
-/** Not agreeing with an element: its popover is open in the compare tab (a reason is optional). */
-export const rejecting = scoped(false);
-/** Agree or not, for one element. Not agreeing opens it before and after, with a popover for the reason. */
-export function Verdict(props: { from: string; to: string; u: Unit; title: string; where?: 'card' | 'focus'; labelled?: boolean }) {
-  // the same element has buttons in the reply's card and in the compare tab: each place its own ids
-  const id = (what: string) => `${props.where === 'focus' ? 'focus-' : ''}${what}-${props.u.id}`;
-  // a verdict stays on the element, which shows it kept: going on is the person's own press (next, ↓)
+/** Agree or not, for one element under a reply: kept, or taken back at once. */
+export function Verdict(props: { from: string; to: string; u: Unit }) {
+  const id = (what: string) => `${what}-${props.u.id}`;
   const agree = () => void accept(props.from, props.to, [props.u]);
-  const disagree = () => {
-    if (props.where !== 'focus') openCompare({ from: props.from, to: props.to, title: props.title, unit: props.u });
-    rejecting.set(true);
-  };
+  const disagree = () => void rollback(props.from, props.to, [props.u]);
   // agreed can still be taken back (an auto-agreed one above all); taken back is done
   const canAgree = () => pending(props.u);
   const canDisagree = () => props.u.now !== 'before';
   return (
+    // waiting: keep it or not, one green and red pair; kept already, only a quiet way to take it back
     <If
-      when={props.labelled}
+      when={canAgree()}
       else={
-        // waiting: keep it or not, one green and red pair; kept already, only a quiet way to take it back
-        <If
-          when={canAgree()}
-          else={
-            <If when={canDisagree()}>
-              <IconButton icon="x" label={tr('review.disagree_to', { name: unitName(props.u) })} size="sm" onPress={disagree} testID={id('reject')} />
-            </If>
-          }
-        >
-          <SplitButton
-            items={[
-              { icon: 'check', label: tr('review.agree_to', { name: unitName(props.u) }), tone: 'good', onPress: agree, testID: id('accept') },
-              ...(canDisagree()
-                ? [
-                    {
-                      icon: 'x' as const,
-                      label: tr('review.disagree_to', { name: unitName(props.u) }),
-                      tone: 'bad' as const,
-                      onPress: disagree,
-                      testID: id('reject'),
-                    },
-                  ]
-                : []),
-            ]}
-          />
+        <If when={canDisagree()}>
+          <IconButton icon="x" label={tr('review.disagree_to', { name: unitName(props.u) })} size="sm" onPress={disagree} testID={id('reject')} />
         </If>
       }
     >
-      <View class="flex-row items-center gap-(--space-2)">
-        <If when={canAgree()}>
-          <Button label={tr('review.agree')} icon="check" variant="tonal" size="sm" onPress={agree} testID={id('accept')} />
-        </If>
-        <If when={canDisagree()}>
-          <Button label={tr('review.disagree')} icon="x" variant="outlined" size="sm" onPress={disagree} testID={id('reject')} />
-        </If>
-      </View>
+      <SplitButton
+        items={[
+          { icon: 'check', label: tr('review.agree_to', { name: unitName(props.u) }), tone: 'good', onPress: agree, testID: id('accept') },
+          ...(canDisagree()
+            ? [
+                {
+                  icon: 'x' as const,
+                  label: tr('review.disagree_to', { name: unitName(props.u) }),
+                  tone: 'bad' as const,
+                  onPress: disagree,
+                  testID: id('reject'),
+                },
+              ]
+            : []),
+        ]}
+      />
     </If>
   );
 }
 
-/** Not agreeing: take it back alone, or take it back and tell the agent why (it tries again). */
-export function RejectCard(props: { from: string; to: string; u: Unit; shape?: string }) {
-  const text = signal('');
-  const done = () => {
-    rejecting.set(false);
-    text.set('');
-  };
-  const back = async () => {
-    const t = text().trim();
-    done();
-    await rollback(props.from, props.to, [props.u], t || undefined);
-  };
-  return (
-    <View
-      class={`gap-(--space-3) self-stretch ${props.shape ?? 'rounded-(--radius-lg)'} bg-surface-container-high px-(--space-4) py-(--space-3)`}
-      testID="reject-card"
-    >
-      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">
-        {tr('review.reject_title', { name: unitName(props.u) })}
-      </Text>
-      <TextField
-        value={text()}
-        onChange={text.set}
-        onSubmit={() => void back()}
-        autoFocus
-        label={tr('review.why')}
-        placeholder={outside(props.from, props.to) ? tr('review.why_hint_outside') : tr('review.why_hint')}
-        testID="reject-reason"
-      />
-      <View class="flex-row items-center justify-end gap-(--space-2)">
-        <Button label={tr('common.cancel')} variant="text" size="sm" onPress={done} testID="reject-cancel" />
-        <Button
-          label={text().trim() ? (outside(props.from, props.to) ? tr('review.roll_back_note') : tr('review.roll_back_send')) : tr('review.roll_back_only')}
-          icon="undo-2"
-          size="sm"
-          onPress={() => void back()}
-          testID="reject-send"
-        />
-      </View>
-    </View>
-  );
-}
-
 /** An element's badge: what happened to it, in the colour of that (added good, removed bad, changed neutral). */
-export function badgeOf(u: Unit): { box: string; ink: Tone } {
+function badgeOf(u: Unit): { box: string; ink: Tone } {
   if (u.status === 'added') return { box: 'bg-good', ink: 'good-foreground' };
   if (u.status === 'removed') return { box: 'bg-bad', ink: 'bad-foreground' };
   return { box: 'bg-secondary-container', ink: 'on-secondary-container' };
 }
 /** Under an element: where it stands (kept, taken back), then the feedback its change was made for. */
-export function UnitChips(props: { u: Unit; from: string; to: string }) {
+function UnitChips(props: { u: Unit; from: string; to: string }) {
   const state = () => unitState(props.u);
   return (
     <If when={state() || props.u.feedback?.length}>
@@ -552,7 +408,7 @@ function Row(props: { from: string; to: string; u: Unit; title: string; index: n
       headline={unitName(u)}
       supporting={[u.scene && u.kind === 'layer' ? u.scene : '', unitWhat(u)].filter(Boolean).join(' · ')}
       chips={<UnitChips u={u} from={props.from} to={props.to} />}
-      trailing={<Verdict from={props.from} to={props.to} u={u} title={props.title} />}
+      trailing={<Verdict from={props.from} to={props.to} u={u} />}
       onPress={() => openCompare({ from: props.from, to: props.to, title: props.title, unit: u })}
       dim={!pending(u)}
       label={tr('review.compare_unit', { name: unitName(u) })}

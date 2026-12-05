@@ -275,13 +275,13 @@ const rpc = async (method: string, params?: object, id: number | null = 1) => {
   return { status: r.status, body: r.status === 202 ? null : ((await r.json()) as any) };
 };
 
-test('/mcp is a stateless MCP server: four read-only tools that answer from the public routes', async () => {
+test('/mcp is a stateless MCP server: read-only tools that answer from the public routes', async () => {
   const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
   assert.equal(init.body.result.protocolVersion, '2025-06-18');
   assert.ok(init.body.result.capabilities.tools);
   assert.equal((await rpc('notifications/initialized', undefined, null)).status, 202);
   const tools = (await rpc('tools/list')).body.result.tools.map((t: { name: string }) => t.name);
-  assert.deepEqual(tools, ['search_components', 'get_component', 'get_tokens', 'read_spec']);
+  assert.deepEqual(tools, ['search_components', 'get_component', 'get_tokens', 'search_media', 'read_spec']);
   const found = JSON.parse((await rpc('tools/call', { name: 'search_components', arguments: { query: 'title' } })).body.result.content[0].text);
   assert.equal(found[0].name, 'moga/title-card');
   assert.equal(found[0].install, `${base}/r/moga/title-card.json`);

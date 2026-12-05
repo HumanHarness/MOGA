@@ -1,16 +1,6 @@
 # The Studio's words for preview, in every language the Studio speaks. Keys name what a text is for; edit both languages together.
 _version: 2
 
-preview.bad_placeholder:
-  en: "What's off? #tag says what it is"
-  zh: '哪里不好？#标签 说它是什么'
-  zh-Hant: '哪裡不好？#標籤 說它是什麼'
-  ja: 'どこがよくない？ #タグ で種類を示す'
-  ko: '무엇이 아쉬운가요? #태그로 종류 표시'
-  es: '¿Qué falla? Una #etiqueta dice qué es'
-  de: 'Was stört? Ein #Tag sagt, was es ist'
-  fr: "Qu'est-ce qui cloche ? Un #tag dit ce que c'est"
-  pt: 'O que está errado? Uma #tag diz o que é'
 preview.checking:
   en: 'Checking'
   zh: '检查中'
@@ -31,16 +21,6 @@ preview.checks_pass:
   de: 'Prüfungen bestanden'
   fr: 'Vérifications OK'
   pt: 'Verificações OK'
-preview.comment_placeholder:
-  en: 'What should change? The agent will follow it'
-  zh: '哪里要改？Agent 会照着改'
-  zh-Hant: '哪裡要改？Agent 會照著改'
-  ja: '何を変える？ Agent がそのとおりに直します'
-  ko: '무엇을 바꿀까요? Agent가 그대로 따릅니다'
-  es: '¿Qué debe cambiar? El agente lo seguirá'
-  de: 'Was soll sich ändern? Der Agent folgt dem'
-  fr: "Que faut-il changer ? L'agent suivra"
-  pt: 'O que deve mudar? O agente vai seguir'
 preview.copied_from:
   en: "Copied from %{where}. Changes here only change this project's copy; the original stays."
   zh: '从 %{where} 复制来的。在这里改只改这个工程的副本，原件不变。'
@@ -111,16 +91,6 @@ preview.go_time:
   de: 'Zu Zeit springen (Sekunden oder min:s)'
   fr: 'Aller au temps (secondes ou min:s)'
   pt: 'Ir para o tempo (segundos ou min:s)'
-preview.good_placeholder:
-  en: 'What works? #tag says what it is'
-  zh: '好在哪里？#标签 说它是什么'
-  zh-Hant: '好在哪裡？#標籤 說它是什麼'
-  ja: 'どこがいい？ #タグ で種類を示す'
-  ko: '무엇이 좋은가요? #태그로 종류 표시'
-  es: '¿Qué funciona? Una #etiqueta dice qué es'
-  de: 'Was passt? Ein #Tag sagt, was es ist'
-  fr: "Qu'est-ce qui marche ? Un #tag dit ce que c'est"
-  pt: 'O que funciona? Uma #tag diz o que é'
 preview.heard:
   en: 'Where it is playing'
   zh: '听到哪里'
@@ -791,16 +761,6 @@ preview.write_comment:
   de: 'Kommentar schreiben'
   fr: 'Écrire un commentaire'
   pt: 'Escreva um comentário'
-preview.write_reason:
-  en: 'Say why'
-  zh: '写原因'
-  zh-Hant: '寫原因'
-  ja: '理由を書く'
-  ko: '이유 쓰기'
-  es: 'Di por qué'
-  de: 'Sag, warum'
-  fr: 'Dites pourquoi'
-  pt: 'Diga por quê'
 preview.wrote_back:
   en: 'Written back to the original in %{where}; its history can undo it.'
   zh: '已经写回 %{where} 的原件，那边的历史里可以撤回。'
@@ -1051,3 +1011,43 @@ preview.used_in_times:
   de: '%{name} · Verwendungen: %{n}'
   fr: '%{name} · utilisations : %{n}'
   pt: '%{name} · usos: %{n}'
+preview.crop:
+  en: 'Crop'
+  zh: '裁剪'
+  zh-Hant: '裁剪'
+  ja: 'トリミング'
+  ko: '자르기'
+  es: 'Recortar'
+  de: 'Zuschneiden'
+  fr: 'Recadrer'
+  pt: 'Recortar'
+preview.crop_hint:
+  en: 'Drag to show less or more of the nested composition'
+  zh: '拖动以显示嵌套合成的更少或更多部分'
+  zh-Hant: '拖動以顯示巢狀合成的更少或更多部分'
+  ja: 'ドラッグして入れ子コンポジションの見える範囲を変える'
+  ko: '드래그해 중첩 컴포지션이 보이는 범위를 바꾸기'
+  es: 'Arrastra para mostrar más o menos de la composición anidada'
+  de: 'Ziehen, um mehr oder weniger der verschachtelten Komposition zu zeigen'
+  fr: 'Faites glisser pour montrer plus ou moins de la composition imbriquée'
+  pt: 'Arraste para mostrar mais ou menos da composição aninhada'
+preview.trim_in:
+  en: 'Drag to trim its start'
+  zh: '拖动以裁掉开头'
+  zh-Hant: '拖動以裁掉開頭'
+  ja: 'ドラッグして始まりを詰める'
+  ko: '드래그해 시작을 자르기'
+  es: 'Arrastra para recortar el inicio'
+  de: 'Ziehen, um den Anfang zu kürzen'
+  fr: 'Faites glisser pour couper le début'
+  pt: 'Arraste para cortar o início'
+preview.trim_out:
+  en: 'Drag to trim its end'
+  zh: '拖动以裁掉结尾'
+  zh-Hant: '拖動以裁掉結尾'
+  ja: 'ドラッグして終わりを詰める'
+  ko: '드래그해 끝을 자르기'
+  es: 'Arrastra para recortar el final'
+  de: 'Ziehen, um das Ende zu kürzen'
+  fr: 'Faites glisser pour couper la fin'
+  pt: 'Arraste para cortar o final'

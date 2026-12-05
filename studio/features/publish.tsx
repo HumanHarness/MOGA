@@ -2,11 +2,13 @@
 // of exactly them (their right-click menu or a preview tab's, publish-pick.ts), a library folder as a bundle (its
 // right-click menu) or the whole project as a project package (the control bar's 工程 menu). Without an account the
 // sign-in dialog comes first (account.tsx), then this dialog: the name, title, version, description and cover, and for
-// a bundle what it holds and leaves out with why, for a project which composition its cover shows (hub_publish).
+// a bundle what it holds and leaves out with why, for a project which composition its cover shows, and the tags it is
+// found by (hub_publish).
 import { Scroll, signal, Text, View } from 'nsh';
 import { Dialog } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
+import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
 import { Picker } from '../ui/select';
@@ -32,6 +34,37 @@ const pubCover = signal<ChosenCover | null>(null);
 const pubError = signal('');
 /** The whole project: the composition its cover shows (the first by default). */
 const pubComposition = signal<string | null>(null);
+/** What the Marketplace finds it by: what its items carry (package_tags), then as the person changes it. */
+const pubTags = signal<string[]>([]);
+const pubTagDraft = signal('');
+/** Starts the tags from what the package would carry by default. */
+function startTags(target: { tag?: string; folder?: string; items?: { kind: string; name: string }[]; whole_project?: boolean }) {
+  pubTags.set([]);
+  pubTagDraft.set('');
+  op<{ tags: string[]; description?: string }>('package_tags', target).then(
+    (r) => {
+      pubTags.set(r.tags);
+      // what describe said of a component starts its description, unless one was typed already
+      if (r.description && !pubDescription().trim()) pubDescription.set(r.description);
+    },
+    () => {},
+  );
+}
+/** Adds what is typed (commas split it), each written as every tag is (lowercase Latin, hyphens for spaces). */
+function addPubTags(words: string) {
+  const more = words
+    .split(/[,，、]/)
+    .map((w) =>
+      w
+        .trim()
+        .replace(/^#+/, '')
+        .toLowerCase()
+        .replace(/[\s_]+/g, '-'),
+    )
+    .filter(Boolean);
+  pubTagDraft.set('');
+  pubTags.set([...new Set([...pubTags(), ...more])].slice(0, 8));
+}
 
 /** From a project component's right-click menu: sign in if needed, then say how to publish it. */
 export function startPublish(tag: string, title: string, description = '') {
@@ -42,6 +75,7 @@ export function startPublish(tag: string, title: string, description = '') {
     pubVersion.set('1.0.0');
     pubDescription.set(description);
     pubError.set('');
+    startTags({ tag });
     publishing.set({ tag, title });
   });
 }
@@ -56,6 +90,7 @@ export function startPublishFolder(folder: string, title: string) {
     pubDescription.set('');
     pubError.set('');
     bundled.set(null);
+    startTags({ folder });
     publishing.set({ folder, title });
     op<{ items: BundleItem[]; skipped: { kind: string; name: string; why: string }[] }>('folder_bundle', { folder }).then(bundled.set, (e) =>
       pubError.set((e as Error).message),
@@ -81,6 +116,7 @@ export function startPublishItems(rows: PickedRow[]) {
     pubDescription.set(going.length === 1 ? descriptionOf(going[0]!) : tr('publish.items_description', { items: going.map((r) => r.title).join(join) }));
     pubError.set('');
     bundled.set(null);
+    startTags({ items });
     publishing.set({ items, title });
     op<{ items: BundleItem[]; skipped: { kind: string; name: string; why: string }[]; brought?: string[] }>('folder_bundle', { items }).then(bundled.set, (e) =>
       pubError.set((e as Error).message),
@@ -105,6 +141,7 @@ export function startPublishWhole() {
     pubDescription.set('');
     pubError.set('');
     pubComposition.set(info()?.compositions[0]?.name ?? null);
+    startTags({ whole_project: true });
     publishing.set({ whole: true, title: info()?.name ?? '' });
   });
 }
@@ -128,6 +165,7 @@ async function publish() {
       ...(pubName().trim() || p.tag ? { name: pubName().trim() || p.tag } : {}),
       ...(pubCover() ? { cover_data: pubCover()!.data } : {}),
       ...(pubDescription().trim() ? { description: pubDescription().trim() } : {}),
+      tags: pubTags(),
     });
     publishing.set(null);
     tell(tr('account.published', { name: r.name, version: r.version }));
@@ -243,6 +281,26 @@ export function PublishDialog() {
             multiline
             testID="publish-description"
           />
+        </Labeled>
+        <Labeled label={tr('publish.tags')}>
+          <View class="gap-(--space-2)" testID="publish-tags">
+            {pubTags().length ? (
+              <View class="flex-row flex-wrap gap-(--space-2)">
+                {pubTags().map((t) => (
+                  <Chip label={'#' + t} size="sm" onRemove={() => pubTags.set(pubTags().filter((x) => x !== t))} testID={`publish-tag-${t}`} />
+                ))}
+              </View>
+            ) : null}
+            <TextField
+              value={pubTagDraft()}
+              onChange={pubTagDraft.set}
+              onSubmit={() => addPubTags(pubTagDraft())}
+              label={tr('publish.tags')}
+              placeholder={tr('publish.tags_hint')}
+              icon="tag"
+              testID="publish-tag-field"
+            />
+          </View>
         </Labeled>
         <Labeled label={tr('account.cover')}>
           <CoverPicker
