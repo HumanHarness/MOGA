@@ -1,5 +1,5 @@
-// The selection toolbar's path says what a stretch is about: a bare stretch names its time alone; several elements
-// picked together name the elements too. nsh test --target web test/feedback-levels.test.tsx, against a freshly seeded
+// The selection toolbar says what a stretch is about: a bare stretch names its time alone; several elements picked
+// together are its 已选 chips, never named again in the path. nsh test --target web test/feedback-levels.test.tsx, against a freshly seeded
 // demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
 import { pickOnFrame, SEEDED, quiet } from './place';
@@ -19,12 +19,13 @@ for (const colorScheme of ['light', 'dark'] as const)
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     // several elements picked together (a click adds): the intro's headline and the action's button; the
-    // toolbar's path names them
+    // toolbar's 已选 row names them, the path does not again
     await pickOnFrame(app, SEEDED.headline);
     await pickOnFrame(app, SEEDED.cta);
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
     await app.waitFor('id:toolbar-picked', { timeout: 3000 });
-    expect(app.shows('id:level-layers')).toBe(true);
+    await app.waitFor('id:toolbar-selected', { timeout: 3000 });
+    expect(app.shows('id:level-layers')).toBe(false);
     expect(app.texts().some((t) => t.includes('headline'))).toBe(true);
     await app.wait(400);
     await app.screenshot(out(`levels-elements-${colorScheme}`));

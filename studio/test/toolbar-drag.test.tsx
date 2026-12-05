@@ -58,7 +58,8 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.drag(`id:toolbar-nearby-${chip}`, { x: 150, y: 90 });
       await app.wait(300);
       expect(bar()).toEqual(moved);
-      expect(app.accessibility(`id:toolbar-nearby-${chip}`)?.selected).toBe(false);
+      expect(app.shows(`id:toolbar-nearby-${chip}`)).toBe(true);
+      expect(app.shows(`id:toolbar-selected-${chip}`)).toBe(false);
     }
     expect(app.shows('id:selection-toolbar')).toBe(true);
     expect(app.texts().filter((t) => t.includes('cta')).length).toBe(picked);

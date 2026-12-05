@@ -36,6 +36,7 @@ import {
 import { streamTurn } from './chat-stream';
 import { assignmentsWorking, lookAgain, working } from './assignments';
 import { withRef } from './log';
+import { frontAfter } from './features/tabs-gone';
 import { openSide } from './panels';
 import { askPermission, excerpt, LONG_TURN_MS, notify } from './notify';
 import { availableLocales, setLocale, t as tr } from 'nsh/i18n';
@@ -349,46 +350,39 @@ export function switchTab(i: number) {
   keep();
   show(i);
 }
-export function closeTab(i: number) {
-  const t = tabs()[i];
-  if (!t) return;
-  views().delete(keyOf(t));
-  const next = tabs().filter((_, j) => j !== i);
-  const wasActive = i === active();
-  tabs.set(next);
+/** Closes every tab `stay` does not keep. The tab in front stays in front; when it closes, tab `to` comes there, by
+ * default the next one left after it, else the last (features/tabs-gone.ts). */
+function closeTabs(stay: (j: number) => boolean, to?: number) {
+  const all = tabs();
+  const next = all.filter((_, j) => stay(j));
+  if (next.length === all.length || (to !== undefined && !all[to])) return;
+  for (const x of all) if (!next.includes(x)) views().delete(keyOf(x));
   if (!next.length)
     return batch(() => {
-      composition.set('');
-      asset.set('');
-      reference.set('');
-      mediaFile.set('');
-      docItem.set('');
+      tabs.set(next);
+      active.set(0);
+      for (const s of [composition, asset, reference, mediaFile, docItem] as const) s.set('');
       timeline.set(null);
       selection.set(null);
     });
-  if (wasActive) show(Math.min(i, next.length - 1));
-  else if (i < active()) active.set(active() - 1);
-}
-/** Closes every tab `stay` does not keep. Tab `i` stays and comes to the front if the one in front was closed. */
-function closeTabsBut(i: number, stay: (j: number) => boolean) {
-  const t = tabs()[i];
-  if (!t) return;
-  const front = tabs()[active()];
-  const next = tabs().filter((_, j) => stay(j));
-  for (const x of tabs()) if (!next.includes(x)) views().delete(keyOf(x));
-  const k = front ? next.findIndex((x) => keyOf(x) === keyOf(front)) : -1;
-  if (k >= 0)
+  if (stay(active()))
     return batch(() => {
       tabs.set(next);
-      active.set(k);
+      active.set(next.indexOf(all[active()]!));
     });
   tabs.set(next);
-  show(next.findIndex((x) => keyOf(x) === keyOf(t)));
+  show(to !== undefined ? next.indexOf(all[to]!) : frontAfter(all.length, active(), stay));
+}
+export const closeTab = (i: number) => closeTabs((j) => j !== i);
+/** Closes every tab `gone` picks: what it shows was deleted (features/drop-gone.ts). */
+export function closeTabsWhere(gone: (t: Tab) => boolean) {
+  const all = tabs();
+  closeTabs((j) => !gone(all[j]!));
 }
 /** Closes every tab but tab `i`. */
-export const closeOtherTabs = (i: number) => closeTabsBut(i, (j) => j === i);
+export const closeOtherTabs = (i: number) => closeTabs((j) => j === i, i);
 /** Closes the tabs to the right of tab `i`. */
-export const closeTabsRight = (i: number) => closeTabsBut(i, (j) => j <= i);
+export const closeTabsRight = (i: number) => closeTabs((j) => j <= i, i);
 export const openComposition = (name: string) => openTab({ kind: 'composition', name });
 
 // ---- time

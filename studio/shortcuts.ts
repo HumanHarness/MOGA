@@ -2,7 +2,8 @@
 // for watching and commenting, not for moving things, so the keys play, step, jump, pick a stretch and comment on it
 // (an editor's cut, trim and move keys have nothing to do here). Defaults follow common editors: Space plays, the
 // arrows step a frame, Shift and an arrow a second, I and O set where a stretch starts and ends, C comments on the frame
-// and Shift+C quotes it.
+// and Shift+C quotes it. The one edit is Delete (Backspace), which takes what is picked out, as its right-click menu
+// does, undone by ⌘Z.
 import { effect, keymap, platform, signal, Storage } from 'nsh';
 import { composition, loadProject, paletteOpen, playhead, playing, selection, tell, timeline, tellError } from './store';
 import { settingsOpen } from './features/settings-open';
@@ -17,6 +18,7 @@ import { resetZoom, zoomIn, zoomLabel, zoomOut, ZOOMS } from './ui/zoom';
 import { heardKeyboard } from './ui/keyboard';
 import { pressSwitch, railPanels } from './panels';
 import { upOneLevel } from './features/used-in';
+import { deletePicked } from './features/delete-elements';
 
 /** `repeat`: a held key keeps doing it (stepping), else once per press. `always`: in a text field too (Escape).
  * `over`: before the focused control's own binding of the keys (a text field's Ctrl+= and Ctrl+−). `overClicked`:
@@ -244,6 +246,15 @@ export const ACTIONS: Action[] = [
     },
     keys: 'h',
     run: toggleHide,
+  },
+  {
+    id: 'delete',
+    get label() {
+      return tr('shortcut.delete');
+    },
+    // the Mac's delete key (Backspace elsewhere): what is picked leaves the composition, one undo brings it back
+    keys: 'backspace',
+    run: () => void deletePicked(),
   },
   {
     id: 'cite',
