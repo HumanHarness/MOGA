@@ -80,6 +80,7 @@ import send from '../icons/send.svg';
 import square from '../icons/square.svg';
 import x from '../icons/x.svg';
 import scan from '../icons/scan.svg';
+import crop from '../icons/crop.svg';
 import film from '../icons/film.svg';
 import layers from '../icons/layers.svg';
 import box from '../icons/box.svg';
@@ -169,6 +170,7 @@ import tag from '../icons/tag.svg';
 import arrowLeft from '../icons/arrow-left.svg';
 import share2 from '../icons/share-2.svg';
 import link from '../icons/link.svg';
+import music from '../icons/music.svg';
 
 export const ICONS = {
   rocket: rocket,
@@ -252,6 +254,7 @@ export const ICONS = {
   square: square,
   x: x,
   scan: scan,
+  crop: crop,
   film: film,
   layers: layers,
   box: box,
@@ -341,5 +344,6 @@ export const ICONS = {
   'arrow-left': arrowLeft,
   'share-2': share2,
   link: link,
+  music: music,
 };
 export type IconName = keyof typeof ICONS;

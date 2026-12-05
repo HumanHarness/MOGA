@@ -87,6 +87,7 @@ export const ICONS = [
   'square',
   'x',
   'scan',
+  'crop',
   'film',
   'layers',
   'box',
@@ -180,6 +181,8 @@ export const ICONS = [
   'arrow-left',
   'share-2',
   'link',
+  // the Marketplace's media: 音乐, and a sound card's play and pause (studio/features/market-media.tsx)
+  'music',
 ];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });

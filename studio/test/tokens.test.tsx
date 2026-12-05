@@ -2,8 +2,9 @@
 // light and dark with how many places use them, a size of the design system set for this project by a drag (it becomes
 // the project's), a token of its own made by name, and another project's tokens copied in as files are (one with the
 // same name asked about first: replace, or keep both).
-// nsh test --target web test/tokens.test.tsx, against a freshly seeded demo whose brand.primary is filed in 品牌, with a
-// second project 品牌规范 that has tokens of its own (node scripts/studio-seed.ts, then that project).
+// nsh test --target web test/tokens.test.tsx, against `moga serve` with the standard seed (scripts/studio-seed.ts): each
+// test sets up what it looks at itself (tokens-entry.tsx, F6): brand.primary filed in 品牌, and a second project 品牌规范
+// with tokens of its own.
 import { open, test } from 'nsh/test';
 import { pickFilter } from './place';
 
@@ -13,7 +14,7 @@ const HEADLINE = '{video.type.headline}';
 
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`the project's tokens (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', {
+    const app = await open('./tokens-entry.tsx', {
       locale: 'zh-CN',
       width: 1440,
       height: 900,
@@ -23,8 +24,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     });
     await app.waitFor('id:stage', { timeout: 15000 });
     await app.wait(2000);
+    await app.keyboard.press('f6');
     await app.press('id:rail-library');
-    await app.waitFor('id:folder-品牌', { timeout: 10000 });
+    await app.waitFor('id:folder-品牌', { timeout: 20000 });
     await app.press('id:folder-品牌');
     await app.waitFor('id:card-open-token-brand.primary', { timeout: 10000 });
     await app.wait(1000);
@@ -76,7 +78,7 @@ const COLOR = '/elements/intro/elements/headline/props/color';
 
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`a tuned value follows a token, or is kept as a new one (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', {
+    const app = await open('./tokens-entry.tsx', {
       locale: 'zh-CN',
       width: 1440,
       height: 900,
@@ -86,6 +88,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     });
     await app.waitFor('id:stage', { timeout: 15000 });
     await app.wait(3000);
+    await app.keyboard.press('f6');
+    await app.wait(2000);
     await app.press('id:rail-history');
     await app.waitFor('id:history', { timeout: 10000 });
     await app.press('id:history-only-waiting');
@@ -132,7 +136,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`another project's tokens copied in, like files (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', {
+    const app = await open('./tokens-entry.tsx', {
       locale: 'zh-CN',
       width: 1440,
       height: 900,
@@ -142,8 +146,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     });
     await app.waitFor('id:stage', { timeout: 15000 });
     await app.wait(2000);
+    await app.keyboard.press('f6');
     await app.press('id:rail-library');
-    await app.waitFor('id:folder-品牌', { timeout: 10000 });
+    await app.waitFor('id:folder-品牌', { timeout: 20000 });
     // every project's tokens: 品牌规范's, each to copy in
     await pickFilter(app, 'kind-token');
     await pickFilter(app, 'scope-all');

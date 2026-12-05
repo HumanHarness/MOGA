@@ -57,6 +57,8 @@ export type HubCard = {
   title: string;
   description: string;
   license: string;
+  /** What the Marketplace finds it by (ops/tags.ts); an older Hub sends none. */
+  tags?: string[];
   version: string;
   hash: string;
   size: number;
@@ -99,6 +101,8 @@ export type HubItem = {
   media?: MediaInfo;
   audio?: string;
   sprite?: string;
+  /** a media item: the file itself, whole */
+  file?: string;
 };
 export type HubVersion = { version: string; hash: string; size: number; state: 'listed' | 'yanked'; reason?: string; published: string; url?: string };
 export type HubInfo = HubCard & { versions: HubVersion[]; items?: Omit<HubItem, 'whole' | 'package'>[] };
@@ -139,10 +143,11 @@ export async function search(
   sort: HubSort = 'updated',
   kind?: SearchKind,
   offset = 0,
+  tag?: string,
 ): Promise<{ packages: (HubCard & { imported?: { tag: string; version: string } })[] }> {
   const ask = (k?: PackageKind | 'all') =>
     call<{ packages: HubCard[] }>(
-      `/v1/packages?q=${encodeURIComponent(query)}&limit=${limit}${sort === 'updated' ? '' : `&sort=${sort}`}${k ? `&kind=${k}` : ''}${offset ? `&offset=${offset}` : ''}`,
+      `/v1/packages?q=${encodeURIComponent(query)}&limit=${limit}${sort === 'updated' ? '' : `&sort=${sort}`}${k ? `&kind=${k}` : ''}${offset ? `&offset=${offset}` : ''}${tag ? `&tag=${encodeURIComponent(tag)}` : ''}`,
     );
   if (kind !== 'all') return ask(kind);
   // a Hub from before all refuses it: its components and bundles, then its projects, a page of each
@@ -153,20 +158,29 @@ export async function search(
   });
 }
 
+/** The Marketplace's hot tags: the tags most listed packages carry, lifted by their downloads in the last 30 days. */
+export async function hotTags(limit = 12, kind?: PackageKind | 'all'): Promise<{ tags: { tag: string; packages: number; downloads: number }[] }> {
+  return call(`/v1/tags/hot?limit=${limit}${kind ? `&kind=${kind}` : ''}`);
+}
+
 /** Search, marking what this project already imported (and under which tag, at which version). */
-export async function searchFor(p: Project, query = '', limit = 30, sort: HubSort = 'updated', kind?: SearchKind, offset = 0) {
+export async function searchFor(p: Project, query = '', limit = 30, sort: HubSort = 'updated', kind?: SearchKind, offset = 0, tag?: string) {
   const mine = new Map([
     ...Object.entries(records(p)).map(([tag, r]) => [r.name, { tag, version: r.version }] as const),
     ...Object.values(bundleRecords(p)).map((r) => [r.name, { tag: r.folder, version: r.version }] as const),
   ]);
-  const r = await search(query, limit, sort, kind, offset);
+  const r = await search(query, limit, sort, kind, offset, tag);
   return { packages: r.packages.map((c) => (mine.has(c.name) ? { ...c, imported: mine.get(c.name) } : c)) };
 }
 
 /** What the listed packages hold, one by one (each component, skill, rule, colour look and token, a bundle's too), in
  * their packages' `sort` order, narrowed to one kind; each marked imported when this project has it. */
-export async function itemsFor(p: Project, o: { query?: string; kind?: string; type?: string; use?: string; limit?: number; sort?: HubSort } = {}) {
+export async function itemsFor(
+  p: Project,
+  o: { query?: string; kind?: string; type?: string; use?: string; limit?: number; offset?: number; sort?: HubSort } = {},
+) {
   const qs = new URLSearchParams({ q: o.query ?? '', limit: String(o.limit ?? 30) });
+  if (o.offset) qs.set('offset', String(o.offset));
   if (o.kind) qs.set('kind', o.kind);
   // with no kind, every item this MOGA imports: a media package's too
   else qs.set('media', '1');

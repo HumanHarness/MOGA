@@ -13,6 +13,7 @@
 //                                            package's items too (items.ts)
 //   GET|POST /v1/items/<hash>/<kind>/<name>/<light|dark>.png   one item's cover (items.ts); a media item's
 //                                            preview.m4a (a sound to hear) and sprite.jpg (a video's frames) beside it
+//   GET  /v1/items/<hash>/media/<name>/file   one media file whole, from its pieces (a download of its package)
 //   GET  /v1/packages/<name>                 a package and its versions and what its newest version holds
 //   GET  /v1/packages/<name>/<version>       one version's manifest
 //   GET  /v1/blobs/<hash>                    the .mogapkg (counts a download, once per IP a day; a version taken down is gone)
@@ -53,10 +54,12 @@ import { CHUNK, checkLicense, itemsOf, MAX_PACKAGE_BYTES, NAME, PACKAGE_KINDS, r
 import { avatarUrl, cors, fail, hex, hexBytes, imageType, json, MAX_COVER, now, OWNER, whoIs, type Ctx, type Env, type Row, type Who } from './base.ts';
 import { countDownload, countModuleLoad } from './counts.ts';
 import { feedbackRoute } from './feedback.ts';
-import { itemOut, itemPreview, itemPreviewKeys, itemPreviewPath, items, refreshedItems, setItemPreview } from './items.ts';
+import { itemOut, itemPreview, itemPreviewKeys, itemPreviewPath, items, mediaFile, mediaFilePath, refreshedItems, setItemPreview } from './items.ts';
 import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { chunkSizes, projectRoute } from './projects.ts';
 import { moveRoute } from './move-projects.ts';
+import { refreshTags, tagRoute, tagWhere } from './tags.ts';
+import { normaliseTag } from '../ops/tags.ts';
 import { registryRoute } from './registry.ts';
 import { agentRoute } from './mcp.ts';
 
@@ -87,6 +90,8 @@ async function refreshLatest(env: Env, name: string): Promise<string | null> {
       .sort(compareVersions)
       .at(-1) ?? null;
   await env.DB.prepare(`UPDATE packages SET latest = ?, updated_at = ? WHERE name = ?`).bind(latest, now(), name).run();
+  // its tags are its newest listed version's
+  await refreshTags(env, name, latest);
   return latest;
 }
 
@@ -117,17 +122,35 @@ async function search(env: Env, u: URL): Promise<Response> {
   const offset = Math.max(0, Number(u.searchParams.get('offset')) || 0);
   const like = `%${q.replace(/[%_\\]/g, (c) => '\\' + c)}%`;
   const r = rankedJoin(sort);
+  const tagged = tagWhere(u);
   const { results } = await env.DB.prepare(
     `SELECT p.*, v.hash, v.size, v.previews, v.placeholders, v.manifest, ${OWNER}${r.cols}
      FROM packages p JOIN versions v ON v.name = p.name AND v.version = p.latest
      LEFT JOIN users u ON u.id = p.owner
      ${r.join}
      WHERE p.latest IS NOT NULL AND p.listed = 1 AND (CASE WHEN ? = '' THEN p.kind NOT IN ('project', 'media') WHEN ? = 'all' THEN 1 ELSE p.kind = ? END) AND (? = '' OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\'
-       OR lower(p.description) LIKE ? ESCAPE '\\' OR lower(p.tag) LIKE ? ESCAPE '\\')
+       OR lower(p.description) LIKE ? ESCAPE '\\' OR lower(p.tag) LIKE ? ESCAPE '\\'
+       OR p.name IN (SELECT name FROM package_tags WHERE tag = ?))
+       ${tagged.sql}
        ${sort === 'rising' ? 'AND coalesce(d.recent, 0) >= ? AND coalesce(d.recent, 0) > coalesce(d.earlier, 0)' : ''}
      ORDER BY ${ORDER[sort]} LIMIT ? OFFSET ?`,
   )
-    .bind(...r.binds, kind, kind, kind, q, like, like, like, like, ...(sort === 'rising' ? [RISING_FLOOR] : []), limit, offset)
+    .bind(
+      ...r.binds,
+      kind,
+      kind,
+      kind,
+      q,
+      like,
+      like,
+      like,
+      like,
+      normaliseTag(q),
+      ...tagged.binds,
+      ...(sort === 'rising' ? [RISING_FLOOR] : []),
+      limit,
+      offset,
+    )
     .all();
   return json({ sort, packages: results.map((r) => card(r, u.origin)) });
 }
@@ -375,6 +398,7 @@ async function remove(env: Env, who: Who, name: string): Promise<Response> {
     env.DB.prepare(`DELETE FROM module_loads WHERE name = ?`).bind(name),
     // favorites stay on each person's list, marked deleted, so a package that later takes the name is not kept by them
     env.DB.prepare(`UPDATE favorites SET deleted_at = ? WHERE name = ? AND deleted_at IS NULL`).bind(now(), name),
+    env.DB.prepare(`DELETE FROM package_tags WHERE name = ?`).bind(name),
     env.DB.prepare(`DELETE FROM packages WHERE name = ?`).bind(name),
     // its media's chunks, unless another package has the same content; a sweep deletes the ones nothing uses
     env.DB.prepare(`DELETE FROM package_chunks WHERE package NOT IN (SELECT hash FROM versions)`),
@@ -647,6 +671,7 @@ const hub = {
         (await feedbackRoute(req, env, u)) ??
         (await projectRoute(req, env, ctx, u)) ??
         (await moveRoute(req, env, u)) ??
+        (await tagRoute(req, env, u)) ??
         (await registryRoute(req, env, u, (name, as) => (as === 'download' ? countDownload(env, name, ipOf(req), null) : countModuleLoad(env, name)))) ??
         // the agent routes answer from the public ones above, as a request from outside would
         (await agentRoute(req, u, (p) => hub.fetch(new Request(new URL(p, u.origin), { headers: { 'cf-connecting-ip': ipOf(req) } }), env, ctx)));
@@ -656,6 +681,8 @@ const hub = {
         if (u.pathname === '/v1/items') return await items(env, u);
         const ip = itemPreviewPath(u.pathname);
         if (ip) return await itemPreview(env, req, ip);
+        const mf = mediaFilePath(u.pathname);
+        if (mf) return await mediaFile(env, mf, (name) => ctx.waitUntil(countDownload(env, name, ipOf(req), req.headers.get('x-moga-project'))));
         const b = /^\/v1\/blobs\/([^/]+)$/.exec(u.pathname);
         if (b) return await blob(env, ctx, req, b[1]);
         const st = /^\/v1\/stage\/([^/]+)$/.exec(u.pathname);

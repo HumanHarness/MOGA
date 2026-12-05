@@ -9,6 +9,7 @@ import { MG } from '../ops/project.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
+import { fitNested } from '../core/fit.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const ctx = createContext(tmpProject());
@@ -101,4 +102,15 @@ test('a composition nests in another as a layer, at its own size and time; never
   const lint = await run('lint', { composition: 'film', render: false });
   assert.ok(lint.issues.some((x: any) => x.rule === 'composition/stretched' && x.element === 'card'));
   assert.ok(lint.issues.some((x: any) => x.rule === 'composition/missing' && x.element === 'gone'));
+});
+
+test('a crop is the part of a nested composition that is fitted into the box', () => {
+  // the whole 200×100 picture in a 100×100 box: contain halves it and centres it
+  assert.deepEqual(fitNested({}, 100, 100, 200, 100), { sx: 0.5, sy: 0.5, ox: 0, oy: 25, crop: null });
+  // its right half (100×100) fills the box, shifted so the crop's corner lands on the box's
+  const f = fitNested({ crop: { x: 100, y: 0, w: 100, h: 100 } }, 100, 100, 200, 100);
+  assert.deepEqual([f.sx, f.sy, f.ox, f.oy], [1, 1, -100, 0]);
+  // a crop past the picture is cut to it; one of nothing is none
+  assert.deepEqual(fitNested({ crop: { x: 150, y: 0, w: 100, h: 100 } }, 50, 100, 200, 100).crop, { x: 150, y: 0, w: 50, h: 100 });
+  assert.equal(fitNested({ crop: { x: 200, y: 0, w: 10, h: 10 } }, 50, 100, 200, 100).crop, null);
 });

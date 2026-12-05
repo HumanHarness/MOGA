@@ -132,6 +132,8 @@ test('the Hub lists media packages only when asked; their items are found by typ
   assert.equal(sfx[0].title, 'Fast whoosh');
   assert.equal(sfx[0].description, 'Short airy whoosh, 0.6 s, for a slide-in');
   assert.deepEqual(sfx[0].media, { type: 'audio', use: 'sfx', duration: 0.6, peaks });
+  // its file's own hash, so the same file in two packages is shown once
+  assert.equal(sfx[0].sha256, crypto.createHash('sha256').update(whooshNow.bytes).digest('hex'));
   assert.equal(sfx[0].import, 'ui-sounds --items media:sfx/whoosh/whoosh-fast-01.ogg');
   const music = (await run(ctx, 'hub_items', { kind: 'media', use: 'music' })).items;
   assert.deepEqual(music[0].media.credit, { author: 'Ana', source: 'https://example.com/bed' });
@@ -168,6 +170,33 @@ test('the Hub lists media packages only when asked; their items are found by typ
   assert.equal(reworded.description, 'A softer word for it');
   assert.equal(reworded.audio, heard.audio);
 
+  // outside MOGA: the file itself, whole from its pieces (a download), and an agent's MCP search with the same filters
+  const file = await fetch(reworded.file);
+  assert.equal(file.headers.get('content-type'), 'audio/ogg');
+  assert.deepEqual(new Uint8Array(await file.arrayBuffer()), new Uint8Array(whooshNow.bytes));
+  assert.equal((await fetch(reworded.file.replace('whoosh-fast-01', 'whoosh-slow-01'))).status, 404);
+  const mcp = await fetch(`${base}/mcp`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'search_media', arguments: { query: 'softer', use: 'sfx' } } }),
+  });
+  const found = JSON.parse(((await mcp.json()) as any).result.content[0].text);
+  assert.deepEqual(
+    found.map((f: any) => [f.name, f.use, f.duration, f.license, f.file, f.preview, f.import]),
+    [
+      [
+        'sfx/whoosh/whoosh-fast-01.ogg',
+        'sfx',
+        0.6,
+        'CC0-1.0',
+        reworded.file,
+        reworded.audio,
+        'moga hub_import ui-sounds --items media:sfx/whoosh/whoosh-fast-01.ogg',
+      ],
+    ],
+  );
+  assert.ok(!('peaks' in found[0]));
+
   // one sound alone into a project, filed in the package's folder
   const got = await run(ctx, 'hub_import', { name: 'ui-sounds', items: ['media:sfx/whoosh/whoosh-fast-01.ogg'] });
   assert.deepEqual(got.added, ['media:sfx/whoosh/whoosh-fast-01.ogg']);
@@ -177,4 +206,25 @@ test('the Hub lists media packages only when asked; their items are found by typ
     (await run(ctx, 'hub_items', { kind: 'media', use: 'sfx' })).items.map((i: any) => !!i.imported),
     [true],
   );
+
+  // it keeps what it is, where it came from and its words, so it is still credited and found by them
+  const table = JSON.parse(fs.readFileSync(path.join(ctx.project.dir, 'library', 'media.json'), 'utf8'));
+  const [id, entry] = Object.entries(table).find(([, e]: any) => e.path === 'media/sfx/whoosh/whoosh-fast-01.ogg') as [string, any];
+  assert.deepEqual(entry.info, { use: 'sfx' });
+  assert.deepEqual(entry.from, { package: 'ui-sounds', version: '1.0.1', license: 'CC0-1.0' });
+  const said = JSON.parse(fs.readFileSync(path.join(ctx.project.dir, 'descriptions.json'), 'utf8'))[`media:${id}`];
+  assert.equal(said.text, 'A softer word for it');
+  const hits = (await run(ctx, 'search', { query: 'softer word', kind: 'media' })) as any;
+  assert.ok(JSON.stringify(hits).includes('whoosh-fast-01'), JSON.stringify(hits).slice(0, 300));
+
+  // the bed comes with its credit; the credits list says it, ready to paste
+  await run(ctx, 'hub_import', { name: 'ui-sounds', items: ['media:music/bed-calm.mp3'] });
+  assert.deepEqual(
+    (await run(ctx, 'media_credits')).credits.map((c: any) => c.line),
+    ['bed-calm by Ana (https://example.com/bed), CC0-1.0'],
+  );
+  // a description the project wrote itself is its own, not replaced by a later import
+  await run(ctx, 'describe', { ref: `media:${id}`, text: 'Our whoosh' });
+  await run(ctx, 'hub_import', { name: 'ui-sounds', items: ['media:sfx/whoosh/whoosh-fast-01.ogg'] });
+  assert.equal(JSON.parse(fs.readFileSync(path.join(ctx.project.dir, 'descriptions.json'), 'utf8'))[`media:${id}`].text, 'Our whoosh');
 });

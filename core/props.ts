@@ -51,7 +51,7 @@ export const TYPE_PROPS: Record<PropType, readonly string[]> = {
   image: ['src', 'fit', 'radius', 'fill', 'stroke', 'strokeWidth', 'shadow'],
   video: ['src', 'in', 'start', 'rate', 'fit', 'radius', 'fill', 'stroke', 'strokeWidth', 'shadow'],
   audio: ['src', 'in', 'volume', 'fadeIn', 'fadeOut'],
-  composition: ['composition', 'in', 'start', 'rate', 'loop', 'hold', 'fit', 'radius', 'shadow'],
+  composition: ['composition', 'in', 'start', 'rate', 'loop', 'hold', 'fit', 'crop', 'radius', 'shadow'],
   group: [],
   code: ['html', 'drive', 'seed', 'start', 'radius', 'params'],
   html: ['src', 'html', 'build', 'buildGap', 'radius'],
@@ -147,7 +147,8 @@ export function propsGuide(): string {
   const own = (t: PropType) => TYPE_PROPS[t].join(', ');
   return [
     `every element: ${COMMON_PROPS.join(', ')} (x, y: its centre; tiltX, tiltY: degrees it turns about its horizontal or vertical axis, in perspective, for a flip; z: stacking, or with a camera lens its depth in px, higher nearer; front: 1 draws it over everything in a depth space wherever its z is, a carrier that never goes behind a card it flies past)`,
-    ...(['text', 'shape', 'image', 'video', 'composition', 'html'] as const).map((t) => `${t === 'shape' ? 'shape (rect)' : t}: ${own(t)}`),
+    ...(['text', 'shape', 'image', 'video', 'html'] as const).map((t) => `${t === 'shape' ? 'shape (rect)' : t}: ${own(t)}`),
+    `composition: ${own('composition')}; crop { x, y, w, h } (its own px) shows only that region, fitted into the box`,
     `code: ${own('code')}; values for its page as "param:<name>" (keyframe them for a curve the page reads), each declared in params { <name>: { type, label, min, max, step, unit, options, default } } so a person can tune it`,
     `audio (no picture, none of the above): ${own('audio')}; keyframes on volume make its level curve (a duck under a voice, a swell), eased like any keyframe`,
     `component: ${own('component')}; its attrs in attrs{} (list_components tag), keyframed as "attr:<name>"`,

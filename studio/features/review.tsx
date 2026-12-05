@@ -19,6 +19,7 @@ import {
   closeTab,
   composition as current,
   error,
+  launching,
   loadVersions,
   mention,
   openTab,
@@ -301,9 +302,11 @@ export async function accept(from: string, to: string, units: Unit[]) {
   });
   if (tune.length) w.run(() => tuning.set(null));
   await w.run(() => Promise.all([loadChanges(from, to), loadPending(), ...(r.answered?.length || tune.length ? [refresh()] : [])]));
-  // keeping the change is not the feedback done: it can be part of the way. Say which feedback now waits for a mark
+  // keeping the change is not the feedback done: it can be part of the way. Say which feedback now waits for a mark;
+  // not over the start screen, though: the changes kept by themselves as a project opens are the project's behind it,
+  // and the notice would sit on the start screen's own buttons (打开副本) and take their press
   const kept = units.flatMap((u) => u.feedback ?? []).filter((f, k, all) => r.answered?.includes(f.id) && all.findIndex((x) => x.id === f.id) === k);
-  if (kept.length) w.run(() => tell(tr('review.toast_answered', { text: kept.map((f) => clip(f.text)).join(tr('common.list_sep')) })));
+  if (kept.length && !w.run(launching)) w.run(() => tell(tr('review.toast_answered', { text: kept.map((f) => clip(f.text)).join(tr('common.list_sep')) })));
 }
 /** The person says a piece of feedback is done: the last change kept for it is archived as its fix. */
 export async function resolveFeedback(from: string, to: string, f: FeedbackLink) {
