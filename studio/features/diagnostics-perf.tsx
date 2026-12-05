@@ -1,37 +1,16 @@
 // Settings › Diagnostics › Performance: what the probe (../perf.ts) saw in the last minute, while something played or
 // came in: frames a second and the late ones, long main-thread work, the stage's elements painted exactly as the frame
-// before, and the parts of the UI that redrew and updated most. 录 10 秒 watches for ten seconds and shows those alone,
-// so a person can play the stretch that stutters and read what ran. Read-only: it changes nothing it measures.
+// before, and the parts of the UI that redrew and updated most. 录制 brings a floating bar (perf-recorder.tsx) to
+// find the stretch that stutters, play it and record ten seconds, shown here alone. Read-only: it changes nothing it measures.
 import { cleanup, signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
-import { latest, sum, watch, type Second } from '../perf';
+import { latest, sum, type Second } from '../perf';
 import { Card } from './diagnostics-card';
+import { armRecording, RECORD, recorded } from './perf-recorder';
 
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
 const WINDOW = 60;
-const RECORD = 10;
-
-/** The seconds of the last recording (null: none yet), and the seconds the one running has left (0: none running). */
-const recorded = signal<Second[] | null>(null);
-const recording = signal(0);
-
-function record() {
-  const stop = watch();
-  const from = Date.now();
-  recording.set(RECORD);
-  const count = setInterval(() => recording.set(Math.max(1, recording() - 1)), 1000);
-  // the probe rolls a second at a time: wait for the last one to land, then keep the seconds that ended inside the window
-  setTimeout(
-    () => {
-      clearInterval(count);
-      stop();
-      recorded.set(latest(RECORD + 2).filter((s) => s.at > from && s.at <= from + RECORD * 1000 + 1000));
-      recording.set(0);
-    },
-    RECORD * 1000 + 1100,
-  );
-}
 
 function Row(props: { label: string; value: string; testID?: string }) {
   return (
@@ -112,17 +91,7 @@ export function PerfCard() {
     <Card
       title={tr('diagnostics.perf')}
       body={tr('diagnostics.perf_body')}
-      action={
-        <Button
-          label={recording() ? tr('diagnostics.perf_recording', { s: recording() }) : tr('diagnostics.perf_record')}
-          icon="circle"
-          variant="tonal"
-          size="sm"
-          disabled={recording() > 0}
-          onPress={record}
-          testID="diagnostics-perf-record"
-        />
-      }
+      action={<Button label={tr('diagnostics.perf_record')} icon="circle" variant="tonal" size="sm" onPress={armRecording} testID="diagnostics-perf-record" />}
       testID="diagnostics-perf"
     >
       <If when={recorded()}>
