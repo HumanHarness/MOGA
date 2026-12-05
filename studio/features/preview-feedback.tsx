@@ -1,6 +1,7 @@
 // The feedback card for what is picked on the preview: its range bar (the stretch it is about, by frames), and the
 // card itself with thumbs, words, tags and dimensions. Shown at the head of the feedback panel (features/comments.tsx).
 // Split from preview.tsx.
+import { TOUCH } from '../ui/touch';
 import { spot } from '../ui/spot';
 import { inContent } from '../ui/zoom';
 import { scrubCursor } from '../ui/cursors';
@@ -163,7 +164,7 @@ export function RangeBar(props: { compact?: boolean; fill?: boolean; id?: string
         </View>
       </If>
       <View
-        class={`${props.compact ? 'h-10' : 'h-11'} justify-center`}
+        class={`${props.compact && !TOUCH ? 'h-10' : 'h-11'} justify-center`}
         onLayout={bind((e) => width.set(e.bounds.size.width))}
         onStartShouldSetResponder={() => true}
         onResponderGrant={(e) => {
@@ -393,9 +394,11 @@ export function CreateChip() {
   return (
     <>
       <If when={creating()}>
-        {/* the field, the two halves and ✕ stand as tall as one another (40 px) */}
+        {/* the field, the two halves and ✕ stand as tall as one another (40 px; 44 on a touch screen) */}
         <View class="flex-row items-center gap-(--space-2)" testID="create-chip">
-          <View class="h-10 w-44 flex-row items-center gap-(--space-2) rounded-(--radius-sm) bg-surface-container-highest pl-(--space-3)">
+          <View
+            class={`${TOUCH ? 'h-11' : 'h-10'} w-44 flex-row items-center gap-(--space-2) rounded-(--radius-sm) bg-surface-container-highest pl-(--space-3)`}
+          >
             <Icon name="plus" size={16} tone="muted-foreground" />
             <View class="flex-1">
               <TextField
@@ -415,6 +418,7 @@ export function CreateChip() {
             <Button
               split
               variant="tonal"
+              size={TOUCH ? 'lg' : undefined}
               label={tr('preview.make_tag')}
               onPress={() => void done('tag')}
               disabled={!createText().trim()}
@@ -423,17 +427,25 @@ export function CreateChip() {
             <Button
               split="end"
               variant="tonal"
+              size={TOUCH ? 'lg' : undefined}
               label={tr('preview.make_dimension')}
               onPress={() => void done('dimension')}
               disabled={!createText().trim()}
               testID="create-submit-dimension"
             />
           </View>
-          <IconButton icon="x" label={tr('common.cancel')} onPress={close} testID="create-cancel" />
+          <IconButton icon="x" label={tr('common.cancel')} size={TOUCH ? 'lg' : undefined} onPress={close} testID="create-cancel" />
         </View>
       </If>
       <If when={!creating()}>
-        <IconButton icon="plus" label={tr('preview.create')} variant="tonal" onPress={() => creating.set(true)} testID="create-open" />
+        <IconButton
+          icon="plus"
+          label={tr('preview.create')}
+          variant="tonal"
+          size={TOUCH ? 'lg' : undefined}
+          onPress={() => creating.set(true)}
+          testID="create-open"
+        />
       </If>
     </>
   );
@@ -477,7 +489,7 @@ export function DimensionChip(props: { id: string; name: string }) {
       onResponderTerminate={end}
       accessibilityLabel={tr('preview.rate', { name: props.name, score: score() ?? tr('preview.unrated') })}
       testID={`rate-${props.id}`}
-      class={`h-8 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) select-none ${
+      class={`${TOUCH ? 'h-11' : 'h-8'} flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) select-none ${
         live() !== null ? 'bg-primary' : score() !== undefined ? 'bg-primary-container' : 'bg-surface-container-highest'
       }`}
     >
