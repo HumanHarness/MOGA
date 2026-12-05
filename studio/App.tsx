@@ -542,8 +542,10 @@ function App() {
         <PublishDialog />
       </If>
       <GuideLayer />
-      {/* what is picked, said about right there: over where the snack bar shows */}
-      <SelectionToolbar />
+      {/* what is picked, said about right there: over where the snack bar shows (a phone says it in 批注, under its stage) */}
+      <If when={!phone()}>
+        <SelectionToolbar />
+      </If>
       {/* 录制: a bar to find the stretch that stutters, then play and record it (Settings › Diagnostics) */}
       <PerfRecorder />
       {/* what a shortcut just did (撤回了…), for a moment, and an error until it is closed, over the bottom of the window */}
