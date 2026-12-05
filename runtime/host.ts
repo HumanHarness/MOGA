@@ -10,7 +10,8 @@
 //                                                            answered with "time" and "ended" as a composition is
 //   → { type: "frame", t }                                   paints time t (and stops playing)
 //   → { type: "play", t }                                    plays from t on the stage's clock   ← { type: "time", t } each
-//                                                            frame painted, { type: "ended" } at the end
+//                                                            frame painted, { type: "ended" } at the end; every frame is
+//                                                            painted: { type: "buffering", on } while it falls behind
 //   → { type: "pause" }                                      ← { type: "paused", t } the frame it stopped on
 //   → { type: "theme", theme }                               light or dark
 //   → { type: "hit", t, region: { x, y, w, h }, to?, path? } ← { type: "hit", scene (the group on screen, "" for none), layers, boxes } (composition pixels):
@@ -446,15 +447,19 @@ async function handle(m: Msg) {
   } else if (m.type === 'play' && typeof m.t === 'number') {
     t = m.t;
     running = true;
-    window.MOGA.play(t, (at) => {
-      if (at === null) {
-        running = false;
-        return reply({ type: 'ended' });
-      }
-      t = at;
-      applySolo();
-      diag.span('host.time', () => reply(follow.length ? { type: 'time', t: at, boxes: followed() } : { type: 'time', t: at }));
-    });
+    window.MOGA.play(
+      t,
+      (at) => {
+        if (at === null) {
+          running = false;
+          return reply({ type: 'ended' });
+        }
+        t = at;
+        applySolo();
+        diag.span('host.time', () => reply(follow.length ? { type: 'time', t: at, boxes: followed() } : { type: 'time', t: at }));
+      },
+      (on) => reply({ type: 'buffering', on }),
+    );
   } else if (m.type === 'pause') {
     running = false;
     t = window.MOGA.pause();

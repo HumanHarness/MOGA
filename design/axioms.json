@@ -178,6 +178,9 @@
         "runtime/host.ts",
         "runtime/quiet-menu.ts",
         "runtime/region.ts",
+        "runtime/pace.ts",
+        "runtime/frame-cache.ts",
+        "runtime/inline-clip.ts",
         "core/near.ts",
         "ops/stage-server.ts"
       ],
