@@ -72,15 +72,42 @@ A local agent working through `moga mcp` or the CLI on a synced project is one m
 
 <a id="media"></a>
 
-## Media: both ways, with progress
+## Media: the index syncs at once, the bytes follow
 
-Media syncs both ways through the cloud save's 32 MB chunks (`hub/projects.ts`, `ops/cloud.ts`), not through the socket.
+A media file is two things: its entry in the media index (`library/media.json`: id, path, bytes, hash, what a person said about it) and its bytes. Elements name a file by its id (`media:<id>`), never its path. The entry syncs through the room like any document, per property, at once; the bytes go through the cloud save's 32 MB chunks in R2 (`hub/projects.ts`, `ops/cloud.ts`), addressed by their hash, never through the socket.
 
-- Adding a file uploads it first, with a progress bar; the change that uses it goes to the room only once the upload is whole, so any copy that receives the change can fetch the file. Other copies show "上传中 45%" for it meanwhile.
-- The desktop app downloads new media at once, so the project folder is always whole for the CLI, agents and export. The browser downloads a file when it plays or exports it, and keeps it (browser storage is small).
+- Adding a file sends its entry at once, with what was measured from it (type, duration, size, frame rate) and `upload: { device, state }`, so every copy lays out the timeline and shows a placeholder while the bytes are on their way. Edits that use the file (an agent's, a trim, a rename) sync at once too; they never wait for the upload.
+- Progress (`上传中 45%`, `下载中`) goes through the room as a passing message, not stored, at most every 2 seconds.
+- When the upload is whole the entry says so (`upload` removed, `hash` set); then other copies can fetch it.
+- The desktop app downloads every file at once, so the project folder is whole for the CLI, agents and export. The browser downloads a file when it plays or exports it, and keeps it (browser storage is small). Both go through `media-later.ts` and `download.ts`: the file is listed as coming, downloads resumed and checked against its hash, written beside its place and moved in whole, and `media_state` says where it stands.
 - An upload or download cut off resumes at the next chunk, after a lost connection or a restart.
-- A deleted file is kept 30 days, outside the quota, since the history may still use it, then removed.
-- The quota stays the private space's 1 GB; a full space says so where the person added the file. Larger paid quotas come later.
+- A file deleted anywhere goes to MOGA's trash on each copy (`ops/trash.ts`), and is kept 30 days in the cloud outside the quota, since the history may still use it.
+- The quota stays the private space's 1 GB; a full space says so where the person added the file, on every copy. Larger paid quotas come later.
+
+<a id="media-cases"></a>
+
+### Media: every case
+
+A adds a 10 GB video and keeps working; B is another copy.
+
+| #   | What happens                                                      | What each copy does                                                                                                                                            |
+| --- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | A adds the file                                                   | A: the file is in, the upload starts. B: the entry arrives at once with its duration and size; the library and the timeline show a placeholder, `A 上传中 n%`. |
+| 2   | A (or A's agent) edits with it: places it, trims it, keyframes it | The edits sync at once. B shows the element as a placeholder of the right length (the preview's `waits`).                                                      |
+| 3   | B edits with it before having it                                  | Allowed: edits are documents. What needs the bytes on B (look, render, export, a waveform) waits for the download or says the file is still coming.            |
+| 4   | A or B renames or moves it (`move_media`)                         | Only the entry's path changes. A copy that has the bytes moves its file; one that does not changes nothing else. References hold (by id).                      |
+| 5   | A or B sets what it is (use, loop, credit)                        | The entry's `info`, per property; no bytes move.                                                                                                               |
+| 6   | A deletes it before the upload ends (or undoes adding it)         | The upload stops; the entry goes; on B the placeholder goes and elements that used it show it missing.                                                         |
+| 7   | B deletes it while A still uploads                                | The deletion reaches A: its upload stops and its file goes to MOGA's trash. Last change wins, as for any property.                                             |
+| 8   | A replaces its bytes (same id, a new export)                      | A new hash: A uploads it; B keeps showing the old file until the new one is whole, then swaps it in one move.                                                  |
+| 9   | A goes offline or quits mid-upload                                | The entry says the upload is paused, with A's name: `只在 A 上`. A resumes from the next chunk when back.                                                      |
+| 10  | A never comes back                                                | The entry stays `只在 A 上`; B can remove it or ask A. Nothing else waits for it.                                                                              |
+| 11  | B is a browser                                                    | Downloads it only when it plays or exports it, then keeps it.                                                                                                  |
+| 12  | A and B add the same file (same hash)                             | Two entries, one set of bytes: the second upload finds the chunks already there and sends nothing.                                                             |
+| 13  | A and B add different files at the same path                      | The copy whose entry reached the room second renames its own file (`clip-2.mp4`) and syncs the rename. Ids differ, so no reference is confused.                |
+| 14  | The space is full mid-upload                                      | The upload stops; every copy shows the entry as `空间不足`; A keeps its file.                                                                                  |
+| 15  | A download is corrupt                                             | The hash does not match: it is not moved into place and is fetched again.                                                                                      |
+| 16  | An element names a file whose entry is gone                       | Shown as missing (`media_state` `missing`), as today; the history can bring the entry back within 30 days.                                                     |
 
 <a id="chats"></a>
 
@@ -94,6 +121,35 @@ Chats are part of the document and sync from the first phase of chats. Each chat
 - When the home device is offline, a message waits ("电脑离线，上线后执行"), and the person can carry on here with an API engine instead (switching engine from the chat's messages, as `agent/chat.ts` already does).
 - A chat runs one turn at a time. Messages sent from several copies wait in the order the room received them, shown as waiting everywhere.
 - A turn's text and tool calls stream through the room to every copy as they come, and are not stored as they stream. When the turn ends, its messages are written to `chats/<id>.json` as one change. A copy that reconnects mid-turn picks up the stream where it is.
+
+<a id="kinds"></a>
+
+## What syncs and how it merges: one table
+
+Every file a project keeps is in one table (`ops/sync-kinds.ts`): its path pattern, how it is read, how two copies' changes to it merge, and what happens after a change lands. A new kind of file is one more row; a test walks a project and fails on any file no row names, so a feature cannot add a file that silently never syncs (a row may say `local`: renders, caches, the lock).
+
+| Files                                                     | Read as            | Merge                                                              |
+| --------------------------------------------------------- | ------------------ | ------------------------------------------------------------------ |
+| `moga.json`, `compositions/`, `assets/`, `locales/`       | JSON               | per property; arrays of objects with an `id` by id                 |
+| `TASTE.md`, `components/` source                          | text               | the whole file, last change wins (a merge of lines can come later) |
+| `library/media.json` and the rest of the library's filing | JSON               | per property, keyed by id; after a change, media transfers (above) |
+| `history/`                                                | an append-only log | lines are added, never changed (#549)                              |
+| `chats/`                                                  | JSON               | per property, messages by id (#556)                                |
+| `media/` bytes                                            | content-addressed  | not merged: replaced whole by hash (above)                         |
+| `out/`, `.build/`, `history/lock`                         | local              | never synced                                                       |
+
+The merge itself is one module (`core/sync-patch.ts`); the room and every copy run the same code, so they cannot disagree on a result.
+
+<a id="atomic"></a>
+
+## Atomic: one operation is one revision, and locks stay on one computer
+
+- **On one computer**, every write to a project goes through the project's lock (`history.exclusiveDir`, made to check its holder in #559). Live sync takes the same lock: it reads what an operation changed only after the operation let go of it, so it never reads a half-written file, and it writes what the room sent under it, as one commit in the history authored by the copy it came from, so a local operation never sees half of a remote change and the history never takes a remote change for an edit made outside MOGA.
+- **One operation, one message**: a copy sends an operation's changes when the operation ends, all in one message, not on a timer that could split it or join it to the next. The room applies a message as one revision, so no other copy's change lands in the middle of it.
+- **Across computers there is no lock.** The room is the one place changes are put in order (a Durable Object runs one message at a time). A lock held over the network would stop every copy whenever the one holding it went offline.
+- Inside a message, a change to something another copy removed meanwhile is dropped and the rest applies, the same on every copy.
+- **Not yet atomic, known**: two tabs of one browser share browser storage without a lock between them (with live sync on both end as the room has the project); an undo that changes several files writes them one by one. Both are #559's remaining gaps, not live sync's.
+- Claims (an assignment owning elements) are read from the chats, so they hold across copies once chats sync (#556).
 
 <a id="later"></a>
 
