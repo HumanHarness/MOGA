@@ -2,6 +2,20 @@
 
 MOGA Hub (`hub/worker.ts`, DP14) lists packages and serves them by content hash. These are the decisions about what it counts and how it ranks.
 
+<a id="tags"></a>
+
+## Tags: kept beside the filing, written one way, carried outside the hash
+
+An item's tags are kept in the library's filing store (`library/folders.json` `tags`, by `<kind>:<name>`, `ops/organize.ts`), not in the item. Tagging a component must not change its files: its content hash would differ, an imported copy would read as changed and `hub_update` would think there was something to publish, and its description would go stale. One store also tags every kind of item the same way, follows renames and deletes with the filing, and travels with a project package, which already carries that file. A description's tags (`describe`) count as the item's too.
+
+A tag is normalised one way by everyone (`ops/tags.ts`, which the Hub imports): trimmed, Latin letters lowercase, spaces as hyphens, at most 24 characters, any language, at most 8 per item (5 from the agent in one call). The agent writes short English tags unless the person works in another language, so the Hub's hot tags do not split across languages.
+
+A package's manifest has an optional `tags` (and a bundle's items each theirs), outside the content hash, so an older MOGA reads it unchanged and retagging never makes a new version. Without tags given, a package carries what its items carry (`package_tags`): a component's own, the tags a folder's items share most, a project's library's most used. Importing puts them on what it brings.
+
+Why: tags are for finding things, in the library and in the Marketplace; they should cost nothing to change and never touch what renders.
+
+Enforced by: [tags](../../test/tags.test.ts).
+
 <a id="popularity"></a>
 
 ## Popularity: downloads per visitor and day, rankings computed on request, favorites outlive packages
