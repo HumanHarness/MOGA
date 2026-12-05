@@ -23,6 +23,8 @@ import { CHAT_OPERATIONS } from './registry/chats.ts';
 import { SETUP_OPERATIONS } from './registry/setup.ts';
 import { FILE_OPERATIONS, takeUpload } from './registry/files.ts';
 import { MATERIAL_OPERATIONS } from './registry/material.ts';
+import { FILING_OPERATIONS, TAGS_INPUT, tagCounts, tagMade, withTags } from './registry/library-filing.ts';
+import { normaliseTag } from './tags.ts';
 import { DOCUMENT_EXTS, importDocument, listDocuments } from './documents.ts';
 import { GRID, look, referenceStill } from './registry/look.ts';
 import { typeHint, unquoteJson, type Schema } from './registry/coerce.ts';
@@ -65,7 +67,7 @@ import { previewDoc, previewHint } from './component-build.ts';
 import { listSites } from './sites.ts';
 import { listMedia, listReferences, mediaKind, probeReference, referenceFile, type Reference } from './references.ts';
 import { spawn, spawnSync } from 'node:child_process';
-import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renamed, renameFolder, type Item } from './organize.ts';
+import { filed, folderPath, folders, forget, KINDS, renamed, tagged as taggedItems } from './organize.ts';
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
 import { layerMoves, lintDoc, RULES } from '../core/lint.ts';
 import { boundOf, listStyles, checkRule, writeRule, CODE_RULE_ID } from './taste.ts';
@@ -747,6 +749,7 @@ export const OPERATIONS: Operation[] = [
       properties: {
         tag: { type: 'string', description: 'Custom element name: lowercase, with a hyphen, e.g. price-ticker' },
         description: { type: 'string' },
+        tags: TAGS_INPUT,
       },
     },
     positional: ['tag'],
@@ -756,6 +759,7 @@ export const OPERATIONS: Operation[] = [
       const { code, schema } = scaffoldComponent(i.tag, i.description);
       const { $id: _id, ...plain } = schema;
       writeComponent(ctx.project.dir, i.tag, { name: 'component.js', code, schema: plain });
+      tagMade(ctx.project, 'component', i.tag, i.tags);
       return { tag: i.tag, files: componentPaths(ctx.project.dir, i.tag), props: schema.properties, code };
     },
   },
@@ -778,11 +782,13 @@ export const OPERATIONS: Operation[] = [
           description:
             '{ title, description, properties: { <prop>: { type, default, description, enum?, minimum?, maximum?, x-m3e-animatable?, x-m3e-text? } } }',
         },
+        tags: TAGS_INPUT,
       },
     },
     positional: ['tag'],
     run: (ctx, i) => {
       writeComponent(ctx.project.dir, i.tag, { name: i.file, code: i.code, schema: i.schema });
+      tagMade(ctx.project, 'component', i.tag, i.tags);
       const used = ctx.project
         .list('compositions')
         .filter((n) => JSON.stringify(ctx.project.get('compositions', n)).includes(`"${i.tag}"`))
@@ -1886,9 +1892,12 @@ export const OPERATIONS: Operation[] = [
       // a hit is also found by the library folder it is filed in ("品牌" finds what sits in 品牌/)
       const where = filed(ctx.project);
       const folderOf = (h: Hit) => where[`${h.kind}:${h.id}`] ?? '';
-      const fieldsOf = (h: Hit) => [h.id, h.title, h.address, h.detail ?? '', ...(h.tags ?? []), ...(h.words ?? []), folderOf(h)];
+      // and by the tags put on it (tag), beside its own
+      const own = taggedItems(ctx.project);
+      const tagsOf = (h: Hit) => [...new Set([...(h.tags ?? []), ...(own[`${h.kind}:${h.id}`] ?? [])])];
+      const fieldsOf = (h: Hit) => [h.id, h.title, h.address, h.detail ?? '', ...tagsOf(h), ...(h.words ?? []), folderOf(h)];
       const keyOf = (h: Hit) => `${h.kind}:${h.id}`;
-      const hasTags = (h: Hit) => tagged.every((t) => (h.tags ?? []).some((x) => x.toLowerCase() === t || x.toLowerCase() === '@' + t));
+      const hasTags = (h: Hit) => tagged.every((t) => tagsOf(h).some((x) => x.toLowerCase() === t || x.toLowerCase() === '@' + t));
       const { found, score, share } = await rank(ctx.project.dir, all, terms, fieldsOf, keyOf);
       const inComposition = (h: Hit) =>
         !i.composition || h.address === i.composition || h.address.startsWith(i.composition + '/') || h.address.startsWith(i.composition + '@');
@@ -1902,6 +1911,7 @@ export const OPERATIONS: Operation[] = [
             const { words: _, ...h } = full;
             return {
               ...h,
+              ...(tagsOf(h).length ? { tags: tagsOf(h) } : {}),
               ref: refOf(h),
               title: refs.brief(h.title, 80),
               ...(h.detail ? { detail: refs.brief(h.detail, 240) } : {}),
@@ -2495,7 +2505,7 @@ export const OPERATIONS: Operation[] = [
     name: 'browse',
     fr: 'FR1',
     description:
-      'The project as a library you browse, like After Effects\' Project panel: the folders inside folder ("" is the top) with how much each holds, then compositions, assets, reference videos, linked codebases (the product\'s source; with kind code and q, the files and folders in them whose path matches), templates, skills (what /name asks the agent to do), rules (the rules lint applies: taste rules from TASTE.md and its style, with how many good and bad cases back each, and code rules from lint/<id>.ts) and judged examples filed there. kind narrows to some kinds; q (every word must match the name, title, note, tags or address) and tag search every folder below; deep=true lists everything below too. Each item says its folder, so one call can show a filtered view; each with a file says when it was created and modified (ms), and sort/order list them by name, duration, created or modified.',
+      'The project as a library you browse, like After Effects\' Project panel: the folders inside folder ("" is the top) with how much each holds, then compositions, assets, reference videos, linked codebases (the product\'s source; with kind code and q, the files and folders in them whose path matches), templates, skills (what /name asks the agent to do), rules (the rules lint applies: taste rules from TASTE.md and its style, with how many good and bad cases back each, and code rules from lint/<id>.ts) and judged examples filed there. kind narrows to some kinds; q (every word must match the name, title, note, tags or address) and tag search every folder below; deep=true lists everything below too. Each item says its folder, so one call can show a filtered view; each with a file says when it was created and modified (ms), and sort/order list them by name, duration, created or modified. Each item has its tags, and tags lists the tags of what the view holds, most used first.',
     input: {
       type: 'object',
       properties: {
@@ -2662,7 +2672,7 @@ export const OPERATIONS: Operation[] = [
           title: r.id,
           detail: `规则 · ${taste.ruleFrom[r.id] === 'style' ? `风格 ${taste.style.name}` : '这个工程的'} · ${boundOf(r)}${r.because ? ' · ' + r.because : ''}`,
           folder: folderOf('rule', r.id),
-          tags: [r.severity, r.feature.split('.')[0]],
+          tags: [],
           good: cs.filter((k) => k.verdict === 'good').length,
           bad: cs.filter((k) => k.verdict === 'bad').length,
         });
@@ -2674,7 +2684,7 @@ export const OPERATIONS: Operation[] = [
           title: r.id,
           detail: `规则 · 代码 · lint/${r.id}.ts${r.description ? ' · ' + r.description : ''}`,
           folder: folderOf('rule', r.id),
-          tags: ['code'],
+          tags: [],
         });
       for (const e of ex)
         rows.push({
@@ -2772,6 +2782,7 @@ export const OPERATIONS: Operation[] = [
           for (const t of tokenRows(tokens.readOwn(o))) rows.push({ ...t, detail: `${t.detail} · ${o.name}`, folder: '', project });
         }
       if (scope === 'shared') for (let k = rows.length - 1; k >= 0; k--) if (!rows[k].usedBy) rows.splice(k, 1);
+      withTags(ctx.project, rows);
       const words = (i.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
       const searching = words.length > 0 || !!i.tag || i.deep;
       const under = (f: string) => f === at || (searching && (at === '' || f.startsWith(at + '/')));
@@ -2779,7 +2790,7 @@ export const OPERATIONS: Operation[] = [
         (r) =>
           under(r.folder) &&
           (!i.kind?.length || i.kind.includes(r.kind)) &&
-          (!i.tag || r.tags.includes(i.tag)) &&
+          (!i.tag || r.tags.includes(normaliseTag(i.tag))) &&
           // code rows were matched already (fuzzy letters too)
           (r.kind === 'code' || words.every((w: string) => `${r.name} ${r.title} ${r.detail} ${r.tags.join(' ')}`.toLowerCase().includes(w))),
       );
@@ -2793,83 +2804,12 @@ export const OPERATIONS: Operation[] = [
           : sub.map((f) => ({ path: f, name: f.split('/').pop()!, items: rows.filter((r) => r.folder === f || r.folder.startsWith(f + '/')).length })),
         items: sortRows(withPlaceholders(items, ctx.project.dir, ctx.outDir), ctx.project.dir, i.sort, i.order),
         counts: Object.fromEntries(KINDS.map((k) => [k, rows.filter((r) => r.kind === k && under(r.folder)).length])),
+        // the tags of what this view holds, below it too, before a tag narrows it: most used first
+        tags: tagCounts(rows, at, i.kind),
       };
     },
   },
-  {
-    name: 'folder',
-    fr: 'FR1',
-    description:
-      'File the project library in folders, as an editor files a project panel. folder is a path, levels split by / ("片头/卡片"). With items ({ kind, name }: kind composition, asset, reference by its path, template or example by its id), file them there ("" takes them back to the top; a new folder is made). With to, rename or move the folder with everything under it. With neither, make it. search with folder shows what is in one.',
-    mutates: true,
-    idempotent: true,
-    input: {
-      type: 'object',
-      required: ['folder'],
-      properties: {
-        folder: { type: 'string', description: 'Folder path, levels split by /' },
-        items: {
-          type: 'array',
-          minItems: 1,
-          items: { type: 'object', required: ['kind', 'name'], properties: { kind: { enum: [...KINDS] }, name: { type: 'string' } } },
-        },
-        to: { type: 'string', description: 'Its new path' },
-      },
-    },
-    run: (ctx, i) => {
-      if (i.items) return moveTo(ctx.project, i.items as Item[], i.folder);
-      if (i.to !== undefined) return { folder: renameFolder(ctx.project, i.folder, i.to) };
-      return { folder: makeFolder(ctx.project, i.folder) };
-    },
-  },
-  {
-    name: 'make_folder',
-    fr: 'FR1',
-    description: 'Make a folder in the project library (a path: "片头/卡片" makes both levels). move_to_folder puts items in it; search with folder shows it.',
-    mutates: true,
-    input: { type: 'object', required: ['folder'], properties: { folder: { type: 'string', description: 'Folder path, levels split by /' } } },
-    positional: ['folder'],
-    run: (ctx, i) => ({ folder: makeFolder(ctx.project, i.folder) }),
-  },
-  {
-    name: 'move_to_folder',
-    idempotent: true,
-    fr: 'FR1',
-    description:
-      'File items in a folder ("" takes them back to the top; a new folder is made). Items are {kind, name}: kind composition, asset, reference (its path), template or example (its id).',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['items', 'folder'],
-      properties: {
-        folder: { type: 'string' },
-        items: {
-          type: 'array',
-          minItems: 1,
-          items: { type: 'object', required: ['kind', 'name'], properties: { kind: { enum: [...KINDS] }, name: { type: 'string' } } },
-        },
-      },
-    },
-    run: (ctx, i) => moveTo(ctx.project, i.items as Item[], i.folder),
-  },
-  {
-    name: 'rename_folder',
-    fr: 'FR1',
-    description: 'Rename or move a folder, with everything filed under it ("片头" to "开场", or "卡片" to "片头/卡片").',
-    mutates: true,
-    input: { type: 'object', required: ['folder', 'to'], properties: { folder: { type: 'string' }, to: { type: 'string' } } },
-    run: (ctx, i) => ({ folder: renameFolder(ctx.project, i.folder, i.to) }),
-  },
-  {
-    name: 'remove_folder',
-    destructive: true,
-    fr: 'FR1',
-    description: 'Remove a folder and the folders inside it. Nothing is deleted: what was filed there moves up to its parent.',
-    mutates: true,
-    input: { type: 'object', required: ['folder'], properties: { folder: { type: 'string' } } },
-    positional: ['folder'],
-    run: (ctx, i) => removeFolder(ctx.project, i.folder),
-  },
+  ...FILING_OPERATIONS,
   {
     name: 'clean',
     destructive: true,
@@ -3954,7 +3894,7 @@ export const OPERATIONS: Operation[] = [
             properties: { from: { type: 'number', description: 'Seconds' }, to: { type: 'number', description: 'Seconds' }, text: { type: 'string' } },
           },
         },
-        tags: { type: 'array', items: { type: 'string' }, description: 'Words to find it by beyond the text, e.g. shot type' },
+        tags: { ...TAGS_INPUT, description: 'Optional: 1-3 short English tags to find it by (what it is, its style or use, shot type)' },
       },
     },
     positional: ['ref', 'text'],
