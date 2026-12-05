@@ -63,3 +63,22 @@ test('an object is written beside its place and renamed in, so a reader never op
     'nothing is left beside them',
   );
 });
+
+test('a commit line cut short by a crash is cut off before the next commit, and a bad line never hides the rest', () => {
+  const dir = tmpProject();
+  const p = createContext(dir).project;
+  history.checkpoint(p);
+  const log = path.join(dir, 'history', 'commits.jsonl');
+  const one = JSON.parse(fs.readFileSync(log, 'utf8').trim().split('\n').at(-1)!);
+  // a process that died half way through its line (full disk, crash, a tab killed while writing)
+  fs.appendFileSync(log, JSON.stringify({ ...one, id: 'zz-torn' }).slice(0, 40));
+  fs.writeFileSync(path.join(dir, 'moga.json'), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')), name: 'after' }) + '\n');
+  const c = history.record(p, { author: { kind: 'person' }, op: 'test', message: 'after a crash' });
+  assert.ok(c);
+  assert.equal(history.head(p)?.id, c.id);
+  assert.ok(fs.readFileSync(log, 'utf8').split('\n').every((l) => !l || JSON.parse(l)), 'every line is whole');
+  // a log already glued together by an older MOGA still reads: the bad line is skipped, the commits around it kept
+  fs.appendFileSync(log, '{"id":"glued{' + JSON.stringify({ ...one, id: 'zz-whole' }) + '\n');
+  fs.appendFileSync(log, JSON.stringify({ ...one, id: 'zz-next' }) + '\n');
+  assert.deepEqual(history.commits(p).map((x) => x.id).slice(-2), [c.id, 'zz-next']);
+});
