@@ -92,6 +92,8 @@ Enforced by: [media packages on the Hub](../../test/media-packages.test.ts), [pa
 
 ### Auto sync: save and take in, never merge
 
+Live sync replaces this once built ([decision](sync.md)): a room per project instead of saving and taking in whole snapshots.
+
 A signed-in person can turn on auto sync for their computer (`set_cloud_sync`, `cloud/sync.json` in the MOGA home; `ops/cloud-sync.ts`). `moga serve` and `moga mcp` then look at their projects every 30 seconds by file size and time only, and save a project when it changed; they ask the Hub for another computer's save every 5 minutes. A command-line operation that writes syncs its project before it ends, so a headless agent's work reaches the cloud too. A sync takes in the other computer's save only when nothing changed here; when both changed it changes nothing and records a conflict, which the person settles by opening the cloud's beside this one (`cloud_pull`) or keeping this one (`cloud_save` force). The version history is the one thing joined: its log only grows, so a pull keeps this folder's lines and adds the cloud's, and a change to the history alone is never a conflict.
 
 Why not merge files: compositions are JSON a person and an agent edit freely, and a wrong merge is worse than a question. Why not a live connection: the Hub is a Worker with no long-lived sockets, and saving every 30 seconds at most keeps requests within its free tier.
