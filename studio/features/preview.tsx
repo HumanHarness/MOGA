@@ -773,8 +773,8 @@ export function PreviewPane() {
                       onPress={() => looping.set(!looping())}
                       testID="loop"
                     />
-                    {/* the compositions that use this one: up a level, to the element that shows it */}
-                    <If when={composition() && !layerFocus()}>
+                    {/* the compositions that use this one: up a level, to the element that shows it (in an element's own tab, the composition holding it) */}
+                    <If when={composition()}>
                       <UsedIn />
                     </If>
                     {/* what this tab hides or shows alone, in room already free; then the frame's tools at the row's right end (Segmented's self-start keeps it centred) */}

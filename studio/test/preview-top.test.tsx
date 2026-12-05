@@ -15,7 +15,7 @@ const launch = (width: number, height: number, place: string, entry = '../App.ts
     height,
     network: 'live',
     platform: 'macos',
-    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.tabs': JSON.stringify({ place }) },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.tabs': JSON.stringify({ place, chosen: true }) },
   });
 /** The frame's gap over it: the inset, or what room there is over it when that is less. Centred sideways. */
 function stands(app: App) {

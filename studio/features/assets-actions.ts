@@ -10,6 +10,8 @@ import type { MenuEntries, MenuEntry } from '../ui/menu';
 import { afterYes } from '../ui/ask';
 import { RENAMED, renameItem } from './rename-item';
 import { copy } from './copy';
+import { dropGone } from './drop-gone';
+import type { Gone } from './tabs-gone';
 import { startPublishFolder, startPublish, startPublishItems } from './publish';
 import { descriptionOf, publishWay } from './publish-pick';
 import { seek } from './assets-example';
@@ -222,7 +224,11 @@ const DELETE: Partial<Record<string, (r: Row) => Promise<unknown>>> = {
 async function deleteRows(rows: Row[]) {
   const w = here();
   try {
-    for (const r of rows) await DELETE[r.kind]!(r);
+    for (const r of rows) {
+      await DELETE[r.kind]!(r);
+      // what it was is gone from the preview too: its tabs close, its pins go
+      if (r.kind === 'composition' || r.kind === 'asset' || r.kind === 'reference') w.run(() => dropGone([{ kind: r.kind as Gone['kind'], name: r.name }]));
+    }
     w.run(() => tell(rows.length > 1 ? tr('menu.library.deleted_n', { n: rows.length }) : tr('menu.library.deleted', { name: rows[0]!.title })));
   } catch (e) {
     w.run(() => tellError((e as Error).message, e));

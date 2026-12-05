@@ -1,12 +1,15 @@
 // The preview's right-click menu: what the selection toolbar and the keys do, on the element under the pointer. A right
 // click on an element not yet picked picks it first (as a click would, alone), so the menu is about what it shows; a
-// right click on nothing is about the whole frame, as 批注 is.
+// right click on nothing is about the whole frame, as 批注 is. 删除 comes last, in the error colour, and takes what is
+// picked out of the composition (one change, undone by the snack bar's 撤回 or the undo key; delete-elements.ts); a
+// nested composition picked as a whole (its row in the element list) has it too.
 import { untracked } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { composition, selection, timeline } from '../store';
 import { keysFor } from '../shortcuts';
 import type { MenuEntries } from '../ui/menu';
 import { copy } from './copy';
+import { deletable, deletePicked } from './delete-elements';
 import { openLayerExport } from './export';
 import {
   isFocused,
@@ -40,6 +43,24 @@ export function previewMenu(): MenuEntries {
   if (!composition()) return [];
   const s = selection();
   const picks = picksOf(s);
+  const remove = deletable(s).length > 0 && {
+    label: tr('menu.delete'),
+    icon: 'trash' as const,
+    shortcut: keysFor('delete'),
+    destructive: true,
+    onSelect: () => void deletePicked(),
+    testID: 'menu-delete',
+  };
+  // a nested composition picked as a whole: open it, or take it out
+  if (!picks.length && s?.scope === 'scene' && s.scene) {
+    const scene = s.scene;
+    return [
+      { label: tr('menu.preview.open'), icon: 'app-window', onSelect: () => openLayer('', scene), testID: 'menu-open' },
+      { label: tr('menu.copy_id'), icon: 'hash', onSelect: () => void copy(scene, scene), testID: 'menu-copy-id' },
+      { type: 'separator' },
+      remove,
+    ];
+  }
   if (!picks.length)
     return [
       {
@@ -83,5 +104,7 @@ export function previewMenu(): MenuEntries {
     one && { label: tr('menu.copy_id'), icon: 'hash', onSelect: () => void copy(one.layer, one.layer), testID: 'menu-copy-id' },
     { type: 'separator' },
     { label: tr('menu.preview.clear'), icon: 'x', shortcut: keysFor('clear'), onSelect: () => selection.set(null), testID: 'menu-clear' },
+    { type: 'separator' },
+    remove,
   ];
 }

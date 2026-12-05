@@ -2,8 +2,11 @@
 // the order they come on, each with its kind's icon and colour as its chip and its box on the preview have them. A
 // press picks one as a click on the preview does (the selection toolbar comes up by it), a nested composition too;
 // resting the mouse on one outlines it on the preview without picking it, as a nearby chip does, and a finger held on
-// one sweeps the outline along the rows it slides over (row-sweep.ts); its main colours are dots after its name. A nested composition's open button at the row's end,
-// or a double click on the row, opens it in a tab: switched to when it is open, added when not. Folded, only its
+// one sweeps the outline along the rows it slides over (row-sweep.ts); its main colours are dots after its name. A double
+// click on any row opens its element in a tab (an element alone, a nested composition as itself), as the menu's 打开
+// does, and so does a nested composition's open button at the row's end: switched to when it is open, added when not.
+// A right click (a finger held, on a touch screen) on a row picks it, unless it is picked already, and offers the
+// preview's menu for what is picked (preview-menu.ts), 删除 last. Folded, only its
 // heading shows. An element hidden or shown alone on the preview has an icon at its row's end that shows it again
 // (visibility.tsx). A tab that is not a composition has no list. In a compare tab each row the version changed carries
 // its change's colour (changed amber, added green, removed red; diff-status.ts), the elements it removed are listed
@@ -21,7 +24,9 @@ import { composition, playhead, playing, selection, timeline } from '../store';
 import { scoped } from '../scope';
 import { changeStart } from './change-ranges';
 import { DIFF_LOOK, diffHovered, diffStatus, diffUnits, insideUnits, removedElements, type DiffStatus } from './diff-status';
-import { elementsOf, openLayer, pickScene, secondPress, toggleLayer } from './feedback';
+import { elementsOf, openLayer, pickLayer, pickScene, secondPress, toggleLayer } from './feedback';
+import { previewMenu } from './preview-menu';
+import { RightMenu } from '../ui/menu';
 import { layerFocus } from './layer-focus';
 import { LookButton } from './visibility';
 import { iconOfTrack, trackLabel } from './labels';
@@ -118,19 +123,26 @@ export function ElementList() {
     hovered.set(null);
     openLayer('', r.id);
   };
-  // a press adds the row's element to what is picked (again: takes it out), as a click on it on the frame does; a nested
-  // composition's second press in a row opens it, as a double click does in the library and on the preview
+  // a press adds the row's element to what is picked (again: takes it out), as a click on it on the frame does; a
+  // second press in a row opens it, as a double click does in the library and on the preview (the first one's pick stays)
   const press = (r: Row) => {
     // the lift that ends a sweep picks nothing
     if (sweep.swallow()) return;
     landOn(r);
     // a removed one is not in the composition shown: going to where it played is all a press does
     if (r.removed) return;
-    if (r.nested && secondPress(`element-row:${r.id}`)) return open(r);
+    if (secondPress(`element-row:${r.id}`)) return open(r);
     if (!r.inline) return toggleLayer('', r.id, boxes().find((x) => x.element === r.id)?.box);
     const s = selection();
     if (s?.scope === 'scene' && s.scene === r.id) return selection.set(null);
     pickScene(r.id);
+  };
+  // the menu opening on a row is about that row: picked alone first, unless it is picked already
+  const pickForMenu = (r: Row) => {
+    if (r.removed || picked().has(r.id)) return;
+    hovered.set(null);
+    if (r.inline) pickScene(r.id);
+    else pickLayer('', r.id, boxes().find((x) => x.element === r.id)?.box);
   };
   // an element the version changed, added or removed, pressed in a compare tab: the playhead goes where its change starts
   // playing (the first stretch the play bar lights for it), else where it comes on
@@ -193,7 +205,7 @@ export function ElementList() {
             <View {...sweep.rows} class="gap-(--space-1)">
               {rows().map((r) => {
                 const p = peekOf(r);
-                return (
+                const row = (
                   <View
                     onMouseEnter={() => {
                       p.hover.onMouseEnter();
@@ -241,6 +253,14 @@ export function ElementList() {
                       />
                     </If>
                   </View>
+                );
+                // an element the version removed is not in the composition: nothing to do to it
+                return r.removed ? (
+                  row
+                ) : (
+                  <RightMenu items={previewMenu} onOpenChange={(o) => o && pickForMenu(r)} testID={`element-menu-${r.id}`}>
+                    {row}
+                  </RightMenu>
                 );
               })}
             </View>

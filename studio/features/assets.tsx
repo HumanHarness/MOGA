@@ -60,7 +60,7 @@ import {
 export { type Imported, browse, hideDemoRows, libraryRows, libraryView, localDetail, setView, showDemoRows } from './assets-library';
 import { openFormat } from './format';
 import { phone } from './phone-mode';
-import { CARD_IDLE, CARD_MIN, FolderTile, PICTURE_RADIUS, ROW_IDLE, TileCard, TileRow } from './library-tile';
+import { CARD_IDLE, CARD_MIN, FolderTile, PICTURE_RADIUS, ROW_IDLE, TileCard, TileRow, type Tap } from './library-tile';
 import { CoverContent } from './library-cover';
 
 /** Bytes as base64, a chunk at a time (a long argument list would overflow the stack). */
@@ -228,6 +228,20 @@ function ItemCard(props: { r: Row; width: number }) {
   const sound = r.kind === 'media' && r.media === 'audio';
   const plays = sound || r.kind === 'reference';
   const on = () => sound && sounding() === r.name;
+  /** A press anywhere on the card picks it, a double click (or a single tap on a phone) opens it in preview; on its
+   * cover a sound also plays in place. */
+  const press = (e: Tap, cover: boolean) => {
+    const k = keyOf(r);
+    // Shift or ⌘ adds it to what is picked
+    if (e.modifiers?.shift || e.modifiers?.platform) return picked.set(here() ? picked().filter((x) => x !== k) : [...picked(), k]);
+    if (e.clickCount >= 2 || (phone() && !sound && opens(r))) {
+      open(r);
+      if (r.kind === 'reference') playing.set(true);
+      return;
+    }
+    picked.set([k]);
+    if (sound && cover) toggleSound(r.name);
+  };
   return (
     <WithMenu r={r}>
       <TileCard
@@ -235,6 +249,8 @@ function ItemCard(props: { r: Row; width: number }) {
         width={props.width}
         hold={dragProps(r)}
         testID={`card-${r.kind}-${r.name}`}
+        onPress={(e) => press(e, false)}
+        label={tr('library.row', { title: r.title, kind: KIND_NAME(r.kind) })}
         icon={iconOf(r)}
         tone={here() ? 'on-secondary-container' : inkOf(r)}
         title={r.title}
@@ -244,19 +260,7 @@ function ItemCard(props: { r: Row; width: number }) {
         cover={
           <View
             role="button"
-            onPress={(e) => {
-              const k = keyOf(r);
-              // Shift or ⌘ adds it to what is picked
-              if (e.modifiers?.shift || e.modifiers?.platform) return picked.set(here() ? picked().filter((x) => x !== k) : [...picked(), k]);
-              // a press picks it (a sound plays in place); a double click (or a single tap on a phone) opens it in preview
-              if (e.clickCount >= 2 || (phone() && !sound && opens(r))) {
-                open(r);
-                if (r.kind === 'reference') playing.set(true);
-                return;
-              }
-              picked.set([k]);
-              if (sound) toggleSound(r.name);
-            }}
+            onPress={(e) => press(e, true)}
             accessibilityLabel={
               plays
                 ? `${on() ? tr('preview.pause') : tr('preview.play')} ${r.title}`

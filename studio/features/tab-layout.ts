@@ -1,15 +1,18 @@
 // Where the preview's tabs show, kept on this device (`moga.tabs`): a column down the preview's left or right side,
 // as wide as the person dragged it (narrow, its tabs fold to their icons). The column's side button, a tab's right-click
 // menu and Settings › 面板 set the same values. (A strip along the header is gone: a place saved as `top` reads as the
-// default side.)
+// default side. The column starts on the right; a side saved before the person ever chose one, as every save wrote it,
+// reads as that default too, and only a side they picked (`chosen`) is kept.)
 import { computed, signal, Storage } from 'nsh';
 
 export type TabsPlace = 'left' | 'right';
 /** The side the column starts on, and where a place no longer offered goes. */
-export const DEFAULT_PLACE: TabsPlace = 'left';
+export const DEFAULT_PLACE: TabsPlace = 'right';
 export const tabsPlace = signal<TabsPlace>(DEFAULT_PLACE);
 /** The column's list of the elements of the composition in front is open (folded, only its heading shows). */
 export const elementsOpen = signal(true);
+/** The person picked the column's side themselves (its side button, a tab's menu, Settings), so it is kept. */
+let chosen = false;
 
 /** The column's width: where it starts (and a double click on its handle goes back to), and how far it goes. */
 export const TAB_WIDTH = 192;
@@ -23,22 +26,27 @@ export const liveWidth = signal(TAB_WIDTH);
 export const iconsOnly = computed(() => liveWidth() < ICONS_BELOW);
 
 const clamp = (w: number) => Math.round(Math.max(TAB_MIN, Math.min(TAB_MAX, w)));
-const save = () => void Storage.setItem('moga.tabs', JSON.stringify({ place: tabsPlace(), width: tabWidth(), elements: elementsOpen() })).catch(() => {});
+const save = () =>
+  void Storage.setItem('moga.tabs', JSON.stringify({ place: tabsPlace(), chosen, width: tabWidth(), elements: elementsOpen() })).catch(() => {});
 
 void Storage.getItem('moga.tabs')
   .then((v) => {
     if (!v) return;
-    const s = JSON.parse(v) as { place?: string; width?: number; elements?: boolean };
-    tabsPlace.set(s.place === 'left' || s.place === 'right' ? s.place : DEFAULT_PLACE);
+    const s = JSON.parse(v) as { place?: string; chosen?: boolean; width?: number; elements?: boolean };
+    chosen = s.chosen === true && (s.place === 'left' || s.place === 'right');
+    tabsPlace.set(chosen ? (s.place as TabsPlace) : DEFAULT_PLACE);
     if (typeof s.width === 'number') tabWidth.set(clamp(s.width));
     elementsOpen.set(s.elements !== false);
-    // a strip along the header (`top`), saved before there was only the column, is the default side from now on
+    // a strip along the header (`top`), or a side saved before it was chosen, is the default side from now on
     if (s.place !== undefined && s.place !== tabsPlace()) save();
   })
   .catch(() => {});
 
 export function setTabs(s: { place?: TabsPlace; width?: number; elements?: boolean }) {
-  if (s.place !== undefined) tabsPlace.set(s.place);
+  if (s.place !== undefined) {
+    tabsPlace.set(s.place);
+    chosen = true;
+  }
   if (s.width !== undefined) tabWidth.set(clamp(s.width));
   if (s.elements !== undefined) elementsOpen.set(s.elements);
   save();

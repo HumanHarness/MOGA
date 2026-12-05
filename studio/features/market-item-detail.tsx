@@ -156,7 +156,12 @@ export function MarketItemDetail(props: { item: Signal<HubItem | null>; from?: P
           <View class="flex-row flex-wrap items-center gap-(--space-2)">
             <ItemChip i={i()} />
             <Press
-              onPress={() => (back(), props.onPackage(i().package))}
+              onPress={() => {
+                // read before 返回 empties the view: after it there is no item to read its package from
+                const pack = i().package;
+                back();
+                props.onPackage(pack);
+              }}
               accessibilityLabel={tr('market.view_pack')}
               class="hover:opacity-80"
               testID="item-detail-package"
