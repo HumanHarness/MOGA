@@ -1,6 +1,6 @@
 // Small parts made at their own size (DP8), measured live: in a new, empty project, requests for a small looping part
 // used in several places (a 40×40 spinner in each corner, a notification dot on three icons, a sparkle either side of a
-// title), with the newest DeepSeek on OpenCode Go (OPENCODE_GO_API_KEY). A good turn draws the part once at its own size
+// title, drawn with canvas or three.js), with the newest DeepSeek on OpenCode Go (OPENCODE_GO_API_KEY). A good turn draws the part once at its own size
 // (a composition of that size, a component, or a code element whose box is the part's) and places it where it is used,
 // instead of a code element or a nested composition the size of the frame.
 //   node scripts/agent-parts.ts [runs]     prints each turn, writes out/bench/agent-parts.json or BENCH_OUT
@@ -26,9 +26,9 @@ const RUNS = Number(process.argv[2]) || 1;
 
 /** Each request, and how many times its part should show. */
 const TASKS = [
-  { text: '做一个 40×40 的加载转圈小图标（循环动画），在画面四个角各放一个。', uses: 4 },
-  { text: 'Lay out three app icons in a row in the middle, each with a small pulsing red notification dot (about 48 px) on its corner that loops.', uses: 3 },
-  { text: '画面中间做一个标题"新功能上线"，标题左右两侧各放一个小的闪光星星动画（约 60×60，循环）。', uses: 2 },
+  { text: '右下角加一个用 canvas 画的小粒子火花徽章，循环播放；左上角再放一个一样的。', uses: 2 },
+  { text: '画面中间写标题 "Tobs"，标题左边放一个用 three.js 做的旋转小立方体 logo，一直转。', uses: 1 },
+  { text: 'Put three speaker names in a row, and next to each a small looping audio-waveform icon drawn with canvas.', uses: 3 },
 ];
 
 // a request that hangs is cut after two minutes and sent again; a rate-limited one waits and goes again
