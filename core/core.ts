@@ -686,19 +686,7 @@ export function nestedTime(p: Record<string, any>, lt: number, child: Compiled):
   return t < len ? on(Math.max(0, t)) : null;
 }
 
-/** Common composition sizes by name: landscape 16:9 at 720p to 4K, vertical 9:16 for short video, square, 4:5 and 4:3. */
-export const FORMATS: Record<string, { width: number; height: number; label: string }> = {
-  '720p': { width: 1280, height: 720, label: '16:9 HD 1280×720' },
-  '1080p': { width: 1920, height: 1080, label: '16:9 Full HD 1920×1080' },
-  '2k': { width: 2560, height: 1440, label: '16:9 2K 2560×1440' },
-  '4k': { width: 3840, height: 2160, label: '16:9 4K UHD 3840×2160' },
-  vertical: { width: 1080, height: 1920, label: '9:16 vertical 1080×1920 (short video)' },
-  'vertical-2k': { width: 1440, height: 2560, label: '9:16 vertical 2K 1440×2560' },
-  'vertical-4k': { width: 2160, height: 3840, label: '9:16 vertical 4K 2160×3840' },
-  square: { width: 1080, height: 1080, label: '1:1 square 1080×1080' },
-  portrait: { width: 1080, height: 1350, label: '4:5 portrait 1080×1350 (feed post)' },
-  '4:3': { width: 1440, height: 1080, label: '4:3 1440×1080' },
-};
+export { FORMATS } from './formats.ts';
 
 /** Names of the compositions a document nests directly (its composition layers, through assets too). */
 export function nestedNames(doc: Doc): string[] {
@@ -781,16 +769,31 @@ function lerp(a: Value, b: Value, p: number, tokens: Tokens, theme: string): Val
 }
 
 /** A prop's value at lt (seconds from its layer's start) along its keyframe segments, each eased as it says. */
-function keyedAt(segs: CompiledSegment[], base: Value, lt: number, tokens: Tokens, theme: string): Value {
+export function keyedAt(segs: CompiledSegment[], base: Value, lt: number, tokens: Tokens, theme: string): Value {
   segs = [...segs].sort((a, b) => a.at - b.at);
+  return keyedAlong(
+    segs,
+    segs.map((seg) => easeSpec(seg, tokens)),
+    base,
+    lt,
+    tokens,
+    theme,
+  );
+}
+/** keyedAt over segments already in time order, each with its parsed ease. */
+function keyedAlong(segs: CompiledSegment[], specs: (EaseSpec | null)[], base: Value, lt: number, tokens: Tokens, theme: string): Value {
   let v: Value = segs[0].from !== undefined ? segs[0].from : base;
-  for (const seg of segs) {
+  for (let i = 0; i < segs.length; i++) {
+    const seg = segs[i]!;
     if (lt < seg.at) break;
     const from = seg.from !== undefined ? seg.from : v;
-    v = lerp(from as Value, seg.to, easeAt(easeSpec(seg, tokens), lt - seg.at), tokens, theme);
+    v = lerp(from as Value, seg.to, easeAt(specs[i]!, lt - seg.at), tokens, theme);
   }
   return resolve(v, tokens, theme);
 }
+
+export { pathAt } from './pointer-path.ts';
+import { pathAt } from './pointer-path.ts';
 
 /** Points of a sound's keyframed volume (seconds from its start, level), SOUND_RATE a second and
  * only where it bends, so a mixer joins them with straight lines and hears the curve. */
@@ -808,39 +811,35 @@ export function volumeEnvelope(segs: CompiledSegment[], base: Value, dur: number
   return out;
 }
 
+// what layerProps reads of a layer that time does not change, worked out once per layer, tokens and theme (the motion
+// and depth rules ask for every element on every frame of a film)
+type LayerPlan = { tokens: Tokens; theme: string; base: [string, unknown][]; keyed: [string, CompiledSegment[], (EaseSpec | null)[]][] };
+const plans = new WeakMap<CompiledLayer, LayerPlan[]>();
+function planOf(layer: CompiledLayer, tokens: Tokens, theme: string): LayerPlan {
+  let list = plans.get(layer);
+  const hit = list?.find((p) => p.tokens === tokens && p.theme === theme);
+  if (hit) return hit;
+  const base = Object.entries(layer.props).map(([k, v]) => [k, resolve(v, tokens, theme)] as [string, unknown]);
+  const byProp: Record<string, CompiledSegment[]> = {};
+  for (const seg of layer.anim) (byProp[seg.prop] = byProp[seg.prop] || []).push(seg);
+  const keyed = Object.entries(byProp).map(([prop, segs]) => {
+    const sorted = [...segs].sort((a, b) => a.at - b.at);
+    return [prop, sorted, sorted.map((seg) => easeSpec(seg, tokens))] as [string, CompiledSegment[], (EaseSpec | null)[]];
+  });
+  const plan = { tokens, theme, base, keyed };
+  if (!list) plans.set(layer, (list = []));
+  list.push(plan);
+  return plan;
+}
 // Props of one element at element-local time `lt` (seconds since it started), tokens resolved.
 export function layerProps(layer: CompiledLayer, lt: number, c: Compiled, theme?: string): Record<string, any> {
   theme = theme || c.meta.theme;
+  const plan = planOf(layer, c.tokens, theme);
   const out: Record<string, any> = {};
-  for (const [k, v] of Object.entries(layer.props)) out[k] = resolve(v, c.tokens, theme);
-  const byProp: Record<string, CompiledSegment[]> = {};
-  for (const seg of layer.anim) (byProp[seg.prop] = byProp[seg.prop] || []).push(seg);
-  for (const [prop, segs] of Object.entries(byProp)) out[prop] = keyedAt(segs, layer.props[prop] as Value, lt, c.tokens, theme);
+  for (const [k, v] of plan.base) out[k] = v;
+  for (const [prop, segs, specs] of plan.keyed) out[prop] = keyedAlong(segs, specs, layer.props[prop] as Value, lt, c.tokens, theme);
   if (layer.path?.length) Object.assign(out, pathAt(layer.path, lt));
   return out;
-}
-
-// A pointer path (Layer.path): the pointer rests at each stop until it is time to go to the next, then glides there
-// on an ease-in-out curve (slow, fast, slow) and arrives at the stop's time, as a person moves a mouse to a control.
-// A longer move takes a little longer (PATH_MIN to PATH_MAX seconds), but never more than 80 % of the gap between stops.
-const PATH_MIN = 0.4,
-  PATH_MAX = 0.8,
-  PATH_PX_PER_S = 2400;
-const inOutCubic = (u: number) => (u < 0.5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2);
-export function pathAt(path: { at: number; x: number; y: number }[], t: number): { x: number; y: number } {
-  if (t <= path[0].at) return { x: path[0].x, y: path[0].y };
-  for (let k = 1; k < path.length; k++) {
-    const a = path[k - 1],
-      b = path[k];
-    if (t >= b.at) continue;
-    const dist = Math.hypot(b.x - a.x, b.y - a.y);
-    const dur = Math.min(Math.max(PATH_MIN, Math.min(PATH_MAX, 0.3 + dist / PATH_PX_PER_S)), (b.at - a.at) * 0.8);
-    const u = dur <= 0 ? 1 : Math.max(0, (t - (b.at - dur)) / dur);
-    const e = inOutCubic(Math.min(1, u));
-    return { x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e };
-  }
-  const last = path[path.length - 1];
-  return { x: last.x, y: last.y };
 }
 
 // Which groups are on screen at absolute time t (the composition itself, groups[0], whenever t is in it), with their

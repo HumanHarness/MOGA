@@ -6,6 +6,7 @@ import { idsIn } from './media-ids.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { lintDoc, pressAt, RULES, type Issue } from '../core/lint.ts';
+import { runFlight } from '../core/flight-lint.ts';
 import { checkRules, regressions } from '../core/taste-rules.ts';
 import { translate } from '../core/i18n.ts';
 import type { Compiled, Note } from '../core/types.ts';
@@ -131,7 +132,11 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
     maxHold: taste.maxHold,
     limits: taste.limits,
     product: { name: ctx.project.name, forbiddenNames: ctx.project.config.forbiddenNames },
+    flight: false,
   });
+  // the rules that sample every frame, where they do not hold up the thread (core/flight-lint.ts runFlight), in the
+  // place lintDoc gives them
+  for (const f of await runFlight(c)) issues.push({ rule: f.rule, severity: RULES[f.rule].sev, layer: f.layer, t: f.t, message: f.message, fix: f.fix });
   // a project component the stage could not be given: its source does not build
   for (const l of layersOf(c)) {
     const tag = String(l.props.tag ?? '');

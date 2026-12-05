@@ -9,7 +9,10 @@ import { idOf, listProjects, onClosed, openProject } from '../../ops/projects.ts
 import type { Context } from '../../ops/context.ts';
 // the tab's engine module (agent/engines.ts is swapped for it in the bundle, so this is the same instance)
 import { bindEngine } from './engines.ts';
-import { boot, flush, HOME, PROJECT } from './store.ts';
+import { boot, ensureProject, flush, HOME, PROJECT, unloadedProjects } from './store.ts';
+import { HOME_OPS } from './home-ops.ts';
+import { ready } from './media.ts';
+import { runFlightInWorker } from './flight.ts';
 
 let ctx: Context | null = null;
 const listeners = new Set<() => void>();
@@ -23,6 +26,7 @@ export async function start(step: (s: 'worker' | 'project') => void = () => {}):
   }
   // projects, provider settings and the library index live in the tab's MOGA home, kept with the project
   process.env.MOGA_HOME = HOME;
+  runFlightInWorker();
   step('project');
   const r = await boot();
   // writes that no operation reports (a conversation's turn as it streams) reach browser storage within a second
@@ -79,3 +83,22 @@ export async function op<T>(name: string, input: object = {}): Promise<T> {
 }
 
 export { registry };
+
+/** Reads from browser storage the projects an operation works on before it runs: the one it runs in, and any it names
+ * (duplicate_project's id, open_project's dir), so it never sees a project with only its moga.json. */
+export async function projectsFor(name: string, input: unknown, c?: Context): Promise<void> {
+  const waiting = unloadedProjects();
+  if (!waiting.length) return;
+  const dirs = new Set<string>();
+  if (c && !HOME_OPS.has(name)) dirs.add(c.project.dir);
+  const named = (v: unknown): string[] =>
+    typeof v === 'string' ? [v] : Array.isArray(v) ? v.flatMap(named) : v && typeof v === 'object' ? Object.values(v).flatMap(named) : [];
+  for (const v of named(input)) for (const d of waiting) if (v === idOf(d) || (v.startsWith('/') && path.resolve(v) === d)) dirs.add(d);
+  // read, then its media's facts read ahead, as a request to it does (serve.ts)
+  await Promise.all([...dirs].map((d) => ensureProject(d).then(() => ready(d))));
+}
+const runOp = registry.runOp.bind(registry);
+registry.runOp = async (name: string, input: unknown, c: Context) => {
+  await projectsFor(name, input, c);
+  return runOp(name, input, c);
+};

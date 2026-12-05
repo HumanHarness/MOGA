@@ -6,6 +6,7 @@ import { Button as Press } from 'nsh/base';
 import { Icon } from '../ui/icon';
 import { op } from '../api';
 import { info, tell, tellError } from '../store';
+import { beforeProject } from '../before-project';
 import { t as tr } from 'nsh/i18n';
 import { here, perScope, scoped, scopeEffect } from '../scope';
 import { browse, folder, items, keyOf, listing, newName, picked, renaming, scope, type Listing, type Row } from './assets-library';
@@ -70,6 +71,7 @@ scopeEffect(() => {
 export const allFolders = scoped<string[]>([]);
 scopeEffect(() => {
   listing();
+  if (beforeProject()) return;
   const w = here();
   void op<{ folders: { path: string }[] }>('browse', {
     folder: '',

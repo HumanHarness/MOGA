@@ -36,7 +36,8 @@ onScope((s) => {
   let told = '';
   const ask = () => {
     if (s.closed) return;
-    if (s.run(() => launching())) return void setTimeout(ask, EVERY);
+    // not on the start screen, nor before it is known whether it shows (null): it asks about the project
+    if (s.run(() => launching() !== false)) return void setTimeout(ask, EVERY);
     void load(s).then(() =>
       s.run(() => {
         setTimeout(ask, status()?.syncing ? SOON : EVERY);

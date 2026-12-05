@@ -10,7 +10,7 @@
 // A right click on a project (a finger held on a touch screen) opens its menu: rename, duplicate, its folder, delete
 // (launch-menus.ts). A narrow window puts the columns one under the other. Asking the AI for a film happens in the
 // project, where the conversation is, not here. The web build opens on the same page.
-import { effect, Notifications, Scroll, signal, Text, untracked, View, type JSX, type ViewRef } from 'nsh';
+import { computed, effect, Notifications, Scroll, signal, Text, untracked, View, type JSX, type ViewRef } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button } from '../ui/button';
 import { TextField } from '../ui/field';
@@ -31,7 +31,7 @@ import { openProject, windowOf } from '../windows';
 import { notify } from '../notify';
 import { windowSize } from '../ui/panel';
 import { HOME_TILE, homeLogo, homeScroll, MARK_SHARE, splashDone, TILE_RADIUS } from './splash';
-import { loadShelves, ProjectShelves } from './cloud';
+import { loadDiscover, loadMine, ProjectShelves } from './cloud';
 import { account, loadAccount } from './account';
 import { byOpened, filterProjects, groupByOpened } from './recent-groups';
 import { HomeCard, loadActivity } from './home';
@@ -228,13 +228,17 @@ function Section(props: { title: string; body?: string; children?: JSX.Element }
 }
 
 function Page() {
+  // the screen shows and MOGA is not known to be away: what it lists is asked for once each time this turns true (not
+  // again when reachability goes from unknown to known, or when the account comes, which asked the Hub 4 or 5 times over
+  // on a phone's start)
+  const showing = computed(() => launching() && reachable() !== false);
   effect(() => {
     const set = all.set;
     // asked again once MOGA answers, when it was started only after the app (the beta lock asked for `moga serve`)
     // an answer older than the one shown is dropped, and a failed one leaves the list as it is: on a phone the first ask
     // goes before the engine page has answered and can come back after a later one, or fail, which emptied a list that
     // had come
-    if (launching() && reachable() !== false) {
+    if (showing()) {
       const asks = listAsks();
       const n = ++asks.asked;
       void op<ProjectEntry[]>('list_projects').then(
@@ -243,16 +247,18 @@ function Page() {
       );
     }
   });
-  // the person's cloud projects and public ones to explore, asked again each time the screen shows (and on signing in)
+  // public projects to explore, asked again each time the screen shows (a filter picked asks by itself)
+  effect(() => showing() && untracked(loadDiscover));
+  // the person's cloud projects, asked again each time the screen shows and on signing in
   effect(() => {
     const who = account();
-    if (!launching() || reachable() === false) return;
+    if (!showing()) return;
     if (who === undefined) void loadAccount();
-    loadShelves();
+    else loadMine();
   });
   // how the person has been doing, asked again each time the screen shows
   effect(() => {
-    if (launching() && reachable() !== false) void loadActivity();
+    if (showing()) void loadActivity();
   });
   const go = async () => {
     const v = text().trim();

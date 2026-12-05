@@ -312,9 +312,10 @@ const SIZE_FITS: [RegExp, RegExp][] = [
   [/^(gap|padding|margin)$/, /\.spacing\./],
 ];
 
+// flight: false leaves out the rules that sample every frame (flightIssues), for a caller that runs them (runFlight)
 export function lintDoc(
   c: Compiled,
-  opts: { maxHold?: number; components?: Components; limits?: MotionLimits; product?: { name?: string; forbiddenNames?: string[] } } = {},
+  opts: { maxHold?: number; components?: Components; limits?: MotionLimits; product?: { name?: string; forbiddenNames?: string[] }; flight?: boolean } = {},
 ): Issue[] {
   const maxHold = opts.maxHold || 3;
   const lim = opts.limits || BASE_LIMITS;
@@ -794,6 +795,6 @@ export function lintDoc(
       );
   });
   for (const d of depthIssues(c)) add(d.rule, d.layer ? { layer: d.layer } : {}, d.message, d.fix);
-  for (const f of flightIssues(c)) add(f.rule, { layer: f.layer, t: f.t }, f.message, f.fix);
+  if (opts.flight !== false) for (const f of flightIssues(c)) add(f.rule, { layer: f.layer, t: f.t }, f.message, f.fix);
   return issues;
 }

@@ -7,6 +7,7 @@ import fs, { touched, vol } from './node/fs.ts';
 import { REPO } from '../../ops/project.ts';
 import { language } from './words.ts';
 import { addPrebuilt } from '../../ops/components.ts';
+import { log } from '../../core/log.ts';
 
 /** What the tab keeps: the project and the MOGA home (MOGA_HOME: projects, provider settings, the library index). */
 export const ROOT = '/moga';
@@ -116,22 +117,90 @@ export async function boot(): Promise<{ fresh: boolean }> {
   for (const [k, text] of Object.entries(repoText)) put(`${REPO.replace(/\/$/, '')}/${k.replace(/^(\.\.\/)+/, '')}`, text);
   const root = await opfs();
   let any = false;
+  unloaded.clear();
   for await (const [rel, file] of walk(root)) {
-    // a write the tab never finished: the file beside the one it was to replace (opfs-writer.ts), which stays as it was
-    if (rel.endsWith(TMP)) {
-      await removeOpfs(root, rel);
+    // a project's files wait in OPFS until it is opened (ensureProject); only its moga.json is read now, which is all
+    // the start screen's list needs (its name, the package it came from)
+    const folder = projectFolder(rel);
+    if (folder && rel !== `${folder}/moga.json`) {
+      if (rel.startsWith('project/')) any = true;
+      unloaded.set(`${ROOT}/${folder}`, null);
       continue;
     }
-    // an older MOGA (and a browser that cannot move a file) made a file empty before writing its bytes, so a reload in
-    // between leaves an empty one: no JSON file is empty, so one is a write that never finished, and is treated as never
-    // written
-    if (!file.size && rel.endsWith('.json')) continue;
-    if (rel.startsWith('project/')) any = true;
-    put(`${ROOT}/${rel}`, new Uint8Array(await file.arrayBuffer()));
+    if (await take(root, rel, file)) {
+      if (rel.startsWith('project/')) any = true;
+    }
   }
   if (!any) await seed(root);
   touched.clear();
   return { fresh: !any };
+}
+
+/** Puts one OPFS file into memory; false when it is a write that never finished. */
+async function take(root: FileSystemDirectoryHandle, rel: string, file: File): Promise<boolean> {
+  // a write the tab never finished: the file beside the one it was to replace (opfs-writer.ts), which stays as it was
+  if (rel.endsWith(TMP)) {
+    await removeOpfs(root, rel);
+    return false;
+  }
+  // an older MOGA (and a browser that cannot move a file) made a file empty before writing its bytes, so a reload in
+  // between leaves an empty one: no JSON file is empty, so one is a write that never finished, and is treated as never
+  // written
+  if (!file.size && rel.endsWith('.json')) return false;
+  put(`${ROOT}/${rel}`, new Uint8Array(await file.arrayBuffer()));
+  return true;
+}
+
+/** The project folder a stored file belongs to (`project`, or `home/.moga/projects/<name>`, where new_project and the
+ * Marketplace's copies go), or null for the MOGA home's own files. */
+function projectFolder(rel: string): string | null {
+  const m = /^(project|home\/(?:\.moga\/)?projects\/[^/]+)\/./.exec(rel);
+  return m ? m[1]! : null;
+}
+
+/** Project folders whose files are still only in OPFS, each with its load once one has started. Opening the app reads
+ * no project: every project ever opened in this browser, media included, used to be read into memory before the start
+ * screen showed (an iPad ran out of memory; a computer slowed down). A project is read when something first asks for it:
+ * a request to it, or an operation on it or naming it (moga.ts). */
+const unloaded = new Map<string, Promise<void> | null>();
+
+/** Reads a project's files from OPFS into memory, once; at once when it is already there (or is no stored project). A
+ * file written in memory meanwhile is newer than the stored one and stays. */
+export function ensureProject(dir: string): Promise<void> {
+  const d = dir.replace(/\/+$/, '');
+  if (!unloaded.has(d)) return Promise.resolve();
+  let p = unloaded.get(d);
+  if (!p) {
+    p = loadFolder(d).then(
+      () => void unloaded.delete(d),
+      (err) => {
+        // tried again by the next ask
+        unloaded.set(d, null);
+        throw err;
+      },
+    );
+    unloaded.set(d, p);
+  }
+  return p;
+}
+/** Every project folder not read yet, by its path in memory. */
+export const unloadedProjects = () => [...unloaded.keys()];
+
+async function loadFolder(abs: string) {
+  const root = await opfs();
+  const rel = abs.slice(ROOT.length + 1);
+  let dir: FileSystemDirectoryHandle;
+  try {
+    dir = (await dirFor(root, `${rel}/-`, false)).dir;
+  } catch {
+    return; // removed meanwhile
+  }
+  const t0 = performance.now();
+  for await (const [inner, file] of walk(dir, `${rel}/`)) {
+    if (fs.existsSync(`${ROOT}/${inner}`)) continue;
+    await take(root, inner, file);
+  }
+  log('info', 'web.project.read', { ms: Math.round(performance.now() - t0), data: { dir: rel } });
 }
 
 /** A first visit's project: an empty one, named in the language Studio shows. The sample is not copied in: the start
@@ -215,6 +284,7 @@ export async function reset(): Promise<void> {
   const top = await navigator.storage.getDirectory();
   await top.removeEntry(OPFS_DIR, { recursive: true }).catch(() => {});
   vol.reset();
+  unloaded.clear();
 }
 
 /** Adds a file the person dropped in (or one read from a repository) to media/. */

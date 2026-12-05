@@ -2,9 +2,17 @@
 
 One sentence: the problem a person had, and what they can do once this ships.
 
+## Risk
+
+Label the PR `risk:high`, `risk:medium` or `risk:low`, plus its `area:*` labels ([guide](https://github.com/HumanHarness/MOGA/blob/main/docs/agents/pr-risk-labels.md)).
+
+- Level and why: one line.
+- What can break and how a person would notice.
+- Rollback: for `risk:high`, the version to go back to and the command, and confirm it deploys alone; otherwise how to undo it (usually a revert).
+
 ## Special things to note
 
-- Merge risk: how to undo it, what else it touches, where to look hardest.
+- What else it touches, and where to look hardest.
 - Verification: the exact checks and their results (`pnpm check`, `nsh test …`, scene CI, a real run). Say what was not run.
 - Design review: for Studio PRs, what a person sees and does now, that each piece of text says something needed, and which themes and languages you checked. Write `n/a` when nothing renders differently.
 

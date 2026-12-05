@@ -84,6 +84,7 @@ Prove a change with [`verify-moga`](.agents/skills/verify-moga/SKILL.md): it lau
 
 - Write the body with [visual-pr](.agents/skills/visual-pr/SKILL.md) and the template in `.github/pull_request_template.md`: why in one sentence, 1–3 things to note (merge risk, verification, design review), then a change outline of small structural views, not prose.
 - A Studio change shows Before and After screenshots, light and dark, and a short recording when it moves or takes several steps; a change to how videos look shows the frames. Publish them with `pnpm evidence:publish`, never commit them; the `pr-visual-evidence` check enforces it ([guide](docs/agents/pr-visual-evidence.md)).
+- Label every PR when you open it: one of `risk:high`, `risk:medium`, `risk:low`, and its `area:*` labels; the `pr-risk-label` check fails without one. A `risk:high` PR (storage, data or package formats, cache keys and versions, boot, D1 migrations, sign-in, deploy config) names its rollback version and is deployed alone, then checked in production ([guide](docs/agents/pr-risk-labels.md)).
 - When a change crosses DPs or a data flow that the outline cannot make clear, add a [PR Lens](docs/agents/visual-pr-pr-lens.md) diagram.
 
 ## Axiomatic design (the spec for every feature)

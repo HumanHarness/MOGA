@@ -47,3 +47,14 @@ export function flightIssues(c: Compiled): FlightFinding[] {
     })),
   ];
 }
+
+/**
+ * How the checks above run when a whole lint asks for them (ops/verify.ts). They sample every frame of the film, which
+ * is seconds of work on a long one: where operations share the thread with the Studio (the web version, DP9) that
+ * would freeze it, so the web version runs them in a worker (web/src/flight.ts) and gets the same findings.
+ */
+let runner: (c: Compiled) => Promise<FlightFinding[]> = async (c) => flightIssues(c);
+export const runFlight = (c: Compiled): Promise<FlightFinding[]> => runner(c);
+export function setFlightRunner(run: (c: Compiled) => Promise<FlightFinding[]>) {
+  runner = run;
+}
