@@ -3,22 +3,25 @@
 // item in the same tab, where it was. A video plays and a sound is heard (market-item-detail.tsx's stages); a picture
 // shows whole; a component or a composition plays on a stage of its own, at its own size, with its default props, from
 // market_preview (ops/market-preview.ts: the Hub's live preview of a component, a throwaway copy of a bundle's
-// composition under the MOGA home's cache), with ▶/❚❚ and a bar to move through it. Nothing of it is in the project, its
+// composition under the MOGA home's cache), at the top of the tab as a composition's frame is, under the preview's own
+// play bar and gestures (market-player.tsx: drag or tap the frame and the room, two fingers sideways anywhere). Nothing of it is in the project, its
 // history, its undo or its library: the tab shows no stage of the project, no selection, feedback, crop or comment.
 // Its row says what it is and where it comes from, with 导入 (exactly that item, hub_import items) and ✕.
 import { cleanup, effect, signal, Text, View, WebView, type WebViewRef } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { IconButton } from '../ui/button';
-import { Slider } from '../ui/scrub';
 import { Empty } from '../ui/surface';
 import { op, base, inAppStage } from '../api';
 import { activeTab, closeTab, mode, tabs } from '../store';
 import { bind, here, scoped, scopeEffect } from '../scope';
-import { ItemAction, ItemChip, keyOf, lengthOf, type HubItem } from './market-items';
+import { ItemAction, ItemChip, keyOf, type HubItem } from './market-items';
 import { PictureStage, SoundStage, VideoStage } from './market-item-detail';
 import { itemLook } from './package-kinds';
 import { sounding, stopSound } from './listen';
 import { MediaStage } from './preview-media';
+import { ownTime, Player } from './market-player';
+
+type BodyWheel = NonNullable<Parameters<typeof Player>[0]['bodyWheel']>;
 
 /** The market preview tab in front, if it is. */
 export const marketOn = () => activeTab()?.kind === 'market';
@@ -39,16 +42,14 @@ scopeEffect(() => {
     .catch(() => html.set(''));
 });
 
-/** A component or a composition from the Hub, on a stage of its own, its own clock: ▶/❚❚ and a bar to move through it. */
-function ItemStage(props: { i: HubItem }) {
+/** A component or a composition from the Hub, on a stage of its own, its own clock, under the preview's play bar and
+ * gestures (market-player.tsx). */
+function ItemStage(props: { i: HubItem; bodyWheel: BodyWheel }) {
   let web: WebViewRef | null = null;
   const doc = signal<{ doc: unknown; tokens: unknown; duration?: number } | null>(null);
   const failed = signal('');
   const ready = signal(false);
-  const t = signal(0);
-  const length = signal(0);
-  const playing = signal(true);
-  const size = signal({ width: 0, height: 0 });
+  const own = ownTime();
   const post = (m: object) => web?.postMessage(JSON.stringify(m));
   const w = here();
   void op<{ doc: { meta?: { width?: number; height?: number } }; tokens: unknown; duration?: number }>('market_preview', {
@@ -65,12 +66,13 @@ function ItemStage(props: { i: HubItem }) {
   });
   effect(() => post({ type: 'theme', theme: mode() }));
   effect(() => {
-    if (ready()) post({ type: 'frame', t: t() });
+    if (ready()) post({ type: 'frame', t: own.at() });
   });
-  // its own clock: 30 steps a second while it plays, from the start again at its end
+  // its own clock: a step a frame while it plays, from the start again at its end
   effect(() => {
-    if (!playing() || !ready()) return;
-    const timer = setInterval(() => t.set(length() > 0 && t() + 1 / 30 >= length() ? 0 : t() + 1 / 30), 1000 / 30);
+    if (!own.playing() || !ready()) return;
+    const step = 1 / own.time.fps();
+    const timer = setInterval(() => own.at.set(own.length() > 0 && own.at() + step >= own.length() ? 0 : own.at() + step), 1000 * step);
     return () => clearInterval(timer);
   });
   const message = (data: string) => {
@@ -82,25 +84,21 @@ function ItemStage(props: { i: HubItem }) {
     }
     if (m.type === 'hello') load();
     else if (m.type === 'loaded') {
-      length.set(m.duration && m.duration > 0 ? m.duration : (doc()?.duration ?? 0));
+      own.length.set(m.duration && m.duration > 0 ? m.duration : (doc()?.duration ?? 0));
       ready.set(true);
     } else if (m.type === 'error') failed.set(m.message ?? '');
   };
   const meta = () => (doc()?.doc as { meta?: { width?: number; height?: number } } | undefined)?.meta;
   const aspect = () => (meta()?.width && meta()?.height ? meta()!.width! / meta()!.height! : 16 / 9);
-  // the largest frame of its own shape that fits the room
-  const frame = () => {
-    const { width, height } = size();
-    const h = Math.min(height, width / aspect());
-    return { width: h * aspect(), height: h };
-  };
   return (
-    <View class="flex-1 gap-(--space-3)">
-      <View class="flex-1 items-center justify-center" onLayout={bind((e) => size.set({ width: e.bounds.size.width, height: e.bounds.size.height }))}>
-        {failed() ? (
+    <>
+      {failed() ? (
+        <View class="flex-1 items-center justify-start">
           <Empty icon="cloud-alert" title={tr('market.preview.failed')} body={failed()} />
-        ) : (
-          <View class="overflow-hidden rounded-(--radius-lg) bg-surface-container-lowest" style={frame()} testID="market-preview-stage">
+        </View>
+      ) : (
+        <Player time={own.time} aspect={aspect()} title={props.i.title} ready={ready()} bodyWheel={props.bodyWheel} testID="market-preview">
+          <View class="absolute inset-0" testID="market-preview-stage">
             {html() ? (
               <WebView
                 ref={(r) => (web = r)}
@@ -119,36 +117,9 @@ function ItemStage(props: { i: HubItem }) {
               </View>
             )}
           </View>
-        )}
-      </View>
-      <View class="flex-row items-center gap-(--space-3)">
-        <IconButton
-          icon={playing() ? 'pause' : 'play'}
-          label={tr(playing() ? 'market.media.pause' : 'market.media.play', { title: props.i.title })}
-          variant="filled"
-          disabled={!ready()}
-          onPress={() => playing.set(!playing())}
-          testID="market-preview-play"
-        />
-        <View class="flex-1">
-          <Slider
-            value={t()}
-            min={0}
-            max={length() || 1}
-            step={1 / 30}
-            onStart={() => playing.set(false)}
-            onChange={t.set}
-            time
-            label={tr('preview.heard')}
-            text={lengthOf(t())}
-            testID="market-preview-bar"
-          />
-        </View>
-        <Text class="tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground" testID="market-preview-time">
-          {`${lengthOf(t())} / ${lengthOf(length())}`}
-        </Text>
-      </View>
-    </View>
+        </Player>
+      )}
+    </>
   );
 }
 
@@ -171,8 +142,15 @@ export function MarketPreview() {
     if (sounding() && sounding() === shown()?.audio) stopSound();
   });
   const look = () => itemLook(shown()!);
+  // two fingers sideways anywhere in the tab's body move what plays, as in the preview (the player hands its listener)
+  let wheel: Parameters<BodyWheel>[0] | null = null;
+  const bodyWheel: BodyWheel = (w) => (wheel = w);
   return (
-    <View class="flex-1 gap-(--space-3) px-(--space-7) pb-(--space-3)" testID="market-preview">
+    <View
+      class="flex-1 gap-(--space-3) px-(--space-7) pb-(--space-3)"
+      onWheel={(e: Parameters<Parameters<BodyWheel>[0]>[0]) => wheel?.(e)}
+      testID="market-preview"
+    >
       <View class="gap-(--space-1)">
         <View class="flex-row items-center gap-(--space-2)">
           <ItemChip i={shown()!} />
@@ -189,19 +167,12 @@ export function MarketPreview() {
       {/* drawn again for each item the tab shows */}
       {((i: HubItem) =>
         staged(i) ? (
-          <ItemStage i={i} />
+          <ItemStage i={i} bodyWheel={bodyWheel} />
         ) : look() === 'video' && i.file ? (
-          <View class="flex-1 justify-center">
-            <VideoStage i={i} />
-          </View>
-        ) : look() === 'music' || look() === 'sfx' ? (
-          <View class="flex-1 justify-center">
-            <SoundStage i={i} />
-          </View>
+          <VideoStage i={i} fill bodyWheel={bodyWheel} />
         ) : (
-          <View class="flex-1 justify-center">
-            <PictureStage i={i} />
-          </View>
+          // what has no time stands at the top too, as a composition's frame does
+          <View class="flex-1 justify-start">{look() === 'music' || look() === 'sfx' ? <SoundStage i={i} /> : <PictureStage i={i} />}</View>
         ))(shown()!)}
     </View>
   );
