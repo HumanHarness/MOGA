@@ -71,6 +71,7 @@
         "core/ground.ts",
         "ops/trail.ts",
         "ops/projects.ts",
+        "ops/trash.ts",
         "ops/write-atomic.ts",
         "ops/disk-guard.ts",
         "ops/exchange.ts",
@@ -182,6 +183,7 @@
         "runtime/frame-cache.ts",
         "runtime/inline-clip.ts",
         "core/near.ts",
+        "core/element-colors.ts",
         "ops/stage-server.ts"
       ],
       "dependsOn": ["DP1"]

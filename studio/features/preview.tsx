@@ -46,6 +46,7 @@ import { ExportButton } from './export';
 import { CompareBar, CompareStage, comparing } from './compare';
 import { RevertButton } from './history';
 import { dragTime, PlayBar } from './preview-time';
+import { VisibilitySlot } from './visibility';
 import { CropFrame } from './crop-trim';
 import { UsedIn } from './used-in';
 import { ARROW, scrubCursor } from '../ui/cursors';
@@ -741,7 +742,7 @@ export function PreviewPane() {
                   <CompareBar end={<RevertButton />} />
                   {/* the bar has the panel's whole width: it is the one place time is picked and what was said is marked */}
                   <View class="flex-row items-center gap-(--space-3)">
-                    <PlayBar d={d()} onDown={takeKeys} />
+                    <PlayBar d={d()} onDown={takeKeys} badge />
                     {/* feedback on the whole frame shown, nothing picked first: the same toolbar, about every element on it */}
                     <If when={composition() && !layerFocus()}>
                       {/* its hint names its key (C, or what the person set in Settings) */}
@@ -758,7 +759,7 @@ export function PreviewPane() {
                     </If>
                   </View>
                   {/* in a narrow preview (the tab column beside it) the frame's tools wrap under the play controls */}
-                  <View class="flex-row flex-wrap items-center gap-(--space-4)">
+                  <View class="flex-row flex-wrap items-center gap-(--space-4)" testID="tool-row">
                     <IconButton
                       icon={playing() ? 'pause' : 'play'}
                       label={playing() ? tr('preview.pause') : tr('preview.play')}
@@ -779,9 +780,8 @@ export function PreviewPane() {
                     <If when={composition() && !layerFocus()}>
                       <UsedIn />
                     </If>
-                    {/* the tools for the frame keep to the row's right end; wrapped, Segmented's own self-start leaves the
-                  row's centring alone */}
-                    <View class="flex-1" />
+                    {/* what this tab hides or shows alone, in room already free; then the frame's tools at the row's right end (Segmented's self-start keeps it centred) */}
+                    <VisibilitySlot />
                     <View class="flex-row items-center gap-(--space-2)">
                       <PickMode />
                       <PickTool />

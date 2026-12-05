@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { COMPOSITION_ICONS, ITEM_LOOK, KIND_LABEL, LABELS, componentLook } from '../core/labels.ts';
+import { COMPOSITION_ICONS, ITEM_LOOK, KIND_LABEL, LABELS, MEDIA_LOOK, componentLook } from '../core/labels.ts';
 import { labelRows, type Labelled } from '../ops/labels.ts';
 import { tmpProject } from './helpers.ts';
 
@@ -73,6 +73,17 @@ test("the Studio's copy of the lists is core's", () => {
   assert.deepEqual(list('COMPOSITION_ICONS'), [...COMPOSITION_ICONS]);
   const kinds = Object.fromEntries([...src.matchAll(/^  (\w+): '(\w+)',$/gm)].map((m) => [m[1], m[2]]));
   assert.deepEqual({ ...kinds, composition: 'blue' }, KIND_LABEL);
+  // and the Marketplace's looks for what a package holds
+  const look = (name: string) =>
+    JSON.parse(
+      src
+        .match(new RegExp(`export const ${name} = (\\{[^;]*?\\n\\}) as const`))![1]!
+        .replace(/'/g, '"')
+        .replace(/([{,]\s*)([\w]+):/g, '$1"$2":')
+        .replace(/,(\s*[}\]])/g, '$1'),
+    );
+  assert.deepEqual(look('ITEM_LOOK'), ITEM_LOOK);
+  assert.deepEqual(look('MEDIA_LOOK'), MEDIA_LOOK);
 });
 
 test("a component's chip: its schema's label and icon, else teal and the component mark, round the wheel in a pack", () => {

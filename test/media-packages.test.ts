@@ -170,6 +170,22 @@ test('the Hub lists media packages only when asked; their items are found by typ
   assert.equal(reworded.description, 'A softer word for it');
   assert.equal(reworded.audio, heard.audio);
 
+  // seen or heard before importing (?preview=1, the Studio's Marketplace) is no download; a byte range is answered
+  const downloads = async () => (await run(ctx, 'hub_info', { name: 'ui-sounds' })).imports;
+  const before = await downloads();
+  const seen = await fetch(`${reworded.file}?preview=1`);
+  assert.equal(seen.headers.get('accept-ranges'), 'bytes');
+  assert.deepEqual(new Uint8Array(await seen.arrayBuffer()), new Uint8Array(whooshNow.bytes));
+  const piece = await fetch(`${reworded.file}?preview=1`, { headers: { range: 'bytes=2-9' } });
+  assert.equal(piece.status, 206);
+  assert.equal(piece.headers.get('content-range'), `bytes 2-9/${whooshNow.bytes.length}`);
+  assert.deepEqual(new Uint8Array(await piece.arrayBuffer()), new Uint8Array(whooshNow.bytes).slice(2, 10));
+  const tail = await fetch(reworded.file, { headers: { range: 'bytes=-4' } });
+  assert.deepEqual(new Uint8Array(await tail.arrayBuffer()), new Uint8Array(whooshNow.bytes).slice(-4));
+  assert.equal((await fetch(reworded.file, { headers: { range: 'bytes=999999-' } })).status, 416);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(await downloads(), before, 'a preview and a later part are no download');
+
   // outside MOGA: the file itself, whole from its pieces (a download), and an agent's MCP search with the same filters
   const file = await fetch(reworded.file);
   assert.equal(file.headers.get('content-type'), 'audio/ogg');
@@ -288,6 +304,14 @@ test("a bundle's media that say nothing of themselves are typed by their name, f
   assert.equal(filed['media:media/ticks/tick.wav'], 'footage');
   const again = await run(into, 'folder_bundle', { folder: 'footage' });
   assert.deepEqual(again.items.map((i: any) => `${i.kind}:${i.name}`).sort(), ['media:footage/leaf-shadows.mp4', 'media:ticks/tick.wav']);
+  // hub_info says which of a bundle's items a project has, and what brings in just one
+  const one = createContext(tmpProject());
+  await run(one, 'hub_import', { name: 'old-footage', items: ['media:ticks/tick.wav'] });
+  const held = (await run(one, 'hub_info', { name: 'old-footage' })).items.map((i: any) => [i.name, !!i.imported, i.import]);
+  assert.deepEqual(held, [
+    ['footage/leaf-shadows.mp4', false, 'old-footage --items media:footage/leaf-shadows.mp4'],
+    ['ticks/tick.wav', true, 'old-footage --items media:ticks/tick.wav'],
+  ]);
   const { missing } = await import('../scripts/hub-media-backfill.ts');
   assert.deepEqual(missing(after), ['cover']);
   assert.deepEqual(missing({ kind: 'media', name: 'ticks/tick.wav', media: { type: 'audio' }, package: { name: 'x', hash: r.hash } }), [

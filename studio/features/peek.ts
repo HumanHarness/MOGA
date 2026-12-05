@@ -1,0 +1,85 @@
+// Which element on the frame a row or a chip names, seen before it is pressed: while the mouse rests on it, or a finger
+// holds it down (a touch screen has no hover), the preview outlines that element in the hovered look (pick-box.tsx's
+// light box), never picking it. A finger let go on it is the row's own press (it picks); one dragged off it cancels the
+// press, and the outline goes with the finger. Used by the tab column's element rows and tabs and the selection
+// toolbar's chips.
+import { untracked } from 'nsh';
+import type { Region } from '../api';
+import { here } from '../scope';
+import { composition, timeline, type Tab } from '../store';
+import { drawn, hovered } from './preview-stage';
+
+export type Peeked = { layer: string; box: Region } | null;
+
+/**
+ * The handlers that outline what `find` names: `hover` for the view the mouse rests on, `press` for its button (its
+ * press going down and up). `find` gives the element and where it is drawn on the frame shown, or a promise of it;
+ * null when it is not on this frame (nothing is outlined).
+ */
+export function peek(find: () => Peeked | Promise<Peeked>) {
+  let mouse = false;
+  let held = false;
+  let mine: string | null = null;
+  const w = here();
+  const show = () =>
+    void Promise.resolve(find()).then((p) =>
+      w.run(() => {
+        if ((!mouse && !held) || !p) return;
+        mine = p.layer;
+        hovered.set(p);
+      }),
+    );
+  const hide = () => {
+    if (mouse || held || !mine) return;
+    if (untracked(hovered)?.layer === mine) hovered.set(null);
+    mine = null;
+  };
+  return {
+    hover: {
+      onMouseEnter: () => {
+        mouse = true;
+        show();
+      },
+      onMouseLeave: () => {
+        mouse = false;
+        hide();
+      },
+    },
+    press: {
+      onPressDown: () => {
+        held = true;
+        show();
+      },
+      onPressUp: () => {
+        held = false;
+        hide();
+      },
+    },
+  };
+}
+
+/** Where one of these elements (the first drawn) is on the frame shown, asked of the stage: a nested composition used
+ * here, by the element that shows it. */
+export async function drawnOf(elements: string[]): Promise<Peeked> {
+  if (!elements.length) return null;
+  const all = await drawn();
+  for (const id of elements) {
+    const d = all.find((x) => x.element === id);
+    if (d) return { layer: id, box: d.box };
+  }
+  return null;
+}
+
+/** The elements of the composition in front that show what a tab shows: a composition nested in it (each element that
+ * nests it), or one of its inline nested compositions (a layer's tab, layer:<composition>#<scene>#<element>). None for a
+ * tab of anything else, or of the composition in front itself. */
+export function tabElements(t: Tab): string[] {
+  const front = untracked(composition);
+  if (t.kind === 'composition' && t.name !== front)
+    return (untracked(timeline)?.tracks ?? []).filter((k) => k.composition === t.name).flatMap((k) => k.parts.map((p) => p.layer));
+  if (t.kind === 'doc' && t.name.startsWith('layer:')) {
+    const [of, , element] = t.name.slice('layer:'.length).split('#');
+    if (of === front && element) return [element];
+  }
+  return [];
+}
