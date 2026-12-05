@@ -365,9 +365,12 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      'The imported packages MOGA Hub has a newer version of (latest), or took down (takenDown: why), with whether the copy here was changed (modified). Update one with hub_import <name> (replace: true if modified and the changes may go).',
-    input: { type: 'object', properties: {} },
-    run: (ctx) => hub.outdated(ctx.project),
+      'The imported packages MOGA Hub has a newer version of (latest), or took down (takenDown: why), with whether the copy here was changed (modified). Update one with hub_import <name> (replace: true if modified and the changes may go). A project opened from a project package (moga.json from) is listed too when the Hub has another version of it, or the same version with other content (project: true, tag empty): hub_import <name> opens the newer one as a new project beside this one, which is never overwritten.',
+    input: {
+      type: 'object',
+      properties: { project: { type: 'boolean', default: false, description: 'Only the project itself (no call to the Hub when it came from no package)' } },
+    },
+    run: (ctx, i) => hub.outdated(ctx.project, { project: i.project === true }),
   },
   {
     name: 'hub_publish',

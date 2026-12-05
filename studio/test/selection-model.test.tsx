@@ -1,0 +1,154 @@
+// The selection model (docs/decisions/studio.md#selection-model), on the web target: a press on an element adds it to
+// what is picked and a second press takes it out, the same on the frame, on its row in the tab column's element list and
+// on its nearby chip in the selection toolbar; a press on nothing in the frame lets everything go. The list, the frame's outlines and the chips show one selection. The nearby chips stay where they are
+// while they are toggled: only their look changes. Pictures land in out/studio-nsh/selection-*.png.
+// Against a running `moga serve` on its default port: nsh test --target web test/selection-model.test.tsx
+import { expect, open, test } from 'nsh/test';
+
+const ZH = JSON.stringify({ ui: 'zh-CN' });
+const out = (name: string) => `../out/studio-nsh/${name}.png`;
+type App = Awaited<ReturnType<typeof open>>;
+/** The elements of the demo composition (elements-entry.tsx) a nearby chip may offer. */
+/** When demo-card alone is drawn under the frame's middle (demo-inner-card covers it from 1 to 3 s). */
+const MID = 3.5;
+const DEMO = ['demo-title', 'demo-card', 'demo-shot', 'demo-inner', 'demo-inner-card', 'demo-swatch', 'demo-caption', 'demo-band', 'demo-pic'];
+
+const rowOn = (app: App, id: string) => !!app.accessibility(`id:element-row-${id}`)?.selected;
+const chipOn = (app: App, id: string) => !!app.accessibility(`id:toolbar-nearby-${id}`)?.selected;
+const outlined = (app: App, id: string) => app.shows(`id:picked-box-${id}`);
+const bounds = (app: App, ids: string[]) =>
+  ids.map((id) => {
+    const l = app.layout(`id:toolbar-nearby-${id}`)!;
+    return [id, Math.round(l.x), Math.round(l.y), Math.round(l.width), Math.round(l.height)];
+  });
+
+async function at(app: App, t: number) {
+  await app.waitUntil(() => !app.shows('id:notice-text'), { timeout: 10000 });
+  await app.clear('id:clock');
+  await app.type('id:clock', String(t));
+  await app.submit('id:clock');
+  await app.wait(500);
+}
+
+// a desktop window, and an iPad's (11-inch, landscape)
+const SIZES = [
+  { name: 'desktop', width: 1440, height: 900 },
+  { name: 'ipad', width: 1180, height: 820 },
+] as const;
+
+for (const size of SIZES)
+  for (const colorScheme of ['light', 'dark'] as const)
+    test(`picking adds and toggles, everywhere (${size.name}, ${colorScheme})`, async () => {
+      const shot = (name: string) => out(`selection-${name}-${size.name}-${colorScheme}`);
+      const app = await open('./elements-entry.tsx', {
+        locale: 'zh-CN',
+        width: size.width,
+        height: size.height,
+        colorScheme,
+        network: 'live',
+        // the toolbar kept at the window's top right, off the element list (clamped inside the window)
+        storage: {
+          'moga.ask-analytics': 'off',
+          'moga.settings': ZH,
+          'moga.launcher': 'off',
+          'moga.tabs': JSON.stringify({ width: 240 }),
+          'moga.toolbar-at': JSON.stringify({ x: 4000, b: 4000 }),
+        },
+      });
+      await app.waitFor('id:stage-ready', { timeout: 30000 });
+      await app.drag('id:rail-chat', { x: 0, y: 0 });
+      await app.keyboard.press('f6');
+      // the project is shared with the other tests: the demo composition goes again whatever happens
+      try {
+        await app.waitFor('id:tab-composition-list-demo', { timeout: 15000 });
+        await app.waitFor('id:element-row-demo-card', { timeout: 10000 });
+        await app.wait(2500);
+        await at(app, MID);
+
+        // the list picks, and the frame shows it (list → frame)
+        await app.press('id:element-row-demo-title');
+        await app.waitFor('id:picked-box-demo-title', { timeout: 5000 });
+        expect(rowOn(app, 'demo-title')).toBe(true);
+
+        // a click on the frame adds what is under it, never drops what was picked; the list lights it (frame → list)
+        await app.drag('id:inspector', { x: 0, y: 0 });
+        await app.waitFor('id:picked-box-demo-card', { timeout: 5000 });
+        expect(outlined(app, 'demo-title')).toBe(true);
+        await app.waitUntil(() => rowOn(app, 'demo-card'), { timeout: 3000 });
+        expect(rowOn(app, 'demo-title')).toBe(true);
+        await app.wait(400);
+        await app.screenshot(shot('frame-adds'));
+
+        // the same click again takes it out
+        await app.wait(500);
+        await app.drag('id:inspector', { x: 0, y: 0 });
+        await app.waitUntil(() => !outlined(app, 'demo-card'), { timeout: 5000 });
+        expect(rowOn(app, 'demo-card')).toBe(false);
+        expect(outlined(app, 'demo-title')).toBe(true);
+
+        // a row adds too, and a second press on it takes it out
+        await app.press('id:element-row-demo-card');
+        await app.waitFor('id:picked-box-demo-card', { timeout: 5000 });
+        expect(outlined(app, 'demo-title')).toBe(true);
+        await app.press('id:element-row-demo-card');
+        await app.waitUntil(() => !outlined(app, 'demo-card'), { timeout: 5000 });
+        expect(rowOn(app, 'demo-title')).toBe(true);
+
+        // a press on nothing in the frame lets everything go: the toolbar covers the clock now, so Esc first and
+        // back to the start (nothing is drawn under the frame's middle at 0.1 s), and the pick again from the list
+        await app.keyboard.press('escape');
+        await app.wait(300);
+        await at(app, 0.1);
+        await app.press('id:element-row-demo-title');
+        await app.waitFor('id:selection-toolbar', { timeout: 3000 });
+        await app.drag('id:inspector', { x: 0, y: 0 });
+        await app.waitUntil(() => !app.shows('id:selection-toolbar'), { timeout: 3000 });
+        expect(rowOn(app, 'demo-title')).toBe(false);
+        await at(app, MID);
+
+        // nearby chips are toggles that stay where they are
+        await app.wait(500);
+        await app.drag('id:inspector', { x: 0, y: 0 });
+        await app.waitFor('id:toolbar-nearby', { timeout: 5000 });
+        await app.wait(800);
+        const offered = DEMO.filter((id) => app.shows(`id:toolbar-nearby-${id}`));
+        expect(offered.length).toBeGreaterThan(0);
+        const chip = offered[0]!;
+        const row = app.layout('id:toolbar-nearby')!;
+        const before = bounds(app, offered);
+        await app.screenshot(shot('nearby'));
+        expect(chipOn(app, chip)).toBe(false);
+
+        // on: picked, outlined on the frame and lit in the list, the chip lit in place
+        await app.press(`id:toolbar-nearby-${chip}`);
+        await app.waitFor(`id:picked-box-${chip}`, { timeout: 5000 });
+        await app.waitUntil(() => chipOn(app, chip), { timeout: 3000 });
+        expect(outlined(app, 'demo-card')).toBe(true);
+        if (app.shows(`id:element-row-${chip}`)) expect(rowOn(app, chip)).toBe(true);
+        await app.wait(800);
+        expect(bounds(app, offered)).toEqual(before);
+        expect(app.layout('id:toolbar-nearby')).toEqual(row);
+        await app.screenshot(shot('nearby-on'));
+
+        // off: out of the pick, the chip back as it was, still in its place
+        await app.press(`id:toolbar-nearby-${chip}`);
+        await app.waitUntil(() => !outlined(app, chip), { timeout: 5000 });
+        await app.waitUntil(() => !chipOn(app, chip), { timeout: 3000 });
+        expect(outlined(app, 'demo-card')).toBe(true);
+        await app.wait(800);
+        expect(bounds(app, offered)).toEqual(before);
+        expect(app.layout('id:toolbar-nearby')).toEqual(row);
+
+        // the header stays on one line however many are picked
+        for (const id of offered) await app.press(`id:toolbar-nearby-${id}`);
+        await app.wait(800);
+        const path = app.layout('id:toolbar-path')!;
+        expect(path.height).toBeLessThan(48);
+        expect(bounds(app, offered)).toEqual(before);
+        await app.screenshot(shot('nearby-all'));
+      } finally {
+        await app.keyboard.press('escape');
+        await app.keyboard.press('f7');
+        await app.wait(1500);
+      }
+    }, 120000);

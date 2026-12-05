@@ -94,15 +94,16 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`toolbar-create-${colorScheme}`));
     await app.press('id:create-cancel');
 
-    // the grip moves it, never out of the window, and it is kept there
+    // its own surface moves it (here the 附近 label, no control), never out of the window, and it is kept there
+    await app.waitFor('id:toolbar-nearby-label', { timeout: 5000 });
     const before = app.layout('id:selection-toolbar')!;
-    await app.drag('id:toolbar-grip', { x: -2000, y: -2000 });
+    await app.drag('id:toolbar-nearby-label', { x: -2000, y: -2000 });
     const moved = app.layout('id:selection-toolbar')!;
     expect(moved.x).toBe(0);
     expect(moved.y).toBe(0);
     expect(before.y > 0).toBe(true);
     await app.waitUntil(() => !!app.storage()['moga.toolbar-at'], { timeout: 3000 });
-    await app.drag('id:toolbar-grip', { x: 300, y: 200 });
+    await app.drag('id:toolbar-nearby-label', { x: 300, y: 200 });
     const again = app.layout('id:selection-toolbar')!;
     expect(again.x).toBe(300);
     expect(again.y).toBe(200);

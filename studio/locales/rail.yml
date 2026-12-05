@@ -51,6 +51,16 @@ rail.home_hint:
   de: 'Alle Projekte: zurück zum Startbildschirm'
   fr: "Tous les projets : retour à l'écran d'accueil"
   pt: 'Todos os projetos: voltar à tela inicial'
+rail.drop_close:
+  en: 'Drop a panel here to close it'
+  zh: '把面板拖到这里关闭'
+  zh-Hant: '把面板拖到這裡關閉'
+  ja: 'パネルをここにドロップして閉じる'
+  ko: '패널을 여기에 놓으면 닫힙니다'
+  es: 'Suelta un panel aquí para cerrarlo'
+  de: 'Bereich hier ablegen, um ihn zu schließen'
+  fr: 'Déposez un panneau ici pour le fermer'
+  pt: 'Solte um painel aqui para fechá-lo'
 rail.search:
   en: 'Search'
   zh: '搜索'

@@ -27,6 +27,24 @@ export const within = <A>(ms: number, p: Promise<A>, why: string): Promise<A> =>
   return Promise.race([p, new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error(why)), ms)))]).finally(() => clearTimeout(timer));
 };
 
+/** Once an encoder's input has drained, so it takes the next frame: at once a failure with what it said when it stopped
+ * (it refused the frames, say), which never drains; or a failure saying so once ms have passed. */
+export const drained = (
+  ff: { stdin: NodeJS.WritableStream; finished: Promise<{ code: number | null; stderr: string }> },
+  ms: number,
+  where: string,
+): Promise<unknown> =>
+  within(
+    ms,
+    Promise.race([
+      new Promise((res) => ff.stdin.once('drain', res)),
+      ff.finished.then(({ code, stderr }) => {
+        throw new Error(`ffmpeg stopped at ${where} (exit ${code}): ${stderr.trim() || 'no message'}`);
+      }),
+    ]),
+    `ffmpeg took no frame for ${ms / 1000} s (at ${where})`,
+  );
+
 export class JobRunner extends EventEmitter<{ job: [Job] }> {
   jobs = new Map<string, Job & { fiber: Fiber.Fiber<unknown, unknown> }>();
   private seq = 0;

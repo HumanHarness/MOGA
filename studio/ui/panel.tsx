@@ -173,6 +173,8 @@ function Handle(props: { id: string; icon?: IconName; title?: string; front?: bo
 
 /** On a touch screen a drag waits for a sideways move and fails on an up-or-down one; a mouse drags any way. */
 const DRAG_SIDEWAYS = platform.desktop ? undefined : { activeOffsetX: 10, failOffsetY: 10 };
+/** Down a column the drag's own axis is up and down: a vertical move starts it, a sideways one fails it. */
+const DRAG_UPDOWN = platform.desktop ? undefined : { activeOffsetY: 10, failOffsetX: 10 };
 
 /** What moves a panel when dragged: its header's handle (or a tab), or its switch on the rail. A move past a few
  * points claims the pointer from the press inside; from then on it is a drag, and the window shows where it lands. */
@@ -188,17 +190,18 @@ export function DragSource(props: { id: string; movable?: boolean; children?: JS
 type At = { pageX: number; pageY: number };
 /** What a drag does, from the pointer's points in the window: starts, follows, lands, or is called off. */
 export type DragMoves = { grant: (e: At) => void; move: (e: At) => void; release: (e: At) => void; cancel: (e: At) => void };
-/** What drags something by a handle: a panel (its header, a tab, its rail switch) or a preview tab along its strip. A
+/** What drags something by a handle: a panel (its header, a tab, its rail switch) or a preview tab down its column. A
  * move past a few points claims the pointer from the press inside, so a click stays a click. */
-export function DragHandle(props: { drag: DragMoves; movable?: () => boolean; class?: string; children?: JSX.Element }) {
+export function DragHandle(props: { drag: DragMoves; movable?: () => boolean; axis?: 'x' | 'y'; class?: string; children?: JSX.Element }) {
   const held = signal(false);
   return (
     <View
       class={props.class}
       // it can be picked up and moved: the hand, closed while it is
       style={{ cursor: (props.movable?.() ?? true) ? dragCursor(held()) : ARROW }}
-      // a finger starts a drag only by moving sideways, so a swipe up or down on the rail (or a header) scrolls it
-      panActivation={DRAG_SIDEWAYS}
+      // a finger starts a drag only by moving along its axis: sideways on the rail (or a header), so a swipe up or down
+      // scrolls it; up and down in the preview's tab column, the way its tabs go
+      panActivation={props.axis === 'y' ? DRAG_UPDOWN : DRAG_SIDEWAYS}
       onMoveShouldSetResponderCapture={(_, g) => (props.movable?.() ?? true) && Math.hypot(g.dx, g.dy) > 4 * uiZoom()}
       // the window's points into the content's, under the interface zoom (the guide calls drag with the content's)
       onResponderGrant={(e) => {
@@ -344,10 +347,12 @@ export const refs = perScope(() => ({
   area: null as ViewRef | null,
   /** The rail, and each switch on it a person can move (by panel id). */
   rail: null as ViewRef | null,
+  /** The logo at the rail's top: while a panel is moved, the place that closes it. */
+  home: null as ViewRef | null,
   switches: new Map<string, ViewRef>(),
 }));
-type Seen = { headers: Rect[]; handles: Rect[]; bodies: Rect[]; parts: Rect[]; area: Rect | null; rail: Rect | null; switches: Rect[] };
-const seen = scoped<Seen>({ headers: [], handles: [], bodies: [], parts: [], area: null, rail: null, switches: [] });
+type Seen = { headers: Rect[]; handles: Rect[]; bodies: Rect[]; parts: Rect[]; area: Rect | null; rail: Rect | null; home: Rect | null; switches: Rect[] };
+const seen = scoped<Seen>({ headers: [], handles: [], bodies: [], parts: [], area: null, rail: null, home: null, switches: [] });
 async function rect(id: string, r: ViewRef): Promise<Rect | null> {
   const m = await r.measure().catch(() => null);
   return m && m.bounds.size.width > 0 ? { id, x: m.pagePosition.x, y: m.pagePosition.y, w: m.bounds.size.width, h: m.bounds.size.height } : null;
@@ -355,21 +360,25 @@ async function rect(id: string, r: ViewRef): Promise<Rect | null> {
 const all = async (of: Map<string, ViewRef>) => (await Promise.all([...of].map(([id, r]) => rect(id, r)))).filter((x): x is Rect => !!x);
 async function measure() {
   const w = here();
-  const { headers, handles, bodies, parts, area, rail, switches } = refs();
-  const [h, t, b, p, a, r, s] = await Promise.all([
+  const { headers, handles, bodies, parts, area, rail, home, switches } = refs();
+  const [h, t, b, p, a, r, o, s] = await Promise.all([
     all(headers),
     all(handles),
     all(bodies),
     all(parts),
     area ? rect('area', area) : null,
     rail ? rect('rail', rail) : null,
+    home ? rect('home', home) : null,
     all(switches),
   ]);
-  w.run(() => seen.set({ headers: h, handles: t, bodies: b, parts: p, area: a, rail: r, switches: s }));
+  w.run(() => seen.set({ headers: h, handles: t, bodies: b, parts: p, area: a, rail: r, home: o, switches: s }));
 }
 const inside = (r: Rect, p: { x: number; y: number }) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
 const titleOf = (id: string) => panels().find((p) => p.id === id)?.title ?? '';
 const EDGE = 24;
+/** How far around the rail's logo still counts as on it, so a finger (which hides what it is over) finds it. */
+const HOME_SLOP = 8;
+const grown = (r: Rect, by: number): Rect => ({ ...r, x: r.x - by, y: r.y - by, w: r.w + 2 * by, h: r.h + 2 * by });
 /** The window's size, for what is placed in it (the guide's card). */
 export const windowSize = scoped({ width: 1440, height: 900 });
 
@@ -410,7 +419,9 @@ export function besideMark(x: number, left: number, y: number, gap = 8) {
 export function dropFor(id: string, p: { x: number; y: number }): Drop | null {
   const me = titleOf(id);
   const own = placeOf(id);
-  const { headers: hs, handles: ts, bodies: bs, parts: ps, area: a, rail, switches } = seen();
+  const { headers: hs, handles: ts, bodies: bs, parts: ps, area: a, rail, home, switches } = seen();
+  // the logo at the rail's top, a close target while a panel is moved: let go there, the panel closes as 关闭 does
+  if (home && inside(grown(home, HOME_SLOP), p)) return { ...home, label: tr('layout.drop_hide', { me }), hide: true };
   // the rail: its switch goes in between the switches the pointer is between
   if (rail && inside(rail, p) && railPanels().some((x) => x.id === id)) {
     const others = railPanels()
@@ -534,7 +545,8 @@ function drop(id: string, at: { x: number; y: number }, cancelled: boolean) {
   draggingPanel.set(null);
   dropAt.set(null);
   dragAt.set(null);
-  if (d?.rail !== undefined) moveOnRail(id, d.rail);
+  if (d?.hide) hide(id);
+  else if (d?.rail !== undefined) moveOnRail(id, d.rail);
   else if (d?.to) place(id, d.to);
 }
 
