@@ -5,7 +5,7 @@
 //
 // Under it, the start says where it is (`mogaBoot.step`, called by boot.ts), how long a step has waited, and what
 // stopped it: a script that did not load, an error thrown while one ran, or the Studio's own failure (#status), with
-// Reload. Each step is logged to the console with the time since the page opened.
+// Reload, and the start screen when a link opened the page. Each step is logged to the console with the time since the page opened.
 import { indicatorNow } from '../../studio/ui/indicator.ts';
 import { pickLanguage } from '../../studio/languages.ts';
 
@@ -48,6 +48,7 @@ const log = document.getElementById('moga-boot-log');
 const line = document.getElementById('moga-boot-step');
 const wait = document.getElementById('moga-boot-wait');
 const reload = document.getElementById('moga-boot-reload');
+const home = document.getElementById('moga-boot-home');
 let since = performance.now();
 
 function step(s: BootStep) {
@@ -68,6 +69,13 @@ function fail(error: string) {
   reload!.textContent = say('web.boot.reload');
   reload!.hidden = false;
   reload!.onclick = () => location.reload();
+  // a link that opened something (app.trymoga.app/?open=, a project's address) can fail on every reload: the start
+  // screen alone, at the app's own address, is always a way out
+  if (home && (location.pathname !== '/' || location.search || location.hash)) {
+    home.textContent = say('web.boot.home');
+    home.hidden = false;
+    home.onclick = () => location.replace(`${location.origin}/`);
+  }
 }
 
 (globalThis as { mogaBoot?: { step: typeof step; fail: typeof fail } }).mogaBoot = { step, fail };

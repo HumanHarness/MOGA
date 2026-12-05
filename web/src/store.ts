@@ -117,6 +117,10 @@ export async function boot(): Promise<{ fresh: boolean }> {
   for (const [k, text] of Object.entries(repoText)) put(`${REPO.replace(/\/$/, '')}/${k.replace(/^(\.\.\/)+/, '')}`, text);
   const root = await opfs();
   let any = false;
+  // the start project's moga.json, read now: a folder with files but without it (its write never finished, or it went
+  // while the project's other files stayed) is still the start project, given a moga.json again, never a start that
+  // fails on every load
+  let meta = false;
   unloaded.clear();
   for await (const [rel, file] of walk(root)) {
     // a project's files wait in OPFS until it is opened (ensureProject); only its moga.json is read now, which is all
@@ -134,9 +138,13 @@ export async function boot(): Promise<{ fresh: boolean }> {
     }
     if (await take(root, rel, file)) {
       if (rel.startsWith('project/')) any = true;
+      if (rel === 'project/moga.json') meta = true;
     }
   }
-  if (!any) await seed(root);
+  if (!meta) {
+    if (any) log('warn', 'web.project.no-meta', { data: { dir: 'project' } });
+    await seed(root);
+  }
   touched.clear();
   return { fresh: !any };
 }

@@ -211,6 +211,16 @@ web.boot.reload:
   de: 'Neu laden'
   fr: 'Recharger'
   pt: 'Recarregar'
+web.boot.home:
+  en: 'Back to Home'
+  zh: '回到首页'
+  zh-Hant: '回到首頁'
+  ja: 'ホームに戻る'
+  ko: '홈으로 돌아가기'
+  es: 'Volver al inicio'
+  de: 'Zur Startseite'
+  fr: "Retour à l'accueil"
+  pt: 'Voltar ao início'
 web.boot.not_loaded:
   en: 'could not download %{file}'
   zh: '下载 %{file} 失败'
