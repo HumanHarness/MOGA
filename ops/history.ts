@@ -262,12 +262,14 @@ function outsideOf(a?: Author): { author: Author; op: string; message: string } 
     ? { author: a, op: 'files', message: '用自己的工具改了文件' }
     : { author: { kind: 'person' }, op: 'outside', message: '在 MOGA 之外改的' };
 }
-/** What an agent's turn changed in the project's files with its own tools since its last operation, as its commit. */
+/** What an agent's turn changed in the project's files with its own tools since its last operation, as its commit.
+ * Outside an operation, call it as `settleLocked`. */
 export function settle(p: Project, author: Author): Commit | null {
   return head(p) ? record(p, outsideOf(author)) : null;
 }
 
-/** The version the project is at now, recorded first if it changed outside MOGA: where a conversation turn starts. */
+/** The version the project is at now, recorded first if it changed outside MOGA: where a conversation turn starts.
+ * Outside an operation, call it as `checkpointLocked`. */
 export function checkpoint(p: Project): string {
   const c = record(
     p,
@@ -410,3 +412,12 @@ export function diff(p: Project, from: string, to?: string, file?: string) {
       })),
   };
 }
+
+/**
+ * `checkpoint` and `settle` for a conversation turn, which runs outside any operation: under the project's lock. Both
+ * record whatever changed since the last commit, so run unlocked they could take another process's change half way
+ * (its files written, its commit not yet: an assignment's MCP server editing beside this one) as made outside MOGA or
+ * as this agent's own, and that change's own commit would then find nothing left to record.
+ */
+export const checkpointLocked = (p: Project): Promise<string> => exclusive(p, () => checkpoint(p));
+export const settleLocked = (p: Project, author: Author): Promise<Commit | null> => exclusive(p, () => settle(p, author));
