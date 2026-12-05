@@ -31,7 +31,6 @@ import {
   refresh,
 } from '../store';
 import { layerFocus, layerSource } from './layer-focus';
-import { tabsLayout } from './tab-layout';
 import { regionText } from './describe';
 import { Icon } from '../ui/icon';
 import { Panel, PanelHeader } from '../ui/panel';
@@ -40,7 +39,7 @@ import { pickUnderPointer, previewMenu } from './preview-menu';
 import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
 import { adds, clickLayer, pickedHere, pickLayer, pickWholeFrame, openLayer, sayAboutIt, seek, picksOf } from './feedback';
-import { docTitle, OpenTabs } from './tabs';
+import { docTitle } from './tabs';
 import { TabSide } from './tab-column';
 import { ExportButton } from './export';
 import { CompareBar, CompareStage, comparing } from './compare';
@@ -427,13 +426,11 @@ function CopyNote() {
 
 function Toolbar() {
   // the format is changed in Settings, what waits and what the checks found are counted in the 反馈与历史 panel's
-  // header: the preview's own header keeps its room for the tabs (when they run along it), and export as an icon
+  // header: the preview's own header keeps the title and the tools at its right end, and export as an icon
   return (
     <PanelHeader icon="video" title={tr('panel.preview')} handle={PREVIEW}>
-      {/* tabs down the preview's side leave the header to the title and the tools at its right end */}
-      <If when={tabsLayout() === 'horizontal'} else={<View class="flex-1" />}>
-        <OpenTabs />
-      </If>
+      {/* the tabs are down the preview's side (tab-column.tsx): the header is the title and the tools at its right end */}
+      <View class="flex-1" />
       {/* a layer's tab plays its element; its source (a code layer's page, any other element's JSON) is one press away */}
       <If when={layerFocus()}>
         <IconButton

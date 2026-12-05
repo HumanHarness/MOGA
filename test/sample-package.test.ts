@@ -60,5 +60,8 @@ test('a sample from before MOGA stopped shipping M3 Expressive has no components
   // lint says why and how to bring it back (its rules alone: no browser, as in CI)
   const old = createContext(copy);
   const issues = lintDoc(old.project.compiled({ composition: 'el-logo-charge' }), { components: old.project.components() });
-  assert.match(issues.find((i) => i.rule === 'component/unknown')?.fix ?? '', /MOGA shipped; it ships none now/);
+  const fix = issues.find((i) => i.rule === 'component/unknown')?.fix ?? '';
+  assert.match(fix, /MOGA shipped; it ships none now/);
+  // the way back first: the package on MOGA Hub (scripts/m3e-packages.ts --publish), named as the Hub names it
+  assert.match(fix, /hub_import @m3e\/loading-indicator\b/);
 });

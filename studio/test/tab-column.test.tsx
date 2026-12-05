@@ -30,6 +30,8 @@ const launch = (storage: Record<string, string> = {}) =>
 async function openFromPalette(app: App, q: string, row: string) {
   await app.keyboard.press('mod+k');
   await app.type('id:palette-input', q);
+  // the first search of a fresh project waits for its index
+  await app.waitFor(`id:palette-row-${row}`, { timeout: 10000 });
   await app.press(`id:palette-row-${row}`);
 }
 async function threeTabs(app: App) {
@@ -58,14 +60,13 @@ test('the column goes right, resizes, folds to icons and comes back on a double 
   expect(box(app, 'id:tab-column').x).toBeLessThan(stage().x);
   expect(box(app, 'id:tab-column').width).toBeGreaterThan(180);
 
-  // the tab bar's menu: down the right side
-  await app.press('id:tabs-layout');
-  await app.press('text:标签竖排在右侧');
+  // the side button under the tabs: down the right side
+  await app.press('id:tabs-side');
   await app.wait(500);
   expect(box(app, 'id:tab-column').x).toBeGreaterThan(stage().x + stage().width);
   // and back to the left from a tab's right-click menu
   await app.rightClick(`id:tab-handle-${B}`);
-  await app.chooseMenuItem('标签竖排在左侧');
+  await app.chooseMenuItem('标签移到左侧');
   await app.wait(500);
   expect(box(app, 'id:tab-column').x).toBeLessThan(stage().x);
 
@@ -160,17 +161,7 @@ test('pinned tabs stay at the top of the column, a grid as wide as it is', async
   await app.rightClick(`id:tab-handle-${B}`);
   await app.chooseMenuItem('固定');
   await app.waitFor(`id:pin-${B}`, { timeout: 3000 });
-  await app.rightClick(`id:pin-handle-${B}`);
-  await app.chooseMenuItem('标签横排在顶栏');
-  await app.wait(500);
-  // along the header there is no grid: every open tab is in the strip, pinned or not
-  expect(app.shows('id:pin-grid')).toBe(false);
-  expect(app.shows(`id:tab-${B}`)).toBe(true);
-  await app.press(`id:close-${B}`);
-  await app.wait(300);
-  await app.press('id:tabs-layout');
-  await app.press('text:标签竖排在左侧');
-  await app.wait(500);
+  // pinned, it stands in the grid, not in the list
   expect(app.shows(`id:pin-${B}`)).toBe(true);
   expect(app.shows(`id:tab-${B}`)).toBe(false);
 
