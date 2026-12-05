@@ -1,7 +1,7 @@
 // Stage server (DP2): what a stage page needs and nothing else.
 //   GET /api/stage?composition=x | ?asset=y  → { doc, tokens } for runtime/stage.html (&version=<commit>: as it was then)
 //   GET /runtime/*, /core/*, bundled fonts    → static files
-//   GET /media/*, /sites/*                    → the project's media/ and kept sites' pictures (for image layers)
+//   GET /media/*, /sites/*, /baked/*          → the project's media/, kept sites' pictures, baked stretches (runtime/baked.ts)
 //   GET /footage?src=media/x.mp4&fps=30&n=12  → frame n of a video layer's clip, as a still
 //   GET /footage?src=…&fps=30&index           → how to decode the clip in the page and which frame each still is
 //   GET /footage?src=…&bytes                  → the clip itself (byte ranges)
@@ -152,7 +152,7 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
     footageFrameAsync(project.dir, src, fps, Number(u.searchParams.get('n')) || 0).then((f) => sendFile(res, f) || res.writeHead(404).end('not found'), fail);
     return true;
   }
-  const folder = ['media', 'sites'].find((d) => u.pathname.startsWith(`/${d}/`));
+  const folder = ['media', 'sites', 'baked'].find((d) => u.pathname.startsWith(`/${d}/`));
   if (folder) {
     const root = path.join(project.dir, folder);
     const f = path.join(root, path.normalize(decodeURIComponent(u.pathname.slice(folder.length + 2))));

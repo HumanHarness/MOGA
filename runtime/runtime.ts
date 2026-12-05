@@ -5,6 +5,7 @@
 // class, defined here before the build); M3 Expressive's (<m3e-button>…) come into a project as packages like any other.
 // Extras: window.MOGA.load(doc, tokens), .setTheme(). Render-level lint lives in inspect.ts, injected only by checks.
 // Loaded as a module; the stage server strips the types (see protocol.ts for the window contract).
+import { bakedPlayer } from './baked.ts';
 import { clipPainter } from './clip-video.ts';
 import { LAZY, mounted, park, unpark, unparkAll } from './window-dom.ts';
 import {
@@ -812,7 +813,9 @@ type Theme = 'light' | 'dark';
       requestAnimationFrame(step);
       if (n !== last) {
         last = n;
-        renderFrame(n / fps);
+        // a baked stretch plays its video over the page, which is not painted meanwhile (runtime/baked.ts)
+        if (baked.frame(n / fps, fps)) lastT = n / fps;
+        else renderFrame(n / fps);
         onFrame?.(n / fps);
       }
     };
@@ -909,7 +912,9 @@ type Theme = 'light' | 'dark';
   // a clip handed in with the document plays in a video element (runtime/clip-video.ts)
   const paintClip = clipPainter((p) => pending.push(p));
 
+  const baked = bakedPlayer(stage, local);
   function renderFrame(t: number): Promise<void> | void {
+    if (!playing) baked.stop();
     lastT = t;
     pending = [];
     held = 0;
@@ -962,6 +967,7 @@ type Theme = 'light' | 'dark';
     theme = C.meta.theme || theme;
     step();
     view = makeView(stage, C);
+    void baked.use(C, theme);
     step();
     const docs = [C, ...Object.values(C.nested || {})];
     // a kept site's own fonts, then its frozen pieces
@@ -992,6 +998,7 @@ type Theme = 'light' | 'dark';
   function setTheme(th: Theme) {
     theme = th;
     if (!view) return;
+    void baked.use(C, th);
     view.style();
     renderFrame(lastT);
   }
