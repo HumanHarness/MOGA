@@ -67,6 +67,16 @@ test('a composition nests in another as a layer, at its own size and time; never
   assert.deepEqual(r.nested, { name: 'card', width: 1080, height: 1920, fps: 30 });
   // a side not given is the nested composition's own
   assert.deepEqual(r.box, { x: 960, y: 540, w: 1080, h: 960 });
+  // it lasts as long as it plays (1 s held, then its own 2 s), like a clip on a timeline, not the outer 4 s
+  assert.deepEqual([r.start, r.end], [0, 3]);
+  const doc = () => ctx.project.get('compositions', 'film') as { elements: { id: string; end?: unknown }[] };
+  assert.equal(doc().elements.find((e) => e.id === 'card')!.end, 3);
+  // from in, at rate: the rest of it, sped up; looped or held, as long as what holds it
+  await run('new_composition', { name: 'reel', duration: 4 });
+  assert.equal((await run('nest_composition', { composition: 'reel', nested: 'card', id: 'fast', in: 0.5, rate: 3 })).end, 0.5);
+  assert.equal((await run('nest_composition', { composition: 'reel', nested: 'card', id: 'looped', loop: true })).end, 4);
+  const reel = ctx.project.get('compositions', 'reel') as { elements: { id: string; end?: unknown }[] };
+  assert.equal(reel.elements.find((e) => e.id === 'looped')!.end, undefined);
   const c = ctx.project.compiled({ composition: 'film' });
   assert.ok(c.nested?.card, 'the nested composition is compiled with the outer one');
   assert.equal(MG.layerOf(c, 'card')!.type, 'composition');

@@ -65,6 +65,8 @@ export type Listing = {
   folders: { path: string; name: string; items: number }[];
   items: Row[];
   counts: Record<Kind, number>;
+  /** The tags of what the view holds, most used first. */
+  tags?: { tag: string; count: number }[];
 };
 
 // what a person sees: 合成, 素材, 技能 and 规则 (the project's lint rules; projects have their own panel). A video brought in to learn from is a video
@@ -126,6 +128,8 @@ export const MEDIA: { id: Media; label: string; icon: IconName }[] = [
  * something the product is built from, and code layers are elements like any other), so they keep their icon only. */
 export const MEDIA_FILTERS = MEDIA.filter((m) => m.id !== 'code' && m.id !== 'web');
 export const media = scoped<Media[]>([]);
+/** The tag the library is narrowed to ('' none). */
+export const tagFilter = scoped('');
 /** A row's icon: a 素材 by what it is (a sound, a picture), anything else by its kind. */
 export const iconOf = (r: Row): IconName =>
   r.kind === 'composition'
@@ -204,6 +208,7 @@ export function hideDemoRows() {
   query.set('');
   kinds.set([]);
   media.set([]);
+  tagFilter.set('');
   picked.set([]);
 }
 /** The demo rows that this view would list: at the top level of this project, matching the search and the kinds. */
@@ -316,6 +321,7 @@ export async function browse() {
       k === 'asset' ? ['asset', 'component', 'reference', 'media', 'codebase', 'site', 'document'] : [k],
     ),
     ...(query().trim() ? { q: query().trim() } : {}),
+    ...(tagFilter() ? { tag: tagFilter() } : {}),
     ...(sort() !== 'default' ? { sort: sort(), order: order() } : {}),
   });
   set(got);
@@ -325,6 +331,7 @@ scopeEffect(() => {
   scope();
   kinds();
   query();
+  tagFilter();
   sort();
   order();
   examples(); // re-read when anything is judged or changed

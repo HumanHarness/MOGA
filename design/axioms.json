@@ -59,6 +59,8 @@
         "ops/site-style.ts",
         "ops/ratings.ts",
         "ops/organize.ts",
+        "ops/tags.ts",
+        "ops/item-tags.ts",
         "ops/media-ids.ts",
         "ops/placeholder.ts",
         "ops/library-sort.ts",
