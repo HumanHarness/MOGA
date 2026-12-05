@@ -103,6 +103,12 @@ function paintLine(e: HTMLElement, p: Record<string, any>, line: number[][], cam
       y0 = Math.floor(Math.min(...qs.map((q) => q.sy))) - pad;
     const w = Math.ceil(Math.max(...qs.map((q) => q.sx))) + pad - x0,
       h = Math.ceil(Math.max(...qs.map((q) => q.sy))) + pad - y0;
+    // a piece wholly off the frame, its blur included (three times its radius), is not drawn at all
+    const reach = 3 * blur;
+    if (x0 + w < -reach || y0 + h < -reach || x0 > W + reach || y0 > H + reach) {
+      svg.style.display = 'none';
+      return;
+    }
     Object.assign(svg.style, { left: `${x0}px`, top: `${y0}px`, width: `${w}px`, height: `${h}px` });
     svg.setAttribute('viewBox', `${x0} ${y0} ${w} ${h}`);
     path.setAttribute('d', 'M' + qs.map((q) => `${q.sx.toFixed(1)} ${q.sy.toFixed(1)}`).join(' L'));
