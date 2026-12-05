@@ -13,6 +13,7 @@ import log from '../changelog.json';
 import { splashDone } from './splash';
 import { releasesSince, whatsNew, type Release, type Text as Words } from '../changelog';
 import { uiLocale } from '../store';
+import { inApp } from '../in-app';
 import { GuideLayer } from './guide';
 
 export const VERSION: string = app.version;
@@ -39,6 +40,9 @@ export function openChangelog() {
 
 /** Called once the app is in: shows what is new since the version last seen, and remembers this one. */
 export async function showWhatsNew() {
+  // not on the phone app: the notes so far are the desktop app's (its own Node and ffmpeg, moga serve, Chromium);
+  // Settings › 更新日志 still opens them
+  if (inApp()) return;
   // over the app, not over the launch: wait for its zoom to end (a few seconds at most)
   for (let k = 0; k < 60 && !splashDone(); k++) await new Promise((r) => setTimeout(r, 100));
   const [seen, onboarded] = await Promise.all([Storage.getItem(SEEN_KEY).catch(() => null), Storage.getItem(ONBOARDED_KEY).catch(() => null)]);
