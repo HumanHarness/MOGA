@@ -1071,6 +1071,16 @@ preview.diff_only:
   de: 'Nur, was diese Version geändert hat'
   fr: 'Seulement ce que cette version a changé'
   pt: 'Só o que esta versão mudou'
+preview.diff_rest:
+  en: 'Unchanged: %{n}'
+  zh: '未改动：%{n}'
+  zh-Hant: '未改動：%{n}'
+  ja: '変更なし：%{n}'
+  ko: '변경 없음: %{n}'
+  es: 'Sin cambios: %{n}'
+  de: 'Unverändert: %{n}'
+  fr: 'Inchangés : %{n}'
+  pt: 'Sem alteração: %{n}'
 preview.hidden_n:
   en: 'Hidden: %{n}'
   zh: '隐藏 %{n}'

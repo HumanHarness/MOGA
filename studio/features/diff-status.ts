@@ -38,6 +38,13 @@ export const diffUnits = scopedComputed(() => {
   }
   return out;
 });
+/** The step's units inside each composition nested in the one shown, by its id: its row counts as changed. */
+export const insideUnits = scopedComputed(() => {
+  const out = new Map<string, Unit[]>();
+  if (!comparing()) return out;
+  for (const u of stepUnits()) if (u.scene && u.layer !== u.scene) out.set(u.scene, [...(out.get(u.scene) ?? []), u]);
+  return out;
+});
 /** What the step did to each element of the composition shown, by id. */
 export const diffStatus = scopedComputed(() => new Map([...diffUnits()].map(([id, u]) => [id, u.status] as const)));
 /** The step's removed elements, in the order the diff lists them: the after side lacks them, so the list adds them. */
