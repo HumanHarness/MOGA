@@ -39,6 +39,13 @@ const metaIn = (dir: string): { name: string; from?: ProjectEntry['from'] } => {
   }
 };
 
+/** What a project's summary (info) says came from elsewhere: how many media files are still to come (later) and the
+ * project package it was opened from. */
+export function cameFrom(dir: string, later: number): { later?: number; from?: ProjectEntry['from'] } {
+  const { from } = metaIn(dir);
+  return { ...(later ? { later } : {}), ...(from ? { from } : {}) };
+}
+
 // Indexed folders: folders a person keeps projects in (a synced drive, a shared disk). Every project found in one is
 // listed without opening it first, so work continues on another computer from the files alone. Kept in the MOGA home:
 // settings.json { folders: string[] }.

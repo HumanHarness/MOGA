@@ -69,6 +69,7 @@ import { AccountDialogs } from './features/account';
 import { PublishDialog } from './features/publish';
 import { BetaLock, untilUnlocked } from './features/beta';
 import { followProject } from './features/live';
+import { offerNewerVersion } from './features/newer-version';
 import { GuideLayer } from './features/guide';
 // every panel's own guide, offered by the right-click menu of its tab
 import './features/panel-guides';
@@ -412,6 +413,7 @@ async function start(first: Win) {
 /** A project window's content: the rail, the layout, and what shows over it. */
 function App() {
   followProject();
+  offerNewerVersion();
   const first = () => scopes()[0] === here();
   return (
     <View

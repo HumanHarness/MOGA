@@ -33,7 +33,10 @@ export const officialSample = () => (uiLocale().startsWith('zh') ? OFFICIAL_SAMP
  * sample moved there is not: it was made when MOGA shipped M3 Expressive's elements, so it has no components/ of its own
  * and MOGA, which ships none now, draws none of its loading indicators and shapes. It is left as it is, and the sample
  * comes from the Marketplace again. */
-export const fromOfficialSample = (p: ProjectEntry) => !!p.from && OFFICIAL_SAMPLES.includes(p.from.package);
+export const fromOfficialSample = (p: { from?: ProjectEntry['from'] }) => !!p.from && OFFICIAL_SAMPLES.includes(p.from.package);
+/** Whether a project (the one a window is on, by info) is the sample: named as it is and opened from it. The tour runs
+ * in it; in an older copy of it the start screen opens the sample instead. */
+export const isOfficialSample = (p?: { name?: string; from?: ProjectEntry['from'] } | null) => !!p && isSample(p.name) && fromOfficialSample(p);
 /** Opening the sample, so the buttons that open it wait. */
 export const sampling = signal(false);
 /** Opens (a copy of) the sample project in this window: a film, pictures, footage and music to try things on, and

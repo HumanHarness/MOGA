@@ -22,7 +22,7 @@ import { goTo, openPackFile } from './projects';
 import { pickProjectFolder } from './folder';
 import { reachable } from './beta';
 import { startGuide } from './guide';
-import { isSample, openSample } from './sample';
+import { isOfficialSample, isSample, openSample } from './sample';
 import { askLayout, LanguagePick } from './setup';
 import { DoctorNotice } from './doctor';
 import { t as tr } from 'nsh/i18n';
@@ -284,7 +284,7 @@ function Page() {
   const sample = async () => {
     leave();
     const w = here();
-    if (isSample(info()?.name) || (await openSample())) {
+    if (isOfficialSample(info()) || (await openSample())) {
       await w.run(askLayout);
       w.run(() => startGuide());
     }
