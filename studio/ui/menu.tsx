@@ -2,7 +2,7 @@
 // the web, where that does nothing, the same items drawn by the app around what was right-clicked, with the same
 // separators, submenus and shortcuts. A view gets one with `RightMenu` (around it) or `menuOn` (its onContextMenu, the
 // desktop's only: pair it with RightMenu on the web).
-import { keymap, platform, signal, Text, View, type JSX, type ViewStyle } from 'nsh';
+import { keymap, platform, signal, Text, View, type JSX, type Signal, type ViewStyle } from 'nsh';
 import { ContextMenu, MenuItem as MenuRow, MenuSeparator, Submenu } from 'nsh/base';
 import { Menu, type MenuItem } from 'nsh/desktop';
 import { Icon } from './icon';
@@ -134,6 +134,28 @@ function Rows(props: { items: MenuEntries }) {
   );
 }
 
+/** Opens `items` at `at` as a right click does: `onOpenChange` hears it first (so a menu about what is under the pointer
+ * can pick it before its items are read) and when it closes; an empty menu opens nothing. */
+function showMenu(items: () => MenuEntries, at?: { x: number; y: number }, onOpenChange?: (open: boolean) => void) {
+  onOpenChange?.(true);
+  const now = items();
+  if (!tidy(now).length) return onOpenChange?.(false);
+  menuShowing.set(true);
+  void popup(now, at).finally(() => {
+    menuShowing.set(false);
+    onOpenChange?.(false);
+  });
+}
+
+/** A held finger (or press) that opens a RightMenu's menu from the view inside it that takes the taps (a long press
+ * goes to that view, not to the menu around it): give `onLongPress` to that view and the hold to its RightMenu. */
+export type MenuHold = { open: Signal<boolean>; onLongPress: (e: { pagePosition: { x: number; y: number } }) => void };
+export function holdMenu(items: () => MenuEntries): MenuHold {
+  const open = signal(false);
+  // the desktop's and the phone's menu at the finger; on the web, RightMenu's own, opened by the app
+  return { open, onLongPress: (e) => (WEB ? open.set(true) : showMenu(items, e.pagePosition)) };
+}
+
 /** Wraps what is right-clicked: its menu, the system's on the desktop and drawn by the app on the web. `onOpenChange`
  * hears it open and close (a tooltip keeps away meanwhile). An empty menu opens nothing. */
 export function RightMenu(props: {
@@ -143,6 +165,8 @@ export function RightMenu(props: {
   /** Where it sits, for one placed by hand (a tick on the play bar). */
   style?: ViewStyle;
   onOpenChange?: (open: boolean) => void;
+  /** A held finger on the view inside that takes the taps opens it too (holdMenu). */
+  hold?: MenuHold;
   testID?: string;
 }) {
   if (!WEB)
@@ -150,17 +174,7 @@ export function RightMenu(props: {
       <View
         class={props.class ?? 'min-w-0'}
         style={props.style}
-        onContextMenu={(e) => {
-          // told first, so a menu about what is under the pointer can pick it before its items are read
-          props.onOpenChange?.(true);
-          const items = props.items();
-          if (!tidy(items).length) return props.onOpenChange?.(false);
-          menuShowing.set(true);
-          void popup(items, e.pagePosition).finally(() => {
-            menuShowing.set(false);
-            props.onOpenChange?.(false);
-          });
-        }}
+        onContextMenu={(e) => showMenu(props.items, e.pagePosition, props.onOpenChange)}
         testID={props.testID}
       >
         {props.children}
@@ -172,7 +186,9 @@ export function RightMenu(props: {
       style={props.style}
       popupClass={POPUP}
       trigger={props.children}
+      open={props.hold ? props.hold.open() : undefined}
       onOpenChange={(e) => {
+        props.hold?.open.set(e.open);
         menuShowing.set(e.open);
         props.onOpenChange?.(e.open);
       }}

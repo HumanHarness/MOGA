@@ -5,7 +5,7 @@ import { t as tr } from 'nsh/i18n';
 import { TextField } from '../ui/field';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import { concentric } from '../ui/shape';
-import { popMenu, RightMenu } from '../ui/menu';
+import { popMenu, RightMenu, type MenuHold } from '../ui/menu';
 import { folderMenu } from './assets-actions';
 import { dropFill, dropProps, enter, renameFolder } from './assets-folders';
 import { newName, renaming } from './assets-library';
@@ -99,6 +99,8 @@ export function TileRow(props: {
 export function TileCard(props: {
   fill: string;
   onContextMenu?: ReturnType<typeof popMenu>;
+  /** A held finger (or press) on a card pressed whole: its menu (ui/menu's holdMenu). */
+  onLongPress?: MenuHold['onLongPress'];
   width: number;
   hold?: object;
   testID: string;
@@ -123,6 +125,7 @@ export function TileCard(props: {
       style={{ width: props.width }}
       {...(props.hold ?? {})}
       onPress={props.onPress ? (e) => props.onPress!(e) : undefined}
+      onLongPress={props.onLongPress}
       role={props.onPress ? 'button' : undefined}
       accessibilityLabel={props.onPress ? props.label : undefined}
       testID={props.testID}

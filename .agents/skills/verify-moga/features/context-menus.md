@@ -11,6 +11,7 @@
 - A tick on the play bar: 打开, 跳到这里, 引用到对话, 复制内容, 标为已处理 / 改回待处理.
 - A version in 历史: 对比前后, 保留 / 撤回这个版本 (one still waiting), 恢复到这个版本, 回到这次之前, 复制 id.
 - A preview tab or a pin: 画幅和帧率, 引用到对话, 复制名字, 导出为视频, 重命名…, 发布, 固定 / 取消固定, where the tabs go, 关闭 and the others.
+- A card or row of the palette (Ctrl/⌘+K): 预览 (or 打开), 引用到对话, then the library row's own items; a right click or a held finger on it opens the menu, a tap still previews. The held finger reaches the menu from the view that takes the taps (`holdMenu` in `studio/ui/menu.tsx`: the system's menu at the finger, or on the web the drawn one opened by the app).
 - Deleting from a menu asks in one dialog (`studio/ui/ask.tsx`); renaming asks for the name there.
 
 ## How to get to it (user POV)
@@ -19,7 +20,7 @@ Right-click (or hold a finger on) any of the above. Tooltips keep away while a m
 
 ## Driving it with verify-moga
 
-Studio, web target, against the seeded project: `nsh test --target web test/menus.test.tsx` in `studio/` right-clicks each place, checks its items, opens the delete question and cancels it, and leaves light and dark pictures in `out/menus/`. In a test, rest the pointer on the preview (`hover('id:inspector')`, then `waitFor('id:hovered-box')`) before the right click, as a hand does, so the stage has said what is under it.
+Studio, web target, against the seeded project: `nsh test --target web test/menus.test.tsx` in `studio/` right-clicks each place, checks its items, opens the delete question and cancels it, and leaves light and dark pictures in `out/menus/`. The palette's menu: `nsh test test/palette-quote.test.tsx` (headless, the desktop's menu: held and right-clicked) and `nsh test --target web test/palette-quote-shots.test.tsx` (the web's drawn menu, pictures in `out/studio-nsh/palette-quote-*.png`). In a test, rest the pointer on the preview (`hover('id:inspector')`, then `waitFor('id:hovered-box')`) before the right click, as a hand does, so the stage has said what is under it.
 
 ## Gotchas
 
