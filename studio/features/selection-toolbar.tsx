@@ -1,16 +1,17 @@
 // What is picked on the preview, said about where it is picked: an M3 Expressive floating toolbar over
 // the window, by default at the bottom above where the snack bar shows, in a colour of its own to stand apart from the
-// panels. Folded, two rows: the grip that moves it, the stretch's ends as wide as the row leaves them, hide, focus, quote
-// and close above; the words, send (to the agent, which queues it) and thumbs below. A pause over it opens it: the path
-// and the elements, what is drawn next to them on the frame to add with a press (nearby.tsx), then tags and dimensions.
-// With the stretch, that is how several elements over a time range are picked. Moved by its grip, it stays inside the
-// window and where it was left. Only over an open project: never on the start screen or
-// Settings. The 历史 panel does not come up on a pick: only when it is asked for.
-import { inContent } from '../ui/zoom';
+// panels. It shows everything at once, on every platform (nothing waits for a hover, which a touch screen does not
+// have): the path and the elements, what is drawn next to them on the frame to add with a press (nearby.tsx), tags and
+// dimensions; then the grip that moves it, the stretch's ends as wide as the row leaves them, hide, focus, quote and
+// close; then the words, send (to the agent, which queues it) and thumbs. With the stretch, that is how several elements
+// over a time range are picked. Moved by its grip, it stays inside the window and where it was left. On a touch screen
+// every control is a finger's size (ui/touch.ts). Only over an open project: never on the start screen or Settings. The
+// 历史 panel does not come up on a pick: only when it is asked for.
 import { cleanup, computed, effect, keymap, reduceMotion, signal, Storage, Text, untracked, View, type ViewRef } from 'nsh';
+import { TOUCH } from '../ui/touch';
 import { Hint, IconButton, VerdictSplit } from '../ui/button';
 import { Chip } from '../ui/chip';
-import { dragCursor } from '../ui/cursors';
+import { floating, Grip } from '../ui/floating';
 import { SplitButton } from '../ui/select';
 import { SPRING } from '../ui/motion';
 import { Icon } from '../ui/icon';
@@ -38,6 +39,7 @@ import {
 } from './feedback';
 import { CreateChip, DimensionChip, RangeBar } from './preview-feedback';
 import { NearbyRow } from './nearby';
+import { keyLabel } from '../shortcuts';
 import { elementIcon, elementLabel } from './labels';
 import { LOOK } from '../ui/labels';
 import { comparing } from './compare';
@@ -50,6 +52,8 @@ const BOTTOM = 88;
 const FIELD_PAD = 32;
 /** The island's own colour, so it stands apart from the panels with no line round it. */
 const ISLAND = 'bg-primary-container';
+/** Its controls: a finger's size on a touch screen. */
+const SIZE = TOUCH ? 'lg' : 'sm';
 
 /** What the toolbar's send does with the words: both make them a note quoted in the chat's composer; 'send' also sends
  * the chat's message at once, with every quote gathered there. The chosen one is on Enter and the button's own half,
@@ -83,37 +87,17 @@ const keyName = (k: string) => {
     return k;
   }
 };
-const KEPT = 'moga.toolbar-at';
-/** Where it was left: from the window's left and bottom edges (px), or null for the middle. */
-const at = signal<{ x: number; b: number } | null>(null);
-void Storage.getItem(KEPT).then((v) => {
-  try {
-    const p = v && JSON.parse(v);
-    if (p && typeof p.x === 'number' && typeof p.b === 'number') at.set(p);
-  } catch {
-    // a kept place from another version: the middle again
-  }
-});
 
 export function SelectionToolbar() {
-  const hover = signal(false);
-  const dragging = signal(false);
-  // a pause over it opens it, but not while it is being moved
-  const shown = computed(() => hover() && !dragging());
-  const area = signal({ w: 0, h: 0 });
-  const width = signal(0);
-  /** The folded rows' height: where it is kept is where they are, opened or not. */
-  const rowH = signal(0);
-  const verdict = () => (writing() === 'good' || writing() === 'bad' ? (writing() as 'good' | 'bad') : null);
-  // kept inside the window however it is moved or the window resized
-  const clamp = (p: { x: number; b: number }) => ({
-    x: Math.max(0, Math.min(area().w - width(), p.x)),
-    b: Math.max(0, Math.min(area().h - rowH() - 16, p.b)),
+  const size = signal({ w: 0, h: 0 });
+  // kept inside the window however it is moved or the window resized; in the middle above the snack bar until moved
+  const float = floating({
+    key: 'moga.toolbar-at',
+    size,
+    start: (area, size) => ({ x: (area.w - size.w) / 2, b: BOTTOM }),
   });
-  const place = computed(() => clamp(at() ?? { x: (area().w - width()) / 2, b: BOTTOM }));
-  // in the window's upper half it opens downwards, so the row stays under the pointer and inside the window
-  const high = computed(() => place().b + rowH() / 2 > area().h / 2);
-  let from = { px: 0, py: 0, x: 0, b: 0 };
+  const { place } = float;
+  const verdict = () => (writing() === 'good' || writing() === 'bad' ? (writing() as 'good' | 'bad') : null);
   cleanup(keymap.bind('alt+enter', onAltEnter, { when: 'always' }));
   // the words outgrow one line of the row they share with send and the thumbs: first the field takes a row of its own
   // (on a spring, unless motion is reduced), and only then does it wrap. Short again, cleared or sent: back to one row
@@ -128,90 +112,65 @@ export function SelectionToolbar() {
     if (!reduceMotion()) words?.animateLayout({ type: 'spring', ...SPRING.spatialFast });
     wide.set(w);
   });
-  const drop = () => {
-    if (!dragging()) return;
-    dragging.set(false);
-    void Storage.setItem(KEPT, JSON.stringify(place()));
-  };
   return (
     <If when={selection() && !launching() && !settingsOpen() && !comparing()}>
-      <View class="absolute inset-0" style={{ pointerEvents: 'box-none' }} onLayout={(e) => area.set({ w: e.bounds.size.width, h: e.bounds.size.height })}>
+      <View class="absolute inset-0" style={{ pointerEvents: 'box-none' }} onLayout={float.onArea}>
         <View
           class="absolute max-w-full rounded-(--radius-xl) shadow-lg"
-          style={high() ? { left: place().x, top: area().h - place().b - rowH() - 16 } : { left: place().x, bottom: place().b }}
-          onLayout={(e) => width.set(e.bounds.size.width)}
-          onMouseEnter={() => hover.set(true)}
-          onMouseLeave={() => hover.set(false)}
+          style={{ left: place().x, bottom: place().b }}
+          onLayout={(e) => size.set({ w: e.bounds.size.width, h: e.bounds.size.height })}
           ref={spot('selection-toolbar')}
           testID="selection-toolbar"
         >
-          <View class={`w-120 max-w-full gap-(--space-3) rounded-(--radius-xl) ${ISLAND} p-(--space-5) ${high() ? 'flex-col-reverse' : ''}`}>
-            <If when={shown()}>
-              <View class={`gap-(--space-3) px-(--space-2) ${high() ? 'pb-(--space-2)' : 'pt-(--space-2)'}`} testID="selection-toolbar-more">
-                {/* what is picked: its path, and every element in it */}
-                <View class="flex-row flex-wrap items-center gap-(--space-2)">
-                  {levels().map((l, i) => (
-                    <>
-                      {i ? <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">›</Text> : null}
-                      <Press
-                        onPress={l.go}
-                        selected={l.active}
-                        class="h-8 min-w-0 max-w-full flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) hover:bg-accent selected:bg-secondary-container"
-                        accessibilityLabel={`${l.detail} ${l.label}`}
-                      >
-                        <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{l.detail}</Text>
-                        {/* the picked element in its kind's icon and colour, as its box and the nearby chips show it */}
-                        {l.element ? <Icon name={elementIcon(l.element)} size={16} tone={LOOK[elementLabel(l.element)].ink} /> : null}
-                        <Text class="min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
-                          {l.label}
-                        </Text>
-                      </Press>
-                    </>
-                  ))}
-                </View>
-                {/* what sits next to it on the frame, to add with a press */}
-                <NearbyRow />
-                <View class="flex-row flex-wrap items-center gap-(--space-2)">
-                  <CreateChip />
-                  {tagged().map((t) => (
-                    <Chip label={t} icon="hash" tone="primary" onRemove={() => tagged.set(tagged().filter((x) => x !== t))} />
-                  ))}
-                  {dimensions().map((d) => (
-                    <DimensionChip id={d.id} name={d.name} />
-                  ))}
-                  {offeredTags().map((o) => (
-                    <Chip label={o.fresh ? tr('preview.new_tag', { tag: o.tag }) : o.tag} icon="hash" tone="raised" onPress={() => tag(o.tag)} />
-                  ))}
-                </View>
+          <View class={`w-120 max-w-full gap-(--space-3) rounded-(--radius-xl) ${ISLAND} p-(--space-5)`}>
+            <View class="gap-(--space-3) px-(--space-2) pt-(--space-2)" testID="toolbar-picked">
+              {/* what is picked: its path, and every element in it */}
+              <View class="flex-row flex-wrap items-center gap-(--space-2)">
+                {levels().map((l, i) => (
+                  <>
+                    {i ? <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">›</Text> : null}
+                    <Press
+                      onPress={l.go}
+                      selected={l.active}
+                      class={`${TOUCH ? 'h-11' : 'h-8'} min-w-0 max-w-full flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) hover:bg-accent selected:bg-secondary-container`}
+                      accessibilityLabel={`${l.detail} ${l.label}`}
+                    >
+                      <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{l.detail}</Text>
+                      {/* the picked element in its kind's icon and colour, as its box and the nearby chips show it */}
+                      {l.element ? <Icon name={elementIcon(l.element)} size={16} tone={LOOK[elementLabel(l.element)].ink} /> : null}
+                      <Text class="min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
+                        {l.label}
+                      </Text>
+                    </Press>
+                  </>
+                ))}
               </View>
-            </If>
-            {/* folded: where it is and how to look at it above (grip, stretch, hide, focus, quote, close); the words, send and the
-                thumbs below. Opened or not, one width */}
-            <View class="gap-(--space-2)" onLayout={(e) => rowH.set(e.bounds.size.height)}>
+              {/* what sits next to it on the frame, to add with a press */}
+              <NearbyRow />
+              <View class="flex-row flex-wrap items-center gap-(--space-2)">
+                <CreateChip />
+                {tagged().map((t) => (
+                  <Chip label={t} icon="hash" tone="primary" size={TOUCH ? 'lg' : undefined} onRemove={() => tagged.set(tagged().filter((x) => x !== t))} />
+                ))}
+                {dimensions().map((d) => (
+                  <DimensionChip id={d.id} name={d.name} />
+                ))}
+                {offeredTags().map((o) => (
+                  <Chip
+                    label={o.fresh ? tr('preview.new_tag', { tag: o.tag }) : o.tag}
+                    icon="hash"
+                    tone="raised"
+                    size={TOUCH ? 'lg' : undefined}
+                    onPress={() => tag(o.tag)}
+                  />
+                ))}
+              </View>
+            </View>
+            {/* where it is and how to look at it (grip, stretch, hide, focus, quote, close); the words, send and the thumbs */}
+            <View class="gap-(--space-2)">
               <View class="flex-row items-center gap-(--space-2)">
                 {/* the grip: pressed and dragged, the toolbar follows, inside the window */}
-                <View
-                  class={`h-10 w-6 items-center justify-center rounded-(--radius-sm) ${dragging() ? 'bg-secondary-container' : 'hover:bg-accent'}`}
-                  style={{ cursor: dragCursor(dragging()) }}
-                  onStartShouldSetResponder={() => true}
-                  onResponderGrant={(raw) => {
-                    const e = inContent(raw);
-                    const p = place();
-                    from = { px: e.pageX, py: e.pageY, x: p.x, b: p.b };
-                    dragging.set(true);
-                  }}
-                  onResponderMove={(raw) => {
-                    const e = inContent(raw);
-                    at.set(clamp({ x: from.x + e.pageX - from.px, b: from.b - (e.pageY - from.py) }));
-                  }}
-                  onResponderRelease={drop}
-                  onResponderTerminate={drop}
-                  accessibilityLabel={tr('toolbar.move')}
-                  tooltip={<Hint>{tr('toolbar.move')}</Hint>}
-                  testID="toolbar-grip"
-                >
-                  <Icon name="grip-vertical" size={16} tone="muted-foreground" />
-                </View>
+                <Grip grip={float.grip} label={tr('toolbar.move')} testID="toolbar-grip" />
                 {/* the stretch's ends, as wide as the row leaves it */}
                 <View class="min-w-0 flex-1">
                   <RangeBar compact fill id="toolbar-range" />
@@ -220,7 +179,7 @@ export function SelectionToolbar() {
                   <IconButton
                     icon={pickedHidden() ? 'eye-off' : 'eye'}
                     label={`${pickedHidden() ? tr('timeline.show', { name: pickedTracks().join(tr('common.list_sep')) }) : tr('timeline.hide', { name: pickedTracks().join(tr('common.list_sep')) })} (H)`}
-                    size="sm"
+                    size={SIZE}
                     selected={pickedHidden()}
                     onPress={toggleHide}
                     testID="toolbar-hide"
@@ -230,7 +189,7 @@ export function SelectionToolbar() {
                   <IconButton
                     icon="scan"
                     label={`${isFocused() ? tr('preview.see_all') : tr('preview.solo')} (F)`}
-                    size="sm"
+                    size={SIZE}
                     selected={isFocused()}
                     onPress={toggleFocus}
                     testID="toolbar-focus"
@@ -239,13 +198,13 @@ export function SelectionToolbar() {
                 <If when={composition()}>
                   <IconButton
                     icon="quote"
-                    label={`${tr('preview.quote_to_chat')} (C)`}
-                    size="sm"
+                    label={`${tr('preview.quote_to_chat')} (${keyLabel('cite')})`}
+                    size={SIZE}
                     onPress={() => quoteSelection(selection())}
                     testID="toolbar-quote"
                   />
                 </If>
-                <IconButton icon="x" label={`${tr('shortcut.clear')} (Esc)`} size="sm" onPress={() => selection.set(null)} testID="toolbar-close" />
+                <IconButton icon="x" label={`${tr('shortcut.clear')} (Esc)`} size={SIZE} onPress={() => selection.set(null)} testID="toolbar-close" />
               </View>
               <View ref={(r: ViewRef) => (words = r)} class={wide() ? 'gap-(--space-2)' : 'flex-row items-end gap-(--space-2)'} testID="toolbar-words">
                 {/* the words on one line, unseen: how wide they would be */}
@@ -272,7 +231,8 @@ export function SelectionToolbar() {
                     testID="toolbar-draft"
                   />
                 </View>
-                <View class="flex-row items-end justify-end gap-(--space-2)" testID="toolbar-actions">
+                {/* toolbar-keep: what the onboarding's demo presses to keep a comment without sending it (no model is called) */}
+                <View ref={spot('toolbar-keep', () => () => void say('quote'))} class="flex-row items-end justify-end gap-(--space-2)" testID="toolbar-actions">
                   {/* send: what it does is chosen on its menu half, the keys named there */}
                   <SplitButton
                     label={sendMode() === 'quote' ? tr('toolbar.send_quote_button') : tr('toolbar.send_send_button')}
@@ -286,12 +246,19 @@ export function SelectionToolbar() {
                     }))}
                     value={sendMode()}
                     onChange={(v) => setSendMode(v as SendMode)}
+                    size={TOUCH ? 'lg' : undefined}
                     menuLabel={tr('toolbar.send_mode')}
                     align="end"
                     testID="toolbar-send"
                     menuTestID="toolbar-send-mode"
                   />
-                  <VerdictSplit value={verdict()} onChange={judge} labels={{ good: tr('common.good'), bad: tr('common.bad') }} />
+                  <VerdictSplit
+                    value={verdict()}
+                    onChange={judge}
+                    labels={{ good: tr('common.good'), bad: tr('common.bad') }}
+                    testIDs={{ good: 'toolbar-good', bad: 'toolbar-bad' }}
+                    size={TOUCH ? 'lg' : undefined}
+                  />
                 </View>
               </View>
             </View>

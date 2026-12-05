@@ -40,6 +40,7 @@ export const ICONS = [
   'badge-check',
   'ruler',
   'arrow-up',
+  'arrow-up-left',
   'bot',
   'user',
   'log-in',
@@ -174,6 +175,7 @@ export const ICONS = [
   'flame',
   'square-dashed',
   'lasso',
+  'tag',
   // the Marketplace's detail view and its links (studio/features/market-detail.tsx)
   'arrow-left',
   'share-2',

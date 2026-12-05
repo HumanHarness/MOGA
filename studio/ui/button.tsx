@@ -5,6 +5,7 @@ import { LayoutAnimation, signal, Text, View, type Accessor } from 'nsh';
 import { Button as BaseButton, Tooltip } from 'nsh/base';
 import { Icon, type IconName, type Tone } from './icon';
 import { spot } from './spot';
+import { progressFrames } from './progress';
 
 type Variant = 'filled' | 'tonal' | 'outlined' | 'text' | 'danger';
 const SURFACE: Record<Variant, string> = {
@@ -35,7 +36,8 @@ export function Button(props: {
   accessibilityLabel?: string;
   variant?: Variant;
   icon?: IconName;
-  size?: 'sm' | 'md';
+  /** sm 32 px, md 40 px, lg 44 px (a finger's: ui/touch.ts). */
+  size?: 'sm' | 'md' | 'lg';
   /** The leading half of an M3 split button: its outer corners half its height (large at sm, 32 px; large-increased at
    * md, 40 px), its right corners extra-small against the menu half (Picker split, the same size). Not radius-full: a 9999 px corner beside a 4 px one makes the
    * renderer scale both down, and the small one goes square. */
@@ -63,7 +65,7 @@ export function Button(props: {
       style={props.disabled ? { cursor: DISABLED } : undefined}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       testID={props.testID}
-      class={`flex-row items-center justify-center gap-(--space-3) ${corners()} ${sm ? 'h-8 px-(--space-4)' : 'h-10 px-(--space-6)'} ${SURFACE[v()]} disabled:opacity-40`}
+      class={`flex-row items-center justify-center gap-(--space-3) ${corners()} ${sm ? 'h-8 px-(--space-4)' : props.size === 'lg' ? 'h-11 px-(--space-6)' : 'h-10 px-(--space-6)'} ${SURFACE[v()]} disabled:opacity-40`}
     >
       {props.icon ? <Icon name={props.icon} size={sm ? 16 : 18} tone={TONE[v()]} /> : null}
       <Text
@@ -106,13 +108,7 @@ export function ProgressButton(props: {
         testID={props.testID}
         class={`h-8 flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-full) px-(--space-4) ${props.running ? 'flex-1 bg-secondary' : SURFACE.tonal} disabled:opacity-40`}
       >
-        {props.running ? (
-          <View
-            class="absolute inset-y-0 left-0 bg-primary/25"
-            style={{ width: `${Math.round((props.value() ?? 0) * 100)}%` }}
-            testID={props.testID && `${props.testID}-fill`}
-          />
-        ) : null}
+        {props.running ? <ProgressFill value={props.value} testID={props.testID && `${props.testID}-fill`} /> : null}
         <Icon name={props.running ? 'x' : props.icon} size={16} tone="secondary-foreground" />
         <Text
           class={`${props.running ? 'flex-1 truncate text-right tabular-nums' : ''} text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-secondary-foreground`}
@@ -123,6 +119,12 @@ export function ProgressButton(props: {
       </BaseButton>
     </View>
   );
+}
+
+/** The pill's fill, gliding to each step as the linear indicator's line does (ui/progress-follow.ts). */
+function ProgressFill(props: { value: Accessor<number | null>; testID?: string }) {
+  const f = progressFrames(props.value);
+  return <View class="absolute inset-y-0 left-0 bg-primary/25" style={{ width: `${(f.shown() ?? 0) * 100}%` }} testID={props.testID} />;
 }
 
 type IconVariant = 'standard' | 'tonal' | 'filled';
@@ -141,7 +143,8 @@ export function IconButton(props: {
   variant?: IconVariant;
   selected?: boolean;
   disabled?: boolean;
-  size?: 'sm' | 'md';
+  /** sm 32 px, md 40 px, lg 44 px (a finger's: ui/touch.ts). */
+  size?: 'sm' | 'md' | 'lg';
   onPress?: () => void;
   testID?: string;
 }) {
@@ -155,7 +158,7 @@ export function IconButton(props: {
           ? 'bg-secondary hover:bg-secondary/80 active:bg-secondary/70'
           : 'hover:bg-accent active:bg-muted';
   const tone = (): Tone => (props.selected || v() === 'filled' ? 'primary-foreground' : v() === 'tonal' ? 'secondary-foreground' : 'muted-foreground');
-  const box = props.size === 'sm' ? 'h-8 w-8' : 'h-10 w-10';
+  const box = props.size === 'sm' ? 'h-8 w-8' : props.size === 'lg' ? 'h-11 w-11' : 'h-10 w-10';
   return (
     <BaseButton
       ref={spot(props.testID, () => (props.disabled ? undefined : props.onPress))}
@@ -204,6 +207,8 @@ export function VerdictSplit(props: {
   onChange: (v: Verdict | null) => void;
   labels: Record<Verdict, string>;
   testIDs?: Record<Verdict, string>;
+  /** lg: 44 px tall, a finger's (ui/touch.ts); 40 px otherwise. */
+  size?: 'lg';
 }) {
   const hovered = signal<Verdict | null>(null);
   const half = (v: Verdict, corners: string) => {
@@ -220,7 +225,7 @@ export function VerdictSplit(props: {
           accessibilityLabel={props.labels[v]}
           testID={props.testIDs?.[v]}
           tooltip={<Hint>{props.labels[v]}</Hint>}
-          class={`h-10 w-12 items-center justify-center ${corners} ${look()}`}
+          class={`${props.size === 'lg' ? 'h-11' : 'h-10'} w-12 items-center justify-center ${corners} ${look()}`}
         >
           <View>
             <Icon name={v === 'good' ? 'thumbs-up' : 'thumbs-down'} size={18} tone={tone()} />

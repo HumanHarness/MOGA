@@ -3,40 +3,41 @@
 // Its rows are the library's own (the browse operation), matched here as written or a Chinese title by its pinyin, and
 // grouped by kind, compositions first. With nothing typed it starts with what is open in the preview's tabs and what
 // was opened lately in this project (kept on this computer); typed, those come first among rows that match as well.
-// The arrows move the highlight; Enter opens it as a double click in the library does; Shift+Enter puts it into the
-// message being written, as @ does (a skill as its /skill).
-import { effect, keymap, Scroll, Storage, Text, untracked, View, type ViewRef } from 'nsh';
-import { Button as Press, Dialog } from 'nsh/base';
+// What it found shows as the library does, a grid of cards with pictures or a list (palette-results.tsx), switched in
+// its header and kept on this computer. The arrows move the highlight (in two directions in the grid); Enter opens it
+// as a double click in the library does; Shift+Enter puts it into the message being written, as @ does (a skill as its
+// /skill).
+import { effect, keymap, Storage, Text, untracked, View, type ViewRef } from 'nsh';
+import { Dialog } from 'nsh/base';
 import { pinyin } from 'pinyin-pro';
 import { TextField } from '../ui/field';
 import { Chip } from '../ui/chip';
 import { dialogBox } from '../ui/dialog';
-import { Icon, type IconName, type Tone } from '../ui/icon';
 import { LOOK, kindLabel, labelOf } from '../ui/labels';
 import { op, projectId, type Ref } from '../api';
-import { active, citing, composition, draftSkill, info, openTab, paletteOpen, sessionsOpen, tabs, tell, timeline, type Tab } from '../store';
+import { active, citing, draftSkill, info, paletteOpen, sessionsOpen, tabs, tell, type Tab } from '../store';
 import { settingsOpen } from './settings-open';
-import { open as showPanel, openSide, PREVIEW } from '../panels';
+import { open as showPanel } from '../panels';
 import { windowSize } from '../ui/panel';
 import { t as tr } from 'nsh/i18n';
-import { here, scoped, scopedComputed } from '../scope';
+import { here, onScope, scoped, scopedComputed } from '../scope';
+import { Segmented } from '../ui/tabs';
 import { GuideLayer } from './guide';
-import { KIND_ICON, KIND_TITLE, MEDIA_FILTERS, SHOWN, iconOf, inkOf, keyOf, type Kind, type Listing, type Media, type Row } from './assets-library';
+import { KIND_ICON, KIND_TITLE, MEDIA_FILTERS, SHOWN, keyOf, localDetail, type Kind, type Listing, type Media, type Row } from './assets-library';
 import { open as openRow, opens, refOf } from './assets-actions';
 import { countOf } from './assets-filters';
-import { pickLayer, seek } from './feedback';
-import { iconOfTrack } from './labels';
+import { openElement } from './open-element';
 import { REF_ICON } from './draft';
+import { Results, step, type ChipKind, type El, type Entry, type Group, type Item, type Layout } from './palette-results';
 
 /** Where the palette sits: in the upper part of the window, as a search sheet does. */
 const PALETTE_WIDTH = 640;
+/** Wider for the grid: room for three or four cards across (less in a narrow window). */
+const PALETTE_GRID_WIDTH = 880;
 const PALETTE_TOP = 96;
 /** How many rows one kind shows at most, and with chips on (the list is what was asked for). */
 const PER_GROUP = 8;
 const PER_GROUP_FILTERED = 50;
-/** How far into an element's stretch the playhead lands: at its very start it is often still coming in (behind a
- * transition, or not drawn yet), so the outline would sit on what was there before. */
-const LAND_S = 0.5;
 /** How many opened things a project keeps on this computer. */
 const RECENT_MAX = 50;
 /** Every kind the library lists: 素材 covers the components, videos, media, codebases, websites and documents. */
@@ -82,19 +83,15 @@ export function matchScore(fields: string[], query: string): number {
 }
 
 // ---- what can be found: the library's rows, and the elements of every composition (found by name and words)
-/** An element as the search operation finds it (search kind element). */
-type El = { composition: string; id: string; name?: string; type?: string; in?: string; time?: string; text?: string };
-/** What the chips narrow by: the library's kinds, and elements after compositions. */
-type ChipKind = Kind | 'element';
+/** The chips: the library's kinds, and elements after compositions. */
 const CHIPS: ChipKind[] = [SHOWN[0]!, 'element', ...SHOWN.slice(1)];
-type Entry = { key: string; chip: ChipKind; title: string; detail: string; fields: string[]; row?: Row; el?: El };
 const elementKey = (e: El) => `element:${e.composition}#${e.id}`;
 const titleOf = (composition: string) => info()?.compositions.find((c) => c.name === composition)?.title ?? composition;
 const ofRow = (r: Row): Entry => ({
   key: keyOf(r),
   chip: ASSET_KINDS.includes(r.kind) ? 'asset' : r.kind,
   title: r.title,
-  detail: r.detail,
+  detail: localDetail(r.detail),
   fields: [r.title, r.name, r.detail, ...r.tags],
   row: r,
 });
@@ -156,11 +153,16 @@ const counts = scoped<Listing['counts'] | undefined>(undefined);
 const kinds = scoped<ChipKind[]>([]);
 const media = scoped<Media[]>([]);
 const hi = scoped(0);
-/** An element chosen in a composition whose timeline is still on its way: picked once it is in. */
-const pending = scoped<El | null>(null);
 
-type Group = ChipKind | 'open' | 'recent';
-type Item = { entry: Entry; group: Group };
+/** Grid or list, kept on this computer; the grid at first. */
+const layout = scoped<Layout>('grid');
+onScope((w) => void Storage.getItem('moga.palette-view').then((v) => (v === 'grid' || v === 'list') && layout.of(w).set(v)));
+function setLayout(v: Layout) {
+  layout.set(v);
+  void Storage.setItem('moga.palette-view', v);
+}
+/** How many cards a line of the grid holds now (1 in the list). */
+const columns = scoped(1);
 
 const items = scopedComputed<Item[]>(() => {
   const q = query().trim();
@@ -219,9 +221,6 @@ const groupTitle = (g: Group) =>
   g === 'open' ? tr('palette.g.open') : g === 'recent' ? tr('palette.g.recent') : g === 'element' ? tr('palette.element') : KIND_TITLE(g);
 const toggleKind = (k: ChipKind) => kinds.set(kinds().includes(k) ? kinds().filter((x) => x !== k) : [...kinds(), k]);
 const toggleMedia = (m: Media) => media.set(media().includes(m) ? media().filter((x) => x !== m) : [...media(), m]);
-/** An entry's icon and its colour: a library row's as the library draws it, an element's as the timeline draws its track. */
-const iconOfEntry = (e: Entry): IconName => (e.row ? iconOf(e.row) : iconOfTrack({ type: e.el?.type ?? '' }));
-const inkOfEntry = (e: Entry): Tone => (e.row ? inkOf(e.row) : LOOK[(e.el?.type && kindLabel(e.el.type)) || labelOf(undefined)].ink);
 
 function close() {
   paletteOpen.set(false);
@@ -243,13 +242,6 @@ function cite(e: Entry) {
   else citing.set(refOfEntry(e));
   tell(tr('palette.cited', { title: e.title }));
 }
-/** An element: its composition in a preview tab (added when it is not one), then the playhead where it comes in and the
- * element picked, as a click on it in the preview does. */
-function openElement(el: El) {
-  pending.set(el);
-  openTab({ kind: 'composition', name: el.composition });
-  openSide(PREVIEW);
-}
 /** Takes the highlighted row: opens it as the library does, or with Shift puts it into the message (what cannot go
  * there opens; what has no tab, a subtitle or a template, goes into the message). */
 function choose(withShift: boolean, i = hi()) {
@@ -261,7 +253,8 @@ function choose(withShift: boolean, i = hi()) {
   if (!e.el || withShift) remember(e.key, e.el);
   if (citable(e) && (withShift || !tabbed(e))) return cite(e);
   settingsOpen.set(false);
-  if (e.el) openElement(e.el);
+  // the playhead where it comes in and the element picked, as a click on it in the preview does; kept once picked
+  if (e.el) openElement({ ...e.el, done: () => remember(elementKey(e.el!), e.el) });
   else if (e.row) openRow(e.row);
 }
 
@@ -345,31 +338,15 @@ export function Palette() {
     }, 80);
     return () => clearTimeout(wait);
   });
-  // an element chosen: once its composition's timeline is in, the playhead goes where it comes in and it is picked
-  effect(() => {
-    const el = pending();
-    const tl = timeline();
-    if (!el || !tl || composition() !== el.composition || tl.composition !== el.composition) return;
-    untracked(() => {
-      pending.set(null);
-      const parts = tl.tracks.flatMap((t) => t.parts).filter((x) => x.layer === el.id);
-      const part = parts.find((x) => !el.in || x.scene === el.in) ?? parts[0];
-      if (!part) return;
-      seek(part.start + Math.min(LAND_S, (part.end - part.start) / 2));
-      pickLayer(part.scene, part.layer);
-      remember(elementKey(el), el);
-    });
-  });
   // a new list starts with its best row highlighted
   effect(() => {
     items();
     untracked(() => hi.set(0));
   });
   const refs: ViewRef[] = [];
-  const move = (by: number) => {
-    const n = items().length;
-    if (!n) return;
-    hi.set((hi() + by + n) % n);
+  const move = (key: 'up' | 'down' | 'left' | 'right') => {
+    if (!items().length) return;
+    hi.set(step(items(), columns(), hi(), key));
     refs[hi()]?.reveal({ vertical: 'nearest' });
   };
   // while it is open the arrows, Enter and Shift+Enter are the palette's, over the field that has the focus
@@ -377,8 +354,10 @@ export function Palette() {
     if (!paletteOpen()) return;
     return keymap.bind(
       {
-        up: () => move(-1),
-        down: () => move(1),
+        up: () => move('up'),
+        down: () => move('down'),
+        // across a line of cards (in the list they are the field's, to move the caret)
+        ...(layout() === 'grid' ? { left: () => move('left'), right: () => move('right') } : {}),
         enter: () => choose(false),
         'shift+enter': () => choose(true),
         escape: close,
@@ -395,23 +374,41 @@ export function Palette() {
       onOpenChange={({ open }) => !open && close()}
       // concentric corners: the sheet's (--radius-xl, 28) is the field's and the rows' (--radius-lg, 16) plus its padding (--space-4, 12)
       accessibilityLabel={tr('palette.label')}
-      style={{ ...dialogBox(PALETTE_WIDTH), marginTop: PALETTE_TOP, maxHeight: windowSize().height - 2 * PALETTE_TOP }}
+      style={{
+        ...dialogBox(layout() === 'grid' ? PALETTE_GRID_WIDTH : PALETTE_WIDTH),
+        marginTop: PALETTE_TOP,
+        maxHeight: windowSize().height - 2 * PALETTE_TOP,
+      }}
       class="mx-auto gap-(--space-3) overflow-hidden rounded-(--radius-xl) bg-surface-container-high p-(--space-4) shadow-lg"
       backdropClass="absolute inset-0 bg-scrim/40"
       backdropTestID="palette-backdrop"
       testID="palette"
     >
-      <TextField
-        value={query()}
-        onChange={query.set}
-        onSubmit={() => paletteOpen() && choose(false)}
-        autoFocus
-        large
-        icon="search"
-        label={tr('palette.label')}
-        placeholder={tr('palette.placeholder')}
-        testID="palette-input"
-      />
+      {/* the field, and grid or list as the library's header switches them */}
+      <View class="flex-row items-center gap-(--space-3)">
+        <View class="flex-1">
+          <TextField
+            value={query()}
+            onChange={query.set}
+            onSubmit={() => paletteOpen() && choose(false)}
+            autoFocus
+            large
+            icon="search"
+            label={tr('palette.label')}
+            placeholder={tr('palette.placeholder')}
+            testID="palette-input"
+          />
+        </View>
+        <Segmented
+          value={layout()}
+          onChange={setLayout}
+          testID="palette-view"
+          items={[
+            { value: 'grid', label: tr('library.grid'), icon: 'layout-grid' },
+            { value: 'list', label: tr('library.list'), icon: 'list' },
+          ]}
+        />
+      </View>
       {/* the library's kinds, several at once; with 素材 on, what kind of 素材 too */}
       <View class="flex-row flex-wrap gap-(--space-2)" accessibilityLabel={tr('palette.filter')} testID="palette-kinds">
         {CHIPS.map((k) => (
@@ -438,51 +435,19 @@ export function Palette() {
             ))
           : null}
       </View>
-      <Scroll class="shrink" contentClass="gap-(--space-1)" testID="palette-results">
-        {items().length === 0 && query().trim() ? (
-          <Text
-            class="px-(--space-4) py-(--space-6) text-center text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground"
-            testID="palette-empty"
-          >
-            {tr('palette.empty', { q: query().trim() })}
-          </Text>
-        ) : null}
-        {items().map((it, i) => (
-          <>
-            {it.group !== items()[i - 1]?.group ? (
-              <Text
-                class="px-(--space-4) pb-(--space-1) pt-(--space-3) text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground"
-                testID={`palette-group-${it.group}`}
-              >
-                {groupTitle(it.group)}
-              </Text>
-            ) : null}
-            <Press
-              ref={(r: ViewRef) => (refs[i] = r)}
-              onPress={() => choose(false, i)}
-              selected={i === hi()}
-              class="h-12 flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-4) hover:bg-accent selected:bg-secondary-container"
-              accessibilityLabel={`${it.entry.title} · ${it.entry.detail}`}
-              testID={`palette-row-${it.entry.key}`}
-            >
-              <View class="w-8 items-center">
-                <Icon name={iconOfEntry(it.entry)} size={20} tone={i === hi() ? 'on-secondary-container' : inkOfEntry(it.entry)} />
-              </View>
-              <View class="flex-1">
-                <Text
-                  class={`truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium ${i === hi() ? 'text-on-secondary-container' : 'text-foreground'}`}
-                >
-                  {it.entry.title}
-                </Text>
-                <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{it.entry.detail}</Text>
-              </View>
-            </Press>
-          </>
-        ))}
-      </Scroll>
+      <Results
+        items={items()}
+        hi={hi()}
+        layout={layout()}
+        groupTitle={groupTitle}
+        onChoose={(i) => choose(false, i)}
+        onColumns={columns.set}
+        refs={refs}
+        empty={items().length === 0 && query().trim() ? tr('palette.empty', { q: query().trim() }) : undefined}
+      />
       {/* what the keys do on the highlighted row */}
       <View class="flex-row items-center gap-(--space-4) px-(--space-4) pt-(--space-1)" testID="palette-keys">
-        <Keys keys={['up', 'down']} label={tr('palette.move')} />
+        <Keys keys={layout() === 'grid' ? ['left', 'up', 'down', 'right'] : ['up', 'down']} label={tr('palette.move')} />
         <Keys keys={['enter']} label={cur() && citable(cur()!) && tabbed(cur()!) ? tr('palette.preview') : tr('palette.open')} />
         {cur() && citable(cur()!) ? <Keys keys={['shift+enter']} label={tr('palette.cite')} /> : null}
         <View class="flex-1" />

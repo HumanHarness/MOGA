@@ -10,6 +10,7 @@ import path from 'node:path';
 import type { Project } from './project.ts';
 import { componentsDir } from './components.ts';
 import { idOf, MEDIA_ID, MEDIA_REF, pathOf } from './media-ids.ts';
+import { normaliseTags, TAGS_PER_ITEM } from './tags.ts';
 
 /** A stretch of a video, a sound or a composition and what happens in it. Seconds on its own clock. */
 export type Span = { from: number; to: number; text: string };
@@ -169,20 +170,37 @@ export function writeDescription(
     return { ref: r, removed: true };
   }
   const spans = (i.spans ?? [])
-    .map((m) => ({ from: +Number(m.from).toFixed(3), to: +Number(m.to).toFixed(3), text: String(m.text).trim() }))
+    .map((m) => ({
+      from: +Number(m.from).toFixed(3),
+      to: +Number(m.to).toFixed(3),
+      text: String(m.text).trim(),
+    }))
     .filter((m) => m.text && Number.isFinite(m.from) && Number.isFinite(m.to))
     .sort((a, b) => a.from - b.from);
   for (const m of spans) if (m.to < m.from) throw new Error(`span "${m.text}" ends (${m.to}) before it starts (${m.from})`);
   const d: Description = {
     text: i.text.trim(),
     ...(spans.length ? { spans } : {}),
-    ...(i.tags?.length ? { tags: [...new Set(i.tags.map((t) => t.trim()).filter(Boolean))] } : {}),
+    ...(normaliseTags(i.tags).length ? { tags: normaliseTags(i.tags, TAGS_PER_ITEM) } : {}),
     of,
     at: new Date().toISOString(),
   };
   all[r] = d;
   save(p, all);
   return { ref: r, description: d };
+}
+
+/** Keeps only the tags of a description that keep says to (a tag taken off the item goes from its description too);
+ * the description is otherwise as it was, still of what it described. */
+export function keepDescribedTags(p: Project, ref: string, keep: (tag: string) => boolean) {
+  const all = readDescriptions(p);
+  const d = all[ref];
+  if (!d?.tags?.length) return;
+  const tags = normaliseTags(d.tags, Infinity).filter(keep);
+  if (tags.length === d.tags.length) return;
+  if (tags.length) d.tags = tags;
+  else delete d.tags;
+  save(p, all);
 }
 
 function save(p: Project, all: Record<string, Description>) {

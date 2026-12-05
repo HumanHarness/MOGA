@@ -14,7 +14,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { TasteRule } from '../core/types.ts';
 import { componentsDir, moduleCode } from './components.ts';
-import { folderPath, itemsIn, moveTo, type Item } from './organize.ts';
+import { mediaItem } from './media-info.ts';
+import { folderPath, itemsIn, moveTo, tag as tagItems, type Item } from './organize.ts';
+import { tagReader } from './item-tags.ts';
+import { normaliseTags, packageTags } from './tags.ts';
 import { buildsAlone, folderFiles, hashesOf } from './packages.ts';
 import {
   BUNDLE_KINDS,
@@ -33,6 +36,8 @@ import {
   isMediaName,
   MAX_MEDIA_BYTES,
   MAX_MEDIA_FILE,
+  MEDIA_TYPES,
+  PICTURES,
   zipPackage,
   TOKEN_NAME,
   RULE_ID,
@@ -40,6 +45,7 @@ import {
   VERSION,
   type BundleKind,
   type BundleManifest,
+  type ItemsManifest,
 } from './package-format.ts';
 import type { Project } from './project.ts';
 import { codeRuleDir, ownTasteRule, putTasteRule } from './taste.ts';
@@ -90,15 +96,24 @@ export function itemFiles(dir: string, i: { kind: BundleKind; name: string }): F
   const rule = ownTasteRule(dir, i.name);
   return rule ? { [`taste/${i.name}.json`]: new TextEncoder().encode(JSON.stringify(rule, null, 2) + '\n') } : {};
 }
+/** A media file a bundle could carry but for its name (the format names media in Latin letters). */
+const isMediaFile = (rel: string) => [...MEDIA_TYPES, ...PICTURES].some((x) => rel.toLowerCase().endsWith(`.${x}`));
 const hashOf = (files: Files) => (Object.keys(files).length ? contentHash(hashesOf(files)) : null);
 
 export type Skipped = { kind: string; name: string; why: string };
 
 /** What a folder would bundle, and what it leaves out with why. */
-export function folderContents(p: Project, folder: string): { items: { kind: BundleKind; name: string }[]; skipped: Skipped[] } {
+export const folderContents = (p: Project, folder: string) => contentsOf(p, itemsIn(p, folder));
+
+/** What a bundle of these library items (rows as browse names them: a media file by its path under media/) would hold,
+ * and what it leaves out with why. */
+export function contentsOf(p: Project, picked: Item[]): { items: { kind: BundleKind; name: string }[]; skipped: Skipped[] } {
   const items: { kind: BundleKind; name: string }[] = [];
   const skipped: Skipped[] = [];
-  for (const i of itemsIn(p, folder).sort((a, b) => keyOf(a).localeCompare(keyOf(b)))) {
+  const seen = new Set<string>();
+  for (const i of [...picked].sort((a, b) => keyOf(a).localeCompare(keyOf(b)))) {
+    if (seen.has(keyOf(i))) continue;
+    seen.add(keyOf(i));
     if (i.kind === 'component' || i.kind === 'skill' || i.kind === 'rule' || i.kind === 'token') {
       const it = { kind: i.kind, name: i.name };
       if (Object.keys(itemFiles(p.dir, it)).length) items.push(it);
@@ -122,7 +137,13 @@ export function folderContents(p: Project, folder: string): { items: { kind: Bun
       const it = { kind: 'media' as const, name: itemOfPath(i.name)!.name };
       if (Object.keys(itemFiles(p.dir, it)).length) items.push(it);
       else skipped.push({ ...it, why: 'it is gone' });
-    } else
+    } else if (i.kind === 'media' && i.name.startsWith('media/') && isMediaFile(i.name))
+      skipped.push({
+        kind: i.kind,
+        name: i.name,
+        why: 'its file name: a package names media in Latin letters, digits, spaces, ".", "-" and "_" (rename it with move_media)',
+      });
+    else
       skipped.push({
         kind: i.kind,
         name: i.name,
@@ -132,19 +153,51 @@ export function folderContents(p: Project, folder: string): { items: { kind: Bun
   return { items, skipped };
 }
 
-export type BundleOptions = { name?: string; version: string; title?: string; description?: string; license?: string; previews?: Files };
+export type BundleOptions = { name?: string; version: string; title?: string; description?: string; license?: string; tags?: string[]; previews?: Files };
 
-/** Packs a library folder into one bundle (its bytes, manifest and what it left out), checked as an import checks it. */
-export function packFolder(p: Project, folder: string, o: BundleOptions): { bytes: Uint8Array; manifest: BundleManifest; skipped: Skipped[] } {
-  const at = folderPath(folder);
-  if (!at) throw new Error('name the folder to bundle');
-  const last = at.split('/').at(-1)!;
+/** A bundle's items each with its tags here, and the tags they share most: the bundle's own unless it is given some. */
+export function bundleTags<I extends { kind: BundleKind; name: string }>(p: Project, items: I[]): { items: (I & { tags?: string[] })[]; tags: string[] } {
+  const tagsOf = tagReader(p);
+  const tagged = items.map((i) => ({ ...i, ...(tagsOf(filedAs(i)).length ? { tags: tagsOf(filedAs(i)) } : {}) }));
+  return {
+    items: tagged,
+    tags: packageTags(
+      [],
+      tagged.map((i) => i.tags ?? []),
+    ),
+  };
+}
+
+/** The folder picked items are filed in when imported: the bundle's title, or its name when the title is no folder name. */
+function ownFolder(title: string, name: string): string {
+  try {
+    return folderPath(title.replaceAll('/', ' ')) || name;
+  } catch {
+    return name;
+  }
+}
+
+/** What to bundle: a library folder (what is filed in it and below), or the library items picked one by one. */
+export type BundleSource = { folder?: string; items?: Item[] };
+
+/** Packs a library folder, or the items picked, into one bundle (its bytes, manifest and what it left out), checked as
+ * an import checks it. Picked items have no folder of their own: an import files them in one named after the package. */
+export function packFolder(p: Project, from: string | BundleSource, o: BundleOptions): { bytes: Uint8Array; manifest: BundleManifest; skipped: Skipped[] } {
+  const src = typeof from === 'string' ? { folder: from } : from;
+  const at = src.items ? null : folderPath(src.folder ?? '');
+  if (!src.items && !at) throw new Error('name the folder to bundle');
+  if (src.items && !src.items.length) throw new Error('name the items to bundle');
+  if (src.items && !o.name) throw new Error('give name: a bundle of picked items has no folder to take it from');
+  const last = at ? at.split('/').at(-1)! : o.name!.split('/').at(-1)!;
   const name = o.name ?? last.toLowerCase();
   if (!NAME.test(name))
     throw new Error(`invalid package name "${name}": give name (lowercase letters, digits and -, with an optional @scope/), e.g. motion-kit`);
   if (!VERSION.test(o.version || '')) throw new Error(`invalid version "${o.version}": use major.minor.patch, e.g. 1.0.0`);
-  const { items, skipped } = folderContents(p, at);
-  if (!items.length) throw new Error(`folder "${at}" holds no components, skills, rules, colour looks, tokens or media of this project's to bundle`);
+  const { items, skipped } = at ? folderContents(p, at) : contentsOf(p, src.items!);
+  if (!items.length)
+    throw new Error(
+      `${at ? `folder "${at}" holds` : 'the items picked are'} no components, skills, rules, colour looks, tokens or media of this project's to bundle`,
+    );
   const files: Files = {};
   for (const i of items) {
     const f = itemFiles(p.dir, i);
@@ -162,6 +215,17 @@ export function packFolder(p: Project, folder: string, o: BundleOptions): { byte
     if (b.length > MAX_MEDIA_FILE) throw new Error(`${rel}: ${(b.length / 1048576).toFixed(1)} MB; a media file is at most ${MAX_MEDIA_FILE / 1048576} MB`);
   if (media.reduce((n, [, b]) => n + b.length, 0) > MAX_MEDIA_BYTES) throw new Error(`a bundle's media are at most ${MAX_MEDIA_BYTES / 1048576} MB together`);
   const hashes = hashesOf(files);
+  const { items: tagged, tags: shared } = bundleTags(p, items);
+  const tags = o.tags !== undefined ? normaliseTags(o.tags) : shared;
+  // a media item says what it is, so the Marketplace lists it with the media of its type; without ffmpeg, it does not
+  const described = tagged.map((i) => {
+    if (i.kind !== 'media') return i;
+    try {
+      return { ...mediaItem(p, i.name), ...(i.tags ? { tags: i.tags } : {}) };
+    } catch {
+      return i;
+    }
+  });
   const manifest: BundleManifest = {
     format: 1,
     kind: 'bundle',
@@ -170,8 +234,10 @@ export function packFolder(p: Project, folder: string, o: BundleOptions): { byte
     title: o.title ?? last,
     description: o.description ?? '',
     license: checkLicense(o.license ?? 'MIT'),
-    folder: at,
-    items,
+    folder: at ?? ownFolder(o.title ?? last, last),
+    items: described,
+    // given, its own; else what its items share most
+    ...(tags.length ? { tags } : {}),
     files: hashes,
     hash: contentHash(hashes),
   };
@@ -239,7 +305,7 @@ const textOf = (files: Files) =>
     .join('\n');
 
 /** Which of a bundle's items an ask names: "<kind>:<name>", or a name only one item has. */
-export function pickItems(m: BundleManifest, asked: string[]): ItemRef[] {
+export function pickItems(m: ItemsManifest, asked: string[]): ItemRef[] {
   return asked.map((a) => {
     const typed = (BUNDLE_KINDS as readonly string[]).includes(a.slice(0, a.indexOf(':')));
     const hit = m.items.filter((i) => (typed ? keyOf(i) === a : i.name === a));
@@ -250,7 +316,7 @@ export function pickItems(m: BundleManifest, asked: string[]): ItemRef[] {
 }
 
 /** The items asked for, the bundle's tokens they use (and the tokens those use), and its other items they name. */
-export function withNeeds(m: BundleManifest, files: Files, picked: ItemRef[]): { items: ItemRef[]; required: string[]; related: string[] } {
+export function withNeeds(m: ItemsManifest, files: Files, picked: ItemRef[]): { items: ItemRef[]; required: string[]; related: string[] } {
   const of = (i: ItemRef) => Object.fromEntries(Object.entries(files).filter(([rel]) => belongs(rel, i)));
   const tokens = m.items.filter((i) => i.kind === 'token');
   const chosen = new Map(picked.map((i) => [keyOf(i), i]));
@@ -273,7 +339,7 @@ export function withNeeds(m: BundleManifest, files: Files, picked: ItemRef[]): {
 /** Imports a bundle: every item checked first, then each put where it lives and filed in the bundle's folder. */
 export function importBundle(p: Project, bytes: Uint8Array, o: { replace?: boolean; url?: string; folder?: string; items?: string[] } = {}): BundleImport {
   const { manifest: m, files, remote } = readAny(bytes);
-  if (m.kind !== 'bundle') throw new Error('this package is one component; import it with import_package');
+  if (m.kind !== 'bundle' && m.kind !== 'media') throw new Error('this package is one component; import it with import_package');
   const rec = bundleRecords(p)[m.name];
   const out: BundleImport = {
     name: m.name,
@@ -379,6 +445,8 @@ export function importBundle(p: Project, bytes: Uint8Array, o: { replace?: boole
   for (const x of plan) if (x.item.kind === 'component') moduleCode(p.dir, x.item.name);
   const folder = folderPath(o.folder ?? m.folder);
   if (folder) moveTo(p, items.map(target).map(filedAs), folder);
+  // each item's tags come with it, beside any it had here
+  for (const i of items) if (i.tags?.length) tagItems(p, [filedAs(target(i))], { add: i.tags });
   out.folder = folder;
   // a few items at a time add to what came from this bundle before; the whole bundle is all of it
   const kept = only && rec ? rec.items : {};

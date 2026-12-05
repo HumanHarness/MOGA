@@ -16,6 +16,8 @@ import { dragAt, draggingTab, dropAt } from '../panels';
 import { DragHandle, slotAmong, type DragMoves } from '../ui/panel';
 import { openFormat } from './format';
 import { TabPeek } from './tab-card';
+import { startPublishItems } from './publish';
+import { tabItem } from './publish-pick';
 import { iconsOnly, setTabs, tabNames, tabsLayout, tabsPlace, type TabsPlace } from './tab-layout';
 import { boxOf, columnRefs, gridSlot, inside, pin, pinKey, pinnable, pinned, pins, unpin, type Box } from './pins';
 import { bind, here, scoped } from '../scope';
@@ -32,6 +34,12 @@ export const pinAndPlaces = (t: Tab | undefined): TabMenuItem[] => [
   ...PLACES.filter((p) => p !== tabsPlace()).map((p) => ({ label: placeTitle(p), onSelect: () => setTabs({ place: p }) })),
 ];
 
+/** A tab showing what a bundle can carry offers to publish it, as its row in the library does. */
+function publishTab(t: Tab | undefined): TabMenuItem[] {
+  const it = t && tabItem(t);
+  return t && it ? [{ label: tr('publish.item_menu'), onSelect: () => startPublishItems([{ ...it, title: tabTitle(t), detail: '', tags: [] }]) }] : [];
+}
+
 // a tab's right-click menu, as in a browser: close it, the others, or the ones to its right
 export type TabMenuItem = { label: string; disabled?: boolean; onSelect: () => void };
 const tabMenu = (i: number): TabMenuItem[] => [
@@ -47,6 +55,8 @@ const tabMenu = (i: number): TabMenuItem[] => [
         },
       ]
     : []),
+  // what it shows, to the Marketplace (a media file, a skill or a rule; signed out, it asks to sign in first)
+  ...publishTab(tabs()[i]),
   { label: tr('preview.tab_close'), onSelect: () => closeTab(i) },
   { label: tr('preview.tab_close_others'), disabled: tabs().length < 2, onSelect: () => closeOtherTabs(i) },
   { label: tr('preview.tab_close_right'), disabled: i >= tabs().length - 1, onSelect: () => closeTabsRight(i) },
@@ -277,7 +287,8 @@ export function OpenTabs(props: { add?: boolean; vertical?: boolean } = {}) {
   );
   return (
     <View
-      class={v ? 'flex-1 gap-(--space-1)' : 'flex-1 flex-row items-center gap-(--space-1)'}
+      // down the column the list is as tall as its tabs, up to the room there is: the element list under it takes the rest
+      class={v ? 'min-h-0 shrink gap-(--space-1)' : 'flex-1 flex-row items-center gap-(--space-1)'}
       ref={(r: ViewRef) => {
         row = r;
         if (v) columnRefs().list = r;
@@ -289,7 +300,7 @@ export function OpenTabs(props: { add?: boolean; vertical?: boolean } = {}) {
       </If>
       <Scroll
         horizontal={!v}
-        class="flex-1"
+        class={v ? 'min-h-0 shrink grow-0' : 'flex-1'}
         testID="tab-strip"
         ref={(r) => (strip = r)}
         scrollEventThrottle={50}

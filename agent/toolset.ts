@@ -54,6 +54,8 @@ export const STUDIO_ONLY = new Set(
  * agent names one, but neither MCP's tool list nor load_tools offers them. */
 export const REPLACED: Record<string, string> = {
   elements_at: 'timeline',
+  // the preview's way up a level; list_compositions says what each composition nests
+  used_in: 'list_compositions',
   diff: 'history',
   changes: 'history',
   show: 'history',
@@ -139,6 +141,7 @@ export const AREAS: [string, string[]][] = [
       'read_document',
       'remove',
       'folder',
+      'tag',
       'import_item',
       'export_item',
       'update_original',
@@ -150,7 +153,19 @@ export const AREAS: [string, string[]][] = [
   ['Files on disk', ['write', 'edit', 'ls', 'find', 'grep', 'bash']],
   [
     'Packages and MOGA Hub',
-    ['pack_component', 'pack_folder', 'folder_bundle', 'pack_project_package', 'import_package', 'downloads', 'fetch_media', 'media_state'],
+    [
+      'pack_component',
+      'pack_folder',
+      'folder_bundle',
+      'pack_project_package',
+      'pack_media',
+      'set_media_info',
+      'package_tags',
+      'import_package',
+      'downloads',
+      'fetch_media',
+      'media_state',
+    ],
   ],
 ];
 

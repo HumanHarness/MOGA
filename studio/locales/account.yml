@@ -1,16 +1,6 @@
 # A MOGA Hub account: signing in, publishing, the name and picture on what one publishes (features/account.tsx).
 _version: 2
 
-account.publish_menu:
-  en: 'Publish to the online library'
-  zh: '发布到在线素材库'
-  zh-Hant: '發佈到線上素材庫'
-  ja: 'オンライン素材庫に公開'
-  ko: '온라인 소재함에 게시'
-  es: 'Publicar en la biblioteca en línea'
-  de: 'In der Online-Bibliothek veröffentlichen'
-  fr: 'Publier dans la bibliothèque en ligne'
-  pt: 'Publicar na biblioteca online'
 account.sign_in_title:
   en: 'Sign in to MOGA'
   zh: '登录 MOGA'
@@ -621,16 +611,6 @@ account.bundle_empty:
   de: 'Nichts zu veröffentlichen: keine Komponenten, Skills, Regeln, Farblooks, Tokens oder Medien dieses Projekts im Ordner'
   fr: 'Rien à publier : aucun composant, compétence, règle, look couleur, token ou média de ce projet dans ce dossier'
   pt: 'Nada para publicar: a pasta não tem componentes, habilidades, regras, looks de cor, tokens ou mídias deste projeto'
-account.bundle_skipped:
-  en: 'Left out (a bundle carries components, skills, rules and media of this project): %{items}'
-  zh: '不会包含（只打包这个工程的组件、技能、规则和素材）：%{items}'
-  zh-Hant: '不會包含（只打包這個工程的組件、技能、規則和素材）：%{items}'
-  ja: '含まれないもの（このプロジェクトのコンポーネント、スキル、ルール、素材のみ）：%{items}'
-  ko: '포함되지 않음(이 프로젝트의 컴포넌트, 스킬, 규칙, 소재만 묶음): %{items}'
-  es: 'Se quedan fuera (solo componentes, habilidades, reglas y medios de este proyecto): %{items}'
-  de: 'Nicht enthalten (nur Komponenten, Skills, Regeln und Medien dieses Projekts): %{items}'
-  fr: 'Laissés de côté (seulement composants, compétences, règles et médias de ce projet) : %{items}'
-  pt: 'Ficam de fora (só componentes, habilidades, regras e mídias deste projeto): %{items}'
 account.bundle_limits:
   en: 'Code, text and pictures up to 32 MB; footage and sound up to 256 MB each, 1 GB in all.'
   zh: '代码、文本、图片最多 32 MB；视频和音频每个最多 256 MB，共 1 GB。'

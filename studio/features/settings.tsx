@@ -24,7 +24,7 @@ import { DiagnosticsPage } from './diagnostics';
 import { BetaPage } from './beta';
 import { track } from './consent';
 import { spot } from '../ui/spot';
-import { op, server, DEFAULT_SERVER } from '../api';
+import { op, server, DEFAULT_SERVER, WEB } from '../api';
 import {
   afterSaying,
   defaultEngine,
@@ -46,7 +46,7 @@ import { launchStyle, setLaunchStyle, type LaunchStyle } from './splash';
 import { settingsOpen } from './settings-open';
 import { open, panels, subs, toggleSub } from '../panels';
 import { Button as Press } from 'nsh/base';
-import { ACTIONS, custom, keysOf, setKeys, shown, type Action } from '../shortcuts';
+import { ACTIONS, custom, keyLabel, keysOf, setKeys, shown, type Action } from '../shortcuts';
 import { UpdateRow } from './update';
 import { resetZoom, STEPS, uiZoom, zoomIn, zoomLabel, zoomOut, ZOOMS } from '../ui/zoom';
 import { CAMERA, cameraEnabled, setCameraEnabled } from './camera';
@@ -310,11 +310,6 @@ scopeEffect(() => {
   if (settingsOpen()) track('settings_opened', { section: section() });
 });
 
-/** An action's keys as this platform writes them (⌘+), for a sentence. */
-const keyLabel = (id: string) => {
-  const a = ACTIONS.find((x) => x.id === id);
-  return (a && shown(keysOf(a))) ?? '';
-};
 /** The interface zoom (the desktop): smaller, the level, bigger, and back to actual size. */
 function ZoomPick() {
   return (
@@ -593,7 +588,13 @@ export function Page(props: { id: Section }) {
       return (
         <>
           <Row title={tr('settings.folders')} body={tr('settings.folders_body')}>
-            <Folders />
+            {WEB ? (
+              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="folders-desktop-only">
+                {tr('web.folders_desktop_only')}
+              </Text>
+            ) : (
+              <Folders />
+            )}
           </Row>
           <Row title={tr('settings.server')} body={tr('settings.server_body', { server: DEFAULT_SERVER })}>
             <TextField

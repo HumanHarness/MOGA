@@ -18,6 +18,7 @@ import {
   SORTS,
   SORT_LABEL,
   kinds,
+  listing,
   media,
   order,
   orderIcon,
@@ -26,6 +27,7 @@ import {
   setSort,
   setView,
   sort,
+  tagFilter,
   type Kind,
   type Media,
   view,
@@ -35,7 +37,13 @@ import {
 export const countOf = (c: Partial<Record<Kind, number>> | undefined, k: Kind) =>
   (c?.[k] ?? 0) + (k === 'asset' ? (c?.component ?? 0) + (c?.reference ?? 0) + (c?.media ?? 0) + (c?.codebase ?? 0) + (c?.site ?? 0) : 0);
 /** What narrows the list beyond the search: a kind, a kind of 素材 (only while 素材 is on), or other projects. */
-export const filtersOn = () => (scope() !== 'here' ? 1 : 0) + kinds().length + (kinds().includes('asset') ? media().length : 0);
+export const filtersOn = () => (scope() !== 'here' ? 1 : 0) + kinds().length + (kinds().includes('asset') ? media().length : 0) + (tagFilter() ? 1 : 0);
+/** The tags to filter by: the view's own, most used first, and the one picked even when nothing here has it now. */
+const tagChoices = () => {
+  const all = (listing()?.tags ?? []).slice(0, 16);
+  return tagFilter() && !all.some((t) => t.tag === tagFilter()) ? [{ tag: tagFilter(), count: 0 }, ...all] : all;
+};
+export const toggleTag = (t: string) => tagFilter.set(tagFilter() === t ? '' : t);
 export const toggleMedia = (m: Media) => media.set(media().includes(m) ? media().filter((x) => x !== m) : [...media(), m]);
 export const filtering = scoped(false);
 
@@ -97,6 +105,20 @@ export function FilterMenu(props: { counts: Partial<Record<Kind, number>> | unde
             ))}
           </FilterSection>
         </If>
+        {/* the tags people and the agent put on what this view holds: one narrows the list to what carries it */}
+        <If when={scope() !== 'online' && tagChoices().length}>
+          <FilterSection title={tr('library.filter.tags')} testID="tags">
+            {tagChoices().map((t) => (
+              <Chip
+                label={'#' + t.tag}
+                count={t.count ? String(t.count) : undefined}
+                selected={tagFilter() === t.tag}
+                onPress={() => toggleTag(t.tag)}
+                testID={`tag-${t.tag}`}
+              />
+            ))}
+          </FilterSection>
+        </If>
         <FilterSection title={tr('library.filter.scope')} testID="scopes">
           {SCOPES.map((x) => (
             <Chip label={x.label} icon={x.icon} selected={scope() === x.id} onPress={() => scope.set(x.id)} testID={`scope-${x.id}`} />
@@ -131,6 +153,7 @@ export function clearFilters() {
   scope.set('here');
   kinds.set([]);
   media.set([]);
+  tagFilter.set('');
 }
 
 /** What pressing the sort on does, with the way it runs now: 降序 · 再按一次改为升序. */
@@ -154,6 +177,7 @@ export function ActiveFilters(props: { toggle: (k: Kind) => void }) {
               <Chip label={m.label} icon={m.icon} selected onRemove={() => toggleMedia(m.id)} testID={`active-media-${m.id}`} />
             ))
           : null}
+        {tagFilter() ? <Chip label={'#' + tagFilter()} icon="tag" selected onRemove={() => tagFilter.set('')} testID="active-tag" /> : null}
         {/* an order other than the project's own, said with its direction: pressed, it runs the other way; × goes back */}
         {sorted() ? (
           <Chip

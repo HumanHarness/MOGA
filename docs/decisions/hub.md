@@ -2,6 +2,20 @@
 
 MOGA Hub (`hub/worker.ts`, DP14) lists packages and serves them by content hash. These are the decisions about what it counts and how it ranks.
 
+<a id="tags"></a>
+
+## Tags: kept beside the filing, written one way, carried outside the hash
+
+An item's tags are kept in the library's filing store (`library/folders.json` `tags`, by `<kind>:<name>`, `ops/organize.ts`), not in the item. Tagging a component must not change its files: its content hash would differ, an imported copy would read as changed and `hub_update` would think there was something to publish, and its description would go stale. One store also tags every kind of item the same way, follows renames and deletes with the filing, and travels with a project package, which already carries that file. A description's tags (`describe`) count as the item's too.
+
+A tag is normalised one way by everyone (`ops/tags.ts`, which the Hub imports): trimmed, Latin letters lowercase, spaces as hyphens, at most 24 characters, any language, at most 8 per item (5 from the agent in one call). The agent writes short English tags unless the person works in another language, so the Hub's hot tags do not split across languages.
+
+A package's manifest has an optional `tags` (and a bundle's items each theirs), outside the content hash, so an older MOGA reads it unchanged and retagging never makes a new version. Without tags given, a package carries what its items carry (`package_tags`): a component's own, the tags a folder's items share most, a project's library's most used. Importing puts them on what it brings.
+
+Why: tags are for finding things, in the library and in the Marketplace; they should cost nothing to change and never touch what renders.
+
+Enforced by: [tags](../../test/tags.test.ts).
+
 <a id="popularity"></a>
 
 ## Popularity: downloads per visitor and day, rankings computed on request, favorites outlive packages
@@ -50,6 +64,21 @@ Why the project chunks: a Worker request carries at most 100 MB, the same footag
 
 Enforced by: [package media](../../test/hub.test.ts), [media in a bundle](../../test/bundles.test.ts).
 
+<a id="media-packages"></a>
+
+## Media packages: pictures, video and sound as a kind of their own, found by type and use
+
+Decided (2026-12): media are a package kind of their own, `kind: "media"` (`ops/media-package.ts`, `pack_media`, `hub_publish { media: true }`), because people and search filter by what a file is: a picture, a video, music or a sound effect. A media package has a bundle's shape (`folder`, `items`, `files`, `remote`) with every item a media file under `media/`, its files under `media-package/` in the zip, and travels exactly as a bundle's media do: chunks on the Hub, listed and imported item by item (`importBundle`), ranked, favorited and yanked as any package. Each media item says what it is in the manifest (`items[].media`, `ops/media-meta.ts`): `type` (image, video, audio) from the file, `use` (music, sfx, voice, ambience; footage, loop, overlay; photo, illustration, texture, icon, background), what ffmpeg measured when it was packed (`duration`, `width`, `height`, `fps`, 256 min/max `peaks` for a waveform) and what a person said (`set_media_info`: `loop`, `bpm`, `key`, `credit`), with its `title` and `description` (from `describe`). A bundle's media items carry the same, so a transitions pack's whooshes are found under 音效 too. None of it is in the content hash: new words or a corrected credit go out as a new version of the same files, which stores nothing twice and keeps the previews the Hub has for them.
+
+- **Licences.** A media package is CC0-1.0, CC-BY-4.0 or CC-BY-SA-4.0; a BY one names who made each file and where it came from (`credit.author`, `credit.source`), or packing and the Hub refuse it. Code licences (MIT, GPL) say nothing sensible about a sound. Stock libraries that forbid passing files on in a library (Pixabay, Mixkit, Pexels, Unsplash, Sonniss) can never be published, whatever is claimed.
+- **Previews, outside the hash.** After publishing, MOGA sends each media item's cover (a picture scaled, a video's frame), a video's ten frames side by side (`sprite.jpg`, for scrubbing on hover without a video decoder per card) and a sound's first 30 seconds (music from its loop) as `preview.m4a`, at most 512 KB each, to `/v1/items/<hash>/media/<name>/…`, served with ranges. Hearing one counts no download.
+- **Older MOGA.** A MOGA from before this refuses a media package ("this MOGA imports components, bundles and projects"), so the Hub leaves media packages out of `/v1/packages` and their items out of `/v1/items` when no kind is asked, as it does projects; this MOGA asks with `kind=media`, or `media=1` for every item.
+- **No migration.** Filters read `json_extract` on the items each version already keeps (`versions.items`); an indexed column can come if they grow slow.
+
+Why a kind and not only bundle items: a bundle already carried media, but a person looking for a sound looks by type and use, and a media library (an official sound-effects pack, a photographer's textures) is media alone; one kind with its own licence rule and filters says that. Why the bundle's shape underneath: chunked upload, item import, rankings and covers already worked for it, and copying them would have made two of each.
+
+Enforced by: [media packages on the Hub](../../test/media-packages.test.ts), [packing and previews](../../test/media-pack.test.ts).
+
 ### Auto sync: save and take in, never merge
 
 A signed-in person can turn on auto sync for their computer (`set_cloud_sync`, `cloud/sync.json` in the MOGA home; `ops/cloud-sync.ts`). `moga serve` and `moga mcp` then look at their projects every 30 seconds by file size and time only, and save a project when it changed; they ask the Hub for another computer's save every 5 minutes. A command-line operation that writes syncs its project before it ends, so a headless agent's work reaches the cloud too. A sync takes in the other computer's save only when nothing changed here; when both changed it changes nothing and records a conflict, which the person settles by opening the cloud's beside this one (`cloud_pull`) or keeping this one (`cloud_save` force). The version history is the one thing joined: its log only grows, so a pull keeps this folder's lines and adds the cloud's, and a change to the history alone is never a conflict.
@@ -94,6 +123,16 @@ Decided (2026-12): MOGA ships no sample project. The sample is the official proj
 Why: a sample in every download is footage and music nobody asked for twice, and an old copy of it once it improves; the Marketplace already shows, versions and opens projects. Why pinned and not a button of its own: it is one of the projects to explore, the first a new person should open.
 
 <a id="live-preview"></a>
+
+## Publishing any library item: a bundle of exactly what is picked
+
+Every library item a bundle carries (a project component, skill, rule, token, media file or colour look) is published from its own right-click menu, and so is a selection of several. One project component alone stays a component package, as before. Anything else is a bundle of exactly the items picked (`items` on `folder_bundle`, `pack_folder` and `hub_publish`), in the same format as a folder's bundle. The menu shows for a person who is signed out too, and asks them to sign in when chosen: a hidden item is never found. The dialog lists what is left out and why, so picking something a bundle cannot carry (a composition, MOGA's own skill, a picture whose file name the format cannot hold) is explained rather than silently dropped.
+
+A bundle of picked items has no folder of its own, so it needs a name and its manifest's `folder`, where an import files it, is its title (its name when the title cannot be a folder name). The Hub and older MOGAs read it like any bundle.
+
+Compositions: decided (2026-12) to become a bundle item kind of their own, `composition`, carrying what export_item writes (the composition, its assets, media, translations and tokens) with the components it draws as items beside it, imported through import_item's path. A composition published that way can go into the project someone already has, which a project package never does. That changes the package format and needs a Hub deploy, so it ships separately. Until then a composition is left out with that reason, and the whole project still goes through the 工程 menu.
+
+Enforced by: [a bundle of picked items](../../test/bundles.test.ts), [which items offer it](../../test/publish-pick.test.ts).
 
 ## Live preview: the Hub builds each package's components, nothing asked of the publisher
 

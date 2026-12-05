@@ -8,14 +8,29 @@ import { GRADE_OPERATIONS } from './grade.ts';
 import { CAMERA, cameraEdit, elementOf, evenSides, formatSize, listOf, mediaRef, mutateComposition } from './editing.ts';
 import { S } from './inputs.ts';
 import { MG, applyPatch, type PatchOp } from '../project.ts';
-import type { Doc, Layer } from '../../core/types.ts';
+import type { Compiled, Doc, Layer } from '../../core/types.ts';
 import { COMPOSITION_ICONS, LABELS } from '../../core/labels.ts';
 import { CLEAR } from '../../core/ground.ts';
 import type { Operation } from '../operation.ts';
 import { CODE_PARAMS, codeProps } from './code-params.ts';
+import { TAGS_INPUT, tagMade } from './library-filing.ts';
 
 const LABEL = { enum: [...LABELS], description: `Colour label: ${LABELS.join(', ')} (default blue)` };
 const ICON = { enum: [...COMPOSITION_ICONS], description: 'Icon the Studio shows for it (Lucide; default clapperboard)' };
+
+/**
+ * Where time t of a nested composition plays in the composition holding it, through the element from `from` to `to`
+ * that shows it: MG.nestedTime taken back (its in, start and rate; a loop's t before its in is on its next pass), on a
+ * whole frame of the outer composition and held inside the element's stretch.
+ */
+export function outerTime(p: Record<string, unknown>, from: number, to: number, t: number, fps: number, child?: Compiled): number {
+  const rate = Number(p.rate) > 0 ? Number(p.rate) : 1;
+  const len = child ? MG.duration(child) : 0;
+  let into = t - (Number(p.in) || 0);
+  if (into < 0 && p.loop && len > 0) into += len;
+  const at = Math.round((from + (Number(p.start) || 0) + Math.max(0, into) / rate) * fps) / fps;
+  return Math.max(from, Math.min(at, Math.max(from, to - 1 / fps)));
+}
 
 export const COMPOSITION_OPERATIONS: Operation[] = [
   {
@@ -28,12 +43,14 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     input: {
       type: 'object',
       required: ['name', 'asset'],
-      properties: { name: { ...S.name, description: 'Asset name' }, asset: { type: 'object', description: 'The whole asset' } },
+      properties: { name: { ...S.name, description: 'Asset name' }, asset: { type: 'object', description: 'The whole asset' }, tags: TAGS_INPUT },
     },
     positional: ['name'],
     run: (ctx, i) => {
       MG.compile({ meta: { duration: 1 }, elements: [{ id: 'a', use: i.name }], assets: { [i.name]: i.asset } } as Doc, ctx.project.tokens());
-      return ctx.project.put('assets', i.name, i.asset);
+      const put = ctx.project.put('assets', i.name, i.asset);
+      tagMade(ctx.project, 'asset', i.name, i.tags);
+      return put;
     },
   },
   {
@@ -41,15 +58,19 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Create or replace a whole composition document: { version: 2, meta, elements } (a version 1 document is turned into this on the way in). It makes one that does not exist yet (no new_composition first), and a film with several shots is one document whose shots are compositions nested inline (elements of type "composition" with their own start, end and elements), written in this one call rather than a composition per shot nested one by one. Footage is an element of type "video" (props src: a path under media/, or the absolute path of a linked video, as search kind reference gives it; in, start, rate, fit); music, voice-over and effects are elements of type "audio" (props src, in, volume, fadeIn, fadeOut; start and end place them; see add_sound).',
+      'Create or replace a whole composition document: { version: 2, meta, elements } (a version 1 document is turned into this on the way in). It makes one that does not exist yet (no new_composition first), and a film with several shots is one document whose shots are compositions nested inline (elements of type "composition" with their own start, end and elements), written in this one call rather than a composition per shot nested one by one. A composition element naming another composition file (props.composition) plays that shot for its own length: give it end = start + the duration of that composition (over rate), as nest_composition does, or it lasts as long as what holds it, gone past its own end unless loop or hold. Footage is an element of type "video" (props src: a path under media/, or the absolute path of a linked video, as search kind reference gives it; in, start, rate, fit); music, voice-over and effects are elements of type "audio" (props src, in, volume, fadeIn, fadeOut; start and end place them; see add_sound).',
     mutates: true,
     input: {
       type: 'object',
       required: ['name', 'composition'],
-      properties: { name: S.name, composition: { type: 'object', anyOf: [{ required: ['elements'] }, { required: ['scenes'] }] } },
+      properties: { name: S.name, composition: { type: 'object', anyOf: [{ required: ['elements'] }, { required: ['scenes'] }] }, tags: TAGS_INPUT },
     },
     positional: ['name'],
-    run: (ctx, i) => mutateComposition(ctx, i.name, () => i.composition, true),
+    run: (ctx, i) => {
+      const doc = mutateComposition(ctx, i.name, () => i.composition, true);
+      tagMade(ctx.project, 'composition', i.name, i.tags);
+      return doc;
+    },
   },
   {
     name: 'new_composition',
@@ -77,6 +98,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
         },
         label: LABEL,
         icon: ICON,
+        tags: TAGS_INPUT,
       },
     },
     positional: ['name'],
@@ -103,6 +125,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
         }),
         true,
       );
+      tagMade(ctx.project, 'composition', i.name, i.tags);
       return { name: i.name, meta: doc.meta };
     },
   },
@@ -178,7 +201,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
     name: 'nest_composition',
     fr: 'FR1',
     description:
-      'Place one composition inside another as an element (as a precomp in After Effects): a 9:16 card in a 16:9 video, a 4K shot shrunk into a frame. The nested one keeps its own size, frame rate, nested compositions and camera and plays from the element\'s `start` (seconds into the element) at `rate`, beginning `in` seconds into it; past its end it is gone unless `loop`. Its box is w × h (default: its own size, so scale 1 is pixel for pixel; `scale` and keyframes move it like any element), filled by `fit`: contain (whole picture, default), cover (fills, cropped) or fill (stretched). It paints its own background unless its meta.background is "transparent". A composition cannot nest itself, directly or through others. The element is type "composition" with props.composition; change it later with edit_elements.',
+      'Place one composition inside another as an element (as a precomp in After Effects): a 9:16 card in a 16:9 video, a 4K shot shrunk into a frame. The nested one keeps its own size, frame rate, nested compositions and camera and plays from the element\'s `start` (seconds into the element) at `rate`, beginning `in` seconds into it; it plays for its own length (its duration less `in`, over `rate`, after `start`) and then the element ends, like a clip placed on a timeline; with `loop` or `hold` it lasts as long as what holds it, and edit_elements sets another start or end. Its box is w × h (default: its own size, so scale 1 is pixel for pixel; `scale` and keyframes move it like any element), filled by `fit`: contain (whole picture, default), cover (fills, cropped) or fill (stretched). It paints its own background unless its meta.background is "transparent". A composition cannot nest itself, directly or through others. The element is type "composition" with props.composition; change it later with edit_elements.',
     mutates: true,
     input: {
       type: 'object',
@@ -209,9 +232,13 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
       const id = i.id ?? i.nested;
       const props: Record<string, unknown> = { composition: i.nested, x: i.x ?? outer.width / 2, y: i.y ?? outer.height / 2 };
       for (const k of ['w', 'h', 'scale', 'fit', 'in', 'start', 'rate', 'loop', 'hold', 'radius']) if (i[k] !== undefined) props[k] = i[k];
+      // it lasts as long as it plays, like a clip on a timeline; looped or held, as long as what holds it
+      const own = MG.duration(ctx.project.compiled({ composition: i.nested }));
+      const plays = (i.start ?? 0) + Math.max(0, own - (i.in ?? 0)) / (i.rate ?? 1);
+      const end = i.loop || i.hold || !(plays > 0) ? {} : { end: +plays.toFixed(3) };
       mutateComposition(ctx, i.composition, (d) => {
         if (MG.findElement(d, id)) throw new Error(`${i.composition} has an element "${id}" already: pass another id`);
-        listOf(d, i.into).push({ id, type: 'composition', props: props as Layer['props'] });
+        listOf(d, i.into).push({ id, type: 'composition', ...end, props: props as Layer['props'] });
       });
       const c = ctx.project.compiled({ composition: i.composition });
       const l = MG.layerOf(c, id)!;
@@ -221,7 +248,39 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
         element: id,
         nested: { name: i.nested, width: n.width, height: n.height, fps: n.fps },
         box: { x: l.props.x, y: l.props.y, w: l.props.w, h: l.props.h },
+        start: l.start,
+        end: l.end,
       };
+    },
+  },
+  {
+    name: 'used_in',
+    fr: 'FR1',
+    idempotent: true,
+    description:
+      'The compositions that nest this one: one row per element that shows it (composition, element, the nested composition it sits in, its start and end in seconds). With t (seconds into this composition), each row also gives at: the time in that composition where t of this one plays (in, start and rate of the element taken back, held inside its start and end). Empty for a composition nothing nests.',
+    input: {
+      type: 'object',
+      required: ['composition'],
+      properties: {
+        composition: S.composition,
+        t: { type: 'number', minimum: 0, description: 'A time in this composition (s): each row gives where it plays there' },
+      },
+    },
+    positional: ['composition', 't'],
+    run: (ctx, i) => {
+      const uses: { composition: string; element: string; name?: string; in: string; start: number; end: number; at?: number }[] = [];
+      for (const n of ctx.project.list('compositions')) {
+        if (n === i.composition || !MG.nestedNames(ctx.project.get('compositions', n)).includes(i.composition)) continue;
+        const c = ctx.project.compiled({ composition: n });
+        for (const l of MG.layersOf(c)) {
+          if (l.type !== 'composition' || l.props.composition !== i.composition) continue;
+          const use: (typeof uses)[number] = { composition: n, element: l.id, ...(l.name ? { name: l.name } : {}), in: l.group, start: l.start, end: l.end };
+          if (typeof i.t === 'number') use.at = outerTime(l.props, l.start, l.end, i.t, c.meta.fps, c.nested?.[i.composition]);
+          uses.push(use);
+        }
+      }
+      return uses;
     },
   },
   {
