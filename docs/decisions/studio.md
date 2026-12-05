@@ -119,3 +119,25 @@ It is its own thing beside the pick (`subject` in `studio/features/feedback.ts`)
 Costs: a comment meant for two elements on the frame is made by picking them first (a click each); 批注 no longer gathers them.
 
 Enforced by: `studio/test/comment-previewed.test.tsx` (web target, light and dark: the root with a pick kept, a nested composition's tab, an element's tab; each note's moment and object), `comment-frame.test.tsx`, `frame-keys.test.tsx`; `test/chat.test.ts` (`time-in-element`, and no element at the root).
+
+## 7. The preview follows the finger; an export may take its time
+
+The preview is for deciding, and a person decides by dragging the playhead and playing: it must be accurate (the
+frame shown is the frame an export draws) and fast. An export may be slow. When the two pull apart, the preview
+gives up what a person cannot see while the playhead moves (work done ahead of time, the rest of a film's fonts
+loading, decoders kept warm), never the frame's correctness or its pace. _Decided 2026-12-05, after #474 (playing that
+stalled instead of skipping, and frames worked out ahead while scrubbing) made the iPad's preview lag and was reverted
+in #485._
+
+- **What is measured, in order.** Scrub latency on WebKit at an iPad's size (p50 and p95, a pointer dragged across
+  30 s of film), then playing in real time, then the time to the first frame when a composition opens. No change to
+  the preview may make the first two worse than the build before it; `pnpm bench:preview` and the A/B in the PR that
+  changes it say so with medians of several runs.
+- **What waits for a still stage.** Work the next frames do not need starts once the playhead has stood still
+  (`whenStill` in `runtime/progressive.ts`), and a render that needs it asks for it at once and waits.
+- **Accuracy.** A frame the preview shows is drawn by the stage that renders, from the same document; where the
+  preview's own drawing (layers composited for speed) can differ from a render, that is a defect, measured against
+  render pages.
+
+Enforced by: `test/stage-near-first.test.ts` (the first frame is the whole frame; far away and back, and an edit, draw
+what a render draws), `test/progressive.test.ts` (`whenStill`).
