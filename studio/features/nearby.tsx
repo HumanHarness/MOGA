@@ -1,4 +1,4 @@
-// What sits next to what is picked, on the frame shown: a row of chips in the selection toolbar's opened part, nearest
+// What sits next to what is picked, on the frame shown: a row of chips in the selection toolbar, nearest
 // first (the stage ranks them by the gap between boxes, core/near.ts). Hovered, a chip outlines its element on the
 // preview; pressed, it adds that element to the pick (a circled region becomes the elements it held, and that one), and
 // the row is asked again around the larger pick. With the toolbar's stretch this is how several elements and a time
@@ -8,6 +8,7 @@ import { t as tr } from 'nsh/i18n';
 import type { Region } from '../api';
 import { playhead, playing, selection, timeline, type Selection } from '../store';
 import { Chip } from '../ui/chip';
+import { TOUCH } from '../ui/touch';
 import { here } from '../scope';
 import { inView, pickMany, picksOf } from './feedback';
 import { hovered, near, type Near } from './preview-stage';
@@ -61,7 +62,7 @@ export function NearbyRow() {
     clearTimeout(wait);
     wait = setTimeout(() => void near(ls).then((r) => w.run(() => n === asked && found.set(r))), 120);
   });
-  // a chip under the pointer outlines its element: let it go when the row closes
+  // a chip under the pointer outlines its element: let it go when the row goes (nothing is picked any more)
   cleanup(() => {
     asked++;
     clearTimeout(wait);
@@ -82,6 +83,7 @@ export function NearbyRow() {
               label={nameOf(n.element)}
               icon={elementIcon(n.element)}
               look={elementLabel(n.element)}
+              size={TOUCH ? 'lg' : undefined}
               hint={tr('toolbar.nearby_add', { name: nameOf(n.element) })}
               onPress={() => {
                 hovered.set(null);
