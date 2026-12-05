@@ -62,6 +62,8 @@ export type Row = {
   /** A token's type and its value as written. */
   type?: string;
   value?: string;
+  /** A file elements show that is not there (missing.tsx): how they name it, whether it can be downloaded again. */
+  missing?: { src: string; refetch: boolean; uses: number };
 };
 export type Listing = {
   folder: string;
@@ -246,6 +248,7 @@ export const DETAIL_WORDS: [RegExp, (...m: string[]) => string][] = [
   [/^规则 · 这个工程的/, () => tr('library.detail.rule_project')],
   [/^规则 · 风格/, () => tr('library.detail.rule_style')],
   [/^规则 · 代码/, () => tr('library.detail.rule_code')],
+  [/^素材 · 文件丢失 · 用在 (\d+) 处/, (_, n) => tr('missing.detail', { n })],
   [/^素材 · 视频/, () => `${tr('chat.asset')} · ${tr('chat.video')}`],
   [/^素材 · 图片/, () => `${tr('chat.asset')} · ${tr('chat.media.image')}`],
   [/^素材 · 音频/, () => `${tr('chat.asset')} · ${tr('chat.media.audio')}`],

@@ -5,7 +5,7 @@
 import { FEEDBACK_EXPORT_OPERATIONS, feedbackEvents, feedbackOf } from './registry/feedback-events.ts';
 import { revert as revertCommit } from './revert.ts';
 import { SORT_INPUT, sortRows } from './library-sort.ts';
-import { filePath, forget as forgetMedia, idOf, mediaTable, moved, MEDIA_REF, pathOf, resolveMedia, withPlaceholders } from './media-ids.ts';
+import { filePath, idOf, moved, MEDIA_REF, pathOf, withPlaceholders } from './media-ids.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -22,6 +22,8 @@ import { ENGINE_OPERATIONS } from './registry/engines.ts';
 import { CHAT_OPERATIONS } from './registry/chats.ts';
 import { SETUP_OPERATIONS } from './registry/setup.ts';
 import { FILE_OPERATIONS, takeUpload } from './registry/files.ts';
+import { MISSING_OPERATIONS } from './registry/missing.ts';
+import { missingMedia, missingRow } from './media-missing.ts';
 import { MATERIAL_OPERATIONS } from './registry/material.ts';
 import { ABOUT_INPUT, aboutImported, DESCRIBE_OPERATION, FILING_OPERATIONS, TAGS_INPUT, tagCounts, tagMade, withTags } from './registry/library-filing.ts';
 import { normaliseTag } from './tags.ts';
@@ -66,7 +68,7 @@ import {
 } from './components.ts';
 import { previewDoc, previewHint } from './component-build.ts';
 import { listSites } from './sites.ts';
-import { listMedia, listReferences, mediaKind, probeReference, referenceFile, type Reference } from './references.ts';
+import { listMedia, listReferences, mediaKind, probeReference, referenceFile } from './references.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, renamed, tagged as taggedItems } from './organize.ts';
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
@@ -137,12 +139,6 @@ const ALL_SEARCH_KINDS = [...new Set([...SEARCH_KINDS, 'feedback', 'element', ..
 // every good and bad case in the project, measured
 // Every judged case: review notes with a verdict, and the library's marks on a composition (one store for judgements).
 // A mark becomes a note-shaped case: its element, or its only circled element; with none it is judged on what is on screen.
-/** The linked videos (absolute paths) a composition's video layers use. */
-const clipsOf = (dir: string, d: Doc) =>
-  MG.docLayers(resolveMedia(dir, d))
-    .map((x) => x.layer)
-    .filter((l) => l.type === 'video' && path.isAbsolute(String(l.props?.src)))
-    .map((l) => path.resolve(String(l.props!.src)));
 /** Whether two files hold the same bytes, read a megabyte at a time. */
 /** One kind of search, listed by the operation that lists it: words go to its own query when it has one, else every
  * word must match somewhere in an item; filter is checked against that operation's input. */
@@ -1961,61 +1957,6 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
-    name: 'missing_references',
-    fr: 'FR1',
-    description:
-      'Linked videos (used where they are on disk, not copied) that are no longer there, moved or deleted, with the compositions whose video elements use each. Point the project at where one is now with relink_reference.',
-    input: { type: 'object', properties: {} },
-    run: (ctx) =>
-      (ctx.project.config.references ?? [])
-        .map((r) => path.resolve(ctx.project.dir, r))
-        .filter((f) => !fs.existsSync(f))
-        .map((f) => ({
-          path: f,
-          name: path.basename(f),
-          compositions: ctx.project.list('compositions').filter((n) => clipsOf(ctx.project.dir, ctx.project.get('compositions', n) as Doc).includes(f)),
-        })),
-  },
-  {
-    name: 'relink_reference',
-    idempotent: true,
-    fr: 'FR1',
-    description:
-      'A linked video was moved or renamed: from is the path the project knows it by, to where it is now (absolute). The link and every video element that used from now use to. Returns the video as search kind reference does.',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['from', 'to'],
-      properties: { from: { type: 'string', description: 'The old absolute path' }, to: { type: 'string', description: 'Where the video is now, absolute' } },
-    },
-    positional: ['from', 'to'],
-    run: async (ctx, i) => {
-      if (!path.isAbsolute(i.to)) throw new Error('to must be an absolute path');
-      const from = path.resolve(i.from);
-      if (!(ctx.project.config.references ?? []).some((r) => path.resolve(ctx.project.dir, r) === from)) throw new Error(`${i.from} is not a linked video`);
-      // the id of the old path now names the new one, so layers that name it by id follow; to's own id goes
-      const known = Object.entries(mediaTable(ctx.project.dir)).find(([, e]) => path.resolve(ctx.project.dir, e.path) === from)?.[0];
-      const r = (await registry.run('link_reference', { path: path.resolve(i.to) }, ctx)) as Reference & { id: string; src: string };
-      if (known && known !== r.id) {
-        forgetMedia(ctx.project.dir, r.id);
-        moved(ctx.project.dir, known, r.path);
-        Object.assign(r, { id: known, src: `media:${known}` });
-      }
-      const f = path.join(ctx.project.dir, 'moga.json');
-      const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
-      cfg.references = (cfg.references as string[]).filter((x) => path.resolve(ctx.project.dir, x) !== from);
-      fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
-      ctx.project.config.references = cfg.references;
-      for (const n of ctx.project.list('compositions'))
-        if (clipsOf(ctx.project.dir, ctx.project.get('compositions', n) as Doc).includes(from))
-          mutateComposition(ctx, n, (d) => {
-            for (const { layer: l } of MG.docLayers(d, false))
-              if (l.type === 'video' && path.isAbsolute(String(l.props?.src)) && path.resolve(String(l.props!.src)) === from) l.props!.src = r.path;
-          });
-      return r;
-    },
-  },
-  {
     name: 'move_media',
     fr: 'FR1',
     description:
@@ -2091,6 +2032,7 @@ export const OPERATIONS: Operation[] = [
     run: (ctx) => listMedia(ctx.project.dir),
   },
   ...FILE_OPERATIONS,
+  ...MISSING_OPERATIONS,
   {
     name: 'import_file',
     fr: 'FR1',
@@ -2553,6 +2495,9 @@ export const OPERATIONS: Operation[] = [
         still?: string;
         clip?: string;
         gone?: boolean;
+        /** A file elements show that is not there (missing_media): how they name it, whether refetch_media can download
+         * it again, and how many compositions and assets use it. */
+        missing?: { src: string; refetch: boolean; uses: number };
         /** In another project (scope all): import_item copies it here. */
         project?: { id: string; name: string };
         /** A copy taken from another project. */
@@ -2633,6 +2578,8 @@ export const OPERATIONS: Operation[] = [
           folder: folderOf('media', m.path),
           tags: [],
         });
+      // files elements show that are not there: first, where they were, marked, to relink or download again
+      rows.unshift(...missingMedia(ctx.project).map((m) => missingRow(m, folderOf)));
       // the product's own source, linked where it is: @ reaches its files, the agent builds from its components and tokens
       for (const c of codebases(ctx.project.config).map(summarize))
         rows.push({

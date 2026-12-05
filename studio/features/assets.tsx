@@ -80,6 +80,7 @@ function RowMedia(props: { r: Row }) {
       </View>
     );
   if (r.project) return null;
+  if (r.missing) return <Chip label={tr('missing.badge')} icon="unlink" tone="bad" size="sm" testID={`missing-chip-${r.name}`} />;
   if (r.kind === 'media' && r.media === 'image')
     return (
       <Press
@@ -225,8 +226,8 @@ function ItemRow(props: { r: Row }) {
 function ItemCard(props: { r: Row; width: number }) {
   const r = props.r;
   const here = () => picked().includes(keyOf(r));
-  const sound = r.kind === 'media' && r.media === 'audio';
-  const plays = sound || r.kind === 'reference';
+  const sound = r.kind === 'media' && r.media === 'audio' && !r.missing;
+  const plays = sound || (r.kind === 'reference' && !r.missing);
   const on = () => sound && sounding() === r.name;
   /** A press anywhere on the card picks it, a double click (or a single tap on a phone) opens it in preview; on its
    * cover a sound also plays in place. */

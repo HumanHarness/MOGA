@@ -2,6 +2,7 @@
 // a picture's own file, a frame of a composition, an asset or a video, a token set's colours, a token's value, or else
 // its kind's icon. Frames are asked for once per item and kept for every view that shows it.
 import { Text, View } from 'nsh';
+import { t as tr } from 'nsh/i18n';
 import { Picture } from '../ui/surface';
 import { Icon } from '../ui/icon';
 import { base, op, fileUrl, outUrl, WEB } from '../api';
@@ -54,6 +55,7 @@ export function SwatchStrip(props: { colors: string[] }) {
 export function CoverContent(props: { r: Row }) {
   const r = props.r;
   // read in the markup, so the frame shows once it is in
+  if (r.missing) return <MissingCover />;
   return (
     <>
       {r.swatches?.length ? (
@@ -72,6 +74,16 @@ export function CoverContent(props: { r: Row }) {
         <Icon name={iconOf(r)} size={24} tone={inkOf(r)} />
       )}
     </>
+  );
+}
+
+/** A file that is not there: the error container, a broken link and 文件丢失. */
+function MissingCover() {
+  return (
+    <View class="absolute inset-0 items-center justify-center gap-(--space-1) bg-bad/40" testID="missing-cover">
+      <Icon name="unlink" size={24} tone="bad-foreground" />
+      <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-bad-foreground">{tr('missing.badge')}</Text>
+    </View>
   );
 }
 

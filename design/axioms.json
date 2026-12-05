@@ -96,6 +96,7 @@
         "ops/media-later.ts",
         "ops/media-state.ts",
         "ops/media-used.ts",
+        "ops/media-missing.ts",
         "ops/open-link.ts",
         "ops/review.ts",
         "ops/plays.ts",
