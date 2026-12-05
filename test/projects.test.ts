@@ -130,9 +130,9 @@ test('reveal shows a file that is there and refuses one that is not', async () =
 
 test("the start screen's menu: rename, duplicate, take off the list, delete to the Trash or for good, never the open one", async () => {
   const { startWorking, stopWorking } = await import('../agent/working.ts');
-  const { onDeleted } = await import('../ops/projects.ts');
+  const { onClosed } = await import('../ops/projects.ts');
   const heard: string[] = [];
-  onDeleted.add((id) => heard.push(id));
+  onClosed.add((id) => heard.push(id));
   const a = await run('new_project', { name: '要改名的片子' });
   // renamed in its moga.json; the folder and the id stay
   const r = await run('rename_project', { id: a.id, name: '新名字' });
@@ -197,4 +197,67 @@ test("the start screen's menu: rename, duplicate, take off the list, delete to t
   assert.equal((await run('delete_project', { id: m.id })).trashed, false);
   assert.ok(!(await run('list_projects', {})).some((p: any) => p.id === m.id));
   await assert.rejects(run('delete_project', { id: 'p0000000000' }), /no project with id/);
+});
+
+test('close: true deletes a project open elsewhere: its turn stops, its live updates end, its handler goes', async () => {
+  const { startWorking, stopWorking, workingIn } = await import('../agent/working.ts');
+  const { createHandler, listen, servedProjects, withProjects } = await import('../server/http.ts');
+  const p = await run('new_project', { name: '开着的片子' });
+  // served as `moga serve` serves every project beside its own, at /p/<id>/
+  const served = servedProjects((dir) => {
+    const c = { ...createContext(dir), surface: 'cli' as const };
+    return { handler: createHandler(c.project, { registry, ctx: c }), ctx: c };
+  });
+  const srv = await listen(withProjects(createHandler(ctx.project, { registry, ctx }), served.of));
+  const base = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+  try {
+    // a window on it: its live updates watch its folder
+    const events = await fetch(`${base}/p/${p.id}/api/events`);
+    const reader = events.body!.getReader();
+    assert.match(new TextDecoder().decode((await reader.read()).value), /retry/);
+    assert.deepEqual(served.ids(), [p.id]);
+    // and the AI answering in it, stopped the way the stop button stops it
+    let stopped = 0;
+    const turn = startWorking(p.dir, () => {
+      stopped++;
+      setTimeout(() => stopWorking(turn), 30);
+    });
+    const del = (input: object) =>
+      fetch(`${base}/api/ops/delete_project`, { method: 'POST', body: JSON.stringify(input) }).then((r) => r.json() as Promise<any>);
+    // without close it is refused, as before
+    assert.match((await del({ id: p.id, trash: false })).error, /the AI is answering/);
+    assert.equal(stopped, 0);
+    const r = await del({ id: p.id, trash: false, close: true });
+    assert.equal(r.ok, true, r.error);
+    assert.equal(stopped, 1);
+    assert.equal(workingIn(p.dir), false);
+    // its handler is dropped and its live updates ended (the folder watch closed)
+    assert.deepEqual(served.ids(), []);
+    assert.equal((await reader.read()).done, true);
+    assert.ok(!fs.existsSync(p.dir));
+    assert.ok(!(await run('list_projects', {})).some((x: any) => x.id === p.id));
+    // asked for again, it is not served
+    assert.equal((await fetch(`${base}/p/${p.id}/api/ops/info`, { method: 'POST', body: '{}' })).status, 404);
+  } finally {
+    srv.close();
+  }
+});
+
+test('close: true from the window on the project itself; never from an agent working in it', async () => {
+  const q = await run('new_project', { name: '自己开着的片子' });
+  const there = createContext(q.dir);
+  // an agent's turn in it (moga mcp --by) and an outside agent's MCP server in it keep their floor
+  await assert.rejects(
+    registry.run('delete_project', { id: q.id, close: true }, { ...there, by: { chat: 'c1', message: 'm1' } }),
+    /an agent works in this project/,
+  );
+  await assert.rejects(registry.run('forget_project', { id: q.id, close: true }, { ...there, surface: 'mcp' }), /an agent works in this project/);
+  // without close the Studio is refused, as before
+  await assert.rejects(registry.run('delete_project', { id: q.id, trash: false }, { ...there, surface: 'http' }), /this project is open/);
+  // off the list from its own window, then deleted from it
+  assert.deepEqual(await registry.run('forget_project', { id: q.id, close: true }, { ...there, surface: 'http' }), { id: q.id });
+  await run('open_project', { dir: q.dir });
+  const gone = (await registry.run('delete_project', { id: q.id, trash: false, close: true }, { ...there, surface: 'http' })) as { trashed: boolean };
+  assert.equal(gone.trashed, false);
+  assert.ok(!fs.existsSync(q.dir));
 });

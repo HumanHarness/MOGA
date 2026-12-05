@@ -807,7 +807,7 @@ export class Chats {
     this.held.start(c);
     const abort = new AbortController();
     this.running.set(c.id, abort);
-    const here = startWorking(this.project.dir);
+    const here = startWorking(this.project.dir, () => this.stop(c.id));
     const live = { reply: reply.id, events: [] as TurnEvent[], end: undefined as Message | undefined, listeners: new Set<() => void>() };
     this.live.set(c.id, live);
     const tell = () => live.listeners.forEach((f) => f());
