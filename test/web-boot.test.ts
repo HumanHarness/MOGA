@@ -103,6 +103,55 @@ test('a hard reload (Shift+F5) starts too: the page loaded past the service work
   }
 });
 
+test(
+  "the start project's folder without its moga.json (gone while its other files stayed) starts with one again, not a start that fails on every load",
+  { timeout: 120_000 },
+  async () => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const started = () =>
+      page.waitForFunction(() => (globalThis as { mogaInPage?: boolean }).mogaInPage === true, null, {
+        timeout: 60_000,
+      });
+    await page.goto(base);
+    await started();
+    // what a stored start project looked like: a file of its own left, its moga.json gone
+    await page.evaluate(async () => {
+      const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('moga')).getDirectoryHandle('project');
+      const w = await (await d.getFileHandle('left.txt', { create: true })).createWritable();
+      await w.write('left');
+      await w.close();
+      await d.removeEntry('moga.json');
+    });
+    await page.reload();
+    try {
+      await started();
+    } catch {
+      const step = await page.evaluate(() => document.getElementById('moga-boot-log')?.textContent?.trim());
+      assert.fail(`the page never started (the loading tile says "${step}")`);
+    }
+    const meta = await page.evaluate(async () => {
+      const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('moga')).getDirectoryHandle('project');
+      return (await (await d.getFileHandle('moga.json')).getFile()).text();
+    });
+    assert.ok(JSON.parse(meta).name, meta);
+    await context.close();
+  },
+);
+
+test('a start that fails from a link offers the start screen as well as Reload', { timeout: 120_000 }, async () => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  // an error while the page starts, as a link that cannot open threw one on every load
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => void Promise.reject(new Error('broken'))));
+  await page.goto(`${base}?open=${encodeURIComponent('https://hub.trymoga.app/v1/blobs/x')}`);
+  const home = page.locator('#moga-boot-home');
+  await home.waitFor({ state: 'visible', timeout: 30_000 });
+  await home.click();
+  await page.waitForURL((u) => u.pathname === '/' && !u.search);
+  await context.close();
+});
+
 test("the phone app's engine page starts MOGA and answers what the app asks, in the app's messages", { timeout: 120_000 }, async () => {
   const page = await browser.newPage();
   const errors: string[] = [];
