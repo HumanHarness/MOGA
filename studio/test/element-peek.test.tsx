@@ -96,7 +96,7 @@ for (const size of SIZES)
         await app.wait(300);
 
         // the toolbar's chips: an element in a nested composition picked on the frame carries its colour in the path,
-        // as its neighbours do theirs; hovered, the composition it is in is outlined, and a neighbour hovered is too, the
+        // its 已选 chip, as its neighbours do theirs; hovered, the composition it is in is outlined, and a neighbour hovered is too, the
         // pick left as it was
         await app.clear('id:clock');
         await app.type('id:clock', '2');
@@ -105,7 +105,7 @@ for (const size of SIZES)
         // a click on the frame's middle, where the nested composition draws its card over the other one
         await app.drag('id:inspector', { x: 0, y: 0 });
         await app.waitFor('id:picked-box-demo-inner-card', { timeout: 5000 });
-        await app.waitFor('id:level-layer-colors-0', { timeout: 3000 });
+        await app.waitFor('id:toolbar-selected-demo-inner-card-colors-0', { timeout: 3000 });
         await app.hover('id:level-scene');
         await app.waitFor('id:hovered-box', { timeout: 3000 });
         await app.waitFor('id:toolbar-nearby', { timeout: 5000 });

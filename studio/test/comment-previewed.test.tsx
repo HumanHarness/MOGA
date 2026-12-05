@@ -67,7 +67,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.shows('id:picked-box-headline')).toBe(true);
     // Esc closes 批注's toolbar: back to the pick, as it was
     await app.keyboard.press('escape');
-    await app.waitFor('id:level-layer', { timeout: 3000 });
+    await app.waitFor('id:toolbar-selected-headline', { timeout: 3000 });
     expect(app.shows('id:level-frame')).toBe(false);
     expect(app.shows('id:picked-box-headline')).toBe(true);
     await app.keyboard.press('escape');
