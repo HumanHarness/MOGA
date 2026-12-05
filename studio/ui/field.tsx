@@ -4,6 +4,7 @@ import { Input } from 'nsh/base';
 import { imeGuard, type SendSetting } from './send-keys';
 import { Icon, type IconName } from './icon';
 import { spot } from './spot';
+import { CONTROL_HEIGHT } from './control';
 
 export function TextField(props: {
   value: string;
@@ -81,7 +82,7 @@ export function TextField(props: {
       onKeyPress={props.onEscape ? ({ key }) => key === 'Escape' && props.onEscape?.() : undefined}
       testID={props.testID}
       accessibilityLabel={props.label}
-      class={`${props.large ? 'rounded-(--radius-lg)' : 'rounded-(--radius)'} ${props.bare ? '' : 'bg-muted focus:bg-surface-container-highest'} px-(--space-4) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground placeholder:text-muted-foreground ${props.multiline ? 'pt-(--space-4) pb-(--space-2) min-h-11 max-h-40' : props.large ? 'h-12' : 'h-10'} ${props.icon ? 'pl-(--space-9)' : ''}`}
+      class={`${props.large ? 'rounded-(--radius-lg)' : 'rounded-(--radius)'} ${props.bare ? '' : 'bg-muted focus:bg-surface-container-highest'} px-(--space-4) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground placeholder:text-muted-foreground ${props.multiline ? 'pt-(--space-4) pb-(--space-2) min-h-11 max-h-40' : CONTROL_HEIGHT[props.large ? 'lg' : 'md']} ${props.icon ? 'pl-(--space-9)' : ''}`}
     />
   );
   // the guide types into a field the way a person does: through its onChange, a character at a time

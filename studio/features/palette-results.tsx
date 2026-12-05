@@ -2,10 +2,14 @@
 // the picture at their end. Cards and rows are the library's own (library-tile.tsx, library-cover.tsx); a picture is
 // drawn only once its card comes near the part of the list on screen, and a frame asked for once is kept, so typing
 // never waits on pictures. The arrows move in two directions in the grid: across a row, and up and down a column
-// within a kind's group of cards.
-import { effect, Scroll, signal, Text, View, type ViewRef } from 'nsh';
-import { Button as Press } from 'nsh/base';
+// within a kind's group of cards. Each card and row carries the quote button (引用到对话, as Shift+Enter does: shown while
+// hovered or highlighted, always on a touch screen) and a menu on a right click or a held finger.
+import { effect, Scroll, signal, Text, View, type JSX, type ViewRef } from 'nsh';
+import { t as tr } from 'nsh/i18n';
 import { Icon, type IconName, type Tone } from '../ui/icon';
+import { IconButton } from '../ui/button';
+import { menuOpener, RightMenu, type MenuEntries } from '../ui/menu';
+import { TOUCH } from '../ui/touch';
 import { LOOK, kindLabel, labelOf } from '../ui/labels';
 import { bind } from '../scope';
 import { iconOf, inkOf, type Kind, type Row } from './assets-library';
@@ -68,6 +72,11 @@ export function Results(props: {
   layout: Layout;
   groupTitle: (g: Group) => string;
   onChoose: (i: number) => void;
+  /** Puts it into the message (Shift+Enter's), for what can go there. */
+  onCite: (i: number) => void;
+  citable: (e: Entry) => boolean;
+  /** Its right-click (or held finger's) menu. */
+  menu: (i: number) => MenuEntries;
   /** How many cards a line of the grid holds, as laid out now. */
   onColumns: (n: number) => void;
   refs: ViewRef[];
@@ -122,6 +131,9 @@ export function Results(props: {
                   width={cardWidth()}
                   near={(y, h) => y < offset() + height() + NEAR && y + h > offset() - NEAR}
                   onChoose={props.onChoose}
+                  onCite={props.onCite}
+                  citable={props.citable}
+                  menu={props.menu}
                   refs={props.refs}
                 />
               )
@@ -143,9 +155,13 @@ function Found(props: {
   width: number;
   near: (y: number, h: number) => boolean;
   onChoose: (i: number) => void;
+  onCite: (i: number) => void;
+  citable: (e: Entry) => boolean;
+  menu: (i: number) => MenuEntries;
   refs: ViewRef[];
 }) {
   const box = signal<{ y: number; h: number } | null>(null);
+  const hovered = signal(false);
   const shown = signal(false);
   effect(() => {
     const b = box();
@@ -155,52 +171,84 @@ function Found(props: {
   const tone = (): Tone => (props.selected() ? 'on-secondary-container' : inkOfEntry(e()));
   const label = () => `${e().title} · ${e().detail}`;
   const place = bind((ev: { bounds: { origin: { y: number }; size: { height: number } } }) => box.set({ y: ev.bounds.origin.y, h: ev.bounds.size.height }));
+  // the quote button: a finger's size and always there on a touch screen, else small and shown while hovered or
+  // highlighted (it stays in its place meanwhile, so the card never changes height)
+  const quote = () =>
+    props.citable(e()) ? (
+      <View class={TOUCH || hovered() || props.selected() ? '' : 'opacity-0'}>
+        <IconButton
+          icon="quote"
+          label={tr('palette.cite')}
+          size={TOUCH ? 'lg' : 'sm'}
+          onPress={() => props.onCite(props.index())}
+          testID={`palette-quote-${e().key}`}
+        />
+      </View>
+    ) : null;
+  // a right click on it, or a finger held on what takes its taps; inside the view measured, whose place is the list's
+  const items = () => props.menu(props.index());
+  const opener = menuOpener();
+  const withMenu = (body: JSX.Element) => (
+    <RightMenu items={items} opener={opener}>
+      {body}
+    </RightMenu>
+  );
+  const hover = { onMouseEnter: () => hovered.set(true), onMouseLeave: () => hovered.set(false) };
   if (props.grid)
     return (
-      <View ref={(r: ViewRef) => (props.refs[props.index()] = r)} onLayout={place} style={{ width: props.width }}>
-        <TileCard
-          fill={props.selected() ? 'bg-secondary-container' : CARD_IDLE}
-          width={props.width}
-          testID={`palette-row-${e().key}`}
-          onPress={() => props.onChoose(props.index())}
-          label={label()}
-          cover={
-            e().row ? (
-              <Cover r={e().row!} shown={shown()} testID={shown() ? `palette-cover-${e().key}` : undefined} />
-            ) : (
-              <IconCover icon={iconOfEntry(e())} tone={inkOfEntry(e())} />
-            )
-          }
-          icon={iconOfEntry(e())}
-          tone={tone()}
-          title={e().title}
-          detail={e().detail}
-        />
+      <View ref={(r: ViewRef) => (props.refs[props.index()] = r)} onLayout={place} {...hover} style={{ width: props.width }}>
+        {withMenu(
+          <TileCard
+            fill={props.selected() ? 'bg-secondary-container' : CARD_IDLE}
+            width={props.width}
+            testID={`palette-row-${e().key}`}
+            onPress={() => props.onChoose(props.index())}
+            onLongPress={opener.hold}
+            label={label()}
+            cover={
+              e().row ? (
+                <Cover r={e().row!} shown={shown()} testID={shown() ? `palette-cover-${e().key}` : undefined} />
+              ) : (
+                <IconCover icon={iconOfEntry(e())} tone={inkOfEntry(e())} />
+              )
+            }
+            icon={iconOfEntry(e())}
+            tone={tone()}
+            title={e().title}
+            detail={e().detail}
+            actions={quote()}
+          />,
+        )}
       </View>
     );
   return (
-    <View onLayout={place}>
-      <Press
-        ref={(r: ViewRef) => (props.refs[props.index()] = r)}
-        onPress={() => props.onChoose(props.index())}
-        selected={props.selected()}
-        class="h-14 flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-4) hover:bg-accent selected:bg-secondary-container"
-        accessibilityLabel={label()}
-        testID={`palette-row-${e().key}`}
-      >
-        <View class="w-8 items-center">
-          <Icon name={iconOfEntry(e())} size={20} tone={tone()} />
-        </View>
-        <View class="flex-1">
-          <Text
-            class={`truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium ${props.selected() ? 'text-on-secondary-container' : 'text-foreground'}`}
-          >
-            {e().title}
-          </Text>
-          <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{e().detail}</Text>
-        </View>
-        {e().row ? <Thumb r={e().row!} shown={shown()} testID={shown() ? `palette-thumb-${e().key}` : undefined} /> : null}
-      </Press>
+    <View onLayout={place} {...hover}>
+      {withMenu(
+        <View
+          ref={(r: ViewRef) => (props.refs[props.index()] = r)}
+          onPress={() => props.onChoose(props.index())}
+          onLongPress={opener.hold}
+          role="button"
+          accessibilityState={{ selected: props.selected() }}
+          class="h-14 flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-4) hover:bg-accent selected:bg-secondary-container"
+          accessibilityLabel={label()}
+          testID={`palette-row-${e().key}`}
+        >
+          <View class="w-8 items-center">
+            <Icon name={iconOfEntry(e())} size={20} tone={tone()} />
+          </View>
+          <View class="flex-1">
+            <Text
+              class={`truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium ${props.selected() ? 'text-on-secondary-container' : 'text-foreground'}`}
+            >
+              {e().title}
+            </Text>
+            <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{e().detail}</Text>
+          </View>
+          {quote()}
+          {e().row ? <Thumb r={e().row!} shown={shown()} testID={shown() ? `palette-thumb-${e().key}` : undefined} /> : null}
+        </View>,
+      )}
     </View>
   );
 }
