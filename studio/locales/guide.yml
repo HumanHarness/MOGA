@@ -1452,15 +1452,15 @@ guide.time.say1:
   fr: "Faites glisser la barre de lecture à n'importe quel moment. Chaque repère est quelque chose de dit : cliquez pour ouvrir ce fil."
   pt: 'Arraste a barra de reprodução a qualquer momento. Cada marca nela é algo dito: clique para abrir a conversa.'
 guide.time.say2:
-  en: "Or hold and drag sideways in the space around the frame: one frame's width is the whole film."
-  zh: '也可以在画面外的空白处按住左右拖：拖过一个画面宽就是整支片子。'
-  zh-Hant: '也可以在畫面外的空白處按住左右拖：拖過一個畫面寬就是整支片子。'
-  ja: '画面の外の余白で押したまま左右にドラッグしても動きます。画面の幅ひとつで映像全体です。'
-  ko: '화면 바깥 빈 곳을 누른 채 좌우로 끌어도 됩니다. 화면 너비 하나가 영상 전체입니다.'
-  es: 'O mantén pulsado y arrastra de lado en el espacio alrededor del cuadro: el ancho del cuadro es todo el vídeo.'
-  de: 'Oder halte im Raum um das Bild gedrückt und zieh seitwärts: eine Bildbreite ist der ganze Film.'
-  fr: "Ou maintenez et glissez latéralement autour de l'image : la largeur de l'image correspond au film entier."
-  pt: 'Ou segure e arraste para o lado no espaço em volta do quadro: a largura do quadro é o filme inteiro.'
+  en: "Or hold and drag sideways in the space around the frame: one frame's width is the whole film. A tap there plays or pauses."
+  zh: '也可以在画面外的空白处按住左右拖：拖过一个画面宽就是整支片子。在那里点一下就是播放或暂停。'
+  zh-Hant: '也可以在畫面外的空白處按住左右拖：拖過一個畫面寬就是整支片子。在那裡點一下就是播放或暫停。'
+  ja: '画面の外の余白で押したまま左右にドラッグしても動きます。画面の幅ひとつで映像全体です。余白をタップすると再生・一時停止します。'
+  ko: '화면 바깥 빈 곳을 누른 채 좌우로 끌어도 됩니다. 화면 너비 하나가 영상 전체입니다. 그곳을 탭하면 재생하거나 일시정지합니다.'
+  es: 'O mantén pulsado y arrastra de lado en el espacio alrededor del cuadro: el ancho del cuadro es todo el vídeo. Un toque ahí reproduce o pausa.'
+  de: 'Oder halte im Raum um das Bild gedrückt und zieh seitwärts: eine Bildbreite ist der ganze Film. Ein Tippen dort spielt ab oder pausiert.'
+  fr: "Ou maintenez et glissez latéralement autour de l'image : la largeur de l'image correspond au film entier. Un toucher à cet endroit lance ou met en pause."
+  pt: 'Ou segure e arraste para o lado no espaço em volta do quadro: a largura do quadro é o filme inteiro. Um toque ali reproduz ou pausa.'
 guide.time.say3:
   en: 'Your turn: drag the play bar, or drag sideways around the frame.'
   zh: '你来试试：拖播放条，或在画面外左右拖。'

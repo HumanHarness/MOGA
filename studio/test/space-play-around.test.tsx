@@ -6,7 +6,7 @@ import { expect, open, test } from 'nsh/test';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const MENU_ITEM = 'text:把整个工程复制一份到工程文件夹';
 
-test('a click on the empty space around the frame takes the focus: Space plays', async () => {
+test('a click on the empty space around the frame takes the focus: Space plays and pauses', async () => {
   const app = await open('../App.tsx', {
     width: 1600,
     height: 1000,
@@ -30,8 +30,10 @@ test('a click on the empty space around the frame takes the focus: Space plays',
   const frame = app.layout('id:stage-frame')!;
   const position = { x: frame.x + frame.width / 2 - around.x, y: frame.y + frame.height + 20 - around.y };
   expect(position.y).toBeLessThan(around.height);
+  // the tap itself plays (preview-tap-play.test.tsx); Space, now the preview's, pauses again
   await app.touch([{ id: 1, actions: [{ type: 'down', target: 'id:preview-around', position }, { type: 'up' }] }]);
-  await app.keyboard.press('space');
   await app.waitFor('label:暂停', { timeout: 3000 });
+  await app.keyboard.press('space');
+  await app.waitFor('label:播放', { timeout: 3000 });
   expect(app.shows(MENU_ITEM)).toBe(false);
 }, 60000);
