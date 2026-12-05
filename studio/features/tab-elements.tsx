@@ -1,7 +1,8 @@
 // The tab column's third part: the elements of the composition in front, its own (not those inside a nested one), in
 // the order they come on, each with its kind's icon and colour as its chip and its box on the preview have them. A
 // press picks one as a click on the preview does (the selection toolbar comes up by it), a nested composition too;
-// resting on one outlines it on the preview, as a nearby chip does. A nested composition's open button at the row's end,
+// resting the mouse on one outlines it on the preview without picking it, as a nearby chip does, and a finger held on
+// one sweeps the outline along the rows it slides over (row-sweep.ts); its main colours are dots after its name. A nested composition's open button at the row's end,
 // or a double click on the row, opens it in a tab: switched to when it is open, added when not. Folded, only its
 // heading shows. An element hidden or shown alone on the preview has an icon at its row's end that shows it again
 // (visibility.tsx). A tab that is not a composition has no list.
@@ -17,7 +18,10 @@ import { clickLayer, openLayer, pickScene, picksOf, secondPress } from './feedba
 import { layerFocus } from './layer-focus';
 import { LookButton } from './visibility';
 import { iconOfTrack, trackLabel } from './labels';
-import { drawn, hovered, type Near } from './preview-stage';
+import { colorsOf, drawn, hovered, type Near } from './preview-stage';
+import { peek } from './peek';
+import { rowSweep } from './row-sweep';
+import { ColorDots } from '../ui/color-dots';
 import { elementsOpen, iconsOnly, setTabs } from './tab-layout';
 
 /** `inline`: a composition nested inline (a group of this one), picked as its stretch is on the timeline. */
@@ -70,10 +74,14 @@ export function ElementList() {
     clearTimeout(wait);
     hovered.set(null);
   });
-  const hover = (r: Row) => {
-    const b = boxes().find((x) => x.element === r.id);
-    hovered.set(b ? { layer: r.id, box: b.box } : null);
+  // where the row's element is drawn on the frame shown (none: it is not on this frame)
+  const drawnRow = (id: string) => {
+    const b = boxes().find((x) => x.element === id);
+    return b ? { layer: id, box: b.box } : null;
   };
+  // the mouse: the row under it is outlined; a finger: held on a row, then slid, the outline follows it
+  const peekOf = (r: Row) => peek(() => drawnRow(r.id));
+  const sweep = rowSweep({ ids: () => rows().map((r) => r.id), onPeek: (id) => hovered.set(id ? drawnRow(id) : null) });
   const open = (r: Row) => {
     hovered.set(null);
     openLayer('', r.id);
@@ -81,6 +89,8 @@ export function ElementList() {
   // a press picks the row's element (again: lets it go); a nested composition's second press in a row opens it, as a
   // double click does in the library and on the preview
   const press = (r: Row) => {
+    // the lift that ends a sweep picks nothing
+    if (sweep.swallow()) return;
     if (r.nested && secondPress(`element-row:${r.id}`)) return open(r);
     if (!r.inline) return clickLayer('', r.id, boxes().find((x) => x.element === r.id)?.box, false);
     const s = selection();
@@ -104,42 +114,50 @@ export function ElementList() {
           </If>
         </Press>
         <If when={elementsOpen()}>
-          <Scroll class="flex-1" contentClass="gap-(--space-1) pb-(--space-2)" testID="element-rows">
-            {rows().map((r) => (
-              <View
-                onMouseEnter={() => hover(r)}
-                onMouseLeave={() => hovered()?.layer === r.id && hovered.set(null)}
-                class={`flex-row items-center rounded-(--radius-full) ${picked().has(r.id) ? 'bg-secondary-container' : 'hover:bg-accent'}`}
-              >
-                <Press
-                  onPress={() => press(r)}
-                  selected={picked().has(r.id)}
-                  class={`h-8 min-w-0 flex-1 flex-row items-center gap-(--space-2) rounded-(--radius-full) ${iconsOnly() ? 'justify-center' : 'pl-(--space-4) pr-(--space-2)'}`}
-                  accessibilityLabel={r.name}
-                  tooltip={<Hint>{r.name}</Hint>}
-                  testID={`element-row-${r.id}`}
-                >
-                  <Icon name={r.icon} size={16} tone={LOOK[r.look].ink} />
-                  <If when={!iconsOnly()}>
-                    <Text class="min-w-0 flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{r.name}</Text>
-                  </If>
-                </Press>
-                {/* hidden or shown alone on the preview: an icon that shows it again (nothing otherwise, so names stay aligned) */}
-                <If when={!r.inline && !iconsOnly()}>
-                  <LookButton layer={r.id} name={r.name} />
-                </If>
-                {/* a nested composition opens in a tab of its own */}
-                <If when={r.nested && !iconsOnly()}>
-                  <IconButton
-                    icon="external-link"
-                    size="sm"
-                    label={tr('preview.element_open', { name: r.name })}
-                    onPress={() => open(r)}
-                    testID={`element-open-${r.id}`}
-                  />
-                </If>
-              </View>
-            ))}
+          <Scroll {...sweep.scroll} class="flex-1" contentClass="pb-(--space-2)" testID="element-rows">
+            <View {...sweep.rows} class="gap-(--space-1)">
+              {rows().map((r) => {
+                const p = peekOf(r);
+                return (
+                  <View
+                    {...p.hover}
+                    {...sweep.row(r.id)}
+                    class={`flex-row items-center rounded-(--radius-full) ${picked().has(r.id) ? 'bg-secondary-container' : sweep.swept() === r.id ? 'bg-accent' : 'hover:bg-accent'}`}
+                    testID={`element-item-${r.id}`}
+                  >
+                    {/* the name and its colours take what the row leaves: a button at its end (open, and any after it) keeps its room */}
+                    <Press
+                      onPress={() => press(r)}
+                      selected={picked().has(r.id)}
+                      class={`h-8 min-w-0 flex-1 flex-row items-center gap-(--space-2) rounded-(--radius-full) ${iconsOnly() ? 'justify-center' : 'pl-(--space-4) pr-(--space-2)'}`}
+                      accessibilityLabel={r.name}
+                      tooltip={<Hint>{r.name}</Hint>}
+                      testID={`element-row-${r.id}`}
+                    >
+                      <Icon name={r.icon} size={16} tone={LOOK[r.look].ink} />
+                      <If when={!iconsOnly()}>
+                        <Text class="min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{r.name}</Text>
+                        <ColorDots colors={colorsOf()[r.id]} testID={`element-colors-${r.id}`} />
+                      </If>
+                    </Press>
+                    {/* hidden or shown alone on the preview: an icon that shows it again (nothing otherwise, so names stay aligned) */}
+                    <If when={!r.inline && !iconsOnly()}>
+                      <LookButton layer={r.id} name={r.name} />
+                    </If>
+                    {/* a nested composition opens in a tab of its own */}
+                    <If when={r.nested && !iconsOnly()}>
+                      <IconButton
+                        icon="external-link"
+                        size="sm"
+                        label={tr('preview.element_open', { name: r.name })}
+                        onPress={() => open(r)}
+                        testID={`element-open-${r.id}`}
+                      />
+                    </If>
+                  </View>
+                );
+              })}
+            </View>
           </Scroll>
         </If>
       </View>

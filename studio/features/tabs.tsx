@@ -146,7 +146,11 @@ export function PlaceMenu() {
 /** `add: false` leaves out the + that opens another tab. `vertical` lays them down a column at the preview's side
  * (every tab with its name, cut short with …); along the header a tab not in front shows only its icon, its name on
  * hover, unless Settings shows every name. */
-export function OpenTabs(props: { add?: boolean; vertical?: boolean } = {}) {
+/** What a tab's press does besides switching to it, as tab-column.tsx's peek gives it: while the mouse rests on it or a
+ * finger holds it, a composition nested in the one in front is outlined on the preview. */
+export type Peeking = { hover: { onMouseEnter: () => void; onMouseLeave: () => void }; press: { onPressDown: () => void; onPressUp: () => void } };
+
+export function OpenTabs(props: { add?: boolean; vertical?: boolean; peek?: (t: Tab) => Peeking } = {}) {
   const v = props.vertical === true;
   const items = computed(() => [
     { value: 'new:composition', title: tr('preview.new_composition') },
@@ -333,6 +337,7 @@ export function OpenTabs(props: { add?: boolean; vertical?: boolean } = {}) {
             const drag = tabDrag(i);
             // the guide (and a test's picture of a held drag) drags a tab by the same handlers as a hand
             const mine = spot(`tab-${t.kind}-${t.name}`, undefined, { drag });
+            const p = props.peek?.(t);
             return (
               <View
                 // along the header a tab is at most 15rem wide: a long name (a compare tab's title is a whole sentence)
@@ -353,6 +358,8 @@ export function OpenTabs(props: { add?: boolean; vertical?: boolean } = {}) {
                   <TabMenu items={() => tabMenu(i)} grow={v && named(i)}>
                     <TabPeek t={t} placement={!v ? 'bottom' : tabsPlace() === 'right' ? 'left' : 'right'} off={tabMenuOpen()} grow={v && named(i)}>
                       <Press
+                        {...p?.hover}
+                        {...p?.press}
                         onPress={() => switchTab(i)}
                         selected={i === active()}
                         class={`h-9 min-w-0 flex-row items-center gap-(--space-2) ${v && named(i) ? 'flex-1' : 'shrink'} ${named(i) ? 'pl-(--space-4) pr-(--space-2)' : 'px-(--space-3)'}`}
