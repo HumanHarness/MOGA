@@ -515,7 +515,8 @@ function Clock(props: { jump: string; onJump: (v: string) => void }) {
           field?.blur();
         }}
         ref={(r: InputRef) => (field = r)}
-        placeholder={now()}
+        // only while editing: each new placeholder makes NSH rewrite the field's keyboard attributes, every playhead step
+        placeholder={editing() ? now() : ''}
         accessibilityLabel={frames() ? tr('preview.go_frame') : tr('preview.go_time')}
         class="h-10 w-24 px-(--space-2) tabular-nums text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground placeholder:text-muted-foreground"
         testID="clock"
