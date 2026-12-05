@@ -2,83 +2,476 @@
   "$comment": "What each version brings, newest first. The Studio shows the versions since the one a person last saw (studio/features/changelog.tsx), the web serves them at /changelog, and a GitHub release takes its notes from here. Add the next version on top before raising studio/nsh.json.",
   "versions": [
     {
+      "version": "0.3.0",
+      "date": "2026-12-06",
+      "summary": {
+        "zh": "预览更流畅、更稳（只绘制画面里的内容，很重的片段可以提前烘焙）；用在预览上点选取代时间轴，历史和对比全面重做；素材市场可以找整个工程、图片、视频、音乐和音效；MOGA 的 MCP 服务上了 npm 和各个 MCP 目录。",
+        "en": "Smoother, steadier previews (only what is on screen is drawn, and heavy stretches can be baked ahead); picking on the preview replaces the Timeline, and History and compare are rebuilt; the Marketplace carries whole projects, pictures, video, music and sound effects; and MOGA's MCP server is on npm and the MCP directories.",
+        "zh-Hant": "預覽更流暢、更穩（只繪製畫面裡的內容，很重的片段可以提前烘焙）；用在預覽上點選取代時間軸，歷史和比較全面重做；素材市場可以找整個專案、圖片、影片、音樂和音效；MOGA 的 MCP 服務上了 npm 和各個 MCP 目錄。",
+        "ja": "プレビューがより滑らかで安定しました（画面に映るものだけを描き、重い区間は先に焼き込めます）。プレビュー上で選ぶ方式がタイムラインに代わり、履歴と比較も作り直しました。マーケットにはプロジェクト丸ごと、画像、動画、音楽、効果音が並び、MOGA の MCP サーバーは npm と MCP ディレクトリに載りました。",
+        "ko": "미리보기가 더 부드럽고 안정적입니다(화면에 보이는 것만 그리고, 무거운 구간은 미리 구워 둘 수 있습니다). 미리보기에서 바로 고르는 방식이 타임라인을 대신하고, 기록과 비교를 새로 만들었습니다. 마켓에는 프로젝트 전체, 이미지, 동영상, 음악, 효과음이 올라오고, MOGA의 MCP 서버가 npm과 MCP 디렉터리에 올라갔습니다.",
+        "es": "Vistas previas más fluidas y estables (solo se dibuja lo que está en pantalla y los tramos pesados se pueden precalcular); elegir sobre la vista previa sustituye a la línea de tiempo, y el Historial y la comparación se rehacen; el Mercado ofrece proyectos completos, imágenes, vídeo, música y efectos de sonido; y el servidor MCP de MOGA está en npm y en los directorios de MCP.",
+        "de": "Flüssigere, stabilere Vorschau (nur was im Bild ist, wird gezeichnet, und schwere Abschnitte lassen sich vorab backen); Auswählen in der Vorschau ersetzt die Zeitleiste, Verlauf und Vergleich sind neu gebaut; der Markt bietet ganze Projekte, Bilder, Video, Musik und Soundeffekte; und MOGAs MCP-Server ist auf npm und in den MCP-Verzeichnissen.",
+        "fr": "Des aperçus plus fluides et plus stables (seul ce qui est à l'écran est dessiné, et les passages lourds peuvent être précalculés) ; la sélection dans l'aperçu remplace la timeline, et l'Historique et la comparaison sont refaits ; le Marché propose des projets entiers, des images, des vidéos, de la musique et des effets sonores ; et le serveur MCP de MOGA est sur npm et dans les annuaires MCP.",
+        "pt": "Pré-visualizações mais fluidas e estáveis (só o que está na tela é desenhado, e trechos pesados podem ser pré-renderizados); selecionar na pré-visualização substitui a linha do tempo, e o Histórico e a comparação foram refeitos; o Mercado traz projetos inteiros, imagens, vídeo, música e efeitos sonoros; e o servidor MCP do MOGA está no npm e nos diretórios de MCP."
+      },
+      "changes": [
+        {
+          "zh": "预览更流畅、更省内存：只有播放头所在画面里的元素才放进页面，播放条每一帧都平滑走动；打开很长的影片也不会卡住 Studio，预览里会显示加载到了哪里。",
+          "en": "Preview plays smoother and holds less: only what is on screen at the playhead is in the page, the play bar glides every frame, and opening a long film never freezes the Studio; its preview shows how far it has loaded.",
+          "zh-Hant": "預覽更流暢、更省記憶體：只有播放頭所在畫面裡的元素才放進頁面，播放列每一幀都平滑移動；開啟很長的影片也不會卡住 Studio，預覽裡會顯示載入到了哪裡。",
+          "ja": "プレビューがより滑らかで軽くなりました。再生ヘッドの画面に映る要素だけをページに置き、再生バーは毎フレーム滑らかに進みます。長い作品を開いても Studio は固まらず、どこまで読み込んだかをプレビューに表示します。",
+          "ko": "미리보기가 더 부드럽고 가벼워졌습니다. 재생 헤드 화면에 보이는 요소만 페이지에 두고, 재생 바는 매 프레임 부드럽게 움직입니다. 긴 영상을 열어도 Studio가 멈추지 않고, 미리보기에 어디까지 불러왔는지 표시합니다.",
+          "es": "La vista previa va más fluida y ocupa menos: en la página solo está lo que se ve en el cabezal, la barra de reproducción avanza suave en cada fotograma y abrir una película larga ya no congela el Studio; la vista previa muestra cuánto ha cargado.",
+          "de": "Die Vorschau läuft flüssiger und braucht weniger: Auf der Seite ist nur, was am Abspielkopf im Bild ist, die Abspielleiste gleitet jedes Frame weiter, und ein langer Film lässt das Studio beim Öffnen nicht mehr einfrieren; die Vorschau zeigt, wie weit er geladen ist.",
+          "fr": "L'aperçu est plus fluide et plus léger : seul ce qui est visible à la tête de lecture est dans la page, la barre de lecture avance en douceur à chaque image, et ouvrir un long film ne fige plus le Studio ; l'aperçu montre où en est le chargement.",
+          "pt": "A pré-visualização roda mais fluida e ocupa menos: só o que aparece no cabeçote está na página, a barra de reprodução desliza a cada quadro, e abrir um filme longo não trava mais o Studio; a pré-visualização mostra quanto já carregou."
+        },
+        {
+          "zh": "影片里很重的一段可以提前烘焙，逐帧缓存后播放，缓存大小按设备的内存预算控制，播放不再掉帧。",
+          "en": "A heavy stretch of a film can be baked ahead and played back frame by frame, cached within each device's memory budget, so it plays at full speed.",
+          "zh-Hant": "影片裡很重的一段可以提前烘焙，逐幀快取後播放，快取大小依裝置的記憶體預算控制，播放不再掉幀。",
+          "ja": "作品の重い区間を先に焼き込み、フレームごとにキャッシュして再生できます。キャッシュは端末のメモリ予算内に収まり、コマ落ちせずに再生されます。",
+          "ko": "영상의 무거운 구간을 미리 구워 프레임 단위로 캐시해 재생할 수 있습니다. 캐시는 기기의 메모리 예산 안에서 관리되어 끊김 없이 재생됩니다.",
+          "es": "Un tramo pesado de una película se puede precalcular y reproducir fotograma a fotograma, guardado en caché dentro del presupuesto de memoria de cada dispositivo, para que vaya a velocidad completa.",
+          "de": "Ein schwerer Abschnitt eines Films lässt sich vorab backen und Frame für Frame abspielen, zwischengespeichert im Speicherbudget des jeweiligen Geräts, sodass er mit voller Geschwindigkeit läuft.",
+          "fr": "Un passage lourd d'un film peut être précalculé et lu image par image, mis en cache dans le budget mémoire de chaque appareil, pour être lu à pleine vitesse.",
+          "pt": "Um trecho pesado de um filme pode ser pré-renderizado e reproduzido quadro a quadro, em cache dentro do orçamento de memória de cada dispositivo, para rodar em velocidade total."
+        },
+        {
+          "zh": "iPad 上的网页版打开并播放宣传片，只用原来一半的内存。",
+          "en": "On iPad, the web version opens and plays the promo film in half the memory.",
+          "zh-Hant": "iPad 上的網頁版開啟並播放宣傳片，只用原來一半的記憶體。",
+          "ja": "iPad の Web 版で、プロモーション動画を半分のメモリで開いて再生できます。",
+          "ko": "iPad의 웹 버전에서 홍보 영상을 절반의 메모리로 열고 재생합니다.",
+          "es": "En iPad, la versión web abre y reproduce el vídeo promocional con la mitad de memoria.",
+          "de": "Auf dem iPad öffnet und spielt die Webversion den Promo-Film mit halb so viel Speicher.",
+          "fr": "Sur iPad, la version web ouvre et lit le film promotionnel avec moitié moins de mémoire.",
+          "pt": "No iPad, a versão web abre e reproduz o filme promocional com metade da memória."
+        },
+        {
+          "zh": "设置 › 诊断 › 性能 会显示帧率、卡顿，以及 Studio 哪些部分在重绘；最近 30 秒的数据会保留下来，崩溃之后也能回头查。",
+          "en": "Settings › Diagnostics › Performance shows frame rate, stutters and which parts of the Studio redraw; the last 30 seconds are kept, so a crash can be looked into afterwards.",
+          "zh-Hant": "設定 › 診斷 › 效能 會顯示幀率、卡頓，以及 Studio 哪些部分在重繪；最近 30 秒的資料會保留下來，當機之後也能回頭查。",
+          "ja": "設定 › 診断 › パフォーマンスで、フレームレート、カクつき、Studio のどの部分が再描画しているかが分かります。直近 30 秒が残るので、クラッシュ後にも調べられます。",
+          "ko": "설정 › 진단 › 성능에서 프레임 속도, 끊김, Studio의 어느 부분이 다시 그려지는지 볼 수 있습니다. 최근 30초가 남아 있어 충돌 후에도 살펴볼 수 있습니다.",
+          "es": "Ajustes › Diagnóstico › Rendimiento muestra los fotogramas por segundo, los tirones y qué partes del Studio se redibujan; se guardan los últimos 30 segundos, así que un cierre inesperado se puede revisar después.",
+          "de": "Einstellungen › Diagnose › Leistung zeigt Bildrate, Ruckler und welche Teile des Studios neu zeichnen; die letzten 30 Sekunden bleiben erhalten, sodass sich ein Absturz nachträglich untersuchen lässt.",
+          "fr": "Réglages › Diagnostic › Performances affiche la fréquence d'images, les saccades et les parties du Studio qui se redessinent ; les 30 dernières secondes sont conservées, ce qui permet d'examiner un plantage après coup.",
+          "pt": "Configurações › Diagnóstico › Desempenho mostra a taxa de quadros, os travamentos e quais partes do Studio são redesenhadas; os últimos 30 segundos ficam guardados, então dá para investigar uma falha depois."
+        },
+        {
+          "zh": "用在预览上点选取代时间轴：在画面里点一下元素就选中它，工具栏的「附近」可以把周围的元素一起加进来，播放条上会标出它们的时刻；嵌套合成按播放头处看得见的内容来选，Ctrl/⌘+↑ 回到使用当前合成的上一层。",
+          "en": "Picking on the preview replaces the Timeline: click an element in the frame to pick it, add the ones around it from the toolbar's Nearby chips, and see their times on the play bar; nested compositions are picked by what shows at the playhead, and Ctrl/⌘+↑ goes up to the compositions that use the one shown.",
+          "zh-Hant": "用在預覽上點選取代時間軸：在畫面裡點一下元素就選取它，工具列的「附近」可以把周圍的元素一起加進來，播放列上會標出它們的時刻；巢狀合成依播放頭處看得見的內容來選，Ctrl/⌘+↑ 回到使用目前合成的上一層。",
+          "ja": "タイムラインの代わりにプレビュー上で選びます。フレーム内の要素をクリックして選び、ツールバーの「近く」から周りの要素を加え、再生バーでその時刻を確認できます。ネストしたコンポジションは再生ヘッドで見えているもので選び、Ctrl/⌘+↑ で表示中のコンポジションを使う上の階層へ戻ります。",
+          "ko": "타임라인 대신 미리보기에서 고릅니다. 프레임 안의 요소를 클릭해 고르고, 도구 모음의 '근처' 칩에서 주변 요소를 더하며, 재생 바에서 그 시점을 봅니다. 중첩 컴포지션은 재생 헤드에서 보이는 것으로 고르고, Ctrl/⌘+↑로 지금 컴포지션을 쓰는 상위 컴포지션으로 올라갑니다.",
+          "es": "Elegir sobre la vista previa sustituye a la línea de tiempo: haz clic en un elemento del fotograma para elegirlo, añade los de alrededor con las fichas Cerca de la barra de herramientas y mira sus tiempos en la barra de reproducción; las composiciones anidadas se eligen por lo que se ve en el cabezal, y Ctrl/⌘+↑ sube a las composiciones que usan la que se muestra.",
+          "de": "Auswählen in der Vorschau ersetzt die Zeitleiste: Klicke ein Element im Bild an, um es auszuwählen, nimm die Elemente darum herum über die Chips unter In der Nähe in der Werkzeugleiste dazu und sieh ihre Zeiten auf der Abspielleiste; verschachtelte Kompositionen werden nach dem gewählt, was am Abspielkopf zu sehen ist, und Strg/⌘+↑ geht zu den Kompositionen hinauf, die die gezeigte verwenden.",
+          "fr": "La sélection dans l'aperçu remplace la timeline : cliquez sur un élément dans l'image pour le sélectionner, ajoutez ceux d'à côté avec les puces À proximité de la barre d'outils, et voyez leurs instants sur la barre de lecture ; les compositions imbriquées se sélectionnent d'après ce qui est visible à la tête de lecture, et Ctrl/⌘+↑ remonte aux compositions qui utilisent celle affichée.",
+          "pt": "Selecionar na pré-visualização substitui a linha do tempo: clique em um elemento do quadro para selecioná-lo, adicione os que estão por perto com os chips Por perto da barra de ferramentas e veja seus tempos na barra de reprodução; composições aninhadas são escolhidas pelo que aparece no cabeçote, e Ctrl/⌘+↑ sobe para as composições que usam a que está sendo mostrada."
+        },
+        {
+          "zh": "跟随模式：Agent 工作时预览跟着它走；对话里每次工具调用下面会列出它改动的元素，点一下就能选中。",
+          "en": "Follow mode: the preview follows the agent while it works, and each tool call in the conversation lists the elements it touched as chips you can press.",
+          "zh-Hant": "跟隨模式：Agent 工作時預覽跟著它走；對話裡每次工具呼叫下面會列出它改動的元素，點一下就能選取。",
+          "ja": "フォローモード：エージェントの作業中、プレビューがそれを追いかけます。会話の各ツール呼び出しの下に、触った要素がチップで並び、押すと選べます。",
+          "ko": "따라가기 모드: 에이전트가 작업하는 동안 미리보기가 따라갑니다. 대화의 각 도구 호출 아래에 건드린 요소가 칩으로 표시되고, 누르면 선택됩니다.",
+          "es": "Modo seguir: la vista previa sigue al agente mientras trabaja, y cada llamada a herramienta en la conversación muestra como fichas los elementos que tocó, listos para pulsar.",
+          "de": "Folgemodus: Die Vorschau folgt dem Agenten, während er arbeitet, und jeder Werkzeugaufruf im Gespräch zeigt die Elemente, die er angefasst hat, als Chips zum Antippen.",
+          "fr": "Mode suivi : l'aperçu suit l'agent pendant qu'il travaille, et chaque appel d'outil dans la conversation affiche en puces les éléments qu'il a touchés, à presser pour les sélectionner.",
+          "pt": "Modo seguir: a pré-visualização acompanha o agente enquanto ele trabalha, e cada chamada de ferramenta na conversa mostra como chips os elementos que tocou, prontos para tocar."
+        },
+        {
+          "zh": "历史改成版本列表，标出每个版本改了哪些合成，只改代码的版本不再列出；对比标签页只列出变化的内容，用三种颜色区分，播放条上会亮出影片播放不同的地方。",
+          "en": "History is a version list that names each version's compositions and leaves out code-only versions; a compare tab lists only what changed, in three colours, and the play bar lights up where the film plays differently.",
+          "zh-Hant": "歷史改成版本列表，標出每個版本改了哪些合成，只改程式碼的版本不再列出；比較分頁只列出變化的內容，用三種顏色區分，播放列上會亮出影片播放不同的地方。",
+          "ja": "履歴はバージョン一覧になり、各バージョンで変わったコンポジションを示し、コードだけの変更は省きます。比較タブは変わったものだけを 3 色で示し、再生が変わる箇所を再生バー上で光らせます。",
+          "ko": "기록은 버전 목록이 되어 각 버전에서 바뀐 컴포지션을 알려 주고, 코드만 바뀐 버전은 뺍니다. 비교 탭은 바뀐 것만 세 가지 색으로 보여 주고, 재생이 달라지는 곳을 재생 바에 밝혀 줍니다.",
+          "es": "El Historial es una lista de versiones que nombra las composiciones de cada una y omite las que solo cambian código; una pestaña de comparación muestra solo lo que cambió, en tres colores, y la barra de reproducción se ilumina donde la película se reproduce distinto.",
+          "de": "Der Verlauf ist eine Versionsliste, die die Kompositionen jeder Version nennt und reine Code-Versionen weglässt; ein Vergleichstab zeigt nur, was sich geändert hat, in drei Farben, und die Abspielleiste leuchtet dort, wo der Film anders abläuft.",
+          "fr": "L'Historique est une liste de versions qui nomme les compositions de chacune et laisse de côté celles qui ne touchent que le code ; un onglet de comparaison ne montre que ce qui a changé, en trois couleurs, et la barre de lecture s'allume là où le film se joue différemment.",
+          "pt": "O Histórico é uma lista de versões que nomeia as composições de cada uma e deixa de fora as que só mudam código; uma aba de comparação mostra só o que mudou, em três cores, e a barra de reprodução acende onde o filme toca diferente."
+        },
+        {
+          "zh": "预览标签页放在可调宽度的侧栏里，可以固定标签、悬停看卡片，也可以收成标题栏里的一条；一键换到另一侧，触屏上也能拖动标签。",
+          "en": "Preview tabs live in a resizable side column with pinned tabs and hover cards, or in a compact strip in the header; one press moves the column to the other side, and tabs drag on touch screens.",
+          "zh-Hant": "預覽分頁放在可調寬度的側欄裡，可以釘選分頁、懸停看卡片，也可以收成標題列裡的一條；一鍵換到另一側，觸控螢幕上也能拖動分頁。",
+          "ja": "プレビューのタブは幅を変えられるサイドカラムに並び、ピン留めやホバーカードが使えます。ヘッダー内のコンパクトな帯にもできます。ワンタッチで左右を入れ替え、タッチ画面でもタブをドラッグできます。",
+          "ko": "미리보기 탭은 너비를 바꿀 수 있는 사이드 열에 있으며 탭 고정과 호버 카드를 지원하고, 헤더 안의 좁은 줄로 접을 수도 있습니다. 한 번 눌러 반대편으로 옮기고, 터치 화면에서도 탭을 끌 수 있습니다.",
+          "es": "Las pestañas de vista previa viven en una columna lateral redimensionable con pestañas fijadas y tarjetas al pasar el cursor, o en una franja compacta en la cabecera; un toque cambia la columna de lado, y las pestañas se arrastran en pantallas táctiles.",
+          "de": "Vorschau-Tabs liegen in einer verstellbaren Seitenspalte mit angehefteten Tabs und Hover-Karten oder in einem schmalen Streifen im Kopfbereich; ein Tipp wechselt die Seite, und auf Touchscreens lassen sich Tabs ziehen.",
+          "fr": "Les onglets d'aperçu sont dans une colonne latérale redimensionnable avec onglets épinglés et cartes au survol, ou dans une bande compacte dans l'en-tête ; une pression fait passer la colonne de l'autre côté, et les onglets se glissent sur écran tactile.",
+          "pt": "As abas de pré-visualização ficam numa coluna lateral redimensionável, com abas fixadas e cartões ao passar o cursor, ou numa faixa compacta no cabeçalho; um toque muda a coluna de lado, e as abas podem ser arrastadas em telas de toque."
+        },
+        {
+          "zh": "按 C 在画面上批注，按 Shift+C 把这一帧引用进对话；批注卡片可以拖着把手移开，不挡画面。",
+          "en": "Press C to comment on the frame and Shift+C to quote it into the chat; a comment card moves off the picture by its grip.",
+          "zh-Hant": "按 C 在畫面上加註，按 Shift+C 把這一幀引用進對話；註解卡片可以拖著把手移開，不擋畫面。",
+          "ja": "C でフレームにコメント、Shift+C で会話に引用します。コメントカードはつまみをドラッグして画面の外へ動かせます。",
+          "ko": "C로 프레임에 코멘트를 달고 Shift+C로 대화에 인용합니다. 코멘트 카드는 손잡이를 끌어 화면 밖으로 옮길 수 있습니다.",
+          "es": "Pulsa C para comentar el fotograma y Mayús+C para citarlo en el chat; la tarjeta de comentario se aparta de la imagen arrastrándola por su asa.",
+          "de": "Mit C kommentierst du das Bild, mit Umschalt+C zitierst du es in den Chat; eine Kommentarkarte lässt sich an ihrem Griff vom Bild wegziehen.",
+          "fr": "Appuyez sur C pour commenter l'image et sur Maj+C pour la citer dans le chat ; une carte de commentaire s'écarte de l'image par sa poignée.",
+          "pt": "Pressione C para comentar o quadro e Shift+C para citá-lo no chat; o cartão de comentário sai de cima da imagem arrastado pela alça."
+        },
+        {
+          "zh": "预览、素材库、消息、对话、反馈和启动页都有右键和长按菜单；删除的工程会进废纸篓。",
+          "en": "Right-click and long-press menus on the preview, library, messages, conversations, feedback and start screen; a deleted project goes to the Trash.",
+          "zh-Hant": "預覽、素材庫、訊息、對話、回饋和啟動頁都有右鍵和長按選單；刪除的專案會進垃圾桶。",
+          "ja": "プレビュー、ライブラリ、メッセージ、会話、フィードバック、スタート画面に右クリック・長押しメニューが付きました。削除したプロジェクトはゴミ箱に入ります。",
+          "ko": "미리보기, 라이브러리, 메시지, 대화, 피드백, 시작 화면에 오른쪽 클릭·길게 누르기 메뉴가 생겼습니다. 삭제한 프로젝트는 휴지통으로 갑니다.",
+          "es": "Menús de clic derecho y pulsación larga en la vista previa, la biblioteca, los mensajes, las conversaciones, los comentarios y la pantalla de inicio; un proyecto eliminado va a la Papelera.",
+          "de": "Rechtsklick- und Lange-Drücken-Menüs in Vorschau, Bibliothek, Nachrichten, Gesprächen, Feedback und Startbildschirm; ein gelöschtes Projekt landet im Papierkorb.",
+          "fr": "Des menus clic droit et appui long sur l'aperçu, la bibliothèque, les messages, les conversations, les retours et l'écran d'accueil ; un projet supprimé va à la Corbeille.",
+          "pt": "Menus de clique direito e toque longo na pré-visualização, biblioteca, mensagens, conversas, feedback e tela inicial; um projeto excluído vai para a Lixeira."
+        },
+        {
+          "zh": "在预览里任意位置两指横向滑动就能拖动时间，点画面周围播放或暂停；触屏上的控件都是手指大小。",
+          "en": "Two fingers sideways anywhere in the preview scrub the timeline, a tap around the frame plays or pauses, and touch screens get finger-sized controls.",
+          "zh-Hant": "在預覽裡任意位置兩指橫向滑動就能拖動時間，點畫面周圍播放或暫停；觸控螢幕上的控制項都是手指大小。",
+          "ja": "プレビューのどこでも 2 本指で横にスワイプすると時間を動かせ、フレームの周りをタップすると再生・一時停止します。タッチ画面では操作部品が指のサイズになります。",
+          "ko": "미리보기 어디서든 두 손가락을 옆으로 밀면 시간을 옮기고, 프레임 주변을 탭하면 재생하거나 멈춥니다. 터치 화면에서는 컨트롤이 손가락 크기입니다.",
+          "es": "Dos dedos de lado en cualquier parte de la vista previa recorren el tiempo, un toque alrededor del fotograma reproduce o pausa, y las pantallas táctiles tienen controles del tamaño de un dedo.",
+          "de": "Zwei Finger seitwärts irgendwo in der Vorschau spulen durch die Zeit, ein Tipp neben das Bild spielt ab oder pausiert, und Touchscreens bekommen fingergroße Bedienelemente.",
+          "fr": "Deux doigts glissés de côté n'importe où dans l'aperçu font défiler le temps, un toucher autour de l'image lance ou met en pause, et les écrans tactiles ont des commandes à la taille du doigt.",
+          "pt": "Dois dedos de lado em qualquer lugar da pré-visualização percorrem o tempo, um toque ao redor do quadro reproduz ou pausa, e telas de toque ganham controles do tamanho do dedo."
+        },
+        {
+          "zh": "侧边栏的开关可以拖动排序，用 Ctrl/⌘ 1–9 直接打开；命令面板搜素材库，带类型筛选，结果可以显示成卡片或列表。",
+          "en": "Drag the rail's switches into any order and open them with Ctrl/⌘ 1–9; the palette searches the library with kind chips and shows what it finds as cards or a list.",
+          "zh-Hant": "側邊欄的開關可以拖動排序，用 Ctrl/⌘ 1–9 直接開啟；命令面板搜尋素材庫，帶類型篩選，結果可以顯示成卡片或列表。",
+          "ja": "レールのスイッチはドラッグで並べ替えられ、Ctrl/⌘ 1–9 で開けます。パレットは種類のチップでライブラリを検索し、結果をカードかリストで表示します。",
+          "ko": "레일의 스위치를 끌어 순서를 바꾸고 Ctrl/⌘ 1–9로 열 수 있습니다. 팔레트는 종류 칩으로 라이브러리를 검색하고 결과를 카드나 목록으로 보여 줍니다.",
+          "es": "Arrastra los interruptores del riel en el orden que quieras y ábrelos con Ctrl/⌘ 1–9; la paleta busca en la biblioteca con fichas de tipo y muestra lo que encuentra como tarjetas o en lista.",
+          "de": "Ziehe die Schalter der Leiste in jede Reihenfolge und öffne sie mit Strg/⌘ 1–9; die Palette durchsucht die Bibliothek mit Typ-Chips und zeigt Treffer als Karten oder Liste.",
+          "fr": "Réordonnez les interrupteurs du rail par glisser et ouvrez-les avec Ctrl/⌘ 1–9 ; la palette cherche dans la bibliothèque avec des puces de type et affiche les résultats en cartes ou en liste.",
+          "pt": "Arraste os interruptores do trilho na ordem que quiser e abra-os com Ctrl/⌘ 1–9; a paleta busca na biblioteca com chips de tipo e mostra o que encontra como cartões ou lista."
+        },
+        {
+          "zh": "素材市场面板和 trymoga.app/market 一样排版：类型筛选、热门标签、每个包都有可分享链接的详情页，导入前就能在大预览里播放。",
+          "en": "The Marketplace panel is laid out like trymoga.app/market: kind chips, hot tags, a page for each package with a link to share, and a large preview that plays before you import.",
+          "zh-Hant": "素材市場面板和 trymoga.app/market 一樣排版：類型篩選、熱門標籤、每個套件都有可分享連結的詳情頁，匯入前就能在大預覽裡播放。",
+          "ja": "マーケットパネルは trymoga.app/market と同じレイアウトです。種類のチップ、人気タグ、共有リンク付きのパッケージページ、取り込む前に再生できる大きなプレビュー。",
+          "ko": "마켓 패널이 trymoga.app/market과 같은 배치가 되었습니다. 종류 칩, 인기 태그, 공유 링크가 있는 패키지 페이지, 가져오기 전에 재생되는 큰 미리보기.",
+          "es": "El panel del Mercado se organiza como trymoga.app/market: fichas de tipo, etiquetas populares, una página por paquete con un enlace para compartir y una vista previa grande que se reproduce antes de importar.",
+          "de": "Das Markt-Panel ist wie trymoga.app/market aufgebaut: Typ-Chips, beliebte Tags, eine Seite pro Paket mit Link zum Teilen und eine große Vorschau, die schon vor dem Import abspielt.",
+          "fr": "Le panneau du Marché est organisé comme trymoga.app/market : puces de type, tags populaires, une page par paquet avec un lien à partager, et un grand aperçu qui se lit avant l'import.",
+          "pt": "O painel do Mercado segue o layout de trymoga.app/market: chips de tipo, tags em alta, uma página por pacote com link para compartilhar e uma pré-visualização grande que toca antes de importar."
+        },
+        {
+          "zh": "素材市场新增图片、视频、音乐和音效，导入前可以先看、拖动或试听；还有 MOGA 自己做的 80 个 CC0 动效音效。",
+          "en": "Pictures, video, music and sound effects on the Marketplace, each to see, scrub or hear before importing, including MOGA's own 80 CC0 sound effects for motion design.",
+          "zh-Hant": "素材市場新增圖片、影片、音樂和音效，匯入前可以先看、拖動或試聽；還有 MOGA 自己做的 80 個 CC0 動態音效。",
+          "ja": "マーケットに画像、動画、音楽、効果音が加わり、取り込む前に見たり、シークしたり、試聴したりできます。モーションデザイン用に MOGA が作った CC0 の効果音 80 種もあります。",
+          "ko": "마켓에 이미지, 동영상, 음악, 효과음이 추가되어 가져오기 전에 보고, 넘겨 보고, 들어 볼 수 있습니다. 모션 디자인용으로 MOGA가 만든 CC0 효과음 80개도 있습니다.",
+          "es": "Imágenes, vídeo, música y efectos de sonido en el Mercado, para ver, recorrer o escuchar antes de importar, incluidos 80 efectos de sonido CC0 propios de MOGA para motion design.",
+          "de": "Bilder, Video, Musik und Soundeffekte im Markt, jeweils vor dem Import anzusehen, durchzuspulen oder anzuhören, darunter 80 eigene CC0-Soundeffekte von MOGA für Motion Design.",
+          "fr": "Des images, vidéos, musiques et effets sonores sur le Marché, à voir, parcourir ou écouter avant de les importer, dont 80 effets sonores CC0 créés par MOGA pour le motion design.",
+          "pt": "Imagens, vídeo, música e efeitos sonoros no Mercado, para ver, percorrer ou ouvir antes de importar, incluindo 80 efeitos sonoros CC0 do próprio MOGA para motion design."
+        },
+        {
+          "zh": "素材市场可以分享整个工程：浏览后作为新工程打开，或者发布自己的；启动页的「发现项目」会列出它们，样例工程也从这里来，有新版本时工程会提醒你。",
+          "en": "Whole projects on the Marketplace: browse one and open it as a new project, or publish yours; the start screen's Discover lists them, the sample project comes from there, and a project tells you when a newer version is out.",
+          "zh-Hant": "素材市場可以分享整個專案：瀏覽後作為新專案開啟，或發布自己的；啟動頁的「發現專案」會列出它們，範例專案也從這裡來，有新版本時專案會提醒你。",
+          "ja": "マーケットでプロジェクトを丸ごと共有できます。見つけたものを新しいプロジェクトとして開くか、自分のものを公開できます。スタート画面の「プロジェクトを探す」に並び、サンプルプロジェクトもここから来ます。新しいバージョンが出るとプロジェクトが知らせます。",
+          "ko": "마켓에서 프로젝트 전체를 공유합니다. 둘러보고 새 프로젝트로 열거나 내 프로젝트를 게시할 수 있습니다. 시작 화면의 '프로젝트 찾기'에 나오고, 샘플 프로젝트도 여기서 오며, 새 버전이 나오면 프로젝트가 알려 줍니다.",
+          "es": "Proyectos completos en el Mercado: explora uno y ábrelo como proyecto nuevo, o publica el tuyo; la sección Descubrir de la pantalla de inicio los muestra, el proyecto de ejemplo viene de ahí y un proyecto te avisa cuando hay una versión más nueva.",
+          "de": "Ganze Projekte im Markt: Stöbere und öffne eines als neues Projekt oder veröffentliche deines; Entdecken auf dem Startbildschirm listet sie, das Beispielprojekt kommt von dort, und ein Projekt meldet sich, wenn es eine neuere Version gibt.",
+          "fr": "Des projets entiers sur le Marché : parcourez-en un et ouvrez-le comme nouveau projet, ou publiez le vôtre ; la section Découvrir de l'écran d'accueil les liste, le projet d'exemple vient de là, et un projet vous prévient quand une version plus récente existe.",
+          "pt": "Projetos inteiros no Mercado: navegue e abra um como projeto novo, ou publique o seu; o Descobrir da tela inicial os lista, o projeto de exemplo vem de lá, e um projeto avisa quando há uma versão mais nova."
+        },
+        {
+          "zh": "素材库里任意一项，或者一起选中的几项，都能从它的菜单发布到素材市场；合成会带上它需要的东西一起走，标签和描述也随每个包一起走。",
+          "en": "Publish any library item, or several picked together, from its own menu; a composition travels with what it needs, and tags and descriptions travel with every package.",
+          "zh-Hant": "素材庫裡任意一項，或一起選取的幾項，都能從它的選單發布到素材市場；合成會帶上它需要的東西一起走，標籤和描述也隨每個套件一起走。",
+          "ja": "ライブラリの項目は 1 つでも、まとめて選んだ複数でも、そのメニューからマーケットに公開できます。コンポジションは必要なものと一緒に運ばれ、タグと説明もパッケージと一緒に運ばれます。",
+          "ko": "라이브러리 항목 하나, 또는 함께 고른 여러 항목을 그 메뉴에서 마켓에 게시합니다. 컴포지션은 필요한 것과 함께 옮겨지고, 태그와 설명도 패키지와 함께 옮겨집니다.",
+          "es": "Publica cualquier elemento de la biblioteca, o varios elegidos a la vez, desde su propio menú; una composición viaja con lo que necesita, y las etiquetas y descripciones viajan con cada paquete.",
+          "de": "Veröffentliche jedes Bibliothekselement, oder mehrere zusammen ausgewählte, über sein eigenes Menü; eine Komposition reist mit allem, was sie braucht, und Tags und Beschreibungen reisen mit jedem Paket.",
+          "fr": "Publiez n'importe quel élément de la bibliothèque, ou plusieurs choisis ensemble, depuis son propre menu ; une composition voyage avec ce dont elle a besoin, et les tags et descriptions voyagent avec chaque paquet.",
+          "pt": "Publique qualquer item da biblioteca, ou vários escolhidos juntos, pelo próprio menu; uma composição viaja com o que precisa, e tags e descrições viajam com cada pacote."
+        },
+        {
+          "zh": "上传到素材市场的内容在 MOGA 审核通过前保持私密，每人有 1 GB 私人空间；下载量每位访客每天只计一次。",
+          "en": "What you upload to the Marketplace stays private until MOGA approves it, each person gets 1 GB of private space, and a download counts once per visitor a day.",
+          "zh-Hant": "上傳到素材市場的內容在 MOGA 審核通過前保持私密，每人有 1 GB 私人空間；下載數每位訪客每天只計一次。",
+          "ja": "マーケットにアップロードしたものは MOGA が承認するまで非公開です。一人 1 GB の非公開スペースがあり、ダウンロード数は訪問者ごとに 1 日 1 回だけ数えます。",
+          "ko": "마켓에 올린 것은 MOGA가 승인할 때까지 비공개입니다. 한 사람당 1 GB의 비공개 공간이 있고, 다운로드는 방문자당 하루 한 번만 셉니다.",
+          "es": "Lo que subes al Mercado es privado hasta que MOGA lo aprueba, cada persona tiene 1 GB de espacio privado y una descarga cuenta una vez por visitante al día.",
+          "de": "Was du in den Markt hochlädst, bleibt privat, bis MOGA es freigibt; jede Person hat 1 GB privaten Speicher, und ein Download zählt pro Besucher einmal am Tag.",
+          "fr": "Ce que vous envoyez sur le Marché reste privé jusqu'à ce que MOGA l'approuve, chaque personne dispose de 1 Go d'espace privé, et un téléchargement compte une fois par visiteur et par jour.",
+          "pt": "O que você envia ao Mercado fica privado até o MOGA aprovar, cada pessoa tem 1 GB de espaço privado, e um download conta uma vez por visitante por dia."
+        },
+        {
+          "zh": "MCP：MOGA 的 MCP 服务发布到 npm 和官方 MCP Registry，一行 `npx -y moga mcp` 就能让 Claude Code、Codex 或任何 MCP 客户端用上完整的 MOGA；MOGA 已上架 Glama，素材市场自己的 MCP 服务（motioncn）也上了 MCP Registry。",
+          "en": "MCP: MOGA's MCP server is published on npm and the official MCP Registry, so `npx -y moga mcp` gives Claude Code, Codex or any MCP client the whole of MOGA; MOGA is listed on Glama, and the Marketplace's own MCP server (motioncn) is on the MCP Registry.",
+          "zh-Hant": "MCP：MOGA 的 MCP 服務發布到 npm 和官方 MCP Registry，一行 `npx -y moga mcp` 就能讓 Claude Code、Codex 或任何 MCP 用戶端用上完整的 MOGA；MOGA 已上架 Glama，素材市場自己的 MCP 服務（motioncn）也上了 MCP Registry。",
+          "ja": "MCP：MOGA の MCP サーバーを npm と公式 MCP Registry に公開しました。`npx -y moga mcp` だけで Claude Code、Codex などあらゆる MCP クライアントが MOGA 全体を使えます。MOGA は Glama に掲載され、マーケット自身の MCP サーバー（motioncn）も MCP Registry に載っています。",
+          "ko": "MCP: MOGA의 MCP 서버를 npm과 공식 MCP Registry에 게시했습니다. `npx -y moga mcp` 한 줄로 Claude Code, Codex 등 모든 MCP 클라이언트가 MOGA 전체를 씁니다. MOGA는 Glama에 등록되어 있고, 마켓 자체의 MCP 서버(motioncn)도 MCP Registry에 올라 있습니다.",
+          "es": "MCP: el servidor MCP de MOGA está publicado en npm y en el MCP Registry oficial, así que `npx -y moga mcp` le da a Claude Code, Codex o cualquier cliente MCP todo MOGA; MOGA aparece en Glama, y el servidor MCP propio del Mercado (motioncn) está en el MCP Registry.",
+          "de": "MCP: MOGAs MCP-Server ist auf npm und in der offiziellen MCP Registry veröffentlicht, sodass `npx -y moga mcp` Claude Code, Codex oder jedem MCP-Client ganz MOGA gibt; MOGA ist bei Glama gelistet, und der eigene MCP-Server des Markts (motioncn) ist in der MCP Registry.",
+          "fr": "MCP : le serveur MCP de MOGA est publié sur npm et dans le MCP Registry officiel, si bien que `npx -y moga mcp` donne tout MOGA à Claude Code, Codex ou n'importe quel client MCP ; MOGA est référencé sur Glama, et le serveur MCP propre au Marché (motioncn) est dans le MCP Registry.",
+          "pt": "MCP: o servidor MCP do MOGA está publicado no npm e no MCP Registry oficial, então `npx -y moga mcp` dá ao Claude Code, ao Codex ou a qualquer cliente MCP o MOGA inteiro; o MOGA está listado no Glama, e o servidor MCP do próprio Mercado (motioncn) está no MCP Registry."
+        },
+        {
+          "zh": "Agent 能在素材市场里找音效、音乐、图片和视频，直接拿到文件本身；做小部件时按它自己的尺寸做，再嵌套进来。",
+          "en": "Agents find sound effects, music, pictures and video on the Marketplace and take the file itself, and they build small parts at their own size, then nest them.",
+          "zh-Hant": "Agent 能在素材市場裡找音效、音樂、圖片和影片，直接拿到檔案本身；做小部件時依它自己的尺寸做，再巢狀進來。",
+          "ja": "エージェントはマーケットで効果音、音楽、画像、動画を探してファイルそのものを受け取れます。小さなパーツはそれ自身のサイズで作ってからネストします。",
+          "ko": "에이전트가 마켓에서 효과음, 음악, 이미지, 동영상을 찾아 파일 자체를 받아 오고, 작은 부품은 자기 크기로 만든 뒤 중첩합니다.",
+          "es": "Los agentes encuentran efectos de sonido, música, imágenes y vídeo en el Mercado y se llevan el archivo en sí, y construyen las piezas pequeñas a su propio tamaño para luego anidarlas.",
+          "de": "Agenten finden Soundeffekte, Musik, Bilder und Video im Markt und holen sich die Datei selbst, und sie bauen kleine Teile in ihrer eigenen Größe und verschachteln sie dann.",
+          "fr": "Les agents trouvent effets sonores, musique, images et vidéos sur le Marché et récupèrent le fichier lui-même, et ils construisent les petites pièces à leur propre taille avant de les imbriquer.",
+          "pt": "Os agentes encontram efeitos sonoros, música, imagens e vídeo no Mercado e pegam o próprio arquivo, e constroem peças pequenas no tamanho delas para depois aninhá-las."
+        },
+        {
+          "zh": "嵌套合成可以裁切，也能在 Studio 里修剪；新工程直接打开主合成，新合成默认是透明背景。",
+          "en": "Crop a nested composition and trim it in the Studio; a new project opens on its main composition, and a new composition starts with a transparent ground.",
+          "zh-Hant": "巢狀合成可以裁切，也能在 Studio 裡修剪；新專案直接開啟主合成，新合成預設是透明背景。",
+          "ja": "ネストしたコンポジションを切り抜いたり、Studio でトリムしたりできます。新しいプロジェクトはメインのコンポジションを開き、新しいコンポジションの背景は透明から始まります。",
+          "ko": "중첩 컴포지션을 자르고 Studio에서 트림할 수 있습니다. 새 프로젝트는 메인 컴포지션을 열고, 새 컴포지션은 투명한 배경으로 시작합니다.",
+          "es": "Recorta una composición anidada y ajusta su duración en el Studio; un proyecto nuevo se abre en su composición principal, y una composición nueva empieza con fondo transparente.",
+          "de": "Schneide eine verschachtelte Komposition zu und trimme sie im Studio; ein neues Projekt öffnet seine Hauptkomposition, und eine neue Komposition beginnt mit transparentem Hintergrund.",
+          "fr": "Recadrez une composition imbriquée et ajustez sa durée dans le Studio ; un nouveau projet s'ouvre sur sa composition principale, et une nouvelle composition commence avec un fond transparent.",
+          "pt": "Recorte uma composição aninhada e ajuste sua duração no Studio; um projeto novo abre na composição principal, e uma composição nova começa com fundo transparente."
+        },
+        {
+          "zh": "镜头面板的控件移到标题栏，可以用铺满、缩放和拖动来取景。",
+          "en": "The camera panel keeps its controls in its header, and frames the picture with fill, zoom and drag.",
+          "zh-Hant": "鏡頭面板的控制項移到標題列，可以用填滿、縮放和拖動來取景。",
+          "ja": "カメラパネルの操作部品はヘッダーにまとまり、フィル、ズーム、ドラッグで画面を決められます。",
+          "ko": "카메라 패널의 컨트롤이 헤더에 모였고, 채우기, 확대·축소, 드래그로 화면을 잡습니다.",
+          "es": "El panel de cámara tiene sus controles en la cabecera y encuadra la imagen con rellenar, zoom y arrastre.",
+          "de": "Das Kamera-Panel hat seine Bedienelemente im Kopfbereich und rahmt das Bild per Füllen, Zoomen und Ziehen.",
+          "fr": "Le panneau caméra regroupe ses commandes dans son en-tête et cadre l'image par remplissage, zoom et glisser.",
+          "pt": "O painel de câmera tem os controles no cabeçalho e enquadra a imagem com preencher, zoom e arrastar."
+        },
+        {
+          "zh": "保存更可靠：写到一半崩溃时，历史、网页版的存储和对话都不会损坏；编辑不会读到另一个进程改了一半的内容；网页版缺一个视频文件也不会再卡住。",
+          "en": "Saves land whole: history, the web version's storage and chats survive a crash mid-write, edits never see another process's change half way, and a missing video file no longer stops the web version.",
+          "zh-Hant": "儲存更可靠：寫到一半當機時，歷史、網頁版的儲存和對話都不會損壞；編輯不會讀到另一個程序改了一半的內容；網頁版缺一個影片檔也不會再卡住。",
+          "ja": "保存がより確実になりました。書き込み途中でクラッシュしても履歴、Web 版のストレージ、会話は壊れず、編集が他のプロセスの途中の変更を読むこともありません。動画ファイルが 1 つ見つからなくても Web 版は止まりません。",
+          "ko": "저장이 온전하게 끝납니다. 쓰는 도중 충돌해도 기록, 웹 버전의 저장소, 대화가 망가지지 않고, 편집이 다른 프로세스의 반쯤 된 변경을 읽지 않습니다. 동영상 파일 하나가 없어도 웹 버전이 멈추지 않습니다.",
+          "es": "Los guardados llegan enteros: el historial, el almacenamiento de la versión web y los chats sobreviven a un cierre a mitad de escritura, una edición nunca ve a medias el cambio de otro proceso y un archivo de vídeo que falta ya no detiene la versión web.",
+          "de": "Gespeichertes kommt ganz an: Verlauf, der Speicher der Webversion und Chats überstehen einen Absturz mitten im Schreiben, Bearbeitungen sehen nie die halbe Änderung eines anderen Prozesses, und eine fehlende Videodatei hält die Webversion nicht mehr an.",
+          "fr": "Les enregistrements arrivent entiers : l'historique, le stockage de la version web et les chats survivent à un plantage en pleine écriture, une modification ne voit jamais à moitié le changement d'un autre processus, et un fichier vidéo manquant n'arrête plus la version web.",
+          "pt": "Salvamentos chegam inteiros: histórico, o armazenamento da versão web e os chats sobrevivem a uma falha no meio da gravação, uma edição nunca vê pela metade a mudança de outro processo, e um arquivo de vídeo ausente não para mais a versão web."
+        },
+        {
+          "zh": "打开 App 不再读取工程：先到启动页，打开哪个工程才加载哪个；回应慢或失败时，最近工程列表也不会被清空。",
+          "en": "Opening the app reads no project: the start screen comes first and a project loads only when you open it; a late or failed answer no longer empties the recent projects.",
+          "zh-Hant": "開啟 App 不再讀取專案：先到啟動頁，開啟哪個專案才載入哪個；回應慢或失敗時，最近專案列表也不會被清空。",
+          "ja": "アプリを開いてもプロジェクトは読み込みません。まずスタート画面が出て、開いたプロジェクトだけを読み込みます。応答が遅れたり失敗したりしても、最近のプロジェクトは消えません。",
+          "ko": "앱을 열 때 프로젝트를 읽지 않습니다. 시작 화면이 먼저 나오고, 연 프로젝트만 불러옵니다. 응답이 늦거나 실패해도 최근 프로젝트 목록이 비지 않습니다.",
+          "es": "Abrir la app no lee ningún proyecto: primero aparece la pantalla de inicio y un proyecto solo se carga al abrirlo; una respuesta tardía o fallida ya no vacía los proyectos recientes.",
+          "de": "Die App liest beim Öffnen kein Projekt: Zuerst kommt der Startbildschirm, und ein Projekt lädt erst, wenn du es öffnest; eine späte oder fehlgeschlagene Antwort leert die zuletzt verwendeten Projekte nicht mehr.",
+          "fr": "Ouvrir l'application ne lit aucun projet : l'écran d'accueil vient d'abord et un projet ne se charge qu'à son ouverture ; une réponse tardive ou en échec ne vide plus les projets récents.",
+          "pt": "Abrir o app não lê nenhum projeto: a tela inicial vem primeiro e um projeto só carrega quando você o abre; uma resposta atrasada ou com falha não esvazia mais os projetos recentes."
+        },
+        {
+          "zh": "网页版能在 iOS 26 之前的 iPhone Safari 上启动，素材库里的视频可以播放，从素材市场导入也不再报错。",
+          "en": "The web version starts on iPhone Safari before iOS 26, plays videos from the library, and imports from the Marketplace without errors.",
+          "zh-Hant": "網頁版能在 iOS 26 之前的 iPhone Safari 上啟動，素材庫裡的影片可以播放，從素材市場匯入也不再出錯。",
+          "ja": "Web 版が iOS 26 より前の iPhone Safari でも起動し、ライブラリの動画を再生でき、マーケットからの取り込みもエラーなく行えます。",
+          "ko": "웹 버전이 iOS 26 이전의 iPhone Safari에서도 시작되고, 라이브러리의 동영상을 재생하며, 마켓에서 오류 없이 가져옵니다.",
+          "es": "La versión web arranca en Safari de iPhone anterior a iOS 26, reproduce los vídeos de la biblioteca e importa del Mercado sin errores.",
+          "de": "Die Webversion startet in Safari auf dem iPhone vor iOS 26, spielt Videos aus der Bibliothek ab und importiert fehlerfrei aus dem Markt.",
+          "fr": "La version web démarre dans Safari sur iPhone avant iOS 26, lit les vidéos de la bibliothèque et importe depuis le Marché sans erreur.",
+          "pt": "A versão web inicia no Safari do iPhone antes do iOS 26, reproduz vídeos da biblioteca e importa do Mercado sem erros."
+        },
+        {
+          "zh": "新手引导改为六步，每一步先指出要看的地方；素材库的侧边栏图标用一圈进度显示所有下载走到了哪里。",
+          "en": "The onboarding is six steps, each showing its target first; the library's rail icon shows a ring of how far all downloads have got.",
+          "zh-Hant": "新手導覽改為六步，每一步先指出要看的地方；素材庫的側邊欄圖示用一圈進度顯示所有下載走到了哪裡。",
+          "ja": "オンボーディングは 6 ステップになり、各ステップでまず対象を示します。ライブラリのレールアイコンには、すべてのダウンロードの進み具合がリングで表示されます。",
+          "ko": "온보딩은 6단계로, 각 단계가 먼저 대상을 보여 줍니다. 라이브러리 레일 아이콘에 모든 다운로드의 진행이 고리로 표시됩니다.",
+          "es": "La introducción tiene seis pasos y cada uno señala primero su objetivo; el icono de la biblioteca en el riel muestra un anillo con el avance de todas las descargas.",
+          "de": "Die Einführung hat sechs Schritte, die jeweils zuerst ihr Ziel zeigen; das Bibliothekssymbol in der Leiste zeigt mit einem Ring, wie weit alle Downloads sind.",
+          "fr": "La prise en main tient en six étapes qui montrent d'abord leur cible ; l'icône de la bibliothèque dans le rail affiche un anneau indiquant l'avancée de tous les téléchargements.",
+          "pt": "A introdução tem seis passos, cada um mostrando primeiro seu alvo; o ícone da biblioteca no trilho mostra um anel com o progresso de todos os downloads."
+        },
+        {
+          "zh": "渲染和检查：每一帧不再取决于在哪一批渲染，组件停在它说的位置；嵌套合成里的文字会对照父合成在它下面画的内容来检查。",
+          "en": "Rendering and lint: a frame no longer depends on the batch that rendered it, components rest where they say, and a nested composition's text is checked against what its parent draws under it.",
+          "zh-Hant": "算繪和檢查：每一幀不再取決於在哪一批算繪，元件停在它說的位置；巢狀合成裡的文字會對照父合成在它下面畫的內容來檢查。",
+          "ja": "レンダリングとリント：フレームはどのバッチで描いたかに左右されず、コンポーネントは指定どおりの位置で止まります。ネストしたコンポジションの文字は、親がその下に描くものと照らし合わせて確認します。",
+          "ko": "렌더링과 린트: 프레임이 어느 배치에서 렌더링되었는지에 따라 달라지지 않고, 컴포넌트는 지정한 위치에 멈춥니다. 중첩 컴포지션의 글자는 부모가 그 아래에 그리는 것과 비교해 확인합니다.",
+          "es": "Render y lint: un fotograma ya no depende del lote que lo renderizó, los componentes se detienen donde dicen, y el texto de una composición anidada se comprueba contra lo que su madre dibuja debajo.",
+          "de": "Rendern und Lint: Ein Frame hängt nicht mehr vom Stapel ab, der ihn gerendert hat, Komponenten kommen dort zur Ruhe, wo sie sagen, und der Text einer verschachtelten Komposition wird gegen das geprüft, was ihre Elternkomposition darunter zeichnet.",
+          "fr": "Rendu et lint : une image ne dépend plus du lot qui l'a rendue, les composants s'arrêtent là où ils le disent, et le texte d'une composition imbriquée est vérifié par rapport à ce que sa composition parente dessine dessous.",
+          "pt": "Renderização e lint: um quadro não depende mais do lote que o renderizou, componentes param onde dizem, e o texto de uma composição aninhada é conferido contra o que a composição mãe desenha por baixo."
+        }
+      ]
+    },
+    {
       "version": "0.2.0",
       "date": "2026-12-05",
       "summary": {
         "zh": "桌面版自带 MOGA，打开就能用；导出更快更省内存，Studio、景深镜头和 MOGA Hub 都有一大波更新。",
         "en": "The desktop app carries MOGA itself; exports are faster and lighter, with a wave of updates to the Studio, depth and camera, and MOGA Hub.",
-        "ja": "デスクトップ版に MOGA 本体が入り、開けばすぐ使えます。書き出しは速く軽くなり、Studio、奥行きとカメラ、MOGA Hub にも多くの更新があります。"
+        "zh-Hant": "桌面版內建 MOGA，開啟就能用；匯出更快更省記憶體，Studio、景深鏡頭和 MOGA Hub 都有一大波更新。",
+        "ja": "デスクトップ版に MOGA 本体が入り、開けばすぐ使えます。書き出しは速く軽くなり、Studio、奥行きとカメラ、MOGA Hub にも多くの更新があります。",
+        "ko": "데스크톱 앱에 MOGA가 들어 있어 열면 바로 쓸 수 있습니다. 내보내기가 더 빠르고 가벼워졌고, Studio, 깊이와 카메라, MOGA Hub에도 많은 업데이트가 있습니다.",
+        "es": "La app de escritorio trae MOGA incluido; las exportaciones son más rápidas y ligeras, con una oleada de novedades en el Studio, la profundidad y la cámara, y MOGA Hub.",
+        "de": "Die Desktop-App bringt MOGA selbst mit; Exporte sind schneller und schlanker, dazu eine Welle von Neuerungen im Studio, bei Tiefe und Kamera und im MOGA Hub.",
+        "fr": "L'application de bureau embarque MOGA ; les exports sont plus rapides et plus légers, avec une vague de nouveautés dans le Studio, la profondeur et la caméra, et MOGA Hub.",
+        "pt": "O app de desktop traz o próprio MOGA; as exportações ficaram mais rápidas e leves, com uma leva de novidades no Studio, em profundidade e câmera, e no MOGA Hub."
       },
       "changes": [
         {
           "zh": "App 内置 MOGA 本体（Node、ffmpeg 一起），打开时自动启动，第一次打开会花不到一分钟准备；不再需要另外在终端运行 moga serve。第一次导出视频时会自动下载渲染用的 Chromium。",
           "en": "The app carries MOGA itself (with Node and ffmpeg) and starts it when it opens; the first launch takes under a minute to set up, and nothing needs to run in a terminal. The Chromium that renders videos downloads on the first export.",
-          "ja": "アプリに MOGA 本体（Node と ffmpeg 込み）が入り、開くと自動で起動します。初回は準備に 1 分ほどかかり、ターミナルで何かを動かす必要はありません。動画を描く Chromium は初めての書き出し時にダウンロードされます。"
+          "zh-Hant": "App 內建 MOGA 本體（Node、ffmpeg 一起），開啟時自動啟動，第一次開啟會花不到一分鐘準備；不再需要另外在終端機執行 moga serve。第一次匯出影片時會自動下載算繪用的 Chromium。",
+          "ja": "アプリに MOGA 本体（Node と ffmpeg 込み）が入り、開くと自動で起動します。初回は準備に 1 分ほどかかり、ターミナルで何かを動かす必要はありません。動画を描く Chromium は初めての書き出し時にダウンロードされます。",
+          "ko": "앱에 MOGA 본체(Node와 ffmpeg 포함)가 들어 있어 열면 자동으로 시작합니다. 첫 실행 준비는 1분이 채 걸리지 않고, 터미널에서 따로 실행할 것이 없습니다. 영상을 렌더링하는 Chromium은 첫 내보내기 때 내려받습니다.",
+          "es": "La app trae MOGA incluido (con Node y ffmpeg) y lo inicia al abrirse; el primer arranque tarda menos de un minuto en prepararse y no hace falta ejecutar nada en una terminal. El Chromium que renderiza los vídeos se descarga en la primera exportación.",
+          "de": "Die App bringt MOGA selbst mit (samt Node und ffmpeg) und startet es beim Öffnen; der erste Start braucht unter einer Minute zur Einrichtung, und nichts muss in einem Terminal laufen. Das Chromium, das Videos rendert, wird beim ersten Export geladen.",
+          "fr": "L'application embarque MOGA (avec Node et ffmpeg) et le lance à l'ouverture ; le premier lancement prend moins d'une minute de préparation, et rien n'est à lancer dans un terminal. Le Chromium qui rend les vidéos se télécharge au premier export.",
+          "pt": "O app traz o próprio MOGA (com Node e ffmpeg) e o inicia ao abrir; a primeira abertura leva menos de um minuto para preparar, e nada precisa rodar num terminal. O Chromium que renderiza os vídeos é baixado na primeira exportação."
         },
         {
           "zh": "内测锁在连不上 MOGA 时也会锁住，不会因为没有回答就放行。",
           "en": "The beta lock stays locked when MOGA cannot be reached, rather than letting the app through for lack of an answer.",
-          "ja": "MOGA に接続できないときもベータのロックは閉じたままです。応答がないことで通過しません。"
+          "zh-Hant": "內測鎖在連不上 MOGA 時也會鎖住，不會因為沒有回應就放行。",
+          "ja": "MOGA に接続できないときもベータのロックは閉じたままです。応答がないことで通過しません。",
+          "ko": "MOGA에 연결할 수 없을 때도 베타 잠금은 잠긴 채로 있으며, 응답이 없다고 통과시키지 않습니다.",
+          "es": "El bloqueo de la beta sigue cerrado cuando no se puede contactar con MOGA, en lugar de dejar pasar la app por falta de respuesta.",
+          "de": "Die Beta-Sperre bleibt zu, wenn MOGA nicht erreichbar ist, statt die App mangels Antwort durchzulassen.",
+          "fr": "Le verrou de la bêta reste fermé quand MOGA est injoignable, au lieu de laisser passer l'application faute de réponse.",
+          "pt": "O bloqueio do beta continua fechado quando o MOGA não responde, em vez de liberar o app por falta de resposta."
         },
         {
           "zh": "在工程目录外运行 moga serve 会打开上次的工程；第一次运行会自动复制一份样例工程。",
           "en": "moga serve outside a project opens the project you had open last, and copies the sample project the first time.",
-          "ja": "プロジェクトの外で moga serve を実行すると、前回のプロジェクトを開きます。初回はサンプルプロジェクトをコピーします。"
+          "zh-Hant": "在專案目錄外執行 moga serve 會開啟上次的專案；第一次執行會自動複製一份範例專案。",
+          "ja": "プロジェクトの外で moga serve を実行すると、前回のプロジェクトを開きます。初回はサンプルプロジェクトをコピーします。",
+          "ko": "프로젝트 밖에서 moga serve를 실행하면 마지막으로 열었던 프로젝트를 열고, 처음에는 샘플 프로젝트를 복사합니다.",
+          "es": "moga serve fuera de un proyecto abre el último proyecto que tenías abierto, y la primera vez copia el proyecto de ejemplo.",
+          "de": "moga serve außerhalb eines Projekts öffnet das zuletzt geöffnete Projekt und kopiert beim ersten Mal das Beispielprojekt.",
+          "fr": "moga serve hors d'un projet ouvre le dernier projet ouvert, et copie le projet d'exemple la première fois.",
+          "pt": "moga serve fora de um projeto abre o último projeto que você tinha aberto, e copia o projeto de exemplo na primeira vez."
         },
         {
           "zh": "桌面版的样例工程跟随界面语言：中文界面打开中文样例，其他语言打开英文样例。已经复制过的样例会原样打开，你的修改不会被覆盖。",
           "en": "The desktop sample project follows the Studio's language: Chinese for a Chinese Studio, English otherwise. A sample you already have opens as it is, so your changes stay.",
-          "ja": "デスクトップ版のサンプルプロジェクトは Studio の言語に従います：中国語なら中国語版、それ以外は英語版。コピー済みのサンプルはそのまま開くので、変更は残ります。"
+          "zh-Hant": "桌面版的範例專案跟隨介面語言：中文介面開啟中文範例，其他語言開啟英文範例。已經複製過的範例會原樣開啟，你的修改不會被覆蓋。",
+          "ja": "デスクトップ版のサンプルプロジェクトは Studio の言語に従います：中国語なら中国語版、それ以外は英語版。コピー済みのサンプルはそのまま開くので、変更は残ります。",
+          "ko": "데스크톱 샘플 프로젝트는 Studio 언어를 따릅니다. 중국어 Studio는 중국어 샘플, 그 밖에는 영어 샘플입니다. 이미 있는 샘플은 그대로 열려 변경 내용이 유지됩니다.",
+          "es": "El proyecto de ejemplo de escritorio sigue el idioma del Studio: chino para un Studio en chino, inglés en los demás casos. Un ejemplo que ya tienes se abre tal cual, así que tus cambios se conservan.",
+          "de": "Das Beispielprojekt der Desktop-App folgt der Sprache des Studios: Chinesisch für ein chinesisches Studio, sonst Englisch. Ein vorhandenes Beispiel öffnet sich unverändert, deine Änderungen bleiben.",
+          "fr": "Le projet d'exemple de bureau suit la langue du Studio : chinois pour un Studio en chinois, anglais sinon. Un exemple déjà présent s'ouvre tel quel, vos modifications sont conservées.",
+          "pt": "O projeto de exemplo do desktop segue o idioma do Studio: chinês para um Studio em chinês, inglês nos outros casos. Um exemplo que você já tem abre como está, então suas mudanças ficam."
         },
         {
           "zh": "网页版导出更快、更省内存：每一帧直接按导出尺寸绘制，并且不再给每个图层单独占一块显存，手机上导出长视频也不容易被系统杀掉。",
           "en": "Web exports are faster and use far less memory: each frame is drawn at the export's own size, and layers no longer each hold their own graphics surface, so long exports survive on phones.",
-          "ja": "Web 版の書き出しが速く、メモリも大幅に少なくなりました。各フレームを書き出しサイズで直接描き、レイヤーごとにグラフィックス領域を持たなくなったため、スマホでも長い動画を書き出せます。"
+          "zh-Hant": "網頁版匯出更快、更省記憶體：每一幀直接依匯出尺寸繪製，也不再給每個圖層單獨佔一塊顯示記憶體，手機上匯出長影片也不容易被系統終止。",
+          "ja": "Web 版の書き出しが速く、メモリも大幅に少なくなりました。各フレームを書き出しサイズで直接描き、レイヤーごとにグラフィックス領域を持たなくなったため、スマホでも長い動画を書き出せます。",
+          "ko": "웹 내보내기가 더 빠르고 메모리를 훨씬 적게 씁니다. 각 프레임을 내보내기 크기로 바로 그리고, 레이어마다 그래픽 영역을 따로 갖지 않아 휴대폰에서도 긴 내보내기가 끝까지 갑니다.",
+          "es": "Las exportaciones web son más rápidas y usan mucha menos memoria: cada fotograma se dibuja al tamaño de la exportación y las capas ya no tienen cada una su propia superficie gráfica, así que las exportaciones largas aguantan en el móvil.",
+          "de": "Web-Exporte sind schneller und brauchen weit weniger Speicher: Jedes Frame wird direkt in Exportgröße gezeichnet, und Ebenen halten keine eigene Grafikfläche mehr, sodass lange Exporte auch auf dem Handy durchlaufen.",
+          "fr": "Les exports web sont plus rapides et utilisent bien moins de mémoire : chaque image est dessinée à la taille de l'export, et les calques n'ont plus chacun leur propre surface graphique, si bien que les longs exports tiennent sur téléphone.",
+          "pt": "As exportações na web são mais rápidas e usam bem menos memória: cada quadro é desenhado no tamanho da exportação, e as camadas não têm mais cada uma sua própria superfície gráfica, então exportações longas aguentam no celular."
         },
         {
           "zh": "桌面版导出更快：WebM 快 1.7–2 倍，ProRes 快 2.3–2.6 倍，透明背景导出快 8–16%。",
           "en": "Desktop exports are faster: WebM 1.7–2x, ProRes 2.3–2.6x, transparent videos 8–16%.",
-          "ja": "デスクトップ版の書き出しが速くなりました：WebM は 1.7〜2 倍、ProRes は 2.3〜2.6 倍、透過動画は 8〜16%。"
+          "zh-Hant": "桌面版匯出更快：WebM 快 1.7–2 倍，ProRes 快 2.3–2.6 倍，透明影片快 8–16%。",
+          "ja": "デスクトップ版の書き出しが速くなりました：WebM は 1.7〜2 倍、ProRes は 2.3〜2.6 倍、透過動画は 8〜16%。",
+          "ko": "데스크톱 내보내기가 더 빨라졌습니다: WebM 1.7–2배, ProRes 2.3–2.6배, 투명 영상 8–16%.",
+          "es": "Las exportaciones de escritorio son más rápidas: WebM 1,7–2x, ProRes 2,3–2,6x, vídeos transparentes 8–16 %.",
+          "de": "Desktop-Exporte sind schneller: WebM 1,7–2x, ProRes 2,3–2,6x, transparente Videos 8–16 %.",
+          "fr": "Les exports de bureau sont plus rapides : WebM 1,7–2x, ProRes 2,3–2,6x, vidéos transparentes 8–16 %.",
+          "pt": "As exportações no desktop são mais rápidas: WebM 1,7–2x, ProRes 2,3–2,6x, vídeos transparentes 8–16%."
         },
         {
           "zh": "可以只导出一个元素，并且用透明背景，方便拿到别的剪辑软件里叠加。",
           "en": "Render one element by itself, on a transparent background, to lay it over footage in another editor.",
-          "ja": "1 つの要素だけを透過背景で書き出せます。ほかの編集ソフトで重ねるのに便利です。"
+          "zh-Hant": "可以單獨算繪一個元素，背景透明，方便疊到其他剪輯軟體的素材上。",
+          "ja": "1 つの要素だけを透過背景で書き出せます。ほかの編集ソフトで重ねるのに便利です。",
+          "ko": "요소 하나만 투명 배경으로 렌더링해 다른 편집기에서 영상 위에 얹을 수 있습니다.",
+          "es": "Renderiza un elemento solo, con fondo transparente, para ponerlo sobre metraje en otro editor.",
+          "de": "Rendere ein einzelnes Element für sich auf transparentem Hintergrund, um es in einem anderen Schnittprogramm über Footage zu legen.",
+          "fr": "Rendez un élément seul, sur fond transparent, pour le superposer à des images dans un autre logiciel de montage.",
+          "pt": "Renderize um elemento sozinho, com fundo transparente, para colocá-lo sobre imagens em outro editor."
         },
         {
           "zh": "Studio：套索框选、点选模式开关（再点一次取消选择）、从结尾再按播放会从头开始、时间旁边多了循环按钮；Cmd/Ctrl + 加减号缩放界面，Cmd+,（非 Mac 上 Ctrl+,）打开设置。",
           "en": "Studio: lasso selection, a pick mode switch (a second click lets go), play from the end starts over, and a loop button beside the time; Cmd/Ctrl + and − zoom the interface, and Cmd+, (Ctrl+, off a Mac) opens Settings.",
-          "ja": "Studio：投げ縄選択、選択モードの切り替え（もう一度クリックで解除）、終わりから再生すると最初から、時間の横にループボタン。Cmd/Ctrl と + − で画面を拡大縮小、Cmd+,（Mac 以外は Ctrl+,）で設定を開きます。"
+          "zh-Hant": "Studio：套索選取、選取模式開關（再點一下放開）、從結尾播放會從頭開始，時間旁有循環按鈕；Cmd/Ctrl + 和 − 縮放介面，Cmd+,（非 Mac 為 Ctrl+,）開啟設定。",
+          "ja": "Studio：投げ縄選択、選択モードの切り替え（もう一度クリックで解除）、終わりから再生すると最初から、時間の横にループボタン。Cmd/Ctrl と + − で画面を拡大縮小、Cmd+,（Mac 以外は Ctrl+,）で設定を開きます。",
+          "ko": "Studio: 올가미 선택, 선택 모드 스위치(한 번 더 클릭하면 놓기), 끝에서 재생하면 처음부터, 시간 옆의 반복 버튼. Cmd/Ctrl +와 −로 인터페이스를 확대·축소하고, Cmd+,(Mac이 아니면 Ctrl+,)로 설정을 엽니다.",
+          "es": "Studio: selección con lazo, un interruptor de modo de selección (un segundo clic suelta), reproducir desde el final vuelve a empezar y un botón de bucle junto al tiempo; Cmd/Ctrl + y − ajustan el zoom de la interfaz, y Cmd+, (Ctrl+, fuera de Mac) abre Ajustes.",
+          "de": "Studio: Lasso-Auswahl, ein Schalter für den Auswahlmodus (ein zweiter Klick lässt los), Abspielen vom Ende beginnt von vorn und ein Loop-Knopf neben der Zeit; Cmd/Strg + und − zoomen die Oberfläche, und Cmd+, (Strg+, außerhalb des Mac) öffnet die Einstellungen.",
+          "fr": "Studio : sélection au lasso, un interrupteur de mode sélection (un second clic relâche), lire depuis la fin repart du début, et un bouton de boucle à côté du temps ; Cmd/Ctrl + et − zooment l'interface, et Cmd+, (Ctrl+, hors Mac) ouvre les Réglages.",
+          "pt": "Studio: seleção por laço, um botão de modo de seleção (um segundo clique solta), tocar a partir do fim recomeça, e um botão de loop ao lado do tempo; Cmd/Ctrl + e − ajustam o zoom da interface, e Cmd+, (Ctrl+, fora do Mac) abre as Configurações."
         },
         {
           "zh": "对话里直接看到每次回复改动前后的对比；代码图层和组件有自己的预览和时间轴，改了代码约 50 毫秒就能在预览里看到。",
           "en": "Each reply shows its before and after right in the chat; code layers and components open on their own preview and timeline, and an edit to one shows in the preview in about 50 ms.",
-          "ja": "チャットの返信ごとに変更前後を比べられます。コードレイヤーとコンポーネントには専用のプレビューとタイムラインがあり、編集はおよそ 50 ms でプレビューに反映されます。"
+          "zh-Hant": "每次回覆都直接在對話裡顯示前後對比；程式碼圖層和元件會在自己的預覽和時間軸上開啟，改動大約 50 毫秒就出現在預覽裡。",
+          "ja": "チャットの返信ごとに変更前後を比べられます。コードレイヤーとコンポーネントには専用のプレビューとタイムラインがあり、編集はおよそ 50 ms でプレビューに反映されます。",
+          "ko": "각 답변이 대화 안에서 바로 전후를 보여 줍니다. 코드 레이어와 컴포넌트는 자체 미리보기와 타임라인에서 열리며, 수정하면 약 50ms 만에 미리보기에 나타납니다.",
+          "es": "Cada respuesta muestra su antes y después en el propio chat; las capas de código y los componentes se abren en su propia vista previa y línea de tiempo, y un cambio se ve en la vista previa en unos 50 ms.",
+          "de": "Jede Antwort zeigt ihr Vorher und Nachher direkt im Chat; Code-Ebenen und Komponenten öffnen sich in eigener Vorschau und Zeitleiste, und eine Änderung erscheint nach etwa 50 ms in der Vorschau.",
+          "fr": "Chaque réponse montre son avant et son après directement dans le chat ; les calques de code et les composants s'ouvrent dans leur propre aperçu et leur propre timeline, et une modification apparaît dans l'aperçu en 50 ms environ.",
+          "pt": "Cada resposta mostra o antes e o depois no próprio chat; camadas de código e componentes abrem em sua própria pré-visualização e linha do tempo, e uma edição aparece na pré-visualização em cerca de 50 ms."
         },
         {
           "zh": "启动页重新整理：左边是这一周的动态，右边只放最近的工程；素材库卡片加了打开按钮和完整的右键菜单，素材还没下载完也能先打开工程。",
           "en": "The start screen shows the week's activity on the left and recent projects alone on the right; library cards get an open button and a full menu, and a project opens before its media finish coming in.",
-          "ja": "スタート画面は左に今週のアクティビティ、右に最近のプロジェクトだけを表示します。ライブラリのカードに開くボタンと完全なメニューが付き、素材の取り込み前でもプロジェクトを開けます。"
+          "zh-Hant": "啟動頁左邊是本週的活動，右邊只放最近的專案；素材庫卡片有開啟按鈕和完整選單，專案不用等素材全部載入就能開啟。",
+          "ja": "スタート画面は左に今週のアクティビティ、右に最近のプロジェクトだけを表示します。ライブラリのカードに開くボタンと完全なメニューが付き、素材の取り込み前でもプロジェクトを開けます。",
+          "ko": "시작 화면 왼쪽에는 이번 주 활동, 오른쪽에는 최근 프로젝트만 있습니다. 라이브러리 카드에 열기 버튼과 전체 메뉴가 생겼고, 프로젝트는 미디어가 다 들어오기 전에 열립니다.",
+          "es": "La pantalla de inicio muestra la actividad de la semana a la izquierda y solo los proyectos recientes a la derecha; las tarjetas de la biblioteca tienen botón de abrir y menú completo, y un proyecto se abre antes de que termine de llegar su multimedia.",
+          "de": "Der Startbildschirm zeigt links die Aktivität der Woche und rechts nur die letzten Projekte; Bibliothekskarten bekommen einen Öffnen-Knopf und ein volles Menü, und ein Projekt öffnet sich, bevor alle Medien da sind.",
+          "fr": "L'écran d'accueil montre l'activité de la semaine à gauche et seulement les projets récents à droite ; les cartes de la bibliothèque ont un bouton d'ouverture et un menu complet, et un projet s'ouvre avant que ses médias aient fini d'arriver.",
+          "pt": "A tela inicial mostra a atividade da semana à esquerda e só os projetos recentes à direita; os cartões da biblioteca ganham botão de abrir e menu completo, e um projeto abre antes de suas mídias terminarem de chegar."
         },
         {
           "zh": "模型：限流和额度用完时说清楚；可以用 GLM、Gemini 或 OpenRouter 免费试用；粘贴的 API key 只显示前后四位。",
           "en": "Models: rate limits and used-up quotas are said plainly; try MOGA free on GLM, Gemini or OpenRouter; a pasted API key shows only its first and last four characters.",
-          "ja": "モデル：レート制限や使い切ったクォータをはっきり表示します。GLM、Gemini、OpenRouter で無料で試せます。貼り付けた API キーは前後 4 文字だけを表示します。"
+          "zh-Hant": "模型：限流和額度用完會直接說清楚；可以免費用 GLM、Gemini 或 OpenRouter 試用 MOGA；貼上的 API key 只顯示前後四個字元。",
+          "ja": "モデル：レート制限や使い切ったクォータをはっきり表示します。GLM、Gemini、OpenRouter で無料で試せます。貼り付けた API キーは前後 4 文字だけを表示します。",
+          "ko": "모델: 속도 제한과 소진된 할당량을 분명히 알려 줍니다. GLM, Gemini, OpenRouter로 MOGA를 무료로 써 볼 수 있고, 붙여 넣은 API 키는 앞뒤 네 글자만 보입니다.",
+          "es": "Modelos: los límites de uso y las cuotas agotadas se dicen claramente; prueba MOGA gratis con GLM, Gemini u OpenRouter; una clave de API pegada solo muestra sus cuatro primeros y últimos caracteres.",
+          "de": "Modelle: Ratenlimits und aufgebrauchte Kontingente werden klar benannt; MOGA lässt sich kostenlos mit GLM, Gemini oder OpenRouter ausprobieren; ein eingefügter API-Schlüssel zeigt nur seine ersten und letzten vier Zeichen.",
+          "fr": "Modèles : les limites de débit et les quotas épuisés sont clairement indiqués ; essayez MOGA gratuitement avec GLM, Gemini ou OpenRouter ; une clé d'API collée n'affiche que ses quatre premiers et derniers caractères.",
+          "pt": "Modelos: limites de taxa e cotas esgotadas são ditos com clareza; experimente o MOGA de graça com GLM, Gemini ou OpenRouter; uma chave de API colada mostra só os quatro primeiros e últimos caracteres."
         },
         {
           "zh": "景深和镜头：镜头在多个机位之间移动、卡片整体翻转、穿过空间的线条、形状变成圆环或条形；转场之间被带着走的元素形状统一、飞行更顺、没有接缝。",
           "en": "Depth and camera: shots at stations the camera travels between, cards that turn whole, a line through the space, shapes that morph into a ring or bar; elements carried across a transition keep one shape and fly smoothly with no seams.",
-          "ja": "奥行きとカメラ：カメラが巡る複数の地点、まとめて回転するカード、空間を通る線、リングやバーに変形する図形。トランジションをまたいで運ばれる要素は形がそろい、継ぎ目なく滑らかに飛びます。"
+          "zh-Hant": "景深和鏡頭：鏡頭在各個場景之間移動，卡片整體翻轉，空間中的線條，形狀變成圓環或長條；跨轉場的元素保持同一個形狀，平順飛過，沒有接縫。",
+          "ja": "奥行きとカメラ：カメラが巡る複数の地点、まとめて回転するカード、空間を通る線、リングやバーに変形する図形。トランジションをまたいで運ばれる要素は形がそろい、継ぎ目なく滑らかに飛びます。",
+          "ko": "깊이와 카메라: 카메라가 오가는 위치에 배치한 장면, 통째로 도는 카드, 공간을 지나는 선, 링이나 막대로 변하는 도형. 전환을 넘어가는 요소는 한 모양을 유지하며 이음매 없이 부드럽게 날아갑니다.",
+          "es": "Profundidad y cámara: planos en estaciones entre las que viaja la cámara, tarjetas que giran enteras, una línea a través del espacio, formas que se transforman en anillo o barra; los elementos que cruzan una transición mantienen una sola forma y vuelan con suavidad, sin costuras.",
+          "de": "Tiefe und Kamera: Einstellungen an Stationen, zwischen denen die Kamera reist, Karten, die sich als Ganzes drehen, eine Linie durch den Raum, Formen, die sich zu Ring oder Balken verwandeln; Elemente, die über einen Übergang getragen werden, behalten eine Form und fliegen nahtlos weiter.",
+          "fr": "Profondeur et caméra : des plans à des stations entre lesquelles la caméra voyage, des cartes qui tournent d'un bloc, une ligne à travers l'espace, des formes qui se changent en anneau ou en barre ; les éléments portés d'une transition à l'autre gardent une seule forme et volent en douceur, sans raccord.",
+          "pt": "Profundidade e câmera: tomadas em estações entre as quais a câmera viaja, cartões que giram inteiros, uma linha atravessando o espaço, formas que viram anel ou barra; elementos levados através de uma transição mantêm uma só forma e voam suavemente, sem emendas."
         },
         {
           "zh": "MOGA Hub：组件可以在 MOGA 之外使用（shadcn、React、Remotion、motioncn 命令行）；素材包可以带视频和声音；发现页按热门、上升、最新筛选；新增 @moga/launch（发布会动效）和 @moga/footage（无缝循环空镜）。",
           "en": "MOGA Hub: components work outside MOGA (shadcn, React, Remotion, the motioncn CLI); bundles carry video and sound; discover filters by popular, rising and new; new packs @moga/launch (launch moments) and @moga/footage (seamless B-roll loops).",
-          "ja": "MOGA Hub：コンポーネントを MOGA の外で使えます（shadcn、React、Remotion、motioncn CLI）。バンドルに動画と音声を入れられます。発見ページは人気・急上昇・新着で絞り込めます。新パック @moga/launch（ローンチ演出）と @moga/footage（シームレスな B ロール）。"
+          "zh-Hant": "MOGA Hub：元件可以在 MOGA 外使用（shadcn、React、Remotion、motioncn CLI）；套件組可以帶影片和聲音；探索可依熱門、上升和最新篩選；新套件 @moga/launch（發表時刻）和 @moga/footage（無縫 B-roll 循環）。",
+          "ja": "MOGA Hub：コンポーネントを MOGA の外で使えます（shadcn、React、Remotion、motioncn CLI）。バンドルに動画と音声を入れられます。発見ページは人気・急上昇・新着で絞り込めます。新パック @moga/launch（ローンチ演出）と @moga/footage（シームレスな B ロール）。",
+          "ko": "MOGA Hub: 컴포넌트를 MOGA 밖에서도 씁니다(shadcn, React, Remotion, motioncn CLI). 번들에 영상과 소리를 담을 수 있고, 둘러보기를 인기, 급상승, 신규로 거릅니다. 새 팩 @moga/launch(출시 순간)와 @moga/footage(끊김 없는 B-roll 루프).",
+          "es": "MOGA Hub: los componentes funcionan fuera de MOGA (shadcn, React, Remotion, la CLI motioncn); los paquetes llevan vídeo y sonido; Descubrir filtra por popular, en alza y nuevo; nuevos packs @moga/launch (momentos de lanzamiento) y @moga/footage (bucles de B-roll sin cortes).",
+          "de": "MOGA Hub: Komponenten funktionieren außerhalb von MOGA (shadcn, React, Remotion, die motioncn-CLI); Bundles tragen Video und Ton; Entdecken filtert nach beliebt, aufsteigend und neu; neue Packs @moga/launch (Launch-Momente) und @moga/footage (nahtlose B-Roll-Loops).",
+          "fr": "MOGA Hub : les composants fonctionnent hors de MOGA (shadcn, React, Remotion, la CLI motioncn) ; les lots transportent vidéo et son ; Découvrir filtre par populaires, en hausse et nouveaux ; nouveaux packs @moga/launch (moments de lancement) et @moga/footage (boucles de B-roll sans raccord).",
+          "pt": "MOGA Hub: componentes funcionam fora do MOGA (shadcn, React, Remotion, a CLI motioncn); pacotes levam vídeo e som; Descobrir filtra por populares, em alta e novos; novos packs @moga/launch (momentos de lançamento) e @moga/footage (loops de B-roll sem emenda)."
         },
         {
           "zh": "外部 Agent（MCP）用更少的调用做完一部片子：编辑只回答下一步需要的内容，渲染在客户端超时前返回。",
           "en": "Outside agents (MCP) finish a film in fewer calls: edits answer only what the agent needs next, and renders return before the client times out.",
-          "ja": "外部 Agent（MCP）が少ない呼び出しで作品を仕上げます。編集は次に必要な情報だけを返し、レンダーはクライアントのタイムアウト前に戻ります。"
+          "zh-Hant": "外部 Agent（MCP）用更少的呼叫做完一部影片：編輯只回答 Agent 下一步需要的內容，算繪會在用戶端逾時前返回。",
+          "ja": "外部 Agent（MCP）が少ない呼び出しで作品を仕上げます。編集は次に必要な情報だけを返し、レンダーはクライアントのタイムアウト前に戻ります。",
+          "ko": "외부 에이전트(MCP)가 더 적은 호출로 영상을 완성합니다. 편집은 에이전트가 다음에 필요한 것만 답하고, 렌더링은 클라이언트가 시간 초과되기 전에 돌아옵니다.",
+          "es": "Los agentes externos (MCP) terminan una película en menos llamadas: las ediciones responden solo lo que el agente necesita a continuación, y los renders vuelven antes de que el cliente agote el tiempo.",
+          "de": "Externe Agenten (MCP) stellen einen Film mit weniger Aufrufen fertig: Bearbeitungen antworten nur mit dem, was der Agent als Nächstes braucht, und Renderings kehren zurück, bevor der Client in ein Timeout läuft.",
+          "fr": "Les agents externes (MCP) terminent un film en moins d'appels : les modifications ne répondent que ce dont l'agent a besoin ensuite, et les rendus reviennent avant que le client n'expire.",
+          "pt": "Agentes externos (MCP) terminam um filme em menos chamadas: as edições respondem só o que o agente precisa a seguir, e as renderizações voltam antes de o cliente esgotar o tempo."
         }
       ]
     },
