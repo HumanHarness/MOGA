@@ -2,8 +2,10 @@
 import { cleanup, keymap, Text, View, type InputRef, type PasteEvent } from 'nsh';
 import { Input } from 'nsh/base';
 import { imeGuard, type SendSetting } from './send-keys';
+import { heardKeyboard } from './keyboard';
 import { Icon, type IconName } from './icon';
 import { spot } from './spot';
+import { CONTROL_HEIGHT } from './control';
 
 export function TextField(props: {
   value: string;
@@ -14,8 +16,9 @@ export function TextField(props: {
   placeholderOneLine?: boolean;
   multiline?: boolean;
   onSubmit?: () => void;
-  /** Several lines that submit as the chat's composer sends (the setting: Enter, or Ctrl/⌘+Enter), the rest of the
-   * Enter keys starting a line; an Enter an input method takes does neither. */
+  /** Several lines that submit as the chat's composer sends (the setting: Enter, or Ctrl/⌘+Enter, as `sendKeyNow` in
+   * keyboard.ts makes it on a touch screen), the rest of the Enter keys starting a line; an Enter an input method takes
+   * does neither. The on-screen keyboard's return key says Send where Enter sends. */
   sendKey?: SendSetting;
   onSelectionChange?: (at: number) => void;
   testID?: string;
@@ -65,12 +68,21 @@ export function TextField(props: {
       placeholder={props.placeholderOneLine ? undefined : props.placeholder}
       multiline={props.multiline}
       submitBehavior={sendsOnEnter() ? 'submit' : 'newline'}
+      returnKeyType={props.sendKey && sendsOnEnter() ? 'send' : undefined}
       autoFocus={props.autoFocus}
       selectTextOnFocus={props.selectTextOnFocus}
       onFocus={() => {
         blur();
         // 'always': a multiline input would otherwise keep Ctrl/⌘+Enter as its own
-        if (props.multiline && props.sendKey === 'mod-enter') unbind = keymap.bind('mod+enter', submit, { when: 'always' });
+        if (props.multiline && props.sendKey === 'mod-enter')
+          unbind = keymap.bind(
+            'mod+enter',
+            () => {
+              heardKeyboard();
+              submit();
+            },
+            { when: 'always' },
+          );
       }}
       onBlur={() => {
         blur();
@@ -81,7 +93,7 @@ export function TextField(props: {
       onKeyPress={props.onEscape ? ({ key }) => key === 'Escape' && props.onEscape?.() : undefined}
       testID={props.testID}
       accessibilityLabel={props.label}
-      class={`${props.large ? 'rounded-(--radius-lg)' : 'rounded-(--radius)'} ${props.bare ? '' : 'bg-muted focus:bg-surface-container-highest'} px-(--space-4) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground placeholder:text-muted-foreground ${props.multiline ? 'pt-(--space-4) pb-(--space-2) min-h-11 max-h-40' : props.large ? 'h-12' : 'h-10'} ${props.icon ? 'pl-(--space-9)' : ''}`}
+      class={`${props.large ? 'rounded-(--radius-lg)' : 'rounded-(--radius)'} ${props.bare ? '' : 'bg-muted focus:bg-surface-container-highest'} px-(--space-4) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground placeholder:text-muted-foreground ${props.multiline ? 'pt-(--space-4) pb-(--space-2) min-h-11 max-h-40' : CONTROL_HEIGHT[props.large ? 'lg' : 'md']} ${props.icon ? 'pl-(--space-9)' : ''}`}
     />
   );
   // the guide types into a field the way a person does: through its onChange, a character at a time

@@ -242,27 +242,23 @@ export async function loadProject() {
     s.run(() => error.set(withRef(e)));
   }
 }
-/** Moves this window to another project: its tabs, conversation and library are that project's from now on. */
-export async function switchProject(id: string) {
-  if (id === (projectId() || info()?.id)) return;
+/** Lets go of what this window showed of its project (tabs, conversation, library), to work on project `id` ('' none). */
+export function clearProject(id: string) {
   batch(() => {
-    tabs.set([]);
+    for (const s of [tabs, chats, versions, examples] as const) s.set([]);
+    for (const s of [composition, asset, reference] as const) s.set('');
+    for (const s of [timeline, lint, selection, chat] as const) s.set(null);
     active.set(0);
-    composition.set('');
-    asset.set('');
-    reference.set('');
-    timeline.set(null);
-    lint.set(null);
-    selection.set(null);
     playing.set(false);
     playhead.set(0);
-    chat.set(null);
-    chats.set([]);
-    versions.set([]);
-    examples.set([]);
     projectId.set(id);
   });
   views().clear();
+}
+/** Moves this window to another project: its tabs, conversation and library are that project's from now on. */
+export async function switchProject(id: string) {
+  if (id === (projectId() || info()?.id)) return;
+  clearProject(id);
   // the first window comes back on it next time (a project's own window is kept by its project: windows.ts)
   if (here().win === 'main') void Storage.setItem('moga.project', id);
   const s = here();
@@ -500,27 +496,10 @@ export async function addNote(
   w.run(() => refer({ kind: 'note', composition: on, id: n.id }));
   return n;
 }
-/**
- * What happens once a comment or a mark is said (the feedback card's split button, and Settings › 通用):
- * - `fix`: the agent is asked to fix it at once, in a new conversation;
- * - `chat`: it is sent into the conversation that is open (a new one if none is);
- * - `note`: it is only kept, waiting in the composer as a chip to talk about later (the chat is not opened).
- */
-export type AfterSaying = 'fix' | 'chat' | 'note';
-export const afterSaying = signal<AfterSaying>('note');
-void Storage.getItem('moga.after-saying').then((v) => (v === 'fix' || v === 'chat' || v === 'note') && afterSaying.set(v));
-export function setAfterSaying(v: AfterSaying) {
-  afterSaying.set(v);
-  void Storage.setItem('moga.after-saying', v);
-}
-/** Does what `afterSaying` says with what was just said (its record already waits in the composer as a chip). */
-export async function followUp(text: string, how: AfterSaying = afterSaying()) {
-  if (how === 'note') return;
+/** Sends what was just said into the conversation that is open (a new one if none is): the selection toolbar's
+ * 引用并发送. Its record already waits in the composer as a chip. */
+export async function sendSaid(text: string) {
   const w = here();
-  if (how === 'fix') {
-    const ready = engines().find((e) => e.ok && e.id === sendingTo()) ?? engines().find((e) => e.ok);
-    if (ready) await newChat(ready.id);
-  }
   await w.run(() => {
     openSide('chat');
     return send(text || tr('feedback.fix_this'));

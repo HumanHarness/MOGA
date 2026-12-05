@@ -10,6 +10,7 @@ import { effect, keymap, Scroll, signal, Storage, Text, View, type JSX } from 'n
 import { phone } from './phone-mode';
 import { Segmented } from '../ui/tabs';
 import { Switch } from '../ui/switch';
+import { setTabs, tabsPlace } from './tab-layout';
 import { KINDS, kindsOff, notifyOn, notifyTest, permission, setKind, setNotify } from '../notify';
 import { Picker } from '../ui/select';
 import { AssignmentModel, AssignmentThinking, orchestratorOn, OrchestratorSwitch } from './orchestration';
@@ -23,34 +24,17 @@ import { DiagnosticsPage } from './diagnostics';
 import { BetaPage } from './beta';
 import { track } from './consent';
 import { spot } from '../ui/spot';
-import { op, server, DEFAULT_SERVER } from '../api';
-import {
-  afterSaying,
-  defaultEngine,
-  dimensions,
-  engineLabel,
-  engines,
-  info,
-  lang,
-  loadProject,
-  refresh,
-  saveSettings,
-  scheme,
-  sendKey,
-  replySteps,
-  setAfterSaying,
-  type AfterSaying,
-} from '../store';
+import { op, server, DEFAULT_SERVER, WEB } from '../api';
+import { defaultEngine, dimensions, engineLabel, engines, info, lang, loadProject, refresh, saveSettings, scheme, sendKey, replySteps } from '../store';
 import { launchStyle, setLaunchStyle, type LaunchStyle } from './splash';
 import { settingsOpen } from './settings-open';
 import { open, panels, subs, toggleSub } from '../panels';
 import { Button as Press } from 'nsh/base';
-import { ACTIONS, custom, keysOf, setKeys, shown, type Action } from '../shortcuts';
+import { ACTIONS, custom, keyLabel, keysOf, setKeys, shown, type Action } from '../shortcuts';
 import { UpdateRow } from './update';
 import { resetZoom, STEPS, uiZoom, zoomIn, zoomLabel, zoomOut, ZOOMS } from '../ui/zoom';
 import { CAMERA, cameraEnabled, setCameraEnabled } from './camera';
 import { ChangelogRow } from './changelog';
-import { AFTER } from './feedback';
 import { AppearancePick, LanguagePick, PresetPick, SeedPick } from './setup';
 import { AppIconPick, appIconSupported } from './app-icon';
 import { ProviderSettings } from './providers';
@@ -309,11 +293,6 @@ scopeEffect(() => {
   if (settingsOpen()) track('settings_opened', { section: section() });
 });
 
-/** An action's keys as this platform writes them (⌘+), for a sentence. */
-const keyLabel = (id: string) => {
-  const a = ACTIONS.find((x) => x.id === id);
-  return (a && shown(keysOf(a))) ?? '';
-};
 /** The interface zoom (the desktop): smaller, the level, bigger, and back to actual size. */
 function ZoomPick() {
   return (
@@ -400,16 +379,6 @@ export function Page(props: { id: Section }) {
               label={tr('settings.lang')}
               outlined
               testID="settings-lang"
-            />
-          </Row>
-          <Row title={tr('settings.after')} body={tr('settings.after_body')}>
-            <Picker
-              items={(Object.keys(AFTER) as AfterSaying[]).map((k) => ({ value: k, title: AFTER[k].title }))}
-              value={afterSaying()}
-              onChange={(v) => setAfterSaying(v as AfterSaying)}
-              label={tr('settings.after')}
-              outlined
-              testID="settings-after"
             />
           </Row>
           <Row title={tr('settings.guide')} body={tr('settings.guide_body')}>
@@ -592,7 +561,13 @@ export function Page(props: { id: Section }) {
       return (
         <>
           <Row title={tr('settings.folders')} body={tr('settings.folders_body')}>
-            <Folders />
+            {WEB ? (
+              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="folders-desktop-only">
+                {tr('web.folders_desktop_only')}
+              </Text>
+            ) : (
+              <Folders />
+            )}
           </Row>
           <Row title={tr('settings.server')} body={tr('settings.server_body', { server: DEFAULT_SERVER })}>
             <TextField
@@ -618,6 +593,17 @@ export function Page(props: { id: Section }) {
         <>
           <Row title={tr('settings.layout')} body={tr('settings.layout_body')}>
             <PresetPick />
+          </Row>
+          <Row title={tr('settings.tabs')} body={tr('settings.tabs_body')}>
+            <Segmented
+              value={tabsPlace()}
+              items={[
+                { value: 'left', label: tr('settings.tabs_left') },
+                { value: 'right', label: tr('settings.tabs_right') },
+              ]}
+              onChange={(v) => setTabs({ place: v })}
+              testID="settings-tabs"
+            />
           </Row>
           <Row title={tr('settings.camera')} body={tr('settings.camera_body')}>
             <Segmented

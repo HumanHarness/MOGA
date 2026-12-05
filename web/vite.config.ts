@@ -34,8 +34,9 @@ function stagePage(): Plugin {
   return { name: 'moga-stage-page', buildStart: write };
 }
 
-// The tab has no esbuild, so the components the sample projects ship (their @m3e packages, in TypeScript) are built
-// here, as the desktop builds them, and the tab finds each build by what it was made from (ops/components.ts contentKey).
+// The tab has no esbuild, so the components of the official sample projects (@moga/sample, @moga/sample-en, from
+// examples/; their @m3e packages, in TypeScript) and the Tobs teaser are built here, as the desktop builds them, and the
+// tab finds each build by what it was made from (ops/components.ts contentKey) when one is opened from the Marketplace.
 const PREBUILT = 'virtual:moga-prebuilt';
 function prebuiltComponents(): Plugin {
   return {
@@ -60,13 +61,14 @@ function prebuiltComponents(): Plugin {
   };
 }
 
-// ops/render.ts, ops/chromium.ts and agent/engines.ts start Chromium, ffmpeg and agent processes; the tab has its own
+// ops/render.ts, ops/chromium.ts, ops/ffmpeg.ts and agent/engines.ts start Chromium, ffmpeg and agent processes; the tab has its own
 // versions
 function tabModules(): Plugin {
   const swap: Record<string, string> = {
     [path.join(repo, 'ops/render.ts')]: path.join(web, 'src/render.ts'),
     [path.join(repo, 'agent/engines.ts')]: path.join(web, 'src/engines.ts'),
     [path.join(repo, 'ops/chromium.ts')]: path.join(web, 'src/chromium.ts'),
+    [path.join(repo, 'ops/ffmpeg.ts')]: path.join(web, 'src/ffmpeg.ts'),
   };
   return {
     name: 'moga-tab-modules',

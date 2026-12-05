@@ -18,14 +18,14 @@ import { createStageHandler, listen } from './stage-server.ts';
 import { MG, type Project, type Target } from './project.ts';
 import type { SiteCapture, SitePart, SiteSection, SiteStyle } from './sites.ts';
 import { findSections, freezeParts, hideConsent, readSheets, readSiteStyle, type FrozenPart } from './site-style.ts';
-import { openGrabber } from './frame-grab.ts';
+import { MATTE, openGrabber } from './frame-grab.ts';
 import * as diag from '../runtime/diag.ts';
 import type { Compiled, Doc, Range, TokenTree } from '../core/types.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { mixSounds } from './sound-mix.ts';
-import { ENCODE_DEFAULTS, encodeArgs, pixelFormat, scaleCrop, type Crop, type Encode } from './encode.ts';
+import { ENCODE_DEFAULTS, encodeArgs, frameCrop, pixelFormat, type Crop, type Encode } from './encode.ts';
 import { checkGrading, launchChromium } from './chromium.ts';
-import { JobRunner, RenderError, within, type Progress } from './render-jobs.ts';
+import { drained, JobRunner, RenderError, within, type Progress } from './render-jobs.ts';
 import { frameKeys } from './frame-keys.ts';
 export { RenderError };
 export type { Job, JobStatus, Progress } from './render-jobs.ts';
@@ -186,9 +186,9 @@ export class Renderer extends JobRunner {
     if (theme) q.set('theme', theme);
     if (target.lang) q.set('lang', target.lang);
     await p.goto(`${this.baseUrl}/runtime/stage.html?${q}`);
-    await p.evaluate(() => window.ready);
-    // a pin (an export's frozen version) is never asked for again, and a code layer's page keeps a clock of its own
-    // that a later call must not find run on: their pages close after use
+    // flat: no compositing layer per layer, whose tiles Chromium keeps or lowers: a frame is the same whatever came before
+    await p.evaluate(() => (document.documentElement.classList.add('flat'), window.ready));
+    // a pin's page (an export's frozen version) and a code layer's (its clock runs on between calls) close after use
     if (!this.project.isPinned(target.composition) && !hasCode(c)) this.shown.set(p, { key, compiled: c, media });
     return p;
   }
@@ -261,7 +261,7 @@ export class Renderer extends JobRunner {
   }
   // A frame grabber on the stage (ops/frame-grab.ts), closed when the scope ends; where one cannot be had, or for
   // fewer pixels than the composition's (a grabber's capture ignores the device scale), a stage page and its
-  // screenshots (the same pixels, slower).
+  // screenshots (the same pixels, slower). Behind no ground: nothing with alpha, else MATTE (a still clears it).
   grabberR(
     target: Target,
     theme: Theme | undefined,
@@ -283,7 +283,7 @@ export class Renderer extends JobRunner {
       if (grab) return (n: number, quality: number) => grab.frame(n, quality);
       const p = yield* this.pageR(target, theme, scale);
       return async (n: number, quality: number) => {
-        await p.evaluate((x) => window.renderFrameIndex(x), n);
+        await p.evaluate(([x, m]) => ((document.documentElement.style.background = m), window.renderFrameIndex(x)), [n, alpha ? '' : MATTE] as const);
         return alpha ? p.screenshot({ type: 'png', omitBackground: true }) : p.screenshot({ type: 'jpeg', quality });
       };
     });
@@ -437,7 +437,7 @@ export class Renderer extends JobRunner {
       let failed = false;
       const { r, encoded } = yield* Effect.scoped(
         Effect.gen({ self: this }, function* () {
-          const crop = o.crop && scaleCrop(o.crop, o.scale ?? 1, c.meta.width, c.meta.height);
+          const crop = frameCrop(c.meta.width, c.meta.height, o.scale ?? 1, o.crop);
           const ff = yield* this.encoderR(partial, c.meta.fps, fast, o.encode, { alpha: o.alpha, crop });
           const feed = (async () => {
             for (let k = 0; k < total; k++) {
@@ -446,15 +446,11 @@ export class Renderer extends JobRunner {
                 await new Promise<void>((res) => (wake = res));
               }
               if (!diag.span('render.write', () => ff.stdin.write(fs.readFileSync(files[k]!))))
-                await within(
-                  ENCODER_STALL_MS,
-                  new Promise((res) => ff.stdin.once('drain', res)),
-                  `ffmpeg took no frame for ${ENCODER_STALL_MS / 1000} s (at frame ${k + 1} of ${total})`,
-                );
+                await drained(ff, ENCODER_STALL_MS, `frame ${k + 1} of ${total}`);
             }
             ff.stdin.end();
           })();
-          const r = yield* this.renderToCache(target, {
+          const painted = this.renderToCache(target, {
             range,
             theme: o.theme,
             scale: o.scale ?? 1,
@@ -474,6 +470,8 @@ export class Renderer extends JobRunner {
               }),
             ),
           );
+          // an encoder that stopped ends the render now, not after every frame is painted
+          const r = yield* Effect.raceFirst(painted, attempt('encode', () => feed).pipe(Effect.andThen(Effect.never)));
           // every frame is in the cache now: whatever the feed still waits for is handed on, so it can never wait for ever
           r.files.forEach((f, k) => (files[k] ??= f));
           wake?.();
@@ -498,7 +496,7 @@ export class Renderer extends JobRunner {
         );
       fs.renameSync(partial, o.out);
       const k = o.scale ?? 1;
-      const size = o.crop ? scaleCrop(o.crop, k, c.meta.width, c.meta.height) : { w: Math.round(c.meta.width * k), h: Math.round(c.meta.height * k) };
+      const size = frameCrop(c.meta.width, c.meta.height, k, o.crop) ?? { w: Math.round(c.meta.width * k), h: Math.round(c.meta.height * k) };
       return {
         out: o.out,
         width: size.w,
@@ -513,7 +511,7 @@ export class Renderer extends JobRunner {
     }).pipe(Effect.ensuring(Effect.sync(() => fs.rmSync(partial, { force: true }))));
   }
 
-  // PNG per frame number. Not cached: goldens and checks want a fresh paint. Named by frame.
+  // PNG per frame number, transparent where the composition paints nothing. Not cached: goldens and checks want a fresh paint.
   stillsE(target: Target, frames: number[], o: { theme?: Theme; outDir: string; scale?: number }): Effect.Effect<Still[], RenderError> {
     return Effect.scoped(
       Effect.gen({ self: this }, function* () {
@@ -524,8 +522,8 @@ export class Renderer extends JobRunner {
         for (const f of frames) {
           const file = path.join(o.outDir, `f${String(f).padStart(5, '0')}${o.theme ? '-' + o.theme : ''}.png`);
           yield* attempt(`still ${f}`, async () => {
-            await p.evaluate((n) => window.renderFrameIndex(n), f);
-            await p.screenshot({ path: file });
+            await p.evaluate((n) => ((document.documentElement.style.background = ''), window.renderFrameIndex(n)), f);
+            await p.screenshot({ path: file, omitBackground: true });
           });
           files.push({ frame: f, t: f / fps, file });
         }
@@ -599,7 +597,7 @@ export class Renderer extends JobRunner {
         const n = Math.min(o.strip, o.range.frames);
         const frames = [...new Set(Array.from({ length: n }, (_, k) => o.range.fromFrame + Math.round(((o.range.frames - 1) * k) / Math.max(1, n - 1))))];
         const files = yield* this.stillsE(target, frames, { theme: o.theme, outDir: path.join(o.outDir, 'tmp', o.name), scale: Math.min(o.scale, 0.25) });
-        out.strip = yield* Effect.try({
+        out.strip = yield* Effect.tryPromise({
           try: () => contactSheet(files, path.join(o.outDir, o.name + '-strip.png'), Math.min(n, 6)),
           catch: (e) => new RenderError({ message: String(e) }),
         });
@@ -716,7 +714,7 @@ export class Renderer extends JobRunner {
 }
 
 // Contact sheet: label each still with its time and frame, and tile them (ffmpeg xstack).
-export function contactSheet(files: Still[], out: string, cols = 4): string {
+export async function contactSheet(files: Still[], out: string, cols = 4): Promise<string> {
   const rows = Math.ceil(files.length / cols),
     cells = rows * cols,
     pad = cells - files.length;
@@ -757,7 +755,7 @@ function pngSize(file: string): { w: number; h: number } {
 /** What `look` returns: frames tiled cols × rows into one JPEG whose longer side is maxEdge, each with a band under it
  * that names its time and frame (as a video call names each person under their picture: nothing drawn over the frame).
  * One frame alone is that frame, scaled, without a band (its time is in the answer). */
-export function lookSheet(files: Still[], out: string, o: { cols: number; rows: number; maxEdge: number }): string {
+export async function lookSheet(files: Still[], out: string, o: { cols: number; rows: number; maxEdge: number }): Promise<string> {
   const one = files.length === 1;
   const cols = one ? 1 : o.cols,
     rows = one ? 1 : o.rows;

@@ -5,8 +5,10 @@ import { computed, Text, View, type JSX } from 'nsh';
 import { Button } from 'nsh/base';
 import { Icon, type IconName, type Tone } from './icon';
 import { LOOK, type Label } from './labels';
+import { VALUE_DRAG } from './cursors';
 import { spot } from './spot';
 import { Hint } from './button';
+import { ColorDots } from './color-dots';
 import { scrubbing, type Scrub } from './scrub';
 import { t as tr } from 'nsh/i18n';
 
@@ -48,16 +50,27 @@ export function Chip(props: {
   mark?: JSX.Element;
   /** A short figure after the label, quieter than it (how many people chose a tag). */
   count?: string;
+  /** An element's main colours, as dots after the label (ui/color-dots.tsx); the chip's own colours stay as they are. */
+  colors?: readonly string[];
+  /** Its press went down and came up (pressed, or dragged off): what it names is outlined while a finger holds it. */
+  onPressDown?: () => void;
+  onPressUp?: () => void;
   tone?: ChipTone;
   /** The icon's colour on a neutral chip: what it names, in its colour label (ui/labels.ts). */
   ink?: Tone;
   /** An element's chip: in its kind's colour label, as its box on the preview is, the icon by the label's first line. */
   look?: Label;
   selected?: boolean;
+  /** The tone a selected chip takes: primary by default; secondary on a surface that is itself primary-container (the
+   * selection toolbar), as M3's selected filter chip. */
+  selectedTone?: ChipTone;
+  /** What it names is gone (an element deleted since): muted and struck through, and it cannot be pressed. */
+  gone?: boolean;
   onPress?: () => void;
   onRemove?: () => void;
-  /** sm: a tag in a line of them (a verdict, a score), its label close to its edges. */
-  size?: 'sm';
+  /** sm: a tag in a line of them (a verdict, a score), its label close to its edges. lg: at least 44 px tall, its ✕ 44 px
+   * wide, for a finger (ui/touch.ts). */
+  size?: 'sm' | 'lg';
   /** What a chip that shows only an icon and a figure says in words: read out, and shown on hover. */
   hint?: string;
   /** A value the chip holds too (how far a wipe goes): pressed and dragged sideways, the chip sets it, and a tap is a
@@ -65,11 +78,11 @@ export function Chip(props: {
   scrub?: Scrub;
   testID?: string;
 }) {
-  const tone = (): ChipTone => (props.selected ? 'primary' : (props.tone ?? 'neutral'));
+  const tone = (): ChipTone => (props.selected ? (props.selectedTone ?? 'primary') : (props.tone ?? 'neutral'));
   const gap = props.size === 'sm' ? 'gap-(--space-1)' : 'gap-(--space-2)';
   const look = () => (props.look && !props.selected ? LOOK[props.look] : undefined);
   const box = () =>
-    `min-w-0 max-w-full flex-row ${look() ? 'items-start' : 'items-center'} rounded-(--radius-sm) ${props.size === 'sm' ? 'min-h-6 px-(--space-3) py-(--space-1)' : 'min-h-7 px-(--space-3) py-(--space-1)'} ${gap} ${look()?.fill ?? BOX[tone()]}`;
+    `min-w-0 max-w-full flex-row ${look() && props.size !== 'lg' ? 'items-start' : 'items-center'} rounded-(--radius-sm) ${props.size === 'sm' ? 'min-h-6 px-(--space-3) py-(--space-1)' : props.size === 'lg' ? 'min-h-11 px-(--space-4) py-(--space-2)' : 'min-h-7 px-(--space-3) py-(--space-1)'} ${gap} ${look()?.fill ?? BOX[tone()]} ${props.gone ? 'opacity-40' : ''}`;
   // whether there is an icon, not which: a chip whose icon changes (a sort's direction) keeps its nodes
   const hasIcon = computed(() => !!props.icon);
   const content = (
@@ -82,10 +95,16 @@ export function Chip(props: {
         <View class="shrink-0">{props.mark}</View>
       ) : null}
       <Text
-        class={`min-w-0 shrink ${props.size === 'sm' ? 'text-(length:--type-label-medium) leading-(--type-label-medium-line)' : 'text-(length:--type-body-small) leading-(--type-body-small-line)'} font-medium ${look()?.on ?? TEXT[tone()]}`}
+        class={`min-w-0 shrink tabular-nums ${props.size === 'sm' ? 'text-(length:--type-label-medium) leading-(--type-label-medium-line)' : 'text-(length:--type-body-small) leading-(--type-body-small-line)'} font-medium ${look()?.on ?? TEXT[tone()]} ${props.gone ? 'line-through' : ''}`}
       >
         {props.label}
       </Text>
+      {props.colors?.length ? (
+        // by the label's first line, as the icon is
+        <View class="h-(--type-body-small-line) shrink-0 justify-center">
+          <ColorDots colors={props.colors} testID={props.testID ? `${props.testID}-colors` : undefined} />
+        </View>
+      ) : null}
       {props.count ? (
         <Text class={`shrink-0 text-(length:--type-label-medium) leading-(--type-label-medium-line) tabular-nums ${TEXT[tone()]} opacity-70`}>
           {props.count}
@@ -97,7 +116,7 @@ export function Chip(props: {
     <Button
       onPress={props.onRemove}
       accessibilityLabel={tr('common.remove', { name: props.label })}
-      class="h-5 w-5 shrink-0 items-center justify-center rounded-(--radius-full) hover:bg-accent"
+      class={`${props.size === 'lg' ? '-my-(--space-2) -mr-(--space-4) h-11 w-11' : 'h-5 w-5'} shrink-0 items-center justify-center rounded-(--radius-full) hover:bg-accent`}
     >
       <View>
         <Icon name="x" size={16} tone={ICON[tone()]} />
@@ -116,6 +135,8 @@ export function Chip(props: {
       <View ref={spot(props.testID, () => props.onPress)} class={box()}>
         <Button
           onPress={props.onPress}
+          onPressDown={props.onPressDown}
+          onPressUp={props.onPressUp}
           selected={props.selected}
           testID={props.testID}
           accessibilityLabel={props.hint ?? props.label}
@@ -148,15 +169,19 @@ export function Chip(props: {
         }}
         testID={props.testID}
         class={`max-w-full min-w-0 rounded-(--radius-sm) select-none ${drag.held() ? 'opacity-80' : ''}`}
+        // dragged sideways, its value steps: the sideways arrows
+        style={{ cursor: VALUE_DRAG }}
       >
         {body}
       </View>
     );
   }
-  return props.onPress ? (
+  return props.onPress && !props.gone ? (
     <Button
       ref={spot(props.testID, () => props.onPress)}
       onPress={props.onPress}
+      onPressDown={props.onPressDown}
+      onPressUp={props.onPressUp}
       selected={props.selected}
       testID={props.testID}
       accessibilityLabel={props.hint}

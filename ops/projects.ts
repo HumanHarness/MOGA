@@ -15,6 +15,7 @@ export type ProjectEntry = {
   openedAt: string;
   missing?: boolean;
   /** Found in this indexed folder, not opened here yet. */ found?: string;
+  /** The project package it was opened from (moga.json from). */ from?: { package: string; version: string };
 };
 
 export const home = () => process.env.MOGA_HOME || path.join(os.homedir(), '.moga');
@@ -26,15 +27,24 @@ function load(): ProjectEntry[] {
 }
 function save(all: ProjectEntry[]) {
   fs.mkdirSync(home(), { recursive: true });
-  writeFileAtomic(file(), JSON.stringify({ projects: all.map(({ missing: _m, ...e }) => e) }, null, 2) + '\n');
+  writeFileAtomic(file(), JSON.stringify({ projects: all.map(({ missing: _m, from: _f, ...e }) => e) }, null, 2) + '\n');
 }
-const nameIn = (dir: string) => {
+/** A project's name, and the project package it was opened from, as its moga.json says. */
+const metaIn = (dir: string): { name: string; from?: ProjectEntry['from'] } => {
   try {
-    return (JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')).name as string) || path.basename(dir);
+    const c = JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as { name?: string; from?: { package?: string; version?: string } };
+    return { name: c.name || path.basename(dir), ...(c.from?.package ? { from: { package: c.from.package, version: c.from.version ?? '' } } : {}) };
   } catch {
-    return path.basename(dir);
+    return { name: path.basename(dir) };
   }
 };
+
+/** What a project's summary (info) says came from elsewhere: how many media files are still to come (later) and the
+ * project package it was opened from. */
+export function cameFrom(dir: string, later: number): { later?: number; from?: ProjectEntry['from'] } {
+  const { from } = metaIn(dir);
+  return { ...(later ? { later } : {}), ...(from ? { from } : {}) };
+}
 
 // Indexed folders: folders a person keeps projects in (a synced drive, a shared disk). Every project found in one is
 // listed without opening it first, so work continues on another computer from the files alone. Kept in the MOGA home:
@@ -54,7 +64,7 @@ export function indexFolder(dir: string, remove = false): string[] {
 export function foundProjects(): ProjectEntry[] {
   const out: ProjectEntry[] = [];
   const walk = (d: string, root: string, depth: number) => {
-    if (fs.existsSync(path.join(d, 'moga.json'))) return void out.push({ id: idOf(d), dir: d, name: nameIn(d), openedAt: '', found: root });
+    if (fs.existsSync(path.join(d, 'moga.json'))) return void out.push({ id: idOf(d), dir: d, ...metaIn(d), openedAt: '', found: root });
     if (depth >= 3) return;
     let entries: fs.Dirent[] = [];
     try {
@@ -72,7 +82,7 @@ export function foundProjects(): ProjectEntry[] {
  * ones found in the indexed folders. */
 export function listProjects(): ProjectEntry[] {
   const opened = load()
-    .map((e) => (fs.existsSync(path.join(e.dir, 'moga.json')) ? { ...e, name: nameIn(e.dir) } : { ...e, missing: true }))
+    .map((e) => (fs.existsSync(path.join(e.dir, 'moga.json')) ? { ...e, ...metaIn(e.dir) } : { ...e, missing: true }))
     .sort((a, b) => b.openedAt.localeCompare(a.openedAt));
   return [...opened, ...foundProjects().filter((f) => !opened.some((o) => o.id === f.id))];
 }
@@ -81,19 +91,19 @@ export function listProjects(): ProjectEntry[] {
 export function exportProject(dir: string, to?: string): ProjectEntry {
   const into = to ?? indexedFolders()[0];
   if (!into) throw new Error('say where to (to), or add a folder to index in Settings first');
-  const name = nameIn(dir).replace(/[\\/:*?"<>|]/g, '-');
+  const name = metaIn(dir).name.replace(/[\\/:*?"<>|]/g, '-');
   const dest = path.join(path.resolve(into), name);
   if (path.resolve(dest) === path.resolve(dir)) throw new Error(`the project is in ${into} already`);
   if (fs.existsSync(dest)) throw new Error(`${dest} exists already`);
   fs.cpSync(dir, dest, { recursive: true, filter: (s) => path.relative(dir, s).split(path.sep)[0] !== 'out' });
-  return { id: idOf(dest), dir: dest, name: nameIn(dest), openedAt: '', found: path.resolve(into) };
+  return { id: idOf(dest), dir: dest, name: metaIn(dest).name, openedAt: '', found: path.resolve(into) };
 }
 
 /** Remembers a project folder (one with moga.json) and marks it opened now. */
 export function openProject(dir: string): ProjectEntry {
   const d = path.resolve(dir);
   if (!fs.existsSync(path.join(d, 'moga.json'))) throw new Error(`no moga.json in ${d}: not a MOGA project (new_project makes one)`);
-  const entry = { id: idOf(d), dir: d, name: nameIn(d), openedAt: new Date().toISOString() };
+  const entry = { id: idOf(d), dir: d, name: metaIn(d).name, openedAt: new Date().toISOString() };
   save([entry, ...load().filter((e) => e.id !== entry.id)]);
   return entry;
 }
@@ -102,41 +112,15 @@ export function openProject(dir: string): ProjectEntry {
  * work in: its main composition, titled in the person's language. */
 export const MAIN_COMPOSITION = { name: 'main', title: { zh: '主合成', en: 'Main' }, format: '1080p', fps: 30, duration: 10 } as const;
 
-/** The sample project MOGA ships: a short film with its footage, pictures and music, to try things on. It comes in two
- * languages, examples/sample (Chinese) and examples/sample-en (any other); a checkout without the English one copies
- * the Chinese one. */
-export const SAMPLE = path.resolve(import.meta.dirname, '..', 'examples', 'sample');
-export function sampleDir(lang = 'en'): string {
-  const en = `${SAMPLE}-en`;
-  return lang.startsWith('zh') || !fs.existsSync(en) ? SAMPLE : en;
-}
-/** The sample's name in each language; the Studio shows the same two (guide.sample_name). */
+/** The sample project's name in each language (the Studio shows the same: guide.sample_name). MOGA does not ship it:
+ * it is the official project package @moga/sample (Chinese, from examples/sample) or @moga/sample-en (any other), opened
+ * from the Marketplace as a copy of one's own. */
 export const sampleName = (lang = 'en') => (lang.startsWith('zh') ? 'MOGA 样例工程' : 'MOGA sample project');
 
-/** Makes a project: empty, or (sample) a copy of the sample project in `lang` that is the person's own to change. A
- * sample already copied under that name is opened again rather than copied twice, so the person's changes stay. */
-export function newProject(name: string, dir?: string, sample = false, lang?: string): ProjectEntry {
+/** Makes an empty project. */
+export function newProject(name: string, dir?: string): ProjectEntry {
   const d = path.resolve(dir ?? path.join(home(), 'projects', name.replace(/[\\/:*?"<>|]/g, '-')));
-  if (fs.existsSync(path.join(d, 'moga.json'))) {
-    if (sample) return openProject(d);
-    throw new Error(`${d} is a project already (open_project opens it)`);
-  }
-  if (sample) {
-    // a caller that names no language (the 0.1.0 app) gets the one its sample's name is in
-    const from = sampleDir(lang ?? (name === sampleName('zh') ? 'zh' : 'en'));
-    // renders and golden frames are made again where they are needed
-    fs.cpSync(from, d, {
-      recursive: true,
-      filter: (f) =>
-        !path
-          .relative(from, f)
-          .split(path.sep)
-          .some((p) => p === 'out' || p === 'golden'),
-    });
-    const m = JSON.parse(fs.readFileSync(path.join(d, 'moga.json'), 'utf8'));
-    fs.writeFileSync(path.join(d, 'moga.json'), JSON.stringify({ ...m, name }, null, 2) + '\n');
-    return openProject(d);
-  }
+  if (fs.existsSync(path.join(d, 'moga.json'))) throw new Error(`${d} is a project already (open_project opens it)`);
   for (const sub of ['compositions', 'assets', 'media']) fs.mkdirSync(path.join(d, sub), { recursive: true });
   fs.writeFileSync(path.join(d, 'moga.json'), JSON.stringify({ name }, null, 2) + '\n');
   return openProject(d);
@@ -163,6 +147,52 @@ export function projectById(id: string): ProjectEntry {
 /** Forgets a project; its folder stays. */
 export function forgetProject(id: string) {
   save(load().filter((e) => e.id !== id));
+}
+
+/** Renames a project: the name in its moga.json. Its folder stays where it is, so its id and every link to it hold. */
+export function renameProject(id: string, name: string): ProjectEntry {
+  const e = projectById(id);
+  const f = path.join(e.dir, 'moga.json');
+  writeFileAtomic(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), name }, null, 2) + '\n');
+  return { ...e, name };
+}
+
+/** Copies a project (its folder, all but out/) beside it as a project of its own named `name`, and opens it. */
+export function duplicateProject(id: string, name: string): ProjectEntry {
+  const e = projectById(id);
+  const base = path.join(path.dirname(e.dir), name.replace(/[\\/:*?"<>|]/g, '-'));
+  let dest = base;
+  for (let n = 2; fs.existsSync(dest); n++) dest = `${base}-${n}`;
+  fs.cpSync(e.dir, dest, { recursive: true, filter: (s) => path.relative(e.dir, s).split(path.sep)[0] !== 'out' });
+  const f = path.join(dest, 'moga.json');
+  writeFileAtomic(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), name }, null, 2) + '\n');
+  return openProject(dest);
+}
+
+/** Heard when a project is closed, before it is deleted or taken off the list with close, with its id and folder:
+ * `moga serve` and the web version drop the handler they keep for it, which ends its live updates (their folder
+ * watches) and closes its renderer. */
+export const onClosed = new Set<(id: string, dir: string) => void>();
+
+/** Closes a project in this process: whatever serves it lets it go (onClosed). */
+export function closeProject(id: string, dir: string) {
+  for (const f of onClosed) f(id, dir);
+}
+
+/** Deletes a project: its whole folder (compositions, media, history, conversations, renders) goes to the system's Trash,
+ * or for good with trash false, and it leaves the list. What serves it lets it go first, so no watch holds the folder.
+ * A project whose folder is gone already only leaves the list. */
+export function deleteProject(id: string, trash: boolean, toTrash: (dir: string) => void): ProjectEntry & { trashed: boolean } {
+  const e = listProjects().find((x) => x.id === id);
+  if (!e) throw new Error(`no project with id "${id}" (list_projects lists them)`);
+  const gone = !fs.existsSync(path.join(e.dir, 'moga.json'));
+  closeProject(id, e.dir);
+  if (!gone) {
+    if (trash) toTrash(e.dir);
+    else fs.rmSync(e.dir, { recursive: true, force: true });
+  }
+  forgetProject(id);
+  return { ...e, trashed: trash && !gone };
 }
 
 /** A project as one file: its folder zipped, all but out/ (renders and caches are made again where it is opened). The

@@ -143,6 +143,17 @@ test('a project goes to the Hub: listed under kind project only, its card counts
   assert.equal(card.compositions.length, ctx.project.list('compositions').length);
   assert.deepEqual(card.contents, { composition: ctx.project.list('compositions').length, component: 7, media: 8 });
   assert.equal((await fetch(`${base}/v1/packages?kind=nope`)).status, 400);
+  // all lists it beside what one imports (the Marketplace's 全部), a page at a time
+  const all = (await run(user, 'hub_search', { kind: 'all', limit: 100 })).packages as { name: string; kind: string }[];
+  assert.ok(all.some((c) => c.name === 'moga-sample'));
+  const paged = [
+    ...(await run(user, 'hub_search', { kind: 'all', limit: 1 })).packages,
+    ...(await run(user, 'hub_search', { kind: 'all', limit: 1, offset: 1 })).packages,
+  ] as { name: string }[];
+  assert.deepEqual(
+    paged.map((c) => c.name),
+    all.slice(0, 2).map((c) => c.name),
+  );
   // a project is listed whole, never item by item
   assert.ok(!(await run(user, 'hub_items', { query: 'moga-sample' })).items.length);
 
@@ -162,4 +173,24 @@ test('a project goes to the Hub: listed under kind project only, its card counts
   await assert.rejects(run(user, 'hub_import', { name: 'moga-sample', items: ['component:m3e-button'] }), /opens whole/);
   // a name stays one kind
   await assert.rejects(run(ctx, 'hub_publish', { tag: 'm3e-button', version: '9.0.0', name: 'moga-sample', preview: false }), /is a project/);
+});
+
+test('hub_outdated lists the project package a project was opened from once the Hub has a newer one', async () => {
+  const ctx = sample();
+  await run(ctx, 'hub_publish', { whole_project: true, version: '1.0.0', name: 'outdated-sample', preview: false });
+  const got = await run(createContext(tmpProject()), 'hub_import', { name: 'outdated-sample' });
+  const copy = createContext(got.dir);
+  const projectRows = async () => ((await run(copy, 'hub_outdated')) as { project?: true }[]).filter((o) => o.project);
+  assert.deepEqual(await projectRows(), [], 'the newest version is the one it came from');
+
+  fs.writeFileSync(path.join(ctx.project.dir, 'README.md'), 'A newer cut.\n');
+  await run(ctx, 'hub_publish', { whole_project: true, version: '1.0.1', name: 'outdated-sample', preview: false });
+  assert.deepEqual(await projectRows(), [{ tag: '', name: 'outdated-sample', version: '1.0.0', latest: '1.0.1', project: true }]);
+  // project: true asks about the project alone, as the Studio does when it opens one
+  assert.deepEqual(await run(copy, 'hub_outdated', { project: true }), await projectRows());
+  assert.deepEqual(await run(ctx, 'hub_outdated', { project: true }), [], 'a project from no package asks nothing');
+  // the copy is never touched: the newer one opens beside it
+  const next = await run(copy, 'hub_import', { name: 'outdated-sample' });
+  assert.notEqual(next.dir, got.dir);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(got.dir, 'moga.json'), 'utf8')).from.version, '1.0.0');
 });

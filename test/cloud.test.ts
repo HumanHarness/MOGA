@@ -1,5 +1,5 @@
 // Whole projects on MOGA Hub (hub/projects.ts) and the operations that use them (ops/cloud.ts): cloud saves, two
-// computers saving one project, quotas, publishing and opening a copy. Against the Worker in this process (hub/local.ts).
+// computers saving one project, quotas, and opening a copy of a project made public before projects were packages. Against the Worker in this process (hub/local.ts).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { d1, r2, serve } from '../hub/local.ts';
-import { dayOf, type Env } from '../hub/worker.ts';
+import { type Env } from '../hub/worker.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
@@ -15,7 +15,7 @@ import { tmpProject } from './helpers.ts';
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const bucket = r2();
 const env: Env = { DB: d1(), BLOBS: bucket, HUB_ADMIN_TOKEN: 'secret' };
-const { server, pending, url } = await serve(env);
+const { server, url } = await serve(env);
 process.env.MOGA_HUB_URL = url;
 after(() => server.close());
 
@@ -69,7 +69,8 @@ test('cloud_save keeps a private snapshot and sends only what the cloud lacks', 
   assert.equal(path.resolve(mine.projects[0].dir), path.resolve(laptop));
 
   as(bo);
-  await assert.rejects(run(laptop, 'hub_project', { id: cloudId }), /no such project/, 'a private project is invisible to others');
+  const seen = await fetch(`${url}/v1/projects/${cloudId}`, { headers: { authorization: `Bearer ${bo}` } });
+  assert.equal(seen.status, 404, 'a private project is invisible to others');
   const chunk = m.files['moga.json'].chunks[0];
   assert.equal((await fetch(`${url}/v1/chunks/${chunk}?project=${cloudId}`)).status, 404, 'and so are its files');
 });
@@ -104,7 +105,7 @@ test('another computer opens the cloud project; a save there and here does not s
   assert.equal(read(both.opened.dir, 'notes.md'), 'desktop again');
   assert.equal(read(laptop, 'notes.md'), 'laptop meanwhile', 'nothing here is overwritten');
   const forced = await run(laptop, 'cloud_save', { force: true });
-  const info = await run(laptop, 'hub_project', { id: cloudId });
+  const info = await (await fetch(`${url}/v1/projects/${cloudId}`, { headers: { authorization: `Bearer ${ana}` } })).json();
   assert.equal(info.latest, forced.snapshot);
   assert.ok(info.snapshots.length >= 2, 'the desktop save stays in the history');
 });
@@ -122,66 +123,16 @@ test('a save over the quota is refused and keeps nothing', async () => {
   await env.DB.prepare(`UPDATE users SET quota = NULL WHERE id = 'user_ana'`).run();
 });
 
-test('hub_publish_project makes a cleaned snapshot public; anyone opens a copy', async () => {
+test('a project is no longer made public here: the Hub points to the Marketplace; delete gives the space back', async () => {
   as(ana);
-  const cfg = JSON.parse(read(laptop, 'moga.json'));
-  fs.writeFileSync(path.join(laptop, 'moga.json'), JSON.stringify({ ...cfg, codebases: [{ name: 'app', path: '/Users/ana/code/app' }] }));
-  await assert.rejects(run(laptop, 'hub_publish_project', { license: 'CC-BY-4.0', rights: false }), /confirm you may share/);
-  const card = await run(laptop, 'hub_publish_project', {
-    title: 'Launch film',
-    description: 'How the launch film was made',
-    tags: ['launch'],
-    license: 'CC-BY-4.0',
-    rights: true,
+  const r = await fetch(`${url}/v1/projects/${cloudId}/publish`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${ana}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ license: 'CC-BY-4.0', rights: true }),
   });
-  assert.equal(card.public, true);
-  assert.deepEqual(card.outside, ['/Users/ana/code/app']);
-  // publishing leaves the owner's own newest save as it was: another computer of Ana's still gets the chats
-  const mine = await run(laptop, 'cloud_open', { id: cloudId, name: 'on the desktop again' });
-  assert.equal(read(mine.dir, 'chats/c1.json'), '{"messages":[]}');
-  // later private saves do not change what is public
-  write(laptop, 'notes.md', 'private thoughts');
-  await run(laptop, 'cloud_save', { force: true });
-
-  as(bo);
-  const found = await run(laptop, 'hub_projects', { query: 'launch' });
-  assert.equal(found.projects.length, 1);
-  assert.equal(found.projects[0].title, 'Launch film');
-  assert.equal(found.projects[0].publisher.name, 'Ana');
-  const copy = await run(laptop, 'cloud_open', { id: cloudId });
-  assert.equal(copy.own, false);
-  assert.ok(!fs.existsSync(path.join(copy.dir, 'chats')), 'chats are not published');
-  assert.notEqual(read(copy.dir, 'notes.md'), 'private thoughts');
-  const m = JSON.parse(read(copy.dir, 'moga.json'));
-  assert.equal(m.codebases, undefined, "the author's paths are not published");
-  assert.deepEqual(
-    { project: m.from.project, license: m.from.license, publisher: m.from.publisher },
-    { project: cloudId, license: 'CC-BY-4.0', publisher: 'Ana' },
-  );
-  await Promise.all(pending);
-  assert.equal((await run(laptop, 'hub_project', { id: cloudId })).opens, 1);
-  const today = await env.DB.prepare(`SELECT count FROM project_opens WHERE project = ? AND day = ?`).bind(cloudId, dayOf()).first<{ count: number }>();
-  assert.equal(today?.count, 1, 'an open counts toward its day');
-
-  // Bo's copy is his: publishing it credits Ana
-  const bosCard = await run(copy.dir, 'hub_publish_project', { license: 'CC-BY-4.0', rights: true });
-  assert.match(bosCard.description, /Based on "Launch film" by Ana/);
-});
-
-test('a copy of a view-only project cannot be published; unpublish and delete', async () => {
-  as(ana);
-  await run(laptop, 'hub_publish_project', { title: 'Launch film', license: 'view-only', rights: true });
-  as(bo);
-  const copy = await run(laptop, 'cloud_open', { id: cloudId });
-  await assert.rejects(run(copy.dir, 'hub_publish_project', { license: 'CC0-1.0', rights: true }), /to learn from only/);
-
-  as(ana);
-  await run(laptop, 'hub_unpublish_project', { id: cloudId });
-  as(bo);
-  await assert.rejects(run(laptop, 'hub_project', { id: cloudId }), /no such project/);
-  as(ana);
-  const r = await run(laptop, 'cloud_delete', { id: cloudId });
-  assert.equal(r.deleted, true);
+  assert.equal(r.status, 410);
+  assert.match((await r.json()).error, /project package/);
+  assert.equal((await run(laptop, 'cloud_delete', { id: cloudId })).deleted, true);
   assert.equal((await run(laptop, 'cloud_projects')).used, 0);
 });
 
@@ -232,38 +183,6 @@ test('opening or saving a project reads and sends its chunks under a limit of th
   assert.deepEqual(counted.splice(0), ['rate']);
 });
 
-test('opens per day rank public projects hot and rising', async () => {
-  const at = (days: number) => new Date(Date.now() - days * 86400e3).toISOString();
-  for (const [id, days] of [
-    ['pj_rank_a', 30],
-    ['pj_rank_b', 20],
-    ['pj_rank_c', 1],
-  ] as const)
-    await env.DB.prepare(
-      `INSERT INTO projects (id, owner, name, title, published, opens, published_at, created_at, updated_at) VALUES (?, 'user_bo', ?, ?, ?, ?, ?, ?, ?)`,
-    )
-      .bind(id, id, `rank ${id.slice(-1)}`, `sn_${id}`, id === 'pj_rank_a' ? 40 : 6, at(days), at(days), at(days))
-      .run();
-  const opened = (id: string, back: number, count: number) =>
-    env.DB.prepare(`INSERT INTO project_opens (project, day, count) VALUES (?, ?, ?)`).bind(id, dayOf(back), count).run();
-  await opened('pj_rank_a', 10, 30); // much opened the week before, quiet now
-  await opened('pj_rank_a', 2, 2);
-  await opened('pj_rank_b', 9, 1);
-  await opened('pj_rank_b', 0, 5); // taking off
-  await opened('pj_rank_c', 0, 1);
-  const order = async (sort?: string) =>
-    (await run(laptop, 'hub_projects', { query: 'rank', ...(sort ? { sort } : {}) })).projects.map((p: { id: string }) => p.id);
-  assert.deepEqual(await order(), ['pj_rank_c', 'pj_rank_b', 'pj_rank_a'], 'newest published first');
-  assert.deepEqual(await order('hot'), ['pj_rank_b', 'pj_rank_a', 'pj_rank_c']);
-  assert.deepEqual(
-    (await run(laptop, 'hub_projects', { query: 'rank', sort: 'hot' })).projects.map((p: { recent: number }) => p.recent),
-    [5, 2, 1],
-  );
-  assert.deepEqual(await order('rising'), ['pj_rank_b'], 'rising needs 3 opens this week and more than the week before');
-  assert.deepEqual(await order('opens'), ['pj_rank_a', 'pj_rank_c', 'pj_rank_b']);
-  assert.equal((await fetch(`${url}/v1/projects?sort=loud`)).status, 400);
-});
-
 test("someone else's project opens before its large media; fetch_media brings them", async () => {
   as(ana);
   const dir = tmpProject();
@@ -272,7 +191,10 @@ test("someone else's project opens before its large media; fetch_media brings th
   fs.writeFileSync(path.join(dir, 'media/clip.mp4'), clip);
   fs.writeFileSync(path.join(dir, 'media/dot.png'), 'small');
   const saved = await run(dir, 'cloud_save');
-  await run(dir, 'hub_publish_project', { title: 'Clip film', license: 'CC0-1.0', rights: true });
+  // public as projects were before they became packages (only the Hub's own migration of them is left)
+  await env.DB.prepare(`UPDATE projects SET published = latest, title = 'Clip film', license = 'view-only', published_at = ? WHERE id = ?`)
+    .bind(t, saved.project)
+    .run();
   // one's own project comes whole, later or not: syncing it compares every file
   const mine = await run(dir, 'cloud_open', { id: saved.project, later: true });
   assert.ok(fs.existsSync(path.join(mine.dir, 'media/clip.mp4')) && mine.later === undefined);

@@ -17,7 +17,18 @@ One file per user-facing feature. Each has four sections: `Sub-features`, `How t
 | Depth space: elements at a z, a camera with a lens (element "@camera"), focus pulls, shared nested compositions | CLI, HTTP, MCP, Studio | no | [depth-space.md](depth-space.md) |
 | Downloads from MOGA Hub: progress, resume, retries, integrity, cancel | CLI, HTTP, MCP, Studio | no | [hub-downloads.md](hub-downloads.md) |
 | Project packages: a whole project in the market (kind project), published, found and opened as a new project | CLI, HTTP, MCP | no | [project-packages.md](project-packages.md) |
+| Media packages: pictures, video and sound on the Hub (kind media), with what each is, found by type and use, heard before importing | CLI, HTTP, MCP | no | [media-packages.md](media-packages.md) |
+| Publishing any library item (or several picked) to the Marketplace from its own menu | CLI, HTTP, MCP, Studio | no | [publish-items.md](publish-items.md) |
+| Upload review: private by default, publication requests, MOGA's review, trusted publishers, the private space's quota | CLI, HTTP, MCP, Studio | no | [upload-review.md](upload-review.md) |
+| Browsing the Marketplace (kind chips, next page on scroll, search on Enter, the starter's cards), a package's detail view and its link on trymoga.app | Studio, CLI, HTTP, MCP | no | [marketplace-detail.md](marketplace-detail.md) |
 | App icon: follow the theme, vivid, fixed looks (Dock and taskbar) | Studio (macOS, Windows) | no | [app-icon.md](app-icon.md) |
-| Whole projects on MOGA Hub: cloud saves, auto sync across computers, public projects | CLI, HTTP, MCP, Studio | no (yes for the Agent journey) | [cloud-projects.md](cloud-projects.md) |
+| Camera panel: a live camera picture, zoomed and dragged in its panel, mirror, choice of camera | Studio | no | [camera-panel.md](camera-panel.md) |
+| Whole projects on MOGA Hub: cloud saves, auto sync across computers, 发现项目 on the start screen | CLI, HTTP, MCP, Studio | no (yes for the Agent journey) | [cloud-projects.md](cloud-projects.md) |
 | The library's order (name, duration, created, modified) and opening items in the preview | CLI, HTTP, MCP, Studio | no | [library-order.md](library-order.md) |
 | Documents: a PDF, Word file or notes to read and cite by page | CLI, HTTP, MCP, Studio | no | [documents.md](documents.md) |
+| Right-click menus in the Studio: preview, library, messages, conversations, feedback, rail and panels | Studio | no | [context-menus.md](context-menus.md) |
+| Up a level: the compositions that use a composition, and the play bar's way back to one | CLI, HTTP, Studio | no | [used-in.md](used-in.md) |
+| Hidden and shown alone on the preview, said in the play bar's row and shown all again (per tab, never saved) | Studio | no | [visibility.md](visibility.md) |
+| Crop and trim a composition element: a region of it in its box, its stretch from its ends; small parts at their own size | CLI, HTTP, MCP, Studio | no | [crop-and-trim.md](crop-and-trim.md) |
+| Tags: on library items, from the agent, in packages | CLI, HTTP, MCP, Studio | no | [tags.md](tags.md) |
+| What a version changed: the element list's change colours and the matching outlines in a compare tab | Studio | no | [compare-element-list.md](compare-element-list.md) |

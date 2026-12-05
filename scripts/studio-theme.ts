@@ -13,6 +13,7 @@ const m3e = JSON.parse(fs.readFileSync(path.join(REPO, 'tokens/m3e.json'), 'utf8
 const color = m3e.md.sys.color as Record<string, Tok>;
 const corner = m3e.md.sys.shape.corner as Record<string, Tok>;
 const spacing = m3e.md.sys.spacing as Record<string, Tok>;
+const elevation = m3e.md.sys.elevation as Record<string, Tok>;
 const typescale = m3e.md.sys.typescale as Record<string, { $value: { fontSize: string; lineHeight: string; letterSpacing: string } }>;
 // the M3 type roles the Studio uses: sizes, line heights and letter spacing as variables, read by classes like
 // text-(length:--type-body-small) leading-(--type-body-small-line) tracking-(--type-body-small-tracking)
@@ -167,6 +168,9 @@ const theme = {
       // panels: one gap between every panel and around them; one header height for every panel
       'panel-gap': spacing['3'].$value,
       'panel-header': spacing['10'].$value,
+      // M3 elevation: elevation-0 (none) to elevation-5, as box shadows (shadow-(--elevation-3)): a floating surface at
+      // rest, and raised while it can be or is being dragged
+      ...Object.fromEntries(Object.entries(elevation).map(([k, v]) => [k.replace('level', 'elevation-'), v.$value])),
       // the Control Rail: one column of switches, each an icon over a short label (M3 navigation rail)
       'rail-width': '72px',
       ...Object.fromEntries(

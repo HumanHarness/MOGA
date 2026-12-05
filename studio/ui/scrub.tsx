@@ -4,6 +4,7 @@
 // sideways on the chip itself (the dimension chips' scores), so no bar of its own is needed. design-lint keeps nsh/base's
 // Slider out of the rest of the Studio.
 import { inContent } from './zoom';
+import { scrubCursor, VALUE_DRAG } from './cursors';
 import { signal, Text, View, type GestureResponderEvent, type KeyEvent } from 'nsh';
 import { Input, Slider as BaseSlider } from 'nsh/base';
 
@@ -122,8 +123,21 @@ function adjustable(s: () => Scrub, label: string, text?: string) {
  * A range, drawn as the preview's play bar is: a thick track cut around a line handle, the part before it in the primary
  * colour. A press anywhere on it jumps there; held and dragged, wherever it went down, it moves the value by the
  * pointer's travel (a swipe across the track is the whole range). lg is the play bar's height, sm a row in a list.
+ * `time`: it moves time (a play bar), under the hand cursor (cursors.ts scrubCursor).
  */
-export function Slider(props: Scrub & { label: string; text?: string; size?: 'sm' | 'lg'; onStart?: () => void; testID?: string; handleTestID?: string }) {
+export function Slider(
+  props: Scrub & {
+    label: string;
+    text?: string;
+    size?: 'sm' | 'lg';
+    onStart?: () => void;
+    time?: boolean;
+    /** Stretches of the range to light up on the track (where a compared version changed something), cut around the handle. */
+    ranges?: { from: number; to: number }[];
+    testID?: string;
+    handleTestID?: string;
+  },
+) {
   const width = signal(0);
   const held = signal(false);
   const lg = props.size === 'lg';
@@ -149,6 +163,21 @@ export function Slider(props: Scrub & { label: string; text?: string; size?: 'sm
       />
     );
   };
+  /** A lit stretch, as the track's parts are drawn, less the gap around the handle. */
+  const lit = (a: number, b: number) => {
+    const h = x(props.value);
+    const parts = [
+      [a, Math.min(b, h - gap)],
+      [Math.max(a, h + gap), b],
+    ].filter(([l, r]) => r! - l! >= 1);
+    return parts.map(([l, r]) => (
+      <View
+        class={`absolute ${lg ? 'h-4' : 'h-2'} rounded-(--radius-xs) bg-tertiary`}
+        style={{ left: l!, width: r! - l!, opacity: 0.85, pointerEvents: 'none' }}
+        testID={props.testID ? `${props.testID}-range` : undefined}
+      />
+    ));
+  };
   const s = (): Scrub => props;
   return (
     <View
@@ -157,6 +186,7 @@ export function Slider(props: Scrub & { label: string; text?: string; size?: 'sm
       onKeyDown={stepKeys(s)}
       {...adjustable(s, props.label, props.text)}
       onLayout={(e) => width.set(e.bounds.size.width)}
+      style={props.time ? { cursor: scrubCursor(held()) } : undefined}
       onStartShouldSetResponder={() => true}
       onResponderGrant={(e) => {
         x0 = inContent(e).pageX;
@@ -187,6 +217,7 @@ export function Slider(props: Scrub & { label: string; text?: string; size?: 'sm
     >
       {seg(0, x(props.value) - gap, true)}
       {seg(x(props.value) + gap, width(), false)}
+      {(props.ranges ?? []).flatMap((r) => lit(x(r.from), x(r.to)))}
       <View
         class="absolute top-0 bottom-0 w-6 -ml-(--space-4) items-center justify-center"
         style={{ left: x(props.value), pointerEvents: 'none' }}
@@ -235,6 +266,8 @@ export function NumberField(props: Scrub & { label: string; changed?: boolean; t
       onKeyDown={stepKeys(s)}
       {...adjustable(s, props.label)}
       class={`${box} justify-center select-none ${drag.held() ? 'bg-primary' : 'bg-muted hover:bg-surface-container-highest focus-visible:bg-surface-container-highest'}`}
+      // dragged across, it steps: the sideways arrows, as a scrubby field's
+      style={{ cursor: VALUE_DRAG }}
       testID={props.testID}
     >
       <Text class={`tabular-nums ${words} ${drag.held() ? 'text-primary-foreground' : props.changed ? 'text-primary' : 'text-foreground'}`}>
@@ -279,28 +312,5 @@ export function ScrollBar(props: { value: number; max: number; onChange: (v: num
       thumbClass="h-2 w-12 rounded-(--radius-full) bg-outline"
       testID={props.testID}
     />
-  );
-}
-
-/** A text or a token to set by hand (a font, a colour token): it takes effect as it is typed, Escape puts it back. A
- * colour shows its swatch before it. */
-export function TextValue(props: { value: string; onChange: (v: string) => void; label: string; testID?: string }) {
-  let before = props.value;
-  const colour = () => /^(#[0-9a-f]{3,8}|rgba?\(|hsla?\(|oklch\()/i.test(props.value.trim());
-  return (
-    <View class="min-w-0 flex-1 flex-row items-center gap-(--space-2)">
-      <If when={colour()}>
-        <View class="h-5 w-5 shrink-0 rounded-(--radius-xs)" style={{ backgroundColor: props.value }} />
-      </If>
-      <Input
-        value={props.value}
-        onChange={({ value }) => props.onChange(value)}
-        onFocus={() => (before = props.value)}
-        onKeyPress={({ key }) => key === 'Escape' && props.onChange(before)}
-        accessibilityLabel={props.label}
-        testID={props.testID}
-        class="h-7 min-w-0 flex-1 rounded-(--radius-xs) bg-muted px-(--space-2) text-(length:--type-label-large) leading-(--type-label-large-line) text-foreground focus:bg-surface-container-highest"
-      />
-    </View>
   );
 }

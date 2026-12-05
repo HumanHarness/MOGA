@@ -9,7 +9,7 @@ import path from 'node:path';
 import YAML from 'yaml';
 import type { Project } from '../ops/project.ts';
 import { Library, type Example } from '../ops/library.ts';
-import { elementsAbout, notesOf } from '../ops/feedback.ts';
+import { elementsAbout, notesOf, ownClock } from '../ops/feedback.ts';
 import { trail } from '../ops/trail.ts';
 import { motionPresets } from '../ops/motion-presets.ts';
 import * as versions from '../ops/history.ts';
@@ -459,7 +459,7 @@ export class Chats {
       // on its whole frame: 5.333 is frame 160, where the next nested composition starts
       const fps = c.meta.fps ?? 30;
       const g = groupAtTime(c, Math.round(about.t * fps) / fps);
-      if (g.id) where = ` in="${g.id}" time-in-it="${Math.max(0, about.t - g.start).toFixed(3)}"`;
+      where = (g.id ? ` in="${g.id}" time-in-it="${Math.max(0, about.t - g.start).toFixed(3)}"` : '') + ownClock(this.project, composition, about);
       const { ids, picked } = elementsAbout(this.project, composition, about);
       const shown = ids.slice(0, POINTED_MAX);
       const times = new Map(layersOf(c).map((l) => [l.id, `${+l.start.toFixed(3)}–${+l.end.toFixed(3)}s`]));
@@ -746,6 +746,8 @@ export class Chats {
       await wait.catch(() => {});
       return this.send(i);
     }
+    // under the lock (history.checkpointLocked), and before what follows, which runs in one go
+    const checkpoint = await versions.checkpointLocked(this.project);
     const held = this.held.running(i.chat);
     if (held) {
       const m = this.held.add(held, this.message(i), !!i.queue);
@@ -797,7 +799,7 @@ export class Chats {
       ...(c.provider ? { provider: c.provider } : {}),
       tools: [],
       status: 'running',
-      checkpoint: versions.checkpoint(this.project),
+      checkpoint,
     };
     if (!c.messages.length && c.title === '新对话') c.title = i.text.slice(0, 24) || (i.skill ? '/' + i.skill : c.title);
     this.held.after(c, user, reply);
@@ -805,7 +807,7 @@ export class Chats {
     this.held.start(c);
     const abort = new AbortController();
     this.running.set(c.id, abort);
-    const here = startWorking(this.project.dir);
+    const here = startWorking(this.project.dir, () => this.stop(c.id));
     const live = { reply: reply.id, events: [] as TurnEvent[], end: undefined as Message | undefined, listeners: new Set<() => void>() };
     this.live.set(c.id, live);
     const tell = () => live.listeners.forEach((f) => f());
@@ -907,13 +909,10 @@ export class Chats {
             data: { ...used.totals(), tools: reply.tools?.length ?? 0 },
           });
         })
-        .finally(() => {
-          // files the agent changed with its own tools after its last MOGA operation are this turn's change too
-          try {
-            versions.settle(this.project, { kind: 'agent', surface: 'mcp', by: { chat: c.id, message: reply.id } });
-          } catch {
-            // history that cannot be written does not end the turn badly; the next change records it
-          }
+        .finally(async () => {
+          // what the agent changed with its own tools since its last operation is this turn's (history.settleLocked); history
+          // that cannot be written does not end the turn badly, the next change records it
+          await versions.settleLocked(this.project, { kind: 'agent', surface: 'mcp', by: { chat: c.id, message: reply.id } }).catch(() => {});
           this.running.delete(c.id);
           this.held.end(c);
           stopWorking(here);

@@ -33,6 +33,7 @@ import folderCog from '../icons/folder-cog.svg';
 import badgeCheck from '../icons/badge-check.svg';
 import ruler from '../icons/ruler.svg';
 import arrowUp from '../icons/arrow-up.svg';
+import arrowUpLeft from '../icons/arrow-up-left.svg';
 import bot from '../icons/bot.svg';
 import user from '../icons/user.svg';
 import logIn from '../icons/log-in.svg';
@@ -79,6 +80,7 @@ import send from '../icons/send.svg';
 import square from '../icons/square.svg';
 import x from '../icons/x.svg';
 import scan from '../icons/scan.svg';
+import crop from '../icons/crop.svg';
 import film from '../icons/film.svg';
 import layers from '../icons/layers.svg';
 import box from '../icons/box.svg';
@@ -97,10 +99,14 @@ import settings from '../icons/settings.svg';
 import galleryVerticalEnd from '../icons/gallery-vertical-end.svg';
 import puzzle from '../icons/puzzle.svg';
 import panelBottom from '../icons/panel-bottom.svg';
+import panelLeft from '../icons/panel-left.svg';
+import panelRight from '../icons/panel-right.svg';
+import panelTop from '../icons/panel-top.svg';
 import video from '../icons/video.svg';
 import camera from '../icons/camera.svg';
 import chevronUp from '../icons/chevron-up.svg';
 import cameraOff from '../icons/camera-off.svg';
+import switchCamera from '../icons/switch-camera.svg';
 import caretsToAxisDashedHorizontal from '../icons/carets-to-axis-dashed-horizontal.svg';
 import chevronRight from '../icons/chevron-right.svg';
 import mousePointerClick from '../icons/mouse-pointer-click.svg';
@@ -160,6 +166,17 @@ import trendingUp from '../icons/trending-up.svg';
 import flame from '../icons/flame.svg';
 import squareDashed from '../icons/square-dashed.svg';
 import lasso from '../icons/lasso.svg';
+import tag from '../icons/tag.svg';
+import arrowLeft from '../icons/arrow-left.svg';
+import share2 from '../icons/share-2.svg';
+import link from '../icons/link.svg';
+import music from '../icons/music.svg';
+import arrowLeftToLine from '../icons/arrow-left-to-line.svg';
+import arrowRightToLine from '../icons/arrow-right-to-line.svg';
+import arrowDownToLine from '../icons/arrow-down-to-line.svg';
+import copyPlus from '../icons/copy-plus.svg';
+import folderSearch from '../icons/folder-search.svg';
+import listX from '../icons/list-x.svg';
 
 export const ICONS = {
   rocket: rocket,
@@ -196,6 +213,7 @@ export const ICONS = {
   'badge-check': badgeCheck,
   ruler: ruler,
   'arrow-up': arrowUp,
+  'arrow-up-left': arrowUpLeft,
   bot: bot,
   user: user,
   'log-in': logIn,
@@ -242,6 +260,7 @@ export const ICONS = {
   square: square,
   x: x,
   scan: scan,
+  crop: crop,
   film: film,
   layers: layers,
   box: box,
@@ -260,10 +279,14 @@ export const ICONS = {
   'gallery-vertical-end': galleryVerticalEnd,
   puzzle: puzzle,
   'panel-bottom': panelBottom,
+  'panel-left': panelLeft,
+  'panel-right': panelRight,
+  'panel-top': panelTop,
   video: video,
   camera: camera,
   'chevron-up': chevronUp,
   'camera-off': cameraOff,
+  'switch-camera': switchCamera,
   'carets-to-axis-dashed-horizontal': caretsToAxisDashedHorizontal,
   'chevron-right': chevronRight,
   'mouse-pointer-click': mousePointerClick,
@@ -323,5 +346,16 @@ export const ICONS = {
   flame: flame,
   'square-dashed': squareDashed,
   lasso: lasso,
+  tag: tag,
+  'arrow-left': arrowLeft,
+  'share-2': share2,
+  link: link,
+  music: music,
+  'arrow-left-to-line': arrowLeftToLine,
+  'arrow-right-to-line': arrowRightToLine,
+  'arrow-down-to-line': arrowDownToLine,
+  'copy-plus': copyPlus,
+  'folder-search': folderSearch,
+  'list-x': listX,
 };
 export type IconName = keyof typeof ICONS;

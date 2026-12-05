@@ -1,24 +1,52 @@
-// Turns in flight in this process, by project folder: the start screen marks the projects the AI is still working in.
+// Turns in flight in this process, by project folder: the start screen marks the projects the AI is still working in,
+// and a project closed to be deleted or taken off the list stops them first (stopTurnsIn), as the stop button does.
 import path from 'node:path';
 
-const working = new Map<string, number>();
+/** A turn at work: its project's folder, and how it is stopped (Chats.stop for its conversation). */
+export type Turn = { readonly dir: string; readonly stop?: () => void };
+const turns = new Set<Turn>();
+/** Heard each time a turn ends. */
+const ended = new Set<() => void>();
 const folderKey = (dir: string) => path.resolve(dir);
-/** A turn starts in this project: returns its folder's key, to end it with. */
-export function startWorking(dir: string): string {
-  const k = folderKey(dir);
-  working.set(k, (working.get(k) ?? 0) + 1);
-  return k;
+
+/** A turn starts in this project, stopped by `stop`: returns it, to end it with. */
+export function startWorking(dir: string, stop?: () => void): Turn {
+  const t = { dir: folderKey(dir), stop };
+  turns.add(t);
+  return t;
 }
 /** A turn started with startWorking ends. */
-export function stopWorking(k: string) {
-  if ((working.get(k) ?? 0) > 1) working.set(k, working.get(k)! - 1);
-  else working.delete(k);
+export function stopWorking(t: Turn) {
+  turns.delete(t);
+  for (const f of ended) f();
 }
 /** True while a chat turn runs in this project in this process (a window left for the start screen goes on with it). */
 export function workingIn(dir: string): boolean {
-  return (working.get(folderKey(dir)) ?? 0) > 0;
+  const k = folderKey(dir);
+  return [...turns].some((t) => t.dir === k);
 }
 /** The folders of the projects a chat turn runs in, in this process. */
 export function workingFolders(): string[] {
-  return [...working.keys()];
+  return [...new Set([...turns].map((t) => t.dir))];
+}
+
+/** Stops every turn in this project, as the stop button stops one, and resolves once they have all ended (their
+ * versions settled); rejects after `ms` when one has not. */
+export function stopTurnsIn(dir: string, ms = 15_000): Promise<void> {
+  const k = folderKey(dir);
+  for (const t of turns) if (t.dir === k) t.stop?.();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      ended.delete(check);
+      reject(new Error('the AI did not stop answering in this project: try again in a moment'));
+    }, ms);
+    function check() {
+      if (workingIn(k)) return;
+      ended.delete(check);
+      clearTimeout(timer);
+      resolve();
+    }
+    ended.add(check);
+    check();
+  });
 }

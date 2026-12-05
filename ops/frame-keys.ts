@@ -6,8 +6,11 @@ import crypto from 'node:crypto';
 import { MG, REPO } from './project.ts';
 import type { Compiled, CompiledGroup } from '../core/types.ts';
 
-const CACHE_VERSION = 4;
-const STAGE_FILES = ['stage.html', 'runtime.ts', 'protocol.ts', 'adjust.ts', 'm3e.css', '../core/core.ts', '../core/grade.ts'].map((f) => `runtime/${f}`);
+// 5: render pages are flat (no compositing layer per element), so frames drawn before are not the same
+const CACHE_VERSION = 5;
+const STAGE_FILES = ['stage.html', 'runtime.ts', 'protocol.ts', 'adjust.ts', 'm3e.css', '../core/core.ts', '../core/relative.ts', '../core/grade.ts'].map(
+  (f) => `runtime/${f}`,
+);
 let stageHash: string | undefined;
 const stageCodeHash = () =>
   (stageHash ??= crypto

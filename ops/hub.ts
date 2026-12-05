@@ -21,6 +21,7 @@ import { writeFileAtomic } from './write-atomic.ts';
 import { download, type Download } from './download.ts';
 import { openRemotePack } from './open-link.ts';
 import { addLater } from './media-later.ts';
+import type { MediaInfo } from './media-meta.ts';
 
 const env = () => (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
 export const hubUrl = () => (env().MOGA_HUB_URL ?? 'https://hub.trymoga.app').replace(/\/$/, '');
@@ -56,6 +57,10 @@ export type HubCard = {
   title: string;
   description: string;
   license: string;
+  /** What the Marketplace finds it by (ops/tags.ts); an older Hub sends none. */
+  tags?: string[];
+  /** A component package: what it shows, as describe said it where it was packed. */
+  described?: string;
   version: string;
   hash: string;
   size: number;
@@ -79,6 +84,11 @@ export type HubCard = {
   compositions?: string[];
   /** false once its publisher took it off the Hub (hub_unlist) */
   listed?: boolean;
+  /** private: in no list, reachable by its URLs; public once MOGA approves a request (hub_request_public) */
+  visibility?: 'public' | 'private';
+  /** the request to make it public: pending, approved or rejected (with review_reason, shown to its owner) */
+  review?: 'pending' | 'approved' | 'rejected';
+  review_reason?: string;
   publisher?: { name: string; avatar?: string };
   updated: string;
   /** light and dark covers (the settled last frame), when the package has them */
@@ -87,7 +97,20 @@ export type HubCard = {
   placeholders?: Record<string, string>;
 };
 /** One thing a package holds (hub_items): a bundle's item, or a component package's one component (whole). */
-export type HubItem = { kind: string; name: string; title: string; description: string; whole: boolean; package: HubCard };
+export type HubItem = {
+  kind: string;
+  name: string;
+  title: string;
+  description: string;
+  whole: boolean;
+  package: HubCard;
+  /** a media item: what it is (media-meta.ts), and where to hear it or see its frames */
+  media?: MediaInfo;
+  audio?: string;
+  sprite?: string;
+  /** a media item: the file itself, whole */
+  file?: string;
+};
 export type HubVersion = { version: string; hash: string; size: number; state: 'listed' | 'yanked'; reason?: string; published: string; url?: string };
 export type HubInfo = HubCard & { versions: HubVersion[]; items?: Omit<HubItem, 'whole' | 'package'>[] };
 
@@ -118,30 +141,58 @@ export type HubSort = (typeof HUB_SORTS)[number];
 /** Listed packages matching words in their name, title, description or tag; with none, every one, in `sort` order.
  * With no kind the Hub lists components and bundles, the packages one imports into a project; projects only when asked
  * (kind project), so a MOGA that cannot open one never sees it. */
+/** What hub_search narrows to: one kind, or all (projects too; none lists components and bundles). */
+export type SearchKind = PackageKind | 'all';
+
 export async function search(
   query = '',
   limit = 30,
   sort: HubSort = 'updated',
-  kind?: PackageKind,
+  kind?: SearchKind,
+  offset = 0,
+  tag?: string,
 ): Promise<{ packages: (HubCard & { imported?: { tag: string; version: string } })[] }> {
-  return call(`/v1/packages?q=${encodeURIComponent(query)}&limit=${limit}${sort === 'updated' ? '' : `&sort=${sort}`}${kind ? `&kind=${kind}` : ''}`);
+  const ask = (k?: PackageKind | 'all') =>
+    call<{ packages: HubCard[] }>(
+      `/v1/packages?q=${encodeURIComponent(query)}&limit=${limit}${sort === 'updated' ? '' : `&sort=${sort}`}${k ? `&kind=${k}` : ''}${offset ? `&offset=${offset}` : ''}${tag ? `&tag=${encodeURIComponent(tag)}` : ''}`,
+    );
+  if (kind !== 'all') return ask(kind);
+  // a Hub from before all refuses it: its components and bundles, then its projects, a page of each
+  return ask('all').catch(async (e: Error) => {
+    if (!/kind is one of/.test(e.message)) throw e;
+    const [rest, projects] = await Promise.all([ask(), ask('project')]);
+    return { packages: [...rest.packages, ...projects.packages] };
+  });
+}
+
+/** The Marketplace's hot tags: the tags most listed packages carry, lifted by their downloads in the last 30 days. */
+export async function hotTags(limit = 12, kind?: PackageKind | 'all'): Promise<{ tags: { tag: string; packages: number; downloads: number }[] }> {
+  return call(`/v1/tags/hot?limit=${limit}${kind ? `&kind=${kind}` : ''}`);
 }
 
 /** Search, marking what this project already imported (and under which tag, at which version). */
-export async function searchFor(p: Project, query = '', limit = 30, sort: HubSort = 'updated', kind?: PackageKind) {
+export async function searchFor(p: Project, query = '', limit = 30, sort: HubSort = 'updated', kind?: SearchKind, offset = 0, tag?: string) {
   const mine = new Map([
     ...Object.entries(records(p)).map(([tag, r]) => [r.name, { tag, version: r.version }] as const),
     ...Object.values(bundleRecords(p)).map((r) => [r.name, { tag: r.folder, version: r.version }] as const),
   ]);
-  const r = await search(query, limit, sort, kind);
+  const r = await search(query, limit, sort, kind, offset, tag);
   return { packages: r.packages.map((c) => (mine.has(c.name) ? { ...c, imported: mine.get(c.name) } : c)) };
 }
 
 /** What the listed packages hold, one by one (each component, skill, rule, colour look and token, a bundle's too), in
  * their packages' `sort` order, narrowed to one kind; each marked imported when this project has it. */
-export async function itemsFor(p: Project, o: { query?: string; kind?: string; limit?: number; sort?: HubSort } = {}) {
+export async function itemsFor(
+  p: Project,
+  o: { query?: string; kind?: string; type?: string; use?: string; limit?: number; offset?: number; sort?: HubSort } = {},
+) {
   const qs = new URLSearchParams({ q: o.query ?? '', limit: String(o.limit ?? 30) });
+  if (o.offset) qs.set('offset', String(o.offset));
   if (o.kind) qs.set('kind', o.kind);
+  // with no kind, every item this MOGA imports: a media package's too
+  else qs.set('media', '1');
+  if (o.type) qs.set('type', o.type);
+  if (o.use) qs.set('use', o.use);
   if (o.sort && o.sort !== 'updated') qs.set('sort', o.sort);
   const r = await call<{ items: HubItem[] }>(`/v1/items?${qs}`);
   const bundles = bundleRecords(p);
@@ -159,7 +210,30 @@ export async function itemsFor(p: Project, o: { query?: string; kind?: string; l
   };
 }
 
-export const info = (name: string) => call<HubInfo>(`/v1/packages/${enc(name)}`);
+// signed in, so its owner also reads why a request was rejected
+export const info = (name: string) => call<HubInfo>(`/v1/packages/${enc(name)}`, { headers: authed() });
+
+/** One package as info gives it, with what this project has of it: the package (imported, as search says) and, of a
+ * bundle's items, each one brought in (imported), and what hub_import takes to bring just that one in (import). */
+export async function infoFor(p: Project, name: string) {
+  const r = await info(name);
+  const rec = bundleRecords(p)[r.name];
+  const own = Object.entries(records(p)).find(([, x]) => x.name === r.name);
+  const imported = own ? { tag: own[0], version: own[1].version } : rec ? { tag: rec.folder, version: rec.version } : undefined;
+  const items = r.items;
+  return {
+    ...r,
+    ...(imported ? { imported } : {}),
+    ...(items
+      ? {
+          items: items.map((i) => {
+            const key = `${i.kind}:${i.name}`;
+            return { ...i, import: `${r.name} --items ${key}`, ...(rec?.items[rec.as?.[key] ?? key] ? { imported: true } : {}) };
+          }),
+        }
+      : {}),
+  };
+}
 
 /** name or name@version (the newest listed one when none is given). */
 export function parseRef(ref: string): { name: string; version?: string } {
@@ -228,7 +302,7 @@ export function importFetched(
     if (o.items?.length || o.replace) throw new Error('a project opens whole as a new project; items and replace pick from a bundle');
     return { ...openProjectPackage(bytes, { url, name: o.as }), opened: true };
   }
-  if (kind === 'bundle') return importBundle(p, bytes, { replace: o.replace, url, folder: o.as, items: o.items });
+  if (kind === 'bundle' || kind === 'media') return importBundle(p, bytes, { replace: o.replace, url, folder: o.as, items: o.items });
   if (o.items?.length) throw new Error('items picks from a bundle; this package is one component, import it whole');
   return importPackage(p, bytes, { as: o.as, replace: o.replace, url });
 }
@@ -270,15 +344,16 @@ export function openPackage(bytes: Uint8Array, o: { url?: string; builds?: Recor
   // the Hub's copy of a bundle keeps its video and sound apart: the project opens with the rest, and they come after it
   // (fetch_media), each from its pieces on the Hub it was opened from
   const hub = o.url && /^https?:/.test(o.url) ? new URL(o.url).origin : '';
-  const later = m.kind === 'bundle' && hub ? Object.keys(remote) : [];
-  if (m.kind === 'bundle' && later.length) {
+  const items = m.kind === 'bundle' || m.kind === 'media';
+  const later = items && hub ? Object.keys(remote) : [];
+  if (items && later.length) {
     const rest = m.items.filter((i) => !later.some((rel) => rel === `media/${i.name}`));
     if (rest.length) importBundle(p, bytes, { url: o.url, items: rest.map((i) => `${i.kind}:${i.name}`) });
     addLater(
       dir,
       later.map((rel) => ({ path: rel, size: remote[rel].size, from: { hub, package: m.hash, sha256: m.files[rel], chunks: remote[rel].chunks } })),
     );
-  } else if (m.kind === 'bundle') importBundle(p, bytes, { url: o.url });
+  } else if (items) importBundle(p, bytes, { url: o.url });
   else importPackage(p, bytes, { url: o.url });
   // kept beside each component (a dot folder: not part of it), so it still draws after a reload (moduleCode)
   for (const [tag, key, code] of built) {
@@ -351,14 +426,32 @@ export type Outdated = {
   name: string;
   version: string;
   latest: string | null;
-  modified: boolean;
+  /** Changed here since it was imported. A project has none: a newer version opens beside it as a new project. */
+  modified?: boolean;
   takenDown?: string;
   bundle?: boolean;
+  /** The project itself, opened from this project package (moga.json from): tag is empty, and hub_import <name> opens
+   * the newer one as a new project, never over this one. The Hub's newest has another version, or the same version
+   * with other content (hash). */
+  project?: true;
 };
 
-/** Each imported package the Hub has a newer version of, or took down; a package the Hub never had is left out. */
-export async function outdated(p: Project): Promise<Outdated[]> {
+/** Each imported package the Hub has a newer version of, or took down, and the project package the project itself was
+ * opened from when the Hub's newest is another; a package the Hub never had is left out. */
+export async function outdated(p: Project, o: { project?: boolean } = {}): Promise<Outdated[]> {
   const out: Outdated[] = [];
+  const from = (p.config as { from?: PackageOrigin }).from;
+  if (from?.package) {
+    const pkg = await info(from.package).catch((e: Error) => {
+      if (/no package/.test(e.message)) return null;
+      throw e;
+    });
+    const mine = pkg?.versions.find((v) => v.version === from.version);
+    const down = mine?.state === 'yanked' ? (mine.reason ?? 'taken down') : undefined;
+    if (pkg && (pkg.version !== from.version || (pkg.hash && pkg.hash !== from.hash) || down))
+      out.push({ tag: '', name: from.package, version: from.version, latest: pkg.version ?? null, project: true, ...(down ? { takenDown: down } : {}) });
+  }
+  if (o.project) return out;
   const all = [
     ...packageStatus(p).map((s) => ({ tag: s.tag, name: s.name, version: s.version, modified: s.modified })),
     ...bundleStatus(p).map((s) => ({ tag: s.folder, name: s.name, version: s.version, modified: s.modified, bundle: true })),
@@ -417,9 +510,12 @@ async function sendPieces(media: Record<string, Uint8Array>, remote: Record<stri
   );
 }
 
-/** Sends a packed package to the Hub; it is listed at once. A bundle's video and sound go first, as pieces kept apart
- * from the package (splitMedia); the package then lists them, and its hash is the same. */
-export async function publish(packed: Uint8Array): Promise<{ name: string; version: string; hash: string; latest?: string; already?: boolean }> {
+export type Published = { name: string; version: string; hash: string; latest?: string; already?: boolean; visibility?: 'public' | 'private'; review?: string };
+
+/** Sends a packed package to the Hub: private (in no list) unless its publisher is trusted, or with request, asked to be
+ * listed. A bundle's video and sound go first, as pieces kept apart from the package (splitMedia); the package then
+ * lists them, and its hash is the same. */
+export async function publish(packed: Uint8Array, o: { request?: boolean; private?: boolean } = {}): Promise<Published> {
   if (!token()) throw new Error('publishing needs an account: sign in first (hub_sign_in)');
   const { bytes, media } = splitMedia(packed);
   if (Object.keys(media).length) await sendPieces(media, readAny(bytes).remote);
@@ -436,6 +532,8 @@ export async function publish(packed: Uint8Array): Promise<{ name: string; versi
     headers: {
       ...authed(),
       'content-type': 'application/zip',
+      ...(o.private ? { 'x-moga-visibility': 'private' } : {}),
+      ...(o.request ? { 'x-moga-request': 'public' } : {}),
       ...(Object.keys(placeholders).length ? { 'x-moga-placeholders': JSON.stringify(placeholders) } : {}),
     },
   });
@@ -594,5 +692,26 @@ export function setItemCover(hash: string, kind: string, name: string, theme: 'l
     method: 'POST',
     body: png as unknown as BodyInit,
     headers: { ...owner("setting an item's cover"), 'content-type': 'image/png', ...placeholderHeader(png) },
+  });
+}
+
+/** A media item's previews the Hub keeps beside a published version (outside its hash): the sound to hear before
+ * importing (audio, an .m4a) or a video's frames side by side to scrub (sprite, a JPEG). Its publisher (or MOGA) only. */
+export function setItemMedia(hash: string, name: string, which: 'audio' | 'sprite', bytes: Uint8Array) {
+  const file = which === 'audio' ? 'preview.m4a' : 'sprite.jpg';
+  return call<{ package: string; version: string }>(`/v1/items/${hash}/media/${encodeURIComponent(name)}/${file}`, {
+    method: 'POST',
+    body: bytes as unknown as BodyInit,
+    headers: { ...owner("setting a media item's preview"), 'content-type': which === 'audio' ? 'audio/mp4' : 'image/jpeg' },
+  });
+}
+
+/** Says what a media item of a published version is, measured from its file (duration, size, frame rate, waveform),
+ * for media published before packing measured them. Its publisher (or MOGA) only. */
+export function setItemInfo(hash: string, name: string, info: MediaInfo) {
+  return call<{ package: string; version: string; media?: MediaInfo }>(`/v1/items/${hash}/media/${encodeURIComponent(name)}/info`, {
+    method: 'POST',
+    body: JSON.stringify(info),
+    headers: { ...owner("setting a media item's info"), 'content-type': 'application/json' },
   });
 }

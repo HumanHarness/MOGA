@@ -3,9 +3,10 @@
 // second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
 // a stretch of time. Circling a region stays for what is not one component.
 import { elementIcon, elementLabel } from './labels';
-import { computed, createMotion, effect, Scroll, signal, Text, untracked, View, WebView, type InputRef } from 'nsh';
+import { computed, createMotion, effect, Scroll, signal, Text, untracked, View, WebView, type InputRef, type ViewRef } from 'nsh';
 import { Button as Press, Input, TextView, type TextViewBlock, type TextViewDocument } from 'nsh/base';
-import { Button, IconButton } from '../ui/button';
+import { Button, Hint, IconButton } from '../ui/button';
+import { keyLabel } from '../shortcuts';
 import { spot, type Point } from '../ui/spot';
 import { wheelScrub } from './wheel-scrub';
 import type { Region } from '../api';
@@ -33,15 +34,23 @@ import { layerFocus, layerSource } from './layer-focus';
 import { regionText } from './describe';
 import { Icon } from '../ui/icon';
 import { Panel, PanelHeader } from '../ui/panel';
+import { RightMenu } from '../ui/menu';
+import { pickUnderPointer, previewMenu } from './preview-menu';
 import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
-import { adds, clickLayer, pickedHere, pickLayer, pickWholeFrame, openLayer, sayAboutIt, seek, picksOf } from './feedback';
-import { docTitle, OpenTabs } from './tabs';
+import { toggleLayer, pickedHere, pickLayer, commentOnPreviewed, openLayer, seek, picksOf } from './feedback';
+import { docTitle } from './tabs';
+import { TabSide } from './tab-column';
 import { ExportButton } from './export';
-import { CompareLabels, CompareStage, comparing } from './compare';
+import { CompareBar, CompareStage, compareFrame, comparing } from './compare';
+import { RevertButton } from './history';
 import { dragTime, PlayBar } from './preview-time';
+import { VisibilitySlot } from './visibility';
+import { CropFrame } from './crop-trim';
+import { UsedIn } from './used-in';
+import { ARROW, scrubCursor } from '../ui/cursors';
 import { SaidCard } from './playbar-ticks';
-import { double, LASSO_STEP, Outline, outlineBox, PickMode, pickTool, PickTool } from './preview-pick';
+import { double, LASSO_STEP, Outline, outlineBox, pickTool, PickTool } from './preview-pick';
 import { t as tr } from 'nsh/i18n';
 import { TokensPane } from './tokens';
 import { MediaNote, MediaStage, fileWaiting } from './preview-media';
@@ -67,7 +76,6 @@ import {
   looping,
   type Picked,
 } from './preview-stage';
-export { FeedbackCard } from './preview-feedback';
 const regionNow = scoped<Record<string, Region>>({});
 scopeEffect(() => {
   const s = selection();
@@ -161,11 +169,11 @@ function hover(at: { x: number; y: number }, k: number) {
  * The frame is a canvas, as in Figma: hover shows the component under the pointer; a click picks it (again: the one
  * beneath; a double click opens it in a tab); a drag draws a marquee, or with the lasso tool a freehand outline, and
  * picks every component it touches but one that covers all of it (a background filling the frame), with the region. A
- * click or a marquee picks anew or adds, as the pick mode says (`pickMode`, feedback.ts; Shift adds either way); a click
- * on the one component picked takes it out, a click on nothing lets everything go. Option (Alt) picks the one component
- * alone instead, and again the one beneath it.
+ * click or a marquee adds to what is picked (docs/decisions/studio.md#selection-model): a click on a component already
+ * picked takes it out, a click on nothing lets everything go. Option (Alt) picks the one component alone instead, and
+ * again the one beneath it.
  */
-function Canvas(props: { width: number; height: number }) {
+function Canvas(props: { width: number; height: number; onDown?: () => void }) {
   const w = here();
   const k = computed(() => props.width / (timeline()?.width ?? 1920));
   const from = signal<{ x: number; y: number } | null>(null);
@@ -191,7 +199,7 @@ function Canvas(props: { width: number; height: number }) {
     w.run(() => {
       if (!r.layers.length) return selection.set(null);
       const s = selection();
-      if (!alone) return clickLayer(r.scene, r.layers[0]!.layer, r.layers[0]!.box, adding);
+      if (!alone) return toggleLayer(r.scene, r.layers[0]!.layer, r.layers[0]!.box);
       const at = s?.scope === 'layer' ? r.layers.findIndex((l) => l.layer === s.layer) : -1;
       const next = r.layers[(at + 1) % r.layers.length]!;
       pickLayer(r.scene, next.layer, next.box);
@@ -221,10 +229,11 @@ function Canvas(props: { width: number; height: number }) {
   // the guide draws a box whichever tool is on, so its demo looks as it says
   let lassoing = false;
   const grant = (e: Point, guided = false) => {
+    if (!guided) props.onDown?.();
     playing.set(false);
     lassoing = !guided && pickTool() === 'lasso';
     alone = !!e.modifiers?.alt;
-    adding = !alone && adds(e.modifiers);
+    adding = !alone;
     from.set({ x: e.locationX, y: e.locationY });
     to.set({ x: e.locationX, y: e.locationY });
     trail.set(lassoing ? [[e.locationX, e.locationY]] : []);
@@ -261,49 +270,51 @@ function Canvas(props: { width: number; height: number }) {
     picking = click(a.x, a.y);
   };
   return (
-    <View
-      class="absolute inset-0"
-      onMouseMove={bind((e) => !from() && hover(e.position, k()))}
-      onMouseLeave={() => hovered.set(null)}
-      // two fingers sideways, Shift + wheel or a mouse wheel scrub through time (a swipe across the frame's width is the
-      // whole film); Alt + a mouse wheel steps a frame a notch (wheel-scrub.ts)
-      onWheel={bind((e) => {
-        const t = wheelScrub(e, playhead(), duration(), props.width, timeline()?.fps ?? 30);
-        if (t === null) return;
-        playing.set(false);
-        playhead.set(t);
-      })}
-      // the guide's pointer drags a box (or clicks) here through these same handlers
-      ref={spot('inspector', undefined, { drag: { grant: (e: Point) => grant(e, true), move, release } })}
-      onStartShouldSetResponder={() => true}
-      onResponderGrant={(e: Point) => grant(e)}
-      onResponderMove={move}
-      onResponderRelease={release}
-      onResponderTerminate={() => {
-        from.set(null);
-        to.set(null);
-        trail.set([]);
-      }}
-      accessibilityLabel={tr('preview.inspector')}
-      testID="inspector"
-    >
-      <If when={trail().length >= 2}>
-        <Outline points={trail()} fill={0.2} testID="lasso" />
-      </If>
-      <If when={!trail().length && box() && (box()!.w >= 6 || box()!.h >= 6)}>
-        {/* a clear fill with a solid 2 pt edge, so it reads over any frame, light or dark */}
-        <View
-          class="absolute bg-primary/20"
-          style={{ left: box()!.x, top: box()!.y, width: box()!.w, height: box()!.h, pointerEvents: 'none' }}
-          testID="marquee"
-        >
-          <View class="absolute inset-x-0 top-0 h-0.5 bg-primary" />
-          <View class="absolute inset-x-0 bottom-0 h-0.5 bg-primary" />
-          <View class="absolute inset-y-0 left-0 w-0.5 bg-primary" />
-          <View class="absolute inset-y-0 right-0 w-0.5 bg-primary" />
-        </View>
-      </If>
-    </View>
+    <RightMenu items={previewMenu} onOpenChange={(open) => open && pickUnderPointer()} class="absolute inset-0">
+      <View
+        class="absolute inset-0"
+        onMouseMove={bind((e) => !from() && hover(e.position, k()))}
+        onMouseLeave={() => hovered.set(null)}
+        // two fingers sideways, Shift + wheel or a mouse wheel scrub through time (a swipe across the frame's width is the
+        // whole film); Alt + a mouse wheel steps a frame a notch (wheel-scrub.ts)
+        onWheel={bind((e) => {
+          const t = wheelScrub(e, playhead(), duration(), props.width, timeline()?.fps ?? 30);
+          if (t === null) return;
+          playing.set(false);
+          playhead.set(t);
+        })}
+        // the guide's pointer drags a box (or clicks) here through these same handlers
+        ref={spot('inspector', undefined, { drag: { grant: (e: Point) => grant(e, true), move, release } })}
+        onStartShouldSetResponder={() => true}
+        onResponderGrant={(e: Point) => grant(e)}
+        onResponderMove={move}
+        onResponderRelease={release}
+        onResponderTerminate={() => {
+          from.set(null);
+          to.set(null);
+          trail.set([]);
+        }}
+        accessibilityLabel={tr('preview.inspector')}
+        testID="inspector"
+      >
+        <If when={trail().length >= 2}>
+          <Outline points={trail()} fill={0.2} testID="lasso" />
+        </If>
+        <If when={!trail().length && box() && (box()!.w >= 6 || box()!.h >= 6)}>
+          {/* a clear fill with a solid 2 pt edge, so it reads over any frame, light or dark */}
+          <View
+            class="absolute bg-primary/20"
+            style={{ left: box()!.x, top: box()!.y, width: box()!.w, height: box()!.h, pointerEvents: 'none' }}
+            testID="marquee"
+          >
+            <View class="absolute inset-x-0 top-0 h-0.5 bg-primary" />
+            <View class="absolute inset-x-0 bottom-0 h-0.5 bg-primary" />
+            <View class="absolute inset-y-0 left-0 w-0.5 bg-primary" />
+            <View class="absolute inset-y-0 right-0 w-0.5 bg-primary" />
+          </View>
+        </If>
+      </View>
+    </RightMenu>
   );
 }
 
@@ -415,11 +426,11 @@ function CopyNote() {
 
 function Toolbar() {
   // the format is changed in Settings, what waits and what the checks found are counted in the 反馈与历史 panel's
-  // header: the preview's own header keeps its room for the tabs, and export as an icon
+  // header: the preview's own header keeps the title and the tools at its right end, and export as an icon
   return (
     <PanelHeader icon="video" title={tr('panel.preview')} handle={PREVIEW}>
-      <OpenTabs />
-      <CompareLabels />
+      {/* the tabs are down the preview's side (tab-column.tsx): the header is the title and the tools at its right end */}
+      <View class="flex-1" />
       {/* a layer's tab plays its element; its source (a code layer's page, any other element's JSON) is one press away */}
       <If when={layerFocus()}>
         <IconButton
@@ -634,6 +645,9 @@ function StageSkeleton() {
   );
 }
 
+/** The frame's inset from the preview's sides (--space-7), and from its top when there is room. */
+const FRAME_INSET = 24;
+
 export function PreviewPane() {
   const jump = signal('');
   // the frame fits the room it has, by width and by height, at the composition's aspect
@@ -644,10 +658,19 @@ export function PreviewPane() {
     const k = Math.max(0, Math.min(room().width / w, room().height / h));
     return { width: Math.floor(w * k), height: Math.floor(h * k) };
   });
+  // the frame stands at the top, as far from it as from the sides (or less, when that is all the room there is): what
+  // height is left goes under it, by the play bar, where the selection toolbar and what was said open
+  const top = () => Math.min(FRAME_INSET, Math.max(0, room().height - size().height));
   const d = computed(() => duration() || 1);
+  // the preview's own stop for the keyboard focus: a press on the frame, around it or on the play bar takes the focus
+  // off the button or field that had it (a header's menu button, the composer), so the keys are the preview's: Space
+  // plays, as in an editor, even after Tab had focused a control
+  let keys: ViewRef | undefined;
+  const takeKeys = () => keys?.focus();
   const around = dragTime(
-    () => size().width,
-    () => showing() && !comparing(),
+    () => (comparing() ? compareFrame(room()).width : size().width),
+    () => showing(),
+    takeKeys,
   );
   return (
     <Panel id={PREVIEW} testID="panel-preview">
@@ -655,105 +678,114 @@ export function PreviewPane() {
       <CopyNote />
       <MediaNote />
       <View class="flex-1 flex-row pr-(--space-3) pb-(--space-3)">
-        {/* a picture or a sound has no stage or timeline: it is looked at, or listened to; a file still coming, its progress */}
-        <If
-          when={!still() && !fileWaiting()}
-          else={docItem().startsWith('tokens:') ? <TokensPane /> : docItem() ? <DocStage item={docItem()} /> : <MediaStage path={mediaFile()} />}
-        >
-          <View class="flex-1">
-            {/* held and dragged sideways on the empty space around the frame, time moves (a drag across the frame's width
-            is the whole film, as the wheel); on the frame itself a press picks and a drag boxes or circles */}
-            <View
-              class="flex-1 items-center justify-center px-(--space-7)"
-              style={{ cursor: showing() && !comparing() ? (around.held() ? 'grabbing' : 'grab') : 'auto' }}
-              onLayout={bind((e) => room.set({ width: e.bounds.size.width - 48, height: e.bounds.size.height }))}
-              {...around.props}
-              testID="preview-around"
-            >
-              <If when={showing()} else={<Empty icon="clapperboard" title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
-                <If when={!comparing()} else={<CompareStage room={room()} />}>
-                  <View style={{ width: size().width, height: size().height, cursor: 'default' }}>
-                    <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden bg-surface-container-lowest" testID="stage-frame">
-                      <If when={stageHtml()}>
-                        <WebView
-                          ref={bind(attachStage)}
-                          src={stageSrc() || undefined}
-                          html={stageSrc() ? undefined : stageHtml()}
-                          baseUrl={`${base()}/runtime/stage.html`}
-                          scrollable={false}
-                          onMessage={bind((e) => onMessage(e.data))}
-                          class="absolute inset-0"
-                          testID="stage"
-                        />
-                      </If>
-                      {/* the stage says when it has drawn the composition (stage-ready): the native check (test/native.test.tsx)
+        {/* the tab column at the preview's side (none when the tabs run along its header) */}
+        <TabSide>
+          {/* a picture or a sound has no stage or timeline: it is looked at, or listened to; a file still coming, its progress */}
+          <If
+            when={!still() && !fileWaiting()}
+            else={docItem().startsWith('tokens:') ? <TokensPane /> : docItem() ? <DocStage item={docItem()} /> : <MediaStage path={mediaFile()} />}
+          >
+            <View ref={(r: ViewRef) => (keys = r)} focusable class="flex-1">
+              {/* held and dragged sideways on the empty space around the frame, time moves (a drag across the frame's width
+            is the whole film, as the wheel), and a tap plays or pauses, around a compare tab's frames too; a frame keeps its presses */}
+              <View
+                class={`flex-1 items-center px-(--space-7) ${showing() && !comparing() ? 'justify-start' : 'justify-center'}`}
+                style={{ cursor: showing() ? scrubCursor(around.held()) : 'auto' }}
+                onLayout={bind((e) => room.set({ width: e.bounds.size.width - 2 * FRAME_INSET, height: e.bounds.size.height }))}
+                {...around.props}
+                ref={spot('preview-around', undefined, { drag: around.drag })}
+                testID="preview-around"
+              >
+                <If when={showing()} else={<Empty icon="clapperboard" title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
+                  <If when={!comparing()} else={<CompareStage room={room()} />}>
+                    <View style={{ width: size().width, height: size().height, marginTop: top(), cursor: ARROW }} onStartShouldSetResponder={() => true}>
+                      <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden" testID="stage-frame">
+                        <If when={stageHtml()}>
+                          <WebView
+                            ref={bind(attachStage)}
+                            src={stageSrc() || undefined}
+                            html={stageSrc() ? undefined : stageHtml()}
+                            baseUrl={`${base()}/runtime/stage.html`}
+                            scrollable={false}
+                            onMessage={bind((e) => onMessage(e.data))}
+                            class="absolute inset-0"
+                            testID="stage"
+                          />
+                        </If>
+                        {/* the stage says when it has drawn the composition (stage-ready): the native check (test/native.test.tsx)
                 tells a stage that never loaded from a picture that misses the WebView */}
-                      <If when={ready()}>
-                        <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="stage-ready" />
-                      </If>
-                      <PickedRegion width={size().width} />
-                    </View>
-                    <Canvas width={size().width} height={size().height} />
-                    <Outlines width={size().width} />
-                    {/* until then, the frame at its own size: what is coming, and when it is slow or fails, why, with a retry
+                        <If when={ready()}>
+                          <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="stage-ready" />
+                        </If>
+                        <PickedRegion width={size().width} />
+                      </View>
+                      <Canvas width={size().width} height={size().height} onDown={takeKeys} />
+                      <Outlines width={size().width} />
+                      <CropFrame k={size().width / (timeline()?.width ?? 1920)} />
+                      {/* until then, the frame at its own size: what is coming, and when it is slow or fails, why, with a retry
                     and the details to report; above the canvas so its buttons take presses */}
-                    <If when={!ready()}>
-                      <StageSkeleton />
-                    </If>
-                  </View>
+                      <If when={!ready()}>
+                        <StageSkeleton />
+                      </If>
+                    </View>
+                  </If>
                 </If>
-              </If>
-              {/* what was said, opened from its tick on the play bar (or its row in 历史): its thread, over the frame's foot */}
-              <View class="absolute inset-x-0 bottom-(--space-3) items-center px-(--space-7)" style={{ pointerEvents: 'box-none', cursor: 'default' }}>
+                {/* what was said, opened from its tick on the play bar (or its row in 历史): its thread, over the frame's foot */}
                 <SaidCard />
               </View>
-            </View>
-            <If when={showing()}>
-              <View class="gap-(--space-1) px-(--space-7) pb-(--space-3) pt-(--space-3)">
-                {/* the bar has the panel's whole width: it is the one place time is picked and what was said is marked */}
-                <View class="flex-row items-center gap-(--space-3)">
-                  <PlayBar d={d()} />
-                  {/* feedback on the whole frame shown, nothing picked first: the same toolbar, about every element on it */}
-                  <If when={composition() && !layerFocus()}>
-                    <Button
-                      label={tr('common.comment')}
-                      icon="message-square-plus"
-                      variant="tonal"
-                      size="sm"
-                      onPress={() => void pickWholeFrame().then(sayAboutIt)}
-                      testID="comment-frame"
+              <If when={showing()}>
+                <View class="gap-(--space-1) px-(--space-7) pb-(--space-3) pt-(--space-3)">
+                  {/* a compare tab: how the two versions are looked at, over the bar they play on, and going back to before */}
+                  <CompareBar end={<RevertButton />} />
+                  {/* the bar has the panel's whole width: it is the one place time is picked and what was said is marked */}
+                  <View class="flex-row items-center gap-(--space-3)">
+                    <PlayBar d={d()} onDown={takeKeys} badge />
+                    {/* feedback on what the tab shows, whole, at the playhead; what is picked stays as it is */}
+                    <If when={composition()}>
+                      {/* its hint names its key (C, or what the person set in Settings) */}
+                      <View tooltip={<Hint>{tr('preview.comment_frame_hint', { keys: keyLabel('comment') })}</Hint>} testID="comment-frame-hint">
+                        <Button
+                          label={tr('common.comment')}
+                          icon="message-square-plus"
+                          variant="tonal"
+                          size="sm"
+                          onPress={commentOnPreviewed}
+                          testID="comment-frame"
+                        />
+                      </View>
+                    </If>
+                  </View>
+                  {/* in a narrow preview (the tab column beside it) the frame's tools wrap under the play controls */}
+                  <View class="flex-row flex-wrap items-center gap-(--space-4)" testID="tool-row">
+                    <IconButton
+                      icon={playing() ? 'pause' : 'play'}
+                      label={playing() ? tr('preview.pause') : tr('preview.play')}
+                      variant="filled"
+                      onPress={() => playing.set(!playing())}
+                      testID="play"
                     />
-                  </If>
-                </View>
-                <View class="flex-row items-center gap-(--space-4)">
-                  <IconButton
-                    icon={playing() ? 'pause' : 'play'}
-                    label={playing() ? tr('preview.pause') : tr('preview.play')}
-                    variant="filled"
-                    onPress={() => playing.set(!playing())}
-                    testID="play"
-                  />
-                  <Clock jump={jump()} onJump={jump.set} />
-                  {/* off: playing stops at the end; on: it starts again from the beginning */}
-                  <IconButton
-                    icon="repeat"
-                    label={looping() ? tr('preview.loop_off') : tr('preview.loop_on')}
-                    variant={looping() ? 'tonal' : 'standard'}
-                    onPress={() => looping.set(!looping())}
-                    testID="loop"
-                  />
-                  {/* the tools for the frame keep to the row's right end; wrapped, Segmented's own self-start leaves the
-                  row's centring alone */}
-                  <View class="flex-1" />
-                  <View class="flex-row items-center gap-(--space-2)">
-                    <PickMode />
+                    <Clock jump={jump()} onJump={jump.set} />
+                    {/* off: playing stops at the end; on: it starts again from the beginning */}
+                    <IconButton
+                      icon="repeat"
+                      label={looping() ? tr('preview.loop_off') : tr('preview.loop_on')}
+                      variant={looping() ? 'tonal' : 'standard'}
+                      onPress={() => looping.set(!looping())}
+                      testID="loop"
+                    />
+                    {/* the compositions that use this one: up a level, to the element that shows it */}
+                    <If when={composition() && !layerFocus()}>
+                      <UsedIn />
+                    </If>
+                    {/* what this tab hides or shows alone, in room already free; then the frame's tools at the row's right end (Segmented's self-start keeps it centred) */}
+                    <VisibilitySlot />
                     <PickTool />
                   </View>
                 </View>
-              </View>
-            </If>
-          </View>
-        </If>
+              </If>
+            </View>
+          </If>
+        </TabSide>
       </View>
     </Panel>
   );

@@ -1,6 +1,6 @@
 // The conversation: messages with what they quote and the tools the agent used, and a composer that takes quotes,
 // @-mentions and /skills the way Tobs' composer does (the query after @ or / opens a list; picking one makes a chip).
-import { batch, cleanup, computed, effect, Image, keymap, Scroll, signal, Text, untracked, Video, View, type ScrollRef, type Signal, type ViewRef } from 'nsh';
+import { batch, cleanup, computed, effect, Image, keymap, Scroll, signal, Text, untracked, Video, View, type ViewRef } from 'nsh';
 import { viewable } from '../in-app';
 import { Button as Press, command, RichEditor, setSuggestionOpen, type RichNodeJSON } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
@@ -27,6 +27,7 @@ import {
   engines,
   examples,
   mention,
+  mode,
   send,
   skills,
   stop,
@@ -44,6 +45,7 @@ import { ContextRing } from './context-ring';
 import { chipOf, chipsIn, draftEditor, recallKeys, wordsOf, keyOf, lookOf, syncChips, type Draft } from './draft';
 import { importBytes, importFiles, importPaths, importPicked, refOfImport, type Imported } from './imports';
 import { imeGuard, sends } from '../ui/send-keys';
+import { sendKeyNow } from '../ui/keyboard';
 import { Starters } from './starters';
 import { AssignmentBar } from './assignments';
 import { KeySetup } from './providers';
@@ -51,7 +53,7 @@ import { SendButtons, sendDuring } from './held';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, perScope, scoped } from '../scope';
 import { Header, Sessions } from './chat-sessions';
-import { Bubble } from './chat-message';
+import { FADE, fade, Messages, type Pane } from './chat-list';
 import { codeHits, codebases, documents, mentionOptions, rank, rules, sites, tabTitle, type CodeRow, type Option } from './chat-mentions';
 
 /** Below this composer width the model shows its maker's mark alone (Tobs' ICON_ONLY). */
@@ -100,14 +102,15 @@ function DropCover() {
 }
 
 function Composer() {
-  // Enter sends or starts a new line, by the setting (Settings › Agent); an Enter an input method takes does neither
+  // Enter sends or starts a new line, by the setting (Settings › Agent; on a touch screen with only the on-screen
+  // keyboard, Return starts a line: keyboard.ts); an Enter an input method takes does neither
   const ime = imeGuard();
   // ↑ with nothing typed brings back what was sent before in this conversation, the newest first; ↓ goes back toward
   // the newest and then to what was there (as Tobs' composer does)
   const recall = recallKeys((older) => back(older));
   const ed = draftEditor((key) => {
     if (ed.composing || ime.active) return;
-    if (sends(key, sendKey()) || (key === 'Alt-Enter' && busy())) void submit(key === 'Alt-Enter');
+    if (sends(key, sendKeyNow(sendKey())) || (key === 'Alt-Enter' && busy())) void submit(key === 'Alt-Enter');
     else ed.run(command('splitBlock'));
   }, recall);
   cleanup(() => {
@@ -605,11 +608,13 @@ function Composer() {
 const stills = scoped<Record<string, string>>({});
 const asked = perScope(() => new Set<string>());
 function stillOf(composition: string, t: number): string | undefined {
-  const k = `${composition}@${t.toFixed(2)}`;
+  // in the Studio's own light or dark, as the preview shows it
+  const theme = mode();
+  const k = `${composition}@${t.toFixed(2)}:${theme}`;
   if (!asked().has(k)) {
     asked().add(k);
     const update = stills.update;
-    void op<{ file: string }[]>('still', { composition, t: [t] })
+    void op<{ file: string }[]>('still', { composition, theme, t: [t] })
       .then(([f]) => f && update((all) => ({ ...all, [k]: f.file })))
       .catch(() => undefined);
   }
@@ -668,76 +673,6 @@ function Previews(props: { drafts: Draft[] }) {
         ))}
       </Scroll>
     </If>
-  );
-}
-
-/** How near the end (pt) still counts as at the end: a reply that grows while you are there keeps it in sight. */
-const AT_END = 48;
-/** How tall the fade is where the list comes out from under the header (Tobs' message panel). */
-const FADE = space('space-6');
-/** How tall the fade is up from the pane's bottom edge, under the floating composer's lower part. */
-const BOTTOM_FADE = space('space-10');
-
-/** The mask of a list `h` tall, as Tobs' message panel's: a layer between the list and the composer floating over it,
- * fading the list out up from the pane's bottom edge (so the words still show past the composer's top and sides as
- * they scroll under it) and in under the header at the top. */
-const fade = (h: number) =>
-  `linear-gradient(to bottom, transparent 0px, black ${Math.min(FADE, h / 5)}px, black ${Math.max(0, h - BOTTOM_FADE)}px, transparent ${h}px)`;
-
-/** What the list and the composer floating over its end share: how far up from the pane's bottom the composer reaches,
- * and whether you have scrolled away from the end (回到底部 shows, and takes you back with `toEnd`). */
-type Pane = { overlay: Signal<number>; away: Signal<boolean>; toEnd: () => void };
-
-/** The conversation, kept at its end while you are there: a reply streaming in scrolls along with it. Scroll up to
- * read back and it stays where you put it, with 回到底部 just above the composer to go back down (and follow again).
- * The list runs on under the composer, which floats over its end as Tobs' does: its last message stops above the
- * composer, and scrolled up the words pass behind it, fading out only toward the pane's bottom edge. */
-function Messages(props: { pane: Pane }) {
-  let box: ScrollRef | undefined;
-  const y = signal(0);
-  const view = signal(0);
-  const content = signal(0);
-  const follow = signal(true);
-  const end = () => Math.max(0, content() - view());
-  const toEnd = () => {
-    follow.set(true);
-    box?.scrollTo({ y: end(), animated: false });
-  };
-  props.pane.toEnd = toEnd;
-  effect(() => props.pane.away.set(!follow() && end() - y() >= AT_END));
-  cleanup(() => props.pane.away.set(false));
-  // another conversation opens at its end
-  effect(() => {
-    if (chat()?.id) untracked(() => follow.set(true));
-  });
-  // while following, every change of size (a new message, a reply growing, the composer growing) goes to the end
-  effect(() => {
-    const to = end();
-    if (untracked(follow) && view()) box?.scrollTo({ y: to, animated: false });
-  });
-  return (
-    <Scroll
-      class="flex-1"
-      style={{ maskImage: fade(view()) }}
-      testID="messages"
-      ref={(r) => (box = r)}
-      scrollEventThrottle={50}
-      onScroll={bind((e) => {
-        y.set(e.offset.y);
-        follow.set(end() - e.offset.y < AT_END);
-      })}
-      onLayout={bind((e) => view.set(e.bounds.size.height))}
-    >
-      <View
-        class="gap-(--space-5) px-(--space-5) pt-(--space-5)"
-        style={{ paddingBottom: FADE + props.pane.overlay() }}
-        onLayout={bind((e) => content.set(e.bounds.size.height))}
-      >
-        {(chat()?.messages ?? []).map((m) => (
-          <Bubble m={m} />
-        ))}
-      </View>
-    </Scroll>
   );
 }
 

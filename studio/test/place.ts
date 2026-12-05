@@ -43,27 +43,31 @@ export async function pickFilter(app: App, chip: string) {
   await app.keyboard.press('escape');
   await app.wait(300);
 }
-/** Presses a compare setting (look, frame range, timing, labels): they sit behind the history header's gear, which
- * closes again after. */
+/** Presses a compare setting (look, outline, labels, frame range, timing): a chip in the compare bar over the play bar
+ * (the preview's, or History's own frames when no preview is on screen). */
 export async function compareSetting(app: App, id: string) {
-  await app.press('id:compare-settings');
+  await app.waitFor('id:compare-bar', { timeout: 5000 });
   await app.waitFor(`id:${id}`, { timeout: 5000 });
   await app.press(`id:${id}`);
-  await app.press('id:compare-settings');
-  await app.waitUntil(() => !app.shows('id:compare-settings-menu'), { timeout: 3000 });
 }
 /** When the freshly seeded demo's teaser (node scripts/studio-seed.ts) draws an element over the middle of the frame. */
 export const SEEDED = { headline: 1.2, cta: 6.6 };
 /**
  * Picks an element on the preview as a person does with the timeline gone: the playhead to `t`, then a click on the
- * middle of the frame, which picks what is drawn there on top. With the pick mode on 添加 (`moga.pickMode`: `add`),
- * each one adds to what is picked.
+ * middle of the frame, which picks what is drawn there on top. Each one adds to what is picked (a click on one
+ * already picked takes it out).
  */
 export async function pickOnFrame(app: App, t: number) {
+  await quiet(app);
   await app.clear('id:clock');
   await app.type('id:clock', String(t));
   await app.submit('id:clock');
   await app.wait(400);
   await app.drag('id:inspector', { x: 0, y: 0 });
   await app.wait(400);
+}
+/** Waits out a snack bar shown at launch (a fresh demo's reply, kept, says so for 3 s): it sits over the play bar's
+ * clock. */
+export async function quiet(app: App) {
+  await app.waitUntil(() => !app.shows('id:notice-text'), { timeout: 10000 });
 }

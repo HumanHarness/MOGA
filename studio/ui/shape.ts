@@ -9,3 +9,10 @@ export const concentric = (outer: `radius${string}`, pad: `space-${string}`) => 
 
 /** A --space-* token in px, for a length computed in style={{ }}. */
 export const space = (token: `space-${string}`) => px(token);
+
+/** A --radius-* token in px, for a corner set in style={{ }}. */
+export const radius = (token: `radius${string}`) => px(token);
+
+/** An M3 elevation level (theme.json `elevation-0` … `elevation-5`) as a box shadow, for style={{ boxShadow }}: NSH
+ * draws a shadow set in style, not one named by a class. */
+export const elevation = (level: 0 | 1 | 2 | 3 | 4 | 5) => (theme.cssVars.theme as Record<string, string>)[`elevation-${level}`] ?? 'none';

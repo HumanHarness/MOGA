@@ -2,11 +2,13 @@
 
 ## Sub-features
 
+- `look`: what an agent sees, one JPEG: a frame at `t`, a grid of the frames at a list of times (`t: [0.5, 11]`; a list sent as its JSON text, `"[0.5, 11]"`, is read as the list), or a grid over a stretch (`from`/`to`, `element`), each tile with its time and frame in a band under it. The same grid on the desktop (ffmpeg) and in the web version (a canvas, `web/src/sheet.ts`), with every element kind: code elements (their page sends its own picture in the tab), site parts, components, pictures and videos under `media/`. In the tab a model that calls `look` is sent the picture, as MCP sends it on the desktop.
 - `still <composition> <t…>`: PNG frames at given times (seconds, `"80f"`, `"4b"`), `--theme light|dark`, `--lang`.
 - `sheet`: a contact sheet of the whole composition.
 - `preview --from --to`: a small MP4 of a stretch plus a strip of frames.
 - `render`: the full frame-exact MP4; `background: true` over HTTP/MCP, then `jobs` / `cancel`.
 - The frame cache: a second render or preview reuses unchanged frames (`cached` in the answer).
+- A transparent ground (a new composition's `meta.background: "transparent"`): a still PNG keeps the alpha, an MP4 is black there, a WebM or ProRes render keeps the alpha without `transparent`; the Studio preview shows its panel through.
 
 ## How to get to it (user POV)
 
@@ -19,7 +21,15 @@ node cli/moga.ts still teaser 1 --project $RUN/project        # → out/stills/t
 node cli/moga.ts preview teaser --from 0 --to 2 --project $RUN/project
 ```
 
+```bash
+node cli/moga.ts look teaser --t '[0.5, 2, 3.5]' --project $RUN/project   # → out/tmp/look/teaser-at-<hash>.jpg, a 2x2 grid
+```
+
+On the web: `pnpm test:web` (`test/web-boot.test.ts`, "look at several times in the tab") looks at two times of a composition with a code element and checks the grid's size and the code element's colour in each tile; "a model that calls look in the tab is shown the picture" checks the picture reaches the model.
+
 Proof: the answer names the file, the file exists under `$RUN/project/out/`, and you looked at it. For a render, run the same preview twice and check `cached` > 0 the second time.
+
+Transparent ground: `new_composition clear`, add an element, then `still clear 1` (corner alpha 0), `render clear` (corner black) and `render clear --encode '{"codec":"vp9"}'` (corner alpha 0, `ffmpeg -c:v libvpx-vp9` to decode it with alpha); `test/ground-render.test.ts` does exactly this.
 
 ## Gotchas
 

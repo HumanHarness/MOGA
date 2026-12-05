@@ -1,24 +1,30 @@
 // The Control Rail: one full-height column at the window's left edge. The logo at its top leads out of the project, to
 // every project (hovered, it plays and says so). Its switches show the panels (pressing the one already showing never
 // hides it: the panel flashes, so the eye finds it; it closes from its header's right-click menu, or its switch's), and
-// dragged out they put one where it is dropped: a side, or another panel's header as a tab. Right-clicked, a switch
-// offers to open its panel (or close it while it shows), on the desktop to open it in a window of its own, and the
-// header's moves. Search and Settings sit at the bottom; on the web the desktop app's download above them.
+// dragged out they put one where it is dropped: a side, or another panel's header as a tab; dragged along the rail, the
+// switch goes in where it is let go (the order is kept, panels.tsx railPanels), and Ctrl/⌘ with its number (1 to 9, top
+// down) presses it. Right-clicked, a switch
+// offers to open its panel (or close it while it shows), on the desktop to open it in a window of its own, a spot up or
+// down the rail, and the header's moves. Search and Settings sit at the bottom; on the web the desktop app's download above them.
 // When the switches are taller than the window (an iPad held sideways, a short window), the rail scrolls; on a touch
-// screen a swipe up or down scrolls it and only a sideways drag takes a panel out (DragSource).
-import { colorScheme, keymap, platform, Scroll, signal, Text, View } from 'nsh';
+// screen a swipe up or down scrolls it and only a sideways drag takes a panel out (DragSource). While a panel is moved,
+// the logo is where it closes: a trash in the error container, filled in the error colour while the panel is over it.
+// Let go there, the panel closes as its menu's 关闭 does (ui/panel.tsx dropFor); the logo comes back when the drag ends.
+import { colorScheme, keymap, Scroll, signal, Text, View, type ViewRef } from 'nsh';
 import { LogoMark } from '../ui/logo';
 import { Button as Press, Tooltip } from 'nsh/base';
 import { Icon } from '../ui/icon';
 import { CircularProgress } from '../ui/progress';
-import { Menu } from 'nsh/desktop';
-import { DragSource, DrawnMenu, panelDrag, railMenu } from '../ui/panel';
+import { RightMenu } from '../ui/menu';
+import { DragSource, panelDrag, railMenu, refs } from '../ui/panel';
 import { spot } from '../ui/spot';
 import { DownloadApp } from './download';
 import { WEB } from '../api';
 import { launching, paletteOpen, showLauncher } from '../store';
 import { settingsOpen } from './settings-open';
-import { isOpen, open, panels, reveal, type PanelDef } from '../panels';
+import { draggingPanel, dropAt, isOpen, open, panels, pressSwitch, railPanels, type PanelDef } from '../panels';
+import { keysOf, railAction, shown } from '../shortcuts';
+import { bind } from '../scope';
 import { t as tr } from 'nsh/i18n';
 
 const keyLabel = (k: string) => {
@@ -29,6 +35,13 @@ const keyLabel = (k: string) => {
   }
 };
 
+/** A switch's tooltip: its name, and the keys that press it while it is one of the first nine. */
+function hint(p: PanelDef) {
+  const a = railAction(railPanels().findIndex((x) => x.id === p.id));
+  const keys = a && shown(keysOf(a));
+  return keys ? `${p.title} · ${keys}` : p.title;
+}
+
 function Switch(props: { p: PanelDef }) {
   const on = () => isOpen(props.p.id) && !settingsOpen();
   // from Settings, a switch goes back to the panels and shows its own
@@ -36,21 +49,36 @@ function Switch(props: { p: PanelDef }) {
     settingsOpen.set(false);
     open(props.p.id);
   };
-  const press = () => (settingsOpen() ? show() : reveal(props.p.id));
+  const press = () => pressSwitch(props.p.id);
+  const mine = spot(`rail-${props.p.id}`, () => press, { drag: panelDrag(props.p.id) });
   // dragged off the rail, a panel opens where it is dropped: a side, or another panel's header as a tab
   const sw = (
     <DragSource id={props.p.id}>
       <Press
-        // the guide presses and drags a switch through the same code as a hand
-        ref={spot(`rail-${props.p.id}`, () => press, { drag: panelDrag(props.p.id) })}
+        // the guide presses and drags a switch through the same code as a hand; a drag measures it to go in among them
+        ref={bind((r: ViewRef) => {
+          if (!props.p.bottom) refs().switches.set(props.p.id, r);
+          mine?.(r);
+        })}
         onPress={press}
-        onContextMenu={platform.os === 'web' ? undefined : (e) => void Menu.popup(railMenu(props.p.id, on, show), e.pagePosition)}
         selected={on()}
         accessibilityLabel={props.p.note?.() ? `${props.p.title} · ${props.p.note()}` : props.p.title}
+        tooltip={
+          <Tooltip
+            placement="right"
+            delay={600}
+            class="rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)"
+            testID={`rail-tip-${props.p.id}`}
+          >
+            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-inverse-on-surface">{hint(props.p)}</Text>
+          </Tooltip>
+        }
         class="group items-center gap-(--space-1) py-(--space-2)"
         testID={`rail-${props.p.id}`}
       >
-        <View class="h-8 w-14 items-center justify-center rounded-(--radius-full) group-hover:bg-accent group-selected:bg-secondary-container">
+        <View
+          class={`h-8 w-14 items-center justify-center rounded-(--radius-full) group-hover:bg-accent group-selected:bg-secondary-container ${draggingPanel() === props.p.id ? 'bg-secondary-container' : ''}`}
+        >
           {/* while something of its own is under way (files coming into the library), the icon is a ring of how far */}
           {props.p.progress?.() !== undefined ? (
             <CircularProgress
@@ -85,8 +113,7 @@ function Switch(props: { p: PanelDef }) {
       </Press>
     </DragSource>
   );
-  // the browser draws its own: the guide, and opening or closing the panel
-  return platform.os === 'web' ? <DrawnMenu id={props.p.id} title={props.p.title} trigger={sw} rail shown={on} onOpen={show} /> : sw;
+  return <RightMenu items={() => railMenu(props.p.id, on, show)}>{sw}</RightMenu>;
 }
 
 export function Rail() {
@@ -95,43 +122,74 @@ export function Rail() {
     settingsOpen.set(false);
     showLauncher();
   };
-  const top = () => panels().filter((p) => p.place === 'side' && !p.bottom);
   const bottom = () => panels().filter((p) => p.place === 'side' && p.bottom);
+  const rail = spot('rail');
+  const home = spot('rail-home', () => goHome);
+  /** A panel is being moved: the logo is its close target; `over`, the panel is over it. */
+  const target = () => !!draggingPanel();
+  const over = () => !!dropAt()?.hide;
   return (
-    <View ref={spot('rail')} class="w-(--rail-width) overflow-hidden rounded-(--radius-lg) bg-surface-container-low" testID="rail">
+    <View
+      ref={bind((r: ViewRef) => {
+        refs().rail = r;
+        rail?.(r);
+      })}
+      class="w-(--rail-width) overflow-hidden rounded-(--radius-lg) bg-surface-container-low"
+      testID="rail"
+    >
       {/* the content is at least as tall as the rail, so Settings stays at the bottom; taller, it scrolls */}
       <Scroll class="flex-1" contentStyle={{ flexGrow: 1 }} contentClass="items-center pb-(--space-3) pt-(--space-5)" testID="rail-scroll">
         {/* the MOGA logo: the M3 Expressive soft-burst on its container tile, no letters. It is the way out of the project,
             to every project (the start screen, which offers the way back): hovered, it plays the M3E loading indicator
             and says where it leads beside it; let go, it morphs back */}
         <Press
-          ref={spot('rail-home', () => goHome)}
+          ref={bind((r: ViewRef) => {
+            refs().home = r;
+            home?.(r);
+          })}
           onPress={goHome}
           onMouseEnter={() => hovered.set(true)}
           onMouseLeave={() => hovered.set(false)}
           selected={!!launching()}
-          accessibilityLabel={tr('rail.home_hint')}
+          accessibilityLabel={target() ? tr('rail.drop_close') : tr('rail.home_hint')}
           tooltip={
-            <Tooltip open={hovered()} placement="right" class="rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)" testID="rail-home-hint">
-              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-inverse-on-surface">{tr('rail.home_hint')}</Text>
+            // while a panel is moved it says what the target does, until the panel is over it (the drop then says it)
+            <Tooltip
+              open={target() ? !over() : hovered()}
+              placement="right"
+              class="rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)"
+              testID="rail-home-hint"
+            >
+              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-inverse-on-surface">
+                {target() ? tr('rail.drop_close') : tr('rail.home_hint')}
+              </Text>
             </Tooltip>
           }
           class="mb-(--space-3) items-center"
           testID="rail-home"
         >
-          <View class="h-10 w-10 items-center justify-center rounded-(--radius) bg-primary-container" testID="rail-logo">
-            <LogoMark size={26} playing={hovered} testID="rail-logo-mark" />
-          </View>
+          <If
+            when={target()}
+            else={
+              <View class="h-10 w-10 items-center justify-center rounded-(--radius) bg-primary-container" testID="rail-logo">
+                <LogoMark size={26} playing={hovered} testID="rail-logo-mark" />
+              </View>
+            }
+          >
+            {/* the same size as the logo, so the switches under it stay where the drag measured them */}
+            <View
+              class={`h-10 w-10 items-center justify-center rounded-(--radius) ${over() ? 'bg-destructive' : 'bg-bad'}`}
+              testID={over() ? 'rail-hide-over' : 'rail-hide'}
+            >
+              <Icon name="trash" size={over() ? 24 : 20} tone={over() ? 'destructive-foreground' : 'destructive'} />
+            </View>
+          </If>
         </Press>
-        {top().map((p) => (
+        {/* the panels in the order a person put them (at first those beside the conversation, then the preview and those
+            that start under it): each shows from here, wherever it is */}
+        {railPanels().map((p) => (
           <Switch p={p} />
         ))}
-        {/* the preview and the panels that start beside it: each shows from here, wherever it is */}
-        {panels()
-          .filter((p) => p.place === 'sub')
-          .map((p) => (
-            <Switch p={p} />
-          ))}
         <View class="flex-1" />
         {bottom().map((p) => (
           <Switch p={p} />

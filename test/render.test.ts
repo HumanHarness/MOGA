@@ -71,6 +71,105 @@ test('render of a range is frame-exact and full size', async () => {
   assert.match(r.check.see, /^look \{ media: "out\/teaser-f\d+-\d+\.mp4"/);
 });
 
+test('a scale that makes an odd size renders cut to even sizes (0.5 of 1350 is 675)', async () => {
+  await run('put_composition', {
+    name: 'portrait45',
+    composition: {
+      version: 2,
+      meta: { width: 1080, height: 1350, fps: 10, duration: 0.5, theme: 'light' },
+      elements: [{ id: 'box', type: 'shape', props: { x: 540, y: 675, w: 400, h: 400, fill: '#336699' } }],
+    },
+  });
+  const r = await run('render', { composition: 'portrait45', scale: 0.5, quality: 'draft', out: 'out/portrait45-half.mp4' });
+  assert.deepEqual([r.width, r.height], [540, 674]);
+  assert.deepEqual(probe(r.out), { w: 540, h: 674, frames: 5 });
+});
+
+test('an encoder that stops fails the render at once with what it said, not after a 120 s wait', async () => {
+  // an ffmpeg that answers -version, then refuses the frames as x264 refuses an odd size
+  const bin = fs.mkdtempSync(path.join(ctx.project.dir, 'bin-'));
+  fs.writeFileSync(
+    path.join(bin, 'ffmpeg'),
+    '#!/bin/sh\n[ "$1" = "-version" ] && echo "ffmpeg version test" && exit 0\necho "Error while opening encoder" >&2\nexit 1\n',
+    { mode: 0o755 },
+  );
+  const PATH = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${PATH}`;
+  const t0 = Date.now();
+  try {
+    await assert.rejects(
+      run('render', { composition: 'teaser', from: 0, to: 2, out: 'out/refused.mp4' }),
+      /ffmpeg stopped at frame \d+ of 60 \(exit 1\): Error while opening encoder/,
+    );
+  } finally {
+    process.env.PATH = PATH;
+  }
+  assert.ok(Date.now() - t0 < 30_000, `failed after ${Date.now() - t0} ms`);
+  assert.ok(!fs.existsSync(path.join(ctx.project.dir, 'out/refused.mp4')));
+});
+
+// the colour of one pixel of a picture the project wrote
+const pixel = (file: string, x: number, y: number) => [
+  ...execFileSync('ffmpeg', ['-v', 'error', '-i', path.join(ctx.project.dir, file), '-vf', `crop=1:1:${x}:${y}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']),
+];
+const shapes = (n: number, anim: unknown[]) =>
+  Array.from({ length: n }, (_, k) => ({
+    id: `s${k}`,
+    type: 'component',
+    props: {
+      tag: 'm3e-shape',
+      x: 13 + (k % 30) * 27,
+      y: 13 + Math.floor(k / 30) * 27,
+      w: 30,
+      h: 30,
+      rotate: (k % 4) * 22.5,
+      attrs: { from: 'cookie-9', to: 'flower', width: 30, height: 30, color: '#204060' },
+      'attr:morph': 1,
+    },
+    anim,
+    allow: { overlap: 'a grid of shapes' },
+  }));
+
+test('a frame is the same whatever the page drew before it (no compositing layer keeps an earlier frame’s tiles)', async () => {
+  // 1,200 shapes that close to nothing and open again, caught mid-breath
+  const anim = [
+    { prop: 'scale', to: 0, at: 0.5, dur: 0.4, ease: 'inCubic' },
+    { prop: 'scale', to: 1, at: 1.2, dur: 0.4, ease: 'outCubic' },
+    { prop: 'scale', to: 1.035, at: 2, dur: 1, ease: 'inOutSine' },
+  ];
+  const meta = { width: 810, height: 1080, fps: 10, duration: 3, theme: 'light', background: '#ffffff' };
+  await run('put_composition', { name: 'breaths', composition: { version: 2, meta, elements: shapes(1200, anim) } });
+  const frame = async (t: string[]) => {
+    await run('clean', {});
+    const out = (await run('still', { composition: 'breaths', t })) as { file: string }[];
+    return fs.readFileSync(path.join(ctx.project.dir, out.at(-1)!.file));
+  };
+  const alone = await frame(['26f']);
+  const afterClosed = await frame(['10f', '26f']);
+  assert.ok(alone.equals(afterClosed), 'frame 26 drawn after frame 10 (every shape closed) differs from frame 26 drawn alone');
+});
+
+test('a component keyed with no resting value draws before its first keyframe, also in a group after a layer of the top level', async () => {
+  const meta = { width: 400, height: 400, fps: 10, duration: 2, theme: 'light', background: '#ffffff' };
+  const elements = [
+    { id: 'ground', type: 'shape', props: { x: 40, y: 40, w: 40, h: 40, fill: '#c03030' } },
+    {
+      id: 'level',
+      type: 'composition',
+      elements: [
+        {
+          ...shapes(1, [{ prop: 'attr:rotation', to: 90, at: 1, dur: 0.5, ease: 'linear' }])[0],
+          props: { tag: 'm3e-shape', x: 200, y: 200, w: 200, h: 200, attrs: { from: 'square', to: 'square', width: 200, height: 200, color: '#204060' } },
+        },
+      ],
+    },
+  ];
+  await run('put_composition', { name: 'keyed', composition: { version: 2, meta, elements } });
+  const [still] = (await run('still', { composition: 'keyed', t: [0.5] })) as { file: string }[];
+  assert.deepEqual(pixel(still!.file, 200, 200), [0x20, 0x40, 0x60]);
+  assert.deepEqual(pixel(still!.file, 40, 40), [0xc0, 0x30, 0x30]);
+});
+
 test('compare: a render matches its own composition; a shifted one is called late', async () => {
   // the teaser's opening rendered to footage stands in for the reference
   // (a render matching itself is the mark's compare below, which names the same footage)

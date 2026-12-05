@@ -1,7 +1,7 @@
-// The open tabs move the way a panel's tabs move in their header: a tab dragged along the strip shows a bar where it
-// goes in and the chip under the pointer, and lands there, in the preview's header.
-// Real drags on the web target (the headless host's drag scrolls the strip instead); it cannot hold a drag, so
-// tab-drag-shot.tsx's keys hold one for the pictures. nsh test --target web test/tab-order.test.tsx
+// The open tabs move the way a panel's tabs move in their header: a tab dragged down the column at the preview's side
+// shows a bar where it goes in and the chip under the pointer, and lands there (tab-drag.test.tsx holds the drags).
+// Real drags on the web target; it cannot hold a drag, so tab-drag-shot.tsx's keys hold one for the pictures.
+// nsh test --target web test/tab-order.test.tsx
 import { expect, open, test } from 'nsh/test';
 
 // the Studio in Chinese: on the web target the browser's language would win
@@ -15,7 +15,7 @@ const mid = (app: App, sel: string) => {
   const r = box(app, sel);
   return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
 };
-const order = (app: App, ids: string[]) => [...ids].sort((a, b) => box(app, `id:${a}`).x - box(app, `id:${b}`).x);
+const order = (app: App, ids: string[]) => [...ids].sort((a, b) => box(app, `id:${a}`).y - box(app, `id:${b}`).y);
 const A = 'tab-composition-teaser';
 const B = 'tab-asset-ctaButton';
 const C = 'tab-composition-teaser-slash';
@@ -27,7 +27,7 @@ async function openFromPalette(app: App, q: string, row: string) {
 }
 
 for (const colorScheme of ['light', 'dark'] as const)
-  test(`a tab dragged along the strip moves there (${colorScheme})`, async () => {
+  test(`a tab dragged down the column moves there (${colorScheme})`, async () => {
     const app = await open('./tab-drag-shot.tsx', {
       locale: 'zh-CN',
       width: 1440,
@@ -47,7 +47,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(order(app, [A, B, C])).toEqual([A, B, C]);
     await app.screenshot(out(`tab-order-before-${colorScheme}`));
 
-    // frames of a recording: the last tab picked up and carried left, the bar moving between the tabs, let go first
+    // frames of a recording: the last tab picked up and carried up, the bar moving between the tabs, let go first
     await app.keyboard.press('f6');
     await app.waitFor('id:drag-chip', { timeout: 3000 });
     for (let k = 0; k < 8; k++) {
@@ -62,11 +62,11 @@ for (const colorScheme of ['light', 'dark'] as const)
     // put back for the pictures
     const back = box(app, `id:${B}`);
     const c0 = mid(app, 'id:tab-handle-composition-teaser-slash');
-    await app.drag('id:tab-handle-composition-teaser-slash', { x: back.x + back.width - 8 - c0.x, y: 0 });
+    await app.drag('id:tab-handle-composition-teaser-slash', { x: 0, y: back.y + back.height - 8 - c0.y });
     await app.wait(500);
     expect(order(app, [A, B, C])).toEqual([A, B, C]);
 
-    // held: the last tab over the first one's left half
+    // held: the last tab over the first one's top half
     await app.keyboard.press('f9');
     await app.waitFor('id:drop-bar', { timeout: 3000 });
     await app.waitFor('id:drag-chip');
@@ -76,7 +76,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     // let go there: it goes in first
     const first = box(app, `id:${A}`);
     const from = mid(app, `id:tab-handle-composition-teaser-slash`);
-    await app.drag('id:tab-handle-composition-teaser-slash', { x: first.x + 8 - from.x, y: 0 });
+    await app.drag('id:tab-handle-composition-teaser-slash', { x: 0, y: first.y + 8 - from.y });
     await app.wait(500);
     expect(order(app, [A, B, C])).toEqual([C, A, B]);
     await app.screenshot(out(`tab-order-after-${colorScheme}`));

@@ -23,10 +23,15 @@ import { CHAT_OPERATIONS } from './registry/chats.ts';
 import { SETUP_OPERATIONS } from './registry/setup.ts';
 import { FILE_OPERATIONS, takeUpload } from './registry/files.ts';
 import { MATERIAL_OPERATIONS } from './registry/material.ts';
+import { ABOUT_INPUT, aboutImported, DESCRIBE_OPERATION, FILING_OPERATIONS, TAGS_INPUT, tagCounts, tagMade, withTags } from './registry/library-filing.ts';
+import { normaliseTag } from './tags.ts';
 import { DOCUMENT_EXTS, importDocument, listDocuments } from './documents.ts';
-import { GRID, look } from './registry/look.ts';
+import { GRID, look, referenceStill } from './registry/look.ts';
+import { typeHint, unquoteJson, type Schema } from './registry/coerce.ts';
+export { unquoteJson };
 import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
 import { MG, Project, type Target } from './project.ts';
+import { soundTracks } from './sound-tracks.ts';
 import { searchElements } from './element-search.ts';
 import { motionPresets } from './motion-presets.ts';
 import { contactSheet, type PreviewResult, type Progress } from './render.ts';
@@ -61,9 +66,9 @@ import {
 } from './components.ts';
 import { previewDoc, previewHint } from './component-build.ts';
 import { listSites } from './sites.ts';
-import { listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame, type Reference } from './references.ts';
+import { listMedia, listReferences, mediaKind, probeReference, referenceFile, type Reference } from './references.ts';
 import { spawn, spawnSync } from 'node:child_process';
-import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renamed, renameFolder, type Item } from './organize.ts';
+import { filed, folderPath, folders, forget, KINDS, renamed, tagged as taggedItems } from './organize.ts';
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
 import { layerMoves, lintDoc, RULES } from '../core/lint.ts';
 import { boundOf, listStyles, checkRule, writeRule, CODE_RULE_ID } from './taste.ts';
@@ -82,6 +87,7 @@ import { systemFonts } from './fonts.ts';
 import * as tokens from './tokens.ts';
 import { Project as ProjectDir } from './project.ts';
 import { checkClaims } from '../agent/chat.ts';
+import { checkChangeRefs } from './registry/change-refs.ts';
 import { workingFolders, workingIn } from '../agent/working.ts';
 import { logError, log, newCallId, scope as currentScope, withScope } from '../core/log.ts';
 import { TRANSITIONS, type Compiled, type Doc, type Note } from '../core/types.ts';
@@ -92,7 +98,7 @@ import { textScore } from './search-text.ts';
 import * as refs from './refs.ts';
 import { relPath } from './rel.ts';
 import { ffmpeg } from './ffmpeg.ts';
-import { describedLine, describedRef, describedWords, descriptionOf, readDescriptions, writeDescription } from './descriptions.ts';
+import { describedLine, describedRef, describedWords, descriptionOf, readDescriptions } from './descriptions.ts';
 import { nearIn, withPlace } from './registry/place.ts';
 
 export type { In, Operation } from './operation.ts';
@@ -454,7 +460,7 @@ export const OPERATIONS: Operation[] = [
     name: 'info',
     fr: 'FR1',
     description:
-      'Project summary: name, compositions with their duration, assets, token count. A quick first look at a project; search lists every item in it.',
+      'Project summary: name, compositions with their duration, assets, token count, and from ({ package, version }) when it was opened from a project package. A quick first look at a project; search lists every item in it.',
     input: { type: 'object', properties: {} },
     run: (ctx) => ({
       id: projects.idOf(ctx.project.dir),
@@ -479,8 +485,8 @@ export const OPERATIONS: Operation[] = [
       assets: ctx.project.list('assets'),
       langs: ctx.project.langs(),
       tokens: Object.keys(MG.flattenTokens(ctx.project.tokens())).length,
-      // media still to come from the web the project was opened from (fetch_media brings them)
-      ...(mediaLater(ctx.project.dir).length ? { later: mediaLater(ctx.project.dir).length } : {}),
+      // what came from elsewhere: media still to come (fetch_media brings them), the project package it was opened from
+      ...projects.cameFrom(ctx.project.dir, mediaLater(ctx.project.dir).length),
     }),
   },
   {
@@ -631,9 +637,9 @@ export const OPERATIONS: Operation[] = [
         ref: { type: 'string', description: 'Its name as used, {brand.red}: words of letters, digits, - and _ joined by dots' },
         type: {
           enum: tokens.TOKEN_TYPES,
-          description: 'For a new token: color, dimension (a size or spacing in px), number, fontFamily, duration (ms), spring, cubicBezier',
+          description: 'For a new token: color, dimension (px), number, fontFamily, duration (ms), spring, cubicBezier, curve or transition (eases)',
         },
-        value: { description: 'The value: #d93025, 96, "Inter", 300, { stiffness, damping }, [x1, y1, x2, y2]; another token\'s ref to follow it' },
+        value: { description: 'The value: #d93025, 96, "Inter", 300, { stiffness, damping }, [x1, y1, x2, y2], { curve: "outQuart", dur: 1.4 }, a ref' },
         dark: { description: "A colour's value in the dark theme" },
         description: { type: 'string', description: 'A line on what it is for' },
         name: {
@@ -744,6 +750,7 @@ export const OPERATIONS: Operation[] = [
       properties: {
         tag: { type: 'string', description: 'Custom element name: lowercase, with a hyphen, e.g. price-ticker' },
         description: { type: 'string' },
+        tags: TAGS_INPUT,
       },
     },
     positional: ['tag'],
@@ -753,6 +760,7 @@ export const OPERATIONS: Operation[] = [
       const { code, schema } = scaffoldComponent(i.tag, i.description);
       const { $id: _id, ...plain } = schema;
       writeComponent(ctx.project.dir, i.tag, { name: 'component.js', code, schema: plain });
+      tagMade(ctx.project, 'component', i.tag, i.tags);
       return { tag: i.tag, files: componentPaths(ctx.project.dir, i.tag), props: schema.properties, code };
     },
   },
@@ -775,11 +783,13 @@ export const OPERATIONS: Operation[] = [
           description:
             '{ title, description, properties: { <prop>: { type, default, description, enum?, minimum?, maximum?, x-m3e-animatable?, x-m3e-text? } } }',
         },
+        tags: TAGS_INPUT,
       },
     },
     positional: ['tag'],
     run: (ctx, i) => {
       writeComponent(ctx.project.dir, i.tag, { name: i.file, code: i.code, schema: i.schema });
+      tagMade(ctx.project, 'component', i.tag, i.tags);
       const used = ctx.project
         .list('compositions')
         .filter((n) => JSON.stringify(ctx.project.get('compositions', n)).includes(`"${i.tag}"`))
@@ -830,7 +840,10 @@ export const OPERATIONS: Operation[] = [
         r.errors.forEach((e) => errors.add(e));
         stills = stills.concat(r.files.map((f) => ({ frame: f.frame, t: +f.t.toFixed(3), file: rel(ctx, f.file), theme })));
         // one frame is its own sheet
-        sheets[theme] = rel(ctx, r.files.length > 1 ? contactSheet(r.files, path.join(out, `${i.tag}-sheet-${theme}.png`), Math.min(n, 3)) : r.files[0].file);
+        sheets[theme] = rel(
+          ctx,
+          r.files.length > 1 ? await contactSheet(r.files, path.join(out, `${i.tag}-sheet-${theme}.png`), Math.min(n, 3)) : r.files[0].file,
+        );
       }
       return { tag: i.tag, sheets, frames: stills, errors: [...errors] };
     },
@@ -1493,13 +1506,12 @@ export const OPERATIONS: Operation[] = [
         height: c.meta.height,
         compositions: nestedOf(c),
         // the top element first, as an editor or Figma lists them: a composition draws its elements in order, the last on top
-        tracks: [...tracks.values()].reverse(),
+        tracks: [...[...tracks.values()].reverse(), ...soundTracks(c)],
         examples: examples.map(({ snapshot: _s, ...e }) => e),
         // every piece of feedback, comments and marks alike, where it sits now
         notes: i.composition ? placeNotes(ctx, i.composition, c, notesOf(ctx.project, i.composition)) : [],
         // a copy taken from another project says where from
         from: (i.composition ? ctx.project.get('compositions', i.composition).meta?.from : ctx.project.get('assets', i.asset!).from) ?? null,
-
         ...(whole ? { element: whole } : {}),
       };
     },
@@ -1567,7 +1579,7 @@ export const OPERATIONS: Operation[] = [
       const e: Example = lib.make(rest as Parameters<Library['make']>[0]);
       if (still !== false && e.scope === 'reference') {
         const t = e.t ?? (e.from !== undefined ? (e.from + (e.to ?? e.from)) / 2 : 0);
-        e.still = rel(ctx, referenceFrame(ctx.project.dir, e.reference!, t, lib.stillPath(e.id), { region: e.region }));
+        e.still = rel(ctx, await referenceStill(ctx, e.reference!, t, lib.stillPath(e.id), { region: e.region }));
       } else if (still !== false) {
         const tg: Target = e.scope === 'asset' ? { asset: e.asset! } : { composition: e.composition! };
         const c = ctx.project.compiled(tg);
@@ -1880,9 +1892,12 @@ export const OPERATIONS: Operation[] = [
       // a hit is also found by the library folder it is filed in ("品牌" finds what sits in 品牌/)
       const where = filed(ctx.project);
       const folderOf = (h: Hit) => where[`${h.kind}:${h.id}`] ?? '';
-      const fieldsOf = (h: Hit) => [h.id, h.title, h.address, h.detail ?? '', ...(h.tags ?? []), ...(h.words ?? []), folderOf(h)];
+      // and by the tags put on it (tag), beside its own
+      const own = taggedItems(ctx.project);
+      const tagsOf = (h: Hit) => [...new Set([...(h.tags ?? []), ...(own[`${h.kind}:${h.id}`] ?? [])])];
+      const fieldsOf = (h: Hit) => [h.id, h.title, h.address, h.detail ?? '', ...tagsOf(h), ...(h.words ?? []), folderOf(h)];
       const keyOf = (h: Hit) => `${h.kind}:${h.id}`;
-      const hasTags = (h: Hit) => tagged.every((t) => (h.tags ?? []).some((x) => x.toLowerCase() === t || x.toLowerCase() === '@' + t));
+      const hasTags = (h: Hit) => tagged.every((t) => tagsOf(h).some((x) => x.toLowerCase() === t || x.toLowerCase() === '@' + t));
       const { found, score, share } = await rank(ctx.project.dir, all, terms, fieldsOf, keyOf);
       const inComposition = (h: Hit) =>
         !i.composition || h.address === i.composition || h.address.startsWith(i.composition + '/') || h.address.startsWith(i.composition + '@');
@@ -1896,6 +1911,7 @@ export const OPERATIONS: Operation[] = [
             const { words: _, ...h } = full;
             return {
               ...h,
+              ...(tagsOf(h).length ? { tags: tagsOf(h) } : {}),
               ref: refOf(h),
               title: refs.brief(h.title, 80),
               ...(h.detail ? { detail: refs.brief(h.detail, 240) } : {}),
@@ -2093,6 +2109,7 @@ export const OPERATIONS: Operation[] = [
         },
         copy: { type: 'boolean', default: false, description: 'Copy a video given by path into media/ instead of linking it' },
         replace: { type: 'boolean', default: false },
+        ...ABOUT_INPUT,
       },
     },
     run: async (ctx, i) => {
@@ -2116,7 +2133,10 @@ export const OPERATIONS: Operation[] = [
         const id = idOf(ctx.project.dir, p)!;
         const r = { kind: media, name: base, path: p, id, src: `media:${id}` };
         const fresh = (media === 'image' || media === 'video') && !descriptionOf(ctx.project, r.src);
-        return fresh ? { ...r, describe: `not described yet: when you first look at it, say what it shows with describe ${r.src}` } : r;
+        return (
+          aboutImported(ctx.project, r, i) ??
+          (fresh ? { ...r, describe: `not described yet: when you first look at it, say what it shows with describe ${r.src}` } : r)
+        );
       };
       // a video on this computer is used where it is, as an editor references its footage: nothing is copied (an
       // hour of video is several GB), it plays at once, and an element names it by its id. If it moves,
@@ -2489,7 +2509,7 @@ export const OPERATIONS: Operation[] = [
     name: 'browse',
     fr: 'FR1',
     description:
-      'The project as a library you browse, like After Effects\' Project panel: the folders inside folder ("" is the top) with how much each holds, then compositions, assets, reference videos, linked codebases (the product\'s source; with kind code and q, the files and folders in them whose path matches), templates, skills (what /name asks the agent to do), rules (the rules lint applies: taste rules from TASTE.md and its style, with how many good and bad cases back each, and code rules from lint/<id>.ts) and judged examples filed there. kind narrows to some kinds; q (every word must match the name, title, note, tags or address) and tag search every folder below; deep=true lists everything below too. Each item says its folder, so one call can show a filtered view; each with a file says when it was created and modified (ms), and sort/order list them by name, duration, created or modified.',
+      'The project as a library you browse, like After Effects\' Project panel: the folders inside folder ("" is the top) with how much each holds, then compositions, assets, reference videos, linked codebases (the product\'s source; with kind code and q, the files and folders in them whose path matches), templates, skills (what /name asks the agent to do), rules (the rules lint applies: taste rules from TASTE.md and its style, with how many good and bad cases back each, and code rules from lint/<id>.ts) and judged examples filed there. kind narrows to some kinds; q (every word must match the name, title, note, tags or address) and tag search every folder below; deep=true lists everything below too. Each item says its folder, so one call can show a filtered view; each with a file says when it was created and modified (ms), and sort/order list them by name, duration, created or modified. Each item has its tags, and tags lists the tags of what the view holds, most used first.',
     input: {
       type: 'object',
       properties: {
@@ -2656,7 +2676,7 @@ export const OPERATIONS: Operation[] = [
           title: r.id,
           detail: `规则 · ${taste.ruleFrom[r.id] === 'style' ? `风格 ${taste.style.name}` : '这个工程的'} · ${boundOf(r)}${r.because ? ' · ' + r.because : ''}`,
           folder: folderOf('rule', r.id),
-          tags: [r.severity, r.feature.split('.')[0]],
+          tags: [],
           good: cs.filter((k) => k.verdict === 'good').length,
           bad: cs.filter((k) => k.verdict === 'bad').length,
         });
@@ -2668,7 +2688,7 @@ export const OPERATIONS: Operation[] = [
           title: r.id,
           detail: `规则 · 代码 · lint/${r.id}.ts${r.description ? ' · ' + r.description : ''}`,
           folder: folderOf('rule', r.id),
-          tags: ['code'],
+          tags: [],
         });
       for (const e of ex)
         rows.push({
@@ -2766,6 +2786,7 @@ export const OPERATIONS: Operation[] = [
           for (const t of tokenRows(tokens.readOwn(o))) rows.push({ ...t, detail: `${t.detail} · ${o.name}`, folder: '', project });
         }
       if (scope === 'shared') for (let k = rows.length - 1; k >= 0; k--) if (!rows[k].usedBy) rows.splice(k, 1);
+      withTags(ctx.project, rows);
       const words = (i.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
       const searching = words.length > 0 || !!i.tag || i.deep;
       const under = (f: string) => f === at || (searching && (at === '' || f.startsWith(at + '/')));
@@ -2773,7 +2794,7 @@ export const OPERATIONS: Operation[] = [
         (r) =>
           under(r.folder) &&
           (!i.kind?.length || i.kind.includes(r.kind)) &&
-          (!i.tag || r.tags.includes(i.tag)) &&
+          (!i.tag || r.tags.includes(normaliseTag(i.tag))) &&
           // code rows were matched already (fuzzy letters too)
           (r.kind === 'code' || words.every((w: string) => `${r.name} ${r.title} ${r.detail} ${r.tags.join(' ')}`.toLowerCase().includes(w))),
       );
@@ -2787,83 +2808,13 @@ export const OPERATIONS: Operation[] = [
           : sub.map((f) => ({ path: f, name: f.split('/').pop()!, items: rows.filter((r) => r.folder === f || r.folder.startsWith(f + '/')).length })),
         items: sortRows(withPlaceholders(items, ctx.project.dir, ctx.outDir), ctx.project.dir, i.sort, i.order),
         counts: Object.fromEntries(KINDS.map((k) => [k, rows.filter((r) => r.kind === k && under(r.folder)).length])),
+        // the tags of what this view holds, below it too, before a tag narrows it: most used first
+        tags: tagCounts(rows, at, i.kind),
       };
     },
   },
-  {
-    name: 'folder',
-    fr: 'FR1',
-    description:
-      'File the project library in folders, as an editor files a project panel. folder is a path, levels split by / ("片头/卡片"). With items ({ kind, name }: kind composition, asset, reference by its path, template or example by its id), file them there ("" takes them back to the top; a new folder is made). With to, rename or move the folder with everything under it. With neither, make it. search with folder shows what is in one.',
-    mutates: true,
-    idempotent: true,
-    input: {
-      type: 'object',
-      required: ['folder'],
-      properties: {
-        folder: { type: 'string', description: 'Folder path, levels split by /' },
-        items: {
-          type: 'array',
-          minItems: 1,
-          items: { type: 'object', required: ['kind', 'name'], properties: { kind: { enum: [...KINDS] }, name: { type: 'string' } } },
-        },
-        to: { type: 'string', description: 'Its new path' },
-      },
-    },
-    run: (ctx, i) => {
-      if (i.items) return moveTo(ctx.project, i.items as Item[], i.folder);
-      if (i.to !== undefined) return { folder: renameFolder(ctx.project, i.folder, i.to) };
-      return { folder: makeFolder(ctx.project, i.folder) };
-    },
-  },
-  {
-    name: 'make_folder',
-    fr: 'FR1',
-    description: 'Make a folder in the project library (a path: "片头/卡片" makes both levels). move_to_folder puts items in it; search with folder shows it.',
-    mutates: true,
-    input: { type: 'object', required: ['folder'], properties: { folder: { type: 'string', description: 'Folder path, levels split by /' } } },
-    positional: ['folder'],
-    run: (ctx, i) => ({ folder: makeFolder(ctx.project, i.folder) }),
-  },
-  {
-    name: 'move_to_folder',
-    idempotent: true,
-    fr: 'FR1',
-    description:
-      'File items in a folder ("" takes them back to the top; a new folder is made). Items are {kind, name}: kind composition, asset, reference (its path), template or example (its id).',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['items', 'folder'],
-      properties: {
-        folder: { type: 'string' },
-        items: {
-          type: 'array',
-          minItems: 1,
-          items: { type: 'object', required: ['kind', 'name'], properties: { kind: { enum: [...KINDS] }, name: { type: 'string' } } },
-        },
-      },
-    },
-    run: (ctx, i) => moveTo(ctx.project, i.items as Item[], i.folder),
-  },
-  {
-    name: 'rename_folder',
-    fr: 'FR1',
-    description: 'Rename or move a folder, with everything filed under it ("片头" to "开场", or "卡片" to "片头/卡片").',
-    mutates: true,
-    input: { type: 'object', required: ['folder', 'to'], properties: { folder: { type: 'string' }, to: { type: 'string' } } },
-    run: (ctx, i) => ({ folder: renameFolder(ctx.project, i.folder, i.to) }),
-  },
-  {
-    name: 'remove_folder',
-    destructive: true,
-    fr: 'FR1',
-    description: 'Remove a folder and the folders inside it. Nothing is deleted: what was filed there moves up to its parent.',
-    mutates: true,
-    input: { type: 'object', required: ['folder'], properties: { folder: { type: 'string' } } },
-    positional: ['folder'],
-    run: (ctx, i) => removeFolder(ctx.project, i.folder),
-  },
+  ...FILING_OPERATIONS,
+  DESCRIBE_OPERATION,
   {
     name: 'clean',
     destructive: true,
@@ -2909,7 +2860,7 @@ export const OPERATIONS: Operation[] = [
     },
     positional: ['reference', 't'],
     image: true,
-    run: (ctx, i) => {
+    run: async (ctx, i) => {
       const e = i.example ? new Library(ctx.project).example(i.example) : undefined;
       if (e && !e.reference) throw new Error(`example ${e.id} is not a mark on a reference`);
       const ref = e?.reference ?? i.reference;
@@ -2922,7 +2873,7 @@ export const OPERATIONS: Operation[] = [
         'references',
         `${path.basename(ref)}-${t.toFixed(3)}${region ? '-' + [region.x, region.y, region.w, region.h].map(Math.round).join('_') : ''}${i.crop ? '-crop' : ''}.png`,
       );
-      referenceFrame(ctx.project.dir, ref, t, out, { region, crop: i.crop });
+      await referenceStill(ctx, ref, t, out, { region, crop: i.crop });
       return { reference: ref, t: +t.toFixed(3), ...(region ? { region } : {}), file: rel(ctx, out) };
     },
   },
@@ -3396,7 +3347,7 @@ export const OPERATIONS: Operation[] = [
         example: { type: 'string', description: 'Judged example id' },
         t: {
           anyOf: [S.time, { type: 'array', items: S.time, minItems: 1, maxItems: 16 }],
-          description: 'A time, or a list of times for a contact sheet of those frames',
+          description: 'A time (2.5 or "80f"), or a JSON list of times ([0.5, 11], a list, not a string) for a contact sheet of those frames',
         },
         from: S.time,
         to: S.time,
@@ -3454,7 +3405,7 @@ export const OPERATIONS: Operation[] = [
         theme: i.theme,
         outDir: path.join(ctx.outDir, 'tmp', i.composition + langSuffix(i)),
       });
-      const out = contactSheet(files, path.join(ctx.outDir, `${i.composition}${langSuffix(i)}-sheet${i.theme ? '-' + i.theme : ''}.png`));
+      const out = await contactSheet(files, path.join(ctx.outDir, `${i.composition}${langSuffix(i)}-sheet${i.theme ? '-' + i.theme : ''}.png`));
       return { file: rel(ctx, out) };
     },
   },
@@ -3611,7 +3562,7 @@ export const OPERATIONS: Operation[] = [
     name: 'list_projects',
     fr: 'FR1',
     description:
-      'Every project this person works on (kept in the MOGA home, MOGA_HOME or ~/.moga), the one opened last first: id, folder, name; a project whose folder is gone is marked missing, and one the AI is still answering in (on this server, after its window went back to the start screen) is marked working. The Studio opens each in its own window, and the HTTP API serves one at /p/<id>/.',
+      'Every project this person works on (kept in the MOGA home, MOGA_HOME or ~/.moga), the one opened last first: id, folder, name, and from ({ package, version }) for one opened from a project package; a project whose folder is gone is marked missing, and one the AI is still answering in (on this server, after its window went back to the start screen) is marked working. The Studio opens each in its own window, and the HTTP API serves one at /p/<id>/.',
     input: { type: 'object', properties: {} },
     run: () => projects.listProjects().map((p) => (workingIn(p.dir) ? { ...p, working: true } : p)),
   },
@@ -3924,37 +3875,6 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
-    name: 'describe',
-    writes: true,
-    idempotent: true,
-    fr: 'FR1',
-    description:
-      'Say in words what a picture, video, sound, component, motion preset, asset or composition shows, so search finds it by those words and later turns read them instead of looking again. Write one right after you look at something with none (look says so): what is in it (subject, setting, colours, mood, any words on screen), and for a video or sound spans of what happens when. A file or component that changes after is flagged stale. Empty text removes it; lookup and search return it.',
-    input: {
-      type: 'object',
-      required: ['ref', 'text'],
-      properties: {
-        ref: {
-          type: 'string',
-          description: 'media:<id> (or its path: a picture, video or sound under media/), component:<tag>, preset:<name>, asset:<name>, composition:<name>',
-        },
-        text: { type: 'string', description: "What it shows, in a sentence or two, in the project's language" },
-        spans: {
-          type: 'array',
-          description: 'For a video, sound or composition: what happens in each stretch, e.g. {from: 0, to: 3, text: "a hand pours coffee"}',
-          items: {
-            type: 'object',
-            required: ['from', 'to', 'text'],
-            properties: { from: { type: 'number', description: 'Seconds' }, to: { type: 'number', description: 'Seconds' }, text: { type: 'string' } },
-          },
-        },
-        tags: { type: 'array', items: { type: 'string' }, description: 'Words to find it by beyond the text, e.g. shot type' },
-      },
-    },
-    positional: ['ref', 'text'],
-    run: (ctx, i) => writeDescription(ctx.project, i.ref, { text: i.text, spans: i.spans, tags: i.tags }),
-  },
-  {
     name: 'pending_changes',
     fr: 'FR1',
     description:
@@ -4233,7 +4153,7 @@ export const ANY_PROJECT = new Set([
   'list_projects',
   'working_projects',
   'open_project',
-  'new_project',
+  ...PROJECT_OPERATIONS.map((o) => o.name),
   'indexed_folders',
   'index_folder',
   // what MOGA keeps for the person (usage, the log, analytics, the beta) and what it needs on the computer (doctor)
@@ -4311,44 +4231,6 @@ export function inputErrors(errors: ErrorObject[] | null | undefined): string {
     if (said && !(by.get(at) ?? []).includes(said)) by.set(at, [...(by.get(at) ?? []), said]);
   }
   return [...by].map(([at, said]) => `${at} ${said.join(', or ')}`).join('; ') || ajv.errorsText(errors);
-}
-/** The input with each field that is a JSON list or object written as a string parsed, and a lone string where the
- * schema wants a list made a list of one, or null when there is none. */
-export function unquoteJson(i: In, schema?: { properties?: Record<string, { type?: unknown; enum?: unknown[]; items?: { enum?: unknown[] } }> }): In | null {
-  let changed = false;
-  const out: In = { ...i };
-  // a word of an enum said as its plural (kind: "compositions" for "composition")
-  const word = (x: string, e?: unknown[]) => (e && !e.includes(x) && e.includes(x.replace(/s$/, '')) ? x.replace(/s$/, '') : x);
-  for (const [k, v] of Object.entries(i)) {
-    const p = schema?.properties?.[k];
-    if (typeof v === 'string' && p?.enum && word(v, p.enum) !== v) {
-      out[k] = word(v, p.enum);
-      changed = true;
-      continue;
-    }
-    // one item, or a few with commas, where a list is wanted (kind: "rule" for kind: ["rule"])
-    if (typeof v === 'string' && p?.type === 'array' && !/^\s*\[/.test(v)) {
-      out[k] = p.items?.enum ? v.split(/\s*,\s*/).map((x) => word(x, p.items!.enum)) : [v];
-      changed = true;
-      continue;
-    }
-    if (Array.isArray(v) && p?.items?.enum && v.some((x) => typeof x === 'string' && word(x, p.items!.enum) !== x)) {
-      out[k] = v.map((x) => (typeof x === 'string' ? word(x, p.items!.enum) : x));
-      changed = true;
-      continue;
-    }
-    if (typeof v !== 'string' || !/^\s*[[{]/.test(v)) continue;
-    try {
-      const parsed = JSON.parse(v);
-      if (parsed && typeof parsed === 'object') {
-        out[k] = parsed;
-        changed = true;
-      }
-    } catch {
-      // a string that only starts like JSON
-    }
-  }
-  return changed ? out : null;
 }
 /**
  * The input in the names every operation takes now: an element is named `element` (several, `elements`), whatever it is
@@ -4477,61 +4359,42 @@ export const registry = {
     name = OLD_NAMES[name] ?? name;
     const op = OPS[name];
     if (!op) throw new Error(`unknown operation "${name}". Run "moga help" to list them.`);
-    let i = structuredClone((input || {}) as In);
-    i = renamedArgs(i, op.input as { properties?: Record<string, any> }) ?? i;
-    i = nestedTarget(ctx, name, i, op.input as { properties?: Record<string, any> });
-    i = byName(ctx, name, i);
-    if (!validator(op)(i)) {
-      const why = `invalid input for ${name}: ${inputErrors(validator(op).errors)}`;
-      // models often send a list or an object as its JSON text (kind: "[\"rule\"]"): take it as what it says
-      const fixed = unquoteJson(i, op.input as Parameters<typeof unquoteJson>[1]);
-      if (!fixed || !validator(op)(fixed)) throw new Error(why);
-      i = fixed;
-    }
-    const who = commitOf(ctx, name, op.mutates ? checkClaims(ctx.project, ctx.by, i) : i);
-    // the feedback a change says it answers must be there: an id made up would link the change to nothing
-    if (who.feedback) {
-      const lib = new Library(ctx.project);
-      const missing = who.feedback.filter((id) => {
-        try {
-          lib.example(id);
-          return false;
-        } catch {
-          return true;
-        }
-      });
-      if (missing.length) throw new Error(`no feedback "${missing.join('", "')}" (search kind note and search kind example list it)`);
-    }
-    // so are the refs it is based on, each kept as its full ref (a commit by its whole id)
-    if (who.basis) {
-      const missing = refs.missing(ctx, who.basis);
-      if (missing.length) {
-        const why = missing.map((r) => {
-          try {
-            refs.describe(ctx, r);
-            return `"${r}"`;
-          } catch (e) {
-            return `"${r}" (${(e as Error).message})`;
-          }
-        });
-        throw new Error(
-          `nothing at ref ${why.join('; ')}. A basis names what the change followed, as search or lookup gave it (rule:layout/collision, rule:taste/<id>, feedback:<id>, commit:<id>, taste); leave out one you did not open. Nothing was changed`,
-        );
+    // a change reads the project (names to ids, who owns what, the composition as it was) while no other process writes
+    // it: files are written in place, so a read made while another process (an agent working beside this one) writes
+    // the same file would see half of it. Its own writes take the same lock below; prepare (a download) stays outside.
+    const locked = !!op.mutates && !op.unlocked;
+    const read = async () => {
+      let i = structuredClone((input || {}) as In);
+      i = renamedArgs(i, op.input as { properties?: Record<string, any> }) ?? i;
+      i = nestedTarget(ctx, name, i, op.input as { properties?: Record<string, any> });
+      i = byName(ctx, name, i);
+      if (!validator(op)(i)) {
+        const why = `invalid input for ${name}: ${inputErrors(validator(op).errors)}${typeHint(i, op.input as Schema)}`;
+        // models often send a list, an object or a number as its JSON text (kind: "[\"rule\"]"): take it as what it says
+        const fixed = unquoteJson(i, op.input as Schema);
+        if (!fixed || !validator(op)(fixed)) throw new Error(why);
+        i = fixed;
       }
-      // the feedback it answers already shows beside it: the basis is what else it followed
-      const answers = new Set((who.feedback ?? []).map((id) => `feedback:${id}`));
-      who.basis = [...new Set(who.basis.map((r) => refs.describe(ctx, r).ref))].filter((r) => !answers.has(r));
-      if (!who.basis.length) delete who.basis;
-    }
-    // an agent that sets back a value the person moved away from is reminded of that decision (not stopped)
-    const comp = op.mutates && who.author.kind === 'agent' ? (i.composition ?? (name.endsWith('_composition') ? i.name : undefined)) : undefined;
-    const before = comp && ctx.project.list('compositions').includes(comp) ? ctx.project.get('compositions', comp) : null;
+      const who = commitOf(ctx, name, op.mutates ? checkClaims(ctx.project, ctx.by, i) : i);
+      checkChangeRefs(ctx, who);
+      // an agent that sets back a value the person moved away from is reminded of that decision (not stopped)
+      const comp = op.mutates && who.author.kind === 'agent' ? (i.composition ?? (name.endsWith('_composition') ? i.name : undefined)) : undefined;
+      const before = comp && ctx.project.list('compositions').includes(comp) ? ctx.project.get('compositions', comp) : null;
+      return { i, who, comp, before };
+    };
+    const { i, who, comp, before } = locked ? await history.exclusive(ctx.project, read) : await read();
     // one change at a time across processes: each conversation's operations run in its own
     const prepared = op.prepare ? await op.prepare(ctx, i) : undefined;
     const change = () => (op.keepsHistory ? op.run(ctx, i, prepared) : history.around(ctx.project, who, () => op.run(ctx, i, prepared)));
-    let result = op.mutates && !op.unlocked ? await history.exclusive(ctx.project, change) : op.mutates ? await change() : await op.run(ctx, i, prepared);
-    if (comp && ctx.project.list('compositions').includes(comp)) {
-      const r = reminder(before, ctx.project.get('compositions', comp), notesOf(ctx.project, comp));
+    // the composition as the change left it is read in the same lock, before another process writes it again
+    const after = () => (comp && ctx.project.list('compositions').includes(comp) ? ctx.project.get('compositions', comp) : null);
+    let [result, now] = locked
+      ? await history.exclusive(ctx.project, async () => [await change(), after()] as const)
+      : op.mutates
+        ? [await change(), after()]
+        : [await op.run(ctx, i, prepared), null];
+    if (now) {
+      const r = reminder(before, now, notesOf(ctx.project, comp!));
       if (r && result && typeof result === 'object' && !Array.isArray(result)) result = { ...result, reminder: r };
     }
     // every edit of an asset or a composition is checked at once: the data rules, taste rules and code rules that

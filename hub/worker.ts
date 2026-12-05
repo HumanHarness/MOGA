@@ -4,12 +4,18 @@
 // belongs to whoever first published it. Packages and their pictures are kept in R2 by
 // content hash, so a key never changes what it holds and is served with a year-long cache; what is listed, which
 // version is the newest and how often each was imported live in D1. A package is checked here exactly as MOGA checks
-// it before importing (ops/package-format.ts) and listed at once (no review: publishers are vetted instead).
+// it before importing (ops/package-format.ts). A person's package is private until MOGA approves a request to list it,
+// unless they are trusted (review.ts: its routes, the private space and its quota).
 //
 //   GET  /v1/packages?q=&sort=&kind=&limit=&offset=  search the listed packages: sort updated (default), new, hot,
-//                                            rising, downloads or favorites (see RANKINGS); kind component or bundle
-//   GET  /v1/items?q=&kind=&sort=            what the listed packages hold, one by one, a bundle's items too (items.ts)
-//   GET|POST /v1/items/<hash>/<kind>/<name>/<light|dark>.png   one item's cover (items.ts)
+//                                            rising, downloads or favorites (see RANKINGS); kind component, bundle,
+//                                            project, media, or all (none: components and bundles)
+//   GET  /v1/items?q=&kind=&type=&use=&media=&sort=   what the listed packages hold, one by one, a bundle's and a media
+//                                            package's items too (items.ts)
+//   GET|POST /v1/items/<hash>/<kind>/<name>/<light|dark>.png   one item's cover (items.ts); a media item's
+//                                            preview.m4a (a sound to hear) and sprite.jpg (a video's frames) beside it
+//   GET  /v1/items/<hash>/media/<name>/file   one media file whole, from its pieces (a download of its package)
+//   POST /v1/items/<hash>/media/<name>/info   what a published media item is, measured from its file (publisher or MOGA)
 //   GET  /v1/packages/<name>                 a package and its versions and what its newest version holds
 //   GET  /v1/packages/<name>/<version>       one version's manifest
 //   GET  /v1/blobs/<hash>                    the .mogapkg (counts a download, once per IP a day; a version taken down is gone)
@@ -47,44 +53,55 @@
 // Whole projects (cloud saves, and the ones made public) are projects.ts's: /v1/projects…, /v1/chunks…, /v1/me/projects.
 // Feedback people chose to share with the MOGA team is feedback.ts's: /v1/feedback/<key>/….
 import { CHUNK, checkLicense, itemsOf, MAX_PACKAGE_BYTES, NAME, PACKAGE_KINDS, readAny, VERSION, type PackageItem } from '../ops/package-format.ts';
-import { avatarUrl, cors, fail, hex, hexBytes, imageType, json, MAX_COVER, now, OWNER, whoIs, type Ctx, type Env, type Row, type Who } from './base.ts';
+import {
+  avatarUrl,
+  cors,
+  fail,
+  hex,
+  hexBytes,
+  imageType,
+  json,
+  MAX_COVER,
+  now,
+  OWNER,
+  serveImmutable,
+  whoIs,
+  type Ctx,
+  type Env,
+  type Row,
+  type Who,
+} from './base.ts';
 import { countDownload, countModuleLoad } from './counts.ts';
 import { feedbackRoute } from './feedback.ts';
-import { itemOut, itemPreview, itemPreviewKeys, itemPreviewPath, items, setItemPreview } from './items.ts';
+import {
+  itemOut,
+  itemPreview,
+  itemPreviewKeys,
+  itemPreviewPath,
+  items,
+  mediaFile,
+  mediaFilePath,
+  mediaInfoPath,
+  refreshedItems,
+  setItemInfo,
+  setItemPreview,
+} from './items.ts';
 import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { chunkSizes, projectRoute } from './projects.ts';
+import { moveRoute } from './move-projects.ts';
+import { refreshTags, tagRoute, tagWhere } from './tags.ts';
+import { normaliseTag } from '../ops/tags.ts';
 import { registryRoute } from './registry.ts';
 import { agentRoute } from './mcp.ts';
+import { applyPublish, planPublish, PRIVATE, reviewFor, reviewRoute } from './review.ts';
+import { compareVersions, refreshLatest } from './versions.ts';
+
+export { compareVersions } from './versions.ts';
 
 export { dayOf, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
 import { STAGE_FORMAT, stageOf } from './stage.ts';
 
 export type { D1, Env, R2 } from './base.ts';
-
-/** -1, 0 or 1: semver order, a pre-release before its release. */
-export function compareVersions(a: string, b: string): number {
-  const [x, xp] = a.split('-', 2);
-  const [y, yp] = b.split('-', 2);
-  const xs = x.split('.').map(Number),
-    ys = y.split('.').map(Number);
-  for (let k = 0; k < 3; k++) if (xs[k] !== ys[k]) return xs[k] < ys[k] ? -1 : 1;
-  if (xp === yp) return 0;
-  if (!xp) return 1;
-  if (!yp) return -1;
-  return xp < yp ? -1 : 1;
-}
-
-/** The newest listed version of a package, written back to packages.latest. */
-async function refreshLatest(env: Env, name: string): Promise<string | null> {
-  const { results } = await env.DB.prepare(`SELECT version FROM versions WHERE name = ? AND state = 'listed'`).bind(name).all<{ version: string }>();
-  const latest =
-    results
-      .map((r) => r.version)
-      .sort(compareVersions)
-      .at(-1) ?? null;
-  await env.DB.prepare(`UPDATE packages SET latest = ?, updated_at = ? WHERE name = ?`).bind(latest, now(), name).run();
-  return latest;
-}
 
 /** A ThumbHash in base64 (about 25 bytes; ops/placeholder.ts): the publisher's MOGA works it out from the picture. */
 const PLACEHOLDER = /^[A-Za-z0-9+/]{7,64}={0,2}$/;
@@ -105,29 +122,50 @@ async function search(env: Env, u: URL): Promise<Response> {
   const q = (u.searchParams.get('q') ?? '').trim().toLowerCase();
   const sort = (u.searchParams.get('sort') ?? 'updated') as Ranking;
   if (!RANKINGS.includes(sort)) return fail(400, `sort is one of ${RANKINGS.join(', ')}`);
-  // with no kind, the packages one imports into a project: a MOGA from before projects were packages never sees one
+  // with no kind, components and bundles: a MOGA from before projects and media were packages never sees one; all is
+  // every kind, projects and media too (the Marketplace's 全部)
   const kind = u.searchParams.get('kind') ?? '';
-  if (kind && !(PACKAGE_KINDS as readonly string[]).includes(kind)) return fail(400, `kind is one of ${PACKAGE_KINDS.join(', ')}`);
+  if (kind && kind !== 'all' && !(PACKAGE_KINDS as readonly string[]).includes(kind)) return fail(400, `kind is all or one of ${PACKAGE_KINDS.join(', ')}`);
   const limit = Math.min(100, Math.max(1, Number(u.searchParams.get('limit')) || 50));
   const offset = Math.max(0, Number(u.searchParams.get('offset')) || 0);
   const like = `%${q.replace(/[%_\\]/g, (c) => '\\' + c)}%`;
   const r = rankedJoin(sort);
+  const tagged = tagWhere(u);
   const { results } = await env.DB.prepare(
     `SELECT p.*, v.hash, v.size, v.previews, v.placeholders, v.manifest, ${OWNER}${r.cols}
      FROM packages p JOIN versions v ON v.name = p.name AND v.version = p.latest
      LEFT JOIN users u ON u.id = p.owner
      ${r.join}
-     WHERE p.latest IS NOT NULL AND p.listed = 1 AND (CASE WHEN ? = '' THEN p.kind != 'project' ELSE p.kind = ? END) AND (? = '' OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\'
-       OR lower(p.description) LIKE ? ESCAPE '\\' OR lower(p.tag) LIKE ? ESCAPE '\\')
+     WHERE p.latest IS NOT NULL AND p.listed = 1 AND p.visibility = 'public' AND (CASE WHEN ? = '' THEN p.kind NOT IN ('project', 'media') WHEN ? = 'all' THEN 1 ELSE p.kind = ? END) AND (? = '' OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\'
+       OR lower(p.description) LIKE ? ESCAPE '\\' OR lower(p.tag) LIKE ? ESCAPE '\\'
+       OR p.name IN (SELECT name FROM package_tags WHERE tag = ?)
+       OR EXISTS (SELECT 1 FROM json_each(coalesce(v.items, '[]')) j WHERE lower(coalesce(json_extract(j.value, '$.description'), '')) LIKE ? ESCAPE '\\'))
+       ${tagged.sql}
        ${sort === 'rising' ? 'AND coalesce(d.recent, 0) >= ? AND coalesce(d.recent, 0) > coalesce(d.earlier, 0)' : ''}
      ORDER BY ${ORDER[sort]} LIMIT ? OFFSET ?`,
   )
-    .bind(...r.binds, kind, kind, q, like, like, like, like, ...(sort === 'rising' ? [RISING_FLOOR] : []), limit, offset)
+    .bind(
+      ...r.binds,
+      kind,
+      kind,
+      kind,
+      q,
+      like,
+      like,
+      like,
+      like,
+      normaliseTag(q),
+      like,
+      ...tagged.binds,
+      ...(sort === 'rising' ? [RISING_FLOOR] : []),
+      limit,
+      offset,
+    )
     .all();
   return json({ sort, packages: results.map((r) => card(r, u.origin)) });
 }
 
-async function info(env: Env, u: URL, name: string): Promise<Response> {
+async function info(env: Env, req: Request, u: URL, name: string): Promise<Response> {
   const p = await env.DB.prepare(`SELECT p.*, ${OWNER} FROM packages p LEFT JOIN users u ON u.id = p.owner WHERE p.name = ?`).bind(name).first();
   if (!p) return fail(404, `no package ${name}`);
   const { results } = await env.DB.prepare(
@@ -144,15 +182,22 @@ async function info(env: Env, u: URL, name: string): Promise<Response> {
       state: v.state,
       ...(v.reason ? { reason: v.reason } : {}),
       published: v.created_at,
-      url: v.state === 'listed' && p.listed ? `${u.origin}/v1/blobs/${v.hash}` : undefined,
+      url: (v.state === 'listed' || v.state === 'pending') && p.listed ? `${u.origin}/v1/blobs/${v.hash}` : undefined,
     }));
   const head = results.find((v) => v.version === p.latest);
-  return json({
+  const own = await reviewFor(env, req, p);
+  const r = json({
     ...card({ ...p, hash: head?.hash, size: head?.size, previews: head?.previews, placeholders: head?.placeholders, manifest: head?.manifest }, u.origin),
+    ...own,
     // what the newest version holds, one by one (none for a version published before items were)
     ...(head?.items ? { items: (JSON.parse(String(head.items)) as PackageItem[]).map((it) => itemOut(it, String(head.hash), u.origin)) } : {}),
     versions,
   });
+  // a private package answers its link, for no index and no shared cache
+  if (p.visibility === 'private') for (const [k, v] of Object.entries(PRIVATE)) r.headers.set(k, v);
+  // what only its owner or MOGA reads is kept by no cache
+  if (Object.keys(own).length) r.headers.set('cache-control', 'private, no-store');
+  return r;
 }
 
 async function manifest(env: Env, name: string, version: string): Promise<Response> {
@@ -164,41 +209,20 @@ async function manifest(env: Env, name: string, version: string): Promise<Respon
 async function blob(env: Env, ctx: Ctx, req: Request, hash: string): Promise<Response> {
   if (!/^sha256-[0-9a-f]{64}$/.test(hash)) return fail(400, 'not a package hash');
   const v = await env.DB.prepare(
-    `SELECT v.name, v.state, v.reason, p.listed FROM versions v JOIN packages p ON p.name = v.name WHERE v.hash = ? ORDER BY v.state = 'listed' DESC LIMIT 1`,
+    `SELECT v.name, v.state, v.reason, p.listed, p.visibility FROM versions v JOIN packages p ON p.name = v.name WHERE v.hash = ? ORDER BY v.state = 'listed' DESC LIMIT 1`,
   )
     .bind(hash)
     .first();
   if (!v) return fail(404, 'no such package');
-  if (v.state !== 'listed') return fail(410, `taken down${v.reason ? `: ${v.reason}` : ''}`);
+  if (v.state !== 'listed' && v.state !== 'pending') return fail(410, `taken down${v.reason ? `: ${v.reason}` : ''}`);
   if (!v.listed) return fail(410, 'its publisher took it off the hub');
   // a download that was cut off asks for the rest (Range: bytes=<from>-); a package never changes under its hash, so its
-  // hash is the validator and If-Range always holds
-  const key = `blobs/${hash}.mogapkg`;
-  const etag = `"${hash}"`;
-  const ranged = /^bytes=(\d+)-(\d*)$/.exec(req.headers.get('range') ?? '');
-  const ifRange = req.headers.get('if-range');
-  const from = ranged && (!ifRange || ifRange === etag) ? Number(ranged[1]) : 0;
-  const to = ranged && ranged[2] ? Number(ranged[2]) : undefined;
-  const head = { 'content-type': 'application/zip', 'cache-control': 'no-store', 'accept-ranges': 'bytes', etag, ...cors };
-  if (from > 0 || to !== undefined) {
-    const whole = env.BLOBS.head ? await env.BLOBS.head(key) : null;
-    const size = whole?.size;
-    if (size === undefined) return fail(404, 'no such package');
-    if (from >= size || (to !== undefined && to < from)) return new Response(null, { status: 416, headers: { ...head, 'content-range': `bytes */${size}` } });
-    const end = Math.min(size - 1, to ?? size - 1);
-    const o = await env.BLOBS.get(key, { range: { offset: from, length: end - from + 1 } });
-    if (!o) return fail(404, 'no such package');
-    // the rest of a download counted when it began
-    if (from === 0) ctx.waitUntil(countDownload(env, String(v.name), ipOf(req), req.headers.get('x-moga-project')));
-    return new Response(o.body ?? (await o.arrayBuffer()), {
-      status: 206,
-      headers: { ...head, 'content-length': String(end - from + 1), 'content-range': `bytes ${from}-${end}/${size}` },
-    });
-  }
-  const o = await env.BLOBS.get(key);
-  if (!o) return fail(404, 'no such package');
-  ctx.waitUntil(countDownload(env, String(v.name), ipOf(req), req.headers.get('x-moga-project')));
-  return new Response(o.body ?? (await o.arrayBuffer()), { headers: { ...head, ...(o.size !== undefined ? { 'content-length': String(o.size) } : {}) } });
+  // hash is the validator and If-Range always holds; the rest of a download counted when it began
+  const r = await serveImmutable(env, req, `blobs/${hash}.mogapkg`, `"${hash}"`, 'application/zip', () =>
+    ctx.waitUntil(countDownload(env, String(v.name), ipOf(req), req.headers.get('x-moga-project'))),
+  );
+  if (v.visibility === 'private') for (const [k, x] of Object.entries(PRIVATE)) r.headers.set(k, x);
+  return r;
 }
 
 /** A listed version's live preview (hub/stage.ts), built the first time it is asked for and kept in the bucket. */
@@ -210,7 +234,7 @@ async function stage(env: Env, hash: string): Promise<Response> {
     .bind(hash)
     .first();
   if (!v) return fail(404, 'no such package');
-  if (v.state !== 'listed' || !v.listed) return fail(410, 'taken down');
+  if ((v.state !== 'listed' && v.state !== 'pending') || !v.listed) return fail(410, 'taken down');
   const key = `stage/${STAGE_FORMAT}/${hash}.json`;
   const headers = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=3600', ...cors };
   const kept = await env.BLOBS.get(key);
@@ -264,18 +288,26 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
         return fail(400, `${rel}: its pieces on the Hub do not add up to its size`);
   }
   const keepPieces = pieces.map((h) => env.DB.prepare(`INSERT INTO package_chunks (package, hash) VALUES (?, ?) ON CONFLICT DO NOTHING`).bind(m.hash, h));
-  const owner = await env.DB.prepare(`SELECT owner, kind FROM packages WHERE name = ?`).bind(m.name).first<{ owner: string | null; kind: string }>();
+  const owner = await env.DB.prepare(`SELECT owner, kind, visibility FROM packages WHERE name = ?`)
+    .bind(m.name)
+    .first<{ owner: string | null; kind: string; visibility: string }>();
   if (owner && owner.owner !== who.id && !who.admin) return fail(403, `${m.name} belongs to someone else; publish under another name`);
   if (owner && owner.kind !== m.kind) return fail(409, `${m.name} is a ${owner.kind}; publish this ${m.kind} under another name`);
   if (!owner && !who.admin && m.name.startsWith('@moga/')) return fail(403, "@moga/ is MOGA's own; publish under another name");
   const had = await env.DB.prepare(`SELECT hash FROM versions WHERE name = ? AND version = ?`).bind(m.name, m.version).first<{ hash: string }>();
   if (had && had.hash !== m.hash) return fail(409, `${m.name}@${m.version} is already published with other content; publish a new version`);
+  // private unless its publisher is trusted, and only while their private space has room (review.ts)
+  const plan = had ? null : await planPublish(env, req, who, owner ?? undefined, { hash: m.hash, size: bytes.length, pieces });
+  if (plan instanceof Response) return plan;
   if (had) {
     if (keepPieces.length) await env.DB.batch(keepPieces);
     // the same content again: what it holds is listed now if it was published before items were
     await env.DB.prepare(`UPDATE versions SET items = ? WHERE name = ? AND version = ? AND items IS NULL`)
       .bind(JSON.stringify(itemsOf(m, pkg.files)), m.name, m.version)
       .run();
+    // the same content again: what it is found by and what it says it shows (tags, descriptions: outside the hash) may
+    // be new, so the stored manifest, the file served and the tag index follow, with no new version
+    if (await refreshManifest(env, m, bytes, JSON.stringify(itemsOf(m, pkg.files)))) await refreshTags(env, m.name, await latestOf(env, m.name));
     // the same content again: its covers (outside the hash) may be new, so they replace the old ones
     for (const [file, b] of Object.entries(pkg.previews)) await env.BLOBS.put(`previews/${m.hash}/${file}`, b, { httpMetadata: { contentType: 'image/png' } });
     if (Object.keys(pkg.previews).length)
@@ -286,23 +318,27 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
   }
   await env.BLOBS.put(`blobs/${m.hash}.mogapkg`, bytes, { httpMetadata: { contentType: 'application/zip' } });
   for (const [file, b] of Object.entries(pkg.previews)) await env.BLOBS.put(`previews/${m.hash}/${file}`, b, { httpMetadata: { contentType: 'image/png' } });
+  // a new version of the same files (new words or credit for a media item, which are outside the hash) keeps the item
+  // previews the Hub has for that content
+  const same = await env.DB.prepare(`SELECT items FROM versions WHERE hash = ? AND items IS NOT NULL LIMIT 1`).bind(m.hash).first<{ items: string }>();
   const t = now();
   const scope = m.name.startsWith('@') ? m.name.split('/')[0] : null;
   await env.DB.batch([
     owner
-      ? env.DB.prepare(`UPDATE packages SET tag = ?, title = ?, description = ?, license = ?, updated_at = ? WHERE name = ?`).bind(
+      ? env.DB.prepare(`UPDATE packages SET tag = ?, title = ?, description = ?, license = ?, visibility = ?, updated_at = ? WHERE name = ?`).bind(
           tag,
           m.title,
           m.description,
           m.license,
+          plan!.visibility,
           t,
           m.name,
         )
       : env.DB.prepare(
-          `INSERT INTO packages (name, scope, kind, tag, title, description, license, owner, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).bind(m.name, scope, m.kind, tag, m.title, m.description, m.license, who.id, t, t),
+          `INSERT INTO packages (name, scope, kind, tag, title, description, license, owner, visibility, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).bind(m.name, scope, m.kind, tag, m.title, m.description, m.license, who.id, plan!.visibility, t, t),
     env.DB.prepare(
-      `INSERT INTO versions (name, version, hash, size, manifest, previews, placeholders, items, publisher, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO versions (name, version, hash, size, manifest, previews, placeholders, items, publisher, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(
       m.name,
       m.version,
@@ -311,15 +347,35 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
       JSON.stringify(m),
       JSON.stringify(Object.keys(pkg.previews)),
       placeholdersJson(req, pkg.previews),
-      JSON.stringify(itemsOf(m, pkg.files)),
+      JSON.stringify(refreshedItems(same?.items ?? null, itemsOf(m, pkg.files))),
       who.id,
+      // an untrusted owner's update of a public package waits for review, the approved version staying latest
+      plan!.pending ? 'pending' : 'listed',
       t,
     ),
     ...keepPieces,
   ]);
   const latest = await refreshLatest(env, m.name);
-  return json({ name: m.name, version: m.version, hash: m.hash, latest, previews: Object.keys(pkg.previews) }, 201, 'no-store');
+  const seen = await applyPublish(env, m.name, owner?.owner ?? who.id, m.version, plan!);
+  return json({ name: m.name, version: m.version, hash: m.hash, latest, previews: Object.keys(pkg.previews), ...seen }, 201, 'no-store');
 }
+
+/** Stores a version's manifest anew when only what lies outside its hash changed (tags, descriptions, titles of
+ * items), and the package file served for it: true when it did. */
+async function refreshManifest(env: Env, m: { name: string; version: string; hash: string }, bytes: Uint8Array, items: string): Promise<boolean> {
+  const now = JSON.stringify(m);
+  const v = await env.DB.prepare(`SELECT manifest FROM versions WHERE name = ? AND version = ?`).bind(m.name, m.version).first<{ manifest: string }>();
+  if (!v || v.manifest === now) return false;
+  await env.BLOBS.put(`blobs/${m.hash}.mogapkg`, bytes, { httpMetadata: { contentType: 'application/zip' } });
+  await env.DB.prepare(`UPDATE versions SET manifest = ?, items = ?, size = ? WHERE name = ? AND version = ?`)
+    .bind(now, items, bytes.length, m.name, m.version)
+    .run();
+  return true;
+}
+
+/** A package's newest listed version, as it is now. */
+const latestOf = async (env: Env, name: string) =>
+  (await env.DB.prepare(`SELECT latest FROM packages WHERE name = ?`).bind(name).first<{ latest: string | null }>())?.latest ?? null;
 
 async function yank(env: Env, req: Request, who: Who, name: string, version: string): Promise<Response> {
   const p = await env.DB.prepare(`SELECT owner FROM packages WHERE name = ?`).bind(name).first<{ owner: string | null }>();
@@ -367,6 +423,7 @@ async function remove(env: Env, who: Who, name: string): Promise<Response> {
     env.DB.prepare(`DELETE FROM module_loads WHERE name = ?`).bind(name),
     // favorites stay on each person's list, marked deleted, so a package that later takes the name is not kept by them
     env.DB.prepare(`UPDATE favorites SET deleted_at = ? WHERE name = ? AND deleted_at IS NULL`).bind(now(), name),
+    env.DB.prepare(`DELETE FROM package_tags WHERE name = ?`).bind(name),
     env.DB.prepare(`DELETE FROM packages WHERE name = ?`).bind(name),
     // its media's chunks, unless another package has the same content; a sweep deletes the ones nothing uses
     env.DB.prepare(`DELETE FROM package_chunks WHERE package NOT IN (SELECT hash FROM versions)`),
@@ -475,7 +532,7 @@ async function token(env: Env, req: Request): Promise<Response> {
 
 async function me(env: Env, u: URL, id: string) {
   const r = await env.DB.prepare(`SELECT id, name, avatar, email, updated_at FROM users WHERE id = ?`).bind(id).first();
-  if (!r) return id === 'moga' ? { id, name: 'MOGA' } : null;
+  if (!r) return id === 'moga' ? { id, name: 'MOGA', admin: true } : null;
   return { id: r.id, name: r.name, email: r.email, avatar: avatarUrl({ owner: r.id, owner_avatar: r.avatar, owner_updated: r.updated_at }, u.origin) };
 }
 
@@ -518,7 +575,7 @@ async function myPackages(env: Env, u: URL, who: Who): Promise<Response> {
   )
     .bind(who.id)
     .all();
-  return json({ packages: results.map((r) => card(r, u.origin)) }, 200, 'no-store');
+  return json({ packages: results.map((r) => ({ ...card(r, u.origin), ...(r.review_reason ? { review_reason: r.review_reason } : {}) })) }, 200, 'no-store');
 }
 
 // Favorites: a signed-in person keeps packages on a list of their own; each package counts how many keep it. A package
@@ -564,11 +621,12 @@ async function favorite(env: Env, who: Who, name: string, keep: boolean): Promis
   const had = await env.DB.prepare(`SELECT deleted_at FROM favorites WHERE user_id = ? AND name = ?`).bind(who.id, name).first<{ deleted_at: string | null }>();
   const counted = !!had && !had.deleted_at;
   if (keep) {
-    const p = await env.DB.prepare(`SELECT title, listed, latest FROM packages WHERE name = ?`)
+    const p = await env.DB.prepare(`SELECT title, listed, latest, visibility FROM packages WHERE name = ?`)
       .bind(name)
-      .first<{ title: string; listed: number; latest: string | null }>();
+      .first<{ title: string; listed: number; latest: string | null; visibility: string }>();
     if (!p) return fail(404, `no package ${name}`);
     if (!p.listed || !p.latest) return fail(410, `${name} is no longer on the hub`);
+    if (p.visibility !== 'public') return fail(403, `${name} is private`);
     if (!counted)
       await env.DB.batch([
         env.DB.prepare(
@@ -637,7 +695,10 @@ const hub = {
     try {
       const pr =
         (await feedbackRoute(req, env, u)) ??
+        (await reviewRoute(req, env, u)) ??
         (await projectRoute(req, env, ctx, u)) ??
+        (await moveRoute(req, env, u)) ??
+        (await tagRoute(req, env, u)) ??
         (await registryRoute(req, env, u, (name, as) => (as === 'download' ? countDownload(env, name, ipOf(req), null) : countModuleLoad(env, name)))) ??
         // the agent routes answer from the public ones above, as a request from outside would
         (await agentRoute(req, u, (p) => hub.fetch(new Request(new URL(p, u.origin), { headers: { 'cf-connecting-ip': ipOf(req) } }), env, ctx)));
@@ -646,7 +707,9 @@ const hub = {
         if (u.pathname === '/v1/packages') return await search(env, u);
         if (u.pathname === '/v1/items') return await items(env, u);
         const ip = itemPreviewPath(u.pathname);
-        if (ip) return await itemPreview(env, ip);
+        if (ip) return await itemPreview(env, req, ip);
+        const mf = mediaFilePath(u.pathname);
+        if (mf) return await mediaFile(env, req, mf, (name) => ctx.waitUntil(countDownload(env, name, ipOf(req), req.headers.get('x-moga-project'))));
         const b = /^\/v1\/blobs\/([^/]+)$/.exec(u.pathname);
         if (b) return await blob(env, ctx, req, b[1]);
         const st = /^\/v1\/stage\/([^/]+)$/.exec(u.pathname);
@@ -659,7 +722,7 @@ const hub = {
         if (u.pathname.startsWith('/v1/packages/')) {
           const p = packagePath(u.pathname.slice('/v1/packages/'.length));
           if (!p || p.action) return fail(404, 'not found');
-          return p.version ? await manifest(env, p.name, p.version) : await info(env, u, p.name);
+          return p.version ? await manifest(env, p.name, p.version) : await info(env, req, u, p.name);
         }
         if (u.pathname === '/v1/me' || u.pathname === '/v1/me/packages' || u.pathname === '/v1/me/favorites') {
           const who = await whoIs(req, env);
@@ -677,6 +740,8 @@ const hub = {
         if (u.pathname === '/v1/auth/logout') return await logout(env, req);
         if (u.pathname === '/v1/me') return await setMe(env, req, u, who);
         if (u.pathname === '/v1/packages') return await publish(env, req, who);
+        const mip = mediaInfoPath(u.pathname);
+        if (mip) return await setItemInfo(env, req, who, mip);
         const ipp = itemPreviewPath(u.pathname);
         if (ipp) return await setItemPreview(env, req, who, ipp);
         if (u.pathname.startsWith('/v1/packages/')) {

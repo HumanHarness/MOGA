@@ -2,9 +2,10 @@
 // say what it is for, then its tabs or actions) and a body that takes the rest. Every panel in the window is one of
 // these, so gaps, header heights and colors stay the same everywhere and follow the theme.
 import { inContent, uiZoom } from './zoom';
-import { createMotion, effect, platform, reduceMotion, Text, untracked, View, type JSX, type ViewRef } from 'nsh';
-import { ContextMenu, MenuItem as DrawnItem, Button as Press, Tooltip } from 'nsh/base';
-import { Menu, type MenuItem } from 'nsh/desktop';
+import { createMotion, effect, platform, reduceMotion, signal, Text, untracked, View, type JSX, type ViewRef } from 'nsh';
+import { ARROW, dragCursor } from './cursors';
+import { Button as Press, Tooltip } from 'nsh/base';
+import { RightMenu, type MenuEntry } from './menu';
 import { IconButton } from './button';
 import { Enter, SPRING } from './motion';
 import {
@@ -18,16 +19,17 @@ import {
   hide,
   isFloating,
   isOpen,
+  moveOnRail,
   open,
   panelGuide,
   panels,
   place,
   placeOf,
   popOut,
+  railPanels,
   shownPlaces,
   type Drop,
   type Edge,
-  type Target,
 } from '../panels';
 import { Icon, type IconName } from './icon';
 import { bind, here, perScope, scoped } from '../scope';
@@ -144,7 +146,6 @@ function Handle(props: { id: string; icon?: IconName; title?: string; front?: bo
           mine?.(r);
         })}
         onPress={props.onPress}
-        onContextMenu={WEB ? undefined : (e) => void Menu.popup(placeMenu(props.id), e.pagePosition)}
         class={`h-8 flex-row items-center overflow-hidden ${
           props.tab
             ? `gap-(--space-2) rounded-(--radius-full) px-(--space-3) ${props.front ? 'bg-secondary-container' : 'hover:bg-accent'}`
@@ -167,45 +168,13 @@ function Handle(props: { id: string; icon?: IconName; title?: string; front?: bo
       </Press>
     </DragSource>
   );
-  // the browser has no menus of the system's: a drawn one, that plays the guide and closes the panel (moving it is the
-  // drag's there)
-  return WEB ? <DrawnMenu id={props.id} title={props.title} trigger={handle} /> : handle;
+  return <RightMenu items={() => placeMenu(props.id)}>{handle}</RightMenu>;
 }
-
-/** The right-click menu the browser draws (it has no menus of the system's) around a panel's handle or rail switch:
- * the panel's guide, then closing it; on a rail switch (`rail`), opening it while it does not show (`shown`), as
- * `onOpen` does. Moving it and windows of its own are the drag's and the desktop's. */
-export function DrawnMenu(props: { id: string; title?: string; trigger: JSX.Element; rail?: boolean; shown?: () => boolean; onOpen?: () => void }) {
-  const pre = props.rail ? 'rail-' : '';
-  const row = 'h-10 flex-row items-center gap-(--space-3) rounded-(--radius-sm) px-(--space-3) hover:bg-accent';
-  const word = 'text-(length:--type-label-large) leading-(--type-label-large-line) text-foreground';
-  return (
-    <ContextMenu trigger={props.trigger} popupClass="min-w-40 rounded-(--radius) bg-surface-container-highest p-(--space-2) shadow-lg">
-      {panelGuide.has(props.id) ? (
-        <DrawnItem onSelect={() => panelGuide.start(props.id)} class={row} testID={`${pre}panel-guide-${props.id}`}>
-          <Icon name="info" size={18} tone="foreground" />
-          <Text class={word}>{tr('guide.panel.open', { name: props.title ?? '' })}</Text>
-        </DrawnItem>
-      ) : null}
-      {props.shown && !props.shown() ? (
-        <DrawnItem onSelect={() => (props.onOpen ?? (() => open(props.id)))()} class={row} testID={`${pre}open-${props.id}`}>
-          <Icon name="eye" size={18} tone="foreground" />
-          <Text class={word}>{tr('layout.open')}</Text>
-        </DrawnItem>
-      ) : (
-        <DrawnItem onSelect={() => hide(props.id)} class={row} testID={`${pre}close-${props.id}`}>
-          <Icon name="x" size={18} tone="foreground" />
-          <Text class={word}>{tr('layout.hide')}</Text>
-        </DrawnItem>
-      )}
-    </ContextMenu>
-  );
-}
-
-const WEB = platform.os === 'web';
 
 /** On a touch screen a drag waits for a sideways move and fails on an up-or-down one; a mouse drags any way. */
 const DRAG_SIDEWAYS = platform.desktop ? undefined : { activeOffsetX: 10, failOffsetY: 10 };
+/** Down a column the drag's own axis is up and down: a vertical move starts it, a sideways one fails it. */
+const DRAG_UPDOWN = platform.desktop ? undefined : { activeOffsetY: 10, failOffsetX: 10 };
 
 /** What moves a panel when dragged: its header's handle (or a tab), or its switch on the rail. A move past a few
  * points claims the pointer from the press inside; from then on it is a drag, and the window shows where it lands. */
@@ -221,25 +190,42 @@ export function DragSource(props: { id: string; movable?: boolean; children?: JS
 type At = { pageX: number; pageY: number };
 /** What a drag does, from the pointer's points in the window: starts, follows, lands, or is called off. */
 export type DragMoves = { grant: (e: At) => void; move: (e: At) => void; release: (e: At) => void; cancel: (e: At) => void };
-/** What drags something by a handle: a panel (its header, a tab, its rail switch) or a preview tab along its strip. A
+/** What drags something by a handle: a panel (its header, a tab, its rail switch) or a preview tab down its column. A
  * move past a few points claims the pointer from the press inside, so a click stays a click. */
-export function DragHandle(props: { drag: DragMoves; movable?: () => boolean; class?: string; children?: JSX.Element }) {
+export function DragHandle(props: { drag: DragMoves; movable?: () => boolean; axis?: 'x' | 'y'; class?: string; children?: JSX.Element }) {
+  const held = signal(false);
   return (
     <View
       class={props.class}
-      // a finger starts a drag only by moving sideways, so a swipe up or down on the rail (or a header) scrolls it
-      panActivation={DRAG_SIDEWAYS}
+      // it can be picked up and moved: the hand, closed while it is
+      style={{ cursor: (props.movable?.() ?? true) ? dragCursor(held()) : ARROW }}
+      // a finger starts a drag only by moving along its axis: sideways on the rail (or a header), so a swipe up or down
+      // scrolls it; up and down in the preview's tab column, the way its tabs go
+      panActivation={props.axis === 'y' ? DRAG_UPDOWN : DRAG_SIDEWAYS}
       onMoveShouldSetResponderCapture={(_, g) => (props.movable?.() ?? true) && Math.hypot(g.dx, g.dy) > 4 * uiZoom()}
       // the window's points into the content's, under the interface zoom (the guide calls drag with the content's)
-      onResponderGrant={(e) => props.drag.grant(inContent(e))}
+      onResponderGrant={(e) => {
+        held.set(true);
+        props.drag.grant(inContent(e));
+      }}
       onResponderMove={(e) => props.drag.move(inContent(e))}
-      onResponderRelease={(e) => props.drag.release(inContent(e))}
-      onResponderTerminate={(e) => props.drag.cancel(inContent(e))}
+      onResponderRelease={(e) => {
+        held.set(false);
+        props.drag.release(inContent(e));
+      }}
+      onResponderTerminate={(e) => {
+        held.set(false);
+        props.drag.cancel(inContent(e));
+      }}
     >
       {props.children}
     </View>
   );
 }
+
+/** A resize handle's line between two parts side by side (H) or one over another (V): the layout's and the tab column's. */
+export const H_HANDLE = 'w-0.5 rounded-(--radius-full) group-hover:bg-primary/40 group-active:bg-primary';
+export const V_HANDLE = 'h-0.5 rounded-(--radius-full) group-hover:bg-primary/40 group-active:bg-primary';
 
 /** Where something dropped at `x` goes in among a row of tabs (left to right): before the first whose middle is right
  * of it, with the bar drawn in the gap there. Panels in a header and preview tabs in their strip share it. */
@@ -266,56 +252,89 @@ export function panelDrag(id: string): DragMoves {
 
 const SIDE = (e: Edge) => tr(`layout.side.${e}`);
 const WINDOW = (e: Edge) => tr(`layout.window.${e}`);
-/** The panel's guide, first in its right-click menu, when it has one. */
-function guideItems(id: string): MenuItem[] {
+/** The panel's guide, first in its right-click menu, when it has one. `pre` starts the drawn rows' test ids (`rail-`). */
+function guideItems(id: string, pre = ''): MenuEntry[] {
   return panelGuide.has(id)
-    ? ([{ label: tr('guide.panel.open', { name: titleOf(id) }), onSelect: () => panelGuide.start(id) }, { type: 'separator' }] as MenuItem[])
+    ? [
+        { label: tr('guide.panel.open', { name: titleOf(id) }), icon: 'info', onSelect: () => panelGuide.start(id), testID: `${pre}panel-guide-${id}` },
+        { type: 'separator' },
+      ]
     : [];
 }
 
 /** What a right click offers: the panel's guide, then its moves: into another place as a tab, beside a place, to the
  * window's edge, into a window of its own, or away. A popped-out panel's: back into the main window, or away. */
-export function placeMenu(id: string): MenuItem[] {
-  if (isFloating(id)) return [...guideItems(id), dockItem(id), { type: 'separator' }, closeItem(id)] as MenuItem[];
-  return [...guideItems(id), closeItem(id), ...popItems(id), { type: 'separator' }, ...moveItems(id)] as MenuItem[];
+export function placeMenu(id: string): MenuEntry[] {
+  if (isFloating(id)) return [...guideItems(id), dockItem(id), { type: 'separator' }, closeItem(id)];
+  return [...guideItems(id), closeItem(id), ...popItems(id), { type: 'separator' }, ...moveItems(id)];
 }
 
 /** What a rail switch's right click offers: the panel's guide, then opening it (closing it while it shows), a window of
  * its own (or back from one), and the header's moves. `shown` and `onOpen` let the rail say what showing is (from
  * Settings no panel shows, and opening one leaves Settings). */
-export function railMenu(id: string, shown: () => boolean = () => isOpen(id), onOpen: () => void = () => open(id)): MenuItem[] {
-  const toggle = shown() ? closeItem(id) : { label: tr('layout.open'), onSelect: onOpen };
-  if (isFloating(id)) return [...guideItems(id), toggle, dockItem(id)] as MenuItem[];
-  return [...guideItems(id), toggle, ...popItems(id), { type: 'separator' }, ...moveItems(id)] as MenuItem[];
+export function railMenu(id: string, shown: () => boolean = () => isOpen(id), onOpen: () => void = () => open(id)): MenuEntry[] {
+  const toggle: MenuEntry = shown() ? closeItem(id, 'rail-') : { label: tr('layout.open'), icon: 'eye', onSelect: onOpen, testID: `rail-open-${id}` };
+  const along: MenuEntry[] = railMoves(id).map((m) => ({
+    label: m.label,
+    icon: m.key === 'up' ? 'arrow-up' : 'arrow-down',
+    onSelect: m.run,
+    testID: `rail-move-${m.key}-${id}`,
+  }));
+  if (isFloating(id)) return [...guideItems(id, 'rail-'), toggle, dockItem(id), { type: 'separator' }, ...along];
+  return [...guideItems(id, 'rail-'), toggle, ...popItems(id), { type: 'separator' }, ...along, { type: 'separator' }, ...moveItems(id)];
 }
 
-const closeItem = (id: string): MenuItem => ({ label: tr('layout.hide'), onSelect: () => hide(id) });
-const dockItem = (id: string): MenuItem => ({ label: tr('layout.dock_back'), onSelect: () => dockBack(id) });
-const popItems = (id: string): MenuItem[] => (canPopOut(id) ? [{ label: tr('layout.pop_out'), onSelect: () => popOut(id) }] : []);
+/** A rail switch's moves along the rail, a spot up or down: what a keyboard or a screen reader has where a hand drags. */
+export function railMoves(id: string): { key: 'up' | 'down'; label: string; run: () => void }[] {
+  const at = railPanels().findIndex((p) => p.id === id);
+  if (at < 0) return [];
+  return [
+    ...(at > 0 ? [{ key: 'up' as const, label: tr('rail.move_up'), run: () => moveOnRail(id, at - 1) }] : []),
+    ...(at < railPanels().length - 1 ? [{ key: 'down' as const, label: tr('rail.move_down'), run: () => moveOnRail(id, at + 1) }] : []),
+  ];
+}
+
+const closeItem = (id: string, pre = ''): MenuEntry => ({ label: tr('layout.hide'), icon: 'x', onSelect: () => hide(id), testID: `${pre}close-${id}` });
+const dockItem = (id: string): MenuEntry => ({ label: tr('layout.dock_back'), icon: 'app-window', onSelect: () => dockBack(id) });
+const popItems = (id: string): MenuEntry[] => (canPopOut(id) ? [{ label: tr('layout.pop_out'), icon: 'external-link', onSelect: () => popOut(id) }] : []);
+const BESIDE: Record<Edge, IconName> = { left: 'panel-left', right: 'panel-right', top: 'panel-top', bottom: 'panel-bottom' };
+const EDGE_ICON: Record<'left' | 'right' | 'bottom', IconName> = {
+  left: 'arrow-left-to-line',
+  right: 'arrow-right-to-line',
+  bottom: 'arrow-down-to-line',
+};
 /** Into another place as a tab, beside a place, to the window's edge. */
-function moveItems(id: string): MenuItem[] {
+function moveItems(id: string): MenuEntry[] {
   const others = shownPlaces().filter((p) => !p.place.tabs.includes(id) || p.place.tabs.length > 1);
   const near = (p: (typeof others)[number]) => p.place.tabs.find((x) => x !== id)!;
-  const none = [{ label: tr('layout.no_other_panels'), disabled: true }];
+  const none: MenuEntry[] = [{ label: tr('layout.no_other_panels'), icon: 'info', disabled: true }];
+  const panelIcon = (p: (typeof others)[number]): IconName => p.icon ?? 'app-window';
   const tabs = others.filter((p) => !p.place.tabs.includes(id) && canTab(id, near(p)));
   return [
     {
       label: tr('layout.menu_tab'),
-      submenu: tabs.length ? tabs.map((p) => ({ label: p.title, onSelect: () => place(id, { near: near(p), where: 'tab' }) })) : none,
+      icon: 'panels-top-left',
+      submenu: tabs.length ? tabs.map((p) => ({ label: p.title, icon: panelIcon(p), onSelect: () => place(id, { near: near(p), where: 'tab' }) })) : none,
     },
     ...(['left', 'right', 'top', 'bottom'] as Edge[]).map((e) => ({
       label: tr('layout.menu_beside', { side: SIDE(e) }),
-      submenu: others.length ? others.map((p) => ({ label: p.title, onSelect: () => place(id, { near: near(p), where: e }) })) : none,
+      icon: BESIDE[e],
+      submenu: others.length ? others.map((p) => ({ label: p.title, icon: panelIcon(p), onSelect: () => place(id, { near: near(p), where: e }) })) : none,
     })),
     { type: 'separator' },
-    ...(['left', 'right', 'bottom'] as Edge[]).map((e) => ({ label: tr('layout.menu_edge', { edge: WINDOW(e) }), onSelect: () => place(id, { edge: e }) })),
-  ] as MenuItem[];
+    ...(['left', 'right', 'bottom'] as const).map((e) => ({
+      label: tr('layout.menu_edge', { edge: WINDOW(e) }),
+      icon: EDGE_ICON[e],
+      onSelect: () => place(id, { edge: e }),
+    })),
+  ] as MenuEntry[];
 }
 
 // ---------------------------------------------------------------- where a drop lands
 // measured when a drag starts: every header (by its first tab), every tab's handle, every place's body, the layout's
 // area. A drop over a header goes in as a tab between the tabs it is between; over a body, on the side it is nearest
-// (its middle: a tab); within EDGE of the layout's edge, a whole column or row there.
+// (its middle: a tab); within EDGE of the layout's edge, a whole column or row there. Over the rail, a panel's switch
+// goes in between the switches it is between.
 type Rect = { id: string; x: number; y: number; w: number; h: number };
 /** A window's layout as drawn: its headers (by first tab), its tabs' handles, where each place is drawn (its first tab
  * → its view), each part of a split (`<split id>:<index>` → its view, so where two meet can take a drop) and the
@@ -326,14 +345,14 @@ export const refs = perScope(() => ({
   bodies: new Map<string, ViewRef>(),
   parts: new Map<string, ViewRef>(),
   area: null as ViewRef | null,
+  /** The rail, and each switch on it a person can move (by panel id). */
+  rail: null as ViewRef | null,
+  /** The logo at the rail's top: while a panel is moved, the place that closes it. */
+  home: null as ViewRef | null,
+  switches: new Map<string, ViewRef>(),
 }));
-const seen = scoped<{ headers: Rect[]; handles: Rect[]; bodies: Rect[]; parts: Rect[]; area: Rect | null }>({
-  headers: [],
-  handles: [],
-  bodies: [],
-  parts: [],
-  area: null,
-});
+type Seen = { headers: Rect[]; handles: Rect[]; bodies: Rect[]; parts: Rect[]; area: Rect | null; rail: Rect | null; home: Rect | null; switches: Rect[] };
+const seen = scoped<Seen>({ headers: [], handles: [], bodies: [], parts: [], area: null, rail: null, home: null, switches: [] });
 async function rect(id: string, r: ViewRef): Promise<Rect | null> {
   const m = await r.measure().catch(() => null);
   return m && m.bounds.size.width > 0 ? { id, x: m.pagePosition.x, y: m.pagePosition.y, w: m.bounds.size.width, h: m.bounds.size.height } : null;
@@ -341,21 +360,81 @@ async function rect(id: string, r: ViewRef): Promise<Rect | null> {
 const all = async (of: Map<string, ViewRef>) => (await Promise.all([...of].map(([id, r]) => rect(id, r)))).filter((x): x is Rect => !!x);
 async function measure() {
   const w = here();
-  const { headers, handles, bodies, parts, area } = refs();
-  const [h, t, b, p, a] = await Promise.all([all(headers), all(handles), all(bodies), all(parts), area ? rect('area', area) : null]);
-  w.run(() => seen.set({ headers: h, handles: t, bodies: b, parts: p, area: a }));
+  const { headers, handles, bodies, parts, area, rail, home, switches } = refs();
+  const [h, t, b, p, a, r, o, s] = await Promise.all([
+    all(headers),
+    all(handles),
+    all(bodies),
+    all(parts),
+    area ? rect('area', area) : null,
+    rail ? rect('rail', rail) : null,
+    home ? rect('home', home) : null,
+    all(switches),
+  ]);
+  w.run(() => seen.set({ headers: h, handles: t, bodies: b, parts: p, area: a, rail: r, home: o, switches: s }));
 }
 const inside = (r: Rect, p: { x: number; y: number }) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
 const titleOf = (id: string) => panels().find((p) => p.id === id)?.title ?? '';
 const EDGE = 24;
+/** How far around the rail's logo still counts as on it, so a finger (which hides what it is over) finds it. */
+const HOME_SLOP = 8;
+const grown = (r: Rect, by: number): Rect => ({ ...r, x: r.x - by, y: r.y - by, w: r.w + 2 * by, h: r.h + 2 * by });
 /** The window's size, for what is placed in it (the guide's card). */
 export const windowSize = scoped({ width: 1440, height: 900 });
+
+/** How far a chip that follows the pointer keeps from the window's edges. */
+const CHIP_EDGE = 8;
+/** A chip's one line with its padding, for keeping it off the window's foot. */
+const CHIP_LINE = 40;
+/** The widest a chip that follows the pointer gets; a longer title ends in … */
+const CHIP_MAX = 320;
+/** Where a chip that follows the point `at` goes (a drag's icon and title): `off` right of and below it, or left of it
+ * in the window's right half (anchored by its right side) and above it near the foot, never wider than the room on
+ * that side. So it stays whole inside the window, one line, without being measured first. */
+export function nearPoint(at: { x: number; y: number }, off = 12) {
+  const { width, height } = windowSize();
+  const left = at.x < width / 2;
+  const room = left ? width - CHIP_EDGE - (at.x + off) : at.x - off - CHIP_EDGE;
+  const below = at.y + off + CHIP_LINE <= height - CHIP_EDGE;
+  return {
+    ...(left ? { left: at.x + off } : { right: Math.max(CHIP_EDGE, width - (at.x - off)) }),
+    top: below ? at.y + off : Math.max(CHIP_EDGE, at.y - off - CHIP_LINE),
+    maxWidth: Math.max(0, Math.min(CHIP_MAX, room)),
+  };
+}
+/** Where a chip goes beside a mark from `left` to `x` (a drop's bar between tabs), centred on `y`: right of it, or left
+ * of it in the window's right half, never wider than the room on that side. */
+export function besideMark(x: number, left: number, y: number, gap = 8) {
+  const { width, height } = windowSize();
+  const right = x < width / 2;
+  const room = right ? width - CHIP_EDGE - (x + gap) : left - gap - CHIP_EDGE;
+  return {
+    ...(right ? { left: x + gap } : { right: Math.max(CHIP_EDGE, width - (left - gap)) }),
+    top: Math.max(CHIP_EDGE, Math.min(y - CHIP_LINE / 2, height - CHIP_EDGE - CHIP_LINE)),
+    maxWidth: Math.max(0, Math.min(CHIP_MAX, room)),
+  };
+}
 
 /** Where the dragged panel `id` lands with the pointer at `p`, drawn as the room it would take, or nowhere. */
 export function dropFor(id: string, p: { x: number; y: number }): Drop | null {
   const me = titleOf(id);
   const own = placeOf(id);
-  const { headers: hs, handles: ts, bodies: bs, parts: ps, area: a } = seen();
+  const { headers: hs, handles: ts, bodies: bs, parts: ps, area: a, rail, home, switches } = seen();
+  // the logo at the rail's top, a close target while a panel is moved: let go there, the panel closes as 关闭 does
+  if (home && inside(grown(home, HOME_SLOP), p)) return { ...home, label: tr('layout.drop_hide', { me }), hide: true };
+  // the rail: its switch goes in between the switches the pointer is between
+  if (rail && inside(rail, p) && railPanels().some((x) => x.id === id)) {
+    const others = railPanels()
+      .filter((x) => x.id !== id)
+      .map((x) => switches.find((r) => r.id === x.id))
+      .filter((r): r is Rect => !!r);
+    const { index, bar } = slotAmong(
+      others.map((r) => ({ x: r.y, w: r.h })),
+      p.y,
+      rail.y + 16,
+    );
+    return { ...rail, label: tr('layout.drop_move', { me }), bar: { x: rail.x + 8, y: bar - 2, w: rail.w - 16, h: 4 }, rail: index };
+  }
   // a header: a tab there, between the tabs the pointer is between
   const h = hs.find((r) => inside(r, p));
   if (h) {
@@ -462,11 +541,13 @@ export function follow(at: { x: number; y: number }) {
   dropAt.set(id ? dropFor(id, at) : null);
 }
 function drop(id: string, at: { x: number; y: number }, cancelled: boolean) {
-  const to: Target | undefined = cancelled ? undefined : dropFor(id, at)?.to;
+  const d = cancelled ? null : dropFor(id, at);
   draggingPanel.set(null);
   dropAt.set(null);
   dragAt.set(null);
-  if (to) place(id, to);
+  if (d?.hide) hide(id);
+  else if (d?.rail !== undefined) moveOnRail(id, d.rail);
+  else if (d?.to) place(id, d.to);
 }
 
 export function PanelBody(props: { children?: JSX.Element; testID?: string }) {

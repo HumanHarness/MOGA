@@ -41,6 +41,23 @@ export const KIND_LABEL: Record<string, Label> = {
   composition: DEFAULT_LABEL,
 };
 
+/** Each kind of item a package holds, as the Marketplace shows it (core/labels.ts ITEM_LOOK; a bundle is blue). */
+export const ITEM_LOOK = {
+  bundle: { label: 'blue', icon: 'box' },
+  component: { label: 'teal', icon: 'component' },
+  skill: { label: 'purple', icon: 'wand-sparkles' },
+  rule: { label: 'pink', icon: 'list-checks' },
+  lut: { label: 'clay', icon: 'palette' },
+  token: { label: 'amber', icon: 'swatch-book' },
+} as const satisfies Record<string, { label: Label; icon: IconName }>;
+/** Each kind of media file (图片, 视频, 音乐, 音效): its label and icon (core/labels.ts MEDIA_LOOK). */
+export const MEDIA_LOOK = {
+  image: { label: 'green', icon: 'image' },
+  video: { label: 'clay', icon: 'film' },
+  music: { label: 'pink', icon: 'music' },
+  sfx: { label: 'amber', icon: 'audio-lines' },
+} as const satisfies Record<string, { label: Label; icon: IconName }>;
+
 /**
  * A label as it is drawn: its ink (an icon) and the words on its container as tones; as classes, its container (a
  * bar, a tile, a pick box's name tab), the words on it, a wash of it behind words in the foreground colour, and its ink
@@ -55,6 +72,8 @@ export type Look = {
   wash: string;
   box: string;
   boxSoft: string;
+  /** the label's own colour, solid: what is drawn in it (a sound's waveform as far as it has played) */
+  solid: string;
 };
 export const LOOK: Record<Label, Look> = {
   blue: {
@@ -66,6 +85,7 @@ export const LOOK: Record<Label, Look> = {
     wash: 'bg-label-blue-container/40',
     box: 'bg-label-blue/25',
     boxSoft: 'bg-label-blue/12',
+    solid: 'bg-label-blue',
   },
   purple: {
     ink: 'label-purple',
@@ -76,6 +96,7 @@ export const LOOK: Record<Label, Look> = {
     wash: 'bg-label-purple-container/40',
     box: 'bg-label-purple/25',
     boxSoft: 'bg-label-purple/12',
+    solid: 'bg-label-purple',
   },
   pink: {
     ink: 'label-pink',
@@ -86,6 +107,7 @@ export const LOOK: Record<Label, Look> = {
     wash: 'bg-label-pink-container/40',
     box: 'bg-label-pink/25',
     boxSoft: 'bg-label-pink/12',
+    solid: 'bg-label-pink',
   },
   red: {
     ink: 'label-red',
@@ -96,6 +118,7 @@ export const LOOK: Record<Label, Look> = {
     wash: 'bg-label-red-container/40',
     box: 'bg-label-red/25',
     boxSoft: 'bg-label-red/12',
+    solid: 'bg-label-red',
   },
   clay: {
     ink: 'label-clay',
@@ -106,6 +129,7 @@ export const LOOK: Record<Label, Look> = {
     wash: 'bg-label-clay-container/40',
     box: 'bg-label-clay/25',
     boxSoft: 'bg-label-clay/12',
+    solid: 'bg-label-clay',
   },
   amber: {
     ink: 'label-amber',
@@ -116,6 +140,7 @@ export const LOOK: Record<Label, Look> = {
     wash: 'bg-label-amber-container/40',
     box: 'bg-label-amber/25',
     boxSoft: 'bg-label-amber/12',
+    solid: 'bg-label-amber',
   },
   green: {
     ink: 'label-green',
@@ -126,6 +151,7 @@ export const LOOK: Record<Label, Look> = {
     wash: 'bg-label-green-container/40',
     box: 'bg-label-green/25',
     boxSoft: 'bg-label-green/12',
+    solid: 'bg-label-green',
   },
   teal: {
     ink: 'label-teal',
@@ -136,6 +162,7 @@ export const LOOK: Record<Label, Look> = {
     wash: 'bg-label-teal-container/40',
     box: 'bg-label-teal/25',
     boxSoft: 'bg-label-teal/12',
+    solid: 'bg-label-teal',
   },
 };
 

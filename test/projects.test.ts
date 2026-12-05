@@ -92,7 +92,7 @@ test('an indexed folder lists the projects in it; exporting puts a copy there fo
 test('a new project holds its main composition, empty, titled in its language, made as a change in its history', async () => {
   const zh = await run('new_project', { name: '主合成项目', lang: 'zh-CN' });
   const doc = JSON.parse(fs.readFileSync(path.join(zh.dir, 'compositions', 'main.json'), 'utf8'));
-  assert.deepEqual(doc.meta, { title: '主合成', width: 1920, height: 1080, fps: 30, duration: 10, theme: 'light' });
+  assert.deepEqual(doc.meta, { title: '主合成', width: 1920, height: 1080, fps: 30, duration: 10, theme: 'light', background: 'transparent' });
   assert.deepEqual(doc.elements, []);
   assert.deepEqual(fs.readdirSync(path.join(zh.dir, 'compositions')), ['main.json']);
   const there = createContext(zh.dir);
@@ -101,32 +101,6 @@ test('a new project holds its main composition, empty, titled in its language, m
   assert.equal(log[0].message, '新项目的主合成');
   const en = await run('new_project', { name: 'Main project' });
   assert.equal(JSON.parse(fs.readFileSync(path.join(en.dir, 'compositions', 'main.json'), 'utf8')).meta.title, 'Main');
-  // a sample and a packed project come as they are
-  const s = await run('new_project', { name: '样例不变', sample: true, lang: 'zh' });
-  assert.ok(!fs.existsSync(path.join(s.dir, 'compositions', 'main.json')));
-  assert.equal(s.composition, undefined);
-});
-
-test('the sample project is copied, never opened in place, and a second ask opens the same copy', async () => {
-  const a = await run('new_project', { name: 'MOGA 样例工程', sample: true });
-  assert.notEqual(path.resolve(a.dir), path.resolve('examples/sample'));
-  assert.ok(fs.existsSync(path.join(a.dir, 'compositions', 'promo.json')));
-  assert.ok(fs.existsSync(path.join(a.dir, 'media', 'postcard.webp')));
-  assert.equal(JSON.parse(fs.readFileSync(path.join(a.dir, 'moga.json'), 'utf8')).name, 'MOGA 样例工程');
-  // the copy is the person's: a change there stays there
-  fs.writeFileSync(path.join(a.dir, 'compositions', 'promo.json'), '{}');
-  const b = await run('new_project', { name: 'MOGA 样例工程', sample: true });
-  assert.equal(b.id, a.id);
-  assert.notEqual(fs.readFileSync('examples/sample/compositions/promo.json', 'utf8'), '{}');
-});
-
-test('the sample comes in the language asked for: Chinese for zh, English otherwise', async () => {
-  const en = await run('new_project', { name: 'MOGA sample project', sample: true, lang: 'en-US' });
-  assert.ok(fs.existsSync(path.join(en.dir, 'compositions', 'moga-promo.json')));
-  assert.ok(!fs.existsSync(path.join(en.dir, 'compositions', 'promo.json')));
-  assert.equal(JSON.parse(fs.readFileSync(path.join(en.dir, 'moga.json'), 'utf8')).lang, 'en');
-  const zh = await run('new_project', { name: 'MOGA 樣例專案', sample: true, lang: 'zh-Hant' });
-  assert.ok(fs.existsSync(path.join(zh.dir, 'compositions', 'promo.json')));
 });
 
 test('a project packed as one .moga file opens as a new project, the same either way between desktop and web', async () => {
@@ -152,4 +126,138 @@ test('reveal shows a file that is there and refuses one that is not', async () =
   // the file manager may be missing here: spawning it never fails the operation
   assert.equal((await run('reveal', { path: 'out/样例 测试.mp4' })).path, path.join(ctx.outDir, '样例 测试.mp4'));
   await assert.rejects(run('reveal', { path: 'out/nope.mp4' }), /no such file/);
+});
+
+test("the start screen's menu: rename, duplicate, take off the list, delete to the Trash or for good, never the open one", async () => {
+  const { startWorking, stopWorking } = await import('../agent/working.ts');
+  const { onClosed } = await import('../ops/projects.ts');
+  const heard: string[] = [];
+  onClosed.add((id) => heard.push(id));
+  const a = await run('new_project', { name: '要改名的片子' });
+  // renamed in its moga.json; the folder and the id stay
+  const r = await run('rename_project', { id: a.id, name: '新名字' });
+  assert.equal(r.id, a.id);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(a.dir, 'moga.json'), 'utf8')).name, '新名字');
+  assert.equal((await run('list_projects', {})).find((p: any) => p.id === a.id).name, '新名字');
+  // a copy beside it, without out/, a project of its own; a second copy of the same name gets its own folder
+  fs.mkdirSync(path.join(a.dir, 'out'), { recursive: true });
+  fs.writeFileSync(path.join(a.dir, 'out', 'big.mp4'), 'x');
+  const c = await run('duplicate_project', { id: a.id, name: '新名字 副本' });
+  assert.notEqual(c.id, a.id);
+  assert.equal(path.dirname(c.dir), path.dirname(a.dir));
+  assert.equal(c.name, '新名字 副本');
+  assert.ok(fs.existsSync(path.join(c.dir, 'compositions', 'main.json')));
+  assert.ok(!fs.existsSync(path.join(c.dir, 'out')));
+  const c2 = await run('duplicate_project', { id: a.id, name: '新名字 副本' });
+  assert.equal(c2.dir, `${c.dir}-2`);
+  // off the list, its folder kept
+  assert.deepEqual(await run('forget_project', { id: c2.id }), { id: c2.id });
+  assert.ok(!(await run('list_projects', {})).some((p: any) => p.id === c2.id));
+  assert.ok(fs.existsSync(path.join(c2.dir, 'moga.json')));
+  // the project this call runs in, and one the AI is answering in, are not deleted
+  const self = await run('open_project', { dir: ctx.project.dir });
+  await assert.rejects(run('delete_project', { id: self.id, trash: false }), /this project is open/);
+  const k = startWorking(c.dir);
+  await assert.rejects(run('delete_project', { id: c.id, trash: false }), /the AI is answering/);
+  stopWorking(k);
+  assert.ok(fs.existsSync(path.join(c.dir, 'moga.json')));
+  // for good: the folder, its history and renders go, and so does its line in the list
+  fs.mkdirSync(path.join(c.dir, 'out'), { recursive: true });
+  const gone = await run('delete_project', { id: c.id, trash: false });
+  assert.equal(gone.trashed, false);
+  assert.ok(!fs.existsSync(c.dir));
+  assert.ok(!(await run('list_projects', {})).some((p: any) => p.id === c.id));
+  assert.deepEqual(heard, [c.id]);
+  // to the Trash (here the freedesktop.org one, under the data home): the folder is there, with where it came from
+  const prev = process.env.XDG_DATA_HOME;
+  process.env.XDG_DATA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-data-'));
+  const prevPath = process.env.PATH;
+  // no gio: the Trash is written by hand, as on a Linux without GLib's tools
+  process.env.PATH = '';
+  try {
+    const t = await run('delete_project', { id: a.id });
+    assert.equal(t.trashed, true);
+    assert.ok(!fs.existsSync(a.dir));
+    const trash = path.join(process.env.XDG_DATA_HOME, 'Trash');
+    const [name] = fs.readdirSync(path.join(trash, 'files'));
+    assert.ok(fs.existsSync(path.join(trash, 'files', name!, 'moga.json')));
+    assert.match(
+      fs.readFileSync(path.join(trash, 'info', `${name}.trashinfo`), 'utf8'),
+      new RegExp(`Path=${encodeURI(a.dir).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`),
+    );
+    assert.ok(!(await run('list_projects', {})).some((p: any) => p.id === a.id));
+  } finally {
+    process.env.PATH = prevPath;
+    if (prev === undefined) delete process.env.XDG_DATA_HOME;
+    else process.env.XDG_DATA_HOME = prev;
+  }
+  // a project whose folder is gone already only leaves the list
+  const m = await run('new_project', { name: '已经没了' });
+  fs.rmSync(m.dir, { recursive: true });
+  assert.equal((await run('delete_project', { id: m.id })).trashed, false);
+  assert.ok(!(await run('list_projects', {})).some((p: any) => p.id === m.id));
+  await assert.rejects(run('delete_project', { id: 'p0000000000' }), /no project with id/);
+});
+
+test('close: true deletes a project open elsewhere: its turn stops, its live updates end, its handler goes', async () => {
+  const { startWorking, stopWorking, workingIn } = await import('../agent/working.ts');
+  const { createHandler, listen, servedProjects, withProjects } = await import('../server/http.ts');
+  const p = await run('new_project', { name: '开着的片子' });
+  // served as `moga serve` serves every project beside its own, at /p/<id>/
+  const served = servedProjects((dir) => {
+    const c = { ...createContext(dir), surface: 'cli' as const };
+    return { handler: createHandler(c.project, { registry, ctx: c }), ctx: c };
+  });
+  const srv = await listen(withProjects(createHandler(ctx.project, { registry, ctx }), served.of));
+  const base = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+  try {
+    // a window on it: its live updates watch its folder
+    const events = await fetch(`${base}/p/${p.id}/api/events`);
+    const reader = events.body!.getReader();
+    assert.match(new TextDecoder().decode((await reader.read()).value), /retry/);
+    assert.deepEqual(served.ids(), [p.id]);
+    // and the AI answering in it, stopped the way the stop button stops it
+    let stopped = 0;
+    const turn = startWorking(p.dir, () => {
+      stopped++;
+      setTimeout(() => stopWorking(turn), 30);
+    });
+    const del = (input: object) =>
+      fetch(`${base}/api/ops/delete_project`, { method: 'POST', body: JSON.stringify(input) }).then((r) => r.json() as Promise<any>);
+    // without close it is refused, as before
+    assert.match((await del({ id: p.id, trash: false })).error, /the AI is answering/);
+    assert.equal(stopped, 0);
+    const r = await del({ id: p.id, trash: false, close: true });
+    assert.equal(r.ok, true, r.error);
+    assert.equal(stopped, 1);
+    assert.equal(workingIn(p.dir), false);
+    // its handler is dropped and its live updates ended (the folder watch closed)
+    assert.deepEqual(served.ids(), []);
+    assert.equal((await reader.read()).done, true);
+    assert.ok(!fs.existsSync(p.dir));
+    assert.ok(!(await run('list_projects', {})).some((x: any) => x.id === p.id));
+    // asked for again, it is not served
+    assert.equal((await fetch(`${base}/p/${p.id}/api/ops/info`, { method: 'POST', body: '{}' })).status, 404);
+  } finally {
+    srv.close();
+  }
+});
+
+test('close: true from the window on the project itself; never from an agent working in it', async () => {
+  const q = await run('new_project', { name: '自己开着的片子' });
+  const there = createContext(q.dir);
+  // an agent's turn in it (moga mcp --by) and an outside agent's MCP server in it keep their floor
+  await assert.rejects(
+    registry.run('delete_project', { id: q.id, close: true }, { ...there, by: { chat: 'c1', message: 'm1' } }),
+    /an agent works in this project/,
+  );
+  await assert.rejects(registry.run('forget_project', { id: q.id, close: true }, { ...there, surface: 'mcp' }), /an agent works in this project/);
+  // without close the Studio is refused, as before
+  await assert.rejects(registry.run('delete_project', { id: q.id, trash: false }, { ...there, surface: 'http' }), /this project is open/);
+  // off the list from its own window, then deleted from it
+  assert.deepEqual(await registry.run('forget_project', { id: q.id, close: true }, { ...there, surface: 'http' }), { id: q.id });
+  await run('open_project', { dir: q.dir });
+  const gone = (await registry.run('delete_project', { id: q.id, trash: false, close: true }, { ...there, surface: 'http' })) as { trashed: boolean };
+  assert.equal(gone.trashed, false);
+  assert.ok(!fs.existsSync(q.dir));
 });

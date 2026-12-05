@@ -1,0 +1,33 @@
+// The pointer's shape over the Studio, one rule per kind of thing under it, so the same gesture always looks the same.
+// Views set it with `style={{ cursor: … }}` from these, never a string of their own.
+//
+// - Time moved by a sideways drag (a play bar, a range's ends, the space around the preview's frame): the hand, open
+//   on hover and closed while held (scrubCursor).
+// - Something picked up and moved somewhere else (a panel by its header, tab or rail switch; a preview tab; the
+//   selection toolbar and a comment's card by their empty surface; a curve's point): the same hand (dragCursor).
+// - A number changed by dragging across it (a value field, a score chip): the sideways arrows (VALUE_DRAG).
+// - A line between two things moved sideways (the compare wipe): the column resize arrows (DIVIDER).
+// - A place a point is set on precisely (the easing curve's box): the crosshair (PRECISE).
+// - A button that takes no press right now: not-allowed (DISABLED).
+// - Something pressed to open it, that is not a button (a tick on the play bar): the pointing hand (POINTER).
+// Panel splitters and links take NSH's own (the resize arrows, the pointing hand), and the frame itself keeps the
+// arrow: a click picks, a drag boxes or circles.
+
+export type Cursor = 'grab' | 'grabbing' | 'ew-resize' | 'col-resize' | 'crosshair' | 'not-allowed' | 'pointer' | 'default';
+
+/** Over something whose sideways drag moves time: open while the pointer rests on it, closed while it is held. */
+export const scrubCursor = (held: boolean): Cursor => (held ? 'grabbing' : 'grab');
+/** Over something picked up and moved (a panel, a tab, the toolbar, a curve's point): the same hand. */
+export const dragCursor = (held: boolean): Cursor => (held ? 'grabbing' : 'grab');
+/** A number dragged across to change it. */
+export const VALUE_DRAG: Cursor = 'ew-resize';
+/** A divider dragged sideways. */
+export const DIVIDER: Cursor = 'col-resize';
+/** A box a point is set on precisely. */
+export const PRECISE: Cursor = 'crosshair';
+/** A button that takes no press right now. */
+export const DISABLED: Cursor = 'not-allowed';
+/** The plain arrow: where a press picks (the preview's frame) or nothing is dragged. */
+export const ARROW: Cursor = 'default';
+/** Something pressed to open it that is not drawn as a button. */
+export const POINTER: Cursor = 'pointer';

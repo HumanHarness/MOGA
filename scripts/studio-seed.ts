@@ -2,7 +2,9 @@
 // review notes, a reference video with a mark, and a conversation with messages (written, not generated, so no model
 // is needed). Prints the project's folder.
 // `--lang en` writes everything a person or the agent says in English (the Studio's English pictures), else Chinese.
-//   node scripts/studio-seed.ts [--reference <video>] [--lang en]   then   node cli/moga.ts serve --project <dir> --port 8790
+// `--nested` adds compositions nested in others (badge used once, stamp three times; studio/test/used-in.test.tsx), and
+// a reel of two shots stacked in one place that play one after the other (studio/test/nested-pick.test.tsx).
+//   node scripts/studio-seed.ts [--reference <video>] [--lang en] [--nested]   then   node cli/moga.ts serve --project <dir> --port 8790
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -232,7 +234,9 @@ fs.writeFileSync(
             ],
             tools: [
               { name: 'mark_example', input: { composition: 'teaser', scope: 'frame', t: 6.2 }, ok: true, at: 0 },
-              { name: 'patch_composition', input: { name: 'teaser' }, ok: true, at: found.length },
+              { name: 'look', input: { composition: 'teaser', element: 'cta', t: 6.2 }, ok: true, at: 0 },
+              // a sticker that was over the button, taken away: gone, its chip cannot be pressed
+              { name: 'patch_composition', input: { name: 'teaser', patch: [{ op: 'remove', path: '/elements/sticker' }] }, ok: true, at: found.length },
               { name: 'set_props', input: { composition: 'teaser', element: 'cta' }, ok: true, at: found.length },
               { name: 'lint', input: { composition: 'teaser' }, ok: true, at: found.length },
             ],
@@ -265,6 +269,45 @@ await registry.run(
   },
   outsider,
 );
+if (process.argv.includes('--nested')) {
+  const card = (title: string, id: string, fill: string) => ({
+    version: 2,
+    meta: { title, width: 1920, height: 1080, fps: 30, duration: 2, background: '{md.sys.color.surface-container}' },
+    elements: [
+      { id: `${id}-box`, type: 'shape', props: { x: 960, y: 540, w: 900, h: 400, radius: 48, fill } },
+      { id: `${id}-text`, type: 'text', props: { text: title, x: 960, y: 540, fontSize: 120, color: '{md.sys.color.on-primary-container}' } },
+    ],
+  });
+  const nest = (id: string, composition: string, start: number, end: number, y = 540) => ({
+    id,
+    type: 'composition',
+    start,
+    end,
+    props: { composition, x: 960, y, w: 960, h: 540 },
+  });
+  const film = (title: string, elements: unknown[]) => ({
+    version: 2,
+    meta: { title, width: 1920, height: 1080, fps: 30, duration: 8, background: '{md.sys.color.surface}' },
+    elements,
+  });
+  await run('put_composition', { name: 'badge', composition: card(L('徽章', 'Badge'), 'badge', '{md.sys.color.primary-container}') });
+  await run('put_composition', { name: 'stamp', composition: card(L('印章', 'Stamp'), 'stamp', '{md.sys.color.tertiary-container}') });
+  await run('put_composition', {
+    name: 'intro',
+    composition: film(L('片头', 'Intro'), [nest('badge-a', 'badge', 1, 3, 300), nest('stamp-a', 'stamp', 3, 5, 780)]),
+  });
+  await run('put_composition', { name: 'outro', composition: film(L('片尾', 'Outro'), [nest('stamp-b', 'stamp', 0, 2), nest('stamp-c', 'stamp', 4, 8)]) });
+  // shots stacked in one place, each element spanning the whole reel as nests made before they took their own length:
+  // shot-one plays 0–2 s on top, shot-two from 4 s under it (studio/test/nested-pick.test.tsx)
+  await run('put_composition', { name: 'shot-one', composition: card(L('第一镜', 'Shot one'), 'one', '{md.sys.color.primary-container}') });
+  await run('put_composition', { name: 'shot-two', composition: card(L('第二镜', 'Shot two'), 'two', '{md.sys.color.tertiary-container}') });
+  const full = (id: string, composition: string, start: number) => ({
+    id,
+    type: 'composition',
+    props: { composition, x: 960, y: 540, w: 1920, h: 1080, start },
+  });
+  await run('put_composition', { name: 'reel', composition: film(L('样片', 'Reel'), [full('shot-two', 'shot-two', 4), full('shot-one', 'shot-one', 0)]) });
+}
 await clipsSettled();
 await ctx.renderer.close();
 console.log(dir);

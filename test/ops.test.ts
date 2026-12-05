@@ -178,9 +178,19 @@ test('add_sound puts an imported file under the video and refuses one that is no
     const { compile } = await import('../core/core.ts');
     const c = compile(ctx.project.stageDoc('teaser'), ctx.project.tokens());
     assert.deepEqual(c.meta.sounds, [
-      { src: '/media/bgm.mp3', at: 0.5, dur: c.frames / c.meta.fps - 0.5, fadeOut: 1 },
-      { src: '/media/bgm.mp3', at: 0, dur: 2 },
+      { src: '/media/bgm.mp3', id: 'bgm', at: 0.5, dur: c.frames / c.meta.fps - 0.5, fadeOut: 1 },
+      { src: '/media/bgm.mp3', id: 'bgm-2', at: 0, dur: 2 },
     ]);
+    // and each is a track of its own on the timeline, under the picture
+    const tl = await run('timeline', { composition: 'teaser' });
+    assert.deepEqual(
+      tl.tracks.filter((t: any) => t.type === 'audio').map((t: any) => [t.track, t.parts[0].start, t.parts[0].end]),
+      [
+        ['bgm', 0.5, +(c.frames / c.meta.fps).toFixed(3)],
+        ['bgm-2', 0, 2],
+      ],
+    );
+    assert.equal(tl.tracks.at(-1).type, 'audio');
     await assert.rejects(run('add_sound', { composition: 'teaser', src: 'media/none.mp3' }), /import_file/);
     await assert.rejects(run('add_sound', { composition: 'teaser', src: 'media:none' }), /not a file of this project/);
   } finally {
@@ -549,4 +559,29 @@ test("a sound's volume is keyframed into a curve, its other props are not; allow
   } finally {
     await run('put_composition', { name: 'teaser', composition: keep });
   }
+});
+
+test('groups over the same frames are layers, not shots: no gap and no hard cut between them; shots with a gap still have both', async () => {
+  const dot = (id: string) => ({ id, type: 'shape', props: { x: 200, y: 200, w: 40, h: 40 }, allow: { overlap: 'layers' } });
+  const lint = async (elements: unknown[]) => {
+    await run('put_composition', {
+      name: 'levels',
+      composition: { version: 2, meta: { width: 400, height: 400, fps: 10, duration: 6, theme: 'light' }, elements },
+    });
+    return ((await run('lint', { composition: 'levels', render: false })).issues as { rule: string; element?: string }[])
+      .filter((x) => x.rule === 'timeline/gap' || x.rule === 'continuity/hard-cut')
+      .map((x) => [x.rule, x.element]);
+  };
+  // a picture's levels, drawn coarse to fine, all for the whole of it
+  const levels = ['blocks', 'forms', 'details'].map((id) => ({ id, type: 'composition', elements: [dot(`${id}-1`)] }));
+  assert.deepEqual(await lint(levels), []);
+  // two shots, a second's gap between them
+  const shots = [
+    { id: 'one', type: 'composition', start: 0, end: 2, elements: [dot('a')] },
+    { id: 'two', type: 'composition', start: 3, end: 6, elements: [dot('b')] },
+  ];
+  assert.deepEqual(await lint(shots), [
+    ['timeline/gap', 'two'],
+    ['continuity/hard-cut', 'two'],
+  ]);
 });

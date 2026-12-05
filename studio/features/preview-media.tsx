@@ -137,6 +137,7 @@ export function MediaStage(props: { path: string }) {
               max={Number.isFinite(d()) ? d() : 1}
               step={0.1}
               onChange={(v) => seekSound(props.path, v)}
+              time
               label={tr('preview.heard')}
               text={clockOf(t())}
             />

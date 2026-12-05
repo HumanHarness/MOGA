@@ -14,6 +14,14 @@ _Avoid_: workspace, repo
 A video with its own size, frame rate and length, made of elements and other compositions. A composition placed inside another is still a composition, written inline or referenced by name.
 _Avoid_: scene, group, precomp, sub-composition, clip, shot
 
+**Crop**:
+The region of a nested composition a composition element shows (`crop: { x, y, w, h }`, in that composition's own pixels), fitted into the element's box. The composition itself is unchanged; another element can show another region of it.
+_Avoid_: mask, region of interest, viewport
+
+**Trim**:
+Moving a composition element's start or end on the clock of the composition that holds it; trimming the start moves its `in` by as much, so what plays stays at the same moments.
+_Avoid_: cut (a cut is a transition), in/out points
+
 **Main composition**:
 The composition a new project starts with, `main` (主合成, Main in English): empty, 1920×1080 at 30 fps for 10 seconds, open in the preview as the project opens, so the person and the Agent build there instead of starting another. It is an ordinary composition, renamed, resized or deleted like any; the sample project and an opened project file have none of their own.
 _Avoid_: default composition, root composition, entry composition, 默认合成
@@ -59,12 +67,16 @@ A component packed into one file at one version, which another project imports a
 _Avoid_: plugin, library, dependency (an imported package is a copy, not a reference)
 
 **Bundle**:
-A package that holds a library folder's worth of items (components, skills, rules, colour looks, tokens), imported whole or item by item.
+A package that holds a library folder's worth of items (compositions, components, skills, rules, colour looks, tokens, media), or the items picked in the library, imported whole or item by item into the open project.
 _Avoid_: pack (in code; 素材包 in Chinese copy), kit, collection
 
 **Project package**:
 A package that holds a whole project's compositions and what they need (its components, tokens, skills, taste and the media its compositions use), listed on the Hub beside components and bundles; importing one always opens it as a new project, never into an open one.
-_Avoid_: template, project bundle, public project (a cloud save made public: the whole folder, under any license, one snapshot, on the start screen rather than the market)
+_Avoid_: template, project bundle, public project (the older way to share a project, moved into the Marketplace as project packages)
+
+**Media package**:
+A package of pictures, video and sound only, each file with what it is (picture, video or sound; music, sound effect, footage, texture…; its length, size, loop and credit), listed on the Hub under its type and imported file by file into the project's media. Its licence is CC0, CC-BY or CC-BY-SA.
+_Avoid_: media bundle, asset pack, stock pack, sound pack (in code; 音效包 in Chinese copy is fine)
 
 **Item**:
 One thing a bundle holds, listed on the Hub on its own and imported alone; it carries its bundle's license, and the bundle's tokens it uses come with it.
@@ -90,13 +102,29 @@ _Avoid_: adapter (HyperFrames' own word for its runtime plugins), integration, p
 A snapshot of a whole project kept on MOGA Hub that only its owner sees and opens, on any computer they sign in on; each account keeps up to its quota.
 _Avoid_: backup, upload (saving is never publishing)
 
+**Private package**:
+A package a person published that only lives in their private space: it opens by its link (its page, its file) for them and for MOGA, but is in no list, search or hot tags, and its pages say noindex. Every upload starts private unless its publisher is trusted; it counts toward the private space's quota (1 GB) with their cloud saves.
+_Avoid_: secret, hidden, draft, unlisted (unlisting is the publisher taking a package off the Hub entirely)
+
+**Publication request** (申请公开):
+A package's owner asking MOGA to list their private package on the Marketplace; MOGA approves it (the package becomes public) or rejects it with a reason the owner reads. An update of a public package from an owner who is not trusted is reviewed on its own, while the version approved before stays listed.
+_Avoid_: submission, moderation ticket
+
+**Trusted publisher**:
+A person MOGA marked trusted: what they publish is public at once, with no publication request, and MOGA can still take it down with a reason.
+_Avoid_: verified (a word for who someone is, not for what MOGA lets them do), whitelisted
+
 **Auto sync**:
 A setting of a computer that keeps every project MOGA works on in step with its cloud save: it saves what changed here and takes in another computer's save, and when both changed it stops at a conflict for the person to settle.
 _Avoid_: merge, live collaboration (two computers never edit one copy at once, and nothing is merged but the version history)
 
+**Sample project**:
+MOGA's own short film with its footage, pictures and music, to try things on and where the onboarding tour runs: the official project package @moga/sample (or @moga/sample-en), opened from the Marketplace as a copy of one's own; MOGA does not ship it.
+_Avoid_: demo project, template, starter
+
 **Public project**:
-One cloud save its owner published, under a license, for anyone to find and open a copy of; later saves stay private until published again.
-_Avoid_: template, shared project, fork (an opened copy is the opener's own), project package (a versioned package of a project's compositions and what they need, in the market)
+A cloud save its owner made public before projects were packages. The ones under an open license moved into the Marketplace as project packages; the others can still be opened by their id, and no new one is made.
+_Avoid_: for anything new (a project is shared as a project package), shared project, fork (an opened copy is the opener's own)
 
 **Asset**:
 A reusable element template that elements in any composition start from.
@@ -111,12 +139,16 @@ A PDF, Word file or notes a person brings for the agent to read and cite by page
 _Avoid_: attachment, file (for this), knowledge base. A composition's JSON is its file, not a document, when talking to a person.
 
 **Description**:
-What a media file, component, motion preset, asset or composition shows, in words and timed spans ("0–3 s: a hand pours coffee"), written once someone has looked at it, so the next search finds it by those words instead of looking again.
+What a media file, component, motion preset, asset or composition shows, in words and timed spans ("0–3 s: a hand pours coffee"), written once someone has looked at it, so the next search finds it by those words instead of looking again. A package carries its items' descriptions, so the Marketplace and an agent read what a thing is without downloading it.
 _Avoid_: annotation, caption, note, mark, marker
 
 **Transition**:
 How a nested composition replaces the one before it, while that one plays on under it for the transition's length.
 _Avoid_: cut (except the transition that is none), wipe (as the general word)
+
+**Tag**:
+A short word or two a person or the agent puts on a library item ("lower-third", "minimal", "片头") so the library filters by it and, once published, the Marketplace finds and groups the package by it. Written one way everywhere: trimmed, Latin letters lowercase, spaces as hyphens, at most 24 characters, any language; the agent writes short English ones unless the person works in another language. A package's tags are what its items carry, unless its publisher chose others; the most used ones on the Hub are its hot tags (热门标签).
+_Avoid_: label (a colour), category, keyword, topic; a waitlist "tag" (who someone is) is not a tag
 
 **Label**:
 The colour a composition or element is shown in across the Studio (its icon, its bar on the timeline, its box on the preview), one of eight named colours. Each kind of element has its own; a composition takes the one the Agent or a person gives it, with an icon from a fixed set, so several compositions are told apart at a glance.
@@ -220,6 +252,10 @@ _Avoid_: tool (for this), command, endpoint, API
 The app where a person watches compositions and gives feedback.
 _Avoid_: editor, dashboard
 
+**Pick**:
+The elements (and the stretch of time) a person points at in the Studio, to talk about. A press on an element adds it or takes it out, on the frame, in the element list and on a nearby chip alike; a press on nothing clears it ([decision](docs/decisions/studio.md#selection-model)).
+_Avoid_: pick mode, focus (for this)
+
 **Chat**:
 A conversation in which an agent works on a project for a person.
 _Avoid_: session, thread
@@ -256,8 +292,12 @@ _Avoid_: handbook, craft, playbook
 Painting a composition's frames into a video file.
 _Avoid_: export (for this), encode
 
+**Ground**:
+What a composition paints behind its elements: its `meta.background` (a colour token or a colour), or nothing when that is `"transparent"`, as a new composition starts. Where nothing is painted, the Studio's preview shows its own panel, a still PNG, a WebM or a ProRes 4444 .mov keeps the transparency, and an MP4 is black. A composition that names no background is from before and paints the surface.
+_Avoid_: canvas colour, backdrop
+
 **Transparent render**:
-A render with no ground (`render { transparent }`): the composition's background is left out and the video keeps its alpha channel, in a WebM (VP9) or a ProRes 4444 .mov, to lay a motion graphic over other footage in an editor. MP4 has no alpha.
+A render with no ground (`render { transparent }`, or any WebM or ProRes render of a composition whose ground is transparent): the composition's background is left out and the video keeps its alpha channel, in a WebM (VP9) or a ProRes 4444 .mov, to lay a motion graphic over other footage in an editor. MP4 has no alpha: it is black there.
 _Avoid_: alpha export, green screen
 
 **Rendered alone**:

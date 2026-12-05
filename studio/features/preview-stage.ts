@@ -41,6 +41,7 @@ export const st = perScope(() => ({
   hitWaiter: null as ((r: Hit) => void) | null,
   pickWaiter: null as ((r: Picked) => void) | null,
   nearWaiter: null as ((r: Near[]) => void) | null,
+  drawnWaiter: null as ((r: Near[]) => void) | null,
   timer: undefined as ReturnType<typeof setInterval> | undefined,
   /** The hit questions in order: the stage answers in order, and each waits for the one before. */
   hits: Promise.resolve() as Promise<unknown>,
@@ -191,6 +192,9 @@ scopeEffect(() => {
   return () => clearTimeout(t);
 });
 export const hovered = scoped<{ layer: string; box: Region } | null>(null);
+/** Each element's main colours in the theme shown, as the stage reads them from its props after every load and theme
+ * (core/element-colors.ts): the dots after its name in the element list and the toolbar's chips. */
+export const colorsOf = scoped<Record<string, string[]>>({});
 
 /** Where each picked element is drawn on the frame shown, as the stage says after every frame: the outlines follow
  * them as the playhead moves, and one not on screen has none. `key` names the picks it answers for. */
@@ -291,6 +295,8 @@ export function onMessage(data: string) {
   } else if (m.type === 'hit')
     st().hitWaiter?.({ scene: m.scene ?? '', layers: (m.layers as string[]) ?? [], boxes: (m as { boxes?: Record<string, Region> }).boxes ?? {} });
   else if (m.type === 'near') st().nearWaiter?.(((m as { near?: Near[] }).near ?? []) as Near[]);
+  else if (m.type === 'colors') colorsOf.set((m as { colors?: Record<string, string[]> }).colors ?? {});
+  else if (m.type === 'drawn') st().drawnWaiter?.(((m as { drawn?: Near[] }).drawn ?? []) as Near[]);
   else if (m.type === 'pick') {
     const r = m as unknown as Picked & { hover: boolean };
     if (r.hover) hovered.set(r.layers[0] ?? null);
@@ -451,6 +457,23 @@ export function near(layers: string[], max?: number) {
         if (!untracked(ready)) return resolve([]);
         st().nearWaiter = resolve;
         post({ type: 'near', layers, ...(max ? { max } : {}) });
+        setTimeout(() => resolve([]), 3000);
+      }),
+    );
+  const r = st().hits.then(ask, ask);
+  st().hits = r;
+  return r;
+}
+
+/** Every element and nested composition drawn on the frame shown, with its box (gap 0); asked in line with the hits. */
+export function drawn() {
+  const w = here();
+  const ask = () =>
+    new Promise<Near[]>((resolve) =>
+      w.run(() => {
+        if (!untracked(ready)) return resolve([]);
+        st().drawnWaiter = resolve;
+        post({ type: 'drawn' });
         setTimeout(() => resolve([]), 3000);
       }),
     );

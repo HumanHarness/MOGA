@@ -25,7 +25,7 @@ export const APP_ONLY = new Set(
     'beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out list_prices set_price ' +
     'list_skills list_chats get_chat chat_context new_chat chat_send stop_chat withdraw_message answer_agent rename_chat delete_chat ' +
     'create_assignment send_to_assignment wait_assignments list_assignments read_assignment resolve_assignment orchestration set_orchestration ' +
-    'list_projects working_projects open_project indexed_folders index_folder export_project pack_project export_feedback reveal open_pack new_project use_project ' +
+    'list_projects working_projects open_project indexed_folders index_folder export_project pack_project export_feedback reveal open_pack new_project use_project rename_project duplicate_project forget_project delete_project ' +
     'jobs cancel ci undo_state pending_changes review_change edit_change list_fonts list_plugins clip_height upload_part ' +
     // what the person does in the Studio: settling and scoring feedback, the library's dimensions and phrases
     'set_note_status review_note rate_example list_dimensions set_dimension remove_dimension list_phrases set_phrase'
@@ -46,7 +46,7 @@ export const STUDIO_ONLY = new Set(
     'hub_sign_in hub_sign_in_check hub_sign_out hub_me hub_profile hub_mine hub_favorites hub_favorite hub_unfavorite hub_publish hub_update hub_yank hub_unlist hub_relist hub_delete clean ' +
     // what the person does with their own files and machine: a picture dropped on the Studio, a Hub card's cover, the
     // folders they keep projects in, a .moga file they open, a bug report they send
-    'read_picture hub_cover indexed_folders index_folder open_pack export_logs'
+    'read_picture hub_cover indexed_folders index_folder open_pack export_logs rename_project duplicate_project forget_project delete_project'
   ).split(' '),
 );
 /** Operations another one already covers for an agent: search finds and lists every kind, lookup opens any ref, remove
@@ -54,6 +54,8 @@ export const STUDIO_ONLY = new Set(
  * agent names one, but neither MCP's tool list nor load_tools offers them. */
 export const REPLACED: Record<string, string> = {
   elements_at: 'timeline',
+  // the preview's way up a level; list_compositions says what each composition nests
+  used_in: 'list_compositions',
   diff: 'history',
   changes: 'history',
   show: 'history',
@@ -139,6 +141,7 @@ export const AREAS: [string, string[]][] = [
       'read_document',
       'remove',
       'folder',
+      'tag',
       'import_item',
       'export_item',
       'update_original',
@@ -150,7 +153,20 @@ export const AREAS: [string, string[]][] = [
   ['Files on disk', ['write', 'edit', 'ls', 'find', 'grep', 'bash']],
   [
     'Packages and MOGA Hub',
-    ['pack_component', 'pack_folder', 'folder_bundle', 'pack_project_package', 'import_package', 'downloads', 'fetch_media', 'media_state'],
+    [
+      'pack_component',
+      'pack_folder',
+      'folder_bundle',
+      'pack_project_package',
+      'pack_media',
+      'set_media_info',
+      'media_credits',
+      'package_tags',
+      'import_package',
+      'downloads',
+      'fetch_media',
+      'media_state',
+    ],
   ],
 ];
 

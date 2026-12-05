@@ -4,6 +4,8 @@
 // small ways; layout, colours and motion are the same document painted by the same runtime. Where the browser can paint
 // an element into a canvas itself (HTML-in-Canvas, Chromium 157+), snapdom uses that instead of the SVG image.
 import { snapdom } from '@zumer/snapdom';
+import { MATTE } from '../../core/ground.ts';
+import { textZoom, unzoomed } from '../../runtime/text-zoom.ts';
 
 type W = Window & { mogaCapture(scale: number, alpha?: boolean): Promise<HTMLCanvasElement>; mogaSettled(): Promise<void> };
 const w = window as unknown as W;
@@ -13,7 +15,25 @@ const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 w.mogaSettled = async () => {
   await document.fonts.ready;
   const imgs = [...document.querySelectorAll<HTMLImageElement>('#stage img')];
-  await Promise.all(imgs.map((i) => (i.complete ? i.decode().catch(() => {}) : new Promise((r) => i.addEventListener('load', r, { once: true })))));
+  await Promise.all(
+    imgs.map((i) =>
+      i.complete
+        ? i.decode().catch(() => {})
+        : new Promise<void>((r) => {
+            const done = () => r();
+            i.addEventListener(
+              'load',
+              () =>
+                void i
+                  .decode()
+                  .catch(() => {})
+                  .finally(done),
+              { once: true },
+            );
+            i.addEventListener('error', done, { once: true });
+          }),
+    ),
+  );
   const videos = [...document.querySelectorAll<HTMLVideoElement>('#stage video')];
   await Promise.all(videos.map((v) => (v.seeking ? new Promise((r) => v.addEventListener('seeked', r, { once: true })) : null)));
   // custom elements update on a microtask or the next frame
@@ -21,30 +41,79 @@ w.mogaSettled = async () => {
   await frame();
 };
 
+/** Each code element's page (another origin, which neither snapdom nor the browser paints into a picture of this
+ * page) shown by the picture it sent of itself (runtime/code.ts CodeConfig.pictures) until undone. */
+function codePictures(stage: HTMLElement): () => void {
+  const undo: (() => void)[] = [];
+  for (const f of stage.querySelectorAll<HTMLIFrameElement>('iframe')) {
+    const pic = (f.parentElement as { _code?: { picture: ImageBitmap | null } } | null)?._code?.picture;
+    if (!pic) continue;
+    const c = document.createElement('canvas');
+    c.width = pic.width;
+    c.height = pic.height;
+    c.style.cssText = 'width:100%;height:100%;display:block';
+    c.getContext('2d')!.drawImage(pic, 0, 0);
+    const was = f.style.display;
+    f.style.display = 'none';
+    f.after(c);
+    undo.push(() => {
+      c.remove();
+      f.style.display = was;
+    });
+  }
+  return () => undo.forEach((u) => u());
+}
+
+// snapdom copies each element's computed font size into the picture, which the page's text zoom has already multiplied
+// (runtime/text-zoom.ts), and the SVG it draws is zoomed again as it is painted. So every cloned element is given its
+// original's computed size divided by the zoom (inline, over whatever snapdom kept of the element's own style), and so
+// are the sizes in the classes snapdom wrote (pseudo-elements); its `text-size-adjust: 100%` is turned off too.
+const FONT_SIZE = /font-size:\s*([0-9.]+)px/gi;
+const unzoomCss = (css: string, z: number) => css.replace(FONT_SIZE, (_, n: string) => `font-size:${unzoomed(parseFloat(n), z)}`);
+const NO_TEXT_ZOOM = {
+  name: 'moga-no-text-zoom',
+  pure: true,
+  afterClone(ctx: { classCSS?: string; nodeMap?: unknown }) {
+    const z = textZoom();
+    let css = ctx.classCSS ?? '';
+    if (z !== 1) {
+      css = `${unzoomCss(css, z)}foreignObject>div{font-size:${unzoomed(16, z)};}`;
+      for (const [clone, original] of ctx.nodeMap instanceof Map ? (ctx.nodeMap as Map<Node, Node>) : []) {
+        if (!(original instanceof Element) || !(clone instanceof Element) || !('style' in clone)) continue;
+        const px = parseFloat(getComputedStyle(original).fontSize);
+        if (px) (clone as HTMLElement).style.setProperty('font-size', unzoomed(px, z));
+      }
+    }
+    ctx.classCSS = `${css}foreignObject>div,foreignObject>div *{-webkit-text-size-adjust:none!important;text-size-adjust:none!important;}`;
+  },
+};
+
 w.mogaCapture = async (scale: number, alpha = false) => {
   const stage = document.getElementById('stage')!;
   const was = stage.style.transform;
   stage.style.transform = 'none';
+  const restore = codePictures(stage);
   try {
     // dpr 1: the picture is the export's own size (snapdom multiplies by devicePixelRatio by default, which on a 3x
     // phone drew a 720p frame at 2160p, nine times the pixels, and ran Safari out of memory on a 1080p film).
     // html-in-canvas: where the browser has it (Chromium 157+), the browser paints the stage itself, about five times
     // faster than drawing it as an SVG image and the same pixels; elsewhere (Safari) snapdom draws the SVG as before
-    const shot = await snapdom(stage, { scale, dpr: 1, embedFonts: true, cache: 'soft', engine: 'html-in-canvas' });
+    const shot = await snapdom(stage, { scale, dpr: 1, embedFonts: true, cache: 'soft', engine: 'html-in-canvas', plugins: [NO_TEXT_ZOOM] });
     const pic = await shot.toCanvas();
     // a transparent render keeps what is see-through as it is
     if (alpha) return pic;
-    // what shows through a scene that is fading (opacity < 1 in a transition) is the page behind it: white, as in the
-    // desktop's Chromium screenshot of the transparent page, not the black a transparent pixel encodes to
+    // what shows through a composition with no ground, or a scene that is fading (opacity < 1 in a transition), is
+    // what the desktop's render puts behind the page: black, as an MP4 shows transparency (core/ground.ts)
     const out = document.createElement('canvas');
     out.width = pic.width;
     out.height = pic.height;
     const g = out.getContext('2d')!;
-    g.fillStyle = '#fff';
+    g.fillStyle = MATTE;
     g.fillRect(0, 0, out.width, out.height);
     g.drawImage(pic, 0, 0);
     return out;
   } finally {
+    restore();
     stage.style.transform = was;
   }
 };

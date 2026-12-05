@@ -16,6 +16,7 @@ import { op, type ProjectEntry, type Ref } from '../api';
 import { base64 } from '../file-url';
 import { here, scoped, type Win } from '../scope';
 import { tellError } from '../error-notice';
+import { tell } from '../store';
 
 /** What a file became in the project (import_file's answer): media of a kind, an asset, a skill. */
 export type Imported = {
@@ -373,13 +374,28 @@ export function importFromHub(c: { name: string; title: string }) {
     },
   );
 }
-/** Downloads a project package from MOGA Hub (hub_import), which opens as a new project of its own and never goes into
- * this one: the new project, or null when it was stopped or failed (a failure says why). */
-export function openProjectFromHub(c: { name: string; title: string }) {
+/** Downloads one item of a package from MOGA Hub into this project (hub_import items: a sound, a picture, a clip), as a
+ * job with its bar; true once it is in. */
+export function importItemFromHub(pkg: string, item: string, title: string) {
   const w = here();
-  return downloading(`hub:${c.name}`, c.title, 0, () => op<ProjectEntry>('hub_import', { name: c.name }), undefined).catch(
+  return downloading(`hub:${pkg}:${item}`, title, 0, () => op('hub_import', { name: pkg, items: [item] }), undefined).then(
+    () => true,
     (e: Error & { cancelled?: boolean }) => {
       if (!e.cancelled) w.run(() => tellError(e.message, e));
+      return false;
+    },
+  );
+}
+/** Downloads a project package from MOGA Hub (hub_import), which opens as a new project of its own and never goes into
+ * this one (named `as`, else after the package): the new project, or null when it was stopped or failed (a failure says
+ * why; offline, `offline` says it instead of the error). */
+export function openProjectFromHub(c: { name: string; title: string }, o: { as?: string; offline?: string } = {}) {
+  const w = here();
+  return downloading(`hub:${c.name}`, c.title, 0, () => op<ProjectEntry>('hub_import', { name: c.name, ...(o.as ? { as: o.as } : {}) }), undefined).catch(
+    (e: Error & { cancelled?: boolean }) => {
+      if (e.cancelled) return null;
+      if (o.offline && /unreachable|offline|fetch failed|network/i.test(e.message)) w.run(() => tell(o.offline!));
+      else w.run(() => tellError(e.message, e));
       return null;
     },
   );

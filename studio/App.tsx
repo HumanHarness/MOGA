@@ -15,14 +15,14 @@ import { InPanel } from './ui/spot';
 import { bind, focusScope, here, onScope, perScope, scoped, scopes, ScopeContext, settle, type Win } from './scope';
 import { closed, reopenWindows } from './windows';
 import { Head } from 'nsh/web';
-import { follow, Panel, PanelBody, PanelHeader, refs, windowSize } from './ui/panel';
+import { besideMark, follow, H_HANDLE, nearPoint, Panel, PanelBody, PanelHeader, refs, V_HANDLE, windowSize } from './ui/panel';
 import { Icon } from './ui/icon';
 import { IconButton } from './ui/button';
 import { ChatPane } from './features/chat';
 import { AssetsPane, LibraryViewSwitch } from './features/assets';
-import { ProjectMenu, PublishProjectDialog } from './features/cloud';
+import { ProjectMenu } from './features/cloud';
 import { CloudStatus } from './features/cloud-sync';
-import { FeedbackHistoryPane } from './features/feedback-history';
+import { HistoryPane } from './features/history';
 import { HistoryCounts } from './features/inbox';
 import { queue } from './features/review';
 import { PreviewPane } from './features/preview';
@@ -49,7 +49,7 @@ import {
   windowId,
   type Node,
   type Stack,
-  type Target,
+  type Drop,
 } from './panels';
 import { failures, overall, railNote } from './features/imports';
 import { error, info, launching, loadChats, loadProject, mode, uiLangTag } from './store';
@@ -62,18 +62,21 @@ import { FormatDialog } from './features/format';
 import { ExportDialog, ExportsPane, EXPORTS } from './features/export';
 import { ChangelogDialog, showWhatsNew } from './features/changelog';
 import { AnalyticsDialog, askAnalytics } from './features/consent';
+import { AskFirst } from './ui/ask';
 import { FeedbackShareDialog } from './features/feedback-share';
 import { LayoutDialog } from './features/setup';
 import { AccountDialogs } from './features/account';
 import { PublishDialog } from './features/publish';
 import { BetaLock, untilUnlocked } from './features/beta';
 import { followProject } from './features/live';
+import { offerNewerVersion } from './features/newer-version';
 import { GuideLayer } from './features/guide';
 // every panel's own guide, offered by the right-click menu of its tab
 import './features/panel-guides';
 // the Marketplace: its own panel and rail switch
 import './features/market';
 import { Palette } from './features/palette';
+import { FollowToggle } from './features/follow';
 import { Snackbar } from './features/snackbar';
 import { aiWorking, Launcher } from './features/launcher';
 import { noteActive } from './features/home';
@@ -96,6 +99,8 @@ onScope(() => {
     place: 'side',
     order: 10,
     render: () => <ChatPane />,
+    // the preview follows the agent while it works (follow.tsx)
+    actions: () => <FollowToggle />,
   });
   registerPanel({
     id: 'library',
@@ -127,7 +132,7 @@ onScope(() => {
     icon: 'rotate-ccw-clock',
     place: 'side',
     order: 25,
-    render: () => <FeedbackHistoryPane />,
+    render: () => <HistoryPane />,
     actions: () => <HistoryCounts />,
     badge: () => queue().length,
   });
@@ -258,7 +263,7 @@ function Part(props: { n: Node }) {
       handleClass={n.axis === 'row' ? H_HANDLE : V_HANDLE}
       handleAccessibilityLabel={n.axis === 'row' ? tr('layout.resize_width') : tr('layout.resize_height')}
       onResize={(e) => setSizes(n.id, e.sizes)}
-      // held past where a part can shrink, the part is drawn going away; let go then, it closes (ui/collapse.tsx)
+      // held near where a part can shrink, the part is drawn going away; let go then, it closes (ui/collapse.tsx)
       renderHandle={bind((h: ResizeHandleContext) => {
         handleState(n.id, n.axis, MIN_SIZE(n.axis), h);
         return <View />;
@@ -278,7 +283,12 @@ function Part(props: { n: Node }) {
   );
 }
 
-const dropId = (t?: Target) => (!t ? 'drop-tab' : 'edge' in t ? `drop-window-${t.edge}` : 'split' in t ? 'drop-gap' : `drop-${t.where}`);
+const dropId = (d: Drop) => {
+  const t = d.to;
+  if (d.hide) return 'drop-hide';
+  if (d.rail !== undefined) return 'drop-rail';
+  return !t ? 'drop-tab' : 'edge' in t ? `drop-window-${t.edge}` : 'split' in t ? 'drop-gap' : `drop-${t.where}`;
+};
 /** Where a dragged panel would land: the room it would take there, filled in, saying what happens; in a header, a
  * bar between the tabs where it goes in. */
 function DropHint() {
@@ -286,31 +296,58 @@ function DropHint() {
   const p = () => panels().find((x) => x.id === draggingPanel());
   return (
     <If when={d()}>
-      <View
-        class="absolute items-center justify-center rounded-(--radius-lg) bg-primary/30"
-        style={{ pointerEvents: 'none', left: d()!.x, top: d()!.y, width: d()!.w, height: d()!.h }}
-        testID={dropId(d()!.to)}
+      {/* over the rail's logo, the target draws itself (rail.tsx); beside it, in the error colour, what letting go does */}
+      <If
+        when={d()!.hide}
+        else={
+          <>
+            <View
+              class="absolute items-center justify-center rounded-(--radius-lg) bg-primary/30"
+              style={{ pointerEvents: 'none', left: d()!.x, top: d()!.y, width: d()!.w, height: d()!.h }}
+              testID={dropId(d()!)}
+            >
+              <If when={!d()!.bar}>
+                {/* one line, as wide as the room allows (a narrow room ends it in …) */}
+                <View class="max-w-full flex-row items-center gap-(--space-2) rounded-(--radius-full) bg-primary px-(--space-4) py-(--space-2)">
+                  <Icon name={p()?.icon ?? 'panel-bottom'} size={18} tone="primary-foreground" />
+                  <Text
+                    class="min-w-0 shrink truncate text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-primary-foreground"
+                    testID="drop-label"
+                  >
+                    {d()!.label}
+                  </Text>
+                </View>
+              </If>
+            </View>
+            <If when={d()!.bar}>
+              <View
+                class="absolute rounded-(--radius-full) bg-primary"
+                style={{ pointerEvents: 'none', left: d()!.bar!.x, top: d()!.bar!.y, width: d()!.bar!.w, height: d()!.bar!.h }}
+                testID="drop-bar"
+              />
+              {/* beside the bar, or left of it where the window ends, on one line */}
+              <View
+                class="absolute rounded-(--radius-full) bg-primary px-(--space-4) py-(--space-2)"
+                style={{ pointerEvents: 'none', ...besideMark(d()!.bar!.x + d()!.bar!.w, d()!.bar!.x, d()!.bar!.y + Math.min(d()!.bar!.h, 40) / 2) }}
+                testID="drop-bar-label"
+              >
+                <Text
+                  class="truncate text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-primary-foreground"
+                  testID="drop-label"
+                >
+                  {d()!.label}
+                </Text>
+              </View>
+            </If>
+          </>
+        }
       >
-        <If when={!d()!.bar}>
-          <View class="flex-row items-center gap-(--space-2) rounded-(--radius-full) bg-primary px-(--space-4) py-(--space-2)">
-            <Icon name={p()?.icon ?? 'panel-bottom'} size={18} tone="primary-foreground" />
-            <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-primary-foreground" testID="drop-label">
-              {d()!.label}
-            </Text>
-          </View>
-        </If>
-      </View>
-      <If when={d()!.bar}>
         <View
-          class="absolute rounded-(--radius-full) bg-primary"
-          style={{ pointerEvents: 'none', left: d()!.bar!.x, top: d()!.bar!.y, width: d()!.bar!.w, height: d()!.bar!.h }}
-          testID="drop-bar"
-        />
-        <View
-          class="absolute rounded-(--radius-full) bg-primary px-(--space-4) py-(--space-2)"
-          style={{ pointerEvents: 'none', left: d()!.bar!.x + d()!.bar!.w + 8, top: d()!.bar!.y + Math.min(d()!.bar!.h, 40) / 2 - 16 }}
+          class="absolute rounded-(--radius-full) bg-destructive px-(--space-4) py-(--space-2)"
+          style={{ pointerEvents: 'none', ...besideMark(d()!.x + d()!.w, d()!.x, d()!.y + d()!.h / 2) }}
+          testID="drop-hide"
         >
-          <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-primary-foreground" testID="drop-label">
+          <Text class="truncate text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-destructive-foreground" testID="drop-label">
             {d()!.label}
           </Text>
         </View>
@@ -319,18 +356,21 @@ function DropHint() {
   );
 }
 
-/** The dragged panel's icon and title, under the pointer. */
+/** The dragged panel's icon and title, under the pointer: one line (a long title ends in …), and whole inside the window
+ * wherever the pointer is, so near an edge it goes to the pointer's other side rather than being squeezed. */
 function DragChip() {
   const p = () => panels().find((x) => x.id === draggingPanel()) ?? draggingTab();
   return (
     <If when={dragAt() && p()}>
       <View
         class="absolute flex-row items-center gap-(--space-2) rounded-(--radius-full) bg-primary px-(--space-4) py-(--space-2) shadow-lg"
-        style={{ pointerEvents: 'none', left: (dragAt()?.x ?? 0) + 12, top: (dragAt()?.y ?? 0) + 12 }}
+        style={{ pointerEvents: 'none', ...nearPoint(dragAt()!) }}
         testID="drag-chip"
       >
         <Icon name={p()!.icon} size={16} tone="primary-foreground" />
-        <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-primary-foreground">{p()!.title}</Text>
+        <Text class="min-w-0 shrink truncate text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-primary-foreground">
+          {p()!.title}
+        </Text>
       </View>
     </If>
   );
@@ -338,8 +378,6 @@ function DragChip() {
 
 /** The smallest a part of a split gets along its axis; dragged past it, it closes. */
 const MIN_SIZE = (axis: 'row' | 'col') => (axis === 'row' ? 280 : 160);
-const H_HANDLE = 'w-0.5 rounded-(--radius-full) group-hover:bg-primary/40 group-active:bg-primary';
-const V_HANDLE = 'h-0.5 rounded-(--radius-full) group-hover:bg-primary/40 group-active:bg-primary';
 
 /** Once, as the app starts: the keys, updates, the look, and the first window on the project it was on last (one the
  * server no longer has falls back to the one it started with), then the windows that were open beside it. */
@@ -397,6 +435,7 @@ async function start(first: Win) {
 /** A project window's content: the rail, the layout, and what shows over it. */
 function App() {
   followProject();
+  offerNewerVersion();
   const first = () => scopes()[0] === here();
   return (
     <View
@@ -449,6 +488,8 @@ function App() {
       <Launcher />
       {/* the beta: an invite code and an email, or the waitlist, before anything else (released builds only), in every window */}
       <BetaLock />
+      {/* what a menu is about to delete or take back, asked first (ui/ask.tsx), in every window */}
+      <AskFirst />
       {/* what is new, and the launch, show in the first window */}
       <If when={first()}>
         <ChangelogDialog />
@@ -457,7 +498,6 @@ function App() {
         <LayoutDialog />
         <AccountDialogs />
         <PublishDialog />
-        <PublishProjectDialog />
       </If>
       <GuideLayer />
       {/* what is picked, said about right there: over where the snack bar shows */}

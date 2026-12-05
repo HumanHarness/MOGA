@@ -1,106 +1,111 @@
-// The open tabs (compositions, assets, references, compare views, media and docs), browser style. They sit in the
-// preview's header, so the strip stays where the playhead is.
-import { batch, computed, effect, platform, Scroll, signal, Text, untracked, View, type JSX, type ScrollRef, type ViewRef } from 'nsh';
-import { Button as Press, ContextMenu, MenuItem as MenuRow } from 'nsh/base';
-import { Menu } from 'nsh/desktop';
+// The open tabs (compositions, assets, references, compare views, media and docs), browser style, in a column down
+// the preview's left or right side (tab-column.tsx, under the pinned ones).
+import { batch, computed, effect, Scroll, signal, Text, untracked, View, type JSX, type ScrollRef, type ViewRef } from 'nsh';
+import { Button as Press } from 'nsh/base';
+import { RightMenu, type MenuEntries, type MenuEntry } from '../ui/menu';
+import { copy } from './copy';
+import { openExport } from './export';
+import { RENAMED, renameItem } from './rename-item';
 import { t as tr } from 'nsh/i18n';
 import { Picker } from '../ui/select';
 import { spot } from '../ui/spot';
-import { Hint, IconButton } from '../ui/button';
-import { Icon, type IconName, type Tone } from '../ui/icon';
-import { LOOK, kindLabel, type Label } from '../ui/labels';
-import { compositionIcon, compositionLabel } from './labels';
-import { active, closeOtherTabs, closeTab, closeTabsRight, info, openTab, references, switchTab, tabs, type Tab } from '../store';
+import { IconButton } from '../ui/button';
+import { Icon } from '../ui/icon';
+import { KIND_NAME, tabIcon, tabTitle, tabTone } from './tab-look';
+export { docTitle, isSound, KIND_NAME, tabIcon, tabTitle, tabTone } from './tab-look';
+import { active, closeOtherTabs, closeTab, closeTabsRight, info, mention, openTab, references, switchTab, tabs, tell, type Tab } from '../store';
 import { dragAt, draggingTab, dropAt } from '../panels';
 import { DragHandle, slotAmong, type DragMoves } from '../ui/panel';
 import { openFormat } from './format';
+import { TabPeek } from './tab-card';
+import { startPublishItems } from './publish';
+import { tabItem } from './publish-pick';
+import { flipTabs, iconsOnly, otherSide, tabsPlace } from './tab-layout';
+import { boxOf, columnRefs, gridSlot, inside, pin, pinKey, pinnable, pinned, pins, unpin, type Box } from './pins';
 import { bind, here, scoped } from '../scope';
 
-const KIND_NAME = (k: Tab['kind']) => tr(`preview.kind.${k}`);
-const KIND_ICON: Record<Tab['kind'], IconName> = {
-  composition: 'clapperboard',
-  asset: 'shapes',
-  reference: 'video',
-  compare: 'git-compare',
-  media: 'image',
-  doc: 'file-code',
-};
-/** A doc tab's icon, by what it shows: a rule, a skill, a code file, a layer's source. */
-const DOC_ICON: Record<string, IconName> = { rule: 'ruler', skill: 'slash', code: 'file-code', layer: 'component', tokens: 'swatch-book' };
-/** A picture or a sound under media/, by its file's extension. */
-export const isSound = (path: string) => /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.test(path);
-const tabIcon = (t: Tab): IconName =>
-  t.kind === 'composition'
-    ? compositionIcon(t.name)
-    : t.kind === 'media'
-      ? isSound(t.name)
-        ? 'mic'
-        : 'image'
-      : t.kind === 'doc'
-        ? (DOC_ICON[t.name.split(':')[0]] ?? 'file-code')
-        : KIND_ICON[t.kind];
-
-/** A tab's icon colour: a composition's label, a video, picture or sound's kind (ui/labels.ts). */
-const tabLabel = (t: Tab): Label | undefined =>
-  t.kind === 'composition'
-    ? compositionLabel(t.name)
-    : t.kind === 'reference'
-      ? kindLabel('video')
-      : t.kind === 'media'
-        ? kindLabel(isSound(t.name) ? 'audio' : 'image')
-        : undefined;
-const tabTone = (t: Tab, active: boolean): Tone => {
-  const l = tabLabel(t);
-  return l ? LOOK[l].ink : active ? 'primary' : 'muted-foreground';
-};
-
-// a tab's right-click menu, as in a browser: close it, the others, or the ones to its right
-type TabMenuItem = { label: string; disabled?: boolean; onSelect: () => void };
-const tabMenu = (i: number): TabMenuItem[] => [
-  // a composition's size and frame rate are changed from its tab (the preview's header keeps its room for the tabs)
-  ...(tabs()[i]?.kind === 'composition'
-    ? [
-        {
-          label: tr('format.title'),
-          onSelect: () => {
-            switchTab(i);
-            openFormat('edit');
-          },
-        },
-      ]
-    : []),
-  { label: tr('preview.tab_close'), onSelect: () => closeTab(i) },
-  { label: tr('preview.tab_close_others'), disabled: tabs().length < 2, onSelect: () => closeOtherTabs(i) },
-  { label: tr('preview.tab_close_right'), disabled: i >= tabs().length - 1, onSelect: () => closeTabsRight(i) },
+/** Moving the column to the other side, in words and as an icon: the side button and a tab's right-click menu. */
+const SIDE_LABEL = { left: 'preview.tabs_left', right: 'preview.tabs_right' } as const;
+const SIDE_ICON = { left: 'panel-left', right: 'panel-right' } as const;
+const toOtherSide = (): MenuEntry => ({ label: tr(SIDE_LABEL[otherSide()]), icon: SIDE_ICON[otherSide()], onSelect: flipTabs, testID: 'tab-menu-side' });
+/** Pinning and the other side, for a tab's (or a pin's) right-click menu. */
+export const pinAndPlaces = (t: Tab | undefined): MenuEntries => [
+  t && pinnable(t)
+    ? pinned(t)
+      ? { label: tr('preview.tab_unpin'), icon: 'pin-off', onSelect: () => unpin(t), testID: 'tab-menu-unpin' }
+      : { label: tr('preview.tab_pin'), icon: 'pin', onSelect: () => pin(t), testID: 'tab-menu-pin' }
+    : false,
+  toOtherSide(),
 ];
 
-// a tab's drawn menu is open: its hint stays away, or it covers the menu and takes the first Escape
-const tabMenuOpen = scoped(false);
-// the desktop's own menu: the hint stays away while it is open too, or it shows beside the menu
-const popTabMenu = (i: number, at: { x: number; y: number }) => {
-  tabMenuOpen.set(true);
-  void Promise.resolve(Menu.popup(tabMenu(i), at)).finally(() => tabMenuOpen.set(false));
+/** A tab showing what a bundle can carry offers to publish it, as its row in the library does. */
+function publishTab(t: Tab | undefined): MenuEntries {
+  const it = t && tabItem(t);
+  return t && it
+    ? [{ label: tr('publish.item_menu'), icon: 'cloud-upload', onSelect: () => startPublishItems([{ ...it, title: tabTitle(t), detail: '', tags: [] }]) }]
+    : [];
+}
+
+/** What a tab of a composition, an asset or a reference can do as the library's row does: go into the message, have its
+ * name copied, become a video, take another name. */
+export const tabItems = (t: Tab | undefined): MenuEntries => {
+  if (!t || !(t.kind === 'composition' || t.kind === 'asset' || t.kind === 'reference')) return [];
+  const kind = t.kind;
+  const title = tabTitle(t);
+  return [
+    {
+      label: tr('menu.preview.quote'),
+      icon: 'quote',
+      onSelect: () => {
+        mention({ kind, id: t.name, label: title });
+        tell(tr('library.quoted', { title }));
+      },
+      testID: 'tab-menu-quote',
+    },
+    { label: tr('menu.copy_name'), icon: 'copy', onSelect: () => void copy(t.name, title), testID: 'tab-menu-copy' },
+    kind === 'composition' && { label: tr('library.export_as_video_one'), icon: 'film', onSelect: () => openExport([t.name]), testID: 'tab-menu-export' },
+    RENAMED.has(kind) && {
+      label: tr('menu.library.rename'),
+      icon: 'pencil-line',
+      onSelect: () => void renameItem(kind, t.name, title),
+      testID: 'tab-menu-rename',
+    },
+  ];
 };
-/** Wraps a tab: on the web, where `Menu.popup` does nothing, its right click opens the same items drawn by the app. */
-function TabMenu(props: { items: () => TabMenuItem[]; children: JSX.Element }) {
-  if (platform.os !== 'web') return props.children;
+
+// a tab's right-click menu, as in a browser: what it is (its format, the message, its name, a video), where tabs go,
+// then closing it, the others, or the ones to its right
+const tabMenu = (i: number): MenuEntries => [
+  // a composition's size and frame rate are changed from its tab (the preview's header keeps its room for the tabs)
+  tabs()[i]?.kind === 'composition' && {
+    label: tr('format.title'),
+    icon: 'ruler',
+    onSelect: () => {
+      switchTab(i);
+      openFormat('edit');
+    },
+    testID: 'tab-menu-format',
+  },
+  ...tabItems(tabs()[i]),
+  // what it shows, to the Marketplace (a media file, a skill or a rule; signed out, it asks to sign in first)
+  ...publishTab(tabs()[i]),
+  { type: 'separator' },
+  // pinned, it stays at the top of the column; and the column moves to the preview's other side
+  ...pinAndPlaces(tabs()[i]),
+  { type: 'separator' },
+  { label: tr('preview.tab_close'), icon: 'x', onSelect: () => closeTab(i), testID: 'tab-menu-close' },
+  { label: tr('preview.tab_close_others'), icon: 'x', disabled: tabs().length < 2, onSelect: () => closeOtherTabs(i) },
+  { label: tr('preview.tab_close_right'), icon: 'arrow-right-to-line', disabled: i >= tabs().length - 1, onSelect: () => closeTabsRight(i) },
+];
+
+// a tab's menu is open: its hint stays away, or it covers the menu and takes the first Escape
+export const tabMenuOpen = scoped(false);
+/** Wraps a tab (or a pin) in its right-click menu, the system's on the desktop and drawn on the web. */
+export function TabMenu(props: { items: () => MenuEntries; grow?: boolean; children: JSX.Element }) {
   return (
-    <ContextMenu
-      class="min-w-0 shrink"
-      popupClass="min-w-48 rounded-(--radius) bg-surface-container-highest p-(--space-2) shadow-lg"
-      trigger={props.children}
-      onOpenChange={(e) => tabMenuOpen.set(e.open)}
-    >
-      {props.items().map((m) => (
-        <MenuRow
-          disabled={m.disabled}
-          onSelect={m.onSelect}
-          class="rounded-(--radius-sm) px-(--space-4) py-(--space-3) hover:bg-accent focus:bg-accent disabled:opacity-40"
-        >
-          <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{m.label}</Text>
-        </MenuRow>
-      ))}
-    </ContextMenu>
+    <RightMenu items={props.items} class={props.grow ? 'min-w-0 flex-1' : 'min-w-0 shrink'} onOpenChange={(open) => tabMenuOpen.set(open)}>
+      {props.children}
+    </RightMenu>
   );
 }
 
@@ -117,43 +122,45 @@ export function moveTab(from: number, to: number) {
   });
 }
 
-/** Near either end of the strip while a tab is dragged, it scrolls this far each move, to reach the tabs out of view. */
+/** Near either end of the column while a tab is dragged, it scrolls this far each move, to reach the tabs out of view. */
 const DRAG_EDGE = 32;
 const DRAG_STEP = 16;
 
-// Browser-style tabs: compositions and assets open side by side; each keeps its own playhead and selection.
-/** `add: false` leaves out the + that opens another tab. */
-export function OpenTabs(props: { add?: boolean } = {}) {
+/** The column's side button: a press moves it to the preview's other side (its icon shows that side). */
+export function SideButton() {
+  return <IconButton icon={SIDE_ICON[otherSide()]} label={tr(SIDE_LABEL[otherSide()])} size="sm" onPress={flipTabs} testID="tabs-side" />;
+}
+
+// Browser-style tabs: compositions and assets open one over another; each keeps its own playhead and selection.
+/** What a tab's press does besides switching to it, as tab-column.tsx's peek gives it: while the mouse rests on it or a
+ * finger holds it, a composition nested in the one in front is outlined on the preview. */
+export type Peeking = { hover: { onMouseEnter: () => void; onMouseLeave: () => void }; press: { onPressDown: () => void; onPressUp: () => void } };
+
+/** Down the column at the preview's side, every tab with its name cut short with … (only its icon while the column is
+ * narrow). `add: false` leaves out the + that opens another tab. */
+export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = {}) {
   const items = computed(() => [
     { value: 'new:composition', title: tr('preview.new_composition') },
     ...(info()?.compositions ?? []).map((c) => ({ value: `composition:${c.name}`, title: `${tr('preview.kind.composition')} · ${c.title}` })),
     ...(info()?.assets ?? []).map((a) => ({ value: `asset:${a}`, title: `${tr('preview.kind.asset')} · ${a}` })),
     ...references().map((r) => ({ value: `reference:${r.path}`, title: `${tr('preview.reference')} · ${r.name}` })),
   ]);
-  const title = (t: Tab) =>
-    t.kind === 'composition'
-      ? (info()?.compositions.find((c) => c.name === t.name)?.title ?? t.name)
-      : t.kind === 'reference'
-        ? (references().find((r) => r.path === t.name)?.name ?? t.name)
-        : t.kind === 'compare'
-          ? (t.compare?.title ?? tr('preview.kind.compare'))
-          : t.kind === 'media'
-            ? t.name.slice(t.name.lastIndexOf('/') + 1)
-            : t.kind === 'doc'
-              ? docTitle(t.name)
-              : t.name;
-  // the open tabs scroll sideways inside what is left of the header. Arrows show when some are out of view (a mouse
-  // wheel does not scroll sideways), the active one is scrolled into view, and + stays outside, always in reach.
+  const title = tabTitle;
+  /** Whether a tab shows its name: unless the column is too narrow. */
+  const named = () => !iconsOnly();
+  /** A pinned tab stands in the column's pinned grid, not in its list. */
+  const hidden = (t: Tab) => pinned(t);
+  // the open tabs scroll down the column: the active one is scrolled into view, and + stays outside, always in reach
   let strip: ScrollRef | undefined;
-  const edges: { x: number; width: number }[] = [];
+  const edges: { at: number; size: number }[] = [];
   const x = signal(0);
   const view = signal(0);
   const content = signal(0);
   const max = computed(() => Math.max(0, content() - view()));
   const to = (nx: number) => {
-    const v = Math.max(0, Math.min(max(), nx));
-    strip?.scrollTo({ x: v, animated: false });
-    x.set(v);
+    const n = Math.max(0, Math.min(max(), nx));
+    strip?.scrollTo({ y: n, animated: false });
+    x.set(n);
   };
   // The tab in front is kept in view while the strip is laid out again (an arrow or the format chip showing or hiding
   // changes its width), until the person scrolls it with the wheel, a swipe or an arrow; then it stays where they put
@@ -179,43 +186,61 @@ export function OpenTabs(props: { add?: boolean } = {}) {
     }
     if (!follow || !box || !w) return;
     const now = untracked(x);
-    if (box.x < now) to(box.x);
-    else if (box.x + box.width > now + w) to(box.x + box.width - w + 16);
+    if (box.at < now) to(box.at);
+    else if (box.at + box.size > now + w) to(box.at + box.size - w + 16);
   });
-  // A tab dragged along the strip goes to where it is let go, the way a panel's tab moves in its header: the same
-  // handle, the same bar between the tabs where it goes in, the same chip under the pointer.
+  // A tab dragged down the column goes to where it is let go, the way a panel's tab moves in its header: the same
+  // handle, the same bar between the tabs where it goes in, the same chip under the pointer, counted top to bottom.
   const tabRefs: (ViewRef | undefined)[] = [];
   const dragged = signal<number | null>(null);
   let row: ViewRef | undefined;
+  const along = (p: { x: number; y: number }) => p.y;
   const tabDrag = (i: number): DragMoves => {
-    type Box = { x: number; y: number; w: number; h: number };
     let boxes: Box[] = [];
     let area: Box | null = null;
+    // down the column, the pinned grid takes a tab let go over it (pinned at the spot it is let go)
+    let grid: Box | null = null;
+    let cells: Box[] = [];
     let x0 = 0;
-    const box = async (r: ViewRef | undefined) => {
-      const m = await r?.measure().catch(() => null);
-      return m ? { x: m.pagePosition.x, y: m.pagePosition.y, w: m.bounds.size.width, h: m.bounds.size.height } : null;
+    // the others shown (not the pinned ones down the column), by their place in the whole list
+    let shown: number[] = [];
+    // the others' spans along the strip as they are now: measured when the drag starts, moved by however far it scrolled since
+    const others = () => shown.map((j) => ({ x: boxes[j]!.y - (x() - x0), w: boxes[j]!.h }));
+    const slot = (p: { x: number; y: number }) => slotAmong(others(), along(p));
+    /** Slot `k` among the others shown, as a spot in the whole list counted without the tab dragged. */
+    const inList = (k: number) => {
+      const j = shown[k] ?? (shown.length ? shown[shown.length - 1]! + 1 : i);
+      return j > i ? j - 1 : j;
     };
-    // the others' boxes as they are now: measured when the drag starts, moved by however far the strip scrolled since
-    const others = () => boxes.flatMap((b, j) => (j === i ? [] : [{ x: b.x - (x() - x0), w: b.w }]));
-    const slot = (p: { x: number }) => slotAmong(others(), p.x);
     const follow = (p: { x: number; y: number }) => {
       dragAt.set(p);
+      if (inside(grid, p)) {
+        const { bar } = gridSlot(cells, p);
+        return dropAt.set({ ...grid!, label: tr('preview.tab_pin'), bar: bar ?? { x: grid!.x + 4, y: grid!.y + 4, w: 4, h: grid!.h - 8 } });
+      }
       if (!area) return;
-      if (p.x < area.x + DRAG_EDGE) byHand(x() - DRAG_STEP);
-      else if (p.x > area.x + area.w - DRAG_EDGE) byHand(x() + DRAG_STEP);
+      const start = area.y;
+      const size = area.h;
+      if (along(p) < start + DRAG_EDGE) byHand(x() - DRAG_STEP);
+      else if (along(p) > start + size - DRAG_EDGE) byHand(x() + DRAG_STEP);
       const { bar } = slot(p);
-      const at = Math.max(area.x, Math.min(area.x + area.w - 4, bar));
-      dropAt.set({ ...area, label: tr('layout.drop_move', { me: title(tabs()[i]!) }), bar: { x: at - 2, y: area.y + 8, w: 4, h: area.h - 16 } });
+      const at = Math.max(start, Math.min(start + size - 4, bar));
+      dropAt.set({
+        ...area,
+        label: tr('layout.drop_move', { me: title(tabs()[i]!) }),
+        bar: { x: area.x + 8, y: at - 2, w: area.w - 16, h: 4 },
+      });
     };
-    const end = (p: { x: number }, cancelled: boolean) => {
-      const to = cancelled || !area ? null : slot(p).index;
+    const end = (p: { x: number; y: number }, cancelled: boolean) => {
+      const toPins = !cancelled && inside(grid, p) ? gridSlot(cells, p).index : null;
+      const to = cancelled || !area || toPins !== null ? null : inList(slot(p).index);
       batch(() => {
         draggingTab.set(null);
         dragged.set(null);
         dropAt.set(null);
         dragAt.set(null);
       });
+      if (toPins !== null) pin(tabs()[i]!, toPins);
       if (to !== null) moveTab(i, to);
     };
     return {
@@ -227,110 +252,127 @@ export function OpenTabs(props: { add?: boolean } = {}) {
         dragAt.set({ x: e.pageX, y: e.pageY });
         x0 = x();
         const w = here();
-        void Promise.all([box(row), ...tabs().map((_, j) => box(tabRefs[j]))]).then(([r, ...b]) =>
+        shown = tabs().flatMap((t, j) => (j === i || hidden(t) ? [] : [j]));
+        const refs = columnRefs();
+        const cellRefs = pins().map((q) => refs.cells.get(pinKey(q)));
+        void Promise.all([boxOf(row), boxOf(refs.grid), ...tabs().map((_, j) => boxOf(tabRefs[j])), ...cellRefs.map(boxOf)]).then(([r, g, ...b]) =>
           w.run(() => {
             if (!draggingTab()) return;
             area = r;
-            boxes = b.map((v) => v ?? { x: 0, y: 0, w: 0, h: 0 });
+            grid = g;
+            boxes = b.slice(0, tabs().length).map((v) => v ?? { x: 0, y: 0, w: 0, h: 0 });
+            cells = b.slice(tabs().length).flatMap((c) => (c ? [c] : []));
             follow(untracked(dragAt) ?? { x: e.pageX, y: e.pageY });
           }),
         );
       },
       move: (e) => follow({ x: e.pageX, y: e.pageY }),
-      release: (e) => end({ x: e.pageX }, false),
-      cancel: (e) => end({ x: e.pageX }, true),
+      release: (e) => end({ x: e.pageX, y: e.pageY }, false),
+      cancel: (e) => end({ x: e.pageX, y: e.pageY }, true),
     };
   };
+  const add = () => (
+    <If when={props.add !== false}>
+      <Picker
+        items={items()}
+        value={null}
+        icon="plus"
+        onChange={(v) => {
+          if (v === 'new:composition') return openFormat('new');
+          const [kind, ...rest] = v.split(':');
+          openTab({ kind: kind as Tab['kind'], name: rest.join(':') });
+        }}
+        label={tr('preview.open_tab')}
+        testID="open-tab"
+      />
+    </If>
+  );
   return (
-    <View class="flex-1 flex-row items-center gap-(--space-1)" ref={(r: ViewRef) => (row = r)}>
-      <If when={x() > 1}>
-        <IconButton icon="chevron-left" label={tr('preview.tabs_back')} size="sm" onPress={() => byHand(x() - view() * 0.8)} testID="tabs-back" />
-      </If>
+    <View
+      // down the column the list is as tall as its tabs, up to the room there is: the element list under it takes the rest
+      class="min-h-0 shrink gap-(--space-1)"
+      ref={(r: ViewRef) => {
+        row = r;
+        columnRefs().list = r;
+      }}
+      testID="tabs-vertical"
+    >
       <Scroll
-        horizontal
-        class="flex-1"
+        class="min-h-0 shrink grow-0"
         testID="tab-strip"
         ref={(r) => (strip = r)}
         scrollEventThrottle={50}
-        onScroll={bind((e) => x.set(e.offset.x))}
+        onScroll={bind((e) => x.set(e.offset.y))}
         onWheel={bind(() => byHand())}
-        onLayout={bind((e) => view.set(e.bounds.size.width))}
+        onLayout={bind((e) => view.set(e.bounds.size.height))}
       >
-        <View class="flex-row items-center gap-(--space-2) pr-(--space-2)" onLayout={bind((e) => content.set(e.bounds.size.width))}>
+        <View class="gap-(--space-1) pb-(--space-2)" onLayout={bind((e) => content.set(e.bounds.size.height))}>
           {tabs().map((t, i) => {
+            if (hidden(t)) return null;
             const drag = tabDrag(i);
             // the guide (and a test's picture of a held drag) drags a tab by the same handlers as a hand
             const mine = spot(`tab-${t.kind}-${t.name}`, undefined, { drag });
+            const p = props.peek?.(t);
             return (
               <View
-                // a tab is at most 15rem wide: a long name (a compare tab's title is a whole sentence) ends in … and shows whole on hover
-                class={`h-9 max-w-60 flex-row items-center rounded-(--radius-full) pr-(--space-2) ${dragged() === i ? 'bg-secondary-container' : i === active() ? 'bg-surface-container-lowest' : 'hover:bg-accent'}`}
+                // a tab takes the column's width: a long name (a compare tab's title is a whole sentence) ends in … and
+                // shows whole on hover
+                class={`h-9 w-full flex-row items-center rounded-(--radius-full) ${named() ? 'pr-(--space-2)' : 'justify-center'} ${dragged() === i ? 'bg-secondary-container' : i === active() ? 'bg-surface-container-lowest' : 'hover:bg-accent'}`}
                 testID={`tab-${t.kind}-${t.name}`}
                 ref={(r: ViewRef) => {
                   tabRefs[i] = r;
+                  columnRefs().tabs.set(pinKey(t), r);
                   mine?.(r);
                 }}
-                onLayout={bind((e) => (edges[i] = { x: e.bounds.origin.x, width: e.bounds.size.width }))}
+                onLayout={bind((e) => (edges[i] = { at: e.bounds.origin.y, size: e.bounds.size.height }))}
               >
-                {/* a finger swipes the strip sideways to scroll it, so only a mouse drags a tab */}
-                <DragHandle drag={drag} movable={() => platform.desktop} class="min-w-0 shrink">
-                  <TabMenu items={() => tabMenu(i)}>
-                    <Press
-                      onPress={() => switchTab(i)}
-                      onContextMenu={platform.os === 'web' ? undefined : (e) => popTabMenu(i, e.pagePosition)}
-                      selected={i === active()}
-                      class="h-9 min-w-0 shrink flex-row items-center gap-(--space-2) pl-(--space-4) pr-(--space-2)"
-                      accessibilityLabel={`${KIND_NAME(t.kind)} ${title(t)}`}
-                      tooltip={<Hint off={tabMenuOpen()}>{title(t)}</Hint>}
-                      testID={`tab-handle-${t.kind}-${t.name}`}
-                    >
-                      <Icon name={tabIcon(t)} size={16} tone={tabTone(t, i === active())} />
-                      <Text
-                        class={`min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) ${i === active() ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
+                {/* pressed and moved a little, a tab is dragged, as a rail switch is: with a mouse any way; on a touch
+                    screen up or down (a sideways swipe is left to the rest of the window) */}
+                <DragHandle drag={drag} axis="y" class={named() ? 'min-w-0 flex-1' : 'min-w-0 shrink'}>
+                  <TabMenu items={() => tabMenu(i)} grow={named()}>
+                    <TabPeek t={t} placement={tabsPlace() === 'right' ? 'left' : 'right'} off={tabMenuOpen()} grow={named()}>
+                      <Press
+                        {...p?.hover}
+                        {...p?.press}
+                        onPress={() => switchTab(i)}
+                        selected={i === active()}
+                        class={`h-9 min-w-0 flex-row items-center gap-(--space-2) ${named() ? 'flex-1 pl-(--space-4) pr-(--space-2)' : 'shrink px-(--space-3)'}`}
+                        accessibilityLabel={`${KIND_NAME(t.kind)} ${title(t)}`}
+                        testID={`tab-handle-${t.kind}-${t.name}`}
                       >
-                        {title(t)}
-                      </Text>
-                    </Press>
+                        <Icon name={tabIcon(t)} size={16} tone={tabTone(t, i === active())} />
+                        <If when={named()}>
+                          <Text
+                            class={`min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) ${i === active() ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
+                            testID={`tab-name-${t.kind}-${t.name}`}
+                          >
+                            {title(t)}
+                          </Text>
+                        </If>
+                      </Press>
+                    </TabPeek>
                   </TabMenu>
                 </DragHandle>
-                <IconButton
-                  icon="x"
-                  label={tr('layout.close_panel', { name: title(t) })}
-                  size="sm"
-                  onPress={() => closeTab(i)}
-                  testID={`close-${t.kind}-${t.name}`}
-                />
+                {/* an icon-only tab has no ×, as a browser's narrow tabs: its right-click menu closes it */}
+                <If when={named()}>
+                  <IconButton
+                    icon="x"
+                    label={tr('layout.close_panel', { name: title(t) })}
+                    size="sm"
+                    onPress={() => closeTab(i)}
+                    testID={`close-${t.kind}-${t.name}`}
+                  />
+                </If>
               </View>
             );
           })}
         </View>
       </Scroll>
-      <If when={max() - x() > 1}>
-        <IconButton icon="chevron-right" label={tr('preview.tabs_more')} size="sm" onPress={() => byHand(x() + view() * 0.8)} testID="tabs-more" />
-      </If>
-      <If when={props.add !== false}>
-        <Picker
-          items={items()}
-          value={null}
-          icon="plus"
-          onChange={(v) => {
-            if (v === 'new:composition') return openFormat('new');
-            const [kind, ...rest] = v.split(':');
-            openTab({ kind: kind as Tab['kind'], name: rest.join(':') });
-          }}
-          label={tr('preview.open_tab')}
-          testID="open-tab"
-        />
-      </If>
+      {/* down a narrow column the + and the side button stand one over the other */}
+      <View class={iconsOnly() ? 'items-center gap-(--space-1)' : 'flex-row items-center justify-between'}>
+        {add()}
+        <SideButton />
+      </View>
     </View>
   );
 }
-
-/** A doc tab's title: a skill as its /name, a code file by its file name, a rule by its id. */
-export const docTitle = (item: string) => {
-  const [kind, ...rest] = item.split(':');
-  const name = rest.join(':');
-  if (kind === 'layer') return name.slice(name.lastIndexOf('#') + 1);
-  if (kind === 'tokens') return tr('tokens.own_set');
-  return kind === 'skill' ? '/' + name : kind === 'code' ? name.slice(name.lastIndexOf('/') + 1) : name;
-};

@@ -1,7 +1,8 @@
-// Whole projects on MOGA Hub: cloud saves, and the ones made public (DP14). Two acts on one upload:
+// Whole projects on MOGA Hub: cloud saves, and the ones made public before projects were packages (DP14). Two acts on one upload:
 //   - saving to the cloud keeps a snapshot of the project's files that only its owner sees and opens, on any computer
 //     they sign in on. Each person may keep up to their quota (users.quota, else HUB_QUOTA, else 1 GB), counted over
-//     the distinct chunks of all their snapshots, so a video kept in ten snapshots counts once.
+//     the distinct chunks of all their snapshots and their private packages (review.ts), so a video kept in ten
+//     snapshots counts once.
 //   - publishing makes one snapshot public: listed for anyone to find and open a copy of. Later saves stay private
 //     until the owner publishes again; unpublishing makes the project private again.
 // A snapshot is a manifest (snapshots/<id>.json in R2: { format: 1, name, files: { "<path>": { size, sha256, chunks } } })
@@ -21,7 +22,8 @@
 //   POST   /v1/projects/<id>/snapshots { manifest, public? }  save a snapshot (its chunks all on the Hub)  (owner)
 //   GET    /v1/projects/<id>/snapshots/<sid>[?open=1]  a manifest: the public one (anyone), any (owner); open=1
 //                                                  counts an opened copy
-//   POST   /v1/projects/<id>/publish { snapshot, title, description?, tags?, license, rights: true }       (owner)
+//   POST   /v1/projects/<id>/publish            gone (410): a project is published as a package of kind project, and
+//                                        the public projects moved there (move-projects.ts)
 //   POST   /v1/projects/<id>/unpublish          private again                                          (owner)
 //   POST   /v1/projects/<id>/cover              its cover: a PNG, JPEG or WebP as the body, up to 2 MB  (owner)
 //   DELETE /v1/projects/<id>/cover
@@ -35,8 +37,6 @@ export const MAX_FILES = 20_000;
 /** How many snapshots a project keeps besides the published one. */
 export const KEEP = 10;
 export const DEFAULT_QUOTA = 1024 ** 3;
-/** What others may do with a public project: CC BY, CC BY-NC, CC0, or only open it to learn from (view-only). */
-export const LICENSES = ['CC-BY-4.0', 'CC-BY-NC-4.0', 'CC0-1.0', 'view-only'] as const;
 export const PROJECT_SORTS = ['updated', 'hot', 'rising', 'opens'] as const;
 type ProjectSort = (typeof PROJECT_SORTS)[number];
 /** Hot and rising read the opens per day, as the packages' rankings read their downloads (docs/decisions/hub.md#popularity). */
@@ -99,15 +99,43 @@ export async function chunkSizes(env: Env, hashes: string[]): Promise<Map<string
   return out;
 }
 
-/** The bytes a person keeps: the distinct chunks of all their snapshots. */
+/** The chunks a person's private space holds (binds: owner, owner): their snapshots' and their private packages' media. */
+const OWNED_CHUNKS = `SELECT sc.hash FROM snapshot_chunks sc JOIN snapshots s ON s.id = sc.snapshot JOIN projects p ON p.id = s.project WHERE p.owner = ?
+  UNION SELECT pc.hash FROM package_chunks pc JOIN versions v ON v.hash = pc.package JOIN packages k ON k.name = v.name WHERE k.owner = ? AND (k.visibility = 'private' OR v.state = 'pending')`;
+
+/** The bytes a person keeps in their private space: the distinct chunks of all their snapshots and of their private
+ * packages' media, and their private packages' files (and versions waiting for review), each content counted once (a
+ * public package's listed versions count nothing). */
 export async function usage(env: Env, owner: string): Promise<number> {
   const r = await env.DB.prepare(
-    `SELECT coalesce(sum(c.size), 0) AS used FROM chunks c WHERE c.hash IN
-       (SELECT sc.hash FROM snapshot_chunks sc JOIN snapshots s ON s.id = sc.snapshot JOIN projects p ON p.id = s.project WHERE p.owner = ?)`,
+    `SELECT (SELECT coalesce(sum(c.size), 0) FROM chunks c WHERE c.hash IN (${OWNED_CHUNKS}))
+       + (SELECT coalesce(sum(size), 0) FROM (SELECT max(v.size) AS size FROM versions v JOIN packages k ON k.name = v.name
+          WHERE k.owner = ? AND (k.visibility = 'private' OR v.state = 'pending') GROUP BY v.hash)) AS used`,
   )
-    .bind(owner)
+    .bind(owner, owner, owner)
     .first<{ used: number }>();
   return Number(r?.used ?? 0);
+}
+
+/** The bytes a package file (hash, size) and its media's chunks would add to a person's private space: what it holds
+ * that the space does not already count. */
+export async function added(env: Env, owner: string, hash: string, size: number, pieces: string[]): Promise<number> {
+  const had = await env.DB.prepare(
+    `SELECT 1 AS ok FROM versions v JOIN packages k ON k.name = v.name WHERE v.hash = ? AND k.owner = ? AND (k.visibility = 'private' OR v.state = 'pending') LIMIT 1`,
+  )
+    .bind(hash, owner)
+    .first();
+  let n = had ? 0 : size;
+  for (let i = 0; i < pieces.length; i += 80) {
+    const part = pieces.slice(i, i + 80);
+    const r = await env.DB.prepare(
+      `SELECT coalesce(sum(size), 0) AS n FROM chunks WHERE hash IN (${part.map(() => '?').join(',')}) AND hash NOT IN (${OWNED_CHUNKS})`,
+    )
+      .bind(...part, owner, owner)
+      .first<{ n: number }>();
+    n += Number(r?.n ?? 0);
+  }
+  return n;
 }
 
 /** How many bytes a person may keep; null: no limit (MOGA itself). */
@@ -117,7 +145,7 @@ export async function quotaOf(env: Env, who: Who): Promise<number | null> {
   return r?.quota ?? (Number(env.HUB_QUOTA) || DEFAULT_QUOTA);
 }
 
-const mb = (n: number) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.ceil(n / 1024 ** 2)} MB`);
+export const mb = (n: number) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.ceil(n / 1024 ** 2)} MB`);
 
 const SELECT = `SELECT p.*, s.size AS public_size, s.files AS public_files, ${OWNER} FROM projects p
   LEFT JOIN snapshots s ON s.id = p.published LEFT JOIN users u ON u.id = p.owner`;
@@ -146,7 +174,9 @@ const card = (r: Row, base: string) => ({
 /** A project as its owner sees it: public or not, its newest snapshot and its size. */
 const own = (r: Row, base: string) => ({
   ...card(r, base),
-  public: !!r.published,
+  // one that moved into the Marketplace is shared there, as its package
+  public: !!r.published && !r.package,
+  ...(r.package ? { package: r.package } : {}),
   latest: r.latest,
   latestSize: r.size,
   updated: r.updated_at,
@@ -176,7 +206,8 @@ async function missing(env: Env, req: Request): Promise<Response> {
 
 async function putChunk(env: Env, req: Request, who: Who, hash: string): Promise<Response> {
   const quota = await quotaOf(env, who);
-  if (quota !== null && (await usage(env, who.id)) >= quota) return fail(413, `your cloud space (${mb(quota)}) is full; delete a cloud project first`);
+  if (quota !== null && (await usage(env, who.id)) >= quota)
+    return fail(413, `your cloud space (${mb(quota)}) is full; delete a cloud project or a private package first`);
   const declared = Number(req.headers.get('content-length') ?? 0);
   if (declared > CHUNK) return fail(413, `a chunk is at most ${mb(CHUNK)}`);
   const bytes = new Uint8Array(await req.arrayBuffer());
@@ -195,7 +226,7 @@ async function getChunk(env: Env, req: Request, u: URL, hash: string): Promise<R
   if (pkg !== null) {
     const ok = await env.DB.prepare(
       `SELECT 1 AS ok FROM package_chunks pc JOIN versions v ON v.hash = pc.package JOIN packages p ON p.name = v.name
-       WHERE pc.package = ? AND pc.hash = ? AND v.state = 'listed' AND p.listed LIMIT 1`,
+       WHERE pc.package = ? AND pc.hash = ? AND v.state IN ('listed', 'pending') AND p.listed LIMIT 1`,
     )
       .bind(pkg, hash)
       .first();
@@ -372,35 +403,6 @@ async function info(env: Env, req: Request, u: URL, p: Row): Promise<Response> {
   return json(card(p, u.origin));
 }
 
-async function publish(env: Env, req: Request, u: URL, p: Row): Promise<Response> {
-  const b = (await req.json().catch(() => ({}))) as {
-    snapshot?: string;
-    title?: string;
-    description?: string;
-    tags?: unknown;
-    license?: string;
-    rights?: boolean;
-  };
-  const sid = String(b.snapshot ?? p.latest ?? '');
-  const s = SNAPSHOT_ID.test(sid) ? await env.DB.prepare(`SELECT id FROM snapshots WHERE id = ? AND project = ?`).bind(sid, p.id).first() : null;
-  if (!s) return fail(400, 'save the project to the cloud first, then publish one of its snapshots');
-  if (!LICENSES.includes(b.license as (typeof LICENSES)[number])) return fail(400, `license is one of ${LICENSES.join(', ')}`);
-  if (b.rights !== true) return fail(400, 'confirm you may share everything in it (its media, music and fonts): rights: true');
-  const title = String(b.title ?? p.title ?? '').trim() || String(p.name);
-  if (title.length > 80) return fail(400, 'a title is at most 80 characters');
-  const description = String(b.description ?? p.description ?? '').trim();
-  if (description.length > 2000) return fail(400, 'a description is at most 2000 characters');
-  const tags = (Array.isArray(b.tags) ? b.tags : String(b.tags ?? p.tags ?? '').split(','))
-    .map((t) => String(t).trim().toLowerCase())
-    .filter(Boolean)
-    .slice(0, 8);
-  const t = now();
-  await env.DB.prepare(`UPDATE projects SET published = ?, title = ?, description = ?, tags = ?, license = ?, published_at = ?, updated_at = ? WHERE id = ?`)
-    .bind(sid, title, description, tags.join(','), b.license, t, t, p.id)
-    .run();
-  return json(own((await load(env, String(p.id)))!, u.origin), 200, 'no-store');
-}
-
 async function search(env: Env, u: URL): Promise<Response> {
   const q = (u.searchParams.get('q') ?? '').trim().toLowerCase();
   const sort = (u.searchParams.get('sort') ?? 'updated') as ProjectSort;
@@ -420,7 +422,7 @@ async function search(env: Env, u: URL): Promise<Response> {
               FROM project_opens WHERE day >= ? GROUP BY project) d ON d.project = p.id`
          : ''
      }
-     WHERE p.published IS NOT NULL ${official ? `AND p.owner = 'moga'` : ''}
+     WHERE p.published IS NOT NULL AND p.package IS NULL ${official ? `AND p.owner = 'moga'` : ''}
        AND (? = '' OR lower(p.title) LIKE ? ESCAPE '\\' OR lower(p.description) LIKE ? ESCAPE '\\' OR lower(p.tags) LIKE ? ESCAPE '\\' OR lower(p.name) LIKE ? ESCAPE '\\')
        ${sort === 'rising' ? 'AND coalesce(d.recent, 0) >= ? AND coalesce(d.recent, 0) > coalesce(d.earlier, 0)' : ''}
      ORDER BY ${ORDER[sort]} LIMIT ? OFFSET ?`,
@@ -512,7 +514,9 @@ export async function projectRoute(req: Request, env: Env, ctx: Ctx, u: URL): Pr
   const who = (await whoIs(req, env))!;
   if (m === 'DELETE' && !action) return remove(env, ctx, p);
   if (m === 'POST' && action === 'snapshots' && !sid) return save(env, ctx, req, u, who, p);
-  if (m === 'POST' && action === 'publish' && !sid) return publish(env, req, u, p);
+  // a project goes public as a package now (kind project): one library, docs/decisions/hub.md#project-packages
+  if (m === 'POST' && action === 'publish' && !sid)
+    return fail(410, 'publish the project to the Marketplace as a project package (hub_publish { whole_project: true }); public projects moved there');
   if (m === 'POST' && action === 'unpublish' && !sid) {
     await env.DB.prepare(`UPDATE projects SET published = NULL, updated_at = ? WHERE id = ?`).bind(now(), p.id).run();
     return json(own((await load(env, id))!, u.origin), 200, 'no-store');

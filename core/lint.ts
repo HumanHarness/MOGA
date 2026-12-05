@@ -16,6 +16,7 @@ import {
   siblingGroups,
 } from './core.ts';
 import { depthIssues } from './depth.ts';
+import { cropOf } from './fit.ts';
 import { flightIssues } from './flight-lint.ts';
 import { COMPOSITION_ICONS, LABELS, inlineCompositions, isCompositionIcon, isLabel } from './labels.ts';
 import type { Compiled, CompiledLayer, Components, Issue, MotionLimits, MotionRole, PropSchema, Severity } from './types.ts';
@@ -35,7 +36,7 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
     doc: 'A size written as a number that a size token already holds (a font size of 48 that is {video.type.headline}): use the token, so changing it reaches every place that uses it.',
   },
   'token/raw-ease': { sev: 'warn', doc: 'Inline spring or easing instead of a {md.sys.motion.spring.*} token.' },
-  'timeline/gap': { sev: 'error', doc: 'Scenes must tile the timeline with no gap or overlap.' },
+  'timeline/gap': { sev: 'error', doc: 'Scenes must tile the timeline with no gap or overlap (a group over the same frames as the one before it is a layer).' },
   'composition/label': {
     sev: 'error',
     doc: "A composition's label or icon (meta.label, meta.icon, or an inline one's label and icon) is not one of core/labels.ts: the Studio cannot colour it.",
@@ -173,6 +174,7 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
     sev: 'review',
     doc: 'A code layer runs on its own clock (requestAnimationFrame, timers): it renders frame-exact by stepping from its start, so scrubbing back replays it. Set window.seek(t) when the page can draw any time directly.',
   },
+  'composition/crop': { sev: 'error', doc: "A nested composition's crop is not a region inside its frame (x, y, w, h in its own pixels)." },
   'composition/stretched': { sev: 'warn', doc: 'A nested composition is stretched (fit: fill) into a box of another shape, so its picture is distorted.' },
 };
 
@@ -196,6 +198,9 @@ function badValue(v: unknown, s: PropSchema): string | null {
   return null;
 }
 
+/** The M3 Expressive elements MOGA shipped until they became packages (packages/m3e, on MOGA Hub as @m3e/<name>): a project made before then names
+ * them with no components/ of its own, and MOGA draws none of them. */
+const FORMER_KIT = new Set(['m3e-shape', 'm3e-button', 'm3e-icon-button', 'm3e-chip', 'm3e-list', 'm3e-text-field', 'm3e-loading-indicator']);
 const EFFECT_PROPS = /^(opacity|char:opacity|blur|char:blur|color|fill|background)$/;
 const pct = (v: number) => (v * 100).toFixed(1) + ' %';
 
@@ -419,9 +424,11 @@ export function lintDoc(
     const W: Where = s.id ? { layer: s.id } : {};
     const sibs = siblingGroups(c, s);
     const i = sibs.indexOf(s);
+    // a group over the same frames as the one before it is a layer over it (a picture's levels), not the next shot
+    const layered = i > 0 && sibs[i - 1].startFrame === s.startFrame && sibs[i - 1].endFrame === s.endFrame;
     // groups that follow one another (as scenes did) leave no gap between them
     const parent = s.parent === null ? undefined : groupOf(c, s.parent);
-    if (parent && !parent.layers.length) {
+    if (parent && !parent.layers.length && !layered) {
       const cursor = i > 0 ? sibs[i - 1].endFrame : parent.startFrame;
       if (s.startFrame !== cursor)
         add(
@@ -439,7 +446,7 @@ export function lintDoc(
           add('timeline/beat', W, `edge ${edge}s is ${(off * 1000).toFixed(0)} ms off the beat`, `Snap to ${(Math.round(edge / beat) * beat).toFixed(3)}s.`);
       }
     }
-    if (i > 0 && (!s.transition || s.transition.type === 'cut'))
+    if (i > 0 && !layered && (!s.transition || s.transition.type === 'cut'))
       add('continuity/hard-cut', W, 'hard cut into this group', 'Add transition: { type: "fade", dur: 0.4 } or a push/zoom.');
     const len = s.end - s.start;
     // its groups are checked on their own: here they count as motion
@@ -651,14 +658,24 @@ export function lintDoc(
         const name = String(l.props.composition ?? '');
         const child = c.nested?.[name];
         if (!child) add('composition/missing', L, `composition "${name}" does not exist`, 'Name one from list_compositions, or make it with new_composition.');
-        else if (l.props.fit === 'fill') {
-          const a = child.meta.width / child.meta.height,
-            b = Number(l.props.w) / Number(l.props.h);
-          if (Math.abs(a / b - 1) > 0.01)
+        else {
+          const W = child.meta.width,
+            H = child.meta.height,
+            crop = cropOf(l.props, W, H),
+            asked = l.props.crop as Record<string, unknown> | undefined;
+          if (asked !== undefined && (!crop || (['x', 'y', 'w', 'h'] as const).some((k) => asked[k] !== undefined && Number(asked[k]) !== crop[k])))
+            add(
+              'composition/crop',
+              L,
+              `crop ${JSON.stringify(asked)} is not a region inside "${name}" (${W}×${H})${crop ? `: it shows ${crop.w}×${crop.h} at ${crop.x}, ${crop.y}` : ''}`,
+              "Give crop { x, y, w, h } in the nested composition's own pixels, inside its frame.",
+            );
+          const shown = crop ? `${crop.w}×${crop.h} of it` : `${W}×${H}`;
+          if (l.props.fit === 'fill' && Math.abs((crop ? crop.w / crop.h : W / H) / (Number(l.props.w) / Number(l.props.h)) - 1) > 0.01)
             add(
               'composition/stretched',
               L,
-              `"${name}" (${child.meta.width}×${child.meta.height}) is stretched into ${l.props.w}×${l.props.h}`,
+              `"${name}" (${shown}) is stretched into ${l.props.w}×${l.props.h}`,
               'Use fit "contain" or "cover", or give the layer a box of the same shape.',
             );
         }
@@ -705,7 +722,9 @@ export function lintDoc(
             'component/unknown',
             L,
             `<${tag}> is not one of the project's components`,
-            `Use one of ${Object.keys(opts.components).slice(0, 6).join(', ')}… (list_components).`,
+            FORMER_KIT.has(tag)
+              ? `<${tag}> was one of the M3 Expressive elements MOGA shipped; it ships none now, and this project is older than that. Bring it back from MOGA Hub: hub_import @m3e/${tag.slice(4)} (or import_item from a project that has it).`
+              : `Use one of ${Object.keys(opts.components).slice(0, 6).join(', ')}… (list_components).`,
           );
         else
           for (const [name, v, where] of componentProps(l)) {

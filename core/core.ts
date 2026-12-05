@@ -29,6 +29,8 @@ import type {
 } from './types.ts';
 export type * from './types.ts';
 import { namedEase } from './eases.ts';
+import { nestedSize } from './fit.ts';
+import { relativeSegment, relativeValue, restingAttrs } from './relative.ts';
 import { migrate } from './migrate.ts';
 export { migrate, migrateDoc, migrateNote, DOC_VERSION, isV1 } from './migrate.ts';
 export { namedEase } from './eases.ts';
@@ -341,14 +343,10 @@ export function frameRange(c: Compiled, sel: { element?: string; from?: Time; to
   return { fromFrame: a, toFrame: b, from: a / fps, to: b / fps, frames: b - a };
 }
 
-// A preset value: a literal, a token, or "+N" / "-N" relative to where the layer rests (by replaces N).
-const REL = /^([+-])(\d+(?:\.\d+)?)$/;
-function presetValue(v: unknown, rest: unknown, tokens: Tokens, by?: number): Value {
-  const m = typeof v === 'string' ? REL.exec(v) : null;
-  if (!m) return v as Value;
-  const base = Number(resolve(rest, tokens)) || 0;
-  return base + (m[1] === '-' ? -1 : 1) * (by ?? parseFloat(m[2]));
-}
+// A preset value: a literal, a token, or "+N" / "-N" relative to where the layer rests (core/relative.ts).
+const presetValue = (v: unknown, rest: unknown, tokens: Tokens, by?: number): Value => relativeValue(v, () => Number(resolve(rest, tokens)) || 0, by);
+const keyedValues = <S extends Segment>(seg: S, props: Props, tokens: Tokens): S =>
+  relativeSegment(seg, props, (v) => Number(resolve(v, tokens)) || 0, [LAYER_DEFAULTS, MOTION_DEFAULTS]);
 // Motion presets used by a layer, turned into segments that remember their preset. A layer's own motion list
 // replaces its asset's (it re-times the entrance); hand-keyed anim from both is kept.
 function expandMotion(
@@ -406,7 +404,10 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
   function camera(cam: NonNullable<Doc['camera']>, group: string, startFrame: number, endFrame: number): CompiledLayer {
     const props = { ...cameraDefaults(meta.width, meta.height), ...cam.props };
     const where = (field: string) => ({ group, layer: CAMERA_ID, field });
-    const keyed = (cam.anim || []).map((seg, j): CompiledSegment => ({ ...seg, at: at(seg.at || 0, where(`anim[${j}].at`)) / fps }));
+    const keyed = (cam.anim || []).map((seg, j): CompiledSegment => ({
+      ...keyedValues(seg, props, tokens),
+      at: at(seg.at || 0, where(`anim[${j}].at`)) / fps,
+    }));
     const moved = expandMotion(
       cam.motion || [],
       presets,
@@ -420,13 +421,12 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
 
   function layer(l: Layer, group: string, startFrame: number, endFrame: number): CompiledLayer {
     const a = l.use ? assets[l.use] : null;
-    const props: Props = { ...LAYER_DEFAULTS, ...(a && a.props), ...l.props };
-    // a nested composition is drawn at its own size unless the layer gives a box
+    const props = restingAttrs({ ...LAYER_DEFAULTS, ...(a && a.props), ...l.props }, [...((a && a.anim) || []), ...(l.anim || [])], doc.components);
     const child = (l.type || (a && a.type)) === 'composition' ? nested?.[String(props.composition)] : undefined;
-    if (child && !props.w) props.w = child.meta.width;
-    if (child && !props.h) props.h = child.meta.height;
+    const own = child && nestedSize(props, child.meta.width, child.meta.height); // drawn at its own size (its crop's) unless the layer gives a box
+    if (own) Object.assign(props, { w: props.w || own.w, h: props.h || own.h });
     const keyed = [...((a && a.anim) || []), ...(l.anim || [])].map((seg, j): CompiledSegment => ({
-      ...seg,
+      ...keyedValues(seg, props, tokens),
       at: at(seg.at || 0, { layer: l.id, field: `anim[${j}].at` }) / fps,
     }));
     const moved = expandMotion(
@@ -515,7 +515,7 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
         });
       } else if ((l.type || (l.use && assets[l.use]?.type)) === 'audio') {
         const p = { ...(l.use ? assets[l.use]?.props : {}), ...l.props };
-        const sound: Sound = { src: String(p.src ?? ''), at: s / fps, dur: Math.max(0, e - s) / fps };
+        const sound: Sound = { src: String(p.src ?? ''), id: l.id, at: s / fps, dur: Math.max(0, e - s) / fps };
         for (const k of ['in', 'volume', 'fadeIn', 'fadeOut'] as const) if (typeof p[k] === 'number') sound[k] = p[k];
         // a keyframed volume: its curve, sampled, in place of the one level
         const keyed = layer(l, id, s, e).anim.filter((g) => g.prop === 'volume');

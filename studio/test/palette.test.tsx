@@ -28,7 +28,8 @@ const before = (app: App, ...rows: string[]) => rows.every((r, i) => i === 0 || 
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`the palette finds, filters, opens and quotes what is in the library (${colorScheme})`, async () => {
-    const storage = { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' };
+    // the list: the order is checked down it (the grid's own test is palette-grid.test.tsx)
+    const storage = { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.palette-view': 'list' };
     const options = { locale: 'zh-CN', width: 1440, height: 900, colorScheme, network: 'live' as const };
     // the project's key on this computer, learnt from a first run that opens something; the run after starts with
     // things opened before

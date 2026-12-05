@@ -75,7 +75,7 @@ export function showTurn(m: Message, play = true) {
   if (!t) return;
   const composition = unitsOf(m).find((u) => u.composition)?.composition;
   film.set(false);
-  openCompare({ from: t.from, to: t.to, title: m.text.slice(0, 24), composition, chat: true, instead: true });
+  openCompare({ from: t.from, to: t.to, title: m.text.slice(0, 24), composition, chat: true });
   // after the compare has landed on its first change (openCompare stops there once the change list is in)
   setTimeout(
     bind(() => {
@@ -125,6 +125,7 @@ function Bar(props: { reel: { from: number; to: number }[] }) {
           onChange={(t) => playhead.set(Math.round(t * 30) / 30)}
           label={tr('preview.time')}
           text={stamp(playhead())}
+          time
           testID="turn-frames-bar"
         />
       </View>

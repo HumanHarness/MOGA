@@ -1,6 +1,6 @@
 // The onboarding's first task, the rail's panels: the pointer names them, drags the library's switch out to the right
-// of the preview (it opens there), presses it (it flashes where it is) and points at its header, where it closes. Once
-// the task is over the library goes away again.
+// of the preview (it opens there), presses it (it flashes where it is) and points at Search, which finds what is in the
+// library. Once the task is over the library goes away again.
 import { expect, open, test } from 'nsh/test';
 
 // the Studio in Chinese: on the web target the browser's language would win
@@ -18,7 +18,8 @@ for (const colorScheme of ['light', 'dark'] as const)
       network: 'live',
     });
     await app.waitFor('id:launcher', { timeout: 20000 });
-    await app.press('id:launch-sample');
+    await app.waitFor('id:explore-open-sample', { timeout: 20000 });
+    await app.press('id:explore-open-sample');
     await app.waitFor('id:guide-intro', { timeout: 20000 });
     await app.press('id:guide-start');
     await app.waitFor('id:guide-step-panels >> text:认识左边的面板', { timeout: 10000 });
@@ -30,9 +31,9 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.layout('id:panel-library')!.x).toBeGreaterThan(app.layout('id:stage-frame')!.x);
     await app.waitUntil(() => app.texts().some((t) => t.startsWith('点按钮会打开对应的面板')), { timeout: 15000 });
     await app.screenshot(out(`guide-panels-2-${colorScheme}`));
-    await app.waitUntil(() => app.texts().some((t) => t.startsWith('要关闭面板')), { timeout: 15000 });
+    await app.waitUntil(() => app.texts().some((t) => t.startsWith('搜索（⌘K')), { timeout: 15000 });
     await app.screenshot(out(`guide-panels-3-${colorScheme}`));
     // on to the next task: the library the demo brought out is put away
-    await app.waitFor('id:guide-step-composition', { timeout: 30000 });
+    await app.waitFor('id:guide-step-tabs >> text:预览里的标签页', { timeout: 30000 });
     await app.waitUntil(() => !app.shows('id:panel-library'), { timeout: 5000 });
   }, 120000);

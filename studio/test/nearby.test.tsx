@@ -1,7 +1,10 @@
-// What sits next to a pick, offered on the selection toolbar: circle part of the frame, rest the pointer on the
-// toolbar, and its 附近 row lists the elements drawn nearest to what was circled; hovering one outlines it on the
-// preview, pressing it adds it to the pick. There is no timeline panel: a saved layout that had one opens without it.
-// nsh test --target web test/nearby.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
+// What sits next to a pick, offered on the selection toolbar: circle part of the frame, and the toolbar's 附近 row lists
+// the elements drawn nearest to what was circled, with no hover first (a touch screen has none); hovering one outlines
+// it on the preview, pressing it adds it to the pick, and it stays in its place, lit (test/selection-model.test.tsx
+// takes it out again). There is no timeline panel: a saved layout that had one opens
+// without it.
+// nsh test --target web test/nearby.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts, with or without
+// --nested: the test opens the teaser itself rather than counting on it being the first composition).
 import { expect, open, test } from 'nsh/test';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -29,9 +32,20 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.layout.v2': JSON.stringify(saved) },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
+    await app.waitUntil(() => !app.shows('id:notice-text'), { timeout: 10000 });
     // no timeline: not on the rail, not in the layout
     expect(app.shows('id:rail-timeline')).toBe(false);
     expect(app.shows('id:ruler')).toBe(false);
+    // the teaser, whichever composition the project opens on (--nested adds ones that sort before it)
+    await app.keyboard.press('mod+k');
+    await app.waitFor('id:palette', { timeout: 3000 });
+    await app.type('id:palette-input', 'teaser');
+    await app.waitFor('id:palette-row-composition:teaser', { timeout: 5000 });
+    await app.press('id:palette-row-composition:teaser');
+    await app.waitFor('id:tab-composition-teaser', { timeout: 5000 });
+    // its own timeline is in (its intro listed in the tab column), so a time set now is not reset by the load
+    await app.waitFor('id:element-row-intro', { timeout: 20000 });
+    await app.wait(1000);
     // the intro's title, where the kicker, headline and sub sit together
     await app.clear('id:clock');
     await app.type('id:clock', '1.2');
@@ -39,7 +53,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(400);
     await app.drag('id:inspector', { x: 60, y: 40 });
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
-    await app.hover('id:toolbar-range');
     await app.waitFor('id:toolbar-nearby', { timeout: 5000 });
     await app.wait(400);
     await app.screenshot(out(`nearby-${colorScheme}`));
@@ -65,9 +78,42 @@ for (const colorScheme of ['light', 'dark'] as const)
     const circled = INTRO.filter((c) => app.shows(`id:region-now-${c}`));
     await app.press(`id:toolbar-nearby-${id}`);
     await app.waitFor(`id:picked-box-${id}`, { timeout: 5000 });
-    // it is picked now with what was circled, so it is no longer offered
+    // it is picked now with what was circled, and its chip stays where it was, lit
     for (const c of circled) expect(app.shows(`id:picked-box-${c}`)).toBe(true);
-    await app.waitUntil(() => !app.shows(`id:toolbar-nearby-${id}`), { timeout: 5000 });
+    await app.waitUntil(() => !!app.accessibility(`id:toolbar-nearby-${id}`)?.selected, { timeout: 5000 });
     await app.wait(400);
     await app.screenshot(out(`nearby-added-${colorScheme}`));
   }, 60000);
+
+// a touch screen never hovers: a circle and a press reach 附近 and add from it, the pointer never resting on the toolbar
+test('附近 is reached and used with presses alone', async () => {
+  const app = await open('../App.tsx', {
+    locale: 'zh-CN',
+    width: 1180,
+    height: 820,
+    network: 'live',
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.layout.v2': JSON.stringify(saved) },
+  });
+  await app.waitFor('id:stage-ready', { timeout: 20000 });
+  // the teaser, whichever composition the project opens on
+  await app.keyboard.press('mod+k');
+  await app.waitFor('id:palette', { timeout: 3000 });
+  await app.type('id:palette-input', 'teaser');
+  await app.waitFor('id:palette-row-composition:teaser', { timeout: 5000 });
+  await app.press('id:palette-row-composition:teaser');
+  await app.waitFor('id:element-row-intro', { timeout: 20000 });
+  await app.wait(1000);
+  await app.clear('id:clock');
+  await app.type('id:clock', '1.2');
+  await app.submit('id:clock');
+  await app.wait(400);
+  await app.drag('id:inspector', { x: 60, y: 40 });
+  await app.waitFor('id:toolbar-nearby', { timeout: 5000 });
+  // the path and the tags are there too
+  expect(app.shows('id:toolbar-picked')).toBe(true);
+  expect(app.shows('id:create-open')).toBe(true);
+  const id = INTRO.find((c) => app.shows(`id:toolbar-nearby-${c}`));
+  expect(id).toBeTruthy();
+  await app.press(`id:toolbar-nearby-${id}`);
+  await app.waitFor(`id:picked-box-${id}`, { timeout: 5000 });
+}, 60000);

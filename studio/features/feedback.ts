@@ -3,17 +3,16 @@
 // follows), and what the person says about it: a comment, or good or bad.
 import { track } from './consent';
 import { askShare } from './feedback-share';
-import { signal, Storage, untracked } from 'nsh';
+import { effect, untracked } from 'nsh';
 import { op, type Region, type Timeline } from '../api';
 import {
   active,
   addNote,
-  afterSaying,
   asset,
   composition,
   dimensions,
   examples,
-  followUp,
+  sendSaid,
   markExample,
   openTab,
   phrases,
@@ -23,14 +22,14 @@ import {
   refresh,
   selection,
   timeline,
-  type AfterSaying,
   type ElementPick,
   type Selection,
 } from '../store';
 import { layerFocus, layerSpan } from './layer-focus';
+import { hiddenLayers, hiddenTracks, solo, soloLayers, soloTracks } from './visibility';
+export { hiddenTracks, solo, soloTracks };
 import { t as tr } from 'nsh/i18n';
-import type { IconName } from '../ui/icon';
-import { here, scoped, scopedComputed, scopeEffect } from '../scope';
+import { here, onScope, scoped, scopedComputed, scopeEffect } from '../scope';
 
 /** The note open on the timeline, under its lane. */
 export const noteFocused = scoped<string | null>(null);
@@ -84,7 +83,8 @@ export function secondPress(on: string) {
   lastPress = twice ? { on: '', at: 0 } : { on, at: now };
   return twice;
 }
-const samePick = (a: ElementPick, b: ElementPick) => a.scene === b.scene && a.layer === b.layer;
+// element ids are unique in a composition, so an element is the same pick whichever scene the press named it in
+const samePick = (a: ElementPick, b: ElementPick) => a.layer === b.layer;
 /** Whether an element can be picked in the tab in front: a layer's tab only its own element, any other tab what its
  * timeline holds. What was picked in another tab is not carried into an added pick here. */
 export function inView(k: ElementPick) {
@@ -94,7 +94,7 @@ export function inView(k: ElementPick) {
   return !tl || !!partOf(tl, k.scene, k.layer);
 }
 /** What is picked now that an added pick builds on: only what the tab in front shows. */
-export const pickedHere = () => picksOf(untracked(selection)).filter(inView);
+export const pickedHere = () => elementsOf(untracked(selection)).filter(inView);
 /** The elements a selection picks: its own list, or its layers in its scene. */
 export function picksOf(s: Selection | null | undefined): ElementPick[] {
   if (!s) return [];
@@ -125,38 +125,33 @@ export function pickMany(picks: ElementPick[], boxes: Record<string, Region> = {
     label: tr('pick.layer', { name: layers.join(tr('common.list_sep')) }),
   });
 }
-/** Shift-click: adds an element to what is picked, or takes it out, on any track and in any scene. */
+/** The elements a selection names, each in its scene: its picks, or the elements a circled region or a frame holds
+ * (found in the timeline shown when the region named no scene). What the frame, the element list and the nearby chips
+ * all show as picked. */
+export function elementsOf(s: Selection | null | undefined): ElementPick[] {
+  const picks = picksOf(s);
+  if (picks.length || !s) return picks;
+  const tl = untracked(timeline);
+  const sceneOf = (layer: string) => tl?.tracks.flatMap((x) => x.parts).find((p) => p.layer === layer)?.scene;
+  return (s.layers ?? (s.layer ? [s.layer] : [])).map((layer) => ({ scene: sceneOf(layer) ?? s.scene ?? '', layer }));
+}
+/**
+ * Picking is additive everywhere (docs/decisions/studio.md#selection-model): a press on an element, on the frame, on its
+ * row in the element list or on its nearby chip, adds it to what is picked, and a press on one already picked takes it
+ * out. A press on nothing lets everything go (and Esc, and the toolbar's ✕). A circled region becomes the elements it
+ * held, and a stretch the person set on a region or a range is kept.
+ */
 export function toggleLayer(scene: string, layer: string, box?: Region) {
-  const s = selection();
-  const before = picksOf(s).filter(inView);
+  const s = untracked(selection);
+  const before = elementsOf(s).filter(inView);
   const boxes: Record<string, Region> = { ...(s?.boxes ?? (s?.layer && s.box ? { [s.layer]: s.box } : {})) };
   const one = { scene, layer };
   const picks = before.some((k) => samePick(k, one)) ? before.filter((k) => !samePick(k, one)) : [...before, one];
   if (box) boxes[layer] = box;
   pickMany(picks, boxes);
-}
-/**
- * How a plain click on an element picks it, on the preview and on the timeline (a switch on the timeline's bar, kept
- * across launches). `replace`, the default as in most editors: the click picks that element alone, letting go of
- * whatever was picked (a box of three included), and Shift (or Command) adds or takes it out. `add`: every click adds
- * the element or takes it out, so several gather without a key held. Either way a click on the one element picked alone
- * lets it go; a double click opens it.
- */
-export type PickModeName = 'replace' | 'add';
-export const pickMode = signal<PickModeName>('replace');
-void Storage.getItem('moga.pickMode').then((v) => (v === 'replace' || v === 'add') && pickMode.set(v));
-export const setPickMode = (v: PickModeName) => {
-  pickMode.set(v);
-  void Storage.setItem('moga.pickMode', v);
-};
-/** Whether a press with these keys held adds to what is picked rather than picking anew. */
-export const adds = (m?: { shift?: boolean; platform?: boolean }) => untracked(pickMode) === 'add' || !!(m?.shift || m?.platform);
-/** A click on an element: adds it or takes it out (`add`), or picks it alone, and again lets it go. */
-export function clickLayer(scene: string, layer: string, box?: Region, add = adds()) {
-  if (add) return toggleLayer(scene, layer, box);
-  const before = picksOf(selection());
-  if (before.length === 1 && samePick(before[0]!, { scene, layer })) return selection.set(null);
-  pickLayer(scene, layer, box);
+  const kept = s && (s.scope === 'frame' || s.scope === 'range') && s.from !== undefined && (s.to ?? s.from) > s.from;
+  const after = untracked(selection);
+  if (kept && after) selection.set({ ...after, from: s.from, to: s.to });
 }
 export function pickScene(scene: string) {
   const s = timeline()?.scenes.find((x) => x.id === scene);
@@ -183,22 +178,76 @@ export function pickFrame(t = playhead()) {
   selection.set({ scope: 'frame', t: +t.toFixed(3), label: tr('scope.frame') });
 }
 /**
- * The whole frame shown, as one thing to say something about (the preview's 批注 button): the playhead's frame, with
- * every element drawn on it (elements_at: on screen at that time and not hidden, grounds included, none left out), so
- * the note or mark made on it names them all. A frame with `layers` and no region is this whole frame.
+ * What the preview shows, as one whole, at a moment: what 批注 (C) and 引用 (Shift+C) with nothing picked are about
+ * ([decision](docs/decisions/studio.md#comment-previewed)). The composition in front, the frame at the playhead; in a
+ * layer's tab, that element or nested composition. It is its own thing beside the pick: saying something about it never
+ * picks anything, and what is picked stays as it was. `t` (and `to`, a stretch) are on the composition's clock, as every
+ * note's; the note records where that falls on the element's own.
  */
-export async function pickWholeFrame() {
-  const w = here();
-  playing.set(false);
-  const t = +playhead().toFixed(3);
-  const c = composition();
-  const on = c ? await op<{ elements: { element: string }[] }>('elements_at', { composition: c, t }).catch(() => null) : null;
-  const layers = [...new Set((on?.elements ?? []).map((e) => e.element))];
-  w.run(() => selection.set({ scope: 'frame', t, label: tr('scope.frame'), ...(layers.length ? { layers } : {}) }));
+export type Subject = { t: number; to?: number; element?: string; scene?: string; group?: boolean; label: string; detail: string };
+export const subject = scoped<Subject | null>(null);
+/** The object the tab in front previews, at the playhead. */
+export function previewed(): Subject | null {
+  const c = untracked(composition);
+  if (!c) return null;
+  const t = +untracked(playhead).toFixed(3);
+  const f = untracked(layerFocus);
+  if (!f) return { t, label: untracked(timeline)?.composition ?? c, detail: tr('scope.composition') };
+  const group = !!untracked(timeline)?.scenes.some((x) => x.id === f.layer);
+  return { t, element: f.layer, scene: f.scene || undefined, group, label: f.layer, detail: group ? tr('scope.scene') : tr('pick.component') };
 }
+/** 批注 (C): the toolbar about what the preview shows, whole, at the playhead; playing stops, the pick is untouched. */
+export function commentOnPreviewed() {
+  const p = previewed();
+  if (!p) return;
+  playing.set(false);
+  subject.set(p);
+  sayAboutIt();
+}
+/** 引用 (Shift+C) with nothing picked: what the preview shows, at the playhead, into the composer; not sent. */
+export function quotePreviewed() {
+  const p = previewed();
+  if (!p) return;
+  playing.set(false);
+  quote({ kind: 'moment', composition: composition(), t: p.t, ...(p.element ? { layers: [p.element] } : {}) });
+}
+/** The subject as a Selection, for a good / bad mark: the frame (or a stretch) of the composition, or the element. */
+function markedOf(p: Subject): Selection {
+  const to = p.to !== undefined && p.to > p.t ? p.to : undefined;
+  if (!p.element) return to !== undefined ? { scope: 'range', from: p.t, to, label: p.label } : { scope: 'frame', t: p.t, label: p.label };
+  if (p.group) return { scope: 'scene', scene: p.element, from: p.t, to: to ?? p.t, label: p.label };
+  return { scope: 'layer', scene: p.scene, layer: p.element, from: p.t, to: to ?? p.t, label: p.label };
+}
+// a pick made while it is open takes the toolbar back: from then on it is about what is picked
+onScope(() => {
+  let seen = untracked(selection);
+  effect(() => {
+    const s = selection();
+    if (s !== seen) untracked(() => subject.set(null));
+    seen = s;
+  });
+});
 
 /** The levels around a selection, from the component out to the whole video: the breadcrumb a person climbs. */
 export const levels = scopedComputed(() => {
+  // 批注's subject: its moment (or stretch), then the object, whole
+  const about = subject();
+  if (about) {
+    const ranged = about.to !== undefined && about.to > about.t;
+    return [
+      ranged
+        ? { key: 'range', label: secs(about.t, about.to!), detail: tr('pick.range'), active: false, go: () => {} }
+        : { key: 'frame', label: `${about.t.toFixed(2)} s`, detail: tr('scope.frame'), active: false, go: () => {} },
+      {
+        key: about.element ? (about.group ? 'scene' : 'layer') : 'composition',
+        label: about.label,
+        detail: about.detail,
+        active: true,
+        go: () => {},
+        ...(about.element && !about.group ? { element: about.element } : {}),
+      },
+    ];
+  }
   const s = selection();
   const tl = timeline();
   if (!s || !tl) return [];
@@ -245,6 +294,8 @@ export const levels = scopedComputed(() => {
 
 /** The stretch a selection is about: its own, or the playhead's frame. */
 export const span = scopedComputed(() => {
+  const about = subject();
+  if (about) return { from: about.t, to: about.to ?? about.t };
   const s = selection();
   if (s?.from !== undefined) return { from: s.from, to: s.to ?? s.from };
   const t = s?.t ?? playhead();
@@ -258,6 +309,12 @@ export function setEnd(end: 'from' | 'to', t: number) {
   const cur = span();
   const next = end === 'from' ? { from: Math.min(v, cur.to), to: cur.to } : { from: cur.from, to: Math.max(v, cur.from) };
   const ranged = next.to > next.from;
+  // 批注's subject stretches over time as a pick does, and stays what it is about
+  const about = subject();
+  if (about) {
+    subject.set({ ...about, t: next.from, ...(ranged ? { to: next.to } : { to: undefined }) });
+    return seek(v);
+  }
   // a circled region keeps its region as it stretches over time; what is in it then follows (PreviewPane)
   if (s?.scope === 'frame' && s.region) selection.set({ ...s, t: next.from, ...next });
   else if (s && s.scope !== 'frame') selection.set({ ...s, ...next });
@@ -281,15 +338,13 @@ export const life = scopedComputed<{ start: number; end: number } | null>(() => 
 // ---- saying something about it
 export const writing = scoped<'note' | 'good' | 'bad' | null>(null);
 export const draft = scoped('');
-/** Reusable phrases picked for this mark (ids), and its scores on the library's dimensions. */
-export const picked = scoped<string[]>([]);
+/** A mark's scores on the library's dimensions. */
 export const scores = scoped<Record<string, number>>({});
 /** Tags say what the thing is (风格化, 标题动画, 实拍), never how good: how good is a score on a dimension. */
 export const tagged = scoped<string[]>([]);
 const reset = () => {
   writing.set(null);
   draft.set('');
-  picked.set([]);
   scores.set({});
   tagged.set([]);
 };
@@ -298,31 +353,6 @@ scopeEffect(() => {
   active();
   reset();
 });
-
-/** Phrases to offer while writing: those holding every typed word, else the most used for this verdict; picked ones left out. */
-export const offered = scopedComputed(() => {
-  const w = writing();
-  if (!w) return [];
-  const words = draft()
-    .toLowerCase()
-    .split(/\s+/)
-    .filter((x) => x && !x.startsWith('#'));
-  return phrases()
-    .filter((p) => !picked().includes(p.id) && (!p.verdict || w === 'note' || p.verdict === w))
-    .filter((p) => words.every((x) => `${p.text} ${p.tags.join(' ')}`.toLowerCase().includes(x)))
-    .slice(0, 4);
-});
-/**
- * Picking a phrase links it. A phrase that speaks to a dimension (画面太简陋 → 信息密度) also scores that dimension,
- * low for a bad mark and high for a good one, unless the person scored it already: a complaint is a low score.
- */
-export const pick = (id: string) => {
-  picked.set([...picked(), id]);
-  draft.set('');
-  const d = phrases().find((p) => p.id === id)?.dimension;
-  if (d && writing() !== 'note' && scores()[d] === undefined && dimensions().some((x) => x.id === d))
-    scores.set({ ...scores(), [d]: writing() === 'good' ? 4 : 2 });
-};
 
 /** Tags to offer: known ones holding a typed #word (or every typed word), and a new one for a #word nobody used yet. */
 export const offeredTags = scopedComputed(() => {
@@ -360,13 +390,11 @@ const said = () =>
     .filter((x) => !(x.startsWith('#') && x.length > 1))
     .join(' ')
     .trim();
-/** A note's words are its own: picked phrases say them for it. */
-const noteText = () => [said(), ...picked().map((id) => phrases().find((p) => p.id === id)?.text ?? '')].filter(Boolean).join('；');
 /** A thumb alone says enough; a note needs words, and a composition to sit on. */
 export const canSubmit = scopedComputed(() => {
   const w = writing();
   if (w === 'good' || w === 'bad') return true;
-  return !!composition() && (!!said() || picked().length > 0);
+  return !!composition() && !!said();
 });
 
 /** The thumbs pick the verdict; picking the chosen one again takes it back to a plain comment. */
@@ -384,25 +412,26 @@ export async function create(kind: 'tag' | 'dimension', name: string) {
   }
 }
 
-/** Saves what is being said, then does what the split button (or Settings) says with it: only keep it, send it into
- * the open conversation, or have the agent fix it at once. */
-export async function submit(how: AfterSaying = afterSaying()) {
+/** Saves what is being said; `send`: it also goes into the open conversation (the toolbar's 引用并发送), else it only
+ * waits in the composer as a quote. */
+export async function submit(send = false) {
   const w = writing();
   if (!w || !canSubmit()) return;
-  const text = w === 'note' ? noteText() : said();
-  const s = selection() ?? { scope: 'frame' as const, t: +playhead().toFixed(3), label: '' };
-  const rating = { scores: scores(), phrases: picked(), tags: tagged() };
+  const text = said();
+  const about = subject();
+  const s = about ? markedOf(about) : (selection() ?? { scope: 'frame' as const, t: +playhead().toFixed(3), label: '' });
+  const rating = { scores: scores(), tags: tagged() };
   const at = here();
   // every element picked, or the track, goes with the note: the agent gets each of them as it is now
-  const layers = [...new Set([...picksOf(s).map((k) => k.layer), ...(s.scope === 'frame' && !s.region ? (s.layers ?? []) : [])])];
+  const layers = about ? [] : [...new Set([...picksOf(s).map((k) => k.layer), ...(s.scope === 'frame' && !s.region ? (s.layers ?? []) : [])])];
   const given =
     w === 'note'
       ? await addNote(
           {
             t: span().from,
             ...(span().to > span().from ? { to: span().to } : {}),
-            scene: s.scene,
-            layer: s.layer,
+            scene: about ? about.scene : s.scene,
+            layer: about ? about.element : s.layer,
             ...(layers.length > 1 || (layers.length && !s.layer) ? { layers } : {}),
             ...(s.scope === 'track' && s.track ? { track: s.track } : {}),
           },
@@ -410,12 +439,12 @@ export async function submit(how: AfterSaying = afterSaying()) {
           rating,
         )
       : await markExample(s, w, text, rating);
-  track('feedback_after', { after: how, kind: w === 'note' ? 'comment' : 'mark', verdict: w === 'note' ? 'none' : w });
+  track('feedback_after', { after: send ? 'chat' : 'note', kind: w === 'note' ? 'comment' : 'mark', verdict: w === 'note' ? 'none' : w });
   await at.run(() => {
     reset();
-    // the card stays open on what is picked, ready for the next thing to say about it
-    if (selection()) writing.set('note');
-    return followUp(text, how);
+    // the card stays open on what is picked (or what 批注 is about), ready for the next thing to say about it
+    if (selection() || subject()) writing.set('note');
+    if (send) return sendSaid(text);
   });
   // the first feedback asks once whether to share it with the MOGA team
   askShare(given?.id);
@@ -440,8 +469,7 @@ export function quoteSelection(s: Selection | null) {
   });
 }
 
-// ---- looking at one component alone: the preview shows only it, the timeline zooms to its stretch
-export const solo = scoped<string | null>(null);
+// ---- looking at one component alone: the preview shows only it (each tab its own, visibility.tsx)
 /** Whether only what is picked shows on the preview: the one component, or the tracks of several. */
 export function isFocused() {
   const l = selection()?.layer;
@@ -469,9 +497,6 @@ export function sayAboutIt() {
   writing.set('note');
   setTimeout(() => void focusSay(), 0);
 }
-/** Tracks hidden on the preview, and tracks shown alone (several may be), by name: a way of looking, not an edit. */
-export const hiddenTracks = scoped<string[]>([]);
-export const soloTracks = scoped<string[]>([]);
 const flip = (list: string[], x: string) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
 export const toggleHidden = (track: string) => hiddenTracks.set(flip(hiddenTracks(), track));
 export const toggleSolo = (track: string) => soloTracks.set(flip(soloTracks(), track));
@@ -493,14 +518,15 @@ export function toggleHide() {
   if (!ts.length) return;
   hiddenTracks.set(pickedHidden() ? hiddenTracks().filter((t) => !ts.includes(t)) : [...new Set([...hiddenTracks(), ...ts])]);
 }
-/** What the preview shows: the components alone (a soloed one, the soloed tracks'), and the hidden tracks'. */
+/** What the preview shows: the components alone (a soloed one, the soloed tracks'), and the hidden tracks' (visibility.tsx). */
 export const looking = scopedComputed(() => {
   const tl = timeline();
-  const layersOf = (tracks: string[]) => (tl?.tracks ?? []).filter((t) => tracks.includes(t.track)).flatMap((t) => t.parts.map((p) => p.layer));
-  // a layer's tab draws its element alone, whatever else is soloed
+  // a layer's tab draws its element alone, whatever else is soloed; a nested composition's tab draws what is in it
   const f = layerFocus();
+  if (f && tl?.scenes.some((s) => s.id === f.layer))
+    return { layers: tl.tracks.flatMap((t) => t.parts.filter((p) => p.scene === f.layer).map((p) => p.layer)), hidden: [] };
   if (f) return { layers: [f.layer], hidden: [] };
-  return { layers: [...(solo() ? [solo()!] : []), ...layersOf(soloTracks())], hidden: layersOf(hiddenTracks()) };
+  return { layers: soloLayers(), hidden: hiddenLayers() };
 });
 // a layer's tab keeps the playhead inside its element's stretch
 scopeEffect(() => {
@@ -511,34 +537,3 @@ scopeEffect(() => {
     if (t < s.from - 1e-6 || t >= s.to) playhead.set(s.from);
   });
 });
-
-/** What 发表 does once it is saved, as the split button's menu and its own label say it. */
-export const AFTER: Record<AfterSaying, { title: string; button: string; icon: IconName }> = {
-  note: {
-    get title() {
-      return tr('after.note');
-    },
-    get button() {
-      return tr('after.note_button');
-    },
-    icon: 'check',
-  },
-  chat: {
-    get title() {
-      return tr('after.chat');
-    },
-    get button() {
-      return tr('after.chat_button');
-    },
-    icon: 'send',
-  },
-  fix: {
-    get title() {
-      return tr('after.fix');
-    },
-    get button() {
-      return tr('after.fix_button');
-    },
-    icon: 'sparkles',
-  },
-};

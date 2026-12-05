@@ -22,6 +22,7 @@ import {
   checkTag,
   contentHash,
   MANIFEST,
+  checkDescribed,
   checkLicense,
   MAX_BYTES,
   MAX_FILES,
@@ -34,9 +35,13 @@ import {
   sha,
   VERSION,
   type Manifest,
+  type Described,
 } from './package-format.ts';
 
 import type { Project } from './project.ts';
+import { tag as tagItems } from './organize.ts';
+import { describeImported } from './item-tags.ts';
+import { normaliseTags } from './tags.ts';
 import { download, type Download } from './download.ts';
 
 export { contentHash, EXT, fileName, readPackage, type Manifest } from './package-format.ts';
@@ -91,6 +96,10 @@ export type PackOptions = {
   title?: string;
   description?: string;
   license?: string;
+  /** What the Marketplace finds it by (tags.ts). */
+  tags?: string[];
+  /** What it shows, as describe said it. */
+  described?: Described;
   /** Contact sheets of it, light.png and dark.png (preview_component): shown on its card, outside the hash. */
   previews?: Record<string, Uint8Array>;
 };
@@ -123,6 +132,8 @@ export function packComponent(projectDir: string, tag: string, o: PackOptions): 
     title: o.title ?? schema.title,
     description: o.description ?? schema.description,
     license: checkLicense(o.license ?? 'MIT'),
+    ...(normaliseTags(o.tags).length ? { tags: normaliseTags(o.tags) } : {}),
+    ...(checkDescribed(o.described) ? { described: checkDescribed(o.described) } : {}),
     files: hashes,
     hash: contentHash(hashes),
   };
@@ -197,7 +208,10 @@ export function importPackage(p: Project, bytes: Uint8Array, o: { as?: string; r
   if (fs.existsSync(dir)) {
     const now = folderHash(p.dir, tag);
     if (rec && now === m.hash) {
-      if (rec.version !== m.version || rec.name !== m.name) setRecord(p, tag, { ...rec, name: m.name, version: m.version, hash: m.hash });
+      // the files are this package's: a record that says otherwise (another version, or a hash from before the files
+      // last changed) is put right, so the copy no longer reads as changed here
+      if (rec.version !== m.version || rec.name !== m.name || rec.hash !== m.hash)
+        setRecord(p, tag, { ...rec, name: m.name, version: m.version, hash: m.hash });
       return { ...base, already: true };
     }
     const modified = !rec || now !== rec.hash;
@@ -233,6 +247,9 @@ export function importPackage(p: Project, bytes: Uint8Array, o: { as?: string; r
     throw e;
   }
   if (had) fs.rmSync(prev, { recursive: true, force: true });
+  // its tags come with it, beside any it had here
+  if (m.tags?.length) tagItems(p, [{ kind: 'component', name: tag }], { add: m.tags });
+  describeImported(p, { kind: 'component', name: tag }, m.described);
   setRecord(p, tag, { name: m.name, version: m.version, hash: m.hash, ...(o.url ? { url: o.url } : {}) });
   return { ...base, ...(replaced ? { replaced } : {}) };
 }

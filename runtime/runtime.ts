@@ -22,8 +22,7 @@ import {
   MOTION_DEFAULTS,
   nestedTime,
 } from '../core/core.ts';
-import type { CompiledGroup } from '../core/types.ts';
-import type { Compiled, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
+import type { Compiled, CompiledGroup, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
 import './protocol.ts';
 import { Footage, drawFrame } from './footage.ts';
 import * as diag from './diag.ts';
@@ -37,6 +36,9 @@ import { own, componentError, loadComponents, keepComponents, componentElement, 
 import { cameraProps, camOf, spaceOf, NO_CAM, type Cam } from '../core/depth.ts';
 import { placeInDepth, flatGroupIndex, tilt, FLAT_EYE, onCard, flatCamera, streak, streakFilter } from './depth.ts';
 import { paintTyping, typedText } from './typing.ts';
+import { unzoomed } from './text-zoom.ts';
+import { groundOf } from '../core/ground.ts';
+import { fitNested } from '../core/fit.ts';
 const SVG = 'http://www.w3.org/2000/svg';
 
 /**
@@ -235,7 +237,7 @@ type Theme = 'light' | 'dark';
           e.appendChild(e._c);
         }
         e.classList.add('layer', l.type);
-        if (!depth) e.dataset.layer = l.id;
+        e.dataset[depth ? 'nested' : 'layer'] = l.id;
         if (l.type === 'composition') {
           // a nested composition draws into its own root; one that nests too deep (a cycle the server let through) is empty
           const child = C.nested?.[String(l.props.composition)];
@@ -373,7 +375,7 @@ type Theme = 'light' | 'dark';
         // a font the stage does not bundle is a family name: a kept site's own face (meta.fonts), or one installed
         const font = String(p.font || 'sans');
         e.style.fontFamily = font in FONTS ? FONTS[font] : `"${font.replace(/"/g, '')}", 'Noto Sans SC', sans-serif`;
-        e.style.fontSize = p.fontSize + 'px';
+        e.style.fontSize = unzoomed(p.fontSize);
         e.style.fontWeight = String(p.fontWeight || 700);
         e.style.color = p.color;
         e.style.textAlign = p.align || 'center';
@@ -439,15 +441,11 @@ type Theme = 'light' | 'dark';
         if (!sub || !inner || ct === null) {
           if (inner) inner.style.display = 'none';
         } else {
-          const W = sub.C.meta.width,
-            H = sub.C.meta.height,
-            fit = String(p.fit || 'contain');
-          let sx = w / W,
-            sy = h / H;
-          if (fit === 'contain') sx = sy = Math.min(sx, sy);
-          if (fit === 'cover') sx = sy = Math.max(sx, sy);
+          const { sx, sy, ox, oy, crop: c } = fitNested(p, w, h, sub.C.meta.width, sub.C.meta.height);
           inner.style.display = '';
-          inner.style.transform = `translate(${(w - W * sx) / 2}px,${(h - H * sy) / 2}px) scale(${sx},${sy})`;
+          inner.style.transform = `translate(${ox}px,${oy}px) scale(${sx},${sy})`;
+          // a crop shows only its region (the clip is in the composition's own pixels, so it scales with it)
+          inner.style.clipPath = c ? `inset(${c.y}px ${sub.C.meta.width - c.x - c.w}px ${sub.C.meta.height - c.y - c.h}px ${c.x}px)` : '';
           sub.paint(ct);
         }
       } else if (l.type === 'code') {
@@ -660,12 +658,9 @@ type Theme = 'light' | 'dark';
         sceneBlur(se, scene.id, look.sx, look.round);
         se.style.transform = look.tr;
         se.style.opacity = String(look.op);
-        // the composition paints its ground; a group only the one it names
-        (grounds.get(scene.id) ?? se).style.background = scene.background
-          ? resolve(scene.background, C.tokens, theme)
-          : scene.parent === null
-            ? resolve(C.meta.background || '{md.sys.color.surface}', C.tokens, theme)
-            : '';
+        // the composition paints its ground ("transparent" paints none); a group only the one it names
+        const ground = scene.background || (scene.parent === null ? groundOf(C.meta.background) : '');
+        (grounds.get(scene.id) ?? se).style.background = ground && resolve(ground, C.tokens, theme);
         const cam = cameraAt(scene, lt, t);
         cams.set(scene.id, cam);
         // a flat group inside a depth space is drawn at the depth of life size
