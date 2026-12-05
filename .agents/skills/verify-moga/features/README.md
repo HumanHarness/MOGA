@@ -27,5 +27,6 @@ One file per user-facing feature. Each has four sections: `Sub-features`, `How t
 | Documents: a PDF, Word file or notes to read and cite by page | CLI, HTTP, MCP, Studio | no | [documents.md](documents.md) |
 | Right-click menus in the Studio: preview, library, messages, conversations, feedback, rail and panels | Studio | no | [context-menus.md](context-menus.md) |
 | Up a level: the compositions that use a composition, and the play bar's way back to one | CLI, HTTP, Studio | no | [used-in.md](used-in.md) |
+| Hidden and shown alone on the preview, said in the play bar's row and shown all again (per tab, never saved) | Studio | no | [visibility.md](visibility.md) |
 | Crop and trim a composition element: a region of it in its box, its stretch from its ends; small parts at their own size | CLI, HTTP, MCP, Studio | no | [crop-and-trim.md](crop-and-trim.md) |
 | Tags: on library items, from the agent, in packages | CLI, HTTP, MCP, Studio | no | [tags.md](tags.md) |
