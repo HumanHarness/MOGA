@@ -39,6 +39,7 @@ import {
 } from './feedback';
 import { CreateChip, DimensionChip, RangeBar } from './preview-feedback';
 import { NearbyRow } from './nearby';
+import { CropToggle } from './crop-trim';
 import { keyLabel } from '../shortcuts';
 import { elementIcon, elementLabel } from './labels';
 import { LOOK } from '../ui/labels';
@@ -195,6 +196,7 @@ export function SelectionToolbar() {
                     testID="toolbar-focus"
                   />
                 </If>
+                <CropToggle />
                 <If when={composition()}>
                   <IconButton
                     icon="quote"
