@@ -81,8 +81,11 @@ export function Chip(props: {
   const tone = (): ChipTone => (props.selected ? (props.selectedTone ?? 'primary') : (props.tone ?? 'neutral'));
   const gap = props.size === 'sm' ? 'gap-(--space-1)' : 'gap-(--space-2)';
   const look = () => (props.look && !props.selected ? LOOK[props.look] : undefined);
+  // an element's chip keeps its icon by the label's first line: the two sit in a block of their own, centred in the chip
+  // as one, so a one-line chip is as centred as any other and a long name wraps under the icon's line
+  const byFirstLine = () => !!look() && props.size !== 'lg';
   const box = () =>
-    `min-w-0 max-w-full flex-row ${look() && props.size !== 'lg' ? 'items-start' : 'items-center'} rounded-(--radius-sm) ${props.size === 'sm' ? 'min-h-6 px-(--space-3) py-(--space-1)' : props.size === 'lg' ? 'min-h-11 px-(--space-4) py-(--space-2)' : 'min-h-7 px-(--space-3) py-(--space-1)'} ${gap} ${look()?.fill ?? BOX[tone()]} ${props.gone ? 'opacity-40' : ''}`;
+    `min-w-0 max-w-full flex-row items-center rounded-(--radius-sm) ${props.size === 'sm' ? 'min-h-6 px-(--space-3) py-(--space-1)' : props.size === 'lg' ? 'min-h-11 px-(--space-4) py-(--space-2)' : 'min-h-7 px-(--space-3) py-(--space-1)'} ${gap} ${look()?.fill ?? BOX[tone()]} ${props.gone ? 'opacity-40' : ''}`;
   // whether there is an icon, not which: a chip whose icon changes (a sort's direction) keeps its nodes
   const hasIcon = computed(() => !!props.icon);
   const content = (
@@ -125,7 +128,7 @@ export function Chip(props: {
   ) : null;
   const body = (
     <View class={box()}>
-      {content}
+      <View class={`min-w-0 shrink flex-row ${byFirstLine() ? 'items-start' : 'items-center'} ${gap}`}>{content}</View>
       {remove}
     </View>
   );
