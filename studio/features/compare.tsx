@@ -110,16 +110,18 @@ function DragLayer(props: { width: number; left?: number }) {
   // the drag goes on from the point pressed, by how far the pointer went
   let from = { x: 0, split: 0.5 };
   const grant = (e: { locationX: number; pageX: number }) => {
+    if (look() !== 'onion') return;
     playing.set(false);
     from = { x: e.pageX, split: clamp(((props.left ?? 0) + e.locationX) / props.width) };
     split.set(from.split);
   };
-  const move = (e: { pageX: number }) => split.set(clamp(from.split + (e.pageX - from.x) / props.width));
+  const move = (e: { pageX: number }) => look() === 'onion' && split.set(clamp(from.split + (e.pageX - from.x) / props.width));
   return (
     <View
       class="absolute inset-0"
       onWheel={bind((e) => scrub(e, props.width))}
-      onStartShouldSetResponder={() => look() === 'onion'}
+      // every press on a frame stays on it: none falls through to the space around (where a tap plays, a drag scrubs)
+      onStartShouldSetResponder={() => true}
       // laid over each other, a sideways drag sets how much of the old one shows: a value, so the sideways arrows
       style={{ cursor: look() === 'onion' ? VALUE_DRAG : ARROW }}
       onResponderGrant={(e) => grant(inContent(e))}
@@ -586,24 +588,27 @@ export const changedRanges = () => {
 };
 
 /** What the preview shows in a compare tab, in the room the stage would have: the frames get all of it. */
+/** Each frame's size in `room` (and whether two stand one over the other): the frames take all the room, how they are
+ * looked at and the verdicts being in the review side panel. The preview's drag around them scrubs by this width. */
+export function compareFrame(room: { width: number; height: number }) {
+  const aw = timeline()?.width ?? 16,
+    ah = timeline()?.height ?? 9;
+  const H = Math.max(80, room.height - 24),
+    W = room.width;
+  const fit = (w: number, h: number) => Math.max(0, Math.min(w / aw, h / ah));
+  if (look() !== 'side') {
+    const k = fit(W, H);
+    return { width: Math.floor(aw * k), height: Math.floor(ah * k), stacked: false };
+  }
+  // side by side, or one over the other: whichever gives the two frames more room
+  const row = fit((W - 16) / 2, H),
+    col = fit(W, (H - 16) / 2);
+  const k = Math.max(row, col);
+  return { width: Math.floor(aw * k), height: Math.floor(ah * k), stacked: col > row };
+}
+
 export function CompareStage(props: { room: { width: number; height: number } }) {
-  const frame = computed(() => {
-    const aw = timeline()?.width ?? 16,
-      ah = timeline()?.height ?? 9;
-    // the frames take all the room: how they are looked at, and the verdicts, are in the review side panel
-    const H = Math.max(80, props.room.height - 24),
-      W = props.room.width;
-    const fit = (w: number, h: number) => Math.max(0, Math.min(w / aw, h / ah));
-    if (look() !== 'side') {
-      const k = fit(W, H);
-      return { width: Math.floor(aw * k), height: Math.floor(ah * k), stacked: false };
-    }
-    // side by side, or one over the other: whichever gives the two frames more room
-    const row = fit((W - 16) / 2, H),
-      col = fit(W, (H - 16) / 2);
-    const k = Math.max(row, col);
-    return { width: Math.floor(aw * k), height: Math.floor(ah * k), stacked: col > row };
-  });
+  const frame = computed(() => compareFrame(props.room));
   return (
     <If when={target()}>
       <View class="flex-1 items-center justify-center self-stretch" style={{ width: props.room.width }} testID="compare">
