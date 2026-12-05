@@ -20,7 +20,7 @@ import { isolate, withoutGround } from '../core/isolate.ts';
 import { listSites, sitesTokens } from './sites.ts';
 import { readTaste, styleFiles, type Taste } from './taste.ts';
 import { fileMemo, stamp } from './memo.ts';
-import { checkWrite, noteRead, noteWrite } from './disk-guard.ts';
+import { checkWrite, inChange, noteRead, noteWrite } from './disk-guard.ts';
 import { projectSchemas, stageComponents } from './components.ts';
 import { mediaIds, resolveMedia } from './media-ids.ts';
 import type { Asset, Compiled, Components, Doc, Note, TokenTree } from '../core/types.ts';
@@ -243,17 +243,23 @@ export class Project {
     const f = this.file(kind, name);
     if (!fs.existsSync(f)) throw new Error(this.missing(kind, name));
     noteRead(f);
+    const was = stamp(f);
     let v = readJSON(f);
     // a version 1 composition (scenes) is read as elements and groups; it is written as version 2 by the next edit
     if (kind === 'compositions') v = MG.migrate(v);
     // a file named by its path is named by its id (media-ids.ts), written so at once: the path stops holding when the
-    // file moves
+    // file moves. A read outside the project's lock (the Studio showing it) writes it back only while the file is still
+    // what it read: a change in another process that wrote it meanwhile is never put back to what was read before.
+    const write = () => inChange(this.dir) || stamp(f) === was;
     const named = mediaIds(this.dir, v, this.config.references ?? []);
-    if (named !== v) writeJSON(f, (v = named));
+    if (named !== v) {
+      v = named;
+      if (write()) writeJSON(f, v);
+    }
     if (kind === 'compositions' && 'notes' in v) {
       const doc = this.absorbNotes(name, v);
       // the file is rewritten only when it held notes to move (an empty list is left for the next save to drop)
-      if (v.notes?.length) writeJSON(f, doc);
+      if (v.notes?.length && write()) writeJSON(f, doc);
       return doc;
     }
     return v;

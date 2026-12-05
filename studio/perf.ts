@@ -110,8 +110,8 @@ function observeDom() {
   seen = new MO((records) => {
     for (const r of records) {
       const id = region(r.target);
-      // the diagnostics card showing these numbers redraws every second: not counted, it would count itself
-      if (id.startsWith('diagnostics-perf')) continue;
+      // the diagnostics card showing these numbers and the recording bar counting down redraw on their own: not counted
+      if (id.startsWith('diagnostics-perf') || id.startsWith('perf-bar')) continue;
       cur.dom[id] = (cur.dom[id] ?? 0) + 1;
       // the value as it stands now (the last write of this batch): a write that left it as it was changed nothing
       const now = r.type === 'attributes' ? (r.target as Element).getAttribute(r.attributeName!) : r.type === 'characterData' ? r.target.nodeValue : undefined;

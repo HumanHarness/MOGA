@@ -5,7 +5,7 @@ import { Text, View } from 'nsh';
 import { Picture } from '../ui/surface';
 import { Icon } from '../ui/icon';
 import { base, op, fileUrl, outUrl, WEB } from '../api';
-import { mode } from '../store';
+import { mode, playing } from '../store';
 import { here, perScope, scoped } from '../scope';
 import { iconOf, inkOf, keyOf, type Row } from './assets-library';
 import { PICTURE_RADIUS } from './library-tile';
@@ -13,6 +13,24 @@ import { PICTURE_RADIUS } from './library-tile';
 /** Frames asked for once per row and kept: its URL, '' when it has none. */
 const frames = scoped<Record<string, string>>({});
 const asked = perScope(() => new Set<string>());
+// Frames are drawn one at a time, and none while the preview plays: each is a whole stage loaded in the same page, and
+// drawing them while the film played took its first seconds on an iPad from 24 to 10 frames a second.
+const waiting: { w: ReturnType<typeof here>; ask: () => Promise<unknown> }[] = [];
+let drawing = false;
+async function drawNext() {
+  if (drawing) return;
+  drawing = true;
+  while (waiting.length) {
+    const next = waiting[0]!;
+    if (next.w.run(() => playing())) {
+      await new Promise((r) => setTimeout(r, 500));
+      continue;
+    }
+    waiting.shift();
+    await next.ask().catch(() => {});
+  }
+  drawing = false;
+}
 /** A row's picture: its own file, or a frame of it (asked for the first time this is read, '' until it is in). */
 export function frameOf(r: Row): string {
   const w = here();
@@ -30,12 +48,15 @@ export function frameOf(r: Row): string {
   asked().add(k);
   // rendered frames live under out/, which the server hands out as /files/
   const keep = (file?: string) => w.run(() => frames.set({ ...frames(), [k]: file ? outUrl(file) : '' }));
-  (r.kind === 'reference'
-    ? op<{ file: string }>('reference_frame', { reference: r.name, t })
-    : op<{ file: string }[]>('still', { [r.kind]: r.name, theme, t: [t], cover: true }).then((x) => x[0])
-  )
-    .then((f) => keep(f?.file))
-    .catch(() => keep());
+  const ask = () =>
+    (r.kind === 'reference'
+      ? op<{ file: string }>('reference_frame', { reference: r.name, t })
+      : op<{ file: string }[]>('still', { [r.kind]: r.name, theme, t: [t], cover: true }).then((x) => x[0])
+    )
+      .then((f) => keep(f?.file))
+      .catch(() => keep());
+  waiting.push({ w, ask });
+  void drawNext();
   return '';
 }
 

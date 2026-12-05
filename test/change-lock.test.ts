@@ -73,3 +73,47 @@ test("an agent's edit over MCP waits for a write under way in another process: i
     await client.close();
   }
 });
+
+test("a stalled holder that is still running keeps the project's lock; a dead one's is broken; a release never removes another's", async () => {
+  const { spawn } = await import('node:child_process');
+  const dir = tmpProject();
+  const lock = path.join(dir, 'history', 'lock');
+  const was = { ...history.lockTiming };
+  Object.assign(history.lockTiming, { beatMs: 20, staleMs: 100, hardMs: 600 });
+  const hold = (pid: number) => {
+    fs.mkdirSync(lock, { recursive: true });
+    fs.writeFileSync(path.join(lock, 'owner'), JSON.stringify({ pid, token: 'theirs' }));
+    // its last beat a little past staleMs ago
+    const old = new Date(Date.now() - 200);
+    fs.utimesSync(lock, old, old);
+  };
+  const alive = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)']);
+  try {
+    // another process whose beat stopped (a long synchronous step) but that still runs: waited for until hardMs
+    hold(alive.pid!);
+    let taken = false;
+    const t0 = Date.now();
+    const waiting = history.exclusiveDir(dir, () => void (taken = true));
+    await pause(300);
+    assert.equal(taken, false, 'not taken from a running process before hardMs');
+    await waiting;
+    assert.ok(Date.now() - t0 >= 350, 'taken once hardMs passed since its last beat');
+
+    // a process that ended holding it: broken after staleMs
+    const dead = spawn(process.execPath, ['-e', '']);
+    await new Promise((ok) => dead.on('exit', ok));
+    hold(dead.pid!);
+    const t1 = Date.now();
+    await history.exclusiveDir(dir, () => {});
+    assert.ok(Date.now() - t1 < 400, 'a dead holder is not waited for until hardMs');
+
+    // while a change ran, its lock was taken as left behind and is someone else's now: its release leaves that one
+    await history.exclusiveDir(dir, () => {
+      fs.writeFileSync(path.join(lock, 'owner'), JSON.stringify({ pid: alive.pid, token: 'next' }));
+    });
+    assert.equal(JSON.parse(fs.readFileSync(path.join(lock, 'owner'), 'utf8')).token, 'next');
+  } finally {
+    alive.kill();
+    Object.assign(history.lockTiming, was);
+  }
+});
