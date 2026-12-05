@@ -31,6 +31,16 @@ history.compare:
   de: 'Vorher und nachher vergleichen'
   fr: 'Comparer avant et après'
   pt: 'Comparar antes e depois'
+history.compositions:
+  en: 'In %{names}'
+  zh: '改在 %{names}'
+  zh-Hant: '改在 %{names}'
+  ja: '%{names} を変更'
+  ko: '%{names}에서 변경'
+  es: 'En %{names}'
+  de: 'In %{names}'
+  fr: 'Dans %{names}'
+  pt: 'Em %{names}'
 history.empty_body:
   en: "Every change from now on, yours or an agent's, is kept here to compare and restore."
   zh: '之后每次改动（你做的或 Agent 做的）都会记在这里，可以对比和恢复。'
@@ -151,6 +161,26 @@ history.outside_change:
   de: 'Außerhalb von MOGA geändert'
   fr: 'Modifié hors de MOGA'
   pt: 'Mudado fora do MOGA'
+history.quiet_hide:
+  en: 'Hide code-only changes'
+  zh: '隐藏只改了代码的版本'
+  zh-Hant: '隱藏只改了程式碼的版本'
+  ja: 'コードだけの変更を隠す'
+  ko: '코드만 바꾼 버전 숨기기'
+  es: 'Ocultar cambios solo de código'
+  de: 'Reine Code-Änderungen ausblenden'
+  fr: 'Masquer les changements de code seul'
+  pt: 'Ocultar mudanças só de código'
+history.quiet_show:
+  en: 'Show %{n} code-only changes'
+  zh: '显示 %{n} 个只改了代码的版本'
+  zh-Hant: '顯示 %{n} 個只改了程式碼的版本'
+  ja: 'コードだけの変更 %{n} 件を表示'
+  ko: '코드만 바꾼 버전 %{n}개 보기'
+  es: 'Mostrar %{n} cambios solo de código'
+  de: '%{n} reine Code-Änderungen zeigen'
+  fr: 'Afficher %{n} changements de code seul'
+  pt: 'Mostrar %{n} mudanças só de código'
 history.restore:
   en: 'Restore this version'
   zh: '恢复到这个版本'

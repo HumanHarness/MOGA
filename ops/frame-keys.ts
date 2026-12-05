@@ -6,8 +6,8 @@ import crypto from 'node:crypto';
 import { MG, REPO } from './project.ts';
 import type { Compiled, CompiledGroup } from '../core/types.ts';
 
-// 6: a nested composition is in a frame's key by the frame of it that shows there, not in every frame's
-const CACHE_VERSION = 6;
+// 7: a nested composition counts only where it can be seen (its keyframed opacity above 0), at its keyframed timing
+const CACHE_VERSION = 7;
 const STAGE_FILES = ['stage.html', 'runtime.ts', 'protocol.ts', 'adjust.ts', 'm3e.css', '../core/core.ts', '../core/relative.ts', '../core/grade.ts'].map(
   (f) => `runtime/${f}`,
 );
@@ -100,10 +100,19 @@ export function frameKeys(
     const hashes = new Map(k.groups.map((s) => [s.id, sha1(scene(s))]));
     const head = k === c ? global : sha1([k.meta, fileStamps(o.dir, k.meta.fonts, stat)]);
     const memo = new Map<number, string>();
+    const theme = o.theme || c.meta.theme;
+    const fades = new Map<CompiledGroup['layers'][number], CompiledGroup['layers'][number]>();
+    // a nested composition counts on a frame where it can be seen: its opacity, keyframes included, above 0 there or a
+    // frame either side (a camera's motion blur averages the element over its shutter, up to a frame either way)
     const nestedOn = (g: CompiledGroup, t: number) =>
       g.layers.flatMap((l) => {
         const child = typeof l.props.composition === 'string' ? c.nested?.[l.props.composition] : undefined;
         if (!child || !MG.layerLive(l, g, t)) return [];
+        // the element with its opacity alone, so only that prop is worked out at each time
+        let fade = fades.get(l);
+        if (!fade) fades.set(l, (fade = { ...l, props: { opacity: l.props.opacity }, anim: l.anim.filter((s) => s.prop === 'opacity'), path: undefined }));
+        const seen = [t, t - 1 / kfps, t + 1 / kfps].some((x) => Number(MG.layerProps(fade, x - l.start, k, theme).opacity ?? 1) > 0);
+        if (!seen) return [];
         const ct = MG.nestedTime(l.props, t - l.start, child);
         const at = ct === null ? null : Math.round(ct * child.meta.fps);
         return [[l.id, at === null ? null : open.has(child) ? l.props.composition : keyer(child)(at)]];

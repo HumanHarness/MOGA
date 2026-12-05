@@ -78,3 +78,16 @@ test('an edited nested composition renders again where it shows, and nowhere els
   const deep = at(direct, keys());
   assert.ok(deep.length > 0 && deep.every((n) => n >= 120), `${deep.length} frames, from ${deep[0]}`);
 });
+
+test('a nested composition counts only on the frames it can be seen on (its keyframed opacity above 0)', () => {
+  const dir = tmpProject('sample');
+  const keys = keysOf(dir, 'moga-promo');
+  const before = keys();
+  // el-ch4 stands in the film's depth space all film long, unseen (opacity 0) until its stretch
+  const file = path.join(dir, 'compositions', 'el-ch4.json');
+  const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+  doc.meta.background = '#123456';
+  fs.writeFileSync(file, JSON.stringify(doc));
+  const n = changed(before, keys());
+  assert.ok(n > 0 && n < before.length / 2, `${n} of ${before.length} frames`);
+});

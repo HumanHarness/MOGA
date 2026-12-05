@@ -2,7 +2,7 @@
 // wheel steps a frame a notch; a touchpad's up-and-down swipe leaves the playhead alone.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LINE, wheelScrub, type Wheel } from '../studio/features/wheel-scrub.ts';
+import { LINE, sidewaysScrub, wheelScrub, type Wheel } from '../studio/features/wheel-scrub.ts';
 
 const none = { shift: false, alt: false };
 const wheel = (x: number, y: number, deltaMode: Wheel['deltaMode'], modifiers = none): Wheel => ({ delta: { x, y }, deltaMode, modifiers });
@@ -57,4 +57,14 @@ test('nothing to scrub: no film, no width, no movement', () => {
   assert.equal(wheelScrub(wheel(0, 3, 'lines'), 0, 0, 800, 30), null);
   assert.equal(wheelScrub(wheel(0, 3, 'lines'), 0, 10, 0, 30), null);
   assert.equal(at(wheel(0, 0, 'lines')), null);
+});
+
+test('around the frame only a sideways move scrubs: a mouse wheel up and down and Alt are left alone', () => {
+  const around = (e: Wheel, t = 5) => sidewaysScrub(e, t, 10, 800, 30);
+  close(around(wheel(80, 5, 'points')), 6);
+  close(around(wheel(-80, 5, 'points')), 4);
+  close(around(wheel(0, 80, 'points', { shift: true, alt: false })), 6);
+  assert.equal(around(wheel(0, 40, 'points')), null);
+  assert.equal(around(wheel(0, 3, 'lines')), null);
+  assert.equal(around(wheel(0, 3, 'lines', { shift: false, alt: true })), null);
 });
