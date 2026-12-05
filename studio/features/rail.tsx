@@ -80,17 +80,22 @@ function Switch(props: { p: PanelDef }) {
           class={`h-8 w-14 items-center justify-center rounded-(--radius-full) group-hover:bg-accent group-selected:bg-secondary-container ${draggingPanel() === props.p.id ? 'bg-secondary-container' : ''}`}
         >
           {/* while something of its own is under way (files coming into the library), the icon is a ring of how far */}
-          {props.p.progress?.() !== undefined ? (
+          {/* If, not a ternary: a ternary makes its ring again at each step (reading the value), which loses the glide and
+              shows each step as it comes */}
+          <If
+            when={props.p.progress?.() !== undefined}
+            else={<Icon name={props.p.icon} size={20} tone={on() ? 'on-secondary-container' : 'muted-foreground'} />}
+          >
             <CircularProgress
               size={22}
               value={() => props.p.progress?.() ?? null}
+              // how far everything coming in has got: it only moves forward while it shows, even as more joins
+              hold
               // on the light theme's selected pill (secondary-container) the usual track would vanish
               track={() => (on() && colorScheme() !== 'dark' ? 'surface-container-lowest' : 'secondary-container')}
               testID={`rail-progress-${props.p.id}`}
             />
-          ) : (
-            <Icon name={props.p.icon} size={20} tone={on() ? 'on-secondary-container' : 'muted-foreground'} />
-          )}
+          </If>
           {/* an M3 small badge: something in it needs a look */}
           <If when={props.p.alert?.() && !props.p.badge?.()}>
             <View class="absolute right-(--space-3) top-(--space-1) h-2 w-2 rounded-(--radius-full) bg-destructive" testID={`rail-alert-${props.p.id}`} />
