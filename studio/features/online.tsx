@@ -25,7 +25,7 @@ import { section } from './settings';
 import { CircularProgress, LinearProgress } from '../ui/progress';
 import { fraction, hubJob, importFromHub, openProjectFromHub, status, stopJob } from './imports';
 import { goTo } from './projects';
-import { kindIcon, kindInk, type PackageFilter } from './package-kinds';
+import { isMediaFilter, kindIcon, kindInk, type PackageFilter } from './package-kinds';
 import { copyMarketLink } from './market-link';
 import { spot } from '../ui/spot';
 
@@ -88,6 +88,8 @@ const shows = (f: PackageFilter | undefined, c: HubCard) => (f === 'all' ? true 
 
 /** Asks the Hub for what matches the search words: the first page, or with `next` the page after the cards shown. */
 async function searchOnline(o: Online, q: string, next = false) {
+  // a media chip lists files one by one (market-media.tsx), not packages
+  if (isMediaFilter(o.kind())) return;
   const ask = next ? o.asked.n : ++o.asked.n;
   const offset = next ? (o.found()?.length ?? 0) : 0;
   try {
@@ -166,7 +168,7 @@ async function openCard(o: Online, c: HubCard) {
 }
 
 /** A card's mark: a project, a bundle (a folder) or a component. */
-export const iconOf = (c: HubCard) => kindIcon(c.kind);
+export const iconOf = (c: HubCard) => kindIcon(c.kind, c.contents);
 
 /** The card's download: the import module's line for it (how far, what is happening) and stop. */
 function DownloadRow(props: { name: string }) {
@@ -262,7 +264,7 @@ export function OnlineCard(props: { o: Online; c: HubCard; width: number; mine?:
     <>
       <Cover c={c} radius={PICTURE_RADIUS} />
       <View class="flex-row items-center gap-(--space-2)">
-        <Icon name={iconOf(c)} size={16} tone={kindInk(c.kind) ?? 'primary'} />
+        <Icon name={iconOf(c)} size={16} tone={kindInk(c.kind, c.contents) ?? 'primary'} />
         <Text class="flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{c.title}</Text>
       </View>
     </>
@@ -287,7 +289,7 @@ export function OnlineCard(props: { o: Online; c: HubCard; width: number; mine?:
       ) : (
         top
       )}
-      {c.kind === 'bundle' || c.kind === 'project' ? (
+      {c.kind === 'bundle' || c.kind === 'project' || c.kind === 'media' ? (
         <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground" testID={`online-contents-${c.name}`}>
           {contentsLine(c.contents)}
         </Text>

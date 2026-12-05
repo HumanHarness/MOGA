@@ -261,10 +261,11 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         },
         sort: { type: 'string', enum: [...hub.HUB_SORTS], default: 'updated' },
         limit: { type: 'integer', minimum: 1, maximum: 100, default: 30 },
+        offset: { type: 'integer', minimum: 0, default: 0, description: 'Skip this many: the next page starts at the number already shown' },
       },
     },
     positional: ['query'],
-    run: (ctx, i) => hub.itemsFor(ctx.project, { query: i.query, kind: i.kind, type: i.type, use: i.use, sort: i.sort, limit: i.limit }),
+    run: (ctx, i) => hub.itemsFor(ctx.project, { query: i.query, kind: i.kind, type: i.type, use: i.use, sort: i.sort, limit: i.limit, offset: i.offset }),
   },
   {
     name: 'hub_info',
