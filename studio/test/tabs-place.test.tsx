@@ -78,7 +78,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     // Settings › 面板 offers the two sides, and nothing along the header
     await app.press('id:rail-settings');
     await app.press('id:settings-nav-panels');
-    await app.waitFor('id:settings-tabs', { timeout: 5000 });
+    await app.waitFor('id:settings-tabs-left', { timeout: 5000 });
     expect(app.shows('id:settings-tabs-left')).toBe(true);
     expect(app.shows('id:settings-tabs-right')).toBe(true);
     expect(app.shows('id:settings-tabs-top')).toBe(false);
