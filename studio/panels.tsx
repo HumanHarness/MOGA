@@ -525,5 +525,7 @@ export type Drop = {
   header?: string;
   /** On the rail: the spot among its other switches. */
   rail?: number;
+  /** On the rail's logo: letting go closes the panel (as its menu's 关闭 does). */
+  hide?: boolean;
 };
 export const dropAt = scoped<Drop | null>(null);

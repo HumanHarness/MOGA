@@ -9,7 +9,7 @@
 import { SelectionToolbar } from './features/selection-toolbar';
 import { cleanup, colorScheme, computed, effect, mount, Storage, Text, untracked, View, type ViewRef } from 'nsh';
 import { ResizablePanel, ResizablePanelGroup, type ResizeHandleContext } from 'nsh/base';
-import { ClosingHint, handleState } from './ui/collapse';
+import { closingAt, ClosingHint, handleState } from './ui/collapse';
 import { Window } from 'nsh/desktop';
 import { InPanel } from './ui/spot';
 import { bind, focusScope, here, onScope, perScope, scoped, scopes, ScopeContext, settle, type Win } from './scope';
@@ -266,7 +266,10 @@ function Part(props: { n: Node }) {
       // held past where a part can shrink, the part is drawn going away; let go then, it closes (ui/collapse.tsx)
       renderHandle={bind((h: ResizeHandleContext) => {
         handleState(n.id, n.axis, MIN_SIZE(n.axis), h);
-        return <View />;
+        // in the close zone the handle takes the error colour, as the part going away does
+        return (
+          <View class={`absolute inset-0 rounded-(--radius-full) ${closingAt(n.id, h.index) ? 'bg-destructive' : ''}`} testID={`handle-${n.id}-${h.index}`} />
+        );
       })}
     >
       {n.kids.map((k, i) => (
@@ -285,6 +288,7 @@ function Part(props: { n: Node }) {
 
 const dropId = (d: Drop) => {
   const t = d.to;
+  if (d.hide) return 'drop-hide';
   if (d.rail !== undefined) return 'drop-rail';
   return !t ? 'drop-tab' : 'edge' in t ? `drop-window-${t.edge}` : 'split' in t ? 'drop-gap' : `drop-${t.where}`;
 };
@@ -295,37 +299,58 @@ function DropHint() {
   const p = () => panels().find((x) => x.id === draggingPanel());
   return (
     <If when={d()}>
-      <View
-        class="absolute items-center justify-center rounded-(--radius-lg) bg-primary/30"
-        style={{ pointerEvents: 'none', left: d()!.x, top: d()!.y, width: d()!.w, height: d()!.h }}
-        testID={dropId(d()!)}
-      >
-        <If when={!d()!.bar}>
-          {/* one line, as wide as the room allows (a narrow room ends it in …) */}
-          <View class="max-w-full flex-row items-center gap-(--space-2) rounded-(--radius-full) bg-primary px-(--space-4) py-(--space-2)">
-            <Icon name={p()?.icon ?? 'panel-bottom'} size={18} tone="primary-foreground" />
-            <Text
-              class="min-w-0 shrink truncate text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-primary-foreground"
-              testID="drop-label"
+      {/* over the rail's logo, the target draws itself (rail.tsx); beside it, in the error colour, what letting go does */}
+      <If
+        when={d()!.hide}
+        else={
+          <>
+            <View
+              class="absolute items-center justify-center rounded-(--radius-lg) bg-primary/30"
+              style={{ pointerEvents: 'none', left: d()!.x, top: d()!.y, width: d()!.w, height: d()!.h }}
+              testID={dropId(d()!)}
             >
-              {d()!.label}
-            </Text>
-          </View>
-        </If>
-      </View>
-      <If when={d()!.bar}>
+              <If when={!d()!.bar}>
+                {/* one line, as wide as the room allows (a narrow room ends it in …) */}
+                <View class="max-w-full flex-row items-center gap-(--space-2) rounded-(--radius-full) bg-primary px-(--space-4) py-(--space-2)">
+                  <Icon name={p()?.icon ?? 'panel-bottom'} size={18} tone="primary-foreground" />
+                  <Text
+                    class="min-w-0 shrink truncate text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-primary-foreground"
+                    testID="drop-label"
+                  >
+                    {d()!.label}
+                  </Text>
+                </View>
+              </If>
+            </View>
+            <If when={d()!.bar}>
+              <View
+                class="absolute rounded-(--radius-full) bg-primary"
+                style={{ pointerEvents: 'none', left: d()!.bar!.x, top: d()!.bar!.y, width: d()!.bar!.w, height: d()!.bar!.h }}
+                testID="drop-bar"
+              />
+              {/* beside the bar, or left of it where the window ends, on one line */}
+              <View
+                class="absolute rounded-(--radius-full) bg-primary px-(--space-4) py-(--space-2)"
+                style={{ pointerEvents: 'none', ...besideMark(d()!.bar!.x + d()!.bar!.w, d()!.bar!.x, d()!.bar!.y + Math.min(d()!.bar!.h, 40) / 2) }}
+                testID="drop-bar-label"
+              >
+                <Text
+                  class="truncate text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-primary-foreground"
+                  testID="drop-label"
+                >
+                  {d()!.label}
+                </Text>
+              </View>
+            </If>
+          </>
+        }
+      >
         <View
-          class="absolute rounded-(--radius-full) bg-primary"
-          style={{ pointerEvents: 'none', left: d()!.bar!.x, top: d()!.bar!.y, width: d()!.bar!.w, height: d()!.bar!.h }}
-          testID="drop-bar"
-        />
-        {/* beside the bar, or left of it where the window ends, on one line */}
-        <View
-          class="absolute rounded-(--radius-full) bg-primary px-(--space-4) py-(--space-2)"
-          style={{ pointerEvents: 'none', ...besideMark(d()!.bar!.x + d()!.bar!.w, d()!.bar!.x, d()!.bar!.y + Math.min(d()!.bar!.h, 40) / 2) }}
-          testID="drop-bar-label"
+          class="absolute rounded-(--radius-full) bg-destructive px-(--space-4) py-(--space-2)"
+          style={{ pointerEvents: 'none', ...besideMark(d()!.x + d()!.w, d()!.x, d()!.y + d()!.h / 2) }}
+          testID="drop-hide"
         >
-          <Text class="truncate text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-primary-foreground" testID="drop-label">
+          <Text class="truncate text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-destructive-foreground" testID="drop-label">
             {d()!.label}
           </Text>
         </View>

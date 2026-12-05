@@ -7,7 +7,9 @@
 // offers to open its panel (or close it while it shows), on the desktop to open it in a window of its own, a spot up or
 // down the rail, and the header's moves. Search and Settings sit at the bottom; on the web the desktop app's download above them.
 // When the switches are taller than the window (an iPad held sideways, a short window), the rail scrolls; on a touch
-// screen a swipe up or down scrolls it and only a sideways drag takes a panel out (DragSource).
+// screen a swipe up or down scrolls it and only a sideways drag takes a panel out (DragSource). While a panel is moved,
+// the logo is where it closes: a trash in the error container, filled in the error colour while the panel is over it.
+// Let go there, the panel closes as its menu's 关闭 does (ui/panel.tsx dropFor); the logo comes back when the drag ends.
 import { colorScheme, keymap, Scroll, signal, Text, View, type ViewRef } from 'nsh';
 import { LogoMark } from '../ui/logo';
 import { Button as Press, Tooltip } from 'nsh/base';
@@ -20,7 +22,7 @@ import { DownloadApp } from './download';
 import { WEB } from '../api';
 import { launching, paletteOpen, showLauncher } from '../store';
 import { settingsOpen } from './settings-open';
-import { draggingPanel, isOpen, open, panels, pressSwitch, railPanels, type PanelDef } from '../panels';
+import { draggingPanel, dropAt, isOpen, open, panels, pressSwitch, railPanels, type PanelDef } from '../panels';
 import { keysOf, railAction, shown } from '../shortcuts';
 import { bind } from '../scope';
 import { t as tr } from 'nsh/i18n';
@@ -122,6 +124,10 @@ export function Rail() {
   };
   const bottom = () => panels().filter((p) => p.place === 'side' && p.bottom);
   const rail = spot('rail');
+  const home = spot('rail-home', () => goHome);
+  /** A panel is being moved: the logo is its close target; `over`, the panel is over it. */
+  const target = () => !!draggingPanel();
+  const over = () => !!dropAt()?.hide;
   return (
     <View
       ref={bind((r: ViewRef) => {
@@ -137,23 +143,47 @@ export function Rail() {
             to every project (the start screen, which offers the way back): hovered, it plays the M3E loading indicator
             and says where it leads beside it; let go, it morphs back */}
         <Press
-          ref={spot('rail-home', () => goHome)}
+          ref={bind((r: ViewRef) => {
+            refs().home = r;
+            home?.(r);
+          })}
           onPress={goHome}
           onMouseEnter={() => hovered.set(true)}
           onMouseLeave={() => hovered.set(false)}
           selected={!!launching()}
-          accessibilityLabel={tr('rail.home_hint')}
+          accessibilityLabel={target() ? tr('rail.drop_close') : tr('rail.home_hint')}
           tooltip={
-            <Tooltip open={hovered()} placement="right" class="rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)" testID="rail-home-hint">
-              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-inverse-on-surface">{tr('rail.home_hint')}</Text>
+            // while a panel is moved it says what the target does, until the panel is over it (the drop then says it)
+            <Tooltip
+              open={target() ? !over() : hovered()}
+              placement="right"
+              class="rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)"
+              testID="rail-home-hint"
+            >
+              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-inverse-on-surface">
+                {target() ? tr('rail.drop_close') : tr('rail.home_hint')}
+              </Text>
             </Tooltip>
           }
           class="mb-(--space-3) items-center"
           testID="rail-home"
         >
-          <View class="h-10 w-10 items-center justify-center rounded-(--radius) bg-primary-container" testID="rail-logo">
-            <LogoMark size={26} playing={hovered} testID="rail-logo-mark" />
-          </View>
+          <If
+            when={target()}
+            else={
+              <View class="h-10 w-10 items-center justify-center rounded-(--radius) bg-primary-container" testID="rail-logo">
+                <LogoMark size={26} playing={hovered} testID="rail-logo-mark" />
+              </View>
+            }
+          >
+            {/* the same size as the logo, so the switches under it stay where the drag measured them */}
+            <View
+              class={`h-10 w-10 items-center justify-center rounded-(--radius) ${over() ? 'bg-destructive' : 'bg-bad'}`}
+              testID={over() ? 'rail-hide-over' : 'rail-hide'}
+            >
+              <Icon name="trash" size={over() ? 24 : 20} tone={over() ? 'destructive-foreground' : 'destructive'} />
+            </View>
+          </If>
         </Press>
         {/* the panels in the order a person put them (at first those beside the conversation, then the preview and those
             that start under it): each shows from here, wherever it is */}
