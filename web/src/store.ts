@@ -151,8 +151,11 @@ function listFiles(dir: string): string[] {
 }
 
 /** Mirrors what the last operations wrote or removed to OPFS. One mirror runs at a time: the next waits for it and
- * then takes everything written meanwhile, so an older body never lands after a newer one. A path whose write failed
- * (storage full) stays to be written by the next. Never rejects. */
+ * then takes everything written meanwhile, so an older body never lands after a newer one. A file whose write failed
+ * (storage full) is tried again by the next mirrors, alone (never the whole folder it was written with), and given up
+ * after `TRIES` failures in a row: the mirror runs every second (moga.ts), so a file that never fits must not be
+ * written again every second for as long as the tab is open (the lag and the iPad's memory running out after #513).
+ * Never rejects. */
 export function flush(): Promise<void> {
   if (nextFlush) return nextFlush;
   if (!flushing) return (flushing = flushOnce().finally(() => (flushing = null)));
@@ -163,28 +166,48 @@ export function flush(): Promise<void> {
 }
 let flushing: Promise<void> | null = null;
 let nextFlush: Promise<void> | null = null;
-let warned = false;
+/** How many mirrors in a row may fail to write one file before it is left as it is in OPFS. */
+export const TRIES = 3;
+/** Each file whose last write failed, with the failures in a row. */
+const failures = new Map<string, number>();
 async function flushOnce(): Promise<void> {
   const paths = [...touched].filter((p) => p.startsWith(ROOT + '/'));
   for (const p of paths) touched.delete(p);
   if (!paths.length) return;
-  let i = 0;
+  let root: FileSystemDirectoryHandle;
   try {
-    const root = await opfs();
-    for (; i < paths.length; i++) {
-      const p = paths[i]!;
-      const rel = p.slice(ROOT.length + 1);
-      if (!fs.existsSync(p)) await removeOpfs(root, rel);
-      else if (fs.statSync(p).isDirectory()) for (const f of listFiles(p)) await writeOpfs(root, f.slice(ROOT.length + 1), fs.readFileSync(f) as Uint8Array);
-      else await writeOpfs(root, rel, fs.readFileSync(p) as Uint8Array);
-    }
-    warned = false;
+    root = await opfs();
   } catch (err) {
-    // what was not written is written by the next mirror; said once until one succeeds
-    for (const p of paths.slice(i)) touched.add(p);
-    if (!warned) console.warn('[moga] could not save to browser storage; trying again', err);
-    warned = true;
+    for (const p of paths) failed(p, err);
+    return;
   }
+  for (const p of paths) {
+    const files = !fs.existsSync(p) ? null : fs.statSync(p).isDirectory() ? listFiles(p) : [p];
+    if (!files) {
+      await removeOpfs(root, p.slice(ROOT.length + 1));
+      failures.delete(p);
+      continue;
+    }
+    for (const f of files) {
+      try {
+        await writeOpfs(root, f.slice(ROOT.length + 1), fs.readFileSync(f) as Uint8Array);
+        failures.delete(f);
+      } catch (err) {
+        failed(f, err);
+      }
+    }
+  }
+}
+function failed(p: string, err: unknown) {
+  const n = (failures.get(p) ?? 0) + 1;
+  if (n >= TRIES) {
+    failures.delete(p);
+    console.warn(`[moga] could not save ${p.slice(ROOT.length + 1)} to browser storage; giving up until it changes`, err);
+    return;
+  }
+  failures.set(p, n);
+  touched.add(p);
+  if (n === 1) console.warn(`[moga] could not save ${p.slice(ROOT.length + 1)} to browser storage; trying again`, err);
 }
 
 /** Starts over from the sample project. */
