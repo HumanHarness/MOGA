@@ -33,13 +33,12 @@ import {
 import { layerFocus, layerSource } from './layer-focus';
 import { regionText } from './describe';
 import { Icon } from '../ui/icon';
-import { PlayButton } from './play-button';
 import { Panel, PanelHeader } from '../ui/panel';
 import { RightMenu } from '../ui/menu';
 import { pickUnderPointer, previewMenu } from './preview-menu';
 import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
-import { toggleLayer, pickedHere, pickLayer, pickWholeFrame, openLayer, sayAboutIt, seek, picksOf } from './feedback';
+import { toggleLayer, pickedHere, pickLayer, commentOnPreviewed, openLayer, seek, picksOf } from './feedback';
 import { docTitle } from './tabs';
 import { TabSide } from './tab-column';
 import { ExportButton } from './export';
@@ -741,8 +740,8 @@ export function PreviewPane() {
                   {/* the bar has the panel's whole width: it is the one place time is picked and what was said is marked */}
                   <View class="flex-row items-center gap-(--space-3)">
                     <PlayBar d={d()} onDown={takeKeys} badge />
-                    {/* feedback on the whole frame shown, nothing picked first: the same toolbar, about every element on it */}
-                    <If when={composition() && !layerFocus()}>
+                    {/* feedback on what the tab shows, whole, at the playhead; what is picked stays as it is */}
+                    <If when={composition()}>
                       {/* its hint names its key (C, or what the person set in Settings) */}
                       <View tooltip={<Hint>{tr('preview.comment_frame_hint', { keys: keyLabel('comment') })}</Hint>} testID="comment-frame-hint">
                         <Button
@@ -750,7 +749,7 @@ export function PreviewPane() {
                           icon="message-square-plus"
                           variant="tonal"
                           size="sm"
-                          onPress={() => void pickWholeFrame().then(sayAboutIt)}
+                          onPress={commentOnPreviewed}
                           testID="comment-frame"
                         />
                       </View>
@@ -758,7 +757,13 @@ export function PreviewPane() {
                   </View>
                   {/* in a narrow preview (the tab column beside it) the frame's tools wrap under the play controls */}
                   <View class="flex-row flex-wrap items-center gap-(--space-4)" testID="tool-row">
-                    <PlayButton />
+                    <IconButton
+                      icon={playing() ? 'pause' : 'play'}
+                      label={playing() ? tr('preview.pause') : tr('preview.play')}
+                      variant="filled"
+                      onPress={() => playing.set(!playing())}
+                      testID="play"
+                    />
                     <Clock jump={jump()} onJump={jump.set} />
                     {/* off: playing stops at the end; on: it starts again from the beginning */}
                     <IconButton

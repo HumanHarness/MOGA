@@ -1,7 +1,8 @@
-// Dragging a resize handle past where a part can shrink closes it: held against the part's smallest size for a moment
-// (the drag goes on, the handle stays), the part is drawn going away and says so; let go then, its panels close (their
-// rail switches bring them back where they were). Pulled back off it, it stays. The handle's drag runs in NSH's core,
-// which tells the app its state and the sizes but not where the pointer is, so "past" is "held at the smallest".
+// Dragging a resize handle near where a part can shrink closes it: within CLOSE_ZONE of the part's smallest size for a
+// moment (the drag goes on, the handle stays), the part turns the error container and says it is going away; let go then,
+// its panels close (their rail switches bring them back where they were). Pulled back out of the zone, it is drawn as
+// before and stays. The handle's drag runs in NSH's core, which tells the app its state and the sizes but not where the
+// pointer is, so the zone is read from the part's size.
 import { Text, View, type ViewRef } from 'nsh';
 import type { ResizeHandleContext } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
@@ -10,8 +11,11 @@ import { here, scoped } from '../scope';
 import { Icon } from './icon';
 import { refs } from './panel';
 
-/** How long a part is held at its smallest size before letting go closes it. */
-export const COLLAPSE_HOLD = 450;
+/** How close to its smallest size a part shrunk by a drag is in the close zone: the handle stops at the smallest size, so
+ * a zone of only that point (as it was) was hard to hit, above all with a finger. */
+export const CLOSE_ZONE = 48;
+/** How long a part stays in the zone before letting go closes it, so a drag passing through does not flash it. */
+export const COLLAPSE_HOLD = 200;
 /** How often a drag's sizes are read. */
 const TICK = 60;
 
@@ -21,6 +25,10 @@ type Closing = Rect & { ids: string[]; title: string };
 export const closing = scoped<Closing | null>(null);
 /** The drag under way: which handle, and the timer reading its sizes. */
 const drags = scoped<{ split: string; index: number; stop: () => void } | null>(null);
+/** The two parts' sizes when a handle was pressed, before it moved: a fast drag is well into the zone by its first tick. */
+let pressed: { split: string; index: number; sizes: Promise<[Rect | null, Rect | null]> } | null = null;
+const partsBeside = (split: string, index: number) =>
+  Promise.all([measure(refs().parts.get(`${split}:${index}`)), measure(refs().parts.get(`${split}:${index + 1}`))]);
 
 const find = (n: Node | null, id: string): Node | null =>
   !n ? null : n.id === id ? n : n.t === 'stack' ? null : (n.kids.map((k) => find(k, id)).find(Boolean) ?? null);
@@ -37,6 +45,7 @@ async function measure(r: ViewRef | undefined): Promise<Rect | null> {
 export function handleState(split: string, axis: 'row' | 'col', min: number, h: ResizeHandleContext) {
   const d = drags();
   const mine = !!d && d.split === split && d.index === h.index;
+  if (h.state === 'pressed' && !mine) pressed = { split, index: h.index, sizes: partsBeside(split, h.index) };
   if (h.state === 'dragging') {
     if (!mine) start(split, axis, min, h.index);
     return;
@@ -50,26 +59,38 @@ export function handleState(split: string, axis: 'row' | 'col', min: number, h: 
   if (c) queueMicrotask(() => w.run(() => c.ids.forEach(hide)));
 }
 
-/** Reads the two parts beside the handle while it is dragged: the one that has shrunk to its smallest (or started
- * there) and stays there for COLLAPSE_HOLD is the one going away. */
+/** Which of the two parts beside a handle goes away if it is let go now (0 or 1, or null), from their sizes `now` and
+ * when the drag started, and their smallest size: the one in the close zone that is smaller than it started, or pressed
+ * against its smallest size from the start. A part that starts in the zone and is widened, or is dragged back out of
+ * it, is not going away. */
+export function goingAway(now: readonly [number, number], first: readonly [number, number], min: number): 0 | 1 | null {
+  const inZone = now.map((x) => x <= min + CLOSE_ZONE);
+  const atMin = now.map((x) => x <= min + 1);
+  const pulled = ([0, 1] as const).filter((i) => inZone[i] && (now[i]! < first[i]! - 1 || (atMin[i] && !atMin[1 - i])));
+  return pulled.length === 1 ? pulled[0]! : null;
+}
+
+/** Reads the two parts beside the handle while it is dragged: the one `goingAway` names for COLLAPSE_HOLD is the one
+ * going away. */
 function start(split: string, axis: 'row' | 'col', min: number, index: number) {
   drags()?.stop();
   const w = here();
   const len = (r: Rect) => (axis === 'row' ? r.w : r.h);
-  const parts = refs().parts;
   let first: [number, number] | null = null;
+  const before = pressed?.split === split && pressed.index === index ? pressed.sizes : null;
+  pressed = null;
+  void before?.then(([a, b]) => {
+    if (a && b) first = [len(a), len(b)];
+  });
   let since = 0;
   let side: 0 | 1 | null = null;
   const tick = async () => {
-    const [a, b] = await Promise.all([measure(parts.get(`${split}:${index}`)), measure(parts.get(`${split}:${index + 1}`))]);
+    const [a, b] = await partsBeside(split, index);
     w.run(() => {
       if (drags()?.split !== split || drags()?.index !== index || !a || !b) return;
       const now: [number, number] = [len(a), len(b)];
       first ??= now;
-      const atMin = now.map((x) => x <= min + 1);
-      // the side pulled against: at its smallest, and smaller than it started (or the only one at its smallest)
-      const pulled = ([0, 1] as const).filter((i) => atMin[i] && (now[i]! < first![i]! - 1 || !atMin[1 - i]));
-      const s = pulled.length === 1 ? pulled[0]! : null;
+      const s = goingAway(now, first, min);
       if (s !== side) {
         side = s;
         since = Date.now();
@@ -84,19 +105,23 @@ function start(split: string, axis: 'row' | 'col', min: number, index: number) {
   drags.set({ split, index, stop: () => clearInterval(timer) });
 }
 
-/** Over the part that closes if the handle is let go now: the window's tone over it, and what letting go does. */
+/** Over the part that closes if the handle is let go now: the error container over it, and
+ * what letting go does. */
 export function ClosingHint() {
   const c = () => closing();
   return (
     <If when={c()}>
       <View
-        class="absolute items-center justify-center rounded-(--radius-lg) bg-surface-container-highest/80"
+        class="absolute items-center justify-center rounded-(--radius-lg) bg-bad/90"
         style={{ pointerEvents: 'none', left: c()!.x, top: c()!.y, width: c()!.w, height: c()!.h }}
         testID="collapse-hint"
       >
-        <View class="flex-row items-center gap-(--space-2) rounded-(--radius-full) bg-primary px-(--space-4) py-(--space-2)">
-          <Icon name="eye-off" size={18} tone="primary-foreground" />
-          <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-primary-foreground" testID="collapse-label">
+        <View class="max-w-full flex-row items-center gap-(--space-2) rounded-(--radius-full) bg-destructive px-(--space-4) py-(--space-2)">
+          <Icon name="eye-off" size={18} tone="destructive-foreground" />
+          <Text
+            class="min-w-0 shrink truncate text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-destructive-foreground"
+            testID="collapse-label"
+          >
             {tr('layout.drop_hide', { me: c()!.title })}
           </Text>
         </View>

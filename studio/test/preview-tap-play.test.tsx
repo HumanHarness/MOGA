@@ -53,7 +53,7 @@ for (const size of SIZES)
       await app.submit('id:clock');
       await app.wait(300);
 
-      // something picked first (the whole frame, as C does): the taps leave it as it is
+      // the toolbar open first (C: what the tab shows, at the playhead): the taps leave it as it is
       await app.keyboard.press('c');
       await app.waitFor('id:toolbar-picked', { timeout: 5000 });
       // the toolbar's stretch (2.00 s, a frame) says what is picked

@@ -17,6 +17,7 @@ export type Tone =
   | 'bad'
   | 'good-strong'
   | 'destructive'
+  | 'destructive-foreground'
   | 'on-tertiary'
   | 'on-tertiary-container'
   | `label-${Label}`

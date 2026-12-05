@@ -15,7 +15,8 @@ for (const colorScheme of ['light', 'dark'] as const)
       height: 1080,
       colorScheme,
       network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      // the toolbar kept at the window's top, out of the play bar's way (clamped inside the window)
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.toolbar-at': JSON.stringify({ x: 0, b: 4000 }) },
     });
     await app.waitFor('id:stage-ready', { timeout: 30000 });
     await app.drag('id:rail-chat', { x: 0, y: 0 });
@@ -43,9 +44,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`crop-trim-cropped-${colorScheme}`));
 
     // its start dragged right on the play bar: it starts later, and plays from as far into itself
-    // the toolbar up out of the play bar's way
-    await app.drag('id:toolbar-grip', { x: 0, y: -400 });
-    await app.wait(300);
     const bar = app.layout('id:trim-bar')!;
     await app.drag('id:trim-start', { x: bar.width / 6 });
     await app.wait(1500);

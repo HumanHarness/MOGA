@@ -1,6 +1,6 @@
-// A comment opened on the preview is moved off what is being looked at by its grip, as the selection toolbar is: dragged,
-// it stays inside the preview and is kept where it was left; the arrow keys move it from the focused grip; it moves the
-// same way over Before and After. nsh test --target web test/said-card-drag.test.tsx, against a freshly seeded demo
+// A comment opened on the preview is moved off what is being looked at by its own surface (any part no control takes),
+// as the selection toolbar is: dragged, it stays inside the preview and is kept where it was left; once a drag focused
+// it the arrow keys move it; it moves the same way over Before and After. nsh test --target web test/said-card-drag.test.tsx, against a freshly seeded demo
 // (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
 
@@ -11,7 +11,7 @@ const NOTE = 'label:标题出现太慢';
 const STEP = '换成实拍素材、纹理和光效，镜头慢推';
 
 for (const colorScheme of ['light', 'dark'] as const)
-  test(`a comment's card is moved by its grip, over the frame and over Before and After (${colorScheme})`, async () => {
+  test(`a comment's card is moved by its surface, over the frame and over Before and After (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1440,
@@ -33,29 +33,32 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(around.y + around.height - (first.y + first.height) <= 16).toBe(true);
     await app.screenshot(out(`said-card-${colorScheme}`));
 
-    // the grip moves it, never out of the preview, and it is kept there
-    await app.drag('id:said-grip', { x: -3000, y: -3000 });
+    // its own surface moves it (here the line saying when, no control), never out of the preview, and it is kept there
+    await app.drag('id:said-when', { x: -3000, y: -3000 });
     expect(card().x).toBe(around.x);
     expect(card().y).toBe(around.y);
     await app.waitUntil(() => !!app.storage()['moga.said-card-at'], { timeout: 3000 });
     // (the preview here is a little wider than the card: it moves sideways only that far)
-    await app.drag('id:said-grip', { x: 20, y: 120 });
+    await app.drag('id:said-when', { x: 20, y: 120 });
     expect(card().x).toBe(around.x + 20);
     expect(card().y).toBe(around.y + 120);
-    // the words and buttons are not a handle: a drag on the thread's field leaves the card where it is
+    // a control is not a handle: a drag that starts on ✕ leaves the card where it is (and open)
     const kept = card();
-    await app.drag('id:said-card >> id:note-focus', { x: 150, y: 150 });
+    await app.drag('id:said-close', { x: 150, y: 150 });
+    expect(app.shows('id:said-card')).toBe(true);
     expect(card().x).toBe(kept.x);
     expect(card().y).toBe(kept.y);
     await app.wait(300);
     await app.screenshot(out(`said-card-moved-${colorScheme}`));
 
-    // from the keyboard: the focused grip's arrow keys move it, Shift further
-    await app.drag('id:said-grip', { x: 0, y: 0 });
+    // from the keyboard: a drag on its surface focused it, and the arrow keys move it on, Shift further
+    await app.drag('id:said-when', { x: 0, y: -10 });
+    const nudged = card();
+    expect(nudged.y).toBe(kept.y - 10);
     await app.keyboard.press('arrowright');
     await app.keyboard.press('shift+arrowup');
-    expect(card().x).toBe(kept.x + 8);
-    expect(card().y).toBe(kept.y - 64);
+    expect(card().x).toBe(nudged.x + 8);
+    expect(card().y).toBe(nudged.y - 64);
 
     // over Before and After the card stays open, where it was left, and moves the same way
     const there = card();
@@ -67,7 +70,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(1500);
     const inCompare = app.layout('id:preview-around')!;
     expect(card().x - inCompare.x).toBe(there.x - around.x);
-    await app.drag('id:said-grip', { x: 3000, y: 3000 });
+    await app.drag('id:said-when', { x: 3000, y: 3000 });
     expect(card().x + card().width).toBe(inCompare.x + inCompare.width);
     expect(card().y + card().height).toBe(inCompare.y + inCompare.height);
     await app.wait(300);
