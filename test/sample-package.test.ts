@@ -35,6 +35,11 @@ for (const s of SAMPLES)
       'the opened copy has every component the sample has',
     );
     assert.deepEqual(sampleProblems(ctx), []);
+    // a fresh copy holds each component package as it was packed: nothing reads as changed here
+    assert.deepEqual(
+      ((await registry.run('list_packages', {}, ctx)) as { tag: string; modified: boolean }[]).filter((p) => p.modified).map((p) => p.tag),
+      [],
+    );
     // the Studio reopens a copy only when it came from the sample's package (studio/features/sample.ts)
     assert.equal(listProjects().find((p) => p.id === opened.id)?.from?.package, s.name);
   });

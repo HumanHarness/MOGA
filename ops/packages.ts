@@ -208,7 +208,9 @@ export function importPackage(p: Project, bytes: Uint8Array, o: { as?: string; r
   if (fs.existsSync(dir)) {
     const now = folderHash(p.dir, tag);
     if (rec && now === m.hash) {
-      if (rec.version !== m.version || rec.name !== m.name) setRecord(p, tag, { ...rec, name: m.name, version: m.version, hash: m.hash });
+      // the files are this package's: a record that says otherwise (another version, or a hash from before the files
+      // last changed) is put right, so the copy no longer reads as changed here
+      if (rec.version !== m.version || rec.name !== m.name || rec.hash !== m.hash) setRecord(p, tag, { ...rec, name: m.name, version: m.version, hash: m.hash });
       return { ...base, already: true };
     }
     const modified = !rec || now !== rec.hash;
