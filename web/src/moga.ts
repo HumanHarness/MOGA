@@ -46,13 +46,7 @@ export async function start(step: (s: 'worker' | 'project') => void = () => {}):
   bindEngine({ registry, ctx: (dir) => (dir ? contextOf(dir) : ctx!) });
   // ?room=<id> opens another copy's synced project here (docs/decisions/sync.md); the link is only good to its owner
   const room = new URLSearchParams(location.search).get('room');
-  if (room) {
-    try {
-      setLiveSync(PROJECT, true, room);
-    } catch (err) {
-      console.warn('[moga] live sync', err);
-    }
-  }
+  if (room) setLiveSync(PROJECT, true, room).catch((err) => console.warn('[moga] live sync', err));
   return r;
 }
 

@@ -30,7 +30,7 @@ Why the room applies changes and does not run operations: an operation reads the
 
 ## Turned on per project, or for every project
 
-Live sync is off by default. Turning on a project's cloud save turns on its live sync: it uploads the project once, and that save is the room's first snapshot. A setting of the person's account, also off by default, turns it on for every project: each new project and each project opened starts synced, with no click. A project can still be turned off on its own.
+Live sync is off by default. Turning it on for a project (`live_sync`, Settings › 账号's "实时同步这个工程") saves it to the cloud first when it is not there yet, with progress, and its cloud project is its room: the room is named by the cloud project's id, so opening the project on another computer (`cloud_open`) and turning live sync on there joins the same room. A setting of the person's account (`set_cloud_sync` `live`, "所有工程都实时同步"), also off by default, turns it on for every project the app opens, with no click. A project turned off stays off (`rooms.json` keeps it as off). Projects with it on leave auto sync.
 
 Why both: a person who keeps everything in the cloud should not click for each new project, and one who keeps a client's project off the cloud should not have to give up sync for the rest.
 

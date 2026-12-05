@@ -11,13 +11,13 @@
 // never sees half of an operation and an operation never sees half of a remote change; one message carries what the
 // operations since the last one changed, and the room applies it as one revision. A remote change is recorded in the
 // history as its own commit.
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { applyAll, diffFiles, formatFile, parseFile, same, type Applied, type Files, type FromRoom, type Origin, type ToRoom } from '../core/sync-patch.ts';
 import { thisDevice } from './device.ts';
 import { LIVE_ROOTS, syncedNow } from './sync-kinds.ts';
-import { hubUrl, session } from './hub.ts';
+import { hubUrl, token } from './hub.ts';
+import { bindingOf, cloudSave, type Progress } from './cloud.ts';
 import { home, idOf } from './projects.ts';
 import { Project } from './project.ts';
 import * as history from './history.ts';
@@ -364,14 +364,16 @@ export class LiveSync {
 const syncDir = () => path.join(home(), 'sync');
 const roomsFile = () => path.join(syncDir(), 'rooms.json');
 const agreedFile = (room: string) => path.join(syncDir(), `${room}.json`);
-function rooms(): Record<string, string> {
+/** Each project's room by its id; false: the person turned it off, so live sync for every project leaves it off. */
+type Rooms = Record<string, string | false>;
+function rooms(): Rooms {
   try {
-    return JSON.parse(fs.readFileSync(roomsFile(), 'utf8')) as Record<string, string>;
+    return JSON.parse(fs.readFileSync(roomsFile(), 'utf8')) as Rooms;
   } catch {
     return {};
   }
 }
-function saveRooms(r: Record<string, string>) {
+function saveRooms(r: Rooms) {
   fs.mkdirSync(syncDir(), { recursive: true });
   fs.writeFileSync(roomsFile(), JSON.stringify(r, null, 2) + '\n');
 }
@@ -431,7 +433,7 @@ function begin(dir: string, room: string): LiveSync {
   /** The last commit here whose change was sent (or that came from the room). */
   let sent: string | null = kept?.through ?? history.head(project)?.id ?? null;
   const sync = new LiveSync(dir, room, {
-    token: () => session()?.token,
+    token,
     connect: () => new WebSocket(roomUrl(room)) as unknown as Socket,
     lock: (fn) => history.exclusiveAfter(dir, fn),
     origin: () => {
@@ -469,24 +471,39 @@ function end(dir: string) {
   running.delete(dir);
 }
 
-/** Live sync for a project: on (joining `room`, or the project's own room, or a new one) or off. In a process that is
- * not the host (a CLI command), only the setting changes, and the app picks it up. */
-export function setLiveSync(dir: string, on: boolean, room?: string): SyncStatus | { state: 'off' } | { room: string; state: 'on' } {
+const nameOf = (dir: string) => {
+  try {
+    return (JSON.parse(fs.readFileSync(path.join(dir, 'moga.json'), 'utf8')) as { name?: string }).name || path.basename(dir);
+  } catch {
+    return path.basename(dir);
+  }
+};
+
+/** Live sync for a project (docs/decisions/sync.md#opt-in): on or off. On, a project is its cloud project's room:
+ * one not yet in the cloud is saved there first (with progress), and that save is where the room starts; `room` joins
+ * another copy's room instead, which makes this project that one. In a process that is not the host (a CLI command),
+ * only the setting changes, and the app picks it up. */
+export async function setLiveSync(
+  dir: string,
+  on: boolean,
+  room?: string,
+  o: Progress = {},
+): Promise<SyncStatus | { state: 'off' } | { room: string; state: 'on' }> {
   const id = idOf(dir);
   const r = rooms();
   if (!on) {
     end(dir);
-    if (r[id]) fs.rmSync(agreedFile(r[id]!), { force: true });
-    delete r[id];
+    if (r[id]) fs.rmSync(agreedFile(r[id]), { force: true });
+    r[id] = false;
     saveRooms(r);
     return { state: 'off' };
   }
-  if (!session()) throw new Error('sign in to MOGA Hub first (hub_sign_in): a synced project is kept under your account');
+  if (!token()) throw new Error('sign in to MOGA Hub first (hub_sign_in): a synced project is kept under your account');
   if (room !== undefined && !ROOM.test(room)) throw new Error('room is 8 to 64 letters, digits, - or _');
-  const name = room ?? r[id] ?? crypto.randomUUID();
+  const name = room ?? bindingOf(dir)?.project ?? (await cloudSave(dir, nameOf(dir), o)).project;
   if (r[id] !== name) {
     // joining another room: what this copy agreed with its old room says nothing about the new one
-    if (r[id]) fs.rmSync(agreedFile(r[id]!), { force: true });
+    if (r[id]) fs.rmSync(agreedFile(r[id]), { force: true });
     r[id] = name;
     saveRooms(r);
   }
@@ -504,22 +521,41 @@ export function liveSyncStatus(dir: string): SyncStatus | { state: 'off' } {
 /** Whether a project has live sync on (auto sync leaves it alone). */
 export const isLive = (dir: string) => !!rooms()[idOf(dir)];
 
+const allFile = () => path.join(home(), 'cloud', 'sync.json');
+/** Whether the person turned live sync on for every project (an account setting, kept with auto sync's). */
+export function liveAll(): boolean {
+  try {
+    return (JSON.parse(fs.readFileSync(allFile(), 'utf8')) as { live?: boolean }).live === true;
+  } catch {
+    return false;
+  }
+}
+
 /** Starts live sync for a project that has it on, as it opens, in the host. */
 export function resumeLiveSync(dir: string) {
   if (!host.on) return;
   const room = rooms()[idOf(dir)];
-  if (room && running.get(dir)?.sync.room !== room && session()) begin(dir, room);
+  if (room && running.get(dir)?.sync.room !== room && token()) begin(dir, room);
 }
 
 /** Keeps the host's projects in sync as the settings change (live_sync from the CLI, signing in): every few seconds,
  * each open project with live sync on runs, and one turned off stops. */
 export function keepLive(dirs: () => string[]): () => void {
   host.on = true;
+  const starting = new Set<string>();
   const tick = () => {
     const r = rooms();
+    const all = liveAll() && !!token();
     for (const d of dirs()) {
-      if (r[idOf(d)]) resumeLiveSync(d);
-      else end(d);
+      const room = r[idOf(d)];
+      if (room) resumeLiveSync(d);
+      else if (room === undefined && all && !starting.has(d)) {
+        // live sync for every project: one the person never turned off starts with no click (saved to the cloud first)
+        starting.add(d);
+        void setLiveSync(d, true)
+          .catch(() => {})
+          .finally(() => starting.delete(d));
+      } else end(d);
     }
   };
   const timer = setInterval(tick, 3000);
