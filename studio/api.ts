@@ -455,4 +455,14 @@ export type ModelGroup = {
 };
 export type Skill = { name: string; description: string };
 
-export type ProjectEntry = { id: string; dir: string; name: string; openedAt: string; missing?: boolean; found?: string; working?: boolean };
+export type ProjectEntry = {
+  id: string;
+  dir: string;
+  name: string;
+  openedAt: string;
+  missing?: boolean;
+  found?: string;
+  working?: boolean;
+  /** The project package it was opened from. */
+  from?: { package: string; version: string };
+};
