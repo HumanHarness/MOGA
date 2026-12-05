@@ -31,6 +31,8 @@ import {
   pickedHidden,
   pickedTracks,
   quoteSelection,
+  quotePreviewed,
+  subject,
   setSayInput,
   submit,
   tag,
@@ -81,7 +83,7 @@ const say = (m: SendMode) => submit(m === 'send');
 let altAt = 0;
 function onAltEnter() {
   heardKeyboard();
-  if (!selection() || !canSubmit()) return;
+  if ((!selection() && !subject()) || !canSubmit()) return;
   altAt = Date.now();
   void say(other(sendMode()));
 }
@@ -124,7 +126,7 @@ export function SelectionToolbar() {
     wide.set(w);
   });
   return (
-    <If when={selection() && !launching() && !settingsOpen() && !comparing()}>
+    <If when={(selection() || subject()) && !launching() && !settingsOpen() && !comparing()}>
       <View class="absolute inset-0" style={{ pointerEvents: 'box-none' }} onLayout={float.onArea}>
         <View
           {...lift.props}
@@ -177,8 +179,10 @@ export function SelectionToolbar() {
                   );
                 })}
               </View>
-              {/* what sits next to it on the frame: each a toggle, in place */}
-              <NearbyRow />
+              {/* what sits next to it on the frame: each a toggle, in place (批注's subject is one whole: none) */}
+              <If when={!subject()}>
+                <NearbyRow />
+              </If>
               <View class="flex-row flex-wrap items-center gap-(--space-2)" style={PASS}>
                 <CreateChip />
                 {tagged().map((t) => (
@@ -213,7 +217,7 @@ export function SelectionToolbar() {
                 <View class="min-w-0 flex-1">
                   <RangeBar compact fill id="toolbar-range" />
                 </View>
-                <If when={pickedTracks().length}>
+                <If when={!subject() && pickedTracks().length}>
                   <IconButton
                     icon={pickedHidden() ? 'eye-off' : 'eye'}
                     label={`${pickedHidden() ? tr('timeline.show', { name: pickedTracks().join(tr('common.list_sep')) }) : tr('timeline.hide', { name: pickedTracks().join(tr('common.list_sep')) })} (H)`}
@@ -223,7 +227,7 @@ export function SelectionToolbar() {
                     testID="toolbar-hide"
                   />
                 </If>
-                <If when={selection()?.layer || pickedTracks().length}>
+                <If when={!subject() && (selection()?.layer || pickedTracks().length)}>
                   <IconButton
                     icon="scan"
                     label={`${isFocused() ? tr('preview.see_all') : tr('preview.solo')} (F)`}
@@ -233,17 +237,25 @@ export function SelectionToolbar() {
                     testID="toolbar-focus"
                   />
                 </If>
-                <CropToggle />
+                <If when={!subject()}>
+                  <CropToggle />
+                </If>
                 <If when={composition()}>
                   <IconButton
                     icon="quote"
                     label={`${tr('preview.quote_to_chat')} (${keyLabel('cite')})`}
                     size={SIZE}
-                    onPress={() => quoteSelection(selection())}
+                    onPress={() => (subject() ? quotePreviewed() : quoteSelection(selection()))}
                     testID="toolbar-quote"
                   />
                 </If>
-                <IconButton icon="x" label={`${tr('shortcut.clear')} (Esc)`} size={SIZE} onPress={() => selection.set(null)} testID="toolbar-close" />
+                <IconButton
+                  icon="x"
+                  label={`${tr('shortcut.clear')} (Esc)`}
+                  size={SIZE}
+                  onPress={() => (subject() ? subject.set(null) : selection.set(null))}
+                  testID="toolbar-close"
+                />
               </View>
               <View
                 ref={(r: ViewRef) => (words = r)}

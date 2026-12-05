@@ -38,7 +38,7 @@ import { RightMenu } from '../ui/menu';
 import { pickUnderPointer, previewMenu } from './preview-menu';
 import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
-import { toggleLayer, pickedHere, pickLayer, pickWholeFrame, openLayer, sayAboutIt, seek, picksOf } from './feedback';
+import { toggleLayer, pickedHere, pickLayer, commentOnPreviewed, openLayer, seek, picksOf } from './feedback';
 import { docTitle } from './tabs';
 import { TabSide } from './tab-column';
 import { ExportButton } from './export';
@@ -740,8 +740,8 @@ export function PreviewPane() {
                   {/* the bar has the panel's whole width: it is the one place time is picked and what was said is marked */}
                   <View class="flex-row items-center gap-(--space-3)">
                     <PlayBar d={d()} onDown={takeKeys} badge />
-                    {/* feedback on the whole frame shown, nothing picked first: the same toolbar, about every element on it */}
-                    <If when={composition() && !layerFocus()}>
+                    {/* feedback on what the tab shows, whole, at the playhead; what is picked stays as it is */}
+                    <If when={composition()}>
                       {/* its hint names its key (C, or what the person set in Settings) */}
                       <View tooltip={<Hint>{tr('preview.comment_frame_hint', { keys: keyLabel('comment') })}</Hint>} testID="comment-frame-hint">
                         <Button
@@ -749,7 +749,7 @@ export function PreviewPane() {
                           icon="message-square-plus"
                           variant="tonal"
                           size="sm"
-                          onPress={() => void pickWholeFrame().then(sayAboutIt)}
+                          onPress={commentOnPreviewed}
                           testID="comment-frame"
                         />
                       </View>
