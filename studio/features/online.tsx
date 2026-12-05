@@ -19,13 +19,13 @@ import { op } from '../api';
 import { mode, refresh, tell } from '../store';
 import { settingsOpen } from './settings-open';
 import { bind, here } from '../scope';
-import { account, Avatar, contentsLine, loadAccount, requireSignIn } from './account';
+import { account, Avatar, loadAccount, requireSignIn } from './account';
 import { IconButton } from '../ui/button';
 import { section } from './settings';
 import { CircularProgress, LinearProgress } from '../ui/progress';
 import { fraction, hubJob, importFromHub, openProjectFromHub, status, stopJob } from './imports';
 import { goTo } from './projects';
-import { isMediaFilter, kindIcon, kindInk, type PackageFilter } from './package-kinds';
+import { filterLabel, hasLook, isItemFilter, isMediaFilter, kindIcon, kindLabel, type PackageFilter } from './package-kinds';
 import { copyMarketLink } from './market-link';
 import { spot } from '../ui/spot';
 
@@ -51,10 +51,18 @@ export type HubCard = {
   /** each cover's blurred stand-in by theme (a ThumbHash), shown until the cover has loaded */
   placeholders?: Record<string, string>;
   imported?: { tag: string; version: string };
+  license?: string;
+  tags?: string[];
+  /** when its newest version came out (ISO) */
+  updated?: string;
+  favorites?: number;
 };
 
-/** How the Hub orders what it lists (hub_search sort): hot is the Marketplace's own, the most downloaded this week. */
-export type HubSort = 'updated' | 'hot';
+/** How the Hub orders what it lists (hub_search sort): hot is the Marketplace's own, the most downloaded this week;
+ * rising the biggest gain over the week before; new the first published; downloads and favorites of all time. */
+export type HubSort = 'updated' | 'hot' | 'rising' | 'new' | 'downloads' | 'favorites';
+/** The Marketplace's orders, as its sort picker lists them (trymoga.app/market's). */
+export const MARKET_SORTS = ['hot', 'rising', 'new', 'downloads', 'favorites'] as const satisfies readonly HubSort[];
 
 /** One list of the Hub's packages: the library's 在线 section, the Marketplace panel and the empty conversation's
  * 市场热门 each keep their own, so they can show at once with their own words. */
@@ -64,7 +72,9 @@ export type Online = {
   importing: Signal<string>;
   /** 我的: what the signed-in person published, instead of the search. */
   mine: Signal<boolean>;
-  sort: HubSort;
+  /** 我的收藏: the packages the signed-in person keeps, instead of the search. */
+  favs: () => boolean;
+  sort: () => HubSort;
   /** The Marketplace's filter (全部 lists projects too); none is the library's: components and bundles. */
   kind: () => PackageFilter | undefined;
   /** Only packages with this tag ('' none). */
@@ -86,25 +96,36 @@ export type Online = {
 };
 
 /** Whether a package is of the kind a filter shows (我的 lists every kind one published). */
-const shows = (f: PackageFilter | undefined, c: HubCard) => (f === 'all' ? true : f === undefined ? c.kind !== 'project' : (c.kind ?? 'component') === f);
+const shows = (f: PackageFilter | undefined, c: HubCard) =>
+  f === 'all' || f === undefined ? c.kind !== 'project' && c.kind !== 'media' : (c.kind ?? 'component') === f;
+/** What hub_search is asked for under a filter: 全部 is components and bundles (no kind), as on trymoga.app. */
+const searchKind = (f: PackageFilter | undefined) => (f === 'bundle' || f === 'project' ? f : undefined);
 
 /** Asks the Hub for what matches the search words: the first page, or with `next` the page after the cards shown. */
 async function searchOnline(o: Online, q: string, next = false) {
-  // a media chip lists files one by one (market-media.tsx), not packages
-  if (isMediaFilter(o.kind())) return;
+  // an item chip or a media chip lists items one by one (market-items.tsx), not packages
+  if (isMediaFilter(o.kind()) || isItemFilter(o.kind())) return;
   const ask = next ? o.asked.n : ++o.asked.n;
   const offset = next ? (o.found()?.length ?? 0) : 0;
   try {
-    const r = o.mine()
-      ? await op<{ packages: HubCard[] }>('hub_mine')
-      : await op<{ packages: HubCard[] }>('hub_search', {
-          query: q.trim(),
-          limit: o.limit,
-          ...(offset ? { offset } : {}),
-          ...(o.sort === 'updated' ? {} : { sort: o.sort }),
-          ...(o.kind() ? { kind: o.kind() } : {}),
-          ...(o.tag() ? { tag: o.tag() } : {}),
-        });
+    const words = q.trim().toLowerCase();
+    const r = o.favs()
+      ? {
+          // what one keeps, matching the words: a package taken off the Hub has no card left to show
+          packages: (await op<{ favorites: { title: string; package?: HubCard }[] }>('hub_favorites')).favorites
+            .filter((f) => !!f.package && (!words || `${f.package.name} ${f.title}`.toLowerCase().includes(words)))
+            .map((f) => f.package!),
+        }
+      : o.mine()
+        ? await op<{ packages: HubCard[] }>('hub_mine')
+        : await op<{ packages: HubCard[] }>('hub_search', {
+            query: q.trim(),
+            limit: o.limit,
+            ...(offset ? { offset } : {}),
+            ...(o.sort() === 'updated' ? {} : { sort: o.sort() }),
+            ...(searchKind(o.kind()) ? { kind: searchKind(o.kind()) } : {}),
+            ...(o.tag() ? { tag: o.tag() } : {}),
+          });
     if (ask !== o.asked.n) return;
     o.failed.set('');
     const got = o.mine() ? r.packages.filter((c) => shows(o.kind(), c)) : r.packages;
@@ -112,7 +133,7 @@ async function searchOnline(o: Online, q: string, next = false) {
     // a package that moved up the ranking between two pages is shown once
     const seen = new Set(had.map((c) => c.name));
     o.found.set([...had, ...got.filter((c) => !seen.has(c.name))]);
-    o.more.set(!o.mine() && r.packages.length === o.limit);
+    o.more.set(!o.mine() && !o.favs() && r.packages.length === o.limit);
   } catch (e) {
     if (ask !== o.asked.n) return;
     if (next) return o.more.set(false);
@@ -258,18 +279,61 @@ export function Cover(props: { c: HubCard; radius: number }) {
   );
 }
 
-/** A package's card: its cover, title, contents and publisher, its button and its link. `fill: low` sets it on a raised
- * surface (the empty conversation's starter row). */
+/** The kinds of what a package holds, as chips, the way trymoga.app/market draws them: what it is (a bundle, a project,
+ * a component), then each kind it holds with how many (5 个组件, 1 个技能) in that kind's colour; what has no colour of
+ * its own (a project's media) follows as words. */
+export function KindChips(props: { c: Pick<HubCard, 'kind' | 'contents'>; testID?: string }) {
+  const c = props.c;
+  const own = c.kind === 'media' ? null : ((c.kind ?? 'component') as PackageFilter);
+  const held = Object.entries(c.contents ?? {}).filter((e): e is [Counted, number] => e[1] > 0 && (COUNTED as readonly string[]).includes(e[0]));
+  return (
+    <View class="flex-row flex-wrap items-center gap-(--space-1)" testID={props.testID}>
+      {own ? <Chip label={filterLabel(own)} icon={kindIcon(own)} look={kindLabel(own)} size="sm" /> : null}
+      {held.map(([k, n]) =>
+        hasLook(k) ? (
+          <Chip label={tr(`market.contents.${k}`, { n })} icon={kindIcon(k)} look={kindLabel(k)} size="sm" />
+        ) : (
+          <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{tr(`market.contents.${k}`, { n })}</Text>
+        ),
+      )}
+    </View>
+  );
+}
+/** What a package's contents are counted by (the Hub's `contents`), in the words the market has for each. */
+const COUNTED = ['composition', 'component', 'skill', 'rule', 'lut', 'token', 'image', 'video', 'audio', 'media'] as const;
+type Counted = (typeof COUNTED)[number];
+
+/** Who published it: MOGA's own say 官方, as on trymoga.app. */
+export const publisherName = (c: Pick<HubCard, 'publisher' | 'name'>) => (c.publisher?.name === 'MOGA' ? tr('market.official') : (c.publisher?.name ?? c.name));
+
+/** Downloads and favorites, small, as a card's footer says them. */
+export function Stats(props: { c: Pick<HubCard, 'imports' | 'favorites' | 'name'> }) {
+  const small = 'tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground';
+  return (
+    <View class="flex-row items-center gap-(--space-2)" testID={`online-counts-${props.c.name}`}>
+      <View class="flex-row items-center gap-(--space-1)" accessibilityLabel={tr('market.downloads', { n: props.c.imports })}>
+        <Icon name="download" size={14} tone="muted-foreground" />
+        <Text class={small}>{String(props.c.imports)}</Text>
+      </View>
+      <View class="flex-row items-center gap-(--space-1)" accessibilityLabel={tr('market.favorites', { n: props.c.favorites ?? 0 })}>
+        <Icon name="heart" size={14} tone="muted-foreground" />
+        <Text class={small}>{String(props.c.favorites ?? 0)}</Text>
+      </View>
+    </View>
+  );
+}
+
+/** A package's card, as trymoga.app/market draws one: its cover, the kinds of what it holds, its title and what it is,
+ * who published it with its downloads and favorites; and the Studio's own: its button and its link. `fill: low` sets it
+ * on a raised surface (the empty conversation's starter row). */
 export function OnlineCard(props: { o: Online; c: HubCard; width: number; mine?: boolean; fill?: 'low' }) {
   const c = props.c;
   const open = props.o.open;
   const top = (
     <>
       <Cover c={c} radius={PICTURE_RADIUS} />
-      <View class="flex-row items-center gap-(--space-2)">
-        <Icon name={iconOf(c)} size={16} tone={kindInk(c.kind, c.contents) ?? 'primary'} />
-        <Text class="flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{c.title}</Text>
-      </View>
+      <KindChips c={c} testID={`online-contents-${c.name}`} />
+      <Text class="truncate text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">{c.title}</Text>
     </>
   );
   return (
@@ -292,9 +356,12 @@ export function OnlineCard(props: { o: Online; c: HubCard; width: number; mine?:
       ) : (
         top
       )}
-      {c.kind === 'bundle' || c.kind === 'project' || c.kind === 'media' ? (
-        <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground" testID={`online-contents-${c.name}`}>
-          {contentsLine(c.contents)}
+      {c.description ? (
+        <Text
+          class="line-clamp-2 text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground"
+          testID={`online-description-${c.name}`}
+        >
+          {c.description}
         </Text>
       ) : null}
       {props.mine ? (
@@ -307,7 +374,10 @@ export function OnlineCard(props: { o: Online; c: HubCard; width: number; mine?:
       ) : (
         <View class="flex-row items-center gap-(--space-2)">
           <Avatar user={c.publisher ?? { name: '?' }} size={16} />
-          <Text class="flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`${c.publisher?.name ?? c.name} · ${c.version}`}</Text>
+          <Text class="flex-1 truncate text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-muted-foreground">
+            {publisherName(c)}
+          </Text>
+          <Stats c={c} />
         </View>
       )}
       <View class="flex-row flex-wrap items-center gap-(--space-2)">
@@ -359,7 +429,9 @@ function AccountBar(props: { o: Online; q: () => string }) {
 
 type OnlineProps = {
   q: () => string;
-  sort?: HubSort;
+  sort?: () => HubSort;
+  /** 我的收藏 instead of the search */
+  favs?: () => boolean;
   kind?: () => PackageFilter | undefined;
   tag?: () => string;
   limit?: number;
@@ -376,7 +448,8 @@ export function useOnline(props: OnlineProps): Online {
     failed: signal(''),
     importing: signal(''),
     mine: signal(false),
-    sort: props.sort ?? 'updated',
+    favs: () => props.favs?.() ?? false,
+    sort: () => props.sort?.() ?? 'updated',
     kind: () => props.kind?.(),
     tag: () => props.tag?.() ?? '',
     limit: props.limit ?? 30,
@@ -392,6 +465,8 @@ export function useOnline(props: OnlineProps): Online {
     const q = props.q();
     o.kind();
     o.tag();
+    o.sort();
+    o.favs();
     void untracked(() => (found.set(null), searchOnline(o, q)));
   });
   // signed out (in Settings, or elsewhere): 我的 has nobody to list
@@ -407,8 +482,9 @@ export function OnlinePane(props: OnlineProps) {
   return <OnlineList o={useOnline(props)} />;
 }
 
-/** The account bar over a list's cards, or why it is empty, or that the Hub cannot be reached. */
-export function OnlineList(props: { o: Online }) {
+/** The account bar over a list's cards, or why it is empty (as trymoga.app/market says it), or that the Hub cannot be
+ * reached. `quiet`: say nothing when it is empty (a search whose items are listed below). */
+export function OnlineList(props: { o: Online; quiet?: () => boolean }) {
   const o = props.o;
   const { found, failed, mine } = o;
   const width = signal(0);
@@ -431,14 +507,14 @@ export function OnlineList(props: { o: Online }) {
           />
         </View>
       ) : found() && !found()!.length ? (
-        mine() ? (
+        props.quiet?.() ? null : mine() ? (
           <Empty icon="upload" title={tr('account.mine_empty_title')} body={tr('account.mine_empty_body')} />
+        ) : o.favs() ? (
+          <Empty icon="heart" title={tr('market.empty_mine')} />
+        ) : o.kind() === 'project' && !o.q() ? (
+          <Empty icon="clapperboard" title={tr('market.projects_empty_title')} body={tr('market.projects_empty_body')} />
         ) : (
-          <Empty
-            icon={o.kind() === 'project' ? 'clapperboard' : 'globe'}
-            title={tr(o.kind() === 'project' ? 'market.projects_empty_title' : 'library.online.empty_title')}
-            body={tr(o.kind() === 'project' ? 'market.projects_empty_body' : 'library.online.empty_body')}
-          />
+          <Empty icon="search" title={tr(o.sort() === 'rising' && !o.q() ? 'market.empty_rising' : 'market.empty')} />
         )
       ) : (
         <View class="flex-row flex-wrap gap-(--space-3)" onLayout={bind((e) => width.set(e.bounds.size.width))} testID="online-grid">

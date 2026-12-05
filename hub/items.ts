@@ -16,11 +16,17 @@
 //   POST /v1/items/<hash>/<kind>/<name>/<light|dark>.png   sets it: a PNG body up to 2 MB, x-moga-placeholder its
 //                                                 ThumbHash; the package's publisher or MOGA. Outside the hash, as a
 //                                                 package's covers are, so a version published before can get them
-import { MEDIA_FILE_TYPES, MEDIA_USES } from '../ops/media-meta.ts';
-import { BUNDLE_KINDS, isMediaName, type PackageItem } from '../ops/package-format.ts';
+import { checkMediaInfo, MEDIA_EXTENSIONS, MEDIA_FILE_TYPES, MEDIA_USES, mediaTypeOf, type MediaInfo } from '../ops/media-meta.ts';
+import { BUNDLE_KINDS, CHUNK, isMediaName, type PackageItem } from '../ops/package-format.ts';
 import { itemUrl } from './registry.ts';
 import { cors, fail, json, MAX_COVER, OWNER, type Env, type Who } from './base.ts';
 import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
+
+/** A media item's type in SQL: as its manifest says, else from its name's extension (a bundle's media packed before
+ * media said what they are, or without ffmpeg), so the type filters find it. */
+const TYPE_OF = `coalesce(json_extract(j.value, '$.media.type'), CASE ${Object.entries(MEDIA_EXTENSIONS)
+  .map(([t, exts]) => `WHEN ${exts.map((e) => `lower(json_extract(j.value, '$.name')) LIKE '%.${e}'`).join(' OR ')} THEN '${t}'`)
+  .join(' ')} END)`;
 
 export async function items(env: Env, u: URL): Promise<Response> {
   const q = (u.searchParams.get('q') ?? '').trim().toLowerCase();
@@ -47,7 +53,7 @@ export async function items(env: Env, u: URL): Promise<Response> {
      ${r.join}
      WHERE p.latest IS NOT NULL AND p.listed = 1 AND (? = '' OR json_extract(j.value, '$.kind') = ?)
        AND (? != '' OR ? = '1' OR p.kind != 'media')
-       AND (? = '' OR json_extract(j.value, '$.media.type') = ?) AND (? = '' OR json_extract(j.value, '$.media.use') = ?)
+       AND (? = '' OR ${TYPE_OF} = ?) AND (? = '' OR json_extract(j.value, '$.media.use') = ?)
        AND (? = '' OR ${f('name')} OR ${f('title')} OR ${f('description')} OR ${f('tags')} OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\')
        ${sort === 'rising' ? 'AND coalesce(d.recent, 0) >= ? AND coalesce(d.recent, 0) > coalesce(d.earlier, 0)' : ''}
      ORDER BY ${ORDER[sort]}, p.name, j.key LIMIT ? OFFSET ?`,
@@ -77,7 +83,7 @@ export async function items(env: Env, u: URL): Promise<Response> {
   return json({
     sort,
     items: results.map((row) => {
-      const it = JSON.parse(String(row.item)) as Item;
+      const it = withType(JSON.parse(String(row.item)) as Item);
       // the whole package when it is this one component (its covers are the package's); otherwise one of a bundle's items
       const pkg = card(row, u.origin);
       const whole = row.kind === 'component';
@@ -99,9 +105,17 @@ export async function items(env: Env, u: URL): Promise<Response> {
 
 type Item = PackageItem & { placeholders?: Record<string, string> };
 
+/** A media item says at least what type of file it is: its manifest's, else its name's. */
+export const withType = (it: Item): Item => {
+  if (it.kind !== 'media' || it.media?.type) return it;
+  const type = mediaTypeOf(it.name);
+  return type ? { ...it, media: { ...it.media, type } } : it;
+};
+
 /** An item as the Hub shows it: its covers, a media item's sound and frames as addresses (none when it has none),
  * the covers' placeholders beside them. */
-export function itemOut(it: Item, hash: string, origin: string) {
+export function itemOut(item: Item, hash: string, origin: string) {
+  const it = withType(item);
   const { previews, placeholders, audio, sprite, ...rest } = it;
   const at = (file: string) => `${origin}/v1/items/${hash}/${it.kind}/${encodeURIComponent(it.name)}/${file}`;
   return {
@@ -177,7 +191,8 @@ export async function setItemPreview(env: Env, req: Request, who: Who, p: NonNul
   const b = new Uint8Array(await req.arrayBuffer());
   if (p.file === 'preview.m4a' || p.file === 'sprite.jpg') {
     if (b.length > MAX_MEDIA_PREVIEW) return fail(413, `a media preview is at most ${MAX_MEDIA_PREVIEW / 1024} KB`);
-    if (p.file === 'preview.m4a' ? !isMp4(b) || it.media?.type !== 'audio' : !JPEG.every((x, k) => b[k] === x) || it.media?.type !== 'video')
+    const type = withType(it).media?.type;
+    if (p.file === 'preview.m4a' ? !isMp4(b) || type !== 'audio' : !JPEG.every((x, k) => b[k] === x) || type !== 'video')
       return fail(400, p.file === 'preview.m4a' ? "a sound's preview is an .m4a (AAC in MPEG-4)" : "a video's frames are one JPEG");
     await env.BLOBS.put(previewKey(p), b, { httpMetadata: { contentType: TYPES[p.file] } });
     if (p.file === 'preview.m4a') it.audio = true;
@@ -253,8 +268,12 @@ export function mediaFilePath(pathname: string): { hash: string; name: string } 
 }
 
 /** One media file of a listed version, its pieces streamed one after another as the whole file, so an agent or a page
- * outside MOGA takes just that sound or picture. It counts a download of its package (count). */
-export async function mediaFile(env: Env, p: NonNullable<ReturnType<typeof mediaFilePath>>, count: (name: string) => void): Promise<Response> {
+ * outside MOGA takes just that sound or picture. It counts a download of its package (count), unless it is only seen
+ * or heard before importing (`?preview=1`, as the Studio's Marketplace asks) or a later part of a file already started.
+ * It answers a byte range (`Range: bytes=a-b`, 206), which a video player asks for to start or seek: WebKit plays no
+ * video from a server without. The pieces are CHUNK bytes each, the last one shorter, so a range reads only the
+ * pieces it covers. */
+export async function mediaFile(env: Env, req: Request, p: NonNullable<ReturnType<typeof mediaFilePath>>, count: (name: string) => void): Promise<Response> {
   const v = await env.DB.prepare(
     `SELECT v.name, v.manifest FROM versions v JOIN packages p ON p.name = v.name WHERE v.hash = ? AND v.state = 'listed' AND p.listed = 1 LIMIT 1`,
   )
@@ -264,25 +283,76 @@ export async function mediaFile(env: Env, p: NonNullable<ReturnType<typeof media
   const m = JSON.parse(v.manifest) as { remote?: Record<string, { size: number; chunks: string[] }> };
   const r = m.remote?.[`media/${p.name}`];
   if (!r) return fail(404, `no media ${p.name} kept apart in this package (import it with MOGA)`);
-  count(v.name);
+  const file = p.name.split('/').pop()!;
+  const head = {
+    'content-type': MIME[p.name.split('.').pop()!.toLowerCase()] ?? 'application/octet-stream',
+    'content-disposition': `inline; filename="${file.replace(/"/g, '')}"`,
+    'cache-control': 'public, max-age=31536000, immutable',
+    'accept-ranges': 'bytes',
+    ...cors,
+  };
+  const asked = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') ?? '');
+  let from = 0;
+  let to = r.size - 1;
+  if (asked && (asked[1] || asked[2])) {
+    from = asked[1] ? Number(asked[1]) : Math.max(0, r.size - Number(asked[2]));
+    to = asked[1] && asked[2] ? Math.min(Number(asked[2]), r.size - 1) : r.size - 1;
+    if (from > to || from >= r.size) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${r.size}`, ...cors } });
+  }
+  if (from === 0 && new URL(req.url).searchParams.get('preview') !== '1') count(v.name);
   const body = new ReadableStream<Uint8Array>({
     async start(c) {
-      for (const h of r.chunks) {
-        const o = await env.BLOBS.get(`chunks/${h.slice(7)}`);
+      for (let k = Math.floor(from / CHUNK); k <= Math.floor(to / CHUNK) && k < r.chunks.length; k++) {
+        const at = k * CHUNK;
+        const offset = Math.max(0, from - at);
+        const length = Math.min(CHUNK, to + 1 - at) - offset;
+        const o = await env.BLOBS.get(`chunks/${r.chunks[k]!.slice(7)}`, { range: { offset, length } });
         if (!o) return c.error(new Error(`a piece of ${p.name} is missing`));
         c.enqueue(new Uint8Array(await o.arrayBuffer()));
       }
       c.close();
     },
   });
-  const file = p.name.split('/').pop()!;
+  const part = from !== 0 || to !== r.size - 1;
   return new Response(body, {
-    headers: {
-      'content-type': MIME[p.name.split('.').pop()!.toLowerCase()] ?? 'application/octet-stream',
-      'content-length': String(r.size),
-      'content-disposition': `inline; filename="${file.replace(/"/g, '')}"`,
-      'cache-control': 'public, max-age=31536000, immutable',
-      ...cors,
-    },
+    status: part ? 206 : 200,
+    headers: { ...head, 'content-length': String(to - from + 1), ...(part ? { 'content-range': `bytes ${from}-${to}/${r.size}` } : {}) },
   });
+}
+
+/** /v1/items/<hash>/media/<name>/info, parsed; null for anything else. */
+export function mediaInfoPath(pathname: string): { hash: string; name: string } | null {
+  const m = /^\/v1\/items\/(sha256-[0-9a-f]{64})\/media\/([^/]+)\/info$/.exec(pathname);
+  if (!m) return null;
+  try {
+    const name = decodeURIComponent(m[2]);
+    return isMediaName(name) ? { hash: m[1], name } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Says what a media item of a published version is, measured from its file: its duration, size, frame rate and
+ * waveform (and its use, when it has none), for media published before packing measured them. Outside the hash, as its
+ * previews are; what its publisher said (use, loop, credit…) stays. Its publisher, or MOGA. */
+export async function setItemInfo(env: Env, req: Request, who: Who, p: NonNullable<ReturnType<typeof mediaInfoPath>>): Promise<Response> {
+  const v = await env.DB.prepare(`SELECT v.name, v.version, v.items, p.owner FROM versions v JOIN packages p ON p.name = v.name WHERE v.hash = ? LIMIT 1`)
+    .bind(p.hash)
+    .first<{ name: string; version: string; items: string | null; owner: string | null }>();
+  if (!v) return fail(404, `no package version ${p.hash}`);
+  if (v.owner !== who.id && !who.admin) return fail(403, `${v.name} belongs to someone else`);
+  const list = JSON.parse(v.items ?? '[]') as Item[];
+  const it = list.find((x) => x.kind === 'media' && x.name === p.name);
+  if (!it) return fail(404, `${v.name}@${v.version} has no media ${p.name}`);
+  let given: MediaInfo;
+  try {
+    given = checkMediaInfo(p.name, await req.json());
+  } catch (e) {
+    return fail(400, (e as Error).message);
+  }
+  const { duration, width, height, fps, peaks, use } = given;
+  const measured = Object.fromEntries(Object.entries({ duration, width, height, fps, peaks }).filter(([, x]) => x !== undefined));
+  it.media = { ...withType(it).media!, ...measured, ...(it.media?.use || !use ? {} : { use }) };
+  await env.DB.prepare(`UPDATE versions SET items = ? WHERE hash = ?`).bind(JSON.stringify(list), p.hash).run();
+  return json({ package: v.name, version: v.version, ...itemOut(it, p.hash, new URL(req.url).origin) }, 200, 'no-store');
 }

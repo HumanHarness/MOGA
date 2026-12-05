@@ -376,6 +376,39 @@ const EDGE = 24;
 /** The window's size, for what is placed in it (the guide's card). */
 export const windowSize = scoped({ width: 1440, height: 900 });
 
+/** How far a chip that follows the pointer keeps from the window's edges. */
+const CHIP_EDGE = 8;
+/** A chip's one line with its padding, for keeping it off the window's foot. */
+const CHIP_LINE = 40;
+/** The widest a chip that follows the pointer gets; a longer title ends in … */
+const CHIP_MAX = 320;
+/** Where a chip that follows the point `at` goes (a drag's icon and title): `off` right of and below it, or left of it
+ * in the window's right half (anchored by its right side) and above it near the foot, never wider than the room on
+ * that side. So it stays whole inside the window, one line, without being measured first. */
+export function nearPoint(at: { x: number; y: number }, off = 12) {
+  const { width, height } = windowSize();
+  const left = at.x < width / 2;
+  const room = left ? width - CHIP_EDGE - (at.x + off) : at.x - off - CHIP_EDGE;
+  const below = at.y + off + CHIP_LINE <= height - CHIP_EDGE;
+  return {
+    ...(left ? { left: at.x + off } : { right: Math.max(CHIP_EDGE, width - (at.x - off)) }),
+    top: below ? at.y + off : Math.max(CHIP_EDGE, at.y - off - CHIP_LINE),
+    maxWidth: Math.max(0, Math.min(CHIP_MAX, room)),
+  };
+}
+/** Where a chip goes beside a mark from `left` to `x` (a drop's bar between tabs), centred on `y`: right of it, or left
+ * of it in the window's right half, never wider than the room on that side. */
+export function besideMark(x: number, left: number, y: number, gap = 8) {
+  const { width, height } = windowSize();
+  const right = x < width / 2;
+  const room = right ? width - CHIP_EDGE - (x + gap) : left - gap - CHIP_EDGE;
+  return {
+    ...(right ? { left: x + gap } : { right: Math.max(CHIP_EDGE, width - (left - gap)) }),
+    top: Math.max(CHIP_EDGE, Math.min(y - CHIP_LINE / 2, height - CHIP_EDGE - CHIP_LINE)),
+    maxWidth: Math.max(0, Math.min(CHIP_MAX, room)),
+  };
+}
+
 /** Where the dragged panel `id` lands with the pointer at `p`, drawn as the room it would take, or nowhere. */
 export function dropFor(id: string, p: { x: number; y: number }): Drop | null {
   const me = titleOf(id);

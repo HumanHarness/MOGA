@@ -6,6 +6,8 @@ import { keymap } from 'nsh';
 import { op } from '../api';
 import { loadProject, openTab } from '../store';
 import '../App';
+// the demo's own colours, which element-peek.test.tsx expects as dots (a document's colours, not the Studio's)
+import C from './fixtures/peek-colors.json';
 
 const DEMO = {
   version: 2,
@@ -19,8 +21,20 @@ const DEMO = {
       type: 'composition',
       start: 1,
       end: 3,
-      elements: [{ id: 'demo-inner-card', type: 'shape', props: { x: 360, y: 860, w: 360, h: 200, fill: '{md.sys.color.tertiary-container}', radius: 24 } }],
+      elements: [{ id: 'demo-inner-card', type: 'shape', props: { x: 960, y: 540, w: 360, h: 200, fill: '{md.sys.color.tertiary-container}', radius: 24 } }],
     },
+    // what the element list's colour dots are looked at on (element-peek.test.tsx): a raw fill, a text's own colour, a
+    // shape of three colours (a gradient's two stops and its stroke), and a picture, which has none
+    { id: 'demo-swatch', type: 'shape', start: 0, end: 4, props: { x: 300, y: 560, w: 160, h: 160, fill: C.swatch, radius: 24 } },
+    { id: 'demo-caption', type: 'text', start: 0, end: 4, props: { text: '说明', x: 960, y: 780, fontSize: 48, color: C.caption } },
+    {
+      id: 'demo-band',
+      type: 'shape',
+      start: 0,
+      end: 4,
+      props: { x: 960, y: 960, w: 900, h: 60, fill: `linear-gradient(90deg, ${C.bandFrom}, ${C.bandTo})`, stroke: C.bandStroke, strokeWidth: 6, radius: 30 },
+    },
+    { id: 'demo-pic', type: 'image', start: 0, end: 4, props: { x: 1560, y: 300, w: 240, h: 160, src: 'media:coffee' } },
   ],
 };
 

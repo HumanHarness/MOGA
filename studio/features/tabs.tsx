@@ -132,9 +132,13 @@ export function SideButton() {
 }
 
 // Browser-style tabs: compositions and assets open one over another; each keeps its own playhead and selection.
+/** What a tab's press does besides switching to it, as tab-column.tsx's peek gives it: while the mouse rests on it or a
+ * finger holds it, a composition nested in the one in front is outlined on the preview. */
+export type Peeking = { hover: { onMouseEnter: () => void; onMouseLeave: () => void }; press: { onPressDown: () => void; onPressUp: () => void } };
+
 /** Down the column at the preview's side, every tab with its name cut short with … (only its icon while the column is
  * narrow). `add: false` leaves out the + that opens another tab. */
-export function OpenTabs(props: { add?: boolean } = {}) {
+export function OpenTabs(props: { add?: boolean; peek?: (t: Tab) => Peeking } = {}) {
   const items = computed(() => [
     { value: 'new:composition', title: tr('preview.new_composition') },
     ...(info()?.compositions ?? []).map((c) => ({ value: `composition:${c.name}`, title: `${tr('preview.kind.composition')} · ${c.title}` })),
@@ -308,6 +312,7 @@ export function OpenTabs(props: { add?: boolean } = {}) {
             const drag = tabDrag(i);
             // the guide (and a test's picture of a held drag) drags a tab by the same handlers as a hand
             const mine = spot(`tab-${t.kind}-${t.name}`, undefined, { drag });
+            const p = props.peek?.(t);
             return (
               <View
                 // a tab takes the column's width: a long name (a compare tab's title is a whole sentence) ends in … and
@@ -327,6 +332,8 @@ export function OpenTabs(props: { add?: boolean } = {}) {
                   <TabMenu items={() => tabMenu(i)} grow={named()}>
                     <TabPeek t={t} placement={tabsPlace() === 'right' ? 'left' : 'right'} off={tabMenuOpen()} grow={named()}>
                       <Press
+                        {...p?.hover}
+                        {...p?.press}
                         onPress={() => switchTab(i)}
                         selected={i === active()}
                         class={`h-9 min-w-0 flex-row items-center gap-(--space-2) ${named() ? 'flex-1 pl-(--space-4) pr-(--space-2)' : 'shrink px-(--space-3)'}`}

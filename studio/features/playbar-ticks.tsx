@@ -55,6 +55,8 @@ export function SaidCard() {
           class="absolute w-120 gap-(--space-3) rounded-(--radius-xl) bg-surface-container-high p-(--space-5) shadow-lg"
           style={{ left: float.place().x, bottom: float.place().b, maxWidth: Math.max(0, float.area().w - 2 * SIDE) }}
           onLayout={(e) => size.set({ w: e.bounds.size.width, h: e.bounds.size.height })}
+          // a press on the card stays on it: it neither plays nor moves time as the space around the frame does
+          onStartShouldSetResponder={() => true}
           testID="said-card"
         >
           <View class="flex-row items-start gap-(--space-3)">

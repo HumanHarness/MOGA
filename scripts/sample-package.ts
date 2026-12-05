@@ -8,7 +8,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createContext } from '../ops/context.ts';
+import { layersOf } from '../core/core.ts';
+import { buildError, readProjectComponents } from '../ops/components.ts';
+import { createContext, type Context } from '../ops/context.ts';
 import { REPO } from '../ops/project.ts';
 import { registry } from '../ops/registry.ts';
 
@@ -33,6 +35,34 @@ export const SAMPLES = [
   },
 ] as const;
 
+/**
+ * What keeps a sample from drawing all it shows: a component that does not load or build, and a layer, in any
+ * composition or one nested in it, naming a component the project does not have (lint component/unknown) or that the
+ * stage is not given (component/build), so it draws nothing. Packing refuses a sample with any, and
+ * test/sample-package.test.ts opens each packed sample in a fresh MOGA home and asks.
+ */
+export function sampleProblems(ctx: Context): string[] {
+  const out: string[] = [];
+  const dir = ctx.project.dir;
+  const { components, problems } = readProjectComponents(dir);
+  for (const p of problems) out.push(`components/${p.tag}: ${p.error}`);
+  for (const c of components) {
+    const why = buildError(dir, c.tag);
+    if (why) out.push(`components/${c.tag}: ${why}`);
+  }
+  const known = ctx.project.components();
+  for (const name of ctx.project.list('compositions')) {
+    const c = ctx.project.compiled({ composition: name });
+    for (const l of [c, ...Object.values(c.nested ?? {})].flatMap(layersOf)) {
+      if (l.type !== 'component') continue;
+      const tag = String(l.props.tag ?? '');
+      if (!known[tag]) out.push(`${name} ${l.id}: component/unknown <${tag}> is not one of the project's components`);
+      else if (!c.doc.components?.[tag]) out.push(`${name} ${l.id}: component/build <${tag}> is not given to the stage`);
+    }
+  }
+  return out;
+}
+
 // run as a script, not when another script reads SAMPLES (scripts/hub-local.ts)
 if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) await main();
 
@@ -49,6 +79,8 @@ async function main() {
     const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-sample-'));
     fs.cpSync(path.join(REPO, s.dir), copy, { recursive: true, filter: (f) => !f.includes(`${path.sep}out`) && !f.includes(`${path.sep}golden`) });
     const ctx = createContext(copy);
+    const problems = sampleProblems(ctx);
+    if (problems.length) throw new Error(`${s.name} does not draw all it shows:\n  ${problems.join('\n  ')}`);
     const input = { whole_project: true, version, name: s.name, title: s.title, description: s.description, composition: s.composition, tags: [...s.tags] };
     const r = (await registry.run(publish ? 'hub_publish' : 'pack_project_package', input, ctx)) as {
       file: string;

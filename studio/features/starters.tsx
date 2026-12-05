@@ -26,7 +26,7 @@ const CARD_W = 200;
 function MarketCards() {
   const o = useOnline({
     q: () => '',
-    sort: 'hot',
+    sort: () => 'hot',
     limit: HOT,
     onImported: (c) => prefill.set(tr('starter.market.prefill', { title: c.title })),
   });

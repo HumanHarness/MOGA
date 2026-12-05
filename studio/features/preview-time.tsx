@@ -1,31 +1,39 @@
 // Moving time in the preview: the play bar under the frame (with the ticks of what was said over it, and how time
-// moves in its hint) and a sideways drag on the empty space around the frame.
+// moves in its hint), and on the empty space around the frame a sideways drag, or a tap that plays and pauses.
 import { signal, View, type GestureResponderEvent } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Hint } from '../ui/button';
 import { Slider } from '../ui/scrub';
 import { inContent } from '../ui/zoom';
+import { TOUCH } from '../ui/touch';
 import { spot, type Drag } from '../ui/spot';
 import { duration, playhead, playing, stamp, timeline } from '../store';
 import { layerSpan } from './layer-focus';
 import { Ticks } from './playbar-ticks';
 import { changedRanges } from './compare';
 import { TrimBar } from './crop-trim';
+import { VisibilityBadge } from './visibility';
 
 /** The playhead's bar under the preview, drawn as the card's range slider is (M3 Expressive): a thick track cut around a
  * line handle, played time on the primary colour before it. A press anywhere on its row jumps there; held and dragged,
  * wherever it went down, it moves the playhead by the pointer's travel (a swipe across the bar is the whole film). Over
  * the track, a tick marks each comment and good / bad mark where it was said (`Ticks`); in a compare tab, the stretches
  * the version changed are lit; under it, a picked composition element's stretch with a handle at each end trims it
- * (`TrimBar`). */
-export function PlayBar(props: { d: number; onDown?: () => void }) {
+ * (`TrimBar`). The preview's own (`badge`) carries the short what-is-hidden chip above its right end (visibility.tsx). */
+export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean }) {
+  const height = signal(0);
   // a layer's tab: the bar runs over its element's stretch only
   const from = () => layerSpan()?.from ?? 0;
   const end = () => Math.max((layerSpan()?.to ?? props.d) - 1 / 30, from() + 0.01);
   const frame = (t: number) => Math.round(t * 30) / 30;
   return (
     // how time moves in the preview, on a pause over the bar
-    <View ref={spot('playbar-row')} class="min-w-0 flex-1 flex-row items-center" tooltip={<Hint>{tr('preview.time_hint')}</Hint>}>
+    <View
+      ref={spot('playbar-row')}
+      class="min-w-0 flex-1 flex-row items-center"
+      tooltip={<Hint>{tr('preview.time_hint')}</Hint>}
+      onLayout={(e) => height.set(e.bounds.size.height)}
+    >
       <Slider
         value={Math.max(from(), Math.min(playhead(), end()))}
         min={from()}
@@ -47,31 +55,53 @@ export function PlayBar(props: { d: number; onDown?: () => void }) {
       />
       <Ticks from={from()} to={end()} />
       <TrimBar from={from()} to={end()} />
+      {/* the preview's play bar: what this tab hides or shows alone, when the tool row has no room to say it */}
+      <If when={props.badge}>
+        <VisibilityBadge height={height()} />
+      </If>
     </View>
   );
 }
 
-/** A sideways drag that moves time, from where the playhead was when it went down: across `width` points is the whole
- * film (the wheel's rule, wheel-scrub.ts), on whole frames; playing stops. Vertical travel is ignored. `onDown` hears
- * the press go down. */
+/** How far (points) and how long (ms) a press around the frame may go before it is a drag rather than a tap: a finger
+ * wanders further than a mouse. */
+const TAP_SLOP = TOUCH ? 10 : 6;
+const TAP_MS = 500;
+
+/** The empty space around the frame: a tap plays or pauses, as the play button does; a sideways drag moves time, from
+ * where the playhead was when it went down: across `width` points is the whole film (the wheel's rule, wheel-scrub.ts),
+ * on whole frames, and playing stops. A press is a drag once it travels past `TAP_SLOP`, and a tap only when it lets go
+ * before that and within `TAP_MS`. Vertical travel moves no time. `onDown` hears the press go down. */
 export function dragTime(width: () => number, on: () => boolean, onDown?: () => void) {
   const held = signal(false);
   let x0 = 0,
-    t0 = 0;
+    y0 = 0,
+    t0 = 0,
+    at = 0,
+    scrubbing = false;
   const fps = () => timeline()?.fps ?? 30;
   const grant = (e: { pageX: number; pageY: number }) => {
     onDown?.();
-    x0 = inContent(e).pageX;
+    ({ pageX: x0, pageY: y0 } = inContent(e));
     t0 = playhead();
-    playing.set(false);
+    at = Date.now();
+    scrubbing = false;
     held.set(true);
   };
   const move = (e: { pageX: number; pageY: number }) => {
-    const t = t0 + ((inContent(e).pageX - x0) / Math.max(1, width())) * duration();
+    const p = inContent(e);
+    if (!scrubbing && Math.hypot(p.pageX - x0, p.pageY - y0) <= TAP_SLOP) return;
+    if (!scrubbing) playing.set(false);
+    scrubbing = true;
+    const t = t0 + ((p.pageX - x0) / Math.max(1, width())) * duration();
     playhead.set(Math.round(Math.max(0, Math.min(duration(), t)) * fps()) / fps());
   };
+  const release = () => {
+    held.set(false);
+    if (!scrubbing && Date.now() - at <= TAP_MS) playing.set(!playing());
+  };
   /** The same handlers for the guide's pointer (ui/spot.ts). */
-  const drag: Drag = { grant, move, release: () => held.set(false) };
+  const drag: Drag = { grant, move, release };
   return {
     held,
     drag,
@@ -79,7 +109,7 @@ export function dragTime(width: () => number, on: () => boolean, onDown?: () => 
       onStartShouldSetResponder: () => on(),
       onResponderGrant: (e: GestureResponderEvent) => grant(e),
       onResponderMove: (e: GestureResponderEvent) => move(e),
-      onResponderRelease: () => held.set(false),
+      onResponderRelease: release,
       onResponderTerminate: () => held.set(false),
     },
   };

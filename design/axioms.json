@@ -71,6 +71,7 @@
         "core/ground.ts",
         "ops/trail.ts",
         "ops/projects.ts",
+        "ops/trash.ts",
         "ops/write-atomic.ts",
         "ops/disk-guard.ts",
         "ops/exchange.ts",
@@ -179,6 +180,7 @@
         "runtime/quiet-menu.ts",
         "runtime/region.ts",
         "core/near.ts",
+        "core/element-colors.ts",
         "ops/stage-server.ts"
       ],
       "dependsOn": ["DP1"]
@@ -210,6 +212,7 @@
         "ops/render-outputs.ts",
         "ops/encode.ts",
         "ops/sound-mix.ts",
+        "ops/sound-tracks.ts",
         "ops/frame-grab.ts",
         "ops/chromium.ts"
       ],
