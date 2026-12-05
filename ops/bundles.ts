@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { TasteRule } from '../core/types.ts';
 import { componentsDir, moduleCode } from './components.ts';
+import { mediaTypeOf } from './media-meta.ts';
 import { keepMediaInfo } from './media-import.ts';
 import { mediaItem } from './media-info.ts';
 import { folderPath, itemsIn, moveTo, tag as tagItems, type Item } from './organize.ts';
@@ -72,8 +73,13 @@ type Files = Record<string, Uint8Array>;
 const keyOf = (i: { kind: string; name: string }) => `${i.kind}:${i.name}`;
 /** Where a colour look lives in a project, and in a bundle; a library files it as the media file it is. */
 const lutPath = (name: string) => `media/luts/${name}.cube`;
+// a video is filed as the library lists it, a reference (videos are footage one also learns from): media/<path> either way
 const filedAs = (i: { kind: BundleKind; name: string }): Item =>
-  i.kind === 'lut' ? { kind: 'media', name: lutPath(i.name) } : i.kind === 'media' ? { kind: 'media', name: `media/${i.name}` } : (i as Item);
+  i.kind === 'lut'
+    ? { kind: 'media', name: lutPath(i.name) }
+    : i.kind === 'media'
+      ? { kind: mediaTypeOf(i.name) === 'video' ? 'reference' : 'media', name: `media/${i.name}` }
+      : (i as Item);
 
 /** An item's files as they are in the project now, by the path each takes in a bundle (empty: it is not here). */
 export function itemFiles(dir: string, i: { kind: BundleKind; name: string }): Files {
@@ -135,11 +141,12 @@ export function contentsOf(p: Project, picked: Item[]): { items: { kind: BundleK
       const it = { kind: 'lut' as const, name: itemOfPath(i.name)!.name };
       if (Object.keys(itemFiles(p.dir, it)).length) items.push(it);
       else skipped.push({ ...it, why: 'it is gone' });
-    } else if (i.kind === 'media' && itemOfPath(i.name)?.kind === 'media') {
+    } else if ((i.kind === 'media' || i.kind === 'reference') && itemOfPath(i.name)?.kind === 'media') {
+      // a video is filed as a reference (the library lists videos so); a file of the project's media/ either way
       const it = { kind: 'media' as const, name: itemOfPath(i.name)!.name };
       if (Object.keys(itemFiles(p.dir, it)).length) items.push(it);
       else skipped.push({ ...it, why: 'it is gone' });
-    } else if (i.kind === 'media' && i.name.startsWith('media/') && isMediaFile(i.name))
+    } else if ((i.kind === 'media' || i.kind === 'reference') && i.name.startsWith('media/') && isMediaFile(i.name))
       skipped.push({
         kind: i.kind,
         name: i.name,

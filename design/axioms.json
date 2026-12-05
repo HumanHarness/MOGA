@@ -209,6 +209,7 @@
         "ops/render-outputs.ts",
         "ops/encode.ts",
         "ops/sound-mix.ts",
+        "ops/sound-tracks.ts",
         "ops/frame-grab.ts",
         "ops/chromium.ts"
       ],

@@ -27,7 +27,7 @@
 import crypto from 'node:crypto';
 import { unzipSync, zipSync, type Zippable } from 'fflate';
 import { parseCube } from '../core/grade.ts';
-import { checkMediaInfo, checkMediaLicence, type MediaInfo } from './media-meta.ts';
+import { checkMediaInfo, checkMediaLicence, mediaTypeOf, type MediaInfo } from './media-meta.ts';
 import { normaliseTags } from './tags.ts';
 
 export const EXT = '.mogapkg';
@@ -591,7 +591,11 @@ export function itemsOf(m: AnyManifest, files: Record<string, Uint8Array>): Pack
       title = str(i.title) || title;
       description = str(i.description) || description;
       // the file's own hash, so the same file in two packages (a pack and the pack of all) is listed once
-      extra = { ...(i.media ? { media: i.media } : {}), ...(m.files[`media/${i.name}`] ? { sha256: m.files[`media/${i.name}`] } : {}) };
+      // what it is: as its packer said, else at least its type from its name (a bundle packed without ffmpeg, or before
+      // media said what they are), so it is listed and drawn as what it is
+      const type = mediaTypeOf(i.name);
+      const media = i.media ?? (type ? { type } : undefined);
+      extra = { ...(media ? { media } : {}), ...(m.files[`media/${i.name}`] ? { sha256: m.files[`media/${i.name}`] } : {}) };
     } else if (i.kind === 'token') {
       const t = json(`tokens/${i.name}.json`);
       const value = typeof t.$value === 'string' || typeof t.$value === 'number' ? String(t.$value).slice(0, 200) : '';
