@@ -242,27 +242,23 @@ export async function loadProject() {
     s.run(() => error.set(withRef(e)));
   }
 }
-/** Moves this window to another project: its tabs, conversation and library are that project's from now on. */
-export async function switchProject(id: string) {
-  if (id === (projectId() || info()?.id)) return;
+/** Lets go of what this window showed of its project (tabs, conversation, library), to work on project `id` ('' none). */
+export function clearProject(id: string) {
   batch(() => {
-    tabs.set([]);
+    for (const s of [tabs, chats, versions, examples] as const) s.set([]);
+    for (const s of [composition, asset, reference] as const) s.set('');
+    for (const s of [timeline, lint, selection, chat] as const) s.set(null);
     active.set(0);
-    composition.set('');
-    asset.set('');
-    reference.set('');
-    timeline.set(null);
-    lint.set(null);
-    selection.set(null);
     playing.set(false);
     playhead.set(0);
-    chat.set(null);
-    chats.set([]);
-    versions.set([]);
-    examples.set([]);
     projectId.set(id);
   });
   views().clear();
+}
+/** Moves this window to another project: its tabs, conversation and library are that project's from now on. */
+export async function switchProject(id: string) {
+  if (id === (projectId() || info()?.id)) return;
+  clearProject(id);
   // the first window comes back on it next time (a project's own window is kept by its project: windows.ts)
   if (here().win === 'main') void Storage.setItem('moga.project', id);
   const s = here();

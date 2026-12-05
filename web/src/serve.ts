@@ -6,7 +6,7 @@ import { EventEmitter } from 'events';
 import { Buffer } from 'buffer';
 import path from 'node:path';
 import { createHandler } from '../../server/http.ts';
-import { projectById } from '../../ops/projects.ts';
+import { onClosed, projectById } from '../../ops/projects.ts';
 import { footage, ready } from './media.ts';
 import { dataUrl, inlineMedia } from './inline.ts';
 import fs, { written } from './node/fs.ts';
@@ -90,11 +90,17 @@ class Res extends EventEmitter {
 
 /**
  * MOGA's HTTP surface in the tab: the project it starts with, and every other one at /p/<id>/ (a project the person
- * made or opened), each with its own handler made the first time it is asked for, as `moga serve` does.
+ * made or opened), each with its own handler made the first time it is asked for, as `moga serve` does. A project
+ * closed (deleted, or taken off the list with close) ends its live updates and is served no more.
  */
 export function server(o: { registry: typeof Registry; projectDir: string; contextOf: (dir: string) => Context }) {
   const main = projectServer({ ctx: () => o.contextOf(o.projectDir), registry: o.registry, projectDir: o.projectDir });
   const open = new Map<string, ReturnType<typeof projectServer>>();
+  onClosed.add((id, dir) => {
+    if (path.resolve(dir) === path.resolve(o.projectDir)) main.close();
+    open.get(id)?.close();
+    open.delete(id);
+  });
   return function handle(w: Wire, sink: Sink, closed: AbortSignal) {
     const m = /^\/p\/(p[0-9a-f]{10})(\/.*)?$/.exec(w.url.split('?')[0]);
     if (!m) return main(w, sink, closed);
@@ -149,7 +155,7 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
     if (download.project === path.resolve(o.projectDir)) live.forEach((r) => r.write(`data: ${JSON.stringify({ download })}\n\n`));
   });
 
-  return function handle(w: Wire, sink: Sink, closed: AbortSignal) {
+  function handle(w: Wire, sink: Sink, closed: AbortSignal) {
     const req = new Req(w.method, w.url, w.headers, w.body);
     const res = new Res(sink);
     closed.addEventListener('abort', () => {
@@ -219,5 +225,11 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
     handler ??= createHandler(o.ctx().project, { registry: o.registry, ctx: o.ctx() });
     // what ffprobe reads on the desktop is read ahead here, so the operations find it
     void ready(o.projectDir).then(() => handler!(req as never, res as never));
+  }
+  /** The project closed: its live updates end (a Studio still on it asks again). */
+  handle.close = () => {
+    for (const r of live) r.end();
+    live.clear();
   };
+  return handle;
 }

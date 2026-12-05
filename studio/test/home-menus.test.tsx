@@ -1,9 +1,12 @@
 // The start screen's menus, light and dark, at a desktop's size and an iPad's: a right click (or a held finger) on a
 // project in 最近 offers open, rename, duplicate, its folder and id, taking it off the list and deleting it; deleting
 // asks first, naming the project and what goes with it; 取消 keeps it, and 删除 takes it off disk and off the list. The
-// project a window is on cannot be deleted from here. Pictures land in out/home-menus/.
+// project opened last, loaded behind the start screen at launch, is in no window: it is deleted as any other. A project
+// the window was in, left for the start screen, is deleted from here too: the question says its windows close, and
+// on yes the window lets go of it (no way back to it) and it leaves the list. Pictures land in out/home-menus/.
 // Against a running `moga serve` whose MOGA home lists, beside the project it serves, the projects 留着的片子,
-// 删掉的片子-light and 删掉的片子-dark (`moga new_project <name>` with the same MOGA_HOME):
+// 删掉的片子-light, 删掉的片子-dark and 开着的片子-<desktop|ipad>-<light|dark> (`moga new_project <name>` with the
+// same MOGA_HOME):
 //   nsh test --target web test/home-menus.test.tsx
 import { expect, open, test } from 'nsh/test';
 
@@ -44,17 +47,47 @@ for (const size of [
       await app.wait(400);
       expect(app.shows(row('留着的片子'))).toBe(true);
 
-      // the project this window is on is closed first: its 删除 says so and does nothing
+      // the project opened last (the one the server serves, loaded behind the start screen) is in no window: its menu
+      // deletes it as any other, without closing anything
       if (size.id === 'ipad') await app.longPress(held('Tobs'));
       else await app.rightClick(row('Tobs'));
-      await app.waitFor('text:删除（先关闭这个工程）', { timeout: 3000 });
+      await app.waitFor('text:删除…', { timeout: 3000 });
+      expect(app.enabled('text:删除…')).toBe(true);
+      expect(app.enabled('text:从列表移除')).toBe(true);
       await app.wait(300);
-      await shot('open-project');
-      expect(app.enabled('text:删除（先关闭这个工程）')).toBe(false);
-      expect(app.enabled('text:从列表移除')).toBe(false);
-      await app.keyboard.press('Escape');
-      await app.wait(300);
+      await shot('last-project');
+      await app.press('text:删除…');
+      await app.waitFor('id:ask-first', { timeout: 3000 });
+      expect(app.shows('text:删除工程「Tobs」？')).toBe(true);
+      expect(app.texts().some((t: string) => t.includes('它现在打开着'))).toBe(false);
+      await app.press('id:ask-first-no');
+      await app.wait(400);
       expect(app.shows(row('Tobs'))).toBe(true);
+
+      // a project the window was in, left for the start screen: deleting it says its windows close, and does
+      const opened = `开着的片子-${size.id}-${colorScheme}`;
+      if (!app.shows(row(opened))) await app.press('id:launch-all');
+      await app.press(row(opened));
+      await app.waitFor('id:rail-home', { timeout: 20000 });
+      await app.press('id:rail-home');
+      await app.waitFor('id:launch-back', { timeout: 5000 });
+      if (size.id === 'ipad') await app.longPress(held(opened));
+      else await app.rightClick(row(opened));
+      await app.waitFor('text:删除…', { timeout: 3000 });
+      expect(app.enabled('text:删除…')).toBe(true);
+      await app.press('text:删除…');
+      await app.waitFor('id:ask-first', { timeout: 3000 });
+      expect(app.texts().some((t: string) => t.includes('它现在打开着：会先关闭它打开的所有窗口。'))).toBe(true);
+      await app.wait(400);
+      await shot('delete-open-ask');
+      await app.press('id:ask-first-yes');
+      await app.waitFor(row(opened), { state: 'gone', timeout: 8000 });
+      await app.waitFor('id:launch-note', { timeout: 3000 });
+      expect(app.shows(`text:已把「${opened}」移到回收站`)).toBe(true);
+      expect(app.shows('id:launch-back')).toBe(false);
+      expect(app.shows(row('留着的片子'))).toBe(true);
+      await app.wait(300);
+      await shot('deleted-open');
 
       // a Marketplace project in 发现项目 (when the Hub answers): open a copy, or copy its page
       if (app.shows('text:MOGA 样例工程')) {

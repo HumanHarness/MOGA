@@ -169,21 +169,29 @@ export function duplicateProject(id: string, name: string): ProjectEntry {
   return openProject(dest);
 }
 
-/** Heard when a project is deleted, with its id: `moga serve` drops the handler it keeps for it. */
-export const onDeleted = new Set<(id: string) => void>();
+/** Heard when a project is closed, before it is deleted or taken off the list with close, with its id and folder:
+ * `moga serve` and the web version drop the handler they keep for it, which ends its live updates (their folder
+ * watches) and closes its renderer. */
+export const onClosed = new Set<(id: string, dir: string) => void>();
+
+/** Closes a project in this process: whatever serves it lets it go (onClosed). */
+export function closeProject(id: string, dir: string) {
+  for (const f of onClosed) f(id, dir);
+}
 
 /** Deletes a project: its whole folder (compositions, media, history, conversations, renders) goes to the system's Trash,
- * or for good with trash false, and it leaves the list. A project whose folder is gone already only leaves the list. */
+ * or for good with trash false, and it leaves the list. What serves it lets it go first, so no watch holds the folder.
+ * A project whose folder is gone already only leaves the list. */
 export function deleteProject(id: string, trash: boolean, toTrash: (dir: string) => void): ProjectEntry & { trashed: boolean } {
   const e = listProjects().find((x) => x.id === id);
   if (!e) throw new Error(`no project with id "${id}" (list_projects lists them)`);
   const gone = !fs.existsSync(path.join(e.dir, 'moga.json'));
+  closeProject(id, e.dir);
   if (!gone) {
     if (trash) toTrash(e.dir);
     else fs.rmSync(e.dir, { recursive: true, force: true });
   }
   forgetProject(id);
-  for (const f of onDeleted) f(id);
   return { ...e, trashed: trash && !gone };
 }
 
