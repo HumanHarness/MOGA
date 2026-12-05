@@ -187,6 +187,10 @@ export const ICONS = [
   'arrow-left-to-line',
   'arrow-right-to-line',
   'arrow-down-to-line',
+  // a project's menu on the start screen (studio/features/launch-menus.ts): duplicate it, show its folder, take it off the list
+  'copy-plus',
+  'folder-search',
+  'list-x',
 ];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });

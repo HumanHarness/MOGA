@@ -71,6 +71,7 @@
         "core/ground.ts",
         "ops/trail.ts",
         "ops/projects.ts",
+        "ops/trash.ts",
         "ops/write-atomic.ts",
         "ops/disk-guard.ts",
         "ops/exchange.ts",
