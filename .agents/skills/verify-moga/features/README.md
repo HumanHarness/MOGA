@@ -17,6 +17,7 @@ One file per user-facing feature. Each has four sections: `Sub-features`, `How t
 | Depth space: elements at a z, a camera with a lens (element "@camera"), focus pulls, shared nested compositions | CLI, HTTP, MCP, Studio | no | [depth-space.md](depth-space.md) |
 | Downloads from MOGA Hub: progress, resume, retries, integrity, cancel | CLI, HTTP, MCP, Studio | no | [hub-downloads.md](hub-downloads.md) |
 | Project packages: a whole project in the market (kind project), published, found and opened as a new project | CLI, HTTP, MCP | no | [project-packages.md](project-packages.md) |
+| Media packages: pictures, video and sound on the Hub (kind media), with what each is, found by type and use, heard before importing | CLI, HTTP, MCP | no | [media-packages.md](media-packages.md) |
 | Publishing any library item (or several picked) to the Marketplace from its own menu | CLI, HTTP, MCP, Studio | no | [publish-items.md](publish-items.md) |
 | Browsing the Marketplace (kind chips, next page on scroll, search on Enter, the starter's cards), a package's detail view and its link on trymoga.app | Studio, CLI, HTTP, MCP | no | [marketplace-detail.md](marketplace-detail.md) |
 | App icon: follow the theme, vivid, fixed looks (Dock and taskbar) | Studio (macOS, Windows) | no | [app-icon.md](app-icon.md) |
@@ -24,4 +25,5 @@ One file per user-facing feature. Each has four sections: `Sub-features`, `How t
 | The library's order (name, duration, created, modified) and opening items in the preview | CLI, HTTP, MCP, Studio | no | [library-order.md](library-order.md) |
 | Documents: a PDF, Word file or notes to read and cite by page | CLI, HTTP, MCP, Studio | no | [documents.md](documents.md) |
 | Up a level: the compositions that use a composition, and the play bar's way back to one | CLI, HTTP, Studio | no | [used-in.md](used-in.md) |
+| Crop and trim a composition element: a region of it in its box, its stretch from its ends; small parts at their own size | CLI, HTTP, MCP, Studio | no | [crop-and-trim.md](crop-and-trim.md) |
 | Tags: on library items, from the agent, in packages | CLI, HTTP, MCP, Studio | no | [tags.md](tags.md) |

@@ -1,4 +1,5 @@
-// One sound at a time, wherever it is started: a row in the library or a sound's own tab. Starting another stops the
+// One sound at a time, wherever it is started: a row in the library, a sound's own tab or a sound's card in the
+// Marketplace (its preview on MOGA Hub, by its address). Starting another stops the
 // one before, in any window; the tab and the row show the same play state and position because they read the same player.
 import { AudioPlayer, signal } from 'nsh';
 import { fileUrl } from '../api';
@@ -12,12 +13,14 @@ let player: AudioPlayer | null = null;
 /** The sound in hand (playing, or paused at a place): its path, '' for none. */
 export const held = signal('');
 
+/** A sound by its key: a path under media/, or a preview's whole address (http…). */
+const urlOf = (key: string) => (/^https?:\/\//.test(key) ? key : fileUrl(key));
 function load(path: string) {
   if (held() === path && player) return player;
   player?.dispose();
   held.set(path);
   heard.set({ t: 0, d: NaN });
-  const p = new AudioPlayer(fileUrl(path));
+  const p = new AudioPlayer(urlOf(path));
   p.on('load', ({ duration }) => heard.set({ t: heard().t, d: duration }));
   p.on('progress', ({ currentTime, duration }) => heard.set({ t: currentTime, d: duration }));
   p.on('end', () => {
