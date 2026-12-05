@@ -459,7 +459,6 @@ export class Chats {
       // on its whole frame: 5.333 is frame 160, where the next nested composition starts
       const fps = c.meta.fps ?? 30;
       const g = groupAtTime(c, Math.round(about.t * fps) / fps);
-      // and, about one element whole (批注 in its tab), where the moment falls on its own clock
       where = (g.id ? ` in="${g.id}" time-in-it="${Math.max(0, about.t - g.start).toFixed(3)}"` : '') + ownClock(this.project, composition, about);
       const { ids, picked } = elementsAbout(this.project, composition, about);
       const shown = ids.slice(0, POINTED_MAX);
