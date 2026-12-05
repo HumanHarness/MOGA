@@ -16,20 +16,36 @@ import { folders } from '../organize.ts';
 import { CLOUD_OPERATIONS } from './cloud.ts';
 import { PROJECT_PACKAGE_OPERATIONS } from './project-packages.ts';
 
+const ITEMS = {
+  type: 'array',
+  minItems: 1,
+  items: { type: 'object', required: ['kind', 'name'], properties: { kind: { type: 'string' }, name: { type: 'string' } } },
+  description:
+    'Instead of folder: the library items to bundle, as browse names them ({ kind, name }; a media file by its path, media/<file>). What a bundle cannot carry is left out (skipped, with why)',
+} as const;
+/** A bundle's source as the operations take it: a folder, or the items picked. */
+const sourceOf = (i: { folder?: string; items?: { kind: string; name: string }[] }): bundles.BundleSource =>
+  i.items ? { items: i.items as bundles.BundleSource['items'] } : { folder: i.folder };
+const contentsOf = (ctx: Context, i: { folder?: string; items?: { kind: string; name: string }[] }) => {
+  if (!!i.items === !!i.folder) throw new Error('give folder or items, one of them');
+  return i.items ? bundles.contentsOf(ctx.project, sourceOf(i).items!) : bundles.folderContents(ctx.project, i.folder!);
+};
+
 export const PACKAGE_OPERATIONS: Operation[] = [
   {
     name: 'pack_folder',
     fr: 'FR1',
     description:
-      "Pack a library folder into one bundle anyone can import with import_package: what is filed in it and every folder below that is this project's own, its components (components/<tag>/), skills (skills/<name>/), code rules (lint/<id>.ts), the rules written in TASTE.md and colour looks (.cube LUTs under media/luts/, which an adjustment element's lut names) and media (footage, sound and stills filed under media/: mp4, webm, mov, m4v, mp3, wav, m4a, aac, ogg, oga, flac, opus and pictures), at out/packages/<name>-<version>.mogapkg (or in `to`). Media files are at most 256 MB each and 1 GB together; everything else is code, text, data, fonts and pictures only (video and sound only as media), up to 32 MB and 500 files, and each component must build on its own. name defaults to the folder's name (give one when that is not lowercase letters, digits and -), title to the folder's name, license to MIT; the cover is the first component's (preview_component's last frame). Returns the file, the manifest (items) and skipped: what the folder holds that a bundle leaves out, with why.",
+      "Pack a library folder (or the library items picked, items) into one bundle anyone can import with import_package: what is filed in it and every folder below that is this project's own, its components (components/<tag>/), skills (skills/<name>/), code rules (lint/<id>.ts), the rules written in TASTE.md and colour looks (.cube LUTs under media/luts/, which an adjustment element's lut names) and media (footage, sound and stills filed under media/: mp4, webm, mov, m4v, mp3, wav, m4a, aac, ogg, oga, flac, opus and pictures), at out/packages/<name>-<version>.mogapkg (or in `to`). Media files are at most 256 MB each and 1 GB together; everything else is code, text, data, fonts and pictures only (video and sound only as media), up to 32 MB and 500 files, and each component must build on its own. name defaults to the folder's name (give one when that is not lowercase letters, digits and -), title to the folder's name, license to MIT; the cover is the first component's (preview_component's last frame). Returns the file, the manifest (items) and skipped: what the folder holds that a bundle leaves out, with why.",
     input: {
       type: 'object',
-      required: ['folder', 'version'],
+      required: ['version'],
       properties: {
         folder: {
           type: 'string',
           description: 'A library folder, e.g. 片头/卡片',
         },
+        items: ITEMS,
         version: { type: 'string', description: 'e.g. 1.0.0' },
         name: {
           type: 'string',
@@ -52,7 +68,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     positional: ['folder', 'version'],
     run: async (ctx, i) => {
       const warnings: string[] = [];
-      const { items } = bundles.folderContents(ctx.project, i.folder);
+      const { items } = contentsOf(ctx, i);
       const first = items.find((x) => x.kind === 'component');
       framingWarnings(
         ctx,
@@ -60,7 +76,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         warnings,
       );
       const previews = first && i.preview !== false ? await coverOf(ctx, first.name, warnings) : undefined;
-      const { bytes, manifest, skipped } = bundles.packFolder(ctx.project, i.folder, { ...(i as bundles.BundleOptions), previews });
+      const { bytes, manifest, skipped } = bundles.packFolder(ctx.project, sourceOf(i), { ...(i as bundles.BundleOptions), previews });
       const dir = i.to ? path.resolve(ctx.project.dir, i.to) : path.join(ctx.outDir, 'packages');
       fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, packages.fileName(manifest));
@@ -81,14 +97,13 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     name: 'folder_bundle',
     fr: 'FR1',
     description:
-      "What pack_folder would put in a bundle of a library folder (items: its components, skills and rules of this project's own, from that folder and every folder below) and what it leaves out (skipped, with why). Reads only.",
+      "What pack_folder would put in a bundle of a library folder (items: this project's own components, skills, rules, colour looks, tokens and media, from that folder and every folder below), or of the library items picked (items), and what it leaves out (skipped, with why). Reads only.",
     input: {
       type: 'object',
-      required: ['folder'],
-      properties: { folder: { type: 'string' } },
+      properties: { folder: { type: 'string' }, items: ITEMS },
     },
     positional: ['folder'],
-    run: (ctx, i) => bundles.folderContents(ctx.project, i.folder),
+    run: (ctx, i) => contentsOf(ctx, i),
   },
   {
     name: 'pack_component',
@@ -219,7 +234,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "Search MOGA Hub, the online library of packages (no sign-in): words match a package's name, title, description or tag; with none, every package. kind narrows it: component, bundle, or project (whole projects, which hub_import opens as a new project); with no kind it lists components and bundles. sort orders them: updated (default, the newest first), new (first published), hot (most downloads in the last 7 days), rising (the biggest gain over the 7 days before, at least 3 downloads this week), downloads (all time) or favorites; a download is its package file or shadcn item, counted once per IP a day. Each result: name, tag, title, description, version, size, imports (downloads), module_loads (loads of its components as ES modules from web pages, not downloads and in no ranking), favorites, recent (downloads this week, for hot and rising), preview pictures (light, dark) and, when this project has it, imported { tag, version }. Bring one in with hub_import. Fails when offline; nothing local depends on it.",
+      "Search MOGA Hub, the online library of packages (no sign-in): words match a package's name, title, description or tag; with none, every package. kind narrows it: component, bundle, or project (whole projects, which hub_import opens as a new project), or all of them; with no kind it lists components and bundles. offset pages on (limit at a time). sort orders them: updated (default, the newest first), new (first published), hot (most downloads in the last 7 days), rising (the biggest gain over the 7 days before, at least 3 downloads this week), downloads (all time) or favorites; a download is its package file or shadcn item, counted once per IP a day. Each result: name, tag, title, description, version, size, imports (downloads), module_loads (loads of its components as ES modules from web pages, not downloads and in no ranking), favorites, recent (downloads this week, for hot and rising), preview pictures (light, dark) and, when this project has it, imported { tag, version }. Bring one in with hub_import. Fails when offline; nothing local depends on it.",
     input: {
       type: 'object',
       properties: {
@@ -227,14 +242,15 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         sort: { type: 'string', enum: [...hub.HUB_SORTS], default: 'updated' },
         kind: {
           type: 'string',
-          enum: ['component', 'bundle', 'project'],
-          description: 'Only component packages, bundles or projects (none: components and bundles)',
+          enum: ['component', 'bundle', 'project', 'all'],
+          description: 'Only component packages, bundles or projects, or all of them (none: components and bundles)',
         },
         limit: { type: 'integer', minimum: 1, maximum: 100, default: 30 },
+        offset: { type: 'integer', minimum: 0, default: 0, description: 'Skip this many: the next page starts at the number already shown' },
       },
     },
     positional: ['query'],
-    run: (ctx, i) => hub.searchFor(ctx.project, i.query ?? '', i.limit ?? 30, i.sort ?? 'updated', i.kind),
+    run: (ctx, i) => hub.searchFor(ctx.project, i.query ?? '', i.limit ?? 30, i.sort ?? 'updated', i.kind, i.offset ?? 0),
   },
   {
     name: 'hub_items',
@@ -334,7 +350,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      'Publish a project component (tag), a library folder as a bundle (folder: its components, skills, rules, colour looks and media) or the whole project (whole_project: true, as pack_project_package: its compositions and what they need, its cover from composition) to MOGA Hub: packs it (pack_component, pack_folder or pack_project_package: version, name, title, description, license, with light and dark previews) and sends it, the video and sound of a bundle first, in pieces the Hub keeps apart from the package (hub_import fetches and checks them); it is listed at once for anyone to import, under the name of whoever signed in. A name belongs to whoever published it first; a version once published never changes: publish a new version instead. Needs an account (hub_sign_in), or MOGA_HUB_TOKEN.',
+      'Publish a project component (tag), a library folder as a bundle (folder: its components, skills, rules, colour looks, tokens and media), the library items picked as a bundle (items, with name) or the whole project (whole_project: true, as pack_project_package: its compositions and what they need, its cover from composition) to MOGA Hub: packs it (pack_component, pack_folder or pack_project_package: version, name, title, description, license, with light and dark previews) and sends it, the video and sound of a bundle first, in pieces the Hub keeps apart from the package (hub_import fetches and checks them); it is listed at once for anyone to import, under the name of whoever signed in. A name belongs to whoever published it first; a version once published never changes: publish a new version instead. Needs an account (hub_sign_in), or MOGA_HUB_TOKEN.',
     input: {
       type: 'object',
       required: ['version'],
@@ -344,6 +360,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
           type: 'string',
           description: 'A library folder to publish as a bundle, instead of tag',
         },
+        items: ITEMS,
         whole_project: { type: 'boolean', description: 'Publish the whole project (pack_project_package), instead of tag or folder' },
         composition: { type: 'string', description: 'whole_project: the composition its cover shows (default the first)' },
         cover: {
@@ -369,9 +386,10 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     },
     positional: ['tag', 'version'],
     run: async (ctx, i) => {
-      if ([i.tag, i.folder, i.whole_project].filter(Boolean).length !== 1)
-        throw new Error('give tag (a component), folder (a bundle) or whole_project: true, one of them');
-      const packed = (await runOperation(i.whole_project ? 'pack_project_package' : i.folder ? 'pack_folder' : 'pack_component', i, ctx)) as {
+      if ([i.tag, i.folder, i.items, i.whole_project].filter(Boolean).length !== 1)
+        throw new Error('give tag (a component), folder or items (a bundle) or whole_project: true, one of them');
+      const bundle = !!(i.folder || i.items);
+      const packed = (await runOperation(i.whole_project ? 'pack_project_package' : bundle ? 'pack_folder' : 'pack_component', i, ctx)) as {
         file: string;
         items?: { kind: string; name: string }[];
         warnings?: string[];
@@ -381,7 +399,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       const cover = i.cover || i.cover_data ? (await hub.setCover(r.name, coverBytes(ctx, { image: i.cover, image_data: i.cover_data }))).cover : undefined;
       const warnings = [...(packed.warnings ?? [])];
       let covered = 0;
-      if (i.folder && i.item_covers !== false && i.preview !== false)
+      if (bundle && i.item_covers !== false && i.preview !== false)
         for (const c of await itemCovers(ctx, packed.items ?? [], warnings)) {
           await hub.setItemCover(r.hash, c.kind, c.name, c.theme, c.png);
           covered++;
@@ -390,7 +408,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
         ...r,
         file: packed.file,
         ...(cover ? { cover } : {}),
-        ...(i.folder ? { item_covers: covered } : {}),
+        ...(bundle ? { item_covers: covered } : {}),
         ...(warnings.length ? { warnings } : {}),
         ...(packed.skipped ? { skipped: packed.skipped } : {}),
       };

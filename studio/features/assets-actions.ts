@@ -1,12 +1,14 @@
 // What the library does with a row, from its buttons, a double click or its menu (a right click, a held finger on a
-// touch screen): open it in a tab, cite it in the conversation, copy it in from another project, export or publish it.
+// touch screen): open it in a tab, cite it in the conversation, copy it in from another project, export it, or publish
+// it (or everything picked) to the Marketplace.
 import { t as tr } from 'nsh/i18n';
 import { op, type Ref } from '../api';
 import { draftSkill, examples, mention, openTab, refresh, tell, tellError, unmention } from '../store';
 import { isOpen, openSide, PREVIEW } from '../panels';
 import { here } from '../scope';
 import type { MenuEntry } from '../ui/menu';
-import { startPublish, startPublishFolder } from './publish';
+import { startPublish, startPublishFolder, startPublishItems } from './publish';
+import { descriptionOf, publishWay } from './publish-pick';
 import { seek } from './assets-example';
 import { pickedRows } from './assets-folders';
 import { browse, importing, keyOf, picked, type Row } from './assets-library';
@@ -143,13 +145,21 @@ export const menuOf = (r: Row) => (): MenuEntry[] => {
       label: o.files.length > 1 ? tr('library.export_as_files', { n: o.files.length }) : tr('library.export_as_file_one'),
       onSelect: () => exportVia(rows, 'files'),
     });
-  if (!many && r.kind === 'component')
-    out.push({
-      label: tr('account.publish_menu'),
-      onSelect: () => void startPublish(r.name, r.title),
-    });
+  const publishing = publishEntry(rows);
+  if (publishing) out.push(publishing);
   return out;
 };
+/** To the Marketplace: one project component as its own package, anything else a bundle carries as a bundle of exactly
+ * what is picked (what cannot go is shown left out, with why); signed out, it asks to sign in first. */
+export function publishEntry(rows: Row[]): MenuEntry | null {
+  const way = publishWay(rows);
+  const r = rows[0];
+  if (!way || !r) return null;
+  return {
+    label: tr('publish.item_menu'),
+    onSelect: () => (way === 'component' ? startPublish(r.name, r.title, descriptionOf(r)) : startPublishItems(rows)),
+  };
+}
 export const folderMenu = (f: { path: string; name: string }) => (): MenuEntry[] => [
   {
     label: tr('account.publish_folder_menu'),
