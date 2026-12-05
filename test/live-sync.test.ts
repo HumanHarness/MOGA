@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { commitOf, LiveSync, type Agreed, type Socket } from '../ops/live-sync.ts';
+import { commitOf, LiveSync, writes, type Agreed, type Socket } from '../ops/live-sync.ts';
 import * as history from '../ops/history.ts';
 import { Project } from '../ops/project.ts';
 import { LOG, RoomCore, type FromRoom, type ToRoom } from '../hub/room.ts';
@@ -279,6 +279,28 @@ test('offline edits replay on the project as it is now; one to an element delete
       [['a', 50]],
     );
   assert.equal(one.status().dropped, 1);
+  one.stop();
+  two.stop();
+});
+
+test('a file changed outside MOGA (an editor, git) is sent, and what the room wrote here is not sent back', async () => {
+  const { room, one, two } = await pair();
+  const stop = [writes.watch(one.dir, (abs) => one.noteWrite(abs)), writes.watch(two.dir, (abs) => two.noteWrite(abs))];
+  // an editor saves the composition on the first computer: nothing tells live sync but the folder
+  const edited = structuredClone(comp);
+  edited.meta.title = 'saved in an editor';
+  fs.writeFileSync(path.join(one.dir, 'compositions/main.json'), JSON.stringify(edited, null, 2) + '\n');
+  for (let i = 0; i < 40 && read(two.dir, 'compositions/main.json').meta.title !== 'saved in an editor'; i++) await tick();
+  assert.equal(read(two.dir, 'compositions/main.json').meta.title, 'saved in an editor');
+  // the second computer's watcher saw the room's write too: nothing goes back, so the revision stays
+  await new Promise((r) => setTimeout(r, 200));
+  await settle();
+  const rev = one.status().rev;
+  assert.equal(two.status().rev, rev);
+  await new Promise((r) => setTimeout(r, 200));
+  await settle();
+  assert.equal(one.status().rev, rev, 'no echo');
+  stop.forEach((f) => f());
   one.stop();
   two.stop();
 });
