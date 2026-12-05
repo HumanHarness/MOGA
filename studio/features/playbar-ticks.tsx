@@ -4,7 +4,7 @@
 import { computed, signal, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { ARROW, POINTER } from '../ui/cursors';
-import { floating, Grip } from '../ui/floating';
+import { floating, Ground, LABEL, PASS, surface } from '../ui/floating';
 import { Hint, IconButton } from '../ui/button';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import { t as tr } from 'nsh/i18n';
@@ -35,8 +35,8 @@ const KIND: Record<Kind, { icon: IconName; box: string; ink: Tone }> = {
 
 /**
  * What was said, opened on the preview (from its tick, or its row in 历史): a card over the bottom of the frame with
- * its kind, words, moment and where, then its thread and what the person does with it (NoteDetail). ✕ closes it. Its
- * grip moves it off what is being looked at, inside the preview (the frame, or Before and After), kept where it was left.
+ * its kind, words, moment and where, then its thread and what the person does with it (NoteDetail). ✕ closes it. A drag on
+ * its own surface (any part no control takes) moves it off what is being looked at, inside the preview (the frame, or Before and After), kept where it was left.
  */
 export function SaidCard() {
   const size = signal({ w: 0, h: 0 });
@@ -45,6 +45,8 @@ export function SaidCard() {
     size,
     start: (area, s) => ({ x: (area.w - s.w) / 2, b: FOOT }),
   });
+  // its own surface moves it (any part no control takes), raised while hovered or pressed
+  const lift = surface(float);
   const it = computed(() => {
     const id = noteFocused();
     return id ? (items().find((x) => x.note?.id === id || x.example?.id === id) ?? null) : null;
@@ -54,19 +56,29 @@ export function SaidCard() {
     <View class="absolute inset-0" style={{ pointerEvents: 'box-none', cursor: ARROW }} onLayout={float.onArea}>
       <If when={it()}>
         <View
-          class="absolute w-120 gap-(--space-3) rounded-(--radius-xl) bg-surface-container-high p-(--space-5) shadow-lg"
-          style={{ left: float.place().x, bottom: float.place().b, maxWidth: Math.max(0, float.area().w - 2 * SIDE) }}
+          {...lift.props}
+          ref={lift.ref}
+          class={`absolute w-120 gap-(--space-3) rounded-(--radius-xl) bg-surface-container-high p-(--space-5)`}
+          style={{ ...lift.style(), left: float.place().x, bottom: float.place().b, maxWidth: Math.max(0, float.area().w - 2 * SIDE) }}
+          accessibilityLabel={tr('comments.move')}
           onLayout={(e) => size.set({ w: e.bounds.size.width, h: e.bounds.size.height })}
           testID="said-card"
         >
-          <View class="flex-row items-start gap-(--space-3)">
-            <Grip grip={float.grip} label={tr('comments.move')} testID="said-grip" />
-            <View class={`h-6 w-6 items-center justify-center rounded-(--radius-full) ${KIND[it()!.kind].box}`}>
+          {/* the empty card: pressed and dragged, it follows, inside the preview */}
+          <Ground lift={lift} round="rounded-(--radius-xl)" testID="said-ground" />
+          <View class="flex-row items-start gap-(--space-3)" style={PASS}>
+            <View class={`h-6 w-6 items-center justify-center rounded-(--radius-full) ${KIND[it()!.kind].box}`} style={LABEL}>
               <Icon name={KIND[it()!.kind].icon} size={14} tone={KIND[it()!.kind].ink} />
             </View>
-            <View class="min-w-0 flex-1 gap-(--space-1)">
-              <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{it()!.text}</Text>
-              <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+            <View class="min-w-0 flex-1 gap-(--space-1)" style={PASS}>
+              <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground" style={LABEL}>
+                {it()!.text}
+              </Text>
+              <Text
+                testID="said-when"
+                style={LABEL}
+                class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground"
+              >
                 {[`${fmt(it()!.t, fps())}${it()!.to !== undefined ? ` – ${fmt(it()!.to!, fps())}` : ''}`, it()!.where].filter(Boolean).join(' · ')}
               </Text>
             </View>
