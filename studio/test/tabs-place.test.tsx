@@ -34,6 +34,8 @@ async function twoTabs(app: App) {
   await app.drag('id:rail-chat', { x: 0, y: 0 });
   await app.keyboard.press('mod+k');
   await app.type('id:palette-input', 'ctaButton');
+  // the first search of a fresh project waits for its index
+  await app.waitFor('id:palette-row-asset:ctaButton', { timeout: 10000 });
   await app.press('id:palette-row-asset:ctaButton');
   await app.waitFor(`id:tab-${B}`, { timeout: 10000 });
   await app.wait(1500);
