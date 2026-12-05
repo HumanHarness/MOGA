@@ -175,8 +175,12 @@ export async function searchFor(p: Project, query = '', limit = 30, sort: HubSor
 
 /** What the listed packages hold, one by one (each component, skill, rule, colour look and token, a bundle's too), in
  * their packages' `sort` order, narrowed to one kind; each marked imported when this project has it. */
-export async function itemsFor(p: Project, o: { query?: string; kind?: string; type?: string; use?: string; limit?: number; sort?: HubSort } = {}) {
+export async function itemsFor(
+  p: Project,
+  o: { query?: string; kind?: string; type?: string; use?: string; limit?: number; offset?: number; sort?: HubSort } = {},
+) {
   const qs = new URLSearchParams({ q: o.query ?? '', limit: String(o.limit ?? 30) });
+  if (o.offset) qs.set('offset', String(o.offset));
   if (o.kind) qs.set('kind', o.kind);
   // with no kind, every item this MOGA imports: a media package's too
   else qs.set('media', '1');
