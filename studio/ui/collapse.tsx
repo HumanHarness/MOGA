@@ -1,5 +1,5 @@
 // Dragging a resize handle near where a part can shrink closes it: within CLOSE_ZONE of the part's smallest size for a
-// moment (the drag goes on, the handle stays), the part turns the error colour and says it is going away; let go then,
+// moment (the drag goes on, the handle stays), the part turns the error container and says it is going away; let go then,
 // its panels close (their rail switches bring them back where they were). Pulled back out of the zone, it is drawn as
 // before and stays. The handle's drag runs in NSH's core, which tells the app its state and the sizes but not where the
 // pointer is, so the zone is read from the part's size.
@@ -20,7 +20,7 @@ export const COLLAPSE_HOLD = 200;
 const TICK = 60;
 
 type Rect = { x: number; y: number; w: number; h: number };
-type Closing = Rect & { ids: string[]; title: string; split: string; index: number };
+type Closing = Rect & { ids: string[]; title: string };
 /** The part that closes if the handle is let go now, where it is drawn. */
 export const closing = scoped<Closing | null>(null);
 /** The drag under way: which handle, and the timer reading its sizes. */
@@ -98,15 +98,12 @@ function start(split: string, axis: 'row' | 'col', min: number, index: number) {
       const n = s === null ? null : (find(layout(), split) as Extract<Node, { t: 'split' }> | null)?.kids[index + s];
       if (!n || Date.now() - since < COLLAPSE_HOLD) return closing.set(null);
       const ids = tabsIn(n);
-      closing.set({ ids, title: ids.map(titleOf).join(' · '), split, index, ...(s === 0 ? a : b) });
+      closing.set({ ids, title: ids.map(titleOf).join(' · '), ...(s === 0 ? a : b) });
     });
   };
   const timer = setInterval(() => void tick(), TICK);
   drags.set({ split, index, stop: () => clearInterval(timer) });
 }
-
-/** Whether handle `index` of split `split` is the one whose part closes if it is let go now: drawn in the error colour. */
-export const closingAt = (split: string, index: number) => closing()?.split === split && closing()?.index === index;
 
 /** Over the part that closes if the handle is let go now: the error container over it, and
  * what letting go does. */

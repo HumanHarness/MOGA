@@ -1,5 +1,5 @@
 // A panel closes three ways besides its menu's 关闭. A resize handle dragged into the close zone (within CLOSE_ZONE of
-// the part's smallest size, held a moment) turns the part and the handle the error colour and says it is going away;
+// the part's smallest size, held a moment) turns the part the error container and says it is going away;
 // let go there, its panels close; short of the zone nothing happens. And while a panel is moved by its header, the
 // logo at the rail's top is a close target (a trash in the error container, filled while the panel is over it); let go
 // there, the panel closes, and the logo comes back. A closed panel's rail switch brings it back.

@@ -9,7 +9,7 @@
 import { SelectionToolbar } from './features/selection-toolbar';
 import { cleanup, colorScheme, computed, effect, mount, Storage, Text, untracked, View, type ViewRef } from 'nsh';
 import { ResizablePanel, ResizablePanelGroup, type ResizeHandleContext } from 'nsh/base';
-import { closingAt, ClosingHint, handleState } from './ui/collapse';
+import { ClosingHint, handleState } from './ui/collapse';
 import { Window } from 'nsh/desktop';
 import { InPanel } from './ui/spot';
 import { bind, focusScope, here, onScope, perScope, scoped, scopes, ScopeContext, settle, type Win } from './scope';
@@ -263,13 +263,10 @@ function Part(props: { n: Node }) {
       handleClass={n.axis === 'row' ? H_HANDLE : V_HANDLE}
       handleAccessibilityLabel={n.axis === 'row' ? tr('layout.resize_width') : tr('layout.resize_height')}
       onResize={(e) => setSizes(n.id, e.sizes)}
-      // held past where a part can shrink, the part is drawn going away; let go then, it closes (ui/collapse.tsx)
+      // held near where a part can shrink, the part is drawn going away; let go then, it closes (ui/collapse.tsx)
       renderHandle={bind((h: ResizeHandleContext) => {
         handleState(n.id, n.axis, MIN_SIZE(n.axis), h);
-        // in the close zone the handle takes the error colour, as the part going away does
-        return (
-          <View class={`absolute inset-0 rounded-(--radius-full) ${closingAt(n.id, h.index) ? 'bg-destructive' : ''}`} testID={`handle-${n.id}-${h.index}`} />
-        );
+        return <View />;
       })}
     >
       {n.kids.map((k, i) => (
