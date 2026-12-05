@@ -229,7 +229,12 @@ export function ElementList() {
                       tooltip={<Hint>{r.removed ? tr('preview.element_removed', { name: r.name }) : r.name}</Hint>}
                       testID={`element-row-${r.id}`}
                     >
-                      <Icon name={r.icon} size={16} tone={LOOK[r.look].ink} />
+                      {/* folded to icons, an element whose file is missing shows the broken link instead of its kind */}
+                      {iconsOnly() && !r.removed && composition() && missingOf(composition()!, r.id) ? (
+                        <Icon name="unlink" size={16} tone="bad-foreground" />
+                      ) : (
+                        <Icon name={r.icon} size={16} tone={LOOK[r.look].ink} />
+                      )}
                       <If when={!iconsOnly()}>
                         <Text
                           class={`min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) ${status(r) ? LOOK[DIFF_LOOK[status(r)!]].on : 'text-foreground'}`}

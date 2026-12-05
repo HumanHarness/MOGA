@@ -36,7 +36,9 @@ export function MediaNote() {
             testID="media-note-text"
           >
             {w().failed.length
-              ? tr('preview.media_failed', { n: w().failed.length })
+              ? w().failed.every((s) => s.phase === 'missing')
+                ? tr('missing.composition_note', { n: w().failed.length })
+                : tr('preview.media_failed', { n: w().failed.length })
               : tr('preview.media_coming', { n: w().coming.length, pct: pct(w().progress) })}
           </Text>
           {/* a file that is not there and not coming: relinked or downloaded again from the list of missing files */}

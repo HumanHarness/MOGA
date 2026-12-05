@@ -80,7 +80,7 @@ export function CoverContent(props: { r: Row }) {
 /** A file that is not there: the error container, a broken link and 文件丢失. */
 function MissingCover() {
   return (
-    <View class="absolute inset-0 items-center justify-center gap-(--space-1) bg-bad" testID="missing-cover">
+    <View class="absolute inset-0 items-center justify-center gap-(--space-1) bg-bad/40" testID="missing-cover">
       <Icon name="unlink" size={24} tone="bad-foreground" />
       <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-bad-foreground">{tr('missing.badge')}</Text>
     </View>

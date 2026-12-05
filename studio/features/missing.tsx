@@ -10,7 +10,7 @@ import { op } from '../api';
 import { Button } from '../ui/button';
 import { dialogBox } from '../ui/dialog';
 import { Icon, type IconName } from '../ui/icon';
-import { info, refresh, revision, tell } from '../store';
+import { info, notice, refresh, revision, tell } from '../store';
 import { tellError } from '../error-notice';
 import { here, scoped, scopedComputed, scopeEffect } from '../scope';
 import { sendBytes } from './imports';
@@ -71,12 +71,27 @@ scopeEffect(() => {
         const key = `${w.key}:${i.id}`;
         if (all.length && !told.has(key)) {
           told.add(key);
-          tell(tr('missing.on_open', { n: all.length }), { label: tr('missing.handle'), run: () => openMissing() });
+          void sayWhenFree(w, all.length);
         }
       }),
     )
     .catch(() => {});
 });
+
+/** Says how many are missing once the snack bar is free; another note on opening (a newer version on the Hub, which
+ * may come a moment later) is not written over, and one that writes over this one is waited out, then this says it
+ * again. */
+async function sayWhenFree(w: ReturnType<typeof here>, n: number) {
+  const text = tr('missing.on_open', { n });
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  for (let tries = 0; tries < 3; tries++) {
+    for (let k = 0; k < 40 && w.run(notice); k++) await wait(500);
+    w.run(() => tell(text, { label: tr('missing.handle'), run: () => openMissing() }));
+    await wait(3000);
+    const now = w.run(notice);
+    if (!now || now.text === text) return;
+  }
+}
 
 const EXTENSIONS: Record<MissingFile['kind'], string[]> = {
   video: 'mp4 mov webm m4v mkv'.split(' '),
@@ -133,7 +148,7 @@ function MissingRow(props: { m: MissingFile; first: boolean }) {
   const on = () => busy().includes(m.src);
   return (
     <View
-      class={`flex-row items-center gap-(--space-3) rounded-(--radius-lg) p-(--space-3) ${props.first ? 'bg-secondary-container' : 'bg-surface-container'}`}
+      class={`flex-row items-center gap-(--space-3) rounded-(--radius-lg) p-(--space-3) ${props.first ? 'bg-surface-container-highest' : 'bg-surface-container'}`}
       testID={`missing-${m.name}`}
     >
       <View class="h-10 w-10 items-center justify-center rounded-(--radius-full) bg-bad">

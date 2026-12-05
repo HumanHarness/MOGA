@@ -2578,8 +2578,8 @@ export const OPERATIONS: Operation[] = [
           folder: folderOf('media', m.path),
           tags: [],
         });
-      // files elements show that are not there: listed where they were, marked, to relink or download again
-      for (const m of missingMedia(ctx.project)) rows.push(missingRow(m, folderOf));
+      // files elements show that are not there: first, where they were, marked, to relink or download again
+      rows.unshift(...missingMedia(ctx.project).map((m) => missingRow(m, folderOf)));
       // the product's own source, linked where it is: @ reaches its files, the agent builds from its components and tokens
       for (const c of codebases(ctx.project.config).map(summarize))
         rows.push({
