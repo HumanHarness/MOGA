@@ -1,7 +1,8 @@
 // Whole projects on MOGA Hub: cloud saves, and the ones made public before projects were packages (DP14). Two acts on one upload:
 //   - saving to the cloud keeps a snapshot of the project's files that only its owner sees and opens, on any computer
 //     they sign in on. Each person may keep up to their quota (users.quota, else HUB_QUOTA, else 1 GB), counted over
-//     the distinct chunks of all their snapshots, so a video kept in ten snapshots counts once.
+//     the distinct chunks of all their snapshots and their private packages (review.ts), so a video kept in ten
+//     snapshots counts once.
 //   - publishing makes one snapshot public: listed for anyone to find and open a copy of. Later saves stay private
 //     until the owner publishes again; unpublishing makes the project private again.
 // A snapshot is a manifest (snapshots/<id>.json in R2: { format: 1, name, files: { "<path>": { size, sha256, chunks } } })
@@ -98,15 +99,42 @@ export async function chunkSizes(env: Env, hashes: string[]): Promise<Map<string
   return out;
 }
 
-/** The bytes a person keeps: the distinct chunks of all their snapshots. */
+/** The chunks a person's private space holds (binds: owner, owner): their snapshots' and their private packages' media. */
+const OWNED_CHUNKS = `SELECT sc.hash FROM snapshot_chunks sc JOIN snapshots s ON s.id = sc.snapshot JOIN projects p ON p.id = s.project WHERE p.owner = ?
+  UNION SELECT pc.hash FROM package_chunks pc JOIN versions v ON v.hash = pc.package JOIN packages k ON k.name = v.name WHERE k.owner = ? AND k.visibility = 'private'`;
+
+/** The bytes a person keeps in their private space: the distinct chunks of all their snapshots and of their private
+ * packages' media, and their private packages' files, each content counted once (a public package counts nothing). */
 export async function usage(env: Env, owner: string): Promise<number> {
   const r = await env.DB.prepare(
-    `SELECT coalesce(sum(c.size), 0) AS used FROM chunks c WHERE c.hash IN
-       (SELECT sc.hash FROM snapshot_chunks sc JOIN snapshots s ON s.id = sc.snapshot JOIN projects p ON p.id = s.project WHERE p.owner = ?)`,
+    `SELECT (SELECT coalesce(sum(c.size), 0) FROM chunks c WHERE c.hash IN (${OWNED_CHUNKS}))
+       + (SELECT coalesce(sum(size), 0) FROM (SELECT max(v.size) AS size FROM versions v JOIN packages k ON k.name = v.name
+          WHERE k.owner = ? AND k.visibility = 'private' GROUP BY v.hash)) AS used`,
   )
-    .bind(owner)
+    .bind(owner, owner, owner)
     .first<{ used: number }>();
   return Number(r?.used ?? 0);
+}
+
+/** The bytes a package file (hash, size) and its media's chunks would add to a person's private space: what it holds
+ * that the space does not already count. */
+export async function added(env: Env, owner: string, hash: string, size: number, pieces: string[]): Promise<number> {
+  const had = await env.DB.prepare(
+    `SELECT 1 AS ok FROM versions v JOIN packages k ON k.name = v.name WHERE v.hash = ? AND k.owner = ? AND k.visibility = 'private' LIMIT 1`,
+  )
+    .bind(hash, owner)
+    .first();
+  let n = had ? 0 : size;
+  for (let i = 0; i < pieces.length; i += 80) {
+    const part = pieces.slice(i, i + 80);
+    const r = await env.DB.prepare(
+      `SELECT coalesce(sum(size), 0) AS n FROM chunks WHERE hash IN (${part.map(() => '?').join(',')}) AND hash NOT IN (${OWNED_CHUNKS})`,
+    )
+      .bind(...part, owner, owner)
+      .first<{ n: number }>();
+    n += Number(r?.n ?? 0);
+  }
+  return n;
 }
 
 /** How many bytes a person may keep; null: no limit (MOGA itself). */
@@ -116,7 +144,7 @@ export async function quotaOf(env: Env, who: Who): Promise<number | null> {
   return r?.quota ?? (Number(env.HUB_QUOTA) || DEFAULT_QUOTA);
 }
 
-const mb = (n: number) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.ceil(n / 1024 ** 2)} MB`);
+export const mb = (n: number) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.ceil(n / 1024 ** 2)} MB`);
 
 const SELECT = `SELECT p.*, s.size AS public_size, s.files AS public_files, ${OWNER} FROM projects p
   LEFT JOIN snapshots s ON s.id = p.published LEFT JOIN users u ON u.id = p.owner`;
@@ -177,7 +205,8 @@ async function missing(env: Env, req: Request): Promise<Response> {
 
 async function putChunk(env: Env, req: Request, who: Who, hash: string): Promise<Response> {
   const quota = await quotaOf(env, who);
-  if (quota !== null && (await usage(env, who.id)) >= quota) return fail(413, `your cloud space (${mb(quota)}) is full; delete a cloud project first`);
+  if (quota !== null && (await usage(env, who.id)) >= quota)
+    return fail(413, `your cloud space (${mb(quota)}) is full; delete a cloud project or a private package first`);
   const declared = Number(req.headers.get('content-length') ?? 0);
   if (declared > CHUNK) return fail(413, `a chunk is at most ${mb(CHUNK)}`);
   const bytes = new Uint8Array(await req.arrayBuffer());

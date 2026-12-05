@@ -102,6 +102,18 @@ _Avoid_: adapter (HyperFrames' own word for its runtime plugins), integration, p
 A snapshot of a whole project kept on MOGA Hub that only its owner sees and opens, on any computer they sign in on; each account keeps up to its quota.
 _Avoid_: backup, upload (saving is never publishing)
 
+**Private package**:
+A package a person published that only lives in their private space: it opens by its link (its page, its file) for them and for MOGA, but is in no list, search or hot tags, and its pages say noindex. Every upload starts private unless its publisher is trusted; it counts toward the private space's quota (1 GB) with their cloud saves.
+_Avoid_: secret, hidden, draft, unlisted (unlisting is the publisher taking a package off the Hub entirely)
+
+**Publication request** (申请公开):
+A package's owner asking MOGA to list their private package on the Marketplace; MOGA approves it (the package becomes public) or rejects it with a reason the owner reads. A later version from an owner who is not trusted is reviewed again.
+_Avoid_: submission, moderation ticket
+
+**Trusted publisher**:
+A person MOGA marked trusted: what they publish is public at once, with no publication request, and MOGA can still take it down with a reason.
+_Avoid_: verified (a word for who someone is, not for what MOGA lets them do), whitelisted
+
 **Auto sync**:
 A setting of a computer that keeps every project MOGA works on in step with its cloud save: it saves what changed here and takes in another computer's save, and when both changed it stops at a conflict for the person to settle.
 _Avoid_: merge, live collaboration (two computers never edit one copy at once, and nothing is merged but the version history)

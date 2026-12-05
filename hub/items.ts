@@ -51,7 +51,7 @@ export async function items(env: Env, u: URL): Promise<Response> {
      JOIN json_each(coalesce(v.items, '[]')) j
      LEFT JOIN users u ON u.id = p.owner
      ${r.join}
-     WHERE p.latest IS NOT NULL AND p.listed = 1 AND (? = '' OR json_extract(j.value, '$.kind') = ?)
+     WHERE p.latest IS NOT NULL AND p.listed = 1 AND p.visibility = 'public' AND (? = '' OR json_extract(j.value, '$.kind') = ?)
        AND (? != '' OR ? = '1' OR p.kind != 'media')
        AND (? = '' OR ${TYPE_OF} = ?) AND (? = '' OR json_extract(j.value, '$.media.use') = ?)
        AND (? = '' OR ${f('name')} OR ${f('title')} OR ${f('description')} OR ${f('tags')} OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\')

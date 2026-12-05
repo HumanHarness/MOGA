@@ -84,6 +84,7 @@
         "ops/project-package.ts",
         "ops/package-format.ts",
         "ops/hub.ts",
+        "ops/hub-review.ts",
         "ops/cloud.ts",
         "ops/cloud-sync.ts",
         "ops/download.ts",

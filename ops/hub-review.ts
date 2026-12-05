@@ -1,0 +1,69 @@
+// Upload review on MOGA Hub, from MOGA (FR1.2; the Hub's side is hub/review.ts). A person's package is private until
+// MOGA approves a request to list it: its owner asks (requestPublic), MOGA's admin token lists the queue, approves or
+// rejects with a reason, and marks people trusted (their packages are public at once).
+import { authed, call, token } from './hub.ts';
+import type { HubCard } from './hub.ts';
+
+export const REVIEW_STATES = ['pending', 'approved', 'rejected', 'all'] as const;
+export type ReviewState = (typeof REVIEW_STATES)[number];
+
+export type ReviewRequest = {
+  id: number;
+  state: 'pending' | 'approved' | 'rejected';
+  reason?: string;
+  version: string | null;
+  requested: string;
+  decided?: string;
+  package: HubCard & { review_reason?: string; page: string };
+  items: { kind: string; name: string; title: string; previews?: Record<string, string>; file?: string; audio?: string; sprite?: string }[];
+  uploader: { id: string; name: string; email?: string; avatar?: string; trusted?: boolean; official?: boolean; used?: number; quota?: number | null };
+};
+export type HubPerson = {
+  id: string;
+  name: string;
+  email?: string;
+  avatar?: string;
+  trusted: boolean;
+  packages: number;
+  private: number;
+  pending: number;
+  used: number;
+  quota: number | null;
+};
+export type Decided = { id: string | number; name?: string; state?: 'approved' | 'rejected'; error?: string };
+
+const enc = (name: string) => name.split('/').map(encodeURIComponent).join('/');
+const signedIn = (what: string) => {
+  if (!token()) throw new Error(`${what} needs an account: sign in first (hub_sign_in), or MOGA_HUB_TOKEN`);
+  return authed();
+};
+const json = (body: unknown, what: string): RequestInit => ({
+  method: 'POST',
+  body: JSON.stringify(body),
+  headers: { ...signedIn(what), 'content-type': 'application/json' },
+});
+
+/** Asks MOGA to list one of your packages; a trusted publisher's is public at once. */
+export const requestPublic = (name: string) =>
+  call<{ name: string; visibility: 'public' | 'private'; review?: string; request?: number }>(`/v1/packages/${enc(name)}/request`, {
+    method: 'POST',
+    headers: signedIn('asking for a package to be public'),
+  });
+
+/** The publication requests (pending by default, oldest first). MOGA's token only. */
+export const reviews = (state: ReviewState = 'pending', limit = 50, offset = 0) =>
+  call<{ state: string; total: number; requests: ReviewRequest[] }>(`/v1/admin/reviews?state=${state}&limit=${limit}&offset=${offset}`, {
+    headers: signedIn('reviewing'),
+  });
+
+/** Approves and rejects several at once, by request id or package name. MOGA's token only. */
+export const decide = (o: { approve?: (string | number)[]; reject?: (string | number)[]; reason?: string; trust?: boolean }) =>
+  call<{ decided: Decided[] }>('/v1/admin/reviews', json(o, 'reviewing'));
+
+/** People on the Hub with what they keep, their quota and whether trusted. MOGA's token only. */
+export const people = (q = '', limit = 50, offset = 0) =>
+  call<{ users: HubPerson[] }>(`/v1/admin/users?q=${encodeURIComponent(q)}&limit=${limit}&offset=${offset}`, { headers: signedIn('listing people') });
+
+/** Marks someone trusted (or not), or sets what they may keep (bytes; null: the Hub's default). MOGA's token only. */
+export const setPerson = (id: string, o: { trusted?: boolean; quota?: number | null }) =>
+  call<{ id: string; trusted: boolean; used: number; quota: number | null }>(`/v1/admin/users/${encodeURIComponent(id)}`, json(o, 'trusting someone'));

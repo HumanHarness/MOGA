@@ -1,0 +1,347 @@
+// Upload review on MOGA Hub (DP14, docs/decisions/hub.md#review). What a person publishes goes into their private space:
+// it keeps every URL a public package has (its page, its file, its covers, its media) but is in no list (search, items,
+// hot tags, the registry), and its pages say noindex. To be listed it needs a publication request MOGA approves. MOGA
+// itself and trusted publishers publish publicly at once; MOGA can still take anything down with a reason.
+//
+//   private ──request──▶ pending ──approve──▶ public          a later version from an untrusted owner puts a public
+//                          │                    │               package back to pending (the update is reviewed)
+//                          └──reject (reason)──▶ rejected ◀── reject (a takedown)
+//   rejected ──request──▶ pending
+//
+//   POST /v1/packages/<name>/request          ask for it to be public (its owner); a trusted owner's goes public at once
+//   GET  /v1/admin/reviews?state=&limit=&offset=   the requests (pending by default; approved, rejected, all), each with
+//                                             the package as its card shows it, what it holds and who sent it  (MOGA)
+//   POST /v1/admin/reviews { approve?, reject?, reason?, trust? }  decide several at once: ids are request ids or
+//                                             package names; trust also marks their owners trusted           (MOGA)
+//   GET  /v1/admin/users?q=&limit=&offset=    people with what they keep, their quota and whether trusted   (MOGA)
+//   POST /v1/admin/users/<id> { trusted?, quota? }  mark someone trusted, or set what they may keep        (MOGA)
+import { avatarUrl, fail, json, now, OWNER, whoIs, type Env, type Row, type Who } from './base.ts';
+import { itemOut } from './items.ts';
+import { card } from './listing.ts';
+import { added, mb, quotaOf, usage } from './projects.ts';
+import { NAME } from '../ops/package-format.ts';
+
+/** The headers a private package's page and file answer with: no index, no shared cache. */
+export const PRIVATE = {
+  'x-robots-tag': 'noindex, nofollow',
+  'cache-control': 'private, no-store',
+};
+
+export const REVIEW_STATES = ['pending', 'approved', 'rejected'] as const;
+export type Visibility = 'public' | 'private';
+
+/** Whether this person's packages are public at once: MOGA, or someone MOGA trusts. */
+export async function trusted(env: Env, who: Who): Promise<boolean> {
+  if (who.admin) return true;
+  const r = await env.DB.prepare(`SELECT trusted FROM users WHERE id = ?`).bind(who.id).first<{ trusted: number }>();
+  return !!r?.trusted;
+}
+
+/** Opens a request for a package (or points the one already open at its newest version). */
+async function openRequest(env: Env, name: string, version: string | null, owner: string): Promise<number> {
+  const open = await env.DB.prepare(`SELECT id FROM review_requests WHERE name = ? AND state = 'pending'`).bind(name).first<{ id: number }>();
+  if (open) {
+    await env.DB.prepare(`UPDATE review_requests SET version = ? WHERE id = ?`).bind(version, open.id).run();
+    return open.id;
+  }
+  const t = now();
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO review_requests (name, version, owner, state, created_at) VALUES (?, ?, ?, 'pending', ?)`).bind(name, version, owner, t),
+    env.DB.prepare(`UPDATE packages SET visibility = 'private', review = 'pending', review_reason = NULL WHERE name = ?`).bind(name),
+  ]);
+  const r = await env.DB.prepare(`SELECT id FROM review_requests WHERE name = ? AND state = 'pending'`).bind(name).first<{ id: number }>();
+  return r!.id;
+}
+
+export type PublishPlan = { visibility: Visibility; request: boolean };
+
+/** Where a publish leaves its package, from who sends it and what they ask (x-moga-visibility: private keeps it
+ * private; x-moga-request: public asks for it to be listed), and whether their private space has room for it. A
+ * Response is a refusal. `had` is the package as it was (undefined: a new one). */
+export async function planPublish(
+  env: Env,
+  req: Request,
+  who: Who,
+  had: { owner: string | null; visibility: string } | undefined,
+  pkg: { hash: string; size: number; pieces: string[] },
+): Promise<PublishPlan | Response> {
+  const wantsPrivate = req.headers.get('x-moga-visibility') === 'private';
+  const asks = req.headers.get('x-moga-request') === 'public';
+  const owner = had?.owner ?? who.id;
+  // MOGA publishing on someone's package changes nothing about who may see it
+  const free = who.admin || (await trusted(env, who));
+  const visibility: Visibility = wantsPrivate ? 'private' : free && (!had || had.visibility === 'public' || asks) ? 'public' : 'private';
+  // an untrusted owner's update of a public package goes back to review: it is pending, not just private
+  const request = visibility === 'private' && !wantsPrivate && (asks || had?.visibility === 'public');
+  if (visibility === 'private' && owner !== 'moga') {
+    const quota = await quotaOf(env, { id: owner, admin: false });
+    if (quota !== null) {
+      const used = await usage(env, owner);
+      const more = await added(env, owner, pkg.hash, pkg.size, pkg.pieces);
+      if (more && used + more > quota)
+        return json(
+          {
+            error: `your private space (${mb(quota)}) has ${mb(Math.max(0, quota - used))} left and this needs ${mb(more)}; delete a private package or cloud project, or ask for one to be public (hub_request_public)`,
+            used,
+            quota,
+            needs: more,
+          },
+          413,
+          'no-store',
+        );
+    }
+  }
+  return { visibility, request };
+}
+
+/** After a publish: the package's visibility as planned, and its request opened when it needs one. */
+export async function applyPublish(env: Env, name: string, owner: string, version: string | null, plan: PublishPlan) {
+  if (plan.request)
+    return {
+      visibility: 'private' as const,
+      review: 'pending',
+      request: await openRequest(env, name, version, owner),
+    };
+  await env.DB.prepare(`UPDATE packages SET visibility = ? WHERE name = ?`).bind(plan.visibility, name).run();
+  // a request still open is about the newest version now
+  if (plan.visibility === 'private')
+    await env.DB.prepare(`UPDATE review_requests SET version = ? WHERE name = ? AND state = 'pending'`).bind(version, name).run();
+  const p = await env.DB.prepare(`SELECT review FROM packages WHERE name = ?`).bind(name).first<{ review: string | null }>();
+  return {
+    visibility: plan.visibility,
+    ...(p?.review ? { review: p.review } : {}),
+  };
+}
+
+/** POST /v1/packages/<name>/request: its owner asks for it to be public. */
+async function request(env: Env, who: Who, name: string): Promise<Response> {
+  const p = await env.DB.prepare(`SELECT owner, visibility, review, latest FROM packages WHERE name = ?`).bind(name).first<Row>();
+  if (!p) return fail(404, `no package ${name}`);
+  if (p.owner !== who.id && !who.admin) return fail(403, `${name} belongs to someone else`);
+  if (!p.latest) return fail(409, `${name} has no version on the Hub to review`);
+  if (p.visibility === 'public') return json({ name, visibility: 'public', review: p.review ?? undefined }, 200, 'no-store');
+  // the lighter path: a trusted publisher needs no review
+  if (await trusted(env, who)) {
+    await env.DB.prepare(`UPDATE packages SET visibility = 'public', review = NULL, review_reason = NULL WHERE name = ?`).bind(name).run();
+    return json({ name, visibility: 'public' }, 200, 'no-store');
+  }
+  const id = await openRequest(env, name, String(p.latest), String(p.owner));
+  return json({ name, visibility: 'private', review: 'pending', request: id }, 200, 'no-store');
+}
+
+/** The package a request id or a package name points at. */
+async function target(env: Env, id: string | number): Promise<{ name: string; request?: number } | null> {
+  if (typeof id === 'number' || /^\d+$/.test(id)) {
+    const r = await env.DB.prepare(`SELECT name FROM review_requests WHERE id = ?`).bind(Number(id)).first<{ name: string }>();
+    return r ? { name: r.name, request: Number(id) } : null;
+  }
+  const p = await env.DB.prepare(`SELECT name FROM packages WHERE name = ?`).bind(id).first<{ name: string }>();
+  return p ? { name: p.name } : null;
+}
+
+type Decided = {
+  id: string | number;
+  name?: string;
+  state?: 'approved' | 'rejected';
+  error?: string;
+};
+
+/** Approves or rejects one package: the request open for it (or a new one, for a package nobody asked about: MOGA
+ * listing it directly, or taking a public one down). */
+async function decide(env: Env, id: string | number, state: 'approved' | 'rejected', reason: string | null, trust: boolean): Promise<Decided> {
+  const t = await target(env, id);
+  if (!t) return { id, error: 'no such request or package' };
+  const p = await env.DB.prepare(`SELECT owner, latest FROM packages WHERE name = ?`).bind(t.name).first<{ owner: string; latest: string | null }>();
+  if (!p) return { id, name: t.name, error: 'the package was deleted' };
+  if (state === 'approved' && !p.latest) return { id, name: t.name, error: 'it has no version on the Hub' };
+  const at = now();
+  const open = await env.DB.prepare(`SELECT id FROM review_requests WHERE name = ? AND state = 'pending'`).bind(t.name).first<{ id: number }>();
+  await env.DB.batch([
+    open
+      ? env.DB.prepare(`UPDATE review_requests SET state = ?, reason = ?, decided_at = ?, decided_by = 'moga' WHERE id = ?`).bind(state, reason, at, open.id)
+      : env.DB.prepare(
+          `INSERT INTO review_requests (name, version, owner, state, reason, created_at, decided_at, decided_by) VALUES (?, ?, ?, ?, ?, ?, ?, 'moga')`,
+        ).bind(t.name, p.latest, p.owner, state, reason, at, at),
+    env.DB.prepare(`UPDATE packages SET visibility = ?, review = ?, review_reason = ? WHERE name = ?`).bind(
+      state === 'approved' ? 'public' : 'private',
+      state,
+      reason,
+      t.name,
+    ),
+    ...(trust && p.owner !== 'moga' ? [env.DB.prepare(`UPDATE users SET trusted = 1, updated_at = ? WHERE id = ?`).bind(at, p.owner)] : []),
+  ]);
+  return { id, name: t.name, state };
+}
+
+const page = (u: URL, most = 100) => ({
+  limit: Math.min(most, Math.max(1, Number(u.searchParams.get('limit')) || 50)),
+  offset: Math.max(0, Number(u.searchParams.get('offset')) || 0),
+});
+
+/** What a person keeps and may keep, as the admin's lists show it. */
+async function space(env: Env, id: string) {
+  return {
+    used: await usage(env, id),
+    quota: await quotaOf(env, { id, admin: false }),
+  };
+}
+
+/** GET /v1/admin/reviews: the requests, oldest pending first (or newest decided first), each with all a reviewer needs. */
+async function reviews(env: Env, u: URL): Promise<Response> {
+  const state = u.searchParams.get('state') ?? 'pending';
+  if (state !== 'all' && !(REVIEW_STATES as readonly string[]).includes(state)) return fail(400, `state is all or one of ${REVIEW_STATES.join(', ')}`);
+  const { limit, offset } = page(u);
+  const { results } = await env.DB.prepare(
+    `SELECT p.*, r.id AS request_id, r.state AS request_state, r.reason AS request_reason, r.version AS request_version, r.created_at AS requested_at,
+       r.decided_at, r.decided_by, r.owner AS requester, v.hash, v.size, v.previews, v.placeholders, v.manifest, v.items, ${OWNER},
+       u.email AS owner_email, u.trusted AS owner_trusted
+     FROM review_requests r JOIN packages p ON p.name = r.name
+     LEFT JOIN versions v ON v.name = r.name AND v.version = coalesce(r.version, p.latest)
+     LEFT JOIN users u ON u.id = p.owner
+     WHERE ? = 'all' OR r.state = ?
+     ORDER BY r.state != 'pending', CASE WHEN r.state = 'pending' THEN r.id END ASC, r.decided_at DESC, r.id DESC LIMIT ? OFFSET ?`,
+  )
+    .bind(state, state, limit, offset)
+    .all<Row>();
+  const spaces = new Map<string, Awaited<ReturnType<typeof space>>>();
+  for (const r of results) if (r.owner !== 'moga' && !spaces.has(String(r.owner))) spaces.set(String(r.owner), await space(env, String(r.owner)));
+  const total = await env.DB.prepare(`SELECT count(*) AS n FROM review_requests WHERE ? = 'all' OR state = ?`).bind(state, state).first<{ n: number }>();
+  return json(
+    {
+      state,
+      total: Number(total?.n ?? 0),
+      requests: results.map((r) => ({
+        id: Number(r.request_id),
+        state: r.request_state,
+        ...(r.request_reason ? { reason: r.request_reason } : {}),
+        version: r.request_version,
+        requested: r.requested_at,
+        ...(r.decided_at ? { decided: r.decided_at, decided_by: r.decided_by } : {}),
+        package: {
+          ...card(r, u.origin),
+          ...(r.review_reason ? { review_reason: r.review_reason } : {}),
+          page: `https://trymoga.app/market/${String(r.name).replace(/^@/, '')}`,
+        },
+        // what it holds, each with its covers and, for media, the file, a sound to hear and its frames
+        items: r.items && r.hash ? (JSON.parse(String(r.items)) as Parameters<typeof itemOut>[0][]).map((it) => itemOut(it, String(r.hash), u.origin)) : [],
+        uploader:
+          r.owner === 'moga'
+            ? { id: 'moga', name: 'MOGA', official: true }
+            : {
+                id: r.owner,
+                name: r.owner_name || 'someone',
+                ...(r.owner_email ? { email: r.owner_email } : {}),
+                avatar: avatarUrl(r, u.origin),
+                trusted: !!r.owner_trusted,
+                ...spaces.get(String(r.owner)),
+              },
+      })),
+    },
+    200,
+    'no-store',
+  );
+}
+
+/** POST /v1/admin/reviews: approve and reject several at once; every id answers on its own. */
+async function decideMany(env: Env, req: Request): Promise<Response> {
+  const b = (await req.json().catch(() => ({}))) as {
+    approve?: unknown;
+    reject?: unknown;
+    reason?: unknown;
+    trust?: unknown;
+  };
+  const ids = (v: unknown) => (Array.isArray(v) ? v : v === undefined ? [] : [v]).map((x) => (typeof x === 'number' ? x : String(x)));
+  const approve = ids(b.approve);
+  const reject = ids(b.reject);
+  if (!approve.length && !reject.length) return fail(400, 'name what to approve or reject (request ids or package names)');
+  if (approve.length + reject.length > 200) return fail(400, 'at most 200 at once');
+  const reason = typeof b.reason === 'string' ? b.reason.trim().slice(0, 500) : '';
+  if (reject.length && !reason) return fail(400, 'a rejection needs a reason (its owner reads it)');
+  const decided: Decided[] = [];
+  for (const id of approve) decided.push(await decide(env, id, 'approved', null, b.trust === true));
+  for (const id of reject) decided.push(await decide(env, id, 'rejected', reason, false));
+  return json({ decided }, 200, 'no-store');
+}
+
+/** GET /v1/admin/users: people, those with something waiting first, with what they keep. */
+async function users(env: Env, u: URL): Promise<Response> {
+  const { limit, offset } = page(u, 200);
+  const raw = (u.searchParams.get('q') ?? '').trim();
+  const q = raw.toLowerCase();
+  const like = `%${q.replace(/[%_\\]/g, (c) => '\\' + c)}%`;
+  const { results } = await env.DB.prepare(
+    `SELECT u.id, u.name, u.email, u.avatar, u.updated_at, u.created_at, u.trusted, u.quota,
+       (SELECT count(*) FROM packages p WHERE p.owner = u.id) AS packages,
+       (SELECT count(*) FROM packages p WHERE p.owner = u.id AND p.visibility = 'private') AS private,
+       (SELECT count(*) FROM review_requests r WHERE r.owner = u.id AND r.state = 'pending') AS pending
+     FROM users u
+     WHERE ? = '' OR lower(u.name) LIKE ? ESCAPE '\\' OR lower(coalesce(u.email, '')) LIKE ? ESCAPE '\\' OR u.id = ?
+     ORDER BY pending DESC, u.created_at DESC LIMIT ? OFFSET ?`,
+  )
+    .bind(q, like, like, raw, limit, offset)
+    .all<Row>();
+  const out = [];
+  for (const r of results)
+    out.push({
+      id: r.id,
+      name: r.name,
+      ...(r.email ? { email: r.email } : {}),
+      avatar: avatarUrl({ owner: r.id, owner_avatar: r.avatar, owner_updated: r.updated_at }, u.origin),
+      trusted: !!r.trusted,
+      packages: Number(r.packages),
+      private: Number(r.private),
+      pending: Number(r.pending),
+      ...(await space(env, String(r.id))),
+      ...(r.quota !== null && r.quota !== undefined ? { own_quota: true } : {}),
+      joined: r.created_at,
+    });
+  return json({ users: out }, 200, 'no-store');
+}
+
+/** POST /v1/admin/users/<id>: trusted or not; a quota of their own (bytes), or null for the Hub's default. */
+async function setUser(env: Env, req: Request, id: string): Promise<Response> {
+  const b = (await req.json().catch(() => ({}))) as {
+    trusted?: unknown;
+    quota?: unknown;
+  };
+  const had = await env.DB.prepare(`SELECT id FROM users WHERE id = ?`).bind(id).first();
+  if (!had) return fail(404, `no one with id ${id}`);
+  if (b.trusted === undefined && b.quota === undefined) return fail(400, 'set trusted, quota or both');
+  if (b.trusted !== undefined && typeof b.trusted !== 'boolean') return fail(400, 'trusted is true or false');
+  if (b.quota !== undefined && b.quota !== null && !(Number.isInteger(b.quota) && (b.quota as number) >= 0))
+    return fail(400, 'quota is a whole number of bytes, or null for the default');
+  const t = now();
+  if (b.trusted !== undefined)
+    await env.DB.prepare(`UPDATE users SET trusted = ?, updated_at = ? WHERE id = ?`)
+      .bind(b.trusted ? 1 : 0, t, id)
+      .run();
+  if (b.quota !== undefined) await env.DB.prepare(`UPDATE users SET quota = ?, updated_at = ? WHERE id = ?`).bind(b.quota, t, id).run();
+  const r = await env.DB.prepare(`SELECT trusted FROM users WHERE id = ?`).bind(id).first<{ trusted: number }>();
+  return json({ id, trusted: !!r?.trusted, ...(await space(env, id)) }, 200, 'no-store');
+}
+
+/** What a package's owner (or MOGA) sees beyond its card: why it was rejected. */
+export async function reviewFor(env: Env, req: Request, p: Row): Promise<{ review_reason?: string }> {
+  if (!p.review_reason) return {};
+  const who = await whoIs(req, env);
+  return who && (who.admin || who.id === p.owner) ? { review_reason: String(p.review_reason) } : {};
+}
+
+/** The routes review adds: null for any other request. */
+export async function reviewRoute(req: Request, env: Env, u: URL): Promise<Response | null> {
+  const asks = /^\/v1\/packages\/(.+)\/request$/.exec(u.pathname);
+  const admin = u.pathname === '/v1/admin/reviews' || u.pathname === '/v1/admin/users' || u.pathname.startsWith('/v1/admin/users/');
+  if (!asks && !admin) return null;
+  const name = asks ? asks[1].split('/').map(decodeURIComponent).join('/') : '';
+  if (asks && !NAME.test(name)) return null;
+  if (asks && req.method !== 'POST') return fail(405, 'method not allowed');
+  const who = await whoIs(req, env);
+  if (!who) return fail(401, 'sign in first');
+  if (asks) return request(env, who, name);
+  if (!who.admin) return fail(403, 'only MOGA reviews uploads');
+  if (u.pathname === '/v1/admin/reviews')
+    return req.method === 'GET' ? reviews(env, u) : req.method === 'POST' ? decideMany(env, req) : fail(405, 'method not allowed');
+  if (u.pathname === '/v1/admin/users') return req.method === 'GET' ? users(env, u) : fail(405, 'method not allowed');
+  const id = decodeURIComponent(u.pathname.slice('/v1/admin/users/'.length));
+  return req.method === 'POST' && id ? setUser(env, req, id) : fail(405, 'method not allowed');
+}

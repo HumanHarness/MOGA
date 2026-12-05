@@ -332,6 +332,10 @@ export type MyPackage = {
   folder?: string;
   /** the publisher chose the cover */
   cover?: boolean;
+  /** private until MOGA approves a request to list it (hub_request_public) */
+  visibility?: 'public' | 'private';
+  review?: 'pending' | 'approved' | 'rejected';
+  review_reason?: string;
 };
 
 const profName = signal('');
@@ -421,6 +425,9 @@ async function act(c: MyPackage, opName: string, said: (r: Record<string, unknow
 function PackageRow(props: { c: MyPackage; index: number; count: number }) {
   const c = props.c;
   const off = c.listed === false;
+  const hidden = c.visibility === 'private';
+  // a private package's state: waiting for MOGA, turned down (with why), or only its owner's
+  const state = !hidden ? null : c.review === 'pending' ? 'pending' : c.review === 'rejected' ? 'rejected' : 'private';
   return (
     <ListRow
       index={props.index}
@@ -433,9 +440,21 @@ function PackageRow(props: { c: MyPackage; index: number; count: number }) {
       fill="highest"
       testID={`my-package-${c.name}`}
       chips={
-        off || !c.local ? (
+        off || !c.local || state ? (
           <View class="flex-row flex-wrap items-center gap-(--space-2)">
             {off ? <Chip label={tr('account.unlisted')} icon="eye-off" testID={`my-unlisted-${c.name}`} /> : null}
+            {state ? (
+              <Chip
+                label={tr(state === 'pending' ? 'account.review_pending' : state === 'rejected' ? 'account.review_rejected' : 'account.review_private')}
+                icon={state === 'pending' ? 'clock' : state === 'rejected' ? 'circle-exclamation-point' : 'key-round'}
+                testID={`my-review-${c.name}`}
+              />
+            ) : null}
+            {state === 'rejected' && c.review_reason ? (
+              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive" testID={`my-review-reason-${c.name}`}>
+                {tr('account.review_reason', { reason: c.review_reason })}
+              </Text>
+            ) : null}
             {c.local ? null : (
               <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
                 {tr('account.no_local', { tag: c.kind === 'bundle' ? (c.folder ?? c.name) : c.tag })}
@@ -454,6 +473,18 @@ function PackageRow(props: { c: MyPackage; index: number; count: number }) {
               disabled={!!busy()}
               onPress={() => void act(c, 'hub_update', (r) => tr('account.updated', { name: c.name, version: String(r.version) }))}
               testID={`my-update-${c.name}`}
+            />
+          ) : null}
+          {state && state !== 'pending' ? (
+            <IconButton
+              icon="send"
+              label={tr('account.visibility_request')}
+              size="sm"
+              disabled={!!busy()}
+              onPress={() =>
+                void act(c, 'hub_request_public', (r) => tr(r.visibility === 'public' ? 'account.public_now' : 'account.requested_now', { name: c.name }))
+              }
+              testID={`my-request-${c.name}`}
             />
           ) : null}
           <IconButton
