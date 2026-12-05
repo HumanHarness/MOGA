@@ -37,3 +37,16 @@ A button a click focused does not keep Space: after a header's menu closes (the 
 A press on the preview (the frame, the empty space around it, the play bar) moves the keyboard focus to the preview itself, off the field or the button Tab had reached, so Space plays there too.
 
 Enforced by: the play action's `overClicked` in `studio/shortcuts.ts`, bound with NSH's `keymap.bind(…, { overFocused: 'pointer' })` (one rule for every button, not one per trigger); the preview's focusable body in `studio/features/preview.tsx`, focused by `takeKeys` from the frame's, the empty space's and the play bar's press. `studio/test/space-play.test.tsx` (web target) and `space-play-around.test.tsx` (headless, a click at a point) hold each case.
+
+## 3. Follow mode: the preview follows the agent, and the person wins
+
+<a id="follow-mode"></a>
+_Accepted 2026-12-04._
+
+While an agent's reply runs, the preview goes where it changes and looks, as a press of that call's chip would: the composition's tab, the elements it changed picked (several, when one call changed several), the playhead at the start of the change, or at the moment a look asked for, playing from there. It is a toggle in the conversation's header, on by default and kept on the device.
+
+- **Pace.** Each target stays at least 1.5 s. Targets that come faster are not replayed one by one: the preview goes to the latest once the dwell is over. A call is followed once it has landed (its answer is in, or something came after it), so the frame shows the change; a failed call changed nothing and is skipped.
+- **What.** Edits and looks only. A lint, a search, a read of the document or a removal is not followed: they would move the preview without showing anything new.
+- **The end of the reply.** The preview stops on its last change, paused at its start. It does not loop (the person's decision).
+- **The person wins.** A pick, a scrub, a tab switch or a press of play while the agent works pauses following until their next message, a press of the toggle, or the 已暂停跟随 chip beside it. The setting itself stays on.
+- **No preview, no following.** Follow never opens the preview: a person who closed it (the 仅对话 layout) wanted the room, and a panel that keeps opening fights that. The toggle's hint says so.
