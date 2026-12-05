@@ -1162,15 +1162,15 @@ guide.pick.say2:
   fr: "Tracez un cadre ou un lasso pour choisir tout ce qu'il contient."
   pt: 'Arraste uma caixa ou um laço para escolher tudo o que ficar dentro.'
 guide.pick.say3:
-  en: 'The toolbar says what is picked. Rest the pointer on it for Nearby: click one to add the element next to it.'
-  zh: '工具栏说选中了什么。鼠标停在上面会展开「附近」：点一下，把旁边的元素也加进来。'
-  zh-Hant: '工具列說選中了什麼。滑鼠停在上面會展開「附近」：點一下，把旁邊的元素也加進來。'
-  ja: 'ツールバーに選んだものが出ます。ポインターを置くと「近く」が開き、押すと隣の要素も加わります。'
-  ko: "도구 막대에 고른 것이 나옵니다. 포인터를 올리면 '근처'가 열리고, 누르면 옆의 요소도 추가됩니다."
-  es: 'La barra dice qué está elegido. Deja el puntero encima para ver Cerca: haz clic en uno para añadir el elemento de al lado.'
-  de: 'Die Leiste zeigt, was ausgewählt ist. Zeig darauf für In der Nähe: Klick auf eins, um das Element daneben hinzuzufügen.'
-  fr: "La barre dit ce qui est choisi. Laissez le pointeur dessus pour À côté : cliquez-en un pour ajouter l'élément voisin."
-  pt: 'A barra diz o que está escolhido. Deixe o ponteiro sobre ela para ver Perto: clique num para somar o elemento ao lado.'
+  en: 'The toolbar says what is picked. Under Nearby, press an element to add it too.'
+  zh: '工具栏说选中了什么。「附近」里点一下，把旁边的元素也加进来。'
+  zh-Hant: '工具列說選中了什麼。「附近」裡點一下，把旁邊的元素也加進來。'
+  ja: 'ツールバーに選んだものが出ます。「近く」の要素を押すと、それも加わります。'
+  ko: "도구 막대에 고른 것이 나옵니다. '근처'에서 요소를 누르면 그것도 추가됩니다."
+  es: 'La barra dice qué está elegido. En Cerca, pulsa un elemento para añadirlo también.'
+  de: 'Die Leiste zeigt, was ausgewählt ist. Unter In der Nähe fügst du mit einem Klick ein Element hinzu.'
+  fr: "La barre dit ce qui est choisi. Sous À côté, appuyez sur un élément pour l'ajouter aussi."
+  pt: 'A barra diz o que está escolhido. Em Perto, toque num elemento para somá-lo também.'
 guide.pick.say4:
   en: 'This bar is its stretch of time: drag either end.'
   zh: '这条横条是它的时间段，两头都可以拖。'
@@ -1512,15 +1512,15 @@ guide.preview.nearby.say1:
   fr: 'Faites glisser sur l’image pour en entourer une partie.'
   pt: 'Arraste sobre o quadro para circular uma parte.'
 guide.preview.nearby.say2:
-  en: 'Rest the pointer on the toolbar: under Nearby are the elements drawn next to what you picked, nearest first. Hover one to see it outlined, press it to add it.'
-  zh: '把指针停在工具栏上：「附近」里是画面上挨着已选内容的元素，最近的在前。指向一个就框出它，点一下就加进来。'
-  zh-Hant: '把指標停在工具列上：「附近」裡是畫面上挨著已選內容的元素，最近的在前。指向一個就框出它，點一下就加進來。'
-  ja: 'ツールバーにポインタを置くと、「近く」に選んだものの隣にある要素が近い順に並びます。ポイントすると枠が付き、押すと追加されます。'
-  ko: '도구 모음에 포인터를 올리면 「근처」에 선택한 것 옆의 요소가 가까운 순으로 나옵니다. 가리키면 테두리가 보이고, 누르면 추가됩니다.'
-  es: 'Deja el puntero sobre la barra de herramientas: en Cerca están los elementos junto a lo elegido, el más cercano primero. Pasa por encima para verlo marcado, pulsa para añadirlo.'
-  de: 'Lass den Zeiger auf der Leiste ruhen: unter In der Nähe stehen die Elemente neben der Auswahl, das nächste zuerst. Darüberfahren rahmt es ein, Drücken fügt es hinzu.'
-  fr: 'Laissez le pointeur sur l’outil : sous À côté figurent les éléments voisins de la sélection, le plus proche d’abord. Survolez-en un pour le voir encadré, appuyez pour l’ajouter.'
-  pt: 'Deixe o ponteiro sobre a ferramenta: em Perto estão os elementos ao lado do que você escolheu, o mais próximo primeiro. Passe o ponteiro para ver o contorno, pressione para adicionar.'
+  en: 'On the toolbar, Nearby lists the elements drawn next to what you picked, nearest first. Point at one to see it outlined, press it to add it.'
+  zh: '工具栏上的「附近」里是画面上挨着已选内容的元素，最近的在前。指向一个就框出它，点一下就加进来。'
+  zh-Hant: '工具列上的「附近」裡是畫面上挨著已選內容的元素，最近的在前。指向一個就框出它，點一下就加進來。'
+  ja: 'ツールバーの「近く」には、選んだものの隣にある要素が近い順に並びます。ポイントすると枠が付き、押すと追加されます。'
+  ko: '도구 모음의 「근처」에는 선택한 것 옆의 요소가 가까운 순으로 나옵니다. 가리키면 테두리가 보이고, 누르면 추가됩니다.'
+  es: 'En la barra de herramientas, Cerca muestra los elementos junto a lo elegido, el más cercano primero. Señala uno para verlo marcado, pulsa para añadirlo.'
+  de: 'Auf der Leiste stehen unter In der Nähe die Elemente neben der Auswahl, das nächste zuerst. Zeig auf eins, um es eingerahmt zu sehen, drück es, um es hinzuzufügen.'
+  fr: 'Sur l’outil, À côté liste les éléments voisins de la sélection, le plus proche d’abord. Pointez-en un pour le voir encadré, appuyez pour l’ajouter.'
+  pt: 'Na ferramenta, Perto lista os elementos ao lado do que você escolheu, o mais próximo primeiro. Aponte um para ver o contorno, pressione para adicionar.'
 guide.preview.nearby.say3:
   en: 'The bar on the toolbar is the stretch it is about: drag its ends.'
   zh: '工具栏上的横条就是它涉及的时间段：拖动两头来调整。'

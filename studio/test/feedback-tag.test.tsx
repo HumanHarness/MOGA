@@ -18,11 +18,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage', { timeout: 15000 });
-    // C comments on the frame at the playhead: the selection toolbar takes it; a pause over it opens its tags
+    // C comments on the frame at the playhead: the selection toolbar takes it
     await app.keyboard.press('c');
     await app.waitFor('id:toolbar-draft', { timeout: 5000 });
-    await app.hover('id:toolbar-grip');
-    await app.waitFor('id:selection-toolbar-more', { timeout: 3000 });
+    await app.waitFor('id:toolbar-picked', { timeout: 3000 });
     // apart from the ones offered, a tag picked is in the primary colour
     await app.press('id:create-open');
     await app.type('id:create-input', '弹性动效');

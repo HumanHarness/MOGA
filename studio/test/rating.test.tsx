@@ -22,8 +22,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
     await app.press('id:toolbar-bad');
     await app.type('id:toolbar-draft', '画面太简陋');
-    // the dimensions and tags are in the toolbar's open part, while the pointer rests on it
-    await app.hover('id:toolbar-grip');
     // dimensions start unscored; pressed and dragged sideways, each 20 points is one step from the middle (3)
     await app.waitFor('label:可读性 未评分，按住左右拖动打分', { timeout: 5000 });
     await app.drag('id:rate-可读性', { x: -24 });
@@ -32,7 +30,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('label:节奏 4，按住左右拖动打分', { timeout: 5000 });
     // tags say what it is, not how good: #word offers a known tag or a new one
     await app.type('id:toolbar-draft', ' #风格化');
-    await app.hover('id:toolbar-grip');
     await app.press('id:tag-风格化');
     await app.waitFor('id:tagged-风格化', { timeout: 5000 });
     await app.wait(500);

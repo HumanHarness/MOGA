@@ -3,6 +3,7 @@
 // going. Leaving against that motion reads as a jump: the eye was following one direction and the new thing snaps
 // back. Positions are taken in the composition's own space, with nested compositions mapped into it.
 import { layerProps, layerLive, nestedTime, duration } from './core.ts';
+import { fitNested } from './fit.ts';
 import type { Compiled, CompiledLayer } from './types.ts';
 
 type Place = { x: number; y: number; w: number; h: number; o: number; hidden: boolean };
@@ -73,16 +74,12 @@ function nestedMover(m: Mover, l: CompiledLayer, child: Compiled, own: (t: numbe
       const q = ct === null ? null : m.at(ct);
       if (!p || !q) return null;
       const bw = Number(p.w) || CW,
-        bh = Number(p.h) || CH,
-        fit = String(p.fit || 'contain');
-      let sx = bw / CW,
-        sy = bh / CH;
-      if (fit === 'contain') sx = sy = Math.min(sx, sy);
-      if (fit === 'cover') sx = sy = Math.max(sx, sy);
+        bh = Number(p.h) || CH;
+      const { sx, sy, ox, oy } = fitNested(p, bw, bh, CW, CH);
       const k = Number(p.scale ?? 1) || 1,
         r = ((Number(p.rotate) || 0) * Math.PI) / 180;
-      const dx = (q.x - CW / 2) * sx * k,
-        dy = (q.y - CH / 2) * sy * k;
+      const dx = (ox + q.x * sx - bw / 2) * k,
+        dy = (oy + q.y * sy - bh / 2) * k;
       return {
         x: (Number(p.x) || 0) + dx * Math.cos(r) - dy * Math.sin(r),
         y: (Number(p.y) || 0) + dx * Math.sin(r) + dy * Math.cos(r),

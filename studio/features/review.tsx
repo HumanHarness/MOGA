@@ -14,7 +14,21 @@ import { Icon, type IconName, type Tone } from '../ui/icon';
 import { ListCard, ListRow } from '../ui/list';
 import { BasisRow } from './basis';
 import { op, type Batch, type Changes, type FeedbackLink, type Message, type Unit } from '../api';
-import { closeTab, composition as current, loadVersions, openTab, playhead, playing, refresh, revision, tabs, tell, timeline, versions } from '../store';
+import {
+  closeTab,
+  composition as current,
+  launching,
+  loadVersions,
+  openTab,
+  playhead,
+  playing,
+  refresh,
+  revision,
+  tabs,
+  tell,
+  timeline,
+  versions,
+} from '../store';
 import { noteFocused, seek } from './feedback';
 import { moveTab } from './tabs';
 import { isOpen, openSide, PREVIEW } from '../panels';
@@ -252,9 +266,11 @@ export async function accept(from: string, to: string, units: Unit[]) {
   const w = here();
   const r = await op<{ answered?: string[] }>('review_change', { from, to, units: units.map((u) => u.id), decision: 'accept' });
   await w.run(() => Promise.all([loadChanges(from, to), loadPending(), ...(r.answered?.length ? [refresh()] : [])]));
-  // keeping the change is not the feedback done: it can be part of the way. Say which feedback now waits for a mark
+  // keeping the change is not the feedback done: it can be part of the way. Say which feedback now waits for a mark;
+  // not over the start screen, though: the changes kept by themselves as a project opens are the project's behind it,
+  // and the notice would sit on the start screen's own buttons (打开副本) and take their press
   const kept = units.flatMap((u) => u.feedback ?? []).filter((f, k, all) => r.answered?.includes(f.id) && all.findIndex((x) => x.id === f.id) === k);
-  if (kept.length) w.run(() => tell(tr('review.toast_answered', { text: kept.map((f) => clip(f.text)).join(tr('common.list_sep')) })));
+  if (kept.length && !w.run(launching)) w.run(() => tell(tr('review.toast_answered', { text: kept.map((f) => clip(f.text)).join(tr('common.list_sep')) })));
 }
 /** The person says a piece of feedback is done: the last change kept for it is archived as its fix. */
 export async function resolveFeedback(from: string, to: string, f: FeedbackLink) {

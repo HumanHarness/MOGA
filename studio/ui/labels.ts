@@ -55,6 +55,8 @@ export type Look = {
   wash: string;
   box: string;
   boxSoft: string;
+  /** the label's own colour, solid: what is drawn in it (a sound's waveform as far as it has played) */
+  solid: string;
 };
 export const LOOK: Record<Label, Look> = {
   blue: {
@@ -66,6 +68,7 @@ export const LOOK: Record<Label, Look> = {
     wash: 'bg-label-blue-container/40',
     box: 'bg-label-blue/25',
     boxSoft: 'bg-label-blue/12',
+    solid: 'bg-label-blue',
   },
   purple: {
     ink: 'label-purple',
@@ -76,6 +79,7 @@ export const LOOK: Record<Label, Look> = {
     wash: 'bg-label-purple-container/40',
     box: 'bg-label-purple/25',
     boxSoft: 'bg-label-purple/12',
+    solid: 'bg-label-purple',
   },
   pink: {
     ink: 'label-pink',
@@ -86,6 +90,7 @@ export const LOOK: Record<Label, Look> = {
     wash: 'bg-label-pink-container/40',
     box: 'bg-label-pink/25',
     boxSoft: 'bg-label-pink/12',
+    solid: 'bg-label-pink',
   },
   red: {
     ink: 'label-red',
@@ -96,6 +101,7 @@ export const LOOK: Record<Label, Look> = {
     wash: 'bg-label-red-container/40',
     box: 'bg-label-red/25',
     boxSoft: 'bg-label-red/12',
+    solid: 'bg-label-red',
   },
   clay: {
     ink: 'label-clay',
@@ -106,6 +112,7 @@ export const LOOK: Record<Label, Look> = {
     wash: 'bg-label-clay-container/40',
     box: 'bg-label-clay/25',
     boxSoft: 'bg-label-clay/12',
+    solid: 'bg-label-clay',
   },
   amber: {
     ink: 'label-amber',
@@ -116,6 +123,7 @@ export const LOOK: Record<Label, Look> = {
     wash: 'bg-label-amber-container/40',
     box: 'bg-label-amber/25',
     boxSoft: 'bg-label-amber/12',
+    solid: 'bg-label-amber',
   },
   green: {
     ink: 'label-green',
@@ -126,6 +134,7 @@ export const LOOK: Record<Label, Look> = {
     wash: 'bg-label-green-container/40',
     box: 'bg-label-green/25',
     boxSoft: 'bg-label-green/12',
+    solid: 'bg-label-green',
   },
   teal: {
     ink: 'label-teal',
@@ -136,6 +145,7 @@ export const LOOK: Record<Label, Look> = {
     wash: 'bg-label-teal-container/40',
     box: 'bg-label-teal/25',
     boxSoft: 'bg-label-teal/12',
+    solid: 'bg-label-teal',
   },
 };
 

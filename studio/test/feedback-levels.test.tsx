@@ -19,12 +19,11 @@ for (const colorScheme of ['light', 'dark'] as const)
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     // several elements picked together (the pick mode adds): the intro's headline and the action's button; the
-    // toolbar's path, open while the pointer rests on it, names them
+    // toolbar's path names them
     await pickOnFrame(app, SEEDED.headline);
     await pickOnFrame(app, SEEDED.cta);
     await app.waitFor('id:selection-toolbar', { timeout: 5000 });
-    await app.hover('id:toolbar-grip');
-    await app.waitFor('id:selection-toolbar-more', { timeout: 3000 });
+    await app.waitFor('id:toolbar-picked', { timeout: 3000 });
     expect(app.shows('id:level-layers')).toBe(true);
     expect(app.texts().some((t) => t.includes('headline'))).toBe(true);
     await app.wait(400);
@@ -38,7 +37,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.keyboard.press('c');
     await app.waitFor('id:toolbar-range', { timeout: 5000 });
     await app.drag('id:toolbar-range-to', { x: 60 });
-    await app.hover('id:toolbar-grip');
     await app.waitFor('id:level-range', { timeout: 3000 });
     expect(app.shows('id:level-layers')).toBe(false);
     await app.wait(400);

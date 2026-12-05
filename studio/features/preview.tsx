@@ -44,6 +44,7 @@ import { ExportButton } from './export';
 import { CompareBar, CompareStage, comparing } from './compare';
 import { RevertButton } from './history';
 import { dragTime, PlayBar } from './preview-time';
+import { CropFrame } from './crop-trim';
 import { UsedIn } from './used-in';
 import { ARROW, scrubCursor } from '../ui/cursors';
 import { SaidCard } from './playbar-ticks';
@@ -718,6 +719,7 @@ export function PreviewPane() {
                       </View>
                       <Canvas width={size().width} height={size().height} onDown={takeKeys} />
                       <Outlines width={size().width} />
+                      <CropFrame k={size().width / (timeline()?.width ?? 1920)} />
                       {/* until then, the frame at its own size: what is coming, and when it is slow or fails, why, with a retry
                     and the details to report; above the canvas so its buttons take presses */}
                       <If when={!ready()}>

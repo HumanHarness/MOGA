@@ -87,6 +87,7 @@ export const ICONS = [
   'square',
   'x',
   'scan',
+  'crop',
   'film',
   'layers',
   'box',
@@ -112,6 +113,7 @@ export const ICONS = [
   'camera',
   'chevron-up',
   'camera-off',
+  'switch-camera',
   'carets-to-axis-dashed-horizontal',
   'chevron-right',
   'mouse-pointer-click',
@@ -174,10 +176,13 @@ export const ICONS = [
   'flame',
   'square-dashed',
   'lasso',
+  'tag',
   // the Marketplace's detail view and its links (studio/features/market-detail.tsx)
   'arrow-left',
   'share-2',
   'link',
+  // the Marketplace's media: 音乐, and a sound card's play and pause (studio/features/market-media.tsx)
+  'music',
 ];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });

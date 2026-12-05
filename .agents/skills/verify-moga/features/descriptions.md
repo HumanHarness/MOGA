@@ -9,6 +9,8 @@
 - Stale: a file, component, preset, asset or composition that changed after it was described reads `stale: true` (`(changed since described)` in a hit).
 - In a MOGA conversation, `<composition-now>` lists `<media-used>` with each file's description.
 
+- Descriptions travel: `pack_component` / `pack_folder` / `hub_publish` carry each item's description (`described`, outside the hash); `import_package` / `hub_import` write it back only where none is; `import_file { description, tags }` describes and tags a media file as it comes in. MOGA Hub searches packages and items by it and a component card carries `described`. Studio: a picked row's tag button opens 标签 and 描述 together; the publish dialog starts its description from it.
+
 ## How to get to it (user POV)
 
 An agent looks at a picture or clip once, then calls `describe`; any later turn (or another agent) finds it with `search` and reads it instead of looking again. A person can do the same from the CLI.

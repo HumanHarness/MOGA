@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Operation } from '../operation.ts';
+import { PACKAGE_TAGS } from './library-filing.ts';
 import { fileName, LICENSES } from '../package-format.ts';
 import { compositionCover } from '../item-covers.ts';
 import { packProjectPackage, projectContents, type ProjectPackOptions } from '../project-package.ts';
@@ -24,6 +25,7 @@ export const PROJECT_PACKAGE_OPERATIONS: Operation[] = [
         title: { type: 'string' },
         description: { type: 'string' },
         license: { type: 'string', default: 'MIT', enum: [...LICENSES], description: 'SPDX id. The Hub takes open licences only' },
+        tags: PACKAGE_TAGS,
         composition: { type: 'string', description: 'The composition its cover shows, listed first (default the first)' },
         to: { type: 'string', description: 'The folder to write it in (default out/packages)' },
         preview: { type: 'boolean', default: true, description: 'Put light and dark covers in it' },

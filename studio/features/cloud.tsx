@@ -7,6 +7,7 @@ import { computed, signal, Text, View, type JSX } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Button, morphNext, ProgressButton } from '../ui/button';
 import { Chip, ChipGroup } from '../ui/chip';
+import { HotTags } from './market-tags';
 import { Icon } from '../ui/icon';
 import { Picker } from '../ui/select';
 import { LinearProgress } from '../ui/progress';
@@ -167,6 +168,8 @@ const DISCOVER = [
 ] as const;
 type Discover = (typeof DISCOVER)[number]['id'];
 const discover = signal<Discover>('picks');
+/** The hot tag 发现项目 is narrowed to ('' none). */
+const exploreTag = signal('');
 const explore = signal<HubCard[]>([]);
 const SORT: Record<Exclude<Discover, 'picks'>, string> = { hot: 'hot', rising: 'rising', updated: 'updated', opens: 'downloads' };
 /** The Hub answered with something to show: the shelf, its filters with it, is there (offline, it is not). */
@@ -178,11 +181,16 @@ function loadExplore(by: Discover) {
   const ask = ++asked;
   // the official samples are not in the list: the one in the Studio's language is pinned first, whatever the filter
   const list = (sort: string, limit: number) =>
-    op<{ packages: HubCard[] }>('hub_search', { kind: 'project', sort, limit }).then((r) => r.packages.filter((c) => !OFFICIAL_SAMPLES.includes(c.name)));
-  const pinned = op<HubCard>('hub_info', { name: officialSample() }).then(
-    (c) => [c],
-    () => [] as HubCard[],
-  );
+    op<{ packages: HubCard[] }>('hub_search', { kind: 'project', sort, limit, ...(exploreTag() ? { tag: exploreTag() } : {}) }).then((r) =>
+      r.packages.filter((c) => exploreTag() || !OFFICIAL_SAMPLES.includes(c.name)),
+    );
+  // a tag picked narrows it to what carries the tag: the sample is pinned only to the whole list
+  const pinned = exploreTag()
+    ? Promise.resolve([] as HubCard[])
+    : op<HubCard>('hub_info', { name: officialSample() }).then(
+        (c) => [c],
+        () => [] as HubCard[],
+      );
   const ranked = by === 'picks' ? list('downloads', 30).then((all) => [...all.filter(official), ...all.filter((c) => !official(c))]) : list(SORT[by], 8);
   const got = Promise.all([pinned, ranked]).then(([a, b]) => [...a, ...b].slice(0, 8));
   void got.then(
@@ -304,23 +312,34 @@ export function ProjectShelves(props: {
             </ChipGroup>
           }
         >
-          {explore().length ? (
-            <View class="flex-row flex-wrap gap-(--space-3)" onLayout={(e) => shelfWidth.set(e.bounds.size.width)}>
-              {explore()
-                .slice(0, props.max ?? 8)
-                .map((c) => (
-                  <PublicCard c={c} onOpen={(x) => void (OFFICIAL_SAMPLES.includes(x.name) && props.sample ? openSample(x) : open(x.name, x))} />
+          <>
+            <HotTags
+              kind={() => 'project'}
+              picked={exploreTag}
+              onPick={(t) => {
+                exploreTag.set(t);
+                loadExplore(discover());
+              }}
+              testID="explore-tags"
+            />
+            {explore().length ? (
+              <View class="flex-row flex-wrap gap-(--space-3)" onLayout={(e) => shelfWidth.set(e.bounds.size.width)}>
+                {explore()
+                  .slice(0, props.max ?? 8)
+                  .map((c) => (
+                    <PublicCard c={c} onOpen={(x) => void (OFFICIAL_SAMPLES.includes(x.name) && props.sample ? openSample(x) : open(x.name, x))} />
+                  ))}
+                {/* a short last row keeps the cards' width: empty cards fill it, as many as its row has room for */}
+                {Array.from({ length: (perRow() - (Math.min(explore().length, props.max ?? 8) % perRow())) % perRow() }, () => (
+                  <View class="min-w-0 grow basis-56" />
                 ))}
-              {/* a short last row keeps the cards' width: empty cards fill it, as many as its row has room for */}
-              {Array.from({ length: (perRow() - (Math.min(explore().length, props.max ?? 8) % perRow())) % perRow() }, () => (
-                <View class="min-w-0 grow basis-56" />
-              ))}
-            </View>
-          ) : (
-            <Text class="px-(--space-1) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground" testID="explore-none">
-              {tr(discover() === 'rising' ? 'cloud.none_rising' : 'cloud.none_here')}
-            </Text>
-          )}
+              </View>
+            ) : (
+              <Text class="px-(--space-1) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground" testID="explore-none">
+                {tr(discover() === 'rising' ? 'cloud.none_rising' : 'cloud.none_here')}
+              </Text>
+            )}
+          </>
         </Shelf>
       ) : null}
     </>

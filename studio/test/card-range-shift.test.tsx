@@ -21,8 +21,7 @@ test('held with Shift, an end moves by whole seconds', async () => {
   await app.submit('id:clock');
   await app.keyboard.press('c');
   await app.waitFor('id:toolbar-range', { timeout: 5000 });
-  await app.hover('id:toolbar-grip');
-  await app.waitFor('id:selection-toolbar-more', { timeout: 3000 });
+  await app.waitFor('id:toolbar-picked', { timeout: 3000 });
   const span = () => app.texts().find((t) => /^\d+\.\d\d( – \d+\.\d\d)? s$/.test(t)) ?? '';
   // held with Shift, an end moves by whole seconds
   await app.keyboard.down('Shift');

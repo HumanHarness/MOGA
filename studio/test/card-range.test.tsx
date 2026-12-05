@@ -26,9 +26,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.submit('id:clock');
     await app.keyboard.press('c');
     await app.waitFor('id:toolbar-range', { timeout: 5000 });
-    // the toolbar's path, open while the pointer rests on it: 6.20 s (a frame), then 6.20 – 6.53 s (a stretch)
-    await app.hover('id:toolbar-grip');
-    await app.waitFor('id:selection-toolbar-more', { timeout: 3000 });
+    // the toolbar's path: 6.20 s (a frame), then 6.20 – 6.53 s (a stretch)
+    await app.waitFor('id:toolbar-picked', { timeout: 3000 });
     const span = () => app.texts().find((t) => /^\d+\.\d\d( – \d+\.\d\d)? s$/.test(t)) ?? '';
     const before = spanOf(span());
     expect(before?.[2]).toBe(undefined);

@@ -1,0 +1,72 @@
+// An element opened from somewhere else than the preview (a row of the palette, a chip in the conversation): its
+// composition in a preview tab (added when it is not one), the preview shown, then, once that composition's timeline is
+// in, the element picked as a click on it in the preview picks it, and the playhead taken into its stretch (or, for a
+// composition opened alone, to the moment asked for).
+import { untracked } from 'nsh';
+import { composition, openTab, playhead, timeline } from '../store';
+import { openSide, PREVIEW } from '../panels';
+import { scoped, scopeEffect } from '../scope';
+import { pickLayer, pickMany, seek } from './feedback';
+
+/** How far into an element's stretch the playhead lands: at its very start it is often still coming in (behind a
+ * transition, or not drawn yet), so the outline would sit on what was there before. */
+const LAND_S = 0.5;
+
+export type Opened = {
+  composition: string;
+  /** Its id (or its name, as an operation may name it); none opens the composition alone, at `t` when given. */
+  id?: string;
+  /** A moment to show (seconds on the composition's clock): where the playhead goes, with or without an element. */
+  t?: number;
+  /** More elements to pick with it (an edit that changed several). */
+  also?: string[];
+  /** The nested composition it is in, when it is in one. */
+  in?: string;
+  /** 'always': the playhead goes into its stretch; 'outside': only when it is not already there; 'start': to the very
+   * moment it starts (follow mode plays a change from there). */
+  seek?: 'always' | 'outside' | 'start';
+  /** Opens without showing the preview (follow mode follows only while it is on screen). */
+  quiet?: boolean;
+  /** Once it is picked. */
+  done?: () => void;
+};
+
+/** An element chosen in a composition whose timeline is still on its way: picked once it is in. */
+const pending = scoped<Opened | null>(null);
+
+export function openElement(el: Opened) {
+  pending.set(el);
+  openTab({ kind: 'composition', name: el.composition });
+  if (!el.quiet) openSide(PREVIEW);
+}
+
+scopeEffect(() => {
+  const el = pending();
+  const tl = timeline();
+  if (!el || !tl || composition() !== el.composition || tl.composition !== el.composition) return;
+  untracked(() => {
+    pending.set(null);
+    if (el.id === undefined) {
+      if (el.t !== undefined) seek(Math.min(el.t, tl.duration));
+      return el.done?.();
+    }
+    const all = tl.tracks.flatMap((t) => t.parts);
+    const partOf = (id: string) => {
+      const parts = all.filter((x) => x.layer === id || x.name === id);
+      return parts.find((x) => !el.in || x.scene === el.in) ?? parts[0];
+    };
+    const part = partOf(el.id);
+    if (!part) {
+      if (el.t !== undefined) seek(Math.min(el.t, tl.duration));
+      return el.done?.();
+    }
+    const t = playhead();
+    if (el.t !== undefined) seek(Math.min(el.t, tl.duration));
+    else if (el.seek === 'start') seek(part.start);
+    else if (el.seek !== 'outside' || t < part.start || t >= part.end) seek(part.start + Math.min(LAND_S, (part.end - part.start) / 2));
+    const more = (el.also ?? []).map(partOf).filter((p) => !!p && p.layer !== part.layer);
+    if (more.length) pickMany([part, ...more].map((p) => ({ scene: p!.scene, layer: p!.layer })));
+    else pickLayer(part.scene, part.layer);
+    el.done?.();
+  });
+});

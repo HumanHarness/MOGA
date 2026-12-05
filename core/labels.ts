@@ -97,6 +97,17 @@ export const ITEM_LOOK = {
   token: { label: 'amber', icon: 'swatch-book' },
 } as const satisfies Record<string, { label: Label; icon: string }>;
 
+/**
+ * Each kind of media file as the Marketplace files it (图片, 视频, 音乐, 音效): its element's colour on the timeline (a
+ * picture green, a video clay, music pink), and amber for a sound effect so it is told from music at a glance.
+ */
+export const MEDIA_LOOK = {
+  image: { label: 'green', icon: 'image' },
+  video: { label: 'clay', icon: 'film' },
+  music: { label: 'pink', icon: 'music' },
+  sfx: { label: 'amber', icon: 'audio-lines' },
+} as const satisfies Record<string, { label: Label; icon: string }>;
+
 /** The icons a component can take: a composition's, or the component mark (its default). */
 export const COMPONENT_ICONS = ['component', ...COMPOSITION_ICONS] as const;
 export type ComponentIcon = (typeof COMPONENT_ICONS)[number];
