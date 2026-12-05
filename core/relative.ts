@@ -1,0 +1,23 @@
+// "+N" / "-N": a value written relative to where an element rests, as motion presets and hand-keyed segments take it.
+import type { Props, Segment, Value } from './types.ts';
+
+const REL = /^([+-])(\d+(?:\.\d+)?)$/;
+
+/** v as it is, or the resting value moved by N when v is "+N" / "-N" (by replaces N). */
+export function relativeValue(v: unknown, rest: () => number, by?: number): Value {
+  const m = typeof v === 'string' ? REL.exec(v) : null;
+  if (!m) return v as Value;
+  return rest() + (m[1] === '-' ? -1 : 1) * (by ?? parseFloat(m[2]!));
+}
+
+/** Where a prop rests: the element's props, a component's attrs for "attr:<prop>", then the defaults in order. */
+export function restOf(props: Props, prop: string, defaults: Record<string, number>[]): unknown {
+  const attrs = prop.startsWith('attr:') ? (props.attrs as Props | undefined) : undefined;
+  return props[prop] ?? attrs?.[prop.slice(5)] ?? defaults.map((d) => d[prop]).find((v) => v !== undefined);
+}
+
+/** A hand-keyed segment with its "+N" / "-N" from and to made absolute; num reads a resting value (a token) as a number. */
+export function relativeSegment<S extends Segment>(seg: S, props: Props, num: (v: unknown) => number, defaults: Record<string, number>[]): S {
+  const rest = () => num(restOf(props, seg.prop, defaults));
+  return { ...seg, to: relativeValue(seg.to, rest), ...(seg.from !== undefined ? { from: relativeValue(seg.from, rest) } : {}) };
+}

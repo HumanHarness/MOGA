@@ -83,7 +83,7 @@ export const LUT_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 /** A design token's name, its path in the tokens tree (iu.type.body): its file is tokens/<name>.json. */
 export const TOKEN_NAME = /^(?=.{1,160}$)[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9][A-Za-z0-9_-]*)*$/;
 /** The token types a bundle may carry: the ones a project's tokens file holds (ops/tokens.ts). */
-export const TOKEN_TYPES = ['color', 'dimension', 'number', 'fontFamily', 'duration', 'spring', 'cubicBezier'] as const;
+export const TOKEN_TYPES = ['color', 'dimension', 'number', 'fontFamily', 'duration', 'spring', 'cubicBezier', 'curve', 'transition'] as const;
 /** Refuses a token file that is not one DTCG token of a known type, naming it. */
 export function checkTokenNode(name: string, text: string): Record<string, unknown> {
   let n: unknown;
