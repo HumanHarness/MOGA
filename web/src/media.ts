@@ -22,7 +22,8 @@ function open(f: string): Input {
   return input;
 }
 
-async function probe(f: string) {
+/** Reads one file's facts for the ffprobe stand-in (a video the tab just exported, which ready() never saw). */
+export async function probe(f: string) {
   const mtime = fs.statSync(f).mtimeMs;
   if (probed.get(f)?.mtime === mtime) return;
   let json: string;
@@ -32,9 +33,16 @@ async function probe(f: string) {
     const duration = await input.computeDuration();
     const rate = v ? (await v.computePacketStats(120)).averagePacketRate : 0;
     const fps = Math.round((rate || 30) * 1000);
+    const a = v ? await input.getPrimaryAudioTrack() : null;
     json = JSON.stringify({
-      streams: v ? [{ width: v.displayWidth, height: v.displayHeight, r_frame_rate: `${fps}/1000` }] : [],
-      format: { duration: String(duration) },
+      // the video first, as -select_streams v:0 answers; its sound after it, for a check of a whole file (render)
+      streams: v
+        ? [
+            { codec_type: 'video', codec_name: v.codec ?? undefined, width: v.displayWidth, height: v.displayHeight, r_frame_rate: `${fps}/1000` },
+            ...(a ? [{ codec_type: 'audio', codec_name: a.codec ?? undefined }] : []),
+          ]
+        : [],
+      format: { duration: String(duration), size: String(fs.statSync(f).size) },
     });
   } catch {
     json = JSON.stringify({ streams: [], format: {} });
@@ -85,22 +93,30 @@ export async function footage(f: string, fps: number, n: number): Promise<Uint8A
 }
 
 /** What look shows of a file under media/ or a reference, written to out (ops/references.ts referenceFrame on the
- * desktop): a picture as it is; a video's frame at t, with the circled region outlined as ffmpeg's drawbox does. */
-export async function mediaStill(f: string, out: string, o: { t?: number; region?: { x: number; y: number; w: number; h: number } } = {}): Promise<string> {
+ * desktop): a picture as it is; a video's frame at t, with the circled region outlined as ffmpeg's drawbox does, or
+ * only that region (crop). */
+export async function mediaStill(
+  f: string,
+  out: string,
+  o: { t?: number; region?: { x: number; y: number; w: number; h: number }; crop?: boolean } = {},
+): Promise<string> {
   if (o.t === undefined) return f;
   const jpg = await footage(f, 1000, Math.round(o.t * 1000));
   let bytes: Uint8Array = jpg;
   const r = o.region;
   if (r) {
     const pic = await createImageBitmap(new Blob([jpg as Uint8Array<ArrayBuffer>]));
-    const c = new OffscreenCanvas(pic.width, pic.height);
-    const g = c.getContext('2d')!;
-    g.drawImage(pic, 0, 0);
     // the region is in the video's own pixels; the still may be scaled down to 1920 wide
     const k = pic.width / ((await open(f).getPrimaryVideoTrack())?.displayWidth || pic.width);
-    g.strokeStyle = 'rgba(103, 80, 164, 0.9)';
-    g.lineWidth = 6;
-    g.strokeRect(r.x * k + 3, r.y * k + 3, r.w * k - 6, r.h * k - 6);
+    const c = o.crop ? new OffscreenCanvas(Math.max(1, Math.round(r.w * k)), Math.max(1, Math.round(r.h * k))) : new OffscreenCanvas(pic.width, pic.height);
+    const g = c.getContext('2d')!;
+    if (o.crop) g.drawImage(pic, -r.x * k, -r.y * k);
+    else {
+      g.drawImage(pic, 0, 0);
+      g.strokeStyle = 'rgba(103, 80, 164, 0.9)';
+      g.lineWidth = 6;
+      g.strokeRect(r.x * k + 3, r.y * k + 3, r.w * k - 6, r.h * k - 6);
+    }
     bytes = new Uint8Array(await (await c.convertToBlob({ type: 'image/jpeg', quality: 0.85 })).arrayBuffer());
     pic.close();
   }

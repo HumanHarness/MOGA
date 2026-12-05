@@ -8,7 +8,7 @@ import { keepDescribedTags } from '../descriptions.ts';
 import { describedAs, tagReader } from '../item-tags.ts';
 import { KINDS, makeFolder, moveTo, removeFolder, renameFolder, tag, tagged, type Item, type Kind } from '../organize.ts';
 import { AGENT_TAGS, normaliseTags, packageTags, TAG_MAX, TAGS_PER_ITEM } from '../tags.ts';
-import { bundleTags, folderContents } from '../bundles.ts';
+import { bundleTags, contentsOf, folderContents } from '../bundles.ts';
 
 const ITEMS = {
   type: 'array',
@@ -212,15 +212,16 @@ export const PACKAGE_TAGS_OPERATION: Operation = {
   name: 'package_tags',
   fr: 'FR1',
   description:
-    "The tags a package would carry by default (what hub_publish and pack_* put in it without tags): a component's own, the tags a folder's items share most, or for the whole project the tags of its library, most used first. Reads only.",
+    "The tags a package would carry by default (what hub_publish and pack_* put in it without tags): a component's own, the tags a folder's (or the picked items') share most, or for the whole project the tags of its library, most used first. Reads only.",
   input: {
     type: 'object',
-    properties: { tag: { type: 'string' }, folder: { type: 'string' }, whole_project: { type: 'boolean' } },
+    properties: { tag: { type: 'string' }, folder: { type: 'string' }, items: ITEMS, whole_project: { type: 'boolean' } },
   },
   run: (ctx, i) => {
     if (i.tag) return { tags: tagReader(ctx.project)({ kind: 'component', name: i.tag }) };
     if (i.folder) return { tags: bundleTags(ctx.project, folderContents(ctx.project, i.folder).items).tags };
+    if (i.items) return { tags: bundleTags(ctx.project, contentsOf(ctx.project, i.items as Item[]).items).tags };
     if (i.whole_project) return { tags: packageTags([], Object.values(tagged(ctx.project))) };
-    throw new Error('give tag (a component), folder or whole_project: true');
+    throw new Error('give tag (a component), folder, items or whole_project: true');
   },
 };
