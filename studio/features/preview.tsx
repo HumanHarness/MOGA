@@ -34,6 +34,7 @@ import { layerFocus, layerSource } from './layer-focus';
 import { tabsLayout } from './tab-layout';
 import { regionText } from './describe';
 import { Icon } from '../ui/icon';
+import { CircularProgress } from '../ui/progress';
 import { Panel, PanelHeader } from '../ui/panel';
 import { RightMenu } from '../ui/menu';
 import { pickUnderPointer, previewMenu } from './preview-menu';
@@ -75,6 +76,7 @@ import {
   stageSrc,
   trace,
   looping,
+  buffering,
   type Picked,
 } from './preview-stage';
 const regionNow = scoped<Record<string, Region>>({});
@@ -760,13 +762,22 @@ export function PreviewPane() {
                   </View>
                   {/* in a narrow preview (the tab column beside it) the frame's tools wrap under the play controls */}
                   <View class="flex-row flex-wrap items-center gap-(--space-4)" testID="tool-row">
-                    <IconButton
-                      icon={playing() ? 'pause' : 'play'}
-                      label={playing() ? tr('preview.pause') : tr('preview.play')}
-                      variant="filled"
-                      onPress={() => playing.set(!playing())}
-                      testID="play"
-                    />
+                    {/* while playing waits for frames (it never skips one), a ring turns around the button */}
+                    <View class="relative items-center justify-center">
+                      <IconButton
+                        icon={playing() ? 'pause' : 'play'}
+                        label={playing() ? tr(buffering() ? 'preview.pause_buffering' : 'preview.pause') : tr('preview.play')}
+                        variant="filled"
+                        onPress={() => playing.set(!playing())}
+                        testID="play"
+                      />
+                      {/* 56 px around the 40 px button: the ring's stroke clear of its edge */}
+                      <If when={buffering()}>
+                        <View class="pointer-events-none absolute" style={{ left: -8, top: -8 }}>
+                          <CircularProgress size={56} testID="play-buffering" />
+                        </View>
+                      </If>
+                    </View>
                     <Clock jump={jump()} onJump={jump.set} />
                     {/* off: playing stops at the end; on: it starts again from the beginning */}
                     <IconButton
