@@ -7,7 +7,11 @@ import { bakeKey } from '../core/bake-key.ts';
 import type { Doc } from '../core/types.ts';
 
 const doc = (x: number) =>
-  ({ version: 2, meta: { width: 320, height: 180, fps: 30, duration: 2 }, elements: [{ id: 'a', type: 'shape', props: { x, y: 90, w: 40, h: 40, fill: '#f00' } }] }) as unknown as Doc;
+  ({
+    version: 2,
+    meta: { width: 320, height: 180, fps: 30, duration: 2 },
+    elements: [{ id: 'a', type: 'shape', props: { x, y: 90, w: 40, h: 40, fill: '#f00' } }],
+  }) as unknown as Doc;
 
 test('the same document, tokens and theme give the same key; an edit or the other theme another', () => {
   const k = bakeKey(compile(doc(100), {}), 'light');
