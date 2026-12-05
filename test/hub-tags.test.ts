@@ -117,7 +117,7 @@ test("migration 0011 fills tags from the newest manifests and the moved projects
   );
 });
 
-test('the same content published again with new tags updates them, with no new version', async () => {
+test('the same content published again with new tags or a description updates them, with no new version', async () => {
   await publishTagged('tagged-again', ['first']);
   const again = await publishTagged('tagged-again', ['second', 'third']);
   assert.equal(again.already, true, 'the same files: no new version');
@@ -132,6 +132,11 @@ test('the same content published again with new tags updates them, with no new v
     (r) => r.kind === 'component' && r.name === 'price-tag',
   );
   assert.deepEqual(row?.tags, ['second', 'third']);
+  // and a description said after it was published
+  await run('describe', { ref: 'component:price-tag', text: 'A price that counts up' });
+  assert.equal((await publishTagged('tagged-again', ['second', 'third'])).already, true);
+  const hits = (await run('hub_search', { query: 'counts up' })) as { packages: { name: string; described?: string }[] };
+  assert.equal(hits.packages.find((p) => p.name === 'tagged-again')?.described, 'A price that counts up');
 });
 
 test("a media package carries its files' tags and the ones they share", async () => {
