@@ -27,6 +27,7 @@ import { ABOUT_INPUT, aboutImported, DESCRIBE_OPERATION, FILING_OPERATIONS, TAGS
 import { normaliseTag } from './tags.ts';
 import { DOCUMENT_EXTS, importDocument, listDocuments } from './documents.ts';
 import { GRID, look, referenceStill } from './registry/look.ts';
+import { COVER, coverStill, stillsDir } from './registry/cover-still.ts';
 import { typeHint, unquoteJson, type Schema } from './registry/coerce.ts';
 export { unquoteJson };
 import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
@@ -3315,18 +3316,15 @@ export const OPERATIONS: Operation[] = [
     input: {
       type: 'object',
       required: ['t'],
-      properties: { composition: S.composition, asset: S.asset, t: { type: 'array', items: S.time, minItems: 1 }, theme: S.theme, lang: S.lang },
+      properties: { composition: S.composition, asset: S.asset, t: { type: 'array', items: S.time, minItems: 1 }, theme: S.theme, lang: S.lang, cover: COVER },
     },
     positional: ['composition', 't'],
     image: true,
     run: async (ctx, i) => {
       needTarget(i);
-      const dir = path.join(ctx.outDir, 'stills', (i.asset || i.composition) + langSuffix(i));
-      const files = await ctx.renderer.stills(
-        target(i),
-        i.t.map((t: number | string) => toFrame(ctx, i, t)),
-        { theme: i.theme, outDir: dir },
-      );
+      const frames = i.t.map((t: number | string) => toFrame(ctx, i, t));
+      const draw = (outDir: string) => ctx.renderer.stills(target(i), frames, { theme: i.theme, outDir });
+      const files = i.cover ? await coverStill(ctx.project, ctx.outDir, target(i), frames, i.theme, draw) : await draw(stillsDir(ctx, i));
       return files.map((f) => ({ frame: f.frame, t: +f.t.toFixed(3), file: rel(ctx, f.file) }));
     },
   },

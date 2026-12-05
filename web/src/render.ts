@@ -9,7 +9,7 @@ import type { Doc } from '../../core/types.ts';
 import type { Crop, Encode } from '../../ops/encode.ts';
 import type { Project, Target } from '../../ops/project.ts';
 import type { SiteCapture, SiteStyle } from '../../ops/sites.ts';
-import { StagePage, canvasPng, inlineCode, type Theme } from './stage.ts';
+import { StagePage, canvasPng, inlineCode, stagePayload, type Theme } from './stage.ts';
 import { exportVideo } from './export.ts';
 import { mediaStill, probe } from './media.ts';
 
@@ -57,6 +57,45 @@ type VideoItem = {
 };
 export class RenderError extends Error {}
 
+// Stills on one stage page, one at a time, kept warm a few seconds for the next: each page is a full-size stage with its
+// own fonts, and the library asking a cover of every composition at once opened 25 together (4.2 GB on WebKit, where an
+// iPad ends the tab long before); a page opened and closed per still kept growing the tab by about 50 MB a still.
+let stillsQueue: Promise<unknown> = Promise.resolve();
+function oneAtATime<A>(run: () => Promise<A>): Promise<A> {
+  const next = stillsQueue.then(run, run);
+  stillsQueue = next.catch(() => {});
+  return next;
+}
+const WARM_MS = 5000;
+let warm: StagePage | null = null;
+let cool: ReturnType<typeof setTimeout> | undefined;
+async function stillPage(payload: { doc: { meta?: { width?: number; height?: number } }; tokens: unknown }, scale: number): Promise<StagePage> {
+  clearTimeout(cool);
+  if (warm) {
+    try {
+      await warm.reload(payload, scale);
+      return warm;
+    } catch {
+      void warm.close();
+      warm = null;
+    }
+  }
+  warm = await StagePage.show(payload, { scale });
+  return warm;
+}
+function doneWith(p: StagePage) {
+  // a page that threw is not handed on
+  if (p !== warm || p.errors.length) {
+    if (p === warm) warm = null;
+    void p.close();
+    return;
+  }
+  cool = setTimeout(() => {
+    if (warm === p) warm = null;
+    void p.close();
+  }, WARM_MS);
+}
+
 export class Renderer extends EventEmitter {
   readonly project: Project;
   readonly baseUrl = '';
@@ -67,8 +106,11 @@ export class Renderer extends EventEmitter {
   page(target: Target, theme?: Theme, o: { scale?: number } = {}): Promise<StagePage> {
     return StagePage.open(this.project, target, theme, o);
   }
-  async stills(target: Target, frames: number[], o: { theme?: Theme; outDir: string; scale?: number }): Promise<Still[]> {
-    const p = await this.page(target, o.theme, { scale: o.scale ?? 0.5 });
+  stills(target: Target, frames: number[], o: { theme?: Theme; outDir: string; scale?: number }): Promise<Still[]> {
+    return oneAtATime(() => this.stillsNow(target, frames, o));
+  }
+  private async stillsNow(target: Target, frames: number[], o: { theme?: Theme; outDir: string; scale?: number }): Promise<Still[]> {
+    const p = await stillPage(stagePayload(this.project, target, o.theme), o.scale ?? 0.5);
     try {
       fs.mkdirSync(o.outDir, { recursive: true });
       const out: Still[] = [];
@@ -80,13 +122,16 @@ export class Renderer extends EventEmitter {
       }
       return out;
     } finally {
-      await p.close();
+      doneWith(p);
     }
   }
   /** Frames of a document made on the spot (a component previewed on its own), with the script errors its page threw. */
-  async docStills(doc: Doc, frames: number[], o: { theme?: Theme; outDir: string }): Promise<{ files: Still[]; errors: string[] }> {
+  docStills(doc: Doc, frames: number[], o: { theme?: Theme; outDir: string }): Promise<{ files: Still[]; errors: string[] }> {
+    return oneAtATime(() => this.docStillsNow(doc, frames, o));
+  }
+  private async docStillsNow(doc: Doc, frames: number[], o: { theme?: Theme; outDir: string }): Promise<{ files: Still[]; errors: string[] }> {
     const themed = { ...doc, meta: { ...doc.meta, ...(o.theme ? { theme: o.theme } : {}) } };
-    const p = await StagePage.show({ doc: inlineCode(themed, this.project.dir), tokens: this.project.tokens() }, { scale: 0.5 });
+    const p = await stillPage({ doc: inlineCode(themed, this.project.dir), tokens: this.project.tokens() }, 0.5);
     try {
       fs.mkdirSync(o.outDir, { recursive: true });
       const files: Still[] = [];
@@ -99,7 +144,7 @@ export class Renderer extends EventEmitter {
       await new Promise((ok) => setTimeout(ok, 50));
       return { files, errors: [...p.errors] };
     } finally {
-      await p.close();
+      doneWith(p);
     }
   }
   /** A picture or a video's frame at t for look, decoded in the tab where the desktop asks ffmpeg (ops/registry/look.ts). */

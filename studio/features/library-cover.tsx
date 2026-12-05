@@ -32,7 +32,7 @@ export function frameOf(r: Row): string {
   const keep = (file?: string) => w.run(() => frames.set({ ...frames(), [k]: file ? outUrl(file) : '' }));
   (r.kind === 'reference'
     ? op<{ file: string }>('reference_frame', { reference: r.name, t })
-    : op<{ file: string }[]>('still', { [r.kind]: r.name, theme, t: [t] }).then((x) => x[0])
+    : op<{ file: string }[]>('still', { [r.kind]: r.name, theme, t: [t], cover: true }).then((x) => x[0])
   )
     .then((f) => keep(f?.file))
     .catch(() => keep());
