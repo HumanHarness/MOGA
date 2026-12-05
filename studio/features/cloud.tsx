@@ -207,9 +207,10 @@ function loadExplore(by: Discover) {
   );
 }
 
-/** Asks the Hub again (the start screen does, each time it shows). */
-export function loadShelves() {
-  loadExplore(discover());
+/** Asks the Hub again for the projects to explore (the start screen does, each time it shows). */
+export const loadDiscover = () => loadExplore(discover());
+/** Asks again for the person's cloud projects (none when signed out): each time the start screen shows, and on signing in. */
+export function loadMine() {
   if (account()) void op<{ projects: OwnCard[]; used: number; quota: number | null }>('cloud_projects').then(mine.set, () => mine.set(null));
   else mine.set(null);
 }
