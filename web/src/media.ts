@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Buffer } from 'buffer';
-import { ALL_FORMATS, BufferSource, CanvasSink, Input } from 'mediabunny';
+import { ALL_FORMATS, BufferSource, CanvasSink, Input, type WrappedCanvas } from 'mediabunny';
 
 const MEDIA = /\.(mp4|mov|webm|m4v|mkv|mp3|wav|m4a|aac|ogg|flac)$/i;
 /** ffprobe's JSON for each file read, by its path. */
@@ -74,22 +74,67 @@ export function ffprobe(args: string[]) {
     : { status: 1, stdout: Buffer.alloc(0), stderr: Buffer.from(`${f} has not been read in this tab`) };
 }
 
+/** Where a file's frames are being read: one decoder going forward, the frame it is at, the last JPEGs it made, and
+ * the request in progress (one at a time per file). A frame is decoded once from its key frame and the next ones
+ * follow from there; asking each frame on its own decoded from the key frame every time (a phone's footage with one
+ * key frame at 0 s took 6 s a frame). */
+type Cursor = {
+  input: Input;
+  it?: AsyncGenerator<WrappedCanvas, void>;
+  at?: WrappedCanvas;
+  jpgs: Map<string, Uint8Array>;
+  busy: Promise<unknown>;
+};
+const cursors = new Map<string, Cursor>();
+/** How far ahead a frame may be and still be read by going on from the current one rather than seeking anew. */
+const AHEAD = 2;
+const KEPT = 8;
+
 /** A video's still for frame n at fps, as a JPEG no wider than 1920 px (the desktop's /footage). */
-export async function footage(f: string, fps: number, n: number): Promise<Uint8Array> {
-  const v = await open(f).getPrimaryVideoTrack();
+export function footage(f: string, fps: number, n: number): Promise<Uint8Array> {
+  const input = open(f);
+  let c = cursors.get(f);
+  if (!c || c.input !== input) cursors.set(f, (c = { input, jpgs: new Map(), busy: Promise.resolve() }));
+  const cur = c;
+  const next = cur.busy.then(
+    () => frameAt(f, cur, fps, n),
+    () => frameAt(f, cur, fps, n),
+  );
+  cur.busy = next.catch(() => {});
+  return next;
+}
+
+async function frameAt(f: string, c: Cursor, fps: number, n: number): Promise<Uint8Array> {
+  const v = await c.input.getPrimaryVideoTrack();
   if (!v) throw new Error(`${path.basename(f)} has no video`);
-  const sink = new CanvasSink(v, { width: Math.min(1920, v.displayWidth) });
   const first = await v.getFirstTimestamp();
   const end = await v.computeDuration();
   const t = Math.min(Math.max(first, n / fps), Math.max(first, end - 1e-3));
-  const got = (await sink.getCanvas(t)) ?? (await sink.getCanvas(first));
-  if (!got) throw new Error(`${path.basename(f)} has no frame at ${t}s`);
-  const c = got.canvas as OffscreenCanvas | HTMLCanvasElement;
+  const key = `${n}/${fps}`;
+  const kept = c.jpgs.get(key);
+  if (kept) return kept;
+  const shows = (w?: WrappedCanvas) => !!w && w.timestamp <= t + 1e-6 && t < w.timestamp + (w.duration || 1e-3) - 1e-6;
+  // behind the decoder, or far ahead of it: start again from the key frame before t
+  if (!c.at || t < c.at.timestamp || t > c.at.timestamp + AHEAD) {
+    await c.it?.return();
+    c.it = new CanvasSink(v, { width: Math.min(1920, v.displayWidth) }).canvases(t);
+    c.at = undefined;
+  }
+  while (!shows(c.at)) {
+    const r = await c.it!.next();
+    if (r.done) break;
+    c.at = r.value;
+  }
+  if (!c.at) throw new Error(`${path.basename(f)} has no frame at ${t}s`);
+  const canvas = c.at.canvas as OffscreenCanvas | HTMLCanvasElement;
   const blob =
-    'convertToBlob' in c
-      ? await c.convertToBlob({ type: 'image/jpeg', quality: 0.85 })
-      : await new Promise<Blob>((r) => c.toBlob((b) => r(b!), 'image/jpeg', 0.85));
-  return new Uint8Array(await blob.arrayBuffer());
+    'convertToBlob' in canvas
+      ? await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 })
+      : await new Promise<Blob>((r) => canvas.toBlob((b) => r(b!), 'image/jpeg', 0.85));
+  const jpg = new Uint8Array(await blob.arrayBuffer());
+  c.jpgs.set(key, jpg);
+  if (c.jpgs.size > KEPT) c.jpgs.delete(c.jpgs.keys().next().value!);
+  return jpg;
 }
 
 /** What look shows of a file under media/ or a reference, written to out (ops/references.ts referenceFrame on the

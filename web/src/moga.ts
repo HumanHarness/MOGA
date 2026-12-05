@@ -5,7 +5,7 @@ import { Project, REPO } from '../../ops/project.ts';
 import { Renderer } from '../../ops/render.ts';
 import { Chats } from '../../agent/chat.ts';
 import { registry } from '../../ops/registry.ts';
-import { idOf, listProjects, openProject } from '../../ops/projects.ts';
+import { idOf, listProjects, onClosed, openProject } from '../../ops/projects.ts';
 import type { Context } from '../../ops/context.ts';
 // the tab's engine module (agent/engines.ts is swapped for it in the bundle, so this is the same instance)
 import { bindEngine } from './engines.ts';
@@ -54,6 +54,9 @@ export function contextOf(dir: string): Context {
   }
   return c;
 }
+
+// a project closed (deleted, or taken off the list with close) lets go of its context; the one the tab started with stays
+onClosed.add((_id, dir) => dir !== PROJECT && contexts.delete(dir));
 
 function changed() {
   void flush();

@@ -22,8 +22,7 @@ import {
   MOTION_DEFAULTS,
   nestedTime,
 } from '../core/core.ts';
-import type { CompiledGroup } from '../core/types.ts';
-import type { Compiled, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
+import type { Compiled, CompiledGroup, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
 import './protocol.ts';
 import { Footage, drawFrame } from './footage.ts';
 import * as diag from './diag.ts';
@@ -37,6 +36,7 @@ import { own, componentError, loadComponents, keepComponents, componentElement, 
 import { cameraProps, camOf, spaceOf, NO_CAM, type Cam } from '../core/depth.ts';
 import { placeInDepth, flatGroupIndex, tilt, FLAT_EYE, onCard, flatCamera, streak, streakFilter } from './depth.ts';
 import { paintTyping, typedText } from './typing.ts';
+import { unzoomed } from './text-zoom.ts';
 import { groundOf } from '../core/ground.ts';
 import { fitNested } from '../core/fit.ts';
 const SVG = 'http://www.w3.org/2000/svg';
@@ -375,7 +375,7 @@ type Theme = 'light' | 'dark';
         // a font the stage does not bundle is a family name: a kept site's own face (meta.fonts), or one installed
         const font = String(p.font || 'sans');
         e.style.fontFamily = font in FONTS ? FONTS[font] : `"${font.replace(/"/g, '')}", 'Noto Sans SC', sans-serif`;
-        e.style.fontSize = p.fontSize + 'px';
+        e.style.fontSize = unzoomed(p.fontSize);
         e.style.fontWeight = String(p.fontWeight || 700);
         e.style.color = p.color;
         e.style.textAlign = p.align || 'center';

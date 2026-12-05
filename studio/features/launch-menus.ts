@@ -2,7 +2,9 @@
 // 发现项目 and one of the person's cloud projects, each with what its press does first and then what else there is to
 // do with it. A project is renamed, copied, shown in its folder, taken off the list or deleted from here: deleting moves
 // its whole folder to the system's Trash (delete_project), after asking with what goes; where there is no Trash it asks
-// again before deleting for good. A project open in a window is not deleted from here: it is closed first.
+// again before deleting for good. A project open in a window is deleted or taken off the list from here too: the
+// question says its windows close (and that the AI's reply stops, when it is answering in it), and on yes they do
+// (close-project.ts) before the operation stops the reply and lets go of the project (close: true).
 import { Clipboard, platform } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { op, WEB, type ProjectEntry } from '../api';
@@ -11,6 +13,7 @@ import type { MenuEntries } from '../ui/menu';
 import { info } from '../store';
 import { here, scoped } from '../scope';
 import { openProject, windowOf } from '../windows';
+import { closeWindowsOn, isOpen } from './close-project';
 import { marketLink } from './market-link';
 import type { HubCard } from './online';
 
@@ -28,15 +31,11 @@ function copy(text: string) {
   );
 }
 
-/** Whether a window is working on the project (this one too, behind the start screen): it is not deleted from here. */
-export const isOpen = (id: string) => !!windowOf(id) || info()?.id === id;
-
 /** The Trash by its name on this computer. */
 const bin = () => tr(platform.os === 'macos' || platform.os === 'ios' ? 'launcher.menu.bin_mac' : 'launcher.menu.bin_other');
 
 /** Runs an operation from the menu, saying how it went under the projects; then the list is read again. */
-async function act(run: () => Promise<string>, reload: () => unknown) {
-  const w = here();
+async function act(run: () => Promise<string>, reload: () => unknown, w = here()) {
   try {
     const said = await run();
     w.run(() => launchNote.set(said ? { text: said } : null));
@@ -46,44 +45,54 @@ async function act(run: () => Promise<string>, reload: () => unknown) {
   await w.run(reload);
 }
 
+/** What else a yes does to a project open or at work: its windows close, the AI's reply in it stops. */
+const closing = (p: ProjectEntry) => [isOpen(p.id) && tr('launcher.menu.closes_windows'), p.working && tr('launcher.menu.stops_reply')].filter(Boolean);
+const said = (body: string, p: ProjectEntry) => [body, ...closing(p)].join('\n\n');
+
 /** Asks first, then deletes the project: to the Trash where there is one; where moving it there fails (the web version,
- * a folder on another disk) it asks again before deleting it for good. */
-export async function deleteProject(p: ProjectEntry, reload: () => unknown) {
+ * a folder on another disk) it asks again before deleting it for good. Open in a window, its windows close first; `w`
+ * is the window asking (read where its menu is made: a system menu's press comes with the last focused one). */
+export async function deleteProject(p: ProjectEntry, reload: () => unknown, w = here()) {
   const trash = !WEB;
   const yes = await askFirst({
     title: tr('launcher.menu.delete_ask', { name: p.name }),
-    body: trash ? tr('launcher.menu.delete_body', { dir: p.dir, bin: bin() }) : tr('launcher.menu.delete_body_forever', { dir: p.dir }),
+    body: said(trash ? tr('launcher.menu.delete_body', { dir: p.dir, bin: bin() }) : tr('launcher.menu.delete_body_forever', { dir: p.dir }), p),
     action: trash ? tr('launcher.menu.to_bin', { bin: bin() }) : tr('launcher.menu.delete_forever'),
   });
   if (!yes) return;
-  const w = here();
+  w.run(() => closeWindowsOn(p.id));
   const gone = (forever: boolean) =>
-    op<ProjectEntry & { trashed: boolean }>('delete_project', { id: p.id, trash: !forever }, w).then((r) =>
+    op<ProjectEntry & { trashed: boolean }>('delete_project', { id: p.id, trash: !forever, close: true }, w).then((r) =>
       tr(r.trashed ? 'launcher.menu.deleted_bin' : 'launcher.menu.deleted', { name: p.name, bin: bin() }),
     );
-  await act(async () => {
-    if (!trash) return gone(true);
-    try {
-      return await gone(false);
-    } catch (e) {
-      if (!/could not move .* to the Trash/.test((e as Error).message)) throw e;
-      const forever = await w.run(() =>
-        askFirst({
-          title: tr('launcher.menu.no_bin', { bin: bin() }),
-          body: tr('launcher.menu.delete_body_forever', { dir: p.dir }),
-          action: tr('launcher.menu.delete_forever'),
-        }),
-      );
-      return forever ? gone(true) : '';
-    }
-  }, reload);
+  await act(
+    async () => {
+      if (!trash) return gone(true);
+      try {
+        return await gone(false);
+      } catch (e) {
+        if (!/could not move .* to the Trash/.test((e as Error).message)) throw e;
+        const forever = await w.run(() =>
+          askFirst({
+            title: tr('launcher.menu.no_bin', { bin: bin() }),
+            body: tr('launcher.menu.delete_body_forever', { dir: p.dir }),
+            action: tr('launcher.menu.delete_forever'),
+          }),
+        );
+        return forever ? gone(true) : '';
+      }
+    },
+    reload,
+    w,
+  );
 }
 
 /** A project in 最近: open it (in a window of its own on the desktop), rename, duplicate, show its folder, copy its
  * folder or id, take it off the list, delete it. One whose folder is gone only goes off the list. */
 export function projectMenu(p: ProjectEntry, o: { enter: (id: string) => unknown; reload: () => unknown }): MenuEntries {
   const id = p.id;
-  const open = isOpen(id);
+  // the window this menu is in: the one asking, whichever has the focus when its item is chosen
+  const at = here();
   const rename = async () => {
     const name = await askName({ title: tr('launcher.menu.rename_ask', { name: p.name }), name: p.name, action: tr('menu.rename') });
     if (!name) return;
@@ -105,12 +114,24 @@ export function projectMenu(p: ProjectEntry, o: { enter: (id: string) => unknown
     const w = here();
     await act(async () => tr('launcher.menu.duplicated', { name: (await op<ProjectEntry>('duplicate_project', { id, name }, w)).name }), o.reload);
   };
-  const forget = () => void act(async () => (await op('forget_project', { id }), tr('launcher.menu.forgotten', { name: p.name })), o.reload);
+  // taking a project open in a window off the list closes it: asked first
+  const forget = async () => {
+    if (closing(p).length) {
+      const yes = await askFirst({
+        title: tr('launcher.menu.forget_ask', { name: p.name }),
+        body: said(tr('launcher.menu.forget_body', { dir: p.dir }), p),
+        action: tr('launcher.menu.forget_go'),
+      });
+      if (!yes) return;
+    }
+    at.run(() => closeWindowsOn(id));
+    await act(async () => (await op('forget_project', { id, close: true }, at), tr('launcher.menu.forgotten', { name: p.name })), o.reload, at);
+  };
   if (p.missing)
     return [
       { label: tr('launcher.menu.copy_path'), icon: 'copy', onSelect: () => copy(p.dir), testID: `project-menu-path-${id}` },
       { type: 'separator' },
-      { label: tr('launcher.menu.forget'), icon: 'list-x', onSelect: forget, testID: `project-menu-forget-${id}` },
+      { label: tr('launcher.menu.forget'), icon: 'list-x', onSelect: () => void forget(), testID: `project-menu-forget-${id}` },
     ];
   return [
     { label: tr('launcher.menu.open'), icon: 'folder-open', onSelect: () => void o.enter(id), testID: `project-menu-open-${id}` },
@@ -128,14 +149,12 @@ export function projectMenu(p: ProjectEntry, o: { enter: (id: string) => unknown
     { label: tr('launcher.menu.copy_path'), icon: 'copy', onSelect: () => copy(p.dir), testID: `project-menu-path-${id}` },
     { label: tr('menu.copy_id'), icon: 'hash', onSelect: () => copy(id), testID: `project-menu-id-${id}` },
     { type: 'separator' },
-    { label: tr('launcher.menu.forget'), icon: 'list-x', onSelect: forget, disabled: open, testID: `project-menu-forget-${id}` },
+    { label: tr('launcher.menu.forget'), icon: 'list-x', onSelect: () => void forget(), testID: `project-menu-forget-${id}` },
     {
-      // the project a window works on stays: closing it comes first
-      label: open ? tr('launcher.menu.delete_open') : tr('launcher.menu.delete'),
+      label: tr('launcher.menu.delete'),
       icon: 'trash',
       destructive: true,
-      disabled: open,
-      onSelect: () => void deleteProject(p, o.reload),
+      onSelect: () => void deleteProject(p, o.reload, at),
       testID: `project-menu-delete-${id}`,
     },
   ];

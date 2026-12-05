@@ -6,9 +6,9 @@ import { ANY_PROJECT, clipsSettled, registry, OPS } from '../ops/registry.ts';
 import { findProject } from '../ops/project.ts';
 import type { Context } from '../ops/context.ts';
 import { createContext } from '../ops/context.ts';
-import { createHandler, listen, withProjects } from '../server/http.ts';
-import { listProjects, newProject, onDeleted as projectsOnDeleted, openProject, projectById } from '../ops/projects.ts';
-import type { RequestListener } from 'node:http';
+import { createHandler, listen, servedProjects, withProjects } from '../server/http.ts';
+import { listProjects, newProject, openProject, projectById } from '../ops/projects.ts';
+import fs from 'node:fs';
 import path from 'node:path';
 import type { CheckResult } from '../ops/verify.ts';
 import { setSource, type LoggedError } from '../core/log.ts';
@@ -128,26 +128,21 @@ function serveStart(): string {
   const start = cmd === 'serve' && !project && !findProject() ? serveStart() : project;
   const ctx = free ? ({ surface: 'cli' } as Context) : { ...createContext(start), surface: 'cli' as const };
   if (cmd === 'serve') {
-    // every other project the person works on is served too, at /p/<id>/ (list_projects), each with its own renderer
-    const open = new Map<string, RequestListener>();
+    // every other project the person works on is served too, at /p/<id>/ (list_projects), each with its own renderer;
+    // one closed (deleted, or taken off the list with close) is served no more
     let base = '';
-    const of = (id: string) => {
-      if (!open.has(id)) {
-        const c = { ...createContext(projectById(id).dir), surface: 'cli' as const };
-        c.renderer.baseUrl = `${base}/p/${id}`;
-        open.set(id, createHandler(c.project, { registry, ctx: c }));
-      }
-      return open.get(id)!;
-    };
-    // a project deleted from the start screen is served no more
-    projectsOnDeleted.add((id) => open.delete(id));
-    const srv = await listen(withProjects(createHandler(ctx.project, { registry, ctx }), of), +(flags.port || 8790));
+    const served = servedProjects((dir, id) => {
+      const c = { ...createContext(dir), surface: 'cli' as const };
+      c.renderer.baseUrl = `${base}/p/${id}`;
+      return { handler: createHandler(c.project, { registry, ctx: c }), ctx: c };
+    });
+    const srv = await listen(withProjects(createHandler(ctx.project, { registry, ctx }), served.of), +(flags.port || 8790));
     const port = (srv.address() as { port: number }).port;
     base = `http://127.0.0.1:${port}`;
     ctx.renderer.baseUrl = base;
     openProject(ctx.project.dir);
     // auto sync: this project and every other one opened here
-    keepSynced(() => [ctx.project.dir, ...[...open.keys()].map((id) => projectById(id).dir)]);
+    keepSynced(() => [ctx.project.dir, ...served.ids().map((id) => projectById(id).dir)].filter((d) => fs.existsSync(path.join(d, 'moga.json'))));
     console.log(`MOGA → http://127.0.0.1:${port}/  (${ctx.project.dir})`);
     return;
   }
