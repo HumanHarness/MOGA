@@ -27,7 +27,7 @@ test('a picture dropped on the cover area becomes the cover', async () => {
   await app.press('id:rail-library');
   await app.waitFor('id:item-component-stat-tile', { timeout: 15000 });
   await app.rightClick('id:item-component-stat-tile');
-  await app.chooseMenuItem('发布到在线素材库');
+  await app.chooseMenuItem('发布到素材市场…');
   if (
     await app.waitFor('id:sign-in-dialog', { timeout: 3000 }).then(
       () => true,

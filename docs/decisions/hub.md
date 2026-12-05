@@ -2,6 +2,20 @@
 
 MOGA Hub (`hub/worker.ts`, DP14) lists packages and serves them by content hash. These are the decisions about what it counts and how it ranks.
 
+<a id="tags"></a>
+
+## Tags: kept beside the filing, written one way, carried outside the hash
+
+An item's tags are kept in the library's filing store (`library/folders.json` `tags`, by `<kind>:<name>`, `ops/organize.ts`), not in the item. Tagging a component must not change its files: its content hash would differ, an imported copy would read as changed and `hub_update` would think there was something to publish, and its description would go stale. One store also tags every kind of item the same way, follows renames and deletes with the filing, and travels with a project package, which already carries that file. A description's tags (`describe`) count as the item's too.
+
+A tag is normalised one way by everyone (`ops/tags.ts`, which the Hub imports): trimmed, Latin letters lowercase, spaces as hyphens, at most 24 characters, any language, at most 8 per item (5 from the agent in one call). The agent writes short English tags unless the person works in another language, so the Hub's hot tags do not split across languages.
+
+A package's manifest has an optional `tags` (and a bundle's items each theirs), outside the content hash, so an older MOGA reads it unchanged and retagging never makes a new version. Without tags given, a package carries what its items carry (`package_tags`): a component's own, the tags a folder's items share most, a project's library's most used. Importing puts them on what it brings.
+
+Why: tags are for finding things, in the library and in the Marketplace; they should cost nothing to change and never touch what renders.
+
+Enforced by: [tags](../../test/tags.test.ts).
+
 <a id="popularity"></a>
 
 ## Popularity: downloads per visitor and day, rankings computed on request, favorites outlive packages
@@ -110,6 +124,16 @@ Decided (2026-12): MOGA ships no sample project. The sample is the official proj
 Why: a sample in every download is footage and music nobody asked for twice, and an old copy of it once it improves; the Marketplace already shows, versions and opens projects. Why pinned and not a button of its own: it is one of the projects to explore, the first a new person should open.
 
 <a id="live-preview"></a>
+
+## Publishing any library item: a bundle of exactly what is picked
+
+Every library item a bundle carries (a project component, skill, rule, token, media file or colour look) is published from its own right-click menu, and so is a selection of several. One project component alone stays a component package, as before. Anything else is a bundle of exactly the items picked (`items` on `folder_bundle`, `pack_folder` and `hub_publish`), in the same format as a folder's bundle. The menu shows for a person who is signed out too, and asks them to sign in when chosen: a hidden item is never found. The dialog lists what is left out and why, so picking something a bundle cannot carry (a composition, MOGA's own skill, a picture whose file name the format cannot hold) is explained rather than silently dropped.
+
+A bundle of picked items has no folder of its own, so it needs a name and its manifest's `folder`, where an import files it, is its title (its name when the title cannot be a folder name). The Hub and older MOGAs read it like any bundle.
+
+Compositions: decided (2026-12) to become a bundle item kind of their own, `composition`, carrying what export_item writes (the composition, its assets, media, translations and tokens) with the components it draws as items beside it, imported through import_item's path. A composition published that way can go into the project someone already has, which a project package never does. That changes the package format and needs a Hub deploy, so it ships separately. Until then a composition is left out with that reason, and the whole project still goes through the 工程 menu.
+
+Enforced by: [a bundle of picked items](../../test/bundles.test.ts), [which items offer it](../../test/publish-pick.test.ts).
 
 ## Live preview: the Hub builds each package's components, nothing asked of the publisher
 
