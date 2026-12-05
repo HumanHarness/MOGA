@@ -5,7 +5,9 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    labels: [dependencies, risk:medium]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    labels: [dependencies, github_actions, risk:medium]
