@@ -449,9 +449,13 @@ export const flashing = scoped<{ id: string; n: number } | null>(null);
 export function flash(id: string) {
   flashing.set({ id, n: (flashing()?.n ?? 0) + 1 });
 }
+/** The panel the person last asked for from the rail, counted: a panel can answer being asked for (History opens its
+ * newest version), where showing at launch asks nothing. */
+export const asked = scoped<{ id: string; n: number }>({ id: '', n: 0 });
 /** The rail's switch: hidden or behind a tab, it comes to the front; already showing, it flashes where it is (it never
  * hides: that is its header's right-click menu); popped out, its window comes to the front. */
 export function reveal(id: string) {
+  asked.set({ id, n: asked().n + 1 });
   if (isFloating(id)) return open(id);
   if (isOpen(id)) return flash(id);
   open(id);

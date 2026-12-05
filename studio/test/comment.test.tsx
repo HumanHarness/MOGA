@@ -1,6 +1,7 @@
-// M (the comment key) says something about the frame at the playhead: it opens a card already scoped to that frame of
-// the open film, and the note lands at that time.
+// C (the comment key) says something about the frame at the playhead: it opens the selection toolbar already scoped to that
+// frame of the open film, and the note lands at that time.
 import { expect, open, test } from 'nsh/test';
+import { quiet } from './place';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -18,24 +19,20 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
-    // a pick no longer opens the 反馈与历史 panel: the card is in it
-    if (!app.shows('id:history')) await app.press('id:rail-history');
     // a clean header: no 好 / 不好, no time text
     expect(app.shows('id:mark-good')).toBe(false);
+    await quiet(app);
     await app.clear('id:clock');
     await app.type('id:clock', '6.2');
     await app.submit('id:clock');
     await app.keyboard.press('c');
-    // the scope is there at once: this frame, of this film
-    await app.waitFor('id:card-path', { timeout: 5000 });
-    expect(app.shows('label:画面 6.20 s')).toBe(true);
-    // the whole path, opened from the chip
-    await app.press('id:card-path');
+    // the selection toolbar takes it at once, its words ready; the path shows: this frame, of this film
+    await app.waitFor('id:toolbar-draft', { timeout: 5000 });
+    await app.waitFor('id:toolbar-picked', { timeout: 3000 });
     expect(app.shows('id:level-frame')).toBe(true);
     expect(app.shows('id:level-composition')).toBe(true);
-    expect(app.shows('id:feedback-draft')).toBe(true);
     await app.screenshot(out(`comment-frame-${colorScheme}`));
-    await app.press('label:取消选中 >> nth=0');
+    await app.press('id:toolbar-close');
     await app.wait(300);
-    expect(app.shows('id:feedback-card')).toBe(false);
+    expect(app.shows('id:selection-toolbar')).toBe(false);
   }, 90000);

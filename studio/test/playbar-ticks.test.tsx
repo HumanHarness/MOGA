@@ -2,6 +2,7 @@
 // composition shown; pressing one takes the playhead there and opens it on the preview, with its thread.
 // nsh test --target web test/playbar-ticks.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
+import { quiet } from './place';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -33,6 +34,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitUntil(() => app.texts().some((t) => t.startsWith('拖动进度条，或在画面外的空白处按住左右拖动')), { timeout: 3000 });
     await app.screenshot(out(`playbar-hint-${colorScheme}`));
     // the playhead elsewhere first, so the press is seen to move it
+    await quiet(app);
     await app.clear('id:clock');
     await app.type('id:clock', '5');
     await app.submit('id:clock');

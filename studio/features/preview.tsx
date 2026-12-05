@@ -41,7 +41,8 @@ import { adds, clickLayer, pickedHere, pickLayer, pickWholeFrame, openLayer, say
 import { docTitle, OpenTabs } from './tabs';
 import { TabSide } from './tab-column';
 import { ExportButton } from './export';
-import { CompareLabels, CompareStage, comparing } from './compare';
+import { CompareBar, CompareStage, comparing } from './compare';
+import { RevertButton } from './history';
 import { dragTime, PlayBar } from './preview-time';
 import { CropFrame } from './crop-trim';
 import { UsedIn } from './used-in';
@@ -73,7 +74,6 @@ import {
   looping,
   type Picked,
 } from './preview-stage';
-export { FeedbackCard } from './preview-feedback';
 const regionNow = scoped<Record<string, Region>>({});
 scopeEffect(() => {
   const s = selection();
@@ -429,7 +429,6 @@ function Toolbar() {
       <If when={tabsLayout() === 'horizontal'} else={<View class="flex-1" />}>
         <OpenTabs />
       </If>
-      <CompareLabels />
       {/* a layer's tab plays its element; its source (a code layer's page, any other element's JSON) is one press away */}
       <If when={layerFocus()}>
         <IconButton
@@ -734,6 +733,8 @@ export function PreviewPane() {
               </View>
               <If when={showing()}>
                 <View class="gap-(--space-1) px-(--space-7) pb-(--space-3) pt-(--space-3)">
+                  {/* a compare tab: how the two versions are looked at, over the bar they play on, and going back to before */}
+                  <CompareBar end={<RevertButton />} />
                   {/* the bar has the panel's whole width: it is the one place time is picked and what was said is marked */}
                   <View class="flex-row items-center gap-(--space-3)">
                     <PlayBar d={d()} onDown={takeKeys} />

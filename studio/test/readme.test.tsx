@@ -22,9 +22,7 @@ const LANGS = {
     format: 'Size, frame rate and background',
     feedback: 'Squashes its shape when pressed',
     version: 'End logo up to 260, readable now',
-    reason: 'Too big, it covers the tagline under it',
     step: 'Live footage, textures and glows instead of flat colour, with a slow push in',
-    deselect: 'Clear selection',
   },
   zh: {
     server: 'http://127.0.0.1:8790',
@@ -37,9 +35,7 @@ const LANGS = {
     format: '画幅、帧率和背景',
     feedback: '按下时形状来回变形',
     version: '结尾 logo 放大到 260，看得清',
-    reason: '太大了，压住了下面的标语',
     step: '换成实拍素材、纹理和光效，镜头慢推',
-    deselect: '取消选中',
   },
   // Japanese words on the English project: the Studio's own text is what is checked, not the project's
   ja: {
@@ -53,9 +49,7 @@ const LANGS = {
     format: '画面サイズとフレームレート',
     feedback: '押すと形がぐにゃっと変わる',
     version: 'End logo up to 260, readable now',
-    reason: '大きすぎて下のキャッチコピーを隠している',
     step: 'Live footage, textures and glows instead of flat colour, with a slow push in',
-    deselect: '選択を解除',
   },
   'zh-Hant': {
     server: 'http://127.0.0.1:8791',
@@ -68,9 +62,7 @@ const LANGS = {
     format: '畫幅和幀率',
     feedback: '按下時形狀來回變形',
     version: 'End logo up to 260, readable now',
-    reason: '太大了，壓住了下面的標語',
     step: 'Live footage, textures and glows instead of flat colour, with a slow push in',
-    deselect: '取消選中',
   },
   ko: {
     server: 'http://127.0.0.1:8791',
@@ -83,9 +75,7 @@ const LANGS = {
     format: '화면 크기와 프레임 레이트',
     feedback: '누르면 모양이 찌그러진다',
     version: 'End logo up to 260, readable now',
-    reason: '너무 커서 아래 문구를 가린다',
     step: 'Live footage, textures and glows instead of flat colour, with a slow push in',
-    deselect: '선택 해제',
   },
   es: {
     server: 'http://127.0.0.1:8791',
@@ -98,9 +88,7 @@ const LANGS = {
     format: 'Tamaño y fotogramas por segundo',
     feedback: 'Se deforma al pulsarlo',
     version: 'End logo up to 260, readable now',
-    reason: 'Demasiado grande, tapa el eslogan de abajo',
     step: 'Live footage, textures and glows instead of flat colour, with a slow push in',
-    deselect: 'Quitar selección',
   },
   de: {
     server: 'http://127.0.0.1:8791',
@@ -113,9 +101,7 @@ const LANGS = {
     format: 'Größe und Bildrate',
     feedback: 'Verformt sich beim Drücken',
     version: 'End logo up to 260, readable now',
-    reason: 'Zu groß, verdeckt den Slogan darunter',
     step: 'Live footage, textures and glows instead of flat colour, with a slow push in',
-    deselect: 'Auswahl aufheben',
   },
   fr: {
     server: 'http://127.0.0.1:8791',
@@ -128,9 +114,7 @@ const LANGS = {
     format: "Taille et fréquence d'images",
     feedback: 'Se déforme quand on appuie',
     version: 'End logo up to 260, readable now',
-    reason: 'Trop grand, il cache le slogan dessous',
     step: 'Live footage, textures and glows instead of flat colour, with a slow push in',
-    deselect: 'Désélectionner',
   },
   pt: {
     server: 'http://127.0.0.1:8791',
@@ -143,9 +127,7 @@ const LANGS = {
     format: 'Tamanho e taxa de quadros',
     feedback: 'Deforma quando é pressionado',
     version: 'End logo up to 260, readable now',
-    reason: 'Grande demais, cobre o slogan embaixo',
     step: 'Live footage, textures and glows instead of flat colour, with a slow push in',
-    deselect: 'Limpar seleção',
   },
 } as const;
 type Lang = keyof typeof LANGS;
@@ -255,8 +237,6 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         await compareSetting(app, 'look-wipe');
         await shot(app, 'compare-wipe', lang, scheme, 1500);
         await compareSetting(app, 'look-side');
-        await app.press('id:focus-reject-c:teaser/endcard/logo');
-        await app.type('id:reject-reason', L.reason);
         await shot(app, 'review', lang, scheme, 800);
 
         // a whole step from the history: the flat teaser and the live-footage remake, side by side
@@ -277,24 +257,24 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         // the call to action picked on the preview, its stretch set on the feedback card, then judged
         await pickOnFrame(app, SEEDED.cta);
         await shot(app, 'pick', lang, scheme, 1500);
-        await app.waitFor('id:card-range-to', { timeout: 5000 });
-        await app.drag('id:card-range-to', { x: -60 });
-        await app.press('id:card-bad');
-        await app.type('id:feedback-draft', L.feedback);
+        await app.waitFor('id:toolbar-range-to', { timeout: 5000 });
+        await app.drag('id:toolbar-range-to', { x: -60 });
+        await app.press('id:toolbar-bad');
+        await app.type('id:toolbar-draft', L.feedback);
         await shot(app, 'feedback', lang, scheme, 600);
-        await app.press('id:solo');
+        await app.press('id:toolbar-focus');
         await shot(app, 'solo', lang, scheme, 1200);
-        await app.press('id:solo');
+        await app.press('id:toolbar-focus');
 
         // what was said is ticked on the play bar; a tick opens its comment (the label without the kind before it)
-        await app.press(`label:${L.deselect}`);
+        await app.press('id:toolbar-close');
         await app.press(`id:playbar-ticks >> label:${L.note.replace(/^[^：:]+[：:]\s*/, '')}`);
         await shot(app, 'comments-timeline', lang, scheme, 1500);
 
         // a region circled on the frame
         await app.drag('id:inspector', { x: 220, y: 120 });
         await shot(app, 'circle', lang, scheme, 600);
-        await app.press(`label:${L.deselect}`);
+        await app.press('id:toolbar-close');
 
         // one asset on its own tab, next to the composition
         await app.keyboard.press('mod+k');
@@ -333,7 +313,7 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         await app.press('id:rail-history');
         await app.waitFor('id:history', { timeout: 10000 });
         await app.press(`text:${L.version}`);
-        await app.waitFor('id:version-restore', { timeout: 5000 });
+        await app.waitFor('id:history-looking', { timeout: 5000 });
         await shot(app, 'history', lang, scheme, 800);
 
         await app.press('id:rail-home');

@@ -1,25 +1,24 @@
-// History: every change to what the video is made of, newest first, by the person or an agent (with the conversation
-// turn that made it), as list cards: the steps of one agent's run join into one card. A row opens what changed element
-// by element; one step, or one element of it, can be taken back alone while everything after it stays (a person who
-// kept four steps and dislikes one takes back that one), and any version can be restored, or undone back to just before
-// it. Taking back and restoring are changes of their own, so they can be undone too. A snapshot names the version.
-import { computed, Text, View } from 'nsh';
+// History: every version of what the video is made of, newest first, one row each, by the person or an agent, as a
+// document's version history reads. A row opens that version before and after in the preview (side by side, with the
+// changes outlined); asking for the panel shows the newest one. A version is kept, taken back or restored whole, never
+// element by element: an agent's version still waiting is accepted or rejected from its row, any other one restored
+// from its row, and gone back to just before it from the preview's compare bar. Taking back and restoring are versions
+// of their own, so they can be undone too. A version made for a comment shows that comment's words; a snapshot names
+// the version.
+import { effect, Scroll, signal, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
-import { Button, Hint, IconButton, SplitButton } from '../ui/button';
-import { Chip } from '../ui/chip';
+import { Button, Hint, IconButton } from '../ui/button';
 import { TextField } from '../ui/field';
+import { Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
+import { cornersOf, ListCard } from '../ui/list';
 import { op, type Commit } from '../api';
-import { activeTab, asset, composition, loadVersions, restoreTo, versions } from '../store';
-import { openSide } from '../panels';
-import { accept, badgeOf, batches, changes, focused, unitIcon, loadChanges, openCompare, rollback, sourceOf, unitName, unitState, Verdict } from './review';
-import { cornersOf } from '../ui/list';
-import { chipText } from './compare-words';
-import { fieldName, Tune } from './tune';
-
-export { fieldName };
+import { active, closeTab, composition, loadVersions, restoreTo, timeline, versions } from '../store';
+import { asked, openSide } from '../panels';
+import { accept, batches, changes, loadChanges, openCompare, rollback, sourceOf, unitName } from './review';
+import { CompareBar, comparing, inChat, inline, InlineCompare, target } from './compare';
 import { t as tr } from 'nsh/i18n';
-import { here, scoped, scopedComputed } from '../scope';
+import { here, perScope, scoped } from '../scope';
 import { spot } from '../ui/spot';
 
 const OPS = new Set([
@@ -73,334 +72,175 @@ export function when(at: string) {
   return d.toDateString() === new Date().toDateString() ? hm : `${d.getMonth() + 1}/${d.getDate()} ${hm}`;
 }
 const fileName = (p: string) => p.replace(/^.*\//, '').replace(/\.json$/, '');
-const onlyHere = scoped(true);
-/** The panel lists only what waits for the person (feedback still open, agent steps not looked at), not the history:
- * to tune values and keep or take back, one after another. */
-export const onlyWaiting = scoped(false);
-/** The step feedback is being written on (from its 写反馈): the panel's box below says so, and sends it to the agent. */
-export const writingOn = scoped<{ id: string; title: string } | null>(null);
-const open = scoped<string | null>(null);
-/** Opens the history on one change (from a note's thread). */
-export function showVersion(id: string) {
-  onlyHere.set(false);
-  open.set(id);
-  openSide('history');
-}
 const naming = scoped(false);
 const snapName = scoped('');
-/** Which list shows (this tab's or the whole project's), for the panel's guide to put back. */
-export const historyHere = () => onlyHere();
-/** The panel's guide is done: the list it showed and the name it typed go back. */
-export function resetHistory(here: boolean) {
-  onlyHere.set(here);
+/** The panel's guide is done: the name it typed goes away. */
+export function resetHistory() {
   naming.set(false);
   snapName.set('');
 }
-const openFile = scopedComputed(() => (composition() ? `compositions/${composition()}.json` : asset() ? `assets/${asset()}.json` : null));
-export const shown = scopedComputed(() => {
-  const h = openFile();
-  return onlyHere() && h ? versions().filter((c) => c.op === 'start' || c.changes.some((x) => x.path === h)) : versions();
-});
 
-/** The row the pointer is over: it shows its quiet action (take back this step, or this element), as the timeline's blocks do. */
-const hovered = scoped<string | null>(null);
-/** The element of a step being edited (step id / unit id): its values open under its row. */
-const editingUnit = scoped<string | null>(null);
-const leave = (key: string) => hovered() === key && hovered.set(null);
-/** A step one of whose elements no one has decided on yet: an agent's, in a batch with something still waiting. */
-export function waitsFor(c: Commit) {
-  const b = batches().find((x) => x.pending.length && x.commits.includes(c.id));
-  if (!b || !c.parent) return false;
-  const own = changes()[`${c.parent}..${c.id}`];
-  if (!own) {
-    void loadChanges(c.parent, c.id);
-    return true;
-  }
-  return own.units.some((u) => b.pending.some((p) => p.id === u.id));
+/** A version that has a version before it to be compared with. */
+const comparable = (c: Commit) => !!c.parent && c.op !== 'start';
+/** Opens a version before and after in the preview. */
+export function lookAt(c: Commit) {
+  if (!comparable(c)) return;
+  openCompare({ from: c.parent!, to: c.id, title: commitTitle(c), composition: shownIn(c) });
 }
-/** A step's elements that wait for a decision, with the batch they wait in. */
-function waitingOf(c: Commit) {
-  const b = batches().find((x) => x.pending.length && x.commits.includes(c.id));
-  const own = c.parent ? changes()[`${c.parent}..${c.id}`] : undefined;
-  return b && own ? { b, units: b.pending.filter((p) => own.units.some((u) => u.id === p.id)) } : null;
+/** The composition a version is looked at in: the one open when the version changed it (or changed no composition),
+ * else the first one it changed, so a version is never shown on a composition it did not touch (or on none, before
+ * any is open). */
+function shownIn(c: Commit) {
+  const touched = c.changes.flatMap((x) => /^compositions\/(.+)\.json$/.exec(x.path)?.[1] ?? []);
+  const open = composition();
+  return open && (!touched.length || touched.includes(open)) ? undefined : touched[0];
 }
-/** Keeps, or takes back, all of one step's elements that wait, in one press. */
-export async function decideStep(c: Commit, how: 'accept' | 'rollback') {
-  const w = waitingOf(c);
-  if (!w?.units.length) return;
-  await (how === 'accept' ? accept(w.b.from, w.b.to, w.units) : rollback(w.b.from, w.b.to, w.units));
+/** Opens the history on one version (from a note's thread): before and after in the preview. */
+export function showVersion(id: string) {
+  openSide('history');
+  const c = versions().find((x) => x.id === id);
+  if (c) lookAt(c);
 }
-/** How many of a commit's elements wait for a decision (0 while its changes load). */
-export function waitingIn(c: Commit) {
-  const b = batches().find((x) => x.pending.length && x.commits.includes(c.id));
-  const own = c.parent ? changes()[`${c.parent}..${c.id}`] : undefined;
-  return b && own ? own.units.filter((u) => b.pending.some((p) => p.id === u.id)).length : 0;
-}
-/** An element no one has decided on yet and still as the agent left it. */
-const waiting = (u: { decision?: string; now: string }) => !u.decision && u.now === 'after';
-/** Takes back what a step did, all of it or some elements, keeping everything after it. */
-const takeBack = (c: Commit, units = changes()[`${c.parent}..${c.id}`]?.units ?? []) => (units.length ? rollback(c.parent!, c.id, units) : Promise.resolve());
-
-function Detail(props: { c: Commit }) {
-  const c = props.c;
-  // what the step did, element by element, in words: each opens before and after in the preview, on that element
-  const key = c.parent ? `${c.parent}..${c.id}` : '';
-  if (c.parent && !changes()[key]) void loadChanges(c.parent, c.id);
-  const units = computed(() => changes()[key]?.units ?? []);
-  const title = commitTitle(c);
+/** The version the compare tab in front looks at. */
+const looked = () => (comparing() ? (target()?.to ?? null) : null);
+/** At the end of the compare bar: back to how the project was before the version looked at (a version still waiting is
+ * rejected). */
+export function RevertButton() {
+  const c = () => versions().find((x) => x.id === looked());
   return (
-    <View class="gap-(--space-3) pl-(--space-6) pr-(--space-1) pb-(--space-1)" testID={`version-detail-${c.id}`}>
-      <View class="gap-(--space-1)">
-        {units().map((u) => {
-          const state = () => unitState(u);
-          const on = () => focused() === u.id && activeTab()?.compare?.to === c.id;
-          const k = `${c.id}/${u.id}`;
-          return (
-            <View class="gap-(--space-1)">
-              <View class="flex-row items-center gap-(--space-1)" onMouseEnter={() => hovered.set(k)} onMouseLeave={() => leave(k)}>
-                <Press
-                  onPress={() => openCompare({ from: c.parent!, to: c.id, title, unit: u })}
-                  selected={on()}
-                  // the element being compared keeps its highlight while the pointer still rests on it
-                  class={`min-w-0 flex-1 flex-row items-center gap-(--space-3) rounded-(--radius) px-(--space-2) py-(--space-1) ${on() ? 'bg-secondary-container' : 'hover:bg-accent'}`}
-                  accessibilityLabel={tr('review.compare_unit', { name: unitName(u) })}
-                  testID={`version-unit-${u.id}`}
-                >
-                  <View class={`h-6 w-6 items-center justify-center rounded-(--radius-full) ${badgeOf(u).box}`}>
-                    <Icon name={unitIcon(u)} size={16} tone={badgeOf(u).ink} />
-                  </View>
-                  <Text class="flex-1 truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground">
-                    {chipText(u)}
-                  </Text>
-                  {state() ? <Chip label={state()!.label} icon={state()!.icon} tone={state()!.tone} size="sm" /> : null}
-                </Press>
-                {/* waiting for a look: keep it or not, here; looked at: take it back alone */}
-                <If
-                  when={waiting(u)}
-                  else={
-                    <View class="w-20 flex-row items-center justify-end">
-                      <If when={(hovered() === k || editingUnit() === k) && u.decision !== 'rolled_back' && u.now === 'after'}>
-                        <IconButton
-                          icon="pencil-line"
-                          label={tr('review.edit')}
-                          size="sm"
-                          selected={editingUnit() === k}
-                          onPress={() => {
-                            if (editingUnit() === k) return editingUnit.set(null);
-                            openCompare({ from: c.parent!, to: c.id, title, unit: u });
-                            editingUnit.set(k);
-                          }}
-                          testID={`edit-unit-${u.id}`}
-                        />
-                      </If>
-                      {/* taking an element back is the same ✕ everywhere (here, in the compare, in the reply's card) */}
-                      <Verdict from={c.parent!} to={c.id} u={u} title={title} />
-                    </View>
-                  }
-                >
-                  <Verdict from={c.parent!} to={c.id} u={u} title={title} />
-                </If>
-              </View>
-              {/* going on changing it: the same controls as tuning, appended as a step of the person's own */}
-              <If when={editingUnit() === k}>
-                <Tune u={u} edit={{ from: c.parent!, to: c.id, onDone: () => editingUnit.set(null) }} />
-              </If>
-            </View>
-          );
-        })}
-      </View>
-      {/* the row itself opens before and after; a step still waiting is kept or taken back element by element above, and
-          only a step that is history (looked at) can be taken back whole or gone back to */}
-      <View class="flex-row flex-wrap gap-(--space-2)">
-        <If when={c.op !== 'start'}>
-          <Button
-            label={tr('history.write_feedback')}
-            icon="message-square-plus"
-            variant="tonal"
-            size="sm"
-            onPress={() => writingOn.set({ id: c.id, title })}
-            testID="version-feedback"
-          />
-        </If>
-        <If when={!waitsFor(c)}>
-          {/* taken back whole already: nothing left to take back */}
-          <If when={c.parent && units().some((u) => u.decision !== 'rolled_back' && u.now === 'after')}>
-            <Button label={tr('history.undo_step')} icon="undo-2" variant="tonal" size="sm" onPress={() => void takeBack(c)} testID="version-undo-step" />
-          </If>
-          <Button
-            label={tr('history.restore')}
-            icon="rotate-ccw-clock"
-            variant="text"
-            size="sm"
-            onPress={() => void restoreTo(c.id)}
-            testID="version-restore"
-          />
-          <If when={c.parent}>
-            <Button label={tr('history.before')} icon="clock" variant="text" size="sm" onPress={() => void restoreTo(c.id, true)} testID="version-before" />
-          </If>
-        </If>
-      </View>
-    </View>
+    <If when={c()?.parent && !target()?.chat}>
+      <Button label={tr('history.before')} icon="undo-2" variant="tonal" size="sm" onPress={() => void revertVersion(c()!.id)} testID="compare-revert" />
+    </If>
   );
 }
 
-/** The elements a step changed, by name (its files while they load). */
+/** The batch a version's agent changes wait in, with those of its elements no one has decided on yet. */
+function waitingOf(c: Commit) {
+  const b = batches().find((x) => x.pending.length && x.commits.includes(c.id));
+  if (!b || !c.parent) return null;
+  const own = changes()[`${c.parent}..${c.id}`];
+  if (!own) {
+    void loadChanges(c.parent, c.id);
+    return null;
+  }
+  const units = b.pending.filter((p) => own.units.some((u) => u.id === p.id));
+  return units.length ? { b, units } : null;
+}
+/** An agent's version no one has looked at yet. */
+export const waitsFor = (c: Commit) => !!waitingOf(c);
+/** Keeps, or takes back, a whole version still waiting, in one press. */
+export async function decideVersion(c: Commit, how: 'accept' | 'rollback') {
+  const w = waitingOf(c);
+  if (!w) return;
+  await (how === 'accept' ? accept(w.b.from, w.b.to, w.units) : rollback(w.b.from, w.b.to, w.units));
+}
+/** Goes back to just before a version: a version still waiting is taken back (rejected), any other one the whole project
+ * is restored to how it was before it, as a version of its own. */
+export async function revertVersion(id: string) {
+  const c = versions().find((x) => x.id === id);
+  if (!c?.parent) return;
+  if (waitsFor(c)) return decideVersion(c, 'rollback');
+  await restoreTo(c.id, true);
+}
+
+/** The elements a version changed, by name (its files while they load). */
 function namesOf(c: Commit) {
   const own = c.parent ? changes()[`${c.parent}..${c.id}`] : undefined;
   const all = own ? [...new Set(own.units.map(unitName))] : c.changes.map((x) => fileName(x.path));
   return all.length > 2 ? `${all.slice(0, 2).join('、')} +${all.length - 2}` : all.join('、');
 }
-/** Keep or take back all of a step's waiting elements: one green and red pair, icons only, the count in their names. */
-function StepSplit(props: { c: Commit }) {
-  const n = () => waitingIn(props.c);
-  return (
-    <SplitButton
-      items={[
-        {
-          icon: 'check-check',
-          label: tr('history.accept_step_n', { n: n() }),
-          tone: 'good',
-          onPress: () => void decideStep(props.c, 'accept'),
-          testID: `accept-step-${props.c.id}`,
-        },
-        {
-          icon: 'x',
-          label: tr('history.reject_step_n', { n: n() }),
-          tone: 'bad',
-          onPress: () => void decideStep(props.c, 'rollback'),
-          testID: `reject-step-${props.c.id}`,
-        },
-      ]}
-    />
+/** The comment (or good or bad mark) a version was made for, in its own words: the agent names it, or the comment's
+ * thread names the version. */
+function madeFor(c: Commit) {
+  const tl = timeline();
+  if (!tl) return null;
+  const note = tl.notes.find(
+    (n) => !!c.feedback?.includes(n.id) || !!n.thread?.some((r) => r.commit === c.id) || !!n.attempts?.some((a) => a.commits.includes(c.id)),
   );
+  const text = note?.text ?? tl.examples.find((e) => c.feedback?.includes(e.id))?.note ?? '';
+  return text.trim() || null;
 }
-/** Who made a step, as its icon; a step that waits carries how many of its elements do, on its corner. */
-function Avatar(props: { c: Commit; count?: number }) {
+
+/** Who made a version, as its icon. */
+function Avatar(props: { c: Commit }) {
   const agent = props.c.author.kind === 'agent';
   return (
-    <View class="relative">
-      <View class={`h-6 w-6 items-center justify-center rounded-(--radius-full) ${agent ? 'bg-primary-container' : 'bg-secondary-container'}`}>
-        <Icon name={icon(props.c)} size={14} tone={agent ? 'on-primary-container' : 'on-secondary-container'} />
-      </View>
-      {props.count ? (
-        <View class="absolute -right-(--space-2) -top-(--space-2) h-4 min-w-4 items-center justify-center rounded-(--radius-full) bg-primary px-(--space-1)">
-          <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium tabular-nums text-primary-foreground">
-            {String(props.count)}
-          </Text>
-        </View>
-      ) : null}
+    <View class={`h-6 w-6 items-center justify-center rounded-(--radius-full) ${agent ? 'bg-primary-container' : 'bg-secondary-container'}`}>
+      <Icon name={icon(props.c)} size={14} tone={agent ? 'on-primary-container' : 'on-secondary-container'} />
     </View>
   );
 }
 
-/** One step, a row of its run's list card, on one line: who as the badge (with how many wait), what, the elements it
- * changed, when, and keeping or taking back all that waits. Who and when in words are the row's name and tooltip. */
+/** One version, one row: who as the badge, what, the elements it changed (or the comment it was made for), when. Pressed,
+ * it opens before and after in the preview. Still waiting, it is accepted or rejected whole; otherwise it can be
+ * restored, from its row while the pointer is over it or it is open. */
 export function Row(props: { c: Commit; latest: boolean; index: number; count: number }) {
   const c = props.c;
-  const opened = () => open() === c.id;
-  // an agent's step in a batch no one has looked at yet
+  const over = signal(false);
+  const opened = () => looked() === c.id;
   const waits = () => waitsFor(c);
-  const undoable = () => !!c.parent && c.op !== 'start' && !waits();
+  const why = () => madeFor(c);
   return (
     <View
       class={`${cornersOf(props.index, props.count)} ${opened() ? 'bg-secondary-container' : 'bg-surface-container-highest'} py-(--space-2) pr-(--space-2)`}
-      onMouseEnter={() => hovered.set(c.id)}
-      onMouseLeave={() => leave(c.id)}
+      onMouseEnter={() => over.set(true)}
+      onMouseLeave={() => over.set(false)}
+      testID={`version-row-${c.id}`}
     >
       <View class="min-h-8 flex-row items-center gap-(--space-1)">
         <Press
-          onPress={() => {
-            open.set(opened() ? null : c.id);
-            // a step opens before and after in the preview, to look at and keep or take back there
-            if (!opened() || !c.parent || c.op === 'start') return;
-            openCompare({ from: c.parent, to: c.id, title: commitTitle(c) });
-          }}
+          onPress={() => lookAt(c)}
           selected={opened()}
-          // the guide points at the newest step
+          disabled={!comparable(c)}
+          // the guide points at the newest version
           ref={spot(props.latest ? 'version-latest' : undefined)}
           class="min-w-0 flex-1 flex-row items-center gap-(--space-3) pl-(--space-3) pr-(--space-1)"
           accessibilityLabel={tr('history.row', { title: commitTitle(c), who: who(c), when: when(c.at) })}
           tooltip={<Hint>{[who(c), when(c.at), props.latest ? tr('history.now') : ''].filter(Boolean).join(' · ')}</Hint>}
           testID={`version-${c.id}`}
         >
-          <Avatar c={c} count={waits() ? waitingIn(c) : undefined} />
-          <View class="min-w-0 flex-1 flex-row items-baseline gap-(--space-2)">
-            <Text class="min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
-              {commitTitle(c)}
-            </Text>
-            <Text class="min-w-0 flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-              {c.op !== 'start' ? namesOf(c) : ''}
-            </Text>
-            <Text class="shrink-0 tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{when(c.at)}</Text>
+          <Avatar c={c} />
+          <View class="min-w-0 flex-1 gap-(--space-1)">
+            <View class="min-w-0 flex-row items-baseline gap-(--space-2)">
+              <Text class="min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
+                {commitTitle(c)}
+              </Text>
+              <Text class="min-w-0 flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                {c.op !== 'start' && !why() ? namesOf(c) : ''}
+              </Text>
+              <Text class="shrink-0 tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{when(c.at)}</Text>
+            </View>
+            {/* made for a comment: what was said, so the version reads as its answer */}
+            <If when={why()}>
+              <View class="min-w-0 flex-row items-center gap-(--space-2)" testID={`version-feedback-${c.id}`}>
+                <Icon name="message-square" size={14} tone="muted-foreground" />
+                <Text class="min-w-0 flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{why()!}</Text>
+              </View>
+            </If>
           </View>
         </Press>
-        <If when={waits()}>
-          <StepSplit c={c} />
-        </If>
-        {/* taking back this step alone: shown while the pointer is over it (opened, the detail has it as a button) */}
-        <If when={undoable() && hovered() === c.id && !opened()}>
-          <IconButton
-            icon="undo-2"
-            label={tr('history.undo_step')}
-            size="sm"
-            onPress={async () => {
-              const w = here();
-              if (!changes()[`${c.parent}..${c.id}`]) await loadChanges(c.parent!, c.id);
-              await w.run(() => takeBack(c));
-            }}
-            testID={`undo-step-${c.id}`}
-          />
+        <If
+          when={waits()}
+          else={
+            <If when={comparable(c) && !props.latest && (over() || opened())}>
+              <IconButton icon="rotate-ccw-clock" label={tr('history.restore')} size="sm" onPress={() => void restoreTo(c.id)} testID={`restore-${c.id}`} />
+            </If>
+          }
+        >
+          <IconButton icon="check" label={tr('history.accept')} size="sm" onPress={() => void decideVersion(c, 'accept')} testID={`accept-version-${c.id}`} />
+          <IconButton icon="x" label={tr('history.reject')} size="sm" onPress={() => void decideVersion(c, 'rollback')} testID={`reject-version-${c.id}`} />
         </If>
       </View>
-      <If when={opened()}>
-        <View class="pt-(--space-2)">
-          <Detail c={c} />
-        </View>
-      </If>
     </View>
   );
 }
 
-/** Steps in runs: an agent's batch (or one conversation turn) is one card, anything else a card of its own. */
-export function runsOf(cs: Commit[]) {
-  const keyOf = (c: Commit) => batches().find((b) => b.commits.includes(c.id))?.from ?? (c.author.by ? JSON.stringify(c.author.by) : c.id);
-  const runs: Commit[][] = [];
-  let last = '';
-  for (const c of cs) {
-    const k = keyOf(c);
-    if (runs.length && k === last) runs.at(-1)!.push(c);
-    else runs.push([c]);
-    last = k;
-  }
-  return runs;
+/** The panel header's tool: naming the version now (a snapshot). */
+export function SnapshotButton() {
+  return <IconButton icon="bookmark" label={tr('history.snapshot')} size="sm" selected={naming()} onPress={() => naming.set(!naming())} testID="snapshot" />;
 }
 
-/** Which steps show (this tab's or the whole project's) and naming the version now: the panel's tools for its history. */
-/** The panel header's tools: which changes are listed (this tab's or the whole project's), and keeping a snapshot. */
-export function HistoryScope() {
-  return (
-    <>
-      <IconButton
-        icon={onlyHere() ? 'app-window' : 'layers'}
-        label={onlyHere() ? tr('history.this_tab') : tr('history.whole_project')}
-        size="sm"
-        onPress={() => onlyHere.set(!onlyHere())}
-        testID="history-scope"
-      />
-      <IconButton
-        icon="list-filter"
-        label={onlyWaiting() ? tr('review.show_all') : tr('review.only_waiting')}
-        size="sm"
-        selected={onlyWaiting()}
-        onPress={() => onlyWaiting.set(!onlyWaiting())}
-        testID="history-only-waiting"
-      />
-      <IconButton icon="bookmark" label={tr('history.snapshot')} size="sm" onPress={() => naming.set(!naming())} testID="snapshot" />
-    </>
-  );
-}
-
-/** Naming a snapshot, under the panel's head while the header's bookmark is on. */
+/** Naming a snapshot, at the head of the list while the header's bookmark is on. */
 export function HistoryTools() {
   const snap = async () => {
     const n = snapName().trim();
@@ -430,5 +270,68 @@ export function HistoryTools() {
         <Button label={tr('history.save')} size="sm" onPress={() => void snap()} testID="snapshot-save" />
       </View>
     </If>
+  );
+}
+
+/** Held at the top of the panel while a version is open, as a conversation's name is over it: which version the preview
+ * compares, and closing it. */
+function Looking() {
+  const c = () => versions().find((x) => x.id === looked());
+  return (
+    <If when={c()}>
+      <View
+        class="flex-row items-center gap-(--space-2) rounded-(--radius-lg) bg-surface-container-high py-(--space-1) pl-(--space-3) pr-(--space-1)"
+        testID="history-looking"
+      >
+        <Icon name="git-compare" size={16} tone="muted-foreground" />
+        <Text class="min-w-0 flex-1 truncate text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">
+          {commitTitle(c()!)}
+        </Text>
+        <Text class="shrink-0 tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{when(c()!.at)}</Text>
+        <IconButton icon="x" label={tr('history.close_compare')} size="sm" onPress={() => closeTab(active())} testID="history-looking-close" />
+      </View>
+    </If>
+  );
+}
+
+/** Asking for the panel (its rail switch) shows the newest version before and after, unless a compare is in front
+ * already. Showing at launch asks nothing: the app opens on the composition, not on a compare. */
+const opening = perScope(() => ({ seen: 0 }));
+
+export function HistoryPane() {
+  void loadVersions();
+  const once = opening();
+  effect(() => {
+    const a = asked();
+    const newest = versions().find(comparable);
+    if (a.id !== 'history' || a.n <= once.seen || !newest) return;
+    once.seen = a.n;
+    if (!comparing()) lookAt(newest);
+  });
+  const latest = () => versions()[0]?.id;
+  return (
+    <View class="flex-1" testID="history-pane">
+      {/* held over the list only while a version is compared: nothing, and no room, otherwise */}
+      <If when={looked() || (inline() && !inChat())}>
+        <View class="gap-(--space-2) px-(--space-4) pb-(--space-2) pt-(--space-1)">
+          <Looking />
+          {/* no preview on screen: the version before and after, held in view over the list while it scrolls */}
+          <If when={inline() && !inChat()}>
+            <InlineCompare bar={<CompareBar end={<RevertButton />} />} />
+          </If>
+        </View>
+      </If>
+      <Scroll class="flex-1" contentClass="gap-(--space-2) px-(--space-4) pt-(--space-1) pb-(--space-6)" testID="history">
+        <HistoryTools />
+        <ListCard>
+          {versions().map((c, i) => (
+            <Row c={c} latest={c.id === latest()} index={i} count={versions().length} />
+          ))}
+        </ListCard>
+        <If when={!versions().length}>
+          <Empty icon="rotate-ccw-clock" title={tr('history.empty_title')} body={tr('history.empty_body')} />
+        </If>
+      </Scroll>
+    </View>
   );
 }

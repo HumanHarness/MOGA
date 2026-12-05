@@ -1,5 +1,6 @@
 // Keyboard shortcuts in the focused window, the clock chip that counts in time or frames, and changing a key in Settings.
 import { expect, open, test } from 'nsh/test';
+import { quiet } from './place';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -17,9 +18,8 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
-    // a pick no longer opens the 反馈与历史 panel: the card is in it
-    if (!app.shows('id:history')) await app.press('id:rail-history');
     const clock = () => app.value('id:clock');
+    await quiet(app);
     await app.clear('id:clock');
     await app.type('id:clock', '2');
     await app.submit('id:clock');
@@ -48,13 +48,10 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('label:播放', { timeout: 3000 });
     // C comments on the frame
     await app.keyboard.press('c');
-    await app.waitFor('id:card-path', { timeout: 3000 });
-    // the comment's words have the focus: Escape leaves them first, then lets go of the frame
-    await app.keyboard.press('escape');
-    await app.wait(200);
-    await app.keyboard.press('escape');
+    await app.waitFor('id:selection-toolbar', { timeout: 3000 });
+    await app.press('id:toolbar-close');
     await app.wait(300);
-    expect(app.shows('id:feedback-card')).toBe(false);
+    expect(app.shows('id:selection-toolbar')).toBe(false);
 
     // ⌘, (Ctrl+, off a Mac) opens Settings, and again goes back to the panels
     await app.keyboard.press('mod+,');
