@@ -3,7 +3,7 @@
 import { avatarUrl, type Row } from './base.ts';
 import { manifestTags } from '../ops/tags.ts';
 
-/** A bundle's items counted by kind, and the folder it was packed from; a project's compositions, components and media
+/** A bundle's items counted by kind (a media package's by type), and the folder it was packed from; a project's compositions, components and media
  * counted, with its compositions' names (the cover's first). */
 const bundleOf = (r: Row) => {
   if (r.kind === 'project' && r.manifest) {
@@ -16,10 +16,14 @@ const bundleOf = (r: Row) => {
     if (media) contents.media = media;
     return { contents, compositions: m.compositions ?? [] };
   }
-  if (r.kind !== 'bundle' || !r.manifest) return {};
-  const m = JSON.parse(String(r.manifest)) as { folder?: string; items?: { kind: string }[] };
+  if ((r.kind !== 'bundle' && r.kind !== 'media') || !r.manifest) return {};
+  const m = JSON.parse(String(r.manifest)) as { folder?: string; items?: { kind: string; media?: { type?: string } }[] };
   const contents: Record<string, number> = {};
-  for (const i of m.items ?? []) contents[i.kind] = (contents[i.kind] ?? 0) + 1;
+  // a media package's files by type (image, video, audio), the way its chips show them
+  for (const i of m.items ?? []) {
+    const k = r.kind === 'media' ? (i.media?.type ?? 'media') : i.kind;
+    contents[k] = (contents[k] ?? 0) + 1;
+  }
   return { contents, folder: m.folder };
 };
 

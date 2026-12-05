@@ -234,7 +234,9 @@ fs.writeFileSync(
             ],
             tools: [
               { name: 'mark_example', input: { composition: 'teaser', scope: 'frame', t: 6.2 }, ok: true, at: 0 },
-              { name: 'patch_composition', input: { name: 'teaser' }, ok: true, at: found.length },
+              { name: 'look', input: { composition: 'teaser', element: 'cta', t: 6.2 }, ok: true, at: 0 },
+              // a sticker that was over the button, taken away: gone, its chip cannot be pressed
+              { name: 'patch_composition', input: { name: 'teaser', patch: [{ op: 'remove', path: '/elements/sticker' }] }, ok: true, at: found.length },
               { name: 'set_props', input: { composition: 'teaser', element: 'cta' }, ok: true, at: found.length },
               { name: 'lint', input: { composition: 'teaser' }, ok: true, at: found.length },
             ],

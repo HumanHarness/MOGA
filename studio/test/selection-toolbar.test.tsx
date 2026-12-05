@@ -1,6 +1,7 @@
 // What is picked is talked about on a toolbar over the window, not in the 反馈与历史 panel, which a pick no longer opens:
-// folded two rows, the grip moves it (inside the window, kept where it was left), Enter gives its words the focus, H
-// hides the picked element and F shows it alone. nsh test --target web test/selection-toolbar.test.tsx, against a freshly seeded demo
+// all of it shown at once with no hover (the path, 附近, tags: a touch screen has no hover), the grip moves it (inside
+// the window, kept where it was left), Enter gives its words the focus, H hides the picked element and F shows it
+// alone. nsh test --target web test/selection-toolbar.test.tsx, against a freshly seeded demo
 // (node scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
 import { pickOnFrame, SEEDED } from './place';
@@ -37,9 +38,13 @@ for (const colorScheme of ['light', 'dark'] as const)
     // the panel stays shut: the toolbar is where it is said
     expect(app.shows('id:card-path')).toBe(false);
     expect(app.shows('id:toolbar-range')).toBe(true);
-    expect(app.shows('id:selection-toolbar-more')).toBe(false);
+    // nothing waits for a hover: the path, the elements nearby and the tags are there from the pick on, the pointer
+    // never having been over the toolbar
+    expect(app.shows('id:toolbar-picked')).toBe(true);
+    expect(app.shows('id:create-open')).toBe(true);
+    await app.waitFor('id:toolbar-nearby', { timeout: 5000 });
     await app.wait(400);
-    await app.screenshot(out(`toolbar-folded-${colorScheme}`));
+    await app.screenshot(out(`toolbar-${colorScheme}`));
 
     // F: the element alone, and back
     await app.keyboard.press('f');
@@ -82,11 +87,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.clear('id:toolbar-draft');
     await app.waitUntil(() => actions().y < field().y + field().height, { timeout: 3000 });
 
-    // a pause over it opens it: the path and the tags
-    await app.hover('id:toolbar-grip');
-    await app.waitFor('id:selection-toolbar-more', { timeout: 3000 });
-    await app.wait(400);
-    await app.screenshot(out(`toolbar-open-${colorScheme}`));
     // a new tag or dimension: the words, then 建标签 or 建维度, as tall as the field
     await app.press('id:create-open');
     await app.type('id:create-input', '节奏感');
@@ -94,7 +94,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(300);
     await app.screenshot(out(`toolbar-create-${colorScheme}`));
     await app.press('id:create-cancel');
-    await app.hover('id:stage');
 
     // the grip moves it, never out of the window, and it is kept there
     const before = app.layout('id:selection-toolbar')!;

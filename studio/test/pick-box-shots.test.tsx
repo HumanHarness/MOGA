@@ -18,7 +18,6 @@ const at = async (app: App, t: string) => {
 const pick = async (app: App, layer: string) => {
   if (!app.shows('id:selection-toolbar')) await app.drag('id:inspector', { x: 0, y: 0 });
   await app.waitFor('id:selection-toolbar', { timeout: 5000 });
-  await app.hover('id:toolbar-range');
   await app.waitFor(`id:toolbar-nearby-${layer}`, { timeout: 5000 });
   await app.press(`id:toolbar-nearby-${layer}`);
   await app.wait(400);
