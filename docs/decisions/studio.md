@@ -178,6 +178,7 @@ with WeftCut's MIT notice, as `core/eases.ts` carries Anime.js's.
   main thread posts the frame number and nothing else (budget: under 1 ms a frame). Playing and scrubbing a baked
   stretch then never touch the live stage, which paints only a paused frame and answers picks. On desktop Chromium the
   stage iframe moves to another site so it gets its own process; whether iPad Safari can split it out is to be measured.
+  On the desktop, stored frames are shown by a native component over the stage, not by the web view (below).
 - **Acceptance.** A bench plays and scrubs the sample with baking on and off: the count of long tasks (> 50 ms) and the
   input delay p95 of the Studio's own UI are the same. It runs on an iPad and on a desktop.
 
@@ -203,9 +204,12 @@ its own shaders), and its HTML Motifs are leased paints of Electron's offscreen 
   takes 40 ms p50, 0.9 s p95. The probe's window was visible; WebKit stops painting a view that is hidden or covered,
   so the helper either turns WebKit's window-occlusion detection off (private API) or keeps a small window on screen.
   Open.
-- **nsh 0.8 gives a native module no web view handle and no snapshot.** `studio/ext/moga-native` (Rust, objc2) is
-  where the helper and the capture go; nsh needs a small upstream change to hand it the web view (or to own a hidden
-  web view itself).
+- **No change to nsh is needed.** nsh 0.8 hands no web view of its own to native code, but an app registers its own
+  native components (`#[native_components(macos)]` in the crate `nsh.json` `"rust"` names; `nativeComponent(name, …)`
+  in TSX; `NativeComponent` in `nsh-platform-macos`). So the desktop gets two pieces of its own: the bake helper, a
+  small executable the app starts, which hosts its WKWebView (or WebView2) and writes the files; and a native
+  component `moga.baked` laid over the stage, whose layer shows a frame decoded on a background queue (the app's main
+  thread only sets the layer's contents). Neither the stage's web view nor any JavaScript is on the way.
 - **`ops/frame-grab.ts` only at scale 1**: below it, renders fall back to `page.screenshot` (`ops/render.ts`
   `grabberR`). Baking from the render pipeline grabs at 1:1 and scales down, so it never takes a screenshot.
 - The old blocker stays true for the browser: an in-page picture of the stage (snapdom, Chromium's HTML-in-Canvas)
