@@ -6,8 +6,8 @@ import crypto from 'node:crypto';
 import { MG, REPO } from './project.ts';
 import type { Compiled, CompiledGroup } from '../core/types.ts';
 
-// 5: render pages are flat (no compositing layer per element), so frames drawn before are not the same
-const CACHE_VERSION = 5;
+// 6: a nested composition is in a frame's key by the frame of it that shows there, not in every frame's
+const CACHE_VERSION = 6;
 const STAGE_FILES = ['stage.html', 'runtime.ts', 'protocol.ts', 'adjust.ts', 'm3e.css', '../core/core.ts', '../core/relative.ts', '../core/grade.ts'].map(
   (f) => `runtime/${f}`,
 );
@@ -81,19 +81,58 @@ export function frameKeys(
     v: CACHE_VERSION,
     code: stageCodeHash(),
     meta: { w: c.meta.width, h: c.meta.height, fps, bg: c.meta.background, fonts: fileStamps(o.dir, c.meta.fonts, stat) },
-    // what nested compositions paint (their documents and files); which of their frames shows follows the outer time
-    nested: Object.entries(c.nested || {}).map(([name, n]) => [name, n.meta, n.groups.map(scene)]),
     tokens: c.tokens,
     theme: o.theme || c.meta.theme,
     scale: o.scale,
     // a PNG with alpha is not the JPEG of the same frame
     quality: o.alpha ? 'alpha' : o.quality,
   });
-  const sceneHashes = new Map(c.groups.map((s) => [s.id, sha1(scene(s))]));
-  return frames.map((n) =>
-    sha1([
-      global,
-      MG.groupsAt(c, n / fps).map((x) => [sceneHashes.get(x.group.id), x.group.index, Math.round(x.lt * fps), x.pin, x.inType, x.pout, x.outType]),
-    ]),
-  );
+  // A composition's frame n, by what its groups paint there and, for each nested composition drawn on it, the key of
+  // the frame of that composition that shows (nestedTime: its in, start, rate, loop and hold), so an edit to a nested
+  // composition renders again only the frames that show what changed. The film and its nested compositions share one
+  // keyer each; a composition met again inside itself stands for itself.
+  const keyers = new Map<Compiled, (n: number) => string>();
+  const open = new Set<Compiled>();
+  const keyer = (k: Compiled): ((n: number) => string) => {
+    const known = keyers.get(k);
+    if (known) return known;
+    const kfps = k.meta.fps;
+    const hashes = new Map(k.groups.map((s) => [s.id, sha1(scene(s))]));
+    const head = k === c ? global : sha1([k.meta, fileStamps(o.dir, k.meta.fonts, stat)]);
+    const memo = new Map<number, string>();
+    const nestedOn = (g: CompiledGroup, t: number) =>
+      g.layers.flatMap((l) => {
+        const child = typeof l.props.composition === 'string' ? c.nested?.[l.props.composition] : undefined;
+        if (!child || !MG.layerLive(l, g, t)) return [];
+        const ct = MG.nestedTime(l.props, t - l.start, child);
+        const at = ct === null ? null : Math.round(ct * child.meta.fps);
+        return [[l.id, at === null ? null : open.has(child) ? l.props.composition : keyer(child)(at)]];
+      });
+    const key = (n: number) => {
+      let v = memo.get(n);
+      if (v === undefined) {
+        open.add(k);
+        const t = n / kfps;
+        v = sha1([
+          head,
+          MG.groupsAt(k, t).map((x) => [
+            hashes.get(x.group.id),
+            nestedOn(x.group, t),
+            x.group.index,
+            Math.round(x.lt * kfps),
+            x.pin,
+            x.inType,
+            x.pout,
+            x.outType,
+          ]),
+        ]);
+        open.delete(k);
+        memo.set(n, v);
+      }
+      return v;
+    };
+    keyers.set(k, key);
+    return key;
+  };
+  return frames.map(keyer(c));
 }
