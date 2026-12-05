@@ -1,5 +1,5 @@
 // Settings › Diagnostics › Performance: after a film played, the last minute's frames and the stage's still share
-// show; 录 10 秒 brings the recording bar over the project, 开始 plays and records, and 查看结果 shows the ten seconds. Serve any project on the default port (`pnpm serve`), then run this.
+// show; 录制 brings the recording bar over the project, 开始录制 plays and records ten seconds, and 查看结果 shows the ten seconds. Serve any project on the default port (`pnpm serve`), then run this.
 import { expect, open, test } from 'nsh/test';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });

@@ -544,7 +544,7 @@ function App() {
       <GuideLayer />
       {/* what is picked, said about right there: over where the snack bar shows */}
       <SelectionToolbar />
-      {/* 录 10 秒: a bar to find the stretch that stutters, then play and record it (Settings › Diagnostics) */}
+      {/* 录制: a bar to find the stretch that stutters, then play and record it (Settings › Diagnostics) */}
       <PerfRecorder />
       {/* what a shortcut just did (撤回了…), for a moment, and an error until it is closed, over the bottom of the window */}
       {/* a phone shows it over its section, above the bar (features/phone.tsx) */}

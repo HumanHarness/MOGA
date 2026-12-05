@@ -1,6 +1,6 @@
-// 录 10 秒 (Settings › Diagnostics › Performance) as a floating bar over the whole Studio, as a screen recorder's: pressed
+// 录制 (Settings › Diagnostics › Performance) as a floating bar over the whole Studio, as a screen recorder's: pressed
 // in Settings, it closes Settings and waits, so a person can go back to the project and put the playhead where it
-// stutters; 开始 then plays from there and records ten seconds (停止 ends it sooner), and the bar says when it is done
+// stutters; 开始录制 then plays from there and records ten seconds (停止 ends it sooner), and the bar says when it is done
 // and takes them back to the result. It stays inside the window wherever it is dragged.
 import { signal, Text, View, type ViewRef } from 'nsh';
 import { t as tr } from 'nsh/i18n';

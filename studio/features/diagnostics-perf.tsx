@@ -1,6 +1,6 @@
 // Settings › Diagnostics › Performance: what the probe (../perf.ts) saw in the last minute, while something played or
 // came in: frames a second and the late ones, long main-thread work, the stage's elements painted exactly as the frame
-// before, and the parts of the UI that redrew and updated most. 录 10 秒 brings a floating bar (perf-recorder.tsx) to
+// before, and the parts of the UI that redrew and updated most. 录制 brings a floating bar (perf-recorder.tsx) to
 // find the stretch that stutters, play it and record ten seconds, shown here alone. Read-only: it changes nothing it measures.
 import { cleanup, signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
