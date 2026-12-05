@@ -3,7 +3,8 @@
 // Storage `moga.phone` = on (the pictures and tests take a phone's size in a desktop browser). Known before the window
 // draws (`decided`), so a live composer is never swapped for another layout under the person's thumb.
 import { computed, platform, signal, Storage } from 'nsh';
-import { scoped } from '../scope';
+import { createNavStack, type NavStackState } from 'nsh/base';
+import { perScope, scoped } from '../scope';
 
 const onPhone = platform.idiom === 'phone';
 const forced = signal(false);
@@ -19,19 +20,49 @@ export const phone = computed(() => onPhone || forced());
 export const PHONE_SECTIONS = ['chat', 'library', 'history', 'exports', 'settings'] as const;
 export type PhoneSectionId = (typeof PHONE_SECTIONS)[number];
 
+/** Routes in the phone's native navigation stack (`NavStack`): the bottom-bar shell at the root, and secondary pages
+ * pushed over it with the platform's own transition (iOS UINavigationController swipe-back, Android predictive back). */
+export type PhoneRoute = { kind: 'tabs' } | { kind: 'preview' } | { kind: 'settings'; section: string };
+
+/** This window's phone navigation stack, starting at the bottom-bar tabs shell. */
+export const phoneStack: () => NavStackState<PhoneRoute> = perScope(() => createNavStack<PhoneRoute>([{ kind: 'tabs' }]));
+
 /** The section showing on a phone, by its place in the bar. */
 export const phoneSection = scoped(0);
-/** Whether the phone's full-screen preview is open over the active section. */
-export const phonePreviewOpen = scoped(false);
+/** Whether the phone's full-screen preview is currently pushed on the navigation stack. */
+export const phonePreviewOpen = () =>
+  phoneStack()
+    .routes()
+    .some((r) => r.kind === 'preview');
 /** The id of the section showing in the phone's bar. */
 export const phoneSectionId = (): PhoneSectionId => PHONE_SECTIONS[phoneSection()] ?? 'chat';
-/** Shows a section by its id (`chat`, `library`, `history`, `exports`, `settings`) and closes any open preview. */
+/** Shows a section by its id (`chat`, `library`, `history`, `exports`, `settings`) and pops back to the tabs root. */
 export function showSection(id: string) {
-  phonePreviewOpen.set(false);
+  const stack = phoneStack();
+  if (stack.routes().length > 1) stack.popToRoot();
   const k = PHONE_SECTIONS.indexOf(id as PhoneSectionId);
   if (k >= 0) phoneSection.set(k);
 }
-/** Opens the full-screen preview on a phone. */
-export const openPhonePreview = () => phonePreviewOpen.set(true);
-/** Closes the full-screen preview on a phone, returning to the section behind it. */
-export const closePhonePreview = () => phonePreviewOpen.set(false);
+/** Pushes the full-screen preview onto the phone's native navigation stack. */
+export function openPhonePreview() {
+  const stack = phoneStack();
+  if (stack.routes().at(-1)?.kind === 'preview') return;
+  stack.push({ kind: 'preview' });
+}
+/** Pops the full-screen preview off the phone's native navigation stack. */
+export function closePhonePreview() {
+  const stack = phoneStack();
+  if (stack.routes().at(-1)?.kind === 'preview') stack.pop();
+}
+/** Pushes a Settings detail page onto the phone's native navigation stack. */
+export function openPhoneSettingsPage(section: string) {
+  const stack = phoneStack();
+  const top = stack.routes().at(-1);
+  if (top?.kind === 'settings' && top.section === section) return;
+  stack.push({ kind: 'settings', section });
+}
+/** Pops the current Settings detail page off the phone's native navigation stack. */
+export function closePhoneSettingsPage() {
+  const stack = phoneStack();
+  if (stack.routes().at(-1)?.kind === 'settings') stack.pop();
+}
