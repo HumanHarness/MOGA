@@ -109,6 +109,8 @@ export function itemOut(it: Item, hash: string, origin: string) {
     ...(placeholders && Object.keys(placeholders).length ? { placeholders } : {}),
     ...(audio ? { audio: at(PREVIEW_FILES.audio) } : {}),
     ...(sprite ? { sprite: at(PREVIEW_FILES.sprite) } : {}),
+    // the file itself, whole, for use outside MOGA
+    ...(it.kind === 'media' ? { file: at('file') } : {}),
   };
 }
 
@@ -214,3 +216,72 @@ export const itemPreviewKeys = (hash: string, items: string | null) =>
       (file) => previewKey({ hash, kind: it.kind, name: it.name, file }),
     ),
   );
+
+const MIME: Record<string, string> = {
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  webm: 'video/webm',
+  mov: 'video/quicktime',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  m4a: 'audio/mp4',
+  aac: 'audio/aac',
+  ogg: 'audio/ogg',
+  oga: 'audio/ogg',
+  opus: 'audio/ogg',
+  flac: 'audio/flac',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  avif: 'image/avif',
+  svg: 'image/svg+xml',
+};
+
+/** /v1/items/<hash>/media/<name>/file: one media file of a listed version, whole, parsed; null for anything else. */
+export function mediaFilePath(pathname: string): { hash: string; name: string } | null {
+  const m = /^\/v1\/items\/(sha256-[0-9a-f]{64})\/media\/([^/]+)\/file$/.exec(pathname);
+  if (!m) return null;
+  try {
+    const name = decodeURIComponent(m[2]);
+    return isMediaName(name) ? { hash: m[1], name } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** One media file of a listed version, its pieces streamed one after another as the whole file, so an agent or a page
+ * outside MOGA takes just that sound or picture. It counts a download of its package (count). */
+export async function mediaFile(env: Env, p: NonNullable<ReturnType<typeof mediaFilePath>>, count: (name: string) => void): Promise<Response> {
+  const v = await env.DB.prepare(
+    `SELECT v.name, v.manifest FROM versions v JOIN packages p ON p.name = v.name WHERE v.hash = ? AND v.state = 'listed' AND p.listed = 1 LIMIT 1`,
+  )
+    .bind(p.hash)
+    .first<{ name: string; manifest: string }>();
+  if (!v) return fail(404, 'no such package, or it is off the Hub');
+  const m = JSON.parse(v.manifest) as { remote?: Record<string, { size: number; chunks: string[] }> };
+  const r = m.remote?.[`media/${p.name}`];
+  if (!r) return fail(404, `no media ${p.name} kept apart in this package (import it with MOGA)`);
+  count(v.name);
+  const body = new ReadableStream<Uint8Array>({
+    async start(c) {
+      for (const h of r.chunks) {
+        const o = await env.BLOBS.get(`chunks/${h.slice(7)}`);
+        if (!o) return c.error(new Error(`a piece of ${p.name} is missing`));
+        c.enqueue(new Uint8Array(await o.arrayBuffer()));
+      }
+      c.close();
+    },
+  });
+  const file = p.name.split('/').pop()!;
+  return new Response(body, {
+    headers: {
+      'content-type': MIME[p.name.split('.').pop()!.toLowerCase()] ?? 'application/octet-stream',
+      'content-length': String(r.size),
+      'content-disposition': `inline; filename="${file.replace(/"/g, '')}"`,
+      'cache-control': 'public, max-age=31536000, immutable',
+      ...cors,
+    },
+  });
+}

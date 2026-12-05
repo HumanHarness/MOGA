@@ -4,7 +4,8 @@
 // publishes this one, as the 工程 menu's item does); each card keeps its own button. Enter searches, a cleared field
 // lists everything again, and the next page comes as the list scrolls near its end. Browsing and importing need no
 // account (signing in is for publishing), so it works signed out. A card's cover or title opens the package's detail
-// view over the list (market-detail.tsx).
+// view over the list (market-detail.tsx). Under the chips, the Marketplace's hot tags (market-tags.tsx), one of which
+// narrows the list.
 import { effect, Scroll, signal, untracked, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
@@ -13,6 +14,7 @@ import { TextField } from '../ui/field';
 import { registerPanel } from '../panels';
 import { bind, onScope } from '../scope';
 import { MarketDetail } from './market-detail';
+import { HotTags } from './market-tags';
 import { loadMore, OnlineList, useOnline, type HubCard } from './online';
 import { filterLabel, kindIcon, kindInk, PACKAGE_FILTERS, type PackageFilter } from './package-kinds';
 import { startPublishWhole } from './publish';
@@ -25,9 +27,11 @@ export function MarketPane() {
   const typed = signal('');
   const query = signal('');
   const filter = signal<PackageFilter>('all');
+  /** the hot tag the list is narrowed to ('' none) */
+  const tag = signal('');
   // the package whose detail view covers the list (which keeps its scroll underneath)
   const open = signal<HubCard | null>(null);
-  const o = useOnline({ q: query, sort: 'hot', kind: filter, open });
+  const o = useOnline({ q: query, sort: 'hot', kind: filter, tag, open });
   const type = (v: string) => {
     typed.set(v);
     if (!v.trim() && query()) query.set('');
@@ -54,7 +58,7 @@ export function MarketPane() {
                 icon={kindIcon(f)}
                 ink={kindInk(f)}
                 selected={filter() === f}
-                onPress={() => filter.set(f)}
+                onPress={() => (filter.set(f), tag.set(''))}
                 testID={`market-kind-${f}`}
               />
             ))}
@@ -64,6 +68,7 @@ export function MarketPane() {
             <Button label={tr('market.publish_project')} icon="upload" variant="text" size="sm" onPress={startPublishWhole} testID="market-publish-project" />
           ) : null}
         </View>
+        <HotTags kind={filter} picked={tag} onPick={tag.set} testID="market-tags" />
         <TextField
           value={typed()}
           onChange={type}

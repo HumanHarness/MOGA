@@ -1,6 +1,6 @@
 // The Hub as a remote MCP server (docs/decisions/hub.md#agents): an agent anywhere finds a motion component, reads it,
 // and takes its code or its design tokens, with no account and no MOGA. Streamable HTTP, stateless: each POST /mcp is
-// one JSON-RPC message answered with JSON (no session, no SSE stream), which is all four read-only tools need.
+// one JSON-RPC message answered with JSON (no session, no SSE stream), which is all its read-only tools need.
 //   claude mcp add --transport http moga https://hub.trymoga.app/mcp
 // Each tool answers from the Hub's own public routes (route), so it says exactly what /v1/items, /r/ and /t/ say.
 import { CLI_JS, CLI_TGZ } from '../packages/cli/dist/files.gen.ts';
@@ -49,6 +49,22 @@ export const TOOLS = [
       properties: {
         name: { type: 'string', description: `${PRESET_SLUG} (default) or a package` },
         format: { type: 'string', enum: ['css', 'tailwind', 'json'], description: 'Default css.' },
+      },
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: 'search_media',
+    title: 'Search sound effects, music, pictures and video',
+    description:
+      'Search the media on MOGA Hub: sound effects (whooshes, pops, clicks, risers, impacts, glitches, transitions…), music, pictures and video, by words in their title, description or tags. type narrows to image, video or audio; use to what it is for (sfx, music, voice, ambience; footage, loop, overlay; photo, illustration, texture, icon, background). Each result has its duration, size, licence and credit, a preview to hear or see, and its file URL (the file itself, free to use; credit the author when the licence is CC-BY). In MOGA, import it with the import command given.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Words to match, e.g. "whoosh slide-in"; empty lists the most recent.' },
+        type: { type: 'string', enum: ['image', 'video', 'audio'] },
+        use: { type: 'string', description: 'sfx, music, voice, ambience, footage, loop, overlay, photo, illustration, texture, icon or background' },
+        limit: { type: 'number', description: 'At most this many, 1 to 50. Default 20.' },
       },
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -136,6 +152,43 @@ The player items are player, player-react and player-remotion at the Hub's root 
     if (!r.ok) return text(`${path}: ${((await r.json()) as { error?: string }).error ?? r.status}`, true);
     return text(await r.text());
   }
+  if (name === 'search_media') {
+    const limit = Math.min(50, Math.max(1, Number(a.limit) || 20));
+    const qs = new URLSearchParams({ kind: 'media', limit: String(limit), q: String(a.query ?? '') });
+    if (a.type) qs.set('type', String(a.type));
+    if (a.use) qs.set('use', String(a.use));
+    const r = await route(`/v1/items?${qs}`);
+    if (!r.ok) return text(((await r.json()) as { error?: string }).error ?? String(r.status), true);
+    const { items } = (await r.json()) as {
+      items: {
+        name: string;
+        title?: string;
+        description?: string;
+        media?: { type?: string; use?: string; duration?: number; width?: number; height?: number; loop?: unknown; bpm?: number; credit?: unknown };
+        audio?: string;
+        sprite?: string;
+        previews?: Record<string, string>;
+        file?: string;
+        package: { name: string; version: string; license?: string };
+      }[];
+    };
+    if (!items.length) return text(`No media matches "${a.query ?? ''}".`);
+    const out = items.map((i) => {
+      const { peaks: _peaks, ...media } = (i.media ?? {}) as Record<string, unknown>;
+      return {
+        name: i.name,
+        title: i.title,
+        description: i.description,
+        ...media,
+        package: `${i.package.name}@${i.package.version}`,
+        license: i.package.license,
+        file: i.file,
+        preview: i.audio ?? i.sprite ?? i.previews?.light,
+        import: `moga hub_import ${i.package.name} --items media:${i.name}`,
+      };
+    });
+    return text(JSON.stringify(out, null, 2));
+  }
   if (name === 'read_spec') return text(MOTION_SPEC);
   return null;
 }
@@ -153,7 +206,8 @@ export async function llmsTxt(origin: string, route: Route): Promise<string> {
 - Import it in a page with no build: \`import X from '${origin}/m/<name>.js'\` and \`import preset from '${origin}/m/theme.js'\`, then \`X.mount(element, { preset, duration: 5, props }).play()\`.
 - React: ${origin}/r/player-react.json (\`<Motion>\`). Remotion: ${origin}/r/player-remotion.json (\`<MotionClip>\`). HyperFrames: \`follow(player, { start })\` from ${origin}/m/hyperframes.js.
 - Design tokens: ${origin}/t/${PRESET_SLUG}.css (CSS variables, light and dark), .tailwind.css (Tailwind v4), .json (DTCG).
-- MCP server (streamable HTTP, no auth): ${origin}/mcp, tools search_components, get_component, get_tokens, read_spec.
+- MCP server (streamable HTTP, no auth): ${origin}/mcp, tools search_components, get_component, get_tokens, search_media, read_spec.
+- Sound effects, music, pictures and video: ${origin}/v1/items?kind=media&type=<image|video|audio>&use=<sfx|music|…>&q=<words> (JSON, each with a preview and its file URL; credit the author when its licence is CC-BY).
 - Search: ${origin}/v1/items?kind=component&q=<words> (JSON, each with install and module URLs).
 
 ## Docs
@@ -213,7 +267,7 @@ async function mcpRoute(req: Request, u: URL, route: Route): Promise<Response | 
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'motioncn', title: 'MOGA Hub: motion components', version: '1.0.0' },
         instructions:
-          'Find motion components with search_components, then get_component for its code and how to play it (web page, React, Remotion, HyperFrames). get_tokens gives the colours, corners and type as CSS or Tailwind. Everything is free and needs no account.',
+          'Find motion components with search_components, then get_component for its code and how to play it (web page, React, Remotion, HyperFrames). get_tokens gives the colours, corners and type as CSS or Tailwind. search_media finds sound effects, music, pictures and video, each with its file. Everything is free and needs no account.',
       });
       break;
     }
