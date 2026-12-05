@@ -35,6 +35,8 @@ export type Row = {
   detail: string;
   folder: string;
   tags: string[];
+  /** What describe said it shows (its text), for what can be described. */
+  described?: string;
   good?: number;
   bad?: number;
   verdict?: 'good' | 'bad';

@@ -59,6 +59,8 @@ export type HubCard = {
   license: string;
   /** What the Marketplace finds it by (ops/tags.ts); an older Hub sends none. */
   tags?: string[];
+  /** A component package: what it shows, as describe said it where it was packed. */
+  described?: string;
   version: string;
   hash: string;
   size: number;

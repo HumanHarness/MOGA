@@ -164,6 +164,25 @@ export function checkTag(tag: string): void {
   if (RESERVED.test(tag)) throw new Error(`"${tag}" is reserved (moga- names are MOGA's own)`);
 }
 
+/** What an item shows, in words (descriptions.ts): carried in a manifest outside the hash, so the Marketplace and an
+ * agent read what a thing is without downloading it, and an import writes it back where the project had none. */
+export type Described = { text: string; spans?: { from: number; to: number; text: string }[] };
+/** A described as a manifest may carry it: text up to 2,000 characters, at most 50 spans; anything else is dropped. */
+export function checkDescribed(v: unknown): Described | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const d = v as { text?: unknown; spans?: unknown };
+  const text = typeof d.text === 'string' ? d.text.trim().slice(0, 2000) : '';
+  if (!text) return undefined;
+  const spans = (Array.isArray(d.spans) ? d.spans : [])
+    .filter(
+      (m): m is { from: number; to: number; text: string } =>
+        !!m && Number.isFinite(m.from) && Number.isFinite(m.to) && typeof m.text === 'string' && !!m.text.trim(),
+    )
+    .slice(0, 50)
+    .map((m) => ({ from: +m.from, to: +m.to, text: m.text.trim().slice(0, 300) }));
+  return { text, ...(spans.length ? { spans } : {}) };
+}
+
 export type BundleManifest = {
   format: 1;
   kind: 'bundle';
@@ -194,6 +213,8 @@ export type ManifestItem = {
   title?: string;
   description?: string;
   media?: MediaInfo;
+  /** What it shows, as describe said it where it was packed (text and spans; outside the hash). */
+  described?: Described;
 };
 
 /** Pictures, video and sound in one package: a bundle's shape, every item media. */
@@ -245,6 +266,8 @@ export type Manifest = {
   license: string;
   /** What the Marketplace finds it by (tags.ts), put on the component where it is imported. Outside the hash. */
   tags?: string[];
+  /** What the component shows, as describe said it (outside the hash). */
+  described?: Described;
   /** Each file in the component's folder, by its path there, with the sha256 of its bytes. */
   files: Record<string, string>;
   /** sha256 of every path and file hash together (contentHash): the one value that names this content. */
@@ -319,7 +342,12 @@ export function readAny(bytes: Uint8Array): {
   // tags are words to find it by, never part of its content: whatever a manifest says is read as tags.ts writes them
   if (m.tags !== undefined) m.tags = normaliseTags(m.tags);
   if ((m.kind === 'bundle' || m.kind === 'media') && Array.isArray(m.items))
-    for (const i of m.items) if (i && typeof i === 'object' && i.tags !== undefined) i.tags = normaliseTags(i.tags);
+    for (const i of m.items)
+      if (i && typeof i === 'object') {
+        if (i.tags !== undefined) i.tags = normaliseTags(i.tags);
+        if (i.described !== undefined) i.described = checkDescribed(i.described);
+      }
+  if (m.kind === 'component' && m.described !== undefined) m.described = checkDescribed(m.described);
   const prefix = prefixOf(m.kind);
   if (!m.files || typeof m.files !== 'object') throw new Error('the package lists no files');
   const files: Record<string, Uint8Array> = {};
@@ -508,6 +536,8 @@ export type PackageItem = {
   name: string;
   title: string;
   description: string;
+  /** what the Marketplace finds it by */
+  tags?: string[];
   /** a token's $type and $value (a plain value only), so a listing can draw it: a colour as a swatch */
   type?: string;
   value?: string;
@@ -568,6 +598,16 @@ export function itemsOf(m: AnyManifest, files: Record<string, Uint8Array>): Pack
       description = str(t.$description) || [str(t.$type), value].filter(Boolean).join(' · ');
       extra = { ...(str(t.$type) ? { type: str(t.$type) } : {}), ...(value ? { value } : {}) };
     }
-    return { kind: i.kind, name: i.name, title: title || i.name, description, ...extra };
+    // what describe said of it, where it was packed, says more than the file itself (a media file's is only its kind)
+    const said = m.kind === 'component' ? m.described : (i as { described?: Described }).described;
+    const tags = m.kind === 'component' ? m.tags : (i as { tags?: string[] }).tags;
+    return {
+      kind: i.kind,
+      name: i.name,
+      title: title || i.name,
+      description: said ? said.text.slice(0, 500) : description,
+      ...(tags?.length ? { tags } : {}),
+      ...extra,
+    };
   });
 }
