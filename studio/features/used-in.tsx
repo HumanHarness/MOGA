@@ -26,10 +26,16 @@ const pending = scoped<{ composition: string; element: string; at: number } | nu
 const titleOf = (name: string) => info()?.compositions.find((c) => c.name === name)?.title || name;
 const keyOf = (u: Use) => `${u.composition}#${u.element}`;
 
+/** The composition the uses were last asked for: another one's uses go at once, never shown while its own load. */
+const askedFor = scoped('');
 scopeEffect(() => {
   const c = composition();
   revision();
-  if (!c) return uses.set([]);
+  if (untracked(askedFor) !== c) {
+    askedFor.set(c);
+    uses.set([]);
+  }
+  if (!c) return;
   const w = here();
   void op<Use[]>('used_in', { composition: c })
     .then((all) => w.run(() => untracked(composition) === c && uses.set(all)))
