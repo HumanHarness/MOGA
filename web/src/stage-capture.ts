@@ -5,6 +5,7 @@
 // an element into a canvas itself (HTML-in-Canvas, Chromium 157+), snapdom uses that instead of the SVG image.
 import { snapdom } from '@zumer/snapdom';
 import { MATTE } from '../../core/ground.ts';
+import { textZoom, unzoomed } from '../../runtime/text-zoom.ts';
 
 type W = Window & { mogaCapture(scale: number, alpha?: boolean): Promise<HTMLCanvasElement>; mogaSettled(): Promise<void> };
 const w = window as unknown as W;
@@ -14,7 +15,25 @@ const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 w.mogaSettled = async () => {
   await document.fonts.ready;
   const imgs = [...document.querySelectorAll<HTMLImageElement>('#stage img')];
-  await Promise.all(imgs.map((i) => (i.complete ? i.decode().catch(() => {}) : new Promise((r) => i.addEventListener('load', r, { once: true })))));
+  await Promise.all(
+    imgs.map((i) =>
+      i.complete
+        ? i.decode().catch(() => {})
+        : new Promise<void>((r) => {
+            const done = () => r();
+            i.addEventListener(
+              'load',
+              () =>
+                void i
+                  .decode()
+                  .catch(() => {})
+                  .finally(done),
+              { once: true },
+            );
+            i.addEventListener('error', done, { once: true });
+          }),
+    ),
+  );
   const videos = [...document.querySelectorAll<HTMLVideoElement>('#stage video')];
   await Promise.all(videos.map((v) => (v.seeking ? new Promise((r) => v.addEventListener('seeked', r, { once: true })) : null)));
   // custom elements update on a microtask or the next frame
@@ -45,6 +64,30 @@ function codePictures(stage: HTMLElement): () => void {
   return () => undo.forEach((u) => u());
 }
 
+// snapdom copies each element's computed font size into the picture, which the page's text zoom has already multiplied
+// (runtime/text-zoom.ts), and the SVG it draws is zoomed again as it is painted. So every cloned element is given its
+// original's computed size divided by the zoom (inline, over whatever snapdom kept of the element's own style), and so
+// are the sizes in the classes snapdom wrote (pseudo-elements); its `text-size-adjust: 100%` is turned off too.
+const FONT_SIZE = /font-size:\s*([0-9.]+)px/gi;
+const unzoomCss = (css: string, z: number) => css.replace(FONT_SIZE, (_, n: string) => `font-size:${unzoomed(parseFloat(n), z)}`);
+const NO_TEXT_ZOOM = {
+  name: 'moga-no-text-zoom',
+  pure: true,
+  afterClone(ctx: { classCSS?: string; nodeMap?: unknown }) {
+    const z = textZoom();
+    let css = ctx.classCSS ?? '';
+    if (z !== 1) {
+      css = `${unzoomCss(css, z)}foreignObject>div{font-size:${unzoomed(16, z)};}`;
+      for (const [clone, original] of ctx.nodeMap instanceof Map ? (ctx.nodeMap as Map<Node, Node>) : []) {
+        if (!(original instanceof Element) || !(clone instanceof Element) || !('style' in clone)) continue;
+        const px = parseFloat(getComputedStyle(original).fontSize);
+        if (px) (clone as HTMLElement).style.setProperty('font-size', unzoomed(px, z));
+      }
+    }
+    ctx.classCSS = `${css}foreignObject>div,foreignObject>div *{-webkit-text-size-adjust:none!important;text-size-adjust:none!important;}`;
+  },
+};
+
 w.mogaCapture = async (scale: number, alpha = false) => {
   const stage = document.getElementById('stage')!;
   const was = stage.style.transform;
@@ -55,7 +98,7 @@ w.mogaCapture = async (scale: number, alpha = false) => {
     // phone drew a 720p frame at 2160p, nine times the pixels, and ran Safari out of memory on a 1080p film).
     // html-in-canvas: where the browser has it (Chromium 157+), the browser paints the stage itself, about five times
     // faster than drawing it as an SVG image and the same pixels; elsewhere (Safari) snapdom draws the SVG as before
-    const shot = await snapdom(stage, { scale, dpr: 1, embedFonts: true, cache: 'soft', engine: 'html-in-canvas' });
+    const shot = await snapdom(stage, { scale, dpr: 1, embedFonts: true, cache: 'soft', engine: 'html-in-canvas', plugins: [NO_TEXT_ZOOM] });
     const pic = await shot.toCanvas();
     // a transparent render keeps what is see-through as it is
     if (alpha) return pic;
