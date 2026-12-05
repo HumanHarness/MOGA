@@ -10,9 +10,11 @@ import { op } from './api';
 import { here } from './scope';
 import { newWindow } from './windows';
 import { opName } from './features/history';
+import { undoLook } from './features/visibility';
 import { focusSay, pickWholeFrame, quoteWholeFrame, sayAboutIt, quoteSelection, seek, setEnd, toggleFocus, toggleHide, writing } from './features/feedback';
 import { t as tr } from 'nsh/i18n';
 import { resetZoom, zoomIn, zoomLabel, zoomOut, ZOOMS } from './ui/zoom';
+import { heardKeyboard } from './ui/keyboard';
 import { pressSwitch, railPanels } from './panels';
 import { upOneLevel } from './features/used-in';
 
@@ -40,6 +42,8 @@ const cuts = () => [...new Set([...(timeline()?.scenes ?? []).map((s) => s.start
 
 /** Undo or redo the last change to the project, a person's or an agent's, and say which. */
 async function step(name: 'undo' | 'redo') {
+  // showing everything again (visibility.tsx) is the newest step until the project changes
+  if (name === 'undo' && undoLook()) return;
   const w = here();
   try {
     const r = await op<{ message: string }>(name, {});
@@ -418,7 +422,12 @@ export function bindShortcuts() {
     for (const a of ACTIONS) {
       if (menu && MENU_ACTIONS.includes(a.id)) continue;
       const k = keysOf(a);
-      if (shown(k)) (a.over ? over : a.always ? anywhere : a.repeat ? held : a.overClicked ? clicked : once)[k] = a.run;
+      // a shortcut the keymap runs was pressed on a keyboard of keys, which keyboard.ts tells the composers
+      if (shown(k))
+        (a.over ? over : a.always ? anywhere : a.repeat ? held : a.overClicked ? clicked : once)[k] = () => {
+          heardKeyboard();
+          a.run();
+        };
     }
     const off = [
       keymap.bind(once, { when: 'notEditing' }),

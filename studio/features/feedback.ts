@@ -26,6 +26,8 @@ import {
   type Selection,
 } from '../store';
 import { layerFocus, layerSpan } from './layer-focus';
+import { hiddenLayers, hiddenTracks, solo, soloLayers, soloTracks } from './visibility';
+export { hiddenTracks, solo, soloTracks };
 import { t as tr } from 'nsh/i18n';
 import { here, scoped, scopedComputed, scopeEffect } from '../scope';
 
@@ -415,8 +417,7 @@ export function quoteSelection(s: Selection | null) {
   });
 }
 
-// ---- looking at one component alone: the preview shows only it, the timeline zooms to its stretch
-export const solo = scoped<string | null>(null);
+// ---- looking at one component alone: the preview shows only it (each tab its own, visibility.tsx)
 /** Whether only what is picked shows on the preview: the one component, or the tracks of several. */
 export function isFocused() {
   const l = selection()?.layer;
@@ -444,9 +445,6 @@ export function sayAboutIt() {
   writing.set('note');
   setTimeout(() => void focusSay(), 0);
 }
-/** Tracks hidden on the preview, and tracks shown alone (several may be), by name: a way of looking, not an edit. */
-export const hiddenTracks = scoped<string[]>([]);
-export const soloTracks = scoped<string[]>([]);
 const flip = (list: string[], x: string) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
 export const toggleHidden = (track: string) => hiddenTracks.set(flip(hiddenTracks(), track));
 export const toggleSolo = (track: string) => soloTracks.set(flip(soloTracks(), track));
@@ -468,16 +466,15 @@ export function toggleHide() {
   if (!ts.length) return;
   hiddenTracks.set(pickedHidden() ? hiddenTracks().filter((t) => !ts.includes(t)) : [...new Set([...hiddenTracks(), ...ts])]);
 }
-/** What the preview shows: the components alone (a soloed one, the soloed tracks'), and the hidden tracks'. */
+/** What the preview shows: the components alone (a soloed one, the soloed tracks'), and the hidden tracks' (visibility.tsx). */
 export const looking = scopedComputed(() => {
   const tl = timeline();
-  const layersOf = (tracks: string[]) => (tl?.tracks ?? []).filter((t) => tracks.includes(t.track)).flatMap((t) => t.parts.map((p) => p.layer));
   // a layer's tab draws its element alone, whatever else is soloed; a nested composition's tab draws what is in it
   const f = layerFocus();
   if (f && tl?.scenes.some((s) => s.id === f.layer))
     return { layers: tl.tracks.flatMap((t) => t.parts.filter((p) => p.scene === f.layer).map((p) => p.layer)), hidden: [] };
   if (f) return { layers: [f.layer], hidden: [] };
-  return { layers: [...(solo() ? [solo()!] : []), ...layersOf(soloTracks())], hidden: layersOf(hiddenTracks()) };
+  return { layers: soloLayers(), hidden: hiddenLayers() };
 });
 // a layer's tab keeps the playhead inside its element's stretch
 scopeEffect(() => {
