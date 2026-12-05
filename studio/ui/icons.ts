@@ -80,6 +80,7 @@ import send from '../icons/send.svg';
 import square from '../icons/square.svg';
 import x from '../icons/x.svg';
 import scan from '../icons/scan.svg';
+import crop from '../icons/crop.svg';
 import film from '../icons/film.svg';
 import layers from '../icons/layers.svg';
 import box from '../icons/box.svg';
@@ -105,6 +106,7 @@ import video from '../icons/video.svg';
 import camera from '../icons/camera.svg';
 import chevronUp from '../icons/chevron-up.svg';
 import cameraOff from '../icons/camera-off.svg';
+import switchCamera from '../icons/switch-camera.svg';
 import caretsToAxisDashedHorizontal from '../icons/carets-to-axis-dashed-horizontal.svg';
 import chevronRight from '../icons/chevron-right.svg';
 import mousePointerClick from '../icons/mouse-pointer-click.svg';
@@ -164,9 +166,11 @@ import trendingUp from '../icons/trending-up.svg';
 import flame from '../icons/flame.svg';
 import squareDashed from '../icons/square-dashed.svg';
 import lasso from '../icons/lasso.svg';
+import tag from '../icons/tag.svg';
 import arrowLeft from '../icons/arrow-left.svg';
 import share2 from '../icons/share-2.svg';
 import link from '../icons/link.svg';
+import music from '../icons/music.svg';
 import arrowLeftToLine from '../icons/arrow-left-to-line.svg';
 import arrowRightToLine from '../icons/arrow-right-to-line.svg';
 import arrowDownToLine from '../icons/arrow-down-to-line.svg';
@@ -253,6 +257,7 @@ export const ICONS = {
   square: square,
   x: x,
   scan: scan,
+  crop: crop,
   film: film,
   layers: layers,
   box: box,
@@ -278,6 +283,7 @@ export const ICONS = {
   camera: camera,
   'chevron-up': chevronUp,
   'camera-off': cameraOff,
+  'switch-camera': switchCamera,
   'carets-to-axis-dashed-horizontal': caretsToAxisDashedHorizontal,
   'chevron-right': chevronRight,
   'mouse-pointer-click': mousePointerClick,
@@ -337,9 +343,11 @@ export const ICONS = {
   flame: flame,
   'square-dashed': squareDashed,
   lasso: lasso,
+  tag: tag,
   'arrow-left': arrowLeft,
   'share-2': share2,
   link: link,
+  music: music,
   'arrow-left-to-line': arrowLeftToLine,
   'arrow-right-to-line': arrowRightToLine,
   'arrow-down-to-line': arrowDownToLine,

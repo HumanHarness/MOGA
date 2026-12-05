@@ -15,6 +15,7 @@ import { descriptionOf, publishWay } from './publish-pick';
 import { seek } from './assets-example';
 import { allFolders, moveRows, pickedRows } from './assets-folders';
 import { browse, importing, keyOf, picked, type Row } from './assets-library';
+import { tagging, taggable } from './assets-tags';
 import { importTokens } from './assets-tokens';
 import { openExport } from './export';
 import { importFromProject } from './imports';
@@ -151,6 +152,16 @@ export const menuOf = (r: Row) => (): MenuEntries => {
       label: o.files.length > 1 ? tr('library.export_as_files', { n: o.files.length }) : tr('library.export_as_file_one'),
       icon: 'download',
       onSelect: () => exportVia(rows, 'files'),
+    });
+  if (rows.every(taggable))
+    out.push({
+      label: tr('library.tags.edit'),
+      icon: 'hash',
+      onSelect: () => {
+        // the editor opens from the tag button of what is picked
+        if (!many) picked.set([keyOf(r)]);
+        tagging.set(many ? 'picked' : `${r.kind}-${r.name}`);
+      },
     });
   // to the Marketplace: one project component as its own package, anything else a bundle carries as a bundle
   const publishing = publishEntry(rows);

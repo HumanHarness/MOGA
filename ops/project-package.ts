@@ -28,6 +28,8 @@ import {
   type ProjectManifest,
 } from './package-format.ts';
 import type { Project } from './project.ts';
+import { tagged } from './organize.ts';
+import { normaliseTags, packageTags } from './tags.ts';
 import { openFiles, type ProjectEntry } from './projects.ts';
 import { mediaUsed } from './media-used.ts';
 import { addLater } from './media-later.ts';
@@ -122,6 +124,8 @@ export type ProjectPackOptions = {
   license?: string;
   /** The composition its cover shows (default the first) */
   composition?: string;
+  /** What the Marketplace finds it by (tags.ts); its library's tags, most used first, when not given. */
+  tags?: string[];
   previews?: Files;
 };
 
@@ -155,6 +159,7 @@ export function packProjectPackage(p: Project, o: ProjectPackOptions): { bytes: 
     throw new Error(`its compositions use ${(total / 1048576).toFixed(0)} MB of media; a package's media are at most ${MAX_MEDIA_BYTES / 1048576} MB together`);
   for (const n of Object.keys(o.previews ?? {})) if (!PREVIEWS.includes(n)) throw new Error(`unknown preview ${n}: give ${PREVIEWS.join(' and ')}`);
   const hashes = hashesOf(files);
+  const tags = o.tags !== undefined ? normaliseTags(o.tags) : packageTags([], Object.values(tagged(p)));
   const manifest: ProjectManifest = {
     format: 1,
     kind: 'project',
@@ -164,6 +169,7 @@ export function packProjectPackage(p: Project, o: ProjectPackOptions): { bytes: 
     description: o.description ?? '',
     license: checkLicense(o.license ?? 'MIT'),
     compositions,
+    ...(tags.length ? { tags } : {}),
     files: hashes,
     hash: contentHash(hashes),
   };

@@ -46,6 +46,9 @@ export function TileRow(props: {
   tone: Tone;
   title: string;
   detail: string;
+  /** A third, quieter line under the detail (its tags), when it has one. */
+  sub?: string;
+  subTestID?: string;
   /** In place of the title and detail: a field to name it. */
   naming?: JSX.Element;
   children?: JSX.Element;
@@ -78,6 +81,11 @@ export function TileRow(props: {
           <View class="flex-1 gap-(--space-1)">
             <Text class={TITLE}>{props.title}</Text>
             <Text class={DETAIL}>{props.detail}</Text>
+            {props.sub ? (
+              <Text class={DETAIL} testID={props.subTestID}>
+                {props.sub}
+              </Text>
+            ) : null}
           </View>
         </View>
       )}
@@ -101,6 +109,9 @@ export function TileCard(props: {
   tone: Tone;
   title: string;
   detail: string;
+  /** A third, quieter line under the detail (its tags), when it has one. */
+  sub?: string;
+  subTestID?: string;
   naming?: JSX.Element;
   actions?: JSX.Element;
   footer?: JSX.Element;
@@ -124,6 +135,11 @@ export function TileCard(props: {
         {props.actions}
       </View>
       <Text class={DETAIL}>{props.detail}</Text>
+      {props.sub ? (
+        <Text class={DETAIL} testID={props.subTestID}>
+          {props.sub}
+        </Text>
+      ) : null}
       {props.footer}
     </View>
   );

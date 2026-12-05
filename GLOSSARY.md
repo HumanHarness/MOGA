@@ -14,6 +14,14 @@ _Avoid_: workspace, repo
 A video with its own size, frame rate and length, made of elements and other compositions. A composition placed inside another is still a composition, written inline or referenced by name.
 _Avoid_: scene, group, precomp, sub-composition, clip, shot
 
+**Crop**:
+The region of a nested composition a composition element shows (`crop: { x, y, w, h }`, in that composition's own pixels), fitted into the element's box. The composition itself is unchanged; another element can show another region of it.
+_Avoid_: mask, region of interest, viewport
+
+**Trim**:
+Moving a composition element's start or end on the clock of the composition that holds it; trimming the start moves its `in` by as much, so what plays stays at the same moments.
+_Avoid_: cut (a cut is a transition), in/out points
+
 **Main composition**:
 The composition a new project starts with, `main` (主合成, Main in English): empty, 1920×1080 at 30 fps for 10 seconds, open in the preview as the project opens, so the person and the Agent build there instead of starting another. It is an ordinary composition, renamed, resized or deleted like any; the sample project and an opened project file have none of their own.
 _Avoid_: default composition, root composition, entry composition, 默认合成
@@ -65,6 +73,10 @@ _Avoid_: pack (in code; 素材包 in Chinese copy), kit, collection
 **Project package**:
 A package that holds a whole project's compositions and what they need (its components, tokens, skills, taste and the media its compositions use), listed on the Hub beside components and bundles; importing one always opens it as a new project, never into an open one.
 _Avoid_: template, project bundle, public project (the older way to share a project, moved into the Marketplace as project packages)
+
+**Media package**:
+A package of pictures, video and sound only, each file with what it is (picture, video or sound; music, sound effect, footage, texture…; its length, size, loop and credit), listed on the Hub under its type and imported file by file into the project's media. Its licence is CC0, CC-BY or CC-BY-SA.
+_Avoid_: media bundle, asset pack, stock pack, sound pack (in code; 音效包 in Chinese copy is fine)
 
 **Item**:
 One thing a bundle holds, listed on the Hub on its own and imported alone; it carries its bundle's license, and the bundle's tokens it uses come with it.
@@ -121,6 +133,10 @@ _Avoid_: annotation, caption, note, mark, marker
 **Transition**:
 How a nested composition replaces the one before it, while that one plays on under it for the transition's length.
 _Avoid_: cut (except the transition that is none), wipe (as the general word)
+
+**Tag**:
+A short word or two a person or the agent puts on a library item ("lower-third", "minimal", "片头") so the library filters by it and, once published, the Marketplace finds and groups the package by it. Written one way everywhere: trimmed, Latin letters lowercase, spaces as hyphens, at most 24 characters, any language; the agent writes short English ones unless the person works in another language. A package's tags are what its items carry, unless its publisher chose others; the most used ones on the Hub are its hot tags (热门标签).
+_Avoid_: label (a colour), category, keyword, topic; a waitlist "tag" (who someone is) is not a tag
 
 **Label**:
 The colour a composition or element is shown in across the Studio (its icon, its bar on the timeline, its box on the preview), one of eight named colours. Each kind of element has its own; a composition takes the one the Agent or a person gives it, with an icon from a fixed set, so several compositions are told apart at a glance.

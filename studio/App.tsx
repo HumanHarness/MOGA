@@ -75,6 +75,7 @@ import './features/panel-guides';
 // the Marketplace: its own panel and rail switch
 import './features/market';
 import { Palette } from './features/palette';
+import { FollowToggle } from './features/follow';
 import { Snackbar } from './features/snackbar';
 import { aiWorking, Launcher } from './features/launcher';
 import { noteActive } from './features/home';
@@ -97,6 +98,8 @@ onScope(() => {
     place: 'side',
     order: 10,
     render: () => <ChatPane />,
+    // the preview follows the agent while it works (follow.tsx)
+    actions: () => <FollowToggle />,
   });
   registerPanel({
     id: 'library',

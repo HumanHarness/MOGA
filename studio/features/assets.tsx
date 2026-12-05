@@ -19,6 +19,7 @@ import { spot } from '../ui/spot';
 import { RightMenu } from '../ui/menu';
 import { ExportPicked } from './library-export';
 import { cite, citeAll, importRow, menuOf, open, openComing, opens } from './assets-actions';
+import { TagButton, taggable, tagLine } from './assets-tags';
 import { t as tr } from 'nsh/i18n';
 import { bind } from '../scope';
 import { allFolders, Crumbs, carried, dragProps, dropFill, dropProps, enter, makeFolder, moveRows, pickedRows } from './assets-folders';
@@ -142,6 +143,8 @@ function ItemRow(props: { r: Row }) {
         tone={here() ? 'on-secondary-container' : inkOf(r)}
         title={r.title}
         detail={sortedDetail(r, query() || kinds().length ? `${r.folder ? r.folder + ' · ' : ''}${localDetail(r.detail)}` : localDetail(r.detail))}
+        sub={taggable(r) && r.tags.length ? tagLine(r) : undefined}
+        subTestID={`tagline-${r.kind}-${r.name}`}
       >
         <If when={isFresh(r)}>
           <Chip label={tr('library.new')} tone="primary" size="sm" testID={`new-${r.kind}-${r.name}`} />
@@ -164,6 +167,9 @@ function ItemRow(props: { r: Row }) {
             onChange={(to) => void moveRows([r], to)}
             testID={`move-${r.kind}-${r.name}`}
           />
+          <If when={taggable(r)}>
+            <TagButton rows={[r]} id={`${r.kind}-${r.name}`} label={tr('library.tags.edit_one', { title: r.title })} />
+          </If>
         </If>
         {r.project ? (
           <Button
@@ -233,6 +239,8 @@ function ItemCard(props: { r: Row; width: number }) {
         tone={here() ? 'on-secondary-container' : inkOf(r)}
         title={r.title}
         detail={sortedDetail(r, localDetail(r.detail).replace(/^[^·]+ · /, ''))}
+        sub={taggable(r) && r.tags.length ? tagLine(r) : undefined}
+        subTestID={`tagline-${r.kind}-${r.name}`}
         cover={
           <View
             role="button"
@@ -402,6 +410,9 @@ function Picked() {
             onChange={(to) => void moveRows(rows(), to)}
             testID="picked-move"
           />
+          <If when={rows().every(taggable)}>
+            <TagButton rows={rows()} id="picked" label={tr('library.tags.edit_n', { n: rows().length })} />
+          </If>
           <IconButton icon="x" label={tr('library.unpick')} size="sm" onPress={() => picked.set([])} testID="picked-clear" />
         </View>
       </If>

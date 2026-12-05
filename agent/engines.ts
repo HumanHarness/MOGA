@@ -514,8 +514,21 @@ class McpClient {
   private child: ChildProcess;
   private next = 1;
   private pending = new Map<number, (m: Record<string, any>) => void>();
+  /** Why the server can no longer answer (it ended, or never started): every request waiting on it fails with this. */
+  private gone?: Error;
   constructor(cmd: { command: string; args: string[] }) {
     this.child = spawn(cmd.command, cmd.args, { stdio: ['pipe', 'pipe', 'ignore'] });
+    // a server that ended answers nothing more: what waits on it fails instead of waiting for ever
+    const end = (why: string) => {
+      this.gone ??= new Error(why);
+      for (const fail of this.pending.values()) fail({ error: { message: this.gone.message } });
+      this.pending.clear();
+    };
+    this.child.on('error', (e) => end(`MOGA's MCP server could not start: ${e.message}`));
+    this.child.on('exit', (code, signal) => end(`MOGA's MCP server ended (${signal ?? `exit ${code}`}) before it answered`));
+    this.child.stdin!.on('error', () => {
+      // written to after it ended: the exit says so
+    });
     readline.createInterface({ input: this.child.stdout! }).on('line', (line) => {
       try {
         const m = JSON.parse(line);
@@ -529,6 +542,7 @@ class McpClient {
   request(method: string, params: unknown): Promise<Record<string, any>> {
     const id = this.next++;
     return new Promise((ok, fail) => {
+      if (this.gone) return fail(this.gone);
       this.pending.set(id, (m) => (m.error ? fail(new Error(m.error.message)) : ok(m.result)));
       this.child.stdin!.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
     });
