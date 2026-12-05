@@ -183,6 +183,10 @@ export const ICONS = [
   'link',
   // the Marketplace's media: 音乐, and a sound card's play and pause (studio/features/market-media.tsx)
   'music',
+  // a panel's right-click moves (studio/ui/panel.tsx): beside a panel, to the window's edge
+  'arrow-left-to-line',
+  'arrow-right-to-line',
+  'arrow-down-to-line',
 ];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });

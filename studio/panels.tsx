@@ -290,7 +290,7 @@ export const isOpen = (id: string): boolean => {
   return !!s && frontOf(s) === id;
 };
 /** Every place on screen, with the panel showing in it. */
-export const shownPlaces = () => stacks(layout()).map((s) => ({ place: s, id: frontOf(s), title: def(frontOf(s))?.title ?? '' }));
+export const shownPlaces = () => stacks(layout()).map((s) => ({ place: s, id: frontOf(s), title: def(frontOf(s))?.title ?? '', icon: def(frontOf(s))?.icon }));
 /** Whether a panel can be a tab of the place `near` is in: both draw in a plain panel (the preview draws its own). */
 export const canTab = (id: string, near: string) => {
   const s = placeOf(near);

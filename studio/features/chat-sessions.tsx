@@ -4,6 +4,8 @@ import { computed, Scroll, signal, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { IconButton } from '../ui/button';
 import { TextField } from '../ui/field';
+import { afterYes } from '../ui/ask';
+import { RightMenu, type MenuEntries } from '../ui/menu';
 import { Dot, Empty } from '../ui/surface';
 import {
   asset,
@@ -65,11 +67,35 @@ export const ago = (iso: string) => {
   return tr('time.days_ago', { n: Math.floor(s / 86400) });
 };
 
+/** A conversation's right-click menu: open it, rename it (in its row, as its button does), start a new one, or delete
+ * it once the person says so. */
+function sessionMenu(c: { id: string; title: string }, rename: () => void): MenuEntries {
+  return [
+    { label: tr('menu.chat.open'), icon: 'message-square', onSelect: () => void openChat(c.id), testID: `session-open-${c.id}` },
+    { label: tr('menu.chat.rename'), icon: 'pencil-line', onSelect: rename, testID: `session-rename-${c.id}` },
+    { label: tr('chat.new'), icon: 'square-pen', onSelect: () => void newChat(fallbackEngine()), testID: `session-new-${c.id}` },
+    { type: 'separator' },
+    {
+      label: tr('menu.chat.delete'),
+      icon: 'trash',
+      destructive: true,
+      onSelect: afterYes({ title: tr('menu.chat.delete_ask', { title: titleOf(c.title) }), body: tr('menu.chat.delete_body'), action: tr('menu.delete') }, () =>
+        deleteChat(c.id),
+      ),
+      testID: `session-delete-${c.id}`,
+    },
+  ];
+}
+
 /** Every conversation, newest first, searchable; the ones an agent is still answering say so. */
 export function Sessions() {
   const query = signal('');
   const renaming = signal<string | null>(null);
   const title = signal('');
+  const startRename = (c: { id: string; title: string }) => {
+    title.set(c.title);
+    renaming.set(c.id);
+  };
   const shown = computed(() => {
     const q = query().trim().toLowerCase();
     return nested(chats().filter((c) => !q || c.title.toLowerCase().includes(q) || c.preview.toLowerCase().includes(q)));
@@ -80,56 +106,50 @@ export function Sessions() {
       <Scroll class="flex-1" contentClass="gap-(--space-2)" testID="session-list">
         <If when={shown().length} else={<Empty icon="message-square" title={tr('chat.none')} body={tr('chat.none_body')} />}>
           {shown().map((c) => (
-            <View
-              class={`flex-row items-center gap-(--space-2) rounded-(--radius-lg) pr-(--space-2) ${c.parent ? 'ml-(--space-6)' : ''} ${c.id === chat()?.id ? 'bg-secondary-container' : 'hover:bg-surface-container'}`}
-              testID={`session-${c.id}`}
-            >
-              <Press
-                onPress={() => openChat(c.id)}
-                class="flex-1 flex-row items-start gap-(--space-4) py-(--space-3) pl-(--space-4)"
-                accessibilityLabel={tr('chat.open', { title: titleOf(c.title) })}
+            <RightMenu items={() => sessionMenu(c, () => startRename(c))} testID={`session-menu-${c.id}`}>
+              <View
+                class={`flex-row items-center gap-(--space-2) rounded-(--radius-lg) pr-(--space-2) ${c.parent ? 'ml-(--space-6)' : ''} ${c.id === chat()?.id ? 'bg-secondary-container' : 'hover:bg-surface-container'}`}
+                testID={`session-${c.id}`}
               >
-                <View class="pt-(--space-2)">
-                  <Dot tone={c.status === 'running' ? 'primary' : c.status === 'error' ? 'bad' : 'muted'} />
-                </View>
-                <View class="flex-1 gap-(--space-1)">
-                  <If
-                    when={renaming() === c.id}
-                    else={
-                      <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
-                        {titleOf(c.title)}
-                      </Text>
-                    }
-                  >
-                    <TextField
-                      value={title()}
-                      onChange={title.set}
-                      autoFocus
-                      onSubmit={async () => {
-                        await renameChat(c.id, title());
-                        renaming.set(null);
-                      }}
-                      label={tr('chat.name')}
-                      testID="session-title"
-                    />
-                  </If>
-                  <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                    {c.status === 'running' ? tr('chat.answering') : c.preview || tr('chat.no_messages')}
-                  </Text>
-                  <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`${c.orchestrator ? tr('chat.orchestrator') : c.parent ? modeLabel(c.mode) + (c.resolved ? ' · ' + tr('chat.resolved') : '') : (ENGINE_NAME[c.engine] ?? c.engine)} · ${tr('chat.count', { n: c.count })} · ${ago(c.last)}`}</Text>
-                </View>
-              </Press>
-              <IconButton
-                icon="type"
-                label={tr('chat.rename', { title: titleOf(c.title) })}
-                size="sm"
-                onPress={() => {
-                  title.set(c.title);
-                  renaming.set(c.id);
-                }}
-              />
-              <IconButton icon="trash" label={tr('chat.delete', { title: titleOf(c.title) })} size="sm" onPress={() => deleteChat(c.id)} />
-            </View>
+                <Press
+                  onPress={() => openChat(c.id)}
+                  class="flex-1 flex-row items-start gap-(--space-4) py-(--space-3) pl-(--space-4)"
+                  accessibilityLabel={tr('chat.open', { title: titleOf(c.title) })}
+                >
+                  <View class="pt-(--space-2)">
+                    <Dot tone={c.status === 'running' ? 'primary' : c.status === 'error' ? 'bad' : 'muted'} />
+                  </View>
+                  <View class="flex-1 gap-(--space-1)">
+                    <If
+                      when={renaming() === c.id}
+                      else={
+                        <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
+                          {titleOf(c.title)}
+                        </Text>
+                      }
+                    >
+                      <TextField
+                        value={title()}
+                        onChange={title.set}
+                        autoFocus
+                        onSubmit={async () => {
+                          await renameChat(c.id, title());
+                          renaming.set(null);
+                        }}
+                        label={tr('chat.name')}
+                        testID="session-title"
+                      />
+                    </If>
+                    <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                      {c.status === 'running' ? tr('chat.answering') : c.preview || tr('chat.no_messages')}
+                    </Text>
+                    <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`${c.orchestrator ? tr('chat.orchestrator') : c.parent ? modeLabel(c.mode) + (c.resolved ? ' · ' + tr('chat.resolved') : '') : (ENGINE_NAME[c.engine] ?? c.engine)} · ${tr('chat.count', { n: c.count })} · ${ago(c.last)}`}</Text>
+                  </View>
+                </Press>
+                <IconButton icon="type" label={tr('chat.rename', { title: titleOf(c.title) })} size="sm" onPress={() => startRename(c)} />
+                <IconButton icon="trash" label={tr('chat.delete', { title: titleOf(c.title) })} size="sm" onPress={() => deleteChat(c.id)} />
+              </View>
+            </RightMenu>
           ))}
         </If>
       </Scroll>

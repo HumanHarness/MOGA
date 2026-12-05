@@ -62,6 +62,7 @@ import { FormatDialog } from './features/format';
 import { ExportDialog, ExportsPane, EXPORTS } from './features/export';
 import { ChangelogDialog, showWhatsNew } from './features/changelog';
 import { AnalyticsDialog, askAnalytics } from './features/consent';
+import { AskFirst } from './ui/ask';
 import { FeedbackShareDialog } from './features/feedback-share';
 import { LayoutDialog } from './features/setup';
 import { AccountDialogs } from './features/account';
@@ -454,6 +455,8 @@ function App() {
       <Launcher />
       {/* the beta: an invite code and an email, or the waitlist, before anything else (released builds only), in every window */}
       <BetaLock />
+      {/* what a menu is about to delete or take back, asked first (ui/ask.tsx), in every window */}
+      <AskFirst />
       {/* what is new, and the launch, show in the first window */}
       <If when={first()}>
         <ChangelogDialog />

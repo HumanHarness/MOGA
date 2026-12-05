@@ -14,6 +14,8 @@ import { Icon, type IconName } from '../ui/icon';
 import { cornersOf, ListCard } from '../ui/list';
 import { op, type Commit } from '../api';
 import { active, closeTab, composition, loadVersions, restoreTo, timeline, versions } from '../store';
+import { RightMenu, type MenuEntries } from '../ui/menu';
+import { copy } from './copy';
 import { asked, openSide } from '../panels';
 import { accept, batches, changes, loadChanges, openCompare, rollback, sourceOf, unitName } from './review';
 import { CompareBar, comparing, inChat, inline, InlineCompare, target } from './compare';
@@ -171,6 +173,24 @@ function Avatar(props: { c: Commit }) {
   );
 }
 
+/** A version's right-click menu: what its row's buttons do (compare, keep or take back one still waiting, restore it, go
+ * back to before it), and its id to copy. */
+function versionMenu(c: Commit, latest: boolean): MenuEntries {
+  const waits = waitsFor(c);
+  return [
+    comparable(c) && { label: tr('history.compare'), icon: 'git-compare', onSelect: () => lookAt(c), testID: `version-menu-compare-${c.id}` },
+    { type: 'separator' },
+    waits && { label: tr('history.accept'), icon: 'check', onSelect: () => void decideVersion(c, 'accept'), testID: `version-menu-accept-${c.id}` },
+    waits && { label: tr('history.reject'), icon: 'x', onSelect: () => void decideVersion(c, 'rollback'), testID: `version-menu-reject-${c.id}` },
+    !waits &&
+      comparable(c) &&
+      !latest && { label: tr('history.restore'), icon: 'rotate-ccw-clock', onSelect: () => void restoreTo(c.id), testID: `version-menu-restore-${c.id}` },
+    !waits && !!c.parent && { label: tr('history.before'), icon: 'undo-2', onSelect: () => void revertVersion(c.id), testID: `version-menu-before-${c.id}` },
+    { type: 'separator' },
+    { label: tr('menu.copy_id'), icon: 'hash', onSelect: () => void copy(c.id, c.id.slice(0, 8)), testID: `version-menu-copy-${c.id}` },
+  ];
+}
+
 /** One version, one row: who as the badge, what, the elements it changed (or the comment it was made for), when. Pressed,
  * it opens before and after in the preview. Still waiting, it is accepted or rejected whole; otherwise it can be
  * restored, from its row while the pointer is over it or it is open. */
@@ -181,57 +201,59 @@ export function Row(props: { c: Commit; latest: boolean; index: number; count: n
   const waits = () => waitsFor(c);
   const why = () => madeFor(c);
   return (
-    <View
-      class={`${cornersOf(props.index, props.count)} ${opened() ? 'bg-secondary-container' : 'bg-surface-container-highest'} py-(--space-2) pr-(--space-2)`}
-      onMouseEnter={() => over.set(true)}
-      onMouseLeave={() => over.set(false)}
-      testID={`version-row-${c.id}`}
-    >
-      <View class="min-h-8 flex-row items-center gap-(--space-1)">
-        <Press
-          onPress={() => lookAt(c)}
-          selected={opened()}
-          disabled={!comparable(c)}
-          // the guide points at the newest version
-          ref={spot(props.latest ? 'version-latest' : undefined)}
-          class="min-w-0 flex-1 flex-row items-center gap-(--space-3) pl-(--space-3) pr-(--space-1)"
-          accessibilityLabel={tr('history.row', { title: commitTitle(c), who: who(c), when: when(c.at) })}
-          tooltip={<Hint>{[who(c), when(c.at), props.latest ? tr('history.now') : ''].filter(Boolean).join(' · ')}</Hint>}
-          testID={`version-${c.id}`}
-        >
-          <Avatar c={c} />
-          <View class="min-w-0 flex-1 gap-(--space-1)">
-            <View class="min-w-0 flex-row items-baseline gap-(--space-2)">
-              <Text class="min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
-                {commitTitle(c)}
-              </Text>
-              <Text class="min-w-0 flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                {c.op !== 'start' && !why() ? namesOf(c) : ''}
-              </Text>
-              <Text class="shrink-0 tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{when(c.at)}</Text>
-            </View>
-            {/* made for a comment: what was said, so the version reads as its answer */}
-            <If when={why()}>
-              <View class="min-w-0 flex-row items-center gap-(--space-2)" testID={`version-feedback-${c.id}`}>
-                <Icon name="message-square" size={14} tone="muted-foreground" />
-                <Text class="min-w-0 flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{why()!}</Text>
+    <RightMenu items={() => versionMenu(c, props.latest)}>
+      <View
+        class={`${cornersOf(props.index, props.count)} ${opened() ? 'bg-secondary-container' : 'bg-surface-container-highest'} py-(--space-2) pr-(--space-2)`}
+        onMouseEnter={() => over.set(true)}
+        onMouseLeave={() => over.set(false)}
+        testID={`version-row-${c.id}`}
+      >
+        <View class="min-h-8 flex-row items-center gap-(--space-1)">
+          <Press
+            onPress={() => lookAt(c)}
+            selected={opened()}
+            disabled={!comparable(c)}
+            // the guide points at the newest version
+            ref={spot(props.latest ? 'version-latest' : undefined)}
+            class="min-w-0 flex-1 flex-row items-center gap-(--space-3) pl-(--space-3) pr-(--space-1)"
+            accessibilityLabel={tr('history.row', { title: commitTitle(c), who: who(c), when: when(c.at) })}
+            tooltip={<Hint>{[who(c), when(c.at), props.latest ? tr('history.now') : ''].filter(Boolean).join(' · ')}</Hint>}
+            testID={`version-${c.id}`}
+          >
+            <Avatar c={c} />
+            <View class="min-w-0 flex-1 gap-(--space-1)">
+              <View class="min-w-0 flex-row items-baseline gap-(--space-2)">
+                <Text class="min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
+                  {commitTitle(c)}
+                </Text>
+                <Text class="min-w-0 flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                  {c.op !== 'start' && !why() ? namesOf(c) : ''}
+                </Text>
+                <Text class="shrink-0 tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{when(c.at)}</Text>
               </View>
-            </If>
-          </View>
-        </Press>
-        <If
-          when={waits()}
-          else={
-            <If when={comparable(c) && !props.latest && (over() || opened())}>
-              <IconButton icon="rotate-ccw-clock" label={tr('history.restore')} size="sm" onPress={() => void restoreTo(c.id)} testID={`restore-${c.id}`} />
-            </If>
-          }
-        >
-          <IconButton icon="check" label={tr('history.accept')} size="sm" onPress={() => void decideVersion(c, 'accept')} testID={`accept-version-${c.id}`} />
-          <IconButton icon="x" label={tr('history.reject')} size="sm" onPress={() => void decideVersion(c, 'rollback')} testID={`reject-version-${c.id}`} />
-        </If>
+              {/* made for a comment: what was said, so the version reads as its answer */}
+              <If when={why()}>
+                <View class="min-w-0 flex-row items-center gap-(--space-2)" testID={`version-feedback-${c.id}`}>
+                  <Icon name="message-square" size={14} tone="muted-foreground" />
+                  <Text class="min-w-0 flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{why()!}</Text>
+                </View>
+              </If>
+            </View>
+          </Press>
+          <If
+            when={waits()}
+            else={
+              <If when={comparable(c) && !props.latest && (over() || opened())}>
+                <IconButton icon="rotate-ccw-clock" label={tr('history.restore')} size="sm" onPress={() => void restoreTo(c.id)} testID={`restore-${c.id}`} />
+              </If>
+            }
+          >
+            <IconButton icon="check" label={tr('history.accept')} size="sm" onPress={() => void decideVersion(c, 'accept')} testID={`accept-version-${c.id}`} />
+            <IconButton icon="x" label={tr('history.reject')} size="sm" onPress={() => void decideVersion(c, 'rollback')} testID={`reject-version-${c.id}`} />
+          </If>
+        </View>
       </View>
-    </View>
+    </RightMenu>
   );
 }
 
