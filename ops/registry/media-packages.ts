@@ -7,7 +7,8 @@ import path from 'node:path';
 import type { Context } from '../context.ts';
 import type { Operation } from '../operation.ts';
 import * as hub from '../hub.ts';
-import { givenOf, idOf, MEDIA_REF, pathOf, setGiven, type MediaGiven } from '../media-ids.ts';
+import { givenOf, idOf, MEDIA_REF, mediaTable, pathOf, setGiven, type MediaGiven } from '../media-ids.ts';
+import { mediaCredits } from '../media-import.ts';
 import { mediaPreviews } from '../media-info.ts';
 import { checkMediaInfo, MEDIA_LICENSES, MEDIA_USES, mediaTypeOf, type MediaInfo } from '../media-meta.ts';
 import { mediaIn, packMedia } from '../media-package.ts';
@@ -104,6 +105,14 @@ export const MEDIA_PACKAGE_OPERATIONS: Operation[] = [
       checkMediaInfo(name, { type: mediaTypeOf(name), ...after });
       return { media: `media:${id}`, path: at, info: setGiven(ctx.project.dir, id, patch) };
     },
+  },
+  {
+    name: 'media_credits',
+    fr: 'FR1',
+    description:
+      'The credit lines for the project\'s media: every file that names who made it (set_media_info credit, or brought in from a package that said) or came under a licence that asks for credit (CC-BY, CC-BY-SA), as "Title by Author (source), licence", ready to put under a video or in its description. Reads only.',
+    input: { type: 'object', properties: {} },
+    run: (ctx) => ({ credits: mediaCredits(ctx.project, mediaTable(ctx.project.dir)) }),
   },
   {
     name: 'pack_media',
