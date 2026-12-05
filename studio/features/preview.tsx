@@ -33,6 +33,7 @@ import {
 import { layerFocus, layerSource } from './layer-focus';
 import { regionText } from './describe';
 import { Icon } from '../ui/icon';
+import { PlayButton } from './play-button';
 import { Panel, PanelHeader } from '../ui/panel';
 import { RightMenu } from '../ui/menu';
 import { pickUnderPointer, previewMenu } from './preview-menu';
@@ -42,7 +43,7 @@ import { toggleLayer, pickedHere, pickLayer, pickWholeFrame, openLayer, sayAbout
 import { docTitle } from './tabs';
 import { TabSide } from './tab-column';
 import { ExportButton } from './export';
-import { CompareBar, CompareStage, comparing } from './compare';
+import { CompareBar, CompareStage, compareFrame, comparing } from './compare';
 import { RevertButton } from './history';
 import { dragTime, PlayBar } from './preview-time';
 import { VisibilitySlot } from './visibility';
@@ -668,8 +669,8 @@ export function PreviewPane() {
   let keys: ViewRef | undefined;
   const takeKeys = () => keys?.focus();
   const around = dragTime(
-    () => size().width,
-    () => showing() && !comparing(),
+    () => (comparing() ? compareFrame(room()).width : size().width),
+    () => showing(),
     takeKeys,
   );
   return (
@@ -687,10 +688,10 @@ export function PreviewPane() {
           >
             <View ref={(r: ViewRef) => (keys = r)} focusable class="flex-1">
               {/* held and dragged sideways on the empty space around the frame, time moves (a drag across the frame's width
-            is the whole film, as the wheel), and a tap plays or pauses; the frame keeps every press on it (to pick, box, circle) */}
+            is the whole film, as the wheel), and a tap plays or pauses, around a compare tab's frames too; a frame keeps its presses */}
               <View
                 class={`flex-1 items-center px-(--space-7) ${showing() && !comparing() ? 'justify-start' : 'justify-center'}`}
-                style={{ cursor: showing() && !comparing() ? scrubCursor(around.held()) : 'auto' }}
+                style={{ cursor: showing() ? scrubCursor(around.held()) : 'auto' }}
                 onLayout={bind((e) => room.set({ width: e.bounds.size.width - 2 * FRAME_INSET, height: e.bounds.size.height }))}
                 {...around.props}
                 ref={spot('preview-around', undefined, { drag: around.drag })}
@@ -757,13 +758,7 @@ export function PreviewPane() {
                   </View>
                   {/* in a narrow preview (the tab column beside it) the frame's tools wrap under the play controls */}
                   <View class="flex-row flex-wrap items-center gap-(--space-4)" testID="tool-row">
-                    <IconButton
-                      icon={playing() ? 'pause' : 'play'}
-                      label={playing() ? tr('preview.pause') : tr('preview.play')}
-                      variant="filled"
-                      onPress={() => playing.set(!playing())}
-                      testID="play"
-                    />
+                    <PlayButton />
                     <Clock jump={jump()} onJump={jump.set} />
                     {/* off: playing stops at the end; on: it starts again from the beginning */}
                     <IconButton

@@ -152,15 +152,15 @@ compare.onion:
   fr: "Pelure d'oignon"
   pt: 'Papel de cebola'
 compare.onion_strength:
-  en: 'Opacity of the before frame'
-  zh: '改动前叠上去的浓淡'
-  zh-Hant: '改動前疊上去的濃淡'
-  ja: '変更前フレームの不透明度'
-  ko: '변경 전 프레임의 불투명도'
-  es: 'Opacidad del fotograma anterior'
-  de: 'Deckkraft des Vorher-Bilds'
-  fr: "Opacité de l'image d'avant"
-  pt: 'Opacidade do quadro anterior'
+  en: 'How much of the after frame shows'
+  zh: '改动后显出多少'
+  zh-Hant: '改動後顯出多少'
+  ja: '変更後フレームの見える割合'
+  ko: '변경 후 프레임이 보이는 정도'
+  es: 'Cuánto se ve del fotograma posterior'
+  de: 'Wie viel vom Nachher-Bild zu sehen ist'
+  fr: "Part visible de l'image d'après"
+  pt: 'Quanto aparece do quadro posterior'
 compare.restyled:
   en: 'restyled'
   zh: '改了样子'

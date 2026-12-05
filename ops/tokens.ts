@@ -7,6 +7,7 @@ import path from 'node:path';
 import type { Project } from './project.ts';
 import { tracked } from './history.ts';
 
+import { namedEase } from '../core/eases.ts';
 import { TOKEN_TYPES as TYPES } from './package-format.ts';
 
 export type TokenType = (typeof TYPES)[number];
@@ -116,6 +117,7 @@ export function putToken(
   }
   const value = i.value ?? was.$value;
   if (value === undefined || value === null) throw new Error('give the token a value');
+  checkEase(type, value);
   const description = i.description ?? was.$description;
   n[last] = {
     $type: type,
@@ -125,6 +127,24 @@ export function putToken(
   };
   writeOwn(p, tree);
   return refOf(parts);
+}
+
+const isRef = (v: unknown) => typeof v === 'string' && /^\{[^}]+\}$/.test(v);
+const positive = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0;
+/** An ease token (an ease a keyframe names) whose value would not ease is refused here, not found as a jump later:
+ * curve { curve: a named curve (inOutSine, outQuart…), dur: seconds }, transition { duration: "930ms", timingFunction:
+ * [x1, y1, x2, y2] }. A ref to another token follows it. */
+function checkEase(type: string, v: unknown): void {
+  if ((type !== 'curve' && type !== 'transition') || isRef(v)) return;
+  const o = (own(v) ? v : {}) as Node;
+  if (type === 'curve' && !(typeof o.curve === 'string' && namedEase(o.curve) && positive(o.dur)))
+    throw new Error('a curve token is { "curve": a named curve such as "inOutSine" or "outQuart", "dur": seconds above 0 }');
+  if (type === 'transition') {
+    const ms = typeof o.duration === 'string' && /^\d+(\.\d+)?ms$/.test(o.duration) ? parseFloat(o.duration) : o.duration;
+    const p = o.timingFunction;
+    if (!(positive(ms) && Array.isArray(p) && p.length === 4 && p.every((x) => typeof x === 'number' && Number.isFinite(x))))
+      throw new Error('a transition token is { "duration": "930ms", "timingFunction": [x1, y1, x2, y2] } (a cubic Bézier)');
+  }
 }
 
 /** Delete one of the project's own tokens. One still used needs `replace`: every use of it then becomes that token. The
