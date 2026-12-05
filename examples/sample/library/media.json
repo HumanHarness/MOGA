@@ -1,0 +1,12 @@
+{
+  "launch-sequence": {
+    "path": "media/launch-sequence.mp3",
+    "bytes": 2241122,
+    "hash": "e5f8c7047c7fd3b3"
+  },
+  "studio-take": {
+    "path": "media/studio-take.webm",
+    "bytes": 605364,
+    "hash": "75e91c10ea2804a4"
+  }
+}
