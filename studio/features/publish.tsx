@@ -1,7 +1,9 @@
-// Publishing to MOGA Hub's Marketplace: a project component (its right-click menu), a library folder as a bundle (its
+// Publishing to MOGA Hub's Marketplace: a project component (its right-click menu), the library items picked as a bundle
+// of exactly them (their right-click menu or a preview tab's, publish-pick.ts), a library folder as a bundle (its
 // right-click menu) or the whole project as a project package (the control bar's 工程 menu). Without an account the
-// sign-in dialog comes first (account.tsx), then this dialog: the name, version, description and cover, and for a
-// bundle what it holds, for a project which composition its cover shows, and the tags it is found by (hub_publish).
+// sign-in dialog comes first (account.tsx), then this dialog: the name, title, version, description and cover, and for
+// a bundle what it holds and leaves out with why, for a project which composition its cover shows, and the tags it is
+// found by (hub_publish).
 import { Scroll, signal, Text, View } from 'nsh';
 import { Dialog } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
@@ -14,13 +16,17 @@ import { dialogBox } from '../ui/dialog';
 import { op } from '../api';
 import { info, refresh, tell } from '../store';
 import { account, Avatar, contentsLine, CoverPicker, Labeled, requireSignIn, type ChosenCover } from './account';
+import { descriptionOf, leftOutGroups, nameOf, publishable, type Picked as PickedRow } from './publish-pick';
 
-/** What is being published: a component (tag), a library folder as a bundle (folder) or the whole project (whole). */
-const publishing = signal<{ tag?: string; folder?: string; whole?: boolean; title: string } | null>(null);
+/** What is being published: a component (tag), library items picked (items) or a library folder (folder) as a bundle,
+ * or the whole project (whole). */
+const publishing = signal<{ tag?: string; folder?: string; items?: { kind: string; name: string }[]; whole?: boolean; title: string } | null>(null);
 type BundleItem = { kind: 'component' | 'skill' | 'rule' | 'lut' | 'token' | 'media'; name: string };
 /** A folder's bundle as it would be packed: what goes in and what is left out, with why. */
 const bundled = signal<{ items: BundleItem[]; skipped: { kind: string; name: string; why: string }[] } | null>(null);
 const pubName = signal('');
+/** The package's title on its card (and the folder an import files a bundle of picked items in). */
+const pubTitle = signal('');
 const pubVersion = signal('1.0.0');
 const pubDescription = signal('');
 const pubBusy = signal(false);
@@ -32,7 +38,7 @@ const pubComposition = signal<string | null>(null);
 const pubTags = signal<string[]>([]);
 const pubTagDraft = signal('');
 /** Starts the tags from what the package would carry by default. */
-function startTags(target: { tag?: string; folder?: string; whole_project?: boolean }) {
+function startTags(target: { tag?: string; folder?: string; items?: { kind: string; name: string }[]; whole_project?: boolean }) {
   pubTags.set([]);
   pubTagDraft.set('');
   op<{ tags: string[] }>('package_tags', target).then(
@@ -57,12 +63,13 @@ function addPubTags(words: string) {
 }
 
 /** From a project component's right-click menu: sign in if needed, then say how to publish it. */
-export function startPublish(tag: string, title: string) {
+export function startPublish(tag: string, title: string, description = '') {
   requireSignIn(() => {
     pubName.set(tag);
+    pubTitle.set(title);
     pubCover.set(null);
     pubVersion.set('1.0.0');
-    pubDescription.set('');
+    pubDescription.set(description);
     pubError.set('');
     startTags({ tag });
     publishing.set({ tag, title });
@@ -73,6 +80,7 @@ export function startPublish(tag: string, title: string) {
 export function startPublishFolder(folder: string, title: string) {
   requireSignIn(() => {
     pubName.set(/^[a-z0-9][a-z0-9-]*$/.test(title) ? title : '');
+    pubTitle.set(title);
     pubCover.set(null);
     pubVersion.set('1.0.0');
     pubDescription.set('');
@@ -81,6 +89,32 @@ export function startPublishFolder(folder: string, title: string) {
     startTags({ folder });
     publishing.set({ folder, title });
     op<{ items: BundleItem[]; skipped: { kind: string; name: string; why: string }[] }>('folder_bundle', { folder }).then(bundled.set, (e) =>
+      pubError.set((e as Error).message),
+    );
+  });
+}
+
+/** From an item's right-click menu, for anything but one project component: a bundle of exactly the rows picked,
+ * started from their titles and descriptions, with what it would hold and leave out (folder_bundle { items }). */
+export function startPublishItems(rows: PickedRow[]) {
+  requireSignIn(() => {
+    const items = rows.map((r) => ({ kind: r.kind, name: r.name }));
+    // named and described by what goes in; the rest is listed as left out
+    const going = rows.filter(publishable).length ? rows.filter(publishable) : rows;
+    const join = tr('publish.items_join');
+    // a skill's row title is its /skill
+    const first = going[0]!.title.replace(/^\//, '');
+    const title = going.length === 1 ? first : tr('publish.items_title', { title: first, n: going.length - 1 });
+    pubName.set(nameOf(going));
+    pubTitle.set(title);
+    pubCover.set(null);
+    pubVersion.set('1.0.0');
+    pubDescription.set(going.length === 1 ? descriptionOf(going[0]!) : tr('publish.items_description', { items: going.map((r) => r.title).join(join) }));
+    pubError.set('');
+    bundled.set(null);
+    startTags({ items });
+    publishing.set({ items, title });
+    op<{ items: BundleItem[]; skipped: { kind: string; name: string; why: string }[] }>('folder_bundle', { items }).then(bundled.set, (e) =>
       pubError.set((e as Error).message),
     );
   });
@@ -97,6 +131,7 @@ export function startPublishWhole() {
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '');
     pubName.set(name);
+    pubTitle.set(info()?.name ?? '');
     pubCover.set(null);
     pubVersion.set('1.0.0');
     pubDescription.set('');
@@ -114,8 +149,15 @@ async function publish() {
   pubError.set('');
   try {
     const r = await op<{ name: string; version: string; already?: boolean }>('hub_publish', {
-      ...(p.whole ? { whole_project: true, ...(pubComposition() ? { composition: pubComposition() } : {}) } : p.folder ? { folder: p.folder } : { tag: p.tag }),
+      ...(p.whole
+        ? { whole_project: true, ...(pubComposition() ? { composition: pubComposition() } : {}) }
+        : p.items
+          ? { items: p.items }
+          : p.folder
+            ? { folder: p.folder }
+            : { tag: p.tag }),
       version: pubVersion().trim(),
+      ...(pubTitle().trim() ? { title: pubTitle().trim() } : {}),
       ...(pubName().trim() || p.tag ? { name: pubName().trim() || p.tag } : {}),
       ...(pubCover() ? { cover_data: pubCover()!.data } : {}),
       ...(pubDescription().trim() ? { description: pubDescription().trim() } : {}),
@@ -176,25 +218,27 @@ export function PublishDialog() {
         </Text>
       </View>
       <Scroll class="shrink" contentClass="gap-(--space-4)" testID="publish-body">
-        {publishing()?.folder ? (
+        {publishing()?.folder || publishing()?.items ? (
           <View class="gap-(--space-2) rounded-(--radius-lg) bg-surface-container-highest p-(--space-3)" testID="publish-bundle">
             <View class="flex-row items-center gap-(--space-2)">
-              <Icon name="folder" size={16} tone="primary" />
+              <Icon name={publishing()?.folder ? 'folder' : 'box'} size={16} tone="primary" />
               <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
-                {bundled() ? contentsLine(countOf(bundled()!.items)) || tr('account.bundle_empty') : tr('account.bundle_reading')}
+                {bundled()
+                  ? contentsLine(countOf(bundled()!.items)) || tr(publishing()?.folder ? 'account.bundle_empty' : 'publish.items_empty')
+                  : tr('account.bundle_reading')}
               </Text>
             </View>
             <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
               {(bundled()?.items ?? []).map((i) => (i.kind === 'skill' ? '/' + i.name : i.name)).join(', ')}
             </Text>
             {bundled()?.skipped.length ? (
-              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="publish-skipped">
-                {tr('account.bundle_skipped', {
-                  items: bundled()!
-                    .skipped.map((x) => x.name)
-                    .join(', '),
-                })}
-              </Text>
+              <View class="gap-(--space-1)" testID="publish-skipped">
+                {leftOutGroups(bundled()!.skipped).map((g) => (
+                  <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                    {tr('publish.skipped_line', { why: tr(`publish.skip_${g.why}`), items: g.items.join(tr('publish.items_join')) })}
+                  </Text>
+                ))}
+              </View>
             ) : null}
             <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('account.bundle_limits')}</Text>
           </View>
@@ -208,6 +252,9 @@ export function PublishDialog() {
             placeholder={publishing()?.tag ?? 'my-kit'}
             testID="publish-name"
           />
+        </Labeled>
+        <Labeled label={tr('publish.title')}>
+          <TextField value={pubTitle()} onChange={pubTitle.set} label={tr('publish.title')} placeholder={publishing()?.title ?? ''} testID="publish-title" />
         </Labeled>
         <Labeled label={tr('account.version')}>
           <TextField value={pubVersion()} onChange={pubVersion.set} label={tr('account.version')} placeholder="1.0.0" testID="publish-version" />
@@ -261,7 +308,7 @@ export function PublishDialog() {
           disabled={
             pubBusy() ||
             !pubVersion().trim() ||
-            (!!publishing()?.folder && (!pubName().trim() || !bundled()?.items.length)) ||
+            ((!!publishing()?.folder || !!publishing()?.items) && (!pubName().trim() || !bundled()?.items.length)) ||
             (!!publishing()?.whole && !pubName().trim())
           }
           onPress={() => void publish()}

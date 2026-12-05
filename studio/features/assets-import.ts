@@ -1,6 +1,6 @@
 // The library's side of bringing files in (the import module, imports.tsx, moves the bytes): the lately-brought-in rows
 // shown first, and linking a codebase folder. Split from assets.tsx.
-import { op } from '../api';
+import { op, WEB } from '../api';
 import { loadProject, tell, tellError } from '../store';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
@@ -32,6 +32,8 @@ export async function linkCodebase() {
       /^(ssh:\/\/|git@)/.test(p) ||
       /^https?:\/\/(www\.)?(github\.com|gitlab\.com|bitbucket\.org|codeberg\.org)\/[^/]+\/[^/]+/.test(p) ||
       /^https?:\/\/.+\.git\/?$/.test(p);
+    // cloning runs git, which a tab cannot (agent/web-note.ts DESKTOP_ONLY_INPUTS)
+    if (repo && WEB) throw new Error(tr('web.repo_desktop_only'));
     if (/^https?:\/\//.test(p) && !repo) {
       tell(tr('library.site_opening', { url: p }));
       const w = await op<{ name: string; title: string }>('add_site', { url: p });

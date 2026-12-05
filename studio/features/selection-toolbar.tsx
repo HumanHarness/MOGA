@@ -233,7 +233,8 @@ export function SelectionToolbar() {
                     testID="toolbar-draft"
                   />
                 </View>
-                <View class="flex-row items-end justify-end gap-(--space-2)" testID="toolbar-actions">
+                {/* toolbar-keep: what the onboarding's demo presses to keep a comment without sending it (no model is called) */}
+                <View ref={spot('toolbar-keep', () => () => void say('quote'))} class="flex-row items-end justify-end gap-(--space-2)" testID="toolbar-actions">
                   {/* send: what it does is chosen on its menu half, the keys named there */}
                   <SplitButton
                     label={sendMode() === 'quote' ? tr('toolbar.send_quote_button') : tr('toolbar.send_send_button')}
@@ -252,7 +253,12 @@ export function SelectionToolbar() {
                     testID="toolbar-send"
                     menuTestID="toolbar-send-mode"
                   />
-                  <VerdictSplit value={verdict()} onChange={judge} labels={{ good: tr('common.good'), bad: tr('common.bad') }} />
+                  <VerdictSplit
+                    value={verdict()}
+                    onChange={judge}
+                    labels={{ good: tr('common.good'), bad: tr('common.bad') }}
+                    testIDs={{ good: 'toolbar-good', bad: 'toolbar-bad' }}
+                  />
                 </View>
               </View>
             </View>
