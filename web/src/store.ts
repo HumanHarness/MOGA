@@ -121,6 +121,11 @@ export async function boot(): Promise<{ fresh: boolean }> {
   for await (const [rel, file] of walk(root)) {
     // a project's files wait in OPFS until it is opened (ensureProject); only its moga.json is read now, which is all
     // the start screen's list needs (its name, the package it came from)
+    // a write the tab never finished is dropped now, a project's too: its folder may not be opened for a long time
+    if (rel.endsWith(TMP)) {
+      await removeOpfs(root, rel);
+      continue;
+    }
     const folder = projectFolder(rel);
     if (folder && rel !== `${folder}/moga.json`) {
       if (rel.startsWith('project/')) any = true;

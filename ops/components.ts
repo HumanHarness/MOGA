@@ -97,6 +97,15 @@ function loadEsbuild(): Esbuild {
     throw new Error('a component in TypeScript, JSX or with imports needs the MOGA desktop app or `npx moga`; the web version reads a plain component.js');
   return (esbuild = require('esbuild') as Esbuild);
 }
+/** Whether this MOGA bundles components itself: not the web version, which draws them from builds made elsewhere. */
+export function canBundle(): boolean {
+  try {
+    loadEsbuild();
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** Every file a component's build may read, with its size and time: when none changed, the last bundle still holds. */
 function folderKey(dir: string): string {

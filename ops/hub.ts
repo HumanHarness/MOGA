@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Project } from './project.ts';
 import { home, newProject, openPack, openProject, type ProjectEntry } from './projects.ts';
-import { addPrebuilt, BUILT, contentKeyOf } from './components.ts';
+import { addPrebuilt, BUILT, canBundle, contentKey, contentKeyOf } from './components.ts';
 import { previewDoc, previewHint } from './component-build.ts';
 import type { ComponentSchema } from '../core/types.ts';
 import { importPackage, records, packageStatus, type ImportResult } from './packages.ts';
@@ -243,7 +243,63 @@ export function parseRef(ref: string): { name: string; version?: string } {
 
 /** A package downloaded from MOGA Hub, checked and imported by importFetched: apart, so the download is made before the
  * project's lock is taken. */
-export type HubFetch = { bytes: Uint8Array; url: string };
+export type HubFetch = { bytes: Uint8Array; url: string; builds?: Record<string, string> };
+
+/**
+ * A package's components' modules by tag, from the Hub's live preview of it (GET /v1/stage/<hash>, hub/stage.ts: built
+ * exactly as MOGA builds them). The web version cannot bundle, so a component in TypeScript, JSX or with imports
+ * imports and draws with these; where MOGA bundles itself, or the package has no component, none are asked for. A Hub
+ * that has none leaves the import to say why it cannot build.
+ */
+export async function hubBuilds(hub: string, bytes: Uint8Array): Promise<Record<string, string> | undefined> {
+  const m = readAny(bytes).manifest;
+  if (!componentFolders(m).length || canBundle()) return undefined;
+  try {
+    const r = await fetch(`${hub}/v1/stage/${m.hash}`);
+    if (!r.ok) return undefined;
+    const s = (await r.json()) as { items?: { tag: string; doc?: { components?: Record<string, { code?: string }> } }[] };
+    const out: Record<string, string> = {};
+    for (const i of s.items ?? []) {
+      const code = i.doc?.components?.[i.tag]?.code;
+      if (typeof code === 'string') out[i.tag] = code;
+    }
+    return Object.keys(out).length ? out : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Each component of a package that has a build, by the content of its folder: made known (addPrebuilt), so its import
+ * checks it builds and its layers draw where esbuild is not. */
+function prebuild(bytes: Uint8Array, builds: Record<string, string> | undefined): [tag: string, key: string, code: string][] {
+  if (!builds) return [];
+  const { manifest: m, files } = readAny(bytes);
+  const built: [string, string, string][] = [];
+  for (const [tag, prefix] of componentFolders(m)) {
+    const code = builds[tag];
+    if (typeof code !== 'string') continue;
+    const own = Object.fromEntries(Object.entries(files).flatMap(([rel, b]) => (rel.startsWith(prefix) ? [[rel.slice(prefix.length), b]] : [])));
+    const key = contentKeyOf(own);
+    addPrebuilt({ [key]: code });
+    built.push([tag, key, code]);
+  }
+  return built;
+}
+/** Keeps each build beside the component it was made for (a dot folder: not part of it), so it still draws after a
+ * reload (moduleCode). Under its own tag, or the one it was imported as; only a folder still holding those exact files. */
+function keepBuilds(projectDir: string, built: [string, string, string][], as?: string): void {
+  for (const [tag, key, code] of built) {
+    for (const t of new Set([as, tag])) {
+      if (!t) continue;
+      const dir = path.join(projectDir, 'components', t);
+      if (!fs.existsSync(dir) || contentKey(dir) !== key) continue;
+      const f = path.join(dir, BUILT, `${key}.js`);
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.writeFileSync(f, code);
+      break;
+    }
+  }
+}
 /** Downloads a version from the Hub (download.ts: progress, resumed after a dropped connection, retried, cancellable)
  * and checks it is that version: every file's hash and the package hash it is listed under. */
 export async function fetchFromHub(p: Project, ref: string, o: { onProgress?: (d: Download) => void; signal?: AbortSignal } = {}): Promise<HubFetch> {
@@ -307,7 +363,7 @@ export async function fetchFromHub(p: Project, ref: string, o: { onProgress?: (d
             }),
           );
     all.end();
-    return { bytes: pieces.size ? joinMedia(bytes, (_rel, _i, h) => pieces.get(h)!) : bytes, url };
+    return { bytes: pieces.size ? joinMedia(bytes, (_rel, _i, h) => pieces.get(h)!) : bytes, url, builds: await hubBuilds(hubUrl(), bytes) };
   } catch (e) {
     all.end(e);
     throw e;
@@ -323,7 +379,7 @@ function mediaSize(remote: Remote): number {
 export type ProjectOpened = ProjectEntry & { later?: number; from: PackageOrigin; opened: true };
 export function importFetched(
   p: Project,
-  { bytes, url }: HubFetch,
+  { bytes, url, builds }: HubFetch,
   o: { as?: string; replace?: boolean; items?: string[] } = {},
 ): ImportResult | BundleImport | ProjectOpened {
   const kind = readAny(bytes).manifest.kind;
@@ -331,9 +387,17 @@ export function importFetched(
     if (o.items?.length || o.replace) throw new Error('a project opens whole as a new project; items and replace pick from a bundle');
     return { ...openProjectPackage(bytes, { url, name: o.as }), opened: true };
   }
-  if (kind === 'bundle' || kind === 'media') return importBundle(p, bytes, { replace: o.replace, url, folder: o.as, items: o.items });
+  // where esbuild is not (the web version), its components import and draw with the Hub's builds of them
+  const built = prebuild(bytes, builds);
+  if (kind === 'bundle' || kind === 'media') {
+    const r = importBundle(p, bytes, { replace: o.replace, url, folder: o.as, items: o.items });
+    keepBuilds(p.dir, built);
+    return r;
+  }
   if (o.items?.length) throw new Error('items picks from a bundle; this package is one component, import it whole');
-  return importPackage(p, bytes, { as: o.as, replace: o.replace, url });
+  const r = importPackage(p, bytes, { as: o.as, replace: o.replace, url });
+  keepBuilds(p.dir, built, o.as);
+  return r;
 }
 export async function importFromHub(
   p: Project,
@@ -351,19 +415,11 @@ export async function importFromHub(
  * live preview): kept by the content of each folder, so the web version, which cannot bundle, draws them.
  */
 export function openPackage(bytes: Uint8Array, o: { url?: string; builds?: Record<string, string>; name?: string } = {}): ProjectEntry & { later?: number } {
-  const { manifest: m, files, remote } = readAny(bytes);
+  const { manifest: m, remote } = readAny(bytes);
   // a project package is a project already: it opens as itself
   if (m.kind === 'project') return openProjectPackage(bytes, o);
   const folders = componentFolders(m);
-  const built: [string, string, string][] = [];
-  for (const [tag, prefix] of folders) {
-    const code = o.builds?.[tag];
-    if (typeof code !== 'string') continue;
-    const own = Object.fromEntries(Object.entries(files).flatMap(([rel, b]) => (rel.startsWith(prefix) ? [[rel.slice(prefix.length), b]] : [])));
-    const key = contentKeyOf(own);
-    addPrebuilt({ [key]: code });
-    built.push([tag, key, code]);
-  }
+  const built = prebuild(bytes, o.builds);
   const base = (o.name || m.title || m.name).replace(/[\\/:*?"<>|]/g, '-').trim() || 'package';
   const root = path.join(home(), 'projects');
   let dir = path.join(root, base);
@@ -384,12 +440,7 @@ export function openPackage(bytes: Uint8Array, o: { url?: string; builds?: Recor
     );
   } else if (items) importBundle(p, bytes, { url: o.url });
   else importPackage(p, bytes, { url: o.url });
-  // kept beside each component (a dot folder: not part of it), so it still draws after a reload (moduleCode)
-  for (const [tag, key, code] of built) {
-    const f = path.join(dir, 'components', tag, BUILT, `${key}.js`);
-    fs.mkdirSync(path.dirname(f), { recursive: true });
-    fs.writeFileSync(f, code);
-  }
+  keepBuilds(dir, built);
   const schemas = p.components();
   for (const [tag] of folders) {
     const schema = schemas[tag] as ComponentSchema | undefined;
