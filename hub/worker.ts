@@ -709,7 +709,7 @@ const hub = {
         const ip = itemPreviewPath(u.pathname);
         if (ip) return await itemPreview(env, req, ip);
         const mf = mediaFilePath(u.pathname);
-        if (mf) return await mediaFile(env, mf, (name) => ctx.waitUntil(countDownload(env, name, ipOf(req), req.headers.get('x-moga-project'))));
+        if (mf) return await mediaFile(env, req, mf, (name) => ctx.waitUntil(countDownload(env, name, ipOf(req), req.headers.get('x-moga-project'))));
         const b = /^\/v1\/blobs\/([^/]+)$/.exec(u.pathname);
         if (b) return await blob(env, ctx, req, b[1]);
         const st = /^\/v1\/stage\/([^/]+)$/.exec(u.pathname);

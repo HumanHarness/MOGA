@@ -17,7 +17,7 @@
 //                                                 ThumbHash; the package's publisher or MOGA. Outside the hash, as a
 //                                                 package's covers are, so a version published before can get them
 import { checkMediaInfo, MEDIA_EXTENSIONS, MEDIA_FILE_TYPES, MEDIA_USES, mediaTypeOf, type MediaInfo } from '../ops/media-meta.ts';
-import { BUNDLE_KINDS, isMediaName, type PackageItem } from '../ops/package-format.ts';
+import { BUNDLE_KINDS, CHUNK, isMediaName, type PackageItem } from '../ops/package-format.ts';
 import { itemUrl } from './registry.ts';
 import { cors, fail, json, MAX_COVER, OWNER, type Env, type Who } from './base.ts';
 import { card, ORDER, rankedJoin, RANKINGS, RISING_FLOOR, type Ranking } from './listing.ts';
@@ -268,8 +268,12 @@ export function mediaFilePath(pathname: string): { hash: string; name: string } 
 }
 
 /** One media file of a listed version, its pieces streamed one after another as the whole file, so an agent or a page
- * outside MOGA takes just that sound or picture. It counts a download of its package (count). */
-export async function mediaFile(env: Env, p: NonNullable<ReturnType<typeof mediaFilePath>>, count: (name: string) => void): Promise<Response> {
+ * outside MOGA takes just that sound or picture. It counts a download of its package (count), unless it is only seen
+ * or heard before importing (`?preview=1`, as the Studio's Marketplace asks) or a later part of a file already started.
+ * It answers a byte range (`Range: bytes=a-b`, 206), which a video player asks for to start or seek: WebKit plays no
+ * video from a server without. The pieces are CHUNK bytes each, the last one shorter, so a range reads only the
+ * pieces it covers. */
+export async function mediaFile(env: Env, req: Request, p: NonNullable<ReturnType<typeof mediaFilePath>>, count: (name: string) => void): Promise<Response> {
   const v = await env.DB.prepare(
     `SELECT v.name, v.manifest FROM versions v JOIN packages p ON p.name = v.name WHERE v.hash = ? AND v.state IN ('listed', 'pending') AND p.listed = 1 LIMIT 1`,
   )
@@ -279,26 +283,40 @@ export async function mediaFile(env: Env, p: NonNullable<ReturnType<typeof media
   const m = JSON.parse(v.manifest) as { remote?: Record<string, { size: number; chunks: string[] }> };
   const r = m.remote?.[`media/${p.name}`];
   if (!r) return fail(404, `no media ${p.name} kept apart in this package (import it with MOGA)`);
-  count(v.name);
+  const file = p.name.split('/').pop()!;
+  const head = {
+    'content-type': MIME[p.name.split('.').pop()!.toLowerCase()] ?? 'application/octet-stream',
+    'content-disposition': `inline; filename="${file.replace(/"/g, '')}"`,
+    'cache-control': 'public, max-age=31536000, immutable',
+    'accept-ranges': 'bytes',
+    ...cors,
+  };
+  const asked = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') ?? '');
+  let from = 0;
+  let to = r.size - 1;
+  if (asked && (asked[1] || asked[2])) {
+    from = asked[1] ? Number(asked[1]) : Math.max(0, r.size - Number(asked[2]));
+    to = asked[1] && asked[2] ? Math.min(Number(asked[2]), r.size - 1) : r.size - 1;
+    if (from > to || from >= r.size) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${r.size}`, ...cors } });
+  }
+  if (from === 0 && new URL(req.url).searchParams.get('preview') !== '1') count(v.name);
   const body = new ReadableStream<Uint8Array>({
     async start(c) {
-      for (const h of r.chunks) {
-        const o = await env.BLOBS.get(`chunks/${h.slice(7)}`);
+      for (let k = Math.floor(from / CHUNK); k <= Math.floor(to / CHUNK) && k < r.chunks.length; k++) {
+        const at = k * CHUNK;
+        const offset = Math.max(0, from - at);
+        const length = Math.min(CHUNK, to + 1 - at) - offset;
+        const o = await env.BLOBS.get(`chunks/${r.chunks[k]!.slice(7)}`, { range: { offset, length } });
         if (!o) return c.error(new Error(`a piece of ${p.name} is missing`));
         c.enqueue(new Uint8Array(await o.arrayBuffer()));
       }
       c.close();
     },
   });
-  const file = p.name.split('/').pop()!;
+  const part = from !== 0 || to !== r.size - 1;
   return new Response(body, {
-    headers: {
-      'content-type': MIME[p.name.split('.').pop()!.toLowerCase()] ?? 'application/octet-stream',
-      'content-length': String(r.size),
-      'content-disposition': `inline; filename="${file.replace(/"/g, '')}"`,
-      'cache-control': 'public, max-age=31536000, immutable',
-      ...cors,
-    },
+    status: part ? 206 : 200,
+    headers: { ...head, 'content-length': String(to - from + 1), ...(part ? { 'content-range': `bytes ${from}-${to}/${r.size}` } : {}) },
   });
 }
 

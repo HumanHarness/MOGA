@@ -298,7 +298,8 @@ export const PACKAGE_OPERATIONS: Operation[] = [
     name: 'hub_info',
     openWorld: true,
     fr: 'FR1',
-    description: 'One package on MOGA Hub: what search shows, and every version (listed, or taken down with the reason).',
+    description:
+      "One package on MOGA Hub: what search shows, every version (listed, or taken down with the reason) and, for a bundle, its items (each with its previews, a media file's media and file, import: what hub_import takes to bring just that one in, and imported when this project has it); imported when this project has the package.",
     input: {
       type: 'object',
       required: ['name'],
@@ -307,7 +308,7 @@ export const PACKAGE_OPERATIONS: Operation[] = [
       },
     },
     positional: ['name'],
-    run: (_ctx, i) => hub.info(i.name),
+    run: (ctx, i) => hub.infoFor(ctx.project, i.name),
   },
   {
     name: 'hub_import',
