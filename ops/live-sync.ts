@@ -14,7 +14,8 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { applyAll, diffFiles, formatFile, parseFile, same, type Files, type FromRoom, type ToRoom } from '../core/sync-patch.ts';
+import { applyAll, diffFiles, formatFile, parseFile, same, type Files, type FromRoom, type Origin, type ToRoom } from '../core/sync-patch.ts';
+import { thisDevice } from './device.ts';
 import { LIVE_ROOTS, syncedNow } from './sync-kinds.ts';
 import { hubUrl, session } from './hub.ts';
 import { home, idOf } from './projects.ts';
@@ -41,8 +42,12 @@ export type LiveSyncOptions = {
   connect: () => Socket;
   /** Runs fn while no other operation changes the project (history.exclusiveDir); tests run it at once. */
   lock?: <T>(fn: () => T) => Promise<T>;
-  /** Records another copy's change in this project's history, inside the lock (`by`: the copy it came from). */
-  commit?: (by: string) => void;
+  /** Where the change about to be sent came from (this device, the commits it carries); asked inside the lock, once
+   * per message sent. */
+  origin?: () => Origin | undefined;
+  /** Records another copy's change in this project's history, inside the lock: `from` is where it came from, absent
+   * for the room's own project taken in whole. */
+  commit?: (from: Origin | undefined) => void;
   /** What the room and this copy last agreed on, from before a restart. */
   agreed?: Agreed | null;
   /** Told what the room and this copy agree on now, to keep it. */
@@ -146,15 +151,15 @@ export class LiveSync {
   private async flush() {
     if (!this.shadow || this.state !== 'live' || this.waiting || !this.dirty.size) return;
     const shadow = this.shadow;
-    const changes = await this.lock(() => {
+    const out = await this.lock(() => {
       const local = this.read(this.dirty);
-      const out = diffFiles(shadow, local, this.dirty);
+      const changes = diffFiles(shadow, local, this.dirty);
       for (const f of this.dirty) if (same(shadow[f], local[f])) this.dirty.delete(f);
-      return out;
+      return { changes, from: changes.length ? this.o.origin?.() : undefined };
     });
-    if (!changes.length || this.waiting) return;
+    if (!out.changes.length || this.waiting) return;
     this.waiting = ++this.seq;
-    this.send({ t: 'change', seq: this.seq, changes });
+    this.send({ t: 'change', seq: this.seq, changes: out.changes, ...(out.from ? { from: out.from } : {}) });
   }
 
   private open() {
@@ -220,7 +225,7 @@ export class LiveSync {
           } else {
             // joining a room: this copy becomes the room's project
             this.shadow = m.files;
-            this.writeLocal(new Set([...this.localPaths(), ...Object.keys(m.files)]), m.files, 'room');
+            this.writeLocal(new Set([...this.localPaths(), ...Object.keys(m.files)]), m.files, true);
           }
         } else {
           // back after a gap (or a restart): what changed here is kept on top of the room's project as it is now
@@ -229,7 +234,7 @@ export class LiveSync {
           this.shadow = m.files;
           const next = this.pick(files);
           applyAll(next, mine);
-          this.writeLocal(files, next, 'room');
+          this.writeLocal(files, next, true);
         }
         this.rev = m.rev;
       });
@@ -256,7 +261,7 @@ export class LiveSync {
         const next = this.pick(files);
         applyAll(next, mine);
         // this copy's own change, answered, is already on disk and in its history: nothing to record
-        this.writeLocal(files, next, m.by === this.you ? null : m.by);
+        this.writeLocal(files, next, m.by === this.you ? false : true, m.from);
         for (const f of this.dirty) if (same(shadow[f], next[f])) this.dirty.delete(f);
       });
       if (m.by === this.you && m.seq === this.waiting) this.waiting = 0;
@@ -285,8 +290,8 @@ export class LiveSync {
   }
 
   /** Makes the files at these paths on disk what `want` says (absent: removed), touching only those that differ, and
-   * records them as one commit by the copy they came from (`by`; null: nothing to record). */
-  private writeLocal(files: Set<string>, want: Files, by: string | null) {
+   * records them as one commit when `record`, said to come from `from`. */
+  private writeLocal(files: Set<string>, want: Files, record: boolean, from?: Origin) {
     const have = this.read(files);
     const wrote: string[] = [];
     this.writing = true;
@@ -301,7 +306,7 @@ export class LiveSync {
         }
         wrote.push(f);
       }
-      if (wrote.length && by) this.o.commit?.(by);
+      if (wrote.length && record) this.o.commit?.(from);
     } finally {
       this.writing = false;
     }
@@ -342,12 +347,27 @@ function saveRooms(r: Record<string, string>) {
   fs.mkdirSync(syncDir(), { recursive: true });
   fs.writeFileSync(roomsFile(), JSON.stringify(r, null, 2) + '\n');
 }
-function readAgreed(room: string): Agreed | null {
+function readAgreed(room: string): (Agreed & { through?: string | null }) | null {
   try {
-    return JSON.parse(fs.readFileSync(agreedFile(room), 'utf8')) as Agreed;
+    return JSON.parse(fs.readFileSync(agreedFile(room), 'utf8')) as Agreed & { through?: string | null };
   } catch {
     return null;
   }
+}
+
+/** The commit another device's change is recorded as here: its author, operation and words when it carried one
+ * commit; several, as one commit in their words, by their author when they share one; the device it came from. */
+export function commitOf(from: Origin | undefined): { author: history.Author; op: string; message: string; device?: Origin['device'] } {
+  const cs = from?.commits ?? [];
+  if (!from) return { author: { kind: 'person', surface: 'sync' }, op: 'sync', message: '同步了云端的版本' };
+  if (cs.length === 1) return { author: cs[0]!.author as history.Author, op: cs[0]!.op, message: cs[0]!.message, device: from.device };
+  const one = cs.length && cs.every((c) => JSON.stringify(c.author) === JSON.stringify(cs[0]!.author));
+  return {
+    author: one ? (cs[0]!.author as history.Author) : { kind: 'person', surface: 'sync' },
+    op: 'sync',
+    message: cs.length ? cs.map((c) => c.message).join('；') : `${from.device.name} 改的`,
+    device: from.device,
+  };
 }
 
 /** A room's name: letters, digits, `-` and `_`. */
@@ -379,22 +399,32 @@ function begin(dir: string, room: string): LiveSync {
   let saving: ReturnType<typeof setTimeout> | null = null;
   let last: Agreed | null = null;
   const project = new Project(dir);
+  const kept = readAgreed(room);
+  /** The last commit here whose change was sent (or that came from the room). */
+  let sent: string | null = kept?.through ?? history.head(project)?.id ?? null;
   const sync = new LiveSync(dir, room, {
     token: () => session()?.token,
     connect: () => new WebSocket(roomUrl(room)) as unknown as Socket,
     lock: (fn) => history.exclusiveAfter(dir, fn),
-    commit: (by) => {
+    origin: () => {
+      // the commits made here since the last message: whose they are travels with the change
+      const commits = history.commitsAfter(project, sent).filter((c) => !c.synced && c.op !== 'start');
+      sent = history.head(project)?.id ?? sent;
+      return { device: thisDevice(), commits: commits.map((c) => ({ op: c.op, message: c.message, author: c.author })) };
+    },
+    commit: (from) => {
       // only a project that keeps a history records the change
       if (!history.head(project)) return;
-      history.record(project, { author: { kind: 'person', surface: 'sync', client: by }, op: 'sync', message: '另一个副本改的' });
+      history.record(project, { ...commitOf(from), synced: true });
+      sent = history.head(project)!.id;
     },
-    agreed: readAgreed(room),
+    agreed: kept,
     onAgreed: (a) => {
       last = a;
       saving ??= setTimeout(() => {
         saving = null;
         fs.mkdirSync(syncDir(), { recursive: true });
-        fs.writeFileSync(agreedFile(room), JSON.stringify(last));
+        fs.writeFileSync(agreedFile(room), JSON.stringify({ ...last, through: sent }));
       }, 500);
     },
     onRemote: (files) => remoteWrites.forEach((f) => f(dir, files)),

@@ -64,6 +64,14 @@ Undo is itself a change and syncs like one. Each copy (each device, each tab) un
 
 Why: Cmd+Z undoing what an agent just did on another device would surprise the person.
 
+<a id="devices"></a>
+
+## Every change says who made it, and on which device
+
+Each device has a lasting id and a name a person recognises ("MacBook-Pro", "Chrome · macOS"), kept in the MOGA home (`ops/device.ts`). Every commit in the version history records it beside its author. A copy sends, with each message, the commits it covers (author, operation, message) and its device. Each other copy records the change as one commit with that same author, operation and message, marked as synced and naming the device, so the history on every device says "the agent did this, on the Studio iMac", not "sync did this". A message covering commits by different authors keeps each commit's message and is recorded as one sync commit.
+
+Why: with one project open on several computers, "who changed this" is half an answer without "where". Undo per copy (#553) will use it too: a copy undoes only commits made on its own device.
+
 <a id="local-agents"></a>
 
 ## On a computer: the app is the one copy, and hears every process

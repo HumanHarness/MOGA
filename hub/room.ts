@@ -11,7 +11,7 @@
 //                 { t: 'error', error }
 //
 // RoomCore is the room without Cloudflare (tests drive it); Room is the Durable Object around it.
-import { applyAll, type Change, type Files, type FromRoom, type ToRoom } from '../core/sync-patch.ts';
+import { applyAll, type Change, type Files, type FromRoom, type Origin, type ToRoom } from '../core/sync-patch.ts';
 
 export type { FromRoom, ToRoom };
 import { whoIs, type Env, type Who } from './base.ts';
@@ -68,7 +68,9 @@ export class RoomCore {
       this.rev++;
       const touched = new Set(applied.map((c) => c.file));
       await this.store.save(this.rev, this.owner, Object.fromEntries([...touched].map((f) => [f, this.files[f]])));
-      return [{ to: 'all', msg: { t: 'applied', rev: this.rev, by: copy, seq: m.seq, changes: applied } }];
+      // where it came from is passed on as the copy said it, for the other copies' histories; the room keeps none of it
+      const from = origin(m.from);
+      return [{ to: 'all', msg: { t: 'applied', rev: this.rev, by: copy, seq: m.seq, changes: applied, ...(from ? { from } : {}) } }];
     }
     return back({ t: 'error', error: 'unknown message' });
   }
@@ -76,6 +78,17 @@ export class RoomCore {
   private state(copy: string): FromRoom {
     return { t: 'state', you: copy, rev: this.rev, files: this.files };
   }
+}
+
+/** A change's origin as a copy sent it, when it has the shape of one (at most 50 commits). */
+function origin(v: unknown): Origin | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const o = v as Origin;
+  if (!o.device || typeof o.device.id !== 'string' || typeof o.device.name !== 'string' || !Array.isArray(o.commits)) return undefined;
+  const commits = o.commits
+    .filter((c) => c && typeof c.op === 'string' && typeof c.message === 'string' && c.author && (c.author.kind === 'agent' || c.author.kind === 'person'))
+    .slice(-50);
+  return { device: { id: o.device.id.slice(0, 64), name: o.device.name.slice(0, 80) }, commits };
 }
 
 function valid(c: unknown): c is Change {

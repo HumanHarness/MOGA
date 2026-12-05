@@ -5,6 +5,7 @@
 //   commits.jsonl      one commit per line, oldest first: who, which operation, what changed, and the whole tree
 // Going back (restore) writes the old files and is itself a commit, so nothing is ever lost. Moving to SQLite keeps
 // these operations and turns the two files into tables.
+import { thisDevice, type Device } from './device.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -41,10 +42,20 @@ export type Commit = {
   feedback?: string[];
   /** What the agent read and followed to make it (ops/refs.ts: rule:…, feedback:…, commit:…), as it named them. */
   basis?: string[];
+  /** The device it was made on (ops/device.ts). */
+  device?: Device;
+  /** Made on another device and brought here by live sync (ops/live-sync.ts). */
+  synced?: boolean;
 };
 
 const dirOf = (p: Project) => path.join(p.dir, 'history');
 const logFile = (p: Project) => path.join(dirOf(p), 'commits.jsonl');
+/** The commits after the one with this id, oldest first (all of them when it is not found). */
+export const commitsAfter = (p: Project, id: string | null): Commit[] => {
+  const list = log(p).list;
+  const i = id ? list.findIndex((c) => c.id === id) : -1;
+  return list.slice(i + 1);
+};
 const objFile = (p: Project, h: string) => path.join(dirOf(p), 'objects', h);
 /** Puts a file's body in the store under its hash, whole or not at all: written beside it, flushed to the disk, then
  * renamed in, so a reader in another process (a diff, which takes no lock) never opens one half written, and a power
@@ -181,6 +192,8 @@ export function record(
     reverts?: string;
     feedback?: string[];
     basis?: string[];
+    device?: Device;
+    synced?: boolean;
   },
   base?: Record<string, string>,
 ): Commit | null {
@@ -206,6 +219,7 @@ export function record(
 }
 const newId = () => Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
 function write(p: Project, c: Commit): Commit {
+  c.device ??= thisDevice();
   fs.mkdirSync(path.join(dirOf(p), 'objects'), { recursive: true });
   dropTornTail(logFile(p));
   // appended by name (the web version mirrors to browser storage what is written through the named calls, web/src/node/fs.ts)

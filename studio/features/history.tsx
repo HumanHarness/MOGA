@@ -63,7 +63,9 @@ export function commitTitle(c: Commit) {
   if (c.message === c.op || c.message.startsWith(c.op + ' ')) return opName(c.op) + c.message.slice(c.op.length);
   return c.message;
 }
-const who = (c: Commit) =>
+/** Who made a change, and on which device when it was made on another one (live sync). */
+const who = (c: Commit) => (c.synced && c.device ? `${author(c)} · ${c.device.name}` : author(c));
+const author = (c: Commit) =>
   c.op === 'outside'
     ? tr('history.outside')
     : c.author.kind === 'agent'

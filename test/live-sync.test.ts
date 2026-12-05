@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { LiveSync, type Agreed, type Socket } from '../ops/live-sync.ts';
+import { commitOf, LiveSync, type Agreed, type Socket } from '../ops/live-sync.ts';
 import * as history from '../ops/history.ts';
 import { Project } from '../ops/project.ts';
 import { RoomCore, type FromRoom, type ToRoom } from '../hub/room.ts';
@@ -254,13 +254,17 @@ test('what the room sends waits for an operation under way, and lands on top of 
     connect: () => room.connect('good'),
     gather: 0,
     lock: lockA,
-    commit: (by) => void history.record(p, { author: { kind: 'person', surface: 'sync', client: by }, op: 'sync', message: 'sync' }),
+    commit: (from) => void history.record(p, { ...commitOf(from), synced: true }),
   }).start();
   await settle();
   const two = new LiveSync(project({ 'moga.json': { name: 'x' } }), 'room-0003', {
     token: () => 'good',
     connect: () => room.connect('good'),
     gather: 0,
+    origin: () => ({
+      device: { id: 'd-two', name: 'Studio iMac' },
+      commits: [{ op: 'edit_elements', message: '把 b 移到右边', author: { kind: 'agent', surface: 'mcp', by: { chat: 'c9', message: 'm1' } } }],
+    }),
   }).start();
   await settle();
   // an operation here holds the lock, half way through writing the composition
@@ -289,12 +293,20 @@ test('what the room sends waits for an operation under way, and lands on top of 
   assert.equal(after.meta.title, 'from the operation');
   assert.equal(after.scenes[0].layers[1].props.x, 9);
   assert.equal(read(two.dir, 'compositions/main.json').meta.title, 'from the operation');
-  const ops = fs
+  // the other device's change is in this history as who made it, with what, and on which device
+  const commits = fs
     .readFileSync(path.join(dirA, 'history/commits.jsonl'), 'utf8')
     .trim()
     .split('\n')
-    .map((l) => JSON.parse(l).op);
-  assert.ok(ops.includes('sync'), ops.join(','));
+    .map((l) => JSON.parse(l));
+  const fromTwo = commits.find((c) => c.synced);
+  assert.ok(fromTwo, commits.map((c) => c.op).join(','));
+  assert.equal(fromTwo.op, 'edit_elements');
+  assert.equal(fromTwo.message, '把 b 移到右边');
+  assert.deepEqual(fromTwo.author, { kind: 'agent', surface: 'mcp', by: { chat: 'c9', message: 'm1' } });
+  assert.deepEqual(fromTwo.device, { id: 'd-two', name: 'Studio iMac' });
+  // and this device's own commits say this device
+  assert.ok(commits.filter((c) => !c.synced).every((c) => c.device?.id && c.device.id !== 'd-two'));
   one.stop();
   two.stop();
 });
@@ -311,4 +323,30 @@ test("one operation's files go to the room as one revision", async () => {
   assert.deepEqual(read(two.dir, 'locales/en.json'), { both: 'both' });
   one.stop();
   two.stop();
+});
+
+test('several commits from another device are one commit here, by their author when they share one', () => {
+  const device = { id: 'd1', name: 'MacBook' };
+  const agent = { kind: 'agent' as const, surface: 'mcp' };
+  assert.deepEqual(
+    commitOf({
+      device,
+      commits: [
+        { op: 'a', message: '一', author: agent },
+        { op: 'b', message: '二', author: agent },
+      ],
+    }),
+    { author: agent, op: 'sync', message: '一；二', device },
+  );
+  assert.equal(
+    commitOf({
+      device,
+      commits: [
+        { op: 'a', message: '一', author: agent },
+        { op: 'b', message: '二', author: { kind: 'person' } },
+      ],
+    }).author.kind,
+    'person',
+  );
+  assert.equal(commitOf(undefined).op, 'sync');
 });
