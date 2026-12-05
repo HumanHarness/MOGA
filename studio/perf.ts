@@ -7,6 +7,8 @@
 //   ticks     how many times each part of the UI updated (`tick('progress.frame')`): a part that updates more often
 //             than it needs to, or while nothing it shows changed, is work taken from the stage on the web, where the
 //             Studio and the stage share one main thread
+//   dom       on the web, while watched: the DOM changes the UI made, by the testID of the part they happened in (a
+//             part that keeps redrawing while playing, and has nothing to do with playing, is a cascade to cut)
 //   back      values that should only grow but went back (`grow('rail.progress', v)`): the rail's download ring
 //   stage     what the stage drew in the last second while playing (runtime/diag.ts tally): frames, elements painted,
 //             and those painted exactly as the frame before (still: work that changed nothing on screen), the
@@ -27,6 +29,8 @@ export type Second = {
   long: number;
   longMs: number;
   ticks: Record<string, number>;
+  /** DOM changes the UI made this second while watched (the web), by the nearest testID they happened under */
+  dom: Record<string, number>;
   back: Record<string, number>;
   stage?: StageSecond;
   heapMB?: number;
@@ -38,7 +42,7 @@ const KEY = 'moga.perf.last';
 const CLEAN = 'moga.perf.clean';
 const RUNS = 'moga.perf.runs';
 
-const blank = (): Second => ({ at: 0, frames: 0, late: 0, veryLate: 0, worstMs: 0, long: 0, longMs: 0, ticks: {}, back: {} });
+const blank = (): Second => ({ at: 0, frames: 0, late: 0, veryLate: 0, worstMs: 0, long: 0, longMs: 0, ticks: {}, dom: {}, back: {} });
 let cur = blank();
 const seconds: Second[] = [];
 const grown = new Map<string, number>();
@@ -81,18 +85,55 @@ const frame = (now: number) => {
   prev = now;
   raf = requestAnimationFrame(frame);
 };
-/** Samples frames until the returned function is called (several may watch at once). */
+// ---- the UI's DOM changes, on the web, while watched: what a part of the Studio redrew, wherever its state came from
+// (nsh mounts each view as an element, `data-testid` its testID); the stage is a page of its own and is not counted here
+let seen: MutationObserver | null = null;
+const region = (n: Node | null) => {
+  for (let e = n instanceof Element ? n : (n?.parentElement ?? null); e; e = e.parentElement) {
+    const id = (e as HTMLElement).dataset?.testid;
+    if (id) return id;
+  }
+  return '(no testID)';
+};
+function observeDom() {
+  const MO = (globalThis as { MutationObserver?: typeof MutationObserver }).MutationObserver;
+  let doc: Document | undefined;
+  try {
+    // the app runs in a realm of its own (an iframe); the views it mounts are in the page around it
+    doc = ((globalThis as { parent?: { document?: Document } }).parent?.document ?? (globalThis as { document?: Document }).document) || undefined;
+  } catch {
+    doc = undefined;
+  }
+  if (!MO || !doc?.body) return;
+  seen = new MO((records) => {
+    for (const r of records) {
+      const id = region(r.target);
+      // the diagnostics card showing these numbers redraws every second: not counted, it would count itself
+      if (id.startsWith('diagnostics-perf')) continue;
+      cur.dom[id] = (cur.dom[id] ?? 0) + 1;
+    }
+  });
+  seen.observe(doc.body, { subtree: true, childList: true, attributes: true, characterData: true });
+}
+
+/** Samples frames, and on the web the UI's DOM changes, until the returned function is called (several may watch at
+ * once). */
 export function watch(): () => void {
   if (typeof requestAnimationFrame !== 'function') return () => {};
   if (watchers++ === 0) {
     prev = 0;
     raf = requestAnimationFrame(frame);
+    observeDom();
   }
   let done = false;
   return () => {
     if (done) return;
     done = true;
-    if (--watchers === 0) cancelAnimationFrame(raf);
+    if (--watchers === 0) {
+      cancelAnimationFrame(raf);
+      seen?.disconnect();
+      seen = null;
+    }
   };
 }
 
@@ -112,7 +153,7 @@ function observeLong() {
 
 // ---- the black box
 const disk = (globalThis as { localStorage?: Storage }).localStorage;
-const busy = (s: Second) => s.frames > 0 || s.long > 0 || !!s.stage || Object.keys(s.ticks).length > 0;
+const busy = (s: Second) => s.frames > 0 || s.long > 0 || !!s.stage || Object.keys(s.ticks).length > 0 || Object.keys(s.dom).length > 0;
 function save() {
   if (!disk) return;
   try {
@@ -188,3 +229,35 @@ export function startPerf() {
   setInterval(roll, 1000);
   (globalThis as { __mogaPerf?: unknown }).__mogaPerf = { seconds: () => seconds.slice(), current: () => cur, crashed: () => crashed, lastSession, watch };
 }
+
+/** Seconds summed up, for the diagnostics: frames a second while watched, the late ones, long work, the parts of the UI
+ * that updated and redrew most (per second), the stage's still share and the latest memory. */
+export function sum(list: Second[]) {
+  const watched = list.filter((s) => s.frames > 0);
+  const add = (pick: (s: Second) => Record<string, number>) => {
+    const all: Record<string, number> = {};
+    for (const s of list) for (const [k, n] of Object.entries(pick(s))) all[k] = (all[k] ?? 0) + n;
+    return Object.entries(all)
+      .map(([name, n]) => ({ name, perSecond: +(n / Math.max(1, list.length)).toFixed(1) }))
+      .sort((a, b) => b.perSecond - a.perSecond);
+  };
+  const painted = list.reduce((n, s) => n + (s.stage?.painted ?? 0), 0);
+  const still = list.reduce((n, s) => n + (s.stage?.still ?? 0), 0);
+  return {
+    seconds: list.length,
+    fps: watched.length ? Math.round(watched.reduce((n, s) => n + s.frames, 0) / watched.length) : null,
+    late: list.reduce((n, s) => n + s.late, 0),
+    veryLate: list.reduce((n, s) => n + s.veryLate, 0),
+    worstMs: Math.max(0, ...list.map((s) => s.worstMs)),
+    long: list.reduce((n, s) => n + s.long, 0),
+    longMs: list.reduce((n, s) => n + s.longMs, 0),
+    ticks: add((s) => s.ticks),
+    dom: add((s) => s.dom),
+    back: add((s) => s.back),
+    stillPct: painted ? Math.round((still / painted) * 100) : null,
+    painted,
+    heapMB: list.findLast((s) => s.heapMB)?.heapMB ?? null,
+  };
+}
+/** The latest `n` seconds kept. */
+export const latest = (n: number) => seconds.slice(-n);

@@ -12,7 +12,7 @@ import { ResizablePanel, ResizablePanelGroup, type ResizeHandleContext } from 'n
 import { ClosingHint, handleState } from './ui/collapse';
 import { Window } from 'nsh/desktop';
 import { InPanel } from './ui/spot';
-import { bind, focusScope, here, onScope, perScope, scoped, scopes, ScopeContext, settle, type Win } from './scope';
+import { bind, focusScope, here, onScope, perScope, scoped, scopedComputed, scopeEffect, scopes, ScopeContext, settle, type Win } from './scope';
 import { closed, reopenWindows } from './windows';
 import { Head } from 'nsh/web';
 import { besideMark, follow, H_HANDLE, nearPoint, Panel, PanelBody, PanelHeader, refs, V_HANDLE, windowSize } from './ui/panel';
@@ -52,7 +52,7 @@ import {
   type Drop,
 } from './panels';
 import { failures, overall, railNote } from './features/imports';
-import { grow, startPerf } from './perf';
+import { grow, startPerf, watch } from './perf';
 import { error, info, launching, loadChats, loadProject, mode, uiLangTag } from './store';
 import { beforeProject } from './before-project';
 import { settingsOpen } from './features/settings-open';
@@ -646,4 +646,7 @@ focusScope(first);
 void start(first);
 
 startPerf();
+// while files come in, the probe watches frames and the UI's redraws (the rail's ring among them)
+const coming = scopedComputed(() => overall() !== undefined);
+scopeEffect(() => (coming() ? watch() : undefined));
 mount(() => <Each of={scopes()}>{(s) => <ProjectWindow s={s()} />}</Each>);
