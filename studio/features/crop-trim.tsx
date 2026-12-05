@@ -11,6 +11,7 @@ import { inContent } from '../ui/zoom';
 import { composition, playhead, refresh, selection, timeline } from '../store';
 import { here, scoped } from '../scope';
 import { picksOf } from './feedback';
+import { layerFocus } from './layer-focus';
 import { fitOf, type Crop } from './crop-fit';
 
 /** A composition element as the crop and trim tools read it: its props, its stretch, and the composition it shows. */
@@ -253,9 +254,16 @@ export function TrimBar(props: { from: number; to: number }) {
   const span = () => {
     const h = held(),
       c = nestedPick();
-    return h ?? (c ? { start: c.start, end: c.end, which: null } : null);
+    // a layer's tab of this very element: its bar is the element's stretch already, nothing to trim on it
+    if (!c || (layerFocus()?.layer === c.element && !h)) return null;
+    const s = h ?? { start: c.start, end: c.end, which: null };
+    // off the bar altogether: nothing of it to draw
+    return s.end <= props.from || s.start >= props.to ? null : s;
   };
-  const x = (t: number) => ((t - props.from) / (props.to - props.from || 1)) * width();
+  // on the bar's track, never past its ends: an end beyond the bar (a layer's tab shows a stretch of the composition) is drawn at the bar's end
+  const x = (t: number) => ((Math.max(props.from, Math.min(props.to, t)) - props.from) / (props.to - props.from || 1)) * width();
+  /** Whether an end of the stretch is on the bar, so its handle shows. */
+  const onBar = (t: number) => t >= props.from - 1e-6 && t <= props.to + 1 / 30 + 1e-6;
   let x0 = 0;
   const drag = (which: 'start' | 'end') => ({
     onStartShouldSetResponder: () => true,
@@ -297,24 +305,33 @@ export function TrimBar(props: { from: number; to: number }) {
     <If when={span()}>
       <View
         class="absolute inset-x-0 bottom-0"
-        style={{ height: KNOB, pointerEvents: 'box-none' }}
+        style={{ height: KNOB, pointerEvents: 'box-none', overflow: 'hidden' }}
         onLayout={(e) => width.set(e.bounds.size.width)}
         testID="trim-bar"
       >
         <View
           class="absolute rounded-(--radius-full) bg-primary/25"
           style={{ left: x(span()!.start), width: Math.max(0, x(span()!.end) - x(span()!.start)), top: KNOB / 2 - 2, height: 4, pointerEvents: 'none' }}
+          testID="trim-span"
         />
         {(['start', 'end'] as const).map((which) => (
-          <View
-            class="absolute items-center justify-center"
-            style={{ left: x(span()![which]) - KNOB / 2, top: 0, width: KNOB, height: KNOB, cursor: scrubCursor(held()?.which === which) }}
-            tooltip={<Hint>{tr(which === 'start' ? 'preview.trim_in' : 'preview.trim_out')}</Hint>}
-            {...drag(which)}
-            testID={`trim-${which}`}
-          >
-            <View class="h-full w-1 rounded-(--radius-full) bg-primary" />
-          </View>
+          <If when={onBar(span()![which])}>
+            <View
+              class="absolute items-center justify-center"
+              style={{
+                left: Math.max(0, Math.min(width() - KNOB, x(span()![which]) - KNOB / 2)),
+                top: 0,
+                width: KNOB,
+                height: KNOB,
+                cursor: scrubCursor(held()?.which === which),
+              }}
+              tooltip={<Hint>{tr(which === 'start' ? 'preview.trim_in' : 'preview.trim_out')}</Hint>}
+              {...drag(which)}
+              testID={`trim-${which}`}
+            >
+              <View class="h-full w-1 rounded-(--radius-full) bg-primary" />
+            </View>
+          </If>
         ))}
       </View>
     </If>
