@@ -27,6 +27,7 @@ import {
   engines,
   examples,
   mention,
+  mode,
   send,
   skills,
   stop,
@@ -607,11 +608,13 @@ function Composer() {
 const stills = scoped<Record<string, string>>({});
 const asked = perScope(() => new Set<string>());
 function stillOf(composition: string, t: number): string | undefined {
-  const k = `${composition}@${t.toFixed(2)}`;
+  // in the Studio's own light or dark, as the preview shows it
+  const theme = mode();
+  const k = `${composition}@${t.toFixed(2)}:${theme}`;
   if (!asked().has(k)) {
     asked().add(k);
     const update = stills.update;
-    void op<{ file: string }[]>('still', { composition, t: [t] })
+    void op<{ file: string }[]>('still', { composition, theme, t: [t] })
       .then(([f]) => f && update((all) => ({ ...all, [k]: f.file })))
       .catch(() => undefined);
   }

@@ -5,6 +5,7 @@ import { Text, View } from 'nsh';
 import { Picture } from '../ui/surface';
 import { Icon } from '../ui/icon';
 import { base, op, fileUrl, outUrl, WEB } from '../api';
+import { mode } from '../store';
 import { here, perScope, scoped } from '../scope';
 import { iconOf, inkOf, keyOf, type Row } from './assets-library';
 import { PICTURE_RADIUS } from './library-tile';
@@ -20,7 +21,9 @@ export function frameOf(r: Row): string {
   const t = r.duration ? +(r.duration * 0.4).toFixed(2) : 1;
   // the web version runs no ffmpeg (reference_frame): the tab decodes the video's still itself (web/src/serve.ts /footage)
   if (r.kind === 'reference' && WEB && !r.project) return `${base()}/footage?${new URLSearchParams({ src: r.name, fps: '30', n: String(Math.round(t * 30)) })}`;
-  const k = keyOf(r);
+  // a composition or asset in the Studio's own light or dark, as the preview shows it
+  const theme = r.kind === 'reference' ? undefined : mode();
+  const k = theme ? `${keyOf(r)}:${theme}` : keyOf(r);
   const got = frames()[k];
   if (got !== undefined || r.project || asked().has(k)) return got ?? '';
   if (r.kind !== 'composition' && r.kind !== 'asset' && r.kind !== 'reference') return '';
@@ -29,7 +32,7 @@ export function frameOf(r: Row): string {
   const keep = (file?: string) => w.run(() => frames.set({ ...frames(), [k]: file ? outUrl(file) : '' }));
   (r.kind === 'reference'
     ? op<{ file: string }>('reference_frame', { reference: r.name, t })
-    : op<{ file: string }[]>('still', { [r.kind]: r.name, t: [t] }).then((x) => x[0])
+    : op<{ file: string }[]>('still', { [r.kind]: r.name, theme, t: [t] }).then((x) => x[0])
   )
     .then((f) => keep(f?.file))
     .catch(() => keep());
