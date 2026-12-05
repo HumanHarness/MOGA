@@ -813,8 +813,8 @@ type Theme = 'light' | 'dark';
       requestAnimationFrame(step);
       if (n !== last) {
         last = n;
-        // a baked stretch plays its video over the page, which is not painted meanwhile (runtime/baked.ts)
-        if (baked.frame(n / fps, fps)) lastT = n / fps;
+        // a baked stretch draws its pictures over the page, which is not painted meanwhile (runtime/baked.ts)
+        if (baked.frame(n / fps)) lastT = n / fps;
         else renderFrame(n / fps);
         onFrame?.(n / fps);
       }
@@ -914,7 +914,7 @@ type Theme = 'light' | 'dark';
 
   const baked = bakedPlayer(stage, local);
   function renderFrame(t: number): Promise<void> | void {
-    if (!playing) baked.stop();
+    if (!playing) baked.stop(t);
     lastT = t;
     pending = [];
     held = 0;
@@ -967,7 +967,8 @@ type Theme = 'light' | 'dark';
     theme = C.meta.theme || theme;
     step();
     view = makeView(stage, C);
-    void baked.use(C, theme);
+    // the preview alone plays baked stretches; a render paints every frame
+    void baked.use(C, theme, !!live);
     step();
     const docs = [C, ...Object.values(C.nested || {})];
     // a kept site's own fonts, then its frozen pieces
