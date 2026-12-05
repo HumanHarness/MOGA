@@ -1,6 +1,7 @@
 // Up a level from a nested composition: the play bar's chip names the compositions that use the one shown (used_in).
 // Nothing uses it: no chip. One element uses it: the chip is that composition, and a press opens it in a preview tab
-// with the element picked and the playhead where the shown time plays there. Several: 用在 N 个合成里, a list with a
+// with nothing picked (no feedback toolbar, even when something was picked below) and the playhead where the shown time
+// plays there; an element's own tab goes up to the composition holding it. Several: 用在 N 个合成里, a list with a
 // row per use. Against a running `moga serve` (port 8790) on the demo project with its nested compositions
 // (node scripts/studio-seed.ts --nested). Pictures in out/studio-nsh/used-in-*.png.
 // nsh test --target web test/used-in.test.tsx
@@ -42,7 +43,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(800);
     expect(app.shows('id:used-in')).toBe(false);
 
-    // badge is used once: the chip is 片头; pressed, 片头 opens with badge-a picked and the
+    // badge is used once: the chip is 片头; pressed, 片头 opens with nothing picked and the
     // playhead at 1 s (its start) + 0.5 s
     await openComposition(app, 'badge');
     await app.waitFor('id:used-in', { timeout: 5000 });
@@ -51,11 +52,14 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.shows('id:used-in >> text:片头')).toBe(true);
     await goTo(app, '0.5');
     await app.screenshot(out(`used-in-one-${colorScheme}`));
+    // a pick in badge first (C comments on the frame): going up leaves no pick behind
+    await app.keyboard.press('c');
+    await app.waitFor('id:selection-toolbar', { timeout: 5000 });
     await app.press('id:used-in');
     await app.waitFor('id:tab-composition-intro', { timeout: 5000 });
-    await app.waitUntil(() => app.texts().includes('badge-a'), { timeout: 8000 });
-    await app.waitUntil(() => app.value('id:clock') === '0:01.50', { timeout: 5000 });
+    await app.waitUntil(() => app.value('id:clock') === '0:01.50', { timeout: 8000 });
     await app.wait(600);
+    expect(app.shows('id:selection-toolbar')).toBe(false);
     await app.screenshot(out(`used-in-jumped-${colorScheme}`));
     // 片头 is used nowhere
     expect(app.shows('id:used-in')).toBe(false);
@@ -71,13 +75,34 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`used-in-many-${colorScheme}`));
     await app.press('id:used-in-outro-stamp-c');
     await app.waitFor('id:tab-composition-outro', { timeout: 5000 });
-    await app.waitUntil(() => app.texts().includes('stamp-c'), { timeout: 8000 });
-    await app.waitUntil(() => app.value('id:clock') === '0:05.00', { timeout: 5000 });
+    await app.waitUntil(() => app.value('id:clock') === '0:05.00', { timeout: 8000 });
+    await app.wait(600);
+    expect(app.shows('id:selection-toolbar')).toBe(false);
 
     // the shortcut goes up from badge at once
     await openComposition(app, 'badge');
     await app.waitFor('id:used-in', { timeout: 5000 });
     await app.keyboard.press('mod+up');
     await app.waitFor('id:tab-composition-intro', { timeout: 5000 });
-    await app.waitUntil(() => app.texts().includes('badge-a'), { timeout: 8000 });
+    await app.waitUntil(() => app.value('id:clock') === '0:01.50', { timeout: 8000 });
+    await app.wait(600);
+    expect(app.shows('id:selection-toolbar')).toBe(false);
+
+    // an element played alone in its own tab (a code layer, a nested composition) goes up to the composition holding
+    // it, at the same time, nothing picked
+    await openComposition(app, 'teaser');
+    await app.press('id:element-open-intro');
+    await app.waitFor('id:tab-doc-layer:teaser##intro', { timeout: 5000 });
+    await app.waitFor('id:used-in', { timeout: 5000 });
+    expect(app.layout('id:used-in')!.h).toBe(app.layout('id:clock-chip')!.h);
+    expect(app.layout('id:pick-tool-bar')!.h).toBe(app.layout('id:clock-chip')!.h);
+    await goTo(app, '1');
+    await app.screenshot(out(`used-in-layer-${colorScheme}`));
+    await app.press('id:used-in');
+    // on the teaser's own tab (nothing uses the teaser: no chip), at the same time
+    await app.waitUntil(() => !app.shows('id:used-in'), { timeout: 8000 });
+    await app.waitUntil(() => app.value('id:clock') === '0:01.00', { timeout: 8000 });
+    await app.wait(600);
+    expect(app.shows('id:selection-toolbar')).toBe(false);
+    await app.screenshot(out(`used-in-layer-up-${colorScheme}`));
   }, 120000);
