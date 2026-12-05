@@ -17,12 +17,8 @@ export type Stage = {
    */
   load(doc: Doc, tokens: TokenTree, opts?: { wait?: number; live?: boolean; at?: number }): Promise<void>;
   setTheme(theme: 'light' | 'dark'): void;
-  /**
-   * Plays from t on the stage's own clock, frame-exact; onFrame hears each frame's time, then null at the end. No frame
-   * is skipped: when drawing falls behind, playing stalls (onBuffering true, the sound stops) and goes on at the pace
-   * frames are drawn until they come in time again (onBuffering false); meanwhile motion blur is drawn with fewer copies.
-   */
-  play(t: number, onFrame?: (t: number | null) => void, onBuffering?: (on: boolean) => void): Promise<void>;
+  /** Plays from t on the stage's own clock, frame-exact; onFrame hears each frame's time, then null at the end. */
+  play(t: number, onFrame?: (t: number | null) => void): Promise<void>;
   /** Stops playing and returns the time of the frame on screen. */
   pause(): number;
   /**
