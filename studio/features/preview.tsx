@@ -8,7 +8,8 @@ import { Button as Press, Input, TextView, type TextViewBlock, type TextViewDocu
 import { Button, Hint, IconButton } from '../ui/button';
 import { keyLabel } from '../shortcuts';
 import { spot, type Point } from '../ui/spot';
-import { sidewaysScrub, wheelScrub } from './wheel-scrub';
+import { wheelScrub } from './wheel-scrub';
+import { aroundWheel } from './preview-wheel';
 import type { Region } from '../api';
 import { Box } from '../ui/pick-box';
 import { base, op, WEB } from '../api';
@@ -667,11 +668,8 @@ export function PreviewPane() {
   // plays, as in an editor, even after Tab had focused a control
   let keys: ViewRef | undefined;
   const takeKeys = () => keys?.focus();
-  const around = dragTime(
-    () => (comparing() ? compareFrame(room()).width : size().width),
-    () => showing(),
-    takeKeys,
-  );
+  const frameWidth = () => (comparing() ? compareFrame(room()).width : size().width);
+  const around = dragTime(frameWidth, () => showing(), takeKeys);
   return (
     <Panel id={PREVIEW} testID="panel-preview">
       <Toolbar />
@@ -685,22 +683,8 @@ export function PreviewPane() {
             when={!still() && !fileWaiting()}
             else={docItem().startsWith('tokens:') ? <TokensPane /> : docItem() ? <DocStage item={docItem()} /> : <StillMedia path={mediaFile()} />}
           >
-            <View
-              ref={(r: ViewRef) => (keys = r)}
-              focusable
-              class="flex-1"
-              // two fingers sideways (or Shift + wheel) anywhere in the body scrub as over the frame, not only over it:
-              // the room around it, the play bar, a note open under it. The frame and a compare tab's frames hear their
-              // own wheel first (the nearest listener takes it), with the up-and-down and Alt rules too (wheel-scrub.ts)
-              onWheel={bind((e) => {
-                if (!showing()) return;
-                const width = comparing() ? compareFrame(room()).width : size().width;
-                const t = sidewaysScrub(e, playhead(), duration(), width, timeline()?.fps ?? 30);
-                if (t === null) return;
-                playing.set(false);
-                playhead.set(t);
-              })}
-            >
+            {/* a sideways swipe anywhere in the body scrubs, not only over the frame (preview-wheel.ts) */}
+            <View ref={(r: ViewRef) => (keys = r)} focusable class="flex-1" onWheel={aroundWheel(frameWidth, showing)}>
               {/* held and dragged sideways on the empty space around the frame, time moves (a drag across the frame's width
             is the whole film, as the wheel), and a tap plays or pauses, around a compare tab's frames too; a frame keeps its presses */}
               <View
