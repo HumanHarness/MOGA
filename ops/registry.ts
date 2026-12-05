@@ -24,7 +24,7 @@ import { SETUP_OPERATIONS } from './registry/setup.ts';
 import { FILE_OPERATIONS, takeUpload } from './registry/files.ts';
 import { MATERIAL_OPERATIONS } from './registry/material.ts';
 import { DOCUMENT_EXTS, importDocument, listDocuments } from './documents.ts';
-import { GRID, look } from './registry/look.ts';
+import { GRID, look, referenceStill } from './registry/look.ts';
 import { typeHint, unquoteJson, type Schema } from './registry/coerce.ts';
 export { unquoteJson };
 import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
@@ -63,7 +63,7 @@ import {
 } from './components.ts';
 import { previewDoc, previewHint } from './component-build.ts';
 import { listSites } from './sites.ts';
-import { listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame, type Reference } from './references.ts';
+import { listMedia, listReferences, mediaKind, probeReference, referenceFile, type Reference } from './references.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renamed, renameFolder, type Item } from './organize.ts';
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
@@ -1572,7 +1572,7 @@ export const OPERATIONS: Operation[] = [
       const e: Example = lib.make(rest as Parameters<Library['make']>[0]);
       if (still !== false && e.scope === 'reference') {
         const t = e.t ?? (e.from !== undefined ? (e.from + (e.to ?? e.from)) / 2 : 0);
-        e.still = rel(ctx, referenceFrame(ctx.project.dir, e.reference!, t, lib.stillPath(e.id), { region: e.region }));
+        e.still = rel(ctx, await referenceStill(ctx, e.reference!, t, lib.stillPath(e.id), { region: e.region }));
       } else if (still !== false) {
         const tg: Target = e.scope === 'asset' ? { asset: e.asset! } : { composition: e.composition! };
         const c = ctx.project.compiled(tg);
@@ -2914,7 +2914,7 @@ export const OPERATIONS: Operation[] = [
     },
     positional: ['reference', 't'],
     image: true,
-    run: (ctx, i) => {
+    run: async (ctx, i) => {
       const e = i.example ? new Library(ctx.project).example(i.example) : undefined;
       if (e && !e.reference) throw new Error(`example ${e.id} is not a mark on a reference`);
       const ref = e?.reference ?? i.reference;
@@ -2927,7 +2927,7 @@ export const OPERATIONS: Operation[] = [
         'references',
         `${path.basename(ref)}-${t.toFixed(3)}${region ? '-' + [region.x, region.y, region.w, region.h].map(Math.round).join('_') : ''}${i.crop ? '-crop' : ''}.png`,
       );
-      referenceFrame(ctx.project.dir, ref, t, out, { region, crop: i.crop });
+      await referenceStill(ctx, ref, t, out, { region, crop: i.crop });
       return { reference: ref, t: +t.toFixed(3), ...(region ? { region } : {}), file: rel(ctx, out) };
     },
   },
