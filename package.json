@@ -17,6 +17,7 @@
     "studio:native": "mkdir -p out/studio-native && cd studio && nsh test --target ${NSH_TARGET:-macos} $([ \"${NSH_TARGET:-macos}\" = web ] || echo --fps) -v test/native.test.tsx 2>&1 | tee ../out/studio-native/run.log; cd .. && node scripts/native-check.ts",
     "bench": "node scripts/bench.ts",
     "bench:code": "node scripts/bench-code.ts",
+    "gate:sample": "node scripts/sample-gate.ts",
     "bench:grade": "node scripts/bench-grade.ts",
     "bench:components": "node scripts/bench-components.ts",
     "bench:export": "node scripts/bench-export.ts",
