@@ -9,7 +9,7 @@ import path from 'node:path';
 import YAML from 'yaml';
 import type { Project } from '../ops/project.ts';
 import { Library, type Example } from '../ops/library.ts';
-import { elementsAbout, notesOf } from '../ops/feedback.ts';
+import { elementsAbout, notesOf, ownClock } from '../ops/feedback.ts';
 import { trail } from '../ops/trail.ts';
 import { motionPresets } from '../ops/motion-presets.ts';
 import * as versions from '../ops/history.ts';
@@ -459,7 +459,8 @@ export class Chats {
       // on its whole frame: 5.333 is frame 160, where the next nested composition starts
       const fps = c.meta.fps ?? 30;
       const g = groupAtTime(c, Math.round(about.t * fps) / fps);
-      if (g.id) where = ` in="${g.id}" time-in-it="${Math.max(0, about.t - g.start).toFixed(3)}"`;
+      // and, about one element whole (批注 in its tab), where the moment falls on its own clock
+      where = (g.id ? ` in="${g.id}" time-in-it="${Math.max(0, about.t - g.start).toFixed(3)}"` : '') + ownClock(this.project, composition, about);
       const { ids, picked } = elementsAbout(this.project, composition, about);
       const shown = ids.slice(0, POINTED_MAX);
       const times = new Map(layersOf(c).map((l) => [l.id, `${+l.start.toFixed(3)}–${+l.end.toFixed(3)}s`]));

@@ -13,10 +13,10 @@ import {
   openLayer,
   pickedHidden,
   pickedTracks,
-  pickFrame,
   pickLayer,
   picksOf,
-  pickWholeFrame,
+  commentOnPreviewed,
+  quotePreviewed,
   quoteSelection,
   sayAboutIt,
   toggleFocus,
@@ -46,17 +46,14 @@ export function previewMenu(): MenuEntries {
         label: tr('menu.preview.comment_frame'),
         icon: 'message-square-plus',
         shortcut: keysFor('comment'),
-        onSelect: () => void pickWholeFrame().then(sayAboutIt),
+        onSelect: commentOnPreviewed,
         testID: 'menu-comment',
       },
       {
         label: tr('menu.preview.quote_frame'),
         icon: 'quote',
         shortcut: keysFor('cite'),
-        onSelect: () => {
-          pickFrame();
-          quoteSelection(selection());
-        },
+        onSelect: quotePreviewed,
         testID: 'menu-quote',
       },
     ];
