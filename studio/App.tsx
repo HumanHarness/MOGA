@@ -53,6 +53,7 @@ import {
 } from './panels';
 import { failures, overall, railNote } from './features/imports';
 import { error, info, launching, loadChats, loadProject, mode, uiLangTag } from './store';
+import { beforeProject } from './before-project';
 import { settingsOpen } from './features/settings-open';
 import './launch';
 import { op, projectId, WEB, type ProjectEntry } from './api';
@@ -394,31 +395,39 @@ async function start(first: Win) {
     splashReady();
     await engine;
   }
+  // the start screen opens no project behind it: what it shows needs none, and reading one (its compositions, a stage
+  // drawing its first composition, its conversations) made opening the app slow, on the web with every project ever
+  // opened read into memory first. The project is read once one is opened from it (loadOnEntering)
+  const deferred = await first.run(startScreenFirst);
   // a project this MOGA doesn't list (another MOGA's, or one forgotten since) is not asked for at all: every call on it
   // would fail, some where nothing catches it
-  const known = id
-    ? await op<ProjectEntry[]>('list_projects').then(
-        (l) => l.some((p) => p.id === id && !p.missing),
-        () => true,
-      )
-    : false;
+  const known =
+    !deferred && id
+      ? await op<ProjectEntry[]>('list_projects').then(
+          (l) => l.some((p) => p.id === id && !p.missing),
+          () => true,
+        )
+      : false;
   try {
-    await first.run(() => {
-      if (id && known) projectId.set(id);
-      return loadProject();
-    });
-    if (error.of(first)() && projectId.of(first)())
+    if (deferred) first.run(loadOnEntering);
+    else {
       await first.run(() => {
-        projectId.set('');
+        if (id && known) projectId.set(id);
         return loadProject();
       });
-    await first.run(() => Promise.all([loadChats(), loadPlugins()]));
+      if (error.of(first)() && projectId.of(first)())
+        await first.run(() => {
+          projectId.set('');
+          return loadProject();
+        });
+      await first.run(() => Promise.all([loadChats(), loadPlugins()]));
+    }
   } finally {
     splashReady();
   }
   // a build in the beta opens only for invited people: nothing else is asked over the lock. MOGA started only after
   // the launch (the lock asked for `moga serve`): load what found nothing then
-  if (await untilUnlocked())
+  if ((await untilUnlocked()) && !deferred)
     await first.run(async () => {
       await loadProject();
       await Promise.all([loadChats(), loadPlugins()]);
@@ -430,6 +439,34 @@ async function start(first: Win) {
   // then, once on this computer, whether anonymous usage analytics may be sent
   void askAnalytics();
   await reopenWindows();
+}
+
+/** Whether this window opens on the start screen, once launch.ts has read it (null until then). */
+async function startScreenFirst(): Promise<boolean> {
+  const w = here();
+  while (w.run(() => untracked(launching)) === null) await new Promise((r) => setTimeout(r, 20));
+  return w.run(() => untracked(launching)) === true;
+}
+
+/** After a start screen that opened no project: the first time the window leaves it, the project is read, unless the
+ * way out already reads one (a project picked there, a new one, the sample: they move the window to it, setting
+ * projectId, before this looks). Reached any other way, it is the one MOGA started with, as before. */
+function loadOnEntering() {
+  const w = here();
+  let left = false;
+  effect(() => {
+    if (left || w.run(launching) !== false) return;
+    left = true;
+    setTimeout(
+      () =>
+        void w.run(async () => {
+          if (untracked(info) || untracked(projectId)) return;
+          await loadProject();
+          await Promise.all([loadChats(), loadPlugins()]);
+        }),
+      0,
+    );
+  });
 }
 
 /** A project window's content: the rail, the layout, and what shows over it. */
@@ -456,7 +493,8 @@ function App() {
               <Rail />
               <View class="flex-1" ref={bind((r: ViewRef) => (refs().area = r))} testID="layout">
                 {/* drawn again as a whole when the layout changes: a part's kids are fixed for as long as it is drawn */}
-                {layout() ? <Part n={layout()!} /> : null}
+                {/* nothing of a project behind a start screen that opened none: its panels would ask for one (start) */}
+                {layout() && !beforeProject() ? <Part n={layout()!} /> : null}
                 <KeptPreview />
                 {/* Settings is a screen of its own over the panels, which stay as they were behind it */}
                 <If when={settingsOpen()}>
@@ -466,9 +504,7 @@ function App() {
             </>
           }
         >
-          <View class="-m-(--panel-gap) flex-1">
-            <PhoneApp />
-          </View>
+          <View class="-m-(--panel-gap) flex-1">{beforeProject() ? null : <PhoneApp />}</View>
         </If>
       </If>
       <View class="absolute inset-0" style={{ pointerEvents: 'none' }}>

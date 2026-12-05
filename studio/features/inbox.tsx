@@ -4,6 +4,7 @@ import { View } from 'nsh';
 import { Chip } from '../ui/chip';
 import { server } from '../api';
 import { composition, lint } from '../store';
+import { beforeProject } from '../before-project';
 import { loadPending } from './review';
 import { locked } from './beta';
 import { SnapshotButton } from './history';
@@ -15,7 +16,7 @@ import { scopeEffect } from '../scope';
 // first
 scopeEffect(() => {
   server();
-  if (locked()) return;
+  if (locked() || beforeProject()) return;
   void loadPending();
 });
 
