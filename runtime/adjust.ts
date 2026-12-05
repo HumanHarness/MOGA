@@ -89,8 +89,13 @@ export function splitWorlds(
   return ground;
 }
 
+// Android's web view (Chromium 158) draws HTML into a canvas, but a canvas drawn so is read back only once: every later
+// read (the grade drawn back, a picture of the stage) came back empty, so each exported frame of a graded composition
+// was black. There the grade takes the filter, as in Safari (no LUT).
+const READS_ONCE = typeof navigator === 'object' && /Android/i.test(navigator.userAgent);
+
 export function makePass(width: number, height: number, n: number): Pass {
-  return (htmlInCanvas() && glPass(width, height)) || filterPass(n, width, height);
+  return (htmlInCanvas() && !READS_ONCE && glPass(width, height)) || filterPass(n, width, height);
 }
 
 function box(el: HTMLElement, width: number, height: number) {
