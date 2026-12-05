@@ -36,7 +36,7 @@
 // Answers go through window.nsh.postMessage (NSH's web view) or, in a plain iframe, to the parent window.
 import './protocol.ts';
 import * as diag from './diag.ts';
-import { everyEl } from './window-dom.ts';
+import { everyEl, onMounted } from './window-dom.ts';
 import { onFrame, picks, type Outline } from './region.ts';
 import { groundsLast, nearest } from '../core/near.ts';
 import { elementColors } from '../core/element-colors.ts';
@@ -302,11 +302,13 @@ function drawnNow() {
 }
 const soloedOut = (name: string) => (solo.length > 0 && !solo.includes(name)) || hidden.includes(name);
 function applySolo() {
-  for (const l of everyEl<HTMLElement>('[data-layer]')) {
-    const name = l.dataset.layer ?? '';
-    l.style.visibility = soloedOut(name) ? 'hidden' : '';
-  }
+  for (const l of everyEl<HTMLElement>('[data-layer]')) soloOne(l);
 }
+function soloOne(l: HTMLElement) {
+  if (l.dataset.layer !== undefined) l.style.visibility = soloedOut(l.dataset.layer) ? 'hidden' : '';
+}
+// a text or a shape built as its time first comes takes the solo set too
+onMounted(soloOne);
 
 // a reference video, shown in place of the stage: frames are its own, picking finds no layers
 let video: HTMLVideoElement | null = null;
