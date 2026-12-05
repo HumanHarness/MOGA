@@ -28,6 +28,8 @@
       "level": 1,
       "modules": [
         "core/core.ts",
+        "core/pointer-path.ts",
+        "core/formats.ts",
         "core/relative.ts",
         "core/depth.ts",
         "core/collapse.ts",
