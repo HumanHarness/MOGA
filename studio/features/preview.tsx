@@ -780,8 +780,7 @@ export function PreviewPane() {
                     <If when={composition() && !layerFocus()}>
                       <UsedIn />
                     </If>
-                    {/* the tools for the frame keep to the row's right end; wrapped, Segmented's own self-start leaves the
-                  row's centring alone. The space before them says what this tab hides or shows alone (only room already free) */}
+                    {/* what this tab hides or shows alone; then the frame's tools at the row's right end (Segmented's self-start keeps it centred) */}
                     <VisibilitySlot />
                     <View class="flex-row items-center gap-(--space-2)">
                       <PickMode />
