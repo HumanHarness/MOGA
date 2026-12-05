@@ -18,6 +18,7 @@
     "bench": "node scripts/bench.ts",
     "bench:code": "node scripts/bench-code.ts",
     "gate:sample": "node scripts/sample-gate.ts",
+    "bench:stage": "node scripts/bench-stage.ts",
     "bench:grade": "node scripts/bench-grade.ts",
     "bench:components": "node scripts/bench-components.ts",
     "bench:export": "node scripts/bench-export.ts",
