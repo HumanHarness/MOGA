@@ -13,7 +13,7 @@ sw.addEventListener('message', (e: ExtendableMessageEvent) => {
 });
 
 const STAGE = /^(\/p\/p[0-9a-f]{10})?\/runtime\/stage\.html$/;
-const FORWARD = ['/api/', '/media/', '/sites/', '/files/', '/library/', '/plugins/', '/reference', '/footage', '/p/'];
+const FORWARD = ['/api/', '/media/', '/sites/', '/baked/', '/files/', '/library/', '/plugins/', '/reference', '/footage', '/p/'];
 
 // Every top-level page of this site runs MOGA (boot.ts); a request from the stage's frame goes to the page around it.
 // Messages wait in the page until MOGA there has started and listens (navigator.serviceWorker.startMessages).

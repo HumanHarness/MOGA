@@ -29,6 +29,7 @@
       "modules": [
         "core/core.ts",
         "core/pointer-path.ts",
+        "core/bake-key.ts",
         "core/formats.ts",
         "core/relative.ts",
         "core/depth.ts",
@@ -174,6 +175,7 @@
         "runtime/fonts-load.ts",
         "runtime/window-dom.ts",
         "runtime/clip-video.ts",
+        "runtime/baked.ts",
         "runtime/footage.ts",
         "runtime/transitions.ts",
         "runtime/depth.ts",
