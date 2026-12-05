@@ -31,6 +31,7 @@
     "bench:describe": "node scripts/bench-describe.ts",
     "bench:search": "node scripts/bench-search.ts",
     "evidence:publish": "node scripts/pr-evidence.ts",
+    "verify:opfs": "node formal/opfs/check.mjs",
     "studio:release": "node scripts/studio-release.ts",
     "studio:web": "node scripts/studio-web.ts",
     "npm:package": "node scripts/npm-package.ts",
