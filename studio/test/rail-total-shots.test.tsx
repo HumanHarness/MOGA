@@ -11,7 +11,7 @@ const ipad = false;
 const tag = `${ipad ? 'ipad' : 'desktop'}-${scheme}`;
 const out = (name: string) => `../out/studio-nsh/rail-total/${tag}/${name}.png`;
 
-test(`the library ring counts every download together (${tag})`, async () => {
+test(`the library switch counts every download together (${tag})`, async () => {
   const app = await open('../App.tsx', {
     locale: 'zh-CN',
     width: ipad ? 1180 : 1440,
