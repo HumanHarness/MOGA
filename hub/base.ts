@@ -37,6 +37,8 @@ export type Env = {
   BUILD?: Builder;
   /** how many bytes a person may keep in the cloud unless users.quota says otherwise (default 1 GB) */
   HUB_QUOTA?: string;
+  /** live sync's rooms, one Durable Object per synced project (room.ts) */
+  ROOMS?: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request): Promise<Response> } };
 };
 export type Ctx = { waitUntil(p: Promise<unknown>): void };
 
