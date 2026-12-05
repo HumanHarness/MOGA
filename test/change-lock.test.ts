@@ -40,3 +40,36 @@ test('a change waits for a write under way in another process, and never reads i
   const doc = await registry.run('get_composition', { name: 'teaser', element: 'cta' }, ctx);
   assert.match(JSON.stringify(doc), /"y":600/);
 });
+
+test("an agent's edit over MCP waits for a write under way in another process: its answer's before-read is under the lock too", async () => {
+  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+  const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js');
+  const { REPO } = await import('./helpers.ts');
+  const dir = tmpProject();
+  const file = path.join(dir, 'compositions', 'teaser.json');
+  const whole = fs.readFileSync(file, 'utf8');
+  const client = new Client({ name: 'moga-test', version: '0' });
+  await client.connect(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: [path.join(REPO, 'cli/moga.ts'), 'mcp', '--project', dir, '--by', 'c1:m1'],
+      env: process.env as Record<string, string>,
+    }),
+  );
+  try {
+    // the other process (another assignment's MCP server): it holds the lock and has written half of the composition
+    fs.mkdirSync(path.join(dir, 'history'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'history', 'lock'));
+    fs.writeFileSync(file, whole.slice(0, Math.floor(whole.length / 2)));
+    const edit = client.callTool({ name: 'edit_elements', arguments: { composition: 'teaser', elements: [{ element: 'cta', props: { y: 600 } }] } });
+    await pause(300);
+    // it finishes writing and lets go; the edit, which read nothing meanwhile, goes on
+    fs.writeFileSync(file, whole);
+    fs.rmSync(path.join(dir, 'history', 'lock'), { recursive: true, force: true });
+    const r = (await edit) as { isError?: boolean; content: { text: string }[] };
+    assert.equal(r.isError, undefined, r.content[0]?.text);
+    assert.match(fs.readFileSync(file, 'utf8'), /"y": 600/);
+  } finally {
+    await client.close();
+  }
+});

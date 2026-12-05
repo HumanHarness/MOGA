@@ -4153,7 +4153,7 @@ export const ANY_PROJECT = new Set([
   'list_projects',
   'working_projects',
   'open_project',
-  'new_project',
+  ...PROJECT_OPERATIONS.map((o) => o.name),
   'indexed_folders',
   'index_folder',
   // what MOGA keeps for the person (usage, the log, analytics, the beta) and what it needs on the computer (doctor)

@@ -7,8 +7,9 @@
 // person's cloud projects. The language sits at the top right, where anyone who cannot read this one looks for it; the
 // look and the layout are asked once a project opens (setup.tsx).
 // Opened from `moga serve` (the npm package), what MOGA still needs on this computer (./doctor), under the ways in.
-// A narrow window puts the columns one under the other. Asking the AI for a film happens in the project, where the
-// conversation is, not here. The web build opens on the same page.
+// A right click on a project (a finger held on a touch screen) opens its menu: rename, duplicate, its folder, delete
+// (launch-menus.ts). A narrow window puts the columns one under the other. Asking the AI for a film happens in the
+// project, where the conversation is, not here. The web build opens on the same page.
 import { effect, Notifications, Scroll, signal, Text, untracked, View, type JSX, type ViewRef } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button } from '../ui/button';
@@ -34,6 +35,8 @@ import { loadShelves, ProjectShelves } from './cloud';
 import { account, loadAccount } from './account';
 import { byOpened, filterProjects, groupByOpened } from './recent-groups';
 import { HomeCard, loadActivity } from './home';
+import { menuOpener, RightMenu } from '../ui/menu';
+import { launchNote, projectMenu } from './launch-menus';
 
 const leave = () => launching.set(false);
 /** Goes into a project from the start screen. Left from a project on the desktop, the project this window works on
@@ -50,6 +53,11 @@ async function enter(id: string): Promise<Win> {
 }
 
 const all = scoped<ProjectEntry[]>([]);
+/** The list read again, after a project's menu renamed, copied, took off or deleted one. */
+const reload = () => {
+  const set = all.set;
+  return op<ProjectEntry[]>('list_projects').then(set, () => {});
+};
 
 /** The projects the AI is answering in on this server now, however the turn was started (this window, another, MCP),
  * asked every few seconds (working_projects reads memory only); one list for every window, as they share the server. */
@@ -157,44 +165,51 @@ function Recent(props: { p: ProjectEntry }) {
   const busy = () => workingIds().includes(p.id);
   const done = () => !busy() && doneIds().includes(p.id);
   const here = () => info()?.id === p.id;
+  const opener = menuOpener();
   return (
-    <Press
-      onPress={() => {
-        if (p.missing) return;
-        void enter(p.id);
-      }}
-      disabled={p.missing}
-      class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2) hover:bg-surface-container-highest"
-      accessibilityLabel={
-        busy() || done()
-          ? `${tr('launcher.open_project', { name: p.name })}，${tr(busy() ? 'launcher.working' : 'launcher.done')}`
-          : tr('launcher.open_project', { name: p.name })
-      }
-      testID={`launch-project-${p.id}`}
-    >
-      <View class="h-8 w-8 items-center justify-center rounded-(--radius) bg-surface-container-high">
-        <Icon name={isSample(p.name) ? 'clapperboard' : 'folder'} size={16} tone="muted-foreground" />
-      </View>
-      <View class="flex-1 gap-(--space-1)">
-        <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground line-clamp-1">{p.name}</Text>
-        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground line-clamp-1">
-          {p.missing ? tr('launcher.missing', { dir: p.dir }) : p.dir}
-        </Text>
-      </View>
-      {busy() || done() ? (
-        // a small dot: the AI at work (the ink's colour), or done since the project was last opened (green)
-        <View class="flex-row items-center gap-(--space-2)" testID={`launch-${busy() ? 'working' : 'done'}-${p.id}`}>
-          <View class={`h-2 w-2 rounded-(--radius-full) ${busy() ? 'bg-foreground' : 'bg-good-strong'}`} />
-          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-            {tr(busy() ? 'launcher.working' : 'launcher.done')}
-          </Text>
+    <RightMenu items={() => projectMenu(p, { enter, reload })} opener={opener} testID={`launch-project-menu-${p.id}`}>
+      <Press
+        onPress={() => {
+          if (p.missing) return;
+          void enter(p.id);
+        }}
+        disabled={p.missing}
+        class="rounded-(--radius-lg) hover:bg-surface-container-highest"
+        accessibilityLabel={
+          busy() || done()
+            ? `${tr('launcher.open_project', { name: p.name })}，${tr(busy() ? 'launcher.working' : 'launcher.done')}`
+            : tr('launcher.open_project', { name: p.name })
+        }
+        testID={`launch-project-${p.id}`}
+      >
+        {/* the whole row inside the press: a finger held on it opens the row's menu (an iPad), as a right click does,
+            while a tap still goes to the press around it */}
+        <View onLongPress={opener.hold} class="flex-row items-center gap-(--space-3) px-(--space-3) py-(--space-2)" testID="launch-project-hold">
+          <View class="h-8 w-8 items-center justify-center rounded-(--radius) bg-surface-container-high">
+            <Icon name={isSample(p.name) ? 'clapperboard' : 'folder'} size={16} tone="muted-foreground" />
+          </View>
+          <View class="flex-1 gap-(--space-1)">
+            <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground line-clamp-1">{p.name}</Text>
+            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground line-clamp-1">
+              {p.missing ? tr('launcher.missing', { dir: p.dir }) : p.dir}
+            </Text>
+          </View>
+          {busy() || done() ? (
+            // a small dot: the AI at work (the ink's colour), or done since the project was last opened (green)
+            <View class="flex-row items-center gap-(--space-2)" testID={`launch-${busy() ? 'working' : 'done'}-${p.id}`}>
+              <View class={`h-2 w-2 rounded-(--radius-full) ${busy() ? 'bg-foreground' : 'bg-good-strong'}`} />
+              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                {tr(busy() ? 'launcher.working' : 'launcher.done')}
+              </Text>
+            </View>
+          ) : (
+            <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+              {here() ? tr('launcher.last_opened') : ago(p.openedAt)}
+            </Text>
+          )}
         </View>
-      ) : (
-        <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-          {here() ? tr('launcher.last_opened') : ago(p.openedAt)}
-        </Text>
-      )}
-    </Press>
+      </Press>
+    </RightMenu>
   );
 }
 
@@ -292,7 +307,9 @@ function Page() {
     if ((searching() || everything()) && !untracked(pinned)) pinned.set({ ...at });
   });
   effect(() => {
-    if (!launching()) pinned.set(null);
+    if (launching()) return;
+    pinned.set(null);
+    launchNote.set(null);
   });
   return (
     <Scroll
@@ -470,6 +487,15 @@ function Page() {
                           </View>
                         ))
                       )}
+                      {/* what a project's menu did, or why it could not: toasts are under the start screen */}
+                      <If when={launchNote()}>
+                        <Text
+                          class={`px-(--space-3) py-(--space-1) text-(length:--type-body-small) leading-(--type-body-small-line) ${launchNote()?.error ? 'text-destructive' : 'text-muted-foreground'}`}
+                          testID="launch-note"
+                        >
+                          {launchNote()?.text ?? ''}
+                        </Text>
+                      </If>
                       <If when={!searching() && all().length > 6}>
                         <View class="flex-row px-(--space-1)">
                           <Button
