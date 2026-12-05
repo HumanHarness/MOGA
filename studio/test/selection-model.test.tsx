@@ -9,7 +9,9 @@ const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 type App = Awaited<ReturnType<typeof open>>;
 /** The elements of the demo composition (elements-entry.tsx) a nearby chip may offer. */
-const DEMO = ['demo-title', 'demo-card', 'demo-shot', 'demo-inner', 'demo-inner-card'];
+/** When demo-card alone is drawn under the frame's middle (demo-inner-card covers it from 1 to 3 s). */
+const MID = 3.5;
+const DEMO = ['demo-title', 'demo-card', 'demo-shot', 'demo-inner', 'demo-inner-card', 'demo-swatch', 'demo-caption', 'demo-band', 'demo-pic'];
 
 const rowOn = (app: App, id: string) => !!app.accessibility(`id:element-row-${id}`)?.selected;
 const chipOn = (app: App, id: string) => !!app.accessibility(`id:toolbar-nearby-${id}`)?.selected;
@@ -44,7 +46,14 @@ for (const size of SIZES)
         height: size.height,
         colorScheme,
         network: 'live',
-        storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.tabs': JSON.stringify({ width: 240 }) },
+        // the toolbar kept at the window's top right, off the element list (clamped inside the window)
+        storage: {
+          'moga.ask-analytics': 'off',
+          'moga.settings': ZH,
+          'moga.launcher': 'off',
+          'moga.tabs': JSON.stringify({ width: 240 }),
+          'moga.toolbar-at': JSON.stringify({ x: 4000, b: 4000 }),
+        },
       });
       await app.waitFor('id:stage-ready', { timeout: 30000 });
       await app.drag('id:rail-chat', { x: 0, y: 0 });
@@ -54,7 +63,7 @@ for (const size of SIZES)
         await app.waitFor('id:tab-composition-list-demo', { timeout: 15000 });
         await app.waitFor('id:element-row-demo-card', { timeout: 10000 });
         await app.wait(2500);
-        await at(app, 2);
+        await at(app, MID);
 
         // the list picks, and the frame shows it (list → frame)
         await app.press('id:element-row-demo-title');
@@ -95,7 +104,7 @@ for (const size of SIZES)
         await app.drag('id:inspector', { x: 0, y: 0 });
         await app.waitUntil(() => !app.shows('id:selection-toolbar'), { timeout: 3000 });
         expect(rowOn(app, 'demo-title')).toBe(false);
-        await at(app, 2);
+        await at(app, MID);
 
         // nearby chips are toggles that stay where they are
         await app.wait(500);

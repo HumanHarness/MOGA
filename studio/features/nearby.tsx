@@ -1,10 +1,11 @@
 // What sits next to what is picked, on the frame shown: a row of chips in the selection toolbar, nearest first (the
-// stage ranks them by the gap between boxes, core/near.ts). Each chip is a toggle (docs/decisions/studio.md#selection-model):
-// pressed, its element joins the pick and is outlined on the frame; pressed again, it leaves; the chip shows which in
-// place. The row is the one asked for when the pick was made: a press on a chip changes only how chips look, never which
-// chips there are or where they stand, so nothing under the finger moves. A pick made anywhere else (the frame, the
-// element list) or another frame asks again. Hovered, a chip outlines its element on the preview. With the toolbar's
-// stretch this is how several elements and a time range are picked without a timeline.
+// stage ranks them by the gap between boxes, core/near.ts), each with its main colours as dots. Each chip is a toggle
+// (docs/decisions/studio.md#selection-model): pressed, its element joins the pick and is outlined on the frame; pressed
+// again, it leaves; the chip shows which in place. The row is the one asked for when the pick was made: a press on a chip
+// changes only how chips look, never which chips there are or where they stand, so nothing under the finger moves. A
+// pick made anywhere else (the frame, the element list) or another frame asks again. Hovered, or held by a finger, a chip
+// outlines its element on the preview (peek.ts). With the toolbar's stretch this is how several elements and a time
+// range are picked without a timeline.
 import { cleanup, computed, effect, signal, Text, untracked, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { playhead, playing, selection, timeline } from '../store';
@@ -12,7 +13,8 @@ import { Chip } from '../ui/chip';
 import { LABEL, PASS } from '../ui/floating';
 import { here } from '../scope';
 import { elementsOf, toggleLayer } from './feedback';
-import { hovered, near, type Near } from './preview-stage';
+import { colorsOf, hovered, near, type Near } from './preview-stage';
+import { peek } from './peek';
 import { elementIcon, elementLabel } from './labels';
 
 /** The element's name as the Studio shows it: its own name when it has one, else its id. */
@@ -75,27 +77,30 @@ export function NearbyRow() {
         >
           {tr('toolbar.nearby')}
         </Text>
-        {found().map((n) => (
-          // a long name wraps inside its chip, which keeps to a width a short name never needs; on and off it keeps its
-          // size (the check takes the kind's icon's place)
-          <View
-            class="min-w-0 max-w-56"
-            onMouseEnter={() => hovered.set({ layer: n.element, box: n.box })}
-            onMouseLeave={() => hovered()?.layer === n.element && hovered.set(null)}
-          >
-            <Chip
-              label={nameOf(n.element)}
-              icon={picked().has(n.element) ? 'check' : elementIcon(n.element)}
-              look={elementLabel(n.element)}
-              size="sm"
-              selected={picked().has(n.element)}
-              selectedTone="secondary"
-              hint={picked().has(n.element) ? tr('toolbar.nearby_remove', { name: nameOf(n.element) }) : tr('toolbar.nearby_add', { name: nameOf(n.element) })}
-              onPress={() => press(n)}
-              testID={`toolbar-nearby-${n.element}`}
-            />
-          </View>
-        ))}
+        {found().map((n) => {
+          const p = peek(() => ({ layer: n.element, box: n.box }));
+          return (
+            // a long name wraps inside its chip, which keeps to a width a short name never needs; on and off it keeps
+            // its size (the check takes the kind's icon's place)
+            <View class="min-w-0 max-w-56" {...p.hover}>
+              <Chip
+                label={nameOf(n.element)}
+                icon={picked().has(n.element) ? 'check' : elementIcon(n.element)}
+                look={elementLabel(n.element)}
+                colors={colorsOf()[n.element]}
+                {...p.press}
+                size="sm"
+                selected={picked().has(n.element)}
+                selectedTone="secondary"
+                hint={
+                  picked().has(n.element) ? tr('toolbar.nearby_remove', { name: nameOf(n.element) }) : tr('toolbar.nearby_add', { name: nameOf(n.element) })
+                }
+                onPress={() => press(n)}
+                testID={`toolbar-nearby-${n.element}`}
+              />
+            </View>
+          );
+        })}
       </View>
     </If>
   );

@@ -192,6 +192,9 @@ scopeEffect(() => {
   return () => clearTimeout(t);
 });
 export const hovered = scoped<{ layer: string; box: Region } | null>(null);
+/** Each element's main colours in the theme shown, as the stage reads them from its props after every load and theme
+ * (core/element-colors.ts): the dots after its name in the element list and the toolbar's chips. */
+export const colorsOf = scoped<Record<string, string[]>>({});
 
 /** Where each picked element is drawn on the frame shown, as the stage says after every frame: the outlines follow
  * them as the playhead moves, and one not on screen has none. `key` names the picks it answers for. */
@@ -292,6 +295,7 @@ export function onMessage(data: string) {
   } else if (m.type === 'hit')
     st().hitWaiter?.({ scene: m.scene ?? '', layers: (m.layers as string[]) ?? [], boxes: (m as { boxes?: Record<string, Region> }).boxes ?? {} });
   else if (m.type === 'near') st().nearWaiter?.(((m as { near?: Near[] }).near ?? []) as Near[]);
+  else if (m.type === 'colors') colorsOf.set((m as { colors?: Record<string, string[]> }).colors ?? {});
   else if (m.type === 'drawn') st().drawnWaiter?.(((m as { drawn?: Near[] }).drawn ?? []) as Near[]);
   else if (m.type === 'pick') {
     const r = m as unknown as Picked & { hover: boolean };

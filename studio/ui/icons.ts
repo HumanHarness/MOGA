@@ -174,6 +174,9 @@ import music from '../icons/music.svg';
 import arrowLeftToLine from '../icons/arrow-left-to-line.svg';
 import arrowRightToLine from '../icons/arrow-right-to-line.svg';
 import arrowDownToLine from '../icons/arrow-down-to-line.svg';
+import copyPlus from '../icons/copy-plus.svg';
+import folderSearch from '../icons/folder-search.svg';
+import listX from '../icons/list-x.svg';
 
 export const ICONS = {
   rocket: rocket,
@@ -351,5 +354,8 @@ export const ICONS = {
   'arrow-left-to-line': arrowLeftToLine,
   'arrow-right-to-line': arrowRightToLine,
   'arrow-down-to-line': arrowDownToLine,
+  'copy-plus': copyPlus,
+  'folder-search': folderSearch,
+  'list-x': listX,
 };
 export type IconName = keyof typeof ICONS;

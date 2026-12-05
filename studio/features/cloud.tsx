@@ -22,6 +22,8 @@ import { exportProject, packProject } from './projects';
 import { startPublishWhole } from './publish';
 import type { HubCard } from './online';
 import { OFFICIAL_SAMPLES, officialSample } from './sample';
+import { RightMenu } from '../ui/menu';
+import { cloudMenu, exploreMenu } from './launch-menus';
 
 type License = 'CC-BY-4.0' | 'CC-BY-NC-4.0' | 'CC0-1.0' | 'view-only';
 export type ProjectCard = {
@@ -112,35 +114,37 @@ const official = (c: HubCard) => c.publisher?.name === 'MOGA';
 function PublicCard(props: { c: HubCard; onOpen: (c: HubCard) => void }) {
   const c = props.c;
   return (
-    <View class="min-w-0 grow basis-56 gap-(--space-2) rounded-(--radius-lg) bg-surface-container p-(--space-3)" testID={`explore-${c.name}`}>
-      <Cover c={c} />
-      <View class="flex-row items-center gap-(--space-2)">
-        <Text class="flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{c.title}</Text>
-        {official(c) ? <Chip label={tr('cloud.official')} icon="badge-check" testID={`explore-official-${c.name}`} /> : null}
-      </View>
-      <View class="flex-row items-center gap-(--space-2)">
-        <Avatar user={c.publisher ?? { name: '?' }} size={16} />
-        <Text class="flex-1 truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-          {[c.publisher?.name ?? '', contentsLine(c.contents), ...(c.recent ? [tr('cloud.week_opens', { n: c.recent })] : [])].filter(Boolean).join(' · ')}
-        </Text>
-      </View>
-      {/* at the card's foot: 打开副本 on the right, which then becomes the download's bar across the card (the import
+    <RightMenu items={() => exploreMenu(c, () => props.onOpen(c))} class="min-w-0 grow basis-56" testID={`explore-menu-${c.name}`}>
+      <View class="flex-1 gap-(--space-2) rounded-(--radius-lg) bg-surface-container p-(--space-3)" testID={`explore-${c.name}`}>
+        <Cover c={c} />
+        <View class="flex-row items-center gap-(--space-2)">
+          <Text class="flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{c.title}</Text>
+          {official(c) ? <Chip label={tr('cloud.official')} icon="badge-check" testID={`explore-official-${c.name}`} /> : null}
+        </View>
+        <View class="flex-row items-center gap-(--space-2)">
+          <Avatar user={c.publisher ?? { name: '?' }} size={16} />
+          <Text class="flex-1 truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+            {[c.publisher?.name ?? '', contentsLine(c.contents), ...(c.recent ? [tr('cloud.week_opens', { n: c.recent })] : [])].filter(Boolean).join(' · ')}
+          </Text>
+        </View>
+        {/* at the card's foot: 打开副本 on the right, which then becomes the download's bar across the card (the import
           module's job: how far the whole project has got), a press on it stopping the download */}
-      <View class="mt-auto">
-        <ProgressButton
-          label={tr('cloud.open_copy')}
-          icon="download"
-          running={opening() === c.name}
-          value={() => (hubJob(c.name) ? fraction(hubJob(c.name)!) : null)}
-          status={hubJob(c.name) ? onBar(hubJob(c.name)!) : tr('imports.starting')}
-          cancelLabel={tr('imports.stop', { name: c.title })}
-          disabled={!!opening()}
-          onPress={() => props.onOpen(c)}
-          onCancel={() => hubJob(c.name) && stopJob(hubJob(c.name)!.id)}
-          testID={OFFICIAL_SAMPLES.includes(c.name) ? 'explore-open-sample' : `explore-open-${c.name}`}
-        />
+        <View class="mt-auto">
+          <ProgressButton
+            label={tr('cloud.open_copy')}
+            icon="download"
+            running={opening() === c.name}
+            value={() => (hubJob(c.name) ? fraction(hubJob(c.name)!) : null)}
+            status={hubJob(c.name) ? onBar(hubJob(c.name)!) : tr('imports.starting')}
+            cancelLabel={tr('imports.stop', { name: c.title })}
+            disabled={!!opening()}
+            onPress={() => props.onOpen(c)}
+            onCancel={() => hubJob(c.name) && stopJob(hubJob(c.name)!.id)}
+            testID={OFFICIAL_SAMPLES.includes(c.name) ? 'explore-open-sample' : `explore-open-${c.name}`}
+          />
+        </View>
       </View>
-    </View>
+    </RightMenu>
   );
 }
 
@@ -267,25 +271,34 @@ export function ProjectShelves(props: {
         >
           <View class="gap-(--space-1)">
             {mineShown().map((p) => (
-              <View class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2)" testID={`cloud-${p.id}`}>
-                <View class="h-8 w-8 items-center justify-center rounded-(--radius) bg-surface-container-high">
-                  <Icon name="cloud" size={16} tone="muted-foreground" />
-                </View>
-                <View class="flex-1 gap-(--space-1)">
-                  <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground line-clamp-1">{p.name}</Text>
-                  <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground line-clamp-1">
-                    {p.dir ?? bytes(p.latestSize)}
-                  </Text>
-                </View>
-                {p.public ? <Chip label={tr('cloud.public')} icon="globe" testID={`cloud-public-${p.id}`} /> : null}
-                {opening() === p.id ? (
-                  <View class="w-24">
-                    <LinearProgress />
+              <RightMenu items={() => (opening() ? [] : cloudMenu(p, () => openMine(p)))} testID={`cloud-menu-${p.id}`}>
+                <View class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2)" testID={`cloud-${p.id}`}>
+                  <View class="h-8 w-8 items-center justify-center rounded-(--radius) bg-surface-container-high">
+                    <Icon name="cloud" size={16} tone="muted-foreground" />
                   </View>
-                ) : (
-                  <Button label={tr('cloud.open')} variant="text" size="sm" disabled={!!opening()} onPress={() => openMine(p)} testID={`cloud-open-${p.id}`} />
-                )}
-              </View>
+                  <View class="flex-1 gap-(--space-1)">
+                    <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground line-clamp-1">{p.name}</Text>
+                    <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground line-clamp-1">
+                      {p.dir ?? bytes(p.latestSize)}
+                    </Text>
+                  </View>
+                  {p.public ? <Chip label={tr('cloud.public')} icon="globe" testID={`cloud-public-${p.id}`} /> : null}
+                  {opening() === p.id ? (
+                    <View class="w-24">
+                      <LinearProgress />
+                    </View>
+                  ) : (
+                    <Button
+                      label={tr('cloud.open')}
+                      variant="text"
+                      size="sm"
+                      disabled={!!opening()}
+                      onPress={() => openMine(p)}
+                      testID={`cloud-open-${p.id}`}
+                    />
+                  )}
+                </View>
+              </RightMenu>
             ))}
           </View>
         </Shelf>

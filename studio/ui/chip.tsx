@@ -8,6 +8,7 @@ import { LOOK, type Label } from './labels';
 import { VALUE_DRAG } from './cursors';
 import { spot } from './spot';
 import { Hint } from './button';
+import { ColorDots } from './color-dots';
 import { scrubbing, type Scrub } from './scrub';
 import { t as tr } from 'nsh/i18n';
 
@@ -49,6 +50,11 @@ export function Chip(props: {
   mark?: JSX.Element;
   /** A short figure after the label, quieter than it (how many people chose a tag). */
   count?: string;
+  /** An element's main colours, as dots after the label (ui/color-dots.tsx); the chip's own colours stay as they are. */
+  colors?: readonly string[];
+  /** Its press went down and came up (pressed, or dragged off): what it names is outlined while a finger holds it. */
+  onPressDown?: () => void;
+  onPressUp?: () => void;
   tone?: ChipTone;
   /** The icon's colour on a neutral chip: what it names, in its colour label (ui/labels.ts). */
   ink?: Tone;
@@ -93,6 +99,12 @@ export function Chip(props: {
       >
         {props.label}
       </Text>
+      {props.colors?.length ? (
+        // by the label's first line, as the icon is
+        <View class="h-(--type-body-small-line) shrink-0 justify-center">
+          <ColorDots colors={props.colors} testID={props.testID ? `${props.testID}-colors` : undefined} />
+        </View>
+      ) : null}
       {props.count ? (
         <Text class={`shrink-0 text-(length:--type-label-medium) leading-(--type-label-medium-line) tabular-nums ${TEXT[tone()]} opacity-70`}>
           {props.count}
@@ -123,6 +135,8 @@ export function Chip(props: {
       <View ref={spot(props.testID, () => props.onPress)} class={box()}>
         <Button
           onPress={props.onPress}
+          onPressDown={props.onPressDown}
+          onPressUp={props.onPressUp}
           selected={props.selected}
           testID={props.testID}
           accessibilityLabel={props.hint ?? props.label}
@@ -166,6 +180,8 @@ export function Chip(props: {
     <Button
       ref={spot(props.testID, () => props.onPress)}
       onPress={props.onPress}
+      onPressDown={props.onPressDown}
+      onPressUp={props.onPressUp}
       selected={props.selected}
       testID={props.testID}
       accessibilityLabel={props.hint}
