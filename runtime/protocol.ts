@@ -5,7 +5,7 @@
 //                            promise when a video layer is still loading its frame
 //   window.SETTLE            compositor frames a picture needs after a paint before it shows it all: 1 when an
 //                            adjustment element grades in a canvas (its drawing shows a frame later), else 0
-//   window.MOGA              load(doc, tokens), setTheme(theme), play(t, onFrame), pause(), scrub(t), complete() and the compiled doc;
+//   window.MOGA              load(doc, tokens), setTheme(theme), play(t, onFrame), pause() and scrub(t), and the compiled doc;
 //                            inspect(t) once injected
 import type { Compiled, Doc, Issue, TokenTree } from '../core/types.ts';
 
@@ -31,11 +31,6 @@ export type Stage = {
    * own is decoded. Renders call renderFrame, which waits for stills.
    */
   scrub(t: number): void;
-  /**
-   * Whether everything the document draws is loaded: the preview loads what is on screen around the frame it shows
-   * first, draws that frame, then loads the rest of it.
-   */
-  complete(): boolean;
   readonly compiled: Compiled;
   readonly theme: 'light' | 'dark';
   inspect?: (t: number) => Issue[];
