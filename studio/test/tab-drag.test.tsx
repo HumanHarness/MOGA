@@ -69,12 +69,12 @@ test('a tab dragged down the column lands where it is let go', async () => {
 test('on an iPad, a finger pressed on a tab and moved up or down drags it at once; a tap opens it, its × closes it', async () => {
   const app = await open('../App.tsx', {
     locale: 'zh-CN',
+    width: 1180,
+    height: 820,
     network: 'live',
     platform: 'ios',
     storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
-  // the headless host keeps its own size: an iPad held sideways
-  await app.setViewport(1180, 820);
   await app.waitFor(`id:tab-${A}`, { timeout: 20000 });
   await openFromPalette(app, 'ctaButton', 'asset:ctaButton');
   await app.waitFor(`id:tab-${B}`, { timeout: 10000 });
