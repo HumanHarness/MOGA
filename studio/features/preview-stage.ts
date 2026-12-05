@@ -25,6 +25,7 @@ import { looking, picksOf } from './feedback';
 import { comparing, loopSpan } from './compare';
 import { t as tr } from 'nsh/i18n';
 import { note, noteError } from '../log';
+import { stageTally, tick, watch, type StageSecond } from '../perf';
 import { here, perScope, scoped, scopedComputed, scopeEffect } from '../scope';
 
 export type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
@@ -298,8 +299,10 @@ export function onMessage(data: string) {
     if (at - own.headAt < HEAD_MS) return;
     own.headAt = at;
     own.headT = t;
+    tick('playhead.follow');
     playhead.set(t);
-  } else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? []);
+  } else if (m.type === 'perf') stageTally(m as unknown as StageSecond & { t: number });
+  else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? []);
   else if (m.type === 'ended') {
     // a layer's tab plays its element's stretch over and over, and with the loop on, so does the whole composition
     const from = layerSpan()?.from ?? (looping() ? 0 : null);
@@ -506,3 +509,8 @@ export function drawn() {
 
 /** A region circled on the frame and stretched over time: what is in it on any frame of the stretch goes with it
  * (computed again as an end moves), and on the frame shown, what is in it now is outlined. */
+
+// frames are sampled while the stage plays (studio/perf.ts): the probe runs no frame loop while the app is idle
+scopeEffect(() => {
+  if (playing()) return watch();
+});

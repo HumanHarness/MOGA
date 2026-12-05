@@ -50,3 +50,18 @@ test('on, spans are counted, and a delay is spent in its span only', () => {
   assert.ok(r.summary['b.step'].total >= 15, `b.step took ${r.summary['b.step'].total} ms`);
   assert.ok(r.summary['a.step'].total < 15);
 });
+
+test('the tally counts every element painted, and as still the ones whose box did not change', async () => {
+  const d = await import('../runtime/diag.ts');
+  const a = {},
+    b = {};
+  const before = { ...d.tally };
+  d.box(a, 'x1');
+  d.box(b, 'y1');
+  d.box(a, 'x1');
+  d.box(b, 'y2');
+  d.box(a, 'x1');
+  assert.equal(d.tally.painted - before.painted, 5);
+  // a's second and third frames, nothing of b's
+  assert.equal(d.tally.still - before.still, 2);
+});

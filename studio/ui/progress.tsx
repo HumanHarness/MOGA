@@ -6,6 +6,7 @@
 // same across value changes; with reduced motion the end goes straight to each step and the wave holds still.
 import { batch, Canvas, cleanup, reduceMotion, signal, token, untracked, type Accessor } from 'nsh';
 import { follow, type Follow } from './progress-follow';
+import { tick as perfTick } from '../perf';
 
 /** M3E's sizes, in px: track thickness, wave amplitude and wavelength, the gap before the track, the stop dot. */
 const THICK = 4;
@@ -32,6 +33,7 @@ export function progressFrames(value?: Accessor<number | null>) {
   const tick = (now: number) => {
     const ms = last ? Math.min(100, now - last) : 0;
     last = now;
+    perfTick('progress.frame');
     const still = reduceMotion();
     const v = untracked(() => value?.() ?? null);
     // the first value is shown as it is; after that the end glides to each new one

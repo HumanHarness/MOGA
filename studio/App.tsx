@@ -52,6 +52,7 @@ import {
   type Drop,
 } from './panels';
 import { failures, overall, railNote } from './features/imports';
+import { grow, startPerf } from './perf';
 import { error, info, launching, loadChats, loadProject, mode, uiLangTag } from './store';
 import { beforeProject } from './before-project';
 import { settingsOpen } from './features/settings-open';
@@ -113,7 +114,11 @@ onScope(() => {
     order: 20,
     render: () => <AssetsPane />,
     // files coming in: the switch is a ring of how far all of them have got, and marks one that did not come in
-    progress: overall,
+    progress: () => {
+      const v = overall();
+      grow('rail.progress', v);
+      return v;
+    },
     alert: () => failures() > 0,
     note: railNote,
     // the control bar: this project's cloud sync, what is done with the whole project, and how the library lists
@@ -640,4 +645,5 @@ const first = scopes()[0]!;
 focusScope(first);
 void start(first);
 
+startPerf();
 mount(() => <Each of={scopes()}>{(s) => <ProjectWindow s={s()} />}</Each>);

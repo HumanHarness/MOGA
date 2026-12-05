@@ -18,6 +18,7 @@
     "bench": "node scripts/bench.ts",
     "bench:code": "node scripts/bench-code.ts",
     "bench:ipad": "node scripts/bench-ipad.ts",
+    "perf:stage": "node scripts/perf-stage.ts",
     "bench:grade": "node scripts/bench-grade.ts",
     "bench:components": "node scripts/bench-components.ts",
     "bench:export": "node scripts/bench-export.ts",

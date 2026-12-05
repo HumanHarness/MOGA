@@ -51,7 +51,7 @@ const SVG = 'http://www.w3.org/2000/svg';
 const PROJECT_DIRS = /^\/(media|out|assets|compositions)\//;
 const clipSrc = (src: string) => (PROJECT_DIRS.test(src) || !src.startsWith('/') ? src.replace(/^\//, '') : src);
 type Element_ = HTMLElement & { renderAt?: (t: number, props?: Record<string, unknown>, ctx?: Record<string, unknown>) => void };
-type LayerEl = HTMLDivElement & { _c?: Element_; _v?: View; _still?: Still; _code?: CodeFrame };
+type LayerEl = HTMLDivElement & { _c?: Element_; _v?: View; _still?: Still; _code?: CodeFrame; _box?: string };
 /** A video layer's still: the one asked for last, whether one is on its way, and who waits for one to show. */
 type Still = { want: string; busy: boolean; waiters: { src: string; done: () => void }[] };
 /**
@@ -323,7 +323,8 @@ type Theme = 'light' | 'dark';
       const bob = l.idle ? Math.sin(lt * Math.PI * 2 * 0.3 + l.id.length) * 6 : 0;
       const w = p.w || 0,
         h = p.h || 0;
-      e.style.transform = `translate(${p.x}px,${p.y + bob}px) translate(-50%,-50%) ${tilt(p, FLAT_EYE)}rotate(${p.rotate || 0}deg) scale(${p.scale})`;
+      const tr = `translate(${p.x}px,${p.y + bob}px) translate(-50%,-50%) ${tilt(p, FLAT_EYE)}rotate(${p.rotate || 0}deg) scale(${p.scale})`;
+      e.style.transform = tr;
       e.style.opacity = String(clamp(p.opacity));
       // clip: the layer shows only inside a rounded box (clipX, clipY: its centre, clipW, clipH, clipR; world px), as a
       // ripple stays inside the button it spreads across. The box stays put while the layer itself moves or scales.
@@ -347,6 +348,7 @@ type Theme = 'light' | 'dark';
       e.style.zIndex = z ? String(Math.round(z * 100)) : '';
       const blur = (Number(p.blur) || 0) + (l.fixed ? 0 : cam.aperture * Math.abs(z - cam.focus));
       e.style.filter = blur > 0.05 ? `blur(${(blur / (l.fixed ? 1 : cam.zoom)).toFixed(2)}px)` : '';
+      diag.box(e, `${tr}${p.opacity}${p.clipW && p.clipH ? e.style.clipPath : ''}${blur}/${cam.zoom}`);
       if (l.type === 'text') {
         const full = String(p.text ?? '');
         const shown = typedText(full, p.typed);
