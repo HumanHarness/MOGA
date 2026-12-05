@@ -21,6 +21,7 @@ import { mode, refresh, tell } from '../store';
 import { bind, here } from '../scope';
 import { importFromHub, importItemFromHub } from './imports';
 import { heard, sounding, toggleSound } from './listen';
+import { openMarketPreview } from './market-preview-open';
 import { filterLabel, isMediaFilter, itemLook, kindIcon, kindLabel, MEDIA_FILTERS, type ItemFilter, type MediaFilter } from './package-kinds';
 import type { HubCard, HubSort } from './online';
 
@@ -367,6 +368,9 @@ export function ItemAction(props: { m: Pick<Items, 'importing' | 'found'>; i: Hu
   );
 }
 
+/** What the market preview tab shows large: a component or a composition playing, a media file. */
+export const previewable = (i: HubItem) => i.kind === 'component' || i.kind === 'composition' || (i.kind === 'media' && !!(i.file || i.audio || i.previews));
+
 /** One item's card: what it shows or sounds like, its kind and its package, its title and words, and 导入. */
 export function ItemCard(props: { m: Pick<Items, 'importing' | 'found' | 'onOpen'>; i: HubItem; width: number; from?: boolean }) {
   const i = props.i;
@@ -426,6 +430,15 @@ export function ItemCard(props: { m: Pick<Items, 'importing' | 'found' | 'onOpen
         <Text class="flex-1 truncate text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
           {i.package.publisher?.name ?? ''}
         </Text>
+        {previewable(i) ? (
+          <IconButton
+            icon="eye"
+            label={tr('market.preview.open_one', { title: i.title })}
+            size="sm"
+            onPress={() => openMarketPreview(i)}
+            testID={`item-preview-${i.kind}-${i.name}`}
+          />
+        ) : null}
         <ItemAction m={props.m} i={i} />
       </View>
     </View>

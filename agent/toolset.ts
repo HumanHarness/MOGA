@@ -161,6 +161,7 @@ export const AREAS: [string, string[]][] = [
       'pack_media',
       'set_media_info',
       'media_credits',
+      'market_preview',
       'package_tags',
       'import_package',
       'downloads',
