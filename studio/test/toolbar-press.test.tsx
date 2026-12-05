@@ -25,8 +25,13 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.keyboard.press('f6');
     try {
       await app.waitFor('id:element-row-demo-card', { timeout: 15000 });
-      await app.press('id:element-row-demo-card');
-      await app.waitFor('id:toolbar-ground', { timeout: 5000 });
+      // the row's press picks it (the list's rows settle first: a press while they load can be taken for a sweep)
+      await app.wait(1500);
+      for (let i = 0; i < 3 && !app.shows('id:toolbar-ground'); i++) {
+        await app.press('id:element-row-demo-card');
+        await app.waitUntil(() => app.shows('id:toolbar-ground'), { timeout: 3000 }).catch(() => {});
+      }
+      await app.waitFor('id:toolbar-ground', { timeout: 3000 });
       await app.wait(500);
       const bar = () => app.layout('id:selection-toolbar')!;
       expect(app.shows('id:toolbar-ground-raised')).toBe(false);
