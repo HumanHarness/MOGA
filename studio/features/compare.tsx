@@ -12,33 +12,22 @@ import { compositionIcon, compositionLabel, elementIcon, elementLabel } from './
 import { computed, effect, signal, Storage, Text, View, WebView, type JSX, type WebViewRef } from 'nsh';
 import { base, inAppStage, WEB, type Region } from '../api';
 import { Box } from '../ui/pick-box';
-import { activeTab, compareLength, duration, lang, mode, playhead, playing, revision, stamp, timeline } from '../store';
+import { compareLength, duration, lang, mode, playhead, playing, revision, selection, stamp, timeline } from '../store';
 import { Slider } from '../ui/scrub';
 import { Chip } from '../ui/chip';
 import { Icon } from '../ui/icon';
 import { IconButton } from '../ui/button';
-import { changedSpan, changes, focused, loopOf, looping, openCompare, setLooping, unitName, whole } from './review';
+import { changedSpan, focused, loopOf, looping, openCompare, setLooping, unitName, whole } from './review';
 import { wheelScrub, type Wheel } from './wheel-scrub';
 import { clock, moved } from './compare-words';
 import { t as tr } from 'nsh/i18n';
 import { bind, onScope, perScope, scoped, scopeEffect } from '../scope';
 import { isOpen, PREVIEW } from '../panels';
+import { picksOf } from './feedback';
+import { comparing, DIFF_LOOK, diffHovered, diffStatus, stepUnits, target, units } from './diff-status';
 
-/** The tab in front is a compare tab. */
-export const comparing = () => activeTab()?.kind === 'compare';
-// these read straight off the tab, not kept in computeds of their own: one made from activeTab could keep the tab it
-// saw while a compare tab was opening, and show no change (nor its stages) once it was in front
-export const target = () => activeTab()?.compare ?? null;
-export const units = () => {
-  const t = target();
-  return t ? (changes()[`${t.from}..${t.to}`]?.units ?? []) : [];
-};
+export { comparing, target, units };
 const unit = () => (whole() ? null : (units().find((u) => u.id === focused()) ?? null));
-/** The step's elements on what the tab shows (its composition, or its asset). */
-const stepUnits = () => {
-  const t = target();
-  return units().filter((u) => (t?.composition ? u.composition === t.composition : !t?.asset || u.asset === t.asset));
-};
 /** Where the step's changes lie, on each side: drawn on the timeline, and what "align the changes" lines up. */
 export const spans = () => ({ before: changedSpan(stepUnits(), 'before'), after: changedSpan(stepUnits(), 'after') });
 /** The compositions the step changed: a step that reached several is looked at one composition at a time. */
@@ -263,7 +252,7 @@ function Stage(props: { version: string; side: 'before' | 'after'; testID: strin
   });
   // the changed elements, followed while they are outlined: the stage says where each is as the frame changes
   effect(() => {
-    const picks = marks() && look() === 'side' ? marked() : [];
+    const picks = look() === 'side' ? marked(props.side) : [];
     if (!picks.length) markBoxes[props.side].set([]);
     if (ready()) post({ type: 'follow', picks });
   });
@@ -280,7 +269,7 @@ function Stage(props: { version: string; side: 'before' | 'after'; testID: strin
       ready.set(true);
       post({ type: 'frame', t: at() });
       post({ type: 'solo', layers: soloLayers(), hidden: [] });
-    } else if ((m.type === 'boxes' || m.type === 'time') && m.boxes) markBoxes[props.side].set(marks() ? m.boxes : []);
+    } else if ((m.type === 'boxes' || m.type === 'time') && m.boxes) markBoxes[props.side].set(m.boxes);
     else if (m.type === 'error') why.set((m.message ?? '').includes('not found:') ? 'missing' : 'failed');
   };
   return (
@@ -324,36 +313,46 @@ function toggleMarks() {
   marks.set(!marks());
   void Storage.setItem('moga.compare-outline', marks() ? 'on' : 'off');
 }
-/** The changed elements to outline: the one looked at, or every element the step changed. */
-const marked = () =>
-  (whole() ? stepUnits() : unit() ? [unit()!] : []).filter((u) => u.kind === 'layer' && u.layer).map((u) => ({ scene: u.scene ?? '', layer: u.layer! }));
-/** Where each side's stage draws them on the frame shown (it answers as the frame changes); an element a side lacks
- * (added, removed) is outlined on the other only. */
+/** The element list's row resting under the pointer, or picked: outlined even with outlining off, and over the rest. */
+const stressed = () => new Set([...picksOf(selection()).map((k) => k.layer), ...(diffHovered() ? [diffHovered()!] : [])]);
+/** The changed elements to outline on a side: the one looked at, or every element the step changed (with outlining off,
+ * only the list's row stressed). A changed one is outlined on both sides, one added only after, one removed only before. */
+const marked = (side: 'before' | 'after') =>
+  (whole() ? stepUnits() : unit() ? [unit()!] : [])
+    .filter((u) => u.kind === 'layer' && u.layer && u.status !== (side === 'before' ? 'added' : 'removed') && (marks() || stressed().has(u.layer)))
+    .map((u) => ({ scene: u.scene ?? '', layer: u.layer! }));
+/** Where each side's stage draws them on the frame shown (it answers as the frame changes). */
 type Mark = { layer: string; box: Region };
 const markBoxes = { before: scoped<Mark[]>([]), after: scoped<Mark[]>([]) };
 function Marks(props: { side: 'before' | 'after'; width: number }) {
   const W = () => timeline()?.width ?? 1920,
     H = () => timeline()?.height ?? 1080;
   const k = () => props.width / W();
+  const on = () => new Set(marked(props.side).map((m) => m.layer));
   // a layer over (nearly) the whole frame, a background or a grain, would only tint it all: those are not outlined
-  const shown = () => markBoxes[props.side]().filter((b) => b.box.w * b.box.h < 0.8 * W() * H());
+  // unless the list's row stresses it
+  const shown = () => markBoxes[props.side]().filter((b) => on().has(b.layer) && (stressed().has(b.layer) || b.box.w * b.box.h < 0.8 * W() * H()));
+  // what happened to each, in its colour: changed amber, added green, removed red (diff-status.ts)
+  const label = (layer: string) => {
+    const s = diffStatus().get(layer);
+    return s ? DIFF_LOOK[s] : elementLabel(layer);
+  };
   return (
-    <If when={marks()}>
-      <View class="absolute inset-0 overflow-hidden" style={{ pointerEvents: 'none' }}>
-        {shown().map((b) => (
-          <Box
-            box={b.box}
-            name={b.layer}
-            icon={elementIcon(b.layer)}
-            strong
-            k={k()}
-            frame={{ w: W(), h: H() }}
-            label={elementLabel(b.layer)}
-            testID={`compare-mark-${props.side}`}
-          />
-        ))}
-      </View>
-    </If>
+    <View class="absolute inset-0 overflow-hidden" style={{ pointerEvents: 'none' }}>
+      {shown().map((b) => (
+        <Box
+          box={b.box}
+          name={b.layer}
+          icon={elementIcon(b.layer)}
+          // one stressed from the list stands out; the rest stay strong while none is
+          strong={!stressed().size || stressed().has(b.layer)}
+          k={k()}
+          frame={{ w: W(), h: H() }}
+          label={label(b.layer)}
+          testID={`compare-mark-${props.side}-${diffStatus().get(b.layer) ?? 'changed'}`}
+        />
+      ))}
+    </View>
   );
 }
 

@@ -30,3 +30,4 @@ One file per user-facing feature. Each has four sections: `Sub-features`, `How t
 | Hidden and shown alone on the preview, said in the play bar's row and shown all again (per tab, never saved) | Studio | no | [visibility.md](visibility.md) |
 | Crop and trim a composition element: a region of it in its box, its stretch from its ends; small parts at their own size | CLI, HTTP, MCP, Studio | no | [crop-and-trim.md](crop-and-trim.md) |
 | Tags: on library items, from the agent, in packages | CLI, HTTP, MCP, Studio | no | [tags.md](tags.md) |
+| What a version changed: the element list's change colours and the matching outlines in a compare tab | Studio | no | [compare-element-list.md](compare-element-list.md) |
