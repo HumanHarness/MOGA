@@ -8,6 +8,8 @@ Everything below is what `put_composition` and `patch_composition` take. Do not 
 
 Write the whole composition in one `put_composition`, not element by element. Elements are not the only way: a complex, continuous scene (one long camera move, dense choreography, a diagram that grows) may be one code element whose `window.seek = (t) => { … }` draws the whole timeline (`add_code { composition, file }`; edit the file and call it again with the same `id` to change it). You do not have to split it into components. The trade-off: each element is selectable and editable in the Studio, a code element is one, so lay words people will change or translate over it as text elements, and declare the values someone may want to tune (a colour, a speed, where the key object sits) as its `params`, which become knobs in the Studio (suggested, not required). When a part of the scene is worth reusing in another shot or film, make it its own component (skill:component) or asset rather than copying its code: films then build from parts like building blocks.
 
+**Small parts at their own size.** A part smaller than the frame (an icon, a badge's pulse, a spinner, a sparkle, a canvas or three.js logo) is never a full-frame layer: draw it once at its own size, as a composition (`new_composition { name, width: 40, height: 40 }`) or a code element whose `w`/`h` are the part's (add_code's box is the whole frame unless given), and place it with `nest_composition { composition, nested, x, y, loop: true }` once per use. `crop: { x, y, w, h }` (its own px) shows one region of a composition, so one picture serves several places.
+
 ## A composition
 
 ```json
@@ -104,7 +106,7 @@ Write the whole composition in one `put_composition`, not element by element. El
 | `audio`       | `src`, `in`, `volume`, `fadeIn`, `fadeOut` (or `add_sound`)                                                                                                                             |
 | `code`        | `html`, `w`, `h`, `seed` (`add_code`: three.js, canvas, shaders; the three-d and generative guides)                                                                                     |
 | `component`   | `tag`, `attrs` (`search` kind component lists the project's)                                                                                                                            |
-| `composition` | its own `elements`, or `props.composition` naming another composition to nest                                                                                                           |
+| `composition` | its own `elements`, or `props.composition` naming another composition to nest (`in`, `rate`, `loop`, `crop`)                                                                            |
 
 ## Build fast
 
