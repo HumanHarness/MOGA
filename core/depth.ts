@@ -3,7 +3,7 @@
 // sets how big it is drawn,
 // where it sits, what is in front of it and how far out of focus it is. A group marked `space: "shared"` puts its
 // elements into the space it is in, so an element of the outer composition can pass between them.
-import { layerProps, layersOf, clamp, layerLive, duration } from './core.ts';
+import { keyedAt, layerProps, layersOf, clamp, layerLive, duration, resolve } from './core.ts';
 import type { Compiled, CompiledGroup, CompiledLayer, CompiledSegment, Value } from './types.ts';
 
 /** A camera at one moment. lens 0 is the flat camera (2D pan and zoom, z only orders and blurs). */
@@ -80,8 +80,13 @@ export function cameraProps(cam: CompiledLayer, lt: number, t: number, c: Compil
     const id = refOf(v);
     return id === null ? v : (zAt(c, id, t) ?? 0);
   };
-  const anim = cam.anim.map((s): CompiledSegment => (s.prop === 'focus' ? { ...s, from: z(s.from), to: z(s.to)! } : s));
-  return layerProps({ ...cam, props: { ...cam.props, focus: z(cam.props.focus as Value)! }, anim }, lt, c, theme);
+  // the camera's other props as they are (layerProps keeps what it works out per layer), its focus with each named
+  // element's z put in
+  const out = layerProps(cam, lt, c, theme);
+  const segs = cam.anim.filter((s) => s.prop === 'focus').map((s): CompiledSegment => ({ ...s, from: z(s.from), to: z(s.to)! }));
+  const base = z(cam.props.focus as Value)!;
+  out.focus = segs.length ? keyedAt(segs, base, lt, c.tokens, theme || c.meta.theme) : resolve(base, c.tokens, theme || c.meta.theme);
+  return out;
 }
 
 /** A camera from its props. */

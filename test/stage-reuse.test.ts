@@ -37,7 +37,13 @@ async function frame(t: number) {
 }
 const diff = (a: PNG, b: PNG) => pixelmatch(a.data, b.data, null, a.width, a.height, { threshold: 0 });
 // mark the 3D device each nested composition shows, to tell afterwards whether it is the same element
-const mark = () => page.evaluate(() => document.querySelectorAll('[data-own]').forEach((e, k) => ((e as any).__mark = k + 1)));
+// (those of elements off screen now too, which the stage keeps out of the page: runtime/window-dom.ts)
+const mark = () =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('[data-own]'), ...[...((globalThis as any).mogaParked ?? [])].flatMap((p: Element) => [p, ...p.querySelectorAll('*')])]
+      .filter((e) => e.matches('[data-own]'))
+      .forEach((e, k) => ((e as any).__mark = k + 1)),
+  );
 const marked = () => page.evaluate(() => [...document.querySelectorAll('device-3d,[data-own*="device-3d"]')].map((e) => (e as any).__mark ?? 0));
 
 test('window.TOTAL comes once a load has painted, so the first frame asked for after it is that frame', async () => {

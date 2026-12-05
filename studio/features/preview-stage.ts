@@ -57,7 +57,14 @@ export const st = perScope(() => ({
   /** Frames reported by the stage during the current playback run, and when the first landed (ms). */
   playFrames: 0,
   playAt: 0,
+  /** When the Studio's playhead last followed the playing stage (ms), the time it was set to, and the stage's last time. */
+  headAt: 0,
+  headT: -1,
+  lastT: -1,
 }));
+
+/** How often the Studio's playhead follows the playing stage, ms. */
+const HEAD_MS = 1000 / 15;
 
 // a compare tab has stages of its own (features/compare.tsx); this one is not on screen then
 export const post = (m: object) => {
@@ -106,6 +113,8 @@ export const looping = scoped(false);
 export const failed = scopedComputed(() => !!trace()?.error);
 /** No answer after SLOW_MS: the load may still land, but the person sees where it waits and can retry or report it. */
 export const slow = scoped(false);
+/** How far the stage is through the newest load (0..1, runtime/protocol.ts LOAD_STEPS); null until it says. */
+export const loadProgress = scoped<number | null>(null);
 export const SLOW_MS = 15000;
 export const now = () => Math.round(performance.now());
 export function mark(seq: number, step: LoadStep) {
@@ -257,6 +266,9 @@ export function onMessage(data: string) {
     ready.set(true);
     if (playing()) post({ type: 'play', t: playhead() });
     else post({ type: 'frame', t: playhead() });
+  } else if (m.type === 'progress') {
+    const p = m as { done?: number; total?: number };
+    if (m.seq === st().loadSeq && p.total) loadProgress.set(Math.min(1, (p.done ?? 0) / p.total));
   } else if (m.type === 'error' && m.seq !== undefined) {
     if (m.seq === st().loadSeq) fail(m.seq, 'stage', (m as { message?: string }).message ?? '');
   } else if (m.type === 'time' && playing()) {
@@ -268,7 +280,7 @@ export function onMessage(data: string) {
     } else {
       own.playFrames++;
       const dt = (at - own.playAt) / 1000;
-      if (dt >= 0.5) playbackFps.set(+(own.playFrames / dt).toFixed(1));
+      if (dt >= 0.5 && at - own.headAt >= HEAD_MS) playbackFps.set(+(own.playFrames / dt).toFixed(1));
     }
     const t = (m as unknown as { t: number }).t;
     // a layer's tab plays its element's stretch over and over
@@ -278,9 +290,15 @@ export function onMessage(data: string) {
       post({ type: 'play', t: span.from });
       return;
     }
-    playhead.set(t);
     const b = (m as { boxes?: FollowedBox[] }).boxes;
     if (b) onBoxes(b);
+    // the stage plays on its own clock; the Studio's playhead follows it 15 times a second, not on every frame, which
+    // keeps a long film's playback from redrawing the Studio (and churning its memory) on every frame
+    own.lastT = t;
+    if (at - own.headAt < HEAD_MS) return;
+    own.headAt = at;
+    own.headT = t;
+    playhead.set(t);
   } else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? []);
   else if (m.type === 'ended') {
     // a layer's tab plays its element's stretch over and over, and with the loop on, so does the whole composition
@@ -314,6 +332,7 @@ export function load() {
   const own = st();
   clearTimeout(own.slowTimer);
   slow.set(false);
+  loadProgress.set(null);
   if (named) own.slowTimer = setTimeout(() => w.run(() => seq === own.loadSeq && !untracked(ready) && !untracked(trace)?.error && slow.set(true)), SLOW_MS);
   /** Hands the load to the stage's frame, once it is still the newest. */
   const send = (m: object) => {
@@ -393,6 +412,9 @@ scopeEffect(() => {
     }
     own.playAt = 0;
     own.playFrames = 0;
+    // paused, the playhead lands on the frame the stage last showed, unless it was moved meanwhile
+    if (own.lastT >= 0 && untracked(playhead) === own.headT) playhead.set(own.lastT);
+    own.headT = own.lastT = -1;
     return;
   }
   own.playAt = 0;

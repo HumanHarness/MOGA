@@ -10,6 +10,7 @@ import type { Context } from '../../ops/context.ts';
 // the tab's engine module (agent/engines.ts is swapped for it in the bundle, so this is the same instance)
 import { bindEngine } from './engines.ts';
 import { boot, flush, HOME, PROJECT } from './store.ts';
+import { runFlightInWorker } from './flight.ts';
 
 let ctx: Context | null = null;
 const listeners = new Set<() => void>();
@@ -23,6 +24,7 @@ export async function start(step: (s: 'worker' | 'project') => void = () => {}):
   }
   // projects, provider settings and the library index live in the tab's MOGA home, kept with the project
   process.env.MOGA_HOME = HOME;
+  runFlightInWorker();
   step('project');
   const r = await boot();
   // writes that no operation reports (a conversation's turn as it streams) reach browser storage within a second
