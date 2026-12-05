@@ -92,7 +92,15 @@ const KEPT = 8;
 
 /** A video's still for frame n at fps, as a JPEG no wider than 1920 px (the desktop's /footage). */
 export function footage(f: string, fps: number, n: number): Promise<Uint8Array> {
-  const input = open(f);
+  // a file the project names but this tab does not have (a Marketplace project's media not downloaded yet, or lost from
+  // browser storage) is a rejection the caller answers with a 404, never a throw out of the service worker's message
+  // handler: that reached the start screen as "could not start", once for every frame the video layer asked for
+  let input: Input;
+  try {
+    input = open(f);
+  } catch (e) {
+    return Promise.reject(e instanceof Error ? e : new Error(String(e)));
+  }
   let c = cursors.get(f);
   if (!c || c.input !== input) cursors.set(f, (c = { input, jpgs: new Map(), busy: Promise.resolve() }));
   const cur = c;
