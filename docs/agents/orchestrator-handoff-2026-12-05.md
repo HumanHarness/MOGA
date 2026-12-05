@@ -183,3 +183,61 @@ Also site #64 and site #65.
 Packages published: @m3e/\* 0.0.1 (7 packages), @moga/sample and @moga/sample-en 1.0.1.
 
 ## Child replies (appended at pause)
+
+### Perf child (session_015FqwrEasrSURre8dCej5NH), 11:03
+
+- #491 (`web/src/alive.ts`) is **merged but not deployed**. After a deploy, a crash on a device logs `web.reload-after-crash`; a background kill logs `web.reload-after-background`. The user sees both in Settings > Diagnostics.
+- #495, `claude/sample-gate`, is a draft. It adds:
+  - `pnpm gate:sample`: opens the official sample in WebKit as an iPad Pro 11, cold and after a reload;
+  - `pnpm bench:stage`: an A/B harness;
+  - `bench/notes/preview-2026-12-05.md`: all the numbers.
+  - Caveat: Playwright WebKit has no iOS jetsam, so the gate cannot reproduce the iPad crash.
+- #492 is parked. It is the reduced #465 with the font fix: scrub matches main, open is 30–40% faster. Its full matrix is not run.
+- **The crash bisect is not started.** Next steps:
+  1. `pnpm web:build` on main and on f8994237.
+  2. In WebKit, measure the JS heap, decoded media, and the bytes the stage fetches. The main suspect is the web stage inlining all media as data: URLs (`/api/stage?inline=1`).
+  3. Bisect, then confirm on the device through #491's log.
+  4. Move the full-screen splash for big assets (`first()` / launching in `studio/App.tsx`) into the preview panel.
+- Also unfinished: the preview-vs-render accuracy check for #487's stale tiles (`scripts/preview-accuracy.ts`, never run).
+
+### #475 child (session_015FqwrDRrb2WknLzM6Bkk7G), 11:06
+
+- #475 is **green and ready**. Not merged, because of the pause.
+- After merging, deploy the Hub too, so that `/v1/blobs?preview=1` stops counting downloads.
+
+### Site child (session_015FqwrGsS4dk5EBN9DUHczz), 11:10
+
+- Site #66 (dialog playback) was merged by DoodleBears.
+- The follow-up is site **#67** (`claude/dialog-actions-scrub-1796468780`, draft, CI green, clean). It adds:
+  - a sticky action bar: copy command, Open in MOGA, Share;
+  - media capped at 50dvh;
+  - the shared player.ts scrub bar;
+  - a fix for a WebKit seek freeze.
+- `test:media` on trymoga and motioncn: 124 pass, 6 fail. All 6 failures are Chromium video seeks.
+- To do before ready: light and dark screenshots. Then merge and deploy both sites (already approved).
+- **Hub bug** in `hub/items.ts` mediaFile (and itemPreview): it answers `Range: bytes=0-` with 200 and no Content-Length, so Chromium can't seek.
+  - Fix: answer 206 with Content-Range, piped through `FixedLengthStream`, and add a test.
+  - Check: `curl -H 'Range: bytes=0-' …/file?preview=1` should return 206.
+- Branch `claude/pr-shots-dialog-media` can be deleted once nothing needs it.
+
+### Baking child (session_015FqwrFdyunBzMF3wZkM3mJ), 12:33
+
+- #490 is the decision doc with the revised §8, CI green. The child did not touch it.
+- Branch `claude/preview-baked-screenshot-prototype` (52bb6c9, no PR) holds a prototype built on **headless-Chromium screenshots**, the route the user rejected. Don't ship it as is. Parts worth salvaging:
+  - the WeftCut WCMFRM03 format port and its tests (`runtime/baked-format.ts`, `runtime/fzstd.js`);
+  - the decoded-bitmap ring that holds the last frame while decoding (`runtime/baked.ts`, `runtime/baked-worker.ts`);
+  - the play-bar baked band (`studio/features/baked.ts`, a `band` prop on Slider);
+  - `scripts/bench-baked.ts`;
+  - the pixel-identity test harness.
+- Prototype numbers, Chromium, moga-promo:
+  - scrub p95: 344 → 50 ms
+  - replay: 39 → 60 fps
+  - bake cost: 140–250 ms a frame
+  - WebKit: unchanged
+- #496 (nested-comp key fix) is on main. A possible follow-up:
+  - read keyframed `layerProps` instead of the static `l.props`;
+  - leave opacity-0 children out of the key.
+- The WeftCut YUV study (VideoDecoder → VideoFrame.copyTo, compositor, readback) is **not done**.
+- Open questions for the user:
+  1. Should tests assert PSNR ≥ 45 dB instead of bit-identical pixels?
+  2. Keep the prototype branch for salvage, or delete it?
