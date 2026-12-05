@@ -123,8 +123,8 @@ Enforced by: `studio/test/comment-previewed.test.tsx` (web target, light and dar
 ## 8. Baked frames: the preview keeps the frames it has drawn (proposed)
 
 <a id="baked-frames"></a>
-_Proposed 2026-12-05; revised the same day after a review and a probe on a Mac (#499). Open: the accuracy bar for
-stored frames (lossless vs. visually lossless), and the iPad web serializer's cost on a real iPad._
+_Proposed 2026-12-05; revised the same day after a review and a probe on a Mac (#499). Stored frames are visually
+lossless (decided). Open: the iPad web serializer's cost on a real iPad._
 
 **Need.** A film played or scrubbed once replays and scrubs at once, after a reload too, without ever showing a frame
 the live stage would not draw, without slowing a scrub, and without pushing iPad Safari over its memory limit (the
@@ -218,11 +218,15 @@ its own shaders), and its HTML Motifs are leased paints of Electron's offscreen 
 
 ### Accuracy
 
-A stored frame is the frame the live stage of the same platform paints, proved by its marker row, stored lossless.
-Where two pipelines paint differently (the Mac's WKWebView grades with an SVG approximation, a render with the real
-shader; see grading), one continuous play or scrub never alternates between a stored frame and a live one: it switches
-by stretch, so a grade or a glyph never flickers. Still open: whether stored frames may be visually lossless (an
-all-intra H.264/HEVC second, decoded by WebCodecs straight to YUV, 10–50× smaller), which this design does not assume.
+A stored frame is the frame the live stage of the same platform paints, proved by its marker row, and **visually
+lossless**: the same frame, at least 45 dB PSNR against what was captured (decided 2026-12-05). So a second of film may
+be stored as a video segment (H.264 or HEVC, all-intra or a one-second GOP, high bitrate), encoded and decoded by the
+platform's hardware (VideoToolbox, Media Foundation, WebCodecs) straight to YUV frames shown by the GPU: 10–50× smaller
+than zstd, which brings the whole film into the web budget and keeps the iPad's memory low. WeftCut's lossless zstd-1
+bands stay the baseline the segments are measured against (size, encode and decode time, the time from request to
+screen, PSNR); the faster one at the bar ships, per platform. Where two pipelines paint differently (the Mac's WKWebView
+grades with an SVG approximation, a render with the real shader; see grading), one continuous play or scrub never
+alternates between a stored frame and a live one: it switches by stretch, so a grade or a glyph never flickers.
 
 ### Unit: per composition, per frame
 
