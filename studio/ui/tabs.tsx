@@ -4,6 +4,7 @@ import { Tab, Tabs as BaseTabs } from 'nsh/base';
 import { Icon, type IconName } from './icon';
 import { spot } from './spot';
 import { Hint } from './button';
+import { CONTROL_HEIGHT, type ControlSize } from './control';
 
 export function Tabs<T extends string>(props: { value: T; items: { value: T; label: string; icon?: IconName }[]; onChange: (v: T) => void }) {
   return (
@@ -30,16 +31,22 @@ export function Tabs<T extends string>(props: { value: T; items: { value: T; lab
 }
 
 /** M3 segmented buttons, for a filter or a mode inside a pane. */
-/** testID: each segment is `<testID>-<value>` (default `segment`), so two in one view stay apart. An item with an icon
- * shows the icon alone (a panel header's view switch), its label said on hover and to screen readers. */
+/** testID: each segment is `<testID>-<value>` (default `segment`), so two in one view stay apart, and the bar is
+ * `<testID>-bar`. An item with an icon shows the icon alone (a panel header's view switch), its label said on hover and
+ * to screen readers. `size` is the shared control height (small by default): `lg` stands beside a large field. */
 export function Segmented<T extends string>(props: {
   value: T;
   items: { value: T; label: string; icon?: IconName }[];
   onChange: (v: T) => void;
+  size?: ControlSize;
   testID?: string;
 }) {
+  const large = () => props.size === 'lg';
   return (
-    <View class="h-8 flex-row gap-(--space-1) self-start rounded-(--radius-full) bg-surface-container-high p-(--space-1)">
+    <View
+      class={`${CONTROL_HEIGHT[props.size ?? 'sm']} flex-row gap-(--space-1) self-start rounded-(--radius-full) bg-surface-container-high p-(--space-1)`}
+      testID={props.testID && `${props.testID}-bar`}
+    >
       {props.items.map((it) => (
         <Tab
           ref={spot(props.testID && `${props.testID}-${it.value}`, () => () => props.onChange(it.value))}
@@ -48,11 +55,11 @@ export function Segmented<T extends string>(props: {
           accessibilityLabel={it.label}
           testID={`${props.testID ?? 'segment'}-${it.value}`}
           tooltip={it.icon ? <Hint>{it.label}</Hint> : undefined}
-          class={`group items-center justify-center rounded-(--radius-full) ${it.icon ? 'px-(--space-3)' : 'px-(--space-4)'} hover:bg-surface-container-highest selected:bg-secondary-container`}
+          class={`group items-center justify-center rounded-(--radius-full) ${it.icon && !large() ? 'px-(--space-3)' : 'px-(--space-4)'} hover:bg-surface-container-highest selected:bg-secondary-container`}
         >
           {it.icon ? (
             <View>
-              <Icon name={it.icon} size={16} tone={props.value === it.value ? 'on-secondary-container' : 'muted-foreground'} />
+              <Icon name={it.icon} size={large() ? 20 : 16} tone={props.value === it.value ? 'on-secondary-container' : 'muted-foreground'} />
             </View>
           ) : (
             <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground group-selected:text-on-secondary-container">
