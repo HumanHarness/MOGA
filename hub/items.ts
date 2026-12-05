@@ -48,7 +48,7 @@ export async function items(env: Env, u: URL): Promise<Response> {
      WHERE p.latest IS NOT NULL AND p.listed = 1 AND (? = '' OR json_extract(j.value, '$.kind') = ?)
        AND (? != '' OR ? = '1' OR p.kind != 'media')
        AND (? = '' OR json_extract(j.value, '$.media.type') = ?) AND (? = '' OR json_extract(j.value, '$.media.use') = ?)
-       AND (? = '' OR ${f('name')} OR ${f('title')} OR ${f('description')} OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\')
+       AND (? = '' OR ${f('name')} OR ${f('title')} OR ${f('description')} OR ${f('tags')} OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\')
        ${sort === 'rising' ? 'AND coalesce(d.recent, 0) >= ? AND coalesce(d.recent, 0) > coalesce(d.earlier, 0)' : ''}
      ORDER BY ${ORDER[sort]}, p.name, j.key LIMIT ? OFFSET ?`,
   )
@@ -63,6 +63,7 @@ export async function items(env: Env, u: URL): Promise<Response> {
       use,
       use,
       q,
+      like,
       like,
       like,
       like,

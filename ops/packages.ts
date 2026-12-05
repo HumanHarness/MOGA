@@ -22,6 +22,7 @@ import {
   checkTag,
   contentHash,
   MANIFEST,
+  checkDescribed,
   checkLicense,
   MAX_BYTES,
   MAX_FILES,
@@ -34,10 +35,12 @@ import {
   sha,
   VERSION,
   type Manifest,
+  type Described,
 } from './package-format.ts';
 
 import type { Project } from './project.ts';
 import { tag as tagItems } from './organize.ts';
+import { describeImported } from './item-tags.ts';
 import { normaliseTags } from './tags.ts';
 import { download, type Download } from './download.ts';
 
@@ -95,6 +98,8 @@ export type PackOptions = {
   license?: string;
   /** What the Marketplace finds it by (tags.ts). */
   tags?: string[];
+  /** What it shows, as describe said it. */
+  described?: Described;
   /** Contact sheets of it, light.png and dark.png (preview_component): shown on its card, outside the hash. */
   previews?: Record<string, Uint8Array>;
 };
@@ -128,6 +133,7 @@ export function packComponent(projectDir: string, tag: string, o: PackOptions): 
     description: o.description ?? schema.description,
     license: checkLicense(o.license ?? 'MIT'),
     ...(normaliseTags(o.tags).length ? { tags: normaliseTags(o.tags) } : {}),
+    ...(checkDescribed(o.described) ? { described: checkDescribed(o.described) } : {}),
     files: hashes,
     hash: contentHash(hashes),
   };
@@ -240,6 +246,7 @@ export function importPackage(p: Project, bytes: Uint8Array, o: { as?: string; r
   if (had) fs.rmSync(prev, { recursive: true, force: true });
   // its tags come with it, beside any it had here
   if (m.tags?.length) tagItems(p, [{ kind: 'component', name: tag }], { add: m.tags });
+  describeImported(p, { kind: 'component', name: tag }, m.described);
   setRecord(p, tag, { name: m.name, version: m.version, hash: m.hash, ...(o.url ? { url: o.url } : {}) });
   return { ...base, ...(replaced ? { replaced } : {}) };
 }
