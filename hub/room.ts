@@ -7,22 +7,31 @@
 //                 { t: 'change', seq, changes }       what this copy changed, numbered by it
 //                 { t: 'resync' }                     send me the whole project again (a revision went missing)
 //                 { t: 'progress', file, done, total }   a file's bytes on their way to the Hub (passed on, not kept)
+//                 { t: 'ask', ask }                   a message to a chat, for its home device to run (kept until done)
+//                 { t: 'turn', chat, message }        a turn's reply as it grows, from the device running it (passed on)
+//                 { t: 'done', id }                   the home device ran an ask
 //   room → copy   { t: 'state', you, rev, files }      the whole project (on hello and resync)
 //                 { t: 'catchup', you, rev, applied }  what changed since the rev a copy said it has (on hello)
 //                 { t: 'applied', rev, by, seq, changes, dropped? }   one change applied (by: the copy it came from;
 //                                                     dropped: how many of its changes found what they change gone)
 //                 { t: 'progress', by, file, done, total }   another copy's upload
+//                 { t: 'ask', ask, online }           an ask waiting (to every copy; to its home device, to run it);
+//                                                     online: whether the home device is here to run it now
+//                 { t: 'turn', by, chat, message }    a turn as it grows
+//                 { t: 'done', id }                   an ask was run
 //                 { t: 'error', error }
 //
 // RoomCore is the room without Cloudflare (tests drive it); Room is the Durable Object around it.
-import { applyAll, chunksOf, isBytes, type Applied, type Change, type Files, type FromRoom, type Origin, type ToRoom } from '../core/sync-patch.ts';
+import { applyAll, chunksOf, isBytes, type Applied, type Ask, type Change, type Files, type FromRoom, type Origin, type ToRoom } from '../core/sync-patch.ts';
 
 export type { FromRoom, ToRoom };
 import { whoIs, type Env, type Who } from './base.ts';
 
 /** Where a room keeps the project between wake-ups: its revision, owner and files, and the last changes it applied. */
 export interface RoomStore {
-  load(): Promise<{ rev: number; owner: string | null; files: Files }>;
+  load(): Promise<{ rev: number; owner: string | null; files: Files; asks?: Ask[] }>;
+  /** Keeps an ask until its home device ran it (null: done). */
+  ask?(id: string, ask: Ask | null): Promise<void>;
   /** Keeps the new revision and the files that changed (undefined: removed), and the change that made it, to send
    * to a copy catching up (the oldest beyond LOG let go). */
   save(rev: number, owner: string | null, files: Record<string, unknown>, applied?: Applied): Promise<void>;
@@ -48,6 +57,7 @@ export class RoomCore {
   private rev = 0;
   private owner: string | null = null;
   private files: Files = {};
+  private asks = new Map<string, Ask>();
   private store: RoomStore;
   constructor(store: RoomStore) {
     this.store = store;
@@ -58,12 +68,13 @@ export class RoomCore {
       this.rev = s.rev;
       this.owner = s.owner;
       this.files = s.files;
+      for (const a of s.asks ?? []) this.asks.set(a.id, a);
     }));
   }
 
   /** A copy said something; answers what to send and to whom ('all', or a copy's id). `who` is who the copy signed in
    * as when it said hello (the Durable Object keeps it with the socket, so it outlives the room's sleep). */
-  async receive(copy: string, who: Who | null, m: ToRoom): Promise<{ to: string; msg: FromRoom }[]> {
+  async receive(copy: string, who: Who | null, m: ToRoom, online: (device: string) => boolean = () => false): Promise<{ to: string; msg: FromRoom }[]> {
     await this.load();
     const back = (msg: FromRoom) => [{ to: copy, msg }];
     if (m.t === 'hello') {
@@ -73,10 +84,39 @@ export class RoomCore {
         this.owner = who.id;
         await this.store.save(this.rev, this.owner, {});
       }
-      return back(await this.join(copy, m.rev));
+      // the asks waiting, said to the copy that joins: run by it when it is their home device
+      const mine = typeof m.device?.id === 'string' ? m.device.id : '';
+      return [
+        { to: copy, msg: await this.join(copy, m.rev) },
+        ...[...this.asks.values()].map((ask) => ({ to: copy, msg: { t: 'ask', ask, online: online(ask.home.id) || ask.home.id === mine } as FromRoom })),
+      ];
     }
     if (!who || (who.id !== this.owner && !who.admin)) return back({ t: 'error', error: 'say hello first' });
     if (m.t === 'resync') return back(this.state(copy));
+    if (m.t === 'ask') {
+      const a = m.ask;
+      if (!a || typeof a.id !== 'string' || typeof a.chat !== 'string' || typeof a.home?.id !== 'string' || !a.input || typeof a.input !== 'object')
+        return back({ t: 'error', error: 'an ask is not one this room takes' });
+      const ask: Ask = {
+        id: a.id.slice(0, 64),
+        chat: a.chat.slice(0, 64),
+        home: { id: a.home.id.slice(0, 64), name: String(a.home.name ?? '').slice(0, 80) },
+        input: a.input,
+        at: String(a.at ?? ''),
+      };
+      this.asks.set(ask.id, ask);
+      await this.store.ask?.(ask.id, ask);
+      return [{ to: 'all', msg: { t: 'ask', ask, online: online(ask.home.id) } }];
+    }
+    if (m.t === 'done') {
+      if (!this.asks.delete(m.id)) return [];
+      await this.store.ask?.(m.id, null);
+      return [{ to: 'all', msg: { t: 'done', id: m.id } }];
+    }
+    if (m.t === 'turn') {
+      if (typeof m.chat !== 'string') return [];
+      return [{ to: 'all', msg: { t: 'turn', by: copy, chat: m.chat, message: m.message } }];
+    }
     if (m.t === 'progress') {
       if (typeof m.file !== 'string' || !PATH.test(m.file) || !Number.isFinite(m.done) || !Number.isFinite(m.total)) return [];
       return [{ to: 'all', msg: { t: 'progress', by: copy, file: m.file, done: m.done, total: m.total } }];
@@ -193,7 +233,12 @@ export class Room {
       async load() {
         const files: Files = {};
         for (const [k, v] of await s.list<unknown>({ prefix: 'f:' })) files[k.slice(2)] = v;
-        return { rev: (await s.get<number>('rev')) ?? 0, owner: (await s.get<string>('owner')) ?? null, files };
+        const asks = [...(await s.list<Ask>({ prefix: 'a:' })).values()].sort((a, b) => (a.at < b.at ? -1 : 1));
+        return { rev: (await s.get<number>('rev')) ?? 0, owner: (await s.get<string>('owner')) ?? null, files, asks };
+      },
+      async ask(id, ask) {
+        if (ask) await s.put({ [`a:${id}`]: ask });
+        else await s.delete([`a:${id}`]);
       },
       async save(rev, owner, files, applied) {
         const gone = Object.keys(files)
@@ -227,12 +272,12 @@ export class Room {
     if (name && !(await this.state.storage.get<string>('name'))) await this.state.storage.put({ name });
     const [client, server] = new WebSocketPair();
     this.state.acceptWebSocket(server);
-    server.serializeAttachment({ id: crypto.randomUUID(), who: null });
+    server.serializeAttachment({ id: crypto.randomUUID(), who: null, device: null });
     return new Response(null, { status: 101, webSocket: client } as ResponseInit);
   }
 
   async webSocketMessage(ws: Socket, data: string | ArrayBuffer) {
-    const a = ws.deserializeAttachment() as { id: string; who: Who | null };
+    const a = ws.deserializeAttachment() as { id: string; who: Who | null; device: string | null };
     let m: ToRoom;
     try {
       const text = typeof data === 'string' ? data : new TextDecoder().decode(data);
@@ -243,9 +288,11 @@ export class Room {
     }
     if (m.t === 'hello') {
       a.who = m.token ? await whoIs(new Request('https://room/', { headers: { authorization: `Bearer ${m.token}` } }), this.env) : null;
+      a.device = typeof m.device?.id === 'string' ? m.device.id : null;
       ws.serializeAttachment(a);
     }
-    const out = await this.core.receive(a.id, a.who, m);
+    const here = () => this.state.getWebSockets().map((x) => x.deserializeAttachment() as { who: Who | null; device: string | null });
+    const out = await this.core.receive(a.id, a.who, m, (device) => here().some((x) => x.who && x.device === device));
     // a copy the room turned away hears nothing more of the project
     if (m.t === 'hello' && out.some((o) => o.msg.t === 'error')) {
       a.who = null;

@@ -6,7 +6,7 @@ import { ANY_PROJECT, clipsSettled, registry, OPS } from '../ops/registry.ts';
 import { findProject } from '../ops/project.ts';
 import type { Context } from '../ops/context.ts';
 import { createContext } from '../ops/context.ts';
-import { isLive, keepLive } from '../ops/live-sync.ts';
+import { asks, isLive, keepLive } from '../ops/live-sync.ts';
 import { createHandler, listen, servedProjects, withProjects } from '../server/http.ts';
 import { listProjects, newProject, openProject, projectById } from '../ops/projects.ts';
 import fs from 'node:fs';
@@ -143,7 +143,12 @@ function serveStart(): string {
     ctx.renderer.baseUrl = base;
     openProject(ctx.project.dir);
     const opened = () => [ctx.project.dir, ...served.ids().map((id) => projectById(id).dir)].filter((d) => fs.existsSync(path.join(d, 'moga.json')));
-    // live sync: the app is the one copy of each synced project on this computer; it hears every process's edits
+    // live sync: the app is the one copy of each synced project on this computer; it hears every process's edits, and
+    // runs the messages other devices send to the chats started here (their Claude Code or Codex session is here)
+    asks.run = async (dir, chat, input) => {
+      const c = path.resolve(dir) === path.resolve(ctx.project.dir) ? ctx : { ...createContext(dir), surface: 'cli' as const };
+      await registry.run('chat_send', { ...input, chat, queue: true }, c);
+    };
     keepLive(opened);
     // auto sync: this project and every other one opened here, unless it is live
     keepSynced(() => opened().filter((d) => !isLive(d)));

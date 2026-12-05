@@ -21,16 +21,24 @@ export type Files = Record<string, unknown>;
 /** Where a change came from: the device that sent it, and the commits on it the change carries (who made each, with
  * which operation and words), so another device's history says who made it and where. */
 export type Origin = {
-  device: { id: string; name: string };
+  device: Device;
   commits: { op: string; message: string; author: { kind: 'agent' | 'person'; [k: string]: unknown } }[];
 };
 
 /** What a copy says to its room (hub/room.ts has the whole conversation). */
 export type ToRoom =
-  | { t: 'hello'; token?: string; rev?: number }
+  | { t: 'hello'; token?: string; rev?: number; device?: Device }
   | { t: 'change'; seq: number; changes: Change[]; from?: Origin }
   | { t: 'resync' }
-  | { t: 'progress'; file: string; done: number; total: number };
+  | { t: 'progress'; file: string; done: number; total: number }
+  | { t: 'ask'; ask: Ask }
+  | { t: 'turn'; chat: string; message: unknown }
+  | { t: 'done'; id: string };
+export type Device = { id: string; name: string };
+/** A message sent to a chat from a copy that is not its home device (sync.md#chats): the room keeps it until the home
+ * device has run it, and tells every copy it waits. input is chat_send's, without stream. */
+export type Ask = { id: string; chat: string; home: Device; input: Record<string, unknown>; at: string };
+
 /** One change a room applied, as it tells every copy; dropped: how many of the sender's changes could not apply (what
  * they changed was removed meanwhile). */
 export type Applied = { t: 'applied'; rev: number; by: string; seq: number; changes: Change[]; from?: Origin; dropped?: number };
@@ -40,6 +48,9 @@ export type FromRoom =
   | { t: 'catchup'; you: string; rev: number; applied: Applied[] }
   | Applied
   | { t: 'progress'; by: string; file: string; done: number; total: number }
+  | { t: 'ask'; ask: Ask; online: boolean }
+  | { t: 'turn'; by: string; chat: string; message: unknown }
+  | { t: 'done'; id: string }
   | { t: 'error'; error: string };
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);

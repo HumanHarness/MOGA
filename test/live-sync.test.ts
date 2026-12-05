@@ -33,7 +33,7 @@ function memoryRoom(owner = 'u1', keep = LOG) {
   });
   /** What the room said to copies on hello, in order (state or catchup). */
   const joins: string[] = [];
-  const sockets = new Map<string, { s: Socket; joined: boolean; up: boolean }>();
+  const sockets = new Map<string, { s: Socket; joined: boolean; up: boolean; device?: string }>();
   let chain = Promise.resolve();
   let n = 0;
   return {
@@ -64,7 +64,8 @@ function memoryRoom(owner = 'u1', keep = LOG) {
           chain = chain.then(async () => {
             if (!sockets.get(id)?.up) return;
             const who = m.t === 'hello' || sockets.get(id)!.joined ? (token === 'good' ? { id: owner, admin: false } : null) : null;
-            const out = await core.receive(id, who, m);
+            if (m.t === 'hello') sockets.get(id)!.device = m.device?.id;
+            const out = await core.receive(id, who, m, (d) => [...sockets.values()].some((x) => x.joined && x.device === d));
             if (m.t === 'hello') joins.push(...out.map((o) => o.msg.t));
             if (m.t === 'hello' && !out.some((o) => o.msg.t === 'error')) sockets.get(id)!.joined = true;
             for (const { to, msg } of out) {
@@ -337,6 +338,102 @@ test('a conversation syncs, sent whole when its turn ends, not while it streams'
   assert.equal(two.status().rev, rev + 1, 'the turn is one change');
   one.stop();
   two.stop();
+});
+
+test("a message to a chat from another device runs on the chat's home device, one at a time, and is shown waiting meanwhile", async () => {
+  const room = memoryRoom();
+  const mac = { id: 'mac', name: 'MacBook' };
+  const ran: string[] = [];
+  let turn = false;
+  const home = new LiveSync(project({ 'moga.json': { name: 'P' } }), 'room-0005', {
+    token: () => 'good',
+    connect: () => room.connect('good'),
+    gather: 0,
+    device: mac,
+    holds: (rel) => rel.startsWith('chats/') && turn,
+    // a Claude Code turn on the Mac: the conversation grows, then is saved whole
+    run: async (chat, input) => {
+      ran.push(String(input.text));
+      turn = true;
+      const f = path.join(home.dir, `chats/${chat}.json`);
+      const c = read(home.dir, `chats/${chat}.json`);
+      c.messages.push({ id: `u${ran.length}`, role: 'user', text: input.text }, { id: `a${ran.length}`, role: 'agent', text: `re: ${input.text}` });
+      fs.writeFileSync(f, JSON.stringify(c, null, 2) + '\n');
+      home.noteWrite(f);
+      await new Promise((r) => setTimeout(r, 30));
+      turn = false;
+    },
+  });
+  // the chat was started on the Mac, before the browser joins; the Mac is offline for now
+  write(home, 'chats/c1.json', { id: 'c1', engine: 'claude', home: mac, messages: [] });
+  home.start();
+  await settle();
+  home.stop();
+  await settle();
+  const browser = new LiveSync(project({}), 'room-0005', {
+    token: () => 'good',
+    connect: () => room.connect('good'),
+    gather: 0,
+    device: { id: 'web', name: 'Chrome' },
+  }).start();
+  await settle();
+  const c = read(browser.dir, 'chats/c1.json');
+  browser.ask('c1', mac, { text: 'one' });
+  browser.ask('c1', mac, { text: 'two' });
+  await settle();
+  const shown = browser.show(c);
+  assert.deepEqual(
+    shown.messages.map((m: { role: string; later?: string }) => [m.role, m.later]),
+    [
+      ['user', 'queued'],
+      ['user', 'queued'],
+      ['agent', undefined],
+    ],
+  );
+  assert.match(shown.messages[2].text, /离线/, 'the Mac is offline: said so');
+  // the Mac comes back: it runs both, one after the other, and the browser gets the conversation
+  home.start();
+  for (let i = 0; i < 100 && read(browser.dir, 'chats/c1.json').messages.length < 4; i++) await tick();
+  await home.idle();
+  await settle();
+  assert.deepEqual(ran, ['one', 'two']);
+  assert.deepEqual(
+    read(browser.dir, 'chats/c1.json').messages.map((m: { text: string }) => m.text),
+    ['one', 're: one', 'two', 're: two'],
+  );
+  assert.equal(browser.show(read(browser.dir, 'chats/c1.json')).messages.length, 4, 'nothing waits any more');
+  home.stop();
+  browser.stop();
+});
+
+test('with the home device offline, the person goes on here: what waited is taken back and carried into the turn run here', async () => {
+  const room = memoryRoom();
+  const mac = { id: 'mac2', name: 'MacBook' };
+  const browser = new LiveSync(project({ 'moga.json': { name: 'P' } }), 'room-0006', {
+    token: () => 'good',
+    connect: () => room.connect('good'),
+    gather: 0,
+    device: { id: 'web2', name: 'Chrome' },
+  }).start();
+  await settle();
+  browser.ask('c9', mac, { text: 'make it blue' });
+  await settle();
+  assert.deepEqual(browser.takeBack('c9'), ['make it blue']);
+  await settle();
+  // the Mac comes back later: nothing is left for it to run
+  const ran: string[] = [];
+  const home = new LiveSync(project({}), 'room-0006', {
+    token: () => 'good',
+    connect: () => room.connect('good'),
+    gather: 0,
+    device: mac,
+    run: async (_c, i) => void ran.push(String(i.text)),
+  }).start();
+  await settle();
+  assert.deepEqual(ran, []);
+  assert.equal(browser.show({ id: 'c9', messages: [] }).messages.length, 0);
+  home.stop();
+  browser.stop();
 });
 
 test('someone else is turned away', async () => {

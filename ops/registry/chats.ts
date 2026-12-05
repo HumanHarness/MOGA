@@ -2,6 +2,7 @@
 // answer an agent's question, rename, delete). Part of the operation registry (DP6): ops/registry.ts lists these in
 // OPERATIONS at their place, so the order every surface shows stays the same.
 import { ENGINE, MODEL, PROVIDER, S, UIStream, background } from './inputs.ts';
+import { liveAsk, liveShow } from '../live-sync.ts';
 import type { Context } from '../context.ts';
 import { ENGINES } from '../../agent/engines.ts';
 import { readOrchestration, writeOrchestration } from '../../agent/orchestrate.ts';
@@ -42,7 +43,7 @@ export const CHAT_OPERATIONS: Operation[] = [
     description: 'One conversation with its messages: quotes, mentions, the skill used, and the tools the agent called.',
     input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
     positional: ['id'],
-    run: (ctx, i) => ctx.chats.get(i.id),
+    run: (ctx, i) => liveShow(ctx.project.dir, ctx.chats.get(i.id)),
   },
   {
     name: 'new_chat',
@@ -164,6 +165,11 @@ export const CHAT_OPERATIONS: Operation[] = [
     },
     run: async (ctx, i) => {
       const streaming = i.stream && ctx.surface === 'http';
+      // live sync: a chat whose session lives on another device runs there; here it waits, shown by get_chat
+      const away = liveAsk(ctx.project.dir, ctx.chats.get(i.chat), i);
+      if ('ask' in away) return streaming ? new UIStream(ctx.chats.stream(i.chat)) : { chat: i.chat, waiting: away.ask.id, home: away.ask.home.name };
+      // what waited for the home device (offline) is carried into this turn, run here
+      if (away.carried.length) i = { ...i, text: [...away.carried, i.text].join('\n\n') };
       const r = await ctx.chats.send({ ...i, background: streaming || background(ctx, i) } as Parameters<Context['chats']['send']>[0]);
       if (streaming) return new UIStream(ctx.chats.stream(r.chat.id));
       return { chat: r.chat.id, reply: r.reply };
