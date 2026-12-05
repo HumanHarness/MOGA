@@ -23,7 +23,7 @@ import * as diag from '../runtime/diag.ts';
 import type { Compiled, Doc, Range, TokenTree } from '../core/types.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { mixSounds } from './sound-mix.ts';
-import { ENCODE_DEFAULTS, encodeArgs, pixelFormat, scaleCrop, type Crop, type Encode } from './encode.ts';
+import { ENCODE_DEFAULTS, encodeArgs, frameCrop, pixelFormat, type Crop, type Encode } from './encode.ts';
 import { checkGrading, launchChromium } from './chromium.ts';
 import { JobRunner, RenderError, within, type Progress } from './render-jobs.ts';
 import { frameKeys } from './frame-keys.ts';
@@ -437,7 +437,7 @@ export class Renderer extends JobRunner {
       let failed = false;
       const { r, encoded } = yield* Effect.scoped(
         Effect.gen({ self: this }, function* () {
-          const crop = o.crop && scaleCrop(o.crop, o.scale ?? 1, c.meta.width, c.meta.height);
+          const crop = frameCrop(c.meta.width, c.meta.height, o.scale ?? 1, o.crop);
           const ff = yield* this.encoderR(partial, c.meta.fps, fast, o.encode, { alpha: o.alpha, crop });
           const feed = (async () => {
             for (let k = 0; k < total; k++) {
@@ -448,13 +448,21 @@ export class Renderer extends JobRunner {
               if (!diag.span('render.write', () => ff.stdin.write(fs.readFileSync(files[k]!))))
                 await within(
                   ENCODER_STALL_MS,
-                  new Promise((res) => ff.stdin.once('drain', res)),
+                  // an encoder that stopped (it refused the frames, say) never drains: say why at once
+                  Promise.race([
+                    new Promise((res) => ff.stdin.once('drain', res)),
+                    ff.finished.then(({ code, stderr }) => {
+                      throw new Error(`ffmpeg stopped at frame ${k + 1} of ${total} (exit ${code}): ${stderr.trim() || 'no message'}`);
+                    }),
+                  ]),
                   `ffmpeg took no frame for ${ENCODER_STALL_MS / 1000} s (at frame ${k + 1} of ${total})`,
                 );
             }
             ff.stdin.end();
           })();
-          const r = yield* this.renderToCache(target, {
+          // an encoder that stopped ends the render now, not after every frame is painted
+          const stopped = attempt('encode', () => feed).pipe(Effect.andThen(Effect.never));
+          const painted = this.renderToCache(target, {
             range,
             theme: o.theme,
             scale: o.scale ?? 1,
@@ -474,6 +482,7 @@ export class Renderer extends JobRunner {
               }),
             ),
           );
+          const r = yield* Effect.raceFirst(painted, stopped);
           // every frame is in the cache now: whatever the feed still waits for is handed on, so it can never wait for ever
           r.files.forEach((f, k) => (files[k] ??= f));
           wake?.();
@@ -498,7 +507,7 @@ export class Renderer extends JobRunner {
         );
       fs.renameSync(partial, o.out);
       const k = o.scale ?? 1;
-      const size = o.crop ? scaleCrop(o.crop, k, c.meta.width, c.meta.height) : { w: Math.round(c.meta.width * k), h: Math.round(c.meta.height * k) };
+      const size = frameCrop(c.meta.width, c.meta.height, k, o.crop) ?? { w: Math.round(c.meta.width * k), h: Math.round(c.meta.height * k) };
       return {
         out: o.out,
         width: size.w,

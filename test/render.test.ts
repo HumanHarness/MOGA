@@ -71,6 +71,32 @@ test('render of a range is frame-exact and full size', async () => {
   assert.match(r.check.see, /^look \{ media: "out\/teaser-f\d+-\d+\.mp4"/);
 });
 
+test('a scale that makes an odd size renders cut to even sizes (0.5 of 1350 is 675)', async () => {
+  await run('put_composition', {
+    name: 'portrait45',
+    composition: { version: 2, meta: { width: 1080, height: 1350, fps: 10, duration: 0.5, theme: 'light' }, elements: [{ id: 'box', type: 'shape', props: { x: 540, y: 675, w: 400, h: 400, fill: '#336699' } }] },
+  });
+  const r = await run('render', { composition: 'portrait45', scale: 0.5, quality: 'draft', out: 'out/portrait45-half.mp4' });
+  assert.deepEqual([r.width, r.height], [540, 674]);
+  assert.deepEqual(probe(r.out), { w: 540, h: 674, frames: 5 });
+});
+
+test('an encoder that stops fails the render at once with what it said, not after a 120 s wait', async () => {
+  // an ffmpeg that answers -version, then refuses the frames as x264 refuses an odd size
+  const bin = fs.mkdtempSync(path.join(ctx.project.dir, 'bin-'));
+  fs.writeFileSync(path.join(bin, 'ffmpeg'), '#!/bin/sh\n[ "$1" = "-version" ] && echo "ffmpeg version test" && exit 0\necho "Error while opening encoder" >&2\nexit 1\n', { mode: 0o755 });
+  const PATH = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${PATH}`;
+  const t0 = Date.now();
+  try {
+    await assert.rejects(run('render', { composition: 'teaser', from: 0, to: 2, out: 'out/refused.mp4' }), /ffmpeg stopped at frame \d+ of 60 \(exit 1\): Error while opening encoder/);
+  } finally {
+    process.env.PATH = PATH;
+  }
+  assert.ok(Date.now() - t0 < 30_000, `failed after ${Date.now() - t0} ms`);
+  assert.ok(!fs.existsSync(path.join(ctx.project.dir, 'out/refused.mp4')));
+});
+
 test('compare: a render matches its own composition; a shifted one is called late', async () => {
   // the teaser's opening rendered to footage stands in for the reference
   // (a render matching itself is the mark's compare below, which names the same footage)
