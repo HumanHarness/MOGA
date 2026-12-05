@@ -1,8 +1,8 @@
 // One item of the Marketplace on its own, as its page on trymoga.app/market shows it: opened from its card (a press on
 // its cover or title, in a list or in its package's 包含的内容), over what was there, and 返回 goes back to it. What it
 // is, large and playing, before anything is imported: a video plays muted and looping from its file (a <video>: inline,
-// muted so it may start by itself on iPad and in WebKit, the poster its cover until the first frame), with ▶/❚❚ and how
-// far it is; a sound plays from its preview (one sound at a time: listen.ts) over its waveform, filled as far as it has
+// muted so it may start by itself on iPad and in WebKit, the poster its cover until the first frame), under the
+// preview's own play bar, held and dragged or swiped sideways to move through it (market-player.tsx); a sound plays from its preview (one sound at a time: listen.ts) over its waveform, filled as far as it has
 // played, with its length; a picture shows whole; anything else its cover. The Hub counts none of it a download
 // (`?preview=1`). Then its kind and the package it comes from (pressed, that package's view), its title, who made and
 // published it, what it is, its length, size and licence, and 导入, which brings in just this one (hub_import items).
@@ -15,60 +15,75 @@ import { Chip } from '../ui/chip';
 import { Picture } from '../ui/surface';
 import { Icon } from '../ui/icon';
 import { radius } from '../ui/shape';
-import { LinearProgress } from '../ui/progress';
+import { scrubCursor } from '../ui/cursors';
 import { mode } from '../store';
 import { Avatar } from './account';
 import { copyMarketLink, itemLink } from './market-link';
 import { creditLine, ItemAction, ItemChip, keyOf, lengthOf, previewable, Wave, wordsOf, type HubItem, type Items } from './market-items';
 import { openMarketPreview } from './market-preview-open';
+import { MediaBar, ownTime, Player, scrubbing } from './market-player';
 import { publisherName, type HubCard } from './online';
 import { itemLook, kindIcon } from './package-kinds';
 import { heard, held, sounding, stopSound, toggleSound } from './listen';
 
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
 const STAGE_RADIUS = radius('radius-lg');
+/** How often a playing clip moves the bar (ms): smooth enough for the handle to glide. */
+const PROGRESS_MS = 50;
 const TIME = 'tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground';
 
 /** The file as a preview asks for it: not counted as a download. */
 export const previewUrl = (file: string) => `${file}${file.includes('?') ? '&' : '?'}preview=1`;
 
-/** A video, playing muted and looping from the start, with ▶/❚❚ and how far it is. */
-export function VideoStage(props: { i: HubItem }) {
+/** A video, playing muted and looping from the start, under the preview's play bar and gestures (market-player.tsx):
+ * held and dragged sideways it scrubs, a tap plays or pauses, a sideways swipe moves through it. `fill`: in the
+ * preview's 素材预览 tab, the largest frame that fits, at the top of the room; else the panel's width. */
+export function VideoStage(props: { i: HubItem; fill?: boolean; bodyWheel?: Parameters<typeof Player>[0]['bodyWheel'] }) {
   const i = props.i;
-  const playing = signal(true);
-  const at = signal({ t: 0, d: i.media?.duration ?? 0 });
+  let video: { seek: (s: number) => void } | null = null;
+  const own = ownTime({ length: i.media?.duration ?? 0, fps: i.media?.fps, onSeek: (t) => video?.seek(t) });
   const poster = i.previews?.[mode()] ?? i.previews?.light;
+  const aspect = i.media?.width && i.media.height ? i.media.width / i.media.height : 16 / 9;
+  const clip = (
+    <Video
+      ref={(r: unknown) => (video = r as typeof video)}
+      src={previewUrl(i.file!)}
+      poster={poster}
+      muted
+      repeat
+      paused={!own.playing()}
+      progressUpdateInterval={PROGRESS_MS}
+      onProgress={(e) => {
+        // what it plays moves the bar; a person's drag moves the clip instead (onSeek)
+        if (own.playing()) own.at.set(e.currentTime);
+        if (e.duration) own.length.set(e.duration);
+      }}
+      class="absolute inset-0 h-full w-full"
+      testID="item-detail-video"
+    />
+  );
+  if (props.fill)
+    return (
+      <Player time={own.time} aspect={aspect} title={i.title} bodyWheel={props.bodyWheel} testID="market-preview">
+        {clip}
+      </Player>
+    );
+  const width = signal(0);
+  const g = scrubbing(own.time, () => width());
   return (
     <View class="gap-(--space-2)">
       <View
         class="overflow-hidden bg-black"
-        style={{ aspectRatio: i.media?.width && i.media.height ? i.media.width / i.media.height : 16 / 9, borderRadius: STAGE_RADIUS }}
+        style={{ aspectRatio: aspect, borderRadius: STAGE_RADIUS, cursor: scrubCursor(g.held()) }}
+        onLayout={(e) => width.set(e.bounds.size.width)}
+        {...g.drag}
+        testID="item-detail-frame"
       >
-        <Video
-          src={previewUrl(i.file!)}
-          poster={poster}
-          muted
-          repeat
-          paused={!playing()}
-          onProgress={(e) => at.set({ t: e.currentTime, d: e.duration || at().d })}
-          class="absolute inset-0 h-full w-full"
-          testID="item-detail-video"
-        />
+        {clip}
+        {/* over the clip, so its presses and wheel come here rather than to the player */}
+        <View class="absolute inset-0" onWheel={g.frameWheel} />
       </View>
-      <View class="flex-row items-center gap-(--space-2)">
-        <IconButton
-          icon={playing() ? 'pause' : 'play'}
-          label={tr(playing() ? 'market.media.pause' : 'market.media.play', { title: i.title })}
-          variant="tonal"
-          size="sm"
-          onPress={() => playing.set(!playing())}
-          testID="item-detail-play"
-        />
-        <View class="flex-1">
-          <LinearProgress value={() => (at().d > 0 ? Math.min(1, at().t / at().d) : 0)} testID="item-detail-progress" />
-        </View>
-        <Text class={TIME} testID="item-detail-time">{`${lengthOf(at().t)} / ${lengthOf(at().d)}`}</Text>
-      </View>
+      <MediaBar time={own.time} title={i.title} testID="item-detail" />
     </View>
   );
 }
