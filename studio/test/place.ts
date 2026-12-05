@@ -54,8 +54,8 @@ export async function compareSetting(app: App, id: string) {
 export const SEEDED = { headline: 1.2, cta: 6.6 };
 /**
  * Picks an element on the preview as a person does with the timeline gone: the playhead to `t`, then a click on the
- * middle of the frame, which picks what is drawn there on top. With the pick mode on 添加 (`moga.pickMode`: `add`),
- * each one adds to what is picked.
+ * middle of the frame, which picks what is drawn there on top. Each one adds to what is picked (a click on one
+ * already picked takes it out).
  */
 export async function pickOnFrame(app: App, t: number) {
   await quiet(app);

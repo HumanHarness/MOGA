@@ -1,10 +1,10 @@
-// How a click on the preview picks (anew, or added to what is picked), and how a drag on it circles what to pick: a
-// box (the marquee) or freehand (the lasso), for elements whose shape a box cannot follow. Either way the stage takes what it touches, but not what covers all of it (runtime/region.ts).
+// How a drag on the preview circles what to pick: a box (the marquee) or freehand (the lasso), for elements whose
+// shape a box cannot follow. Either way the stage takes what it touches, but not what covers all of it (runtime/region.ts).
 import { Canvas, signal, Storage, token } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { Region } from '../api';
 import { Segmented } from '../ui/tabs';
-import { DOUBLE_MS, pickMode, setPickMode } from './feedback';
+import { DOUBLE_MS } from './feedback';
 
 export type PickToolName = 'box' | 'lasso';
 export const pickTool = signal<PickToolName>('box');
@@ -67,21 +67,6 @@ export function PickTool() {
       ]}
       onChange={setPickTool}
       testID="pick-tool"
-    />
-  );
-}
-
-/** How a click picks on the preview: anew (the default) or added to what is picked (feedback.ts). Kept across launches. */
-export function PickMode() {
-  return (
-    <Segmented
-      value={pickMode()}
-      items={[
-        { value: 'replace', label: tr('timeline.pick_replace'), icon: 'mouse-pointer-click' },
-        { value: 'add', label: tr('timeline.pick_add'), icon: 'check-check' },
-      ]}
-      onChange={setPickMode}
-      testID="pick-mode"
     />
   );
 }

@@ -19,7 +19,7 @@ import { here } from '../scope';
 import { composition, playhead, playing, selection, timeline } from '../store';
 import { scoped } from '../scope';
 import { DIFF_LOOK, diffHovered, diffStatus, diffUnits, removedElements, type DiffStatus } from './diff-status';
-import { clickLayer, openLayer, pickScene, picksOf, secondPress } from './feedback';
+import { elementsOf, openLayer, pickScene, secondPress, toggleLayer } from './feedback';
 import { layerFocus } from './layer-focus';
 import { LookButton } from './visibility';
 import { iconOfTrack, trackLabel } from './labels';
@@ -73,7 +73,7 @@ export function ElementList() {
   const shown = () => !!composition() && !layerFocus();
   const picked = computed(() => {
     const s = selection();
-    return new Set([...picksOf(s).map((k) => k.layer), ...(s?.scope === 'scene' && s.scene ? [s.scene] : [])]);
+    return new Set([...elementsOf(s).map((k) => k.layer), ...(s?.scope === 'scene' && s.scene ? [s.scene] : [])]);
   });
   // where each is drawn on the frame shown, asked again when the playhead settles (not on every frame while it plays)
   const boxes = signal<Near[]>([]);
@@ -114,14 +114,14 @@ export function ElementList() {
     hovered.set(null);
     openLayer('', r.id);
   };
-  // a press picks the row's element (again: lets it go); a nested composition's second press in a row opens it, as a
-  // double click does in the library and on the preview
+  // a press adds the row's element to what is picked (again: takes it out), as a click on it on the frame does; a nested
+  // composition's second press in a row opens it, as a double click does in the library and on the preview
   const press = (r: Row) => {
     // the lift that ends a sweep picks nothing
     if (sweep.swallow() || r.removed) return;
     landOn(r);
     if (r.nested && secondPress(`element-row:${r.id}`)) return open(r);
-    if (!r.inline) return clickLayer('', r.id, boxes().find((x) => x.element === r.id)?.box, false);
+    if (!r.inline) return toggleLayer('', r.id, boxes().find((x) => x.element === r.id)?.box);
     const s = selection();
     if (s?.scope === 'scene' && s.scene === r.id) return selection.set(null);
     pickScene(r.id);

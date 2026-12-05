@@ -106,3 +106,13 @@ toolbar.nearby_add:
   de: '%{name} zur Auswahl hinzufügen'
   fr: 'Ajouter %{name} à la sélection'
   pt: 'Adicionar %{name} à seleção'
+toolbar.nearby_remove:
+  en: 'Take %{name} out of the selection'
+  zh: '把 %{name} 移出选择'
+  zh-Hant: '把 %{name} 移出選擇'
+  ja: '%{name} を選択から外す'
+  ko: '%{name}을(를) 선택에서 빼기'
+  es: 'Quitar %{name} de la selección'
+  de: '%{name} aus der Auswahl nehmen'
+  fr: 'Retirer %{name} de la sélection'
+  pt: 'Tirar %{name} da seleção'
