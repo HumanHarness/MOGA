@@ -7,11 +7,15 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { MediaInfo } from './media-meta.ts';
 import { relPath } from './rel.ts';
 // a picture's blurred placeholder, which the library lists with its media (ops/placeholder.ts)
 export { withPlaceholders } from './placeholder.ts';
 
-export type MediaEntry = { path: string; bytes: number; hash: string };
+/** What a person said about a file, kept with its id (set_media_info): what it is for, its loop, tempo and key, and
+ * who made it; a package carries it (media-meta.ts). */
+export type MediaGiven = Pick<MediaInfo, 'use' | 'loop' | 'bpm' | 'key' | 'credit'>;
+export type MediaEntry = { path: string; bytes: number; hash: string; info?: MediaGiven };
 type Table = Record<string, MediaEntry>;
 
 /** "media:<id>": a file by its id. */
@@ -214,4 +218,21 @@ export function idsIn(v: unknown, out = new Set<string>()): Set<string> {
   } else if (Array.isArray(v)) v.forEach((x) => idsIn(x, out));
   else if (v && typeof v === 'object') Object.values(v).forEach((x) => idsIn(x, out));
   return out;
+}
+
+/** What a person said about the file of an id (use, loop, bpm, key, credit); empty when nothing. */
+export const givenOf = (dir: string, id: string): MediaGiven => mediaTable(dir)[id]?.info ?? {};
+
+/** Records what a person says about the file of an id: each field given replaces the one before, null removes it. */
+export function setGiven(dir: string, id: string, patch: { [K in keyof MediaGiven]?: MediaGiven[K] | null }): MediaGiven {
+  const t = { ...mediaTable(dir) };
+  const e = t[id];
+  if (!e) throw new Error(`no media ${id}`);
+  const info: Record<string, unknown> = { ...e.info };
+  for (const [k, v] of Object.entries(patch))
+    if (v === null) delete info[k];
+    else if (v !== undefined) info[k] = v;
+  t[id] = { path: e.path, bytes: e.bytes, hash: e.hash, ...(Object.keys(info).length ? { info: info as MediaGiven } : {}) };
+  save(dir, t);
+  return t[id].info ?? {};
 }
