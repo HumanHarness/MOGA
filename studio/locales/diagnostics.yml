@@ -441,3 +441,13 @@ diagnostics.perf_memory:
   de: 'Speicher'
   fr: 'Mémoire'
   pt: 'Memória'
+diagnostics.perf_same:
+  en: '%{n}/s unchanged'
+  zh: '其中 %{n}/s 值没变'
+  zh-Hant: '其中 %{n}/s 值沒變'
+  ja: 'うち %{n}/s は値が同じ'
+  ko: '그중 %{n}/s 값 변화 없음'
+  es: '%{n}/s sin cambio'
+  de: '%{n}/s unverändert'
+  fr: '%{n}/s inchangées'
+  pt: '%{n}/s sem mudança'

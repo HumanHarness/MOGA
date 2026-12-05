@@ -73,7 +73,16 @@ function Summary(props: { seconds: Second[]; testID: string }) {
         />
       </If>
       <If when={s().dom.length > 0}>
-        <Row label={tr('diagnostics.perf_redraws')} value={top(s().dom)} testID={`${props.testID}-dom`} />
+        <Row
+          label={tr('diagnostics.perf_redraws')}
+          value={s()
+            .dom.slice(0, 5)
+            .map((x) =>
+              s().domSame[x.name] ? `${x.name} ${x.perSecond}/s (${tr('diagnostics.perf_same', { n: s().domSame[x.name]! })})` : `${x.name} ${x.perSecond}/s`,
+            )
+            .join(' · ')}
+          testID={`${props.testID}-dom`}
+        />
       </If>
       <If when={s().ticks.length > 0}>
         <Row label={tr('diagnostics.perf_updates')} value={top(s().ticks)} />
