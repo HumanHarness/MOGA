@@ -3,7 +3,7 @@
 ## Sub-features
 
 - The selection toolbar's hide (H, `toolbar-hide`) and alone (F, 只看选中, `toolbar-focus`) change only how the tab in front looks at its composition ([decision](../../../../docs/decisions/studio.md#view-only-visibility)). Each tab keeps its own; nothing is saved to the document, so `lint`, `look`, `render` and export see every element.
-- The play bar's tool row, before the pick tools, shows a chip while anything in the tab is hidden or alone: 隐藏 N · 只看 M (just the kind in effect), the elements named on a pause. Where the free space is short it shows only the counts. Its space is kept when nothing is hidden, so no control moves.
+- The play bar's tool row, before the pick tools, shows a chip while anything in the tab is hidden or alone: 隐藏 N · 只看 M (just the kind in effect), the elements named on a pause. Where the row's free space does not fit it (an iPad's narrow preview), a short chip (`visibility-badge`: icon and counts) floats above the play bar's right end beside 批注 instead. It reserves nothing, so no control moves and the row (`tool-row`) never wraps for it.
 - The tab column's element list: a hidden row ends with `element-look-<id>` (eye-off), an alone one with the focus icon; pressing it shows that element only again (undo puts it back). Other rows show nothing there, rows stay one line and do not move.
 - Pressing the chip (or its ✕) shows everything again in that tab only; the snack bar's 撤回 and Ctrl/⌘+Z put it back until the project changes.
 

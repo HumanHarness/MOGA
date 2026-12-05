@@ -3,7 +3,7 @@
 // composition leaves every other tab as it was. With no timeline panel to turn them off from, the play bar's tool row
 // says what is in effect (`VisibilitySlot`) and one press shows everything again; the tab column's element list marks
 // each element hidden or alone, and a press there shows that one again (`LookButton`). Both are steps undo takes back.
-import { signal, View } from 'nsh';
+import { View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -136,51 +136,62 @@ scopeEffect(() => {
   cleared.set(null);
 });
 
-/** The room the slot keeps even when nothing is hidden: the short chip's (an icon and the counts), so a chip coming
- * or going never moves another control. */
-const COMPACT = 76;
 /** Far wider than any chip, for measuring the whole one on one line. */
 const MEASURE = 4000;
-
-/** The play bar's tool row's free space, before the frame's tools: while anything in this tab is hidden or shown alone,
- * a chip says what (the elements named on a pause), and pressed (or its ✕) everything shows again. The space keeps a
- * short chip's room at all times, so the chip coming or going moves nothing; where the whole wording does not fit, the
- * chip shows only the counts. */
-export function VisibilitySlot() {
-  const room = signal(0);
-  const whole = signal(0);
-  const counts = () => [inEffect().hidden.length, inEffect().focused.length].filter((n) => n > 0);
-  const label = () =>
-    [
-      ...(inEffect().hidden.length ? [tr('preview.hidden_n', { n: inEffect().hidden.length })] : []),
-      ...(inEffect().focused.length ? [tr('preview.focused_n', { n: inEffect().focused.length })] : []),
-    ].join(' · ');
+/** How far the short chip floats above the play bar's track: clear of the ticks over it. */
+const ABOVE = 4;
+/** The free space in the tool row, and how wide the whole chip is: it is inline only when it fits. */
+const room = scoped(0);
+const whole = scoped(0);
+const inline = () => whole() > 0 && whole() <= room();
+const shown = () => !!composition() && !layerFocus() && (inEffect().hidden.length > 0 || inEffect().focused.length > 0);
+const label = () =>
+  [
+    ...(inEffect().hidden.length ? [tr('preview.hidden_n', { n: inEffect().hidden.length })] : []),
+    ...(inEffect().focused.length ? [tr('preview.focused_n', { n: inEffect().focused.length })] : []),
+  ].join(' · ');
+const hint = () => {
   const names = (list: string[]) => list.join(tr('common.list_sep'));
-  const hint = () =>
-    [
-      ...(inEffect().hidden.length ? [tr('preview.hidden_names', { names: names(inEffect().hidden) })] : []),
-      ...(inEffect().focused.length ? [tr('preview.focused_names', { names: names(inEffect().focused) })] : []),
-      tr('preview.show_all_hint'),
-    ].join('\n');
-  const icon = () => (inEffect().hidden.length ? 'eye-off' : 'scan');
-  const fits = () => whole() > 0 && whole() <= room();
+  return [
+    ...(inEffect().hidden.length ? [tr('preview.hidden_names', { names: names(inEffect().hidden) })] : []),
+    ...(inEffect().focused.length ? [tr('preview.focused_names', { names: names(inEffect().focused) })] : []),
+    tr('preview.show_all_hint'),
+  ].join('\n');
+};
+const icon = () => (inEffect().hidden.length ? 'eye-off' : 'scan');
+
+/** The play bar's tool row's free space, before the frame's tools. It reserves nothing: while anything in this tab is
+ * hidden or shown alone and the whole chip fits the space already free, the chip says what (the elements named on a
+ * pause), and pressed (or its ✕) everything shows again. Where it does not fit, `VisibilityBadge` says it instead. So the
+ * chip coming or going never moves another control or wraps the row. */
+export function VisibilitySlot() {
   return (
-    <If when={composition() && !layerFocus()}>
-      <View class="min-w-0 flex-1 flex-row overflow-hidden" style={{ minWidth: COMPACT }} onLayout={(e) => room.set(e.bounds.size.width)}>
-        <If when={label()}>
-          {/* the whole chip on one line, unseen: how wide it would be */}
-          <View class="absolute left-0 top-0 flex-row opacity-0" style={{ width: MEASURE, pointerEvents: 'none' }}>
-            <View class="shrink-0" onLayout={(e) => whole.set(e.bounds.size.width)}>
-              <Chip label={label()} icon={icon()} tone="primary" size="sm" onPress={showAll} onRemove={showAll} />
-            </View>
+    <View class="min-w-0 flex-1 flex-row overflow-hidden" onLayout={(e) => room.set(e.bounds.size.width)}>
+      <If when={shown()}>
+        {/* the whole chip on one line, unseen: how wide it would be */}
+        <View class="absolute left-0 top-0 flex-row opacity-0" style={{ width: MEASURE, pointerEvents: 'none' }}>
+          <View class="shrink-0" onLayout={(e) => whole.set(e.bounds.size.width)}>
+            <Chip label={label()} icon={icon()} tone="primary" size="sm" onPress={showAll} onRemove={showAll} />
           </View>
-          <If when={fits()}>
-            <Chip label={label()} icon={icon()} tone="primary" size="sm" hint={hint()} onPress={showAll} onRemove={showAll} testID="visibility" />
-          </If>
-          <If when={!fits()}>
-            <Chip label={counts().join(' · ')} icon={icon()} tone="primary" size="sm" hint={`${label()}\n${hint()}`} onPress={showAll} testID="visibility" />
-          </If>
+        </View>
+        <If when={inline()}>
+          <Chip label={label()} icon={icon()} tone="primary" size="sm" hint={hint()} onPress={showAll} onRemove={showAll} testID="visibility" />
         </If>
+      </If>
+    </View>
+  );
+}
+
+/** Where the tool row has no room for the whole chip (an iPad's narrow preview): a short one, its icon and the counts,
+ * floating just above the play bar's right end beside 批注, over the empty space under the frame. It takes no room in
+ * any row, so nothing moves. Pressed, everything shows again; on a pause it says what and names the elements. Laid in
+ * the play bar's own box (`PlayBar`'s `badge`), whose right end is beside 批注. */
+export function VisibilityBadge(props: { height: number }) {
+  const counts = () => [inEffect().hidden.length, inEffect().focused.length].filter((n) => n > 0);
+  return (
+    <If when={shown() && !inline()}>
+      <View class="absolute right-0 flex-row" style={{ bottom: props.height + ABOVE }} testID="visibility-badge">
+        <Chip label={counts().join(' · ')} icon={icon()} tone="primary" size="sm" hint={`${label()}\n${hint()}`} onPress={showAll} testID="visibility" />
       </View>
     </If>
   );

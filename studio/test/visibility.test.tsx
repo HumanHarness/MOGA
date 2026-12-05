@@ -25,8 +25,22 @@ type App = Awaited<ReturnType<typeof open>>;
 const chip = (app: App) => app.shows('id:visibility');
 /** What the chip names on a pause: 隐藏了：… for what is hidden, 只看：… for what is shown alone. */
 const said = (app: App) => app.accessibility('id:visibility')?.label ?? '';
-/** Where the row's other controls are. */
-const row = (app: App) => ['play', 'loop', 'pick-mode-replace', 'pick-tool-lasso'].map((id) => app.layout(`id:${id}`)!).map((r) => `${r.x},${r.y}`);
+/** Where the row's other controls are, and how tall the tool row and the play bar are: nothing moves or wraps when the
+ * indicator comes or goes. */
+const row = (app: App) => [
+  ...['play', 'loop', 'pick-mode-replace', 'pick-tool-lasso', 'comment-frame', 'playbar']
+    .map((id) => app.layout(`id:${id}`)!)
+    .map((r) => `${r.x},${r.y},${r.width}`),
+  `tool-row ${app.layout('id:tool-row')!.height}`,
+];
+/** The tool row on one line: the pick tools level with play. */
+const oneLine = (app: App) => {
+  const mid = (id: string) => app.layout(`id:${id}`)!.y + app.layout(`id:${id}`)!.height / 2;
+  return Math.abs(mid('pick-tool-lasso') - mid('play')) < 2;
+};
+/** The whole chip sits in the tool row where it fits (desktop), the short one above the play bar where it does not (iPad). */
+const where = (app: App) => (app.shows('id:visibility-badge') ? 'badge' : 'row');
+const WHERE = { desktop: 'row', ipad: 'badge' } as const;
 /** Picks what is drawn mid-frame at `t` and presses a key on it (h hides, f shows it alone), then lets the pick go. */
 async function onPicked(app: App, t: number, key: 'h' | 'f') {
   await pickOnFrame(app, t);
@@ -65,7 +79,9 @@ for (const [size, box] of Object.entries(SIZES))
       await app.waitFor('id:stage-ready', { timeout: 20000 });
       await quiet(app);
       expect(chip(app)).toBe(false);
+      expect(oneLine(app)).toBe(true);
       const before = row(app);
+      await app.screenshot(out(`visibility-none-${size}-${colorScheme}`));
 
       // hidden: said in the tool row, the other controls where they were; pressed, it shows again
       await onPicked(app, SEEDED.headline, 'h');
@@ -73,6 +89,8 @@ for (const [size, box] of Object.entries(SIZES))
       expect(said(app)).toContain('隐藏了：');
       expect(said(app)).not.toContain('只看：');
       expect(row(app)).toEqual(before);
+      expect(oneLine(app)).toBe(true);
+      expect(where(app)).toBe(WHERE[size as keyof typeof WHERE]);
       await app.screenshot(out(`visibility-hidden-${size}-${colorScheme}`));
       await showAll(app);
       expect(row(app)).toEqual(before);
@@ -98,6 +116,7 @@ for (const [size, box] of Object.entries(SIZES))
       expect(said(app)).toContain('隐藏了：');
       expect(said(app)).toContain('只看：');
       expect(row(app)).toEqual(before);
+      expect(oneLine(app)).toBe(true);
       await quiet(app);
       await app.screenshot(out(`visibility-both-${size}-${colorScheme}`));
 

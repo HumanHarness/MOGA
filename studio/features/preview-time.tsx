@@ -11,21 +11,28 @@ import { layerSpan } from './layer-focus';
 import { Ticks } from './playbar-ticks';
 import { changedRanges } from './compare';
 import { TrimBar } from './crop-trim';
+import { VisibilityBadge } from './visibility';
 
 /** The playhead's bar under the preview, drawn as the card's range slider is (M3 Expressive): a thick track cut around a
  * line handle, played time on the primary colour before it. A press anywhere on its row jumps there; held and dragged,
  * wherever it went down, it moves the playhead by the pointer's travel (a swipe across the bar is the whole film). Over
  * the track, a tick marks each comment and good / bad mark where it was said (`Ticks`); in a compare tab, the stretches
  * the version changed are lit; under it, a picked composition element's stretch with a handle at each end trims it
- * (`TrimBar`). */
-export function PlayBar(props: { d: number; onDown?: () => void }) {
+ * (`TrimBar`). The preview's own (`badge`) carries the short what-is-hidden chip above its right end (visibility.tsx). */
+export function PlayBar(props: { d: number; onDown?: () => void; badge?: boolean }) {
+  const height = signal(0);
   // a layer's tab: the bar runs over its element's stretch only
   const from = () => layerSpan()?.from ?? 0;
   const end = () => Math.max((layerSpan()?.to ?? props.d) - 1 / 30, from() + 0.01);
   const frame = (t: number) => Math.round(t * 30) / 30;
   return (
     // how time moves in the preview, on a pause over the bar
-    <View ref={spot('playbar-row')} class="min-w-0 flex-1 flex-row items-center" tooltip={<Hint>{tr('preview.time_hint')}</Hint>}>
+    <View
+      ref={spot('playbar-row')}
+      class="min-w-0 flex-1 flex-row items-center"
+      tooltip={<Hint>{tr('preview.time_hint')}</Hint>}
+      onLayout={(e) => height.set(e.bounds.size.height)}
+    >
       <Slider
         value={Math.max(from(), Math.min(playhead(), end()))}
         min={from()}
@@ -47,6 +54,10 @@ export function PlayBar(props: { d: number; onDown?: () => void }) {
       />
       <Ticks from={from()} to={end()} />
       <TrimBar from={from()} to={end()} />
+      {/* the preview's play bar: what this tab hides or shows alone, when the tool row has no room to say it */}
+      <If when={props.badge}>
+        <VisibilityBadge height={height()} />
+      </If>
     </View>
   );
 }
