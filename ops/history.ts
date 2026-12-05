@@ -46,6 +46,15 @@ export type Commit = {
 const dirOf = (p: Project) => path.join(p.dir, 'history');
 const logFile = (p: Project) => path.join(dirOf(p), 'commits.jsonl');
 const objFile = (p: Project, h: string) => path.join(dirOf(p), 'objects', h);
+/** Puts a file's body in the store under its hash, whole or not at all: written beside it, then renamed in, so a reader
+ * in another process (a diff, which takes no lock) never opens one half written. One already there is the same body. */
+function putObject(p: Project, h: string, b: Buffer) {
+  const f = objFile(p, h);
+  if (fs.existsSync(f)) return;
+  const tmp = `${f}.${process.pid}-${crypto.randomBytes(3).toString('hex')}.tmp`;
+  fs.writeFileSync(tmp, b);
+  fs.renameSync(tmp, f);
+}
 
 /** The files history keeps, relative to the project. */
 export function tracked(p: Project): string[] {
@@ -110,13 +119,10 @@ const memo = fileMemo<{ list: Commit[]; byId: Map<string, Commit> }>();
 function log(p: Project): { list: Commit[]; byId: Map<string, Commit> } {
   const f = logFile(p);
   return memo(f, [f], () => {
-    const list: Commit[] = fs.existsSync(f)
-      ? fs
-          .readFileSync(f, 'utf8')
-          .split('\n')
-          .filter(Boolean)
-          .map((l) => JSON.parse(l))
-      : [];
+    // each commit is one line ending in a newline; another process may be half way through appending the last, which
+    // is not a commit yet (the next change of the file reads it again)
+    const lines = fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').slice(0, -1) : [];
+    const list: Commit[] = lines.filter(Boolean).map((l) => JSON.parse(l));
     return { list, byId: new Map(list.map((c) => [c.id, c])) };
   });
 }
@@ -172,7 +178,7 @@ export function record(
   if (!changes.length && !c.snapshot) return null;
   // a project copied without its history (an example) starts one here
   fs.mkdirSync(path.join(dirOf(p), 'objects'), { recursive: true });
-  for (const [h, b] of bodies) if (!fs.existsSync(objFile(p, h))) fs.writeFileSync(objFile(p, h), b);
+  for (const [h, b] of bodies) putObject(p, h, b);
   return write(p, { id: newId(), parent: last?.id ?? null, at: new Date().toISOString(), ...c, changes, tree });
 }
 const newId = () => Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
@@ -246,7 +252,7 @@ export async function around<T>(
   // the very first change in a project: what was there before is where history starts
   if (!head(p)) {
     fs.mkdirSync(path.join(dirOf(p), 'objects'), { recursive: true });
-    for (const [h, b] of base.bodies) if (!fs.existsSync(objFile(p, h))) fs.writeFileSync(objFile(p, h), b);
+    for (const [h, b] of base.bodies) putObject(p, h, b);
   } else record(p, outsideOf(c.author));
   const out = await run();
   record(p, c, base.tree);
@@ -262,12 +268,14 @@ function outsideOf(a?: Author): { author: Author; op: string; message: string } 
     ? { author: a, op: 'files', message: '用自己的工具改了文件' }
     : { author: { kind: 'person' }, op: 'outside', message: '在 MOGA 之外改的' };
 }
-/** What an agent's turn changed in the project's files with its own tools since its last operation, as its commit. */
+/** What an agent's turn changed in the project's files with its own tools since its last operation, as its commit.
+ * Outside an operation, call it as `settleLocked`. */
 export function settle(p: Project, author: Author): Commit | null {
   return head(p) ? record(p, outsideOf(author)) : null;
 }
 
-/** The version the project is at now, recorded first if it changed outside MOGA: where a conversation turn starts. */
+/** The version the project is at now, recorded first if it changed outside MOGA: where a conversation turn starts.
+ * Outside an operation, call it as `checkpointLocked`. */
 export function checkpoint(p: Project): string {
   const c = record(
     p,
@@ -410,3 +418,12 @@ export function diff(p: Project, from: string, to?: string, file?: string) {
       })),
   };
 }
+
+/**
+ * `checkpoint` and `settle` for a conversation turn, which runs outside any operation: under the project's lock. Both
+ * record whatever changed since the last commit, so run unlocked they could take another process's change half way
+ * (its files written, its commit not yet: an assignment's MCP server editing beside this one) as made outside MOGA or
+ * as this agent's own, and that change's own commit would then find nothing left to record.
+ */
+export const checkpointLocked = (p: Project): Promise<string> => exclusive(p, () => checkpoint(p));
+export const settleLocked = (p: Project, author: Author): Promise<Commit | null> => exclusive(p, () => settle(p, author));

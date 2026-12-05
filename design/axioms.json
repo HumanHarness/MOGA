@@ -76,6 +76,7 @@
         "ops/exchange.ts",
         "ops/packages.ts",
         "ops/bundles.ts",
+        "ops/bundle-compositions.ts",
         "ops/media-meta.ts",
         "ops/media-info.ts",
         "ops/media-package.ts",
@@ -209,6 +210,7 @@
         "ops/render-outputs.ts",
         "ops/encode.ts",
         "ops/sound-mix.ts",
+        "ops/sound-tracks.ts",
         "ops/frame-grab.ts",
         "ops/chromium.ts"
       ],

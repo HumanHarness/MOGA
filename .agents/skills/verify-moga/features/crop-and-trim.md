@@ -25,3 +25,4 @@ Studio: `nsh test --target web test/crop-trim.test.tsx` against `moga serve` on 
 
 - A crop is a rectangle and is not keyframed (a moving reveal is `clipX/clipY/clipW/clipH`); a collapsed composition (`space: "shared"`) ignores it.
 - Image and video elements take no crop: nest the footage in a composition of its size and crop that.
+- In a layer's tab the play bar covers that element's stretch only: the trim strip is drawn on the bar's track and cut at its ends (a handle past an end is not drawn), and it does not show for the tab's own element. `nsh test --target web test/trim-bar-layer.test.tsx` checks it at iPad size, against a `main` whose inline `panel` (2–5 s) holds `tiles` (2–9 s).

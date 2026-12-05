@@ -8,13 +8,13 @@
 // down the rail, and the header's moves. Search and Settings sit at the bottom; on the web the desktop app's download above them.
 // When the switches are taller than the window (an iPad held sideways, a short window), the rail scrolls; on a touch
 // screen a swipe up or down scrolls it and only a sideways drag takes a panel out (DragSource).
-import { colorScheme, keymap, platform, Scroll, signal, Text, View, type ViewRef } from 'nsh';
+import { colorScheme, keymap, Scroll, signal, Text, View, type ViewRef } from 'nsh';
 import { LogoMark } from '../ui/logo';
 import { Button as Press, Tooltip } from 'nsh/base';
 import { Icon } from '../ui/icon';
 import { CircularProgress } from '../ui/progress';
-import { Menu } from 'nsh/desktop';
-import { DragSource, DrawnMenu, panelDrag, railMenu, refs } from '../ui/panel';
+import { RightMenu } from '../ui/menu';
+import { DragSource, panelDrag, railMenu, refs } from '../ui/panel';
 import { spot } from '../ui/spot';
 import { DownloadApp } from './download';
 import { WEB } from '../api';
@@ -59,7 +59,6 @@ function Switch(props: { p: PanelDef }) {
           mine?.(r);
         })}
         onPress={press}
-        onContextMenu={platform.os === 'web' ? undefined : (e) => void Menu.popup(railMenu(props.p.id, on, show), e.pagePosition)}
         selected={on()}
         accessibilityLabel={props.p.note?.() ? `${props.p.title} · ${props.p.note()}` : props.p.title}
         tooltip={
@@ -112,8 +111,7 @@ function Switch(props: { p: PanelDef }) {
       </Press>
     </DragSource>
   );
-  // the browser draws its own: the guide, and opening or closing the panel
-  return platform.os === 'web' ? <DrawnMenu id={props.p.id} title={props.p.title} trigger={sw} rail shown={on} onOpen={show} /> : sw;
+  return <RightMenu items={() => railMenu(props.p.id, on, show)}>{sw}</RightMenu>;
 }
 
 export function Rail() {

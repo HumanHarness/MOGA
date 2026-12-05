@@ -515,7 +515,7 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
         });
       } else if ((l.type || (l.use && assets[l.use]?.type)) === 'audio') {
         const p = { ...(l.use ? assets[l.use]?.props : {}), ...l.props };
-        const sound: Sound = { src: String(p.src ?? ''), at: s / fps, dur: Math.max(0, e - s) / fps };
+        const sound: Sound = { src: String(p.src ?? ''), id: l.id, at: s / fps, dur: Math.max(0, e - s) / fps };
         for (const k of ['in', 'volume', 'fadeIn', 'fadeOut'] as const) if (typeof p[k] === 'number') sound[k] = p[k];
         // a keyframed volume: its curve, sampled, in place of the one level
         const keyed = layer(l, id, s, e).anim.filter((g) => g.prop === 'volume');

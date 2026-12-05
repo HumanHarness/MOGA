@@ -62,3 +62,35 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:account-page-sign-out');
     await app.waitFor('id:account-page-sign-in', { timeout: 5000 });
   }, 150000);
+
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`publish a composition ${colorScheme}`, async () => {
+    const app = await open('../App.tsx', {
+      locale: 'zh-CN',
+      width: 1440,
+      height: 900,
+      colorScheme,
+      network: 'live',
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
+    });
+    await app.waitFor('id:stage', { timeout: 20000 });
+    await app.press('id:rail-library');
+    await app.waitFor('id:item-composition-showcase', { timeout: 15000 });
+    await app.rightClick('id:item-composition-showcase');
+    await app.wait(400);
+    await app.screenshot(out(`publish-composition-menu-${colorScheme}`));
+    await app.press(`text:${PUBLISH}`);
+    await app.waitFor('id:sign-in-dialog', { timeout: 5000 });
+    await app.press('id:sign-in-go');
+    // the composition with the components it draws, said as coming along
+    await app.waitFor('id:publish-brought', { timeout: 15000 });
+    expect(app.texts().some((t) => t.startsWith('合成要用，一起带上：') && t.includes('stat-tile'))).toBe(true);
+    await app.wait(400);
+    await app.screenshot(out(`publish-composition-dialog-${colorScheme}`));
+    await app.press('text:取消');
+    await pickFilter(app, 'scope-online');
+    await app.press('id:account-manage');
+    await app.waitFor('id:account-page', { timeout: 5000 });
+    await app.press('id:account-page-sign-out');
+    await app.waitFor('id:account-page-sign-in', { timeout: 5000 });
+  }, 150000);

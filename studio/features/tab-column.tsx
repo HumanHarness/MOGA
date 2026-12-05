@@ -15,7 +15,8 @@ import { boxOf, columnRefs, gridSlot, inside, openIndex, pin, pinKey, pins, unpi
 import { TabPeek } from './tab-card';
 import { ElementList } from './tab-elements';
 import { iconsOnly, liveWidth, setTabs, TAB_MAX, TAB_MIN, TAB_WIDTH, tabsPlace, tabWidth } from './tab-layout';
-import { moveTab, OpenTabs, pinAndPlaces, popTabMenu, TabMenu, tabMenuOpen, tabIcon, tabTitle, tabTone, type TabMenuItem } from './tabs';
+import { moveTab, OpenTabs, pinAndPlaces, TabMenu, tabItems, tabMenuOpen, tabIcon, tabTitle, tabTone } from './tabs';
+import type { MenuEntries } from '../ui/menu';
 
 /** A pinned tab's cell, icon over its name (two lines at most): at least this wide, and this tall; the grid fits as
  * as many to a row as the column's width takes. Narrow (icons only), a cell is the icon alone in a CELL square. */
@@ -119,8 +120,10 @@ function PinGrid() {
     const t = tabs()[active()];
     return t ? pinKey(t) : '';
   };
-  const items = (p: Pin): TabMenuItem[] => [
-    ...(openIndex(p) >= 0 ? [] : [{ label: tr('preview.tab_open'), onSelect: () => openTab(p) }]),
+  const items = (p: Pin): MenuEntries => [
+    openIndex(p) < 0 && { label: tr('preview.tab_open'), icon: 'app-window', onSelect: () => openTab(p), testID: 'pin-menu-open' },
+    ...tabItems({ kind: p.kind, name: p.name }),
+    { type: 'separator' },
     ...pinAndPlaces({ kind: p.kind, name: p.name }),
   ];
   return (
@@ -159,7 +162,6 @@ function PinGrid() {
                 <TabPeek t={p} placement={tabsPlace() === 'right' ? 'left' : 'right'} off={tabMenuOpen()} grow>
                   <Press
                     onPress={() => openTab(p)}
-                    onContextMenu={platform.os === 'web' ? undefined : (e) => popTabMenu(items(p), e.pagePosition)}
                     selected={front() === key}
                     class={`flex-1 items-center justify-center gap-(--space-1) rounded-(--radius) px-(--space-1) ${dragged() === key ? 'bg-secondary-container' : front() === key ? 'bg-surface-container-lowest' : 'hover:bg-accent'}`}
                     accessibilityLabel={tabTitle(p)}

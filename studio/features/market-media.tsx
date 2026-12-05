@@ -241,7 +241,7 @@ function VideoTop(props: { i: MediaItem; width: number }) {
 function SoundTop(props: { i: MediaItem }) {
   const i = props.i;
   const key = i.audio ?? '';
-  const look = LOOK[kindLabel(mediaFilterOf(i.media)) ?? 'pink'];
+  const look = LOOK[kindLabel(mediaFilterOf(i.media, i.name)) ?? 'pink'];
   const bars = barsOf(i.media?.peaks, BARS);
   const on = () => !!key && sounding() === key;
   const played = () => (on() && heard().d > 0 ? heard().t / heard().d : 0);
@@ -291,7 +291,7 @@ const publisherOf = (i: MediaItem) => {
 /** One media file's card: what it shows or sounds like, its title, who made it, and 导入. */
 export function MediaCard(props: { m: Media; i: MediaItem; width: number }) {
   const i = props.i;
-  const f = mediaFilterOf(i.media);
+  const f = mediaFilterOf(i.media, i.name);
   const inner = props.width - 24;
   const busy = () => props.m.importing() === keyOf(i);
   return (

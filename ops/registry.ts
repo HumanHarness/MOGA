@@ -31,6 +31,7 @@ import { typeHint, unquoteJson, type Schema } from './registry/coerce.ts';
 export { unquoteJson };
 import { S, background, langSuffix, needTarget, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
 import { MG, Project, type Target } from './project.ts';
+import { soundTracks } from './sound-tracks.ts';
 import { searchElements } from './element-search.ts';
 import { motionPresets } from './motion-presets.ts';
 import { contactSheet, type PreviewResult, type Progress } from './render.ts';
@@ -1505,13 +1506,12 @@ export const OPERATIONS: Operation[] = [
         height: c.meta.height,
         compositions: nestedOf(c),
         // the top element first, as an editor or Figma lists them: a composition draws its elements in order, the last on top
-        tracks: [...tracks.values()].reverse(),
+        tracks: [...[...tracks.values()].reverse(), ...soundTracks(c)],
         examples: examples.map(({ snapshot: _s, ...e }) => e),
         // every piece of feedback, comments and marks alike, where it sits now
         notes: i.composition ? placeNotes(ctx, i.composition, c, notesOf(ctx.project, i.composition)) : [],
         // a copy taken from another project says where from
         from: (i.composition ? ctx.project.get('compositions', i.composition).meta?.from : ctx.project.get('assets', i.asset!).from) ?? null,
-
         ...(whole ? { element: whole } : {}),
       };
     },
