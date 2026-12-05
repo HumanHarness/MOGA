@@ -5,6 +5,8 @@
 //   Windows mice) can run through the film too: down goes forward, up goes back.
 // - Alt (Option) + a mouse wheel steps one frame a notch, for landing on an exact frame.
 // - A touchpad's two fingers up and down do nothing here: a person scrolling past the preview should not move time.
+// - Around the frame (the room beside it, the play bar, a note open under it) only a sideways move scrubs
+//   (`sidewaysScrub`): there a mouse wheel up and down is left to what scrolls, and Alt to nothing.
 
 /** The part of nsh's `WheelEvent` that decides the move. */
 export type Wheel = {
@@ -44,4 +46,13 @@ export function wheelScrub(e: Wheel, at: number, duration: number, width: number
   else return null;
   if (!d) return null;
   return clamp(at + ((d * (mouse ? LINE : 1)) / width) * duration);
+}
+
+/**
+ * Where the playhead goes for a wheel anywhere else in the preview's body, around the frame: only a sideways move
+ * (two fingers sideways, a sideways wheel, or Shift + wheel) scrubs, at the frame's rate; anything else is `null`.
+ */
+export function sidewaysScrub(e: Wheel, at: number, duration: number, width: number, fps: number): number | null {
+  if (!e.modifiers.shift && !(Math.abs(e.delta.x) > Math.abs(e.delta.y))) return null;
+  return wheelScrub({ ...e, modifiers: { ...e.modifiers, alt: false } }, at, duration, width, fps);
 }
