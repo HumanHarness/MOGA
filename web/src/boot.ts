@@ -4,7 +4,8 @@
 import { start, contextOf, registry } from './moga.ts';
 import { server } from './serve.ts';
 import { flush, PROJECT } from './store.ts';
-import { setSource } from '../../core/log.ts';
+import { log, setSource } from '../../core/log.ts';
+import { keepAlive } from './alive.ts';
 import { startAnalytics } from '../../ops/analytics.ts';
 import { steadyComposition } from './ime.ts';
 import { quietMenu } from '../../runtime/quiet-menu.ts';
@@ -20,6 +21,7 @@ type Ask = { moga: 'request'; method: string; url: string; headers: Record<strin
 async function run() {
   await start((s) => progress?.step(s));
   setSource('web');
+  ended();
   // events reach PostHog only for a person who said yes (Settings › Diagnostics, or the question on first launch)
   startAnalytics();
   const handle = server({ registry, projectDir: PROJECT, contextOf });
@@ -165,3 +167,19 @@ run().catch((e: Error) => {
   if (s && !progress) s.textContent = `MOGA could not start: ${e.message}`;
   console.error(e);
 });
+
+/** The last page of this tab died without unloading (web/src/alive.ts): say so in the log, which a person sends with a
+ * report (Settings › Diagnostics). On screen, it is what they saw as the app starting over. */
+function ended() {
+  const last = keepAlive({
+    store: sessionStorage,
+    visible: () => document.visibilityState === 'visible',
+    what: () => document.title,
+    onHide: (f) => addEventListener('pagehide', (e) => !(e as PageTransitionEvent).persisted && f()),
+    onVisibility: (f) => document.addEventListener('visibilitychange', f),
+  });
+  if (!last) return;
+  log(last.visible ? 'warn' : 'info', last.visible ? 'web.reload-after-crash' : 'web.reload-after-background', {
+    data: { ago: Date.now() - last.at, ranFor: last.at - last.started, what: last.what ?? null },
+  });
+}
