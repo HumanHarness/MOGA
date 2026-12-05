@@ -79,6 +79,7 @@
         "ops/media-meta.ts",
         "ops/media-info.ts",
         "ops/media-package.ts",
+        "ops/media-import.ts",
         "ops/project-package.ts",
         "ops/package-format.ts",
         "ops/hub.ts",

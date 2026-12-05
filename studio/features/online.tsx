@@ -67,6 +67,8 @@ export type Online = {
   sort: HubSort;
   /** The Marketplace's filter (全部 lists projects too); none is the library's: components and bundles. */
   kind: () => PackageFilter | undefined;
+  /** Only packages with this tag ('' none). */
+  tag: () => string;
   /** How many a page holds. */
   limit: number;
   /** The Hub may have more after the cards shown (the last page came back full). */
@@ -99,6 +101,7 @@ async function searchOnline(o: Online, q: string, next = false) {
           ...(offset ? { offset } : {}),
           ...(o.sort === 'updated' ? {} : { sort: o.sort }),
           ...(o.kind() ? { kind: o.kind() } : {}),
+          ...(o.tag() ? { tag: o.tag() } : {}),
         });
     if (ask !== o.asked.n) return;
     o.failed.set('');
@@ -356,6 +359,7 @@ type OnlineProps = {
   q: () => string;
   sort?: HubSort;
   kind?: () => PackageFilter | undefined;
+  tag?: () => string;
   limit?: number;
   open?: Signal<HubCard | null>;
   onImported?: (c: HubCard) => void;
@@ -372,6 +376,7 @@ export function useOnline(props: OnlineProps): Online {
     mine: signal(false),
     sort: props.sort ?? 'updated',
     kind: () => props.kind?.(),
+    tag: () => props.tag?.() ?? '',
     limit: props.limit ?? 30,
     more: signal(false),
     loadingMore: signal(false),
@@ -384,6 +389,7 @@ export function useOnline(props: OnlineProps): Online {
   effect(() => {
     const q = props.q();
     o.kind();
+    o.tag();
     void untracked(() => (found.set(null), searchOnline(o, q)));
   });
   // signed out (in Settings, or elsewhere): 我的 has nobody to list
