@@ -31,6 +31,16 @@ library.add_more:
   de: 'Weitere Wege zum Hinzufügen'
   fr: "Autres façons d'ajouter"
   pt: 'Outras formas de adicionar'
+library.add_photos:
+  en: 'Choose from Photos…'
+  zh: '从相册选图片…'
+  zh-Hant: '從相簿選圖片…'
+  ja: '写真から選ぶ…'
+  ko: '사진에서 선택…'
+  es: 'Elegir de Fotos…'
+  de: 'Aus Fotos wählen…'
+  fr: 'Choisir dans Photos…'
+  pt: 'Escolher das Fotos…'
 library.add_files:
   en: 'Add files…'
   zh: '添加文件…'
