@@ -106,6 +106,8 @@ export const looping = scoped(false);
 export const failed = scopedComputed(() => !!trace()?.error);
 /** No answer after SLOW_MS: the load may still land, but the person sees where it waits and can retry or report it. */
 export const slow = scoped(false);
+/** How far the stage is through the newest load (0..1, runtime/protocol.ts LOAD_STEPS); null until it says. */
+export const loadProgress = scoped<number | null>(null);
 export const SLOW_MS = 15000;
 export const now = () => Math.round(performance.now());
 export function mark(seq: number, step: LoadStep) {
@@ -257,6 +259,9 @@ export function onMessage(data: string) {
     ready.set(true);
     if (playing()) post({ type: 'play', t: playhead() });
     else post({ type: 'frame', t: playhead() });
+  } else if (m.type === 'progress') {
+    const p = m as { done?: number; total?: number };
+    if (m.seq === st().loadSeq && p.total) loadProgress.set(Math.min(1, (p.done ?? 0) / p.total));
   } else if (m.type === 'error' && m.seq !== undefined) {
     if (m.seq === st().loadSeq) fail(m.seq, 'stage', (m as { message?: string }).message ?? '');
   } else if (m.type === 'time' && playing()) {
@@ -314,6 +319,7 @@ export function load() {
   const own = st();
   clearTimeout(own.slowTimer);
   slow.set(false);
+  loadProgress.set(null);
   if (named) own.slowTimer = setTimeout(() => w.run(() => seq === own.loadSeq && !untracked(ready) && !untracked(trace)?.error && slow.set(true)), SLOW_MS);
   /** Hands the load to the stage's frame, once it is still the newest. */
   const send = (m: object) => {

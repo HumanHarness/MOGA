@@ -454,7 +454,12 @@ async function handle(m: Msg) {
     await window.ready;
     // the answer does not wait for a video clip that is slow to arrive: it paints when it lands
     // its first frame decoded in the page, as when the playhead is dragged (no still is made for it)
-    await window.MOGA.load(doc, tokens, { wait: CLIP_WAIT, live: true, at: t });
+    await window.MOGA.load(doc, tokens, {
+      wait: CLIP_WAIT,
+      live: true,
+      at: t,
+      progress: (done, total) => reply({ type: 'progress', done, total, seq: m.seq }),
+    });
     t = Math.min(t, window.TOTAL);
     fit();
     const meta = window.MOGA.compiled.meta;

@@ -56,6 +56,7 @@ import { TokensPane } from './tokens';
 import { MediaNote, fileWaiting } from './preview-media';
 import { StillMedia, marketOn } from './market-preview';
 import { bind, here, scoped, scopedComputed, scopeEffect } from '../scope';
+import { LinearProgress } from '../ui/progress';
 import {
   SLOW_MS,
   attachStage,
@@ -64,6 +65,7 @@ import {
   followed,
   hit,
   hovered,
+  loadProgress,
   onMessage,
   picksKey,
   post,
@@ -570,8 +572,8 @@ function DocStage(props: { item: string }) {
   );
 }
 
-/** The frame while the stage loads: a pulsing block at the composition's size with its name and format, then why it
- * waits or failed (the step and the stage's own words), with Retry and Copy details to report it. */
+/** The frame while the stage loads: a pulsing block at the composition's size with its name, format and how far the load
+ * is, then why it waits or failed (the step and the stage's own words), with Retry and Copy details to report it. */
 function StageSkeleton() {
   const pulse = createMotion({ initial: { opacity: 1 } });
   void pulse.play({ keyframes: { opacity: [1, 0.55, 1] }, duration: 1600, iterations: 'infinite' });
@@ -580,7 +582,6 @@ function StageSkeleton() {
     const x = timeline();
     return x && (x.composition === (composition() || null) || x.asset === (asset() || null)) ? x : null;
   };
-  // what the tab calls it: a composition's title, else its file name
   const name = () =>
     (reference()
       ? reference().split('/').pop()
@@ -629,6 +630,11 @@ function StageSkeleton() {
         <Text class="text-center text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground" testID="stage-status">
           {status()}
         </Text>
+        <If when={!failed() && stageHtml()}>
+          <View class="w-40">
+            <LinearProgress value={loadProgress} testID="stage-progress" />
+          </View>
+        </If>
         <If when={failed() && t()?.error?.message}>
           <Text class="text-center text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="stage-error">
             {`${t()!.error!.message} · ${t()!.error!.ref}`}

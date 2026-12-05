@@ -9,13 +9,18 @@
 //                            inspect(t) once injected
 import type { Compiled, Doc, Issue, TokenTree } from '../core/types.ts';
 
+/** How a load goes: `progress` hears each of its LOAD_STEPS steps done (compiled, components and colour looks, the
+ * elements built, fonts, pictures decoded); the first frame painted after them ends it. */
+export type LoadOptions = { wait?: number; live?: boolean; at?: number; progress?: (done: number, total: number) => void };
+export const LOAD_STEPS = 5;
+
 export type Stage = {
   /**
    * Loads a document and paints its first frame; `wait` caps how long that waits for video clips. `live` (the
    * preview) paints it from frames decoded in the page, as scrub does, instead of waiting for stills. `at` is the
    * time painted (default: the time painted last).
    */
-  load(doc: Doc, tokens: TokenTree, opts?: { wait?: number; live?: boolean; at?: number }): Promise<void>;
+  load(doc: Doc, tokens: TokenTree, opts?: LoadOptions): Promise<void>;
   setTheme(theme: 'light' | 'dark'): void;
   /** Plays from t on the stage's own clock, frame-exact; onFrame hears each frame's time, then null at the end. */
   play(t: number, onFrame?: (t: number | null) => void): Promise<void>;

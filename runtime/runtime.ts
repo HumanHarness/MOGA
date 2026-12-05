@@ -23,9 +23,10 @@ import {
   nestedTime,
 } from '../core/core.ts';
 import type { Compiled, CompiledGroup, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
-import './protocol.ts';
+import { LOAD_STEPS, type LoadOptions } from './protocol.ts';
 import { Footage, drawFrame } from './footage.ts';
 import * as diag from './diag.ts';
+import { loadFonts } from './fonts-load.ts';
 import { CodeFrame } from './code.ts';
 import { Sounds } from './sound.ts';
 import { loadCubes, makePass, splitWorlds, type Pass } from './adjust.ts';
@@ -931,13 +932,19 @@ type Theme = 'light' | 'dark';
   /** Loads a document and paints the frame shown. `wait` caps, in ms, how long that first frame waits for its video
    * clips: a host that shows the stage (the preview) says it has loaded then, and a clip that arrives late (a browser
    * that defers media in a background tab) paints when it lands. Renders leave it out and wait for every clip. */
-  async function load(doc: Doc, tokens: TokenTree, { wait, live, at }: { wait?: number; live?: boolean; at?: number } = {}) {
+  async function load(doc: Doc, tokens: TokenTree, { wait, live, at, progress }: LoadOptions = {}) {
+    // how far the load is, for the Studio's progress line: each step below, of LOAD_STEPS
+    const step = (
+      (done) => () =>
+        progress?.(++done, LOAD_STEPS)
+    )(0);
     pause();
     const loading = playGen;
     // a clip may have changed on disk since it was opened; another composition's sounds are not this one's
     release();
     sounds.clear();
     const next = compile(doc, tokens);
+    step();
     // the project's own components are defined before the build creates them (no wait when there are none, so the
     // page never paints the new document with the old view)
     if (next.doc.components) await loadComponents(next);
@@ -952,7 +959,9 @@ type Theme = 'light' | 'dark';
     );
     C = next;
     theme = C.meta.theme || theme;
+    step();
     view = makeView(stage, C);
+    step();
     const docs = [C, ...Object.values(C.nested || {})];
     // a kept site's own fonts, then its frozen pieces
     for (const href of new Set(docs.flatMap((c) => c.meta.fonts ?? []))) {
@@ -966,29 +975,10 @@ type Theme = 'light' | 'dark';
       await done;
     }
     await Promise.all([...stage.querySelectorAll<HTMLElement>('.layer.html[data-src]')].map((e) => fillHtml(e, e.dataset.src!)));
-    const families = new Set(
-      docs.flatMap((c) =>
-        layersOf(c)
-          .map((l) => String(l.props.font || 'sans'))
-          .filter((f) => !(f in FONTS)),
-      ),
-    );
-    // fonts are bundled (fontsource) so frames match on every machine; preload every glyph the doc uses,
-    // otherwise unicode-range chunks load lazily mid-render and frames differ run to run
-    const text = docs.flatMap((c) => layersOf(c).map((l) => String(l.props.text || '') + JSON.stringify(l.props.attrs || ''))).join('');
-    await Promise.all(
-      ['400', '500', '600', '700', '800'].flatMap((w) => [
-        document.fonts.load(`${w} 40px Roboto`, text),
-        document.fonts.load(`${w} 40px "Noto Sans SC"`, text),
-        document.fonts.load(`${w} 40px "Google Sans Flex Variable"`, text),
-      ]),
-    );
-    await Promise.all(
-      ['400', '500'].flatMap((w) => [document.fonts.load(`${w} 40px "Noto Serif"`, text), document.fonts.load(`${w} 40px "JetBrains Mono"`, text)]),
-    );
-    await Promise.all([...families].flatMap((f) => ['400', '700'].map((w) => document.fonts.load(`${w} 40px "${f}"`, text).catch(() => []))));
-    await document.fonts.ready;
+    await loadFonts(docs, FONTS);
+    step();
     await Promise.all([...stage.querySelectorAll('img')].map((i) => i.decode().catch(() => {})));
+    step();
     if (at !== undefined) lastT = Math.min(at, duration(C));
     // the preview (live) shows its first frame as the playhead does when dragged: decoded in the page; unless
     // playing began while the document loaded, which paints it

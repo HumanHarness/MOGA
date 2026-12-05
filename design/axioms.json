@@ -170,6 +170,7 @@
       "modules": [
         "runtime/stage.html",
         "runtime/runtime.ts",
+        "runtime/fonts-load.ts",
         "runtime/footage.ts",
         "runtime/transitions.ts",
         "runtime/depth.ts",
