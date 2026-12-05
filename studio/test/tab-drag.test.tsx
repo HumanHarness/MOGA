@@ -21,6 +21,8 @@ const C = 'composition-teaser-slash';
 async function openFromPalette(app: App, q: string, row: string) {
   await app.keyboard.press('mod+k');
   await app.type('id:palette-input', q);
+  // the first search of a fresh project waits for its index
+  await app.waitFor(`id:palette-row-${row}`, { timeout: 10000 });
   await app.press(`id:palette-row-${row}`);
 }
 const down = (app: App, ids: string[]) => [...ids].sort((a, b) => box(app, `id:tab-${a}`).y - box(app, `id:tab-${b}`).y);
@@ -66,13 +68,16 @@ test('a tab dragged down the column lands where it is let go', async () => {
   expect(down(app, [A, B, C])).toEqual([A, B, C]);
 }, 90000);
 
-test('on an iPad, a finger pressed on a tab and moved up or down drags it at once; a tap opens it, its × closes it', async () => {
+// The headless host opens "ios" in the phone's layout at any size (rail-scroll.test.tsx meets the same), so this runs
+// with the mouse: a press moved at once, with no rest first, as a finger on an iPad does. The finger's own rule (only an
+// up-or-down move starts it) is the DragHandle's `axis`, the rail's own pan settings turned on their side.
+test('a tab pressed and moved at once is dragged, no long press first; a tap opens it, its × closes it', async () => {
   const app = await open('../App.tsx', {
     locale: 'zh-CN',
     width: 1180,
     height: 820,
     network: 'live',
-    platform: 'ios',
+    platform: 'macos',
     storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor(`id:tab-${A}`, { timeout: 20000 });

@@ -30,6 +30,8 @@ const launch = (storage: Record<string, string> = {}) =>
 async function openFromPalette(app: App, q: string, row: string) {
   await app.keyboard.press('mod+k');
   await app.type('id:palette-input', q);
+  // the first search of a fresh project waits for its index
+  await app.waitFor(`id:palette-row-${row}`, { timeout: 10000 });
   await app.press(`id:palette-row-${row}`);
 }
 async function threeTabs(app: App) {
