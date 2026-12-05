@@ -2,7 +2,8 @@
 // the elements drawn nearest to what was circled, with no hover first (a touch screen has none); hovering one outlines
 // it on the preview, pressing it adds it to the pick. There is no timeline panel: a saved layout that had one opens
 // without it.
-// nsh test --target web test/nearby.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
+// nsh test --target web test/nearby.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts, with or without
+// --nested: the test opens the teaser itself rather than counting on it being the first composition).
 import { expect, open, test } from 'nsh/test';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -33,6 +34,16 @@ for (const colorScheme of ['light', 'dark'] as const)
     // no timeline: not on the rail, not in the layout
     expect(app.shows('id:rail-timeline')).toBe(false);
     expect(app.shows('id:ruler')).toBe(false);
+    // the teaser, whichever composition the project opens on (--nested adds ones that sort before it)
+    await app.keyboard.press('mod+k');
+    await app.waitFor('id:palette', { timeout: 3000 });
+    await app.type('id:palette-input', 'teaser');
+    await app.waitFor('id:palette-row-composition:teaser', { timeout: 5000 });
+    await app.press('id:palette-row-composition:teaser');
+    await app.waitFor('id:tab-composition-teaser', { timeout: 5000 });
+    // its own timeline is in (its intro listed in the tab column), so a time set now is not reset by the load
+    await app.waitFor('id:element-row-intro', { timeout: 20000 });
+    await app.wait(1000);
     // the intro's title, where the kicker, headline and sub sit together
     await app.clear('id:clock');
     await app.type('id:clock', '1.2');
@@ -82,6 +93,14 @@ test('附近 is reached and used with presses alone', async () => {
     storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.layout.v2': JSON.stringify(saved) },
   });
   await app.waitFor('id:stage-ready', { timeout: 20000 });
+  // the teaser, whichever composition the project opens on
+  await app.keyboard.press('mod+k');
+  await app.waitFor('id:palette', { timeout: 3000 });
+  await app.type('id:palette-input', 'teaser');
+  await app.waitFor('id:palette-row-composition:teaser', { timeout: 5000 });
+  await app.press('id:palette-row-composition:teaser');
+  await app.waitFor('id:element-row-intro', { timeout: 20000 });
+  await app.wait(1000);
   await app.clear('id:clock');
   await app.type('id:clock', '1.2');
   await app.submit('id:clock');

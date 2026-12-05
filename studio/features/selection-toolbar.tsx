@@ -7,12 +7,11 @@
 // over a time range are picked. Moved by its grip, it stays inside the window and where it was left. On a touch screen
 // every control is a finger's size (ui/touch.ts). Only over an open project: never on the start screen or Settings. The
 // 历史 panel does not come up on a pick: only when it is asked for.
-import { inContent } from '../ui/zoom';
 import { cleanup, computed, effect, keymap, reduceMotion, signal, Storage, Text, untracked, View, type ViewRef } from 'nsh';
 import { TOUCH } from '../ui/touch';
 import { Hint, IconButton, VerdictSplit } from '../ui/button';
 import { Chip } from '../ui/chip';
-import { dragCursor } from '../ui/cursors';
+import { floating, Grip } from '../ui/floating';
 import { SplitButton } from '../ui/select';
 import { SPRING } from '../ui/motion';
 import { Icon } from '../ui/icon';
@@ -88,30 +87,17 @@ const keyName = (k: string) => {
     return k;
   }
 };
-const KEPT = 'moga.toolbar-at';
-/** Where it was left: from the window's left and bottom edges (px), or null for the middle. */
-const at = signal<{ x: number; b: number } | null>(null);
-void Storage.getItem(KEPT).then((v) => {
-  try {
-    const p = v && JSON.parse(v);
-    if (p && typeof p.x === 'number' && typeof p.b === 'number') at.set(p);
-  } catch {
-    // a kept place from another version: the middle again
-  }
-});
 
 export function SelectionToolbar() {
-  const dragging = signal(false);
-  const area = signal({ w: 0, h: 0 });
   const size = signal({ w: 0, h: 0 });
-  const verdict = () => (writing() === 'good' || writing() === 'bad' ? (writing() as 'good' | 'bad') : null);
-  // kept inside the window however it is moved or the window resized
-  const clamp = (p: { x: number; b: number }) => ({
-    x: Math.max(0, Math.min(area().w - size().w, p.x)),
-    b: Math.max(0, Math.min(area().h - size().h, p.b)),
+  // kept inside the window however it is moved or the window resized; in the middle above the snack bar until moved
+  const float = floating({
+    key: 'moga.toolbar-at',
+    size,
+    start: (area, size) => ({ x: (area.w - size.w) / 2, b: BOTTOM }),
   });
-  const place = computed(() => clamp(at() ?? { x: (area().w - size().w) / 2, b: BOTTOM }));
-  let from = { px: 0, py: 0, x: 0, b: 0 };
+  const { place } = float;
+  const verdict = () => (writing() === 'good' || writing() === 'bad' ? (writing() as 'good' | 'bad') : null);
   cleanup(keymap.bind('alt+enter', onAltEnter, { when: 'always' }));
   // the words outgrow one line of the row they share with send and the thumbs: first the field takes a row of its own
   // (on a spring, unless motion is reduced), and only then does it wrap. Short again, cleared or sent: back to one row
@@ -126,14 +112,9 @@ export function SelectionToolbar() {
     if (!reduceMotion()) words?.animateLayout({ type: 'spring', ...SPRING.spatialFast });
     wide.set(w);
   });
-  const drop = () => {
-    if (!dragging()) return;
-    dragging.set(false);
-    void Storage.setItem(KEPT, JSON.stringify(place()));
-  };
   return (
     <If when={selection() && !launching() && !settingsOpen() && !comparing()}>
-      <View class="absolute inset-0" style={{ pointerEvents: 'box-none' }} onLayout={(e) => area.set({ w: e.bounds.size.width, h: e.bounds.size.height })}>
+      <View class="absolute inset-0" style={{ pointerEvents: 'box-none' }} onLayout={float.onArea}>
         <View
           class="absolute max-w-full rounded-(--radius-xl) shadow-lg"
           style={{ left: place().x, bottom: place().b }}
@@ -189,28 +170,7 @@ export function SelectionToolbar() {
             <View class="gap-(--space-2)">
               <View class="flex-row items-center gap-(--space-2)">
                 {/* the grip: pressed and dragged, the toolbar follows, inside the window */}
-                <View
-                  class={`${TOUCH ? 'h-11 w-11' : 'h-10 w-6'} items-center justify-center rounded-(--radius-sm) ${dragging() ? 'bg-secondary-container' : 'hover:bg-accent'}`}
-                  style={{ cursor: dragCursor(dragging()) }}
-                  onStartShouldSetResponder={() => true}
-                  onResponderGrant={(raw) => {
-                    const e = inContent(raw);
-                    const p = place();
-                    from = { px: e.pageX, py: e.pageY, x: p.x, b: p.b };
-                    dragging.set(true);
-                  }}
-                  onResponderMove={(raw) => {
-                    const e = inContent(raw);
-                    at.set(clamp({ x: from.x + e.pageX - from.px, b: from.b - (e.pageY - from.py) }));
-                  }}
-                  onResponderRelease={drop}
-                  onResponderTerminate={drop}
-                  accessibilityLabel={tr('toolbar.move')}
-                  tooltip={<Hint>{tr('toolbar.move')}</Hint>}
-                  testID="toolbar-grip"
-                >
-                  <Icon name="grip-vertical" size={16} tone="muted-foreground" />
-                </View>
+                <Grip grip={float.grip} label={tr('toolbar.move')} testID="toolbar-grip" />
                 {/* the stretch's ends, as wide as the row leaves it */}
                 <View class="min-w-0 flex-1">
                   <RangeBar compact fill id="toolbar-range" />
@@ -271,7 +231,8 @@ export function SelectionToolbar() {
                     testID="toolbar-draft"
                   />
                 </View>
-                <View class="flex-row items-end justify-end gap-(--space-2)" testID="toolbar-actions">
+                {/* toolbar-keep: what the onboarding's demo presses to keep a comment without sending it (no model is called) */}
+                <View ref={spot('toolbar-keep', () => () => void say('quote'))} class="flex-row items-end justify-end gap-(--space-2)" testID="toolbar-actions">
                   {/* send: what it does is chosen on its menu half, the keys named there */}
                   <SplitButton
                     label={sendMode() === 'quote' ? tr('toolbar.send_quote_button') : tr('toolbar.send_send_button')}
@@ -295,6 +256,7 @@ export function SelectionToolbar() {
                     value={verdict()}
                     onChange={judge}
                     labels={{ good: tr('common.good'), bad: tr('common.bad') }}
+                    testIDs={{ good: 'toolbar-good', bad: 'toolbar-bad' }}
                     size={TOUCH ? 'lg' : undefined}
                   />
                 </View>

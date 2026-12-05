@@ -2,7 +2,8 @@
 // changed, read from the arguments that say it (the frames of a composition, the element and the props it set). A call
 // that changed an element says where that change stands (waiting for a look, accepted, rolled back), as the change
 // list under the reply does. Settings picks every call on its own row ('list') or runs of looking and changing folded
-// into a group each ('groups').
+// into a group each ('groups'). Under a call, the elements it read, added, changed or removed, as chips that show
+// each in the preview (call-chips.tsx).
 import { LOOK } from '../ui/labels';
 import { compositionIcon, compositionLabel } from './labels';
 import { info } from '../store';
@@ -12,6 +13,7 @@ import { t as tr } from 'nsh/i18n';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import { Dot } from '../ui/surface';
 import type { Message, ToolCall, Unit } from '../api';
+import { CallChips } from './call-chips';
 import { openCompare, pending, unitName, unitState, unitsOf, lastOf } from './review';
 
 /** A key built from a name: it may have no words, which tr answers with the key itself. */
@@ -408,6 +410,7 @@ export function CallRow(props: { c: Call; m: Message; small?: boolean }) {
           </Press>
         </If>
       </View>
+      <CallChips c={c} m={props.m} inset={props.small ? 'ml-(--space-7) pl-(--space-2) pb-(--space-1)' : 'ml-(--space-7) pb-(--space-1)'} />
       <If when={open()}>
         <Input c={c} inset="ml-(--space-8)" />
       </If>

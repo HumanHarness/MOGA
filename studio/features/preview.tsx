@@ -643,6 +643,9 @@ function StageSkeleton() {
   );
 }
 
+/** The frame's inset from the preview's sides (--space-7), and from its top when there is room. */
+const FRAME_INSET = 24;
+
 export function PreviewPane() {
   const jump = signal('');
   // the frame fits the room it has, by width and by height, at the composition's aspect
@@ -653,6 +656,9 @@ export function PreviewPane() {
     const k = Math.max(0, Math.min(room().width / w, room().height / h));
     return { width: Math.floor(w * k), height: Math.floor(h * k) };
   });
+  // the frame stands at the top, as far from it as from the sides (or less, when that is all the room there is): what
+  // height is left goes under it, by the play bar, where the selection toolbar and what was said open
+  const top = () => Math.min(FRAME_INSET, Math.max(0, room().height - size().height));
   const d = computed(() => duration() || 1);
   // the preview's own stop for the keyboard focus: a press on the frame, around it or on the play bar takes the focus
   // off the button or field that had it (a header's menu button, the composer), so the keys are the preview's: Space
@@ -681,15 +687,16 @@ export function PreviewPane() {
               {/* held and dragged sideways on the empty space around the frame, time moves (a drag across the frame's width
             is the whole film, as the wheel); on the frame itself a press picks and a drag boxes or circles */}
               <View
-                class="flex-1 items-center justify-center px-(--space-7)"
+                class={`flex-1 items-center px-(--space-7) ${showing() && !comparing() ? 'justify-start' : 'justify-center'}`}
                 style={{ cursor: showing() && !comparing() ? scrubCursor(around.held()) : 'auto' }}
-                onLayout={bind((e) => room.set({ width: e.bounds.size.width - 48, height: e.bounds.size.height }))}
+                onLayout={bind((e) => room.set({ width: e.bounds.size.width - 2 * FRAME_INSET, height: e.bounds.size.height }))}
                 {...around.props}
+                ref={spot('preview-around', undefined, { drag: around.drag })}
                 testID="preview-around"
               >
                 <If when={showing()} else={<Empty icon="clapperboard" title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
                   <If when={!comparing()} else={<CompareStage room={room()} />}>
-                    <View style={{ width: size().width, height: size().height, cursor: ARROW }}>
+                    <View style={{ width: size().width, height: size().height, marginTop: top(), cursor: ARROW }}>
                       <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden" testID="stage-frame">
                         <If when={stageHtml()}>
                           <WebView
@@ -721,9 +728,7 @@ export function PreviewPane() {
                   </If>
                 </If>
                 {/* what was said, opened from its tick on the play bar (or its row in 历史): its thread, over the frame's foot */}
-                <View class="absolute inset-x-0 bottom-(--space-3) items-center px-(--space-7)" style={{ pointerEvents: 'box-none', cursor: ARROW }}>
-                  <SaidCard />
-                </View>
+                <SaidCard />
               </View>
               <If when={showing()}>
                 <View class="gap-(--space-1) px-(--space-7) pb-(--space-3) pt-(--space-3)">
