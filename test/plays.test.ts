@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { changeRanges, type RangeUnit } from '../studio/features/change-ranges.ts';
+import { changeRanges, changeStart, type RangeUnit } from '../studio/features/change-ranges.ts';
 import { tmpProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
@@ -92,4 +92,24 @@ test("the Studio joins each status's stretches, and falls back to the spans when
     { from: 0, to: 4, status: 'changed' },
     { from: 4, to: 5, status: 'removed' },
   ]);
+});
+
+test('a changed row takes the playhead where its change starts playing, else where it is', () => {
+  const place = (start: number, end: number) => ({ start, end, enter: start, at: start });
+  const u = (x: Partial<RangeUnit>) => ({ status: 'changed', ...x }) as RangeUnit;
+  assert.equal(
+    changeStart(
+      u({
+        after: place(0, 4),
+        plays: [
+          { from: 2.5, to: 3, status: 'changed' },
+          { from: 1.2, to: 1.5, status: 'added' },
+        ],
+      }),
+    ),
+    1.2,
+  );
+  assert.equal(changeStart(u({ after: place(3, 4) })), 3);
+  assert.equal(changeStart(u({ status: 'removed', before: place(5, 6) })), 5);
+  assert.equal(changeStart(u({})), null);
 });

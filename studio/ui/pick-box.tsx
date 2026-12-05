@@ -4,12 +4,14 @@ import { Text, View } from 'nsh';
 import type { Region } from '../api';
 import { Icon, type IconName, type Tone } from './icon';
 import { LOOK, type Label } from './labels';
+import { Dashed } from './dashed';
 
 const PRIMARY = {
   box: 'bg-primary/25',
   boxSoft: 'bg-primary/12',
   fill: 'bg-primary',
   fillSoft: 'bg-primary/70',
+  solid: 'bg-primary',
   on: 'text-primary-foreground',
   onTone: 'primary-foreground' as Tone,
 };
@@ -32,6 +34,8 @@ export function Box(p: {
   k: number;
   frame: { w: number; h: number };
   label?: Label;
+  /** Where it was and is no more (a compare tab's after side): a dashed outline in its colour over a faint tint (dashed.tsx). */
+  ghost?: boolean;
   testID?: string;
 }) {
   const look = () => (p.label ? LOOK[p.label] : PRIMARY);
@@ -50,10 +54,13 @@ export function Box(p: {
     <If when={shown()}>
       <>
         <View
-          class={`absolute ${p.strong ? look().box : look().boxSoft}`}
+          class={`absolute ${p.strong && !p.ghost ? look().box : look().boxSoft}`}
           style={{ left: shown()!.x, top: shown()!.y, width: shown()!.w, height: shown()!.h, pointerEvents: 'none' }}
           testID={p.testID}
         />
+        <If when={p.ghost}>
+          <Dashed left={shown()!.x} top={shown()!.y} w={shown()!.w} h={shown()!.h} fill={look().solid} />
+        </If>
         {/* across the whole frame: the gap before the tab gives way first, so a tab near the right edge moves left */}
         <View class="absolute left-0 flex-row" style={{ top: above() ? shown()!.y - TAB_H : shown()!.y, width: W(), pointerEvents: 'none' }}>
           <View style={{ width: shown()!.x, flexShrink: 1, minWidth: 0 }} />

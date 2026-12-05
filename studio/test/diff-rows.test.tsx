@@ -1,7 +1,7 @@
 // The element list in a compare tab, on the web target: a version that changed one element, added one and removed one
 // colours their rows (changed amber, added green, removed red: the same fills as the outlines on the frames), lists the
-// removed one after the rest where it cannot be pressed, leaves unchanged rows as they are, and leaving the compare tab
-// clears all of it. Pictures land in out/studio-nsh/diff-rows-*.png.
+// removed one after the rest, shows only those at first with the unchanged ones a press away (left as they are), and
+// leaving the compare tab clears all of it. Pictures land in out/studio-nsh/diff-rows-*.png.
 // Against a running `moga serve` on its default port: nsh test --target web test/diff-rows.test.tsx
 import { expect, open, test } from 'nsh/test';
 
@@ -37,7 +37,16 @@ for (const colorScheme of ['light', 'dark'] as const)
       // one row per status, each in its own colour; the unchanged one as it is
       for (const [id, st] of Object.entries(ROWS)) expect(inStatus(app, id, st)).toBe(true);
       expect(new Set(Object.keys(ROWS).map((id) => hue(fill(app, `element-item-${id}`)))).size).toBe(3);
+      // only what changed at first: the unchanged one is behind a row of its own, and as it is once shown
+      expect(app.shows('id:element-row-diff-title')).toBe(false);
+      await app.screenshot(out(`diff-rows-only-${colorScheme}`));
+      await app.press('id:element-diff-rest');
+      await app.waitFor('id:element-row-diff-title', { timeout: 3000 });
+      expect(app.shows('id:element-diff-rest')).toBe(false);
       expect(clear(fill(app, 'element-item-diff-title'))).toBe(true);
+      // the pointer off the rows, which moved under it: a row rested on stresses its outline and softens the others
+      await app.hover('id:element-list-toggle');
+      await app.wait(300);
       // the removed one comes after the rest
       expect(app.layout('id:element-row-diff-old')!.y).toBeGreaterThan(app.layout('id:element-row-diff-new')!.y);
       // the counts over the rows
@@ -53,12 +62,15 @@ for (const colorScheme of ['light', 'dark'] as const)
       expect(app.count('id:compare-mark-after-removed')).toBe(0);
       for (const s of ['changed', 'added']) expect(fill(app, `compare-mark-after-${s}-tab >> nth=0`)).toBe(fill(app, `element-diff-${s}`));
       expect(fill(app, 'compare-mark-before-removed-tab >> nth=0')).toBe(fill(app, 'element-diff-removed'));
+      // and where it was, on the after side, a dashed ghost in the same red
+      await app.waitUntil(() => app.count('id:compare-mark-after-gone') > 0, { timeout: 10000 });
       await app.screenshot(out(`diff-rows-${colorScheme}`));
 
-      // the removed one cannot be pressed: nothing is picked
-      expect(app.enabled('id:element-row-diff-old')).toBe(false);
+      // the removed one is not picked when pressed: it only takes the playhead to where it played
       const removedFill = fill(app, 'element-item-diff-old');
-      await app.press('id:element-row-diff-old').catch(() => {});
+      await app.press('id:element-row-diff-old');
+      await app.waitFor('text:0:00.00', { timeout: 3000 });
+      await app.hover('id:element-list-toggle');
       await app.wait(500);
       expect(fill(app, 'element-item-diff-old')).toBe(removedFill);
       expect(fill(app, 'compare-mark-after-changed-tab >> nth=0')).toBe(fill(app, 'element-diff-changed'));
@@ -77,7 +89,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       await app.keyboard.press('escape');
       await app.wait(300);
 
-      // only what changed
+      // only what changed again, by the filter beside the counts, and everything once more
       await app.press('id:element-diff-only');
       await app.wait(300);
       expect(app.shows('id:element-row-diff-title')).toBe(false);

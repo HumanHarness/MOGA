@@ -10,8 +10,9 @@
 // heading shows. An element hidden or shown alone on the preview has an icon at its row's end that shows it again
 // (visibility.tsx). A tab that is not a composition has no list. In a compare tab each row the version changed carries
 // its change's colour (changed amber, added green, removed red; diff-status.ts), the elements it removed are listed
-// after the rest and cannot be pressed (resting or holding on one outlines where it was on the before frame), and a line
-// over the rows counts them, with a filter to only those.
+// after the rest (resting or holding on one outlines where it was on the before frame), and a line over the rows counts
+// them. Only those rows show at first, with a row after them that shows the rest (and the filter beside the counts); a
+// press on one takes the playhead to where its change starts playing (ops/plays.ts), as the play bar lights it.
 import { cleanup, computed, effect, Scroll, signal, Text, untracked, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
@@ -21,7 +22,8 @@ import { iconOfComposition, labelOf, LOOK, type Label } from '../ui/labels';
 import { here } from '../scope';
 import { composition, playhead, playing, selection, timeline } from '../store';
 import { scoped } from '../scope';
-import { DIFF_LOOK, diffHovered, diffStatus, diffUnits, removedElements, type DiffStatus } from './diff-status';
+import { changeStart } from './change-ranges';
+import { DIFF_LOOK, diffHovered, diffStatus, diffUnits, insideUnits, removedElements, type DiffStatus } from './diff-status';
 import { elementsOf, openLayer, pickLayer, pickScene, secondPress, toggleLayer } from './feedback';
 import { previewMenu } from './preview-menu';
 import { RightMenu } from '../ui/menu';
@@ -63,18 +65,20 @@ const rowsOf = (): Row[] => {
     if (!listed.has(id)) rows.push({ id, name: id, icon: 'layers', look: DIFF_LOOK.removed, nested: false, inline: false, start: Infinity, removed: true });
   return rows;
 };
-/** Only the rows the version looked at changed: a compare tab's filter, kept while the app is open. */
-const onlyChanged = scoped(false);
+/** Only the rows the version looked at changed: a compare tab's filter, on at first, kept while the app is open. */
+const onlyChanged = scoped(true);
 const STATUSES: DiffStatus[] = ['changed', 'added', 'removed'];
 const summary = (s: DiffStatus, n: number) =>
   s === 'changed' ? tr('preview.diff_changed', { n }) : s === 'added' ? tr('preview.diff_added', { n }) : tr('preview.diff_removed', { n });
 
 export function ElementList() {
   const all = computed(rowsOf);
-  const status = (r: Row) => diffStatus().get(r.id);
+  // a nested composition something inside was changed in counts as changed
+  const status = (r: Row): DiffStatus | undefined => diffStatus().get(r.id) ?? (insideUnits().has(r.id) ? 'changed' : undefined);
   const diffing = () => diffStatus().size > 0;
   const rows = computed(() => (diffing() && onlyChanged() ? all().filter((r) => status(r)) : all()));
   const count = (s: DiffStatus) => [...diffStatus().values()].filter((x) => x === s).length;
+  const unchanged = () => all().filter((r) => !status(r)).length;
   const shown = () => !!composition() && !layerFocus();
   const picked = computed(() => {
     const s = selection();
@@ -123,8 +127,10 @@ export function ElementList() {
   // second press in a row opens it, as a double click does in the library and on the preview (the first one's pick stays)
   const press = (r: Row) => {
     // the lift that ends a sweep picks nothing
-    if (sweep.swallow() || r.removed) return;
+    if (sweep.swallow()) return;
     landOn(r);
+    // a removed one is not in the composition shown: going to where it played is all a press does
+    if (r.removed) return;
     if (secondPress(`element-row:${r.id}`)) return open(r);
     if (!r.inline) return toggleLayer('', r.id, boxes().find((x) => x.element === r.id)?.box);
     const s = selection();
@@ -138,13 +144,16 @@ export function ElementList() {
     if (r.inline) pickScene(r.id);
     else pickLayer('', r.id, boxes().find((x) => x.element === r.id)?.box);
   };
-  // a changed or added element pressed in a compare tab: the playhead goes where it is on screen, unless it is already
+  // an element the version changed, added or removed, pressed in a compare tab: the playhead goes where its change starts
+  // playing (the first stretch the play bar lights for it), else where it comes on
   const landOn = (r: Row) => {
-    const after = diffUnits().get(r.id)?.after;
-    const t = playhead();
-    if (!after || (t >= after.start && t < after.end)) return;
+    const own = diffUnits().get(r.id);
+    const us = [...(own ? [own] : []), ...(insideUnits().get(r.id) ?? [])];
+    const starts = us.map(changeStart).filter((t): t is number => t !== null);
+    if (!starts.length) return;
+    const t = Math.min(...starts);
     playing.set(false);
-    playhead.set(after.at);
+    playhead.set(t);
   };
   /** A row's fill: its change's colour in a compare tab (fuller when picked), else picked, swept or hovered. */
   const fill = (r: Row) => {
@@ -214,7 +223,6 @@ export function ElementList() {
                     <Press
                       onPress={() => press(r)}
                       selected={picked().has(r.id)}
-                      disabled={r.removed}
                       class={`h-8 min-w-0 flex-1 flex-row items-center gap-(--space-2) rounded-(--radius-full) ${iconsOnly() ? 'justify-center' : 'pl-(--space-4) pr-(--space-2)'}`}
                       accessibilityLabel={r.removed ? tr('preview.element_removed', { name: r.name }) : r.name}
                       tooltip={<Hint>{r.removed ? tr('preview.element_removed', { name: r.name }) : r.name}</Hint>}
@@ -256,6 +264,19 @@ export function ElementList() {
                 );
               })}
             </View>
+            {/* only what changed: the rest are a press away */}
+            <If when={diffing() && onlyChanged() && unchanged() > 0 && !iconsOnly()}>
+              <Press
+                onPress={() => onlyChanged.set(false)}
+                class="h-8 flex-row items-center gap-(--space-2) rounded-(--radius-full) pl-(--space-4) pr-(--space-2) hover:bg-accent"
+                testID="element-diff-rest"
+              >
+                <Icon name="chevron-down" size={16} tone="muted-foreground" />
+                <Text class="min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">
+                  {tr('preview.diff_rest', { n: unchanged() })}
+                </Text>
+              </Press>
+            </If>
           </Scroll>
         </If>
       </View>

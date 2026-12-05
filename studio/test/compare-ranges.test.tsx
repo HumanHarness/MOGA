@@ -33,5 +33,14 @@ for (const [size, box] of Object.entries(SIZES))
       // the newest version opens on its own; several stretches lit, not one bar over the whole film
       expect(app.count('id:playbar-range')).toBeGreaterThan(2);
       await app.screenshot(out(`compare-ranges-${size}-${colorScheme}`));
+      // the element list shows only what the version changed (a nested composition with a change inside counts), the
+      // rest a press away; a press on one takes the playhead to where its change starts playing: badge, added at 3.867 s
+      await app.waitFor('id:element-row-team', { timeout: 5000 });
+      expect(app.shows('id:element-row-action')).toBe(false);
+      expect(app.shows('id:element-diff-rest')).toBe(true);
+      await app.press('id:element-row-team');
+      await app.waitFor('text:0:03.87', { timeout: 5000 });
+      await app.wait(1500);
+      await app.screenshot(out(`compare-ranges-jump-${size}-${colorScheme}`));
     }, 90000);
   }

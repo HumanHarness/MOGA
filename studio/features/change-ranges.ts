@@ -31,3 +31,9 @@ export function changeRanges(units: RangeUnit[], delta = 0): ChangeRange[] {
   }
   return out;
 }
+
+/** Where a unit's change starts playing on the shared clock: its first stretch, else where it is on either side. */
+export function changeStart(u: RangeUnit): number | null {
+  if (u.plays?.length) return Math.min(...u.plays.map((p) => p.from));
+  return u.after?.start ?? u.before?.start ?? null;
+}
