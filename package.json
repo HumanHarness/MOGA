@@ -78,7 +78,7 @@
     "@ai-sdk/openai": "2.0.145",
     "@cloudflare/puppeteer": "2.0.1",
     "@noble/hashes": "2.4.0",
-    "@types/node": "^22.20.7",
+    "@types/node": "^26.6.11",
     "@types/path-browserify": "^1.0.3",
     "@types/pixelmatch": "^5.2.6",
     "@types/pngjs": "^6.0.5",
