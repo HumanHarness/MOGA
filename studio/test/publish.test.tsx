@@ -25,7 +25,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.rightClick('id:item-component-stat-tile');
     await app.wait(400);
     await app.screenshot(out(`publish-menu-${colorScheme}`));
-    await app.press('text:发布到在线素材库');
+    await app.press('text:发布到素材市场…');
 
     // signed out: the sign-in dialog first, then the code to confirm in the browser
     await app.waitFor('id:sign-in-dialog', { timeout: 5000 });

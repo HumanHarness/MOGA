@@ -23,7 +23,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:rail-library');
     await app.waitFor('id:item-component-stat-tile', { timeout: 15000 });
     await app.rightClick('id:item-component-stat-tile');
-    await app.press('text:发布到在线素材库');
+    await app.press('text:发布到素材市场…');
     await app.waitFor('id:sign-in-dialog', { timeout: 5000 });
     await app.press('id:sign-in-go');
     await app.waitFor('id:publish-dialog', { timeout: 15000 });

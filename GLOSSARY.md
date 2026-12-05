@@ -59,7 +59,7 @@ A component packed into one file at one version, which another project imports a
 _Avoid_: plugin, library, dependency (an imported package is a copy, not a reference)
 
 **Bundle**:
-A package that holds a library folder's worth of items (components, skills, rules, colour looks, tokens), imported whole or item by item.
+A package that holds a library folder's worth of items (components, skills, rules, colour looks, tokens, media), or the items picked in the library, imported whole or item by item.
 _Avoid_: pack (in code; 素材包 in Chinese copy), kit, collection
 
 **Project package**:
@@ -125,6 +125,10 @@ _Avoid_: annotation, caption, note, mark, marker
 **Transition**:
 How a nested composition replaces the one before it, while that one plays on under it for the transition's length.
 _Avoid_: cut (except the transition that is none), wipe (as the general word)
+
+**Tag**:
+A short word or two a person or the agent puts on a library item ("lower-third", "minimal", "片头") so the library filters by it and, once published, the Marketplace finds and groups the package by it. Written one way everywhere: trimmed, Latin letters lowercase, spaces as hyphens, at most 24 characters, any language; the agent writes short English ones unless the person works in another language. A package's tags are what its items carry, unless its publisher chose others; the most used ones on the Hub are its hot tags (热门标签).
+_Avoid_: label (a colour), category, keyword, topic; a waitlist "tag" (who someone is) is not a tag
 
 **Label**:
 The colour a composition or element is shown in across the Studio (its icon, its bar on the timeline, its box on the preview), one of eight named colours. Each kind of element has its own; a composition takes the one the Agent or a person gives it, with an icon from a fixed set, so several compositions are told apart at a glance.

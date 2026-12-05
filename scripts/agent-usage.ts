@@ -11,7 +11,7 @@ import { ENGINES, mcpTools, DEEPSEEK } from '../agent/engines.ts';
 import { apiTurn, type Tools } from '../agent/api-chat.ts';
 import { fileTools, joinTools } from '../agent/files.ts';
 import { askTools } from '../agent/ask.ts';
-import { DESKTOP_ONLY, WEB_NOTE } from '../agent/web-note.ts';
+import { WEB_NOTE, webTool } from '../agent/web-note.ts';
 import { Project } from '../ops/project.ts';
 import { searchElements } from '../ops/element-search.ts';
 
@@ -56,7 +56,7 @@ ENGINES.deepseek.turn = (i, on) => {
   const base = joinTools(joinTools(mcpTools(i), fileTools(i)), askTools(i));
   const tools: Tools = {
     ...base,
-    list: async () => (await base.list()).filter((t) => !WEB || !DESKTOP_ONLY.has(t.name)),
+    list: async () => (await base.list()).flatMap((t) => (!WEB ? [t] : ((s) => (s ? [{ ...t, inputSchema: s }] : []))(webTool(t.name, t.inputSchema)))),
     async call(name, a) {
       const n = name === 'run' && a && typeof a === 'object' ? String((a as { name?: string }).name ?? 'run') : name;
       m.calls.push({ tool: n, input: JSON.stringify(a ?? {}).slice(0, 160) });
