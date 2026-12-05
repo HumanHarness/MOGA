@@ -308,7 +308,7 @@ export function componentsOf(bytes: Uint8Array): {
 
 const LISTED = `SELECT p.name, p.kind, p.tag, p.title, p.description, p.license, p.latest AS version, v.hash, v.items, CASE WHEN p.owner = 'moga' THEN 'MOGA' ELSE u.name END AS owner
   FROM packages p JOIN versions v ON v.name = p.name AND v.version = p.latest LEFT JOIN users u ON u.id = p.owner
-  WHERE p.listed = 1 AND v.state = 'listed'`;
+  WHERE p.listed = 1 AND p.visibility = 'public' AND v.state = 'listed'`;
 
 /** /r/<rest>: the package name and the component, from a path. */
 function parse(rest: string): { name: string; tag?: string } | null {

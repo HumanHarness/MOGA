@@ -1,0 +1,111 @@
+// Upload review on MOGA Hub (ops/hub-review.ts, hub/review.ts): a person asks for their private package to be listed;
+// MOGA, with its admin token (MOGA_HUB_TOKEN), lists the queue, approves or rejects with a reason, and marks people
+// trusted. Part of the operation registry (DP6): registry/packages.ts lists these after the Hub and cloud operations.
+import type { Operation } from '../operation.ts';
+import * as review from '../hub-review.ts';
+
+const IDS = {
+  type: 'array',
+  items: { type: 'string' },
+  description: 'Request ids (from hub_review) or package names',
+} as const;
+
+const gb = (n: number | null | undefined) => (n === null || n === undefined ? null : `${(n / 1024 ** 3).toFixed(2)} GB`);
+
+export const HUB_REVIEW_OPERATIONS: Operation[] = [
+  {
+    name: 'hub_request_public',
+    writes: true,
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      "Ask MOGA to list one of your private MOGA Hub packages on the Marketplace. Until it is approved it stays private: in no search or list, but its page and files open by their link, for you and for MOGA. The answer's review is pending; hub_mine shows how it went (review: approved, or rejected with review_reason; ask again after fixing it). A trusted publisher's package is public at once. Needs hub_sign_in.",
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+    positional: ['name'],
+    run: (_ctx, i) => review.requestPublic(i.name),
+  },
+  {
+    name: 'hub_review',
+    writes: true,
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      "MOGA's review of what people ask to list on MOGA Hub (MOGA_HUB_TOKEN only). With nothing to decide, lists the requests (state: pending by default, oldest first; approved, rejected or all): each with its id, its scope (package: make a private package public; version: list an update of a public package, whose approved version stays listed meanwhile), the package (name, kind, title, description, tags, size, version, page), its uploader (name, trusted, used of quota) and the preview links. approve and reject take request ids or package names, several at once; reject needs a reason, which the uploader reads (rejecting a public package takes it off the Marketplace). trust: true also marks the approved packages' uploaders trusted.",
+    input: {
+      type: 'object',
+      properties: {
+        list: { type: 'boolean', description: 'List the requests (what it does when nothing is approved or rejected)' },
+        state: { type: 'string', enum: [...review.REVIEW_STATES], default: 'pending' },
+        approve: IDS,
+        reject: IDS,
+        reason: { type: 'string', description: 'Why they are rejected (needed with reject)' },
+        trust: { type: 'boolean', description: 'Mark the approved packages’ uploaders trusted' },
+        full: { type: 'boolean', description: 'List each request whole: its card, items and preview links' },
+        limit: { type: 'number', default: 50 },
+        offset: { type: 'number', default: 0 },
+      },
+    },
+    run: async (_ctx, i) => {
+      if (i.approve?.length || i.reject?.length) {
+        if (i.reject?.length && !i.reason?.trim()) throw new Error('rejecting needs a reason (--reason): the uploader reads it');
+        return review.decide({ approve: i.approve, reject: i.reject, reason: i.reason, trust: i.trust });
+      }
+      const r = await review.reviews(i.state ?? 'pending', i.limit, i.offset);
+      if (i.full) return r;
+      return {
+        state: r.state,
+        total: r.total,
+        requests: r.requests.map((q) => ({
+          id: q.id,
+          state: q.state,
+          // package: make it public; version: list this update of a public package (the one before stays listed)
+          scope: q.scope,
+          name: q.package.name,
+          kind: q.package.kind,
+          title: q.package.title,
+          ...(q.package.description ? { description: q.package.description } : {}),
+          ...(q.package.tags?.length ? { tags: q.package.tags } : {}),
+          version: q.version,
+          size: q.package.size,
+          uploader: `${q.uploader.name}${q.uploader.trusted ? ' (trusted)' : ''}${q.uploader.used !== undefined ? `, ${gb(q.uploader.used)} of ${gb(q.uploader.quota) ?? 'no limit'}` : ''}`,
+          requested: q.requested,
+          ...(q.reason ? { reason: q.reason } : {}),
+          page: q.package.page,
+          ...(Object.keys(q.package.previews ?? {}).length ? { cover: q.package.previews.light ?? Object.values(q.package.previews)[0] } : {}),
+        })),
+      };
+    },
+  },
+  {
+    name: 'hub_trust',
+    writes: true,
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      "Mark someone on MOGA Hub trusted (MOGA_HUB_TOKEN only): what they publish is public at once, with no review, and MOGA can still take it down (hub_review reject). trusted: false takes it back. quota sets what their private space may keep (bytes; null: the Hub's 1 GB default). user is their id (hub_users).",
+    input: {
+      type: 'object',
+      required: ['user'],
+      properties: {
+        user: { type: 'string' },
+        trusted: { type: 'boolean', default: true },
+        quota: { type: ['number', 'null'], description: 'Bytes their private space may keep; null: the default' },
+      },
+    },
+    positional: ['user'],
+    run: (_ctx, i) => review.setPerson(i.user, { trusted: i.trusted ?? true, ...(i.quota !== undefined ? { quota: i.quota } : {}) }),
+  },
+  {
+    name: 'hub_users',
+    openWorld: true,
+    fr: 'FR1',
+    description:
+      'The people on MOGA Hub (MOGA_HUB_TOKEN only), those with requests waiting first: id, name, email, trusted, packages (private, pending) and their private space (used and quota, bytes). query narrows by name, email or id.',
+    input: {
+      type: 'object',
+      properties: { query: { type: 'string' }, limit: { type: 'number', default: 50 }, offset: { type: 'number', default: 0 } },
+    },
+    positional: ['query'],
+    run: (_ctx, i) => review.people(i.query, i.limit, i.offset),
+  },
+];

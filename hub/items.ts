@@ -51,7 +51,7 @@ export async function items(env: Env, u: URL): Promise<Response> {
      JOIN json_each(coalesce(v.items, '[]')) j
      LEFT JOIN users u ON u.id = p.owner
      ${r.join}
-     WHERE p.latest IS NOT NULL AND p.listed = 1 AND (? = '' OR json_extract(j.value, '$.kind') = ?)
+     WHERE p.latest IS NOT NULL AND p.listed = 1 AND p.visibility = 'public' AND (? = '' OR json_extract(j.value, '$.kind') = ?)
        AND (? != '' OR ? = '1' OR p.kind != 'media')
        AND (? = '' OR ${TYPE_OF} = ?) AND (? = '' OR json_extract(j.value, '$.media.use') = ?)
        AND (? = '' OR ${f('name')} OR ${f('title')} OR ${f('description')} OR ${f('tags')} OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\')
@@ -275,7 +275,7 @@ export function mediaFilePath(pathname: string): { hash: string; name: string } 
  * pieces it covers. */
 export async function mediaFile(env: Env, req: Request, p: NonNullable<ReturnType<typeof mediaFilePath>>, count: (name: string) => void): Promise<Response> {
   const v = await env.DB.prepare(
-    `SELECT v.name, v.manifest FROM versions v JOIN packages p ON p.name = v.name WHERE v.hash = ? AND v.state = 'listed' AND p.listed = 1 LIMIT 1`,
+    `SELECT v.name, v.manifest FROM versions v JOIN packages p ON p.name = v.name WHERE v.hash = ? AND v.state IN ('listed', 'pending') AND p.listed = 1 LIMIT 1`,
   )
     .bind(p.hash)
     .first<{ name: string; manifest: string }>();

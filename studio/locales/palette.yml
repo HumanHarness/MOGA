@@ -151,3 +151,13 @@ palette.element_in:
   de: 'Element in %{composition}'
   fr: 'Élément de %{composition}'
   pt: 'Elemento de %{composition}'
+palette.touch_hint:
+  en: 'Tap to preview · Hold for more'
+  zh: '轻点预览 · 长按查看更多'
+  zh-Hant: '輕點預覽 · 長按查看更多'
+  ja: 'タップでプレビュー · 長押しでその他'
+  ko: '탭하여 미리보기 · 길게 눌러 더 보기'
+  es: 'Toca para previsualizar · Mantén pulsado para más'
+  de: 'Tippen für Vorschau · Halten für mehr'
+  fr: 'Touchez pour l’aperçu · Maintenez pour plus'
+  pt: 'Toque para prévia · Segure para mais'

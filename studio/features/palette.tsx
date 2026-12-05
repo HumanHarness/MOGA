@@ -6,7 +6,8 @@
 // What it found shows as the library does, a grid of cards with pictures or a list (palette-results.tsx), switched in
 // its header and kept on this computer. The arrows move the highlight (in two directions in the grid); Enter opens it
 // as a double click in the library does; Shift+Enter puts it into the message being written, as @ does (a skill as its
-// /skill).
+// /skill). Without keys (a touch screen) a tap previews, each card's quote button puts it into the message, and a held
+// finger (or a right click) opens its menu.
 import { effect, keymap, Storage, Text, untracked, View, type ViewRef } from 'nsh';
 import { Dialog } from 'nsh/base';
 import { pinyin } from 'pinyin-pro';
@@ -24,7 +25,9 @@ import { here, onScope, scoped, scopedComputed } from '../scope';
 import { Segmented } from '../ui/tabs';
 import { GuideLayer } from './guide';
 import { KIND_ICON, KIND_TITLE, MEDIA_FILTERS, SHOWN, keyOf, localDetail, type Kind, type Listing, type Media, type Row } from './assets-library';
-import { open as openRow, opens, refOf } from './assets-actions';
+import { menuOf, open as openRow, opens, refOf } from './assets-actions';
+import type { MenuEntries, MenuEntry } from '../ui/menu';
+import { TOUCH } from '../ui/touch';
 import { countOf } from './assets-filters';
 import { openElement } from './open-element';
 import { REF_ICON } from './draft';
@@ -258,6 +261,40 @@ function choose(withShift: boolean, i = hi()) {
   else if (e.row) openRow(e.row);
 }
 
+/** What Enter does to it, in words: shown in a preview tab, or opened. */
+const enterWord = (e: Entry) => (citable(e) && tabbed(e) ? tr('palette.preview') : tr('palette.open'));
+/** Each item closes the palette first, as Enter and Shift+Enter do. */
+const closing = (m: MenuEntries): MenuEntries =>
+  m.map((x) =>
+    x && !('type' in x)
+      ? { ...x, ...(x.onSelect ? { onSelect: () => (close(), x.onSelect!()) } : {}), ...(x.submenu ? { submenu: closing(x.submenu) } : {}) }
+      : x,
+  );
+/** A card's menu: what Enter and Shift+Enter do, then what the library's menu offers on that row. */
+function menuAt(i: number): MenuEntries {
+  const e = items()[i]?.entry;
+  if (!e) return [];
+  const first: MenuEntry | false = (tabbed(e) || !citable(e)) && {
+    label: enterWord(e),
+    icon: 'app-window',
+    shortcut: 'enter',
+    onSelect: () => choose(false, i),
+    testID: 'palette-menu-open',
+  };
+  const quote: MenuEntry | false = citable(e) && {
+    label: tr('palette.cite'),
+    icon: 'quote',
+    shortcut: 'shift+enter',
+    onSelect: () => choose(true, i),
+    testID: 'palette-menu-cite',
+  };
+  // the library's own: everything but its open and quote, which are the two above
+  const library = e.row
+    ? menuOf(e.row)().filter((m) => !(m && !('type' in m) && (m.label === tr('library.menu_open') || m.label === tr('library.menu_cite'))))
+    : [];
+  return [first, quote, { type: 'separator' }, ...closing(library)];
+}
+
 function Keys(props: { keys: string[]; label: string }) {
   const label = (k: string) => {
     try {
@@ -402,6 +439,8 @@ export function Palette() {
         <Segmented
           value={layout()}
           onChange={setLayout}
+          // as tall as the field beside it
+          size="lg"
           testID="palette-view"
           items={[
             { value: 'grid', label: tr('library.grid'), icon: 'layout-grid' },
@@ -441,18 +480,30 @@ export function Palette() {
         layout={layout()}
         groupTitle={groupTitle}
         onChoose={(i) => choose(false, i)}
+        onCite={(i) => choose(true, i)}
+        citable={citable}
+        menu={menuAt}
         onColumns={columns.set}
         refs={refs}
         empty={items().length === 0 && query().trim() ? tr('palette.empty', { q: query().trim() }) : undefined}
       />
-      {/* what the keys do on the highlighted row */}
-      <View class="flex-row items-center gap-(--space-4) px-(--space-4) pt-(--space-1)" testID="palette-keys">
-        <Keys keys={layout() === 'grid' ? ['left', 'up', 'down', 'right'] : ['up', 'down']} label={tr('palette.move')} />
-        <Keys keys={['enter']} label={cur() && citable(cur()!) && tabbed(cur()!) ? tr('palette.preview') : tr('palette.open')} />
-        {cur() && citable(cur()!) ? <Keys keys={['shift+enter']} label={tr('palette.cite')} /> : null}
-        <View class="flex-1" />
-        <Keys keys={['escape']} label={tr('palette.close')} />
-      </View>
+      {/* what the keys do on the highlighted row; on a touch screen, what a finger does instead */}
+      {TOUCH ? (
+        <Text
+          class="px-(--space-4) pt-(--space-1) text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground"
+          testID="palette-touch-hint"
+        >
+          {tr('palette.touch_hint')}
+        </Text>
+      ) : (
+        <View class="flex-row items-center gap-(--space-4) px-(--space-4) pt-(--space-1)" testID="palette-keys">
+          <Keys keys={layout() === 'grid' ? ['left', 'up', 'down', 'right'] : ['up', 'down']} label={tr('palette.move')} />
+          <Keys keys={['enter']} label={cur() ? enterWord(cur()!) : tr('palette.open')} />
+          {cur() && citable(cur()!) ? <Keys keys={['shift+enter']} label={tr('palette.cite')} /> : null}
+          <View class="flex-1" />
+          <Keys keys={['escape']} label={tr('palette.close')} />
+        </View>
+      )}
       {/* the onboarding draws over the dialog while it is open */}
       <GuideLayer />
     </Dialog>
