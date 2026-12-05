@@ -19,7 +19,14 @@ for (const colorScheme of ['light', 'dark'] as const)
       height: 820,
       colorScheme,
       network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.tabs': JSON.stringify({ width: 200 }) },
+      // the toolbar kept at the window's top, out of the play bar's way (clamped inside the window)
+      storage: {
+        'moga.ask-analytics': 'off',
+        'moga.settings': ZH,
+        'moga.launcher': 'off',
+        'moga.tabs': JSON.stringify({ width: 200 }),
+        'moga.toolbar-at': JSON.stringify({ x: 0, b: 4000 }),
+      },
     });
     await app.waitFor('id:stage-ready', { timeout: 30000 });
     await app.drag('id:rail-chat', { x: 0, y: 0 });
@@ -38,7 +45,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(2500);
     await app.screenshot(out(`dbg-${colorScheme}`));
     await app.waitFor('id:trim-bar', { timeout: 5000 });
-    await app.drag('id:toolbar-grip', { x: 0, y: -300 });
     await app.wait(800);
     await app.screenshot(out(`trim-bar-layer-${colorScheme}`));
 
