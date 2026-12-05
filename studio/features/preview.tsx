@@ -31,19 +31,19 @@ import {
   refresh,
 } from '../store';
 import { layerFocus, layerSource } from './layer-focus';
-import { tabsLayout } from './tab-layout';
 import { regionText } from './describe';
 import { Icon } from '../ui/icon';
+import { PlayButton } from './play-button';
 import { Panel, PanelHeader } from '../ui/panel';
 import { RightMenu } from '../ui/menu';
 import { pickUnderPointer, previewMenu } from './preview-menu';
 import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
 import { adds, clickLayer, pickedHere, pickLayer, pickWholeFrame, openLayer, sayAboutIt, seek, picksOf } from './feedback';
-import { docTitle, OpenTabs } from './tabs';
+import { docTitle } from './tabs';
 import { TabSide } from './tab-column';
 import { ExportButton } from './export';
-import { CompareBar, CompareStage, comparing } from './compare';
+import { CompareBar, CompareStage, compareFrame, comparing } from './compare';
 import { RevertButton } from './history';
 import { dragTime, PlayBar } from './preview-time';
 import { VisibilitySlot } from './visibility';
@@ -427,13 +427,11 @@ function CopyNote() {
 
 function Toolbar() {
   // the format is changed in Settings, what waits and what the checks found are counted in the 反馈与历史 panel's
-  // header: the preview's own header keeps its room for the tabs (when they run along it), and export as an icon
+  // header: the preview's own header keeps the title and the tools at its right end, and export as an icon
   return (
     <PanelHeader icon="video" title={tr('panel.preview')} handle={PREVIEW}>
-      {/* tabs down the preview's side leave the header to the title and the tools at its right end */}
-      <If when={tabsLayout() === 'horizontal'} else={<View class="flex-1" />}>
-        <OpenTabs />
-      </If>
+      {/* the tabs are down the preview's side (tab-column.tsx): the header is the title and the tools at its right end */}
+      <View class="flex-1" />
       {/* a layer's tab plays its element; its source (a code layer's page, any other element's JSON) is one press away */}
       <If when={layerFocus()}>
         <IconButton
@@ -671,8 +669,8 @@ export function PreviewPane() {
   let keys: ViewRef | undefined;
   const takeKeys = () => keys?.focus();
   const around = dragTime(
-    () => size().width,
-    () => showing() && !comparing(),
+    () => (comparing() ? compareFrame(room()).width : size().width),
+    () => showing(),
     takeKeys,
   );
   return (
@@ -690,10 +688,10 @@ export function PreviewPane() {
           >
             <View ref={(r: ViewRef) => (keys = r)} focusable class="flex-1">
               {/* held and dragged sideways on the empty space around the frame, time moves (a drag across the frame's width
-            is the whole film, as the wheel), and a tap plays or pauses; the frame keeps every press on it (to pick, box, circle) */}
+            is the whole film, as the wheel), and a tap plays or pauses, around a compare tab's frames too; a frame keeps its presses */}
               <View
                 class={`flex-1 items-center px-(--space-7) ${showing() && !comparing() ? 'justify-start' : 'justify-center'}`}
-                style={{ cursor: showing() && !comparing() ? scrubCursor(around.held()) : 'auto' }}
+                style={{ cursor: showing() ? scrubCursor(around.held()) : 'auto' }}
                 onLayout={bind((e) => room.set({ width: e.bounds.size.width - 2 * FRAME_INSET, height: e.bounds.size.height }))}
                 {...around.props}
                 ref={spot('preview-around', undefined, { drag: around.drag })}
@@ -760,13 +758,7 @@ export function PreviewPane() {
                   </View>
                   {/* in a narrow preview (the tab column beside it) the frame's tools wrap under the play controls */}
                   <View class="flex-row flex-wrap items-center gap-(--space-4)" testID="tool-row">
-                    <IconButton
-                      icon={playing() ? 'pause' : 'play'}
-                      label={playing() ? tr('preview.pause') : tr('preview.play')}
-                      variant="filled"
-                      onPress={() => playing.set(!playing())}
-                      testID="play"
-                    />
+                    <PlayButton />
                     <Clock jump={jump()} onJump={jump.set} />
                     {/* off: playing stops at the end; on: it starts again from the beginning */}
                     <IconButton
